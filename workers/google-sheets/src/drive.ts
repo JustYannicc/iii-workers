@@ -1,55 +1,21 @@
-import { ServiceUnavailable } from "connect/contracts";
-import { ServiceRefused, UnexpectedAnswer } from "connect/service";
+import { ServiceRefused } from "connect/service";
 // Calling the google-drive worker for what Drive's API does with a spreadsheet as a file.
 import { Effect } from "effect";
 import { getFile } from "google-drive/contracts";
-import { call, CallFailed, EvlogLogger } from "iii-effect";
+import { callDrive } from "google-suite";
+import { EvlogLogger } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
 import { service } from "./service.ts";
 
 export const GOOGLE_SHEET = "application/vnd.google-apps.spreadsheet";
 
-/**
- * Call a google-drive function, its failures in words that say what happened:
- * - its worker not running: ServiceUnavailable, nothing was done;
- * - no answer in time: for a read ServiceUnavailable, for a change UnexpectedAnswer, as the change
- *   may have reached Google while this worker stopped waiting;
- * - anything else from the engine: UnexpectedAnswer, which says the request may have taken effect;
- * - an input google-drive's contract refuses is a fault in this worker, not the caller's.
- * Google's own refusals come through as google-drive answered them.
- */
+/** Call a google-drive function, named on the wide event; google-suite's callDrive has its failures. */
 export const drive = <I, O, E>(contract: FunctionSpec<I, O, E>, input: I) =>
   Effect.gen(function* send() {
     const log = yield* EvlogLogger;
     log.set({ "google-sheets": { drive: { [contract.id]: true } } });
-    return yield* call(contract, input).pipe(
-      Effect.catchIf(
-        (error): error is CallFailed => error instanceof CallFailed,
-        (error) => {
-          if (error.code === "invalid_input") {
-            return Effect.die(error);
-          }
-          const away =
-            error.code === "function_not_found" ||
-            (error.code === "TIMEOUT" && contract.readOnly === true);
-          return Effect.fail(
-            away
-              ? new ServiceUnavailable({
-                  reason:
-                    error.code === "TIMEOUT"
-                      ? "the google-drive worker did not answer in time"
-                      : "the google-drive worker is not running",
-                  service: "google-drive",
-                })
-              : new UnexpectedAnswer({
-                  reason: `the google-drive worker's call ended with ${error.code}; look before sending it again`,
-                  service: "Google Drive",
-                })
-          );
-        }
-      )
-    );
+    return yield* callDrive(contract, input);
   });
 
 /**

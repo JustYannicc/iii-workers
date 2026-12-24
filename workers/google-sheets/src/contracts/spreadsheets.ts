@@ -142,7 +142,10 @@ export const createSpreadsheet = defineFunction({
   input: Schema.Struct({
     account,
     locale: Schema.optionalKey(
-      Schema.String.annotate({ description: "Such as en_US or de_DE." })
+      Schema.String.annotate({
+        description:
+          "Such as en_US or de_DE. Without it the account's own applies, which decides how numbers and dates are read and what separates a formula's arguments; the answer says which one it is.",
+      })
     ),
     tabs: Schema.optionalKey(
       Schema.Array(
@@ -152,13 +155,18 @@ export const createSpreadsheet = defineFunction({
         Schema.isMaxLength(200),
         Schema.makeFilter(
           (titles: readonly string[]) =>
-            new Set(titles).size === titles.length ||
-            "each tab needs a title of its own"
+            // Sheets takes two titles that differ only in upper and lower case as one.
+            new Set(titles.map((title) => title.toLowerCase())).size ===
+              titles.length ||
+            "each tab needs a title of its own, not only in upper and lower case"
         )
       )
     ),
     time_zone: Schema.optionalKey(
-      Schema.String.annotate({ description: "Such as America/Chicago." })
+      Schema.String.annotate({
+        description:
+          "Such as America/Chicago. Without it the account's own applies; the answer says which.",
+      })
     ),
     title: Schema.String.check(Schema.isMinLength(1)),
   }),

@@ -1,4 +1,4 @@
-import { given, UnexpectedAnswer } from "connect/service";
+import { given, ServiceRefused, UnexpectedAnswer } from "connect/service";
 // The handlers of google-sheets::spreadsheets::* but batch-update: what a spreadsheet is, the read that
 // asks every account, the read by data filter, and making one. The wide event gets the
 // spreadsheet's id and counts, never a title or a cell.
@@ -147,9 +147,13 @@ export const createSpreadsheetLive = implement(createSpreadsheet, (input) =>
       Effect.tapError(({ _tag }) => note({ after_making: _tag })),
       // The file was made all the same: say which, so it is not made twice.
       Effect.mapError(
-        () =>
+        (error) =>
           new UnexpectedAnswer({
-            reason: `the spreadsheet was made (${id}), but its tabs, locale or time zone could not be read or set; go on with it instead of making another`,
+            reason: `the spreadsheet was made (${id}), but ${
+              error instanceof ServiceRefused && error.status === 400
+                ? "Google refused the tabs, locale or time zone given (HTTP 400)"
+                : "its tabs, locale or time zone could not be read or set"
+            }; go on with it instead of making another`,
             service: service.service.name,
           })
       )

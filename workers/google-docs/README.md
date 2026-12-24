@@ -39,7 +39,7 @@ Entry `default-google-docs` in the default Compose namespace (`google-docs` when
 
 Google Docs is a service of the Google suite. One Google sign-in serves [Gmail](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail), [Google Drive](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive), Docs and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
-Google lets no app register itself, so whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) and enables the **Google Docs API** in its Google Cloud project. Open **Connections** in iii's console. If the account is new, choose **Connect Google** and sign in. The list that opens has the services to ask for ticked. If Google Docs is off for an account, choose **Choose services** in the account's menu, tick it and approve access at Google.
+Google lets no app register itself, so whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) and enables the **Google Docs API** and the **Google Drive API** (which makes a new document) in its Google Cloud project. Open **Connections** in iii's console. If the account is new, choose **Connect Google** and sign in. The list that opens has the services to ask for ticked. If Google Docs is off for an account, choose **Choose services** in the account's menu, tick it and approve access at Google.
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"google-docs","account":"work"}'   # the link to open
@@ -156,7 +156,8 @@ Not offered yet, and needing another worker than Drive's:
 | `UnexpectedAnswer` | Google answered with something this worker cannot read | For an edit, read the document before sending it again: it may have happened |
 | `TabNotFound` | The document has no tab with that `tab_id` | Pick one of the `tabs` it lists |
 | `NotOffered` | This worker cannot do it yet | Read its `reason` and `planned_route`; a person does it in the editor or Drive meanwhile |
-| `ServiceUnavailable` from a file function | The google-drive worker is not running on the engine, or did not answer in time | Start it, with Drive turned on for the account |
+| `ServiceUnavailable` from `google-docs::documents::create` or a file function | The google-drive worker is not running on the engine, or did not answer a read in time | Start it, with Drive turned on for the account |
+| `UnexpectedAnswer` from `google-docs::documents::create` or a file function | The google-drive worker stopped or did not answer in the middle of a change | Look in Drive before sending it again: the document may exist, or the change may have happened |
 | `SegmentNotFound` | The tab has no header, footer or footnote with that `segment_id` | Take one from `google-docs::documents::get` |
 | `PatternTooSlow` | A regular expression ran over half a second and was stopped | Write it without nested repetition |
 
