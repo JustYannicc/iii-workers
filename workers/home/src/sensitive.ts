@@ -143,10 +143,11 @@ const HEATERS = new Set(["climate", "water_heater"]);
 
 /** An explicit name rule applies even to a light, such as an oven's lamp. */
 const inherently = (rules: Rules, entity: Judged, configured: Rules) => {
-  const patterns =
-    entity.kind === "light" ? configured.entities : rules.entities;
+  // A heat pump is not a sump pump. Explicit rules still apply to its ID and both names.
+  const ids = HEATERS.has(entity.kind) ? configured.entities : rules.entities;
+  const patterns = entity.kind === "light" ? configured.entities : ids;
   return (
-    names(rules.entities, entity.id) ||
+    names(ids, entity.id) ||
     [entity.deviceName, entity.name].some(
       (name) =>
         name !== null &&
@@ -199,6 +200,12 @@ const wrapsRelay = (rules: Rules, entity: Judged) =>
 const misreported = (entity: Judged) =>
   entity.entity.slice(0, entity.entity.indexOf(".")) !== entity.kind;
 
+// Refreshing state does not also run a device action such as light.update_entity.
+const actsOnOtherKind = (action: string, kind: string) =>
+  action !== "homeassistant.update_entity" &&
+  kind !== kindOf(action) &&
+  !READ_ONLY.has(kind);
+
 /**
  * What in this call is sensitive, if anything: the action itself, or an entity it reaches. Each
  * reached entity comes with its layer id, which the name rules read.
@@ -248,7 +255,6 @@ export const whatIsSensitive = (
     );
   }
   for (const entity of reached) {
-    const foreign = entity.kind !== kind && !READ_ONLY.has(entity.kind);
     if (
       inherently(rules, entity, setting) ||
       relay(rules, entity) ||
@@ -256,7 +262,7 @@ export const whatIsSensitive = (
       misreported(entity) ||
       // A scene can set a heater or a tank to anything, off included.
       (kind === "scene" && HEATERS.has(entity.kind)) ||
-      (foreign &&
+      (actsOnOtherKind(action, entity.kind) &&
         asOwn(entity.kind, verb).some(
           (own) =>
             entriesFor(rules, own, [entity]).length === 0 ||

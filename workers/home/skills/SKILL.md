@@ -8,14 +8,14 @@ description: >-
 
 This worker is the home as functions, whatever runs it: one or more backends (such as `home-assistant`) sit behind it. Every id is `<backend>:<the backend's own id>`: areas (`home-assistant:kitchen`), devices, and entities (`home-assistant:light.ceiling`), each with one state, a `kind` (light, lock, sensor, …) and its attributes. Areas group devices; an entity's area is its own, else its device's. Lists come a page at a time (`next_cursor`) and name each backend that could not answer under `problems`.
 
-Read without asking. Before changing anything at home, get one approval for the whole action, including a scene or several targets. Only the exceptions the person chose in **These may change without asking** can run directly, and all other checks still apply. Never change the exceptions to complete a request.
+Read without asking. Before changing anything at home, get one approval for the whole action, including a scene or several targets. Setting volume before playback or fan speed before vacuuming takes two actions and can require two approvals. Only the exceptions the person chose in **These may change without asking** can run directly, and all other checks still apply. Never change the exceptions to complete a request.
 
 ## When to Use
 
 - A person asks what is on, open, warm or running: `home::states::list` with `area`, `kind` or `query`; one entity with `home::states::get`.
 - A person names a room or a device you do not have the id of: `home::areas::list` or `home::devices::list` with `query`, then filter states by `area` or `device`.
 - To change something, find the action and its data with `home::actions::list`. Use one target list for all devices receiving the same change. If the action is sensitive, go straight to `home::actions::ask`. Otherwise try `home::actions::call`.
-- If a shortcut returns `Sensitive`, use the corresponding action with `home::actions::ask`, such as `scene.turn_on` for a scene. For a temperature change, show the quoted old and new setpoints, including any unknown value or unit.
+- If a shortcut returns `Sensitive`, use the corresponding action with `home::actions::ask`, such as `scene.turn_on` for a scene. For a temperature change, show the quoted old and new setpoints, including any unknown value or unit. If the temperature question is too long, ask for fewer devices at a time.
 - When approval is needed, call `home::actions::ask` with the action input, show the person its `words`, and call `home::actions::call-sensitive` with the `quote` and those `words` unchanged; it runs only once the person allows that call in approval-gate. `NeedsPersonApproval` means no person allowed exactly that call (or the allow was used); `QuoteRefused` means the quote is used, expired or the words changed: ask again.
 - A person asks when something happened or how a value moved: `home::history` with the entities and a window.
 - Music or a spoken clip on a speaker: `home::media::players` for where, `home::media::search` for what, `home::media::play` (`announce: true` for a clip over the music); pause, volume and grouping with `home::media::control`.

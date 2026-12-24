@@ -22,7 +22,7 @@ It needs one or more backend workers (a worker serving the provider contract bel
 
 ## Quickstart
 
-Home asks before changing anything by default. Reading states, listing devices, looking at a picture, checking a forecast or calendar and refreshing an entity need no exception. A change needs one approval for the whole action, even if the target is a scene, several devices or a room. Use the [two approval steps](#what-needs-a-person) when a call returns `Sensitive`.
+Home asks before changing anything by default. Reading states, listing devices, looking at a picture, checking a forecast or calendar and refreshing an entity need no exception. A change needs one approval for the whole action, even if the target is a scene, several devices or a room. Use the [two approval steps](#when-a-person-allows-it) when a call returns `Sensitive`. Setting the volume before playback or the fan speed before vacuuming takes two actions. Each needs its own approval unless exempt.
 
 ```sh
 iii call home::backends::list
@@ -88,7 +88,7 @@ It is other people's whereabouts too, and "nobody is home" is the one fact whose
 
 ### What needs a person
 
-The example above allows ordinary lighting changes except on the porch. The hall thermostat can change within its limits. If any entity in a request lacks an exception or matches an always-ask rule, the entire change needs approval. An old list of trusted scripts, switches or remotes grants no exception by itself. The same check applies to scenes, automations, media and vacuum shortcuts.
+The example above allows ordinary lighting changes except on the porch. The built-in name patterns for pumps and boilers do not apply to heaters and hot-water tanks. Your own always-ask patterns still apply. The hall thermostat can change within its limits. If any entity in a request lacks an exception or matches an always-ask rule, the entire change needs approval. An old list of trusted scripts, switches or remotes grants no exception by itself. The same check applies to scenes, automations, media and vacuum shortcuts.
 
 A call is judged by everything it reaches, as its backend reports it:
 
@@ -210,7 +210,7 @@ Switches, remotes and covers are judged by kind, never by name alone. A switch o
 
 ### When a person allows it
 
-For a temperature change, the question includes each device, its previous setpoint at quote time and the requested one, in its own unit. Heating ranges show both requested limits. Home says when a value or unit is unknown. It never substitutes the measured room temperature for a missing setpoint.
+For a temperature change, the question includes each visible device, its previous setpoint at quote time and the requested one, in its own unit. For a room with a withheld kind, Home shows only the requested target and data. For several devices, Home can show the shared ID prefix and new temperature once. If the question still exceeds 256 characters, ask for fewer targets. Heating ranges show both requested limits. Home says when a value or unit is unknown. It never substitutes the measured room temperature for a missing setpoint.
 
 What needs a person runs in two steps:
 

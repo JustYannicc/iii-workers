@@ -17,7 +17,7 @@ import {
   play,
   runAutomation,
 } from "../src/contracts.ts";
-import { settings } from "../src/settings.ts";
+import { Sensitive, settings } from "../src/settings.ts";
 import { withHome } from "../src/testing.ts";
 import { fakeBackend, flatOf } from "./fake-backend.ts";
 
@@ -119,6 +119,28 @@ test("a whole kind or an exact ID applies only where every reached entity is exe
       ?.sensitive,
     false
   );
+});
+
+test("the console can edit each exception as text", () => {
+  assert.partialDeepStrictEqual(
+    Schema.toJsonSchemaDocument(Sensitive.fields.withoutAsking).schema,
+    {
+      type: "array",
+      items: { type: "string" },
+    }
+  );
+});
+
+test("refreshing a light reads its state without an exception", async () => {
+  const { live } = fakeBackend("fake");
+  const { run } = withHome(live);
+  const result = await run(
+    call(callAction, {
+      action: "homeassistant.update_entity",
+      target: { entities: [LAMP] },
+    })
+  );
+  assert.equal(result._tag, "Success");
 });
 
 test("settings do not accept an unqualified entity or a wildcard as an exception", () => {
