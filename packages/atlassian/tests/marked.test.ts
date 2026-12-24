@@ -557,8 +557,25 @@ test("a mention shows the person's name at Atlassian, a link where it leads, wha
     await lineOf("jira::api::add-comment", examples["api::add-comment"].call),
     'Comment on PROJ-1 "Fix the roof": saying "See @Bentley Cook here (https://example.com/a)", only for the "role", called "Developers". It names "Bentley Cook". As default account'
   );
-  // A picture, an app's block, a name other than the person's, and an attribute nobody would see.
+  // A picture, an app's block, a name other than the person's, an attribute nobody would see, a
+  // text inside what shows by itself, an emoji without its name, and days that are none.
+  const hidden = [{ text: "HIDDEN", type: "text" }];
   for (const node of [
+    { content: hidden, type: "hardBreak" },
+    { content: hidden, type: "rule" },
+    { attrs: { text: "Done" }, content: hidden, type: "status" },
+    {
+      attrs: { url: "https://example.com/a" },
+      content: hidden,
+      type: "inlineCard",
+    },
+    { attrs: { shortName: ":tada:" }, content: hidden, type: "emoji" },
+    { attrs: { text: "Any words" }, type: "emoji" },
+    { attrs: { text: { hidden: "words" } }, type: "status" },
+    { attrs: { timestamp: "1767225600000" }, content: hidden, type: "date" },
+    ...["9e99", "9".repeat(20), "8640000000000000", "", "soon"].map(
+      (timestamp) => ({ attrs: { timestamp }, type: "date" })
+    ),
     { attrs: { id: "m-1" }, type: "mediaSingle" },
     { attrs: { extensionKey: "x" }, type: "extension" },
     { attrs: { id: "u-2", text: "@Ada" }, type: "mention" },
@@ -588,6 +605,62 @@ test("somebody named in a text too long to show is still named, whole", async ()
   });
   assert.match(line, /\(416 characters\)\. It names "Bentley Cook"\./u);
   assert.ok(line.length <= 256, line);
+});
+
+test("whoever a text mentions is named, though another text reads like their name", async () => {
+  fresh();
+  const line = await lineOf("jira::api::create-project", {
+    body: {
+      description: `${"Road trip ".repeat(40)}[~accountid:u-2]`,
+      key: "NEW",
+      leadAccountId: "u-1",
+      name: "Bentley Cook",
+    },
+    names: { people: ["Ada Lovelace", "Bentley Cook"] },
+  });
+  assert.match(line, /"Bentley Cook".*\. It names "Bentley Cook"\. As/u);
+  assert.doesNotMatch(line, /It names.*Ada/u);
+});
+
+test("two people of the same name both show", async () => {
+  assert.match(
+    await lineOf("jira::api::create-project", {
+      body: {
+        description: "For [~accountid:u-2]",
+        key: "NEW",
+        leadAccountId: "u-1",
+        name: "New",
+      },
+      names: { people: ["Ada Lovelace", "Ada Lovelace"] },
+    }),
+    /"Ada Lovelace".*\. It names "Ada Lovelace"\. As/u
+  );
+});
+
+const withEmoji = async (attrs: Schema.JsonObject) =>
+  await lineOf("jira::api::add-comment", {
+    ...COMMENT,
+    body: {
+      body: {
+        content: [{ content: [{ attrs, type: "emoji" }], type: "paragraph" }],
+        type: "doc",
+        version: 1,
+      },
+    },
+  });
+
+test("an emoji shows by its name, and with whatever else the call says of it", async () => {
+  for (const [attrs, said] of [
+    [{ id: "1f44d", shortName: ":thumbsup:", text: "👍" }, ":thumbsup: 👍"],
+    [{ shortName: ":thumbsdown:", text: "👍" }, ":thumbsdown: 👍"],
+    [{ shortName: ":x:", text: "I agree" }, ":x: I agree"],
+    [{ id: "1f44e", shortName: ":thumbsup:" }, ":thumbsup: 1f44e"],
+    [{ shortName: ":tada:", text: ":tada:" }, ":tada:"],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other keeps the failure readable
+    const line = await withEmoji(attrs);
+    assert.ok(line.includes(`saying "${said}"`), line);
+  }
 });
 
 test("a long title is shortened where it can be seen, and whose account it is stays whole", async () => {

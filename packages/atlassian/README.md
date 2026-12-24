@@ -80,6 +80,7 @@ The person reads `says`, then every field of `also` the call has, then whose acc
 - `said` lists the fields `says` shows itself.
 - `also` maps each other field to how it shows: `words` (a long text, cut visibly, with its length), `richText` (Atlassian's formatted text), `exact` and `exactList` (names, addresses, dates: whole), `either` (a yes or no, in words), `someone` (a person, by name), `calledAs` (an id, by a name the call carries). A `Show` of your own returns the words, or undefined when it cannot say all of the value; the call is then refused.
 - In `says`, shorten a title or a free text with `quoted(text, most)`. People, projects, files, addresses and accounts go in whole, with `whole` or `wholeList`. A line that does not fit even so refuses the call, and says that it will be refused.
+- A line of your own names somebody with `person(id)` where the name stands whole, and with `called(id)` inside a text. Whoever only stands in a text is named at the line's end (`It names "Ada Lovelace"`), told by account id, so two people of one name both show.
 - Say what is lost as well as what is sent.
 
 ### Names

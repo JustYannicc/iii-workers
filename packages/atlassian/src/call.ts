@@ -48,8 +48,8 @@ const NO_DOWNLOAD: Refusal = {
 const answersNothing = (operation: Operation) =>
   JSON.stringify(operation.output) === JSON.stringify({ type: "null" });
 
-/** A path parameter that holds an id or a key the service gave: `id`, `issueIdOrKey`, `boardId`. */
-const AN_ID = /(?:^|[a-z])(?:id|Id|IdOrKey|KeyOrId)$/u;
+/** A path parameter that holds an id or a key the service gave: `id`, `page-id`, `issueIdOrKey`. */
+const AN_ID = /(?:^id|-id|[a-z]Id)(?:OrKey)?$|[a-z]KeyOrId$/u;
 
 /** Why `operation` is never sent, whatever a call says; undefined when it can be. */
 export const neverSent = (
