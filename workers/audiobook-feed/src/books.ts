@@ -46,11 +46,9 @@ const tokenOf = (
   open: ReadonlyMap<string, string | undefined>,
   feed: string
 ) => {
+  const has_token = open.has(feed);
   const token_id = open.get(feed);
-  return {
-    has_token: open.has(feed),
-    ...(token_id === undefined ? {} : { token_id }),
-  };
+  return token_id === undefined ? { has_token } : { has_token, token_id };
 };
 
 export const listBooksLive = implement(listBooks, () =>
