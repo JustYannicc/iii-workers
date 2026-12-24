@@ -72,7 +72,7 @@ export const withoutDatabase = (
 const tabOfRange = ({ range }: GoogleThing) =>
   isThing(range) ? idOf(range.sheetId) : "";
 
-/** The named ranges and filter views that may lose cells, or what they are built on. */
+/** The named ranges and filter views where cells are deleted, or what they are built on. */
 const changeable = (was: typeof Was.Type, names: Names) => ({
   ranges: (was.namedRanges ?? []).filter((range) =>
     names.lessTabs.has(tabOfRange(range))
@@ -122,10 +122,17 @@ export const lookBefore = Effect.fnUntraced(function* lookBefore(
   };
 });
 
-/** What the batch changed or deleted, as the look before it had it, once Google answered the batch. */
+/** The batch is done, but nobody can read what Google said of it. */
+const UNREAD =
+  "Google's answer, larger than connect hands on: the batch is done, so do not send it again, but its replies are not here, nor what else it changed than is here";
+
+/**
+ * What the batch changed or deleted, as the look before it had it, once Google answered the batch;
+ * without its answer, what the batch itself names.
+ */
 export const beforeOf = Effect.fnUntraced(function* beforeOf(
   look: Effect.Success<ReturnType<typeof lookBefore>>,
-  answer: typeof BatchUpdateSpreadsheetResponse.Type
+  answer: typeof BatchUpdateSpreadsheetResponse.Type | undefined
 ) {
   const { along, mayChange, names, was } = look;
   const { missing, ...metadata } = yield* metadataWas(
@@ -133,14 +140,17 @@ export const beforeOf = Effect.fnUntraced(function* beforeOf(
     look.spreadsheet,
     names,
     look.metadata,
-    answer.replies ?? []
+    answer?.replies ?? []
   );
   const still =
-    along === undefined ? undefined : stillAsItWas(answer.updatedSpreadsheet);
+    along === undefined ? undefined : stillAsItWas(answer?.updatedSpreadsheet);
   const unsaid = [
+    ...(answer === undefined ? [UNREAD] : []),
     ...(missing ?? []),
-    ...(along !== undefined && still === undefined
-      ? ["which named ranges and filter views changed with the deleted cells"]
+    ...(answer !== undefined && along !== undefined && still === undefined
+      ? [
+          "which named ranges and filter views changed or moved with the deleted cells",
+        ]
       : []),
   ];
   const changed = new Set([

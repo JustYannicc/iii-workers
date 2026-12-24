@@ -1,9 +1,11 @@
-// The named ranges and filter views that lose cells, or what they are built on, with a batch. Which do
-// is Google's to say: they are held to how they are once the batch is done, which its answer brings
-// along, since an earlier request of the same batch may move them first.
+// The named ranges and filter views that a batch changes or moves where it deletes cells, or what they
+// are built on. Nothing here judges what that cost them: whatever is not exactly the same once the
+// batch is done, which Google's answer brings along, is handed back as it was.
+import { isDeepStrictEqual } from "node:util";
+
 import { Schema } from "effect";
 
-import { idOf, isThing, Thing } from "./google-things.ts";
+import { idOf, Thing } from "./google-things.ts";
 import type { GoogleThing } from "./google-things.ts";
 
 const Things = Schema.optionalKey(Schema.Array(Thing));
@@ -16,25 +18,12 @@ const After = Schema.Struct({
 /** What the answer to a batch brings along for that. */
 export const AFTER_FIELDS = "namedRanges,sheets(filterViews)";
 
-type Side = typeof Schema.Json.Type | undefined;
-const isIndex = Schema.is(Schema.Int);
-/** How long a side is; one without an end has no length. Google leaves out a start of 0. */
-const span = (from: Side, to: Side) =>
-  isIndex(to) ? `${to - (isIndex(from) ? from : 0)}` : "open";
-/** How many rows and columns a range has, wherever it is. */
-const sizeOf = ({ range }: GoogleThing) =>
-  isThing(range)
-    ? `${span(range.startRowIndex, range.endRowIndex)} by ${span(range.startColumnIndex, range.endColumnIndex)}`
-    : "none";
-const isSame = (one: GoogleThing, other: GoogleThing) =>
-  sizeOf(one) === sizeOf(other) &&
-  idOf(one.namedRangeId) === idOf(other.namedRangeId) &&
-  idOf(one.tableId) === idOf(other.tableId);
-
-/** Whether something is still what it was among how they are `now`, by the field that is its id. */
+/** Whether something is still exactly what it was among how they are `now`, by its id. */
 const staysIn =
   (now: readonly GoogleThing[], id: string) => (was: GoogleThing) =>
-    now.some((each) => idOf(each[id]) === idOf(was[id]) && isSame(each, was));
+    now.some(
+      (each) => idOf(each[id]) === idOf(was[id]) && isDeepStrictEqual(each, was)
+    );
 
 /** How to tell what is still as it was; undefined where Google did not say. */
 export const stillAsItWas = (updated: typeof Schema.Json.Type | undefined) => {
