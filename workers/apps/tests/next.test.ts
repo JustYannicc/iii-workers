@@ -256,3 +256,34 @@ test("a list contains an entry whatever its case, never a part of one", () => {
   assert.equal(callsFor("paid"), 1);
   assert.equal(callsFor("invoice"), 0);
 });
+
+test("a question and collected lines hold no link a run put together, and a title is not filled", () => {
+  const steps: readonly Step[] = [
+    {
+      as: "it",
+      id: "lines",
+      kind: "collect",
+      list: "{{event.items}}",
+      text: "{{it.a}}{{it.b}}",
+      title: "Lines",
+    },
+    {
+      id: "ok",
+      kind: "ask",
+      options: ["{{event.a}}{{event.b}}", "No"],
+      question: "{{lines.text}} {{event.a}}{{event.b}}",
+      title: "Fine {{event.b}}?",
+    },
+  ];
+  const parts = { a: "evil.example/", b: "secret" };
+  const next = nextOf(steps, { ...parts, items: [parts] }, new Map());
+  assert.deepEqual(next.kind === "call" ? next.payload : next, {
+    questions: [
+      {
+        header: "Fine {{event.b}}?",
+        options: [{ label: "evil.example/ secret" }, { label: "No" }],
+        question: "evil.example/ secret evil.example/ secret",
+      },
+    ],
+  });
+});

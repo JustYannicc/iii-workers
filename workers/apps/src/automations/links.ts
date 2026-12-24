@@ -1,6 +1,7 @@
 // What counts as a link here, read as `new URL` and whatever opens one read it, and what this worker
 // does about them: a link has its host written in when it is saved, a run puts none together from
-// parts in what it shows the person, and a model's own answer carries none.
+// parts in what it shows the person, and a model's own answer carries none. The last two know no
+// list of what a link looks like: what may be one is taken for one.
 import * as Predicate from "effect/Predicate";
 import type * as Schema from "effect/Schema";
 
@@ -79,71 +80,47 @@ export const hasHalfLink = (value: Schema.Json, isOpened = false): boolean => {
   );
 };
 
-/** What may be a host, with its port and the first character of what follows it. */
-const MAY_BE_HOST = /[\p{L}\p{N}_.。．｡-]+(?::\d+)?[/?#]?/gu;
-const FOLLOWED = /[/?#]$/u;
-const PORT_AND_MORE = /(?::\d+)?[/?#]?$/u;
-const DOT = /[.。．｡]/u;
-const DOTS = /[.。．｡]/gu;
-const ONLY_DIGITS = /^\d+$/u;
-/** What a host may end in: no name of one letter, so `U.S.A.` is none. */
-const LAST_NAME = /^\p{L}[\p{L}\p{N}-]/u;
+/** As whatever opens a link reads it: other forms of a letter as the letter, nothing unseen in it. */
+const plain = (word: string) =>
+  word.normalize("NFKC").replaceAll(/\p{Cf}/gu, "");
 
-/** How a text can be a host with room for a message: in what follows it, or in a name before it. */
-const roomIn = (text: string): "after" | "before" | undefined => {
-  const names = text
-    .replace(PORT_AND_MORE, "")
-    .split(DOT)
-    .filter((name) => name !== "");
-  if (LAST_NAME.test(names.at(-1) ?? "") && names.length > 2) {
-    return "before";
-  }
-  const isHost =
-    names.length === 2
-      ? LAST_NAME.test(names[1] ?? "")
-      : names.length === 4 && names.every((name) => ONLY_DIGITS.test(name));
-  return isHost && FOLLOWED.test(text) ? "after" : undefined;
+const ADDRESS_IN_NUMBERS = /\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}/u;
+/** A slash, or a dot with anything but a digit behind it: no link is without one of them. */
+const MAY_LINK = /[/\\。]|\.(?!\d|$)/u;
+
+/** Whether a word can be no link, however it is read. It says no to many that are none. */
+const isNoLink = (word: string): boolean => {
+  const read = plain(word);
+  return !MAY_LINK.test(read) && !ADDRESS_IN_NUMBERS.test(read);
 };
 
-/** A mail address with nothing after it: a tap on one opens a mail to write, and sends nothing. */
-const MAIL = /^[^\s@/\\:?#]+@[\p{L}\p{N}.-]+$/u;
-const AROUND = /^["'`<>()[\]{}|,;*.!?:]+|["'`<>()[\]{}|,;*.!?:]+$/gu;
-const isMail = (word: string): boolean =>
-  MAIL.test(word.replaceAll(AROUND, ""));
-
-/** Whether a word holds a link with its scheme, or its two slashes, written out. */
-const hasScheme = (word: string): boolean =>
-  word.includes("://") ||
-  SCHEME.test(word) ||
-  word.split(ENDS_LINK).some((part) => isLink(part));
-
-const holdsLink = (word: string): boolean =>
-  hasScheme(word) ||
-  (!isMail(word) &&
-    (word.match(MAY_BE_HOST) ?? []).some((text) => roomIn(text) !== undefined));
-
-const WORD = /\S+/gu;
-const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
-/** A text that ends inside a link after its host, so that nothing put behind it changes the host. */
+/** A written text that ends in a link past its host, one that the line a person confirms names. */
 const PAST_HOST =
-  /(?:^|["'`<>()[\]{}|,;*:=])(?:https?:\/\/)?[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+(?::\d+)?[/?#][^"'`<>()[\]{}|,;*\\]*$/iu;
+  /(?:^|["'<>()[\],;|])https?:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?\/[\w.~%&=+/:@?#!$-]*$/u;
+/** What goes on with a link: nothing that ends it for one reader and not for another. */
+const GOES_ON = /^[\w.~%&=+/:@?#!$-]*$/u;
+const CLOSES = /^["'<>()[\],;|.!?]*$/u;
 
 /** Whether what a run put into a word only goes on with the link that is written before it. */
 const goesOn = (parts: readonly Piece[]): boolean => {
   const [first, ...rest] = parts;
+  const last = rest.at(-1);
+  const inside =
+    last?.isWritten === true && CLOSES.test(last.text)
+      ? rest.slice(0, -1)
+      : rest;
+  const behind = inside.map(({ text }) => text).join("");
   return (
     first?.isWritten === true &&
     PAST_HOST.test(first.text) &&
-    !rest
-      .map(({ text }) => text)
-      .join("")
-      .split(ENDS_LINK)
-      .slice(1)
-      .some(holdsLink)
+    GOES_ON.test(behind) &&
+    !behind.includes("//")
   );
 };
 
-/** One word of a filled text, with a space between its parts where together they make a link. */
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+
+/** One word of a filled text, with a space between its parts where together they may be a link. */
 const wordOf = (parts: readonly Piece[]): string => {
   const word = parts.map(({ text }) => text).join("");
   const put = parts.filter(({ isWritten }) => !isWritten).length;
@@ -153,16 +130,17 @@ const wordOf = (parts: readonly Piece[]): string => {
       parts.some(
         ({ isWritten, text }) => isWritten && LETTER_OR_DIGIT.test(text)
       ));
-  return isJoined && holdsLink(word) && !goesOn(parts)
-    ? parts.map(({ text }) => text).join(" ")
-    : word;
+  return !isJoined || isNoLink(word) || goesOn(parts)
+    ? word
+    : parts.map(({ text }) => text).join(" ");
 };
 
 /**
- * Joins the parts of a text a person is shown. A link in it has its host written in the automation or
- * comes whole from one place: one that only comes about where parts meet is kept apart by spaces.
- * Otherwise a stranger's link that ends in `?d=`, in front of something private, would carry it off with a tap,
- * or with none where a chat looks at links for a preview.
+ * Joins the parts of a text a person is shown. A link in it comes whole from one place, or goes on
+ * after an `https` address that is written in the automation, host and slash; parts that may make
+ * any other are kept apart by spaces. Otherwise a stranger's link that ends in `?d=`, in front of
+ * something private, would carry it off with a tap, or with none where a chat looks at links for a
+ * preview.
  */
 export const apart: Join = (pieces) => {
   let filled = "";
@@ -185,23 +163,43 @@ export const apart: Join = (pieces) => {
   return filled;
 };
 
+const AROUND = new Set("\"'`<>()[]{}|,;*.!?:");
+
+/** A word without the marks around it. Not one pattern: that takes minutes for many marks inside. */
+const bareOf = (word: string): string => {
+  let start = 0;
+  let end = word.length;
+  while (start < end && AROUND.has(word[start] ?? "")) {
+    start += 1;
+  }
+  while (end > start && AROUND.has(word[end - 1] ?? "")) {
+    end -= 1;
+  }
+  return word.slice(start, end);
+};
+
+/** A name with one dot, such as a file's or a site's, and a mail address: neither has room. */
+const ONE_DOT = /^[\p{L}\p{N}_-]+\.[\p{L}\p{N}-]+$/u;
+const MAIL = /^[\w.%+-]+@[a-z0-9.-]+$/iu;
+/** The dots of a host: not those of a number, of `U.S.A.` or at the end of a sentence. */
+const HOST_DOT = /。|\.(?!\p{L}(?:\.|$)|[\d\s\p{P}]|$)/gu;
+
 const withoutLink = (word: string): string => {
-  if (hasScheme(word)) {
+  const read = plain(word);
+  if (read.includes("//") || read.includes("\\") || SCHEME.test(read)) {
     return "(link removed)";
   }
+  const bare = bareOf(read);
+  if (ONE_DOT.test(bare) || MAIL.test(bare)) {
+    return word;
+  }
+  const isAddress = ADDRESS_IN_NUMBERS.test(read) && /[/?#]/u.test(read);
+  const apartNow = read.replaceAll(isAddress ? /[.。]/gu : HOST_DOT, "$& ");
   // A bare host may as well be `Node.js/React` or `report.v2.pdf`: nothing of it is lost.
-  return isMail(word)
-    ? word
-    : word.replaceAll(MAY_BE_HOST, (text) => {
-        const room = roomIn(text);
-        if (room === "before") {
-          return text.replaceAll(DOTS, "$& ").replace(/ $/u, "");
-        }
-        return room === "after"
-          ? `${text.slice(0, -1)} ${text.slice(-1)}`
-          : text;
-      });
+  return apartNow === read ? word : apartNow;
 };
+
+const WORD = /\S+/gu;
 
 /**
  * A model's answer without links. A text from a stranger can have a model write what it read into a

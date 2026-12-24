@@ -1258,3 +1258,21 @@ test("a step that may fail is not called with an address while its worker is awa
     })
   );
 });
+
+test("until the settings are read, a call they may allow waits and one they always allow is made", async () => {
+  const world = makeWorld();
+  const { chat } = await onWorld(
+    world,
+    Effect.gen(function* startingRun() {
+      const { id } = yield* call(saveAutomation, invoices);
+      return yield* call(runAutomation, { event: arrived, id });
+    })
+  );
+  world.settingsUnread = true;
+  const waiting = await onWorld(world, nextMessage(chat));
+  assert.match(JSON.stringify(waiting.written), /"transient"/u);
+  assert.match(JSON.stringify(waiting.written), /settings are not read/u);
+  world.marks = READS;
+  const made = await onWorld(world, nextMessage(chat));
+  assert.match(JSON.stringify(made.written), /"function":"mail::read"/u);
+});

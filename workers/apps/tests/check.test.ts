@@ -674,7 +674,7 @@ const from = (template: string, values: Record<string, string>) => {
   return filled.ok ? filled.value : filled.missing;
 };
 
-test("a run puts no link together from parts in what a person is shown", () => {
+test("a run puts nothing together from parts that may be a link in what a person is shown", () => {
   for (const [template, a, b, shown] of [
     [
       "{{a}}{{b}}",
@@ -682,43 +682,62 @@ test("a run puts no link together from parts in what a person is shown", () => {
       "SECRET",
       "https://evil.example.org/?d= SECRET",
     ],
+    ["{{a}}{{b}}", "Hi evil.example/", "SECRET x", "Hi evil.example/ SECRET x"],
+    ["{{a}}/{{b}}", "evil.example", "SECRET", "evil.example / SECRET"],
+    ["{{b}}.{{a}}", "evil.example", "SECRET", "SECRET . evil.example"],
     [
-      "{{a}}{{b}}",
-      "Hi evil.example.org/",
-      "SECRET x",
-      "Hi evil.example.org/ SECRET x",
+      "{{b}}{{a}}",
+      "\u200B.evil.example",
+      "SECRET",
+      "SECRET \u200B.evil.example",
     ],
-    ["{{a}}/{{b}}", "evil.example.org", "SECRET", "evil.example.org / SECRET"],
-    ["{{b}}.{{a}}", "evil.example.org", "SECRET", "SECRET . evil.example.org"],
+    ["{{b}}{{a}}", "．evil．example", "SECRET", "SECRET ．evil．example"],
+    ["{{a}}{{b}}", "💩.example?", "SECRET", "💩.example? SECRET"],
+    ["{{a}}?{{b}}", "192.0.2.7", "SECRET", "192.0.2.7 ? SECRET"],
+    ["{{a}}://{{b}}", "https", "x.example", "https :// x.example"],
     [
-      "{{a}}://{{b}}",
-      "https",
-      "SECRET.evil.example.org",
-      "https :// SECRET.evil.example.org",
+      "Details:evil.example?d={{b}}",
+      "",
+      "SECRET",
+      "Details:evil.example?d= SECRET",
     ],
+    ["evil.example/{{b}}", "", "SECRET", "evil.example/ SECRET"],
+    [
+      "*https://example.com/{{b}}*",
+      "",
+      "SECRET",
+      "*https://example.com/ SECRET *",
+    ],
+    ["https://exämple.com/{{b}}", "", "SECRET", "https://exämple.com/ SECRET"],
     [
       "(https://example.com{{a}}/{{b}})",
-      ".evil.example.org",
-      "SECRET",
-      "(https://example.com .evil.example.org / SECRET )",
-    ],
-    [
-      "example.com{{a}}/{{b}}",
-      ".evil.example.org",
-      "SECRET",
-      "example.com .evil.example.org / SECRET",
+      ".evil.example",
+      "x",
+      "(https://example.com .evil.example / x )",
     ],
     [
       "https://example.com/{{a}}{{b}}",
       '"https://evil.example.org/',
-      "SECRET",
-      'https://example.com/ "https://evil.example.org/ SECRET',
+      "x",
+      'https://example.com/ "https://evil.example.org/ x',
+    ],
+    [
+      "https://example.com/{{a}}{{b}}",
+      "\u0001evil.example/",
+      "x",
+      "https://example.com/ \u0001evil.example/ x",
+    ],
+    [
+      "https://example.com/{{a}}{{b}}",
+      "｜evil.example/",
+      "x",
+      "https://example.com/ ｜evil.example/ x",
     ],
     [
       "https://{{a}}@{{b}}/",
       "x",
-      "evil.example.org",
-      "https:// x @ evil.example.org /",
+      "evil.example",
+      "https:// x @ evil.example /",
     ],
   ] as const) {
     assert.equal(from(template, { a, b }), shown, template);
@@ -738,8 +757,14 @@ test("a run puts no link together from parts in what a person is shown", () => {
       "y",
       "https://example.com/x/y.v2.pdf",
     ],
-    ["example.com/{{a}}{{b}}", "x", "y", "example.com/xy"],
-    ["{{a}}@{{b}}", "ann.b.smith", "example.com", "ann.b.smith@example.com"],
+    [
+      "[Open](https://example.com/{{a}}{{b}}).",
+      "x?y=1",
+      "&z",
+      "[Open](https://example.com/x?y=1&z).",
+    ],
+    ["{{a}}EUR/{{b}}", "84.50", "", "84.50 EUR/"],
+    ["{{a}}EUR{{b}}", "84.50", "!", "84.50EUR!"],
     ["{{a}}{{b}}\n", "", "\tx ", "\tx \n"],
   ] as const) {
     assert.equal(from(template, { a, b }), shown, template);
@@ -752,23 +777,32 @@ test("a model's answer carries no link, and loses nothing else", () => {
     "HTTPS:evil.example.org",
     "[here](https://evil.example.org/x)",
     "(//evil.example/x)",
-    "//evil.example/x",
+    "ht\u200Btps://evil.example.org",
+    "ｈttps://evil.example.org",
   ]) {
     const said = withoutLinks(`Before ${link} after.\nNext`);
     assert.equal(said, "Before (link removed) after.\nNext", link);
   }
   for (const [host, broken] of [
-    ["evil.example/secret", "evil.example /secret"],
+    ["evil.example/secret", "evil. example/secret"],
+    ["evil\u00AD.example/secret", "evil. example/secret"],
+    ["evil.भारत/secret", "evil. भारत/secret"],
+    ["💩.example/secret", "💩. example/secret"],
+    ["evil.example?d=secret", "evil. example?d=secret"],
     ["secret.evil.example", "secret. evil. example"],
     ["www.evil。example/x", "www. evil。 example/x"],
-    ["192.0.2.7/x", "192.0.2.7 /x"],
+    ["192.0.2.7/x", "192. 0. 2. 7/x"],
     ["report.v2.pdf", "report. v2. pdf"],
+    [
+      "(secret.evil.example)a@example.com",
+      "(secret. evil. example)a@example. com",
+    ],
   ] as const) {
     assert.equal(withoutLinks(host), broken);
   }
   for (const text of [
-    "Pay 84.50 by 10.01.2027, and/or see report.pdf, e.g. at 10:30 (4.5/5).",
-    "Version 1.2.3 of <ann.b.smith@example.com>, U.S.A.",
+    "Pay 84.50 by 10.01.2027, and/or see (report.pdf), e.g. at 10:30 (4.5/5).",
+    "Version 1.2.3 of <ann.b.smith@example.com>, U.S.A., on 192.0.2.7 …",
   ]) {
     assert.equal(withoutLinks(text), text);
   }
@@ -777,6 +811,9 @@ test("a model's answer carries no link, and loses nothing else", () => {
     "a".repeat(300_000),
     "a.".repeat(150_000),
     "1.".repeat(150_000),
+    `a${"*".repeat(300_000)}a`,
+    `a${".".repeat(300_000)}a`,
+    `a@${"a.".repeat(150_000)}!`,
   ]) {
     withoutLinks(text);
     from("{{a}}{{b}}", { a: text, b: text });

@@ -5,6 +5,8 @@ import { test } from "vitest";
 
 import type { Definition, Step } from "../src/automations/definition.ts";
 import { describeSaving, SHOWN } from "../src/automations/describe-save.ts";
+import { apart } from "../src/automations/links.ts";
+import { fill } from "../src/automations/values.ts";
 
 const trigger: Definition["trigger"] = { event: "mail::on-new", kind: "event" };
 const step = (
@@ -217,4 +219,29 @@ test("a long placeholder pushes no part of a host out of sight", () => {
     ]),
     /evil\.example\.org\{\{…\}\}/u
   );
+});
+
+test("a link a run may go on with is one the line names", () => {
+  for (const before of [
+    "https://example.com/?d=",
+    "See https://example.com:8080/a/",
+    "[Open](https://example.com/a#",
+    '"https://example.com/',
+    "a,https://example.com/~x/",
+    "Details:https://example.com/",
+    "=https://example.com/",
+    "*https://example.com/",
+    "example.com?d=",
+    "https://exämple.com/",
+    "https://EXAMPLE.com/",
+  ]) {
+    const body = `${before}{{event.id}}`;
+    const filled = fill(body, new Map([["event", { id: "x" }]]), apart);
+    const isJoined = filled.ok && filled.value === `${before}x`;
+    const isNamed = /Goes to: .*https:\/\/example\.com/u.test(
+      say([step("a", "notify::send", { body })])
+    );
+    assert.ok(!isJoined || isNamed, before);
+    assert.equal(isJoined, /(?:^|[\s("',])https:\/\/example/u.test(before));
+  }
 });

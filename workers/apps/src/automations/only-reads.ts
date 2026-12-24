@@ -132,7 +132,7 @@ export const judgeCall = (steps: readonly Step[], next: NextCall) =>
       const mayFail = step?.kind === "call" && step.ifItFails === "goOn";
       // One that may fail does so by itself, unless its worker is back just then.
       return mayFail && !opens(next.payload)
-        ? fine
+        ? ({ kind: "fine", payload: next.shown } satisfies Verdict)
         : ({ kind: "unknown", why: notHere(next.function) } satisfies Verdict);
     }
     if (known.tellsPerson === true) {
