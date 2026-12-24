@@ -155,7 +155,11 @@ const upstreamFailure = async (response: Response): Promise<Result> => {
       failure: { code: "capacity", status: 429, retryAfterSeconds },
     };
   }
-  return { ...interrupted, status: "failed" };
+  return {
+    ...interrupted,
+    status: "failed",
+    outcome: { kind: "interrupted", failed: true },
+  };
 };
 
 // The sidecar sets this only on a refusal it makes before any provider byte.

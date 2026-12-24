@@ -8,6 +8,7 @@ import {
   pinMs,
   pool,
   reserved,
+  reuseMs,
 } from "./team-conversations-fixture.ts";
 import type { Conversation } from "./team-conversations-fixture.ts";
 
@@ -38,7 +39,7 @@ test.each(Object.entries(kinds))(
   }
 );
 
-test("parallel subagents keep their own accounts and never move the main conversation", async () => {
+test("parallel subagents keep accounts of their own and leave the main preference alone", async () => {
   const p = await pool(3, 1);
   const main = claudeCode("main");
   const helpers = ["first", "second"].map((agent) =>
@@ -128,11 +129,12 @@ test.each(Object.entries(losses))(
     const [home] = p.route("moving");
     assert.ok(home !== undefined);
     const restore = lose(p, home);
+    p.pass(reuseMs);
     assert.equal(await p.turn(conversation), 200);
     // The old account comes back with the best balance of all.
-    p.pass(10_000);
     restore();
     p.spent.set(home, 0);
+    p.pass(reuseMs);
     assert.deepEqual(await p.play([conversation], 3), [200, 200, 200]);
     const [, next, ...rest] = p.route("moving");
     assert.notEqual(next, home);
@@ -147,10 +149,52 @@ test("a conversation keeps its account down to the last turn it can cover", asyn
   const [home] = p.route("nearly");
   assert.ok(home !== undefined);
   p.spent.set(home, 10_000 - reserved);
+  p.pass(reuseMs);
   assert.deepEqual(await p.play([conversation], 2), [200, 200]);
   const [, last, moved] = p.route("nearly");
   assert.equal(last, home);
   assert.notEqual(moved, home);
+});
+
+test("a turn that finds its account full moves the conversation", async () => {
+  const p = await pool(3, 1);
+  const conversation = claudeCode("crowded");
+  await p.play([conversation]);
+  const [home] = p.route("crowded");
+  const held = p.hold(1);
+  const waiting = p.turn(conversation);
+  await held.arrived;
+  assert.deepEqual(await p.play([conversation]), [200]);
+  held.release();
+  assert.equal(await waiting, 200);
+  const [, next, last] = p.route("crowded");
+  assert.notEqual(next, home);
+  assert.equal(last, home);
+  // The turn that started last decides, not the one that finished last.
+  assert.deepEqual(await p.play([conversation], 2), [200, 200]);
+  assert.deepEqual(p.route("crowded").slice(3), [next, next]);
+});
+
+const failed = () => new Response(null, { status: 502 });
+
+test("failed answers keep the account at first but never renew the preference", async () => {
+  const p = await pool(3);
+  const conversation = claudeCode("failing");
+  await p.play([conversation]);
+  const [home] = p.route("failing");
+  assert.ok(home !== undefined);
+  p.answers.set(home, failed);
+  assert.deepEqual(await p.play([conversation]), [502]);
+  p.answers.delete(home);
+  // One passing error does not cost the cached prompt.
+  assert.deepEqual(await p.play([conversation]), [200]);
+  assert.equal(p.route("failing")[1], home);
+  p.answers.set(home, failed);
+  p.pass(pinMs / 2);
+  assert.deepEqual(await p.play([conversation]), [502]);
+  p.pass(pinMs / 2);
+  assert.deepEqual(await p.play([conversation]), [200]);
+  assert.notEqual(p.route("failing")[2], home);
 });
 
 test("the identifiers stay out of the provider body and the stored state", async () => {
