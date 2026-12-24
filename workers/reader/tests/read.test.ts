@@ -179,6 +179,9 @@ test("a page a plain request cannot read is opened in the browser", async (t) =>
 
 const short = () => Effect.succeed(page(html("<p>Only a few words here.</p>")));
 
+/** A head that alone is more than the browser worker hands over of a page. */
+const LONG_HEAD = `<style>${"x".repeat(90_000)}</style>`;
+
 test("a long page comes back whole from the browser, and one past its 64 KB says it was cut", async (t) => {
   const opened = async (drawn: string, fetched = html("<p>Loading</p>")) => {
     const world = await makeWorld(t, {
@@ -188,15 +191,14 @@ test("a long page comes back whole from the browser, and one past its 64 KB says
     const answer = await world.ask({ link: "https://example.org/app" });
     return { answer, kept: world.kept.size };
   };
-  // About 50 KB: it fits, as long as nothing else is asked for beside the HTML.
+  // About 44 KB: it fits, as long as nothing else is asked for beside the HTML.
   const long = await opened(html(prose(5000)));
   const whole = done(long.answer);
   assert.match(whole.text, /word4999/u);
   assert.equal(whole.complete, true);
   assert.deepEqual(whole.warnings, []);
 
-  const filler = "x".repeat(30_000);
-  const longer = await opened(html(`<!--${filler}-->${prose(10_000)}`));
+  const longer = await opened(html(prose(10_000)));
   const partial = done(longer.answer);
   assert.match(partial.text, /word3000/u);
   assert.doesNotMatch(partial.text, /word9999|truncated|css_selector/u);
@@ -205,14 +207,54 @@ test("a long page comes back whole from the browser, and one past its 64 KB says
   assert.equal(longer.kept, 0);
 
   // The head alone fills it: the few words of the plain request are not the whole page.
-  const head = `<style>${filler.repeat(3)}</style>`;
-  const beheaded = await opened(html(prose(300), head));
+  const beheaded = await opened(html(prose(300), LONG_HEAD));
   const headOnly = done(beheaded.answer);
   assert.equal(headOnly.complete, false);
-  assert.match(headOnly.warnings.join(" "), /cut off at the 64 KB/u);
-  assert.doesNotMatch(headOnly.warnings.join(" "), /may be this short/u);
-  const nothing = await opened(html(prose(300), head), html("", "", ""));
+  assert.equal(headOnly.warnings.length, 1);
+  assert.match(
+    headOnly.warnings.join(" "),
+    /words came from a plain request, and the browser handed over only the first 64 KB/u
+  );
+  const nothing = await opened(html(prose(300), LONG_HEAD), html("", "", ""));
   assert.equal(failure(nothing.answer).reason, "too_large");
+});
+
+test("a short page counts as cut only when every look the browser got at it was cut", async (t) => {
+  const few = html(prose(20));
+  const cut = html(prose(300), LONG_HEAD);
+  const check = "<p>Verifying you are human.</p>";
+  const botCheck = html(check, "", "Just a moment...");
+  const longBotCheck = html(check, LONG_HEAD, "Just a moment...");
+  const read = async (plain: string, stealthy?: string) => {
+    const world = await makeWorld(t, {
+      fetch: () => Effect.succeed(page(few)),
+      render: (url, stealth) =>
+        Effect.succeed({
+          html: stealth ? (stealthy ?? "") : plain,
+          status: 200,
+          url,
+        }),
+      settings: { stealth: stealthy !== undefined },
+    });
+    const answer = done(await world.ask({ link: "https://example.org/few" }));
+    assert.equal(world.calls.render, stealthy === undefined ? 1 : 2);
+    assert.equal(world.kept.size, answer.complete ? 1 : 0);
+    assert.equal(answer.warnings.length, 1);
+    assert.match(
+      answer.warnings.join(" "),
+      answer.complete ? /may be this short/u : /only the first 64 KB/u
+    );
+    return answer.complete;
+  };
+  assert.equal(await read(cut, cut), false);
+  // A bot check on the second try says nothing about the page the first one saw cut.
+  assert.equal(await read(cut, botCheck), false);
+  // A whole look settles it, with the words of the plain request or with more.
+  assert.equal(await read(few, cut), true);
+  assert.equal(await read(html(prose(40)), cut), true);
+  assert.equal(await read(cut, few), true);
+  // A long page in front of the page is not the page.
+  assert.equal(await read(longBotCheck), true);
 });
 
 test("a short page says so; when the browser failed it is not complete and not kept", async (t) => {
@@ -867,6 +909,17 @@ test("a video or audio the media worker cannot read here fails unavailable, also
   });
   assert.equal(
     failure(await clip.ask({ link: "https://example.org/clip" })).reason,
+    "unavailable"
+  );
+  // The same page, with more in its head than the browser hands over.
+  const cut = await makeWorld(t, {
+    fetch: () => Effect.succeed(page(empty)),
+    media: cannot,
+    render: (url) =>
+      Effect.succeed({ html: html("", LONG_HEAD, ""), status: 200, url }),
+  });
+  assert.equal(
+    failure(await cut.ask({ link: "https://example.org/clip" })).reason,
     "unavailable"
   );
 });
