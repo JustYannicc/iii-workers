@@ -7,6 +7,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
 import { fetchSpreadsheet, theSpreadsheetNow, theTabNow } from "./as-read.ts";
+import { beforeBatch } from "./before.ts";
 import {
   addTab,
   batchUpdateSpreadsheet,
@@ -32,7 +33,9 @@ export const batchUpdate = Effect.fn("google-sheets.batchUpdate")(
   function* batchUpdate(
     account: string | undefined,
     spreadsheet: string,
-    requests: readonly object[]
+    requests: readonly object[],
+    /** What of the spreadsheet as it is afterwards the answer brings along, as a field mask. */
+    along?: string
   ) {
     const log = yield* EvlogLogger;
     log.set({
@@ -43,10 +46,17 @@ export const batchUpdate = Effect.fn("google-sheets.batchUpdate")(
     return yield* service
       .send({
         account,
-        body: { requests },
+        body: given({
+          includeSpreadsheetInResponse: along === undefined ? undefined : true,
+          requests,
+        }),
         method: "POST",
         params: { spreadsheetId: spreadsheet },
         path: `${SPREADSHEET}:batchUpdate`,
+        query:
+          along === undefined
+            ? undefined
+            : { fields: `replies,spreadsheetId,updatedSpreadsheet(${along})` },
       })
       .pipe(service.as(BatchUpdateSpreadsheetResponse));
   }
@@ -121,8 +131,10 @@ export const batchUpdateSpreadsheetLive = implement(
       if (requests.some(movesAName)) {
         yield* withoutProtection(account, spreadsheet_id);
       }
+      const before = yield* beforeBatch(account, spreadsheet_id, requests);
       const answer = yield* batchUpdate(account, spreadsheet_id, requests);
       return {
+        before,
         replies: answer.replies ?? [],
         spreadsheet_id: answer.spreadsheetId,
       };

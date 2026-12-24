@@ -183,6 +183,106 @@ test("a formula in a request is held to what a typed one is, wherever Google rea
   assert.equal(text.changes.length, 1);
 });
 
+const scale = (value: string) => ({
+  addConditionalFormatRule: {
+    rule: { gradientRule: { minpoint: { value } } },
+  },
+});
+
+test("a color scale's value is a formula with its sign or without", async () => {
+  const refused = await batch([scale(FETCH.slice(1))]);
+  assert.match(String(refused.failure), /reach outside the spreadsheet/u);
+  for (const value of ["10", "0.5", "=A1*2", "SUM(A1:A9)"]) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
+    const { changes, failure } = await batch([scale(value)]);
+    assert.equal(changes.length, 1, `${value}: ${String(failure)}`);
+  }
+});
+
+test("a mask names nothing that is not taken, since that would be emptied", async () => {
+  for (const fields of [
+    "dataSourceTable",
+    "note,dataSourceTable",
+    "data_source_formula.dataSourceId",
+    "rows.values(note,chipRuns)",
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
+    const { failure, sent } = await batch([
+      { updateCells: { ...cell({}), fields } },
+    ]);
+    assert.match(String(failure), /its fields name a connected database/u);
+    assert.equal(sent.length, 0);
+  }
+  const setting = await batch([
+    {
+      updateSpreadsheetProperties: {
+        fields: "importFunctionsExternalUrlAccessAllowed",
+        properties: {},
+      },
+    },
+  ]);
+  assert.match(String(setting.failure), /formulas reach outside/u);
+  const list = await batch([
+    { updateCells: { ...cell({}), fields: ["note"] } },
+  ]);
+  assert.match(String(list.failure), /is written as text/u);
+});
+
+const range = (namedRangeId: string) => ({ name: "Sum", namedRangeId });
+
+const view = (filterViewId: number) => ({ filterViewId, title: "Open" });
+
+test("what the version history may not keep comes back as it was", async () => {
+  const metadata = [{ metadataId: 4, metadataKey: "row", metadataValue: "7" }];
+  const there = {
+    filterViews: [view(1), view(2), view(3)],
+    metadata,
+    namedRanges: [range("a"), range("b"), range("c")],
+  };
+  const dataFilters = [{ developerMetadataLookup: { metadataKey: "row" } }];
+  const { changes, result } = await taken(
+    [
+      { deleteNamedRange: { namedRangeId: "a" } },
+      {
+        updateNamedRange: {
+          fields: "name",
+          namedRange: { name: "All", namedRangeId: "c" },
+        },
+      },
+      // Google takes a number as text too.
+      { deleteFilterView: { filterId: "1" } },
+      { updateFilterView: { fields: "title", filter: { filterViewId: 3 } } },
+      {
+        updateDeveloperMetadata: {
+          dataFilters,
+          developerMetadata: { metadataValue: "8" },
+          fields: "metadataValue",
+        },
+      },
+      {
+        updateSpreadsheetProperties: {
+          fields: "title",
+          properties: { title: "Plan" },
+        },
+      },
+    ],
+    there
+  );
+  assert.deepEqual(changes[0]?.body, { dataFilters });
+  assert.ok(result._tag === "Success", String(result));
+  assert.deepEqual(result.success.before, {
+    developer_metadata: metadata,
+    filter_views: [view(1), view(3)],
+    named_ranges: [range("a"), range("c")],
+    properties: { locale: "en_US", title: "Budget" },
+  });
+  // Nothing is read for a batch that touches none of them.
+  const plain = await taken([{ mergeCells: {} }], there);
+  assert.equal(plain.sent.length, 1);
+  assert.ok(plain.result._tag === "Success");
+  assert.deepEqual(plain.result.success.before, {});
+});
+
 test("a formula or an address that is no text is refused, since nobody could read it", async () => {
   for (const held of [[FETCH], { a: FETCH }, 1, null]) {
     for (const [at, request] of [
