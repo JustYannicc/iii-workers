@@ -721,6 +721,108 @@ test("Give the secret opens the app's form where the row's own button asks for s
   });
 });
 
+test.each(["proved", "refused"] as const)(
+  "a default still to be put in use is asked its app's secret, which writing its copy needs: %s",
+  async (proof) => {
+    const page = await mounted({
+      accounts: [
+        home("music", {
+          ...lostSecret,
+          default: true,
+          delivery_pending: true,
+          proof,
+        }),
+      ],
+      clients: [appOf("music")],
+      services: [
+        {
+          ...service("music", "Music", "sign_in"),
+          declared: {
+            kind: "key",
+            one_copy: true,
+            owner: "running",
+            readers: "owner",
+          },
+        },
+      ],
+    });
+    await page.listed(1);
+    assert.match(
+      page.lines()[0] ?? "",
+      /^Music \(home\) needs its app's client secret again\./u
+    );
+    await page.press(page.inBlock("Give the secret"));
+    assert.match(form() ?? "no dialog", /^Edit Work/u);
+  }
+);
+
+/** The app's secret in the dialog: its last text field, and the only one that starts empty. */
+const secretField = () =>
+  [
+    ...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input'),
+  ].find(({ type, value }) => type !== "checkbox" && value === "");
+/** How often the page read the saved apps. */
+const readsOf = ({ client }: Page) =>
+  client.calls.filter(
+    ({ functionId }) => functionId === "connect::clients::list"
+  ).length;
+
+test("the app's form keeps its app and what is typed when another app comes, and stays closed once its own is gone", async () => {
+  const asksFirst: ServiceEntry = {
+    ...service("music", "Music", "sign_in"),
+    inputs: [
+      {
+        kind: "text",
+        label: "Password",
+        name: "password",
+        purpose: "Only for shared lists.",
+      },
+    ],
+  };
+  const own = { ...appOf("music"), accounts_bound: [] };
+  const other = { ...own, client_ref: "other", default: false, name: "Other" };
+  const world: World & { clients: readonly ClientEntry[] } = {
+    accounts: [
+      home("music", {
+        ...lostSecret,
+        inputs_asked: [{ input: "music:password" }],
+        proof: "proved",
+      }),
+    ],
+    clients: [own],
+    services: [asksFirst],
+  };
+  const page = await mounted(world);
+  await page.listed(1);
+  await page.press(page.inBlock("Give the secret"));
+  const field = secretField();
+  assert.ok(field);
+  field.value = "typed so far";
+  const reread = async (clients: readonly ClientEntry[]) => {
+    world.clients = clients;
+    const before = readsOf(page);
+    await act(async () => {
+      await page.client.fire("connect::accounts::on-checks-finished", {});
+    });
+    await vi.waitFor(async () => {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      assert.ok(readsOf(page) > before);
+    });
+  };
+  await reread([own, other]);
+  assert.match(form() ?? "no dialog", /^Edit Work/u);
+  assert.ok(document.contains(field));
+  assert.equal(field.value, "typed so far");
+  await reread([other]);
+  await vi.waitFor(() => {
+    assert.equal(form(), undefined);
+  });
+  await reread([own]);
+  assert.equal(form(), undefined);
+});
+
 test("where nobody knows which of two apps lost its secret, the line says where they are", async () => {
   const page = await mounted({
     accounts: [home("music", { ...lostSecret, proof: "proved" })],
