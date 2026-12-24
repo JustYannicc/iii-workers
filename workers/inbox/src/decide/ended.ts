@@ -12,7 +12,7 @@ import { linked, recent } from "./links.ts";
 import * as pages from "./page.ts";
 import { DECIDE_PATH } from "./place.ts";
 import type { Place } from "./place.ts";
-import { cut, nameGiven, said } from "./shown.ts";
+import { cut, nameGiven, said, visible } from "./shown.ts";
 
 export const waitingOutcome = defineFunction({
   description:
@@ -97,7 +97,11 @@ const line = (name: string, text: string | undefined) =>
 /** What the call was, as far as the gate says it. */
 const whatItWas = ({ account, asked_by: name, function_id: id }: Outcome) => {
   const lines = [
-    line("Function", id === undefined ? undefined : cut(said(id))),
+    line(
+      "Function",
+      // Not `said`: a name such as "onepassword::logins::find" looks like a credential to it.
+      id === undefined ? undefined : cut(visible(id).replaceAll("\n", " "))
+    ),
     line(
       "Name it gave, not checked",
       name === undefined ? undefined : `“${nameGiven(name)}”`
@@ -178,7 +182,12 @@ export const lostSection = (folder: string, listed: readonly string[]) =>
     yield* Effect.forEach(
       gone.slice(0, MOST_ASKED),
       ({ function_call_id, session_id }) =>
-        call(waitingOutcome, { function_call_id, session_id }).pipe(
+        call(
+          waitingOutcome,
+          { function_call_id, session_id },
+          // So that none stays open once the page has stopped waiting.
+          { timeout: ASKED_FOR }
+        ).pipe(
           Effect.tap((outcome) =>
             Effect.sync(() => {
               unanswered -= 1;
@@ -208,9 +217,9 @@ export const lostSection = (folder: string, listed: readonly string[]) =>
     const told =
       lost.length === 0
         ? ""
-        : `${paragraph("The approval gate restarted while these waited. Nothing ran, and the agent has to ask again.")}<ul>${lost
+        : `<h2>Ended by a restart</h2>${paragraph("The approval gate restarted while these waited. Nothing ran, and the agent has to ask again.")}<ul>${lost
             .toSorted((one, other) => other.held_at - one.held_at)
             .map((each) => lostEntry(each, now))
             .join("")}</ul>`;
-    return `<h2>Ended by a restart</h2>${told}${isPartial ? paragraph("Not every earlier call could be checked for this.") : ""}`;
+    return `${told}${isPartial ? paragraph("Not every earlier call could be checked, so a restart may have ended one that is not listed here.") : ""}`;
   });
