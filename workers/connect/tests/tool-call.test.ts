@@ -15,9 +15,11 @@ import { whyNot } from "../src/services.ts";
 import { toolReply } from "../src/testing/tool-server.ts";
 import type { ToolReply } from "../src/testing/tool-server.ts";
 import { CALL_DEADLINE } from "../src/tool-call.ts";
-import { recordingTracer } from "./listed-world.ts";
+import { whyNotTools } from "../src/tool-rules.ts";
+import { PLEX, recordingTracer } from "./listed-world.ts";
 import {
   BLOCKED,
+  changeAccount,
   DECLINED,
   FIRST,
   notes,
@@ -26,7 +28,6 @@ import {
   SECOND,
   signInOf,
   TOOLS_URL,
-  turnOff,
   world,
 } from "./tool-world.ts";
 import type { WorldOptions } from "./tool-world.ts";
@@ -248,6 +249,14 @@ const ROWS: readonly Row[] = [
     maybe: true,
     name: "HTTP 400 with a JSON-RPC code nobody declared",
     reply: toolReply.rpcError(-32_050, 400),
+  },
+  {
+    is: failed(400),
+    maybe: true,
+    name: "HTTP 400 with an error that says it broke, without saying that it is JSON-RPC",
+    reply: toolReply.http(400, {
+      error: { code: -32_603, message: "server words" },
+    }),
   },
   {
     is: failed(401),
@@ -502,11 +511,17 @@ test.each([
   assert.equal(server.seen.length, 1);
 });
 
-test("a service switched off while its sign-in is renewed gets no second call", async () => {
+test.each([
+  { changed: { on: {} }, what: "its service is switched off" },
+  {
+    changed: { account_id: "00000000-0000-4000-8000-000000000002" },
+    what: "another account took its name",
+  },
+])("no second call goes out once $what", async ({ changed }) => {
   const state = memoryState();
   const { exit, server } = await sending({
     answer: () => {
-      turnOff(state);
+      changeAccount(state, changed);
       return toolReply.http(401);
     },
     state,
@@ -705,4 +720,19 @@ test("a description whose tools connect cannot hold to is not registered", () =>
   );
   assert.match(refused({}, { withhold: ["secret"] }), /^api\.tools/u);
   assert.match(refused({}, { secret_answers: ["/keys"] }), /^api\.tools/u);
+  // Judged alone: a description of listed items has rules of its own that could refuse it first.
+  assert.equal(whyNotTools(notes), undefined);
+  assert.match(
+    whyNotTools({ ...notes, api: { ...notes.api, discovered: PLEX } })?.text ??
+      "",
+    /^api\.tools/u
+  );
+  assert.match(
+    whyNot({
+      ...notes,
+      api: { ...notes.api, base_url: "https://{site}.example.com" },
+      site: { example: "acme", kind: "label", name: "Your address" },
+    })?.text ?? "",
+    /^api\.tools/u
+  );
 });

@@ -192,6 +192,10 @@ export interface Tools {
 /**
  * Whether a function that has both ways goes through the service's tools or its API. Off everywhere:
  * nothing but a test sets it, and it is no setting.
+ *
+ * Whoever decides it per account: gmail's scheduled sends (its src/scheduled.ts) and
+ * gmail::drafts::send each read it for themselves, and what a scheduled send does after a restart
+ * holds only while both act on one decision. So decide once, and hand that on with the call.
  */
 export const Route = Context.Reference<"api" | "tools">("connect/Route", {
   defaultValue: () => "api",

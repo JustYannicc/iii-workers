@@ -11,17 +11,19 @@ import { Effect, Layer, ManagedRuntime, Result, Schema } from "effect";
 import { gmailTools as published, googleRefusal } from "google-suite/testing";
 import {
   call,
+  CallFailed,
   implement,
   memoryState,
   serve,
   testLayer,
   waitFor,
 } from "iii-effect";
+import type { TestLayerOptions } from "iii-effect";
 import { withJournalScopes } from "iii-effect-workflow/testing";
 import { stateList, stateSet } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
-import { createScheduled, listScheduled } from "../src/contracts.ts";
+import { createScheduled, listScheduled, sendDraft } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
 import { Scheduled } from "../src/scheduled-contracts.ts";
 import { settings } from "../src/settings.ts";
@@ -31,8 +33,23 @@ import { workflowLayer } from "../src/workflows.ts";
 const SENT = { id: "m9", labelIds: ["SENT"], threadId: "t9" };
 
 /** What a row and the service know once a send planned for soon has ended. */
-const planned = async (reply: ToolReply, triedBefore = 0) => {
-  const { door, sent } = toolStandIn({ answer: () => reply, published, tools });
+const planned = async (
+  replies: ToolReply | readonly [ToolReply, ...ToolReply[]],
+  {
+    intercept,
+    triedBefore = 0,
+  }: {
+    readonly intercept?: TestLayerOptions["intercept"];
+    readonly triedBefore?: number;
+  } = {}
+) => {
+  const [first, ...rest] = [replies].flat();
+  assert.ok(first !== undefined);
+  const { door, sent } = toolStandIn({
+    answer: (_, nth) => (nth === 1 ? first : (rest[nth - 2] ?? first)),
+    published,
+    tools,
+  });
   const state = memoryState();
   const draft = { id: "r1", message: { id: "m9", threadId: "t9" } };
   // Whether the draft is there is asked over the API when the send is planned.
@@ -55,7 +72,13 @@ const planned = async (reply: ToolReply, triedBefore = 0) => {
   );
   const runtime = ManagedRuntime.make(
     Layer.mergeAll(worker, api, door).pipe(
-      Layer.provideMerge(testLayer({ state: withJournalScopes(state) }))
+      Layer.provideMerge(
+        testLayer(
+          intercept === undefined
+            ? { state: withJournalScopes(state) }
+            : { intercept, state: withJournalScopes(state) }
+        )
+      )
     )
   );
   onTestFinished(async () => {
@@ -127,7 +150,7 @@ test.each([
 );
 
 test("a send a stopped worker had begun is not made again", async () => {
-  assert.deepEqual(await planned(toolReply.answers(SENT), 1), {
+  assert.deepEqual(await planned(toolReply.answers(SENT), { triedBefore: 1 }), {
     ...MAYBE,
     sent: 0,
   });
@@ -139,4 +162,28 @@ test("a refusal that says nothing was done keeps its name", async () => {
     sent: 1,
     status: "failed",
   });
+});
+
+test("a draft deleted after a try that sent nothing is gone, not sent", async () => {
+  assert.deepEqual(
+    await planned([toolReply.unreachable, googleRefusal(404, "NOT_FOUND")]),
+    { failure: undefined, sent: 2, status: "gone" }
+  );
+});
+
+test("a send whose own answer was lost on the way to the schedule is not made again", async () => {
+  const lost = new CallFailed({
+    code: "TIMEOUT",
+    functionId: sendDraft.id,
+    message: "no answer in time",
+  });
+  assert.deepEqual(
+    await planned(toolReply.answers(SENT), {
+      intercept: ({ functionId }, invoke) =>
+        functionId === sendDraft.id
+          ? invoke.pipe(Effect.andThen(Effect.fail(lost)))
+          : invoke,
+    }),
+    MAYBE
+  );
 });

@@ -9,7 +9,7 @@ To connect real Google accounts (the OAuth client, scopes per service, the opt-i
 Runs `ask` for the named account, or, with none named, for every connected Google account that has `service` turned on. It answers `{ results: [{ account, value }], missed: [{ account, reason, sign_in_url? }] }`.
 
 - An account that fails, or waits for a person, is listed in `missed` (with its sign-in link when it has one) and the others still answer.
-- A question a service asks the person first (`QuestionOpen`) is the caller's failure at once: noted among the missed, nobody would be asked.
+- A question a service asks the person first (`QuestionOpen`) is the caller's failure, once every account has answered: noted among the missed, nobody would be asked.
 - When every account asked fails, the first failure is the caller's, so a failure never reads as "nothing found".
 - When every account waits for a person, nothing is asked: the result is empty and each account is in `missed` with its link.
 - With no account for the service at all, `ask` runs once for the account connect lists as default (without a name when none is), so connect's `SignInRequired` or `AccountNotFound`, with its sign-in link, reaches the caller. Should it answer, because the service was turned on since the listing, the result names that account, so a caller can pass it back as `account`; `(default)` appears only when no account is listed as default.

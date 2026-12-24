@@ -304,6 +304,16 @@ test("the run at every step fails in a world that serves connect::request itself
   );
 });
 
+test("a read whose answer is too large leaves nothing open", async () => {
+  const { result } = await once(
+    () => search("a"),
+    () => toolReply.answers({ found: ["x".repeat(11_000_000)] })
+  );
+  assert.ok(Result.isFailure(result));
+  assert.ok(result.failure._tag === "AnswerTooLarge");
+  assert.equal(result.failure.may_have_run, undefined);
+});
+
 test("a connect without the function sent nothing; one that fell silent may have", async () => {
   assert.equal(await silent(Layer.empty), undefined);
   assert.equal(
