@@ -32,6 +32,20 @@ const ticketCard = (name: string) =>
 /** SEEN: the event's hosts, one block that names them all (the page has it twice, alike). */
 const HOSTS = ".hosts.flex-column";
 
+/**
+ * SEEN, in the event page's script: the row beside the little calendar card, which says the date and
+ * the times. The page comes with an empty one (`shimmer`) and fills it in the browser.
+ */
+const WHEN = ".icon-row:has(.calendar-card)";
+/** The date is filled in, or this page has no such row: then the line goes without one. */
+const dated: Step = {
+  do: "wait",
+  target: {
+    css: "body:not(:has(.calendar-card)), .calendar-card .day:not(.shimmer):not(:empty)",
+  },
+  timeout_ms: 15_000,
+};
+
 /** INFERRED: Luma's dialog, its submit button, and where the event page says how the person stands. */
 const DIALOG = ".lux-modal, [role='dialog']";
 const inDialog = (css: string) => `.lux-modal ${css}, [role='dialog'] ${css}`;
@@ -189,17 +203,22 @@ const ticketPicks = (plan: Plan, card: string | undefined): Step[] =>
         ),
       ];
 
-/** What the event page's preview reads: the event, its button, and the chosen ticket's card. */
+/** What the event page's preview reads: the event, when, its button, and the chosen ticket's card. */
 // A type, not an interface: a step's fields are a record, which an interface does not satisfy.
 type EventFields = Readonly<{
   button: Field;
   event: Field;
   price?: Field;
   ticket?: Field;
+  when: Field;
 }>;
 
 const eventFields = (card: string | undefined): EventFields => {
-  const fields: EventFields = { button: { css: CTA }, event: { css: TITLE } };
+  const fields: EventFields = {
+    button: { css: CTA },
+    event: { css: TITLE },
+    when: { css: WHEN },
+  };
   return card === undefined
     ? fields
     : {
@@ -236,6 +255,7 @@ const registerSteps = (plan: Plan): Step[] => {
   const card = plan.ticket === undefined ? undefined : ticketCard(plan.ticket);
   const start: Step[] = [
     { do: "go", path: eventPage(plan.event_id ?? "") },
+    dated,
     ...sameButton(plan),
     ...ticketPicks(plan, card),
   ];
@@ -262,6 +282,7 @@ const buySteps = (plan: Plan): Step[] => {
   const card = plan.ticket === undefined ? undefined : ticketCard(plan.ticket);
   return [
     { do: "go", path: eventPage(plan.event_id ?? "") },
+    dated,
     ...sameButton(plan),
     { as: PREVIEW, do: "preview", fields: eventFields(card) },
     // The ticket still costs what prepare read, so the clicks below open checkout, never a
@@ -305,6 +326,7 @@ export const actionSteps = (plan: Plan): Step[] => {
     case "cancel": {
       return [
         { do: "go", path: eventPage(plan.event_id ?? "") },
+        dated,
         {
           as: PREVIEW,
           do: "preview",
@@ -312,6 +334,7 @@ export const actionSteps = (plan: Plan): Step[] => {
             event: { css: TITLE },
             host: { css: HOSTS },
             standing: { css: STANDING },
+            when: { css: WHEN },
           },
           recipient: "host",
         },
@@ -428,14 +451,6 @@ export const readsFree = (price: string) =>
 
 /** What the page showed, every preview's fields together (no two previews share a field). */
 type Shows = Readonly<Record<string, string | null>>;
-
-/** Every preview's fields of what the page showed, together. */
-export const fieldsOf = (
-  shows: Readonly<Record<string, Readonly<Record<string, string | null>>>>
-): Shows =>
-  Object.fromEntries(
-    Object.values(shows).flatMap((fields) => Object.entries(fields))
-  );
 
 /** What the page says afterwards: of the person (or the calendar's button), and the event's button. */
 export interface After {

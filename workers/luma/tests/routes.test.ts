@@ -95,12 +95,42 @@ test("prepare stops before the step that acts, with what the page showed, and ch
       host: "Meetup Hosts",
       price: "Free",
       ticket: "General",
+      when: "Jan 20 Wednesday, January 20 19:00 - 21:00",
     },
   });
   assert.deepEqual(result.success.asked, { event_id: EVENT });
   assert.equal(result.success.total, 0);
   // Luma's one-click RSVP registers at the event's button, so prepare never presses it.
   assert.deepEqual(site.writes, []);
+});
+
+test("an event that moved to another day since it was prepared is left alone, and one without a date is not", async () => {
+  const site = lumaSite();
+  site.page.flow = "one-click";
+  site.page.button = "One-Click RSVP";
+  const h = await onLuma(site.pages);
+  const moved = await h.run(
+    Effect.gen(function* moving() {
+      const prepared = yield* prepareRegister;
+      site.page.when = "Wednesday, January 27 19:00 - 21:00";
+      return yield* Effect.flip(h.approved(register, approvalOf(prepared)));
+    })
+  );
+  assert.ok(moved._tag === "Success", JSON.stringify(moved));
+  assert.ok(moved.success instanceof NotAsAgreed);
+  assert.deepEqual(site.writes, []);
+  site.page.when = null;
+  const undated = await h.run(
+    Effect.gen(function* registering() {
+      const prepared = yield* prepareRegister;
+      assert.equal(prepared.shows.approve?.when, null);
+      return yield* h.approved(register, approvalOf(prepared));
+    })
+  );
+  await h.close();
+  assert.ok(undated._tag === "Success", JSON.stringify(undated));
+  assert.equal(undated.success.done, true);
+  assert.deepEqual(site.writes, ["register"]);
 });
 
 test("a person's allow of exactly the prepared words registers once", async () => {
