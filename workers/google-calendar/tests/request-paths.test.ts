@@ -53,6 +53,7 @@ import {
   updateRule,
 } from "../src/contracts.ts";
 import { pollEvents } from "../src/event-watch.ts";
+import { fingerprintOf } from "../src/fingerprint.ts";
 import { settings } from "../src/settings.ts";
 import { FROM_HARNESS, gated, once } from "./approvals.ts";
 import { account, functions, withConnect } from "./harness.ts";
@@ -112,6 +113,27 @@ const range = { from: "2026-12-08T00:00:00Z", to: "2026-12-15T00:00:00Z" };
 
 /** What the person knows the event and its calendar by, as google answers them. */
 const onTeam = { account: "work", calendar_name: "Team" };
+const ACL = "acl?maxResults=250";
+
+// One answer every request here reads as what it asked for: an event the account is a guest of,
+// a calendar, a list entry, a rule, a setting, an empty page.
+const ANSWER = {
+  accessRole: "owner",
+  attendees: [{ email: MINE, responseStatus: "needsAction", self: true }],
+  dataOwner: MINE,
+  etag: '"1"',
+  id: EVENT,
+  items: [],
+  organizer: { self: true },
+  role: "reader",
+  scope: { type: "user", value: MINE },
+  start: { dateTime: START },
+  summary: "Team",
+  timeZone: "America/New_York",
+  value: "monday",
+};
+const google = (): Answer => ({ body: ANSWER, status: 200 });
+
 const asRead = {
   ...onTeam,
   guests_now: 0,
@@ -119,31 +141,9 @@ const asRead = {
   organizer_now: null,
   repeats_now: false,
   start_now: START,
-  version: '"1"',
   summary_now: "Team",
+  version: fingerprintOf(ANSWER),
 };
-const ACL = "acl?maxResults=250";
-
-// One answer every request here reads as what it asked for: an event the account is a guest of,
-// a calendar, a list entry, a rule, a setting, an empty page.
-const google = (): Answer => ({
-  body: {
-    accessRole: "owner",
-    attendees: [{ email: MINE, responseStatus: "needsAction", self: true }],
-    dataOwner: MINE,
-    etag: '"1"',
-    id: EVENT,
-    items: [],
-    organizer: { self: true },
-    role: "reader",
-    scope: { type: "user", value: MINE },
-    start: { dateTime: START },
-    summary: "Team",
-    timeZone: "America/New_York",
-    value: "monday",
-  },
-  status: 200,
-});
 
 /** The account's own calendar, which has its address. */
 const mine: Answer = { body: { id: MINE, summary: "Team" }, status: 200 };

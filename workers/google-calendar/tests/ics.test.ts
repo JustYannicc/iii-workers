@@ -13,7 +13,7 @@ import {
 } from "../src/contracts.ts";
 import { writeIcs } from "../src/ics-write.ts";
 import { readIcs } from "../src/ics.ts";
-import { allowed, runs } from "./approvals.ts";
+import { AS_IT_IS, allowed, runs } from "./approvals.ts";
 import type { Route } from "./approvals.ts";
 import { at, functions, google, withConnect } from "./harness.ts";
 
@@ -198,7 +198,7 @@ test("a copy of an event keeps what it is and gets its own times and a new Meet 
     start: "2026-12-10T10:00:00Z",
     start_now: "2026-12-09T10:00:00Z",
     summary_now: "Review",
-    version: '"1"',
+    version: AS_IT_IS,
   };
   const has: Route = ({ path }) => {
     if (path.endsWith("/acl")) {

@@ -3,7 +3,7 @@
 // And two calendars of one name, which only their ids tell apart.
 import assert from "node:assert/strict";
 
-import type { Schema } from "effect";
+import { Schema } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -27,10 +27,11 @@ import {
   updateCalendar,
   updateEvent,
 } from "../src/contracts.ts";
+import { fingerprintOf } from "../src/fingerprint.ts";
 import { service } from "../src/service.ts";
-import { allowed, lineOf, runs } from "./approvals.ts";
+import { allowed, denied, lineOf, runs, untyped } from "./approvals.ts";
 import type { Route } from "./approvals.ts";
-import { functions, google, withConnect } from "./harness.ts";
+import { at, functions, google, withConnect } from "./harness.ts";
 import type { Fields } from "./there.ts";
 import {
   BO,
@@ -59,9 +60,11 @@ const met = {
   organizer_now: null,
   repeats_now: false,
   start_now: "2026-12-09T10:00:00-06:00",
-  version: '"1"',
   summary_now: "Plants",
 };
+/** The version `events::get` gives of an event. */
+const versionOf = (event: Fields) => ({ version: fingerprintOf(event) });
+
 const moved = {
   destination: GARDEN_ID,
   destination_name: "Team",
@@ -93,7 +96,12 @@ const changes = (route: (event: Fields) => Route) => [
     run: async () =>
       await allowed(
         updateAnyEvent,
-        { ...met, public_calendar: false, summary: "Beds" },
+        {
+          ...met,
+          ...versionOf(MET),
+          public_calendar: false,
+          summary: "Beds",
+        },
         route(MET)
       ),
   },
@@ -101,12 +109,20 @@ const changes = (route: (event: Fields) => Route) => [
     guard: '"1"',
     name: "delete-any",
     run: async () =>
-      await allowed(deleteAnyEvent, { ...met, status_now: null }, route(MET)),
+      await allowed(
+        deleteAnyEvent,
+        { ...met, ...versionOf(MET), status_now: null },
+        route(MET)
+      ),
   },
   {
     name: "move-any",
     run: async () =>
-      await allowed(moveAnyEvent, { ...met, ...moved }, route(MET)),
+      await allowed(
+        moveAnyEvent,
+        { ...met, ...versionOf(MET), ...moved },
+        route(MET)
+      ),
   },
   {
     guard: '"1"',
@@ -119,6 +135,7 @@ const changes = (route: (event: Fields) => Route) => [
           guests_now: 1,
           organizer_now: "bo@example.com",
           response: "accepted",
+          ...versionOf(INVITED),
         },
         route(INVITED)
       ),
@@ -138,10 +155,20 @@ for (const { guard, name, run } of changes((event) =>
   });
 }
 
+/** The event with another text than the one that was read. */
+const newer = (event: Fields) =>
+  there({
+    event: { ...event, description: "Bring a spade", etag: '"2"' },
+    rules: MINE_ALONE,
+  });
+/** An event of which Google does not say its own version. */
+const unsaid = ({ etag: _etag, ...event }: Fields) =>
+  there({ event, rules: MINE_ALONE });
+
 /** The event, which somebody changes after the first look at it. */
 const changing = (event: Fields): Route => {
   const now = there({ event, rules: MINE_ALONE });
-  const then = there({ event: { ...event, etag: '"2"' }, rules: MINE_ALONE });
+  const then = newer(event);
   let looks = 0;
   return (asked) => {
     if (!asked.path.endsWith("/events/e1")) {
@@ -160,21 +187,15 @@ for (const { name, run } of changes(changing)) {
   });
 }
 
-/** An event Google says is another version than the one the person read. */
-const newer = (event: Fields) =>
-  there({ event: { ...event, etag: '"2"' }, rules: MINE_ALONE });
-/** An event of which Google does not say the version. */
-const unsaid = ({ etag: _etag, ...event }: Fields) =>
-  there({ event, rules: MINE_ALONE });
-
 const copied = {
   ...met,
+  ...versionOf(MET),
   destination: GARDEN_ID,
   destination_name: "Team",
   public_destination: false,
   public_details: false,
 };
-const HELD = '"1"';
+const held = versionOf(OWN);
 
 test("an event changed while the person decided is left alone, whatever they approved", async () => {
   const asking = changes(newer).filter(
@@ -188,21 +209,40 @@ test("an event changed while the person decided is left alone, whatever they app
     async () =>
       await runs(
         updateEvent,
-        { ...which, summary: "Beds", version: HELD },
+        { ...which, ...held, summary: "Beds" },
         newer(OWN)
       ),
-    async () =>
-      await runs(deleteEvent, { ...which, version: HELD }, newer(OWN)),
+    async () => await runs(deleteEvent, { ...which, ...held }, newer(OWN)),
     async () =>
       await runs(
         moveEvent,
-        { ...which, destination: GARDEN_ID, version: HELD },
+        { ...which, ...held, destination: GARDEN_ID },
         newer(OWN)
       ),
   ]) {
     // oxlint-disable-next-line no-await-in-loop -- one approval at a time.
     const { changes: sent, failure } = await run();
     assert.ok(failure instanceof ChangedMeanwhile, JSON.stringify(failure));
+    assert.deepEqual(sent, []);
+  }
+});
+
+test("a version that cannot be one is refused before anybody is asked", async () => {
+  const plain = { ...met, status_now: null };
+  // Without one, an empty one, and Google's own with its quotes.
+  for (const input of [
+    plain,
+    { ...plain, version: "" },
+    { ...plain, version: '"1"' },
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one call after the other.
+    const { failure, sent } = await denied(
+      untyped(deleteAnyEvent),
+      input,
+      there({ event: MET })
+    );
+    assert.ok(failure !== undefined && "code" in failure);
+    assert.equal(failure.code, "invalid_input");
     assert.deepEqual(sent, []);
   }
 });
@@ -214,29 +254,135 @@ test("without a version named, a change that asks nobody is meant for the event 
     newer(OWN)
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
-  assert.equal(result.success.version, '"2"');
   assert.equal(sent[0]?.headers?.["if-match"], '"2"');
 });
 
-for (const { name, run } of changes(unsaid)) {
-  test(`${name} does nothing while Google does not say which version it is`, async () => {
+/** The event once every guest answered, and Google counted that. */
+const answered = (event: Fields) => ({
+  ...event,
+  attendees: (isGuests(event.attendees) ? event.attendees : [])
+    .map((guest) => ({
+      ...guest,
+      comment: "Will be late",
+      responseStatus: "tentative",
+    }))
+    // In whatever order Google then gives them.
+    .toReversed(),
+  etag: '"7"',
+  reminders: { overrides: [{ method: "popup", minutes: 5 }] },
+  sequence: 4,
+  updated: "2026-12-08T09:00:00Z",
+});
+const isGuests = Schema.is(
+  Schema.Array(Schema.Record(Schema.String, Schema.Json))
+);
+
+test("a guest's answer while the person decides costs no second approval", async () => {
+  const later = changes((event) =>
+    there({ event: answered(event), rules: MINE_ALONE })
+  ).filter(({ name }) => name.endsWith("-any") || name === "respond");
+  for (const { guard, run } of later) {
+    // oxlint-disable-next-line no-await-in-loop -- one approval at a time.
+    const { changes: sent, result } = await run();
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.deepEqual(
+      sent.map(({ headers }) => headers?.["if-match"]),
+      [guard === undefined ? undefined : '"7"']
+    );
+  }
+  assert.equal(later.length, 4);
+});
+
+test("an answer given after the first look goes back to Google as it is by then", async () => {
+  const now = there({ event: MET });
+  const then = there({ event: answered(MET) });
+  let looks = 0;
+  const { changes: sent, result } = await allowed(
+    updateAnyEvent,
+    {
+      ...met,
+      ...versionOf(MET),
+      add_guests: ["di@example.com"],
+      public_calendar: false,
+    },
+    (asked) => {
+      looks += asked.path.endsWith("/events/e1") ? 1 : 0;
+      return looks > 1 ? then(asked) : now(asked);
+    }
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const [change] = sent;
+  assert.equal(change?.headers?.["if-match"], '"7"');
+  const { attendees } = answered(MET);
+  assert.deepEqual(at(change?.body, "attendees"), [
+    ...attendees,
+    { email: "di@example.com" },
+  ]);
+});
+
+// Whatever a person would want to know of, and a field nobody here knows yet.
+const ADA = MET.attendees.slice(0, 1);
+const OTHERS: readonly Fields[] = [
+  { summary: "Pots" },
+  { description: "Bring a spade" },
+  { location: "Garden" },
+  { start: { dateTime: "2026-12-09T09:00:00-06:00" } },
+  { end: { dateTime: "2026-12-09T12:00:00-06:00" } },
+  { attendees: [...ADA, BO] },
+  { attendees: [...MET.attendees, { email: "di@example.com" }] },
+  { attendees: [...ADA, { ...BO, optional: true }, CY] },
+  { attendeesOmitted: true },
+  { organizer: { email: "bo@example.com" } },
+  { guestsCanModify: true },
+  { guestsCanInviteOthers: false },
+  { guestsCanSeeOtherGuests: false },
+  { visibility: "private" },
+  { transparency: "transparent" },
+  { recurrence: ["RRULE:FREQ=DAILY"] },
+  { status: "tentative" },
+  { hangoutLink: "https://meet.google.com/abc-defg-hij" },
+  { conferenceData: { conferenceId: "abc-defg-hij" } },
+  { attachments: [{ fileUrl: "https://drive.google.com/open?id=f1" }] },
+  { eventType: "outOfOffice" },
+  { extendedProperties: { shared: { room: "4" } } },
+  { somethingGoogleAddsLater: { deep: [1] } },
+];
+for (const other of OTHERS) {
+  const [field = ""] = Object.keys(other);
+  test(`another ${field} is another version, and the approved change stops: ${JSON.stringify(other).slice(0, 60)}`, async () => {
+    const { changes: sent, failure } = await allowed(
+      deleteAnyEvent,
+      { ...met, ...versionOf(MET), status_now: null },
+      there({ event: { ...MET, ...other } })
+    );
+    assert.ok(failure instanceof ChangedMeanwhile, JSON.stringify(failure));
+    assert.deepEqual(sent, []);
+  });
+}
+
+test("a version is the same whatever order Google's fields come in, and without its signature", () => {
+  const event = { ...MET, conferenceData: { conferenceId: "a", notes: "n" } };
+  const reordered = Object.fromEntries(Object.entries(event).toReversed());
+  assert.equal(fingerprintOf(reordered), fingerprintOf(event));
+  assert.equal(
+    fingerprintOf({
+      ...event,
+      conferenceData: { ...event.conferenceData, signature: "x1" },
+    }),
+    fingerprintOf(event)
+  );
+});
+
+// A move sends no version of Google's, so it needs none: the last look says what the event is.
+for (const { name, run } of changes(unsaid).filter(
+  ({ guard }) => guard !== undefined
+)) {
+  test(`${name} does nothing while Google does not say its own version`, async () => {
     const { changes: sent, failure } = await run();
     assert.ok(failure instanceof CannotTellVersion, JSON.stringify(failure));
     assert.deepEqual(sent, []);
   });
 }
-
-test("a version Google says at the first look only is no version either", async () => {
-  let looks = 0;
-  const { changes: sent, failure } = await runs(deleteEvent, which, (asked) => {
-    if (asked.path.endsWith("/events/e1")) {
-      looks += 1;
-    }
-    return (looks > 1 ? unsaid(OWN) : there())(asked);
-  });
-  assert.ok(failure instanceof CannotTellVersion, JSON.stringify(failure));
-  assert.deepEqual(sent, []);
-});
 
 test("Google's refusal of another version says that nothing was done, and any other refusal stays", async () => {
   for (const [status, tag] of [
@@ -262,7 +408,7 @@ test("Google's refusal of another version says that nothing was done, and any ot
 });
 
 test("guests a change lost, or whose answer it reset, are named", async () => {
-  const plants = { ...met, public_calendar: false };
+  const plants = { ...met, ...versionOf(MET), public_calendar: false };
   const inviting = { ...plants, add_guests: ["di@example.com"] };
   const di = { email: "di@example.com", responseStatus: "needsAction" };
   const lostBy = async (
@@ -390,6 +536,7 @@ test("the line says that others are called the same, with the id", async () => {
 test("a series with guests moves between calendars of two names, whose ids go where room is short", async () => {
   const input = {
     ...met,
+    ...versionOf(MET),
     ...moved,
     destination_name: "Garden and greenhouse",
     has_label_now: true,
@@ -403,6 +550,7 @@ test("a series with guests moves between calendars of two names, whose ids go wh
   assert.match(
     await lineOf(describeMoveAny, {
       ...met,
+      ...versionOf(MET),
       ...moved,
       destination_name: "Garden",
       guests_now: 0,
@@ -411,7 +559,11 @@ test("a series with guests moves between calendars of two names, whose ids go wh
     /"Team" \(id c_team1\).*"Garden" \(id …_garden1\)/u
   );
   assert.match(
-    await lineOf(describeMoveAny, { ...met, ...moved }),
+    await lineOf(describeMoveAny, {
+      ...met,
+      ...versionOf(MET),
+      ...moved,
+    }),
     /"Team" \(id c_team1\).*"Team" \(id …_garden1\)/u
   );
 });

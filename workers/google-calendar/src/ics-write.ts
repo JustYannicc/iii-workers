@@ -1,8 +1,11 @@
 // Google's events as an .ics file (RFC 5545): each series with its rules at its wall clock, a
 // cancelled occurrence as an EXDATE, a changed one as its own VEVENT with RECURRENCE-ID.
-import type { GoogleEvent } from "./google.ts";
+import type { GoogleEvent as Read } from "./google.ts";
 import { escape } from "./ics.ts";
 import { zoneParts } from "./time-math.ts";
+
+/** An event as a file tells it, which needs no version. */
+type GoogleEvent = Omit<Read, "fingerprint">;
 
 const stamp = (iso: string) =>
   iso.replaceAll(/[-:]/gu, "").replace(/\.\d+/u, "");
