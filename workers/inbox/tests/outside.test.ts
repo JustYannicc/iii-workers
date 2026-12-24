@@ -160,7 +160,7 @@ test("while it runs it takes no answer and is listed as running", async () => {
   assert.ok(!html.includes("Waits until"));
   assert.ok(!html.includes("would still run"));
   assert.ok(!html.includes("<button"));
-  assert.match(await read("/decide"), /Allowed, running now/u);
+  assert.match(await read("/decide"), /Allowed, not finished/u);
 });
 
 test("a question this page does not know can only be denied", async () => {
@@ -175,7 +175,10 @@ test("a link to a call that is gone says what became of it", async () => {
   await open(outsideLink);
   gate.calls = [];
   const cases = [
-    ["done", /and it ran.*can pick up the result.*Nothing tells them/su],
+    [
+      "done",
+      /and it ran.*can pick up what the approval gate kept.*Nothing tells them/su,
+    ],
     ["refused", /It was not allowed.*Nothing ran/su],
     ["expired", /Nobody answered in time.*Nothing ran/su],
     ["withdrawn", /It was taken back.*Nothing ran/su],

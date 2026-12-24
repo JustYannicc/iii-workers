@@ -255,6 +255,8 @@ export const decideWorld = async (
         const now = gate.calls.find(
           (each) =>
             each.function_call_id === decision.function_call_id &&
+            // One from outside that runs takes no second decision.
+            !(isOutside(each) && each.approved === true) &&
             // Only an allow is tied to what was shown.
             (decision.decision === "deny" ||
               each.pending_at === decision.expected.pending_at)
