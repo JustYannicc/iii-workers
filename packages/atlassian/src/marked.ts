@@ -164,7 +164,7 @@ export const markedFunctions = <
       };
       const contract: Contract =
         mark.mark === "nobody_else"
-          ? defineFunction(refusing)
+          ? defineFunction({ ...refusing, keeps: mark.keeps })
           : defineFunction({
               ...refusing,
               approvalDescribe: refused.id,
@@ -183,6 +183,7 @@ export const markedFunctions = <
         ...plain,
         description: `${about}${leftOut(mark)}`,
         input: checked,
+        keeps: mark.keeps,
         onBehalf: mark.mark,
       });
       const live = implement(contract, (given) =>
