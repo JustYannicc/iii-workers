@@ -6,9 +6,12 @@ import { Effect, Layer } from "effect";
 import { call, implement, serve } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
+import type { AccountRecord } from "../src/accounts.ts";
 import type { Service } from "../src/contracts.ts";
 import { accountRemovalCostsLive } from "../src/removal-asked.ts";
 import { fromConnect, removalCosts } from "../src/removal-costs.ts";
+import { sayingOf } from "../src/said.ts";
+import type { Said } from "../src/said.ts";
 import { whyNotWords } from "../src/service-choice.ts";
 import { PinnedOwners } from "../src/service-owners.ts";
 import { connect, makeWorld, open } from "./harness.ts";
@@ -40,7 +43,9 @@ type Counts = Readonly<Record<string, number>>;
 /** What connect answers its page for an account with these services, by what each worker counts. */
 const told = async (
   counts: Readonly<Record<string, Effect.Effect<Counts>>>,
-  on: readonly Service[] = [mail]
+  on: readonly Service[] = [mail],
+  /** The account as it is kept when the person opens Remove. */
+  then: (record: AccountRecord) => AccountRecord = (record) => record
 ) => {
   const asked: { readonly by: string; readonly id: string }[] = [];
   const workers = serve(
@@ -53,13 +58,15 @@ const told = async (
       )
     )
   );
-  const { close, run } = open(makeWorld());
+  const w = makeWorld();
+  const { close, run } = open(w);
   onTestFinished(close);
   const exit = await run(
     Effect.gen(function* asking() {
       for (const service of on) {
         yield* connect(provider, "work", service);
       }
+      w.changeAccount("office", "work", then);
       return yield* accountRemovalCostsLive.handler({
         account: "work",
         service: mail.id,
@@ -69,6 +76,7 @@ const told = async (
       Effect.provideService(PinnedOwners, {
         [files.id]: "files",
         [mail.id]: "mail",
+        [`${mail.id}-twin`]: "mail",
       })
     )
   );
@@ -104,7 +112,11 @@ test("a worker that fails, takes too long or leaves a kind out makes the answer 
   );
   assert.deepEqual(
     results.map(({ said }) => said),
-    answers.map(() => ({ complete: false, says: [] }))
+    [
+      { complete: false, says: [] },
+      { complete: false, says: [] },
+      { complete: false, says: ["This also cancels 1 planned mail."] },
+    ]
   );
 });
 
@@ -120,12 +132,53 @@ test("one worker of two not answering leaves what the other said", async () => {
   });
 });
 
-test("a service the account does not have on, or with nothing to count, is not asked", async () => {
+test("a service switched off for the account is asked all the same", async () => {
+  const { asked, said } = await told(
+    { mail: Effect.succeed({ mails: 3, notes: 0 }) },
+    [mail],
+    (record) => ({ ...record, on: {} })
+  );
+  assert.equal(asked.length, 1);
+  assert.deepEqual(said, {
+    complete: true,
+    says: ["This also cancels 3 planned mails."],
+  });
+});
+
+test("a service with nothing to count is not asked", async () => {
   const { removal_costs: _, ...quiet } = mail;
   const { asked, said } = await told({ mail: Effect.never }, [quiet]);
   assert.deepEqual(asked, []);
   assert.deepEqual(said, { complete: true, says: [] });
 });
+
+test("a service that is on and no longer described leaves the answer incomplete", async () => {
+  const { said } = await told(
+    { mail: Effect.succeed({ mails: 0, notes: 0 }) },
+    [mail],
+    (record) => ({
+      ...record,
+      on: { ...record.on, gone: provider.service.api.base_url },
+    })
+  );
+  assert.deepEqual(said, { complete: false, says: [] });
+});
+
+test("a worker with two services is asked once, and a kind both name is said once", async () => {
+  const twin: Service = { ...mail, id: `${mail.id}-twin`, name: "Twin" };
+  const { asked, said } = await told(
+    { mail: Effect.succeed({ mails: 2, notes: 0 }) },
+    [mail, twin]
+  );
+  assert.equal(asked.length, 1);
+  assert.deepEqual(said, {
+    complete: true,
+    says: ["This also cancels 2 planned mails."],
+  });
+});
+
+const idOf = (said: Said | undefined) =>
+  said === undefined ? undefined : sayingOf(said).id;
 
 test("the words are held to what a description may say, with a place for the number", () => {
   const having = (several: string) =>
@@ -139,8 +192,17 @@ test("the words are held to what a description may say, with a place for the num
     "{count} mails, see mail.example.com.",
     "{count} of {count} mails.",
   ]) {
-    assert.notEqual(having(bad), undefined, bad);
+    assert.equal(idOf(having(bad)), "services.removal-costs", bad);
   }
+  const twice = whyNotWords({
+    ...mail,
+    removal_costs: [
+      { ...words("mail"), id: "mails" },
+      { ...words("letter"), id: "mails" },
+    ],
+  });
+  assert.equal(idOf(twice), "services.removal-costs");
+  assert.match(twice?.text ?? "", /removal_costs.*\{count\}/u);
 });
 
 test("a worker's own answer is for connect alone", async () => {
@@ -158,4 +220,5 @@ test("a worker's own answer is for connect alone", async () => {
   );
   assert.ok(refused._tag === "Success" && refused.value._tag === "Failure");
   assert.equal(refused.value.failure._tag, "NotConnect");
+  assert.match(refused.value.failure.message, /^only connect may ask this/u);
 });

@@ -130,12 +130,12 @@ export class StepUnavailable extends Schema.TaggedError<StepUnavailable>()(
   { reason: Text(MOST_WHY, "Why, in plain words.") }
 ) {}
 
-/** A step function was called by someone other than connect. */
+/** A function a worker serves for connect alone was called by someone else. */
 export class NotConnect extends Schema.TaggedError<NotConnect>()("NotConnect", {
   caller: Schema.String,
 }) {
   override get message() {
-    return `only connect calls a sign-in's steps, and this call came from ${this.caller}`;
+    return `only connect may ask this, and the call came from ${this.caller}`;
   }
 }
 

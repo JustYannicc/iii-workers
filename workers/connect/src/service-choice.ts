@@ -189,25 +189,36 @@ export const sendsTo = (
 /** Plain words on one line: no dot inside a word, so no address, with a scheme or without. */
 const WORDS = /^[A-Za-z0-9][A-Za-z0-9 .,&'()/-]{0,119}$/u;
 
+const isPlain = (words: string): boolean =>
+  WORDS.test(words) && !/\S\.\S/u.test(words);
+
+/** What a removal ends: each kind once, in words as plain as the rest with the number in its place. */
+const areCostsPlain = (kinds: NonNullable<Service["removal_costs"]>) =>
+  new Set(kinds.map(({ id }) => id)).size === kinds.length &&
+  kinds.every(
+    ({ one, several }) =>
+      isPlain(one) &&
+      several.includes("{count}") &&
+      // As the person reads it; a second place for the number leaves its braces, which fail.
+      isPlain(several.replace("{count}", "2"))
+  );
+
 /** Why the words a service is described with cannot be taken, if they cannot. */
-export const whyNotWords = (service: Service): Said | undefined =>
-  [
+export const whyNotWords = (service: Service): Said | undefined => {
+  const words = [
     service.about,
     service.limited_to,
     service.known_limit,
     service.lasts?.instead,
     service.unticked_because,
-    // As the person reads them, with a number where it goes; without its place, the braces fail.
-    ...(service.removal_costs ?? []).flatMap(({ one, several }) => [
-      one,
-      several.includes("{count}") ? several.replace("{count}", "2") : "{count}",
-    ]),
-  ].every(
-    (words) =>
-      words === undefined || (WORDS.test(words) && !/\S\.\S/u.test(words))
-  )
+  ];
+  if (!words.every((each) => each === undefined || isPlain(each))) {
+    return say("services.words");
+  }
+  return areCostsPlain(service.removal_costs ?? [])
     ? undefined
-    : say("services.words");
+    : say("services.removal-costs");
+};
 
 type Words = Pick<
   Service,

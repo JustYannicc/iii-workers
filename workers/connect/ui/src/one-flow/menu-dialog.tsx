@@ -179,7 +179,13 @@ const Ask = ({
       title={title}
     >
       <p className="text-pretty">{children}</p>
-      <div aria-live="polite" className="contents">
+      {/* Always there and a box of its own, so what comes into it is announced. While it waits only
+          a screen reader is told so; the button just rests. */}
+      <div
+        className={says === undefined ? "sr-only" : undefined}
+        aria-live="polite"
+      >
+        {asking && "Checking what else goes with it."}
         {says !== undefined && <p className="text-pretty">{says}</p>}
       </div>
       {instead !== undefined && (
