@@ -94,16 +94,24 @@ export const SendFailure = Schema.Union([
   NotWhatWasApproved,
 ]);
 
-/** The words an update replaced; `fields` are those it may. */
+/** What an update replaced; `fields` are those it may. */
 export const replaced = <F extends Schema.Struct.Fields>(fields: F) =>
   optional(
     Schema.Struct(fields),
-    "The words this call replaced, as they were just before, empty where there were none: give them back to undo it."
+    "What this call replaced of the fields named here, as it was just before; a text is empty where there was none. Give it back to undo the change."
   );
 
-/** What an update that replaces a text says of it. */
+/** What an update says of what it replaces. */
 export const HANDS_BACK =
-  "What it replaces comes back as before; read it first when the old words matter, since an answer that is lost loses them too.";
+  "What it replaces comes back as before, for the fields that has; read it first when that matters, since an answer that is lost loses it too.";
+
+/**
+ * How an old date is given back. "tomorrow" means another day by then, so one that does not repeat
+ * goes back as its day. A day alone would end the repeating, and the words alone start it anew.
+ * https://developer.todoist.com/api/v1/#tag/Due-dates
+ */
+export const DUE_BACK =
+  "Give the date of one that does not repeat back as due_date. For one that repeats, give its string back as due_string with the day it was due, such as every friday starting 25 Dec 2026. Look at the due in that answer: words in another language than English, or a day that has passed, can come out otherwise.";
 
 /** What Todoist leaves open of notes: its reference takes an empty text and does not say what it does. */
 export const EMPTY_UNSAID =

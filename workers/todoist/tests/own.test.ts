@@ -195,7 +195,10 @@ test("changing the person's reminder first reads whom it reminds", async () => {
     },
   ]);
   assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, REMINDER_KEPT);
+  assert.deepEqual(result.success, {
+    ...REMINDER_KEPT,
+    before: { minute_offset: 30 },
+  });
 });
 
 const TASK = { content: "Water the plants", id: REMINDER.item_id };
@@ -328,6 +331,13 @@ test("a reminder keeps its kind: minutes only before a task, a time only at a se
     moved.success.when,
     '5 August 2016, 07:00 UTC, written as "tomorrow at 10:00"'
   );
+  const { lang: _lang, ...due } = ABSOLUTE.due;
+  assert.deepEqual(moved.success.before, { due });
+  const alarm = await fixed.run(
+    call(updateReminder, { id: REMINDER.id, is_urgent: true })
+  );
+  assert.ok(alarm._tag === "Success");
+  assert.deepEqual(alarm.success.before, { is_urgent: false });
 });
 
 for (const [name, due, when] of [
@@ -460,14 +470,29 @@ test("changing a filter sends one command with the fields given", async () => {
   });
 });
 
-test("a filter's color is changed without reading it first", async () => {
-  const { run, sent } = standIn((asked) =>
-    ok({ sync_status: { [commandIn(asked).uuid]: "ok" } })
+test("a filter's color and favorite come back too, and notes it never had as empty", async () => {
+  const { description: _none, ...bare } = FILTER;
+  const { run } = standIn((asked) =>
+    ok(
+      isRead(asked)
+        ? { filters: [bare] }
+        : { sync_status: { [commandIn(asked).uuid]: "ok" } }
+    )
   );
-  const result = await run(call(updateFilter, { color: "red", id: "4638878" }));
-  assert.equal(sent.length, 1);
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, { id: "4638878" });
+  const result = await run(
+    call(updateFilter, {
+      color: "red",
+      description: "New",
+      id: "4638878",
+      is_favorite: true,
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.before, {
+    color: "lime_green",
+    description: "",
+    is_favorite: false,
+  });
 });
 
 test("a filter the account does not have is not changed", async () => {

@@ -13,7 +13,7 @@ const WHY = {
   projects_below:
     "has projects below it, and what is archived with it cannot be brought back whole",
   tasks_open:
-    "has open tasks and others may see it: archiving completes them, and they stay completed when it comes back",
+    "has open tasks: archiving completes them, and they stay completed when it comes back",
 } as const;
 
 /** What the call would do reaches others, or cannot be taken back whole. */
@@ -31,7 +31,7 @@ export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
     "tasks_open",
   ]).annotate({
     description:
-      "below_another: the project to archive is a sub-project. projects_below: other projects are below the one to archive. tasks_open: the section to archive has open tasks, in a project others may see. others_lose_it: the project to archive is a workspace's, or may be. others_see_it: the project to unarchive is a workspace's, or may be.",
+      "below_another: the project to archive is a sub-project. projects_below: other projects are below the one to archive. tasks_open: the section to archive has open tasks. others_lose_it: the project to archive is a workspace's, or may be. others_see_it: the project to unarchive is a workspace's, or may be.",
   }),
 }) {
   override get message() {

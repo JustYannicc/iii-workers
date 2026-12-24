@@ -23,8 +23,9 @@ export const closeSharedTaskLive = implement(
   ({ project_name, title, ...input }) =>
     Effect.gen(function* closeShared() {
       yield* requirePersonApproval(closeSharedTask);
-      yield* sameTask(input.account, input.id, { project_name, title });
-      return yield* close(input);
+      const approved = { project_name, title };
+      const { due } = yield* sameTask(input.account, input.id, approved);
+      return yield* close(input, due);
     })
 );
 

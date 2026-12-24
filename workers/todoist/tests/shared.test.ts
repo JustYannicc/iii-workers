@@ -26,6 +26,7 @@ import {
 } from "../src/contracts.ts";
 import { createCommentLive } from "../src/projects.ts";
 import { todoist } from "../src/service.ts";
+import type { Task } from "../src/shapes.ts";
 import { sharedHandlers } from "../src/shared.ts";
 import {
   closeTaskLive,
@@ -98,6 +99,8 @@ const task = (project_id: string, whose: Whose = MINE) => ({
 });
 /** What a test's Todoist says beside its projects. */
 interface Said {
+  /** When the tasks are due; not at all unless said. */
+  readonly due?: (typeof Task.Type)["due"];
   /** The status `/api/v1/user` answers with. */
   readonly me?: number;
   /** Where a list of sub-tasks goes on; null at its end. */
@@ -108,7 +111,7 @@ interface Said {
 
 /** Todoist with those projects and a task `in-<project>` in each. */
 const todoistWith =
-  ({ me = 200, more = null, subtasks = [], whose }: Said) =>
+  ({ due, me = 200, more = null, subtasks = [], whose }: Said) =>
   ({ method, path }: Sent): Answer => {
     const [kind, id = ""] = path.split("/").slice(3);
     if (kind === "user") {
@@ -125,7 +128,10 @@ const todoistWith =
         body:
           id === ""
             ? { next_cursor: more, results: subtasks }
-            : task(id.slice(id.indexOf("-") + 1), whose),
+            : {
+                ...task(id.slice(id.indexOf("-") + 1), whose),
+                due: due ?? null,
+              },
         status: 200,
       };
     }
@@ -374,6 +380,35 @@ test("approved, each is done in the shared project, without what only the person
       ["/api/v1/comments", { content: "Done", project_id: "shared" }],
     ]
   );
+});
+
+const FRIDAYS = {
+  date: "2026-12-25",
+  is_recurring: true,
+  string: "every friday",
+  timezone: null,
+};
+
+test.each([
+  ["repeats moves on, and its old date comes back", FRIDAYS, { due: FRIDAYS }],
+  [
+    "does not repeat is reopened to undo it, so nothing comes back",
+    { ...FRIDAYS, is_recurring: false },
+    undefined,
+  ],
+  ["is not due has none to give back", undefined, undefined],
+])("a completed task that %s", async (_which, due, before) => {
+  gate.clear();
+  gate.allow(closeSharedTask, ONE, "s_1");
+  const { run } = worker("harness", due === undefined ? {} : { due });
+  for (const result of [
+    await run(call(closeTask, { id: "in-mine" })),
+    await run(call(closeTask, { id })),
+    await run(call(closeSharedTask, ONE, fromSession)),
+  ]) {
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.deepEqual(result.success.before, before);
+  }
 });
 
 /** Each function that asks, called with a title or a name that is not Todoist's, all approved. */
