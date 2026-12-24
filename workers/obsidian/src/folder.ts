@@ -8,19 +8,26 @@
 //   leaves files nobody changed alone and refuses to overwrite one edited by hand meanwhile, then
 //   the ref moves. A crash between moving main and following leaves the ref behind, and the next
 //   call finishes the follow; nothing in the folder is ever reset.
+//
+// Every file is tracked, whatever an ignore rule says: Git overwrites an ignored file without a
+// word, and its text would be in no history. What the vault cannot track (a symlink, another
+// repository inside the folder) is never written to: `land` refuses such a path before main moves.
 import { existsSync } from "node:fs";
-import { rm, writeFile } from "node:fs/promises";
+import { lstat, rm, writeFile } from "node:fs/promises";
 import nodePath from "node:path";
 
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 
-import { FolderUnavailable } from "./contract/failures.ts";
+import { BadPath, FolderUnavailable } from "./contract/failures.ts";
 import { git, gitFields, gitText } from "./git.ts";
+import { same } from "./links.ts";
 import {
   commitTree,
   exclusively,
   headOf,
+  isAncestor,
   landCommit,
+  mergeOf,
   moveMain,
   refOf,
   treeOf,
@@ -38,7 +45,22 @@ const SERVER: Author = {
 /** The folder's tree as it is now: every regular file, hidden ones excluded, no symlinks. */
 const folderTree = (dir: string) =>
   Effect.gen(function* folderTreeEffect() {
-    yield* git(dir, ["add", "-A"]);
+    yield* git(dir, ["add", "-u"]);
+    // Listed without any ignore rule (.gitignore in any folder, .git/info/exclude, the machine's
+    // own excludes file): a file one names is a note like any other. Another repository inside
+    // the folder is listed as `Name/`, not its files, and is left alone.
+    const untracked = yield* gitFields(dir, [
+      "ls-files",
+      "-z",
+      "--others",
+      "--exclude=.*",
+    ]);
+    const files = untracked.filter((path) => !path.endsWith("/"));
+    if (files.length > 0) {
+      yield* git(dir, ["update-index", "--add", "--remove", "-z", "--stdin"], {
+        input: files.map((path) => `${path}\0`).join(""),
+      });
+    }
     // Symlinks (120000) and nested repositories (160000) are not notes, and a device could not
     // hold them; they stay in the folder and out of the vault.
     const staged = yield* gitFields(dir, ["ls-files", "-s", "-z"]);
@@ -51,6 +73,7 @@ const folderTree = (dir: string) =>
         [
           "rm",
           "-q",
+          "-f",
           "--cached",
           "--pathspec-from-file=-",
           "--pathspec-file-nul",
@@ -63,10 +86,84 @@ const folderTree = (dir: string) =>
     return yield* gitText(dir, ["write-tree"]);
   });
 
+/** What is at a path of the folder, itself and not what it links to; undefined for nothing. */
+const at = (dir: string, path: string) =>
+  Effect.option(
+    Effect.tryPromise(async () => await lstat(nodePath.join(dir, path)))
+  ).pipe(Effect.map(Option.getOrUndefined));
+
+/** Why a file the vault does not have cannot be written at `path`; undefined when it can. */
+const obstacle = (dir: string, path: string) =>
+  Effect.gen(function* obstacleEffect() {
+    const parts = path.split("/");
+    for (let depth = 1; depth < parts.length; depth += 1) {
+      const parent = parts.slice(0, depth).join("/");
+      const found = yield* at(dir, parent);
+      if (found === undefined) {
+        return;
+      }
+      if (found.isSymbolicLink()) {
+        return "inside a symlinked folder";
+      }
+      if ((yield* at(dir, `${parent}/.git`)) !== undefined) {
+        return "inside another Git repository";
+      }
+    }
+    return (yield* at(dir, path)) === undefined
+      ? undefined
+      : "something the vault does not track is there";
+  });
+
+/**
+ * The first path `to` (a commit or a tree) adds to `from` that cannot be written, while the folder
+ * holds `from`: Git would overwrite what is there, or stop halfway.
+ */
+const blocked = (dir: string, from: string, to: string) =>
+  Effect.gen(function* blockedEffect() {
+    const changed = yield* gitFields(dir, [
+      "diff-tree",
+      "-r",
+      "-z",
+      "--no-renames",
+      "--name-status",
+      "--diff-filter=AD",
+      from,
+      to,
+    ]);
+    const added: string[] = [];
+    const leaving: string[] = [];
+    for (let index = 0; index + 1 < changed.length; index += 2) {
+      const path = changed[index + 1] ?? "";
+      if (changed[index] === "A") {
+        added.push(path);
+      } else {
+        leaving.push(same(path));
+      }
+    }
+    let wrong: BadPath | undefined;
+    for (const path of added) {
+      // The file under another spelling, or the notes of a folder it replaces: Git's to move.
+      const key = same(path);
+      if (leaving.some((old) => old === key || old.startsWith(`${key}/`))) {
+        continue;
+      }
+      const reason = yield* obstacle(dir, path);
+      if (reason !== undefined) {
+        wrong = new BadPath({ path, reason });
+        break;
+      }
+    }
+    return wrong;
+  });
+
 /** Moves the folder from `from` to main, uninterrupted with the ref; false when a hand edit blocks it. */
 const follow = (dir: string, from: string, to: string) =>
   Effect.uninterruptible(
     Effect.gen(function* followEffect() {
+      // Git itself refuses to overwrite an untracked file, but not one an ignore rule names.
+      if ((yield* blocked(dir, from, to)) !== undefined) {
+        return false;
+      }
       const moved = yield* git(dir, ["read-tree", "-m", "-u", from, to], {
         accept: [128],
       });
@@ -124,10 +221,23 @@ export const absorbFolder = (dir: string) =>
     return yield* new FolderUnavailable({ code: "folder-busy" });
   });
 
-/** Lands `commit` (absorbing hand changes first) and brings the folder to main. */
+/**
+ * Lands `commit` (absorbing hand changes first) and brings the folder to main. Fails with BadPath,
+ * landing nothing, when it adds a file where the folder holds what the vault does not track.
+ */
 export const land = (dir: string, commit: string, author: Author) =>
   Effect.gen(function* landEffect() {
-    yield* absorbFolder(dir);
+    const head = yield* absorbFolder(dir);
+    // What would land: the commit itself, or its merge with what changed since; a conflict lands
+    // nothing.
+    const next = (yield* isAncestor(dir, head, commit))
+      ? { paths: [], tree: commit }
+      : yield* mergeOf(dir, head, commit);
+    const wrong =
+      next.paths.length > 0 ? undefined : yield* blocked(dir, head, next.tree);
+    if (wrong !== undefined) {
+      return yield* wrong;
+    }
     const landing: Landing = yield* landCommit(dir, commit, author);
     yield* absorbFolder(dir);
     return landing;
@@ -136,6 +246,9 @@ export const land = (dir: string, commit: string, author: Author) =>
 /** Moves main from `from` to `to` (a resolution) and brings the folder along. */
 export const landTo = (dir: string, to: string, from: string) =>
   Effect.gen(function* landToEffect() {
+    if ((yield* blocked(dir, from, to)) !== undefined) {
+      return yield* new FolderUnavailable({ code: "path-taken" });
+    }
     yield* moveMain(dir, to, from);
     yield* absorbFolder(dir);
   });

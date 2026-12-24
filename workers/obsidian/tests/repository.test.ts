@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
@@ -9,11 +16,12 @@ import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import {
   append,
+  appendDaily,
   changes,
   conflicts,
   Conflicted,
@@ -22,8 +30,12 @@ import {
   edit,
   fetch,
   FileTooLarge,
+  FolderUnavailable,
   hello,
   history,
+  move,
+  NoteExists,
+  NoteNotFound,
   onHead,
   OperationReused,
   pull,
@@ -542,9 +554,201 @@ test("a folder that already holds another Git repository is refused, never taken
   assert.equal(gitIn(root, "branch", "--show-current"), "master");
 });
 
+/** The failures of calls that must all fail, in one run. */
+const refusals = async (
+  root: string,
+  effects: readonly Effect.Effect<unknown, unknown, IIIWorker>[]
+) => await ok(root, Effect.all(effects.map((effect) => Effect.flip(effect))));
+
+/** Another repository in the folder, as `git init` leaves it. */
+const repositoryAt = async (dir: string) => {
+  await mkdir(nodePath.join(dir, ".git/objects"), { recursive: true });
+  await mkdir(nodePath.join(dir, ".git/refs"), { recursive: true });
+  await writeFile(nodePath.join(dir, ".git/HEAD"), "ref: refs/heads/main\n");
+};
+
+/** Where an ignore rule can come from, each naming a folder and a daily note. */
+const RULE = "Private/\n2026-12-24.md\n";
+const IGNORED_BY = [
+  { file: ".gitignore", rule: RULE },
+  { file: "Private/.gitignore", rule: "*\n" },
+  { file: ".git/info/exclude", rule: RULE },
+  { file: ".git/config", rule: "[core]\n\texcludesFile = " },
+] as const;
+
+for (const { file, rule } of IGNORED_BY) {
+  test(`a note ignored through ${file} is never overwritten, and every version stays in history`, async () => {
+    const root = await vault({
+      ".rules": RULE,
+      "2026-12-24.md": "day\n",
+      "Home.md": "home\n",
+    });
+    // The worker makes its repository first; then the rule and the note come, by hand.
+    await ok(root, call(read, { path: "Home" }));
+    await mkdir(nodePath.join(root, "Private"));
+    const note = nodePath.join(root, "Private/a.md");
+    await writeFile(note, "first\n");
+    await appendFile(
+      nodePath.join(root, file),
+      file === ".git/config"
+        ? `${rule}${nodePath.join(root, ".rules")}\n`
+        : rule
+    );
+
+    const [taken, moved] = await refusals(root, [
+      call(create, { content: "new\n", path: "Private/a" }),
+      call(move, { path: "Home", to: "Private/a" }),
+    ]);
+    assert.ok(taken instanceof NoteExists);
+    assert.ok(moved instanceof NoteExists);
+    assert.equal(await readFile(note, "utf-8"), "first\n");
+
+    const { revision } = await ok(
+      root,
+      Effect.gen(function* writing() {
+        yield* call(appendDaily, { date: "2026-12-24", text: "more" });
+        const first = yield* call(append, { path: "Private/a", text: "more" });
+        yield* call(edit, {
+          content: "third\n",
+          path: "Private/a",
+          revision: first.commit,
+        });
+        yield* call(remove, { path: "Private/a" });
+        return { revision: first.commit };
+      })
+    );
+    assert.equal(
+      await readFile(nodePath.join(root, "2026-12-24.md"), "utf-8"),
+      "day\nmore\n"
+    );
+    // Made again by hand: restoring over it keeps that text too.
+    await mkdir(nodePath.dirname(note), { recursive: true });
+    await writeFile(note, "by hand\n");
+    await ok(root, call(restore, { path: "Private/a", revision }));
+    assert.equal(await readFile(note, "utf-8"), "first\nmore\n");
+
+    const versions = await ok(
+      root,
+      Effect.gen(function* everyVersion() {
+        const { entries } = yield* call(history, { path: "Private/a" });
+        return yield* Effect.all(
+          entries.map(({ commit }) =>
+            call(fetch, { path: "Private/a.md", revision: commit }).pipe(
+              Effect.map(({ data }) => data),
+              Effect.orElseSucceed(() => "(deleted)")
+            )
+          )
+        );
+      })
+    );
+    assert.deepEqual(versions, [
+      "first\nmore\n",
+      "by hand\n",
+      "(deleted)",
+      "third\n",
+      "first\nmore\n",
+      "first\n",
+    ]);
+  });
+}
+
+test("the machine's own ignore file hides no note", async ({
+  onTestFinished,
+}) => {
+  const root = await vault({ "Private/a.md": "first\n" });
+  vi.stubEnv("XDG_CONFIG_HOME", await vault({ "git/ignore": RULE }));
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const taken = await no(
+    root,
+    call(create, { content: "new\n", path: "Private/a" })
+  );
+  assert.ok(taken instanceof NoteExists);
+});
+
+test("no write reaches another repository in the folder, and the vault goes on", async () => {
+  const root = await vault({
+    ".gitignore": "Other/\n",
+    "Home.md": "home\n",
+    "Other/a.md": "ours\n",
+  });
+  const { commit: revision } = await ok(
+    root,
+    call(append, { path: "Other/a", text: "more" })
+  );
+  const { commit: head } = await ok(root, call(remove, { path: "Other/a" }));
+  const theirs = nodePath.join(root, "Other/a.md");
+  await repositoryAt(nodePath.dirname(theirs));
+  await writeFile(theirs, "theirs\n");
+
+  const refused = await refusals(root, [
+    call(create, { content: "new\n", path: "Other/a" }),
+    call(create, { content: "new\n", path: "Other/new" }),
+    call(move, { path: "Home", to: "Other/a" }),
+    call(restore, { path: "Other/a", revision }),
+    call(push, {
+      base: head,
+      device: "phone",
+      edits: [{ content: "new\n", path: "Other/a.md" }],
+      operation: "op-60000001",
+    }),
+  ]);
+  assert.deepEqual(
+    refused.map((failure) => failure instanceof BadPath),
+    [true, true, true, true, true]
+  );
+  const unknown = await refusals(root, [
+    call(append, { path: "Other/a", text: "x" }),
+    call(remove, { path: "Other/a" }),
+  ]);
+  assert.deepEqual(
+    unknown.map((failure) => failure instanceof NoteNotFound),
+    [true, true]
+  );
+  // An edit of the text the vault once had waits as a conflict; nothing lands.
+  const edited = await no(
+    root,
+    call(edit, { content: "x\n", path: "Other/a", revision })
+  );
+  assert.ok(edited instanceof Conflicted);
+  const settled = await no(
+    root,
+    call(resolve, {
+      choices: [{ keep: "write", path: "Other/a.md" }],
+      conflict: edited.conflict,
+    })
+  );
+  assert.ok(settled instanceof FolderUnavailable);
+  assert.equal(settled.code, "path-taken");
+  assert.equal(await readFile(theirs, "utf-8"), "theirs\n");
+  const { revision: now } = await ok(root, call(read, { path: "Home" }));
+  assert.equal(now, head);
+  await ok(root, call(append, { path: "Home", text: "more" }));
+  assert.equal(await readFile(theirs, "utf-8"), "theirs\n");
+});
+
+test("a write onto a symlink inside the vault is refused, and the vault goes on", async () => {
+  const root = await vault({ "Home.md": "home\n", "Real/a.md": "real\n" });
+  await symlink("Home.md", nodePath.join(root, "Linked.md"));
+  await symlink("Real", nodePath.join(root, "Folder"));
+  const refused = await refusals(root, [
+    call(create, { content: "new\n", path: "Linked" }),
+    call(create, { content: "new\n", path: "Folder/new" }),
+  ]);
+  assert.deepEqual(
+    refused.map((failure) => failure instanceof BadPath),
+    [true, true]
+  );
+  await ok(root, call(append, { path: "Home", text: "more" }));
+  assert.equal(
+    await readFile(nodePath.join(root, "Home.md"), "utf-8"),
+    "home\nmore\n"
+  );
+});
+
 test("symlinks in the folder stay out of the vault", async () => {
   const root = await vault({ "Home.md": "home\n" });
-  const { symlink } = await import("node:fs/promises");
   await symlink("/etc/hosts", nodePath.join(root, "Linked.md"));
   await ok(root, call(read, { path: "Home" }));
   assert.equal(gitIn(root, "ls-files"), "Home.md");
