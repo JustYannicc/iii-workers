@@ -180,20 +180,21 @@ export const tellsNobody = (
     return task;
   });
 
-/** Fails unless all of those places are in one project, with the name the person approved. */
+/** The project all of those places are in, when it has the name the person approved. */
 export const inProject = (account: Account, where: Where, name: string) =>
   Effect.gen(function* sameProject() {
     const [id, ...others] = yield* projectsOf(account, where);
-    if (
-      id === undefined ||
-      others.length > 0 ||
-      (yield* placeAt(account, id)).name !== name
-    ) {
+    if (id === undefined || others.length > 0) {
       return yield* another;
     }
+    const place = yield* placeAt(account, id);
+    if (place.name !== name) {
+      return yield* another;
+    }
+    return place;
   });
 
-/** The task, when it has the title, and its project the name, that the person approved. */
+/** The task and its project, when they have the title and the name the person approved. */
 export const sameTask = (
   account: Account,
   id: string,
@@ -205,6 +206,10 @@ export const sameTask = (
       return yield* another;
     }
     const { project_id } = task;
-    yield* inProject(account, { project_id }, approved.project_name);
-    return task;
+    const place = yield* inProject(
+      account,
+      { project_id },
+      approved.project_name
+    );
+    return { place, task };
   });

@@ -71,7 +71,8 @@ const SHOWN = 256;
 /** How long each text of a line may be, the longest that fits first. */
 const LENGTHS = [60, 45, 36, 30, 24, 20, 16, 12, 10] as const;
 
-const firstShown = (lines: readonly string[]) =>
+/** The first of the lines the gate shows all of; the last when it shows none. */
+export const firstShown = (lines: readonly string[]) =>
   lines.find((line) => line.length <= SHOWN) ?? lines.at(-1) ?? "";
 
 /** The line, its texts shortened alike until all of it is shown. */
