@@ -24,7 +24,7 @@ import { networkOf } from "./networks/index.ts";
 import type { Network } from "./networks/network.ts";
 import { note } from "./shared.ts";
 import { forgetHandOver, keepHandOver } from "./sign-in-hand-overs.ts";
-import { sessionReached } from "./sign-in-left.ts";
+import { sessionReached, sessionSettled } from "./sign-in-left.ts";
 import type { SignIn } from "./sign-in-show.ts";
 import { ENDS, refusedWith } from "./sign-in-words.ts";
 
@@ -228,25 +228,42 @@ const TAB_LEFT =
 /** What it says when the bridge did not answer the cookies. */
 const UNREACHED = "the bridge could not be reached";
 
-/** Whether the tab's cookies were read, so that the network has a session for this sign-in. */
-const wasRead = ({ reason, state, status }: Status) =>
-  state === "submitted" || status !== undefined || reason === UNREACHED;
+/**
+ * Whether the network had signed the tab in, so that it has a session for it: the cookies went to
+ * the bridge, whatever came of that, or the tab had reached the network's own page after a sign-in.
+ */
+export const hadSession = ({ reason, state, status }: Status) =>
+  state === "submitted" ||
+  status !== undefined ||
+  reason === UNREACHED ||
+  (reason !== undefined && TAB_LEFT.test(reason));
 
-/** Notes the session a hand-over reached, once, for a network that says where to end one. */
-export const notingReached = (sign: SignIn, signIn: string, status: Status) =>
-  Effect.suspend(() => {
-    const { bridge } = sign;
+/** Notes the session a hand-over's tab had, for a network that says where to end one. */
+export const notingReached = (
+  sign: SignIn,
+  { id, signIn }: NonNullable<SignIn["handOver"]>,
+  status: Status
+) =>
+  Effect.gen(function* noting() {
+    const { bridge, reached = [] } = sign;
     if (
       bridge === undefined ||
-      sign.reached !== undefined ||
+      reached.includes(id) ||
       networkOf(bridge.network).sessionLeft === undefined ||
-      !wasRead(status)
+      !hadSession(status)
     ) {
-      return Effect.void;
+      return;
     }
-    sign.reached = signIn;
-    return sessionReached(signIn, bridge.network);
+    if (yield* sessionReached(id, signIn, bridge.network)) {
+      sign.reached = [...reached, id];
+    }
   });
+
+/** The login the sign-in's last tab became is kept, or in use under another name. */
+export const inUse = ({ reached = [] }: SignIn) => {
+  const last = reached.at(-1);
+  return last === undefined ? Effect.void : sessionSettled(last);
+};
 
 /**
  * Why a hand-over that did not go on ended the sign-in, in the network's name: ran out of time,
@@ -325,7 +342,7 @@ export const letGoOfHandOver = (sign: SignIn) =>
     if ("gone" in settled.value || bridge === undefined || step === undefined) {
       return;
     }
-    yield* notingReached(sign, handOver.signIn, settled.value.status);
+    yield* notingReached(sign, handOver, settled.value.status);
     const { state, next } = settled.value.status;
     if (
       state === "submitted" &&

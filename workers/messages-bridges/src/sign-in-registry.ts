@@ -17,19 +17,26 @@ import {
   Schedule,
   Semaphore,
 } from "effect";
+import { saidOnce } from "iii-effect";
 
 import type { Bridge } from "./environment.ts";
 import { Machine } from "./machine.ts";
 import { networkOf, serviceIdOf } from "./networks/index.ts";
 import { MOST_SWEEP_MINUTES, settings } from "./settings.ts";
-import { LET_GO_SECONDS, letGoOfHandOver } from "./sign-in-browser.ts";
+import {
+  hadSession,
+  handOverNow,
+  LET_GO_SECONDS,
+  letGoOfHandOver,
+  notingReached,
+} from "./sign-in-browser.ts";
 import {
   forgetHandOver,
   keepHandOver,
   keptHandOvers,
   stepOf,
 } from "./sign-in-hand-overs.ts";
-import { forgetOldLeft } from "./sign-in-left.ts";
+import { forgetOldLeft, sessionReached } from "./sign-in-left.ts";
 import type { SignIn } from "./sign-in-show.ts";
 import { keepAccount, logOutUnkept, stopProcess } from "./sign-in-state.ts";
 import { dropStale } from "./sign-in-waiting.ts";
@@ -99,8 +106,51 @@ export const remember = (id: string, sign: SignIn, bridge: Bridge) =>
     })
   );
 
-/** Whether a sign-in still goes on here, or is just ending. */
-export const goesOn = (id: string) => signIns.has(id) || ending.has(id);
+/** Whether a sign-in is held in memory here, going on or just ending. */
+const isHeld = (id: string) => signIns.has(id) || ending.has(id);
+
+/** Whether a sign-in may still be finished: one held longer than that only waits to be let go of. */
+export const goesOn = (id: string) =>
+  ending.has(id) || Date.now() - (signIns.get(id)?.startedAt ?? 0) <= KEPT_MS;
+
+/** How often the tabs of sign-ins are looked at: web-sessions keeps one's end for 15 minutes. */
+const TAB_LOOK = "5 minutes";
+
+/**
+ * Notes the sessions of tabs nobody asks after any more, such as when connect's page was closed and
+ * the person finished in the tab: by the time the sweep lets go of such a sign-in, web-sessions has
+ * forgotten how its tab ended. A tab still open is left alone.
+ */
+export const lookAtTabs = Effect.gen(function* looking() {
+  for (const {
+    hand_over: id,
+    network,
+    sign_in: signIn,
+  } of yield* keptHandOvers) {
+    const sign = signIns.get(signIn) ?? ending.get(signIn);
+    const now = yield* handOverNow(id);
+    if (!("status" in now)) {
+      continue;
+    }
+    if (sign === undefined) {
+      if (
+        hadSession(now.status) &&
+        networkOf(network).sessionLeft !== undefined
+      ) {
+        yield* sessionReached(id, signIn, network);
+      }
+    } else if (sign.handOver?.id === id) {
+      yield* notingReached(sign, sign.handOver, now.status);
+    }
+  }
+}).pipe(saidOnce("messages-bridges looking at sign-in tabs", { say: "kind" }));
+
+/** Looks at the tabs when the worker starts and then every few minutes. */
+export const watchingTabs = Layer.effectDiscard(
+  Effect.forkScoped(
+    Effect.forever(Effect.andThen(lookAtTabs, Effect.sleep(TAB_LOOK)))
+  )
+);
 
 /** What the sign-ins in memory hold, for what the sweep lists as found. */
 export const heldInMemory: InMemory = {
@@ -220,7 +270,7 @@ export const letGoOfLeft = Effect.gen(function* lettingGoOfLeft() {
   const { handOverHours } = yield* settings.get;
   const { bridges } = yield* Machine;
   for (const held of left) {
-    if (goesOn(held.sign_in)) {
+    if (isHeld(held.sign_in)) {
       continue;
     }
     if (held.kept_at === undefined) {

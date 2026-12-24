@@ -47,10 +47,10 @@ import {
   handOverOver,
   planFor,
   startHandOver,
+  inUse,
   notingReached,
 } from "./sign-in-browser.ts";
 import type { HandOverNext } from "./sign-in-browser.ts";
-import { sessionSettled } from "./sign-in-left.ts";
 import {
   abandoning,
   keepFinished,
@@ -138,6 +138,8 @@ const finished = (id: string, sign: SignIn, bridge: Bridge, login: string) =>
         yield* note({ not_kept: kept.why });
         const network = networkOf(bridge.network);
         if (kept.why === "same_login") {
+          // The other name's login goes on with this very session.
+          yield* inUse(sign);
           return refused(sameLogin(network, kept.holder));
         }
         // A login is finished only where the one kept may be signed in again: another came of it.
@@ -148,9 +150,7 @@ const finished = (id: string, sign: SignIn, bridge: Bridge, login: string) =>
         );
       }
       yield* note({ replaced: kept.replaced });
-      if (sign.reached !== undefined) {
-        yield* sessionSettled(sign.reached);
-      }
+      yield* inUse(sign);
       // Connect shows the account connected once it takes this done: a later death is told at once.
       yield* shownConnected(bridge, sign.service, sign.account);
       sign.made.delete(login);
@@ -566,7 +566,7 @@ const fromBrowser = (id: string, sign: SignIn, bridge: Bridge, current: Step) =>
     if (status.state === "waiting") {
       return sign.shown ?? (yield* end(id, sign, ENDED));
     }
-    yield* notingReached(sign, id, status);
+    yield* notingReached(sign, handOver, status);
     if (status.state !== "submitted") {
       yield* handOverOver(sign);
       return yield* end(id, sign, endedAs(label, status));
