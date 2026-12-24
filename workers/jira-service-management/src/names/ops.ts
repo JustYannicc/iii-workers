@@ -524,7 +524,7 @@ export const maintenanceName: Reads = one({
 /** What a maintenance switches off or on now, each by its state, its kind and its name. */
 export const switchedNow: Reads = several({
   description:
-    "Each integration, sync or policy it switches now: ON or OFF, its kind, its name and the last six characters of its id, or all of a short one, as in: OFF policy Quiet hours (id …1e9b42); one Atlassian does not find any more as in: OFF policy (name unknown) (id …1e9b42) (jira-service-management::ops::get-team-maintenance or ::get-global-maintenance, rules: a state of disabled is OFF).",
+    "Each integration, sync or policy it switches now: ON or OFF, its kind, its name and the last six characters of its id, or all of a short one, as in: OFF policy Quiet hours (id …1e9b42); one Atlassian has no name for as in: OFF policy (name unknown) (id …1e9b42) (jira-service-management::ops::get-team-maintenance or ::get-global-maintenance, rules: a state of disabled is OFF).",
   of: [],
   read: (given, at) =>
     maintenanceAt(at, given).pipe(

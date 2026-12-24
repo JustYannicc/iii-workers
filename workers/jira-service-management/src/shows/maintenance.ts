@@ -5,7 +5,7 @@ import { listAt, shownId, textAt, textsAt, valueAt, whole } from "atlassian";
 import type { Given, LineOf, Show } from "atlassian";
 import type { Schema } from "effect";
 
-import { ROOM } from "./named.ts";
+import { NAMELESS, ROOM } from "./named.ts";
 import { partiesOf, partiesSaid } from "./ops.ts";
 import { after, eachOf, hasOnly, isList, isRecord } from "./parts.ts";
 
@@ -81,13 +81,14 @@ type Call = Pick<LineOf<string>, "given" | "most">;
 
 const plain = ({ isOn, kind, name }: Switch) =>
   `${isOn ? "ON" : "OFF"} ${kind} ${whole(name)}`;
-/** What the maintenance switches now; two that read the same always have their ids. */
+/** What the maintenance switches now; two that read the same, and one without a name, always have their ids. */
 export const switches = ({ given, most }: Call) => {
   const now = nowOf(given);
   return (
     now
       .map((each) =>
         most >= ROOM ||
+        each.name === NAMELESS ||
         now.some((other) => other !== each && plain(other) === plain(each))
           ? `${plain(each)} (id ${each.id})`
           : plain(each)
