@@ -9,10 +9,9 @@
 # one: both are left out, so they need approval, and the deployment puts both in approval-gate's
 # always_ask so no mode or grant lifts that. Their handlers also refuse unless the person approved
 # exactly that call, once (package person-approval). Their describe functions tell the person what
-# the call would do and change nothing. Setting a position, marking finished, rating and Plus
-# titles change the account: they need approval, and are served under the guard, so a call the
-# rules would only hold is refused, never run. Adding to or removing from the wishlist, and
-# creating, adding to or emptying a collection change the person's account: approval too.
+# the call would do and change nothing. Adding to or removing from
+# the wishlist changes only the person's own list, so an agent may. Setting a position, marking
+# finished, rating, Plus titles and collections all refuse today; they are left out until built.
 # audible::on-config-change is the settings reload hook and the events are raised by this worker
 # alone: agents may call none of them. audible::watch, the schedule's function, is not listed, so
 # an agent's call to run a check needs approval; the function itself runs a check only on a tick
@@ -37,10 +36,13 @@ rules:
   - audible::catalog::search
   - audible::book::get
   - audible::wishlist::list
+  - audible::wishlist::add
+  - audible::wishlist::remove
   - audible::account::get
   - audible::credits::get
   - audible::returns::preview
   # audible::book::download is left out on purpose: an agent's copy of a book waits for the
   # person's yes at the gate. Workers (audiobook-feed's sync) call it directly, not through the gate.
   - audible::book::buy::describe
+  - audible::book::rate::describe
   - audible::book::return::describe

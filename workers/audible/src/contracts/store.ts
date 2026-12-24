@@ -3,6 +3,7 @@
 // wishlist, and the account's membership.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
   account,
@@ -111,16 +112,18 @@ export const addToWishlist = defineFunction({
     "Puts a title on the person's Audible wishlist. Adding one already there changes nothing.",
   error: Failure,
   id: "audible::wishlist::add",
-  input: Schema.Struct({ account, asin: Asin, marketplace }),
+  onBehalf: "nobody_else",
+  input: takesOnly(Schema.Struct({ account, asin: Asin, marketplace })),
   output: Schema.Struct({ asin: Asin, wishlisted: Schema.Literal(true) }),
 });
 
 export const removeFromWishlist = defineFunction({
   description:
-    "Takes a title off the person's Audible wishlist. Removing one not there changes nothing.",
+    "Takes a title off the person's Audible wishlist. Removing one not there changes nothing. It can be added again, but comes back as newly added: this worker cannot read when a title was first added.",
   error: Failure,
   id: "audible::wishlist::remove",
-  input: Schema.Struct({ account, asin: Asin, marketplace }),
+  onBehalf: "nobody_else",
+  input: takesOnly(Schema.Struct({ account, asin: Asin, marketplace })),
   output: Schema.Struct({ asin: Asin, wishlisted: Schema.Literal(false) }),
 });
 

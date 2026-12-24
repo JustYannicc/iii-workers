@@ -3,6 +3,22 @@
 // places they marked.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
+import {
+  approvalLine,
+  asked,
+  cut,
+  cutSized,
+  line,
+  nothing,
+  own,
+  takesOnly,
+} from "person-approval/line";
+import type { Said } from "person-approval/line";
 
 import {
   account,
@@ -184,11 +200,15 @@ export const setPosition = Object.assign(
       }),
     },
     id: "audible::progress::set",
-    input: Schema.Struct({
-      account,
-      asin: Asin,
-      position_ms: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-    }),
+    onBehalf: "nobody_else",
+    refuses: POSITION_PLAN.reason,
+    input: takesOnly(
+      Schema.Struct({
+        account,
+        asin: Asin,
+        position_ms: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+      })
+    ),
     output: Position,
   }),
   { plan: POSITION_PLAN }
@@ -226,13 +246,17 @@ export const addToCollection = Object.assign(
     description: `Puts a book into one of the person's Audible collections. Not possible yet: ${COLLECTIONS_PLAN.reason} It fails with NotOffered, naming the route.`,
     error: Refusal,
     id: "audible::collections::add",
-    input: Schema.Struct({
-      account,
-      asin: Asin,
-      collection: Schema.NonEmptyString.annotate({
-        description: "The collection's id.",
-      }),
-    }),
+    onBehalf: "nobody_else",
+    refuses: COLLECTIONS_PLAN.reason,
+    input: takesOnly(
+      Schema.Struct({
+        account,
+        asin: Asin,
+        collection: Schema.NonEmptyString.annotate({
+          description: "The collection's id.",
+        }),
+      })
+    ),
     output: Collection,
   }),
   { plan: COLLECTIONS_PLAN }
@@ -260,11 +284,15 @@ export const markFinished = Object.assign(
     error: Refusal,
     guard: writes,
     id: "audible::library::mark-finished",
-    input: Schema.Struct({
-      account,
-      asin: Asin,
-      finished: Schema.Boolean,
-    }),
+    onBehalf: "nobody_else",
+    refuses: FINISHED_PLAN.reason,
+    input: takesOnly(
+      Schema.Struct({
+        account,
+        asin: Asin,
+        finished: Schema.Boolean,
+      })
+    ),
     output: Schema.Struct({ asin: Asin, finished: Schema.Boolean }),
   }),
   { plan: FINISHED_PLAN }
@@ -279,28 +307,52 @@ export const RATING_PLAN: Plan = {
     "the apps' request, once read from a capture of the app, through connect like every other call.",
 };
 
+const stars = (of: Said, given: number | undefined) =>
+  given === undefined ? nothing : line`, ${of} ${given}`;
+
+/** The input of rateBook, and the line the person reads. */
+export const rating = asked(
+  Schema.Struct({
+    account,
+    asin: Asin,
+    overall: Schema.Int.check(Schema.isBetween({ maximum: 5, minimum: 1 })),
+    performance: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ maximum: 5, minimum: 1 }))
+    ),
+    review: Schema.optionalKey(Schema.NonEmptyString),
+    story: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ maximum: 5, minimum: 1 }))
+    ),
+    title: Schema.NonEmptyString.annotate({
+      description: "The book's title, from audible::library::get.",
+    }),
+  }),
+  ({ account: named, asin, overall, performance, review, story, title }) =>
+    approvalLine(
+      line`Rate ${cut(title)} on Audible ${overall} of 5${stars(own("performance"), performance)}${stars(own("story"), story)}${review === undefined ? nothing : line`, with the review ${cutSized(review)}`}: other customers can read it`,
+      { account: named, id: asin }
+    )
+);
+
 export const rateBook = Object.assign(
   defineFunction({
     description: `Rates a book the person owns, overall, for the performance and for the story, with an optional review. Not possible yet: ${RATING_PLAN.reason} It fails with NotOffered, naming the route.`,
-    error: Refusal,
+    approvalDescribe: describeId({ id: "audible::book::rate" }),
+    error: Schema.Union([...Refusal.members, NeedsPersonApproval]),
     guard: writes,
     id: "audible::book::rate",
-    input: Schema.Struct({
-      account,
-      asin: Asin,
-      overall: Schema.Int.check(Schema.isBetween({ maximum: 5, minimum: 1 })),
-      performance: Schema.optionalKey(
-        Schema.Int.check(Schema.isBetween({ maximum: 5, minimum: 1 }))
-      ),
-      review: Schema.optionalKey(Schema.NonEmptyString),
-      story: Schema.optionalKey(
-        Schema.Int.check(Schema.isBetween({ maximum: 5, minimum: 1 }))
-      ),
-    }),
+    // Other customers read it.
+    onBehalf: "sends",
+    refuses: RATING_PLAN.reason,
+    input: rating.input,
     output: Schema.Struct({ asin: Asin }),
   }),
   { plan: RATING_PLAN }
 );
+export const describeRating = describeContract({
+  ...rateBook,
+  input: rating.described,
+});
 
 /** Why Plus titles wait: the API has them, and they are not built yet. */
 export const PLUS_PLAN: Plan = {
@@ -318,7 +370,9 @@ export const addPlusTitle = Object.assign(
     error: Refusal,
     guard: writes,
     id: "audible::plus::add",
-    input: Schema.Struct({ account, asin: Asin }),
+    onBehalf: "nobody_else",
+    refuses: PLUS_PLAN.reason,
+    input: takesOnly(Schema.Struct({ account, asin: Asin })),
     output: Schema.Struct({ asin: Asin, in_library: Schema.Literal(true) }),
   }),
   { plan: PLUS_PLAN }
@@ -330,7 +384,11 @@ export const removePlusTitle = Object.assign(
     error: Refusal,
     guard: writes,
     id: "audible::plus::remove",
-    input: Schema.Struct({ account, asin: Asin }),
+    onBehalf: "nobody_else",
+    // A title still in the catalogue can be added again; once built, one that left it is refused,
+    // since nothing would bring it back.
+    refuses: PLUS_PLAN.reason,
+    input: takesOnly(Schema.Struct({ account, asin: Asin })),
     output: Schema.Struct({ asin: Asin, in_library: Schema.Literal(false) }),
   }),
   { plan: PLUS_PLAN }
@@ -342,11 +400,15 @@ export const createCollection = Object.assign(
     error: Refusal,
     guard: writes,
     id: "audible::collections::create",
-    input: Schema.Struct({
-      account,
-      description: Schema.optionalKey(Schema.String),
-      name: Schema.NonEmptyString,
-    }),
+    onBehalf: "nobody_else",
+    refuses: COLLECTIONS_PLAN.reason,
+    input: takesOnly(
+      Schema.Struct({
+        account,
+        description: Schema.optionalKey(Schema.String),
+        name: Schema.NonEmptyString,
+      })
+    ),
     output: Collection,
   }),
   { plan: COLLECTIONS_PLAN }
@@ -358,13 +420,17 @@ export const removeFromCollection = Object.assign(
     error: Refusal,
     guard: writes,
     id: "audible::collections::remove",
-    input: Schema.Struct({
-      account,
-      asin: Asin,
-      collection: Schema.NonEmptyString.annotate({
-        description: "The collection's id.",
-      }),
-    }),
+    onBehalf: "nobody_else",
+    refuses: COLLECTIONS_PLAN.reason,
+    input: takesOnly(
+      Schema.Struct({
+        account,
+        asin: Asin,
+        collection: Schema.NonEmptyString.annotate({
+          description: "The collection's id.",
+        }),
+      })
+    ),
     output: Collection,
   }),
   { plan: COLLECTIONS_PLAN }

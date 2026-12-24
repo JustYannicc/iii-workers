@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 
 import { refusedWith } from "connect/testing";
 import type { Sent } from "connect/testing";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { call } from "iii-effect";
+import { unshownFields } from "person-approval/testing";
 import { test } from "vitest";
 
 import {
@@ -26,6 +27,7 @@ import {
   markFinished,
   NotOffered,
   rateBook,
+  describeRating,
   removePlusTitle,
   removeFromWishlist,
   searchCatalog,
@@ -444,7 +446,9 @@ test("marking finished, rating and Plus titles refuse, naming their route, and s
   );
   const results = [
     await run(call(markFinished, { asin: "B000000001", finished: true })),
-    await run(call(rateBook, { asin: "B000000001", overall: 5 })),
+    await run(
+      call(rateBook, { asin: "B000000001", overall: 5, title: "Dune" })
+    ),
     await run(call(addPlusTitle, { asin: "B000000001" })),
     await run(call(removePlusTitle, { asin: "B000000001" })),
   ];
@@ -471,4 +475,56 @@ test("creating and emptying collections and statistics refuse, naming their rout
     );
   }
   assert.equal(sent.length, 0);
+});
+
+test("the line of a rating says every field, whatever the review's length", async () => {
+  const { run } = standIn({ body: {}, status: 200 });
+  const lineOf = async (input: typeof rateBook.input.Type) => {
+    const result = await run(call(describeRating, { arguments: input }));
+    assert.ok(result._tag === "Success");
+    return result.success.summary;
+  };
+  const plain = {
+    account: "work",
+    asin: "B000000001",
+    overall: 5,
+    performance: 4,
+    review: "Loved it",
+    story: 3,
+    title: "Dune",
+  };
+  assert.equal(
+    await lineOf(plain),
+    'Rate "Dune" on Audible 5 of 5, performance 4, story 3, with the review "Loved it": other customers can read it. As account "work" (B000000001)'
+  );
+  assert.deepEqual(
+    await unshownFields({
+      contract: rateBook,
+      crowd: { review: "Loved it. ".repeat(60) },
+      held: { asin: "the title names the book; the id is in the call" },
+      lineOf,
+      plain,
+      samples: [
+        { account: "home" },
+        { overall: 1 },
+        { performance: 1 },
+        { review: "Too long" },
+        { story: 1 },
+        { title: "Emma" },
+      ],
+    }),
+    []
+  );
+});
+
+test("a write takes no field it does not know, and says which", () => {
+  // As an agent's call arrives: plain JSON.
+  assert.throws(
+    () =>
+      Schema.decodeUnknownSync(addToWishlist.input)({
+        asin: "B000000001",
+        shelf: "Later",
+      }),
+    /it takes no field shelf/u
+  );
 });

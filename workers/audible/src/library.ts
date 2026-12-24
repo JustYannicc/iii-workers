@@ -1,6 +1,7 @@
 // The library, where listening stopped, and orders: each one request through connect.
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
+import { implementDescription, refusing } from "person-approval";
 
 import { PRODUCT_GROUPS, RawProduct, toLibraryItem } from "./answers.ts";
 import {
@@ -16,6 +17,8 @@ import {
   addPlusTitle,
   markFinished,
   rateBook,
+  describeRating,
+  rating,
   removePlusTitle,
   createCollection,
   getStats,
@@ -264,34 +267,81 @@ export const listBookmarksLive = implement(listBookmarks, () =>
   )
 );
 
+/** What a write that is not built yet puts on its wide event. */
+const refusedNote = (contract: { readonly plan: Plan }) => () =>
+  Effect.succeed({ audible: { refused: contract.plan.capability } });
+
 const refuse = (contract: { readonly plan: Plan }) =>
   note({ refused: contract.plan.capability }).pipe(
     Effect.andThen(Effect.fail(new NotOffered(contract.plan)))
   );
 
-export const setPositionLive = implement(setPosition, () =>
-  refuse(setPosition)
+export const setPositionLive = implement(
+  setPosition,
+  refusing(
+    setPosition,
+    () => new NotOffered(setPosition.plan),
+    refusedNote(setPosition)
+  )
 );
 export const listCollectionsLive = implement(listCollections, () =>
   refuse(listCollections)
 );
-export const addToCollectionLive = implement(addToCollection, () =>
-  refuse(addToCollection)
+export const addToCollectionLive = implement(
+  addToCollection,
+  refusing(
+    addToCollection,
+    () => new NotOffered(addToCollection.plan),
+    refusedNote(addToCollection)
+  )
 );
-export const markFinishedLive = implement(markFinished, () =>
-  refuse(markFinished)
+export const markFinishedLive = implement(
+  markFinished,
+  refusing(
+    markFinished,
+    () => new NotOffered(markFinished.plan),
+    refusedNote(markFinished)
+  )
 );
-export const rateBookLive = implement(rateBook, () => refuse(rateBook));
-export const addPlusTitleLive = implement(addPlusTitle, () =>
-  refuse(addPlusTitle)
+export const rateBookLive = implement(
+  rateBook,
+  refusing(rateBook, () => new NotOffered(rateBook.plan), refusedNote(rateBook))
 );
-export const removePlusTitleLive = implement(removePlusTitle, () =>
-  refuse(removePlusTitle)
+export const addPlusTitleLive = implement(
+  addPlusTitle,
+  refusing(
+    addPlusTitle,
+    () => new NotOffered(addPlusTitle.plan),
+    refusedNote(addPlusTitle)
+  )
 );
-export const createCollectionLive = implement(createCollection, () =>
-  refuse(createCollection)
+export const removePlusTitleLive = implement(
+  removePlusTitle,
+  refusing(
+    removePlusTitle,
+    () => new NotOffered(removePlusTitle.plan),
+    refusedNote(removePlusTitle)
+  )
 );
-export const removeFromCollectionLive = implement(removeFromCollection, () =>
-  refuse(removeFromCollection)
+export const createCollectionLive = implement(
+  createCollection,
+  refusing(
+    createCollection,
+    () => new NotOffered(createCollection.plan),
+    refusedNote(createCollection)
+  )
+);
+export const removeFromCollectionLive = implement(
+  removeFromCollection,
+  refusing(
+    removeFromCollection,
+    () => new NotOffered(removeFromCollection.plan),
+    refusedNote(removeFromCollection)
+  )
 );
 export const getStatsLive = implement(getStats, () => refuse(getStats));
+
+export const describeRatingLive = implementDescription(
+  describeRating,
+  rating.line
+);
