@@ -9,7 +9,7 @@ import { EvlogLogger } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
-import { clearRecords } from "./changes-forget.ts";
+import { clearRecordsInLook } from "./changes-forget.ts";
 import { raiseDue } from "./changes-raise.ts";
 import { newReport, settle, startHere } from "./changes-settle.ts";
 import type { Change, Poll, PollFailed } from "./changes-shapes.ts";
@@ -83,7 +83,7 @@ export const lookOf = <C extends Change, R, RE>(deps: LookDeps<C, R, RE>) => {
       ) {
         // Another account under the name this cursor was read by: what it found from there means
         // nothing, so it is dropped, and the key starts from now at the next look, a moment on.
-        yield* clearRecords(scope, records.placeKey);
+        yield* clearRecordsInLook(scope, records.placeKey);
         report.codes.push("restarted");
         return report.done({
           emitted: 0,

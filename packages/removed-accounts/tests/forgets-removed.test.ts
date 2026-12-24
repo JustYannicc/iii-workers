@@ -396,7 +396,12 @@ test("a kind of record that cannot be read hides no other, and is asked about ag
   const during = await at.run(told("work"));
   assert.deepEqual(during, { forgotten: 0, missing: 0, waiting: 2 });
   assert.deepEqual(at.kept(), [], "what could be read is gone");
-  assert.notEqual(at.ledger(), null, "that it was removed is remembered");
+  const remembered = at.ledger();
+  assert.deepEqual(Object.values(remembered ?? {}), ["removed"]);
+  // Nothing that can be read names it any more, so a look finds nobody and must still remember it.
+  const again = await at.run(look);
+  assert.deepEqual(again, { forgotten: 0, missing: 0, waiting: 1 });
+  assert.deepEqual(at.ledger(), remembered);
   at.setUnreadable(false);
   at.setBroken(false);
   const after = await at.run(look);

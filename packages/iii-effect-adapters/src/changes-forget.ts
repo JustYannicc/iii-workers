@@ -16,6 +16,16 @@ const LEASE = "1 minute";
 /** The scope of the locks that keep copies from looking at one key together. */
 export const lockScopeOf = (scope: string) => `${scope}-looking`;
 
+/** Deletes records of a scope one after the other, and answers which there were. */
+const takeInTurn = (scope: string, keys: readonly string[]) =>
+  Effect.all(
+    keys.map((key) =>
+      call(stateTake, { key, scope }).pipe(
+        Effect.map((was) => (was === null || was === undefined ? [] : [key]))
+      )
+    )
+  ).pipe(Effect.map((taken) => taken.flat()));
+
 /**
  * Deletes a key's two records and answers which there were. The due list first, then the cursor,
  * one after the other. A look between the two finds a cursor without its due list and stops
@@ -23,13 +33,16 @@ export const lockScopeOf = (scope: string) => `${scope}-looking`;
  * write a fresh due list for this to take, and a cursor after it, for good.
  */
 export const clearRecords = (scope: string, placeKey: string) =>
-  Effect.all(
-    [dueKeyOf(placeKey), placeKey].map((key) =>
-      call(stateTake, { key, scope }).pipe(
-        Effect.map((was) => (was === null || was === undefined ? [] : [key]))
-      )
-    )
-  ).pipe(Effect.map((taken) => taken.flat()));
+  takeInTurn(scope, [dueKeyOf(placeKey), placeKey]);
+
+/**
+ * Deletes a key's two records from inside a look, which holds the key's lock, so no other look
+ * comes between. The cursor first: cut short there, the next look finds a due list without a
+ * cursor and starts from now, where a cursor without its due list would stop every look until a
+ * person clears it.
+ */
+export const clearRecordsInLook = (scope: string, placeKey: string) =>
+  takeInTurn(scope, [placeKey, dueKeyOf(placeKey)]);
 
 /**
  * Deletes a key's lock when the key has no records, as after a look at an account that is gone: the

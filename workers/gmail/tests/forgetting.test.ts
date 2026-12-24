@@ -79,6 +79,14 @@ const world = ({ answer, ...options }: WorldOptions = {}) => {
       const { [field]: _, ...rest } = asRow(state("state::get", slot)?.value);
       state("state::set", { ...slot, value: rest });
     },
+    /** Whether the run of a row has ended, answering this. */
+    ranTo: (id: string, end: string) =>
+      [...scopes].some((scope) => {
+        const exec = JSON.stringify(
+          state("state::get", { key: "exec", scope })?.value ?? null
+        );
+        return exec.includes(id) && exec.includes(`"${end}"`);
+      }),
     /** Makes the run's own record one this version cannot decode. */
     spoilHistoryOf: (id: string) => {
       for (const scope of scopes) {
@@ -394,18 +402,39 @@ test("an account signed in under a removed one's name sends nothing that one had
   await w.dispose();
 });
 
-test("connect not answering when a mail is due is no other account: it goes out once connect is back", async () => {
+/** A mail and a snooze that come due while connect cannot say whose the account is. */
+const dueInSilence = async (
+  silence: (
+    connected: ReturnType<typeof world>["connected"],
+    on: boolean
+  ) => void
+) => {
   const w = world();
   await w.schedule("work", 300);
-  w.connected.setAway(true);
+  await w.snooze("work", 300);
+  silence(w.connected, true);
   await Effect.runPromise(Effect.sleep("1 second"));
-  assert.equal(w.sends(), 0);
-  w.connected.setAway(false);
-  const row = await ended(w.scheduled);
-  assert.equal(row.status, "sent");
-  assert.equal(row.send_attempts, 1, "only a try that reached Gmail counts");
+  assert.equal(w.sends() + w.putBacks(), 0);
+  silence(w.connected, false);
+  const [mail, snooze] = [await ended(w.scheduled), await ended(w.snoozed)];
+  assert.equal(mail.status, "sent");
+  assert.equal(mail.send_attempts, 1, "only a try that reached Gmail counts");
+  assert.equal(snooze.status, "back");
   assert.equal(w.sends(), 1);
+  assert.equal(w.putBacks(), 1);
   await w.dispose();
+};
+
+test("connect not answering when a mail and a snooze are due is no other account: they go on once connect is back", async () => {
+  await dueInSilence((connected, on) => {
+    connected.setAway(on);
+  });
+});
+
+test("connect not knowing Gmail yet when they are due, as after its restart, is asked again too", async () => {
+  await dueInSilence((connected, on) => {
+    connected.setRegistered(!on);
+  });
 });
 
 test("a mail planned before a rename fails when it is due, whoever has the old name since", async () => {
@@ -502,5 +531,54 @@ test("a failed snooze being put back by a cancel is not deleted with its account
   const cancelled = await cancelling;
   assert.ok(cancelled._tag === "Success");
   assert.equal(cancelled.success.status, "cancelled");
+  await w.dispose();
+});
+
+test("a snooze whose conversation Gmail no longer has can be dismissed", async () => {
+  const w = world({
+    answer: (sent) =>
+      isPutBack(sent)
+        ? refused(404, "Requested entity was not found.")
+        : undefined,
+  });
+  const id = await w.snooze("work", 300);
+  const failed = await ended(w.snoozed);
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.gmail_status, 404);
+  const cancelled = await w.run(call(cancelSnoozed, { id }));
+  assert.ok(cancelled._tag === "Success");
+  assert.equal(cancelled.success.status, "cancelled");
+  assert.equal(cancelled.success.gmail_status, undefined);
+  assert.deepEqual(await w.open(), []);
+  await w.dispose();
+});
+
+test("a run that wakes just after a cancel claimed its snooze leaves it to the cancel", async () => {
+  const w = world();
+  const id = await w.snooze("work", 600);
+  // The cancel's claim is made, and it has not stopped the run yet.
+  w.edit("gmail.snoozed", id, { returning_by: "cancel", status: "returning" });
+  await Effect.runPromise(
+    waitFor("the run to end", () => w.ranTo(id, "cancelled"))
+  );
+  assert.equal(w.putBacks(), 0);
+  const [row] = await w.snoozed();
+  assert.equal(row?.status, "returning");
+  await w.dispose();
+});
+
+test("a run that finds its own earlier claim goes on, one from before claims were signed included", async () => {
+  const w = world();
+  const signed = await w.snooze("work", 600);
+  const unsigned = await w.snooze("work", 600);
+  w.edit("gmail.snoozed", signed, { returning_by: "run", status: "returning" });
+  w.edit("gmail.snoozed", unsigned, { status: "returning" });
+  await Effect.runPromise(
+    waitFor(
+      "both to be back",
+      () => w.ranTo(signed, "back") && w.ranTo(unsigned, "back")
+    )
+  );
+  assert.equal(w.putBacks(), 2);
   await w.dispose();
 });
