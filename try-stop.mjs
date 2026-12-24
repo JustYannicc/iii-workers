@@ -115,7 +115,8 @@ if (pageUrl) {
       const inHook = new Promise((r) => { if (phase === 'preparing') preparing.set('any', r); else preparing.delete('any') })
       await composer.click()
       await composer.pressSequentially(PHASES[phase].text, { delay: 3 })
-      await page.keyboard.press('Enter')
+      // Not Enter: a `::` in the text opens a list of functions, which takes that key.
+      await page.getByRole('button', { name: /^send( message)?$/i }).click()
       await button.waitFor()
       if (phase === 'preparing') await Promise.race([inHook, wait(15_000)])
       else if (phase === 'answering') await page.locator('[data-message-role="assistant"]', { hasText: 'This is' }).first().waitFor()
