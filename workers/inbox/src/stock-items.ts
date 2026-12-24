@@ -1,6 +1,7 @@
 import type { Item } from "./contracts.ts";
 import { isOutside } from "./decide/gate.ts";
-import { nameGiven, said } from "./decide/shown.ts";
+import { nameGiven, onOneLine, said } from "./decide/shown.ts";
+import { excerptText } from "./excerpt.ts";
 import type {
   AskEntry,
   NeedYouItem,
@@ -14,19 +15,25 @@ const itemBase = (source: NeedYouItem) => ({
   sessionId: source.session_id,
 });
 
+/** A held call whose details could not be read: it waits, and nothing more is said of it. */
+const unreadCall = (source: NeedYouItem): Item => {
+  const outside = isOutside(source);
+  return {
+    ...itemBase(source),
+    // The harness's own words for it could hold a name whoever asks chose.
+    asker: outside ? "Another program, with a key" : "An agent",
+    body: `${outside ? "A call from outside iii's own agent waits." : "A call from a chat waits."} Its details could not be read just now.`,
+    kind: "external",
+    prompts: [],
+    status: "open",
+    title: "A held call",
+    ...(outside && { outsideChat: true }),
+  };
+};
+
 export const externalItem = (source: NeedYouItem): Item =>
-  isOutside(source)
-    ? {
-        ...itemBase(source),
-        // The harness's own words for it could hold a name whoever asks chose.
-        asker: "Another program, with a key",
-        body: "A call from outside iii's own agent waits. Its details could not be read just now.",
-        kind: "external",
-        outsideChat: true,
-        prompts: [],
-        status: "open",
-        title: "A held call",
-      }
+  source.kind === "approval" || isOutside(source)
+    ? unreadCall(source)
     : {
         ...itemBase(source),
         asker: source.subagent?.name ?? source.harness,
@@ -41,13 +48,15 @@ export const approvalItem = (
   source: NeedYouItem,
   pending: PendingRecord
 ): Item => {
-  const { namespace, function_id, arguments_excerpt, pending_at } = pending;
+  const { arguments_excerpt: excerpt, pending_at } = pending;
+  const functionId = onOneLine(pending.function_id);
+  const namespace =
+    pending.namespace === undefined ? undefined : onOneLine(pending.namespace);
   const callLabel =
     namespace !== undefined && namespace.length > 0
-      ? `${namespace}/${function_id}`
-      : function_id;
+      ? `${namespace}/${functionId}`
+      : functionId;
   const target = namespace === undefined ? {} : { namespace };
-  const args = JSON.stringify(arguments_excerpt, null, 2) ?? "{}";
   if (isOutside(pending)) {
     const { asked_by: name, held_by: through } = pending;
     return {
@@ -56,7 +65,7 @@ export const approvalItem = (
       asker: `${name === undefined ? "No name" : `“${nameGiven(name)}”`}, a name nobody checked`,
       body: `Another program asks with a key, not iii's own agent. It came in through ${through === undefined ? "a worker that is not stated" : said(through)}.`,
       functionCallId: pending.function_call_id,
-      functionId: function_id,
+      functionId,
       kind: "approval",
       outsideChat: true,
       prompts: [],
@@ -67,13 +76,25 @@ export const approvalItem = (
       ...target,
     };
   }
+  const folder = pending.access_request?.requested_root;
+  const asked =
+    pending.kind === "filesystem_access"
+      ? `Allow access to ${folder === undefined ? "a folder that is not stated" : said(folder)}`
+      : `Call ${functionId}`;
+  const args =
+    excerpt === undefined || excerpt === null
+      ? "Its arguments are not stated."
+      : `Call arguments (redacted):\n${excerptText(excerpt)}`;
+  const { asked_by: chat = pending.session_title } = pending;
   return {
     ...itemBase(source),
+    // Only what the gate says.
+    asker: chat === undefined ? "An agent" : said(chat),
     kind: "approval",
-    title: pending.summary ?? callLabel,
-    body: `${source.summary}\n\nCall arguments (redacted):\n${args}`,
+    title: pending.summary === undefined ? callLabel : said(pending.summary),
+    body: `${asked}\n\n${args}`,
     prompts: [],
-    functionId: function_id,
+    functionId,
     functionCallId: pending.function_call_id,
     ...target,
     reason: "The approval gate did not report which rule applied or why.",

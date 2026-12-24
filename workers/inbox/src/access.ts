@@ -1,7 +1,8 @@
 // Only deployments that authenticate and pin these exact connection names can grant access.
-// Never infer a person from a browser prefix, request fields or caller-provided metadata.
-import { Config, Context, Effect, Layer } from "effect";
-import { CurrentInvocation } from "iii-effect";
+// Never infer a person from a browser prefix, request fields or caller-provided metadata. The prefix
+// opens what waits in chats to the console page, and nothing else.
+import { Config, Context, Effect, Layer, Result } from "effect";
+import { CONSOLE_PREFIX, CurrentInvocation } from "iii-effect";
 
 import { InboxError } from "./contracts.ts";
 
@@ -61,4 +62,30 @@ export const authorize = (role: keyof Grants) =>
       return yield* new InboxError({ reason: "forbidden" });
     }
     return name;
+  });
+
+/** Whether a page in iii's console calls. Its names are new for each tab, and nothing reserves them. */
+const isConsole = Effect.gen(function* recognise() {
+  const invocation = yield* CurrentInvocation;
+  const name = invocation?.caller?.worker ?? "";
+  return (
+    invocation?.observer === undefined &&
+    name.startsWith(CONSOLE_PREFIX) &&
+    name.length > CONSOLE_PREFIX.length
+  );
+});
+
+/**
+ * How far a caller gets with the whole queue. "everything" needs the grant. Without it the console gets
+ * "chats": agents' questions and held calls, never a decision on one.
+ */
+export const reachOf = (role: "answerers" | "readers") =>
+  Effect.gen(function* reach() {
+    const granted = yield* Effect.result(authorize(role));
+    if (Result.isSuccess(granted)) {
+      return "everything" as const;
+    }
+    return (yield* isConsole)
+      ? ("chats" as const)
+      : yield* Effect.fail(granted.failure);
   });

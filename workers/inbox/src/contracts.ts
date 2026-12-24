@@ -58,13 +58,15 @@ export const list = defineFunction({
   callerBound: true,
   id: "inbox::list",
   description:
-    "List your own questions. Only authorized queue readers can request all workers and sessions.",
+    "List your own questions. Only authorized queue readers can request all workers and sessions. The console page gets what waits in chats.",
   input: Schema.Struct({
     scope: Schema.optionalKey(Schema.Literals(["own", "all"])),
     includeClosed: Schema.optionalKey(Schema.Boolean),
   }),
   output: Schema.Struct({
     items: Schema.Array(ItemSchema),
+    /** Questions from automations are left out: the caller is the console page, without a grant. */
+    onlyChats: Schema.optionalKey(Schema.Boolean),
     stockAvailable: Schema.Boolean,
   }),
   error: InboxError,

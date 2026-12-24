@@ -26,19 +26,21 @@ const item =
   });
 ```
 
-Import `call` from `iii-effect` and `ask` from `inbox/contracts`. Omit `choices` for text. A longer `body` and a deadline `expiresAt` in Unix milliseconds are optional. Open Inbox from an authorized console connection and submit an answer. The asking worker can read the result with `inbox::get`.
+Import `call` from `iii-effect` and `ask` from `inbox/contracts`. Omit `choices` for text. A longer `body` and a deadline `expiresAt` in Unix milliseconds are optional. To answer it on the Inbox page, the page's connection needs both grants, which takes a listener that gives it a name of its own: iii's console picks a new one for each tab. The asking worker can read the result with `inbox::get`.
 
 ## Configuration
 
-Access is closed by default. **Only grant access where the engine listener authenticates each caller and binds it to a unique connection name.** A client can choose its own name on an unrestricted engine. Leave the grants empty there. Give only Inbox access to its internal state functions. Restrict direct access to the harness, the gate, observers and traces separately.
+Access to questions from automations is closed by default. **Only grant access where the engine listener authenticates each caller and binds it to a unique connection name.** A client can choose its own name on an unrestricted engine. Leave the grants empty there. Give only Inbox access to its internal state functions. Restrict direct access to the harness, the gate, observers and traces separately.
+
+**The console page needs no grant for session items.** Those are agents' questions, which it can answer, held calls, and whatever else waits in a conversation (a permission, trust, terminal or message card), which it lists in the harness's words. For a held call from a chat it shows the function, who asks and a shortened copy of the arguments. Credentials in them are hidden. They are found by their names and usual shapes, which cannot catch every one. For a call from outside iii's chats it shows the function, the name the caller gave, which nobody checked, and the worker it came in through, but no arguments. It never allows or denies a call. Questions from automations, open and answered, stay out of it without a grant, and the page says so. iii's console connects each tab under a new name starting with `browser:`, which nothing reserves, so any program that can connect to the engine under such a name gets the same.
 
 Set these environment variables on the worker at startup. Each takes a comma-separated list of exact connection names. Wildcards grant nothing.
 
 | Variable | Access |
 | --- | --- |
 | `INBOX_OWNERS` | Raise questions and list, read or claim only the questions this worker asked. Keep its name stable across retries. |
-| `INBOX_READERS` | List all questions, answers and session items with `scope: "all"`. The console page requests this scope. |
-| `INBOX_ANSWERERS` | Answer from an app connection that is also a reader. This grants access to ordinary questions across the whole queue. |
+| `INBOX_READERS` | List all questions, answers and session items with `scope: "all"`. The console page requests this scope, and without this grant gets the session items alone, with `onlyChats: true`. |
+| `INBOX_ANSWERERS` | Answer questions from automations, from an app connection that is also a reader. Agents' questions need no grant from the console page. |
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -117,4 +119,4 @@ node dist/index.js passkey forget <name>   # a lost phone: it is signed out and 
 
 ## Permissions
 
-The default agent guard denies the entire Inbox namespace. The app caller check on `inbox::answer` keeps harness agents out, but proves neither which page made the call nor who is using it. Every page sharing an authorized connection has the same access. Missing or ungranted caller names are refused with `forbidden`. Never grant shared agent gateways a worker's identity. A name in a request or its metadata grants nothing.
+The default agent guard denies the entire Inbox namespace. The app caller check on `inbox::answer` keeps harness agents out, but proves neither which page made the call nor who is using it. Every page of the same console tab has the same access. Missing or ungranted caller names are refused with `forbidden`, except the console page for [session items](#configuration). Never grant shared agent gateways a worker's identity. A name in a request or its metadata grants nothing.

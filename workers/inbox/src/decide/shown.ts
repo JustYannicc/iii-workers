@@ -6,7 +6,7 @@ import type { HeldCall } from "./gate.ts";
 
 /** What approval-gate puts in place of a value under a credential's name. */
 const REDACTED = "<redacted>";
-const HIDDEN = "[hidden: looks like a credential]";
+export const HIDDEN = "[hidden: looks like a credential]";
 const CUT = "[cut: too long to show]";
 /** The most text of one call the page shows. */
 export const MOST_SHOWN = 100_000;
@@ -82,7 +82,7 @@ const EDGES = /^[ \n]+|(?<![ \n])[ \n]+$|(?<! ) +(?=\n)/gu;
 const isList = Schema.is(Schema.Array(Schema.Json));
 const isRecord = Schema.is(Schema.JsonObject);
 
-const isCredential = (text: string) =>
+export const isCredential = (text: string) =>
   text === REDACTED || CREDENTIALS.some((pattern) => pattern.test(text));
 
 /** What keeps a call from being shown whole, and how much text may still be shown of it. */
@@ -176,9 +176,12 @@ const linesOf = (value: Schema.Json): readonly Line[] => {
   return [{ name: "The value itself", text: textOf(value) }];
 };
 
+/** A function's name or its namespace. Not `said`: "onepassword::logins::find" looks like a credential to it. */
+export const onOneLine = (name: string) => visible(name).replaceAll("\n", " ");
+
 /** A line a worker wrote about the call: a credential in it is hidden like any other. */
 export const said = (text: string) =>
-  isCredential(text) ? HIDDEN : visible(text).replaceAll("\n", " ");
+  isCredential(text) ? HIDDEN : onOneLine(text);
 
 /** The most of a name someone else chose: what follows it stays in sight. */
 const MOST_NAME = /^.{0,120}/su;

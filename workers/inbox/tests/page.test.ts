@@ -276,10 +276,26 @@ test("each item's answer state keeps its own pending and failure result", async 
   );
 });
 
+test("the page keeps the word that only what waits in chats is listed", async () => {
+  const shown = { items: [], onlyChats: true, stockAvailable: true };
+  const console = fakeConsole(() => shown);
+  const registry = console.registry();
+  registry.mount(queue);
+  assert.deepEqual(
+    await Effect.runPromise(AtomRegistry.getResult(registry, queue)),
+    shown
+  );
+});
+
 test("an incomplete stock list never says the Inbox is clear", () => {
   assert.notEqual(emptyStateFor(false, false).title, "All clear");
   assert.notEqual(emptyStateFor(false, true).title, "All clear");
   assert.equal(emptyStateFor(true, false).title, "All clear");
+  assert.equal(
+    emptyStateFor(true, false, true).title,
+    "Nothing waits in chats"
+  );
+  assert.equal(emptyStateFor(false, false, true).title, "List incomplete");
 });
 
 test("a console connection without a grant is told where to answer instead", () => {

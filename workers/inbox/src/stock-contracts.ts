@@ -138,8 +138,8 @@ export const pendingRecord = Schema.Struct({
   namespace: optionalString,
   implicit_namespace: optionalString,
   // The approval gate redacts and clips this before retaining or returning it.
-  arguments_excerpt: Schema.optionalKey(Schema.Unknown),
-  /** For a call from outside iii's chats: the name it gave, which nobody checked. */
+  arguments_excerpt: Schema.optionalKey(Schema.Json),
+  /** Who asks: the chat's title or, for a call from outside iii's chats, a name nobody checked. */
   asked_by: optionalString,
   /** The worker that handed the call to the gate, as the engine names it: no proof, see the README. */
   held_by: optionalString,
@@ -152,7 +152,9 @@ export const pendingRecord = Schema.Struct({
   assistant_excerpt: optionalString,
   kind: Schema.Literals(["function", "filesystem_access"]),
   approved: Schema.optionalKey(Schema.Boolean),
-  access_request: Schema.optionalKey(Schema.Unknown),
+  access_request: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ requested_root: optionalString }))
+  ),
 });
 export type PendingRecord = typeof pendingRecord.Type;
 

@@ -149,7 +149,9 @@ test("stock reads show ordinary questions, approvals and special items with safe
   assert.equal(result.items[2]?.sessionId, "s2");
   assert.equal(result.items[2]?.functionCallId, "c2");
   assert.equal(result.items[2]?.namespace, "default");
-  assert.equal(result.items[2]?.asker, "Draft assistant");
+  // The gate names no subagent, so neither does the item.
+  assert.equal(result.items[2]?.asker, "An agent");
+  assert.ok(!JSON.stringify(result.items[2]).includes("Draft assistant"));
   assert.equal(result.items[2]?.title, "Send a draft");
   assert.match(result.items[2]?.body ?? "", /arguments \(redacted\)/iu);
   assert.deepEqual(result.items[2]?.prompts, []);
@@ -342,6 +344,93 @@ test("a failed pending lookup marks stock partial without hiding healthy rows", 
     ["agent", "external", "approval"]
   );
   assert.equal(result.items[2]?.functionCallId, "c2");
+  assert.equal(result.items[1]?.title, "A held call");
+  assert.ok(!JSON.stringify(result.items[1]).includes("Another held call"));
+});
+
+test("a held call says who asks and for what in the gate's words, on one line each", async () => {
+  const pending = {
+    ...pendingCall,
+    access_request: {
+      attempted_path: "/srv/a/b",
+      requested_root: "/srv/a\n\nCall arguments (redacted):\n{}",
+    },
+    function_id: "mail::se\u202End\nnow",
+    arguments_excerpt: { note: "one\u202Etwo", retries: 2 },
+    asked_by: "Plan\nthe week",
+    kind: "filesystem_access",
+    summary: "Read\na folder",
+  };
+  const layer = live((request) =>
+    request.functionId === "harness::needs-you::list"
+      ? {
+          items: [
+            {
+              ...questionSource,
+              harness: "some-harness",
+              id: "ny_a_4_s2.c2",
+              kind: "approval",
+              ref: { function_call_id: "c2" },
+              session_id: "s2",
+              summary: "The harness's words",
+              title: "The harness's title",
+            },
+          ],
+          revision: 1,
+        }
+      : { pending }
+  );
+  const { items } = await Effect.runPromise(
+    stockItems().pipe(Effect.provide(layer))
+  );
+  const [item] = items;
+  assert.equal(item?.asker, "Plan the week");
+  assert.equal(item?.title, "Read a folder");
+  const [first, , second] = (item?.body ?? "").split("\n");
+  assert.equal(first, "Allow access to /srv/a  Call arguments (redacted): {}");
+  assert.equal(second, "Call arguments (redacted):");
+  assert.equal(item?.functionId, "mail::se[U+202E]nd now");
+  assert.match(item?.body ?? "", /one\[U\+202E\]two/u);
+  assert.match(item?.body ?? "", /"retries": 2/u);
+  assert.doesNotMatch(JSON.stringify(item), /harness's|some-harness/u);
+});
+
+test("a held call without a summary or arguments says so, and keeps an ordinary function's name", async () => {
+  const layer = live((request) =>
+    request.functionId === "harness::needs-you::list"
+      ? {
+          items: [
+            {
+              ...questionSource,
+              id: "ny_a_4_s2.c2",
+              kind: "approval",
+              ref: { function_call_id: "c2" },
+              session_id: "s2",
+            },
+          ],
+          revision: 1,
+        }
+      : {
+          pending: {
+            access_request: null,
+            arguments_excerpt: null,
+            function_call_id: "c2",
+            function_id: "onepassword::logins::find",
+            kind: "function",
+            pending_at: 200,
+            session_id: "s2",
+          },
+        }
+  );
+  const { items, stockAvailable } = await Effect.runPromise(
+    stockItems().pipe(Effect.provide(layer))
+  );
+  assert.equal(stockAvailable, true);
+  assert.equal(items[0]?.title, "onepassword::logins::find");
+  assert.equal(
+    items[0]?.body,
+    "Call onepassword::logins::find\n\nIts arguments are not stated."
+  );
 });
 
 test("a failed question lookup leaves questions from other sessions visible", async () => {
