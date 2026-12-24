@@ -135,7 +135,10 @@ const after = Effect.fnUntraced(function* after(
           },
     free
   );
-  yield* Effect.logWarning(`no job ran for ${repository}: ${held}`);
+  const { repositories } = yield* SubscriptionRef.get((yield* Board).state);
+  yield* Effect.logWarning(
+    `no job ran for ${repository}: ${repositories.get(repository)?.held ?? "it was cancelled meanwhile"}`
+  );
 });
 
 const oneTurn = Effect.gen(function* oneTurn() {
@@ -164,4 +167,20 @@ const oneTurn = Effect.gen(function* oneTurn() {
 });
 
 /** Runs the waiting jobs one after the other, for as long as the worker runs. */
-export const machineLoop = Effect.forever(oneTurn);
+export const machineLoop = Effect.forever(
+  oneTurn.pipe(
+    Effect.catchDefect((broken) =>
+      Effect.gen(function* broke() {
+        yield* Effect.logError(
+          `a turn broke in the worker itself (${nameOf(Cause.die(broken))})`
+        );
+        yield* Effect.sleep(AGAIN_MS);
+        const { state } = yield* Board;
+        yield* SubscriptionRef.update(state, (now) => ({
+          ...now,
+          holder: null,
+        }));
+      })
+    )
+  )
+);

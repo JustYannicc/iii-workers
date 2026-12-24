@@ -1,6 +1,6 @@
 // The listeners and the machine side by side, what they are doing as a function, and its changes as
 // an event.
-import { Cause, Effect, Layer, Stream, SubscriptionRef } from "effect";
+import { Cause, Clock, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { implement, isObserved, raise, sayingChanges } from "iii-effect";
 
 import { Board, shortOf, shown } from "./board.ts";
@@ -15,7 +15,11 @@ import { settings } from "./settings.ts";
 const now = Effect.gen(function* current() {
   const { state } = yield* Board;
   const { take_jobs } = yield* settings.get;
-  return shown(yield* SubscriptionRef.get(state), take_jobs);
+  return shown(
+    yield* SubscriptionRef.get(state),
+    take_jobs,
+    yield* Clock.currentTimeMillis
+  );
 });
 
 /** Tells whoever observes it what a repository is doing now, once for each change. */

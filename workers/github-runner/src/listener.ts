@@ -23,6 +23,8 @@ const FIRST_PAUSE_MS = 30_000;
 const MOST_PAUSE_MS = 600_000;
 /** One that listened this long was well: the next failure is a new one. */
 const WELL_MS = 300_000;
+/** The longest a job from before a restart counts as at work without GitHub's word on it. */
+const INHERITED_MS = 7_200_000;
 
 export interface Listening {
   /** GitHub's API; a stand-in's in tests. */
@@ -74,18 +76,24 @@ const listened = Effect.fnUntraced(function* listened(
     retryMs,
   });
   const { holder } = yield* SubscriptionRef.get(state);
+  const opened = yield* Clock.currentTimeMillis;
   yield* change(repository, (known) => ({
     ...countsOf(known, queue.counts),
     failing: null,
     // One that runs although this worker has started none was started before it did.
-    inherited:
-      queue.counts.running > 0 && holder !== repository && known.servedAt === 0,
+    inheritedUntil:
+      queue.counts.running > 0 && holder !== repository && known.servedAt === 0
+        ? opened + INHERITED_MS
+        : 0,
     queue,
   }));
   yield* sayOnChange(`listening for ${repository}'s jobs`, undefined);
   const room = Effect.gen(function* room() {
     const { take_jobs } = yield* settings.get;
-    return roomFor(yield* SubscriptionRef.get(state), repository, take_jobs);
+    return roomFor(yield* SubscriptionRef.get(state), repository, {
+      now: yield* Clock.currentTimeMillis,
+      takeJobs: take_jobs,
+    });
   });
   const once = Effect.gen(function* once() {
     const capacity = yield* room;
@@ -101,12 +109,12 @@ const listened = Effect.fnUntraced(function* listened(
       return;
     }
     const { counts, finished, taken } = news.value;
-    const now = yield* Clock.currentTimeMillis;
+    const heard = yield* Clock.currentTimeMillis;
     const last = finished.at(-1);
     // First the board: a slow observer holds up no job.
     yield* change(repository, (known) => ({
       ...countsOf(known, counts),
-      lastJob: last === undefined ? known.lastJob : endOf(last, now),
+      lastJob: last === undefined ? known.lastJob : endOf(last, heard),
       // Only the runner of the last job is ever looked for.
       over: new Set(
         [
