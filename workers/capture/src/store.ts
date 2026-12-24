@@ -5,8 +5,8 @@
 // contents that are there; the record's compare-and-set decides which writer of an id wins, and
 // nothing ever replaces it.
 import { Context, Effect, Option, Schema, Semaphore } from "effect";
-import { CallFailed } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { CallFailed } from "iii-effect/contract";
 
 import type { Detail, Item, Preview } from "./contracts.ts";
 import {
