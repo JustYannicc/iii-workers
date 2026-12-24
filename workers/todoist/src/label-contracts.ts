@@ -64,7 +64,11 @@ export const updateLabel = defineFunction({
   onBehalf: "nobody_else",
   output: Schema.Struct({
     ...Label.fields,
-    before: replaced({ name: Schema.optionalKey(Schema.String) }),
+    before: replaced({
+      color: Schema.optionalKey(Schema.String),
+      is_favorite: Schema.optionalKey(Schema.Boolean),
+      name: Schema.optionalKey(Schema.String),
+    }),
   }),
 });
 

@@ -71,9 +71,9 @@ export const listed = (names: readonly string[], most: number) => {
   return `${shown.join(", ")}${more === 0 ? "" : ` and ${more} more`}`;
 };
 
-/** Which account a call acts for. Its name is never longer than this. */
+/** Which account a call acts for, whole: two may differ only at their end. connect takes 32 characters. */
 export const asAccount = (account: string | undefined) =>
-  account === undefined ? "default account" : `account ${quoted(account, 26)}`;
+  account === undefined ? "default account" : `account ${whole(account)}`;
 
 /** What the gate shows of a line. */
 const SHOWN = 256;
