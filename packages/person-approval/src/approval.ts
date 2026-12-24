@@ -1,5 +1,5 @@
 // The check itself: a person's allow of exactly this call, spent once. See index.ts.
-import { Effect, Option, Predicate, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 import type { OnBehalf } from "iii-effect/contract";
@@ -10,12 +10,8 @@ import { approvedArguments, issue } from "./proofs/person-approved.ts";
 import type { ApprovalSpec } from "./proofs/person-approved.ts";
 import { freshNonce, receiptKey, verifies } from "./receipt-key.ts";
 import { consumeReceipt } from "./receipt.ts";
-
-/** The worker name the engine gives the agent harness's connection. */
-const HARNESS = "harness";
-
-/** The call metadata the agent harness stamps on every call it makes for a session. */
-const SESSION_STAMP = "__harness_session";
+import { GATE_WAY, wayOf } from "./ways.ts";
+import type { Way } from "./ways.ts";
 
 /** A function every approval-gate registers, receipts or not. */
 const GATE_HOOK = "approval::gate";
@@ -32,7 +28,7 @@ const WORDS: Record<Reason, string> = {
   gate_unavailable:
     "approval-gate did not answer, so nothing is approved; try again.",
   receipt_unsigned:
-    "The gate's answer is not signed by the deployment's receipt key (or that key's file cannot be read as one), so whoever answered may not be approval-gate and nothing is approved.",
+    "Nothing shows that whoever answers for approval-gate is approval-gate, so nothing is approved: the answer is not signed by the deployment's receipt key, that key's file cannot be read as one, or this worker has no such key, which a call approval-gate runs itself always needs.",
   gate_without_receipts:
     "This deployment's approval-gate keeps no approval receipts (approval::receipt::consume is missing), so nothing can be approved this way; it needs an approval-gate with receipts.",
   no_gate:
@@ -40,7 +36,7 @@ const WORDS: Record<Reason, string> = {
   not_allowed:
     "No person has allowed this call: it is still waiting, or a rule, a grant or mode full let it through, none of which is a person's approval.",
   not_through_harness:
-    "This call did not come through the agent harness, so no person has approved it.",
+    "This call came neither through the agent harness nor from approval-gate running a call a person said yes to, so no person has approved it.",
   administers_not_for_agents:
     "It administers (it runs arbitrary code with an account's rights, replaces a whole system's setup, or changes who else may use it), which no approval of one call bounds: it is never reachable through an agent, and refuses every call until a decider's own call can be told apart from one an agent released.",
   caller_unnamed:
@@ -63,13 +59,6 @@ const refusal = ({ id, onBehalf }: ApprovalSpec, reason: Reason) =>
         : `${id} ${(onBehalf === undefined ? undefined : DOES[onBehalf]) ?? "acts on a person's behalf"} and runs only after the person approves exactly this call in approval-gate (it must be in approval-gate's always_ask). ${WORDS[reason]}`,
     reason,
   });
-
-const sessionOf = (metadata: unknown): string | undefined =>
-  Predicate.hasProperty(metadata, SESSION_STAMP) &&
-  typeof metadata[SESSION_STAMP] === "string" &&
-  metadata[SESSION_STAMP] !== ""
-    ? metadata[SESSION_STAMP]
-    : undefined;
 
 // The engine's batch form: a marker with `error` for an id it does not know.
 const functionInfo = defineFunction({
@@ -167,14 +156,16 @@ const coversWhole = (
 
 /**
  * Why a worker without the gate's key to check with cannot take an answer. With no key file,
- * unsigned answers are taken as before, except that the person was shown the call whole: then
- * anyone who answers could say so.
+ * unsigned answers are taken for a call the harness makes, as before, except that the person was
+ * shown the call whole. A call that comes as the gate's own is taken only with the key: what proves
+ * the person's yes there is the gate's signature.
  */
 const withoutKey = (
   key: "key" | "none" | "unusable",
-  asked: { readonly shown_whole?: true }
+  asked: { readonly shown_whole?: true },
+  way: Way
 ): Reason | undefined => {
-  if (key === "unusable") {
+  if (key === "unusable" || (key === "none" && way === GATE_WAY)) {
     return "receipt_unsigned";
   }
   return key === "none" && asked.shown_whole === true
@@ -219,20 +210,23 @@ export const requirePersonApproval = <S extends ApprovalSpec>(spec: S) =>
     if (spec.onBehalf === "administers") {
       return yield* refuse("administers_not_for_agents");
     }
-    const session = sessionOf(invocation?.metadata);
-    // Only the harness holds a call for a person: the session stamp alone could come from any
-    // worker, the caller's name comes from the engine.
-    if (session === undefined) {
+    // Two workers run a call a person decided: the harness, for one of iii's chats, and
+    // approval-gate, for a client outside them. Each has a stamp of its own (ways.ts).
+    const came = wayOf(invocation?.metadata);
+    if (came === undefined) {
       return yield* refuse("not_through_harness");
     }
     // The engine can deliver a connection's first call without its name; that is not proof of
-    // another worker, but it is no proof of the harness either.
+    // another worker, but it is no proof of the harness or the gate either.
     if (invocation?.caller?.worker === undefined) {
       return yield* refuse("caller_unnamed");
     }
-    if (invocation.caller.worker !== HARNESS) {
+    // The stamp alone could come from any worker, the caller's name comes from the engine: both
+    // have to be the same way's.
+    if (invocation.caller.worker !== came.way.worker) {
       return yield* refuse("not_through_harness");
     }
+    const { session } = came;
     // The receipt is for the function the gate held: this one, not a contract passed by mistake.
     if (invocation.functionId !== spec.id) {
       return yield* Effect.die(
@@ -259,7 +253,7 @@ export const requirePersonApproval = <S extends ApprovalSpec>(spec: S) =>
     if (key._tag !== "key") {
       log.set({ personApproval: { receiptKey: key._tag } });
     }
-    const unprovable = withoutKey(key._tag, whole);
+    const unprovable = withoutKey(key._tag, whole, came.way);
     if (unprovable !== undefined) {
       return yield* refuse(unprovable);
     }
@@ -319,7 +313,9 @@ export const requirePersonApproval = <S extends ApprovalSpec>(spec: S) =>
       }
       log.set({ personApproval: { receiptKey: "signed" } });
     }
-    log.set({ personApproval: { approved: true, session } });
+    log.set({
+      personApproval: { approved: true, session, through: came.way.worker },
+    });
     return issue(spec, {
       arguments: approved.value,
       decidedAt: answer.decided_at,

@@ -66,7 +66,7 @@ const decodeText = Schema.decodeUnknownOption(Schema.String);
 
 /**
  * The `on_behalf` marks of a function that runs only on a person's approval of exactly that call,
- * carried by the agent harness as a receipt (`administers` never runs for an agent at all). The
+ * asked for in approval-gate, which keeps a receipt for it (`administers` never runs for an agent at all). The
  * door cannot ask a person, so it never offers one.
  */
 export const RECEIPT_MARKS: ReadonlySet<string> = new Set([
@@ -100,7 +100,7 @@ export const neverOffered = (entry: ListedFunction): string | undefined => {
     return "its answer carries a credential (returns_credential)";
   }
   if (needsReceipt(entry)) {
-    return "its on_behalf mark needs a person's approval of each call, which only the agent harness carries";
+    return "its on_behalf mark needs a person's approval of each call, which no call through this door carries";
   }
   if (entry.private === true) {
     return "private";
