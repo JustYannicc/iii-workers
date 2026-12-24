@@ -141,6 +141,8 @@ export interface Acts<S, F, R> {
    * then answers `{ answer, before }`; what cannot be read refuses the call.
    */
   readonly before?: (given: Given, at: S) => Effect.Effect<Schema.Json, F, R>;
+  /** What a caller has to know beyond Atlassian's summary, in one sentence of the description. */
+  readonly note?: string;
   /** Fields left out on purpose, each with why; the contract's description says it. */
   readonly without?: Readonly<Record<string, string>>;
   /** Why a call is refused, unsent, for what it says; undefined when it is not. */

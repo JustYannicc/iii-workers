@@ -66,6 +66,7 @@ export const marks: Marks<Site, typeof Failure.Type, SiteServices> = {
 Beside the first two:
 
 - **`before`** reads what the call replaces, just before it is sent. The function then answers `{ answer, before }`. An old value goes nowhere else: failures end up in traces.
+- **`note`** is one sentence for the contract's description: what a caller has to know beyond Atlassian's summary, such as what a failed call may have done.
 - **`without`** names fields left out on purpose, each with why. The contract's description says it, and so does the refusal.
 - **`refusedFor`** refuses a call for what it says, before anyone is asked.
 

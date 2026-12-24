@@ -28,6 +28,9 @@ export const changesNothing =
       ? undefined
       : "it names nothing to change";
 
+/** What an address looks like: something, an @, something, and no space. */
+export const EMAIL = /^[^@\s]+@[^@\s]+$/u;
+
 const NUMBER = /^\d{1,9}$/u;
 /**
  * Refuses a call whose names under `keys` are no numbers: the line has them without quotes, and

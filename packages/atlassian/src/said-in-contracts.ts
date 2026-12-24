@@ -16,13 +16,17 @@ export const refusedLine = (worker: string) =>
     readOnly: true,
   });
 
-/** What a contract says of the fields it leaves out on purpose. */
+/** What a contract says beside Atlassian's summary: the mark's note, and the fields it leaves out. */
 export const leftOut = (mark: {
+  readonly note?: string;
   readonly without?: Readonly<Record<string, string>>;
 }) =>
-  Object.entries(mark.without ?? {})
-    .map(([field, why]) => ` Does not take ${field}: ${why}.`)
-    .join("");
+  [
+    ...(mark.note === undefined ? [] : [` ${mark.note}`]),
+    ...Object.entries(mark.without ?? {}).map(
+      ([field, why]) => ` Does not take ${field}: ${why}.`
+    ),
+  ].join("");
 
 /** An answer beside what the call replaced. */
 export const withBefore = (

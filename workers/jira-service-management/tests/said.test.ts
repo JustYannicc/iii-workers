@@ -9,6 +9,7 @@ import { test } from "vitest";
 
 import { functions } from "../src/api.ts";
 import { BY_HAND } from "../src/by-hand.ts";
+import { addCustomers, apiAddCustomers } from "../src/contracts.ts";
 import { ASSETS, changesIn, make, OPS, THERE } from "./desk-answers.ts";
 import type { There } from "./desk-answers.ts";
 import { examples, joined } from "./examples.ts";
@@ -355,12 +356,12 @@ test("whatever puts a new value in place of an old one hands the old one back", 
   );
 });
 
-test("a new customer and one let into a desk may be mailed, and the line says that Atlassian does not say", () => {
+test("a new customer and one let into a desk may be mailed, and the line says so", () => {
   assert.equal(
     lineOf("api::create-customer", {
       body: { displayName: "Grace Hopper", email: "grace@example.com" },
     }),
-    'Make "grace@example.com" a customer of the WHOLE SITE, called "Grace Hopper". They get an account, and can use every desk that is open to anyone with one. Atlassian does not say whether they are mailed. As default account'
+    'Make "grace@example.com" a customer of the WHOLE SITE, called "Grace Hopper". They get an account, and can use every desk that is open to anyone with one. They may be mailed. As default account'
   );
   assert.equal(
     lineOf("api::add-customers", {
@@ -368,10 +369,38 @@ test("a new customer and one let into a desk may be mailed, and the line says th
       names: { desk: "Help desk", people: ["Bentley Cook"] },
       serviceDeskId: "1",
     }),
-    'Make "Bentley Cook" (id u-2) a customer of the desk "Help desk". They see it from then on and can raise requests there. Atlassian does not say whether they are mailed. As default account'
+    'Make "Bentley Cook" (id u-2) a customer of the desk "Help desk". They can see it and raise requests there. They may be mailed. As default account'
   );
   isRefused(
     lineOf("api::create-customer", { body: { email: "grace@example.com" } }),
     /body\.displayName has to be their name/u
   );
+  // An address that is none, and an id that is empty, are refused by the generated ones too.
+  for (const email of ["grace", "grace@", "grace hopper@example.com"]) {
+    for (const [key, call] of [
+      ["api::create-customer", {}],
+      ["api::invite-customer", { names: { desk: "D" }, serviceDeskId: "1" }],
+    ] as const) {
+      isRefused(
+        lineOf(key, { ...call, body: { displayName: "Grace", email } }),
+        /body\.email has to be the address/u
+      );
+    }
+  }
+  for (const id of ["", " "]) {
+    isRefused(
+      lineOf("api::add-customers", {
+        body: { accountIds: ["u-2", id] },
+        names: { desk: "Help desk", people: ["Bentley Cook", "Ada"] },
+        serviceDeskId: "1",
+      }),
+      /body\.accountIds holds an empty id/u
+    );
+  }
+});
+
+test("both ways to let people into a desk say that a failed call may have let some in", () => {
+  for (const { description } of [addCustomers, apiAddCustomers]) {
+    assert.match(description, /status 400, and Atlassian may have added/u);
+  }
 });
