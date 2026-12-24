@@ -39,3 +39,23 @@ export const howLongIs = (input: {
   input.hours === undefined
     ? `${input.from} to ${input.to}`
     : `${inMinutes(input.hours)} hours`;
+
+/**
+ * Where a request goes: to an approver only where the organisation set one, and else it is approved
+ * by itself.
+ * https://help.zoho.com/portal/en/kb/people/administrator-guide/common-settings/articles/approvals-overview-use-cases
+ * https://help.zoho.com/portal/en/kb/people/zoho-people-4-0/employee-handbook-zoho-people-4-0/employee-attendance/articles/zoho-people-employee-attendance
+ */
+export const goesTo = (isBrief: boolean) =>
+  isBrief
+    ? "It goes to the approver, if any"
+    : "The approver gets it, or it counts at once where none is set";
+
+/**
+ * What cancelling a request may wait for, where the organisation has cancellations approved.
+ * https://help.zoho.com/portal/en/kb/people/administrator-guide/common-settings/articles/approvals-overview-use-cases
+ */
+export const mayWait = (isBrief: boolean) =>
+  isBrief
+    ? "The approver may have to agree"
+    : "If it was approved, the approver may have to agree first";
