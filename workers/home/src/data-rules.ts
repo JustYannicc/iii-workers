@@ -31,6 +31,11 @@ const SETPOINT_KINDS: Readonly<Record<"heating" | "hotWater", string>> = {
   hotWater: "water_heater",
 };
 
+const SETPOINT_ACTIONS = new Map<string, keyof typeof SETPOINT_KINDS>([
+  ["climate.set_temperature", "heating"],
+  ["water_heater.set_temperature", "hotWater"],
+]);
+
 const isText = Schema.is(Schema.String);
 const isNumber = Schema.is(Schema.Finite);
 const isFlag = Schema.is(Schema.Boolean);
@@ -223,8 +228,23 @@ export const whatDataAsks = (
       return [lower, lower.slice(lower.indexOf(":") + 1)];
     })
   );
+  // Even a custom everyday entry cannot widen the configured temperature limits.
+  const temperatures = SETPOINT_ACTIONS.get(action);
   const strings = stringsIn(data);
   const always = [
+    ...(temperatures === undefined
+      ? []
+      : Object.entries(data).flatMap(([key, value]) =>
+          ["temperature", "target_temp_low", "target_temp_high"].includes(
+            key
+          ) &&
+          !isSetpoint(value, { kind: "setpoint", of: temperatures }, rules, {
+            reached: context.reached,
+            targeted,
+          })
+            ? [`data key ${key} holds what it does not take without a person`]
+            : []
+        )),
     ...(strings.some((text) => TEMPLATE.test(text))
       ? ["a template in data"]
       : []),

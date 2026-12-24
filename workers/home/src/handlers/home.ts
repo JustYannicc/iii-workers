@@ -7,7 +7,6 @@ import { NotFound, Refused } from "../contracts/errors.ts";
 import type { LocalTarget } from "../contracts/provider.ts";
 import type { Target } from "../contracts/shapes.ts";
 import { whatDataAsks } from "../data-rules.ts";
-import { withFloor } from "../floor.ts";
 import { setWhenPresent } from "../model.ts";
 import {
   allPages,
@@ -256,8 +255,7 @@ export const judge = (
 ) =>
   Effect.gen(function* judging() {
     const answers = yield* reachOf(action, target, backend);
-    const { sensitive: setting, withheld } = yield* settings.get;
-    const sensitive = withFloor(setting);
+    const { sensitive, withheld } = yield* settings.get;
     const peopleWithheld = isKindWithheld(withheld, "person");
     const reportedIds = new Set(
       answers.flatMap(({ entities }) => entities.map((entity) => entity.id))

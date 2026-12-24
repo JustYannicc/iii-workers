@@ -48,7 +48,7 @@ export const listVacuums = defineFunction({
 
 export const clean = defineFunction({
   description:
-    "Starts a vacuum everywhere or in the given rooms. By default this needs approval even when someone is home because the person category is hidden. On Sensitive, use home::actions::ask for vacuum.start or vacuum.clean_area before home::actions::call-sensitive.",
+    "Starts a vacuum everywhere or in the given rooms. Even exempt vacuums need approval to start when presence is hidden by default. On Sensitive, use home::actions::ask for vacuum.start or vacuum.clean_area before home::actions::call-sensitive.",
   error: Schema.Union([
     Unavailable,
     NotFound,
@@ -74,7 +74,7 @@ export const clean = defineFunction({
 
 export const commandVacuum = defineFunction({
   description:
-    "Sends a vacuum home to its dock, or pauses, stops or locates it.",
+    "Sends a vacuum home to its dock, or pauses, stops or locates it. Each change needs approval by default.",
   error: Schema.Union([
     Unavailable,
     NotFound,

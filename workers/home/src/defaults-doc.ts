@@ -26,7 +26,7 @@ const allowedText = (allowed: Allowed): string => {
       return `up to ${allowed.most} numbers ${allowed.min}–${allowed.max}`;
     }
     case "setpoint": {
-      return `a ${allowed.of === "heating" ? "heating" : "hot-water"} setpoint`;
+      return `a ${allowed.of === "heating" ? "heating" : "hot-water"} setpoint on an exempt device`;
     }
     case "media": {
       return allowed.patterns.join(" | ");
@@ -57,13 +57,14 @@ export const defaultsMarkdown = () => {
   return [
     START,
     "",
-    "- **Everyday unless another rule requires approval** (`sensitive.everyday`), each with the only data it may carry; anything else needs a person:",
+    `- **These may change without asking** (\`sensitive.withoutAsking\`): ${sensitive.withoutAsking.length === 0 ? "none" : list(sensitive.withoutAsking)}.`,
+    "- **Everyday actions** (`sensitive.everyday`) and the data they accept. Changes still require an exception for every entity and must pass all other checks.",
     ...everyday,
     `- **Actions that always need a person** (the floor in \`src/floor.ts\`, plus \`sensitive.actions\`): ${list(sensitive.actions)}.`,
     `- **Entities any action on which needs a person** (the floor, plus \`sensitive.entities\`), by entity id, friendly name or device name, case and accents aside: ${list(sensitive.entities)}.`,
     `- **Device classes** (the floor, plus \`sensitive.deviceClasses\`): ${list(sensitive.deviceClasses)}.`,
     `- **When nobody is home or people are withheld** (\`sensitive.away\`): ${list(sensitive.away)}.`,
-    `- **Setpoints** (\`sensitive.setpoint\`, °C, read in each entity's unit): heating ${sensitive.setpoint.heating.min}–${sensitive.setpoint.heating.max}, hot water ${sensitive.setpoint.hotWater.min}–${sensitive.setpoint.hotWater.max}.`,
+    `- **Setpoint limits for exceptions** (\`sensitive.setpoint\`, °C, read in each entity's unit): heating ${sensitive.setpoint.heating.min}–${sensitive.setpoint.heating.max}, hot water ${sensitive.setpoint.hotWater.min}–${sensitive.setpoint.hotWater.max}.`,
     `- **Trusted scripts and automations** (\`sensitive.trusted\`): ${sensitive.trusted.length === 0 ? "none" : list(sensitive.trusted)}.`,
     "",
     END,

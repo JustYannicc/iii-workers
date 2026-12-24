@@ -43,6 +43,23 @@ const reached = (entity: string, facts: Partial<Reached> = {}) => ({
 // what they match is the rule under test, never the switch being untrusted.
 const trusting = {
   ...rules,
+  withoutAsking: [
+    "light",
+    "climate",
+    "cover",
+    "media_player",
+    "group",
+    "scene",
+    "sensor",
+    "vacuum",
+    "switch",
+    "remote",
+    "script",
+    "automation",
+    "lock",
+    "select",
+    "camera",
+  ],
   trusted: [...rules.trusted, "b:switch.*", "b:remote.*"],
 };
 
@@ -52,7 +69,7 @@ const judge = (
   nobodyHome = false
 ) => whatIsSensitive(trusting, action, entities, nobodyHome);
 
-test("everyday actions on everyday things run", () => {
+test("everyday actions on exceptions run", () => {
   assert.deepEqual(judge("light.turn_on", [reached("light.ceiling")]), []);
   assert.deepEqual(
     judge("climate.set_temperature", [reached("climate.living")]),
@@ -175,7 +192,7 @@ test("scripts, automations and the like need trust however they are reached", ()
     ["b:script.x"]
   );
   const trusted = whatIsSensitive(
-    { ...rules, trusted: ["script.x"] },
+    { ...trusting, trusted: ["script.x"] },
     "script.turn_on",
     [reached("script.x", { opaque: true })],
     false
@@ -205,7 +222,10 @@ test("a backend that reports nothing: a named entity is not judged, so a person 
   const { fake, live } = fakeBackend("fake", flat);
   const { run } = withHome(live, {
     settings: {
-      sensitive: { trusted: ["fake:script.*", "fake:automation.*"] },
+      sensitive: {
+        withoutAsking: ["light", "switch", "script", "automation"],
+        trusted: ["fake:script.*", "fake:automation.*"],
+      },
     },
   });
   const calls = [
@@ -258,7 +278,9 @@ test("a backend that reports nothing: a named entity is not judged, so a person 
 
 test("an area its backend reports nothing in needs a person; one it reports into runs", async () => {
   const { fake, live } = fakeBackend("fake");
-  const { run } = withHome(live);
+  const { run } = withHome(live, {
+    settings: { sensitive: { withoutAsking: ["light"] } },
+  });
   const empty = await run(
     call(callAction, {
       action: "light.turn_on",
@@ -281,7 +303,7 @@ test("an area its backend reports nothing in needs a person; one it reports into
 
 test("a script runs only through its own verbs; any other verb is the script it names", () => {
   const goodnight = [reached("script.goodnight")];
-  const trustingGoodnight = { ...rules, trusted: ["b:script.goodnight"] };
+  const trustingGoodnight = { ...trusting, trusted: ["b:script.goodnight"] };
   const scripts = (action: string) =>
     whatIsSensitive(trustingGoodnight, action, goodnight, false);
   assert.deepEqual(scripts("script.turn_on"), []);
@@ -293,7 +315,7 @@ test("a script runs only through its own verbs; any other verb is the script it 
   // Named and trusted under its own name, it runs.
   assert.deepEqual(scripts("script.goodnight"), []);
   const automation = whatIsSensitive(
-    { ...rules, trusted: ["b:automation.*"] },
+    { ...trusting, trusted: ["b:automation.*"] },
     "automation.reload",
     [reached("automation.morning")],
     false
@@ -302,7 +324,7 @@ test("a script runs only through its own verbs; any other verb is the script it 
   assert.deepEqual(automation, []);
   assert.deepEqual(
     whatIsSensitive(
-      { ...rules, trusted: ["b:automation.morning"] },
+      { ...trusting, trusted: ["b:automation.morning"] },
       "automation.reload",
       [reached("automation.morning")],
       false
@@ -314,7 +336,12 @@ test("a script runs only through its own verbs; any other verb is the script it 
 test("a trusted script's variables hold no template and no entity the target does not name", async () => {
   const { fake, live } = fakeBackend("fake");
   const { run } = withHome(live, {
-    settings: { sensitive: { trusted: ["fake:script.goodnight"] } },
+    settings: {
+      sensitive: {
+        withoutAsking: ["fake:script.goodnight"],
+        trusted: ["fake:script.goodnight"],
+      },
+    },
   });
   const withVariables = async (variables: Record<string, string | number>) =>
     await run(
@@ -395,7 +422,9 @@ test("starting a robot while nobody is home asks; docking never does", () => {
 
 test("an everyday call runs and reads back what it touched", async () => {
   const { fake, live } = fakeBackend("fake");
-  const { run } = withHome(live);
+  const { run } = withHome(live, {
+    settings: { sensitive: { withoutAsking: ["light"] } },
+  });
   const result = await run(
     call(callAction, {
       action: "light.turn_on",
@@ -445,7 +474,9 @@ test("each shortcut asks before it acts", async () => {
   const awayFlat = flatOf();
   awayFlat.nobodyHome = true;
   const { fake, live } = fakeBackend("fake", awayFlat);
-  const { run } = withHome(live);
+  const { run } = withHome(live, {
+    settings: { sensitive: { withoutAsking: ["vacuum", "media_player"] } },
+  });
   const outcomes = await Promise.all([
     run(call(activateScene, { scene: "fake:scene.leaving" })),
     run(call(runAutomation, { automation: "fake:automation.morning" })),
@@ -477,7 +508,12 @@ test("each shortcut asks before it acts", async () => {
 test("a trusted automation runs, with its conditions", async () => {
   const { fake, live } = fakeBackend("fake");
   const { run } = withHome(live, {
-    settings: { sensitive: { trusted: ["automation.morning"] } },
+    settings: {
+      sensitive: {
+        withoutAsking: ["automation"],
+        trusted: ["automation.morning"],
+      },
+    },
   });
   const result = await run(
     call(runAutomation, { automation: "fake:automation.morning" })

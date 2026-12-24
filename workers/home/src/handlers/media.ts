@@ -132,13 +132,26 @@ export const playLive = implement(play, (input) =>
       (player) => player.platform === MUSIC_ASSISTANT
     );
     const target = { entities: [...input.players] };
-    // Each action is judged as it is sent, whatever drives the players.
+    // Check the whole request before changing even the volume.
     const send = (action: string, data: Record<string, Schema.Json>) =>
-      guardSensitive(action, target, undefined, data).pipe(
-        Effect.flatMap((reached) =>
-          runAction({ action, data, target }, reached)
-        )
-      );
+      Effect.gen(function* playAfterChecks() {
+        const reached = yield* guardSensitive(action, target, undefined, data);
+        if (input.volume !== undefined && input.announce !== true) {
+          const volume = { volume_level: input.volume };
+          const volumeAction = "media_player.volume_set";
+          const playersReached = yield* guardSensitive(
+            volumeAction,
+            target,
+            undefined,
+            volume
+          );
+          yield* runAction(
+            { action: volumeAction, data: volume, target },
+            playersReached
+          );
+        }
+        yield* runAction({ action, data, target }, reached);
+      });
     // A media type that speaks a command to an assistant is judged with the data it is sent in.
     const type = guessType(input.media, input.type);
     log.set({
@@ -149,9 +162,6 @@ export const playLive = implement(play, (input) =>
         via: viaAssistant ? MUSIC_ASSISTANT : "media_player",
       },
     });
-    if (input.volume !== undefined && input.announce !== true) {
-      yield* send("media_player.volume_set", { volume_level: input.volume });
-    }
     if (viaAssistant && input.announce === true) {
       if (!isAddress(input.media)) {
         return yield* new Refused({

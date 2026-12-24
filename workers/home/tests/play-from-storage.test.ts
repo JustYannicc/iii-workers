@@ -43,7 +43,16 @@ const home = (answer?: Decision, options: HomeOptions = {}) => {
   );
   const asked: (typeof decide.input.Type)[] = [];
   const { fake, live } = fakeBackend("fake", flat);
-  const guarded: Types.Mutable<HomeOptions> = { ...options };
+  const guarded: Types.Mutable<HomeOptions> = {
+    ...options,
+    settings: {
+      ...options.settings,
+      sensitive: {
+        withoutAsking: ["media_player"],
+        ...options.settings?.sensitive,
+      },
+    },
+  };
   if (answer !== undefined) {
     guarded.rules = (question) => {
       asked.push(question);
@@ -125,6 +134,16 @@ test("the rule's deny: the guard refuses before the handler runs", async () => {
   assert.equal(result.failure.code, "denied");
   assert.match(result.failure.message, /rules\.plays-from-own-storage/u);
   assert.equal(fake.acted.length, 0);
+});
+
+test("storage permission alone cannot start playback or sign a link", async () => {
+  const { fake, presigns, run } = home(THE_RULE, {
+    settings: { sensitive: { withoutAsking: [] } },
+  });
+  const result = await run(playing());
+  assert.ok(result._tag === "Failure" && result.failure._tag === "Sensitive");
+  assert.deepEqual(presigns, []);
+  assert.deepEqual(fake.acted, []);
 });
 
 test("the rule's continue: home signs a GET link with storage and plays it on exactly those players", async () => {

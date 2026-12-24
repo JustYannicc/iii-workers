@@ -1,9 +1,9 @@
-// Which calls could do harm. A sensitive call is refused by the everyday functions and runs only
+// Which calls need approval. A sensitive call is refused by the everyday functions and runs only
 // through home::actions::call-sensitive, which an agent needs a person's yes for.
 //
-// Default deny: only the actions of the `everyday` setting run without asking, and anything that
+// Only exceptions can change without asking, subject to the everyday rules. Anything that
 // runs actions of its author's choosing (a script, an automation, a template entity, a scene the
-// backend cannot see into) only when the `trusted` setting lists it. On top of that, a call is
+// backend cannot see into) also needs trust. On top of that, a call is
 // judged by everything it reaches, as its backend reports it: the entities it applies to, groups'
 // and scenes' members included, each with its kind, device class, device and siblings.
 import { Effect } from "effect";
@@ -58,9 +58,37 @@ export const entriesFor = (
   );
 };
 
-/** Whether an action needs a person whatever it targets: not everyday, or listed as sensitive. */
+// These actions read or refresh state without changing a device.
+const READS = new Set([
+  "calendar.get_events",
+  "weather.get_forecasts",
+  "homeassistant.update_entity",
+]);
+
+const exempt = (rules: Rules, id: string, kind: string) =>
+  rules.withoutAsking.includes(id) || rules.withoutAsking.includes(kind);
+
+const needsPermission = (
+  rules: Rules,
+  action: string,
+  reached: readonly Judged[]
+) => {
+  if (READS.has(action)) {
+    return [];
+  }
+  if (reached.length === 0) {
+    return [action];
+  }
+  return reached.flatMap(({ id, kind }) =>
+    exempt(rules, id, kind) ? [] : [id]
+  );
+};
+
+/** Whether an action needs a person before we even know its targets. */
 export const askedFor = (rules: Rules, action: string) =>
-  !everyday(rules, action) || sensitiveAction(rules, action);
+  (!READS.has(action) && rules.withoutAsking.length === 0) ||
+  !everyday(rules, action) ||
+  sensitiveAction(rules, action);
 
 // Kinds with nothing to turn on or off: homeassistant.turn_on and its kin pass them by.
 const READ_ONLY = new Set([
@@ -111,25 +139,24 @@ const opaque = (entity: Reached) =>
 const RELAYS = new Set(["switch", "button", "select", "number", "text"]);
 const GUARDED = new Set(["lock", "valve", "alarm_control_panel", "siren"]);
 
-/** An entity's own facts that make any action on it sensitive. */
-// A heater or a hot-water tank is judged by its own rules (a setpoint within range, never
-// switched off), never by its name: a heat pump is not a sump pump.
-const BY_OWN_RULES = new Set(["climate", "water_heater"]);
+const HEATERS = new Set(["climate", "water_heater"]);
 
-const inherently = (rules: Rules, entity: Reached, id: string) =>
-  (!BY_OWN_RULES.has(entity.kind) && names(rules.entities, id)) ||
-  // An oven's own lamp stays everyday: the device's name speaks for its controls only.
-  (entity.kind !== "light" &&
-    !BY_OWN_RULES.has(entity.kind) &&
+/** An explicit name rule applies even to a light, such as an oven's lamp. */
+const inherently = (rules: Rules, entity: Judged, configured: Rules) => {
+  const patterns =
+    entity.kind === "light" ? configured.entities : rules.entities;
+  return (
+    names(rules.entities, entity.id) ||
     [entity.deviceName, entity.name].some(
       (name) =>
         name !== null &&
-        // A bare name meets `*garage*`, and with its kind `switch.*gate*`.
-        (matchesAny(rules.entities, normalised(name)) ||
-          matchesAny(rules.entities, `${entity.kind}.${normalised(name)}`))
-    )) ||
-  (entity.deviceClass !== null &&
-    matchesAny(rules.deviceClasses, `${entity.kind}.${entity.deviceClass}`));
+        (matchesAny(patterns, normalised(name)) ||
+          matchesAny(patterns, `${entity.kind}.${normalised(name)}`))
+    ) ||
+    (entity.deviceClass !== null &&
+      matchesAny(rules.deviceClasses, `${entity.kind}.${entity.deviceClass}`))
+  );
+};
 
 /** "Garage Door" as garage_door, "Kühlschrank" as kuhlschrank, so the name rules meet it. */
 const normalised = (name: string) =>
@@ -188,7 +215,7 @@ export const whatIsSensitive = (
     nobodyHome !== false && matchesAny(rules.away, name);
   const kind = kindOf(action);
   const verb = action.slice(kind.length + 1);
-  const matched: string[] = [];
+  const matched = needsPermission(rules, action, reached);
   // Stopping a script needs trust too: it can stop a safety sequence half way.
   matched.push(
     ...reached.flatMap((entity) =>
@@ -223,12 +250,12 @@ export const whatIsSensitive = (
   for (const entity of reached) {
     const foreign = entity.kind !== kind && !READ_ONLY.has(entity.kind);
     if (
-      inherently(rules, entity, entity.id) ||
+      inherently(rules, entity, setting) ||
       relay(rules, entity) ||
       wrapsRelay(rules, entity) ||
       misreported(entity) ||
       // A scene can set a heater or a tank to anything, off included.
-      (kind === "scene" && BY_OWN_RULES.has(entity.kind)) ||
+      (kind === "scene" && HEATERS.has(entity.kind)) ||
       (foreign &&
         asOwn(entity.kind, verb).some(
           (own) =>
@@ -260,7 +287,9 @@ const namedRuns = (
     ? [action]
     : backends.flatMap((backend) => {
         const id = `${backend}:${action}`;
-        return names(rules.trusted, id) && !names(rules.entities, id)
+        return exempt(rules, id, kindOf(action)) &&
+          names(rules.trusted, id) &&
+          !names(rules.entities, id)
           ? []
           : [id];
       });
@@ -272,6 +301,6 @@ export const refuseSensitive = (matched: readonly string[]) =>
     : Effect.fail(
         new Sensitive({
           matched: [...matched],
-          use: "home::actions::call-sensitive",
+          use: "home::actions::ask",
         })
       );

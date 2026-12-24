@@ -203,7 +203,7 @@ test("actions list whether they always need a person", async () => {
   const byName = new Map(
     result.success.actions.map((a) => [a.action, a.sensitive])
   );
-  assert.equal(byName.get("light.turn_on"), false);
+  assert.equal(byName.get("light.turn_on"), true);
   assert.equal(byName.get("lock.unlock"), true);
 });
 
@@ -473,7 +473,9 @@ test("what a backend does not find comes back under the layer's id", async () =>
 
 test("a wide event says how many of each kind a call names, never an id", async () => {
   const { live } = fakeBackend("fake");
-  const { events, run } = withHome(live);
+  const { events, run } = withHome(live, {
+    settings: { sensitive: { withoutAsking: ["light"] } },
+  });
   await run(
     call(callAction, {
       action: "light.turn_on",
@@ -491,7 +493,9 @@ test("a wide event says how many of each kind a call names, never an id", async 
 
 test("a failure's wide event names kinds only: no id, no data, whatever failed", async () => {
   const { live } = fakeBackend("fake");
-  const { events, run } = withHome(live);
+  const { events, run } = withHome(live, {
+    settings: { sensitive: { withoutAsking: ["fan"] } },
+  });
   const outcomes = await Promise.all([
     // Sensitive, with a value in its data and ids in its target.
     run(

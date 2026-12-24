@@ -61,7 +61,7 @@ const ActionOutput = Schema.Struct({
 
 export const callAction = defineFunction({
   description:
-    "Runs an everyday action on any target: turn a light on at 40%, set a thermostat, close the blinds, dock a vacuum. Anything else, and anything that could do harm (locks, the oven, a garage door, starting a vacuum while nobody is home or presence is hidden, a message to a person, an untrusted script or automation), is refused with Sensitive: ask for it with home::actions::ask.",
+    "Reads forecasts and calendars or runs an action on exempt entities when all other checks pass. Changes ask by default. On Sensitive, use home::actions::ask with the same input and pass its quote and words to home::actions::call-sensitive.",
   error: Schema.Union([
     Unavailable,
     NotFound,
@@ -80,7 +80,7 @@ export const callAction = defineFunction({
 
 export const askAction = defineFunction({
   description:
-    "Prepares an action a person must allow: keeps exactly what would run and answers it in words, with a quote. A person then allows home::actions::call-sensitive with that quote and those words; nothing runs here.",
+    "Prepares one question for the whole action, including every target and any requested temperature change. Pass the quote and words unchanged to home::actions::call-sensitive for approval. Nothing runs here.",
   error: Schema.Union([Unavailable, NotFound, Refused, BackendFailed]),
   guard: { facts: () => ({ effect: "read" as const }) },
   id: "home::actions::ask",
@@ -169,7 +169,7 @@ export const listScenes = defineFunction({
 
 export const activateScene = defineFunction({
   description:
-    "Activates a scene. Refuses, with Sensitive, a scene that sets something sensitive, and a scene from an integration the trusted setting does not list.",
+    "Activates a scene only if it and all its members are exempt and pass the other checks. On Sensitive, ask once for scene.turn_on with home::actions::ask.",
   error: Schema.Union([
     Unavailable,
     NotFound,
@@ -219,7 +219,7 @@ export const listAutomations = defineFunction({
 
 export const runAutomation = defineFunction({
   description:
-    "Runs an automation now (only when its conditions hold, unless told to skip them) or a script. One the trusted setting does not list is refused with Sensitive.",
+    "Runs an automation now (only when its conditions hold, unless told to skip them) or a script. Requires both trust and an exception or returns Sensitive.",
   error: Schema.Union([
     Unavailable,
     NotFound,
@@ -250,7 +250,7 @@ export const runAutomation = defineFunction({
 
 export const enableAutomation = defineFunction({
   description:
-    "Turns an automation on or off. One the trusted setting does not list is refused with Sensitive.",
+    "Turns an automation on or off. Requires both trust and an exception or returns Sensitive.",
   error: Schema.Union([
     Unavailable,
     NotFound,

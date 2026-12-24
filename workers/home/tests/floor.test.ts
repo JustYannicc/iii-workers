@@ -18,7 +18,15 @@ const verdicts = async (
   calls: readonly (readonly [string, string])[]
 ) => {
   const { fake, live } = fakeBackend("fake");
-  const { run } = withHome(live, { settings });
+  const { run } = withHome(live, {
+    settings: {
+      ...settings,
+      sensitive: {
+        withoutAsking: calls.map(([, id]) => id),
+        ...settings.sensitive,
+      },
+    },
+  });
   const results = await Promise.all(
     calls.map(
       async ([action, entity]) =>
