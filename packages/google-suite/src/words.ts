@@ -4,9 +4,12 @@
 // line that does not fit then refuses the call (asking.ts).
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 
-/** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
+/**
+ * Characters nobody sees, that turn the direction of what follows them, or that end its line. What
+ * joins an emoji's parts is left as it is.
+ */
 const TURNING =
-  /[\u0085\u00AD\u061C\u200B\u200C\u200E\u200F\u2028-\u202E\u2060\u2066-\u2069\uFEFF]/gu;
+  /(?!\u200D|\uFE0E|\uFE0F)(?:\p{Default_Ignorable_Code_Point}|\p{Cc}|\u2028|\u2029|\u2800)/gu;
 
 /** A whole text in quotes, with what could pass for the end of it escaped. */
 export const whole = (words: string) =>
@@ -65,3 +68,17 @@ export const fitted = (
 /** A field's name for a message, when it is one: anything else a caller wrote is not repeated. */
 export const fieldName = (name: string) =>
   /^[a-z][a-z0-9_]{0,40}$/iu.test(name) ? name : "of that name";
+
+/** The most of a text a call names a thing by, in characters, and the least of a longer one. */
+export const ENOUGH = 200;
+const AT_LEAST = 150;
+
+/**
+ * Whether `given` is how `text` begins, and enough of it to tell the person which one it is: the
+ * whole of a short text. A longer one may be cut a little sooner, between two characters, since half
+ * of one cannot be sent.
+ */
+export const begins = (text: string, given: string) =>
+  text.length <= ENOUGH
+    ? given === text
+    : given.length >= AT_LEAST && text.startsWith(given);
