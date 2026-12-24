@@ -237,7 +237,7 @@ export const threadFields = {
 /** Which document, at which revision, and whether as a suggestion: what every edit takes. */
 export const target = {
   account,
-  document_id: documentId,
+  document_id: editedDocumentId,
   required_revision_id: requiredRevisionId,
   suggest,
   tab_id: tabId,
@@ -253,7 +253,7 @@ export const inSegment = { ...target, segment_id: segmentId };
  */
 export const plain = {
   account,
-  document_id: documentId,
+  document_id: editedDocumentId,
   required_revision_id: requiredRevisionId,
   suggest: neverSuggested,
   tab_id: tabId,
