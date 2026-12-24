@@ -21,6 +21,10 @@ Connect keeps a suite's accounts under the suite's id, so the accounts are liste
 
 The name of the account given, or of the service's default, once `service` (what `defineService` answers) is on for it. When it is not, `read` (the path of any read of that service) is asked, so that connect refuses it before it reaches Google, with the link that turns the service on. For a function that goes to two Google services one after the other, such as making a file through `google-drive` and then writing into it: each service has a default account of its own, so the second is always told the name, and nothing is made that the first cannot open.
 
+## `callDrive(contract, input)`
+
+Calls a function of the `google-drive` worker, which makes, copies and moves the files the other workers write into. Google's refusals come through as they are. A call the engine ends says whether something may have been done: google-drive not running is `ServiceUnavailable` and an input it does not take `ServiceRefused`, and nothing was done; anything else, such as no answer in time or the worker stopping in the middle, is `UnexpectedAnswer` for a change, since the file may exist.
+
 ## `reads`, `writes`
 
 Spread into a contract: `defineFunction({ ...writes, id: "gmail::messages::send", … })`.

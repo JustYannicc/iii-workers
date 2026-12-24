@@ -163,17 +163,21 @@ test("a spreadsheet that cannot be set up is named, so it is not made twice", as
   assert.ok(
     result._tag === "Failure" && result.failure instanceof UnexpectedAnswer
   );
-  assert.match(result.failure.reason, /was made \(1New1\)/u);
+  assert.match(
+    result.failure.reason,
+    /was made \(1New1\), but Google refused the tabs, locale or time zone given \(HTTP 400\)/u
+  );
 });
 
-test("two tabs of one title are refused before anything is made", async () => {
-  const { asked, run } = making();
-  const result = await run(
-    call(createSpreadsheet, { tabs: ["A", "A"], title: "Plan" })
-  );
-  assert.equal(result._tag, "Failure");
-  assert.deepEqual(asked, []);
-});
+test.each([[["A", "A"]], [["Tasks", "tasks"]]])(
+  "two tabs of one title are refused before anything is made: %s",
+  async (tabs) => {
+    const { asked, run } = making();
+    const result = await run(call(createSpreadsheet, { tabs, title: "Plan" }));
+    assert.equal(result._tag, "Failure");
+    assert.deepEqual(asked, []);
+  }
+);
 
 test("without Drive turned on, it says so with the link that turns it on, and makes nothing", async () => {
   const drive = serve(

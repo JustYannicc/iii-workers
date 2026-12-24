@@ -7,7 +7,7 @@ import { withConnect } from "connect/testing";
 import type { Answer, ConnectFailure, StandInOptions } from "connect/testing";
 import { Effect, Layer } from "effect";
 import { createFile } from "google-drive/contracts";
-import { call, implement, serve } from "iii-effect";
+import { call, CallFailed, implement, serve } from "iii-effect";
 import { test } from "vitest";
 
 import { createDocument } from "../src/contracts.ts";
@@ -154,4 +154,28 @@ test("with google-drive not running, it says that and makes nothing", async () =
     result._tag === "Failure" && result.failure._tag === "ServiceUnavailable"
   );
   assert.deepEqual(sent, []);
+});
+
+test("when google-drive stops in the middle, the document may be there, and it says to look", async () => {
+  const { run } = making(REVISION, {
+    // The file is made, and the worker is gone before it can say so.
+    intercept: ({ functionId }, proceed) =>
+      functionId === createFile.id
+        ? Effect.andThen(
+            proceed,
+            Effect.fail(
+              new CallFailed({
+                code: "invocation_stopped",
+                functionId,
+                message: "stopped",
+              })
+            )
+          )
+        : proceed,
+  });
+  const result = await run(call(createDocument, { title: "Notes" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure._tag === "UnexpectedAnswer"
+  );
+  assert.match(result.failure.message, /look before sending it again/u);
 });
