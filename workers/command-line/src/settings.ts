@@ -12,7 +12,7 @@ export const settings = defineSettings({
     check_hours: between(0, 168)
       .annotate({
         description:
-          "How often each tool is tried with each connected account; 0 tries it only at start and when an account changes.",
+          "How often each tool is tried with each connected account, with 0 trying it only at start and when an account changes.",
         title: "Try the tools every (hours)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(6))),
@@ -25,7 +25,7 @@ export const settings = defineSettings({
     output_kilobytes: between(4, 1024)
       .annotate({
         description:
-          "How much of what a command prints is returned; the rest is left out.",
+          "How much of what a command prints is returned, leaving out the rest.",
         title: "Most output (kilobytes)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(64))),
