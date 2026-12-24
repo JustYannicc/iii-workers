@@ -24,9 +24,11 @@ The account is one address with the sign-in in it, kept in the secret store:
 # The worker runs with ANKI_SERVE_LISTEN=127.0.0.1:27702: the sync server listens there, and an
 # HTTPS front serves it on the private network at the account's address, port 27701.
 tailscale serve --bg --https=27701 http://127.0.0.1:27702
+# Store the address in the Console's Secrets page, for the reader `anki`, or from a terminal. The
+# second line is for secrets 0.2.7 and later. Others on the machine can see both while it runs.
 # check-public: allow-next-line a placeholder address and password, not a host
 iii call secrets::set --json '{"name":"ANKI_SYNC_ACCOUNT","value":"https://me:PASSWORD@HOST.TAILNET.ts.net:27701/","consumers":["anki"]}' \
-  manager_token="$(cat ~/.config/iii/secrets/manager.token)" # secrets 0.2.7 and later; leave it out before
+  manager_token="$(cat ~/.config/iii/secrets/manager.token)"
 iii call configuration::set '{"id":"default-anki","value":{"serve":true}}'
 iii call anki::sync
 # { "full_sync": "download", "received": true, … }   the first sync takes the server's copy
