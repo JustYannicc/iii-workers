@@ -44,10 +44,10 @@ test("an import goes through the source; a second changes only what changed", as
   assert.equal(first.messages, 8);
   assert.equal(first.source, SOURCE);
   assert.equal(first.file, "export-1.zip");
-  const [sourdough, taxes] = chats();
-  assert.ok(sourdough !== undefined && taxes !== undefined);
+  const [sourdough, , puppy] = chats();
+  assert.ok(sourdough !== undefined && puppy !== undefined);
   offer(
-    [{ ...sourdough, title: "Sourdough, part two" }, taxes],
+    [{ ...sourdough, title: "Sourdough, part two" }, puppy],
     "export-2.zip"
   );
   const again = await value(call(importConversations, { source: SOURCE }), {
@@ -62,12 +62,15 @@ test("an import goes through the source; a second changes only what changed", as
     repeated: 0,
     unchanged: 1,
   });
-  offer([taxes], "export-3.zip");
+  offer([puppy], "export-3.zip");
   const kept = await value(
     call(importConversations, { keepMissing: true, source: SOURCE }),
     { folder }
   );
-  assert.equal(kept.conversations.removed, 0);
+  assert.deepEqual(
+    [kept.conversations.removed, kept.conversations.notRemoved],
+    [0, 1]
+  );
 });
 
 test("a source that is not running is NoSource; its own failure passes through typed", async () => {
@@ -172,7 +175,10 @@ test("status names each source, what it says of itself, and what the index holds
   assert.equal(row.lastImport.skipped, 0);
   assert.equal(row.newest, "2026-09-20T07:30:05.000Z");
   assert.equal(row.running?.route, "export");
-  assert.deepEqual(row.running?.waiting, ["export-1.zip"]);
+  assert.deepEqual(
+    row.running?.exports?.map(({ name }) => name),
+    ["export-1.zip"]
+  );
   const stopped = await value(call(status, {}), {
     folder,
     withoutSource: true,
@@ -282,7 +288,7 @@ test("an export uploaded before the one last imported is refused, and nothing in
     folder,
   });
   assert.equal(again.conversations.removed, 1);
-  offer([taxes], "newer.zip", 5001);
+  offer([puppy], "newer.zip", 5001);
   const newer = await value(call(importConversations, { source: SOURCE }), {
     folder,
   });
@@ -357,7 +363,67 @@ test("an import of which something could not be read removes nothing, whatever t
     }),
     { folder }
   );
-  assert.equal(done.conversations.removed, 0);
+  // Nobody claims that nothing is missing.
+  assert.deepEqual(
+    [done.conversations.removed, done.conversations.notRemoved],
+    [0, 3]
+  );
+});
+
+test("an export older than what the index holds removes nothing, although it was uploaded last", async () => {
+  const folder = dataDir();
+  const old = lanterns(40);
+  const newer = chats();
+  offer([...old, ...newer], "december.zip", 1000);
+  await value(call(importConversations, { source: SOURCE }), { folder });
+  offer(old, "november.zip", 2000);
+  const { conversations } = await value(
+    call(importConversations, { source: SOURCE }),
+    { folder }
+  );
+  assert.deepEqual(
+    [conversations.removed, conversations.notRemoved],
+    [0, newer.length]
+  );
+  const { total } = await value(call(list, {}), { folder });
+  assert.equal(total, 43);
+});
+
+test("an older export that cuts a newer one off takes nothing of it away", async () => {
+  const folder = dataDir();
+  const old = lanterns(20);
+  const [sourdough] = chats();
+  assert.ok(sourdough !== undefined);
+  const { done, late, total } = await value(
+    Effect.gen(function* overtaken() {
+      const december = yield* begins("december.zip", 1000);
+      yield* call(ingestAdd, {
+        conversations: [sourdough],
+        importId: december.importId,
+      });
+      // Uploaded a second later, so it counts as the newer one.
+      const november = yield* begins("november.zip", 2000);
+      yield* call(ingestAdd, {
+        conversations: old,
+        importId: november.importId,
+      });
+      return {
+        done: yield* call(ingestFinish, {
+          importId: november.importId,
+          keepMissing: false,
+          skipped: 0,
+        }),
+        late: yield* Effect.flip(
+          call(ingestAdd, { conversations: [], importId: december.importId })
+        ),
+        ...(yield* call(list, {})),
+      };
+    }),
+    { folder }
+  );
+  assert.equal(late._tag, "ImportGone");
+  assert.equal(done.conversations.notRemoved, 1);
+  assert.equal(total, 21);
 });
 
 test("an export that lacks more than a small part of the index removes nothing, and the status says so", async () => {

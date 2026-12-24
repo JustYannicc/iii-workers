@@ -17,11 +17,6 @@ export const settings = defineSettings({
         "The storage bucket you upload ChatGPT's exports to, which must already exist.",
       title: "Storage bucket",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("chat-history"))),
-    deleteAfterImport: Schema.Boolean.annotate({
-      description:
-        "Delete an export once a newer whole one was imported, while the newest always stays and older ones stay until it could be read whole.",
-      title: "Delete exports after import",
-    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
     importOnUpload: Schema.Boolean.annotate({
       description:
         "Import an export as soon as you upload it, which also deletes conversations from your chat history that a complete export no longer has.",

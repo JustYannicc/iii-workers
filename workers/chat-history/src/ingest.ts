@@ -33,6 +33,8 @@ interface Open {
   readonly added: Set<string>;
   readonly changed: Set<string>;
   kept: number;
+  /** When the newest conversation of the export was last active (Unix milliseconds). */
+  newest: number;
   repeated: number;
   unchanged: number;
   messages: number;
@@ -104,6 +106,7 @@ export const ingestBeginLive = implement(
           file,
           kept: 0,
           messages: 0,
+          newest: 0,
           repeated: 0,
           seen: new Set(),
           source,
@@ -137,6 +140,7 @@ export const ingestAddLive = implement(
       // The first copy of an id wins, within a batch as across batches.
       const fresh: Conversation[] = [];
       for (const conversation of conversations) {
+        target.newest = Math.max(target.newest, conversation.updatedAt);
         if (target.seen.has(conversation.id)) {
           target.repeated += 1;
         } else {
@@ -190,13 +194,21 @@ export const ingestFinishLive = implement(
         next.delete(importId);
         return next;
       });
-      // What could not be read may be the only trace of a conversation that seems to be missing.
-      const { notRemoved, removed } =
-        keepMissing || skipped > 0
-          ? { notRemoved: 0, removed: 0 }
-          : store.removeExcept(target.source, target.seen, (stored) =>
-              mostRemoved(value.removeAtMostPercent, stored - target.added.size)
+      const missing = store.missing(target.source, target.seen);
+      // What could not be read may be the only trace of a conversation that seems to be missing, and
+      // an index with newer conversations is not one this export says is out of date.
+      const most =
+        keepMissing || skipped > 0 || missing.newest > target.newest
+          ? 0
+          : mostRemoved(
+              value.removeAtMostPercent,
+              missing.stored - target.added.size
             );
+      const removed = missing.keys.length > most ? 0 : missing.keys.length;
+      const notRemoved = missing.keys.length - removed;
+      if (removed > 0) {
+        store.remove(missing.keys);
+      }
       store.recordImport({
         at: Date.now(),
         file: target.file,

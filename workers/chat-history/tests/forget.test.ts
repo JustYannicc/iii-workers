@@ -17,7 +17,16 @@ import {
   search,
   status,
 } from "../src/contracts.ts";
-import { chats, dataDir, failure, offer, SOURCE, value } from "./support.ts";
+import {
+  chats,
+  dataDir,
+  duringDelete,
+  failure,
+  listing,
+  offer,
+  SOURCE,
+  value,
+} from "./support.ts";
 
 /**
  * Words only the sourdough conversation holds, as the tables keep them (the title as written)
@@ -106,7 +115,7 @@ test("forget removes one conversation from the index and leaves none of its word
   assert.equal(missing._tag, "NotFound");
 });
 
-test("forget says that it cannot tell of stored exports when the source is not running", async () => {
+test("forget and status say so when nobody can tell which exports are stored", async () => {
   const folder = dataDir();
   offer(chats());
   await value(call(importConversations, { source: SOURCE }), { folder });
@@ -115,6 +124,20 @@ test("forget says that it cannot tell of stored exports when the source is not r
     withoutSource: true,
   });
   assert.deepEqual(done, { exports: null, forgotten: 1 });
+  // The source runs, but its storage does not answer.
+  listing(false);
+  const { forgotten, sources } = await value(
+    Effect.gen(function* unlisted() {
+      return {
+        forgotten: yield* call(forget, { conversationId: "conv-puppy" }),
+        ...(yield* call(status, {})),
+      };
+    }),
+    { folder }
+  );
+  listing(true);
+  assert.equal(forgotten.exports, null);
+  assert.equal(sources[0]?.running?.exports, null);
 });
 
 test("forget-all empties the index, its import records and the source's exports, off the disk", async () => {
@@ -164,6 +187,31 @@ test("forget-all stops an import still running: its next batch adds nothing back
     { folder }
   );
   assert.equal(late._tag, "ImportGone");
+  assert.equal(total, 0);
+});
+
+test("forget-all closes an import that opens while the exports are deleted", async () => {
+  const folder = dataDir();
+  offer(chats());
+  const total = await value(
+    Effect.gen(function* racing() {
+      yield* call(importConversations, { source: SOURCE });
+      duringDelete(
+        Effect.gen(function* opening() {
+          const { importId } = yield* call(ingestBegin, {
+            file: "late.zip",
+            source: SOURCE,
+            uploadedAt: Date.now(),
+          });
+          yield* call(ingestAdd, { conversations: chats(), importId });
+        }).pipe(Effect.ignore)
+      );
+      yield* call(forgetAll, {});
+      const left = yield* call(list, {});
+      return left.total;
+    }),
+    { folder }
+  );
   assert.equal(total, 0);
 });
 

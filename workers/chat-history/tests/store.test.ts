@@ -136,3 +136,16 @@ test("an upload dated in the future is not the last one, however it was kept", (
   assert.equal(store.lastUpload("chatgpt", 200), null);
   store.close();
 });
+
+test("an older copy never replaces a newer one, as long as it is", () => {
+  const store = openStore(":memory:");
+  store.put([{ ...chat("a", "new"), updatedAt: 20 }], 1500);
+  assert.equal(
+    store.put([{ ...chat("a", "old"), updatedAt: 10 }], 1500).kept,
+    1
+  );
+  const kept = store.conversation("chatgpt", "a");
+  assert.ok(kept !== null);
+  assert.equal(store.messages(kept.key, 0, 10)[0]?.text, "new");
+  store.close();
+});
