@@ -1,24 +1,36 @@
 // Every function the worker serves, in one layer the worker and the tests share.
 import { serve } from "iii-effect";
 
+import * as api from "./api.ts";
+import * as ciChanges from "./ci-changes.ts";
 import * as ci from "./ci.ts";
+import * as describing from "./describing.ts";
 import * as files from "./files.ts";
 import * as inbox from "./inbox.ts";
+import * as issueChanges from "./issue-changes.ts";
 import * as issues from "./issues.ts";
+import * as mrChanges from "./mr-changes.ts";
 import * as mrs from "./mrs.ts";
 import * as planned from "./planned.ts";
+import * as repoChanges from "./repo-changes.ts";
 import * as repos from "./repos.ts";
-import * as reviews from "./reviews.ts";
 import * as search from "./search.ts";
+import * as variableChanges from "./variable-changes.ts";
 
 export const functions = serve(
   ...Object.values(repos),
   ...Object.values(mrs),
-  ...Object.values(reviews),
   ...Object.values(issues),
   ...Object.values(ci),
   ...Object.values(search),
   ...Object.values(files),
   ...Object.values(inbox),
-  ...Object.values(planned)
+  ...Object.values(planned),
+  ...Object.values(api),
+  ...Object.values(issueChanges),
+  ...Object.values(mrChanges),
+  ...Object.values(ciChanges),
+  ...Object.values(repoChanges),
+  ...Object.values(variableChanges),
+  ...Object.values(describing)
 );

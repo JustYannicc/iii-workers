@@ -23,7 +23,7 @@ Mark such a function's contract `onBehalf: "spends"` or `"sends"`; `pnpm check:w
 | `"spends"` | Anything that charges the person | A purchase, a paid membership or a change to it, a fee |
 | `"acts_physically"` | Anything it does in the physical world | Unlocking a door, opening a garage, turning on a heater |
 | `"deletes_for_good"` | What reaches nobody else but takes from the person what they cannot get back, and a deletion that cannot tell | Deleting where there is no bin, forgetting when each card is due, taking a song out of a library that keeps no old dates, swapping a whole collection for another (also where the service keeps the old one for a while) |
-| `"administers"` | What no single approval bounds: one describe line cannot tell the person what they agree to. Never reachable through an agent, and always refusing for now ([below](#administers)) | Running arbitrary code with an account's rights, replacing a whole system's setup, changing who else may use a system |
+| `"administers"` | What no single approval bounds: one describe line cannot tell the person what they agree to. Never reachable through an agent, and always refusing for now ([below](#administers)) | Running arbitrary code with an account's rights, replacing a whole system's setup, changing who else may use a system, or how the person's own account is signed in to (its password, its two-step verification) |
 
 Model tokens a worker spends through iii's router are the operator's cost, not a purchase in the person's name: a function that only asks a model, such as `greeter::compose`, is `"nobody_else"`. A report about someone else to a platform (a phishing report, a reported video or file) is a send.
 
@@ -65,7 +65,7 @@ In the second case the function itself refuses nobody. What keeps agents out is 
 
 ## Administers
 
-Some writes cannot be bounded by any approval of one call: running arbitrary code with an account's rights (`aws::script::run`), replacing a whole system's setup (`home::backups::restore`), changing who else may use a system, other people's accounts (`home::users::manage`). Showing the person one describe line does not tell them what they agree to. Such a write is `onBehalf: "administers"`:
+Some writes cannot be bounded by any approval of one call: running arbitrary code with an account's rights (`aws::script::run`), replacing a whole system's setup (`home::backups::restore`), changing who else may use a system, other people's accounts (`home::users::manage`), changing how the person's own account is signed in to (`gitlab::user::password`). Showing the person one describe line does not tell them what they agree to. Such a write is `onBehalf: "administers"`:
 
 - it is never reachable through an agent, whatever the receipt: its id is in agent-guard's `DEFAULT_DENY`, and its worker's `iii-permissions.yaml` denies it with a `!<id>` rule before anything allows it;
 - until a decider's own call can be told apart from one an agent released, it always refuses: `defineFunction` throws when it lacks `refuses: "…"`, and it is served by `refusing(<contract>, …)` alone, which `implement` and `serve` hold at run time as for any `refuses` (above);

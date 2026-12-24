@@ -2,22 +2,46 @@
 // `gitlab/contracts`. Every function takes `account`, the name of a connected GitLab account;
 // without it the default account is used. Function ids follow iii's github worker:
 // gitlab::<thing>::<verb>, with mr where github has pr and pipeline where it has run.
+export { api, apiGet, describeApi } from "./contracts/api.ts";
+export { AskFailure, NotWhatWasApproved } from "./contracts/asking.ts";
 export {
-  Job,
-  Pipeline,
-  PipelineSummary,
   cancelJob,
   cancelPipeline,
-  jobArtifact,
-  jobLog,
-  listPipelines,
+  describeCancelJob,
+  describeCancelPipeline,
+  describePlayJob,
+  describeRetryJob,
+  describeRetryPipeline,
+  describeRunPipeline,
   playJob,
   retryJob,
   retryPipeline,
   runPipeline,
-  viewJob,
-  viewPipeline,
-} from "./contracts/ci.ts";
+} from "./contracts/ci-changes.ts";
+export {
+  closeIssue,
+  commentIssue,
+  createIssue,
+  describeCloseIssue,
+  describeCommentIssue,
+  describeCreateIssue,
+  describeEditIssue,
+  editIssue,
+} from "./contracts/issue-changes.ts";
+export {
+  approveMr,
+  commentMr,
+  createMr,
+  describeApproveMr,
+  describeCommentMr,
+  describeCreateMr,
+  describeEditMr,
+  describeMergeMr,
+  describeReplyMr,
+  editMr,
+  mergeMr,
+  replyMr,
+} from "./contracts/mr-changes.ts";
 export {
   IssueChanged,
   MergeRequestChanged,
@@ -28,17 +52,41 @@ export {
   pipelineFinished,
 } from "./contracts/events.ts";
 export {
-  Archive,
   commitFiles,
   createBranch,
   createUpload,
   deleteBranch,
-  downloadArtifacts,
-  downloadRepo,
-} from "./contracts/files.ts";
+  describeCommitFiles,
+  describeCreateBranch,
+  describeCreateUpload,
+  describeDeleteBranch,
+} from "./contracts/repo-changes.ts";
+export {
+  deleteVariable,
+  describeDeleteVariable,
+  describeSetVariable,
+  setVariable,
+} from "./contracts/variable-changes.ts";
+export {
+  Job,
+  Pipeline,
+  PipelineSummary,
+  jobArtifact,
+  jobLog,
+  listPipelines,
+  viewJob,
+  viewPipeline,
+} from "./contracts/ci.ts";
+export { Archive, downloadArtifacts, downloadRepo } from "./contracts/files.ts";
 export {
   NotPossible,
+  PASSWORD,
+  SIGN_IN,
+  TWO_FACTOR,
   changePassword,
+  describeChangePassword,
+  describeSignIn,
+  describeTwoFactor,
   signIn,
   twoFactor,
   type Impossible,
@@ -47,19 +95,13 @@ export {
   Event,
   Todo,
   Variable,
-  deleteVariable,
   doneTodo,
   listEvents,
   listTodos,
   listVariables,
-  setVariable,
 } from "./contracts/inbox.ts";
 export {
   Issue,
-  closeIssue,
-  commentIssue,
-  createIssue,
-  editIssue,
   listIssueNotes,
   listIssues,
   viewIssue,
@@ -67,24 +109,22 @@ export {
 export {
   Discussion,
   MergeRequest,
-  approveMr,
-  commentMr,
-  createMr,
   diffMr,
-  editMr,
   listMrCommits,
   listMrDiscussions,
   listMrs,
-  mergeMr,
-  replyMr,
   viewMr,
 } from "./contracts/mrs.ts";
 export {
   MASKED_VALUE,
   NotOffered,
   Refusal,
+  TERMINAL_PLAN,
+  TOKEN_PLAN,
   TOO_LARGE,
   createToken,
+  describeCreateToken,
+  describeJobTerminal,
   jobTerminal,
   type Plan,
 } from "./contracts/planned.ts";
@@ -105,8 +145,6 @@ export {
 export {
   CodeHit,
   Release,
-  api,
-  apiGet,
   listReleases,
   searchCode,
   searchCommits,
@@ -131,7 +169,6 @@ export {
   ServiceRefused,
   UnexpectedAnswer,
   User,
-  UserIds,
   account,
   maybe,
   optional,

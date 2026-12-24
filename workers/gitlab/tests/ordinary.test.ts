@@ -1,0 +1,160 @@
+// At ordinary lengths a line is in plain words: the short ones the README explains are for long names.
+import assert from "node:assert/strict";
+
+import { test } from "vitest";
+
+import * as contracts from "../src/contracts.ts";
+import { lineOf } from "./change.ts";
+
+/** A project of 25 characters, a branch of 20, a title of 20. */
+const project = "company/platform/engine-a";
+const branch = "feature/faster-start";
+const title = "Make it start faster";
+
+const onMr = { iid: 1234, project, title_now: title };
+const merge = { ...onMr, into: branch, remove_source_branch: true };
+const onIssue = { iid: 1234, project, title_now: title };
+const onPipeline = { pipeline_id: 1_234_567_890, project, ref: branch };
+const onJob = {
+  job_id: 12_345_678_901,
+  name: "deploy to staging",
+  project,
+  ref: branch,
+};
+const sha = "a".repeat(40);
+const commit = {
+  actions: [
+    {
+      action: "update" as const,
+      content: title,
+      file_path: "src/engine/start.ts",
+    },
+  ],
+  branch,
+  message: title,
+  project,
+};
+
+interface As {
+  readonly account?: string;
+}
+const LINES = {
+  approve: async (as: As) =>
+    await lineOf(contracts.describeApproveMr, { ...as, ...onMr }),
+  "cancel a job": async (as: As) =>
+    await lineOf(contracts.describeCancelJob, { ...as, ...onJob }),
+  "cancel a pipeline": async (as: As) =>
+    await lineOf(contracts.describeCancelPipeline, { ...as, ...onPipeline }),
+  "change an issue": async (as: As) =>
+    await lineOf(contracts.describeEditIssue, {
+      ...as,
+      ...onIssue,
+      state: "close",
+      title,
+    }),
+  "close a merge request": async (as: As) =>
+    await lineOf(contracts.describeEditMr, { ...as, ...onMr, state: "close" }),
+  commit: async (as: As) =>
+    await lineOf(contracts.describeCommitFiles, { ...as, ...commit }),
+  "commit two files": async (as: As) =>
+    await lineOf(contracts.describeCommitFiles, {
+      ...as,
+      ...commit,
+      actions: ["start", "stop"].map((name) => ({
+        action: "update" as const,
+        content: title,
+        file_path: `src/engine/${name}.ts`,
+      })),
+    }),
+  "commit to a new branch": async (as: As) =>
+    await lineOf(contracts.describeCommitFiles, {
+      ...as,
+      ...commit,
+      start_branch: "main",
+    }),
+  "delete a branch": async (as: As) =>
+    await lineOf(contracts.describeDeleteBranch, {
+      ...as,
+      name: branch,
+      project,
+    }),
+  "make a branch": async (as: As) =>
+    await lineOf(contracts.describeCreateBranch, {
+      ...as,
+      name: branch,
+      project,
+      ref: "main",
+    }),
+  merge: async (as: As) =>
+    await lineOf(contracts.describeMergeMr, { ...as, ...merge }),
+  "merge a commit after CI": async (as: As) =>
+    await lineOf(contracts.describeMergeMr, {
+      ...as,
+      ...merge,
+      sha,
+      when_pipeline_succeeds: true,
+    }),
+  "merge and keep the branch": async (as: As) =>
+    await lineOf(contracts.describeMergeMr, {
+      ...as,
+      ...merge,
+      remove_source_branch: false,
+    }),
+  "merge unsquashed after CI": async (as: As) =>
+    await lineOf(contracts.describeMergeMr, {
+      ...as,
+      ...merge,
+      sha,
+      squash: false,
+      when_pipeline_succeeds: true,
+    }),
+  "move to another target": async (as: As) =>
+    await lineOf(contracts.describeEditMr, {
+      ...as,
+      ...onMr,
+      target_branch: branch,
+    }),
+  "open a merge request": async (as: As) =>
+    await lineOf(contracts.describeCreateMr, {
+      ...as,
+      description: "It starts in half the time now.",
+      project,
+      reviewers: ["ada"],
+      source_branch: branch,
+      title,
+    }),
+  "open an issue": async (as: As) =>
+    await lineOf(contracts.describeCreateIssue, { ...as, project, title }),
+  "play a job": async (as: As) =>
+    await lineOf(contracts.describePlayJob, { ...as, ...onJob }),
+  "retry a pipeline": async (as: As) =>
+    await lineOf(contracts.describeRetryPipeline, { ...as, ...onPipeline }),
+  "set a variable": async (as: As) =>
+    await lineOf(contracts.describeSetVariable, {
+      ...as,
+      key: "ENGINE_VERSION",
+      project,
+      replaces: false,
+      value: "2027.01.31",
+    }),
+  "start a pipeline": async (as: As) =>
+    await lineOf(contracts.describeRunPipeline, {
+      ...as,
+      project,
+      ref: branch,
+    }),
+} satisfies Readonly<Record<string, (as: As) => Promise<string>>>;
+const ACCOUNTS: readonly As[] = [{ account: "company" }, {}];
+/** Words of the short lines, one of which each of them has. */
+const IN_CAPITALS =
+  /\b(?:MAY|DELETES|KEEPS|ENDS|PAID|SQUASH|HALTS|FORK|NOT CONFIDENTIAL|FOR EVERY)\b/u;
+
+for (const [what, lineFor] of Object.entries(LINES)) {
+  for (const as of ACCOUNTS) {
+    test(`to ${what} is said in plain words, as ${as.account ?? "the default"}`, async () => {
+      const line = await lineFor(as);
+      assert.doesNotMatch(line, /^This will be refused/u);
+      assert.doesNotMatch(line, IN_CAPITALS);
+    });
+  }
+}

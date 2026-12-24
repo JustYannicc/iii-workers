@@ -1,5 +1,5 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
-// Pipelines and their jobs: what ran, why it failed, its log, and running it again.
+// Pipelines and their jobs: what ran, why it failed, its log. Running and stopping them is in ci-changes.ts.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -128,41 +128,6 @@ export const viewPipeline = defineFunction({
   readOnly: true,
 });
 
-export const runPipeline = defineFunction({
-  description: "Starts a new GitLab pipeline on a branch or tag.",
-  error: Failure,
-  id: "gitlab::pipeline::run",
-  input: Schema.Struct({
-    account,
-    project: ProjectId,
-    ref: Ref.annotate({ description: "The branch or tag to run it on." }),
-    variables: optional(
-      Schema.Record(
-        Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_]+$/u)),
-        Schema.String
-      ),
-      "CI/CD variables for this run, by name."
-    ),
-  }),
-  output: Pipeline,
-});
-
-export const retryPipeline = defineFunction({
-  description: "Runs a GitLab pipeline's failed and canceled jobs again.",
-  error: Failure,
-  id: "gitlab::pipeline::retry",
-  input: Schema.Struct(pipeline),
-  output: Pipeline,
-});
-
-export const cancelPipeline = defineFunction({
-  description: "Cancels a GitLab pipeline's jobs that have not finished.",
-  error: Failure,
-  id: "gitlab::pipeline::cancel",
-  input: Schema.Struct(pipeline),
-  output: Pipeline,
-});
-
 export const viewJob = defineFunction({
   description:
     "Reads one GitLab job: its status, why it failed and its artifacts.",
@@ -193,40 +158,6 @@ export const jobLog = defineFunction({
     }),
   }),
   readOnly: true,
-});
-
-export const retryJob = defineFunction({
-  description: "Runs one GitLab job again, as a new job.",
-  error: Failure,
-  id: "gitlab::job::retry",
-  input: Schema.Struct(job),
-  output: Job,
-});
-
-export const cancelJob = defineFunction({
-  description: "Cancels one running or pending GitLab job.",
-  error: Failure,
-  id: "gitlab::job::cancel",
-  input: Schema.Struct(job),
-  output: Job,
-});
-
-export const playJob = defineFunction({
-  description:
-    "Starts a GitLab job that waits for a person, such as a manual deploy.",
-  error: Failure,
-  id: "gitlab::job::play",
-  input: Schema.Struct({
-    ...job,
-    variables: optional(
-      Schema.Record(
-        Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_]+$/u)),
-        Schema.String
-      ),
-      "CI/CD variables for this run, by name."
-    ),
-  }),
-  output: Job,
 });
 
 export const jobArtifact = defineFunction({
