@@ -539,6 +539,22 @@ test("a call that lacks a name is refused, and its line says so", async () => {
   );
 });
 
+const led = (end: string) =>
+  `Make the project WEB "Website": led by "Ada Lovelace" (id ${end}). As default account`;
+
+test("two people of one name are told apart where one of them is given something", async () => {
+  const lines = await Promise.all(
+    ["5b10ac8d82e05b22cc7d4ef5", "5b10ac8d82e05b22ccaa0b17", "u-1"].map(
+      async (id) =>
+        await lineOf("jira::api::create-project", {
+          body: { key: "WEB", leadAccountId: id, name: "Website" },
+          names: { people: ["Ada Lovelace"] },
+        })
+    )
+  );
+  assert.deepEqual(lines, [led("…7d4ef5"), led("…aa0b17"), led("u-1")]);
+});
+
 test("everyone in a list only Atlassian knows is held to it, in any order", async () => {
   fresh();
   const input = {

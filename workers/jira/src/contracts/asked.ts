@@ -188,7 +188,7 @@ export const transitionIssueAsked = askedByHand(
       site,
       to: Schema.String.check(Schema.isMinLength(1)).annotate({
         description:
-          "The transition's id or name, or the name of the status it moves to.",
+          "The transition's id or name, or the name of the status it moves to. A number is always an id, never a name.",
       }),
       names: namesField(transitionIssueMark),
     }),

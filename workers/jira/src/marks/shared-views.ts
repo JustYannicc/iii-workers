@@ -44,17 +44,19 @@ import { named, withId } from "./with-id.ts";
 
 const SHARED = ["body.sharePermissions", "body.editPermissions"] as const;
 const projects = projectNames(SHARED);
+const has =
+  (field: string) =>
+  (given: Given): boolean =>
+    valueAt(given, "body", field) !== undefined;
 const seen = (label = "") => ({
   "body.editPermissions": shares(
     `${label}changed by`,
     (given) => sharedProjectsAt(SHARED[0])(given).length
   ),
-  "body.sharePermissions": shares(`${label}seen by`),
+  "body.sharePermissions": shares((given) =>
+    has("editPermissions")(given) ? "seen by" : `${label}seen by`
+  ),
 });
-const has =
-  (field: string) =>
-  (given: Given): boolean =>
-    valueAt(given, "body", field) !== undefined;
 const ADMINS = "it acts with a Jira admin's rights on what is not the person's";
 
 const nobody = (names: readonly string[]) =>
@@ -233,7 +235,7 @@ export const sharedViews: JiraMarks = {
           ["group", theGroup(call.text("body.groupname"))],
           ["project", `everyone in ${project}`],
           ["projectRole", `the role ${whole(call.name("role"))} of ${project}`],
-          ["user", whole(call.person(call.text("body.accountId")))],
+          ["user", call.holder(call.text("body.accountId"))],
         ]);
         const instead = replacesAll(call.given)
           ? `, instead of ${nobody(call.names("seenBy"))}`
@@ -287,7 +289,7 @@ export const sharedViews: JiraMarks = {
         const now = `now seen by ${nobody(call.names("seenBy"))}, changed by ${nobody(call.names("editedBy"))}`;
         return owner === ""
           ? `Share ${what} otherwise, ${now}`
-          : `Give ${what} of ${whole(call.name("owner"))} to ${whole(call.person(owner))}, ${now}`;
+          : `Give ${what} of ${whole(call.name("owner"))} to ${call.holder(owner)}, ${now}`;
       },
     }),
     before: kept(
@@ -309,7 +311,7 @@ export const sharedViews: JiraMarks = {
       names: { filter: filterName("id"), owner: filterOwner },
       said: ["body.accountId", "id"],
       says: (call) =>
-        `Give the filter ${withId(call, "filter", "id")} of ${whole(call.name("owner"))} to ${whole(call.person(call.text("body.accountId")))}. Only they or an admin can give it back`,
+        `Give the filter ${withId(call, "filter", "id")} of ${whole(call.name("owner"))} to ${call.holder(call.text("body.accountId"))}. Only they or an admin can give it back`,
     }),
     before: kept(
       (at, given) =>

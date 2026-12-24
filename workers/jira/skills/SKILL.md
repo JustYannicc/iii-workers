@@ -26,14 +26,13 @@ It needs `connect` running on the same engine and an Atlassian account with Jira
 
 ## Boundaries
 
-- Reads run, and so do the person's own stars, preferences, columns and watching. Every other write asks the person before it does anything, or always refuses; its description says which.
+- Reads run, and so do the person's own stars, preferences, columns, watching, and filters and dashboards shared with nobody (`jira::filters::create`, `jira::filters::update`, `jira::filters::set-columns`, `jira::dashboards::*`): try those first. A filter's query is changed by `jira::api::update-filter`, which asks. Every other write asks the person before it does anything, or always refuses; its description says which.
 - A call that asks carries `names`: what each thing it names by id is called now (`names: { issue: "Fix the roof", people: ["Ada Lovelace"] }`), as its `request_format` lists. Read them first. `NotWhatWasApproved` means one is called otherwise by now, `what` says which: read it and ask again. A new comment says in `names.seenBy` who reads it: "everyone who sees the issue", or in a project of the type `service_desk` "the customer and everyone who sees the request"; in a type besides those, `software`, `business` and `product_discovery` it is refused; an internal note goes through `jira-service-management::comments::create`. A field a function does not take is refused by name; a call too long for the person's line is refused, so send less at once.
 - A new value in place of an old one answers the old one as `before`; keep it to put things back. What is added, deleted or put in another order has none, and an issue, a comment or a bulk delete has no bin. Changing a restricted comment or logged time by `jira::api::*` needs its `body.visibility` too. A comment with `visible_to` is seen by them alone: tell the person.
 - Users, groups, permissions, schemes, shared fields, screens, workflows and site settings always refuse with `NotOffered`: a Jira admin does those in Jira. So do hidden properties, pictures, `jira::api::submit-bulk-edit` (use `jira::api::edit-issue` per issue) and changing a plan.
 - JQL must be bounded: Jira refuses a query without a restriction such as `project = X` or `assignee = currentUser()`.
 - Hand-written text is plain both ways; Jira's formatting is not kept. For rich text, call the generated function with an Atlassian Document Format body.
 - A generated function answers Jira's JSON as it comes, and refuses an input that does not match Atlassian's documented parameters before sending it.
-- A download larger than connect's answer limit fails with `AnswerTooLarge`.
 - Atlassian refuses OAuth apps the automation rules and redaction; those functions fail with `NotOffered` naming an API token account as the route, which connect cannot hold beside a sign-in in one suite yet. Exports, reports, board column changes, filter subscriptions and the notification inbox name iii's browser worker.
 - The 44 `jira::agile::*` functions for builds, deployments, development information, feature flags, remote links, security, operations and DevOps components need a provider app's credential, not a person's: they fail with `NotOffered` before sending, naming the scope or credential.
 - Confluence pages and Service Management requests are other workers of the Atlassian suite.
@@ -43,18 +42,18 @@ It needs `connect` running on the same engine and an Atlassian account with Jira
 - `jira::sites::list` — the Jira sites the account reaches.
 - `jira::issues::search` — issues matching JQL, with key, summary, status, type, priority, assignee and project.
 - `jira::issues::get` — one issue with its description as text, labels, dates, parent and subtasks.
-- `jira::issues::create` — a new issue or subtask in a project.
+- `jira::issues::create`, `jira::issues::delete` — a new issue or subtask in a project; deleting one for good.
 - `jira::issues::update` — change summary, description, assignee, priority, labels, due date or any field.
-- `jira::issues::delete` — delete an issue for good.
+- `jira::issues::start-watching`, `jira::issues::stop-watching` — the person themselves watches an issue or stops; runs.
+- `jira::filters::create`, `jira::filters::update`, `jira::filters::set-columns`, `jira::dashboards::create`, `jira::dashboards::copy`, `jira::dashboards::update`, `jira::dashboards::add-gadget`, `jira::dashboards::update-gadget` — the person's own private filters and dashboards; they run, and fail with `AsksFirst` naming the function that asks when others can see the thing.
 - `jira::transitions::list`, `jira::issues::transition` — the moves an issue can take now, and making one.
 - `jira::comments::list`, `jira::comments::create`, `jira::comments::update`, `jira::comments::delete` — an issue's comments as text.
 - `jira::worklogs::list`, `jira::worklogs::add` — work logged on an issue, its comment as text.
-- `jira::projects::list` — projects the account can see.
-- `jira::issue-types::list`, `jira::create-fields::list` — what a project can create, and the fields each type needs.
+- `jira::projects::list`, `jira::issue-types::list`, `jira::create-fields::list` — the projects the account can see, what one can create, and the fields each type needs.
 - `jira::users::search` — people by name or email, for their account id.
 - `jira::api::<operation>` — each of the 595 operations of Jira's platform REST API v3, and `jira::agile::<operation>` each of the 105 of Jira Software, listed below by area.
 - `jira::on-issue-changed` — event: an issue the account reported, is assigned or watches changed.
-- `jira::attachments::download` — an attachment's file, with its name, type and size.
+- `jira::attachments::download` — an attachment's file, with its name, type and size; one larger than connect's answer limit fails with `AnswerTooLarge`.
 - `jira::preferences::set-language` — the language Jira shows the person; Atlassian took the address away, so the person sets it in their Atlassian account.
 - Not offered yet: `jira::issues::export`, the issues of a JQL query as a file; `jira::issues::redact`, a passage gone for good; `jira::reports::get`, a board's sprint, burndown, velocity or flow report; `jira::boards::set-columns`, its columns and their statuses; `jira::filters::subscribe`, a filter's issues by email on a schedule; `jira::notifications::list`, the person's inbox; `jira::automation::rules::list`, `jira::automation::rules::run`, `jira::automation::rules::set-enabled`, automation rules.
 

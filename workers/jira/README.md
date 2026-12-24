@@ -112,15 +112,24 @@ Every function takes `account`, the name of a connected Atlassian account (the d
 
 ### What asks, what runs, what refuses
 
-`src/marks.ts` says for each of the 348 generated writes what it does in the person's name, and why; the 14 written by hand say it in their contracts. What the marks mean is in [person-approval](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval).
+`src/marks.ts` says for each of the 348 generated writes what it does in the person's name, and why; the 24 written by hand say it in their contracts. What the marks mean is in [person-approval](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval).
 
 |  | Generated | By hand | Which |
 | --- | --- | --- | --- |
-| Runs | 9 |  | Starring a filter, the person's own preferences and columns, watching, a list of archived issues mailed to themselves |
+| Runs | 9 | 10 | Starring a filter, the person's own preferences and columns, watching, a list of archived issues mailed to themselves, and filters and dashboards shared with nobody |
 | Asks | 104 | 8 | Issues, comments, worklogs, links, attachments, votes, filters and dashboards and whom they are shared with, boards, sprints, epics, versions, components, plans, projects, who is in a project's role, webhooks, the banner |
 | Refuses | 235 | 6 | See below |
 
-Jira is a team's tool: a change mails the watchers, starts automation and shows in everybody's lists, so nearly every write asks. Voting asks too, since others see who voted.
+Jira is a team's tool: a change mails the watchers, starts automation and shows in everybody's lists, so nearly every write asks. Voting asks too: a vote is a like, and others see it. Watching runs, since it is following: Jira tells nobody, though whoever may see the watchers sees the person among them.
+
+**What is shared with nobody runs.** `jira::filters::create`, `::update` and `::set-columns` and `jira::dashboards::*` keep to the person's private filters and dashboards.
+
+- Before a change, Jira has to say that the thing is theirs, that it is shared with nobody, to see or to edit, and that nobody else gets a filter's issues by mail. Before something new, the person's default sharing has to be private; a dashboard that others share with the person can be copied. If Jira says otherwise, or leaves any of it out, the call fails with `AsksFirst`, which names the generated function that does the same and asks.
+- Something new is sent as shared with nobody. If Jira's answer leaves out who can see or edit it, its search is asked once more; if that does not say either, the new thing is handed back and `note` says so.
+- Who can see or edit a thing is read from Jira's search for a filter, and for a dashboard whenever Jira leaves it out when asked by id. That a real Jira answers `owner`, `sharePermissions` and `editPermissions` there, for filters and for dashboards, is what Atlassian documents and not proven on a real site. If it does not, these functions fail with `AsksFirst` rather than change anything.
+- A filter's query is changed by `jira::api::update-filter`, which asks: an automation rule may run on the filter, act on other people's issues, and Jira does not say so.
+- Jira offers no way to look and write in one step. If the person shares the thing in the moment between, an update of its name or description takes that share away again, without `before` saying so, and new columns or a gadget show to whom it was shared with.
+- Jira admins can see private filters and dashboards all the same. Where a gadget stands may change with its title or colour: Atlassian does not say, and the worker cannot send it.
 
 **A call that asks carries names.** An id tells the person nothing, so the call says what each thing it names is called now, under `names`, and what is replaced or lost. Read them first; each function's contract lists the ones it wants:
 
@@ -138,8 +147,8 @@ Once the person approved, the worker reads each name from Jira again. If one is 
 - A changed comment or logged time keeps who may read it. `jira::comments::update` hands Jira the restriction it finds, and the mark of an internal note; when the comment can't be read first, nothing is written. A comment only a role or group can see carries `visible_to` in the answers (`role Administrators`), which `names.seenBy` has as `the role Administrators`. A reply takes who sees it from the comment it answers, and Jira may refuse to have it sent. The generated ones take it in `body.visibility`, as it is or another, and refuse a restricted one without it.
 - A move names the transition and the status it leads to, since "Approve" and "Reject" can both lead to "Closed". A number in `to` is an id, never a name. `jira::issues::transition` with a status several transitions lead to fails with `ChoiceNotFound`, which lists them: give the id. A bulk transition is refused when its transition is another one for some of the issues, a bulk delete until it names the subtasks that go along, and `bulk-edit-dashboards` for more than one dashboard at a time.
 - A comment says who reads it, in `names.seenBy`. In a project of the type `service_desk` (`jira::projects::list`) that is the customer too, and the line starts with THE CUSTOMER READS THIS: Atlassian's description makes every comment sent to Jira's own API public there, which is not proven on a real site. `jira-service-management::comments::create` makes an internal note. In a project of the type `software`, `business` or `product_discovery` everyone who sees the issue reads it. Nothing says who does in one of any other type, such as `customer_service`, so no comment goes out there and none is changed. Changing an internal note says that it is one, and sends its mark (`sd.public.comment`) back; that Jira keeps it internal then is not proven on a real site.
-- A comment goes only through the functions that say who reads it: among the `fields` or changes of an issue it is refused, in whatever form.
-- What two can share the name of has its id beside it: a board, a sprint, a filter, a dashboard, a gadget, a plan and its teams, a project category, a webhook, a link of a version, a custom field. Such a name may be cut where a line runs out of room, the id never. Projects, and the versions and components of one project, have names of their own.
+- A comment goes only through the functions that say who reads it: among the `fields` or changes of an issue, or the `fields` of a move, it is refused, in whatever form.
+- What two can share the name of has its id beside it: a board, a sprint, a filter, a dashboard, a gadget, a plan and its teams, a project category, a webhook, a link of a version, a custom field. Whoever is given something has the end of their account id there (`"Ada Lovelace" (id …7d4ef5)`): an assignee, an owner, a lead, whoever gets a right or loses one, whoever is mailed; where somebody is only mentioned, the name is all. Such a thing's name may be cut where a line runs out of room, the id never. Projects, and the versions and components of one project, have names of their own.
 - `fields` takes no field that has an input of its own (`assignee_id`, `summary`, `project`, …), so nothing shows that is not sent.
 - `notifyUsers: false` still asks: others see the change.
 
@@ -180,6 +189,10 @@ Descriptions, comments and worklog comments are written as plain text (blank lin
 | `jira::create-fields::list` | The fields of a type when creating: required, kind, allowed values |  |
 | `jira::users::search` | People by name or email, for an account id to assign or mention |  |
 | `jira::attachments::download` | An attachment's file as base64, with its name, type and size |  |
+| `jira::issues::start-watching`, `jira::issues::stop-watching` | The person themselves watches an issue, or stops | runs |
+| `jira::filters::create`, `jira::filters::update`, `jira::filters::set-columns` | Save a filter shared with nobody, change its name or description, set its columns | runs |
+| `jira::dashboards::create`, `jira::dashboards::copy`, `jira::dashboards::update` | Make, copy, change a dashboard shared with nobody | runs |
+| `jira::dashboards::add-gadget`, `jira::dashboards::update-gadget` | Add a gadget to such a dashboard, change its title or colour | runs |
 
 ### Generated: every documented operation
 
@@ -281,7 +294,7 @@ What a person does in Jira Cloud's web app, feature by feature, and how this wor
 | Attach a file | `jira::api::add-attachment` (`files` as base64; `X-Atlassian-Token: no-check` is in the service's headers) |  |  |
 | Download or preview an attachment | `jira::attachments::download` |  |  |
 | Link issues, web links | `jira::api::link-issues`, `jira::api::get-issue-link-types`, `jira::api::delete-issue-link`, `jira::api::create-or-update-remote-issue-link` |  |  |
-| Watch, unwatch, see watchers | `jira::api::add-watcher`, `jira::api::remove-watcher`, `jira::api::get-issue-watchers` |  |  |
+| Watch, unwatch, see watchers | `jira::issues::start-watching`, `jira::issues::stop-watching`; for somebody else `jira::api::add-watcher`, `jira::api::remove-watcher`, `jira::api::get-issue-watchers` |  |  |
 | Vote | `jira::api::add-vote`, `jira::api::remove-vote`, `jira::api::get-votes` |  |  |
 | Log work, edit or delete a worklog | `jira::worklogs::add`, `jira::worklogs::list`, `jira::api::update-worklog`, `jira::api::delete-worklog` |  |  |
 | History | `jira::api::get-change-logs` |  |  |
@@ -303,11 +316,11 @@ What a person does in Jira Cloud's web app, feature by feature, and how this wor
 | Search: quick, basic, JQL; count | `jira::issues::search`, `jira::api::search-and-reconsile-issues-using-jql`, `jira::api::count-issues` |  |  |
 | JQL autocomplete, check a query | `jira::api::get-auto-complete-post`, `jira::api::parse-jql-queries` |  |  |
 | Recent issues, Your work | `jira::issues::search` with `issuekey in issueHistory()`, `assignee = currentUser()` |  |  |
-| Save, edit, delete a filter; my and starred filters | `jira::api::create-filter`, `jira::api::update-filter`, `jira::api::delete-filter`, `jira::api::get-my-filters`, `jira::api::get-favourite-filters`, `jira::api::get-filters-paginated` |  |  |
+| Save, edit, delete a filter; my and starred filters | `jira::filters::create`, `jira::filters::update`; `jira::api::create-filter`, `jira::api::update-filter`, `jira::api::delete-filter`, `jira::api::get-my-filters`, `jira::api::get-favourite-filters`, `jira::api::get-filters-paginated` |  |  |
 | Star a filter | `jira::api::set-favourite-for-filter` |  |  |
 | Share a filter, default sharing | `jira::api::add-share-permission`, `jira::api::delete-share-permission`, `jira::api::set-default-share-scope` |  |  |
 | Change a filter's owner | `jira::api::change-filter-owner` |  |  |
-| A filter's columns | `jira::api::set-columns` |  |  |
+| A filter's columns | `jira::filters::set-columns`, `jira::api::set-columns` |  |  |
 | Subscribe to a filter |  | `jira::filters::subscribe`, browser worker |  |
 | Export results: CSV, Word, XML, print |  | `jira::issues::export`, browser worker |  |
 
@@ -334,8 +347,8 @@ What a person does in Jira Cloud's web app, feature by feature, and how this wor
 | Feature | Through the API | Another route | Not possible |
 | --- | --- | --- | --- |
 | Find and view dashboards | `jira::api::get-dashboards-paginated`, `jira::api::get-dashboard`, `jira::api::get-all-gadgets` |  |  |
-| Create, edit, share, copy, delete a dashboard | `jira::api::create-dashboard`, `jira::api::update-dashboard`, `jira::api::copy-dashboard`, `jira::api::delete-dashboard` |  |  |
-| Add, configure, move, remove a gadget | `jira::api::add-gadget`, `jira::api::update-gadget`, `jira::api::remove-gadget`; what it draws and where it stands is set in Jira |  |  |
+| Create, edit, share, copy, delete a dashboard | `jira::dashboards::create`, `jira::dashboards::update`, `jira::dashboards::copy`; `jira::api::create-dashboard`, `jira::api::update-dashboard`, `jira::api::copy-dashboard`, `jira::api::delete-dashboard` |  |  |
+| Add, configure, move, remove a gadget | `jira::dashboards::add-gadget`, `jira::dashboards::update-gadget`; `jira::api::add-gadget`, `jira::api::update-gadget`, `jira::api::remove-gadget`; what it draws and where it stands is set in Jira |  |  |
 | What a gadget draws |  | Browser worker on the dashboard; most gadgets draw a filter, which `jira::issues::search` reads now |  |
 
 ### Projects
@@ -421,13 +434,15 @@ Where an operator does want one, the route is an app credential through connect 
 | `NeedsPersonApproval` | The person has not approved exactly this call; nothing was sent | Ask, and call again with the same input once they did |
 | `NotWhatWasApproved` | Something the call names is called otherwise now, or Jira did not say; `what` says which (`names.issue`), `reason` whether it `reads_otherwise` or is `unreadable`; `instead` what does it where Jira does not say. Nothing was changed | Read it again and ask anew |
 | `invalid_input` | The call does not fit: a field the function does not take, a name it lacks, nothing to change, or a line too long for the person to read. Nothing was sent | Its message names the field; correct the call |
+| `AsksFirst` | A filter or dashboard is not the person's alone, or Jira does not say so; `reason` says which, `what` and `id` about which filter or dashboard. Nothing was changed | Call the function `function_id` names, which asks the person |
+| `MadeNotPrivate` | The filter or dashboard was made, and Jira says that others can see or edit it | Do not make it again; tell the person to look at its sharing |
 | `NotOffered` | Atlassian's OAuth API does not offer this yet, a person's sign-in does not hold its scope, or the function always refuses; it names why and the route, and nothing was sent | Tell the person; see [What asks](#what-asks-what-runs-what-refuses), [Not offered yet](#not-offered-yet-their-routes) and [Scopes](#scopes) |
 
 A generated function's input is checked against Atlassian's documented parameters before anything is sent; one that does not match fails the call without reaching Jira.
 
 ## Permissions
 
-`iii-permissions.yaml` denies agents the worker's own `on-config-change` hook, the event with its poll, `jira::on-account-removed`, which deletes what is kept about a removed account, and the 170 functions that decide who may do what, then lists the 9 writes that run and every read: the hand-written ones, the reads among the route functions, and the 352 generated reads. A write it does not list asks the person or refuses. `scripts/permissions.ts` writes the file from the served functions (`pnpm --filter jira permissions`), and `scripts/deny.ts` writes the same 170 into agent-guard's default deny list (`pnpm --filter jira deny`); a test fails when either is behind.
+`iii-permissions.yaml` denies agents the worker's own `on-config-change` hook, the event with its poll, `jira::on-account-removed`, which deletes what is kept about a removed account, and the 170 functions that decide who may do what, then lists the 19 writes that run and every read: the hand-written ones, the reads among the route functions, and the 352 generated reads. A write it does not list asks the person or refuses. `scripts/permissions.ts` writes the file from the served functions (`pnpm --filter jira permissions`), and `scripts/deny.ts` writes the same 170 into agent-guard's default deny list (`pnpm --filter jira deny`); a test fails when either is behind.
 
 On an engine whose approval gate gives no receipt of the person's answer, every function that asks refuses.
 
@@ -466,6 +481,7 @@ pnpm call jira::api::get-issue-watchers '{"account":"proof","issueIdOrKey":"PROJ
 | `src/events.ts`, `src/contracts/events.ts` | The event: whose a place is, which sites are asked, and what it says |
 | `src/changed-issues.ts`, `src/jira-time.ts` | What changed at a site since the last look: the search, its paging, Jira's clock |
 | `src/issue-kinds.ts` | What happened to an issue: created, moved, commented on |
+| `src/own.ts`, `src/private.ts` | The person's own filters, dashboards and watching; how it is known that they are shared with nobody |
 | `src/rich-text.ts` | Plain text to Atlassian Document Format, with mentions |
 | `src/marks.ts`, `src/marks/` | What each generated write does in the person's name, its line and why; `by-hand.ts` for those written by hand |
 | `src/names/`, `src/before.ts` | What the things a call names are called now; what a change replaces |
@@ -481,6 +497,6 @@ pnpm call jira::api::get-issue-watchers '{"account":"proof","issueIdOrKey":"PROJ
 | `tests/examples.ts`, `tests/lines.test.ts` | A full call of every function that asks; each field of it has to change its line |
 | `tests/which.test.ts` | Which transition is taken, whether a customer reads a comment, and that nothing shows that is not sent |
 | `tests/left-out.test.ts` | Who loses something, who gains it and what goes along: a call that would hide it is refused |
-| `tests/jira-answers.ts`, `tests/approved.test.ts`, `tests/own.test.ts` | Each of them made against a Jira that holds what it names: approved, not approved, renamed meanwhile; and those that run |
+| `tests/jira-answers.ts`, `tests/approved.test.ts`, `tests/own.test.ts`, `tests/private.test.ts` | Each of them made against a Jira that holds what it names: approved, not approved, renamed meanwhile; and those that run, also on what is not the person's alone |
 | `tests/*.test.ts` | The handlers, the generated functions, the routes and the permissions file |
 | `tests/stand-in.ts` | The fake Jira and an OAuth server over HTTP, for a proof on an engine |
