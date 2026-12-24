@@ -116,7 +116,7 @@ const visibility_now = Visibility.annotate({
 
 export const setBoardVisibility = defineFunction({
   approvalDescribe: describeId({ id: SET_VISIBILITY }),
-  description: `Sets who sees a Trello board: its members, its whole Workspace, or anyone on the internet. ${ASKS} For a board in a Workspace: ${LATER_RIGHT}`,
+  description: `Sets who sees a Trello board: its members, its whole Workspace, or anyone on the internet. The Workspace may also join and change a board it sees, unless the board's settings forbid it; on a public one whoever uses Trello may comment and vote, as its settings say, and its files open without an account. ${ASKS} For a board in a Workspace: ${LATER_RIGHT}`,
   error: ChangeFailure,
   id: SET_VISIBILITY,
   input: Schema.Struct({
@@ -149,7 +149,7 @@ const ArchiveInput = Schema.Struct({ ...onBoard, visibility_now });
 
 export const archiveSharedBoard = defineFunction({
   approvalDescribe: describeId({ id: ARCHIVE_SHARED }),
-  description: `Archives a Trello board others are on or can see: it goes away for everyone who sees it. Nothing is deleted, and ${REOPEN} brings it back, which asks the person too. ${ASKS} A board only the person sees is archived by trello::boards::update without asking.`,
+  description: `Archives a Trello board others are on or can see: it is hidden and nobody can change it, and Trello tells its other members. Nothing is deleted, and ${REOPEN} brings it back, which asks the person too. ${ASKS} A board only the person sees is archived by trello::boards::update without asking.`,
   error: ChangeFailure,
   id: ARCHIVE_SHARED,
   input: ArchiveInput.check(
@@ -168,7 +168,7 @@ const GUESTS =
 
 export const reopenBoard = defineFunction({
   approvalDescribe: describeId({ id: REOPEN }),
-  description: `Brings an archived Trello board back, for everyone who could see it. ${GUESTS} ${ASKS} One only the person sees is brought back by trello::boards::update without asking. ${LATER_RIGHT}`,
+  description: `Brings an archived Trello board back, for everyone who could see it; Trello lets only its admins do that. Its people then count towards the 10 of a free Workspace again, and above 10 every board there can only be looked at. ${GUESTS} ${ASKS} One only the person sees is brought back by trello::boards::update without asking. ${LATER_RIGHT}`,
   error: Schema.Union([ChangeFailure, GuestsAffected]),
   id: REOPEN,
   input: Schema.Struct(onBoard),
@@ -178,7 +178,7 @@ export const reopenBoard = defineFunction({
 
 export const moveBoard = defineFunction({
   approvalDescribe: describeId({ id: MOVE }),
-  description: `Moves a Trello board to another Workspace. ${GUESTS} ${ASKS} ${LATER_RIGHT}`,
+  description: `Moves a Trello board to another Workspace the person is in too; Trello lets only its admins do that. Its people become guests there, and count towards the 10 of a free Workspace, above which every board there can only be looked at. What the new Workspace's plan lacks, such as custom fields, cannot be used there. ${GUESTS} ${ASKS} ${LATER_RIGHT}`,
   error: Schema.Union([ChangeFailure, GuestsAffected]),
   id: MOVE,
   input: Schema.Struct({
@@ -195,7 +195,7 @@ export const moveBoard = defineFunction({
 
 export const deleteBoard = defineFunction({
   approvalDescribe: describeId({ id: "trello::boards::delete" }),
-  description: `Deletes a Trello board for good, with its lists and cards, for everyone on it. It runs only after the person approves exactly this call. ${LATER_RIGHT} To put a board away, archive it.`,
+  description: `Deletes a Trello board for good, with its lists and cards, for everyone on it. In Trello itself only an archived board can be deleted, so archive it first if this fails. It runs only after the person approves exactly this call. ${LATER_RIGHT} To put a board away, archive it.`,
   error: SendFailure,
   id: "trello::boards::delete",
   input: Schema.Struct(onBoard),
@@ -248,7 +248,7 @@ const InviteInput = Schema.Struct({
   ),
   role: optional(
     Role,
-    "What they may do: normal (change cards, unless given), observer (look and comment) or admin (everything, other members included)."
+    "What they may do: normal (change cards, and add or remove people unless the board leaves that to its admins; unless given), observer (look, and comment where the board allows it; only in a Premium Workspace) or admin (everything, other members included)."
   ),
   username: optional(
     Username,
@@ -264,7 +264,7 @@ const InviteInput = Schema.Struct({
 
 export const invite = defineFunction({
   approvalDescribe: describeId({ id: "trello::board-members::invite" }),
-  description: `Invites someone to a Trello board, by email or by their Trello username: they are told, and can see the whole board. By username, someone who is on the board already is refused with AlreadyOnBoard; by email Trello gives no way to tell beforehand, so theirs would change to the role given. It runs only after the person approves exactly this call. ${LATER_RIGHT}`,
+  description: `Invites someone to a Trello board, by email or by their Trello username: they are told, and can see the whole board; an address without a Trello account is mailed an invitation to make one. Trello makes an admin of the Workspace an admin of the board. By username, someone who is on the board already is refused with AlreadyOnBoard; by email Trello gives no way to tell beforehand, so theirs would change to the role given. It runs only after the person approves exactly this call. ${LATER_RIGHT}`,
   error: Schema.Union([ChangeFailure, AlreadyOnBoard]),
   id: "trello::board-members::invite",
   input: InviteInput.check(showsWhole(inviteLine)),
@@ -294,7 +294,7 @@ const RemoveInput = Schema.Struct({
 
 export const removeBoardMember = defineFunction({
   approvalDescribe: describeId({ id: "trello::board-members::remove" }),
-  description: `Takes someone off a Trello board, by their Trello username: a private board closes to them. It runs only after the person approves exactly this call. ${LATER_RIGHT}`,
+  description: `Takes someone off a Trello board, by their Trello username, and off every card there; the automations they made there go, their comments stay. A private board closes to them. It runs only after the person approves exactly this call. ${LATER_RIGHT}`,
   error: SendFailure,
   id: "trello::board-members::remove",
   input: RemoveInput.check(showsWhole(removeMemberLine)),
