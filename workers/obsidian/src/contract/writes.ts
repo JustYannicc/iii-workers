@@ -19,7 +19,6 @@ import {
   VaultFailures,
   Written,
 } from "./failures.ts";
-import { Device } from "./sync.ts";
 
 const Text = Schema.NonEmptyString.annotate({ description: "Markdown to add" });
 
@@ -242,10 +241,6 @@ export const resolve = defineFunction({
         description: "The conflict's id, from obsidian::conflicts::list",
       }
     ),
-    device: Schema.optionalKey(Device).annotate({
-      description:
-        "The device it was chosen on, whose name the history then gives; without it, the agent's",
-    }),
   }),
   output: Schema.Struct({
     commit: Commit,

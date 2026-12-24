@@ -138,9 +138,14 @@ const bringAlong = (dir: string, head: string) =>
 /**
  * Lands `commit` (absorbing hand changes first) and brings the folder to main. Fails with BadPath,
  * landing nothing, when the folder holds something in its way that the history does not, or a rule
- * that cannot be read might keep out what it adds.
+ * that cannot be read might keep out what it adds. `resent` as for `landCommit`.
  */
-export const land = (dir: string, commit: string, author: Author) =>
+export const land = (
+  dir: string,
+  commit: string,
+  author: Author,
+  resent = false
+) =>
   Effect.gen(function* landEffect() {
     const head = yield* absorbFolder(dir);
     // What would land: the commit itself, or its merge with what changed since; a conflict lands
@@ -152,7 +157,7 @@ export const land = (dir: string, commit: string, author: Author) =>
       yield* rulesAreKnown(dir, head, next.tree);
       yield* nothingInTheWay(dir, head, next.tree);
     }
-    const landing: Landing = yield* landCommit(dir, commit, author);
+    const landing: Landing = yield* landCommit(dir, commit, author, resent);
     if (landing.status === "landed" && landing.moved) {
       yield* bringAlong(dir, landing.head);
     }

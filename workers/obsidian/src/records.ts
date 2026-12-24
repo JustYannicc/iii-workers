@@ -1,7 +1,7 @@
 // The vault's history, its waiting conflicts and its devices: what Obsidian's file recovery, version
 // history and sync status show a person, as functions. Resolving a conflict is a write.
 import { Effect } from "effect";
-import { EvlogLogger, implement } from "iii-effect";
+import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 
 import { conflictsOf, resolveConflict } from "./conflicts.ts";
 import { agent, current, deviceAuthor, vaultIo } from "./context.ts";
@@ -17,6 +17,7 @@ import {
   announce,
   announcingLanded,
   deviceName,
+  deviceOf,
   devicesOf,
 } from "./devices.ts";
 import { gitText } from "./git.ts";
@@ -113,7 +114,7 @@ export const conflictsLive = implement(conflicts, () =>
   })
 );
 
-export const resolveLive = implement(resolve, ({ choices, conflict, device }) =>
+export const resolveLive = implement(resolve, ({ choices, conflict }) =>
   Effect.gen(function* resolveHandler() {
     const log = yield* EvlogLogger;
     const { dir, values } = yield* current;
@@ -124,6 +125,8 @@ export const resolveLive = implement(resolve, ({ choices, conflict, device }) =>
         write: "obsidian::conflicts::resolve",
       },
     });
+    // Chosen in Obsidian, it is that device's in the history; anything else is an agent's.
+    const device = deviceOf((yield* CurrentInvocation)?.caller?.worker);
     const author =
       device === undefined
         ? agent(values.agentName)

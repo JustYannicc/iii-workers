@@ -93,8 +93,8 @@ export default class VaultSync extends Plugin {
       name: "Sync now",
     });
     this.addCommand({
-      callback: async () => {
-        await this.showConflicts();
+      callback: () => {
+        this.showConflicts();
       },
       id: "show-conflicts",
       name: "Show waiting conflicts",
@@ -283,40 +283,42 @@ export default class VaultSync extends Plugin {
     }
   }
 
-  private async showConflicts() {
-    const engine = this.runner.connection();
-    if (engine === undefined) {
+  private showConflicts() {
+    if (this.runner.connection() === undefined) {
       tell("not connected.");
       return;
     }
+    new ConflictsModal(this.app, {
+      list: async () => await this.conflicts(),
+      resolve: async (input) => {
+        await this.resolve(input);
+      },
+    }).open();
+  }
+
+  /** What waits on the engine; null, and said so, when it does not answer. */
+  private async conflicts() {
     try {
-      const { conflicts } = await engine.remote.conflicts();
-      new ConflictsModal(this.app, {
-        resolve: async (input) => await this.resolve(input),
-        waiting: conflicts,
-      }).open();
+      const listed = await this.runner.connection()?.remote.conflicts();
+      if (listed !== undefined) {
+        return listed.conflicts;
+      }
     } catch {
-      tell("the engine did not answer. Try again once it is synced.");
+      // Said below, as when there is no connection.
     }
+    tell("the engine did not answer. Try again once it is synced.");
+    return null;
   }
 
   /** Settles a conflict on the engine, then syncs so this device takes what was chosen. */
   private async resolve(input: Choices) {
-    const engine = this.runner.connection();
-    if (engine === undefined) {
-      tell("not connected.");
-      return false;
-    }
     try {
-      await engine.resolve(input);
-      return true;
+      await this.runner.connection()?.resolve(input);
     } catch {
       tell(
-        "no word whether the choice was taken: the notes may have changed again, or the engine did not answer. Open the list again to see what still waits."
+        "no word whether the choice was taken: the notes may have changed again, or the engine did not answer. The list shows what still waits."
       );
-      return false;
-    } finally {
-      this.runner.syncNow();
     }
+    this.runner.syncNow();
   }
 }

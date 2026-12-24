@@ -41,6 +41,7 @@ import {
   mergeOf,
   pathsAt,
   receiptOf,
+  waitedOf,
 } from "./repository.ts";
 import type { Edit, Landing } from "./repository.ts";
 import { devicePath, staysInside } from "./vault.ts";
@@ -256,6 +257,14 @@ export const pushLive = implement(
             ) {
               return yield* new OperationReused({ operation });
             }
+            const now = yield* headOf(dir);
+            const waited =
+              earlier === undefined || now === undefined
+                ? undefined
+                : yield* waitedOf(dir, now, earlier.commit);
+            if (waited !== undefined) {
+              return waited;
+            }
             const commit =
               earlier?.commit ??
               (yield* commitEdits(dir, {
@@ -266,7 +275,7 @@ export const pushLive = implement(
                 operation,
                 request,
               }));
-            return yield* land(dir, commit, author);
+            return yield* land(dir, commit, author, true);
           })
         )
       ).pipe((landed) => announcingLanded(landed, dir, device));
@@ -306,6 +315,11 @@ export const statusLive = implement(status, ({ operation }) =>
         },
       };
     }
+    const waited = yield* vaultIo(waitedOf(dir, head, earlier.commit));
+    if (waited !== undefined) {
+      return { landing: answer(waited) };
+    }
+    // One kept whole, by a version of the worker before it kept only what clashes.
     const conflict = conflictId(earlier.commit);
     const kept = yield* vaultIo(
       gitText(dir, ["rev-parse", "--verify", "-q", conflictRef(conflict)], {

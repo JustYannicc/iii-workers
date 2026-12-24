@@ -15,41 +15,54 @@ const named = (path: string) => path.replace(/~[0-9a-f]{40}$/u, "");
 const when = (time: string) => new Date(time).toLocaleString();
 
 export interface ConflictsOwner {
-  readonly waiting: readonly Waiting[];
-  /** Settles one conflict; it says itself when that failed, and answers whether it went through. */
-  readonly resolve: (input: Choices) => Promise<boolean>;
+  /** What waits now; null when the engine did not answer, which it says itself. */
+  readonly list: () => Promise<readonly Waiting[] | null>;
+  /** Settles one conflict; it says itself when there is no word that it went through. */
+  readonly resolve: (input: Choices) => Promise<void>;
 }
 
 export class ConflictsModal extends Modal {
   private readonly owner: ConflictsOwner;
+  /** What the person picked, kept while the list is drawn again: by conflict and path. */
+  private readonly picked = new Map<string, Keep>();
 
   constructor(app: App, owner: ConflictsOwner) {
     super(app);
     this.owner = owner;
   }
 
-  override onOpen() {
+  override async onOpen() {
     this.setTitle("Notes changed on two sides");
-    if (this.owner.waiting.length === 0) {
-      this.contentEl.createEl("p", { text: "Nothing waits." });
+    await this.draw();
+  }
+
+  /** Draws the list as it is now: settling one change can alter what another is about. */
+  private async draw(chosen = false) {
+    const waiting = await this.owner.list();
+    if (waiting === null || (chosen && waiting.length === 0)) {
+      this.close();
       return;
     }
+    this.contentEl.empty();
     this.contentEl.createEl("p", {
-      text: "Choose which version of each note stays. The other one is kept in the vault's history.",
+      text:
+        waiting.length === 0
+          ? "Nothing waits."
+          : "Choose which version of each note stays. The other one is kept in the vault's history.",
     });
-    for (const waiting of this.owner.waiting) {
-      this.show(waiting);
+    for (const each of waiting) {
+      this.show(each);
     }
   }
 
   private show({ author, conflict, missing, paths, time }: Waiting) {
-    const { contentEl } = this;
-    const theirs = `${author}, ${when(time)}`;
-    const keep = new Map<string, Keep>(paths.map((path) => [path, "vault"]));
-    const group = contentEl.createDiv();
-    new Setting(group).setName(`Change by ${theirs}`).setHeading();
+    const group = this.contentEl.createDiv();
+    const picked = (path: string) => `${conflict} ${path}`;
+    new Setting(group)
+      .setName(`Change by ${author}, ${when(time)}`)
+      .setHeading();
     if (paths.length === 0) {
-      group.createEl("p", { text: "Nothing in it clashes any more." });
+      group.createEl("p", { text: "It clashes with nothing any more." });
     }
     for (const path of paths) {
       new Setting(group).setName(named(path)).addDropdown((choice) =>
@@ -62,9 +75,12 @@ export class ConflictsModal extends Modal {
               ? `Without the note, as ${author} has it`
               : `Keep the version by ${author}`,
           })
-          .setValue("vault")
+          .setValue(this.picked.get(picked(path)) ?? "vault")
           .onChange((value) => {
-            keep.set(path, value === "write" ? "write" : "vault");
+            this.picked.set(
+              picked(path),
+              value === "write" ? "write" : "vault"
+            );
           })
       );
     }
@@ -74,20 +90,14 @@ export class ConflictsModal extends Modal {
         .setCta()
         .onClick(async () => {
           button.setDisabled(true);
-          const settled = await this.owner.resolve({
-            choices: [...keep].map(([path, chosen]) => ({
-              keep: chosen,
+          await this.owner.resolve({
+            choices: paths.map((path) => ({
+              keep: this.picked.get(picked(path)) ?? "vault",
               path,
             })),
             conflict,
           });
-          button.setDisabled(false);
-          if (settled) {
-            group.remove();
-          }
-          if (contentEl.querySelector("button") === null) {
-            this.close();
-          }
+          await this.draw(true);
         })
     );
   }
