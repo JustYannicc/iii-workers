@@ -8,7 +8,12 @@ import { call, defineFunction, implement, serve } from "iii-effect";
 import { test } from "vitest";
 
 import { request } from "../src/contracts.ts";
-import { defineService, ServiceRefused } from "../src/kit.ts";
+import {
+  defineService,
+  refusalMeant,
+  ServiceRefused,
+  statusMeant,
+} from "../src/kit.ts";
 import { withConnect } from "../src/testing.ts";
 import {
   provider,
@@ -100,6 +105,51 @@ test("within the service a write's redirect is followed as ever, until one leads
     "GET /to/302",
   ]);
   assert.deepEqual(abroad.seen, []);
+});
+
+test("a write that a redirect turned into a read stays one, and only 307 and 308 send it again", async () => {
+  const { home, kit, leadsTo, run } = await signedIn();
+  const body = { name: "x" };
+  const json = JSON.stringify(body);
+  const received = async (first: number, second: number) => {
+    home.seen.length = 0;
+    home.bodies.length = 0;
+    leadsTo("/api/me", { [`/to/${first}`]: `/to/${second}` });
+    const exit = await run(
+      kit.send({ body, method: "POST", path: `/to/${first}` })
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    return { bodies: [...home.bodies], seen: [...home.seen] };
+  };
+  assert.deepEqual(await received(303, 307), {
+    bodies: [`POST /to/303 ${json}`],
+    seen: ["POST /to/303", "GET /to/307", "GET /api/me"],
+  });
+  assert.deepEqual(await received(303, 308), {
+    bodies: [`POST /to/303 ${json}`],
+    seen: ["POST /to/303", "GET /to/308", "GET /api/me"],
+  });
+  assert.deepEqual(await received(307, 303), {
+    bodies: [`POST /to/307 ${json}`, `POST /to/303 ${json}`],
+    seen: ["POST /to/307", "POST /to/303", "GET /api/me"],
+  });
+  assert.deepEqual(await received(307, 308), {
+    bodies: ["/to/307", "/to/308", "/api/me"].map(
+      (path) => `POST ${path} ${json}`
+    ),
+    seen: ["POST /to/307", "POST /to/308", "POST /api/me"],
+  });
+});
+
+test("a worker that reads the answer itself has the same words for a write's redirect", () => {
+  const { service } = provider;
+  const refusal = { body: null, status: 302 };
+  assert.match(statusMeant(302, "POST"), UNSURE);
+  assert.match(refusalMeant(service, refusal, "PUT").reason, UNSURE);
+  // Not for a read, nor for an answer that is a refusal.
+  assert.doesNotMatch(statusMeant(302), UNSURE);
+  assert.doesNotMatch(refusalMeant(service, refusal).reason, UNSURE);
+  assert.equal(statusMeant(403, "POST"), statusMeant(403));
 });
 
 test("a caller that says so reads the result a service keeps elsewhere, and sends nothing there", async () => {
