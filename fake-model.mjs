@@ -102,10 +102,12 @@ createServer(async (req, res) => {
   }
   const words = text.match(/\S+\s*/g) ?? [text]
   const pause = /\bslow\b/i.test(ask) ? 20000 / words.length : 15
+  let sent = 0
   for (const word of words) {
     if (res.destroyed) return
     send([{ index: 0, delta: { content: word }, finish_reason: null }])
-    await sleep(pause)
+    // "silence": a model that thinks for 15 s in the middle and sends nothing at all, no ping either.
+    await sleep(++sent === 14 && /\bsilence\b/i.test(ask) ? 15_000 : pause)
   }
   send([{ index: 0, delta: {}, finish_reason: 'stop' }])
   send([], { usage })
