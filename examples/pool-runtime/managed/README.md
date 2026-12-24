@@ -12,6 +12,8 @@ For a running release, follow [Observe and stop](supervisor.md#4-observe-and-sto
 
 For a failed start, check the [private host history](supervisor.md#read-the-private-host-history). A writer can refuse its configuration before publishing a snapshot.
 
+To hear about a dead, blocked, unhealthy or recovered pool, set up the [outside reader](outside-reader.md).
+
 ## Read the writer with service logs off
 
 From the installed release directory, run this as the host administrator. Use the absolute task path passed to the supervisor.

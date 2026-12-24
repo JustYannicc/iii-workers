@@ -1,0 +1,218 @@
+"""Decide what the outside reader says. No message holds anything but these sentences."""
+from dataclasses import dataclass, field
+
+GUIDE = "Follow \"Restart by hand after a crash\" in the supervisor guide."
+SENTENCES = {
+    # The pool as a whole. Only one of these can be open.
+    "blocked": "The pool is down and waits for a person. " + GUIDE,
+    "exhausted": "The pool is down and has stopped trying to replace itself. " + GUIDE,
+    "silent": ("The pool's supervisor has stopped reporting. The pool may still answer, "
+               "but nothing supervises it. " + GUIDE),
+    "unreadable": "The pool's host records cannot be read. Check the host. Nothing here can confirm the pool's state.",
+    "rebooted": "The host restarted and the pool is not running. Nothing starts it by itself. " + GUIDE,
+    "waiting": "The pool has not been serving for several minutes. Its supervisor is still working on it.",
+    # A serving pool that needs attention.
+    "watch_silent": "Watch has not reported for 120 seconds. Capacity alarms may be missing.",
+    "unhealthy": "Watch reports that the pool needs attention. Check capacity and quota readings.",
+    "undelivered": "Watch could not deliver a notice. Check its destination.",
+    "writer_silent": "The pool's writer has not updated its health files for 90 seconds.",
+    "audit": "Delivery of administrative records is delayed or cannot be confirmed.",
+    "usage": "Some usage records expired before they were confirmed. Never replay them.",
+    "gateway": "The supervised Gateway is not available. The pool behind it still runs.",
+    "unrecorded": "The supervisor could not write its record. Automatic replacement is off for this run.",
+    "unfound": "The health folders of this run cannot be found. Watch and the writer are not being checked.",
+    # Good news.
+    "recovered": "The pool replaced itself after a fault and is serving again. Requests in flight may have ended early.",
+    "cleared": "The pool is serving and the reported problems have cleared.",
+}
+HOST_MS = 30_000
+WATCH_MS = 120_000
+WRITER_MS = 90_000
+FRONT_MS = 60_000
+# How long a serving pool must stay free of problems before we say so.
+SETTLE_MS = 180_000
+# The supervisor needs a moment to notice a dead service. Without this a crash
+# would be reported by its side effects first and then again as a block.
+HOLD_MS = 15_000
+HOLDS = {
+    "blocked": 0, "exhausted": 0,
+    "silent": 30_000, "unreadable": 30_000, "unfound": 30_000,
+    # A service manager may be about to start the pool again.
+    "rebooted": 120_000,
+    # One failed reading is normal during a tolerated database pause.
+    "audit": 45_000, "undelivered": 45_000, "gateway": 45_000,
+}
+# Longer than a verified replacement, and than every startup wait together.
+REPLACE_MS = 360_000
+START_MS = 1_200_000
+SLEPT_MS = 60_000
+
+
+@dataclass(frozen=True)
+class View:
+    run: int | None = None
+    recovered: int | None = None
+    beat: int | None = None
+    down: str | None = None
+    service: str | None = None
+    hold: int | None = None
+    ready: int | None = None
+    # False while Watch's first readings after a start cannot show a problem yet.
+    judged: bool = False
+    problems: frozenset = field(default_factory=frozenset)
+
+
+def ready_at(snapshot):
+    """When this launch became ready, or None while the supervisor does anything else."""
+    stages = [row for row in snapshot["history"] if row["state"] == "stage"]
+    return stages[-1]["at"] if stages and stages[-1]["cause"] == "task_ready" else None
+
+
+def host(control, snapshot, now):
+    """Judge the pool as a whole. The control record decides, the snapshot explains."""
+    run, state = control["runSequence"], control["state"]
+    if snapshot is not None and snapshot["runSequence"] != run:
+        snapshot = None
+    known = {"run": run, "recovered": control["recovered"]}
+    if state == "stopped":
+        return View(**known)
+    if state == "blocked":
+        history = snapshot["history"] if snapshot else []
+        decisions = [row["state"] for row in history if row["state"].startswith("restart_")]
+        service = next((row["service"] for row in history if row["state"] == "failure" and row["service"]
+                        and row["launchOrdinal"] == control["launchOrdinal"]), None)
+        return View(**known, service=service,
+                    down="exhausted" if decisions[-1:] == ["restart_exhausted"] else "blocked")
+    if (snapshot is None or snapshot["lifecycle"] != "active"
+            or not -5_000 <= now - snapshot["checkedAt"] <= HOST_MS):
+        return View(**known, down="silent")
+    known["beat"] = snapshot["checkedAt"]
+    ready = ready_at(snapshot)
+    if ready is None:
+        served = any(row["cause"] == "task_ready" for row in snapshot["history"])
+        return View(**known, down="waiting", hold=REPLACE_MS if served else START_MS)
+    return View(**known, ready=ready)
+
+
+def gateway_down(front, snapshot, now, since):
+    expected = tuple(snapshot[key] for key in ("runSequence", "launchOrdinal", "generation"))
+    try:
+        found = tuple(front[key] for key in ("runSequence", "launchOrdinal", "generation"))
+        last = front["history"][-1]
+        phase, at = last["phase"], last["at"]
+        alarmed = front["firstAlarm"] is not None and front["available"] is not True
+    except (TypeError, KeyError, IndexError):
+        found = None
+    if found != expected:
+        return now - since > WATCH_MS
+    return phase in ("retired", "blocked") or alarmed or now - max(at, since) > FRONT_MS
+
+
+class Rules:
+    """Turn views into messages. Only `state` has to survive a restart of the reader."""
+
+    def __init__(self, state=None):
+        # `boot` is the host boot in which a supervisor was last seen at work,
+        # `down` the outages already said and `reported` what still needs a "cleared".
+        self.state = state or {"version": 1, "recovered": None, "down": [], "open": [],
+                               "reported": "", "boot": None, "queue": []}
+        self.looked = self.began = self.up = None
+        self.awake = 0
+        self.seen = {}
+        self.absent = {}
+
+    def look(self, now):
+        # Records after a clock correction are older than the start we noted.
+        if self.began is None or now < self.looked:
+            self.began = now
+        # After the host slept every file is old. Give its owners time to write.
+        if self.looked is not None and not 0 <= now - self.looked <= SLEPT_MS:
+            self.awake = now
+            self.up = None
+            self.seen.clear()
+            self.absent.clear()
+        self.looked = now
+
+    def held(self, names, now, hold=None):
+        for name in self.seen.keys() - names:
+            del self.seen[name]
+        return [name for name in sorted(names)
+                if now - self.seen.setdefault(name, now) >= (HOLDS.get(name, HOLD_MS) if hold is None else hold)]
+
+    def step(self, view, now, boot):
+        state, said = self.state, []
+
+        def say(name):
+            text = SENTENCES[name]
+            if view.service and name in ("blocked", "exhausted"):
+                text += f" First fault: {view.service}."
+            said.append(text)
+
+        down = view.down
+        if view.beat is not None:
+            # A record from just before a quick reboot is still young.
+            if view.beat > self.began:
+                state["boot"] = boot
+        elif down in ("blocked", "exhausted"):
+            # That run is over. A reboot cannot end it a second time.
+            state["boot"] = None
+        elif view.run is not None and down in (None, "silent"):
+            if state["boot"] not in (None, boot):
+                down = "rebooted"
+            elif down is None:
+                state["boot"] = None
+        if view.recovered is not None:
+            if state["recovered"] is not None and view.recovered > state["recovered"]:
+                say("recovered")
+                if [name for name, _ in state["down"]] == ["waiting"]:
+                    state["reported"] = "problem" if state["open"] else ""
+                # We just said that it serves again. Whatever follows is new.
+                state["down"] = []
+                self.seen.clear()
+            state["recovered"] = view.recovered
+        # Judge an outage by itself. Any other open problem would otherwise
+        # keep it on record and hide the next one.
+        self.up = None if down is not None else self.up or now
+        if self.up is not None and now - self.up >= SETTLE_MS:
+            state["down"] = []
+        if down is not None:
+            self.absent.clear()
+            outage = [down, state["boot"] if down == "rebooted" else view.run]
+            if self.held({down}, now, view.hold) and outage not in state["down"]:
+                say(down)
+                # "waiting" says that the supervisor is back, so it can be lost again.
+                state["down"] = [outage] if down == "waiting" else [*state["down"], outage]
+                state["reported"] = "outage"
+                if down in ("blocked", "exhausted", "rebooted"):
+                    state["open"] = []
+        elif view.ready is None:
+            # A clean stop. What was wrong with the last run no longer matters,
+            # but a reported outage stays open until the pool serves again.
+            self.seen.clear()
+            self.absent.clear()
+            state["open"] = []
+            if state["reported"] == "problem":
+                state["reported"] = ""
+        else:
+            self.serving(view, now, say)
+        return said
+
+    def serving(self, view, now, say):
+        state = self.state
+        for name in self.held(view.problems, now):
+            if name not in state["open"]:
+                say(name)
+                state["open"].append(name)
+                state["reported"] = state["reported"] or "problem"
+        for name in ("pool", *state["open"]):
+            present = view.problems if name == "pool" else {name} & view.problems
+            if present:
+                self.absent.pop(name, None)
+            else:
+                self.absent.setdefault(name, now)
+        gone = {name for name, since in self.absent.items() if now - since >= SETTLE_MS
+                and (view.judged or name not in ("pool", "unhealthy"))}
+        state["open"] = [name for name in state["open"] if name not in gone]
+        if state["reported"] and "pool" in gone:
+            state["reported"] = ""
+            say("cleared")

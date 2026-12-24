@@ -22,6 +22,7 @@ from managed.task_files import WORKERS
 
 HOST_FILES = ("restart.py", "restart_files.py", "restart_loop.py", "restart_stop.py",
               "supervision.py", "serving.py", "host_control.py", "host_schema.py", "host_store.py", "host_signals.py", "host_task.py",
+              "outside_reader.py", "reader_rules.py",
               "launch.py", "installed.py", "docker_task.py", "task_files.py", "failure_modes.py",
               "trace_policy.py", "trace_admission.py",
               "front_control.py",
@@ -100,7 +101,7 @@ def stage_host(host):
     pages[root / "workers/gateway/TEAM.md"] = guides / "team.md"
     pages[root / "examples/cliproxy/README.md"] = guides / "proxy.md"
     pages[root / "examples/cliproxy/GEMINI.md"] = guides / "GEMINI.md"
-    for name in ("supervisor.md", "database.md", "README.md", "release.md"):
+    for name in ("supervisor.md", "database.md", "README.md", "release.md", "outside-reader.md"):
         pages[HERE / name] = host / "managed" / name
     commands = host / "commands"
     stage_commands(commands)

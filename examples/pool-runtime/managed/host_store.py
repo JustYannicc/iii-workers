@@ -38,14 +38,32 @@ def directory(*, create=False):
         yield control, opened("operator", control)
 
 
-def _snapshot(operator):
+def _document(operator, name):
     flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
-    with os.fdopen(os.open("host.json", flags, dir_fd=operator), "rb") as file:
+    with os.fdopen(os.open(name, flags, dir_fd=operator), "rb") as file:
         host_control.private_file(file.fileno())
         data = file.read(MAX_BYTES + 1)
         if not 0 < len(data) <= MAX_BYTES:
             raise ValueError
-    return host_schema.validate(json.loads(data.decode("ascii"), object_pairs_hook=_unique_object))
+    return json.loads(data.decode("ascii"), object_pairs_hook=_unique_object)
+
+
+def _snapshot(operator):
+    return host_schema.validate(_document(operator, "host.json"))
+
+
+def evidence():
+    """The control record, then each operator file or None if it cannot be read."""
+    def optional(read):
+        try:
+            return read()
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            return None
+
+    with directory() as (control, operator):
+        return (host_control.read(control), optional(lambda: _snapshot(operator)),
+                optional(lambda: _document(operator, "task.json")),
+                optional(lambda: _document(operator, "front.json")))
 
 
 def read():
@@ -69,11 +87,20 @@ def read():
 
 
 def write(snapshot):
-    data = json.dumps(host_schema.validate(snapshot), separators=(",", ":"), allow_nan=False).encode("ascii")
+    _replace("host", host_schema.validate(snapshot))
+
+
+def announce(run_sequence, task, gateway):
+    """Tell the outside reader where this run's health folders are."""
+    _replace("task", {"version": 1, "runSequence": run_sequence, "task": str(task), "gateway": gateway})
+
+
+def _replace(name, value):
+    data = json.dumps(value, separators=(",", ":"), allow_nan=False).encode("ascii")
     if len(data) > MAX_BYTES:
         raise ValueError
     with directory(create=True) as (_, operator):
-        temporary = ".host-" + secrets.token_hex(12)
+        temporary = f".{name}-" + secrets.token_hex(12)
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
         fd = os.open(temporary, flags, 0o600, dir_fd=operator)
         try:
@@ -83,7 +110,7 @@ def write(snapshot):
                     raise OSError
                 file.flush()
                 os.fsync(fd)
-            os.replace(temporary, "host.json", src_dir_fd=operator, dst_dir_fd=operator)
+            os.replace(temporary, name + ".json", src_dir_fd=operator, dst_dir_fd=operator)
             os.fsync(operator)
         except BaseException:
             try:
