@@ -669,9 +669,6 @@ const routed = (
   });
 };
 
-const limitLabel = (scope: string | undefined) =>
-  scope === undefined ? {} : { limit_scope: scope };
-
 /** What an answer says of redirects, filled one field at a time. */
 interface NamedRedirect {
   redirect?: string | null;
@@ -768,12 +765,7 @@ const requestBody = (
       discovered,
       store?.origin
     );
-    const scope = yield* observeAnswer(
-      record,
-      service.id,
-      response,
-      input.report_limits === true && !secret
-    );
+    yield* observeAnswer(record, service.id, response);
     log.set({ connect: { status: response.status } });
     if (input.target !== undefined) {
       log.set({ connect: { target: input.target } });
@@ -789,7 +781,6 @@ const requestBody = (
       account: record.account,
       ...saidBlanked(response),
       body: response.body,
-      ...limitLabel(scope),
       content_type: response.content_type,
       headers: response.headers,
       labels: record.labels ?? [],

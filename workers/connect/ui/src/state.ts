@@ -173,6 +173,12 @@ export const serviceLimits = query(listLimits, {}, [
   accountChanged,
 ]);
 
+/** The limits with the time they came: a page left open goes on from there. */
+export const limitsSaid = Atom.make((get) => ({
+  at: Date.now(),
+  snapshot: Option.getOrUndefined(AsyncResult.value(get(serviceLimits))),
+}));
+
 export const siteIcons = query(listSiteIcons, {}, [
   registerService,
   removeService,

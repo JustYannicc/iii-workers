@@ -62,6 +62,7 @@ const WITHHOLD = ["authToken", "authenticationToken", "accessToken"];
 export const plexTv = defineService({
   api: {
     base_url: at("https://plex.tv"),
+    limits: "none",
     discovered: {
       bounds: {
         address_group: 1,
@@ -116,6 +117,7 @@ export const plexTv = defineService({
 export const discover = defineService({
   api: {
     base_url: at("https://discover.provider.plex.tv"),
+    limits: "none",
     withhold: WITHHOLD,
   },
   auth: SIGN_IN,
@@ -129,6 +131,7 @@ export const discover = defineService({
 export const metadata = defineService({
   api: {
     base_url: at("https://metadata.provider.plex.tv"),
+    limits: "none",
     withhold: WITHHOLD,
   },
   auth: SIGN_IN,
@@ -140,7 +143,11 @@ export const metadata = defineService({
 
 /** Plex's community service: the account's watch history, on any server. */
 export const community = defineService({
-  api: { base_url: at("https://community.plex.tv"), withhold: WITHHOLD },
+  api: {
+    base_url: at("https://community.plex.tv"),
+    limits: "none",
+    withhold: WITHHOLD,
+  },
   auth: SIGN_IN,
   id: "plex-community",
   identity: IDENTITY,

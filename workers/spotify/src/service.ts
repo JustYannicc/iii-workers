@@ -5,7 +5,7 @@ import { Effect } from "effect";
 
 /** Spotify's description as connect keeps it. */
 export const spotify = {
-  api: { base_url: "https://api.spotify.com" },
+  api: { base_url: "https://api.spotify.com", limits: "none" },
   auth: {
     // Spotify lets no app register itself: whoever runs the engine creates one in Spotify's
     // developer dashboard and gives it to connect once (connect::clients::set).

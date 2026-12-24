@@ -5,6 +5,10 @@ import { defineService, suites } from "connect/service";
 
 export const service = defineService(
   suites.google({
+    limits: {
+      headers: [],
+      published: "allows 390 reads and 150 changes a minute for each person",
+    },
     about: "Make forms and read their answers",
     base_url: "https://forms.googleapis.com",
     id: "google-forms",

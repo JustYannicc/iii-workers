@@ -432,6 +432,7 @@ Their checks run only in their repository, so every rule stays in `pnpm check:wo
 | A file-level `oxlint-disable` is on line 1 | ours only | iii's Node workers use Biome |
 | A service's description says where a person gets what its sign-in asks for, or `connecting.not_yet` (`scripts/connection-sources.ts`) | ours only | a row of the Connections page never asks for something its person cannot find |
 | A service's description names what proves an account of it works: `identity.path` or `identity.url`, or `api.check` (`scripts/service-checks.ts`) | ours only | the Connections page says connected only after a real call went through |
+| A service's description says what it publishes of its limits: `api.limits` (`scripts/service-limits.ts`) | ours only | the Connections page shows what is left from answers that arrive anyway, and a service that never tells is said to be one instead of looking like a missing figure |
 | `package.json`'s `connections.needs` says what the worker needs to be connected, matches its imports and settings, and reaches `layer()` (`scripts/connections-needs.ts`) | ours only | iii 0.27 has no worker-level metadata to carry it, so `layer()` serves it as `<worker>::connections`; held so a worker built is never missing from the Connections overview |
 
 ## Keeping this true

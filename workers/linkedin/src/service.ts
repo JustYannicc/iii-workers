@@ -8,7 +8,14 @@ import manifest from "../package.json" with { type: "json" };
 
 export const web = defineService({
   // Connect sends nothing to it: web-sessions drives the site's pages.
-  api: { base_url: "https://www.linkedin.com" },
+  api: {
+    base_url: "https://www.linkedin.com",
+    limits: {
+      headers: [],
+      published:
+        "limits searches and profile views each month without a number",
+    },
+  },
   auth: { site: manifest.name, type: "web_session" },
   id: manifest.name,
   name: "LinkedIn",

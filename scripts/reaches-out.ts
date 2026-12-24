@@ -6,7 +6,7 @@
  * What a handler must not do before asking, and a refusing handler must not do at all, as it reads
  * in source: call another worker (`call(`, `iii.call(`, `client.call(`), ask the person or Connect
  * (`requirePersonApproval(`, `spend(`, `thePerson(`, `theOwnChat(`), or reach a backend through a client:
- * connect's kit (`service.send(`, `.sendForLimits(`, `.download(`), web-sessions (`session.run(`), `fetch(`, an
+ * connect's kit (`service.send(`, `.download(`), web-sessions (`session.run(`), `fetch(`, an
  * Effect `HttpClient` or `SqlClient`, any `<x>Client` service, or `.request(`, `.execute(`,
  * `.send(`, `.trigger(`, `.invoke(`, `.post(`, `.put(` on anything. It reads the handler's own
  * text, so a helper that does any of these out of sight is not seen.
@@ -25,7 +25,7 @@ export const REACHES_OUT: readonly (readonly [string, RegExp])[] = [
   ["session.run(", /\bsession\.run\(/u],
   [
     "a backend request (.send, .download, .request, .execute, .trigger, .invoke, .post, .put)",
-    /\.(?:send|sendForLimits|sendRaw|download|request|execute|trigger|invoke|post|put)\(/u,
+    /\.(?:send|sendRaw|download|request|execute|trigger|invoke|post|put)\(/u,
   ],
 ];
 

@@ -8,6 +8,22 @@ export const service = defineService({
   api: {
     // The only origin the account's key is ever sent to.
     base_url: "https://api.example.com",
+    // What the service publishes of its limits, for the Connections page. Connect reads it from
+    // answers this worker gets anyway: the service's own headers as here, or figures in an answer's
+    // body (answers). A service that sends the usual x-ratelimit-* or ratelimit-* headers gives {},
+    // one whose answers never say what is left gives headers: [] and published, such as
+    // allows 100 requests a minute, and one that publishes no limit gives "none".
+    limits: {
+      headers: [
+        {
+          every_seconds: 3600,
+          limit: "x-quota-limit",
+          name: "requests",
+          remaining: "x-quota-remaining",
+          resets: "x-quota-reset",
+        },
+      ],
+    },
   },
   // A key the person already has: they pick where it is kept in the secret store on connect's
   // page, and connect puts it on each request. In a header as here, or in the query:

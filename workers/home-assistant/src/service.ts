@@ -10,7 +10,7 @@ import { PROVIDER } from "./ha/connect.ts";
 
 export const homeAssistant = defineService({
   // Connect tests the token here when it is linked, and carries Home Assistant's REST API.
-  api: { base_url: "https://{site}" },
+  api: { base_url: "https://{site}", limits: "none" },
   // What the Connections page tells a person on this row.
   connecting: {
     key_from: {

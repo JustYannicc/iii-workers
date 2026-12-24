@@ -3,11 +3,7 @@
 // Schemas derived from these, and a service worker imports this file to call `connect::request`.
 import { constUndefined } from "effect/Function";
 import * as Schema from "effect/Schema";
-import {
-  ConnectionDeclaration,
-  defineFunction,
-  LimitReading,
-} from "iii-effect/contract";
+import { ConnectionDeclaration, defineFunction } from "iii-effect/contract";
 
 import { KeptSchema } from "./answer-kept.ts";
 import { SaidReason, SaidSpec } from "./said-spec.ts";
@@ -728,6 +724,173 @@ const Pointer = (description: string) =>
     description,
   });
 
+const limitAmount = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
+const limitInstant = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(0),
+  Schema.isLessThanOrEqualTo(8_640_000_000_000_000)
+);
+const LimitName = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9_. -]{1,40}$/u)
+);
+const LimitUnit = Schema.Literals([
+  "aliases",
+  "bytes",
+  "credits",
+  "points",
+  "requests",
+  "units",
+  "usd",
+]);
+const LimitWindow = Schema.Int.check(
+  Schema.isBetween({ maximum: 31_622_400, minimum: 1 })
+);
+
+/** What a limit counts, where that is not the account's requests as a whole. */
+const LimitCounts = Schema.Literals(["all_accounts", "one_kind"]).annotate({
+  description:
+    "all_accounts: everything asked through the same app or project, whichever account asks. one_kind: one kind of request, where the service has a limit for each and does not name which; the scarcest is kept until it renews, so a raised plan shows once the old window ended, and only where the service says when that is, since otherwise the latest is kept.",
+});
+
+/**
+ * What one answer of a service said of one limit, for one account. An included allowance need not
+ * be a cap: a team can buy more credits.
+ */
+export const LimitReading = Schema.Struct({
+  counts: Schema.optionalKey(LimitCounts),
+  every_seconds: Schema.optionalKey(
+    LimitWindow.annotate({ description: "How long the limit's window is." })
+  ),
+  included: Schema.optionalKey(limitAmount),
+  limit: Schema.optionalKey(limitAmount),
+  name: LimitName.annotate({
+    description: "Which of the service's limits, such as core or credits.",
+  }),
+  observed_at: limitInstant.annotate({
+    description: "When the service answered, in Unix milliseconds.",
+  }),
+  period_end: Schema.optionalKey(limitInstant),
+  remaining: Schema.optionalKey(limitAmount),
+  resets_at: Schema.optionalKey(limitInstant),
+  unit: LimitUnit,
+  used: Schema.optionalKey(limitAmount).annotate({
+    description:
+      "What was used, where the service says that and not what is left.",
+  }),
+});
+
+const HeaderName = (description: string) =>
+  Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,63}$/u)).annotate({
+    description,
+  });
+const LimitHeader = (description: string) =>
+  Schema.optionalKey(HeaderName(description));
+
+const limitNamed = {
+  counts: Schema.optionalKey(LimitCounts),
+  every_seconds: Schema.optionalKey(
+    LimitWindow.annotate({
+      description:
+        "How long its window is, when the service publishes it: 3600 for an hour.",
+    })
+  ),
+  name: LimitName.annotate({
+    description:
+      "Which limit it is, for connect to keep its latest reading: requests. The page does not show it.",
+  }),
+};
+
+/** Where a service's answers say what is left of a limit. Only numbers and times are read. */
+export const ServiceLimits = Schema.Union([
+  Schema.Literal("none"),
+  Schema.Struct({
+    answers: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          ...limitNamed,
+          included: Schema.optionalKey(
+            Pointer("What the plan gives per period, which is no cap.")
+          ),
+          limit: Schema.optionalKey(Pointer("The most there can be.")),
+          only_if: Schema.optionalKey(
+            Schema.Struct({
+              at: Pointer("A field of the same answer."),
+              is: Schema.Boolean,
+            }).annotate({
+              description:
+                "For figures that hold only on some plans, such as a free plan's cap: read only while that field is this.",
+            })
+          ),
+          path: Schema.String.check(
+            Schema.isPattern(/^\/(?!\/)[^?#\\]{0,255}$/u)
+          ).annotate({
+            description:
+              "The path under api.base_url whose answer holds it, as requests name it: one a worker or connect's own check already asks for. Connect never asks for it to learn a limit.",
+          }),
+          period_end: Schema.optionalKey(
+            Pointer(
+              "When the period ends, for a balance the service does not say it renews then."
+            )
+          ),
+          remaining: Schema.optionalKey(Pointer("What is left.")),
+          resets_at: Schema.optionalKey(Pointer("When it renews.")),
+          unit: LimitUnit,
+          used: Schema.optionalKey(
+            Pointer(
+              "What was used, where the answer does not say what is left."
+            )
+          ),
+        })
+      )
+        .check(Schema.isMinLength(1), Schema.isMaxLength(8))
+        .annotate({
+          description:
+            "Figures in the body of an answer, by JSON pointer. A time is an ISO date with its zone, or Unix seconds or milliseconds.",
+        })
+    ),
+    headers: Schema.optionalKey(
+      Schema.Array(
+        Schema.Union([
+          Schema.Struct({
+            counts: Schema.optionalKey(LimitCounts),
+            field: HeaderName(
+              "A header in the form of the IETF's RateLimit field: beta-ratelimit."
+            ),
+            policy: HeaderName(
+              "The header beside it in the form of RateLimit-Policy, which names each limit and its window."
+            ),
+            unit: Schema.optionalKey(LimitUnit),
+          }),
+          Schema.Struct({
+            ...limitNamed,
+            limit: LimitHeader(
+              "The header with the most there can be. Left out where it does not count what the others do: what was used and what is left then make the whole."
+            ),
+            name_from: LimitHeader(
+              "The header that says which limit the others are of, for a service that reports whichever is in force. In place of name."
+            ),
+            remaining: LimitHeader("The header with what is left."),
+            resets: LimitHeader(
+              "The header with when it renews: seconds from now, Unix seconds or milliseconds, or a date."
+            ),
+            unit: Schema.optionalKey(LimitUnit),
+            used: LimitHeader("The header with what was used."),
+          }),
+        ])
+      )
+        .check(Schema.isMaxLength(8))
+        .annotate({
+          description:
+            "The service's own headers, in lower case, read in place of the common ones. [] reads none. Left out, connect reads the common ones: x-ratelimit-*, ratelimit-*, x-rate-limit-* and the ratelimit field.",
+        })
+    ),
+    published: Schema.optionalKey(
+      ConnectingText(
+        "The limit the service publishes when no answer says what is left, as it follows the service's name: allows 1,000 requests every 15 minutes."
+      )
+    ),
+  }),
+]);
+
 /**
  * A sign-in by a code the person confirms at the service, as Plex's link does: connect asks the
  * service for a code, shows it with the service's link, and asks for the token until the person
@@ -1108,6 +1271,12 @@ export const Service = Schema.Struct({
       Schema.Record(Schema.String, Schema.String).annotate({
         description:
           "Headers sent with every request, for an API that wants its version named, such as Notion-Version. Never a credential: the key or token is added by connect.",
+      })
+    ),
+    limits: Schema.optionalKey(
+      ServiceLimits.annotate({
+        description:
+          "What the service's answers say of its limits, for the Connections page and the warning before one runs out. none: it publishes none. Left out, only the common rate-limit headers are read, and the page says the service has not reported a limit.",
       })
     ),
     withhold: Schema.optionalKey(
@@ -1906,6 +2075,21 @@ export const listLimits = defineFunction({
         readings: Schema.Array(LimitReading),
       })
     ),
+    low_percent: Schema.Int.annotate({
+      description: "The share left, in percent, from which on it is little.",
+    }),
+    services: Schema.Array(
+      Schema.Struct({
+        service: ServiceId,
+        published: Schema.NullOr(Schema.String).annotate({
+          description:
+            "The limit it publishes without ever saying what is left, or null when it publishes none.",
+        }),
+      })
+    ).annotate({
+      description:
+        "The services whose answers never say what is left of a limit.",
+    }),
   }),
   readOnly: true,
   visibility: ["app"],
@@ -5172,12 +5356,6 @@ export const request = defineFunction({
   error: Schema.Union([...RequestFailure.members, NotOwner]),
   id: "connect::request",
   input: Schema.Struct({
-    report_limits: Schema.optionalKey(
-      Schema.Literal(true).annotate({
-        description:
-          "Ask for an opaque cache label for a service worker reporting limits from this response.",
-      })
-    ),
     account: Schema.optionalKey(AccountLabel),
     accept: Schema.optionalKey(
       Schema.String.annotate({
@@ -5275,12 +5453,6 @@ export const request = defineFunction({
     ),
   }),
   output: Schema.Struct({
-    limit_scope: Schema.optionalKey(
-      Schema.String.check(Schema.isUUID()).annotate({
-        description:
-          "A random label for this response. Connect discards it when the account signs in again or gets a new balance.",
-      })
-    ),
     account: AccountLabel.annotate({
       description: "The account the request was made as.",
     }),

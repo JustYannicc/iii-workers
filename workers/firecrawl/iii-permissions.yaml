@@ -18,5 +18,4 @@ rules:
   - firecrawl::extract-json
   - firecrawl::map
   - firecrawl::crawl::items
-  - "!firecrawl::limits"
   - firecrawl::credits

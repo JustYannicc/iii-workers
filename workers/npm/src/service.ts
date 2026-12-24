@@ -6,7 +6,7 @@ import { named } from "./contracts.ts";
 
 export const service = defineService({
   ...named,
-  api: { base_url: "https://registry.npmjs.org" },
+  api: { base_url: "https://registry.npmjs.org", limits: "none" },
   auth: {
     in: "header",
     name: "Authorization",

@@ -7,6 +7,10 @@ export const service = defineService({
   api: {
     // The only origin the account's token is ever sent to.
     base_url: "https://wbsapi.withings.net",
+    limits: {
+      headers: [],
+      published: "allows 120 requests a minute for all accounts together",
+    },
     // The devices of the account: small, and there for every account. Withings answers a failure
     // with 200 too, and its own status 0 is what says it went through.
     // https://developer.withings.com/api-reference/#tag/user/operation/userv2-getdevice

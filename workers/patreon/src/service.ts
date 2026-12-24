@@ -5,7 +5,10 @@ import { defineService } from "connect/service";
 /** Patreon's description as connect keeps it. */
 export const patreon = {
   // API v2 lives under www.patreon.com/api/oauth2/v2.
-  api: { base_url: "https://www.patreon.com" },
+  api: {
+    base_url: "https://www.patreon.com",
+    limits: { headers: [], published: "allows 100 requests a minute" },
+  },
   auth: {
     // Patreon publishes no discovery document and lets no app register itself: whoever runs the
     // engine registers one client at patreon.com/portal/registration/register-clients and gives it

@@ -8,6 +8,7 @@ export const grafana = defineService({
   api: {
     // Filled with the account's own address. The only origin its token is ever sent to.
     base_url: "https://{site}",
+    limits: "none",
     // Whether what a write of alerting makes can still be edited on Grafana's pages.
     send_headers: ["x-disable-provenance"],
   },

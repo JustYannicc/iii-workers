@@ -5,6 +5,10 @@ import { defineService, suites } from "connect/service";
 
 export const service = defineService(
   suites.google({
+    limits: {
+      headers: [],
+      published: "allows 600 reads and 100 changes a minute for each person",
+    },
     // Meet REST API v2. Every function here is in v2 itself, none in a preview surface:
     // https://developers.google.com/workspace/meet/api/reference/rest
     about: "Make meetings and read recordings and transcripts",

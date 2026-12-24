@@ -28,6 +28,11 @@ export const service = defineService(
       path: "/people/api/views",
     },
     host: "people",
+    limits: {
+      headers: [],
+      published:
+        "allows 250 requests a day for each user on most plans, and 500 on Enterprise",
+    },
     id: "zoho-people",
     name: "Zoho People",
     // Every scope Zoho People's API reference uses; a person's role there still decides what they may do.

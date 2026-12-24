@@ -8,6 +8,7 @@ import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import type * as Types from "effect/Types";
 import { EvlogLogger } from "evlog/effect";
 import { call, sayingChanges, sayOnChange } from "iii-effect/client";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
@@ -352,13 +353,11 @@ export const defineService = (service: Service) => {
     input: AccountCall | ReadingPost,
     account: string | undefined,
     answer: "json" | "base64",
-    reportLimits?: true,
     redirects?: "away"
   ) {
     const log = yield* EvlogLogger;
-    const reporting = given({ redirects, report_limits: reportLimits });
     const sent = {
-      ...reporting,
+      ...given({ redirects }),
       ...(account === undefined ? {} : { account }),
       ...(answer === "json" ? {} : { answer }),
       ...(input.accept === undefined ? {} : { accept: input.accept }),
@@ -490,13 +489,12 @@ export const defineService = (service: Service) => {
   // One request through connect; a non-2xx answer is `ServiceRefused`.
   const exchange = Effect.fn(`${service.id}.send`)(function* exchange(
     input: AccountCall | ReadingPost,
-    answer: "json" | "base64",
-    reportLimits?: true
+    answer: "json" | "base64"
   ) {
     const { account } = input;
     const response = yield* Predicate.isObject(account)
       ? exactly(input, account, answer)
-      : asNamed(input, account, answer, reportLimits);
+      : asNamed(input, account, answer);
     yield* stopped(input, response);
     const isOpen =
       "became_read" in response && response.became_read && input.reads !== true;
@@ -519,13 +517,7 @@ export const defineService = (service: Service) => {
   ) {
     let asked = input;
     for (let sent = 0; ; sent += 1) {
-      const response = yield* asNamed(
-        asked,
-        asked.account,
-        "json",
-        undefined,
-        "away"
-      );
+      const response = yield* asNamed(asked, asked.account, "json", "away");
       const redirect = "redirect" in response ? response.redirect : undefined;
       if (redirect === undefined) {
         return yield* unavailable(service.id, say("kit.redirect-unknown"));
@@ -698,14 +690,6 @@ export const defineService = (service: Service) => {
     download,
     send,
     sendHeld,
-    /** Save observations from this response under its connection, even when the default changes. */
-    sendForLimits: (input: ServiceCall) =>
-      exchange(input, "json", true).pipe(
-        Effect.map((response) => ({
-          body: response.body,
-          scope: "limit_scope" in response ? response.limit_scope : undefined,
-        }))
-      ),
     sendWithHeaders,
     service,
   };
@@ -785,6 +769,24 @@ const GOOGLE_SUITES = {
   "google-health": { id: "google-health", name: "Google Health" },
 };
 
+/** A Google service's API: its address and switch, and what its worker says of limits and answers. */
+const googleApi = ({
+  base_url,
+  id,
+  limits,
+  withhold,
+}: Pick<Service["api"], "base_url" | "limits" | "withhold"> &
+  Pick<Service, "id">) => {
+  const api: Types.Mutable<Service["api"]> = { base_url, ...googleSwitch(id) };
+  if (limits !== undefined) {
+    api.limits = limits;
+  }
+  if (withhold !== undefined) {
+    api.withhold = withhold;
+  }
+  return api;
+};
+
 /** What Google needs to say who signed in, then the service's own. */
 const googleScopes = ({
   more_scopes,
@@ -833,12 +835,10 @@ export const suites = {
     readonly withhold?: readonly Withheld[];
     /** An import needs to name this service or find it already on for the account. */
     readonly opt_in?: boolean;
+    /** Google's answers never say what is left of its quotas: the one it publishes, or "none". */
+    readonly limits?: NonNullable<Service["api"]["limits"]>;
   }): Service => ({
-    api: {
-      base_url: service.base_url,
-      ...googleSwitch(service.id),
-      ...(service.withhold === undefined ? {} : { withhold: service.withhold }),
-    },
+    api: googleApi(service),
     auth: {
       authorization_endpoint: "https://accounts.google.com/o/oauth2/v2/auth",
       authorization_params: {

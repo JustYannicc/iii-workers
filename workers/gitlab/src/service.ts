@@ -157,6 +157,20 @@ export const service = defineService({
   api: {
     base_url: "https://{site}",
     files: FILES,
+    // GitLab scales ratelimit-limit to a minute whatever the window, so what was used and what is left
+    // make the whole. Which limit is in force, and is reported, changes from answer to answer.
+    // https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/#response-headers
+    limits: {
+      headers: [
+        {
+          name: "requests",
+          name_from: "ratelimit-name",
+          remaining: "ratelimit-remaining",
+          resets: "ratelimit-reset",
+          used: "ratelimit-observed",
+        },
+      ],
+    },
     pass_headers: [...pagingHeaders, ANSWERED],
     withhold: WITHHELD,
   },
@@ -183,6 +197,7 @@ export const service = defineService({
   // person can do, Git over HTTPS included. GitLab's form suggests an early end, and takes at most a
   // year unless the instance says otherwise.
   connecting: {
+    plans_url: "https://about.gitlab.com/pricing/",
     key_from: {
       how: "Name and rights are filled in there. If no form shows, press the button for a new token. Pick the latest expiry date, finish it and paste the token here. Use it nowhere else: iii renews it before it ends, and the old one stops then.",
       url: "https://{site}/-/user_settings/personal_access_tokens?name=iii&scopes=api",

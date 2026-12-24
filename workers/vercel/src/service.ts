@@ -8,6 +8,19 @@ export const vercel = defineService({
     base_url: "https://api.vercel.com",
     // When Vercel answered, by its own clock: what the events go on from (team-deployments.ts).
     pass_headers: ["date"],
+    // The usual headers, which name no window: Vercel has a limit for each kind of request.
+    // https://vercel.com/docs/limits
+    limits: {
+      headers: [
+        {
+          counts: "one_kind",
+          limit: "x-ratelimit-limit",
+          name: "requests",
+          remaining: "x-ratelimit-remaining",
+          resets: "x-ratelimit-reset",
+        },
+      ],
+    },
     // Secrets Vercel puts in its answers, which no function here returns and connect drops
     // before they leave it: environment variable values (`value`, and `vsmValue`, `legacyValue`
     // and `encryptedValue` beside it), deploy hook addresses, which deploy on a bare POST

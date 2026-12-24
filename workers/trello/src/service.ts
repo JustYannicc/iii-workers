@@ -19,6 +19,18 @@ export const service = defineService({
     base_url: "https://api.trello.com",
     // When Trello answered, by its own clock: what the event goes on from (trello-time.ts).
     pass_headers: ["date"],
+    // The account's own sign-in. The app's key has a wider limit, shared by every account.
+    // https://developer.atlassian.com/cloud/trello/guides/rest-api/rate-limits/
+    limits: {
+      headers: [
+        {
+          every_seconds: 10,
+          limit: "x-rate-limit-api-token-max",
+          name: "requests",
+          remaining: "x-rate-limit-api-token-remaining",
+        },
+      ],
+    },
   },
   auth: {
     // Trello's sign-in runs on Atlassian's authorization server, but with a client of its own,

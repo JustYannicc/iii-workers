@@ -22,6 +22,14 @@ const Fields = Schema.Struct({
     }),
     6
   ),
+  limit_warning_percent: withDefault(
+    Schema.Int.check(Schema.isBetween({ maximum: 90, minimum: 0 })).annotate({
+      description:
+        "How little of a service's limit has to be left before Connections marks it, where zero waits until nothing is left.",
+      title: "Mark a limit as nearly used up at (percent left)",
+    }),
+    10
+  ),
   most_answer_megabytes: withDefault(
     Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
       description:

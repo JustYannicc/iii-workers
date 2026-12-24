@@ -234,7 +234,7 @@ const listAnswers =
         return { accounts: listed.accounts };
       }
       case "connect::limits": {
-        return { accounts: [] };
+        return { accounts: [], low_percent: 10, services: [] };
       }
       case "connect::site-icons::list": {
         return { icons: [] };

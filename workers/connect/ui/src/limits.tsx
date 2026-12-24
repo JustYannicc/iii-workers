@@ -1,39 +1,51 @@
 import { statusToneClasses } from "console-blocks/blocks/status-label";
-import * as Option from "effect/Option";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useAtomValue } from "iii-effect-ui/react";
 import { useEffect, useState } from "react";
 
-import { limitWords } from "./limit-words.ts";
+import { changesAt, limitLines, silentWords } from "./limit-words.ts";
 import { QUIET } from "./look.ts";
-import { serviceLimits } from "./state.ts";
+import { limitsSaid } from "./state.ts";
 import type { AccountRow, SuiteRow } from "./suites.ts";
 
-// Expire a warning locally even if the tab stays open. No polling.
-const useExpiry = (times: readonly (number | undefined)[]) => {
-  const [now, setNow] = useState(() => Date.now());
-  let until: number | undefined;
-  for (const at of times) {
-    if (at !== undefined && at > now && (until === undefined || at < until)) {
-      until = at;
-    }
-  }
+/** A timer holds no wait much longer than three weeks. */
+const LONGEST_WAIT = 86_400_000;
+
+/**
+ * The time now: when the answer came, and again whenever something shown stops being true, even in a
+ * tab left open. Nothing is asked for that.
+ */
+const useNowAt = (came: number, times: readonly number[]) => {
+  const [woke, setWoke] = useState(() => Date.now());
+  const now = Math.max(woke, came);
+  const next = Math.min(now + LONGEST_WAIT, ...times.filter((at) => at > now));
   useEffect(() => {
-    if (until === undefined || until <= now) {
-      return;
-    }
     const timer = setTimeout(
       () => {
-        setNow(Date.now());
+        // A timer may ring a moment early by the clock.
+        setWoke(Math.max(next, Date.now()));
       },
-      Math.min(2_147_483_647, Math.max(0, until - Date.now()))
+      Math.max(0, next - Date.now())
     );
     return () => {
       clearTimeout(timer);
     };
-  }, [now, until]);
+  }, [next]);
   return now;
 };
+
+const PlansLink = ({ url }: { url: string }) => (
+  <>
+    {" · "}
+    <a
+      className="underline"
+      href={url}
+      rel="noopener noreferrer"
+      target="_blank"
+    >
+      View plans
+    </a>
+  </>
+);
 
 export const AccountLimits = ({
   none = null,
@@ -45,54 +57,45 @@ export const AccountLimits = ({
   row: AccountRow;
   suite: SuiteRow;
 }) => {
-  const snapshot = Option.getOrUndefined(
-    AsyncResult.value(useAtomValue(serviceLimits))
-  );
+  const { at, snapshot } = useAtomValue(limitsSaid);
   const entries =
     snapshot?.accounts.filter(
       (entry) => entry.suite === suite.id && entry.account === row.account
     ) ?? [];
-  const times = entries.flatMap((entry) => [
-    entry.retry_at ??
-      (entry.refused_at === undefined
-        ? undefined
-        : entry.refused_at + 86_400_000),
-    ...entry.readings.map((reading) => reading.period_end),
-  ]);
-  const now = useExpiry(times);
+  const now = useNowAt(at, entries.flatMap(changesAt));
+  const several = suite.services.length > 1;
   const lines = suite.services.flatMap((service) => {
-    if (!row.on.includes(service.name)) {
+    if (snapshot === undefined || !row.on.includes(service.name)) {
       return [];
     }
     const entry = entries.find((item) => item.service === service.id);
-    const detail = entry === undefined ? undefined : limitWords(entry, now);
-    if (detail === undefined) {
-      return [];
+    const said =
+      entry === undefined ? [] : limitLines(entry, snapshot.low_percent, now);
+    const silent = snapshot.services.find(
+      (item) => item.service === service.id
+    );
+    if (silent !== undefined && said.length === 0) {
+      return [
+        <span className={QUIET} key={service.id}>
+          {silentWords(service.name, silent)}
+          {service.plansUrl !== undefined && silent.published !== null && (
+            <PlansLink url={service.plansUrl} />
+          )}
+        </span>,
+      ];
     }
-    const prefix = suite.services.length > 1 ? `${service.name} · ` : "";
-    return [
+    return said.map(({ key, low, text }, index) => (
       <span
-        className={detail.warning ? statusToneClasses.bad : QUIET}
-        key={service.id}
+        className={low ? statusToneClasses.bad : QUIET}
+        key={`${service.id} ${key}`}
       >
-        {prefix}
-        {detail.text}
-        {service.plansUrl !== undefined && !detail.warning && (
-          <>
-            {" "}
-            ·{" "}
-            <a
-              className="underline"
-              href={service.plansUrl}
-              rel="noopener noreferrer"
-              target="_blank"
-            >
-              View plans
-            </a>
-          </>
+        {several && `${service.name} · `}
+        {text}
+        {service.plansUrl !== undefined && index === 0 && (
+          <PlansLink url={service.plansUrl} />
         )}
-      </span>,
-    ];
+      </span>
+    ));
   });
   return lines.length === 0 ? (
     none

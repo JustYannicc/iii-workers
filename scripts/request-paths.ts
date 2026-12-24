@@ -7,7 +7,7 @@
 //
 // Every worker whose `src/index.ts` imports `iii-effect/private` is held, a copy of
 // `workers/sample-service` from its first commit. A request is what a call that sends one is given:
-// a service kit's `send`, `sendForLimits` and `download` (`defineService`), `call(request, …)` with connect's
+// a service kit's `send` and `download` (`defineService`), `call(request, …)` with connect's
 // contract, a site kit's `json`, `download` and `approvedJson` (`defineSite`), `call(json, …)` and
 // `call(download, …)` with web-sessions' contracts, and a site's json steps (`{ do: "json" }`).
 // Connect and web-sessions themselves forward what they are given. Its `path` is followed through the
@@ -63,7 +63,6 @@ const KIT_SENDS = new Map<
       methods: new Map([
         ["download", 0],
         ["send", 0],
-        ["sendForLimits", 0],
       ]),
       to: "connect",
     },

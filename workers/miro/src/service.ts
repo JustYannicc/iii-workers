@@ -7,6 +7,20 @@ export const service = defineService({
   api: {
     // The only origin the account's token is ever sent to.
     base_url: "https://api.miro.com",
+    // Miro counts credits, of which a call costs 50 to 2,000.
+    // https://developers.miro.com/reference/rate-limiting
+    limits: {
+      headers: [
+        {
+          every_seconds: 60,
+          limit: "x-ratelimit-limit",
+          name: "credits",
+          remaining: "x-ratelimit-remaining",
+          resets: "x-ratelimit-reset",
+          unit: "credits",
+        },
+      ],
+    },
   },
   auth: {
     // Miro publishes no OAuth metadata and registers no apps by itself: whoever runs the engine
@@ -28,6 +42,7 @@ export const service = defineService({
   },
   // Where whoever runs the engine registers the app, for connect's Connections page.
   connecting: {
+    plans_url: "https://miro.com/pricing/",
     app_from: {
       how: "Create new app for your team, then set the redirect URI for OAuth 2.0 to the address shown here, tick boards:read and boards:write, which cover everything on your boards, and install the app to the team.",
       url: "https://miro.com/app/settings/user-profile/apps",

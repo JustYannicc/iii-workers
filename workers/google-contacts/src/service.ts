@@ -11,6 +11,7 @@ import { call } from "iii-effect";
 
 export const service = defineService(
   suites.google({
+    limits: "none",
     base_url: "https://people.googleapis.com",
     about: "Look up and change saved contacts",
     id: "google-contacts",
@@ -27,6 +28,7 @@ export const service = defineService(
 
 export const directory = defineService(
   suites.google({
+    limits: "none",
     base_url: "https://people.googleapis.com",
     about: "Look up colleagues",
     limited_to: "Only for Google Workspace accounts",

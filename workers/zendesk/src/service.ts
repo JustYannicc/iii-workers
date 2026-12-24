@@ -23,6 +23,17 @@ export const service = defineService({
       { method: "GET", path: "/attachments/token/{token}" },
       { method: "GET", path: "/attachments/token/{token}/" },
     ],
+    // https://developer.zendesk.com/api-reference/introduction/rate-limits/
+    limits: {
+      headers: [
+        {
+          every_seconds: 60,
+          limit: "x-rate-limit",
+          name: "requests",
+          remaining: "x-rate-limit-remaining",
+        },
+      ],
+    },
     // Zendesk puts credentials in some answers: OAuth client secrets, signing secrets, OAuth and
     // API tokens, a target's password or token, a webhook's authentication. Connect blanks these
     // fields, so no function can pass one on. Names that are only ever a credential are blanked
@@ -63,6 +74,7 @@ export const service = defineService({
   // Where whoever runs the engine registers the app and where an account's subdomain is found,
   // for connect's Connections page.
   connecting: {
+    plans_url: "https://www.zendesk.com/pricing/",
     app_from: {
       how: "In Admin Center: Apps and integrations, then APIs, then OAuth clients, Add OAuth client, with the address shown here among its redirect URLs, and kind Confidential.",
       url: "https://support.zendesk.com/hc/en-us/articles/4408845965210",

@@ -25,7 +25,16 @@ const mapsService = (
   base_url: string,
   check: Omit<Service["api"], "base_url">
 ): Service => ({
-  api: { base_url, ...check },
+  // Google counts per project, and no answer says what is left or what a call was billed.
+  api: {
+    base_url,
+    limits: {
+      headers: [],
+      published:
+        "limits the requests a minute of each kind of call for the whole project",
+    },
+    ...check,
+  },
   auth,
   connecting,
   // Places, Routes, Weather and Air Quality refuse as every Google API does; Geocoding answers 200

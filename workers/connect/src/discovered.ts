@@ -381,7 +381,7 @@ export const sendToTarget = Effect.fn("connect.sendToTarget")(
             false,
             "listed",
             "request",
-            onRateLimit
+            { refused: onRateLimit }
           ).pipe(
             // send's own failure, in connect's words.
             Effect.catchTag("ServiceUnavailable", (failure) =>

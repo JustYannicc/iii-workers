@@ -3,6 +3,11 @@
 import { defineService, suites } from "connect/service";
 
 const google = suites.google({
+  limits: {
+    headers: [],
+    published:
+      "allows 6,000 units a minute for each person, and each request costs its own number of them",
+  },
   about: "Read, sort, draft and send mail",
   base_url: "https://gmail.googleapis.com",
   id: "gmail",

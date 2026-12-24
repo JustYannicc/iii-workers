@@ -282,7 +282,6 @@ test("an exact request records a rate refusal without returning an account or ca
         .pipe(answering(limited));
       assert.equal(answer.status, 429);
       assert.equal("account" in answer, false);
-      assert.equal("limit_scope" in answer, false);
       return yield* listLimitsLive.handler({});
     })
   );

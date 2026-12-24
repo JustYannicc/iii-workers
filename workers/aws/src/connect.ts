@@ -40,6 +40,10 @@ export const MCP = {
 export const description = {
   api: {
     base_url: "https://portal.sso.{region}.amazonaws.com",
+    limits: {
+      headers: [],
+      published: "allows 10 requests a second for each account and region",
+    },
     // One account the sign-in is assigned, which the portal lists free of charge.
     // https://docs.aws.amazon.com/singlesignon/latest/PortalAPIReference/API_ListAccounts.html
     check: { path: "/assignment/accounts", query: { max_result: "1" } },
