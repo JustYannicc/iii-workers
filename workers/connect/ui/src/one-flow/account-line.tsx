@@ -290,7 +290,8 @@ export const AccountLine = ({
   useRowPress(
     (account.through ?? service).id,
     account.id,
-    cannot.includes("again") ? undefined : signIn
+    // An app's secret can be given also where no sign-in can start.
+    cannot.includes("again") && fix?.does !== "app" ? undefined : signIn
   );
   return (
     <li className="flex items-center gap-3 border-t py-2 first:border-t-0">

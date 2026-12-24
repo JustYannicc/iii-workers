@@ -560,6 +560,42 @@ test.each([
   }
 );
 
+const declared = {
+  kind: "key",
+  owner: "running",
+  readers: "owner",
+} as const;
+
+test.each<{
+  readonly kind: string;
+  readonly over?: Partial<Account>;
+  readonly entry?: Partial<ServiceEntry>;
+}>([
+  {
+    kind: "nothing it has on is listed any more",
+    over: { services: ["music-of-before"] },
+  },
+  {
+    entry: {
+      declared: { ...declared, copy_account: "team", kept_unreadable: true },
+    },
+    kind: "a key that can't be read is kept where another account's copy goes",
+  },
+])(
+  "Give the secret opens the app's form also where no sign-in is offered: $kind",
+  async ({ entry, over }) => {
+    const page = await mounted({
+      accounts: [home("music", { ...lostSecret, proof: "refused", ...over })],
+      clients: [appOf("music")],
+      services: [{ ...service("music", "Music", "sign_in"), ...entry }],
+    });
+    await page.listed(1);
+    await page.press(page.inBlock("Give the secret"));
+    assert.match(form() ?? "no dialog", /^Edit Work/u);
+    assert.deepEqual(page.begun(), []);
+  }
+);
+
 test("an account whose app is gone altogether leads to the form for an app", async () => {
   const { client_id: _id, client_ref: _ref, ...none } = appOf("music");
   const page = await mounted({
