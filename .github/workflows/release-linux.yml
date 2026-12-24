@@ -59,7 +59,11 @@ permissions:
 jobs:
   release-linux:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        crash: [engine, proxy, supervisor]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -128,7 +132,7 @@ jobs:
           EARLIER_SHA: ${{ steps.pins.outputs.earlier }}
         run: |
           set -euo pipefail
-          python3 -IBSu examples/pool-runtime/managed/tests/release_linux/check.py --build "$EARLIER_SHA" "$GITHUB_SHA"
+          python3 -IBSu examples/pool-runtime/managed/tests/release_linux/check.py --build-outside-${{ matrix.crash }} "$EARLIER_SHA" "$GITHUB_SHA"
           if pgrep -x postgres >/dev/null; then
             echo "PostgreSQL still running"
             exit 1
