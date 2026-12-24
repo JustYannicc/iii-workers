@@ -15,7 +15,13 @@ import { framingOf } from "../upstream-request.ts";
 import { responsesEndings } from "./answer.ts";
 import { inferenceKey, toolUpload } from "./identity.ts";
 import type { RefusedField } from "./request-fields.ts";
-import { bodyLimit, operation, parseInference, readBody } from "./request.ts";
+import {
+  bodyLimit,
+  claudeConversation,
+  operation,
+  parseInference,
+  readBody,
+} from "./request.ts";
 import type { Inference, Operation } from "./request.ts";
 import { monitor, StaleOwnerError } from "./stream-guard.ts";
 import type { StreamAuthority } from "./stream-guard.ts";
@@ -301,7 +307,10 @@ const inference = async (
   }
   let failure: Refusal | undefined;
   try {
-    failure = await auth.dispatch(request, httpOutput(res, signal, watcher));
+    failure = await auth.dispatch(
+      { ...request, affinity: request.affinity ?? claudeConversation(req) },
+      httpOutput(res, signal, watcher)
+    );
   } catch {
     await watcher.beforeRefusal();
     reject(res, unavailable);
