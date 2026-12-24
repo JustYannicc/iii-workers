@@ -26,7 +26,7 @@ import {
   saying,
   whose,
 } from "./said.ts";
-import { CREATE_FOR, UPDATE_FOR } from "./submitted.ts";
+import { AlreadySubmitted, CREATE_FOR, UPDATE_FOR } from "./submitted.ts";
 import { TimeLog, logged, oneWay, relogged } from "./time.ts";
 
 const theirs = Email.annotate({
@@ -148,14 +148,13 @@ export const { contract: updateTimeLogFor, describe: describeUpdateFor } =
 export const { contract: deleteTimeLogs, describe: describeDeleteTimeLogs } =
   asking({
     description:
-      "Deletes time logs of the person's own, for good, and hands back what each was in before. The worker first reads every one, and deletes none when one is of another day, job, length or approval than the call says, or anybody else's (NotTheirTime). As many at once as the person can read in one line: two or three.",
-    error: Schema.Union([AskFailure, NotTheirTime]),
+      "Deletes time logs of the person's own, for good, and hands back what each was in before. The worker first reads every one, and deletes none when one is of another day, job or length than the call says, anybody else's (NotTheirTime), or waiting for approval or approved (AlreadySubmitted): no function deletes that, the person does it in Zoho People. As many at once as the person can read in one line: two or three.",
+    error: Schema.Union([AskFailure, NotTheirTime, AlreadySubmitted]),
     id: "zoho-people::time-logs::delete",
     input: Schema.Struct({
       account,
       time_logs: Schema.NonEmptyArray(
         Schema.Struct({
-          approval_now: approvalNow,
           date: Day,
           hours: Hours,
           id: Id.annotate({ description: "The time log." }),
@@ -171,8 +170,8 @@ export const { contract: deleteTimeLogs, describe: describeDeleteTimeLogs } =
         () =>
           `Delete FOR GOOD from your time in Zoho People, with all it says: ${input.time_logs
             .map(
-              ({ approval_now, date, hours, id, job_name }) =>
-                `${SENT[approval_now]}${date} ${howLongIs({ hours })} ${called(job_name, id)}`
+              ({ date, hours, id, job_name }) =>
+                `${date} ${howLongIs({ hours })} ${called(job_name, id)}`
             )
             .join(", ")}`,
         input.account

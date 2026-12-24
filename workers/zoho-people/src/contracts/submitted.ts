@@ -15,6 +15,8 @@ const STATE = {
 } as const;
 
 const INSTEAD = {
+  deletion:
+    "so nothing was deleted. No function deletes submitted time: the person does it in Zoho People",
   day: `so nothing was logged on it. ${CREATE_FOR} logs time on that day, with the person's own address as employee, once the person approves the call`,
   time_log: `so nothing was changed. ${UPDATE_FOR} changes it, with the person's own address as employee, once the person approves the call`,
   timer:
@@ -27,9 +29,9 @@ export class AlreadySubmitted extends Schema.TaggedError<AlreadySubmitted>()(
   {
     approval: Schema.Literals(["pending", "approved", "not_said"]),
     date: Schema.optionalKey(Schema.String),
-    is: Schema.Literals(["day", "time_log", "timer"]).annotate({
+    is: Schema.Literals(["day", "deletion", "time_log", "timer"]).annotate({
       description:
-        "What is submitted: the day, in a timesheet over it; the time log; or the time log of a timer.",
+        "What is submitted: the day, in a timesheet over it; the time log to change; the one to delete; or the time log of a timer.",
     }),
     time_log_id: Schema.optionalKey(Schema.String),
   }

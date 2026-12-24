@@ -146,7 +146,6 @@ const MY_RECORD =
   "GET /people/api/forms/employee/getRecords?searchColumn=EMPLOYEEMAILALIAS&searchValue=ada%40example.com";
 
 const ownLog = {
-  approval_now: "notsubmitted" as const,
   date: "2026-03-05",
   hours: 1.5,
   id: OWN_LOG,
@@ -301,8 +300,6 @@ export const changes: readonly Change[] = [
       account,
       time_logs: [
         { time_logs: [ownLog] },
-        { time_logs: [{ ...ownLog, approval_now: "approved" }] },
-        { time_logs: [{ ...ownLog, approval_now: "pending" }] },
         { time_logs: [{ ...ownLog, date: "2026-03-04" }] },
         { time_logs: [{ ...ownLog, hours: 2 }] },
         { time_logs: [{ ...ownLog, id: "55" }] },
