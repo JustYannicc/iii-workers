@@ -8,12 +8,17 @@ import type { Payload } from "./store.ts";
 type Input = typeof notify.input.Type;
 const approval = "An agent asks for your approval";
 const deviceApproval = "An agent is waiting for your answer";
-const decision = (link: string, origin: string) => {
-  if (
-    !URL.canParse(origin) ||
-    new URL(origin).origin !== origin ||
-    !origin.startsWith("https://")
-  ) {
+export const decisionOrigin = (given: string) => {
+  const value = given.trim();
+  const url = URL.parse(value);
+  return url?.protocol === "https:" && url.origin === value.replace(/\/$/u, "")
+    ? url.origin
+    : undefined;
+};
+
+const decision = (link: string, given: string) => {
+  const origin = decisionOrigin(given);
+  if (origin === undefined) {
     return false;
   }
   const prefix = `${origin}/decide/`;

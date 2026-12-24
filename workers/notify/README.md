@@ -31,7 +31,7 @@ Chat is the default. `messages::notes::send` delivers to the first chat named in
 
 ## Private device alerts
 
-Set `NOTIFY_BACKEND=ntfy` only when every installed producer supplies a stable `deliveryId`. Device delivery replaces chat. Reserve one private topic for the recipient and require authenticated worker registration. Only Inbox, disk-warning, Luma and certificate-renewal may submit device notices. The sender cannot choose a destination. Only Inbox may supply a decision URL from the configured HTTPS origin `INBOX_DECIDE_URL`. Device notices have no actions.
+Set `NOTIFY_BACKEND=ntfy` only when every device producer supplies a stable `deliveryId` and `INBOX_DECIDE_URL` matches Inbox’s HTTPS origin. The device worker refuses to start without a valid origin. Connect and Google Cloud keep their existing personal chat route. A device failure never triggers a chat send. Reserve one private topic for the recipient and require authenticated worker registration. Only Inbox, disk-warning, Luma and certificate-renewal may submit device notices. The sender cannot choose a destination. Only Inbox may supply a decision URL from the configured HTTPS origin `INBOX_DECIDE_URL`. Device notices have no actions.
 
 The operator supplies a private local publisher. Set `NOTIFY_NTFY_SOCKET` to its Unix stream socket and `NOTIFY_NTFY_GENERATION_FILE` to a file with 32 lowercase hex characters renewed whenever the relay starts. Both paths may start with `%t/` for the user runtime directory. Restrict access to the trusted service account. The publisher holds the write-only credential and sends only to its fixed topic. The phone has read access only.
 
@@ -53,9 +53,10 @@ For a settled item Inbox can ask for withdrawal by delivery ID. The publisher re
 | --- | --- |
 | `notify::send` | Tell the person something |
 | `notify::status` | Read aggregate delivery trouble without revealing notices |
+| `notify::on-status-change` | Observe private changes to aggregate counts |
 | `notify::delivery` | Check the calling worker’s own receipt after a relay restart |
 | `notify::withdraw` | Ask the device to dismiss a settled Inbox notice |
 
 ## Permissions
 
-`notify::send` is offered to agents in `iii-permissions.yaml`: it reaches only the person, in their own chat checked at the send, and keeps the pace of `messages`' other sends, so an agent may tell the person something without asking.
+In chat mode agents can call `notify::send` to tell the person something in their own chat. The messages worker checks the recipients at send time. Device mode restricts sending to the workers named above. No caller can choose the topic or send to another person.
