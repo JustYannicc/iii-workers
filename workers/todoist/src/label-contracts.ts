@@ -75,7 +75,7 @@ export const updateLabel = defineFunction({
 export const deleteLabel = defineFunction({
   approvalDescribe: describeId({ id: "todoist::labels::delete" }),
   description:
-    "Deletes one personal label of a Todoist account for good and takes it off every task, those in shared projects included. It runs only after the person approves exactly this call.",
+    "Deletes one personal label of a Todoist account for good and takes it off every open task, those in shared projects included; completed ones keep it, and reopening one makes the label again. It runs only after the person approves exactly this call.",
   error: SendFailure,
   id: "todoist::labels::delete",
   input: Schema.Struct({ account, id: Id, name_now: nameNow("label") }),

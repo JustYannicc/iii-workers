@@ -68,7 +68,7 @@ Use it for Todoist and nothing else: it knows Todoist's own vocabulary (projects
 - `todoist::sections::delete` — remove a section for good with all its tasks; asks the person.
 - `todoist::labels::list` and `todoist::labels::get` — the account's personal labels, the names `@label` filters use.
 - `todoist::labels::create` and `todoist::labels::update` — make a personal label, rename or recolor one.
-- `todoist::labels::delete` — remove a label for good, from every task too; asks the person.
+- `todoist::labels::delete` — remove a label for good, from every open task too; asks the person.
 - `todoist::comments::list`, `todoist::comments::get` and `todoist::comments::create` — the comments on a task or a project, one of them, and adding one.
 - `todoist::comments::create-shared` — comment on a shared project or a task in one, once the person approves the call.
 - `todoist::comments::update` and `todoist::comments::delete` — replace a comment's text, or remove it for good; asks the person.
