@@ -10,7 +10,8 @@
 // root's tsconfig.json. It fails when a checker reports a TypeScript error, when tsrs reports one of
 // Effect's diagnostics (TS377xxx) at error or warning, and, where both run, when they report
 // different TypeScript diagnostics: what passes here must pass on CI, so a difference is a finding.
-// Every project runs before it fails, so a branch sees all of its findings at once.
+// Every project runs before it fails, so a branch sees all of its findings at once; only a tsrs
+// build missing from node_modules stops it before any does.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { availableParallelism } from "node:os";
@@ -73,6 +74,9 @@ export const diagnosticsOf = (output: string) => {
   return { effect, plain };
 };
 
+/** What a shell gives a process a signal ended, before adding the signal's number. */
+const SIGNALLED = 128;
+
 interface Checked {
   readonly exitCode: number;
   readonly output: string;
@@ -103,8 +107,8 @@ const check = async (
     once(child, "close"),
   ]);
   return {
-    // null when a signal ended it.
-    exitCode: child.exitCode ?? 1,
+    // null when a signal ended it, which is no checker's own exit code.
+    exitCode: child.exitCode ?? SIGNALLED,
     output: `${stdout}${stderr}`,
   };
 };
@@ -144,18 +148,26 @@ const sameKeys = (
   other: ReadonlyMap<string, unknown>
 ) => one.size === other.size && [...one.keys()].every((key) => other.has(key));
 
-/** The problem when a checker failed and named no diagnostic, such as a crash. */
-const silentFailure = (
+/** The exit codes a checker ends with when it ran to its end: clean, or diagnostics reported. */
+const FINISHED = new Set([0, 1, 2]);
+
+/** The problem when a checker failed naming no diagnostic, or stopped before its end. */
+const unfinished = (
   name: string,
   checker: string,
   { exitCode, output }: Checked
 ): string[] => {
   const { effect, plain } = diagnosticsOf(output);
-  return exitCode === 0 || effect.size > 0 || plain.size > 0
-    ? []
-    : [
-        `${name}: ${checker} exited ${exitCode} without a diagnostic, so what it would have found is unknown.\n${shown(output)}`,
-      ];
+  const said = effect.size > 0 || plain.size > 0;
+  if (exitCode === 0 || (said && FINISHED.has(exitCode))) {
+    return [];
+  }
+  const missing = said
+    ? "so it may not have reported everything"
+    : "without a diagnostic, so what it would have found is unknown";
+  return [
+    `${name}: ${checker} exited ${exitCode} ${missing}.\n${shown(output)}`,
+  ];
 };
 
 /** TypeScript's own errors: once when the checkers that ran agree, both reports when they do not. */
@@ -190,8 +202,8 @@ export const projectFailures = (
       : [
           `${name}: Effect's diagnostics (tsrs). Fix them, or keep one on purpose as AGENTS.md says.\n${effect}`,
         ]),
-    ...(tsc ? silentFailure(name, "tsc", tsc) : []),
-    ...(tsrs ? silentFailure(name, "tsrs", tsrs) : []),
+    ...(tsc ? unfinished(name, "tsc", tsc) : []),
+    ...(tsrs ? unfinished(name, "tsrs", tsrs) : []),
   ];
 };
 
@@ -233,7 +245,7 @@ const pooled = async <A>(
  * The folders to check: the packages given; else the scope's packages, with the root (`.`) when
  * the scope has it; else the root and every package of the workspace, as pnpm lists them.
  */
-const foldersOf = (args: readonly string[]): string[] => {
+export const foldersOf = (args: readonly string[]): string[] => {
   const given = args.filter((arg) => arg !== ALL && arg !== WITH_TSC);
   if (given.length > 0) {
     return given.map((dir) => dir.replace(/\/$/u, ""));
@@ -293,8 +305,8 @@ const main = async () => {
     console.log(skip);
   }
   if (broken !== undefined) {
-    // tsc alone would pass without Effect's diagnostics, so nothing is worth running.
-    console.error(broken);
+    // Nothing is worth running: without tsrs, Effect's diagnostics would go unchecked.
+    console.error([...unreadable, broken].join("\n\n"));
     process.exitCode = 1;
     return;
   }
@@ -324,16 +336,19 @@ const main = async () => {
     projectsAtOnce(runTsrs && runTsc ? 2 : 1)
   );
   const canaries = runTsrs
-    ? await Promise.all(
-        CANARIES.map(async ({ dir, tsconfig }) =>
-          canaryProblem(
-            path.join(dir, tsconfig),
-            await check(
-              [...tsrsRun, "--noEmit", "--pretty", "false", "-p", tsconfig],
-              path.join(root, dir)
-            )
-          )
-        )
+    ? await pooled(
+        CANARIES.map(
+          ({ dir, tsconfig }) =>
+            async () =>
+              canaryProblem(
+                path.join(dir, tsconfig),
+                await check(
+                  [...tsrsRun, "--noEmit", "--pretty", "false", "-p", tsconfig],
+                  path.join(root, dir)
+                )
+              )
+        ),
+        projectsAtOnce(1)
       )
     : [];
   const all = [...unreadable, ...canaries.flat(), ...findings.flat()];

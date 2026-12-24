@@ -107,7 +107,7 @@ What to know when changing one of these builds:
 | --- | --- | --- | --- |
 | `vp test` | Vitest 5.1.2, config in a `test` block of `vite.config.ts`, APIs from `vite-plus/test` ([guide](https://viteplus.dev/guide/test)) | stable | Vitest 5.1.2, `vitest.config.ts` |
 | `vp lint`, `vp fmt` | Oxlint 1.99.0, Oxfmt 0.84.0 | Oxfmt is beta | Oxlint 1.96, Oxfmt 0.80 through `ultracite` 8.3.2 |
-| `vp check` | Oxfmt, Oxlint, and type checks through `tsrs` (7.1.0), a Rust port of the TypeScript 7 checker by the Oxc project (Apache-2.0), when `typeAware` and `typeCheck` are on ([guide](https://viteplus.dev/guide/check)) | stable | `pnpm typecheck`: `tsc` 7.0.2 on every project as the gate, with `@effect/tsgo`'s Effect-patched `tsrs` 7.1.0-rc.2 beside it; and Oxlint's type-aware rules on `tsrs-lint` from `tsrs` 7.1.0-rc.2 |
+| `vp check` | Oxfmt, Oxlint, and type checks through `tsrs` (7.1.0), a Rust port of the TypeScript 7 checker by the Oxc project (Apache-2.0), when `typeAware` and `typeCheck` are on ([guide](https://viteplus.dev/guide/check)) | stable | `pnpm typecheck`: `@effect/tsgo`'s Effect-patched `tsrs` 7.1.0-rc.2 on every project, with `tsc` 7.0.2 beside it on CI as the gate; and Oxlint's type-aware rules on `tsrs-lint` from `tsrs` 7.1.0-rc.2 |
 | `vp pack` | tsdown 0.23 on Rolldown; executables through tsdown's experimental `exe`, Node 25.7 or later ([guide](https://viteplus.dev/guide/pack)) | tsdown is pre-1.0 | Rolldown 1.4.0 itself |
 | `vp build` | Vite 8.4 (Rolldown 1.5) for apps | in 1.0 | nothing: workers have no web app; views are single HTML files |
 | `vp run` | Vite Task: workspace tasks with caching | in 1.0 | `pnpm -r` scripts, no cache |

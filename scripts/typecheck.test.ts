@@ -6,6 +6,7 @@ import { shipsTsrs, tsrsTarget } from "./tsrs.ts";
 import {
   canaryProblem,
   diagnosticsOf,
+  foldersOf,
   passed,
   projectFailures,
   runsTsc,
@@ -119,6 +120,25 @@ test("a checker that fails without a diagnostic fails the project", () => {
     projectFailures("p", { tsc: crashed, tsrs: ok }).join(","),
     /tsc exited 1 without a diagnostic/u
   );
+});
+
+test("a checker that stops after some diagnostics is not taken for a whole report", () => {
+  const panicked = {
+    exitCode: 101,
+    output: `${typeError}thread 'main' panicked\n`,
+  };
+  const found = projectFailures("p", { tsrs: panicked });
+  assert.equal(found.length, 2);
+  assert.match(
+    found[1] ?? "",
+    /tsrs exited 101 so it may not have reported everything.*panicked/su
+  );
+});
+
+test("a flag is not taken for a folder to check", () => {
+  assert.deepEqual(foldersOf(["workers/greeter/", WITH_TSC]), [
+    "workers/greeter",
+  ]);
 });
 
 test("tsc runs on CI, when asked for, and where there is no tsrs", () => {
