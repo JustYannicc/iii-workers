@@ -22,8 +22,8 @@ export {
 
 /**
  * Wrap a page's render in this, with the `host` given to `setup`. The page's atoms live as long as
- * the page is open. What its reads last answered stays in the tab's memory for an hour after, for
- * the next visit; `remember={false}` keeps nothing of the page. A call of one of `forgetOn` makes all
+ * the page is open. What its reads last answered stays in the tab's memory for an hour after it was
+ * last shown, for the next visit; `remember={false}` keeps nothing of the page. A call of one of `forgetOn` makes all
  * of it another thing's (a setting that points the worker elsewhere) and clears it, also while the
  * page is closed; name them in a constant.
  */

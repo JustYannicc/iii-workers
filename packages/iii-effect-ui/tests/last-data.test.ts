@@ -45,6 +45,7 @@ const contract = {
   readOnly: true,
 } as const;
 const list = defineFunction({ ...contract, id: "words::list" });
+const other = defineFunction({ ...contract, id: "words::other" });
 const secret = defineFunction({
   ...contract,
   id: "words::secret",
@@ -118,6 +119,11 @@ const page = (read: Read) => {
         },
         value: text,
       }),
+      createElement("button", {
+        id: "again",
+        onClick: refresh,
+        type: "button",
+      }),
       createElement(
         "button",
         {
@@ -179,11 +185,12 @@ const visit = (
   return {
     first: seen(),
     leave,
-    press: () => {
+    press: (button = "#act") => {
       act(() => {
-        container.querySelector<HTMLButtonElement>("#act")?.click();
+        container.querySelector<HTMLButtonElement>(button)?.click();
       });
     },
+    seen,
     typed: () => container.querySelector("input")?.value,
     /** Waits until the page shows this. */
     until: async (expected: Partial<ReturnType<typeof seen>>) => {
@@ -238,7 +245,7 @@ test("a fresh answer that cannot be had leaves the last one, with its age and it
 for (const [name, answer] of [
   ["its typed refusal", refuses("not_yours")],
   ["the rules' refusal", fails("FORBIDDEN")],
-  ["a code nobody knows", fails("SOMETHING_NEW")],
+  ["a namespace the tab may not use", fails("NAMESPACE_FORBIDDEN")],
 ] as const) {
   test(`${name} clears what was there, for good`, async () => {
     const { engine, Page } = await readOnce(query(list, {}));
@@ -311,16 +318,68 @@ test("another engine client starts with nothing", async () => {
   assert.deepEqual(visit(tab(waits), Page).first, NOTHING);
 });
 
-test("an answer is dropped an hour after the page closed", async () => {
-  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+/** The tab's clock and timers, for the test to move. */
+const clock = () => {
+  vi.useFakeTimers({
+    toFake: [
+      "Date",
+      "setTimeout",
+      "clearTimeout",
+      "setInterval",
+      "clearInterval",
+    ],
+  });
+};
+const MINUTE = 60_000;
+
+test("an answer is dropped an hour after it was last shown", async () => {
+  clock();
   const { engine, Page } = await readOnce(query(list, {}));
   engine.answers(waits);
-  vi.advanceTimersByTime(59 * 60_000);
+  vi.advanceTimersByTime(59 * MINUTE);
   const back = visit(engine, Page);
   assert.equal(back.first.words, "one");
   back.leave();
-  vi.advanceTimersByTime(61 * 60_000);
+  vi.advanceTimersByTime(61 * MINUTE);
   assert.deepEqual(visit(engine, Page).first, NOTHING);
+});
+
+test("a night the computer slept through counts, though its timers stood still", async () => {
+  clock();
+  const { engine, Page } = await readOnce(query(list, {}));
+  engine.answers(waits);
+  // The page is closed for good a moment after it was left; then the computer sleeps.
+  vi.advanceTimersByTime(1000);
+  vi.setSystemTime(Date.now() + 9 * 60 * MINUTE);
+  assert.deepEqual(visit(engine, Page).first, NOTHING);
+});
+
+test("an answer nobody looks at goes after an hour, however often another page is opened", async () => {
+  clock();
+  const { engine, Page } = await readOnce(query(list, {}));
+  const Other = page(query(other, {}));
+  const lookElsewhere = async () => {
+    vi.advanceTimersByTime(40 * MINUTE);
+    const elsewhere = visit(engine, Other);
+    await elsewhere.until(FRESH);
+    elsewhere.leave();
+  };
+  await lookElsewhere();
+  await lookElsewhere();
+  engine.answers(waits);
+  assert.equal(visit(engine, Other).first.words, "one");
+  assert.deepEqual(visit(engine, Page).first, NOTHING);
+});
+
+test("a page open for hours keeps what it shows", async () => {
+  clock();
+  const { engine, Page } = await readOnce(query(list, {}));
+  const open = visit(engine, Page);
+  await open.until(FRESH);
+  vi.advanceTimersByTime(3 * 60 * MINUTE);
+  open.leave();
+  engine.answers(waits);
+  assert.equal(visit(engine, Page).first.words, "one");
 });
 
 test("a computer whose clock was set back does not make old data live", async () => {
@@ -431,4 +490,132 @@ test("a read may say itself which failures leave its last answer", async () => {
   );
   engine.answers(fails("TIMEOUT"));
   await visit(engine, Page).until(NOTHING);
+});
+
+for (const code of ["invalid_output", "SOMETHING_NEW"]) {
+  test(`a read that ends with ${code} says nothing of what may be seen, so the last answer stays`, async () => {
+    const { engine, Page } = await readOnce(query(list, {}));
+    engine.answers(fails(code));
+    const back = visit(engine, Page);
+    await back.until({ locked: true, words: "one" });
+    assert.match(back.seen().status, /Couldn’t update/u);
+  });
+}
+
+test("a part opened again in the same visit is not live before it is read again", async () => {
+  const engine = tab(says("one"));
+  const Part = page(query(list, {}));
+  const showing = Atom.make(true);
+  const visited = visit(engine, () => {
+    const [shown, show] = useAtom(showing);
+    return createElement(
+      "div",
+      null,
+      createElement("button", {
+        id: "toggle",
+        onClick: () => {
+          show(!shown);
+        },
+        type: "button",
+      }),
+      shown ? createElement(Part) : null
+    );
+  });
+  await visited.until({ ...FRESH, words: "one" });
+  engine.answers(waits);
+  visited.press("#toggle");
+  await visited.until({ words: undefined });
+  visited.press("#toggle");
+  await visited.until({ locked: true, status: "Updating…", words: "one" });
+});
+
+test("a read under way when another pane is refused brings nothing back", async () => {
+  const engine = tab(says("one"));
+  const ends = Deferred.makeUnsafe<typeof Words.Type>();
+  engine.answers(async () => await Effect.runPromise(Deferred.await(ends)));
+  const Page = page(query(list, {}));
+  const slow = visit(engine, Page);
+  engine.answers(fails("FORBIDDEN"));
+  const refused = visit(engine, Page);
+  await vi.waitFor(() => {
+    assert.equal(engine.host.calls.length, 2);
+  });
+  await refused.until(NOTHING);
+  Deferred.doneUnsafe(ends, Effect.succeed({ words: ["one"] }));
+  await slow.until({ words: "one" });
+  slow.leave();
+  refused.leave();
+  engine.answers(waits);
+  assert.deepEqual(visit(engine, Page).first, NOTHING);
+});
+
+test("two panes: a read that fails in one leaves it its own answer, not the other's", async () => {
+  const engine = tab(says("one"));
+  const read = query(list, {});
+  const left = visit(engine, page(read));
+  await left.until({ ...FRESH, words: "one" });
+  engine.answers(says("two"));
+  const right = visit(engine, page(read));
+  await right.until({ ...FRESH, words: "two" });
+  engine.answers(fails("TIMEOUT"));
+  left.press("#again");
+  await left.until({ words: "one" });
+  assert.match(left.seen().status, /Couldn’t update/u);
+});
+
+test("a call that points the worker elsewhere empties the open page too, until it is read again", async () => {
+  const options = { forgetOn: [pointedElsewhere] };
+  const engine = tab(says("one"));
+  const open = visit(
+    engine,
+    page(query(list, {}, [], { remember: false })),
+    options
+  );
+  await open.until({ ...FRESH, words: "one" });
+  engine.answers(waits);
+  await act(async () => {
+    await engine.host.fire(pointedElsewhere);
+  });
+  await open.until(NOTHING);
+});
+
+test("a refused read empties the open page, also one that keeps nothing", async () => {
+  const engine = tab(says("one"));
+  const open = visit(engine, page(query(list, {}, [], { remember: false })));
+  await open.until({ ...FRESH, words: "one" });
+  engine.answers(fails("FORBIDDEN"));
+  open.press("#again");
+  await open.until(NOTHING);
+});
+
+test("what a call nobody may observe changed does not come back, nor what was read before it ended", async () => {
+  const paste = defineFunction({
+    ...contract,
+    id: "words::paste",
+    observable: false,
+    onBehalf: "nobody_else",
+    readOnly: undefined,
+  });
+  const { engine, Page } = await readOnce(
+    query(list, {}, [], { outdatedBy: [paste] })
+  );
+  const ends = Deferred.makeUnsafe<typeof Words.Type>();
+  engine.answers(async () => await Effect.runPromise(Deferred.await(ends)));
+  const written = callNow(engine.host.registry().get(consoleClient), paste, {});
+  // Read while it runs: the list may not have the change yet.
+  engine.answers(says("one"));
+  const open = visit(engine, Page);
+  await open.until({ ...FRESH, words: "one" });
+  Deferred.doneUnsafe(ends, Effect.succeed({ words: [] }));
+  await written;
+  open.leave();
+  engine.answers(waits);
+  assert.deepEqual(visit(engine, Page).first, NOTHING);
+});
+
+test("what depends on something typed is kept only where the page says so", async () => {
+  const typed = Atom.make({});
+  const { engine, Page } = await readOnce(query(list, (get) => get(typed)));
+  engine.answers(waits);
+  assert.deepEqual(visit(engine, Page).first, NOTHING);
 });

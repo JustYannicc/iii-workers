@@ -25,7 +25,7 @@ export type {
   PaceOptions,
   QueryOptions,
   Source,
-  UnavailableOption,
+  LastAnswerOptions,
 } from "./page.ts";
 export { noAnswer, standingOf, visit } from "./remembered.ts";
 export type { Standing, Visit } from "./remembered.ts";

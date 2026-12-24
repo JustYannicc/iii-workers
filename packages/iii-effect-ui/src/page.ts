@@ -23,6 +23,7 @@ import type { FunctionSpec } from "iii-effect/contract";
 import { consoleWorker } from "./console.ts";
 import { randomId } from "./random-id.ts";
 import {
+  clearings,
   makeAnswers,
   noAnswer,
   pageMemory,
@@ -30,6 +31,7 @@ import {
   visit,
   withMemory,
 } from "./remembered.ts";
+import type { Own } from "./remembered.ts";
 
 /** The console tab's engine client; `ConsolePage` sets it from `host.iii`. */
 export const consoleClient = Atom.make<ExtensionIii | undefined>(
@@ -343,10 +345,14 @@ interface Outcomes<A, E> {
   readonly complete: (answer: A) => boolean;
 }
 
-/** How a read's last answer is kept for the next visit. */
+/** How a read's last answer is treated, on a page that has a memory. */
 interface Remembered<E> {
   /** What the answer is kept under: it names everything the answer depends on. */
   readonly key: (get: Atom.AtomContext) => string;
+  /** The functions that outdate it without being observed. */
+  readonly outdatedBy: readonly { readonly id: string }[];
+  /** Whether it is kept for the next visit. */
+  readonly remember: boolean;
   readonly unavailable: ((failure: E) => boolean) | undefined;
 }
 
@@ -355,10 +361,11 @@ const kept = <A, E>(
   refreshOn: readonly Source[],
   paced: boolean,
   { complete, unanswered }: Outcomes<A, E>,
-  remembered: Remembered<E> | undefined
+  { key, outdatedBy, remember, unavailable }: Remembered<E>
 ): Atom.Atom<AsyncResult.AsyncResult<A, E>> => {
   const answers = makeAnswers<A>(
-    functionsOf(refreshOn).map((source) => source.function_id)
+    functionsOf(refreshOn).map((source) => source.function_id),
+    outdatedBy.map(({ id }) => id)
   );
   const changed = consoleRuntime.atom((get) => {
     const memory = get(pageMemory);
@@ -372,18 +379,21 @@ const kept = <A, E>(
       reconnects: true,
     });
   });
-  /** The memory of a read that is remembered, on a page that has one. */
+  const own = Atom.make((): Own => ({ clearings: 0, key: undefined }));
+  /** The read, for the page's memory; none on a page that has none. */
   const readingOf = (get: Atom.AtomContext) => {
     const memory = get(pageMemory);
-    return memory === undefined || remembered === undefined
+    return memory === undefined
       ? undefined
       : {
           answers,
-          key: remembered.key(get),
+          key: key(get),
           memory,
+          own: get(own),
           owner: shown,
+          remember,
           unavailable:
-            remembered.unavailable ??
+            unavailable ??
             ((failure: E) =>
               failure instanceof CallFailed && noAnswer(failure)),
           visit: get(visit),
@@ -438,6 +448,11 @@ const kept = <A, E>(
       again = false;
       get.refresh(current);
     });
+    // Everything became another thing's: nothing on the page is that thing's until it is read.
+    get.subscribe(clearings, () => {
+      again = false;
+      get.refresh(current);
+    });
     get.subscribe(current, (result) => {
       if (result.waiting) {
         return;
@@ -465,7 +480,11 @@ const kept = <A, E>(
       get(visit);
       // Asked of the memory again on a change: a read under way does not begin again for it.
       get(told);
+      get(clearings);
       const reading = readingOf(get);
+      if (reading?.remember === true) {
+        get.addFinalizer(answers.use(reading.memory, reading.key));
+      }
       const answered = get(current);
       const result =
         reading === undefined ? answered : withMemory(answered, reading);
@@ -488,8 +507,8 @@ type Reader<I> = (get: Atom.AtomContext) => I;
 const isReader = <I>(input: I | Reader<I>): input is Reader<I> =>
   typeof input === "function";
 
-/** Which failures of a read leave its last answer standing. */
-export interface UnavailableOption<E> {
+/** What takes a read's last answer away, and what does not. */
+export interface LastAnswerOptions<E> {
   /**
    * Whether a failure only says that it could not be read just now, so the last answer stays shown,
    * dated. Any other is an answer, a refusal or a missing sign-in among them: it clears what was
@@ -497,11 +516,18 @@ export interface UnavailableOption<E> {
    * `(failure) => noAnswer(failure) || failure instanceof StoreAway`.
    */
   readonly unavailable?: (failure: E | CallFailed) => boolean;
+  /**
+   * Functions whose calls from this tab may change the answer, though the page does not read again
+   * on them: one whose event it reads on instead, one that takes a pasted secret, which nobody may
+   * observe, or one that opens a sign-in that ends later. An answer from before such a call ended is
+   * not shown on the next visit.
+   */
+  readonly outdatedBy?: readonly { readonly id: string }[];
 }
 
 /** How `live` reads again. */
 export interface LiveOptions<A, E = never>
-  extends PaceOptions, UnavailableOption<E> {
+  extends PaceOptions, LastAnswerOptions<E> {
   /**
    * Whether an answer has everything it was asked for. One that has not is shown, and asked for
    * again as after a failed read.
@@ -528,6 +554,7 @@ export const live = <A, E>(
   refreshOn: readonly Source[],
   {
     complete = () => true,
+    outdatedBy = [],
     paced = true,
     remember,
     unavailable,
@@ -538,21 +565,23 @@ export const live = <A, E>(
     refreshOn,
     paced,
     { complete, unanswered: () => true },
-    remember === undefined
-      ? undefined
-      : {
-          key: (get) => `live ${isReader(remember) ? remember(get) : remember}`,
-          unavailable,
-        }
+    {
+      key: (get) =>
+        `live ${isReader(remember) ? remember(get) : (remember ?? "")}`,
+      outdatedBy,
+      remember: remember !== undefined,
+      unavailable,
+    }
   );
 
 /** How `query` reads, and whether its last answer is kept for the person's next visit. */
 export interface QueryOptions<E>
-  extends CallOptions, PaceOptions, UnavailableOption<E> {
+  extends CallOptions, PaceOptions, LastAnswerOptions<E> {
   /**
-   * Whether the last answer is kept in the tab's memory for the next visit: yes unless `false`, or
-   * unless the contract says `observable: false`, which `true` overrides for an answer that holds
-   * no secret. A `returnsCredential` answer is never kept, whatever this says.
+   * Whether the last answer is kept in the tab's memory for the next visit. Yes, unless the
+   * contract says `observable: false`, or the input is read from other atoms, which may hold what
+   * the person typed: `true` keeps those too, where neither holds a secret. A `returnsCredential`
+   * answer is never kept, whatever this says.
    */
   readonly remember?: boolean;
 }
@@ -574,8 +603,9 @@ export const query = <I, O, E>(
   input: I | Reader<I>,
   refreshOn: readonly Source[] = [],
   {
+    outdatedBy = [],
     paced = true,
-    remember = contract.observable !== false,
+    remember = contract.observable !== false && !isReader(input),
     unavailable,
     ...options
   }: QueryOptions<E> = {}
@@ -596,13 +626,13 @@ export const query = <I, O, E>(
           onSome: (failure) => failure instanceof CallFailed,
         }),
     },
-    remember && contract.returnsCredential === undefined
-      ? {
-          key: (get) =>
-            `query ${contract.id} ${options.namespace ?? ""} ${JSON.stringify(inputOf(get))}`,
-          unavailable,
-        }
-      : undefined
+    {
+      key: (get) =>
+        `query ${contract.id} ${options.namespace ?? ""} ${JSON.stringify(inputOf(get))}`,
+      outdatedBy,
+      remember: remember && contract.returnsCredential === undefined,
+      unavailable,
+    }
   );
 };
 

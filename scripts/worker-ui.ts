@@ -277,7 +277,8 @@ export const pageScrollProblems = (
 };
 
 // A page's root, with its attributes; and what makes a read's last answer show on the next visit.
-const CONSOLE_PAGE = /<ConsolePage\b(?<attributes>[^>]*)>/gu;
+// An arrow function among them (`=>`) does not end them.
+const CONSOLE_PAGE = /<ConsolePage\b(?<attributes>(?:[^>]|(?<==)>)*)>/gu;
 const FORGETS = /\bremember=\{false\}/u;
 const REMEMBERS = /\bquery\s*\(|\bremember\s*[:,}]/u;
 const FROM_KIT = /from\s+["']iii-effect-ui["']/u;
