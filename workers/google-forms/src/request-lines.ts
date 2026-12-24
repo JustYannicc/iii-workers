@@ -24,7 +24,7 @@ import {
 } from "./contracts/requests.ts";
 import { formCalled } from "./form-lines.ts";
 import { quoted, whole } from "./words.ts";
-import type { Line } from "./words.ts";
+import type { Line, Room } from "./words.ts";
 
 type Part = string | undefined;
 /** The sections a call leads to, by id, with their titles. */
@@ -265,8 +265,12 @@ const KINDS = {
 const kindSaid = (kind: Asked) => kind.replaceAll("_", " ");
 
 /** What a question may lose as another kind; a grading the call gives is in the line already. */
-const mayLose = (isGraded: boolean) =>
-  `may lose its ${isGraded ? "" : "points, right answers, feedback and "}answer rule; given answers may not fit`;
+const mayLose = (isGraded: boolean, isAmple: boolean) => {
+  if (!isAmple) {
+    return `may lose ${isGraded ? "" : "its grading and "}answer rule; given answers may not fit`;
+  }
+  return `may lose its ${isGraded ? "" : "points, right answers, feedback and "}answer rule; given answers may not fit`;
+};
 
 /** Places are counted from 1 for the person. */
 const nth = (index: number) => `no. ${index + 1}`;
@@ -276,7 +280,7 @@ const thereCalled = (title: string | null, index: number, most: number) =>
 
 const requestSaid = (
   request: NamedRequest,
-  most: number,
+  { isAmple, most }: Pick<Room, "isAmple" | "most">,
   sections: Sections
 ): string => {
   if ("createItem" in request) {
@@ -300,7 +304,7 @@ const requestSaid = (
     const other = otherKind(item, asks_now);
     if (other !== undefined) {
       const from = asks_now === null ? "an unknown kind" : kindSaid(asks_now);
-      return `change ${there} FROM ${from} TO ${kindSaid(other)}: ${changes} (${mayLose(namedIn(updateMask).includes(`${QUESTION}grading`))})`;
+      return `change ${there} FROM ${from} TO ${kindSaid(other)}: ${changes} (${mayLose(namedIn(updateMask).includes(`${QUESTION}grading`), isAmple)})`;
     }
     const kind =
       asks_now === null
@@ -362,7 +366,7 @@ export const changeLine = ({
   return {
     account,
     says: ({ isAmple, most }) =>
-      `Change ${formCalled(form, most)} (${seenBy(published_now, isAmple)}): ${requests.map((request) => requestSaid(request, most, sections)).join("; ")}`,
+      `Change ${formCalled(form, most)} (${seenBy(published_now, isAmple)}): ${requests.map((request) => requestSaid(request, { isAmple, most }, sections)).join("; ")}`,
   };
 };
 
