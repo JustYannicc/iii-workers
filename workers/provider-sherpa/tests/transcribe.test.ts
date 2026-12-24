@@ -143,9 +143,9 @@ print(json.dumps([
     [[a / rate, b / rate] for a, b in run.pieces(samples, rate)],
     [[a / rate, b / rate] for a, b in run.pieces(samples[: 5 * rate], rate)],
     run.words_of(SimpleNamespace(
-        tokens=[" mor", "gen", ",", " Ste", "uer"],
-        timestamps=[0.5, 0.75, 1.0, 1.5, 1.75],
-        durations=[0.25, 0.25, 0.0, 0.25, 9.0],
+        tokens=[" vom", " ", "3", ".", " De", "zember"],
+        timestamps=[0.25, 0.5, 0.75, 1.0, 1.5, 1.75],
+        durations=[0.75, 0.0, 0.25, 0.0, 0.25, 9.0],
     ), 10.0, 12.0),
 ]))
 `;
@@ -183,8 +183,9 @@ test.skipIf(noPython)(
   "tokens become whole words, timed within the recording",
   () => {
     assert.deepEqual(words, [
-      { end_secs: 11, start_secs: 10.5, text: "morgen," },
-      { end_secs: 12, start_secs: 11.5, text: "Steuer" },
+      { end_secs: 10.75, start_secs: 10.25, text: "vom" },
+      { end_secs: 11, start_secs: 10.75, text: "3." },
+      { end_secs: 12, start_secs: 11.5, text: "Dezember" },
     ]);
   }
 );
