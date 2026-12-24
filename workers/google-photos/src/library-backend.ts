@@ -146,6 +146,7 @@ export const listLive = implement(contracts.list, (input) =>
             },
             method: "POST",
             path: "/v1/mediaItems:search",
+            reads: true,
           })
     ),
     library.as(ItemPage),
@@ -210,6 +211,7 @@ export const searchLive = implement(contracts.search, (input) => {
       },
       method: "POST",
       path: "/v1/mediaItems:search",
+      reads: true,
     })
     .pipe(
       library.as(ItemPage),

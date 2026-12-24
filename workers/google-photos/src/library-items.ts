@@ -158,6 +158,7 @@ export const searchLibraryItemsLive = implement(searchLibraryItems, (input) => {
       },
       method: "POST",
       path: "/v1/mediaItems:search",
+      reads: true,
     })
     .pipe(
       library.as(ItemPage),

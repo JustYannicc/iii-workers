@@ -40,6 +40,7 @@ export const batchGetValuesByDataFilterLive = implement(
         }),
         method: "POST",
         ...valuesMethod(input.spreadsheet_id, "batchGetByDataFilter"),
+        reads: true,
       })
       .pipe(
         service.as(MatchedValueRanges),

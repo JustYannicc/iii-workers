@@ -239,6 +239,7 @@ export const freeBusyLive = implement(freeBusy, (input) =>
             body: { items, timeMax: span.to, timeMin: span.from },
             method: "POST",
             path: `${V3}/freeBusy`,
+            reads: true,
           })
           .pipe(service.as(FreeBusyAnswer)),
       { concurrency: current.concurrency }

@@ -139,6 +139,7 @@ export const searchLive = implement(search, (input) =>
         }),
         method: "POST",
         path: "/search",
+        reads: true,
       })
       .pipe(exa.as(SearchAnswer));
     const synthesis = found.output?.content;
@@ -179,6 +180,7 @@ export const answerLive = implement(answer, (input) =>
         }),
         method: "POST",
         path: "/answer",
+        reads: true,
       })
       .pipe(exa.as(AnswerAnswer));
     const citations = (found.citations ?? []).map(
@@ -224,6 +226,7 @@ export const readPagesLive = implement(readPages, (input) =>
         },
         method: "POST",
         path: "/contents",
+        reads: true,
       })
       .pipe(exa.as(ContentsAnswer));
     const statuses = found.statuses ?? [];

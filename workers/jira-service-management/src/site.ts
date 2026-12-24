@@ -2,7 +2,7 @@
 // api.atlassian.com. Every handler starts here; it puts the site and the call's keys on the wide
 // event, and hands back requests already bound to the account and the site.
 import { SiteLookup } from "atlassian";
-import type { ServiceCall } from "connect/service";
+import type { ReadingPost, ServiceCall } from "connect/service";
 import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
 
@@ -72,8 +72,9 @@ export const siteOf = Effect.fn("jira-service-management.siteOf")(
         params: { key },
         path: `${api}/request/{key}`,
       }),
-      send: (request: Omit<ServiceCall, "account">) =>
-        service.send({ ...onSite(request, chosen.id), account }),
+      send: (
+        request: Omit<ServiceCall, "account"> | Omit<ReadingPost, "account">
+      ) => service.send({ ...onSite(request, chosen.id), account }),
       /** A file as it is: its bytes as base64 and its type. */
       download: (request: Omit<ServiceCall, "account">) =>
         service.download({ ...onSite(request, chosen.id), account }),

@@ -133,6 +133,7 @@ export const historyPage = (
       },
       method: "POST",
       path: "/api",
+      reads: true,
     })
     .pipe(
       Effect.flatMap((body) => {
