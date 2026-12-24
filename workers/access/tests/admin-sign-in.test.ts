@@ -2,12 +2,14 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
 
+import { Schema } from "effect";
 import { expect, it, onTestFinished, vi } from "vitest";
 
 import { adminSignIn } from "../src/admin-sign-in.ts";
 import { issue, login, logout, manage, secret, verify } from "../src/keys.ts";
 import type { Transaction } from "../src/keys.ts";
 import { issuer } from "../src/testing.ts";
+import { PolicySchema } from "../src/trust.ts";
 import type { Policy } from "../src/trust.ts";
 
 const redirect = "http://127.0.0.1:53682/callback";
@@ -225,6 +227,60 @@ it("refuses an authorization endpoint that carries its own query", async () => {
       authorizationEndpoint: `${policy.authorizationEndpoint}?prompt=none`,
     })
   ).toThrow(expect.objectContaining({ status: 503 }));
+});
+
+it("sends every sign-in to the fixed callback port, whatever the client offers", async () => {
+  const { idp, policy } = await trusted();
+  const flow = adminSignIn({ ...policy, adminCallbackPort: 28_741 });
+  const own = pkce();
+  const started = flow.start(
+    { redirectUri: redirect, codeChallenge: own.challenge },
+    1
+  );
+  expect(Object.keys(started)).toEqual(["url", "expiresIn"]);
+  expect(new URL(started.url).searchParams.getAll("redirect_uri")).toEqual([
+    "http://127.0.0.1:28741/callback",
+  ]);
+  const approval = idp.authorize(started.url, "member");
+  // The issuer redeems a code only with the address it was issued for.
+  await expect(
+    flow.complete({ ...approval, codeVerifier: own.verifier })
+  ).resolves.toMatchObject({ subject: "member" });
+  expect(() =>
+    flow.start(
+      {
+        redirectUri: "http://localhost:28741/callback",
+        codeChallenge: own.challenge,
+      },
+      1
+    )
+  ).toThrow(expect.objectContaining({ status: 400 }));
+});
+
+it("refuses a callback port that cannot work and one without a sign-in to use it", () => {
+  const { policy } = directory();
+  const accepts = Schema.is(PolicySchema);
+  expect(accepts(policy)).toBe(true);
+  for (const port of [1024, 28_741, 65_535]) {
+    expect(accepts({ ...policy, adminCallbackPort: port })).toBe(true);
+  }
+  for (const port of [
+    0,
+    80,
+    1023,
+    1455,
+    6000,
+    54_545,
+    65_536,
+    28_741.5,
+    "28741",
+    null,
+  ]) {
+    expect(accepts({ ...policy, adminCallbackPort: port })).toBe(false);
+  }
+  expect(() => adminSignIn({ ...policy, adminCallbackPort: 28_741 })).toThrow(
+    expect.objectContaining({ status: 503 })
+  );
 });
 
 it("refuses every administrator sign-in when none is configured", () => {

@@ -5,7 +5,7 @@ import { Schema } from "effect";
 import { NoticeError, current, malformed, originOf } from "./access.ts";
 import { adminPost, requireReply, unconfirmed } from "./admin-http.ts";
 import type { AdminSession } from "./admin-http.ts";
-import { loopbackCode } from "./admin-loopback.ts";
+import { callbackPort, loopbackCode } from "./admin-loopback.ts";
 import type { Terminal } from "./cli.ts";
 import { LogoutRefusedError } from "./credential-reply.ts";
 import { runRebaselineChild } from "./rebaseline.ts";
@@ -38,7 +38,6 @@ const authorizationUrl = (url: string) => {
 };
 const authorization = (
   data: Schema.Json,
-  redirect: string,
   challenge: string,
   started: number
 ) => {
@@ -46,6 +45,9 @@ const authorization = (
   const parsed = authorizationUrl(url);
   const params = parsed.searchParams;
   const state = params.get("state") ?? "";
+  // Access names its own port when the pool fixes one. Nothing but the port may
+  // differ from the address this command offered.
+  const port = callbackPort(params.get("redirect_uri") ?? "");
   if (
     params.size !== 10 ||
     new Set(params.keys()).size !== params.size ||
@@ -56,13 +58,13 @@ const authorization = (
     params.get("max_age") !== "300" ||
     params.get("scope") !== "openid" ||
     params.get("response_type") !== "code" ||
-    params.get("redirect_uri") !== redirect ||
+    port === undefined ||
     params.get("code_challenge_method") !== "S256" ||
     params.get("code_challenge") !== challenge
   ) {
     throw malformed();
   }
-  return { url, state, expiresAt: started + expiresIn * 1000 };
+  return { url, state, port, expiresAt: started + expiresIn * 1000 };
 };
 
 const authenticate = async (rt: Terminal, origin: string) => {
@@ -71,17 +73,18 @@ const authenticate = async (rt: Terminal, origin: string) => {
     .update(codeVerifier)
     .digest("base64url");
   const { state, code } = await loopbackCode(
-    rt.openBrowser,
+    async (address) => {
+      rt.tell(adminWarning);
+      await rt.openBrowser(address);
+    },
     rt.now,
-    async (redirectUri) => {
+    async (offered) => {
       const started = rt.now();
       const data = await adminPost(rt, origin, "start", {
-        redirectUri,
+        redirectUri: offered,
         codeChallenge,
       });
-      const flow = authorization(data, redirectUri, codeChallenge, started);
-      rt.tell(adminWarning);
-      return flow;
+      return authorization(data, codeChallenge, started);
     }
   );
   const data = await adminPost(rt, origin, "complete", {

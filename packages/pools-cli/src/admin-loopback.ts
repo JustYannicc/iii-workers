@@ -1,16 +1,18 @@
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import type { IncomingMessage } from "node:http";
+import type { IncomingMessage, Server } from "node:http";
 
 import { Schema } from "effect";
 
 import { NoticeError } from "./access.ts";
 import type { OpenBrowser } from "./admin.ts";
+import { portHolder } from "./port-holder.ts";
 
 interface Flow {
   readonly url: string;
   readonly state: string;
+  readonly port: number;
   readonly expiresAt: number;
 }
 
@@ -53,6 +55,60 @@ export const callbackCode = (
   return code;
 };
 
+const loopback = /^http:\/\/127\.0\.0\.1:(?<port>[1-9]\d{3,4})\/callback$/u;
+export const callbackPort = (redirectUri: string) => {
+  const port = Number(loopback.exec(redirectUri)?.groups?.port);
+  return port >= 1024 && port <= 65_535 ? port : undefined;
+};
+
+const occupied = (port: number) => {
+  const holder =
+    portHolder(port) ?? "another program, possibly one of another user";
+  return new NoticeError(
+    `Port ${port} on 127.0.0.1 is already in use by ${holder}. This pool requires that port for administrator sign-in. Wait for any other pools administrator command to finish or close that program, then start again. No sign-in was opened.`
+  );
+};
+
+// Port 0 takes a free port from the OS.
+const listen = async (port: number) => {
+  const server = createServer();
+  server.maxRequestsPerSocket = 1;
+  server.listen({ host: "127.0.0.1", port, exclusive: true });
+  try {
+    await once(server, "listening");
+  } catch (error) {
+    if (port === 0) {
+      throw error;
+    }
+    throw error instanceof Error &&
+      "code" in error &&
+      error.code === "EADDRINUSE"
+      ? occupied(port)
+      : new NoticeError(
+          `Cannot listen on port ${port} of 127.0.0.1, which this pool requires for administrator sign-in. No sign-in was opened.`
+        );
+  }
+  return server;
+};
+const release = (server: Server) => {
+  server.close();
+  server.closeAllConnections();
+};
+const portOf = (server: Server) => {
+  const address = server.address();
+  if (
+    address === null ||
+    Schema.is(Schema.String)(address) ||
+    address.address !== "127.0.0.1" ||
+    address.port < 1024
+  ) {
+    throw new NoticeError(
+      "Cannot reserve a loopback port for administrator sign-in."
+    );
+  }
+  return address.port;
+};
+
 const validRequest = (req: IncomingMessage, host: string) =>
   req.method === "GET" &&
   req.headersDistinct.host?.length === 1 &&
@@ -65,25 +121,18 @@ export const loopbackCode = async (
   now: () => number,
   start: (redirectUri: string) => Promise<Flow>
 ) => {
-  const server = createServer();
-  server.maxRequestsPerSocket = 1;
+  let server = await listen(0);
   try {
-    server.listen({ host: "127.0.0.1", port: 0, exclusive: true });
-    await once(server, "listening");
-    const address = server.address();
-    if (
-      address === null ||
-      Schema.is(Schema.String)(address) ||
-      address.address !== "127.0.0.1" ||
-      address.port < 1024
-    ) {
-      throw new NoticeError(
-        "Cannot reserve a loopback port for administrator sign-in."
-      );
+    const offered = portOf(server);
+    const flow = await start(`http://127.0.0.1:${offered}/callback`);
+    if (flow.port !== offered) {
+      // The pool fixed the callback port. Hold it before the browser learns the
+      // sign-in address, or stop: another port would never match at the issuer.
+      release(server);
+      server = await listen(flow.port);
     }
-    const host = `127.0.0.1:${address.port}`;
+    const host = `127.0.0.1:${flow.port}`;
     const origin = `http://${host}`;
-    const flow = await start(`${origin}/callback`);
     const time = flow.expiresAt - now();
     if (time <= 0) {
       throw expired();
@@ -168,7 +217,6 @@ export const loopbackCode = async (
     }
     return { code, state: flow.state };
   } finally {
-    server.close();
-    server.closeAllConnections();
+    release(server);
   }
 };

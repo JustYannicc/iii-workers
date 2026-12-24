@@ -33,6 +33,7 @@ The policy fields are required. Empty permission lists grant nothing.
 | `issuer`, `clientId`, `acr` | Exact OpenID issuer, registered public device client and required authentication context |
 | `deviceEndpoint`, `tokenEndpoint`, `jwksUri`, `verificationOrigin` | Trusted HTTPS endpoints and origin of the user verification page |
 | `authorizationEndpoint` | Optional. The issuer's HTTPS authorization endpoint for administrator sign-in. Register `http://127.0.0.1/callback` with any port as a redirect for `clientId` and allow the authorization code grant with PKCE (S256). Give the endpoint without a query: Access writes the whole query and refuses to start otherwise. Without it no session is ever an administrator. Adding it changes the policy, which invalidates all sessions and keys once. |
+| `adminCallbackPort` | Optional. One fixed port for the administrator callback, for an issuer that accepts only the exact addresses registered with it. See [Fix the administrator callback port](#fix-the-administrator-callback-port). Without it each administrator command uses a free port of its own. |
 | `teams` | Array of `{group,team}` mappings from group external IDs to team slugs |
 | `admins`, `toolsOnly` | Arrays of group external IDs. The first grants administrative access to team members. The second allows tool reporting without a team. |
 | `entitlements` | Array of exact `{provider,organization,workspace,project,product,group,expiresAt}` grants. Time is UTC epoch milliseconds. |
@@ -49,12 +50,31 @@ For Access exchanges, forward only the seven exact JSON POST paths below. See [P
 
 A device sign-in never grants administrator rights. Someone persuaded to approve another person's user code would otherwise hand over administration. Administrators sign in on their own machine with an authorization code, PKCE and a loopback redirect (RFC 8252):
 
-5. The client generates a code verifier, starts a listener on `http://127.0.0.1:<port>/callback` (port 1024 or above) and sends `/access/v1/admin/start` with `{redirectUri, codeChallenge}`, the challenge being the unpadded base64url SHA-256 of the verifier. Access returns `{url, expiresIn}`. Open the URL in the administrator's browser.
+5. The client generates a code verifier, starts a listener on `http://127.0.0.1:<port>/callback` (port 1024 or above) and sends `/access/v1/admin/start` with `{redirectUri, codeChallenge}`, the challenge being the unpadded base64url SHA-256 of the verifier. Access returns `{url, expiresIn}`. With `adminCallbackPort` set, the `redirect_uri` in that URL names the fixed port, whatever the client sent. The client must then listen on that port before it opens the URL, and stop if it cannot. Open the URL in the administrator's browser.
 6. When the issuer redirects to the loopback listener, compare its `state` with the URL's and send `/access/v1/admin/complete` with `{state, code, codeVerifier}`. Access checks the verifier against the challenge before contacting the issuer, redeems the code itself and verifies the ID token as for device sign-in. It returns `{session,expiresAt}`: an administrator session for 15 minutes. Each started sign-in is single use and lasts ten minutes; a refused or failed completion means starting again.
 
 An administrator session can only be used for administrator operations and logout. It issues no keys, so an administrator keeps their ordinary session and keys apart. Only a member of an `admins` group with a team can complete administrator sign-in.
 
 The code lands on the machine of whoever approves, but whoever started the sign-in holds the verifier. An administrator never approves a sign-in they did not start, and never shares the callback address their browser was sent to: with it, the starter can finish the sign-in. The loopback listener accepts one callback whose `state` matches and ignores every other request.
+
+### Fix the administrator callback port
+
+[RFC 8252](https://www.rfc-editor.org/rfc/rfc8252#section-7.3) asks issuers to accept any port on a loopback address. Some compare the whole address instead, port included. For such an issuer, state one port here, once for the whole pool:
+
+```json
+"adminCallbackPort": 28741
+```
+
+Register this exact address for `clientId`, with your port: `http://127.0.0.1:28741/callback`. Use `127.0.0.1`, not `localhost`, and no trailing slash. Administrators set nothing. Their client reads the port from the sign-in address Access returns.
+
+- Choose a port that nothing on the administrators' computers uses, from 1024 to 28999. Systems hand out higher ports to outgoing connections, on Linux usually from 32768 and on macOS from 49152. Access refuses to start with a port outside 1024 to 65535, with 1455 or 54545, which provider sign-ins use, with a port browsers block, such as 6000, or without `authorizationEndpoint`.
+- Adding, changing or removing it changes the policy, which invalidates all sessions and keys once.
+- Update the clients first. An older client stops with `Unexpected gateway response` before it opens the browser. An older Access ignores the field and keeps using any port.
+- Only one administrator command at a time can wait for its browser on one computer. A second one stops and names the port.
+
+A fixed port is easier to guess than a random one. If another program on the computer holds it first, the client cannot listen, stops with an error and opens no browser, so no code is issued. While the client holds the port, that program cannot take `127.0.0.1` on it. If the client ends before the administrator finishes in the browser, a program that takes the port afterwards can receive the late code. It cannot redeem it: Access requires the verifier, which stayed in the memory of the ended client.
+
+A possible later way for Okta is an app registered with a [client ID metadata document](https://developer.okta.com/docs/guides/app-cimd-registration/main/): one user reported in October 2026 that Okta accepts any loopback port there, but Okta's guide does not say so, and the document must be public.
 
 Since this release a device session is never an administrator. A relay, console or command that took administrator rights from a device sign-in now gets 403 until it uses administrator sign-in.
 
