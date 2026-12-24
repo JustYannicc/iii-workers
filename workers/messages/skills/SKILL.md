@@ -50,7 +50,7 @@ Start with `messages::accounts::list` or `messages::chats::list`: the ids they g
 - `messages::search` — messages by `query` words, `from` (me, others, a person), `after`, `before`, `media`; one `account` or `chat`. A page can be empty while `has_more` is true: read on with `cursor`
 - `messages::get` — one message, also a pending one
 - `messages::send` — `text`, an `attachment` (a `file` in storage with its etag, `file_name`, `mime_type`, `size_bytes`) with text as caption, `reply_to`
-- `messages::edit` — new plain `text` for the person's own message (formatting is not kept; a message with a file may be refused with `NotSupported`)
+- `messages::edit` — new plain `text` for the person's own message (formatting is not kept; a message that is not plain text, such as a picture, may be refused with `NotSupported`)
 - `messages::delete` — unsend for everyone, or `for_everyone: false` for their copy only
 - `messages::react` — an emoji `reaction`, or `remove: true`
 - `messages::attachments::get` — puts an attachment into storage and answers where (`file`), refused above `most_bytes`
