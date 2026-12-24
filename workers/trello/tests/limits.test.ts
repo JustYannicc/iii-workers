@@ -10,6 +10,7 @@ import type { FunctionSpec } from "iii-effect/contract";
 import { test } from "vitest";
 
 import {
+  archiveSharedBoard,
   copyCard,
   createAttachment,
   createBoard,
@@ -523,6 +524,23 @@ test("who sees a board is set only where the person read about, and from what th
     ["other_audience", "reads_otherwise", "reads_otherwise", "reads_otherwise"]
   );
   assert.ok(results.every(({ changes }) => changes.length === 0));
+});
+
+test("a board is archived only while those the person read about see it", async () => {
+  const input = { ...board, visibility_now: "private" } as const;
+  const results = [
+    await allowed(archiveSharedBoard, input, boardsSeenBy("org")),
+    await allowed(archiveSharedBoard, input, boardsSeenBy("public")),
+    await allowed(
+      archiveSharedBoard,
+      { ...input, visibility_now: "public" },
+      boardsSeenBy("private")
+    ),
+  ];
+  for (const { changes, failure } of results) {
+    assert.equal(reasonOf(failure), "other_audience");
+    assert.deepEqual(changes, []);
+  }
 });
 
 test("the line says who sees a board that moves, and who no longer does", async () => {
