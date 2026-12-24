@@ -773,7 +773,7 @@ test("on the worker: an unlisted stock write is refused with where the person de
   assert.equal(write.decision, "deny");
   assert.match(
     write.reason ?? "",
-    /Nobody has opened kanban::ticket::create.*agent-guard::classify; nothing ran/u
+    /kanban::ticket::create.* is not open to agents now.*agent-guard::classify; nothing ran/u
   );
   assert.equal(read.decision, "deny");
   assert.equal(own.decision, "continue");

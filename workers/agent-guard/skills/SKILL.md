@@ -13,7 +13,7 @@ In mode `default_deny` it also refuses every function nobody classified for agen
 ## When to Use
 
 - Checking that agents on this engine are held back: `agent-guard::status` says whether the hook is registered and which globs it denies.
-- Understanding why an agent's call failed with "is not for agents on this engine (agent-guard: …)" or "is not classified for agents on this engine".
+- Understanding why an agent's call failed with "is not for agents on this engine (agent-guard: …)" or "is not open to agents now".
 - Seeing which functions wait for the person to classify them: `agent-guard::functions`.
 
 ## Boundaries
@@ -21,7 +21,7 @@ In mode `default_deny` it also refuses every function nobody classified for agen
 - It decides nothing for workers or for the console's own pages: only calls an agent makes through the harness pass the hook.
 - Agents cannot change its settings or its classifications: `configuration::*` is on its list, and `agent-guard::classify` is refused to agents whatever the list says. A person changes the settings (`deny`, `readOnlyOnly`, `mode` and the rest) in the console, and classifies functions with `agent-guard::classify`.
 - An MCP server's tool (`mcp::<server>::<tool>`) is open to agents only when the person named its server in `trustedMcpServers` and the server marks it read-only; otherwise the call fails with "is open only when marked read-only". Use the server's resources, or ask the person.
-- A refused "not classified" call is not an error to work around: tell the person which function you needed and why.
+- A call refused as "not open to agents now" is not an error to work around: tell the person which function you needed and why.
 - A read of another chat's files or messages refused with "Open it in that chat or paste it here" is not for retrying under another id: ask the person to paste what you need, or to open it in that chat.
 - A call refused with "The approval gate is away" did not run. Try it again after a minute, and tell the person if it stays that way.
 - A call refused for reaching its limit ("reached its limit of N calls a minute/day") resets at the time the reason gives; do not retry before then.
