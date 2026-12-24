@@ -134,7 +134,7 @@ const provenStatus = (suite: SuiteRow, row: AccountRow): Status => {
   if (failsUntilFixed(row)) {
     return { ...status, state: "error" };
   }
-  if (row.apisOff?.all === true) {
+  if (row.apisOff !== undefined) {
     return { ...switchedOff(row.apisOff), state: "error" };
   }
   if (proven(row)) {
@@ -145,10 +145,7 @@ const provenStatus = (suite: SuiteRow, row: AccountRow): Status => {
     } else if (row.proof === "unreachable") {
       status.unanswered = true;
     }
-    // Its other services work.
-    return row.apisOff === undefined || fix !== undefined
-      ? status
-      : { ...status, ...switchedOff(row.apisOff) };
+    return status;
   }
   if (row.proof === "checking") {
     return { state: "checking" };

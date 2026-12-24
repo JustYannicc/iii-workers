@@ -199,7 +199,7 @@ const inUse = (row: AccountRow): boolean =>
   row.reviewUnknown !== true &&
   row.deliveryPending !== true &&
   !failsUntilFixed(row) &&
-  row.apisOff?.all !== true &&
+  row.apisOff === undefined &&
   !lacksInput(row) &&
   !waitsOnPage(row);
 
