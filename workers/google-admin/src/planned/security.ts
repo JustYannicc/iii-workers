@@ -2,7 +2,9 @@
 // access and context-aware access levels.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { describeContract } from "person-approval/contract";
 
+import { administers } from "../asks.ts";
 import {
   account,
   Done,
@@ -11,7 +13,6 @@ import {
   optional,
   OrgUnitId,
   reads,
-  writes,
 } from "../shared.ts";
 import { NextPage, paging, refusing } from "./refusal.ts";
 
@@ -109,11 +110,12 @@ export const listSettings = defineFunction({
 });
 
 export const updateSettings = defineFunction({
-  ...writes,
-  ...refusing(
-    "Changes one security, app or Gmail setting for the Workspace, one org unit or one group."
-  ),
-  id: "google-admin::settings::update",
+  ...administers("google-admin::settings::update", {
+    capability:
+      "changing a security, app or Gmail setting for everybody it applies to",
+    does: "Changes one security, app or Gmail setting for the Workspace, one org unit or one group.",
+    instead: "Security, or Apps > Google Workspace",
+  }),
   input: Schema.Struct({
     account,
     ...Applies,
@@ -126,6 +128,7 @@ export const updateSettings = defineFunction({
   }),
   output: Done,
 });
+export const describeUpdateSettings = describeContract(updateSettings);
 
 export const SsoProfile = Schema.Struct({
   assignments: Schema.Array(
@@ -155,11 +158,11 @@ export const listSsoProfiles = defineFunction({
 });
 
 export const updateAppAccess = defineFunction({
-  ...writes,
-  ...refusing(
-    "Sets whether a third-party app may reach the Workspace's data through OAuth: trusted, limited or blocked, for the Workspace or one org unit."
-  ),
-  id: "google-admin::app-access::update",
+  ...administers("google-admin::app-access::update", {
+    capability: "what an app may reach of everybody's data",
+    does: "Sets whether a third-party app may reach the Workspace's data through OAuth: trusted, limited or blocked.",
+    instead: "Security > API controls > App access control",
+  }),
   input: Schema.Struct({
     access: Schema.Literals(["trusted", "limited", "blocked"]),
     account,
@@ -168,6 +171,7 @@ export const updateAppAccess = defineFunction({
   }),
   output: Done,
 });
+export const describeUpdateAppAccess = describeContract(updateAppAccess);
 
 export const AccessLevel = Schema.Struct({
   description: optional,

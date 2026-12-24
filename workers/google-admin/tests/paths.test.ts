@@ -8,8 +8,6 @@ import { test } from "vitest";
 
 import {
   addMember,
-  changeChromeOsStatus,
-  createRoleAssignment,
   issueCommand,
   updateMember,
   deleteFeature,
@@ -19,6 +17,7 @@ import {
   removeUserAlias,
 } from "../src/contracts.ts";
 import { served } from "../src/served.ts";
+import { allowed } from "./approvals.ts";
 
 const refused = async (
   attempt: (
@@ -45,13 +44,22 @@ test("ids of only dots never reach connect", async () => {
   await refused(async (run) => await run(call(getTransfer, { transfer: "." })));
   await refused(
     async (run) =>
-      await run(call(removeUserAlias, { alias: "..", user: "1001" }))
+      await run(
+        call(removeUserAlias, {
+          alias: "..",
+          name_now: null,
+          user: "ada@example.com",
+        })
+      )
   );
 });
 
 test("a name is escaped into one segment, and a slash in it is refused", async () => {
-  const { run, sent } = withConnect(served, { body: null, status: 204 });
-  await run(call(deleteFeature, { feature: "Projector a+b?" }));
+  const { sent } = await allowed(
+    deleteFeature,
+    { feature: "Projector a+b?" },
+    () => ({ body: null, status: 204 })
+  );
   assert.equal(
     sent[0]?.path,
     "/admin/directory/v1/customer/my_customer/resources/features/Projector%20a%2Bb%3F"
@@ -61,68 +69,41 @@ test("a name is escaped into one segment, and a slash in it is refused", async (
   );
 });
 
+const sales = { group: "sales@example.com", group_name_now: "Sales" };
+const ada = {
+  ...sales,
+  member: "ada@example.com",
+  member_kind: "user",
+  role_now: "MEMBER",
+} as const;
+
 test("a new member is named by address, as Google requires", async () => {
   await refused(
-    async (run) => await run(call(addMember, { group: "g1", member: "1002" }))
+    async (run) =>
+      await run(
+        call(addMember, { ...sales, member: "1002", member_kind: "user" })
+      )
   );
-});
-
-test("changing only how a member gets mail keeps their role, by a full update", async () => {
-  const { run, sent } = withConnect(served, {
-    body: {
-      delivery_settings: "ALL_MAIL",
-      id: "1002",
-      role: "MANAGER",
-      type: "USER",
-    },
-    status: 200,
-  });
-  await run(
-    call(updateMember, {
-      delivery_settings: "NONE",
-      group: "g1",
-      member: "1002",
-    })
-  );
-  assert.deepEqual(
-    sent.map((each) => each.method),
-    ["GET", "PUT"]
-  );
-  assert.deepEqual(sent[1]?.body, {
-    delivery_settings: "NONE",
-    role: "MANAGER",
-  });
 });
 
 test("conditions Google puts on a write are checked before anyone approves it", async () => {
+  const device = { device: "d1", serial_number_now: null };
   await refused(
     async (run) =>
-      await run(
-        call(changeChromeOsStatus, { action: "DEPROVISION", devices: ["d1"] })
-      )
+      await run(call(issueCommand, { ...device, command: "SET_VOLUME" }))
   );
   await refused(
     async (run) =>
-      await run(
-        call(createRoleAssignment, {
-          assigned_to: "1001",
-          role: "9170",
-          scope: "ORG_UNIT",
-        })
-      )
+      await run(call(issueCommand, { ...device, command: "REBOOT", volume: 5 }))
   );
-  await refused(
-    async (run) =>
-      await run(call(issueCommand, { command: "SET_VOLUME", device: "d1" }))
-  );
-  await refused(
-    async (run) =>
-      await run(call(updateMember, { group: "g1", member: "1002" }))
-  );
+  await refused(async (run) => await run(call(updateMember, ada)));
 });
 
 test("Google takes at most 50 devices to move at once", async () => {
-  const devices = Array.from({ length: 51 }, (_, index) => `d${index}`);
+  const devices = Array.from({ length: 51 }, (_, index) => ({
+    id: `d${index}`,
+    serial_number_now: null,
+  }));
   await refused(
     async (run) => await run(call(moveChromeOs, { devices, org_unit: "/" }))
   );

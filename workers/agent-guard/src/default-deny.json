@@ -520,6 +520,122 @@
     "why": "Writes no approval of one call bounds (onBehalf \"administers\"): arbitrary code with an account's rights, a whole system's setup, who else may use it. Never through an agent, whatever a person allowed; each refuses every call for now."
   },
   {
+    "glob": "google-admin::app-access::update",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, what an app may reach of everybody's data. It refuses every call."
+  },
+  {
+    "glob": "google-admin::chrome-policies::update",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, Chrome policies for a whole org unit. It refuses every call."
+  },
+  {
+    "glob": "google-admin::chromeos::deprovision",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, a device that must be wiped before it can be managed again. It refuses every call."
+  },
+  {
+    "glob": "google-admin::chromeos::take-over",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, wiping a device, or seeing and controlling somebody's screen. It refuses every call."
+  },
+  {
+    "glob": "google-admin::customer::update",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, how Google reaches the organization. It refuses every call."
+  },
+  {
+    "glob": "google-admin::data-export::start",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, everybody's data in one archive. It refuses every call."
+  },
+  {
+    "glob": "google-admin::data-migration::start",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, another provider's data written into many people's accounts. It refuses every call."
+  },
+  {
+    "glob": "google-admin::domain-aliases::create",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, another address for everybody in a domain. It refuses every call."
+  },
+  {
+    "glob": "google-admin::domain-aliases::delete",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, an address taken from everybody in a domain. It refuses every call."
+  },
+  {
+    "glob": "google-admin::domains::create",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, another domain of the organization. It refuses every call."
+  },
+  {
+    "glob": "google-admin::domains::delete",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, a domain removed with every address and site in it. It refuses every call."
+  },
+  {
+    "glob": "google-admin::domains::verify",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, proof that a domain is the organization's. It refuses every call."
+  },
+  {
+    "glob": "google-admin::mobile-devices::wipe",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, a phone erased, on some with everything personal. It refuses every call."
+  },
+  {
+    "glob": "google-admin::org-units::move",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, other services and settings for everybody in an org unit. It refuses every call."
+  },
+  {
+    "glob": "google-admin::recovery::update",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, how super administrators get back into their accounts. It refuses every call."
+  },
+  {
+    "glob": "google-admin::role-assignments::create",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, admin power given to somebody. It refuses every call."
+  },
+  {
+    "glob": "google-admin::role-assignments::delete",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, admin power taken from somebody. It refuses every call."
+  },
+  {
+    "glob": "google-admin::roles::create",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, a new admin role with any power. It refuses every call."
+  },
+  {
+    "glob": "google-admin::roles::delete",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, an admin role taken from everybody who holds it. It refuses every call."
+  },
+  {
+    "glob": "google-admin::roles::update",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, other power for everybody who holds an admin role. It refuses every call."
+  },
+  {
+    "glob": "google-admin::schemas::delete",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, fields deleted with everybody's values in them. It refuses every call."
+  },
+  {
+    "glob": "google-admin::schemas::update",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, fields every user has, and their values. It refuses every call."
+  },
+  {
+    "glob": "google-admin::settings::update",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, a security, app or mail setting for everybody it applies to. It refuses every call."
+  },
+  {
+    "glob": "google-admin::transfers::create",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, one person's files, private ones too, handed to another for good. It refuses every call."
+  },
+  {
+    "glob": "google-admin::two-step-verification::turn-off",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, somebody's account made easier to open. It refuses every call."
+  },
+  {
+    "glob": "google-admin::users::make-admin",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, a super administrator made or unmade. It refuses every call."
+  },
+  {
+    "glob": "google-admin::users::set-sign-in",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, how somebody else signs in. It refuses every call."
+  },
+  {
+    "glob": "google-admin::verification-codes::generate",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, new codes that sign in as somebody else. It refuses every call."
+  },
+  {
+    "glob": "google-admin::verification-codes::invalidate",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, the codes somebody gets back into their account with. It refuses every call."
+  },
+  {
     "glob": "home::backups::restore",
     "why": "Writes no approval of one call bounds (onBehalf \"administers\"): arbitrary code with an account's rights, a whole system's setup, who else may use it. Never through an agent, whatever a person allowed; each refuses every call for now."
   },
@@ -533,7 +649,7 @@
   },
   {
     "glob": "*::home::*",
-    "why": "A home backend's own operations: `act` runs any action, a lock's included, and only the home layer judges a call before it. Agents call `home::\u2026`."
+    "why": "A home backend's own operations: `act` runs any action, a lock's included, and only the home layer judges a call before it. Agents call `home::…`."
   },
   {
     "glob": "gateway::accounts::remove",

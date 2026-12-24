@@ -2,13 +2,15 @@
 // https://developers.google.com/workspace/admin/directory/reference/rest/v1/roleAssignments
 import { Effect, Schema } from "effect";
 import { defineFunction, implement, serve } from "iii-effect";
+import { refusing } from "person-approval";
+import { describeContract } from "person-approval/contract";
 
+import { administers, never } from "./asks.ts";
+import { refusedLine } from "./lines/said.ts";
 import { RoleId } from "./roles.ts";
 import {
   account,
-  act,
   ask,
-  bareId,
   CUSTOMER,
   Done,
   Failure,
@@ -20,8 +22,8 @@ import {
   PageToken,
   reads,
   Segment,
-  writes,
 } from "./shared.ts";
+import { describing } from "./takes.ts";
 
 export const RoleAssignment = Schema.Struct({
   assignedTo: Schema.String,
@@ -67,11 +69,11 @@ export const getRoleAssignment = defineFunction({
 });
 
 export const createRoleAssignment = defineFunction({
-  ...writes,
-  description:
-    "Gives a user or group an admin role, across the Workspace or in one org unit.",
-  error: Failure,
-  id: "google-admin::role-assignments::create",
+  ...administers("google-admin::role-assignments::create", {
+    capability: "giving somebody admin power",
+    does: "Gives a user or group an admin role, across the Workspace or in one org unit.",
+    instead: "Account > Admin roles > the role > Admins",
+  }),
   input: Schema.Struct({
     account,
     assigned_to: Schema.String.annotate({
@@ -90,15 +92,20 @@ export const createRoleAssignment = defineFunction({
   ),
   output: RoleAssignment,
 });
+export const describeCreateRoleAssignment =
+  describeContract(createRoleAssignment);
 
 export const deleteRoleAssignment = defineFunction({
-  ...writes,
-  description: "Takes an admin role away: deletes the assignment.",
-  error: Failure,
-  id: "google-admin::role-assignments::delete",
+  ...administers("google-admin::role-assignments::delete", {
+    capability: "taking admin power from somebody",
+    does: "Takes an admin role away.",
+    instead: "Account > Admin roles > the role > Admins",
+  }),
   input: Schema.Struct({ account, role_assignment: Segment }),
   output: Done,
 });
+export const describeDeleteRoleAssignment =
+  describeContract(deleteRoleAssignment);
 
 const ASSIGNMENTS = `${CUSTOMER}/roleassignments`;
 
@@ -136,33 +143,20 @@ export const roleAssignments = serve(
       RoleAssignment
     )
   ),
-  implement(createRoleAssignment, (input) =>
-    ask(
-      {
-        account: input.account,
-        body: {
-          assignedTo: input.assigned_to,
-          roleId: input.role,
-          scopeType: input.scope,
-          ...(input.org_unit_id === undefined
-            ? {}
-            : { orgUnitId: bareId(input.org_unit_id) }),
-          ...(input.condition === undefined
-            ? {}
-            : { condition: input.condition }),
-        },
-        method: "POST",
-        path: ASSIGNMENTS,
-      },
-      RoleAssignment
-    )
+  implement(
+    createRoleAssignment,
+    refusing(createRoleAssignment, () => never(createRoleAssignment))
   ),
-  implement(deleteRoleAssignment, (input) =>
-    act({
-      account: input.account,
-      method: "DELETE",
-      params: { role_assignment: input.role_assignment },
-      path: `${ASSIGNMENTS}/{role_assignment}`,
-    })
+  implement(
+    deleteRoleAssignment,
+    refusing(deleteRoleAssignment, () => never(deleteRoleAssignment))
+  ),
+  describing(
+    describeCreateRoleAssignment,
+    refusedLine("Give somebody an admin role")
+  ),
+  describing(
+    describeDeleteRoleAssignment,
+    refusedLine("Take an admin role from somebody")
   )
 );

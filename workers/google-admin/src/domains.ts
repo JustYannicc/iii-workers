@@ -3,18 +3,13 @@
 // …/domainAliases
 import { Effect, Schema } from "effect";
 import { defineFunction, implement, serve } from "iii-effect";
+import { refusing } from "person-approval";
+import { describeContract } from "person-approval/contract";
 
-import {
-  account,
-  act,
-  all,
-  ask,
-  CUSTOMER,
-  Done,
-  Failure,
-  reads,
-  writes,
-} from "./shared.ts";
+import { administers, never } from "./asks.ts";
+import { refusedLine } from "./lines/said.ts";
+import { account, all, ask, CUSTOMER, Done, Failure, reads } from "./shared.ts";
+import { describing } from "./takes.ts";
 
 const DomainName = Schema.String.check(
   Schema.isPattern(/^(?!\.+$)[A-Za-z0-9.-]+$/u)
@@ -59,23 +54,26 @@ export const getDomain = defineFunction({
 });
 
 export const createDomain = defineFunction({
-  ...writes,
-  description:
-    "Adds a secondary domain to the Workspace; it works once its owner verifies it.",
-  error: Failure,
-  id: "google-admin::domains::create",
+  ...administers("google-admin::domains::create", {
+    capability: "another domain of the Workspace",
+    does: "Adds a secondary domain to the Workspace.",
+    instead: "Account > Domains > Manage domains",
+  }),
   input: Schema.Struct({ account, domain: DomainName }),
   output: Domain,
 });
+export const describeCreateDomain = describeContract(createDomain);
 
 export const deleteDomain = defineFunction({
-  ...writes,
-  description: "Removes a secondary domain from the Workspace.",
-  error: Failure,
-  id: "google-admin::domains::delete",
+  ...administers("google-admin::domains::delete", {
+    capability: "removing a domain, with every address and site in it",
+    does: "Removes a secondary domain from the Workspace.",
+    instead: "Account > Domains > Manage domains",
+  }),
   input: Schema.Struct({ account, domain: DomainName }),
   output: Done,
 });
+export const describeDeleteDomain = describeContract(deleteDomain);
 
 export const listDomainAliases = defineFunction({
   ...reads,
@@ -96,23 +94,26 @@ export const getDomainAlias = defineFunction({
 });
 
 export const createDomainAlias = defineFunction({
-  ...writes,
-  description:
-    "Adds a domain alias: another domain whose addresses deliver to the parent domain's users.",
-  error: Failure,
-  id: "google-admin::domain-aliases::create",
+  ...administers("google-admin::domain-aliases::create", {
+    capability: "another address for everybody in a domain",
+    does: "Adds a domain alias: another domain whose addresses deliver to the parent domain's users.",
+    instead: "Account > Domains > Manage domains",
+  }),
   input: Schema.Struct({ account, alias: DomainName, parent: DomainName }),
   output: DomainAlias,
 });
+export const describeCreateDomainAlias = describeContract(createDomainAlias);
 
 export const deleteDomainAlias = defineFunction({
-  ...writes,
-  description: "Removes a domain alias.",
-  error: Failure,
-  id: "google-admin::domain-aliases::delete",
+  ...administers("google-admin::domain-aliases::delete", {
+    capability: "taking an address from everybody in a domain",
+    does: "Removes a domain alias.",
+    instead: "Account > Domains > Manage domains",
+  }),
   input: Schema.Struct({ account, alias: DomainName }),
   output: Done,
 });
+export const describeDeleteDomainAlias = describeContract(deleteDomainAlias);
 
 const DOMAINS = `${CUSTOMER}/domains`;
 const ALIASES = `${CUSTOMER}/domainaliases`;
@@ -134,24 +135,13 @@ export const domains = serve(
       Domain
     )
   ),
-  implement(createDomain, (input) =>
-    ask(
-      {
-        account: input.account,
-        body: { domainName: input.domain },
-        method: "POST",
-        path: DOMAINS,
-      },
-      Domain
-    )
+  implement(
+    createDomain,
+    refusing(createDomain, () => never(createDomain))
   ),
-  implement(deleteDomain, (input) =>
-    act({
-      account: input.account,
-      method: "DELETE",
-      params: { domain: input.domain },
-      path: `${DOMAINS}/{domain}`,
-    })
+  implement(
+    deleteDomain,
+    refusing(deleteDomain, () => never(deleteDomain))
   ),
   implement(listDomainAliases, (input) =>
     ask(
@@ -177,23 +167,28 @@ export const domains = serve(
       DomainAlias
     )
   ),
-  implement(createDomainAlias, (input) =>
-    ask(
-      {
-        account: input.account,
-        body: { domainAliasName: input.alias, parentDomainName: input.parent },
-        method: "POST",
-        path: ALIASES,
-      },
-      DomainAlias
-    )
+  implement(
+    createDomainAlias,
+    refusing(createDomainAlias, () => never(createDomainAlias))
   ),
-  implement(deleteDomainAlias, (input) =>
-    act({
-      account: input.account,
-      method: "DELETE",
-      params: { alias: input.alias },
-      path: `${ALIASES}/{alias}`,
-    })
+  implement(
+    deleteDomainAlias,
+    refusing(deleteDomainAlias, () => never(deleteDomainAlias))
+  ),
+  describing(
+    describeCreateDomain,
+    refusedLine("Add a domain to the Workspace")
+  ),
+  describing(
+    describeDeleteDomain,
+    refusedLine("Remove a domain from the Workspace")
+  ),
+  describing(
+    describeCreateDomainAlias,
+    refusedLine("Give everybody in the Workspace another address")
+  ),
+  describing(
+    describeDeleteDomainAlias,
+    refusedLine("Take an address from everybody in the Workspace")
   )
 );

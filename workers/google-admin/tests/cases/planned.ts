@@ -1,14 +1,11 @@
 // An input for each function not built yet: the input it will take once its route is built,
 // with every optional field filled in, so a broken field schema fails here.
 import * as admin from "../../src/contracts.ts";
+import type { Case } from "./case.ts";
 
-export interface PlannedCase {
-  readonly contract: { readonly id: string };
-  readonly input: object;
-}
+export type PlannedCase = Pick<Case, "contract" | "input">;
 
 const page = { limit: 10, page_token: "p2" };
-const OU = "id:03ph8a2z1";
 
 export const plannedCases: readonly PlannedCase[] = [
   {
@@ -35,12 +32,7 @@ export const plannedCases: readonly PlannedCase[] = [
       group: "sales@example.com",
     },
   },
-  {
-    contract: admin.verifyDomain,
-    input: { domain: "example.org", method: "DNS_CNAME" },
-  },
   { contract: admin.listSubscriptions, input: {} },
-  { contract: admin.updateRecovery, input: { enabled: false } },
   {
     contract: admin.createSupportCase,
     input: {
@@ -48,21 +40,6 @@ export const plannedCases: readonly PlannedCase[] = [
       priority: "P3",
       product: "Gmail",
       subject: "Bounces",
-    },
-  },
-  {
-    contract: admin.updateChromePolicies,
-    input: {
-      org_unit_id: OU,
-      policies: [
-        {
-          additional_target_keys: {
-            app_id: "chrome:abcdefghijklmnopabcdefghijklmnop",
-          },
-          schema: "chrome.users.apps.InstallType",
-          value: { appInstallType: "FORCED" },
-        },
-      ],
     },
   },
   {
@@ -81,47 +58,12 @@ export const plannedCases: readonly PlannedCase[] = [
       order_by: "createTime desc",
     },
   },
-  { contract: admin.startDataExport, input: {} },
-  {
-    contract: admin.startDataMigration,
-    input: {
-      credentials: "secret://MIGRATION_SOURCE",
-      data: ["mail"],
-      from_date: "2025-01-01",
-      server: "imap.example.org",
-      source: "imap",
-      users: [
-        {
-          from: "ada@example.org",
-          password: "secret://ADA_IMAP",
-          to: "ada@example.com",
-        },
-      ],
-    },
-  },
   { contract: admin.listVaultMatters, input: { ...page, state: "OPEN" } },
   {
     contract: admin.listSettings,
     input: { ...page, type: "security.two_step_verification_enforcement" },
   },
-  {
-    contract: admin.updateSettings,
-    input: {
-      group: "sales@example.com",
-      org_unit_id: OU,
-      type: "drive_and_docs.external_sharing",
-      value: { externalSharingMode: "DISALLOWED" },
-    },
-  },
   { contract: admin.listSsoProfiles, input: page },
-  {
-    contract: admin.updateAppAccess,
-    input: {
-      access: "blocked",
-      app: "123.apps.googleusercontent.com",
-      org_unit_id: OU,
-    },
-  },
   { contract: admin.listSamlApps, input: {} },
   {
     contract: admin.listAccessLevels,

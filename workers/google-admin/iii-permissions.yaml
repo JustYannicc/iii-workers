@@ -1,8 +1,12 @@
 # Agent permissions for the google-admin worker. First match wins.
 #
-# The writes change a whole Workspace: users, groups, roles, devices. The reads show its people,
-# devices and audit log. Until a rule decides what an agent may read unattended, none is listed
-# here, so each call needs approval.
+# Hardly anything here is the administrator's own, so every write asks or refuses. The worker itself
+# holds each that asks to the person's approval of exactly that call (package person-approval), and
+# refuses without it. Keep them all in approval-gate's always_ask, where no mode or grant lifts it.
+# The ::describe functions are what the person reads there; they change nothing.
+#
+# The reads show the Workspace's people, devices and audit log. Until a rule decides what an agent may
+# read unattended, none is listed here, so each needs approval.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -12,3 +16,86 @@ rules:
   # A user's backup verification codes sign them in: credentials, for an administrator to hand to
   # a user who is locked out, never for an agent (agent-guard's default denies it too).
   - "!google-admin::verification-codes::list"
+  # Writes no approval of one call bounds: they open somebody else's account or data, give or take
+  # admin power, or change something for people nobody can list. Each refuses every call, and
+  # agent-guard's default denies them too.
+  - "!google-admin::app-access::update"
+  - "!google-admin::chrome-policies::update"
+  - "!google-admin::chromeos::deprovision"
+  - "!google-admin::chromeos::take-over"
+  - "!google-admin::customer::update"
+  - "!google-admin::data-export::start"
+  - "!google-admin::data-migration::start"
+  - "!google-admin::domain-aliases::create"
+  - "!google-admin::domain-aliases::delete"
+  - "!google-admin::domains::create"
+  - "!google-admin::domains::delete"
+  - "!google-admin::domains::verify"
+  - "!google-admin::mobile-devices::wipe"
+  - "!google-admin::org-units::move"
+  - "!google-admin::recovery::update"
+  - "!google-admin::role-assignments::create"
+  - "!google-admin::role-assignments::delete"
+  - "!google-admin::roles::create"
+  - "!google-admin::roles::delete"
+  - "!google-admin::roles::update"
+  - "!google-admin::schemas::delete"
+  - "!google-admin::schemas::update"
+  - "!google-admin::settings::update"
+  - "!google-admin::transfers::create"
+  - "!google-admin::two-step-verification::turn-off"
+  - "!google-admin::users::make-admin"
+  - "!google-admin::users::set-sign-in"
+  - "!google-admin::verification-codes::generate"
+  - "!google-admin::verification-codes::invalidate"
+  - google-admin::asps::delete::describe
+  - google-admin::buildings::create::describe
+  - google-admin::buildings::delete::describe
+  - google-admin::buildings::update::describe
+  - google-admin::calendar-resources::create::describe
+  - google-admin::calendar-resources::delete::describe
+  - google-admin::calendar-resources::update::describe
+  - google-admin::chromeos::change-status::describe
+  - google-admin::chromeos::issue-command::describe
+  - google-admin::chromeos::move::describe
+  - google-admin::chromeos::update::describe
+  - google-admin::features::create::describe
+  - google-admin::features::delete::describe
+  - google-admin::features::rename::describe
+  - google-admin::groups::aliases::add::describe
+  - google-admin::groups::aliases::remove::describe
+  - google-admin::groups::create::describe
+  - google-admin::groups::delete::describe
+  - google-admin::groups::settings::update::describe
+  - google-admin::groups::update::describe
+  - google-admin::members::add::describe
+  - google-admin::members::remove::describe
+  - google-admin::members::update::describe
+  - google-admin::mobile-devices::act::describe
+  - google-admin::mobile-devices::delete::describe
+  - google-admin::org-units::create::describe
+  - google-admin::org-units::delete::describe
+  - google-admin::org-units::update::describe
+  - google-admin::print-servers::create::describe
+  - google-admin::print-servers::create-many::describe
+  - google-admin::print-servers::delete::describe
+  - google-admin::print-servers::delete-many::describe
+  - google-admin::print-servers::update::describe
+  - google-admin::printers::create::describe
+  - google-admin::printers::create-many::describe
+  - google-admin::printers::delete::describe
+  - google-admin::printers::delete-many::describe
+  - google-admin::printers::update::describe
+  - google-admin::schemas::create::describe
+  - google-admin::support::create::describe
+  - google-admin::tokens::delete::describe
+  - google-admin::users::aliases::add::describe
+  - google-admin::users::aliases::remove::describe
+  - google-admin::users::create::describe
+  - google-admin::users::create-guest::describe
+  - google-admin::users::delete::describe
+  - google-admin::users::photos::delete::describe
+  - google-admin::users::photos::set::describe
+  - google-admin::users::sign-out::describe
+  - google-admin::users::undelete::describe
+  - google-admin::users::update::describe

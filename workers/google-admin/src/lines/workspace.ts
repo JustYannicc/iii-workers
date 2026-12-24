@@ -1,0 +1,299 @@
+// The lines about the Workspace's shape: org units, its own fields, buildings, rooms and features.
+import { quoted, whole } from "../words.ts";
+import { either, exact, joined, lineOf, named, said, text } from "./said.ts";
+
+interface Account {
+  readonly account?: string | undefined;
+}
+
+export const createOrgUnitLine = lineOf(
+  (
+    {
+      description,
+      name,
+      parent,
+    }: Account & {
+      readonly description?: string | undefined;
+      readonly name: string;
+      readonly parent: string;
+    },
+    most
+  ) =>
+    `Make the org unit ${whole(name)} under ${whole(parent)}, empty${description === undefined ? "" : `, description ${quoted(description, most)}`}`
+);
+
+export const updateOrgUnitLine = lineOf(
+  (
+    {
+      account: _account,
+      org_unit,
+      ...changes
+    }: Account & {
+      readonly description?: string;
+      readonly name?: string;
+      readonly org_unit: string;
+    },
+    most
+  ) =>
+    `Change the org unit ${whole(org_unit)}: ${said({ name: exact("new name"), description: text("description") }, changes, most)}`
+);
+
+export const deleteOrgUnitLine = lineOf(
+  ({ org_unit }: Account & { readonly org_unit: string }) =>
+    `DELETE the empty org unit ${whole(org_unit)} for good. Google does not say what becomes of the settings made for it`
+);
+
+interface Field {
+  readonly displayName?: string;
+  readonly fieldName: string;
+  readonly fieldType: string;
+  readonly indexed?: boolean;
+  readonly multiValued?: boolean;
+  readonly numericIndexingSpec?: {
+    readonly maxValue?: number;
+    readonly minValue?: number;
+  };
+  readonly readAccessType: "ADMINS_AND_SELF" | "ALL_DOMAIN_USERS";
+}
+
+const READERS = {
+  ADMINS_AND_SELF: "read by admins and the person",
+  ALL_DOMAIN_USERS: "read by EVERYONE",
+} as const;
+
+const fieldSaid = (field: Field, most: number) =>
+  said(
+    {
+      fieldName: whole,
+      fieldType: (type: string) => type,
+      displayName: text("shown as"),
+      readAccessType: (readers: Field["readAccessType"]) => READERS[readers],
+      multiValued: either("several values", "one value"),
+      indexed: either("searchable", "not searchable"),
+      numericIndexingSpec: ({ maxValue, minValue }) =>
+        joined([
+          "searched as a number",
+          minValue === undefined ? undefined : `from ${minValue}`,
+          maxValue === undefined ? undefined : `to ${maxValue}`,
+        ]),
+    },
+    field,
+    most
+  );
+
+export const createSchemaLine = lineOf(
+  (
+    {
+      display_name,
+      fields,
+      name,
+    }: Account & {
+      readonly display_name?: string | undefined;
+      readonly fields: readonly Field[];
+      readonly name: string;
+    },
+    most
+  ) =>
+    `Give every user new fields, empty at first, as ${whole(name)}${display_name === undefined ? "" : ` (${quoted(display_name, most)})`}: ${fields.map((field) => fieldSaid(field, most)).join("; ")}`
+);
+
+interface Address {
+  readonly addressLines?: readonly string[];
+  readonly administrativeArea?: string;
+  readonly languageCode?: string;
+  readonly locality?: string;
+  readonly postalCode?: string;
+  readonly regionCode: string;
+  readonly sublocality?: string;
+}
+
+const plain = (value: string) => whole(value);
+const addressSaid = (address: Address) =>
+  `address ${said(
+    {
+      addressLines: (lines: readonly string[]) => lines.map(whole).join(", "),
+      sublocality: plain,
+      postalCode: plain,
+      locality: plain,
+      administrativeArea: plain,
+      regionCode: plain,
+      languageCode: exact("in the language"),
+    },
+    address,
+    0
+  )}`;
+
+interface BuildingFields {
+  readonly address?: Address;
+  readonly buildingName?: string;
+  readonly coordinates?: {
+    readonly latitude: number;
+    readonly longitude: number;
+  };
+  readonly description?: string;
+  readonly floorNames?: readonly string[];
+}
+
+type Source =
+  | "CLIENT_SPECIFIED"
+  | "RESOLVED_FROM_ADDRESS"
+  | "SOURCE_UNSPECIFIED";
+const SOURCE = {
+  CLIENT_SPECIFIED: ", placed at the coordinates given",
+  RESOLVED_FROM_ADDRESS: ", placed where its address is",
+  SOURCE_UNSPECIFIED: ", placed as Google decides",
+} as const;
+
+const buildingSaid = (
+  building: BuildingFields,
+  source: Source | undefined,
+  most: number
+) =>
+  `${said(
+    {
+      buildingName: exact("name"),
+      floorNames: (floors: readonly string[]) =>
+        floors.length === 0
+          ? "no floors"
+          : `floors ${floors.map(whole).join(", ")}`,
+      address: addressSaid,
+      coordinates: ({ latitude, longitude }) => `at ${latitude}, ${longitude}`,
+      description: text("description"),
+    },
+    building,
+    most
+  )}${source === undefined ? "" : SOURCE[source]}`;
+
+export const createBuildingLine = lineOf(
+  (
+    {
+      building: { buildingId, ...building },
+      coordinates_source,
+    }: Account & {
+      readonly building: BuildingFields & { readonly buildingId: string };
+      readonly coordinates_source?: Source | undefined;
+    },
+    most
+  ) =>
+    `Add the building ${whole(buildingId)}, for everyone who books rooms: ${buildingSaid(building, coordinates_source, most)}`
+);
+
+interface OnBuilding extends Account {
+  readonly building: string;
+  readonly building_name_now: string | null;
+}
+
+export const updateBuildingLine = lineOf(
+  (
+    {
+      building,
+      building_name_now,
+      changes,
+      coordinates_source,
+    }: OnBuilding & {
+      readonly changes: BuildingFields;
+      readonly coordinates_source?: Source | undefined;
+    },
+    most
+  ) =>
+    `Change the building ${named(building_name_now)} (${whole(building)}): ${buildingSaid(changes, coordinates_source, most)}`
+);
+
+export const deleteBuildingLine = lineOf(
+  ({ building, building_name_now }: OnBuilding) =>
+    `DELETE the building ${named(building_name_now)} (${whole(building)}) for good. Google does not say what becomes of its rooms`
+);
+
+interface RoomFields {
+  readonly buildingId?: string;
+  readonly capacity?: number;
+  readonly featureInstances?: readonly {
+    readonly feature: { readonly name: string };
+  }[];
+  readonly floorName?: string;
+  readonly floorSection?: string;
+  readonly resourceCategory?: "CATEGORY_UNKNOWN" | "CONFERENCE_ROOM" | "OTHER";
+  readonly resourceDescription?: string;
+  readonly resourceName?: string;
+  readonly resourceType?: string;
+  readonly userVisibleDescription?: string;
+}
+
+const CATEGORY = {
+  CATEGORY_UNKNOWN: "of no kind",
+  CONFERENCE_ROOM: "a meeting room",
+  OTHER: "no meeting room",
+} as const;
+
+const roomSaid = (room: RoomFields, most: number) =>
+  said(
+    {
+      resourceName: exact("name"),
+      resourceCategory: (category: keyof typeof CATEGORY) => CATEGORY[category],
+      resourceType: exact("type"),
+      capacity: (people: number) => `for ${people} people`,
+      buildingId: exact("in the building"),
+      floorName: exact("floor"),
+      floorSection: exact("section"),
+      featureInstances: (all) =>
+        all.length === 0
+          ? "no features"
+          : `has ${all.map(({ feature }) => whole(feature.name)).join(", ")}`,
+      userVisibleDescription: text("description"),
+      resourceDescription: text("description for admins"),
+    },
+    room,
+    most
+  );
+
+export const createRoomLine = lineOf(
+  (
+    {
+      resource: { resourceId, ...room },
+    }: Account & {
+      readonly resource: RoomFields & { readonly resourceId: string };
+    },
+    most
+  ) =>
+    `Add ${whole(resourceId)} to what everyone can book: ${roomSaid(room, most)}`
+);
+
+interface OnRoom extends Account {
+  readonly resource: string;
+  readonly resource_name_now: string | null;
+}
+
+export const updateRoomLine = lineOf(
+  (
+    {
+      changes,
+      resource,
+      resource_name_now,
+    }: OnRoom & { readonly changes: RoomFields },
+    most
+  ) =>
+    `Change ${named(resource_name_now)} (${whole(resource)}), which everyone can book: ${roomSaid(changes, most)}`
+);
+
+export const deleteRoomLine = lineOf(
+  ({ resource, resource_name_now }: OnRoom) =>
+    `DELETE ${named(resource_name_now)} (${whole(resource)}), which everyone can book, for good. Google does not say what becomes of its bookings`
+);
+
+export const createFeatureLine = lineOf(
+  ({ name }: Account & { readonly name: string }) =>
+    `Add ${whole(name)} to what rooms can have`
+);
+
+export const renameFeatureLine = lineOf(
+  ({
+    feature,
+    name,
+  }: Account & { readonly feature: string; readonly name: string }) =>
+    `Rename ${whole(feature)}, which rooms can have, to ${whole(name)}, in every room that has it`
+);
+
+export const deleteFeatureLine = lineOf(
+  ({ feature }: Account & { readonly feature: string }) =>
+    `DELETE ${whole(feature)} from what rooms can have, for good. Google does not say what the rooms that have it show then`
+);

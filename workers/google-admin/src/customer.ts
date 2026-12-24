@@ -2,7 +2,11 @@
 // https://developers.google.com/workspace/admin/directory/reference/rest/v1/customers
 import { Schema } from "effect";
 import { defineFunction, implement, serve } from "iii-effect";
+import { refusing } from "person-approval";
+import { describeContract } from "person-approval/contract";
 
+import { administers, never } from "./asks.ts";
+import { refusedLine } from "./lines/said.ts";
 import {
   account,
   ask,
@@ -10,8 +14,8 @@ import {
   Failure,
   MY_CUSTOMER,
   reads,
-  writes,
 } from "./shared.ts";
+import { describing } from "./takes.ts";
 
 const PostalAddress = Schema.Struct({
   addressLine1: Schema.optionalKey(Schema.String),
@@ -46,11 +50,12 @@ export const getCustomer = defineFunction({
 });
 
 export const updateCustomer = defineFunction({
-  ...writes,
-  description:
-    "Changes the Workspace account's secondary contact address, language, phone number or postal address. Fields left out stay as they are.",
-  error: Failure,
-  id: "google-admin::customer::update",
+  ...administers("google-admin::customer::update", {
+    capability:
+      "how Google reaches the organization, and its language and address",
+    does: "Changes the Workspace account's secondary contact address, language, phone number or postal address.",
+    instead: "Account > Account settings > Profile",
+  }),
   input: Schema.Struct({
     account,
     changes: Schema.Struct({
@@ -68,6 +73,7 @@ export const updateCustomer = defineFunction({
   }),
   output: Customer,
 });
+export const describeUpdateCustomer = describeContract(updateCustomer);
 
 const PATH = `${DIRECTORY}/customers/${MY_CUSTOMER}`;
 
@@ -75,15 +81,12 @@ export const customer = serve(
   implement(getCustomer, (input) =>
     ask({ account: input.account, path: PATH }, Customer)
   ),
-  implement(updateCustomer, (input) =>
-    ask(
-      {
-        account: input.account,
-        body: input.changes,
-        method: "PATCH",
-        path: PATH,
-      },
-      Customer
-    )
+  implement(
+    updateCustomer,
+    refusing(updateCustomer, () => never(updateCustomer))
+  ),
+  describing(
+    describeUpdateCustomer,
+    refusedLine("Change the organization's own contact details")
   )
 );

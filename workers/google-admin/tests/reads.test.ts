@@ -68,6 +68,7 @@ test("listing users asks for the signed-in admin's own Workspace and shapes each
         email: "ada@example.com",
         id: "1001",
         is_admin: true,
+        is_delegated_admin: false,
         last_login_at: null,
         name: "Ada Lovelace",
         org_unit: "/",

@@ -1,11 +1,16 @@
 // Custom user schemas: the Workspace's own fields on every user, such as an employee number.
 // https://developers.google.com/workspace/admin/directory/reference/rest/v1/schemas
+import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { defineFunction, implement, serve } from "iii-effect";
+import { refusing, requirePersonApproval } from "person-approval";
+import { describeContract } from "person-approval/contract";
 
+import { administers, asks, never, showsWhole } from "./asks.ts";
+import { refusedLine } from "./lines/said.ts";
+import { createSchemaLine } from "./lines/workspace.ts";
 import {
   account,
-  act,
   all,
   ask,
   CUSTOMER,
@@ -13,8 +18,8 @@ import {
   Failure,
   reads,
   Segment,
-  writes,
 } from "./shared.ts";
+import { describing, takesAll } from "./takes.ts";
 
 const Field = Schema.Struct({
   displayName: Schema.optionalKey(Schema.String),
@@ -50,10 +55,21 @@ export const UserSchema = Schema.Struct({
 });
 
 const SchemaKey = Segment.annotate({ description: "A schema's name or id." });
-const Fields = Schema.Array(Field).annotate({
-  description:
-    "The schema's fields in Google's names (https://developers.google.com/workspace/admin/directory/reference/rest/v1/schemas#SchemaFieldSpec).",
+/** A new field: Google numbers it, and who can read it is always said. */
+const { fieldId: _numbered, ...newField } = Field.fields;
+const NewField = Schema.Struct({
+  ...newField,
+  readAccessType: Schema.Literals([
+    "ADMINS_AND_SELF",
+    "ALL_DOMAIN_USERS",
+  ]).annotate({
+    description:
+      "Who reads its values: administrators and the user, or everyone in the domain.",
+  }),
 });
+const FIELDS =
+  "The schema's fields in Google's names (https://developers.google.com/workspace/admin/directory/reference/rest/v1/schemas#SchemaFieldSpec).";
+const Fields = Schema.Array(Field).annotate({ description: FIELDS });
 
 export const listSchemas = defineFunction({
   ...reads,
@@ -74,26 +90,29 @@ export const getSchema = defineFunction({
 });
 
 export const createSchema = defineFunction({
-  ...writes,
-  description:
-    "Creates a custom user schema: fields every user can then carry.",
-  error: Failure,
-  id: "google-admin::schemas::create",
+  ...asks(
+    "google-admin::schemas::create",
+    "Creates a custom user schema: fields every user can then carry, empty at first. Each field says who can read it."
+  ),
   input: Schema.Struct({
     account,
     display_name: Schema.optionalKey(Schema.String),
-    fields: Fields,
+    fields: Schema.Array(NewField).check(Schema.isMinLength(1)).annotate({
+      description: FIELDS,
+    }),
     name: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_]+$/u)),
-  }),
+  }).check(showsWhole(createSchemaLine)),
   output: UserSchema,
 });
+export const describeCreateSchema = describeContract(createSchema);
 
 export const updateSchema = defineFunction({
-  ...writes,
-  description:
-    "Changes a custom user schema's display name or fields (fields given replace the old).",
-  error: Failure,
-  id: "google-admin::schemas::update",
+  ...administers("google-admin::schemas::update", {
+    capability:
+      "changing fields every user has, and what becomes of their values",
+    does: "Changes a custom user schema's display name or fields.",
+    instead: "Directory > Users > More options > Manage custom attributes",
+  }),
   input: Schema.Struct({
     account,
     display_name: Schema.optionalKey(Schema.String),
@@ -102,29 +121,20 @@ export const updateSchema = defineFunction({
   }),
   output: UserSchema,
 });
+export const describeUpdateSchema = describeContract(updateSchema);
 
 export const deleteSchema = defineFunction({
-  ...writes,
-  description: "Deletes a custom user schema and the values users had in it.",
-  error: Failure,
-  id: "google-admin::schemas::delete",
+  ...administers("google-admin::schemas::delete", {
+    capability: "deleting fields every user has, with their values",
+    does: "Deletes a custom user schema and the values users had in it.",
+    instead: "Directory > Users > More options > Manage custom attributes",
+  }),
   input: Schema.Struct({ account, schema: SchemaKey }),
   output: Done,
 });
+export const describeDeleteSchema = describeContract(deleteSchema);
 
 const BASE = `${CUSTOMER}/schemas`;
-
-const body = (input: {
-  readonly display_name?: string;
-  readonly fields?: typeof Fields.Type;
-  readonly name?: string;
-}) => ({
-  ...(input.display_name === undefined
-    ? {}
-    : { displayName: input.display_name }),
-  ...(input.fields === undefined ? {} : { fields: input.fields }),
-  ...(input.name === undefined ? {} : { schemaName: input.name }),
-});
 
 export const schemas = serve(
   implement(listSchemas, (input) =>
@@ -144,29 +154,39 @@ export const schemas = serve(
     )
   ),
   implement(createSchema, (input) =>
-    ask(
-      { account: input.account, body: body(input), method: "POST", path: BASE },
-      UserSchema
-    )
-  ),
-  implement(updateSchema, (input) =>
-    ask(
-      {
-        account: input.account,
-        body: body(input),
-        method: "PATCH",
-        params: { schema: input.schema },
-        path: `${BASE}/{schema}`,
-      },
-      UserSchema
-    )
-  ),
-  implement(deleteSchema, (input) =>
-    act({
-      account: input.account,
-      method: "DELETE",
-      params: { schema: input.schema },
-      path: `${BASE}/{schema}`,
+    Effect.gen(function* create() {
+      yield* requirePersonApproval(createSchema);
+      yield* takesAll(createSchema, input);
+      return yield* ask(
+        {
+          account: input.account,
+          body: given({
+            displayName: input.display_name,
+            fields: input.fields,
+            schemaName: input.name,
+          }),
+          method: "POST",
+          path: BASE,
+        },
+        UserSchema
+      );
     })
+  ),
+  implement(
+    updateSchema,
+    refusing(updateSchema, () => never(updateSchema))
+  ),
+  implement(
+    deleteSchema,
+    refusing(deleteSchema, () => never(deleteSchema))
+  ),
+  describing(describeCreateSchema, createSchemaLine),
+  describing(
+    describeUpdateSchema,
+    refusedLine("Change the fields every user has, and their values")
+  ),
+  describing(
+    describeDeleteSchema,
+    refusedLine("Delete fields every user has, and their values")
   )
 );

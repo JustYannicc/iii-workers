@@ -1,0 +1,639 @@
+// Every field a call that asks can give is in the line the person reads: each contract's input is
+// gone through field by field, those inside its lists and objects too, so a new field fails here
+// until the line says it.
+import assert from "node:assert/strict";
+
+import { Schema } from "effect";
+import type { FunctionSpec } from "iii-effect/contract";
+import { test } from "vitest";
+
+import * as admin from "../src/contracts.ts";
+import { linesOf } from "./approvals.ts";
+
+type Json = typeof Schema.Json.Type;
+const isList = Schema.is(Schema.Array(Schema.Json));
+const isObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
+const isText = Schema.is(Schema.String);
+const jsonOf = Schema.decodeUnknownSync(Schema.Json);
+
+/** Every property a JSON schema names, at any depth, by its path. */
+const propertiesOf = (
+  schema: Json,
+  definitions: Json,
+  under = ""
+): readonly string[] => {
+  if (isList(schema)) {
+    return schema.flatMap((each) => propertiesOf(each, definitions, under));
+  }
+  if (!isObject(schema)) {
+    return [];
+  }
+  const { $ref } = schema;
+  if (isText($ref) && isObject(definitions)) {
+    return propertiesOf(
+      definitions[$ref.split("/").at(-1) ?? ""] ?? null,
+      definitions,
+      under
+    );
+  }
+  return Object.entries(schema).flatMap(([key, value]) => {
+    if (key !== "properties") {
+      return propertiesOf(value, definitions, under);
+    }
+    return isObject(value)
+      ? Object.entries(value).flatMap(([name, each]) => [
+          `${under}${name}`,
+          ...propertiesOf(each, definitions, `${under}${name}.`),
+        ])
+      : [];
+  });
+};
+
+const pathsOf = (value: Json, under = ""): readonly string[] => {
+  if (isList(value)) {
+    return value.flatMap((each) => pathsOf(each, under));
+  }
+  return isObject(value)
+    ? Object.entries(value).flatMap(([key, each]) => [
+        `${under}${key}`,
+        ...pathsOf(each, `${under}${key}.`),
+      ])
+    : [];
+};
+
+type Describe<I> = FunctionSpec<
+  { readonly arguments: I },
+  { readonly summary: string },
+  never
+>;
+
+const asked = new Set<string>();
+
+/**
+ * Tests that each sample, a change of `plain`, has a line of its own that the gate shows whole, and
+ * that `plain` and the samples give every field there is.
+ */
+const fields = <I extends object, O, E>(
+  contract: FunctionSpec<I, O, E>,
+  describe: Describe<I>,
+  plain: I,
+  samples: readonly Partial<I>[]
+) => {
+  asked.add(contract.id);
+  const inputs = [
+    plain,
+    { ...plain, account: "work" },
+    ...samples.map((each) => ({ ...plain, ...each })),
+  ];
+  test(`${contract.id}: every field is given, and changes the line`, async () => {
+    const { definitions, schema } = Schema.toJsonSchemaDocument(contract.input);
+    const given = new Set(pathsOf(jsonOf(inputs)));
+    assert.deepEqual(
+      [...new Set(propertiesOf(jsonOf(schema), jsonOf(definitions)))].filter(
+        (path) => !given.has(path)
+      ),
+      []
+    );
+    // A field only `plain` gives has not been seen to change anything.
+    const changed = new Set(samples.flatMap((each) => Object.keys(each)));
+    assert.deepEqual(
+      Object.keys(plain).filter((name) => !changed.has(name)),
+      []
+    );
+    const lines = await linesOf(describe, inputs);
+    const seen = new Set<string>();
+    for (const [at, line] of lines.entries()) {
+      const input = JSON.stringify(inputs[at]);
+      assert.ok(line.length <= 256, `${line.length}: ${line}`);
+      assert.doesNotMatch(line, /undefined|refused|\[object/u, input);
+      assert.ok(!seen.has(line), `${line}\n${input}`);
+      seen.add(line);
+    }
+  });
+};
+
+const user = { name_now: "Ada", user: "ada@example.com" };
+const ofUser = [
+  { name_now: "Bo" },
+  { name_now: null },
+  { user: "bo@example.com" },
+];
+const adminNow = [
+  { admin_now: "admin" as const },
+  { admin_now: "super_admin" as const },
+];
+const NAME = { familyName: "Lovelace", givenName: "Ada" };
+/** What both a new user and a changed one take. */
+const USER_FIELDS = [
+  { archived: true },
+  { archived: false },
+  { changePasswordAtNextLogin: true },
+  { changePasswordAtNextLogin: false },
+  { customSchemas: { Staff: { number: 7 } } },
+  { customSchemas: { Staff: { number: null } } },
+  { customSchemas: { Staff: { desk: 7 } } },
+  { includeInGlobalAddressList: true },
+  { includeInGlobalAddressList: false },
+  { orgUnitPath: "/Sales" },
+  { suspended: true },
+  { suspended: false },
+  { name: { ...NAME, givenName: "Bo" } },
+  { name: { ...NAME, familyName: "Byron" } },
+  { primaryEmail: "bo@example.com" },
+];
+const newUser = { name: NAME, primaryEmail: "ada@example.com" };
+
+fields(
+  admin.createUser,
+  admin.describeCreateUser,
+  { user: newUser },
+  [
+    ...USER_FIELDS,
+    { recoveryEmail: "ada@example.org" },
+    { recoveryPhone: "+15555550100" },
+  ].map((each) => ({ user: { ...newUser, ...each } }))
+);
+fields(
+  admin.updateUser,
+  admin.describeUpdateUser,
+  { ...user, admin_now: "no", changes: { orgUnitPath: "/" } },
+  [
+    ...ofUser,
+    ...adminNow,
+    ...USER_FIELDS.map((changes) => ({ changes })),
+    { changes: { orgUnitPath: "/Sales", suspended: true } },
+  ]
+);
+fields(
+  admin.deleteUser,
+  admin.describeDeleteUser,
+  { ...user, admin_now: "no" },
+  [...ofUser, ...adminNow]
+);
+fields(admin.signOut, admin.describeSignOut, user, ofUser);
+fields(
+  admin.createGuest,
+  admin.describeCreateGuest,
+  { email: "bo@example.org" },
+  [{ email: "cy@example.org" }]
+);
+fields(admin.setPhoto, admin.describeSetPhoto, { ...user, data: "/9j/4A==" }, [
+  ...ofUser,
+  { data: "/9j/4AAAAAA=" },
+  { mime_type: "PNG" },
+]);
+fields(admin.deletePhoto, admin.describeDeletePhoto, user, ofUser);
+const alias = { alias: "a@example.com" };
+const otherAlias = [{ alias: "b@example.com" }];
+fields(admin.addUserAlias, admin.describeAddUserAlias, { ...user, ...alias }, [
+  ...ofUser,
+  ...otherAlias,
+]);
+fields(
+  admin.removeUserAlias,
+  admin.describeRemoveUserAlias,
+  { ...user, ...alias },
+  [...ofUser, ...otherAlias]
+);
+fields(
+  admin.deleteToken,
+  admin.describeDeleteToken,
+  { ...user, app_now: "Notes", client_id: "123" },
+  [...ofUser, { app_now: "Mail" }, { app_now: null }, { client_id: "124" }]
+);
+fields(
+  admin.deleteAsp,
+  admin.describeDeleteAsp,
+  { ...user, code_id: 7, password_name_now: "Mail" },
+  [
+    ...ofUser,
+    { code_id: 8 },
+    { password_name_now: "Phone" },
+    { password_name_now: null },
+  ]
+);
+
+const group = { group: "sales@example.com", group_name_now: "Sales" };
+const ofGroup = [
+  { group: "all@example.com" },
+  { group_name_now: "All" },
+  { group_name_now: null },
+];
+fields(
+  admin.createGroup,
+  admin.describeCreateGroup,
+  { email: "sales@example.com" },
+  [{ email: "all@example.com" }, { name: "All" }, { description: "Everyone" }]
+);
+fields(
+  admin.updateGroup,
+  admin.describeUpdateGroup,
+  { ...group, name: "Sellers" },
+  [
+    ...ofGroup,
+    { name: "Selling" },
+    { description: "Everyone" },
+    { email: "sell@example.com" },
+  ]
+);
+fields(
+  admin.deleteGroup,
+  admin.describeDeleteGroup,
+  { ...group, direct_members_now: 2 },
+  [...ofGroup, { direct_members_now: 3 }]
+);
+fields(
+  admin.addGroupAlias,
+  admin.describeAddGroupAlias,
+  { ...group, ...alias },
+  [...ofGroup, ...otherAlias]
+);
+fields(
+  admin.removeGroupAlias,
+  admin.describeRemoveGroupAlias,
+  { ...group, ...alias },
+  [...ofGroup, ...otherAlias]
+);
+const MAILS = (
+  ["ALL_MAIL", "DAILY", "DIGEST", "DISABLED", "NONE"] as const
+).map((delivery_settings) => ({ delivery_settings }));
+const member = {
+  ...group,
+  member: "ada@example.com",
+  member_kind: "user",
+} as const;
+const ofMember = [
+  ...ofGroup,
+  { member: "bo@example.com" },
+  { member_kind: "group" as const },
+];
+fields(admin.addMember, admin.describeAddMember, member, [
+  ...ofMember,
+  ...MAILS,
+  { member_kind: "outside" },
+  { role: "OWNER" },
+  { role: "MANAGER" },
+]);
+const inGroup = { ...member, role_now: "MEMBER" } as const;
+const roleNow = [
+  { role_now: "OWNER" as const },
+  { role_now: "MANAGER" as const },
+];
+fields(
+  admin.updateMember,
+  admin.describeUpdateMember,
+  { ...inGroup, role: "OWNER" },
+  [...ofMember, ...roleNow, ...MAILS, { role: "MEMBER" }, { role: "MANAGER" }]
+);
+fields(admin.removeMember, admin.describeRemoveMember, inGroup, [
+  ...ofMember,
+  ...roleNow,
+]);
+fields(
+  admin.undeleteUser,
+  admin.describeUndeleteUser,
+  { ...user, id: "1001" },
+  [...ofUser, { id: "1002" }, { org_unit: "/Sales" }]
+);
+
+fields(
+  admin.createOrgUnit,
+  admin.describeCreateOrgUnit,
+  { name: "EMEA", parent: "/" },
+  [{ name: "APAC" }, { parent: "/Sales" }, { description: "Europe" }]
+);
+fields(
+  admin.updateOrgUnit,
+  admin.describeUpdateOrgUnit,
+  { name: "EU", org_unit: "/EMEA" },
+  [{ name: "UK" }, { org_unit: "/APAC" }, { description: "Europe" }]
+);
+fields(
+  admin.deleteOrgUnit,
+  admin.describeDeleteOrgUnit,
+  { org_unit: "/EMEA" },
+  [{ org_unit: "/APAC" }]
+);
+const field = {
+  fieldName: "number",
+  fieldType: "INT64",
+  readAccessType: "ADMINS_AND_SELF",
+} as const;
+fields(
+  admin.createSchema,
+  admin.describeCreateSchema,
+  { fields: [field], name: "Staff" },
+  [
+    { name: "Trip" },
+    { display_name: "People" },
+    ...[
+      { fieldName: "desk" },
+      { fieldType: "STRING" as const },
+      { readAccessType: "ALL_DOMAIN_USERS" as const },
+      { displayName: "No." },
+      { indexed: true },
+      { indexed: false },
+      { multiValued: true },
+      { multiValued: false },
+      { numericIndexingSpec: {} },
+      { numericIndexingSpec: { minValue: 1 } },
+      { numericIndexingSpec: { maxValue: 9 } },
+    ].map((each) => ({ fields: [{ ...field, ...each }] })),
+    { fields: [field, { ...field, fieldName: "desk" }] },
+  ]
+);
+
+const address = { regionCode: "CH" };
+const PLACED = (
+  ["CLIENT_SPECIFIED", "RESOLVED_FROM_ADDRESS", "SOURCE_UNSPECIFIED"] as const
+).map((coordinates_source) => ({ coordinates_source }));
+const BUILDING_FIELDS = [
+  { buildingName: "Annex" },
+  { description: "Old" },
+  { floorNames: ["1", "2"] },
+  { floorNames: [] },
+  { coordinates: { latitude: 1, longitude: 2 } },
+  { coordinates: { latitude: 2, longitude: 2 } },
+  { coordinates: { latitude: 1, longitude: 3 } },
+  { address },
+  { address: { regionCode: "AT" } },
+  { address: { ...address, addressLines: ["Main St 1"] } },
+  { address: { ...address, administrativeArea: "ZH" } },
+  { address: { ...address, languageCode: "de" } },
+  { address: { ...address, locality: "Bern" } },
+  { address: { ...address, postalCode: "3000" } },
+  { address: { ...address, sublocality: "Old town" } },
+];
+const building = { buildingId: "hq", buildingName: "Head", floorNames: ["1"] };
+fields(admin.createBuilding, admin.describeCreateBuilding, { building }, [
+  { building: { ...building, buildingId: "h2" } },
+  ...BUILDING_FIELDS.map((each) => ({ building: { ...building, ...each } })),
+  ...PLACED,
+]);
+const buildingNow = { building: "hq", building_name_now: "Head" };
+const ofBuilding = [
+  { building: "h2" },
+  { building_name_now: "Annex" },
+  { building_name_now: null },
+];
+fields(
+  admin.updateBuilding,
+  admin.describeUpdateBuilding,
+  { ...buildingNow, changes: { description: "New" } },
+  [...ofBuilding, ...BUILDING_FIELDS.map((changes) => ({ changes })), ...PLACED]
+);
+fields(
+  admin.deleteBuilding,
+  admin.describeDeleteBuilding,
+  buildingNow,
+  ofBuilding
+);
+
+const ROOM_FIELDS = [
+  { buildingId: "hq" },
+  { capacity: 9 },
+  { featureInstances: [] },
+  { featureInstances: [{ feature: { name: "Screen" } }] },
+  { floorName: "2" },
+  { floorSection: "B" },
+  { resourceCategory: "CONFERENCE_ROOM" as const },
+  { resourceCategory: "OTHER" as const },
+  { resourceCategory: "CATEGORY_UNKNOWN" as const },
+  { resourceDescription: "By the stairs" },
+  { resourceName: "Room 2" },
+  { resourceType: "Car" },
+  { userVisibleDescription: "By the stairs" },
+];
+const resource = { resourceId: "r1", resourceName: "Room 1" };
+fields(
+  admin.createCalendarResource,
+  admin.describeCreateCalendarResource,
+  { resource },
+  [
+    { resource: { ...resource, resourceId: "r2" } },
+    ...ROOM_FIELDS.map((each) => ({ resource: { ...resource, ...each } })),
+  ]
+);
+const roomNow = { resource: "r1", resource_name_now: "Room 1" };
+const ofRoom = [
+  { resource: "r2" },
+  { resource_name_now: "Room 2" },
+  { resource_name_now: null },
+];
+fields(
+  admin.updateCalendarResource,
+  admin.describeUpdateCalendarResource,
+  { ...roomNow, changes: { capacity: 8 } },
+  [...ofRoom, ...ROOM_FIELDS.map((changes) => ({ changes }))]
+);
+fields(
+  admin.deleteCalendarResource,
+  admin.describeDeleteCalendarResource,
+  roomNow,
+  ofRoom
+);
+fields(admin.createFeature, admin.describeCreateFeature, { name: "Screen" }, [
+  { name: "Phone" },
+]);
+fields(
+  admin.renameFeature,
+  admin.describeRenameFeature,
+  { feature: "Screen", name: "Wall" },
+  [{ feature: "Phone" }, { name: "Display" }]
+);
+fields(
+  admin.deleteFeature,
+  admin.describeDeleteFeature,
+  { feature: "Screen" },
+  [{ feature: "Phone" }]
+);
+
+const sn1 = { id: "d1", serial_number_now: "SN1" };
+
+fields(
+  admin.updateChromeOs,
+  admin.describeUpdateChromeOs,
+  { changes: { notes: "Loaner" }, device: "d1", serial_number_now: null },
+  [
+    { device: "d2" },
+    { serial_number_now: "SN2" },
+    { changes: { annotatedAssetId: "7" } },
+    { changes: { annotatedLocation: "Lobby" } },
+    { changes: { annotatedUser: "ada@example.com" } },
+    { changes: { notes: "Broken" } },
+    { changes: { orgUnitPath: "/Sales" } },
+  ]
+);
+const DEVICES = [
+  { devices: [{ ...sn1, serial_number_now: "SN2" }] },
+  { devices: [{ ...sn1, serial_number_now: null }] },
+  { devices: [{ id: "d2", serial_number_now: null }] },
+  { devices: [sn1, { id: "d2", serial_number_now: "SN2" }] },
+];
+fields(
+  admin.moveChromeOs,
+  admin.describeMoveChromeOs,
+  { devices: [sn1], org_unit: "/" },
+  [...DEVICES, { org_unit: "/Sales" }]
+);
+fields(
+  admin.changeChromeOsStatus,
+  admin.describeChangeChromeOsStatus,
+  { action: "DISABLE", devices: [sn1] },
+  [...DEVICES, { action: "REENABLE" }]
+);
+fields(
+  admin.issueCommand,
+  admin.describeIssueCommand,
+  { command: "REBOOT", device: "d1", serial_number_now: null },
+  [
+    { device: "d2" },
+    { serial_number_now: "SN2" },
+    { delay_seconds: 60 },
+    { command: "FETCH_CRD_AVAILABILITY_INFO" },
+    { command: "SET_VOLUME", volume: 5 },
+    { command: "SET_VOLUME", volume: 0 },
+  ]
+);
+const phone = {
+  device: "m1",
+  model_now: "Pixel 9",
+  users_now: ["ada@example.com"],
+};
+const ofPhone = [
+  { device: "m2" },
+  { model_now: "Pixel 8" },
+  { model_now: null },
+  { users_now: [] },
+  { users_now: ["bo@example.com"] },
+  { users_now: ["ada@example.com", "bo@example.com"] },
+];
+fields(
+  admin.actOnMobile,
+  admin.describeActOnMobile,
+  { ...phone, action: "approve" },
+  [
+    ...ofPhone,
+    { action: "block" },
+    { action: "cancel_remote_wipe_then_activate" },
+    { action: "cancel_remote_wipe_then_block" },
+  ]
+);
+fields(admin.deleteMobile, admin.describeDeleteMobile, phone, ofPhone);
+
+const uri = "ipp://print.example.com:631";
+const named = { displayName: "Floor 2", uri };
+const PRINT_FIELDS = [
+  { description: "By the stairs" },
+  { displayName: "Floor 3" },
+  { uri: `${uri}1` },
+];
+const PRINTER_FIELDS = [
+  ...PRINT_FIELDS,
+  { makeAndModel: "brother mfc" },
+  { useDriverlessConfig: true },
+  { useDriverlessConfig: false },
+];
+const owned = [{ org_unit: "/Sales" }];
+const nameNow = [{ name_now: "Floor 3" }, { name_now: null }];
+const p1 = { id: "p1", name_now: "Floor 2" };
+const SEVERAL = [
+  [{ ...p1, id: "p2" }],
+  [{ ...p1, name_now: "Floor 3" }],
+  [{ ...p1, name_now: null }],
+  [p1, { ...p1, id: "p2" }],
+];
+fields(
+  admin.createPrinter,
+  admin.describeCreatePrinter,
+  { printer: named },
+  [...PRINTER_FIELDS, ...owned].map((each) => ({
+    printer: { ...named, ...each },
+  }))
+);
+fields(
+  admin.createPrinters,
+  admin.describeCreatePrinters,
+  { printers: [named] },
+  [
+    ...[...PRINTER_FIELDS, ...owned].map((each) => ({
+      printers: [{ ...named, ...each }],
+    })),
+    { printers: [named, named] },
+  ]
+);
+fields(
+  admin.updatePrinter,
+  admin.describeUpdatePrinter,
+  { changes: { displayName: "Hall" }, name_now: "Floor 2", printer: "p1" },
+  [
+    { printer: "p2" },
+    ...nameNow,
+    ...PRINTER_FIELDS.map((changes) => ({ changes })),
+  ]
+);
+fields(
+  admin.deletePrinter,
+  admin.describeDeletePrinter,
+  { name_now: "Floor 2", printer: "p1" },
+  [{ printer: "p2" }, ...nameNow]
+);
+fields(
+  admin.deletePrinters,
+  admin.describeDeletePrinters,
+  { printers: [p1] },
+  SEVERAL.map((printers) => ({ printers }))
+);
+fields(
+  admin.createPrintServer,
+  admin.describeCreatePrintServer,
+  { print_server: named },
+  [...PRINT_FIELDS, ...owned].map((each) => ({
+    print_server: { ...named, ...each },
+  }))
+);
+fields(
+  admin.createPrintServers,
+  admin.describeCreatePrintServers,
+  { print_servers: [named] },
+  [
+    ...[...PRINT_FIELDS, ...owned].map((each) => ({
+      print_servers: [{ ...named, ...each }],
+    })),
+    { print_servers: [named, named] },
+  ]
+);
+fields(
+  admin.updatePrintServer,
+  admin.describeUpdatePrintServer,
+  { changes: { displayName: "Hall" }, name_now: "Floor 2", print_server: "s1" },
+  [
+    { print_server: "s2" },
+    ...nameNow,
+    ...PRINT_FIELDS.map((changes) => ({ changes })),
+  ]
+);
+fields(
+  admin.deletePrintServer,
+  admin.describeDeletePrintServer,
+  { name_now: "Floor 2", print_server: "s1" },
+  [{ print_server: "s2" }, ...nameNow]
+);
+fields(
+  admin.deletePrintServers,
+  admin.describeDeletePrintServers,
+  { print_servers: [p1] },
+  SEVERAL.map((print_servers) => ({ print_servers }))
+);
+
+test("every function that asks, and can act, is gone through here", () => {
+  const all = Object.values(admin).flatMap((each) =>
+    "onBehalf" in each &&
+    (each.onBehalf === "sends" || each.onBehalf === "spends") &&
+    each.refuses === undefined
+      ? [each.id]
+      : []
+  );
+  assert.equal(all.length, 49);
+  assert.deepEqual([...asked].toSorted(), all.toSorted());
+});

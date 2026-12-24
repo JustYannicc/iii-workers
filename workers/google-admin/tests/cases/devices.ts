@@ -31,6 +31,12 @@ const server = {
   uri: "ipps://print.example.com:631",
 };
 
+/** Where the worker looks at each before it changes it. */
+const D1 = `GET ${C}/devices/chromeos/d1`;
+const M1 = `GET ${C}/devices/mobile/m1`;
+const P1 = `GET ${P}/printers/p1`;
+const S1 = `GET ${P}/printServers/s1`;
+
 export const devices: readonly Case[] = [
   {
     answer: { chromeosdevices: [chromebook], nextPageToken: "c2" },
@@ -57,8 +63,13 @@ export const devices: readonly Case[] = [
   {
     answer: { ...chromebook, notes: "Loaner" },
     contract: admin.updateChromeOs,
-    input: { changes: { notes: "Loaner" }, device: "d1" },
-    output: { ...chromebook, notes: "Loaner" },
+    input: {
+      changes: { notes: "Loaner" },
+      device: "d1",
+      serial_number_now: "SN1",
+    },
+    output: { ...chromebook, before: { notes: null }, notes: "Loaner" },
+    there: { [D1]: chromebook },
     sent: {
       body: { notes: "Loaner" },
       method: "PATCH",
@@ -67,7 +78,11 @@ export const devices: readonly Case[] = [
   },
   {
     contract: admin.moveChromeOs,
-    input: { devices: ["d1"], org_unit: "/Sales" },
+    input: {
+      devices: [{ id: "d1", serial_number_now: "SN1" }],
+      org_unit: "/Sales",
+    },
+    there: { [D1]: chromebook },
     sent: {
       body: { deviceIds: ["d1"] },
       method: "POST",
@@ -84,9 +99,11 @@ export const devices: readonly Case[] = [
     },
     contract: admin.changeChromeOsStatus,
     input: {
-      action: "DEPROVISION",
-      deprovision_reason: "RETIRING_DEVICE",
-      devices: ["d1", "d2"],
+      action: "DISABLE",
+      devices: [
+        { id: "d1", serial_number_now: "SN1" },
+        { id: "d2", serial_number_now: null },
+      ],
     },
     output: {
       results: [
@@ -94,11 +111,14 @@ export const devices: readonly Case[] = [
         { device: "d2", error: "Device not found", succeeded: false },
       ],
     },
+    there: {
+      [D1]: chromebook,
+      [`GET ${C}/devices/chromeos/d2`]: { deviceId: "d2" },
+    },
     sent: {
       body: {
         changeChromeOsDeviceStatusAction:
-          "CHANGE_CHROME_OS_DEVICE_STATUS_ACTION_DEPROVISION",
-        deprovisionReason: "DEPROVISION_REASON_RETIRING_DEVICE",
+          "CHANGE_CHROME_OS_DEVICE_STATUS_ACTION_DISABLE",
         deviceIds: ["d1", "d2"],
       },
       method: "POST",
@@ -119,8 +139,14 @@ export const devices: readonly Case[] = [
   {
     answer: { commandId: "9001" },
     contract: admin.issueCommand,
-    input: { command: "SET_VOLUME", device: "d1", payload: '{"volume":50}' },
+    input: {
+      command: "SET_VOLUME",
+      device: "d1",
+      serial_number_now: "SN1",
+      volume: 50,
+    },
     output: { command_id: "9001" },
+    there: { [D1]: chromebook },
     sent: {
       body: { commandType: "SET_VOLUME", payload: '{"volume":50}' },
       method: "POST",
@@ -164,16 +190,27 @@ export const devices: readonly Case[] = [
   },
   {
     contract: admin.actOnMobile,
-    input: { action: "admin_account_wipe", device: "m1" },
+    input: {
+      action: "block",
+      device: "m1",
+      model_now: "Pixel 9",
+      users_now: ["ada@example.com"],
+    },
+    there: { [M1]: phone },
     sent: {
-      body: { action: "admin_account_wipe" },
+      body: { action: "block" },
       method: "POST",
       path: `${C}/devices/mobile/m1/action`,
     },
   },
   {
     contract: admin.deleteMobile,
-    input: { device: "m1" },
+    input: {
+      device: "m1",
+      model_now: "Pixel 9",
+      users_now: ["ada@example.com"],
+    },
+    there: { [M1]: phone },
     sent: { method: "DELETE", path: `${C}/devices/mobile/m1` },
   },
   {
@@ -218,8 +255,17 @@ export const devices: readonly Case[] = [
   {
     answer: { ...printer, description: "By the kitchen" },
     contract: admin.updatePrinter,
-    input: { changes: { description: "By the kitchen" }, printer: "p1" },
-    output: { ...printer, description: "By the kitchen" },
+    input: {
+      changes: { description: "By the kitchen" },
+      name_now: "Floor 2",
+      printer: "p1",
+    },
+    output: {
+      ...printer,
+      before: { description: null },
+      description: "By the kitchen",
+    },
+    there: { [P1]: printer },
     sent: {
       body: { description: "By the kitchen" },
       method: "PATCH",
@@ -229,7 +275,8 @@ export const devices: readonly Case[] = [
   },
   {
     contract: admin.deletePrinter,
-    input: { printer: "p1" },
+    input: { name_now: "Floor 2", printer: "p1" },
+    there: { [P1]: printer },
     sent: { method: "DELETE", path: `${P}/printers/p1` },
   },
   {
@@ -266,8 +313,9 @@ export const devices: readonly Case[] = [
   {
     answer: { printerIds: ["p1"] },
     contract: admin.deletePrinters,
-    input: { printers: ["p1"] },
+    input: { printers: [{ id: "p1", name_now: "Floor 2" }] },
     output: { deleted: ["p1"], failures: [] },
+    there: { [P1]: printer },
     sent: {
       body: { printerIds: ["p1"] },
       method: "POST",
@@ -335,8 +383,17 @@ export const devices: readonly Case[] = [
   {
     answer: { ...server, displayName: "CUPS 2" },
     contract: admin.updatePrintServer,
-    input: { changes: { displayName: "CUPS 2" }, print_server: "s1" },
-    output: { ...server, displayName: "CUPS 2" },
+    input: {
+      changes: { displayName: "CUPS 2" },
+      name_now: "CUPS",
+      print_server: "s1",
+    },
+    output: {
+      ...server,
+      before: { displayName: "CUPS" },
+      displayName: "CUPS 2",
+    },
+    there: { [S1]: server },
     sent: {
       body: { displayName: "CUPS 2" },
       method: "PATCH",
@@ -346,7 +403,8 @@ export const devices: readonly Case[] = [
   },
   {
     contract: admin.deletePrintServer,
-    input: { print_server: "s1" },
+    input: { name_now: "CUPS", print_server: "s1" },
+    there: { [S1]: server },
     sent: { method: "DELETE", path: `${P}/printServers/s1` },
   },
   {
@@ -380,11 +438,17 @@ export const devices: readonly Case[] = [
       printServerIds: ["s1"],
     },
     contract: admin.deletePrintServers,
-    input: { print_servers: ["s1", "s9"] },
+    input: {
+      print_servers: [
+        { id: "s1", name_now: "CUPS" },
+        { id: "s9", name_now: null },
+      ],
+    },
     output: {
       deleted: ["s1"],
       failures: [{ errorCode: "NOT_FOUND", printServerId: "s9" }],
     },
+    there: { [S1]: server, [`GET ${P}/printServers/s9`]: { id: "s9" } },
     sent: {
       body: { printServerIds: ["s1", "s9"] },
       method: "POST",

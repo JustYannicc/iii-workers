@@ -4,18 +4,18 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { withConnect } from "connect/testing";
-import { Predicate } from "effect";
+import { Predicate, Schema } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
   listLicenses,
   NotOffered,
-  startDataMigration,
   updateGroupSettings,
 } from "../src/contracts.ts";
 import { plannedContracts, plannedRoutes } from "../src/planned.ts";
 import { served } from "../src/served.ts";
+import { alone, untyped } from "./approvals.ts";
 import { plannedCases } from "./cases/planned.ts";
 
 const ROUTE =
@@ -23,28 +23,24 @@ const ROUTE =
 
 for (const { contract, input } of plannedCases) {
   test(`${contract.id} takes its full input and refuses with its planned route`, async () => {
-    const { run, sent } = withConnect(served, { body: {}, status: 200 });
-    const result = await run(
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- each case pairs a contract with its own input, which the table's type cannot say
-      call(contract as never, { account: "work", ...input } as never)
-    );
-    assert.ok(
-      result._tag === "Failure" && result.failure instanceof NotOffered,
-      contract.id
-    );
-    assert.equal(result.failure.why, "not_in_api");
-    assert.match(result.failure.route, ROUTE);
+    const { failure, sent } = await alone(untyped(contract), {
+      account: "work",
+      ...input,
+    });
+    assert.ok(Schema.is(NotOffered)(failure), contract.id);
+    assert.equal(failure.why, "not_in_api");
+    assert.match(failure.route, ROUTE);
     assert.equal(
-      result.failure.message,
-      `Google's API does not offer ${result.failure.capability}; planned route: ${result.failure.route}.`
+      failure.message,
+      `Google's API does not offer ${failure.capability}; planned route: ${failure.route}.`
     );
     assert.deepEqual(sent, []);
   });
 }
 
-test("nineteen console capabilities are planned, each under its own name, each with a case", () => {
+test("twelve console capabilities are planned, each under its own name, each with a case", () => {
   const ids = plannedContracts.map((contract) => contract.id);
-  assert.equal(new Set(ids).size, 19);
+  assert.equal(new Set(ids).size, 12);
   assert.deepEqual(
     plannedCases.map((each) => each.contract.id).toSorted(),
     ids.toSorted()
@@ -63,18 +59,10 @@ test("a refusing function's input schema refuses what its route could not use", 
       result.failure.code === "invalid_input"
   );
   assert.deepEqual(sent, []);
-  // A user's licence is read per plan, a group's settings by address, and IMAP carries mail only.
+  // A user's licence is read per plan, a group's settings by address.
   for (const [contract, input] of [
     [listLicenses, { product_id: "Google-Apps", user: "ada@example.com" }],
     [updateGroupSettings, { changes: {}, group: "g1" }],
-    [
-      startDataMigration,
-      {
-        data: ["mail", "calendar"],
-        source: "imap",
-        users: [{ from: "ada@example.org", to: "ada@example.com" }],
-      },
-    ],
   ] as const) {
     // oxlint-disable-next-line no-await-in-loop -- one stand-in at a time keeps what each sent apart
     const refused = await run(

@@ -3,7 +3,31 @@
 // invite guests. https://developers.google.com/workspace/admin/directory/reference/rest/v1/users
 import { Effect, Schema } from "effect";
 import { defineFunction, implement, serve } from "iii-effect";
+import { refusing, requirePersonApproval } from "person-approval";
+import { describeContract } from "person-approval/contract";
 
+import {
+  administers,
+  asks,
+  Before,
+  changesSomething,
+  HANDS_BACK,
+  heldTo,
+  never,
+  OwnAccount,
+  SendFailure,
+  showsWhole,
+  spends,
+} from "./asks.ts";
+import {
+  createGuestLine,
+  createUserLine,
+  deleteUserLine,
+  signOutLine,
+  undeleteUserLine,
+  updateUserLine,
+} from "./lines/people.ts";
+import { refusedLine } from "./lines/said.ts";
 import {
   account,
   act,
@@ -21,9 +45,20 @@ import {
   PAGE,
   reads,
   Segment,
-  writes,
 } from "./shared.ts";
 import type { Where } from "./shared.ts";
+import { describing, takesAll } from "./takes.ts";
+import {
+  Address,
+  AdminNow,
+  adminNow,
+  isSame,
+  notOwnAccount,
+  onUser,
+  replaced,
+  theUser,
+} from "./there.ts";
+import type { OnUser } from "./there.ts";
 
 // Google's way of saying "never signed in".
 const NEVER = "1970-01-01T00:00:00.000Z";
@@ -33,6 +68,9 @@ export const User = Schema.Struct({
   email: Schema.String,
   id: Schema.String,
   is_admin: Schema.Boolean,
+  is_delegated_admin: Schema.Boolean.annotate({
+    description: "Holds an admin role other than super administrator.",
+  }),
   last_login_at: Schema.NullOr(
     Schema.String.annotate({
       description:
@@ -50,6 +88,7 @@ const GoogleUser = Schema.Struct({
   creationTime: Schema.optionalKey(Schema.String),
   id: Schema.String,
   isAdmin: Schema.optionalKey(Schema.Boolean),
+  isDelegatedAdmin: Schema.optionalKey(Schema.Boolean),
   lastLoginTime: Schema.optionalKey(Schema.String),
   name: Schema.optionalKey(
     Schema.Struct({ fullName: Schema.optionalKey(Schema.String) })
@@ -68,6 +107,7 @@ export const user = (found: typeof GoogleUser.Type): User => ({
   email: found.primaryEmail,
   id: found.id,
   is_admin: found.isAdmin ?? false,
+  is_delegated_admin: found.isDelegatedAdmin ?? false,
   last_login_at:
     found.lastLoginTime === undefined || found.lastLoginTime === NEVER
       ? null
@@ -89,13 +129,16 @@ const userFields = {
   ),
   includeInGlobalAddressList: Schema.optionalKey(Schema.Boolean),
   orgUnitPath: Schema.optionalKey(Schema.String),
+  suspended: Schema.optionalKey(Schema.Boolean),
+};
+// How they get back in when they cannot sign in: only of an account that is new.
+const recovery = {
   recoveryEmail: Schema.optionalKey(Schema.String),
   recoveryPhone: Schema.optionalKey(
     Schema.String.annotate({
       description: "In E.164 form, such as +15555550100.",
     })
   ),
-  suspended: Schema.optionalKey(Schema.Boolean),
 };
 const Name = Schema.Struct({
   familyName: Schema.String,
@@ -142,103 +185,135 @@ export const getUser = defineFunction({
 });
 
 export const createUser = defineFunction({
-  ...writes,
-  description:
-    "Creates a user in the Workspace the account administers, with a first password: the one the person gives on the Connections page under the account (8 to 100 characters), which connect puts in this request and forgets after it. Until it is given it fails with RequestRefused saying so.",
-  error: Failure,
-  id: "google-admin::users::create",
+  ...spends(
+    "google-admin::users::create",
+    "Creates a user in the Workspace the account administers, with a first password: the one the person gives on the Connections page under the account (8 to 100 characters), which connect puts in this request and forgets after it. Until it is given it fails with RequestRefused saying so. It may cost a licence every month."
+  ),
   input: Schema.Struct({
     account,
     user: Schema.Struct({
       ...userFields,
+      ...recovery,
       name: Name,
-      primaryEmail: Schema.String,
+      primaryEmail: Address,
     }),
-  }),
+  }).check(showsWhole(createUserLine)),
   output: User,
 });
+export const describeCreateUser = describeContract(createUser);
 
 export const updateUser = defineFunction({
-  ...writes,
-  description:
-    "Changes a user: name, primary address, password, org unit, suspension, recovery details or custom fields. Fields left out stay as they are. A new password is the one the person gives on the Connections page under the account, sent with set_password and forgotten after.",
-  error: Failure,
-  id: "google-admin::users::update",
+  ...asks(
+    "google-admin::users::update",
+    `Changes a user: name, primary address, org unit, suspension, archiving, directory entry or custom fields. Fields left out stay as they are. ${HANDS_BACK} The account the call is made with cannot be suspended or archived. Another person's password and recovery details are not among these: google-admin::users::set-sign-in says why.`
+  ),
+  error: Schema.Union([SendFailure, OwnAccount]),
   input: Schema.Struct({
     account,
+    ...onUser,
+    admin_now: AdminNow,
     changes: Schema.Struct({
       ...userFields,
       name: Schema.optionalKey(Name),
-      primaryEmail: Schema.optionalKey(Schema.String),
+      primaryEmail: Schema.optionalKey(Address),
     }),
-    set_password: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description:
-          "Give the user the password the person gave on the Connections page; false unless given.",
-      })
-    ),
-    user: Key,
+  }).check(
+    showsWhole(updateUserLine),
+    changesSomething(({ changes }) => changes)
+  ),
+  output: Schema.Struct({ ...User.fields, before: Before }),
+});
+export const describeUpdateUser = describeContract(updateUser);
+
+export const setSignIn = defineFunction({
+  ...administers("google-admin::users::set-sign-in", {
+    capability:
+      "how somebody else signs in: their password, recovery address or recovery phone",
+    does: "Gives a user another password, or another recovery address or phone.",
+    instead: "Directory > Users > the user > Reset password, or Security",
   }),
-  output: User,
-});
-
-export const deleteUser = defineFunction({
-  ...writes,
-  description:
-    "Deletes a user. For 20 days users::undelete can bring them back; after that it is permanent.",
-  error: Failure,
-  id: "google-admin::users::delete",
-  input: Schema.Struct({ account, user: Key }),
-  output: Done,
-});
-
-export const undeleteUser = defineFunction({
-  ...writes,
-  description:
-    "Restores a user deleted in the last 20 days, by the id users::list with show_deleted gives.",
-  error: Failure,
-  id: "google-admin::users::undelete",
   input: Schema.Struct({
     account,
-    org_unit: Schema.optionalKey(
-      Schema.String.annotate({
-        description: "The org unit to restore into, such as /Sales.",
+    ...recovery,
+    new_password: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description: "Another password. It is never an argument.",
       })
     ),
-    user: Segment,
+    user: Address,
   }),
   output: Done,
 });
+export const describeSetSignIn = describeContract(setSignIn);
+
+export const deleteUser = defineFunction({
+  ...asks(
+    "google-admin::users::delete",
+    "Deletes a user. For 20 days google-admin::users::undelete can bring them back; after that their mail, calendars and the files not handed over are gone for good. The account the call is made with is refused."
+  ),
+  error: Schema.Union([SendFailure, OwnAccount]),
+  input: Schema.Struct({ account, ...onUser, admin_now: AdminNow }).check(
+    showsWhole(deleteUserLine)
+  ),
+  output: Done,
+});
+export const describeDeleteUser = describeContract(deleteUser);
+
+export const undeleteUser = defineFunction({
+  ...spends(
+    "google-admin::users::undelete",
+    "Restores a user deleted in the last 20 days, with all their access. It may cost a licence every month."
+  ),
+  input: Schema.Struct({
+    account,
+    id: Segment.annotate({
+      description:
+        "The deleted user's id, as google-admin::users::list with show_deleted gives.",
+    }),
+    ...onUser,
+    org_unit: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "The org unit to restore into, such as /Sales. Google decides unless given.",
+      })
+    ),
+  }).check(showsWhole(undeleteUserLine)),
+  output: Done,
+});
+export const describeUndeleteUser = describeContract(undeleteUser);
 
 export const makeAdmin = defineFunction({
-  ...writes,
-  description:
-    "Makes a user a super administrator of the Workspace, or takes that away.",
-  error: Failure,
-  id: "google-admin::users::make-admin",
+  ...administers("google-admin::users::make-admin", {
+    capability: "making somebody a super administrator, or taking that away",
+    does: "Makes a user a super administrator of the Workspace, or takes that away.",
+    instead: "Directory > Users > the user > Admin roles and privileges",
+  }),
   input: Schema.Struct({ account, admin: Schema.Boolean, user: Key }),
   output: Done,
 });
+export const describeMakeAdmin = describeContract(makeAdmin);
 
 export const signOut = defineFunction({
-  ...writes,
-  description:
-    "Signs a user out of every web and device session and resets their sign-in cookies.",
-  error: Failure,
-  id: "google-admin::users::sign-out",
-  input: Schema.Struct({ account, user: Key }),
+  ...asks(
+    "google-admin::users::sign-out",
+    "Signs a user out of every web and device session and resets their sign-in cookies."
+  ),
+  input: Schema.Struct({ account, ...onUser }).check(showsWhole(signOutLine)),
   output: Done,
 });
+export const describeSignOut = describeContract(signOut);
 
 export const createGuest = defineFunction({
-  ...writes,
-  description:
-    "Creates a guest user for someone outside the Workspace, by their own email address.",
-  error: Failure,
-  id: "google-admin::users::create-guest",
-  input: Schema.Struct({ account, email: Schema.String }),
+  ...asks(
+    "google-admin::users::create-guest",
+    "Creates a guest user for someone outside the Workspace, by their own email address. Google invites them by email."
+  ),
+  input: Schema.Struct({ account, email: Address }).check(
+    showsWhole(createGuestLine)
+  ),
   output: User,
 });
+export const describeCreateGuest = describeContract(createGuest);
 
 const listUsersLive = implement(listUsers, (input) =>
   Effect.gen(function* list() {
@@ -271,6 +346,61 @@ const one = (key: string): Where => ({
   path: `${DIRECTORY}/users/{key}`,
 });
 
+type CustomValues = NonNullable<
+  (typeof updateUser.input.Type)["changes"]["customSchemas"]
+>;
+const Values = Schema.Record(Schema.String, Json);
+const isValues = Schema.is(Values);
+
+/** The values of the custom fields a call changes, as Google had them. */
+const valuesOf = (raw: typeof Values.Type, changes: CustomValues) => {
+  const all = isValues(raw.customSchemas) ? raw.customSchemas : {};
+  return Object.fromEntries(
+    Object.entries(changes).map(([schema, fields]) => {
+      const now = all[schema];
+      return [schema, replaced(isValues(now) ? now : {}, Object.keys(fields))];
+    })
+  );
+};
+
+/** Pages of 500: more people than anybody deletes in 20 days. */
+const PAGES = 20;
+
+/** The id is a deleted user's, called what the person read. */
+const isDeleted = Effect.fnUntraced(function* isDeleted({
+  account: who,
+  id,
+  name_now,
+  user: address,
+}: OnUser & { readonly id: string }) {
+  let pageToken: string | undefined;
+  for (let page = 0; page < PAGES; page += 1) {
+    const answer = yield* ask(
+      {
+        account: who,
+        path: `${DIRECTORY}/users`,
+        query: {
+          customer: MY_CUSTOMER,
+          maxResults: 500,
+          pageToken,
+          showDeleted: true,
+        },
+      },
+      UserPage
+    );
+    const found = answer.users?.find((each) => each.id === id);
+    pageToken = answer.nextPageToken;
+    if (found !== undefined || pageToken === undefined) {
+      return yield* heldTo(
+        "user",
+        isSame(found?.primaryEmail, address) &&
+          (found?.name?.fullName ?? null) === name_now
+      );
+    }
+  }
+  yield* heldTo("user", false);
+});
+
 export const users = serve(
   listUsersLive,
   implement(getUser, (input) =>
@@ -279,60 +409,121 @@ export const users = serve(
     )
   ),
   implement(createUser, (input) =>
-    ask(
-      {
-        account: input.account,
-        // connect fills {"$input"} with what the person gave; the password never comes here.
-        body: { ...input.user, password: PASSWORD },
-        method: "POST",
-        path: `${DIRECTORY}/users`,
-      },
-      GoogleUser
-    ).pipe(Effect.map(user))
+    Effect.gen(function* create() {
+      yield* requirePersonApproval(createUser);
+      yield* takesAll(createUser, input);
+      return yield* ask(
+        {
+          account: input.account,
+          // connect fills {"$input"} with what the person gave; the password never comes here.
+          body: { ...input.user, password: PASSWORD },
+          method: "POST",
+          path: `${DIRECTORY}/users`,
+        },
+        GoogleUser
+      ).pipe(Effect.map(user));
+    })
   ),
   implement(updateUser, (input) =>
-    ask(
-      {
-        account: input.account,
-        body:
-          input.set_password === true
-            ? { ...input.changes, password: PASSWORD }
-            : input.changes,
-        method: "PATCH",
-        ...one(input.user),
-      },
-      GoogleUser
-    ).pipe(Effect.map(user))
+    Effect.gen(function* update() {
+      yield* requirePersonApproval(updateUser);
+      yield* takesAll(updateUser, input);
+      const { admin_now, changes } = input;
+      const { customSchemas } = changes;
+      const { found, raw } = yield* theUser(input, customSchemas !== undefined);
+      yield* heldTo("user", adminNow(found) === admin_now);
+      if (changes.suspended === true || changes.archived === true) {
+        yield* notOwnAccount(input.account, found);
+      }
+      const updated = yield* ask(
+        {
+          account: input.account,
+          body: changes,
+          method: "PATCH",
+          ...one(found.id),
+        },
+        GoogleUser
+      );
+      const before = replaced(raw, Object.keys(changes));
+      return {
+        ...user(updated),
+        before:
+          customSchemas === undefined
+            ? before
+            : { ...before, customSchemas: valuesOf(raw, customSchemas) },
+      };
+    })
   ),
   implement(deleteUser, (input) =>
-    act({ account: input.account, method: "DELETE", ...one(input.user) })
+    Effect.gen(function* remove() {
+      yield* requirePersonApproval(deleteUser);
+      yield* takesAll(deleteUser, input);
+      const { found } = yield* theUser(input);
+      yield* heldTo("user", adminNow(found) === input.admin_now);
+      yield* notOwnAccount(input.account, found);
+      return yield* act({
+        account: input.account,
+        method: "DELETE",
+        ...one(found.id),
+      });
+    })
   ),
   implement(undeleteUser, (input) =>
-    act({
-      account: input.account,
-      body: input.org_unit === undefined ? {} : { orgUnitPath: input.org_unit },
-      ...below(one(input.user), "/undelete"),
+    Effect.gen(function* undelete() {
+      yield* requirePersonApproval(undeleteUser);
+      yield* takesAll(undeleteUser, input);
+      yield* isDeleted(input);
+      return yield* act({
+        account: input.account,
+        body:
+          input.org_unit === undefined ? {} : { orgUnitPath: input.org_unit },
+        ...below(one(input.id), "/undelete"),
+      });
     })
   ),
-  implement(makeAdmin, (input) =>
-    act({
-      account: input.account,
-      body: { status: input.admin },
-      ...below(one(input.user), "/makeAdmin"),
-    })
+  implement(
+    makeAdmin,
+    refusing(makeAdmin, () => never(makeAdmin))
+  ),
+  implement(
+    setSignIn,
+    refusing(setSignIn, () => never(setSignIn))
   ),
   implement(signOut, (input) =>
-    act({ account: input.account, ...below(one(input.user), "/signOut") })
+    Effect.gen(function* leave() {
+      yield* requirePersonApproval(signOut);
+      yield* takesAll(signOut, input);
+      const { found } = yield* theUser(input);
+      return yield* act({
+        account: input.account,
+        ...below(one(found.id), "/signOut"),
+      });
+    })
   ),
   implement(createGuest, (input) =>
-    ask(
-      {
-        account: input.account,
-        body: { primaryGuestEmail: input.email },
-        method: "POST",
-        path: `${DIRECTORY}/users:createGuest`,
-      },
-      GoogleUser
-    ).pipe(Effect.map(user))
-  )
+    Effect.gen(function* invite() {
+      yield* requirePersonApproval(createGuest);
+      yield* takesAll(createGuest, input);
+      return yield* ask(
+        {
+          account: input.account,
+          body: { primaryGuestEmail: input.email },
+          method: "POST",
+          path: `${DIRECTORY}/users:createGuest`,
+        },
+        GoogleUser
+      ).pipe(Effect.map(user));
+    })
+  ),
+  describing(describeCreateUser, createUserLine),
+  describing(describeUpdateUser, updateUserLine),
+  describing(describeDeleteUser, deleteUserLine),
+  describing(describeUndeleteUser, undeleteUserLine),
+  describing(describeSignOut, signOutLine),
+  describing(describeCreateGuest, createGuestLine),
+  describing(
+    describeMakeAdmin,
+    refusedLine("Make somebody a super administrator, or no longer")
+  ),
+  describing(describeSetSignIn, refusedLine("Change how somebody signs in"))
 );

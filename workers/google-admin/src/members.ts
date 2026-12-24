@@ -1,9 +1,28 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Who is in a group: read, check, add, change roles and remove.
 // https://developers.google.com/workspace/admin/directory/reference/rest/v1/members
+import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { defineFunction, implement, serve } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
+import { describeContract } from "person-approval/contract";
 
+import {
+  asks,
+  Before,
+  changesSomething,
+  GroupHoldsRole,
+  HANDS_BACK,
+  heldTo,
+  readNow,
+  SendFailure,
+  showsWhole,
+} from "./asks.ts";
+import {
+  addMemberLine,
+  removeMemberLine,
+  updateMemberLine,
+} from "./lines/groups.ts";
 import {
   account,
   act,
@@ -18,9 +37,20 @@ import {
   NextPage,
   PAGE,
   reads,
-  writes,
 } from "./shared.ts";
 import type { Where } from "./shared.ts";
+import { describing, takesAll } from "./takes.ts";
+import {
+  Address,
+  asRead,
+  holdsNoRole,
+  isSame,
+  kindOf,
+  onGroup,
+  replaced,
+  theGroup,
+} from "./there.ts";
+import type { OnGroup } from "./there.ts";
 
 export const Member = Schema.Struct({
   delivery_settings: Schema.NullOr(Schema.String).annotate({
@@ -74,10 +104,28 @@ const memberKey = Key.annotate({
   description: "The member: a user's or group's id or email address.",
 });
 // Google requires a new member's address (Member.email: "required when adding a member").
-const memberAddress = Key.check(Schema.isPattern(/@/u)).annotate({
+const memberAddress = Address.annotate({
   description:
     "The new member's email address: a user, a group or someone outside.",
 });
+
+const ChangeFailure = Schema.Union([SendFailure, GroupHoldsRole]);
+
+/** A member a call acts on, as google-admin::members::list gives them. */
+const onMember = {
+  member: Address.annotate({
+    description:
+      "The member, by their email in google-admin::members::list. Everyone in the Workspace as one member has none, and is changed in the Admin console.",
+  }),
+  member_kind: Schema.Literals(["user", "group"]).annotate({
+    description: readNow(
+      "The member's type now, from google-admin::members::list: group for GROUP, user for USER. Any other type is changed in the Admin console."
+    ),
+  }),
+  role_now: Role.annotate({
+    description: readNow("The member's role in the group now."),
+  }),
+};
 
 export const listMembers = defineFunction({
   ...reads,
@@ -122,51 +170,62 @@ export const hasMember = defineFunction({
 });
 
 export const addMember = defineFunction({
-  ...writes,
-  description: "Adds a user or a group to a group, as member unless given.",
-  error: Failure,
-  id: "google-admin::members::add",
+  ...asks(
+    "google-admin::members::add",
+    "Adds a user or a group to a group, as member unless given: they get what is shared with it. A group that holds an admin role, or is in one that does, is refused, since its members have that role through it."
+  ),
+  error: ChangeFailure,
   input: Schema.Struct({
     account,
     delivery_settings: Schema.optionalKey(DeliverySettings),
-    group: Key,
+    ...onGroup,
     member: memberAddress,
+    member_kind: Schema.Literals(["user", "group", "outside"]).annotate({
+      description: readNow(
+        "user or group when google-admin::users::get or google-admin::groups::get finds the address, outside when neither does."
+      ),
+    }),
     role: Schema.optionalKey(Role),
-  }),
+  }).check(showsWhole(addMemberLine)),
   output: Member,
 });
+export const describeAddMember = describeContract(addMember);
 
 export const updateMember = defineFunction({
-  ...writes,
-  description:
-    "Changes a member's role in a group, or how they receive its mail.",
-  error: Failure,
-  id: "google-admin::members::update",
+  ...asks(
+    "google-admin::members::update",
+    `Changes a member's role in a group, or how they receive its mail. ${HANDS_BACK} A group that holds an admin role, or is in one that does, is refused, since its members have that role through it.`
+  ),
+  error: ChangeFailure,
   input: Schema.Struct({
     account,
     delivery_settings: Schema.optionalKey(DeliverySettings),
-    group: Key,
-    member: memberKey,
+    ...onGroup,
+    ...onMember,
     role: Schema.optionalKey(Role),
   }).check(
-    Schema.makeFilter(
-      (given) =>
-        given.role !== undefined ||
-        given.delivery_settings !== undefined ||
-        "Give role, delivery_settings or both."
-    )
+    showsWhole(updateMemberLine),
+    changesSomething(({ delivery_settings, role }) => ({
+      delivery_settings,
+      role,
+    }))
   ),
-  output: Member,
+  output: Schema.Struct({ ...Member.fields, before: Before }),
 });
+export const describeUpdateMember = describeContract(updateMember);
 
 export const removeMember = defineFunction({
-  ...writes,
-  description: "Removes a member from a group.",
-  error: Failure,
-  id: "google-admin::members::remove",
-  input: Schema.Struct({ account, group: Key, member: memberKey }),
+  ...asks(
+    "google-admin::members::remove",
+    "Removes a member from a group: they lose what is shared with it. A group that holds an admin role, or is in one that does, is refused, since its members have that role through it."
+  ),
+  error: ChangeFailure,
+  input: Schema.Struct({ account, ...onGroup, ...onMember }).check(
+    showsWhole(removeMemberLine)
+  ),
   output: Done,
 });
+export const describeRemoveMember = describeContract(removeMember);
 
 const of = (group: string): Where => ({
   params: { group },
@@ -174,14 +233,51 @@ const of = (group: string): Where => ({
 });
 
 /** A member's settings in Google's names, without the ones left out. */
-const settings = (input: {
+const settings = ({
+  delivery_settings,
+  role,
+}: {
   readonly delivery_settings?: string | undefined;
   readonly role?: string | undefined;
-}) => ({
-  ...(input.delivery_settings === undefined
-    ? {}
-    : { delivery_settings: input.delivery_settings }),
-  ...(input.role === undefined ? {} : { role: input.role }),
+}) => given({ delivery_settings, role });
+
+/** What Google calls the members that have an address; any other kind is none a call can name. */
+const KINDS = new Map([
+  ["GROUP", "group"],
+  ["USER", "user"],
+]);
+
+/** The member a call names, in a group whose members have no admin role through it. */
+const theMember = Effect.fnUntraced(function* theMember(
+  input: OnGroup & {
+    readonly member: string;
+    readonly member_kind: "group" | "user";
+    readonly role_now: string;
+  }
+) {
+  const group = yield* theGroup(input);
+  const read = yield* asRead(
+    "member",
+    {
+      account: input.account,
+      ...below(of(group.found.id), "/members/{member}", {
+        member: input.member,
+      }),
+    },
+    GoogleMember,
+    ({ email, role, type }) =>
+      isSame(email, input.member) &&
+      role === input.role_now &&
+      KINDS.get(type) === input.member_kind
+  );
+  yield* holdsNoRole(input.account, group.found);
+  return {
+    at: below(of(group.found.id), "/members/{member}", {
+      member: read.found.id,
+    }),
+    current: read.found,
+    raw: read.raw,
+  };
 });
 
 export const members = serve(
@@ -227,50 +323,58 @@ export const members = serve(
     ).pipe(Effect.map((answer) => ({ is_member: answer.isMember })))
   ),
   implement(addMember, (input) =>
-    ask(
-      {
-        account: input.account,
-        body: { ...settings(input), email: input.member },
-        method: "POST",
-        ...below(of(input.group), "/members"),
-      },
-      GoogleMember
-    ).pipe(Effect.map(member))
-  ),
-  // Google changes delivery_settings only by a full update (PUT), never by patch, so the member
-  // is read first and its role kept unless a new one is given.
-  implement(updateMember, (input) =>
-    Effect.gen(function* update() {
-      const at_ = below(of(input.group), "/members/{member}", {
-        member: input.member,
-      });
-      const current = yield* ask(
-        { account: input.account, ...at_ },
-        GoogleMember
+    Effect.gen(function* add() {
+      yield* requirePersonApproval(addMember);
+      yield* takesAll(addMember, input);
+      const { found } = yield* theGroup(input);
+      yield* heldTo(
+        "member",
+        (yield* kindOf(input.account, input.member)) === input.member_kind
       );
-      const changed = yield* ask(
+      yield* holdsNoRole(input.account, found);
+      return yield* ask(
         {
           account: input.account,
-          body: {
-            ...settings({
-              delivery_settings:
-                input.delivery_settings ?? current.delivery_settings,
-              role: input.role ?? current.role,
-            }),
-          },
+          body: { ...settings(input), email: input.member },
+          method: "POST",
+          ...below(of(found.id), "/members"),
+        },
+        GoogleMember
+      ).pipe(Effect.map(member));
+    })
+  ),
+  implement(updateMember, (input) =>
+    Effect.gen(function* update() {
+      yield* requirePersonApproval(updateMember);
+      yield* takesAll(updateMember, input);
+      const { at: where, current, raw } = yield* theMember(input);
+      const changes = settings(input);
+      // Google changes delivery_settings only by a full update (PUT), never by patch, so what the
+      // call leaves out goes along as it is.
+      const updated = yield* ask(
+        {
+          account: input.account,
+          body: { ...settings(current), ...changes },
           method: "PUT",
-          ...at_,
+          ...where,
         },
         GoogleMember
       );
-      return member(changed);
+      return {
+        ...member(updated),
+        before: replaced(raw, Object.keys(changes)),
+      };
     })
   ),
   implement(removeMember, (input) =>
-    act({
-      account: input.account,
-      method: "DELETE",
-      ...below(of(input.group), "/members/{member}", { member: input.member }),
+    Effect.gen(function* remove() {
+      yield* requirePersonApproval(removeMember);
+      yield* takesAll(removeMember, input);
+      const { at: where } = yield* theMember(input);
+      return yield* act({ account: input.account, method: "DELETE", ...where });
     })
-  )
+  ),
+  describing(describeAddMember, addMemberLine),
+  describing(describeUpdateMember, updateMemberLine),
+  describing(describeRemoveMember, removeMemberLine)
 );

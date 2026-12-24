@@ -1,20 +1,34 @@
 // One function, one request: what it asks connect to send, and what it makes of Google's answer.
 import assert from "node:assert/strict";
 
-import { withConnect } from "connect/testing";
-import { call } from "iii-effect";
+import type { Schema } from "effect";
+import type { FunctionSpec } from "iii-effect/contract";
 
-import { served } from "../../src/served.ts";
+import { allowed, having, untyped } from "../approvals.ts";
+import type { There } from "../approvals.ts";
+
+type Json = typeof Schema.Json.Type;
+interface Failed extends Error {
+  readonly _tag: string;
+}
+
+/** A contract, as `google-admin/contracts` exports it, whatever its input. */
+export type Contract = Pick<
+  FunctionSpec<never, unknown, Failed>,
+  | "approvalDescribe"
+  | "description"
+  | "error"
+  | "id"
+  | "output"
+  | "returnsCredential"
+>;
+export type Input = Readonly<Record<string, Json>>;
 
 export interface Case {
-  /** The contract, as `google-admin/contracts` exports it. */
-  readonly contract: {
-    readonly id: string;
-    readonly returnsCredential?: string | undefined;
-  };
-  readonly input: object;
+  readonly contract: Contract;
+  readonly input: Input;
   /** Google's answer, in its documented shape; an empty answer unless given. */
-  readonly answer?: unknown;
+  readonly answer?: There[string];
   /** The request it must send (query and body compared only when given). */
   readonly sent: {
     readonly method: string;
@@ -22,28 +36,25 @@ export interface Case {
     readonly query?: Readonly<Record<string, string>>;
     readonly body?: unknown;
   };
+  /** What Google has where the worker looks before it changes something. */
+  readonly there?: There;
   /** What the function must answer; { done: true } for an empty answer unless given. */
   readonly output?: unknown;
 }
 
-const CUSTOMER = "/admin/directory/v1/customers/my_customer";
+/** Google as a case has it: where the worker looks, and what the change answers. */
+export const googleOf = ({ answer, sent, there }: Case) =>
+  having({ [`${sent.method} ${sent.path}`]: answer ?? null, ...there });
 
+/** The call, approved by the person where it asks, against Google as the case has it. */
 export const check = async (each: Case) => {
-  const { run, sent } = withConnect(served, (request) =>
-    // The printing functions read the customer's id first.
-    request.path === CUSTOMER && each.sent.path !== CUSTOMER
-      ? { body: { id: "C01abc" }, status: 200 }
-      : { body: each.answer ?? null, status: 200 }
-  );
-  const result = await run(
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- each case pairs a contract with its own input, which the table's type cannot say
-    call(each.contract as never, each.input as never)
+  const { failure, sent, success } = await allowed(
+    untyped(each.contract),
+    each.input,
+    googleOf(each)
   );
   const label = each.contract.id;
-  assert.ok(
-    result._tag === "Success",
-    `${label}: ${JSON.stringify(result._tag === "Failure" ? result.failure : null)}`
-  );
+  assert.equal(failure, undefined, `${label}: ${JSON.stringify(failure)}`);
   const last = sent.at(-1);
   assert.equal(last?.method, each.sent.method, label);
   assert.equal(last?.path, each.sent.path, label);
@@ -53,5 +64,5 @@ export const check = async (each: Case) => {
   if (each.sent.body !== undefined) {
     assert.deepEqual(last?.body, each.sent.body, label);
   }
-  assert.deepEqual(result.success, each.output ?? { done: true }, label);
+  assert.deepEqual(success, each.output ?? { done: true }, label);
 };

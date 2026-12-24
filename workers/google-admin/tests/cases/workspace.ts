@@ -53,6 +53,11 @@ const room = {
   resourceName: "Room 1",
 };
 
+/** Where the worker looks at each before it changes it. */
+const EMEA = `GET ${C}/orgunits/Sales/EMEA`;
+const HQ = `GET ${C}/resources/buildings/hq`;
+const ROOM = `GET ${C}/resources/calendars/r1`;
+
 export const workspace: readonly Case[] = [
   {
     answer: { organizationUnits: [emea] },
@@ -86,8 +91,9 @@ export const workspace: readonly Case[] = [
   {
     answer: { ...emea, description: "Europe" },
     contract: admin.updateOrgUnit,
-    input: { description: "Europe", org_unit: "id:03ph8a2z1" },
-    output: { ...emea, description: "Europe" },
+    input: { description: "Europe", org_unit: "/Sales/EMEA" },
+    output: { ...emea, before: { description: null }, description: "Europe" },
+    there: { [EMEA]: emea },
     sent: {
       body: { description: "Europe" },
       method: "PATCH",
@@ -97,7 +103,8 @@ export const workspace: readonly Case[] = [
   {
     contract: admin.deleteOrgUnit,
     input: { org_unit: "/Sales/EMEA" },
-    sent: { method: "DELETE", path: `${C}/orgunits/Sales/EMEA` },
+    there: { [EMEA]: emea },
+    sent: { method: "DELETE", path: `${C}/orgunits/id:03ph8a2z1` },
   },
   {
     answer: { domains: [domain] },
@@ -112,22 +119,6 @@ export const workspace: readonly Case[] = [
     input: { domain: "example.org" },
     output: domain,
     sent: { method: "GET", path: `${C}/domains/example.org` },
-  },
-  {
-    answer: domain,
-    contract: admin.createDomain,
-    input: { domain: "example.org" },
-    output: domain,
-    sent: {
-      body: { domainName: "example.org" },
-      method: "POST",
-      path: `${C}/domains`,
-    },
-  },
-  {
-    contract: admin.deleteDomain,
-    input: { domain: "example.org" },
-    sent: { method: "DELETE", path: `${C}/domains/example.org` },
   },
   {
     answer: { domainAliases: [alias] },
@@ -148,22 +139,6 @@ export const workspace: readonly Case[] = [
     sent: { method: "GET", path: `${C}/domainaliases/example.net` },
   },
   {
-    answer: alias,
-    contract: admin.createDomainAlias,
-    input: { alias: "example.net", parent: "example.com" },
-    output: alias,
-    sent: {
-      body: { domainAliasName: "example.net", parentDomainName: "example.com" },
-      method: "POST",
-      path: `${C}/domainaliases`,
-    },
-  },
-  {
-    contract: admin.deleteDomainAlias,
-    input: { alias: "example.net" },
-    sent: { method: "DELETE", path: `${C}/domainaliases/example.net` },
-  },
-  {
     answer: { items: [role], nextPageToken: "r2" },
     contract: admin.listRoles,
     input: { limit: 10 },
@@ -176,33 +151,6 @@ export const workspace: readonly Case[] = [
     input: { role: "9170" },
     output: role,
     sent: { method: "GET", path: `${C}/roles/9170` },
-  },
-  {
-    answer: role,
-    contract: admin.createRole,
-    input: { name: "Helpdesk", privileges: role.rolePrivileges },
-    output: role,
-    sent: {
-      body: { roleName: "Helpdesk", rolePrivileges: role.rolePrivileges },
-      method: "POST",
-      path: `${C}/roles`,
-    },
-  },
-  {
-    answer: { ...role, roleDescription: "First line" },
-    contract: admin.updateRole,
-    input: { description: "First line", role: "9170" },
-    output: { ...role, roleDescription: "First line" },
-    sent: {
-      body: { roleDescription: "First line" },
-      method: "PATCH",
-      path: `${C}/roles/9170`,
-    },
-  },
-  {
-    contract: admin.deleteRole,
-    input: { role: "9170" },
-    sent: { method: "DELETE", path: `${C}/roles/9170` },
   },
   {
     answer: { items: [assignment] },
@@ -221,22 +169,6 @@ export const workspace: readonly Case[] = [
     input: { role_assignment: "777" },
     output: assignment,
     sent: { method: "GET", path: `${C}/roleassignments/777` },
-  },
-  {
-    answer: assignment,
-    contract: admin.createRoleAssignment,
-    input: { assigned_to: "1001", role: "9170", scope: "CUSTOMER" },
-    output: assignment,
-    sent: {
-      body: { assignedTo: "1001", roleId: "9170", scopeType: "CUSTOMER" },
-      method: "POST",
-      path: `${C}/roleassignments`,
-    },
-  },
-  {
-    contract: admin.deleteRoleAssignment,
-    input: { role_assignment: "777" },
-    sent: { method: "DELETE", path: `${C}/roleassignments/777` },
   },
   {
     answer: {
@@ -295,13 +227,25 @@ export const workspace: readonly Case[] = [
     answer: employee,
     contract: admin.createSchema,
     input: {
-      fields: [{ fieldName: "number", fieldType: "INT64" }],
+      fields: [
+        {
+          fieldName: "number",
+          fieldType: "INT64",
+          readAccessType: "ADMINS_AND_SELF",
+        },
+      ],
       name: "Employee",
     },
     output: employee,
     sent: {
       body: {
-        fields: [{ fieldName: "number", fieldType: "INT64" }],
+        fields: [
+          {
+            fieldName: "number",
+            fieldType: "INT64",
+            readAccessType: "ADMINS_AND_SELF",
+          },
+        ],
         schemaName: "Employee",
       },
       method: "POST",
@@ -309,38 +253,11 @@ export const workspace: readonly Case[] = [
     },
   },
   {
-    answer: { ...employee, displayName: "Staff" },
-    contract: admin.updateSchema,
-    input: { display_name: "Staff", schema: "s1" },
-    output: { ...employee, displayName: "Staff" },
-    sent: {
-      body: { displayName: "Staff" },
-      method: "PATCH",
-      path: `${C}/schemas/s1`,
-    },
-  },
-  {
-    contract: admin.deleteSchema,
-    input: { schema: "s1" },
-    sent: { method: "DELETE", path: `${C}/schemas/s1` },
-  },
-  {
     answer: customer,
     contract: admin.getCustomer,
     input: {},
     output: customer,
     sent: { method: "GET", path: `${D}/customers/my_customer` },
-  },
-  {
-    answer: { ...customer, language: "de" },
-    contract: admin.updateCustomer,
-    input: { changes: { language: "de" } },
-    output: { ...customer, language: "de" },
-    sent: {
-      body: { language: "de" },
-      method: "PATCH",
-      path: `${D}/customers/my_customer`,
-    },
   },
   {
     answer: { buildings: [hq] },
@@ -371,8 +288,13 @@ export const workspace: readonly Case[] = [
   {
     answer: { ...hq, description: "Main" },
     contract: admin.updateBuilding,
-    input: { building: "hq", changes: { description: "Main" } },
-    output: { ...hq, description: "Main" },
+    input: {
+      building: "hq",
+      building_name_now: "Head office",
+      changes: { description: "Main" },
+    },
+    output: { ...hq, before: { description: null }, description: "Main" },
+    there: { [HQ]: hq },
     sent: {
       body: { description: "Main" },
       method: "PATCH",
@@ -381,7 +303,8 @@ export const workspace: readonly Case[] = [
   },
   {
     contract: admin.deleteBuilding,
-    input: { building: "hq" },
+    input: { building: "hq", building_name_now: "Head office" },
+    there: { [HQ]: hq },
     sent: { method: "DELETE", path: `${C}/resources/buildings/hq` },
   },
   {
@@ -418,8 +341,13 @@ export const workspace: readonly Case[] = [
   {
     answer: { ...room, capacity: 10 },
     contract: admin.updateCalendarResource,
-    input: { changes: { capacity: 10 }, resource: "r1" },
-    output: { ...room, capacity: 10 },
+    input: {
+      changes: { capacity: 10 },
+      resource: "r1",
+      resource_name_now: "Room 1",
+    },
+    output: { ...room, before: { capacity: 8 }, capacity: 10 },
+    there: { [ROOM]: room },
     sent: {
       body: { capacity: 10 },
       method: "PATCH",
@@ -428,7 +356,8 @@ export const workspace: readonly Case[] = [
   },
   {
     contract: admin.deleteCalendarResource,
-    input: { resource: "r1" },
+    input: { resource: "r1", resource_name_now: "Room 1" },
+    there: { [ROOM]: room },
     sent: { method: "DELETE", path: `${C}/resources/calendars/r1` },
   },
   {
