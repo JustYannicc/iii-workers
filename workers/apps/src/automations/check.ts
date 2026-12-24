@@ -481,3 +481,12 @@ export const problemsOf = (
     ...(step.kind === "call" ? callProblems(step, facts) : []),
   ]),
 ];
+
+/** Whether what starts it does not say when it happened, so older changes cannot be told from new ones. */
+export const mayBeOlder = (
+  { trigger }: Pick<Definition, "trigger">,
+  facts: ReadonlyMap<string, FunctionFacts>
+): boolean =>
+  trigger.kind === "event" &&
+  follow(placeOf(facts.get(trigger.event)?.gives ?? {}), ["at"]).kind !==
+    "there";

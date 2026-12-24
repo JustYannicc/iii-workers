@@ -257,10 +257,15 @@ test("what happened before it watched is left out, also after it was off for a w
     world,
     Effect.gen(function* catchingUp() {
       const { id } = yield* call(saveAutomation, invoices);
-      const before = Date.now() - 60_000;
+      const before = Date.now() - 5 * 60_000;
       const first = yield* watching(world);
       assert.deepEqual(yield* deliver(first, arrivedAt(before, "old")), {
         started: false,
+      });
+      // The service's clock may be a little behind.
+      const justNow = Date.now() - 60_000;
+      assert.deepEqual(yield* deliver(first, arrivedAt(justNow, "slow")), {
+        started: true,
       });
       const during = Date.now() + 5;
       assert.deepEqual(yield* deliver(first, arrivedAt(during, "new")), {
@@ -271,6 +276,22 @@ test("what happened before it watched is left out, also after it was off for a w
       assert.deepEqual(yield* deliver(renamed, arrivedAt(during, "waited")), {
         started: true,
       });
+    })
+  );
+});
+
+test("save says when older changes cannot be told from new ones", async () => {
+  await onWorld(
+    makeWorld(),
+    Effect.gen(function* savingBoth() {
+      const timed = yield* call(saveAutomation, invoices);
+      assert.equal(timed.mayStartForOlder, false);
+      const { mayStartForOlder } = yield* call(saveAutomation, {
+        ...invoices,
+        steps: invoices.steps.map((step) => ({ ...step, with: { id: "1" } })),
+        trigger: { event: "mail::on-changed", kind: "event" },
+      });
+      assert.equal(mayStartForOlder, true);
     })
   );
 });

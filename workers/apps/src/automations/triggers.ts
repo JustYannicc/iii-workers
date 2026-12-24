@@ -207,6 +207,9 @@ const makeTriggers = Effect.gen(function* makeTriggers() {
   });
 });
 
+/** An event's time is its service's clock, which may be this much behind ours. */
+const CLOCKS_DIFFER = 2 * 60_000;
+
 /**
  * Whether an event is from before the automation watched. A worker keeps what nobody took: the first
  * to watch a mailbox again would otherwise be handed every mail since the last one stopped. An event
@@ -217,7 +220,7 @@ const isOld = (automation: Automation, event: Schema.Json): boolean => {
     Predicate.hasProperty(event, "at") && Predicate.isString(event.at)
       ? Date.parse(event.at)
       : Number.NaN;
-  return at < (automation.since ?? automation.createdAt);
+  return at < (automation.since ?? automation.createdAt) - CLOCKS_DIFFER;
 };
 
 /** A word to the person, in their own chat. The page says it too, so one that fails loses nothing. */
