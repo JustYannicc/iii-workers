@@ -5,12 +5,14 @@
 import { implementDescription } from "person-approval";
 
 import {
+  describeAccountSettings,
   describeBuy,
   describeCancel,
   describeCheckIn,
   describeFollow,
   describeRegister,
   describeUnfollow,
+  settingsChange,
 } from "./contracts.ts";
 import type { Shown } from "./contracts.ts";
 import { fieldsOf } from "./pages.ts";
@@ -63,4 +65,9 @@ export const describeUnfollowLive = implementDescription(
 export const describeCheckInLive = implementDescription(
   describeCheckIn,
   (input) => line("Check this guest in", input)
+);
+
+export const describeAccountSettingsLive = implementDescription(
+  describeAccountSettings,
+  settingsChange.line
 );

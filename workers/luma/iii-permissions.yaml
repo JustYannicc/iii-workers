@@ -7,13 +7,14 @@
 # Reading changes nothing, so an agent may read a public calendar's events, the watch list, a
 # registration form, the person's own ticket (never its QR code) and invitations without approval. Watching a calendar or event and looking now change only this
 # worker's own records. Everything that writes to Luma acts in the person's name where guests and
-# hosts see it (cancelling an event, adding guests), so it is left out and needs approval. So are
+# hosts see it (cancelling an event, adding guests), so it is left out and runs only on the person's
+# approval of exactly that call. So are
 # the guest's own actions (registering, buying a ticket, which spends money, cancelling,
 # following) and check-in, which act on luma.com as the person. luma::prepare only gets an action
 # ready and stops before it changes anything; each action takes its quote whole, so its approval
 # shows what the page showed, and only the person's own allow of that very call, never a hold, a
-# grant or mode full, lets it act (person-approval). Put the six actions in approval-gate's
-# always_ask. luma::account::change always refuses.
+# grant or mode full, lets it act (person-approval). Put the six actions,
+# luma::events::cancel and luma::guests::add in approval-gate's always_ask. luma::account::change always refuses.
 #
 # What Luma's own MCP server does (reading and changing events and guests, invitations, messages,
 # ticket types, contacts) is approved by the rules for its mcp::<server>::<tool> functions.
@@ -27,7 +28,12 @@ rules:
   - "!luma::on-change"
   - "!luma::alert"
   - "!luma::watch::tick"
+  # The account itself is the person's alone, never an agent's: it refuses every call.
+  - "!luma::account::change"
   - luma::calendars::events
+  - luma::events::cancel::preview
+  - luma::events::cancel::describe
+  - luma::guests::add::describe
   - luma::registration::form
   - luma::prepare
   - luma::tickets::mine
