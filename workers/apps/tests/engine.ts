@@ -38,6 +38,18 @@ import type { Triggers } from "../src/automations/triggers.ts";
 import { settings } from "../src/settings.ts";
 
 const Hooks = Schema.Struct({ function_id: Schema.String });
+const Observed = Schema.Struct({
+  function_id: Schema.String,
+  id: Schema.String,
+  target: Hooks,
+});
+/** A pre-call hook as agent-guard is one. */
+const guard = defineFunction({
+  description: "Judges a call before it is made.",
+  id: "guard::on-pre-call",
+  input: Schema.Json,
+  output: Schema.Json,
+});
 
 export interface World {
   /** Conversations the harness was asked to start, in order. */
@@ -64,11 +76,14 @@ export interface World {
   /** How often the harness is away before it takes a conversation. */
   away: number;
   readonly state: MemoryState;
+  /** What the engine's guard answers for every call; undefined where there is none. */
+  guardSays: Schema.Json | undefined;
 }
 
 export const makeWorld = (state = withJournalScopes(memoryState())): World => ({
   away: 0,
   caller: "llm-router",
+  guardSays: undefined,
   held: [],
   messages: new Map(),
   observed: [],
@@ -145,15 +160,28 @@ const standIns = (world: World) =>
         return { chat: "own", message: "1" };
       })
     ),
-    // No pre-call hook runs here: nothing is held and nothing refused.
+    // A guard on this engine when the world says so; else nothing is held and nothing refused.
+    implement(guard, () => Effect.sync(() => world.guardSays ?? null)),
     implement(
       defineFunction({
         description: "List observers.",
         id: "engine::observers::list",
         input: Hooks,
-        output: Schema.Struct({ observers: Schema.Array(Hooks) }),
+        output: Schema.Struct({ observers: Schema.Array(Observed) }),
       }),
-      () => Effect.succeed({ observers: [] })
+      () =>
+        Effect.sync(() => ({
+          observers:
+            world.guardSays === undefined
+              ? []
+              : [
+                  {
+                    function_id: "harness::hook::on-pre-call",
+                    id: "guard",
+                    target: { function_id: guard.id },
+                  },
+                ],
+        }))
     ),
     implement(harnessSend, (input) =>
       Effect.sync(() => {
