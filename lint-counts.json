@@ -192,7 +192,7 @@
     "workers/google-maps/src/routes.ts": 2,
     "workers/google-photos/live/fake.ts": 1,
     "workers/google-photos/live/library-fake.ts": 1,
-    "workers/google-photos/src/albums.ts": 3,
+    "workers/google-photos/src/albums.ts": 1,
     "workers/google-photos/src/library-items.ts": 10,
     "workers/google-sheets/live/book.ts": 1,
     "workers/google-sheets/live/fake.ts": 6,

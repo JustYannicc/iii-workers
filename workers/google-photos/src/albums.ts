@@ -1,20 +1,37 @@
 // Albums this app made: one request each through the google-photos-library service.
+import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
   addAlbumItems,
+  addition,
+  albumChange,
+  newEnrichment,
+  removal,
   addEnrichment,
   createAlbum,
+  describeAddAlbumItems,
+  describeAddEnrichment,
+  describeRemoveAlbumItems,
+  describeUpdateAlbum,
   getAlbum,
   listAlbums,
   removeAlbumItems,
   updateAlbum,
 } from "./album-contracts.ts";
 import type { Enrichment } from "./album-contracts.ts";
-import { albumOf, AlbumPage, GoogleAlbum } from "./library-shapes.ts";
+import { isItem } from "./library-items.ts";
+import {
+  albumOf,
+  AlbumPage,
+  GoogleAlbum,
+  NotAsApproved,
+} from "./library-shapes.ts";
 import { note } from "./note.ts";
 import { library } from "./service.ts";
+import { settings } from "./settings.ts";
 
 const albumPath = (id: string) => ({
   params: { album: id },
@@ -61,13 +78,13 @@ const enrichmentOf = (enrichment: Enrichment) => {
 
 const positionOf = (input: {
   readonly after_enrichment_id?: string | undefined;
-  readonly after_item_id?: string | undefined;
+  readonly after_item?: { readonly id: string } | undefined;
   readonly at_start?: boolean | undefined;
 }) => {
-  if (input.after_item_id !== undefined) {
+  if (input.after_item !== undefined) {
     return {
       position: "AFTER_MEDIA_ITEM",
-      relativeMediaItemId: input.after_item_id,
+      relativeMediaItemId: input.after_item.id,
     };
   }
   if (input.after_enrichment_id !== undefined) {
@@ -122,39 +139,64 @@ export const listAlbumsLive = implement(listAlbums, (input) =>
     )
 );
 
-export const updateAlbumLive = implement(
-  updateAlbum,
-  ({ account, cover_item_id, id, title }) =>
-    note({ album: id }).pipe(
-      Effect.andThen(
-        library.send({
-          account,
-          body: {
-            ...(title === undefined ? {} : { title }),
-            ...(cover_item_id === undefined
-              ? {}
-              : { coverPhotoMediaItemId: cover_item_id }),
-          },
-          method: "PATCH",
-          ...albumPath(id),
-          // Only what was given, so nothing else is cleared.
-          query: {
-            updateMask: [
-              ...(title === undefined ? [] : ["title"]),
-              ...(cover_item_id === undefined ? [] : ["coverPhotoMediaItemId"]),
-            ].join(","),
-          },
-        })
-      ),
-      Album,
-      Effect.map(albumOf)
-    )
+/** Fails with NotAsApproved unless the album and each item are called what the person read. */
+const asApproved = (
+  input: {
+    readonly account?: string | undefined;
+    readonly album_title: string;
+    readonly id: string;
+  },
+  items: readonly { readonly filename: string; readonly id: string }[]
+) =>
+  Effect.gen(function* checking() {
+    const { batchConcurrency } = yield* settings.get;
+    const album = yield* library
+      .send({ account: input.account, method: "GET", ...albumPath(input.id) })
+      .pipe(Album);
+    if ((album.title ?? "") !== input.album_title) {
+      return yield* new NotAsApproved({ id: input.id, what: "album" });
+    }
+    yield* Effect.forEach(items, (item) => isItem(input.account, item), {
+      concurrency: batchConcurrency,
+      discard: true,
+    });
+  });
+
+export const updateAlbumLive = implement(updateAlbum, (input) =>
+  Effect.gen(function* updating() {
+    yield* requirePersonApproval(updateAlbum);
+    const { account, cover, id, title } = input;
+    yield* note({ album: id });
+    yield* asApproved(input, cover === undefined ? [] : [cover]);
+    const album = yield* library
+      .send({
+        account,
+        body: given({ coverPhotoMediaItemId: cover?.id, title }),
+        method: "PATCH",
+        ...albumPath(id),
+        // Only what was given, so nothing else is cleared.
+        query: {
+          updateMask: [
+            ...(title === undefined ? [] : ["title"]),
+            ...(cover === undefined ? [] : ["coverPhotoMediaItemId"]),
+          ].join(","),
+        },
+      })
+      .pipe(Album);
+    return albumOf(album);
+  })
 );
 
 export const addEnrichmentLive = implement(addEnrichment, (input) =>
-  note({ album: input.id, enrichment: input.enrichment.kind }).pipe(
-    Effect.andThen(
-      library.send({
+  Effect.gen(function* enriching() {
+    yield* requirePersonApproval(addEnrichment);
+    yield* note({ album: input.id, enrichment: input.enrichment.kind });
+    yield* asApproved(
+      input,
+      input.after_item === undefined ? [] : [input.after_item]
+    );
+    const added = yield* library
+      .send({
         account: input.account,
         body: {
           albumPosition: positionOf(input),
@@ -164,38 +206,45 @@ export const addEnrichmentLive = implement(addEnrichment, (input) =>
         params: albumPath(input.id).params,
         path: `${albumPath(input.id).path}:addEnrichment`,
       })
-    ),
-    library.as(Added),
-    Effect.map((added) => ({ enrichment_id: added.enrichmentItem.id }))
-  )
+      .pipe(library.as(Added));
+    return { enrichment_id: added.enrichmentItem.id };
+  })
 );
 
-const batch =
-  (verb: "batchAddMediaItems" | "batchRemoveMediaItems") =>
-  (input: {
-    readonly account?: string | undefined;
-    readonly id: string;
-    readonly item_ids: readonly string[];
-  }) =>
-    note({ album: input.id, count: input.item_ids.length }).pipe(
-      Effect.andThen(
-        library.send({
-          account: input.account,
-          body: { mediaItemIds: input.item_ids },
-          method: "POST",
-          params: { ...albumPath(input.id).params, verb },
-          path: `${albumPath(input.id).path}:{verb}`,
-        })
-      ),
-      Effect.as(input.item_ids.length)
-    );
+const batch = (
+  verb: "batchAddMediaItems" | "batchRemoveMediaItems",
+  input: typeof addAlbumItems.input.Type
+) =>
+  Effect.gen(function* batching() {
+    yield* note({ album: input.id, count: input.items.length });
+    yield* asApproved(input, input.items);
+    yield* library.send({
+      account: input.account,
+      body: { mediaItemIds: input.items.map(({ id }) => id) },
+      method: "POST",
+      params: { ...albumPath(input.id).params, verb },
+      path: `${albumPath(input.id).path}:{verb}`,
+    });
+    return input.items.length;
+  });
 
 export const addAlbumItemsLive = implement(addAlbumItems, (input) =>
-  batch("batchAddMediaItems")(input).pipe(Effect.map((added) => ({ added })))
+  Effect.gen(function* adding() {
+    yield* requirePersonApproval(addAlbumItems);
+    return { added: yield* batch("batchAddMediaItems", input) };
+  })
 );
 
 export const removeAlbumItemsLive = implement(removeAlbumItems, (input) =>
-  batch("batchRemoveMediaItems")(input).pipe(
-    Effect.map((removed) => ({ removed }))
-  )
+  Effect.gen(function* removing() {
+    yield* requirePersonApproval(removeAlbumItems);
+    return { removed: yield* batch("batchRemoveMediaItems", input) };
+  })
 );
+
+export const albumLines = [
+  implementDescription(describeUpdateAlbum, albumChange.line),
+  implementDescription(describeAddEnrichment, newEnrichment.line),
+  implementDescription(describeAddAlbumItems, addition.line),
+  implementDescription(describeRemoveAlbumItems, removal.line),
+] as const;
