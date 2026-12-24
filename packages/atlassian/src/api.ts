@@ -11,6 +11,7 @@ import { defineFunction, implement } from "iii-effect";
 
 import { callOperation } from "./call.ts";
 import type { Calling } from "./call.ts";
+import { deprecationOf, deprecationSaid } from "./deprecated.ts";
 import { schemasOf } from "./schemas.ts";
 
 export { multipart } from "./request.ts";
@@ -45,6 +46,8 @@ export interface Operation {
   /** Whether a person's OAuth sign-in may call it at all, not only an app's credential. */
   readonly oauth: boolean;
   readonly experimental: boolean;
+  /** Flagged as deprecated in the document the table is made from. */
+  readonly deprecated?: true;
   readonly input: InputSchema;
   /** The answer as documented, read leniently: nothing required, nulls allowed. */
   readonly output: JsonSchema.JsonSchema;
@@ -93,9 +96,27 @@ export interface Refusal {
 export const idOf = (table: OperationTable, operation: Operation) =>
   `${table.worker}::${table.segment}::${operation.name}`;
 
-/** What an operation does, in Atlassian's words, and where it is documented. */
-export const describedBy = (table: OperationTable, operation: Operation) =>
-  `${operation.summary} Atlassian's ${operation.method} ${operation.path}, from ${table.title}.`;
+/** Atlassian's own words for an operation that goes, which our sentence says in full. */
+const GOING =
+  /^Currently being removed\. |(?:This endpoint is )?Deprecated(?: and will be removed on| from)?(?: <b>[^<]*<\/b>)?\.(?: Please)?(?: Use (?:POST )?`?\/[\w/]+`? instead\.)?/giu;
+
+/**
+ * What an operation does, in Atlassian's words, and where it is documented; first, for one that
+ * goes, until when it works and what to use instead.
+ */
+export const describedBy = (table: OperationTable, operation: Operation) => {
+  const deprecation = deprecationOf(table, operation);
+  const about =
+    deprecation === undefined
+      ? operation.summary
+      : [
+          deprecationSaid(deprecation),
+          operation.summary.replaceAll(GOING, "").trim(),
+        ]
+          .filter((each) => each !== "")
+          .join(" ");
+  return `${about} Atlassian's ${operation.method} ${operation.path}, from ${table.title}.`;
+};
 
 /**
  * The functions of `table`: their contracts, and their implementations on `at`, which resolves

@@ -261,7 +261,34 @@
         "getAvatarImageByID",
         "getAvatarImageByOwner"
       ],
-      "root": "site"
+      "root": "site",
+      "instead": {
+        "GET /rest/api/3/search": {
+          "use": [
+            "GET /rest/api/3/search/jql"
+          ],
+          "from": "https://developer.atlassian.com/changelog/#CHANGE-2046"
+        },
+        "POST /rest/api/3/search": {
+          "use": [
+            "POST /rest/api/3/search/jql"
+          ],
+          "from": "https://developer.atlassian.com/changelog/#CHANGE-2046"
+        },
+        "POST /rest/api/3/expression/eval": {
+          "use": [
+            "POST /rest/api/3/expression/evaluate"
+          ],
+          "from": "https://developer.atlassian.com/changelog/#CHANGE-2046"
+        },
+        "GET /rest/api/3/issue/createmeta": {
+          "use": [
+            "GET /rest/api/3/issue/createmeta/{projectIdOrKey}/issuetypes",
+            "GET /rest/api/3/issue/createmeta/{projectIdOrKey}/issuetypes/{issueTypeId}"
+          ],
+          "from": "https://developer.atlassian.com/cloud/jira/platform/changelog/#CHANGE-1304"
+        }
+      }
     },
     {
       "document": "jira-software",
