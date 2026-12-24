@@ -5,7 +5,7 @@
 import { Effect, Schema } from "effect";
 import { NeedsPersonApproval } from "person-approval/contract";
 
-import { Failure } from "./shared.ts";
+import { BY_ITSELF, Failure } from "./shared.ts";
 import { isWhole } from "./words.ts";
 import type { Line } from "./words.ts";
 
@@ -27,8 +27,27 @@ export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
   }
 }
 
+/** A meeting was made, and Google says that it records by itself although that was sent as off. */
+export class RecordsByItself extends Schema.TaggedError<RecordsByItself>()(
+  "RecordsByItself",
+  {
+    // A caller gets a failure's fields and not its message, so what to do is a field.
+    how: Schema.tag(
+      "The meeting was made and nobody has its link yet. Give its link to nobody before the person turned these settings off, in Google Meet or through google-meet::spaces::update."
+    ),
+    settings: Schema.Array(Schema.Literals(BY_ITSELF)),
+    space_id: Schema.String,
+  }
+) {
+  override get message() {
+    return `Google keeps ${this.settings.join(", ")} on, although the call left it off. ${this.how}`;
+  }
+}
+
 const NOT_SO = {
   no_call: "no call is going on in the meeting",
+  not_its_id:
+    "space_id is not the meeting's id, which google-meet::spaces::get answers",
   not_told:
     "Google does not say what this call holds it to: the person does it in Google Meet",
   other_call: "another call is going on than this call says",
@@ -44,6 +63,7 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
   {
     reason: Schema.Literals([
       "no_call",
+      "not_its_id",
       "not_told",
       "other_call",
       "other_meeting",

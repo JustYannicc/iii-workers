@@ -32,7 +32,12 @@ export {
   SpaceConfig,
   TranscriptEntry,
 } from "./shared.ts";
-export { AsksFirst, FieldNotTaken, NotWhatWasApproved } from "./asks.ts";
+export {
+  AsksFirst,
+  FieldNotTaken,
+  NotWhatWasApproved,
+  RecordsByItself,
+} from "./asks.ts";
 export { NeedsPersonApproval } from "person-approval/contract";
 export {
   createAnySpace,

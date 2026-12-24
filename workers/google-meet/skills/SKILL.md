@@ -23,9 +23,9 @@ A conference is one time people met in a space. Its participants, recordings, tr
 
 - It does not download recordings yet: `google-meet::recordings::download` fails with `NotOffered`. A recording answers its Drive file id and a link a person can play.
 - The functions that ask fail with `NeedsPersonApproval` until the person approves exactly that call. They take what the thing is now, which the person reads: `meeting_code_now` and, for settings, `config_now` with the same settings as `config` (and with `moderation` OFF also `chat_restriction`, `default_join_as_viewer`, `present_restriction` and `reaction_restriction`) from `google-meet::spaces::get`; `email_now` and `role_now` from `google-meet::members::list`; to end a call its `active_conference_id` as `conference_id`, and `started_now` from `google-meet::conferences::get`.
-- `NotWhatWasApproved` means nothing was changed: read again and ask with what it says now; with reason `not_told` Google does not say it, and the person does it in Google Meet. `AsksFirst` names the function that asks. `FieldNotTaken` names a field the function does not take.
+- `NotWhatWasApproved` means nothing was changed: read again and ask with what it says now; with reason `not_told` Google does not say it, and the person does it in Google Meet. `AsksFirst` names the function that asks. `FieldNotTaken` names a field the function does not take. `RecordsByItself` means that the meeting in `space_id` was made but still records, transcribes or takes notes by itself: give nobody its link, and tell the person.
 - Ending a call and managing members work only in spaces this app made; Google refuses the others with 403.
-- A meeting code reads a space (`google-meet::spaces::get`); every other space function wants the space id it answers.
+- A meeting code reads a space (`google-meet::spaces::get`); every other space function wants the space id it answers and refuses a code.
 - Transcript entries are cut at the `entryTextLimit` setting and say `truncated`.
 - Lists come in pages: pass `next_page_token` back as `page_token`. For `google-meet::conferences::list`, pass the `account` and `page_token` from `next_pages` together, with the same `filter`.
 - It does not schedule meetings in a calendar or send invitations: `google-calendar::events::create-any` with `meet: true` invites people once the person approved it, and `google-calendar::events::create` makes a meeting without guests.
@@ -40,7 +40,7 @@ A conference is one time people met in a space. Its participants, recordings, tr
 - `google-meet::transcripts::list` / `google-meet::transcripts::get` — transcripts and their Google Doc.
 - `google-meet::transcript-entries::list` / `google-meet::transcript-entries::get` — what was said, by whom, when.
 - `google-meet::smart-notes::list` / `google-meet::smart-notes::get` — Gemini's notes and their Google Doc.
-- `google-meet::spaces::create` — a new space with its own meeting link.
+- `google-meet::spaces::create` — a new space with its own meeting link, which does not record by itself.
 - `google-meet::spaces::create-any` — the same, recording, transcribing or taking notes by itself; asks the person.
 - `google-meet::spaces::get` — a space by id or meeting code: link, settings, the conference going on.
 - `google-meet::spaces::update` — change only the settings given; asks the person.

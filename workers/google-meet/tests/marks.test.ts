@@ -4,6 +4,8 @@
 import assert from "node:assert/strict";
 
 import type { Sent } from "connect/testing";
+import { Effect } from "effect";
+import { eventText, waitFor } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { test } from "vitest";
 
@@ -23,10 +25,14 @@ import {
   describeUpdateSpace,
   endConference,
   FieldNotTaken,
+  getMember,
+  getSpace,
   leaveConference,
+  listMembers,
   NeedsPersonApproval,
   NotOffered,
   NotWhatWasApproved,
+  RecordsByItself,
   sendChat,
   updateMember,
   updateSpace,
@@ -273,7 +279,7 @@ test("a meeting that records itself is made only once the person approved it", a
   );
   assert.equal(
     await lineOf(describeCreateAnySpace, input),
-    "Make a Google Meet meeting: ANYONE with the link joins without knocking, RECORDED by itself. Everyone who joins is recorded, and invited people may get the files by themselves. As default account"
+    "Make a Google Meet meeting: ANYONE with the link joins without knocking, RECORDED by itself, no notes by Gemini by itself, not transcribed by itself. Everyone who joins is recorded, and invited people may get the files by themselves. As default account"
   );
 });
 
@@ -286,6 +292,63 @@ test("a meeting nobody has the link of is made without asking, open or not", asy
     const { changes } = await runs(createSpace, input, there());
     assert.equal(changes.length, 1);
   }
+});
+
+const OFF = {
+  recordingConfig: { autoRecordingGeneration: "OFF" },
+  smartNotesConfig: { autoSmartNotesGeneration: "OFF" },
+  transcriptionConfig: { autoTranscriptionGeneration: "OFF" },
+};
+
+test("a meeting is made with recording, transcribing and notes off unless the call gives them", async () => {
+  const [made, open, asked] = await Promise.all([
+    runs(createSpace, {}, there()),
+    runs(createSpace, { config: { access_type: "OPEN" } }, there()),
+    allowed(createAnySpace, { config: { auto_transcription: "ON" } }, there()),
+  ]);
+  assert.deepEqual(
+    [made, open, asked].map(({ changes }) => changes.map(({ body }) => body)),
+    [
+      [{ config: { artifactConfig: OFF } }],
+      [{ config: { accessType: "OPEN", artifactConfig: OFF } }],
+      [
+        {
+          config: {
+            artifactConfig: {
+              ...OFF,
+              transcriptionConfig: { autoTranscriptionGeneration: "ON" },
+            },
+          },
+        },
+      ],
+    ]
+  );
+});
+
+test("a meeting that records by the account's default all the same is a failure with its id", async () => {
+  const records = there({
+    space: () => ({
+      ...SPACE,
+      config: {
+        artifactConfig: {
+          recordingConfig: { autoRecordingGeneration: "ON" },
+          smartNotesConfig: { autoSmartNotesGeneration: "ON" },
+        },
+      },
+    }),
+  });
+  const { failure } = await runs(createSpace, {}, records);
+  assert.ok(failure instanceof RecordsByItself, JSON.stringify(failure));
+  assert.equal(failure.space_id, "s1");
+  assert.deepEqual(failure.settings, ["auto_recording", "auto_smart_notes"]);
+  // What the person approved is no failure; what they did not read still is.
+  const asked = await allowed(
+    createAnySpace,
+    { config: { auto_recording: "ON" } },
+    records
+  );
+  assert.ok(asked.failure instanceof RecordsByItself);
+  assert.deepEqual(asked.failure.settings, ["auto_smart_notes"]);
 });
 
 /** Why an approved call was held back, after nothing was changed. */
@@ -306,6 +369,91 @@ const ends = {
   conference_id: "c1",
   started_now: "2026-12-07T10:00:00Z",
 };
+
+const listed: Route = ({ path }) =>
+  path.endsWith("/members") ? { members: [BO] } : BO;
+
+const CODE = "abc-mnop-xyz";
+/** The same code as somebody may write it, which the contract cannot tell from an id. */
+const BARE = "abcmnopxyz";
+
+test("a meeting's code is not taken for its id, and is never logged", async () => {
+  const change = {
+    ...meeting,
+    config: opens.config,
+    config_now: opens.config_now,
+  };
+  const refused = [
+    async () => await runs(updateSpace, { ...change, space_id: CODE }, there()),
+    async () => await runs(endConference, { ...ends, space_id: CODE }, there()),
+    async () =>
+      await runs(
+        createMember,
+        { ...meeting, email: "di@example.com", space_id: CODE },
+        there()
+      ),
+    async () =>
+      await runs(
+        updateMember,
+        { ...meeting, ...bo, role: "COHOST", space_id: CODE },
+        there()
+      ),
+    async () =>
+      await runs(deleteMember, { ...meeting, ...bo, space_id: CODE }, there()),
+    async () => await runs(listMembers, { space_id: CODE }, there()),
+    async () =>
+      await runs(getMember, { member_id: "m1", space_id: CODE }, there()),
+  ];
+  for (const run of refused) {
+    // oxlint-disable-next-line no-await-in-loop -- events of calls made at once would mix.
+    const { failure, sent } = await run();
+    assert.ok(failure !== undefined && "code" in failure);
+    assert.equal(failure.code, "invalid_input");
+    assert.deepEqual(sent, []);
+  }
+
+  const logs = [
+    async () => await runs(getSpace, { space_id: CODE }, there()),
+    async () =>
+      await runs(listMembers, { space_id: BARE }, there({ member: listed })),
+    async () =>
+      await runs(getMember, { member_id: "m1", space_id: BARE }, there()),
+    async () =>
+      await allowed(updateSpace, { ...change, space_id: BARE }, there()),
+    async () =>
+      await allowed(
+        deleteMember,
+        { ...meeting, ...bo, space_id: BARE },
+        there()
+      ),
+  ];
+  const reasons: unknown[] = [];
+  for (const run of logs) {
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    const { changes, events, failure } = await run();
+    assert.deepEqual(changes, []);
+    reasons.push(
+      failure instanceof NotWhatWasApproved ? failure.reason : failure
+    );
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    await Effect.runPromise(
+      waitFor("the call's wide event", () =>
+        events.some(({ action }) => String(action).startsWith("google-meet::"))
+      )
+    );
+    const text = eventText(events);
+    assert.ok(text.includes('"space":"s1"'), text);
+    assert.equal(text.includes(CODE), false, text);
+    assert.equal(text.includes(BARE), false, text);
+  }
+  assert.deepEqual(reasons, [
+    undefined,
+    undefined,
+    undefined,
+    "not_its_id",
+    "not_its_id",
+  ]);
+});
 
 test("a setting, a call or a member that is not as the person read it changes nothing", async () => {
   const { activeConference: _call, ...quiet } = SPACE;
@@ -372,6 +520,14 @@ test("what Google leaves out is refused, never read as off or as a plain member"
         )
       ),
       held(allowed(updateSpace, opens, there({ space: () => codeless }))),
+      // A call goes on, and Google does not say which.
+      held(
+        allowed(
+          endConference,
+          ends,
+          there({ space: () => ({ ...SPACE, activeConference: {} }) })
+        )
+      ),
       held(allowed(updateMember, change, there({ member: () => unnamed }))),
       held(allowed(updateMember, change, there({ member: () => roleless }))),
       held(
@@ -382,7 +538,7 @@ test("what Google leaves out is refused, never read as off or as a plain member"
         )
       ),
     ]),
-    ["not_told", "not_told", "not_told", "not_told", "not_told"]
+    ["not_told", "not_told", "not_told", "not_told", "not_told", "not_told"]
   );
 });
 

@@ -1,6 +1,6 @@
 {
   "exits": [
-    {"id":"google-meet::spaces::create","to":"nobody_else","why":"makes a meeting nobody has the link of and tells nobody; refuses one that records, transcribes or takes notes by itself, naming google-meet::spaces::create-any, which asks"},
+    {"id":"google-meet::spaces::create","to":"nobody_else","why":"makes a meeting nobody has the link of and tells nobody; sends recording, transcribing and notes by itself as off, and fails when Google's answer says one is on all the same; refuses a call that turns one on, naming google-meet::spaces::create-any, which asks"},
     {"id":"google-meet::conferences::leave","to":"nobody_else","why":"refuses every call, since no route into a call is built; it would only end the account's own part in a call, which it can join again"}
   ]
 }
