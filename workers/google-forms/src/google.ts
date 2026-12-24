@@ -3,7 +3,7 @@
 // Google leaves out a field whose value is empty, so most fields are optional.
 import { Schema } from "effect";
 
-import { ASKED } from "./contracts/requests.ts";
+import { KindNow } from "./contracts/requests.ts";
 
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms#PublishSettings
 export const PublishSettings = Schema.Struct({
@@ -18,9 +18,7 @@ export type PublishSettings = typeof PublishSettings.Type;
 
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms#Item
 const Question = Schema.Struct({
-  ...Object.fromEntries(
-    ASKED.map((each) => [each, Schema.optionalKey(Schema.Unknown)])
-  ),
+  ...KindNow.fields,
   questionId: Schema.optionalKey(Schema.String),
 });
 export const GoogleItem = Schema.Struct({

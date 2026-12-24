@@ -3,7 +3,7 @@
 // question's grading when what it asks changes, and leaves out zeros, as Google may.
 import assert from "node:assert/strict";
 
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
 import { test } from "vitest";
 
 import { blankForm, formJson, formsOf } from "../live/store.ts";
@@ -17,7 +17,8 @@ import {
   setSettings,
   updateForm,
 } from "../src/contracts.ts";
-import { allowed, lineOf, runs, untyped } from "./approvals.ts";
+import type { Asked } from "../src/contracts/requests.ts";
+import { allowed, lineOf, linesOf, runs, untyped } from "./approvals.ts";
 
 const link = { link: { displayText: "Why", uri: "https://example.com/why" } };
 const GRADED = {
@@ -126,7 +127,7 @@ const question = (index: number, asked: Question, mask: string): Request => ({
   },
 });
 const choices = {
-  choiceQuestion: { options: [{ value: "Basel" }], type: "CHECKBOX" },
+  choiceQuestion: { options: [{ value: "Basel" }], type: "RADIO" },
 } as const;
 
 const CHANGES: readonly (readonly [string, Request])[] = [
@@ -152,10 +153,6 @@ const CHANGES: readonly (readonly [string, Request])[] = [
   [
     "points where there were 0",
     question(1, { grading: { pointValue: 3 } }, "grading"),
-  ],
-  [
-    "a long text",
-    question(2, { textQuestion: { paragraph: true } }, "textQuestion"),
   ],
   [
     "a title and a description",
@@ -203,7 +200,11 @@ const CHANGES: readonly (readonly [string, Request])[] = [
 ];
 
 const IDS = ITEMS.map(({ itemId }) => itemId);
+type Json = typeof Schema.Json.Type;
 const asJson = Schema.decodeUnknownSync(Schema.Json);
+const asObject = Schema.decodeUnknownSync(
+  Schema.Record(Schema.String, Schema.Json)
+);
 
 /** What was replaced, as a request that puts it back at the place its item has now. */
 const givenBack = (before: Before, ids: readonly string[] = IDS) => {
@@ -308,7 +309,23 @@ const newVideo: Request = {
 };
 
 for (const [what, request, reason, extra] of [
-  ["a question that asks for something else", toText, "other_question", {}],
+  ["a question of another field", toText, "other_question", {}],
+  [
+    "checkboxes in place of multiple choice",
+    question(
+      0,
+      { choiceQuestion: { ...choices.choiceQuestion, type: "CHECKBOX" } },
+      "choiceQuestion"
+    ),
+    "other_question",
+    {},
+  ],
+  [
+    "a long text in place of a short one",
+    question(2, { textQuestion: { paragraph: true } }, "textQuestion"),
+    "other_question",
+    {},
+  ],
   ["a section that choices lead to", intoSection, "leads_there", {}],
   [
     "a video at an address this worker does not send",
@@ -353,7 +370,7 @@ test("a question becomes another once the person read what it may lose", async (
     requests: [
       {
         ...toText,
-        asks_now: "choiceQuestion",
+        asks_now: "multiple_choice",
         item_id: "a1",
         item_kind_now: "question",
         item_title_now: "Capital?",
@@ -363,7 +380,7 @@ test("a question becomes another once the person read what it may lose", async (
   } as const;
   assert.equal(
     await lineOf(describeBatchUpdateAny, { ...input, account: "work" }),
-    'Change the Google Form "Capitals" (…quiz) (not published): change the question with choices no. 1 "Capital?" to: a short text (ANOTHER KIND: may lose its points, right answers, feedback and answer rule; given answers may not fit). As account "work"'
+    'Change the Google Form "Capitals" (…quiz) (not published): change no. 1 "Capital?" FROM multiple choice TO short answer: a short text (may lose its points, right answers, feedback and answer rule; given answers may not fit). As account "work"'
   );
   const { failure, success } = await allowed(batchUpdateAny, input);
   assert.equal(failure, undefined);
@@ -375,9 +392,106 @@ test("a question becomes another once the person read what it may lose", async (
       },
     },
   });
-  const otherwise = await allowed(batchUpdateAny, {
-    ...input,
-    requests: [{ ...input.requests[0], asks_now: "scaleQuestion" }],
+});
+
+/** One question of every kind that Google's API makes. */
+const KINDS = {
+  checkboxes: {
+    choiceQuestion: { options: [{ value: "a" }], type: "CHECKBOX" },
+  },
+  date: { dateQuestion: { includeYear: true } },
+  dropdown: {
+    choiceQuestion: { options: [{ value: "a" }], type: "DROP_DOWN" },
+  },
+  duration: { timeQuestion: { duration: true } },
+  linear_scale: { scaleQuestion: { high: 5, low: 0 } },
+  multiple_choice: {
+    choiceQuestion: { options: [{ value: "a" }], type: "RADIO" },
+  },
+  paragraph: { textQuestion: { paragraph: true } },
+  rating: { ratingQuestion: { iconType: "STAR", ratingScaleLevel: 5 } },
+  short_answer: { textQuestion: {} },
+  time: { timeQuestion: {} },
+} as const satisfies Record<Exclude<Asked, "file_upload">, Question>;
+const PAIRS = Struct.keys(KINDS).flatMap((from) =>
+  Struct.keys(KINDS)
+    .filter((to) => to !== from)
+    .map((to) => ({ from, to }))
+);
+const LOST = { generalFeedback: { text: "Well" }, pointValue: 0 };
+
+for (const { from, to } of PAIRS) {
+  test(`${from} to ${to}: asks, is held to ${from}, and comes back whole`, async () => {
+    const { now, on } = draft({
+      items: [
+        {
+          itemId: "a1",
+          questionItem: { question: { ...KINDS[from], grading: LOST } },
+        },
+      ],
+    });
+    const first = now();
+    const request = question(0, KINDS[to], Object.keys(KINDS[to]).join(","));
+    const alone = await runs(batchUpdate, { ...on, requests: [request] });
+    assert.ok(alone.failure instanceof AsksFirst);
+    assert.equal(alone.failure.reason, "other_question");
+
+    /** The change once the person approved it, of a question they read to be `asks_now`. */
+    const approved = async (asks_now: Asked, change: Json) =>
+      await allowed(untyped(batchUpdateAny), {
+        ...on,
+        published_now: false,
+        requests: [
+          {
+            ...asObject(change),
+            asks_now,
+            item_id: "a1",
+            item_kind_now: "question",
+            item_title_now: null,
+          },
+        ],
+        title_now: "Capitals",
+      });
+    const otherwise = await approved(to, asJson(request));
+    assert.equal(otherwise.failure?._tag, "NotWhatWasApproved");
+    assert.deepEqual(now(), first);
+
+    const changed = await approved(from, asJson(request));
+    assert.equal(changed.failure, undefined, changed.failure?.message);
+    assert.notDeepEqual(now(), first);
+    const [before = null] = changed.success?.before ?? [];
+    const back = await approved(to, asJson(givenBack(before, ["a1"])));
+    assert.equal(back.failure, undefined, back.failure?.message);
+    assert.deepEqual(now(), first);
   });
-  assert.equal(otherwise.failure?._tag, "NotWhatWasApproved");
+}
+
+test("every change of kind says from what to what, and what may go", async () => {
+  const lines = await linesOf(
+    describeBatchUpdateAny,
+    PAIRS.map(({ from, to }) => ({
+      id: "quiz",
+      published_now: true,
+      requests: [
+        {
+          asks_now: from,
+          item_id: "a1",
+          item_kind_now: "question" as const,
+          item_title_now: "Capital?",
+          updateItem: {
+            item: { questionItem: { question: KINDS[to] } },
+            location: { index: 0 },
+            updateMask: `questionItem.question.${Object.keys(KINDS[to]).join(",")}`,
+          },
+        },
+      ],
+      title_now: "Capitals",
+    }))
+  );
+  for (const [at, { from, to }] of PAIRS.entries()) {
+    const said = `FROM ${from} TO ${to}: `.replaceAll("_", " ");
+    const line = lines[at] ?? "";
+    assert.ok(line.includes(said), line);
+    assert.match(line, /answer rule; given answers may not fit/u);
+  }
 });
