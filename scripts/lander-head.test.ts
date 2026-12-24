@@ -357,7 +357,7 @@ test("a stack GitHub will not dissolve costs no proof", () => {
 test("commits that landed with the one below are found before CI when GitHub could not replay them", () => {
   assert.ok(
     leftovers.calls.includes(
-      `body=Not landed at ${upper}: it does not rebase cleanly onto main's`
+      `body=Not landed at ${upper}: it does not go cleanly onto main's`
     ),
     leftovers.log
   );
