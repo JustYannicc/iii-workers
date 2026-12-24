@@ -13,6 +13,7 @@ import {
 } from "iii-effect";
 import type { IIIWorker, MemoryState, ObserveSource } from "iii-effect";
 import { withJournalScopes } from "iii-effect-workflow/testing";
+import { notify } from "notify/contracts";
 
 import { onTrigger } from "../src/automations/contracts.ts";
 import { automationFunctions } from "../src/automations/functions.ts";
@@ -20,6 +21,7 @@ import {
   harnessRetry,
   harnessSend,
   harnessStatus,
+  harnessStop,
   sessionMessages,
 } from "../src/automations/harness.ts";
 import type { Message } from "../src/automations/message.ts";
@@ -46,6 +48,10 @@ export interface World {
   status: typeof harnessStatus.output.Type;
   /** The conversations `harness::retry` was asked for. */
   readonly retried: string[];
+  /** The conversations `harness::stop` was asked for. */
+  readonly stopped: string[];
+  /** What the person was told. */
+  readonly told: string[];
   /** The model accounts that are set up. */
   providers: (typeof routerProviders.output.Type)["providers"];
   /** Who the engine says makes the calls of this world. */
@@ -62,6 +68,8 @@ export const makeWorld = (state = withJournalScopes(memoryState())): World => ({
   observed: [],
   providers: [],
   retried: [],
+  stopped: [],
+  told: [],
   sent: [],
   state,
   status: { status: "running" },
@@ -104,6 +112,18 @@ const standIns = (world: World) =>
     ),
     implement(routerProviders, () =>
       Effect.sync(() => ({ providers: world.providers }))
+    ),
+    implement(harnessStop, ({ session_id }) =>
+      Effect.sync(() => {
+        world.stopped.push(session_id);
+        return { stopping: true };
+      })
+    ),
+    implement(notify, ({ body, title }) =>
+      Effect.sync(() => {
+        world.told.push(`${title}: ${body}`);
+        return { chat: "own", message: "1" };
+      })
     ),
     // No pre-call hook runs here: nothing is held and nothing refused.
     implement(

@@ -3,6 +3,8 @@
 // Nothing here knows the engine; a page may import it.
 import * as Schema from "effect/Schema";
 
+import { RunRow } from "./automations/page-contracts.ts";
+
 /** What a node of a diagram stands for: what starts it, the app, a step, a choice, a call, who reacts, an end. */
 export const NodeKindSchema = Schema.Literals([
   "trigger",
@@ -192,6 +194,12 @@ const identity = {
   connected_since: Schema.optionalKey(
     Schema.Finite.annotate({ description: "Epoch milliseconds." })
   ),
+  lastRun: Schema.optionalKey(
+    RunRow.annotate({
+      description:
+        "A saved automation's latest run and what came of it; absent for an app, and when it never ran.",
+    })
+  ),
 };
 
 /** An app in the list: who it is, and how much of each part it has. */
@@ -244,7 +252,7 @@ export const summaryOf = (app: Omit<App, "diagrams">): AppSummary => {
     part_of_iii: app.part_of_iii,
     title: app.title,
   };
-  return app.connected_since === undefined
-    ? summary
-    : { ...summary, connected_since: app.connected_since };
+  const { connected_since, lastRun } = app;
+  const ran = lastRun === undefined ? summary : { ...summary, lastRun };
+  return connected_since === undefined ? ran : { ...ran, connected_since };
 };

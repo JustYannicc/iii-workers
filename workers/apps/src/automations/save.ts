@@ -171,6 +171,14 @@ const inspect = (definition: Definition) =>
     return { asks: gate.asks, problems };
   });
 
+/** Another trigger, or on again, watches from now; any other change goes on from where it was. */
+const keptSince = (was: Automation, now: Definition, on: boolean) => {
+  const goesOn =
+    was.on === on &&
+    JSON.stringify(was.trigger) === JSON.stringify(now.trigger);
+  return goesOn && was.since !== undefined ? { since: was.since } : {};
+};
+
 export const saveLive = implement(
   saveAutomation,
   ({ id, on: wanted, ...definition }) =>
@@ -192,6 +200,7 @@ export const saveLive = implement(
         on,
         removed: false,
         revision: 1,
+        since: now,
       };
       const next: Automation =
         was === undefined
@@ -201,6 +210,7 @@ export const saveLive = implement(
               createdAt: was.createdAt,
               id: was.id,
               revision: was.revision + 1,
+              ...keptSince(was, definition, on),
             };
       log.set({ automation: { id: next.id, revision: next.revision } });
       const chat = sessionOf(yield* CurrentInvocation);

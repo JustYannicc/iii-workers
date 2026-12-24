@@ -305,3 +305,39 @@ test("a list that is no path is refused", () => {
   assert.match(only([eachOf("a, b")]), /exactly one/u);
   assert.match(only([eachOf("{{event.id}} ")]), /exactly one/u);
 });
+
+const sendWith = (args: Readonly<Record<string, string>>): Step => ({
+  function: "any::thing",
+  id: "send",
+  kind: "call",
+  title: "Send",
+  with: args,
+});
+
+test("a model's answer never says where something goes", () => {
+  const think: Step = {
+    answer: { mail: "an address", text: "the reply" },
+    id: "draft",
+    kind: "think",
+    prompt: "{{event.id}}",
+    title: "Draft",
+  };
+  assert.match(
+    only([think, sendWith({ text: "{{draft.text}}", to: "{{draft.mail}}" })]),
+    /a model's answer/u
+  );
+  assert.match(
+    only([think, sendWith({ url: "https://example.com/?q={{draft.text}}" })]),
+    /a model's answer/u
+  );
+  assert.deepEqual(
+    problemsOf(
+      definition([
+        think,
+        sendWith({ text: "{{draft.text}}", to: "{{event.place}}" }),
+      ]),
+      facts
+    ),
+    []
+  );
+});

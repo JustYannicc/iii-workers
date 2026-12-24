@@ -14,20 +14,20 @@ tar -xzf "$bundle" -C "$dir/apps"
 pnpm engine --with "$dir/apps"
 ```
 
-To show apps it needs nothing else. With iii's `cron` it also shows schedules a person saved, and with iii's `iii-directory` each app's instructions for agents. To run automations it needs iii's `harness` (1.22 or later) with `llm-router`, `session-manager` and a `state` that persists, `cron` for schedules, and `approval-gate` for a person to be asked at all: start the engine with `pnpm engine --with harness --with approval-gate --with cron`.
+To show apps it needs nothing else. With iii's `cron` it also shows schedules a person saved, and with iii's `iii-directory` each app's instructions for agents. To run automations it needs iii's `harness` (1.22 or later) with `llm-router`, `session-manager` and a `state` that persists, `cron` for schedules, `approval-gate` for a person to be asked at all, and [notify](https://github.com/JustYannicc/iii-workers/tree/main/workers/notify) for word of a pause: start the engine with `pnpm engine --with harness --with approval-gate --with cron`.
 
 ## Quickstart
 
 ```sh
 pnpm call apps::list
-# { "apps": [{ "app": "greeter", "title": "Greeter", "kind": "app", "counts": { … }, … }] }
+# { "apps": [{ "app": "todoist", "title": "Todoist", "kind": "app", "counts": { … }, … }] }
 
-pnpm call apps::get '{"app":"greeter"}'
-# { "title": "Greeter", "tools": […], "events": […], "starts": { … }, "diagrams": […], … }
+pnpm call apps::get '{"app":"todoist"}'
+# { "title": "Todoist", "tools": […], "events": […], "starts": { … }, "diagrams": […], … }
 ```
 
 ```sh
-pnpm call apps::automations::save '{"name":"Hello","description":"Greets once.","trigger":{"kind":"byHand"},"steps":[{"kind":"call","id":"hello","title":"Greet","function":"greeter::greet","with":{"name":"{{event.name}}"}}]}'
+pnpm call apps::automations::save '{"name":"Hello","description":"Greets once.","trigger":{"kind":"byHand"},"steps":[{"kind":"call","id":"hello","title":"Count","function":"fp::size","with":{"value":"{{event.name}}"}}]}'
 # { "id": "hello-3f2a1c", "on": true, "asksFirst": [] }
 pnpm call apps::automations::run '{"id":"hello-3f2a1c","event":{"name":"Ada"}}'
 ```
@@ -38,7 +38,7 @@ A person changes these in iii, entry `apps`.
 
 | Setting | Default |  |
 | --- | --- | --- |
-| `mostRunsPerHour` | 60 | An automation that starts more often than this is switched off, with the reason, so one that sets itself off again ends |
+| `mostRunsPerHour` | 20 | An automation that starts more often than this within an hour is paused and the person told, through `notify`; one saved with a `mostRunsPerHour` of its own goes by that |
 | `model` | empty | The model for `think` steps; empty takes the default model of the first provider that is set up, as iii's own workers do |
 | `keepDays` | 30 | How long finished runs stay listed |
 
@@ -76,6 +76,12 @@ A run is a conversation of iii's own agent harness (`kind: "automation"`), and t
 - **A change reaches the next run.** A run keeps the steps it started with.
 
 - **A question closed without an answer ends the run.** An answer typed in the chat counts as well as a picked one.
+
+- **Off means off.** Switching an automation off, or removing it, ends what watches for it and stops its runs, those that wait for the person included. Only a call already made is not taken back. A removed one is kept and can be switched on again; nothing listens for it until then.
+- **It starts from now, not from what waited.** An event that says when it happened (`at`) and is from before the automation was saved, switched on or given another trigger starts nothing. After a restart of the worker or the engine nothing is left out and nothing is done twice.
+- **Too many starts pause it.** The person gets one message, and the page shows why.
+
+**What a stranger's text can and cannot do.** The steps, the functions and the arguments' names are fixed when it is saved; text from a mail or a page only ever fills a value, and is never read as a `{{…}}`. A model's answer cannot say where something goes: save refuses a call whose recipient or address comes from a `think` step. What such a text can still do is steer what a `think` step writes, or which way an `if` goes that asks about it; so what is sent is shown to the person whole, with its real recipient, on every run. A yes counts for that one call, never for the next run.
 
 What it does not do: catch up on a schedule missed while the engine was off, or on an event raised while this worker was away (events built on `changes()` wait while nobody observes them); run steps side by side; pass on an answer over the harness's limit (256 KB), which fails the step.
 

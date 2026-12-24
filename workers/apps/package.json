@@ -21,6 +21,7 @@
     "iii-effect-adapters": "workspace:*",
     "iii-effect-flow": "workspace:*",
     "iii-effect-workflow": "workspace:*",
+    "notify": "workspace:*",
     "person-approval": "workspace:*",
     "service-logos": "workspace:*"
   },

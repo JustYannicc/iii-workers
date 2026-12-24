@@ -57,6 +57,17 @@ export const harnessStatus = defineFunction({
   ),
 });
 
+export const harnessStop = defineFunction({
+  description:
+    "Stops a conversation's turn, one that waits for the person included.",
+  id: "harness::stop",
+  input: Schema.Struct({
+    quiet_deadlines: Schema.Boolean,
+    session_id: Schema.String,
+  }),
+  output: Schema.Struct({ stopping: Schema.Boolean }),
+});
+
 export const harnessRetry = defineFunction({
   description: "Runs a conversation's failed last turn again.",
   id: "harness::retry",

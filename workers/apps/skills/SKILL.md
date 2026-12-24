@@ -26,6 +26,9 @@ To build one: find the event and the functions (`directory::search_functions`, o
 - For one message about a list, use `collect` and send its `text`; `each` would send one per item.
 - A run sees an answer whole or not at all: ask functions for few items and few fields, since more than about 250 KB fails the step.
 - Work that needs an agent to decide what to do next is not an automation: use a scheduled chat or iii's `workflow`.
+- One that starts too often within an hour (20 times, unless you set `mostRunsPerHour`) is paused and the person told. Ask how often to expect it when it may be more, and never let one start from what it does itself, such as every mail in a folder it sends to.
+- Where something goes (a recipient, an address) cannot come from a `think` step; take it from the event, from what a function answered, or write it in.
+- Switching off or removing also stops its runs under way.
 - A run keeps the steps it started with; a change reaches the next run.
 - Events of iii itself (`session`, `state`, `approval`, `harness`, `cron` and the like) cannot start one; for set times use the `schedule` trigger.
 - `apps::think` and `apps::on-trigger` are for running automations, never for you.
