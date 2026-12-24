@@ -302,8 +302,8 @@ export const defineService = (service: Service) => {
         // The call failure's own message is the engine's text, so only the fact is said.
         CallFailed: () =>
           Effect.fail(unavailable(service.id, say("kit.connect-silent"))),
-        // Only the worker that registered the service may ask for key material, or use a key only
-        // it reads (auth.read_by: owner): any other is a fault in it.
+        // Only the worker that registered the service sends for it, or one whoever runs the engine
+        // lists beside it (CONNECT_SENDERS): any other is a fault in it.
         NotOwner: Effect.die,
         // A path connect refuses, or the service not being registered, is a fault in the worker.
         RequestRefused: Effect.die,

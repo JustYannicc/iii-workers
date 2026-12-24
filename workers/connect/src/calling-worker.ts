@@ -3,13 +3,26 @@
 // caller sent, and engine::workers::list says which worker that connection is, by name and
 // namespace. A name is one worker's only within a namespace, so a worker counts by its name only in
 // connect's own. Known connections are remembered, and the list is read again for a new one.
-import { Config, Context, Effect, Layer, Option, Ref, Schema } from "effect";
+import {
+  Config,
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Ref,
+  Schema,
+  Semaphore,
+} from "effect";
 import { call, CurrentInvocation } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import { workersList } from "./callees.ts";
 
-/** Who calls: a worker by its name, nobody connect can name, or unknown when the engine did not say. */
+/**
+ * Who calls: a worker of connect's namespace by its name; nobody, for a call from no connection or
+ * from another namespace; or unknown, when the engine did not say or does not list the connection
+ * under a name yet.
+ */
 export type Calling =
   | { readonly _tag: "worker"; readonly name: string }
   | { readonly _tag: "nobody" }
@@ -59,6 +72,45 @@ export const callingWorkerLayer = Layer.effect(
       Effect.orElseSucceed(() => DEFAULT_NAMESPACE)
     );
     const seen = yield* Ref.make<ReadonlyMap<string, Connected>>(new Map());
+    // One question to the engine at a time. A call that waited for one asked after the call came
+    // takes that answer, so many calls at once from new connections ask once or twice, not each.
+    const asking = yield* Semaphore.make(1);
+    let asked = 0;
+    let answered = false;
+    const ask = call(workersList, {}, { timeout: LISTED_WITHIN }).pipe(
+      Effect.tapCause((cause) =>
+        Effect.logWarning(
+          "engine::workers::list did not answer, so connect cannot tell which worker is calling",
+          cause
+        )
+      ),
+      Effect.option,
+      // Replaced, not merged: workers that went away are forgotten.
+      Effect.flatMap((listed) =>
+        Option.isSome(listed)
+          ? Ref.set(seen, byConnection(listed.value, own)).pipe(Effect.as(true))
+          : Effect.succeed(false)
+      )
+    );
+    /**
+     * Whether what is remembered answers this call now: it has the connection, or the engine was
+     * asked after the call came.
+     */
+    const askedSince = (
+      before: number,
+      found: (seen: ReadonlyMap<string, Connected>) => boolean
+    ) =>
+      Effect.gen(function* askOnce() {
+        if (found(yield* Ref.get(seen))) {
+          return true;
+        }
+        if (asked === before) {
+          asked += 1;
+          answered = false;
+          answered = yield* ask;
+        }
+        return answered;
+      }).pipe(asking.withPermits(1));
     const now = Effect.gen(function* callingNow() {
       const invocation = yield* CurrentInvocation;
       const stamped = stampedOn(invocation?.payload);
@@ -70,33 +122,23 @@ export const callingWorkerLayer = Layer.effect(
       // A connection may take another name later: what is remembered stands only while the engine
       // still gives the call that name. One it gives none (a call right after connecting) is
       // looked up by its id alone.
-      const agrees = (worker: Connected | undefined) =>
+      const agrees = (worker: Connected | undefined): worker is Connected =>
         worker !== undefined &&
         (given === undefined || given === "" || given === worker.name);
+      const before = asked;
       let worker = (yield* Ref.get(seen)).get(id);
       if (!agrees(worker)) {
-        const listed = yield* call(
-          workersList,
-          {},
-          { timeout: LISTED_WITHIN }
-        ).pipe(
-          Effect.tapCause((cause) =>
-            Effect.logWarning(
-              "engine::workers::list did not answer, so connect cannot tell which worker is calling",
-              cause
-            )
-          ),
-          Effect.option
-        );
-        if (Option.isNone(listed)) {
+        if (!(yield* askedSince(before, (known) => agrees(known.get(id))))) {
           return UNKNOWN;
         }
-        const connected = byConnection(listed.value, own);
-        // Replaced, not merged: workers that went away are forgotten.
-        yield* Ref.set(seen, connected);
-        worker = connected.get(id);
+        worker = (yield* Ref.get(seen)).get(id);
       }
-      return worker !== undefined && agrees(worker) && worker.namespace === own
+      // A connection the engine does not list under a name yet may be anyone's, its service's own
+      // worker included: that is not knowing, and the caller may ask again.
+      if (!agrees(worker)) {
+        return UNKNOWN;
+      }
+      return worker.namespace === own
         ? ({ _tag: "worker", name: worker.name } as const)
         : NOBODY;
     });

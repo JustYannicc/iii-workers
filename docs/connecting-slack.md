@@ -215,6 +215,6 @@ Connect can wait for one more decision before it copies a token: declare `delive
 }
 ```
 
-The account's row then says that nothing uses it until its member chooses **Allow** there and **Allow slack** for exactly that account and those rights. A changed list of rights takes the copy back until they allow it again. It also keeps every other worker from sending requests with this sign-in through `connect::request`, which with `store_as` any worker on the engine can do, as with most other services.
+The account's row then says that nothing uses it until its member chooses **Allow** there and **Allow slack** for exactly that account and those rights. A changed list of rights takes the copy back until they allow it again. It also keeps every other worker from sending requests with this sign-in through `connect::request`, which with `store_as` a worker listed for it in `CONNECT_SENDERS` can do, as with most other services.
 
 It needs [Connect's Allow page](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#every-route-goes-through-the-connections-page): list the member's Tailscale login in `CONNECT_ALLOW_LOGINS`, and set `tailnet_url` if `public_url` is outside the tailnet. `connect::declared::status` then says `deliver: "on_allow"`; an older Connect that does not say it ignores the field and makes no copy.
