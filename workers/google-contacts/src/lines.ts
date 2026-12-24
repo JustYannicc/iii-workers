@@ -27,16 +27,21 @@ export const replacePhotoLine = (
   }
 ): Line => ({
   account: input.account,
-  says: () =>
-    `Replace the photo of the contact ${input.name === null ? "WITHOUT A NAME" : whole(input.name)} (${input.resource_name}) with ${imageSaid(input.photo)}. The old photo is gone FOR GOOD`,
+  // Google Contacts can "undo all the changes you made to your contacts during the past 30 days, all
+  // at once", and does not say whether a photo comes back with them:
+  // https://support.google.com/contacts/answer/7280886
+  says: ({ isAmple }) =>
+    `Replace the photo of the contact ${input.name === null ? "WITHOUT A NAME" : whole(input.name)} (${input.resource_name}) with ${imageSaid(input.photo)}. Nothing here brings the OLD PHOTO back${isAmple ? ". Google Contacts may, for 30 days, by undoing ALL changes to contacts since" : ""}`,
 });
 
+// Delegates edit and delete contacts, manage the Other contacts, and find "personal information from
+// your profile, regardless of the visibility settings": https://support.google.com/contacts/answer/2590392
 export const addDelegateLine = (
   input: Whose & { readonly email: string }
 ): Line => ({
   account: input.account,
   says: () =>
-    `Let ${whole(input.email)} see and change ALL contacts of the account, and see personal details of its profile, hidden ones too`,
+    `Let ${whole(input.email)} see, change and delete ALL contacts of the account, its Other contacts too, and see personal details of its profile, hidden ones too`,
 });
 
 export const removeDelegateLine = (
@@ -44,5 +49,5 @@ export const removeDelegateLine = (
 ): Line => ({
   account: input.account,
   says: () =>
-    `Take away from ${whole(input.email)} the right to see and change the account's contacts`,
+    `Take away from ${whole(input.email)} the right to see, change and delete the account's contacts`,
 });
