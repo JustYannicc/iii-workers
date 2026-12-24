@@ -10,6 +10,7 @@ import { call, CallFailed, defineFunction, implement, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { PollFailed, RestartReason } from "iii-effect-adapters/changes";
 import type { PollOutput } from "iii-effect-adapters/changes";
+import { Owner } from "iii-effect-adapters/owner";
 import { stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
@@ -913,6 +914,7 @@ const pollOnce = defineFunction({
   output: Schema.Struct({
     changes: Schema.Array(Happened),
     cursor: Schema.String,
+    owner: Schema.optional(Owner),
     restarted: Schema.optionalKey(Schema.UndefinedOr(RestartReason)),
     said: Schema.optionalKey(Schema.UndefinedOr(Schema.Array(Schema.String))),
   }),
@@ -926,9 +928,10 @@ const polling = (recent = new Map()) =>
       serve: serve(
         implement(pollOnce, ({ cursor }) =>
           pollUploads(cursor, "").pipe(
-            Effect.map(({ changes, restarted, said, ...rest }) => ({
+            Effect.map(({ changes, owner, restarted, said, ...rest }) => ({
               changes,
               cursor: rest.cursor,
+              owner,
               restarted,
               said,
             })),
@@ -947,6 +950,8 @@ test("asked again from a held cursor, the poll finds the same changes under the 
     await run(
       Effect.gen(function* holding() {
         const start = yield* call(pollOnce, {});
+        // Whose the cursor is, so it goes when the person removes that account.
+        assert.equal(start.owner?.account, "work");
         world.uploads = ["v3", "v2", "v1"];
         world.live = { v3: "live" };
         world.streams = { v3: { started: "2026-12-12T09:00:30Z" } };

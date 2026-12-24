@@ -7,8 +7,9 @@ import { constUndefined } from "effect/Function";
 import { EvlogLogger } from "iii-effect";
 import { changes, refusedPoll } from "iii-effect-adapters/changes";
 import type { RestartReason } from "iii-effect-adapters/changes";
+import { forgetsRemoved, ownerOf } from "removed-accounts";
 
-import { taskChanged } from "./contracts.ts";
+import { onAccountRemoved, taskChanged } from "./contracts.ts";
 import type { TaskChange } from "./contracts.ts";
 import { todoist } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -144,9 +145,10 @@ export const pollTasks = (stored: string | undefined) =>
     const log = yield* EvlogLogger;
     const { events_account } = yield* settings.get;
     const name = events_account === "" ? undefined : events_account;
-    const { account } = yield* todoist
+    const connected = yield* todoist
       .find(name)
       .pipe(Effect.mapError(refusedPoll));
+    const { account } = connected;
     const decoded =
       stored === undefined
         ? undefined
@@ -200,6 +202,7 @@ export const pollTasks = (stored: string | undefined) =>
     return {
       changes: found,
       cursor: next,
+      owner: ownerOf(connected),
       restarted,
       unreadable,
     };
@@ -216,4 +219,11 @@ export const taskEvents = changes({
     Effect.map(({ poll_seconds }) => `${poll_seconds} seconds` as const)
   ),
   poll: pollTasks,
+});
+
+/** What is kept about an account goes when the person removes it on Connections. */
+export const forgetting = forgetsRemoved({
+  contract: onAccountRemoved,
+  kept: [taskEvents.kept],
+  service: todoist.service,
 });

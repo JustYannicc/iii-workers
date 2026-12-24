@@ -157,6 +157,8 @@ A poll that starts again from now says why under `restarted`: `account_changed` 
 
 A look reads both records once and writes the cursor once when it moves (sent twice, the value it expects and the new one: about 1 MB at the most), and the due list twice per raise; `changes()`'s README says what each write costs. A held look leaves the cursor unsent.
 
+The cursor, what is due behind it and the last walk name the account they were read from. They are deleted when the person removes that account on Connections, through [`removed-accounts`](https://github.com/JustYannicc/iii-workers/tree/main/packages/removed-accounts); a renamed account, or one that needs a new sign-in, keeps them.
+
 Any worker on the engine may read iii's state, so these show which channels a person follows and what they put out; no token, key or message is kept.
 
 ## What a person can do in YouTube, and how it is reached here

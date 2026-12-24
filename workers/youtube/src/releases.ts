@@ -5,7 +5,9 @@ import { randomUUID } from "node:crypto";
 
 import { Clock, Effect, Option, Schema } from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
+import { Owner } from "iii-effect-adapters/owner";
 import { stateGet, stateSet, stateTake } from "iii-effect/state";
+import { ownerOf } from "removed-accounts";
 import { Item } from "watching/backend";
 
 import {
@@ -19,6 +21,7 @@ import {
 } from "./api.ts";
 import { watching } from "./contracts.ts";
 import { badCursor, forLayer } from "./failures.ts";
+import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import type { PlaylistItemAnswer } from "./shapes.ts";
 import {
@@ -105,6 +108,8 @@ const resumeOf = (cursor: string, since: string) =>
 
 /** A walk kept for its later pages: what came out since the moment, newest first. */
 const Kept = Schema.Struct({
+  // The connected account it was read for: it goes when the person removes that one.
+  owner: Schema.optionalKey(Owner),
   at: Schema.Finite,
   items: Schema.Array(Item),
   next: Schema.NullOr(Schema.String),
@@ -155,13 +160,14 @@ const newestSince = (entries: readonly PlaylistItemAnswer[], since: string) => {
 const walkFor = (input: {
   readonly account: string | undefined;
   readonly name: string;
+  readonly owner: Owner | undefined;
   readonly resume: Resume | undefined;
   readonly since: string;
 }) =>
   Effect.gen(function* walkOrKept() {
     const { concurrency, releases_cache_minutes, releases_most_channels } =
       yield* settings.get;
-    const { account, name, resume, since } = input;
+    const { account, name, owner, resume, since } = input;
     const now = yield* Clock.currentTimeMillis;
     const page = resume?.page ?? null;
     const kept = yield* keptFor(name);
@@ -196,7 +202,7 @@ const walkFor = (input: {
       walk: resume?.walk ?? randomUUID(),
     };
     if (releases_cache_minutes > 0) {
-      yield* keep(name, walk);
+      yield* keep(name, owner === undefined ? walk : { ...walk, owner });
     }
     return {
       cached: false,
@@ -236,10 +242,12 @@ export const releasesLive = implement(
       const { concurrency } = yield* settings.get;
       const resume =
         cursor === undefined ? undefined : yield* resumeOf(cursor, since);
-      const name = yield* accountUsed(account);
+      const connected = yield* service.find(account);
+      const name = connected.account;
       const { cached, skipped, units, walk } = yield* walkFor({
         account,
         name,
+        owner: ownerOf(connected),
         resume,
         since,
       });

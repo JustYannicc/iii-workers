@@ -4,7 +4,7 @@ import { guard, layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { accountLive, setChatColorLive, setProfileLive } from "./account.ts";
-import { followedEvents } from "./events.ts";
+import { followedEvents, forgetting } from "./events.ts";
 import { functionsLive } from "./functions.ts";
 import { refusingLive, refusingWritesLive } from "./refusals.ts";
 import { service } from "./service.ts";
@@ -37,6 +37,7 @@ runMain(
   Layer.mergeAll(
     sends,
     followedEvents.layer,
+    forgetting,
     serve(
       ...functionsLive,
       ...socialLive,

@@ -80,6 +80,7 @@ What a subscriber may rely on, from `changes()` in [`iii-effect-adapters`](https
 - **While nothing observes, nothing is lost:** the cursor waits, and the first subscriber back gets what changed. While others observe, one that is away misses what they got.
 - **Across restarts** of the worker, a subscriber or the engine it resumes from the cursor. The very first poll only marks where now is.
 - **Bounded:** a change whose call the engine refused stays due until it goes out. One whose call timed out, or that was sent and whose record could not be saved, is sent again on at most `event_attempts` looks, then passed over with `gave_up` on the poll's wide event. While `due_limit` or more changes wait, the look is held: the cursor stays, the poll says `due_full`, and they go out from there once the engine takes them.
+- **Gone with the account.** The cursor and what is due behind it name the account they were read from, and are deleted from `state` when the person removes the account on Connections, through [`removed-accounts`](https://github.com/JustYannicc/iii-workers/tree/main/packages/removed-accounts); a renamed account, or one that needs a new sign-in, keeps them.
 
 ## Failures
 
@@ -146,6 +147,7 @@ The page calls `sample-service::items::list` and nothing else, and carries no ot
 | A type check by tsc on the worker and its page, with tsrs and Effect's diagnostics beside it in `pnpm typecheck` | `package.json` (`typecheck: tsc --noEmit -p tsconfig.json && tsc --noEmit -p ui/tsconfig.json`), `tsconfig.json` (extends the base), `ui/tsconfig.json` (extends `iii-effect-ui/tsconfig.page.json`); neither sets plugins of its own |
 | The last items at once when the person comes back to the page, said to be updating or how old they are (`LastUpdate`); which failures leave them standing (`unavailable`), every other one clearing them | `ui/src/page.tsx`, `ui/src/state.ts` |
 | A page in iii's console reading a function through its contract, a connect failure shown with its sign-in link | `ui/page.tsx`, `ui/src/state.ts`, `ui/src/page.tsx`, `tests/page.test.ts` |
+| What is kept of an account goes when the person removes it: the poll names the cursor's `owner`, and `forgetsRemoved` gets the events' `kept` | `src/events.ts` (`forgetting`), `src/contracts.ts` (`onAccountRemoved`) |
 | Permissions: reads allowed, writes left to approval, the reload hook, the event and its poll denied | `iii-permissions.yaml` |
 | A skill in iii's layout, and a README that is a registry page | `skills/SKILL.md`, this file |
 | A function that needs a model asks it through iii's model router with `effect/ai`, holding no vendor key: a service worker adds it as `workers/greeter` does (`src/compose.ts`), not through the service's own sign-in. The router's traces keep what is sent, whatever this worker's `III_DISABLE_TRACE_PAYLOADS`: a service worker that sends a person's content to a model says so in its README, and decides deliberately whether an agent may spend tokens without approval | `workers/greeter` |

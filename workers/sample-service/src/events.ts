@@ -4,8 +4,9 @@
 import { Effect, Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
 import { changes, refusedPoll } from "iii-effect-adapters/changes";
+import { forgetsRemoved, ownerOf } from "removed-accounts";
 
-import { itemChanged } from "./contracts.ts";
+import { onAccountRemoved, itemChanged } from "./contracts.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
@@ -26,8 +27,15 @@ const Feed = Schema.Struct({
 export const pollItems = (cursor: string | undefined) =>
   Effect.gen(function* askForChanges() {
     const log = yield* EvlogLogger;
+    // The account it is asked for, so its cursor goes when the person removes it.
+    const connected = yield* service.find().pipe(Effect.mapError(refusedPoll));
     const feed = yield* service
-      .send({ method: "GET", path: "/v1/items/changes", query: { cursor } })
+      .send({
+        account: connected.account,
+        method: "GET",
+        path: "/v1/items/changes",
+        query: { cursor },
+      })
       .pipe(service.as(Feed), Effect.mapError(refusedPoll));
     // Ids on the wide event, never what the items say.
     log.set({ items: { changed: feed.changes.map(({ id }) => id) } });
@@ -41,6 +49,7 @@ export const pollItems = (cursor: string | undefined) =>
         kind,
       })),
       cursor: feed.cursor,
+      owner: ownerOf(connected),
     };
   });
 
@@ -55,4 +64,11 @@ export const itemEvents = changes({
     Effect.map(({ poll_seconds }) => `${poll_seconds} seconds` as const)
   ),
   poll: pollItems,
+});
+
+/** What is kept about an account goes when the person removes it on Connections. */
+export const forgetting = forgetsRemoved({
+  contract: onAccountRemoved,
+  kept: [itemEvents.kept],
+  service: service.service,
 });

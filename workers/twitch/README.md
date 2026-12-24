@@ -164,6 +164,8 @@ What a subscriber may rely on: the event rules for a backend in [watching's READ
 | `live_not_listed:<n>` | Followed channels past the first 2,000, of which Twitch lists no live stream |
 | `past_broadcasts_not_read:<n>` | Channels walked whose past broadcasts were not asked for, `release_video_types` leaving out `archive` |
 
+The cursor, what is due behind it and the kept walk name the account they were read from. They are deleted from `state` when the person removes that account on Connections, through [`removed-accounts`](https://github.com/JustYannicc/iii-workers/tree/main/packages/removed-accounts); a renamed account, or one that needs a new sign-in, keeps them.
+
 A poll that starts again from now says why under `restarted`: `account_changed` when `events_account`, or the default account in connect, is now another account, or the account signed in again as another Twitch user. A cursor this version cannot read fails the look, naming the reset, and a record of `changes()` that cannot be read stops it (`record_unreadable`); either way nothing is taken for a starting point until a person clears the records with `twitch::on-live::poll::reset`; what was due is then not raised. Agents may call neither the poll nor its reset.
 
 ## What a person can do in Twitch, and how it is reached here

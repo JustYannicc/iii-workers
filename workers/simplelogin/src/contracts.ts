@@ -1,6 +1,8 @@
 // What the worker offers: ids, typed input and output, typed failures, for callers to import as
 // `simplelogin/contracts`. Every function takes `account`, the name of a connected SimpleLogin
 // account; without it the default account is used.
+import { accountRemoved } from "removed-accounts/contract";
+
 export {
   createMailbox,
   deleteMailbox,
@@ -72,3 +74,6 @@ export {
   Settings,
 } from "./shapes.ts";
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
+
+/** Deletes what the worker keeps about removed accounts. */
+export const onAccountRemoved = accountRemoved("simplelogin");

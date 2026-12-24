@@ -8,6 +8,7 @@
 // kept.
 import { Clock, Effect, Option, Schema } from "effect";
 import { call, sayingChanges } from "iii-effect";
+import { Owner } from "iii-effect-adapters/owner";
 import { stateGet, stateSet, stateTake } from "iii-effect/state";
 
 import { settings } from "./settings.ts";
@@ -45,6 +46,8 @@ export const countsFrom = (video: Video, from: number, keptMs: number) =>
 
 /** What one walk read, kept in state for release_cache_seconds. */
 export const Walk = Schema.Struct({
+  /** The connected account it was read for: it goes when the person removes that one. */
+  owner: Schema.optionalKey(Owner),
   /** When it started reading, in milliseconds. */
   at: Schema.Finite,
   /** The settings it was read under; a walk read under others is read again. */
@@ -99,6 +102,7 @@ const forget = (account: string) =>
 
 interface Who {
   readonly account: string;
+  readonly owner?: Owner | undefined;
   readonly userId: string;
 }
 
@@ -190,7 +194,9 @@ const read = (who: Who, page: string | null, from: number, under: string) =>
       user: who.userId,
       videos,
     } satisfies Walk;
-    return total === undefined ? walked : { ...walked, followed: total };
+    const owned =
+      who.owner === undefined ? walked : { ...walked, owner: who.owner };
+    return total === undefined ? owned : { ...owned, followed: total };
   });
 
 /**

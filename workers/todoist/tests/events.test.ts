@@ -7,6 +7,7 @@ import type { Sent } from "connect/testing";
 import { Layer, Schema } from "effect";
 import { call, defineFunction, implement, serve } from "iii-effect";
 import { PollFailed } from "iii-effect-adapters/changes";
+import { Owner } from "iii-effect-adapters/owner";
 import { test } from "vitest";
 
 import { TaskChange } from "../src/contracts.ts";
@@ -22,6 +23,7 @@ const pollOnce = defineFunction({
   output: Schema.Struct({
     changes: Schema.Array(TaskChange),
     cursor: Schema.String,
+    owner: Schema.optional(Owner),
     restarted: Schema.optional(Schema.String),
     unreadable: Schema.Array(Schema.String),
   }),
@@ -74,6 +76,8 @@ test("the first poll asks for every task once and reports nothing: it starts fro
   assert.ok(done._tag === "Success");
   assert.deepEqual(done.success.changes, []);
   assert.equal(tokenOf(done.success.cursor), "tok-1");
+  // Whose the cursor is, so it goes when the person removes that account.
+  assert.equal(done.success.owner?.account, "work");
   assert.deepEqual(
     sent.map(({ body, method, path }) => ({ body, method, path })),
     [

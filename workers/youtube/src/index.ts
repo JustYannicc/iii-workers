@@ -9,7 +9,7 @@ import manifest from "../package.json" with { type: "json" };
 import { functions, heldFunctions } from "./functions.ts";
 import { manage, service } from "./service.ts";
 import { settings } from "./settings.ts";
-import { uploadEvents } from "./watch.ts";
+import { uploadEvents, forgetting } from "./watch.ts";
 
 const worker = layer({
   connections: manifest.connections,
@@ -27,6 +27,7 @@ runMain(
     functions,
     heldFunctions,
     uploadEvents.layer,
+    forgetting,
     service.registered,
     manage.registered
   ).pipe(Layer.provide(settings.layer), Layer.provide(worker))

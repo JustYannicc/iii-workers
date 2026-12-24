@@ -6,7 +6,7 @@ import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { membershipEvents } from "./follow.ts";
+import { membershipEvents, forgetting } from "./follow.ts";
 import { functionsLive } from "./functions.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -27,6 +27,7 @@ runMain(
   Layer.mergeAll(
     serve(...functionsLive, ...watchingLive),
     membershipEvents.layer,
+    forgetting,
     service.registered
   ).pipe(Layer.provide(settings.layer), Layer.provide(worker))
 );

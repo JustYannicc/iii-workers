@@ -6,6 +6,8 @@ import { Effect, Schema } from "effect";
 import { constUndefined } from "effect/Function";
 import { refusedPoll } from "iii-effect-adapters/changes";
 import type { RestartReason } from "iii-effect-adapters/changes";
+import type { Owner } from "iii-effect-adapters/owner";
+import { ownerOf } from "removed-accounts";
 
 import { note, service } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -90,9 +92,10 @@ export const readBack = <A, E, R>(
 export const begin = (stored: string | undefined) =>
   Effect.gen(function* beginPoll() {
     const { events_account } = yield* settings.get;
-    const { account } = yield* service
+    const connected = yield* service
       .find(events_account === "" ? undefined : events_account)
       .pipe(Effect.mapError(refusedPoll));
+    const { account } = connected;
     const decoded =
       stored === undefined
         ? undefined
@@ -106,13 +109,13 @@ export const begin = (stored: string | undefined) =>
     if (stored !== undefined && mark === undefined) {
       restarted = decoded === undefined ? "token_dropped" : "account_changed";
     }
-    return { account, mark, restarted };
+    return { account, mark, owner: ownerOf(connected), restarted };
   });
 
 /** What changes() is handed, with ids and counts on the wide event. */
 export const answer = <C>(
   event: string,
-  mark: Mark,
+  { mark, owner }: { readonly mark: Mark; readonly owner: Owner | undefined },
   found: readonly C[],
   fresh: boolean,
   restarted?: RestartReason
@@ -122,6 +125,7 @@ export const answer = <C>(
     const answered = {
       changes: found,
       cursor: yield* Schema.encodeEffect(Cursor)(mark).pipe(Effect.orDie),
+      owner,
     };
     return restarted === undefined ? answered : { ...answered, restarted };
   });

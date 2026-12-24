@@ -117,6 +117,7 @@ What a subscriber may rely on:
 - **While nothing observes, nothing is polled:** the cursor waits, and the first subscriber back gets what changed. While others observe, one that is away misses what they got.
 - **Across restarts** of the worker, a subscriber or the engine, it resumes from the cursor. The very first look only marks where now is; so does a change of `events_account` (`account_changed`) or a cursor this version cannot read (`token_dropped`), each said as `restarted` on the poll's wide event.
 - **A full due list holds the look** (`due_limit`), and a record `changes()` cannot read stops it until `<event>::poll::reset` clears it (a write agents are denied); the [`changes()` section](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-adapters#changes) says the rest.
+- **Gone with the account.** The cursor and what is due behind it name the account they were read from, and are deleted from `state` when the person removes the account on Connections, through [`removed-accounts`](https://github.com/JustYannicc/iii-workers/tree/main/packages/removed-accounts); a renamed account, or one that needs a new sign-in, keeps them.
 
 **Not raised:** an alias turned on or off, or deleted. SimpleLogin's API shows neither short of reading every alias on every tick; read `simplelogin::aliases::get` when it matters.
 

@@ -17,10 +17,12 @@ import { call, EvlogLogger } from "iii-effect";
 import { changes, PollFailed, pollId } from "iii-effect-adapters/changes";
 import type { Poll, RestartReason } from "iii-effect-adapters/changes";
 import { stateGet } from "iii-effect/state";
+import { forgetsRemoved, ownedIn, ownerOf } from "removed-accounts";
 import type { Item } from "watching/backend";
 
-import { accountUsed, requireChannel, videosById } from "./api.ts";
+import { requireChannel, videosById } from "./api.ts";
 import { asLook, untilDayTurns } from "./budget.ts";
+import { onAccountRemoved } from "./contracts.ts";
 import { QuotaBudgetSpent, QuotaExceeded } from "./errors.ts";
 import { onLive, onUpload } from "./events.contracts.ts";
 import type { Happened } from "./events.contracts.ts";
@@ -34,6 +36,8 @@ import {
 import type { Seen } from "./found.ts";
 import { eventId, newOrder } from "./order.ts";
 import type { Kind } from "./order.ts";
+import { RELEASES_SCOPE } from "./releases.ts";
+import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { itemOfEntry, itemOfVideo } from "./shapes.ts";
 import type { PlaylistItemAnswer } from "./shapes.ts";
@@ -123,7 +127,8 @@ const lookAt = (stored: Seen | undefined, name: string) =>
     const log = yield* EvlogLogger;
     const { concurrency, releases_most_channels } = yield* settings.get;
     const account = name === "" ? undefined : name;
-    const label = yield* accountUsed(account);
+    const connected = yield* service.find(account);
+    const label = connected.account;
     const first = stored === undefined;
     const said = first ? yield* oldRecords(label) : [];
     // Another account's cursor says nothing about this one: start again from now.
@@ -212,6 +217,7 @@ const lookAt = (stored: Seen | undefined, name: string) =>
     const answer: Poll<Happened> = {
       changes: raising ? changed : [],
       cursor: yield* Schema.encodeEffect(SeenJson)(next).pipe(Effect.orDie),
+      owner: ownerOf(connected),
       restarted,
       said: [...said, ...codes],
       unreadable: walked.skippedChannels,
@@ -283,4 +289,11 @@ export const uploadEvents = changes({
   ),
   // A change is live only when YouTube's details said so, which is what the item's live says.
   route: (change) => (change.item.live === true ? onLive : onUpload),
+});
+
+/** What is kept about an account goes when the person removes it on Connections. */
+export const forgetting = forgetsRemoved({
+  contract: onAccountRemoved,
+  kept: [uploadEvents.kept, ownedIn(RELEASES_SCOPE)],
+  service: service.service,
 });

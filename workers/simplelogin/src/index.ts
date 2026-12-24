@@ -6,7 +6,7 @@ import { Layer } from "effect";
 import { layer, runMain } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { events } from "./events.ts";
+import { events, forgetting } from "./events.ts";
 import { functions } from "./functions.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -25,6 +25,7 @@ runMain(
   Layer.mergeAll(
     functions,
     ...events.map((event) => event.layer),
+    forgetting,
     service.registered
   ).pipe(Layer.provide(settings.layer), Layer.provide(worker))
 );

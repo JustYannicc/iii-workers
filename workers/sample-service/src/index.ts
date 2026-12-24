@@ -6,7 +6,7 @@ import { Layer } from "effect";
 import { consolePage, layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { itemEvents } from "./events.ts";
+import { itemEvents, forgetting } from "./events.ts";
 import {
   listItemsLive,
   describeOrderLive,
@@ -32,6 +32,7 @@ runMain(
   Layer.mergeAll(
     serve(listItemsLive, placeOrderLive, describeOrderLive),
     itemEvents.layer,
+    forgetting,
     service.registered,
     page
   ).pipe(Layer.provide(settings.layer), Layer.provide(worker))

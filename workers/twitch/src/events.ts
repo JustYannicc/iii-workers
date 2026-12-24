@@ -13,13 +13,16 @@ import { Clock, Context, Effect, Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
 import { changes, PollFailed, pollId } from "iii-effect-adapters/changes";
 import type { Poll, RestartReason } from "iii-effect-adapters/changes";
+import { forgetsRemoved, ownedIn } from "removed-accounts";
 
 import { onLive, onPastBroadcast } from "./contracts-events.ts";
 import type { Happened } from "./contracts-events.ts";
+import { onAccountRemoved } from "./contracts.ts";
 import { SeenJson, sortOut } from "./events-found.ts";
 import type { Seen } from "./events-found.ts";
 import { heldUntil } from "./pace.ts";
-import { walk } from "./releases.ts";
+import { RELEASES_SCOPE, walk } from "./releases.ts";
+import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { FOLLOWS_SCOPE, requireScope, whoIs } from "./twitch.ts";
 
@@ -117,6 +120,7 @@ const lookAt = (stored: Seen | undefined, nowMs: number, who: Who) =>
       cursor: yield* Schema.encodeEffect(SeenJson)(sorted.next).pipe(
         Effect.orDie
       ),
+      owner: who.owner,
       restarted,
       said: sorted.said,
     };
@@ -182,4 +186,11 @@ export const followedEvents = changes({
   ),
   // A broadcast live now is a stream; a past broadcast is a video.
   route: (change) => (change.item.live === true ? onLive : onPastBroadcast),
+});
+
+/** What is kept about an account goes when the person removes it on Connections. */
+export const forgetting = forgetsRemoved({
+  contract: onAccountRemoved,
+  kept: [followedEvents.kept, ownedIn(RELEASES_SCOPE)],
+  service: service.service,
 });

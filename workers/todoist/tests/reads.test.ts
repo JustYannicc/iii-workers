@@ -191,6 +191,7 @@ test("exactly the functions that change nothing are read-only, and only those ar
       !("private" in value && value.private === true)
   );
   const writes = new Set([
+    "todoist::on-account-removed",
     "todoist::comments::create",
     "todoist::comments::create-shared",
     "todoist::comments::delete",
@@ -237,7 +238,7 @@ test("exactly the functions that change nothing are read-only, and only those ar
       (line) => /^ {2}- (?<id>todoist::\S+)$/u.exec(line)?.groups?.id ?? []
     );
   const reads = contracts.filter((contract) => !writes.has(contract.id));
-  assert.equal(contracts.length, 68);
+  assert.equal(contracts.length, 69);
   for (const contract of contracts) {
     assert.equal(
       contract.readOnly === true,
