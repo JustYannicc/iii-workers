@@ -281,7 +281,7 @@ const mayLose = (isGraded: boolean, isAmple: boolean) => {
  */
 const GONE = {
   description: "no description",
-  title: "no title, so that people may see its name in Drive",
+  title: "no title: people may see its name in Drive",
 } as const;
 
 /** Places are counted from 1 for the person. */
@@ -330,7 +330,9 @@ const requestSaid = (
       namedIn(updateMask).includes(field)
         ? (text(field, info[field], most) ?? GONE[field])
         : undefined;
-    return `the form gets ${joined([said("title"), said("description")])}`;
+    const parts = [said("title"), said("description")];
+    // What follows from no title does not run on into the description.
+    return `the form gets ${said("title") === GONE.title ? parts.filter((part) => part !== undefined).join("; ") : joined(parts)}`;
   }
   // https://support.google.com/a/users/answer/13344425: grades are released at once by default, and
   // those given by hand do not come back with the quiz.
@@ -339,7 +341,7 @@ const requestSaid = (
     quizSettings &&
       (quizSettings.isQuiz
         ? "make it a quiz: people see their grade at once unless that is set otherwise"
-        : `no longer a quiz: all points, right answers and feedback are deleted for good${isAmple ? ", and grades given by hand are gone from the form" : ", grades given by hand too"}`),
+        : `no longer a quiz: all points, right answers and feedback are deleted for good${isAmple ? ", and grades given by hand are gone from the form" : ", grades by hand leave the form"}`),
     emailCollectionType && COLLECTS[emailCollectionType],
   ]);
 };
@@ -384,6 +386,18 @@ export const changeLine = ({
   };
 };
 
+const ANSWERS = "; answers to it may no longer show";
+/** What may go with a deleted item: only a question has answers. */
+const LOST = {
+  image: "",
+  other: ANSWERS,
+  page_break: "; choices may no longer lead there",
+  question: ANSWERS,
+  question_group: ANSWERS,
+  text: "",
+  video: "",
+} as const satisfies Record<keyof typeof KINDS, string>;
+
 export const deleteItemLine = ({
   account,
   index_now,
@@ -398,5 +412,5 @@ export const deleteItemLine = ({
 }): Line => ({
   account,
   says: ({ isAmple, most }) =>
-    `Delete ${KINDS[item_kind]} ${thereCalled(item_title_now, index_now, most)} from ${formCalled(form, most)} (${seenBy(published_now, isAmple)}) for good, with all that is set on it; ${item_kind === "page_break" ? "choices may no longer lead there" : "answers to it may no longer show"}`,
+    `Delete ${KINDS[item_kind]} ${thereCalled(item_title_now, index_now, most)} from ${formCalled(form, most)} (${seenBy(published_now, isAmple)}) for good, with all that is set on it${LOST[item_kind]}`,
 });
