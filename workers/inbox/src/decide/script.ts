@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 
 export const SCRIPT = `
 for (const at of document.querySelectorAll("time")) {
-  at.textContent = new Date(at.dateTime).toLocaleString([], { weekday: "long", hour: "2-digit", minute: "2-digit" });
+  at.textContent = new Date(at.dateTime).toLocaleString("en-GB", { weekday: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 for (const form of document.forms) {
   const link = form.elements.namedItem("link");
