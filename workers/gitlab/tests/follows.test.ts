@@ -31,9 +31,61 @@ test("a scoped label says that any other of its beginning comes off", async () =
     }),
     lineOf(describeEditIssue, { ...onIssue, add_labels: ["bug"] }),
   ]);
-  assert.match(one, /\. Takes off any other "workflow::" label\. /u);
-  assert.match(two, /\. Takes off any other "a::b::", "team::" label\. /u);
-  assert.doesNotMatch(plain, /Takes off/u);
+  assert.match(one, /\. May take off other "workflow::" labels\. /u);
+  assert.match(two, /\. May take off other "a::b::", "team::" labels\. /u);
+  assert.doesNotMatch(plain, /take off/iu);
+});
+
+test("two labels of one scope in one call say that a paid plan keeps one", async () => {
+  const [two, one] = await Promise.all([
+    lineOf(describeCreateIssue, {
+      ...issue,
+      labels: ["workflow::a", "workflow::b", "team::x"],
+    }),
+    lineOf(describeCreateIssue, {
+      ...issue,
+      labels: ["workflow::a", "workflow::a", "team::x"],
+    }),
+  ]);
+  assert.match(two, /\. A paid plan keeps only one "workflow::" label\. /u);
+  assert.doesNotMatch(one, /paid plan/u);
+});
+
+test("several assignees or reviewers say that GitLab Free keeps the first", async () => {
+  const several = ["ada", "grace.hopper"];
+  const [made, changed, asked, one] = await Promise.all([
+    lineOf(describeCreateIssue, { ...issue, assignees: several }),
+    lineOf(describeEditIssue, { ...onIssue, assignees: several }),
+    lineOf(describeEditMr, { ...onMr, reviewers: several }),
+    lineOf(describeEditMr, { ...onMr, assignees: ["ada"], reviewers: ["ada"] }),
+  ]);
+  for (const line of [made, changed, asked]) {
+    assert.match(
+      line,
+      /GitLab Free keeps only the first of several people\. /u
+    );
+  }
+  assert.doesNotMatch(one, /Free/u);
+});
+
+test("a due date that has passed says nothing of a mail", async () => {
+  assert.doesNotMatch(
+    await lineOf(describeCreateIssue, { ...issue, due_date: "2020-01-01" }),
+    /mails/iu
+  );
+});
+
+test("a scoped label, an assignee and a due date fit with a long project", async () => {
+  const line = await lineOf(describeEditIssue, {
+    ...onIssue,
+    add_labels: ["workflow::in review"],
+    assignees: ["grace.hopper"],
+    due_date: "2099-01-31",
+    project: "a-company/team-platform/engine-services",
+    title_now: "Make the engine start faster than it did",
+  });
+  assert.doesNotMatch(line, /^This will be refused/u);
+  assert.match(line, /may take off other "workflow::" labels/iu);
 });
 
 test("putting a label on something tells who follows the label", async () => {
@@ -83,7 +135,7 @@ test("somebody assigned to a confidential issue can read it", async () => {
 });
 
 test("a due date says that people are mailed the day before", async () => {
-  const due_date = "2027-01-31";
+  const due_date = "2099-01-31";
   const [made, changed, none, closed] = await Promise.all([
     lineOf(describeCreateIssue, { ...issue, due_date }),
     lineOf(describeEditIssue, { ...onIssue, due_date }),

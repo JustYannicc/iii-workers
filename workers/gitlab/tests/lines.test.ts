@@ -243,7 +243,7 @@ test("whom an issue's title mentions is said, new or changed", async () => {
 test("a merge request's title closes and tells as its description does, cut or not", async () => {
   const text = `${"Because ".repeat(40)}cc @grace.hopper. Closes #5`;
   const title = "Fix, closes #4, ask @ada";
-  const both = /closes #4, #5[.,] .*tells @ada, @grace\.hopper[.,] /iu;
+  const both = /may close #4, #5[.,] .*tells @ada, @grace\.hopper[.,] /iu;
   assert.match(
     await lineOf(describeCreateMr, {
       description: text,
@@ -375,7 +375,7 @@ test("a line without room cuts only texts, and refuses what still does not fit",
   };
   assert.equal(
     await lineOf(describeCreateMr, input),
-    'Open MR "Make the engine start…" in a-company/team-platform/engine-service: feature/PLAT-1234-faster to its default branch, reviewers @ada, @grace.hopper, description "Because Because Becau…", SQUASH?, KEEPS BRANCH. MAY DEPLOY, PAID CI. As company'
+    'Open MR "Make the …" in a-company/team-platform/engine-service: feature/PLAT-1234-faster to its default branch, reviewers @ada, @grace.hopper, description "Because B…", SQUASH?, KEEPS BRANCH. MAY DEPLOY, PAID CI, FREE PLAN KEEPS THE FIRST. As company'
   );
   assert.match(
     await lineOf(describeCreateMr, {

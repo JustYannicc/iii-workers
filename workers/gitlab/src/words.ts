@@ -28,7 +28,7 @@ const numbered = (character: string) => {
 /** A whole name in quotes, with what could pass for the end of it, or cannot be seen, escaped. */
 export const whole = (name: string) =>
   JSON.stringify(name).replaceAll(UNSEEN_IN_NAMES, numbered);
-/** The same for a text, whose emoji stay as they are. */
+/** The same for a text, where emoji made of several, such as a family, stay whole. */
 const textWhole = (words: string) =>
   JSON.stringify(words).replaceAll(UNSEEN, numbered);
 
@@ -81,8 +81,8 @@ export type Say = (phrase: Phrase) => string;
 
 /** What holds nothing that could be read as something else than a name: no blank, quote or comma. */
 const PLAIN = /^[A-Za-z0-9][\w./+-]*$/u;
-/** What makes a name look like one: `now` or `everything` alone would read as a word of the line. */
-const LIKE_A_NAME = /[./_-]/u;
+/** What makes a name look like one: `now`, or `now.`, would read as a word of the line. */
+const LIKE_A_NAME = /[./_-][A-Za-z0-9]/u;
 /** A branch, a tag, a folder or a file, whole: short of room without quotes, where it can do without. */
 export const refSaid = (say: Say, ref: string) => {
   const bare = PLAIN.test(ref) && LIKE_A_NAME.test(ref) ? ref : whole(ref);

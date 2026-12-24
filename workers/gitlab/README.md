@@ -122,7 +122,7 @@ The line names every field a call sends, with its value, what GitLab takes for o
 
 Names and issues are looked for in the first 10,000 characters of a call's texts; of a longer one the line says that it may tell or close more.
 
-Where that has no room, the line says it in fewer words, still plain ones: it no longer says whom GitLab tells beside the people a text names, that a new pipeline may cancel older ones, or that a merge may also cancel other set merges into its target, names the merge request a merge is about as `team/engine!12`, and says a folder several files of a commit share once, whole (`in src/engine: update start.ts, stop.ts`). Where that has no room either, for long names or many fields, it says the rest in capitals, with a commit as `@` and its first seven characters, and a merge request being opened as `team/engine: fix to main`. Then a branch may lose its middle (`feature/PLAT-1…start-faster`), only where the call's own number settles which one it is and GitLab is asked again before anything changes: the branch a merge request merges into, and the one a pipeline or a job runs on. A new target, a branch committed to and a merge request's branches when it is opened stay whole.
+Where that has no room, the line says it in fewer words, still plain ones: it no longer says whom GitLab tells beside the people a text names, that it may ask Code Owners for a review, that a new pipeline may cancel older ones, or that a merge may also cancel other set merges into its target, names the merge request a merge is about as `team/engine!12`, and says a folder several files of a commit share once, whole (`in src/engine: update start.ts, stop.ts`). Where that has no room either, for long names or many fields, it says the rest in capitals, without the mail before a due date, with a commit as `@` and its first seven characters, and a merge request being opened as `team/engine: fix to main`. Then a branch may lose its middle (`feature/PLAT-1…start-faster`), only where the call's own number settles which one it is and GitLab is asked again before anything changes: the branch a merge request merges into, and the one a pipeline or a job runs on. A new target, a branch committed to and a merge request's branches when it is opened stay whole.
 
 Last, a commit leaves out how its files begin and says `TEXT OF FILES NOT SHOWN`. What still does not fit is refused.
 
@@ -141,11 +141,12 @@ Last, a commit leaves out how its files begin and says `TEXT OF FILES NOT SHOWN`
 | `FOR EVERY BRANCH`, `PROTECTED BRANCHES ONLY` | Which branches' pipelines get a CI/CD variable |
 | `EXPANDS $`, `KEEPS $`, `SHOWN IN LOGS` | What becomes of a `$` in its value, and that job logs show it |
 | `REPLACES A VALUE FOR GOOD`, `ALL NEXT PIPELINES USE IT` | What setting it does to the old value and to everybody's pipelines |
-| `TAKES OFF OTHER "workflow::" LABELS` | A label `workflow::done` takes the place of any other of that beginning |
-| `MAILS PEOPLE BEFORE IT IS DUE` | GitLab mails everybody who takes part in an open issue the day before |
+| `MAY TAKE OFF OTHER "workflow::" LABELS` | On a paid plan a label `workflow::done` takes the place of any other of that beginning |
+| `PAID PLANS KEEP ONE "workflow::" LABEL` | Of two such labels in one call a paid plan keeps one |
+| `FREE PLAN KEEPS THE FIRST` | Of several assignees, or several reviewers, GitLab Free keeps only the first |
 | `ASSIGNED CAN READ IT` | Who is assigned to a confidential issue can read it, member of the project or not |
 | `NO LONGER A DRAFT`, `A DRAFT THEN`, `MAKES ITS MRS DRAFTS` | A draft cannot merge. A title makes one or ends it, and a commit whose message begins with `Draft:` or `fixup!` makes the merge requests from its branch drafts |
-| `NEXT PIPELINES TAKE ANOTHER OF THAT NAME, OR NONE` | Without this variable a job gets one of the same name for all environments, the group's or the instance's |
+| `NEXT PIPELINES TAKE ANOTHER OF THAT NAME, OR NONE` | Without this variable a job gets one of the same name for all environments, the group's, the instance's or that of `.gitlab-ci.yml` |
 | `NO SQUASH` | Its commits stay as they are |
 | `MAY CLOSE ISSUES`, `MAY TELL PEOPLE`, `MAYBE OTHERS` | A text longer than is searched may close issues, or name people |
 | `SQUASH?`, `SQUASH ON?`, `SQUASH OFF?` | The project, the target branch or the merge request decides whether the commits become one; on or off unless a rule says otherwise |
@@ -166,13 +167,13 @@ Last, a commit leaves out how its files begin and says `TEXT OF FILES NOT SHOWN`
 | `AND LATER PUSHES`, `+LATER PUSHES` | Commits pushed after the approval are merged or approved too: no `sha` was given |
 | `after CI` | Once the pipeline passes |
 | `ADDS PROJECT'S TEMPLATE`, `MAY TELL PEOPLE`, `RUN COMMANDS` | The issue has no description, so GitLab takes the project's default template, if there is one |
-| `CLOSES #4`, `TELLS @ada` | Which issues the text closes once merged, and whom it mentions |
+| `MAY CLOSE #4`, `TELLS @ada` | Which issues the text may close once merged, and whom it mentions. GitLab from 19.8 passes over "doesn't fix #4", an older one closes it |
 
 GitLab tells whoever follows a thing of every change of an issue or a merge request, and a push whoever takes part in a merge request from that branch. A merge pushes to its target, so those in a merge request from that target hear of it too, which its line does not say.
 
 An edit answers with `before`, the thing as it was just before the change, and so does a CI/CD variable set or deleted, without its value; a deleted branch answers with the commit it ended at.
 
-**Commands in a text.** GitLab carries out a line such as `/merge` in a comment or a description, through its API too, so a text with one is refused, naming the function that does it. A command is a slash in the first column, one word, then a blank or the line's end: `/usr/bin/env` passes, and so does one in a fenced block of code, after `> ` or after a blank. HTML, inline code over several lines and a quote's later lines are refused, though GitLab may skip them. A commit message is not a text GitLab runs commands from. `Closes #4` in one, or in a merge request's description, closes that issue once it is on the default branch, and the line says so.
+**Commands in a text.** GitLab carries out a line such as `/merge` in a comment or a description, through its API too, so a text with one is refused, naming the function that does it. A command is a slash in the first column, one word, then a blank or the line's end: `/usr/bin/env` passes, and so does one in a fenced block of code, after `> ` or after a blank. HTML, inline code over several lines and a quote's later lines are refused, though GitLab may skip them. A commit message is not a text GitLab runs commands from. `Closes #4` in one, or in a merge request's description, may close that issue once it is on the default branch, and the line says so.
 
 ### Writes no function covers
 
