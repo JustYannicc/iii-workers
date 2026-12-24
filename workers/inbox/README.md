@@ -75,20 +75,30 @@ An MCP endpoint that refuses a call without parking a harness turn creates no pe
 
 ## Deciding a held call
 
-An agent's call that waits in approval-gate can be decided on a page Inbox serves itself: what it would do, who asks, the account, every value it would send, **Deny** and **Allow once**, and for the functions the gate names for it **Allow in this chat from now on**. It needs an approval-gate that knows one-call deciders (`--call-decider`), a private Tailscale Serve and these variables. A wrong value stops the start.
+An agent's call that waits in approval-gate can be decided on a page Inbox serves itself: what it would do, who asks, the account, every value it would send, **Deny** and **Allow once**, and for the functions the gate names for it **Allow in this chat from now on**. The person shows themselves with a passkey: once to see the page, and again for every Allow. It needs an approval-gate that knows one-call deciders (`--call-decider`), a server that ends HTTPS in front of the socket, and these variables. A wrong value stops the start.
 
 | Variable | Value |
 | --- | --- |
-| `INBOX_DECIDE_LOGIN` | The one Tailscale login the page answers. Unset: the page is off. |
-| `INBOX_DECIDE_DEVICES` | The tailnet addresses of the devices that may decide, separated by commas: a phone, not a computer on which programs or agents run. Give a device's IPv4 and IPv6 address. |
-| `INBOX_DECIDE_SOCKET` | The Unix socket the page listens on, such as `inbox-decide/page.sock`. Its folder must belong to this worker's user and be closed to everyone else, and nobody but that user and root may be able to replace it or a folder above it. The worker makes the folder when it is missing, and does not start when any of this is not so. |
-| `INBOX_DECIDE_URL` | Its public origin, such as `https://host.example.org:8765`. Give it a port of its own: another page on the same origin could answer for the person. |
+| `INBOX_DECIDE_URL` | The page's public origin, such as `https://inbox.example.org`. Unset: the page is off. Give it a name of its own: passkeys are made for its host and work nowhere else, so changing it means making them again. |
+| `INBOX_DECIDE_SOCKET` | The Unix socket the page listens on, such as `inbox-decide/page.sock`. Its folder must belong to this worker's user and be closed to everyone else, and nobody but that user and root may be able to replace it or a folder above it. The worker makes the folder when it is missing, and does not start when any of this is not so. The passkeys are kept in the same folder. |
 | `INBOX_DECIDE_KEY_FILE` | An Ed25519 private key in PKCS#8 PEM, readable by this worker alone. Start the gate with `--call-decider inbox=<file>`, the file holding its public half as an OpenSSH line. |
 
-Hand the page a whole HTTPS port of Tailscale Serve, as root (up to Tailscale 1.104 also as an operator who may run `sudo tailscale`): `tailscale serve --bg --https=8765 unix:<absolute path of the socket>`. While such an entry exists, every other change to Serve needs the same rights. Never use Funnel.
+`INBOX_DECIDE_LOGIN` and `INBOX_DECIDE_DEVICES`, which the page went by before, stop the start: unset them.
 
-- **No function decides.** The page is not reached through the engine, so an agent, a worker or a page in the console has nothing to call. The gate takes a decision under this worker's name only with a signature by its key, over a challenge for exactly that call.
-- **Who gets in.** The page listens on a Unix socket that only this worker's user and root can open, and Tailscale runs as root: no other user of the machine can write the login headers itself. The login Tailscale Serve sets must be the person's, and the address one of `INBOX_DECIDE_DEVICES` and not this machine's: every program on a device has the login of its user, so an agent on their computer would have it too. A decision must be posted by the page itself, over its HTTPS origin, with the one-time token of that showing, within ten minutes. A second tap decides nothing more and is told what the first did.
+The server in front must run as this worker's user or as root, hand `/decide` and what is under it to the socket, keep the `Host` header and set `X-Forwarded-Proto` itself. With Caddy, `reverse_proxy unix//<absolute path of the socket>` does. **Never put a TCP port between the two:** while Inbox is stopped, another program on the machine could take the port and show a page of its own under this name.
+
+Let a device decide, on the machine Inbox runs on, as its user and with the two first variables set as the worker has them:
+
+```sh
+node dist/index.js passkey add             # prints a link: open it on the phone within ten minutes
+node dist/index.js passkey list            # one line per passkey, its name first
+node dist/index.js passkey forget <name>   # a lost phone: it is signed out and can't sign in again
+```
+
+- **No function decides.** The page is not reached through the engine, so an agent, a worker or a page in the console has nothing to call, and none can make a passkey. The gate takes a decision under this worker's name only with a signature by its key, over a challenge for exactly that call.
+- **Who gets in.** Whoever holds a passkey made from a link, and whom the device has just verified by fingerprint, face or PIN: a session of 15 minutes, in this browser alone. A link works once, for ten minutes, and a new one ends the one before. The worker keeps public halves and a hash of the link, never a secret, and no page shows a call without a session.
+- **What the passkey signs.** For an Allow the device asks again, and signs this showing of the page, the call's id, when it was asked, the digest of its arguments and which Allow it is. That is of no use for any other call, answer or showing. A wrong or missing signature decides nothing and uses the page up. **Deny** and **Take back** need the session alone. A decision must also be posted by the page itself, over its HTTPS origin, within ten minutes. A second tap decides nothing more and is told what the first did.
+- **Where the passkey lives.** The page asks the device for one that stays on it. Some keep it in the person's account instead, and it can then be used on their other devices, each asking for its own fingerprint or PIN. The page says which it became, and so does `passkey list`. A device that keeps its passkey may count its uses, and one whose count does not grow is refused. A copied one always says 0.
 - **What an Allow covers.** One call, with exactly the values shown, once. The gate itself refuses it for anything else.
 - **Allow in this chat from now on.** This call, and every later call of the same function in the same chat, whatever it would send. The page says so above the button. It is offered only for functions the gate was started with, each named whole (`--call-decider-always <function id>`; keep each in the gate's `always_ask` too, so that every other call of it does ask), only on a call shown whole, and never for one the gate asks about each time; the gate checks all of it again and wants a signature over exactly this answer. It gives no approval receipt, so a function that spends or sends in the person's name still refuses without an answer of its own. The gate keeps these in memory: **its restart ends them all**.
 - **What runs without asking.** `/decide` lists what counts now: the function, how long ago it was allowed, the chat's title, and **Take back**, after which the next call asks again. A call that already started is not stopped, and a Deny ends no such approval. A function approved a second time in the same chat, from a terminal say, is listed twice.
@@ -96,7 +106,7 @@ Hand the page a whole HTTPS port of Tailscale Serve, as root (up to Tailscale 1.
 - **When there is no Allow.** The page says why and offers only **Deny** when a value is hidden or looks like a credential, the call is too long or too deep to show, a number cannot be shown exactly, the gate has no copy of the call that matches its record, the call asks for a folder, or something changed its record since it was asked. Characters that cannot be seen or that reorder text are written out, as `[U+202E]`, so what they hide can be read and allowed. Credentials inside a text are found by their usual shapes, which cannot catch every one.
 - **When the outcome is not known.** If no clear answer comes back, the page says that the call may have run, and nothing repeats it.
 
-**Limits.** Anyone holding the person's unlocked phone can allow a call, and so can any program on a listed device. So can a program on this machine that runs as root or as this worker's user, which can read the key. A check of the person on their device, such as a passkey the gate verifies, would close all but root on the gate's own machine.
+**Limits.** Anyone who can unlock the person's phone can allow a call. So can a program on this machine that runs as root or as this worker's user: it can read the page's key, make a link or add a passkey. The passkey is checked by this worker, not by the gate.
 
 ## Events
 

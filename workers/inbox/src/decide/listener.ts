@@ -1,4 +1,4 @@
-// The page's own listener, on a Unix socket behind Tailscale Serve. There is no engine function for a
+// The page's own listener, on a Unix socket behind the server that ends HTTPS. There is no engine function for a
 // decision: nothing that calls functions (an agent, a worker, a page in the console) can say yes.
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -27,23 +27,44 @@ import {
 } from "./gate.ts";
 import type { Answer, Found, HeldCall } from "./gate.ts";
 import * as pages from "./page.ts";
-import { ALWAYS_PATH, DECIDE_PATH, heldId } from "./place.ts";
+import { askToSign, challengeOf } from "./passkey-check.ts";
+import {
+  ALWAYS_PATH,
+  DECIDE_PATH,
+  heldId,
+  REGISTER_PATH,
+  SIGN_IN_PATH,
+} from "./place.ts";
 import type { Place } from "./place.ts";
-import { formOf, isPerson, ownAddresses, postedHere } from "./request.ts";
+import { formOf, isForPage, postedHere } from "./request.ts";
+import { Sessions } from "./sessions.ts";
 import { shownOf } from "./shown.ts";
+import { linkPage } from "./sign-in-page.ts";
+import { SignIn } from "./sign-in.ts";
 import { listen } from "./socket.ts";
 import { Tickets } from "./tickets.ts";
 
 const HELD_PATH = new RegExp(`^${DECIDE_PATH}/(?<id>[\\da-f]{32})$`, "u");
 
-const send = (response: ServerResponse, { html, status }: Page) => {
+const send = (response: ServerResponse, { headers, html, status }: Page) => {
   if (!response.headersSent && !response.destroyed) {
-    response.writeHead(status, HEADERS).end(html);
+    response.writeHead(status, { ...HEADERS, ...headers }).end(html);
   }
 };
 
+/** What every request goes by. */
+interface Desk {
+  readonly place: Place;
+  readonly sessions: Sessions;
+  readonly signIn: SignIn;
+  readonly tickets: Tickets;
+}
+
 /** A page of one held call, with a token of its own for the one answer to exactly this. */
-const present = ({ held, mayAlways: offered }: Found, tickets: Tickets) =>
+const present = (
+  { held, mayAlways: offered }: Found,
+  { place, tickets }: Desk
+) =>
   Effect.gen(function* presentHeld() {
     const shown = shownOf(held);
     const mayAllow = shown.blocked.length === 0;
@@ -55,15 +76,21 @@ const present = ({ held, mayAlways: offered }: Found, tickets: Tickets) =>
     (yield* EvlogLogger).set({
       decide: { blocked: shown.blocked, function: held.function_id },
     });
-    return pages.heldPage(held, shown, { mayAlways, token });
+    const ask = (wanted: "allow" | "always") =>
+      askToSign(place, challengeOf(token, held, wanted)).pipe(
+        Effect.map((get) => ({ get }))
+      );
+    return pages.heldPage(held, shown, {
+      token,
+      ...(mayAllow && { allow: yield* ask("allow") }),
+      ...(mayAlways && { always: yield* ask("always") }),
+    });
   });
 
-const show = (id: string, place: Place, tickets: Tickets) =>
+const show = (id: string, desk: Desk) =>
   Effect.gen(function* showHeld() {
-    const held = yield* heldNamed(place.key, id);
-    return Option.isNone(held)
-      ? pages.gone
-      : yield* present(held.value, tickets);
+    const held = yield* heldNamed(desk.place.key, id);
+    return Option.isNone(held) ? pages.gone : yield* present(held.value, desk);
   });
 
 /**
@@ -96,20 +123,14 @@ const settle = (held: HeldCall, decision: Answer, place: Place) =>
 
 const isAnswer = Schema.is(Schema.Literals(["allow", "always", "deny"]));
 
-const answer = (request: IncomingMessage, place: Place, tickets: Tickets) =>
+const answer = (form: URLSearchParams, { place, signIn, tickets }: Desk) =>
   Effect.gen(function* takeAnswer() {
-    if (!postedHere(request, place.origin)) {
+    const decision = form.get("decision");
+    if (!isAnswer(decision)) {
       return pages.notFromHere;
     }
-    const form = yield* Effect.promise(async () => await formOf(request));
-    const decision = form?.get("decision");
-    if (form === undefined || !isAnswer(decision)) {
-      return pages.notFromHere;
-    }
-    const showing = tickets.shownAs(
-      form.get("token") ?? "",
-      yield* Clock.currentTimeMillis
-    );
+    const token = form.get("token") ?? "";
+    const showing = tickets.shownAs(token, yield* Clock.currentTimeMillis);
     if (showing === undefined) {
       return pages.usedUp;
     }
@@ -125,7 +146,18 @@ const answer = (request: IncomingMessage, place: Place, tickets: Tickets) =>
     // Nothing between the check above and this line gives way to another post.
     const answered = Deferred.makeUnsafe<Page>();
     showing.answered = answered;
-    const told = yield* settle(showing.held, decision, place);
+    // An Allow needs the passkey again, over exactly this call. One wrong try uses the page up.
+    const isProven =
+      decision === "deny" ||
+      (yield* Effect.isSuccess(
+        signIn.proves(
+          challengeOf(token, showing.held, decision),
+          form.get("proof") ?? ""
+        )
+      ));
+    const told = isProven
+      ? yield* settle(showing.held, decision, place)
+      : pages.notProven;
     yield* Deferred.succeed(answered, told);
     return told;
   });
@@ -134,13 +166,9 @@ const answer = (request: IncomingMessage, place: Place, tickets: Tickets) =>
  * Ends one approval for the rest of a chat. Its form carries no token: posted by this page or not at
  * all, and a second tap changes nothing.
  */
-const takeBack = (request: IncomingMessage, place: Place) =>
+const takeBack = (form: URLSearchParams, { place }: Desk) =>
   Effect.gen(function* takeAlwaysBack() {
-    if (!postedHere(request, place.origin)) {
-      return pages.notFromHere;
-    }
-    const form = yield* Effect.promise(async () => await formOf(request));
-    const id = form?.get("always") ?? "";
+    const id = form.get("always") ?? "";
     if (id === "") {
       return pages.notFromHere;
     }
@@ -191,37 +219,84 @@ const list = Effect.gen(function* listAll() {
   );
 });
 
-const route = (request: IncomingMessage, place: Place, tickets: Tickets) => {
-  const path = request.url ?? "";
-  if (request.method === "POST" && path === DECIDE_PATH) {
-    return answer(request, place, tickets);
+/** What a form does. Without a session it can only open one, or make a passkey from a link. */
+const post = (
+  path: string,
+  form: URLSearchParams,
+  desk: Desk,
+  isIn: boolean
+) => {
+  const { signIn } = desk;
+  if (path === SIGN_IN_PATH) {
+    return signIn.enter(form);
   }
-  if (request.method === "GET" && path === DECIDE_PATH) {
-    return list;
+  if (path === REGISTER_PATH) {
+    return signIn.register(form);
   }
-  if (request.method === "POST" && path === ALWAYS_PATH) {
-    return takeBack(request, place);
+  if (path !== DECIDE_PATH && path !== ALWAYS_PATH) {
+    return Effect.succeed(pages.missing);
   }
-  const id = HELD_PATH.exec(path)?.groups?.id;
-  return request.method === "GET" && id !== undefined
-    ? show(id, place, tickets)
-    : Effect.succeed(pages.missing);
+  if (!isIn) {
+    return signIn.ask(DECIDE_PATH);
+  }
+  return path === DECIDE_PATH ? answer(form, desk) : takeBack(form, desk);
 };
 
-export const makeListener = (place: Place, own = ownAddresses) =>
+const get = (path: string, desk: Desk, isIn: boolean) => {
+  if (path === REGISTER_PATH) {
+    return Effect.succeed(linkPage);
+  }
+  const id = HELD_PATH.exec(path)?.groups?.id;
+  if (path !== DECIDE_PATH && id === undefined) {
+    return Effect.succeed(pages.missing);
+  }
+  if (!isIn) {
+    return desk.signIn.ask(path);
+  }
+  return id === undefined ? list : show(id, desk);
+};
+
+const route = (request: IncomingMessage, desk: Desk) =>
+  Effect.gen(function* routeRequest() {
+    const { place, sessions } = desk;
+    const path = request.url ?? "";
+    const isIn = sessions.isOpen(
+      request,
+      place.folder,
+      yield* Clock.currentTimeMillis
+    );
+    if (request.method === "GET") {
+      return yield* get(path, desk, isIn);
+    }
+    if (!postedHere(request, place.origin)) {
+      return request.method === "POST" ? pages.notFromHere : pages.missing;
+    }
+    const form = yield* Effect.promise(async () => await formOf(request));
+    return form === undefined
+      ? pages.notFromHere
+      : yield* post(path, form, desk, isIn);
+  });
+
+export const makeListener = (place: Place) =>
   Effect.gen(function* makeDecisionListener() {
     const run = Effect.runForkWith(yield* Effect.context<IIIWorker>());
-    const tickets = new Tickets();
+    const sessions = new Sessions();
+    const desk: Desk = {
+      place,
+      sessions,
+      signIn: new SignIn(place, sessions),
+      tickets: new Tickets(),
+    };
     return createServer(
       { maxHeaderSize: 16_384, requestTimeout: 30_000 },
       (request, response) => {
-        if (!isPerson(request, place, own())) {
-          send(response, pages.notYours);
+        if (!isForPage(request, place)) {
+          send(response, pages.notHere);
           return;
         }
         // An answer runs to its end even when the phone goes away.
         run(
-          route(request, place, tickets).pipe(
+          route(request, desk).pipe(
             withLogger("inbox.decide"),
             Effect.catchCause(() => Effect.succeed(pages.unavailable)),
             Effect.flatMap((page) =>

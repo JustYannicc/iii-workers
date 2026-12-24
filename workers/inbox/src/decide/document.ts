@@ -1,13 +1,15 @@
-// The frame of every page: plain HTML without scripts, readable on a phone.
+// The frame of every page: plain HTML with one script, readable on a phone.
+import { SCRIPT, SCRIPT_SOURCE } from "./script.ts";
+
 export interface Page {
+  readonly headers?: Readonly<Record<string, string>>;
   readonly status: number;
   readonly html: string;
 }
 
 export const HEADERS = {
   "cache-control": "no-store",
-  "content-security-policy":
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  "content-security-policy": `default-src 'none'; script-src ${SCRIPT_SOURCE}; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
   "content-type": "text/html; charset=utf-8",
   "cross-origin-opener-policy": "same-origin",
   // The form still carries its Origin, which a browser sends as "null" under no-referrer.
@@ -29,7 +31,8 @@ dd{margin:.125rem 0 0;white-space:break-spaces;overflow-wrap:anywhere}
 .note p:last-child{margin:0}
 form{display:grid;grid-template-columns:1fr 1fr;gap:.75rem;margin-top:2rem}
 button{min-height:3.25rem;font-family:inherit;font-size:1.0625rem;font-weight:600;line-height:1;color:var(--ink);background:transparent;border:2px solid var(--deny);border-radius:.375rem;cursor:pointer}
-button[value=allow],button[value=always]{border-color:var(--allow)}
+button[value=allow],button[value=always],button[name=step]{border-color:var(--allow)}
+button:disabled{opacity:.5}
 button[value=always]{grid-column:1/-1;font-size:1rem}
 form p{grid-column:1/-1;margin:1rem 0 0}
 li dt{margin-top:.25rem}li dl{margin:.25rem 0 0}li form{margin-top:.75rem}
@@ -48,7 +51,7 @@ export const escape = (text: string) =>
     .replaceAll("'", "&#39;");
 
 export const page = (status: number, title: string, body: string): Page => ({
-  html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title><style>${STYLE}</style></head><body><main><h1>${escape(title)}</h1>${body}</main></body></html>`,
+  html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title><style>${STYLE}</style></head><body><main><h1>${escape(title)}</h1>${body}</main><script>${SCRIPT}</script></body></html>`,
   status,
 });
 

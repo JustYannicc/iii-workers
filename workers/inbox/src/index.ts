@@ -7,6 +7,7 @@ import { configuredAccess } from "./access.ts";
 import { decisionListener } from "./decide/listener.ts";
 import { PageOrigin, pagePlace } from "./decide/place.ts";
 import { inbox } from "./functions.ts";
+import { runPasskeyCommand } from "./passkey-command.ts";
 import { settings } from "./settings.ts";
 import { checkNamespace } from "./store.ts";
 
@@ -42,10 +43,15 @@ const installed = Layer.unwrap(
     Effect.as(Layer.mergeAll(decisions, page))
   )
 );
-runMain(
-  installed.pipe(
-    Layer.provide(configuredAccess),
-    Layer.provide(settings.layer),
-    Layer.provide(worker)
-  )
-);
+if (process.argv[2] === "passkey") {
+  // For whoever runs this worker, on its own machine. It joins no engine.
+  await Effect.runPromise(runPasskeyCommand(process.argv.slice(3)));
+} else {
+  runMain(
+    installed.pipe(
+      Layer.provide(configuredAccess),
+      Layer.provide(settings.layer),
+      Layer.provide(worker)
+    )
+  );
+}

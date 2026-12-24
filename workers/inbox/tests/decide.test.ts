@@ -17,7 +17,6 @@ import {
   held,
   link,
   ORIGIN,
-  SERVER,
   tokenOf,
 } from "./decide-world.ts";
 
@@ -237,30 +236,15 @@ test("a folder on the record of a function call takes Allow away and hides no va
   assert.deepEqual(gate.told, []);
 });
 
-test("only the person's login, from another device, through the page's HTTPS address gets in", async () => {
+test("only requests to the page's own HTTPS address are answered", async () => {
   const { answer, gate, open, send } = await world();
-  const { "tailscale-user-login": _login, ...noLogin } = fromPhone;
-  const { "x-forwarded-for": _from, ...noAddress } = fromPhone;
   const refused: OutgoingHttpHeaders[] = [
-    {},
-    noLogin,
-    noAddress,
-    { ...fromPhone, "tailscale-user-login": "other@example" },
-    {
-      ...fromPhone,
-      "tailscale-user-login": ["person@example", "other@example"],
-    },
-    { ...fromPhone, "tailscale-user-login": "person@example, other@example" },
-    { ...fromPhone, "x-forwarded-for": SERVER },
-    { ...fromPhone, "x-forwarded-for": "127.0.0.1" },
-    // Another device with the same login, where an agent may run.
-    { ...fromPhone, "x-forwarded-for": "192.0.2.8" },
-    { ...fromPhone, "x-forwarded-for": `${SERVER}, 192.0.2.7` },
+    { host: "localhost", "x-forwarded-proto": "https" },
+    { ...fromPhone, host: "page.example.org" },
+    { ...fromPhone, host: "elsewhere.example.org:8765" },
     { ...fromPhone, "x-forwarded-proto": "http" },
-    { ...fromPhone, "x-forwarded-host": "page.example.org:3111" },
-    { ...fromPhone, "x-forwarded-host": "elsewhere.example.org:8765" },
-    { ...fromPhone, "x-forwarded-host": ["page.example.org:8765", "x"] },
-    { ...fromPhone, "tailscale-funnel-request": "?1" },
+    { ...fromPhone, "x-forwarded-proto": ["https", "https"] },
+    { host: fromPhone.host },
   ];
   const shown = await open();
   const token = tokenOf(shown.html);
