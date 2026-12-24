@@ -1,6 +1,6 @@
 import type { Answer } from "connect/testing";
 // Google Docs in memory, for the stand-in (packages/google-suite/live/stand-in.ts): documents.get,
-// documents.create and documents.batchUpdate, per account, in the shapes Google documents. A batch
+// and documents.batchUpdate, per account, in the shapes Google documents. A batch
 // applies all its requests or none; with writeMode SUGGEST it records them as one suggestion that
 // acceptSuggestion applies later. The parts are in live/fake/.
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents
@@ -147,21 +147,12 @@ const batchUpdate = (
 // A route the fake does not know; the stand-in answers 404.
 const UNKNOWN: Answer | undefined = undefined;
 
-const Created = Schema.Struct({ title: Schema.optionalKey(Schema.String) });
+/** An id the Drive fake gives what google-drive::files::create makes, which then opens here. */
+const MADE_IN_DRIVE = /^1New\d+$/u;
 
 const fake: Fake = {
   answer: (sent) => {
     const docs = docsOf(sent.account);
-    if (sent.method === "POST" && sent.path === "/v1/documents") {
-      const id = fresh("made");
-      const { title = "" } = Schema.decodeUnknownSync(Created)(sent.body);
-      const doc = blank(title === "" ? "Untitled document" : title, "\n");
-      docs.set(id, doc);
-      return {
-        body: documentOf(id, doc, { comments: false, tabs: false }),
-        status: 200,
-      };
-    }
     const match =
       /^\/v1\/documents\/(?<id>[^/:]+)(?<batch>:batchUpdate)?$/u.exec(
         sent.path
@@ -170,6 +161,9 @@ const fake: Fake = {
       return UNKNOWN;
     }
     const id = decodeURIComponent(match.groups?.id ?? "");
+    if (MADE_IN_DRIVE.test(id) && !docs.has(id)) {
+      docs.set(id, blank("Untitled document", "\n"));
+    }
     const doc = docs.get(id);
     if (doc === undefined) {
       return refuse(404, "Requested entity was not found.");

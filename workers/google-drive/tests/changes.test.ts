@@ -58,7 +58,12 @@ test("create makes an empty folder or Google file from JSON alone", async () => 
       },
       method: "POST",
       path: "/drive/v3/files",
-      query: { fields: DETAILS, supportsAllDrives: "true" },
+      // Not open to a whole organisation, whatever its default for new files.
+      query: {
+        fields: DETAILS,
+        ignoreDefaultVisibility: "true",
+        supportsAllDrives: "true",
+      },
     }
   );
   assert.deepEqual(made, {

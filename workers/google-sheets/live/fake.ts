@@ -100,56 +100,38 @@ const gridOf = (sheet: Book, range: string) => {
   });
 };
 
-const create = (sent: Sent, account: string) => {
-  const Create = Schema.Struct({
-    properties: Schema.Struct({
-      locale: Schema.optionalKey(Schema.String),
-      timeZone: Schema.optionalKey(Schema.String),
-      title: Schema.String,
-    }),
-    sheets: Schema.optionalKey(
-      Schema.Array(
-        Schema.Struct({ properties: Schema.Struct({ title: Schema.String }) })
-      )
-    ),
-  });
-  const decoded = Schema.decodeUnknownOption(Create)(sent.body);
-  if (Option.isNone(decoded)) {
-    return error(400, "Invalid spreadsheet.");
+/** An id the Drive fake gives what google-drive::files::create makes, which then opens here. */
+const MADE_IN_DRIVE = /^1New\d+$/u;
+
+/** The account's spreadsheet of that id; one Drive just made is blank, with the one tab Google gives it. */
+const opened = (account: string, id: string) => {
+  const books = accounts[account] ?? {};
+  accounts[account] = books;
+  if (MADE_IN_DRIVE.test(id) && books[id] === undefined) {
+    books[id] = {
+      ...book("Untitled spreadsheet", [["Sheet1", []]]),
+      named: {},
+    };
   }
-  const { properties, sheets } = decoded.value;
-  const made: Book = {
-    ...book(
-      properties.title,
-      (sheets ?? [{ properties: { title: "Sheet1" } }]).map((each) => [
-        each.properties.title,
-        [],
-      ])
-    ),
-    locale: properties.locale ?? "en_US",
-    named: {},
-    timeZone: properties.timeZone ?? "America/Chicago",
-  };
-  const id = `made-${Object.keys(accounts[account] ?? {}).length + 1}`;
-  (accounts[account] ??= {})[id] = made;
-  return ok(spreadsheetOf(id, made));
+  return books[id];
 };
 
 const PATH =
   /^\/v4\/spreadsheets(?:\/(?<id>[^/:]+)(?::(?<action>batchUpdate|getByDataFilter)|\/sheets\/(?<sheet>\d+):copyTo|\/developerMetadata(?:\/(?<metadata>\d+)|:(?<search>search))|\/values(?::(?<method>\w+)|\/(?<range>[^/]+?)(?::(?<rangeAction>append|clear))?))?)?$/u;
 
+const wantsSpreadsheet = Schema.is(
+  Schema.Struct({ includeSpreadsheetInResponse: Schema.Literal(true) })
+);
+
 const answer = (
   sent: Sent & { readonly account: string }
 ): Answer | undefined => {
   const route = PATH.exec(sent.path)?.groups;
-  if (route === undefined) {
+  if (route?.id === undefined) {
     return undefined;
   }
-  if (route.id === undefined) {
-    return sent.method === "POST" ? create(sent, sent.account) : undefined;
-  }
   const id = decodeURIComponent(route.id);
-  const sheet = accounts[sent.account]?.[id];
+  const sheet = opened(sent.account, id);
   if (sheet === undefined) {
     return error(404, "Requested entity was not found.");
   }
@@ -174,7 +156,15 @@ const answer = (
     return onValues(asked, route.method);
   }
   if (route.action === "batchUpdate") {
-    return batchUpdate(sent, id, sheet);
+    const updated = batchUpdate(sent, id, sheet);
+    return updated.status === 200 && wantsSpreadsheet(sent.body)
+      ? ok({
+          ...Schema.decodeUnknownSync(
+            Schema.Record(Schema.String, Schema.Unknown)
+          )(updated.body),
+          updatedSpreadsheet: spreadsheetOf(id, sheet),
+        })
+      : updated;
   }
   if (route.action === "getByDataFilter") {
     return ok(spreadsheetOf(id, sheet, true, asked));

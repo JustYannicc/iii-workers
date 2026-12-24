@@ -24,7 +24,7 @@ Every change is one Google batchUpdate, applied whole or not at all, and answers
 - It acts in one account at a time: a presentation id belongs to one account.
 - A long deck is described up to a set number of slides (50 unless changed); `slides_truncated` says so, and `google-slides::pages::get` reads the rest one at a time.
 - Images come from a public https address, PNG, JPEG or GIF under 50 MB. A private Drive file or uploaded bytes waits for another route (`google-slides::images::upload`).
-- To read a deck as one plain text, `google-drive::files::read` also works. Renaming, copying, the bin, sharing and downloads go through the `google-drive` worker; comments and version history still fail with `NeedsAnotherRoute`.
+- To read a deck as one plain text, `google-drive::files::read` also works. Creating, renaming, copying, the bin, sharing and downloads go through the `google-drive` worker; comments and version history still fail with `NeedsAnotherRoute`.
 - A 400 `ServiceRefused` after a read-then-change (`google-slides::notes::update`, `google-slides::objects::transform`) means someone changed the deck in between: call again.
 - A function fails with `NeedsAnotherRoute`: that cannot be done yet; its reason names the route planned for it. Tell the person, and that they can do it in Google Slides for now.
 - An element inside a group moves with its group: `google-slides::objects::transform` on it fails with `GroupedElement`; transform the group instead.
@@ -36,7 +36,7 @@ Every change is one Google batchUpdate, applied whole or not at all, and answers
 - `google-slides::presentations::read` — every slide's text in order, with the object id of each shape or table cell, and its speaker notes.
 - `google-slides::pages::get` — one slide, layout or master, described the same way.
 - `google-slides::pages::thumbnail` — a PNG of a slide, as base64.
-- `google-slides::presentations::create` — a new deck with one slide.
+- `google-slides::presentations::create` — a new deck with one slide, which only the account can open.
 - `google-slides::presentations::rename`, `google-slides::presentations::copy`, `google-slides::presentations::trash`, `google-slides::presentations::share`, `google-slides::presentations::export` — the deck as a file in Drive, through the `google-drive` worker: title, copy, bin, sharing, and downloading as PowerPoint, PDF or text.
 - `google-slides::presentations::batch-update` — Google's own batchUpdate requests, for what the other functions do not do.
 - `google-slides::slides::create`, `google-slides::slides::move` — add a slide on a layout; move slides to a position.

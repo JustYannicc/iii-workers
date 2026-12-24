@@ -136,7 +136,7 @@ export const getStructure = defineFunction({
 export const createSpreadsheet = defineFunction({
   ...writes,
   description:
-    "Makes a new spreadsheet in the account's Drive, at its top level, with the tabs named (one tab, Sheet1, unless given).",
+    "Makes a new spreadsheet in the account's Drive, at its top level, with the tabs named (one tab, Sheet1, unless given). The google-drive worker makes it, so that only the account can open it even where an organisation has new files start open to everyone in it: without that worker it fails with ServiceUnavailable, and without Google Drive turned on for the account with SignInRequired, whose link turns it on.",
   error: Failure,
   id: "google-sheets::spreadsheets::create",
   input: Schema.Struct({
@@ -147,7 +147,15 @@ export const createSpreadsheet = defineFunction({
     tabs: Schema.optionalKey(
       Schema.Array(
         Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100))
-      ).check(Schema.isMinLength(1), Schema.isMaxLength(200))
+      ).check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(200),
+        Schema.makeFilter(
+          (titles: readonly string[]) =>
+            new Set(titles).size === titles.length ||
+            "each tab needs a title of its own"
+        )
+      )
     ),
     time_zone: Schema.optionalKey(
       Schema.String.annotate({ description: "Such as America/Chicago." })

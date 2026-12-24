@@ -27,10 +27,13 @@ import {
 export const createPresentation = defineFunction({
   ...writes,
   description:
-    "Creates a Google Slides presentation with one blank title slide, in the account's Drive.",
+    "Creates a Google Slides presentation with one blank title slide, in the account's Drive. The google-drive worker makes it, so that only the account can open it even where an organisation has new files start open to everyone in it: without that worker it fails with ServiceUnavailable, and without Google Drive turned on for the account with SignInRequired, whose link turns it on.",
   error: Failure,
   id: "google-slides::presentations::create",
-  input: Schema.Struct({ account, title: Schema.String }),
+  input: Schema.Struct({
+    account,
+    title: Schema.String.check(Schema.isMinLength(1)),
+  }),
   output: Schema.Struct({
     edit_link: Schema.String,
     presentation_id: Schema.String,

@@ -17,6 +17,10 @@ Runs `ask` for the named account, or, with none named, for every connected Googl
 
 Connect keeps a suite's accounts under the suite's id, so the accounts are listed as `google` and filtered by the service here.
 
+## `accountOn(service, account, read)`
+
+The name of the account given, or of the service's default, once `service` (what `defineService` answers) is on for it. When it is not, `read` (the path of any read of that service) is asked, so that connect refuses it before it reaches Google, with the link that turns the service on. For a function that goes to two Google services one after the other, such as making a file through `google-drive` and then writing into it: each service has a default account of its own, so the second is always told the name, and nothing is made that the first cannot open.
+
 ## `reads`, `writes`
 
 Spread into a contract: `defineFunction({ ...writes, id: "gmail::messages::send", … })`.

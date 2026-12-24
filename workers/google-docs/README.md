@@ -8,7 +8,7 @@ A person's Google Docs as functions on the engine: everything a person does in t
 iii call compose::add worker=google-docs worker=connect worker=google-drive
 ```
 
-`connect` holds the Google sign-in. `google-drive` is needed only by the functions that treat the document as a file (copy, rename, move, share, versions, publish, approvals, export); everything else talks to the Docs API alone.
+`connect` holds the Google sign-in. `google-drive` is needed by the functions that treat the document as a file (create, copy, rename, move, share, versions, publish, approvals, export); everything else talks to the Docs API alone.
 
 ## Quickstart
 
@@ -45,7 +45,7 @@ Google lets no app register itself, so whoever runs the engine sets up one Googl
 pnpm call connect::accounts::sign-in '{"service":"google-docs","account":"work"}'   # the link to open
 ```
 
-It asks Google for one scope beside who signed in: `https://www.googleapis.com/auth/documents`, to read, create and edit every document the person can. `documents.get`, `documents.create` and `documents.batchUpdate` each accept it alone. Images are fetched by Google from a public address, so no Drive scope is needed. `drive.file` would limit the worker to documents it created or a person opened with it, which rules out editing a document a person names.
+It asks Google for one scope beside who signed in: `https://www.googleapis.com/auth/documents`, to read, create and edit every document the person can. `documents.get` and `documents.batchUpdate` each accept it alone. A new document is made by Drive, since `documents.create` cannot skip an organisation's [default of opening new files to everyone in it](https://knowledge.workspace.google.com/admin/drive/set-general-access-sharing-options-for-your-organization), so `google-docs::documents::create` needs Google Drive turned on for the account too. Images are fetched by Google from a public address, so no Drive scope is needed. `drive.file` would limit the worker to documents it created or a person opened with it, which rules out editing a document a person names.
 
 ## Docs and iii's stock workers
 
@@ -69,7 +69,7 @@ Writing and formatting:
 
 | Function | Does |
 | --- | --- |
-| `google-docs::documents::create` | A blank document with a title, and where to open it |
+| `google-docs::documents::create` | A blank document with a title, and where to open it; made through `google-drive::files::create` |
 | `google-docs::text::insert`, `google-docs::text::append` | Text at an index, or at the end of the body, a tab, a header, a footer or a footnote |
 | `google-docs::text::replace-all` | Every occurrence of some text (or a regular expression) replaced; answers how many |
 | `google-docs::content::delete` | Everything between two indexes removed |

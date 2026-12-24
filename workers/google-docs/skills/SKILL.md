@@ -10,7 +10,7 @@ This worker reads and edits Google Docs. Each function acts in one Google accoun
 
 Every edit addresses the document by index: a position in UTF-16 code units, from 1 in the body and from 0 in a header, footer or footnote (`segment_id`). Read the indexes with `google-docs::documents::text` or `google-docs::text::find` first, and remember that an edit moves every index after it: make several edits from the end of the document backwards, or read again in between. To edit only what you read, pass the `revision_id` you read as `required_revision_id`; Google then refuses the edit if anyone changed the document since. Pass `suggest: true` to make a content or formatting edit a suggestion for the document's editors instead.
 
-It needs `connect` running on the same engine and a Google account with Google Docs turned on. To find a document by name, use the Drive worker (`google-drive::files::list`); this worker takes a document id. Copying, renaming, moving, sharing, version history, publishing and downloading the document call the Drive worker, which must run on the same engine with Drive turned on for the account.
+It needs `connect` running on the same engine and a Google account with Google Docs turned on. To find a document by name, use the Drive worker (`google-drive::files::list`); this worker takes a document id. Creating, copying, renaming, moving, sharing, version history, publishing and downloading the document call the Drive worker, which must run on the same engine with Drive turned on for the account.
 
 ## When to Use
 
@@ -26,7 +26,7 @@ It needs `connect` running on the same engine and a Google account with Google D
 
 ## Boundaries
 
-- The file functions (copy, rename, move, star, trash, details, versions, publish, share, approvals, export) call the Drive worker; without it running they fail with `ServiceUnavailable`. Export gives Markdown, PDF and Word; other formats fail with `NotOffered`.
+- The file functions (create, copy, rename, move, star, trash, details, versions, publish, share, approvals, export) call the Drive worker; without it running they fail with `ServiceUnavailable`. Export gives Markdown, PDF and Word; other formats fail with `NotOffered`.
 - Headers, footers and footnotes are read and written with their `segment_id`, from index 0; `google-docs::documents::get` lists their ids.
 - An image must be at a public address; Google fetches it once. Images from Drive or Photos are not offered yet.
 - A table is named by its `table_start_index` from the `tables` of `google-docs::documents::text`; rows and columns count from 0. Cell text is written with `google-docs::text::insert` at the indexes `documents::text` shows for that cell.
@@ -41,7 +41,7 @@ It needs `connect` running on the same engine and a Google account with Google D
 - `google-docs::documents::text` — the text paragraph by paragraph with indexes, named styles and table cells, and the tables and tabs.
 - `google-docs::documents::get` — Google's own JSON of the body, for what the text does not show.
 - `google-docs::text::find`, `google-docs::documents::count` — where some text is; words and characters.
-- `google-docs::documents::create` — a new blank document with a title.
+- `google-docs::documents::create` — a new blank document with a title, which only the account can open.
 - `google-docs::text::insert`, `google-docs::text::append` — text at an index, or at the end of the body, a tab, a header, footer or footnote.
 - `google-docs::text::replace-all`, `google-docs::content::delete` — every occurrence replaced; a range removed.
 - `google-docs::text::update-style`, `google-docs::paragraphs::update-style`, `google-docs::named-styles::update` — character and paragraph formatting, and what each named style looks like.

@@ -11,7 +11,6 @@ import { test } from "vitest";
 import {
   batchUpdate,
   createImage,
-  createPresentation,
   createShape,
   createSlide,
   createTable,
@@ -687,21 +686,6 @@ test("a raw batch is passed on with its revision, and a stale revision is Google
     stale._tag === "Failure" && stale.failure instanceof ServiceRefused
   );
   assert.equal(stale.failure.status, 400);
-});
-
-test("a new presentation answers its id, link and first slide", async () => {
-  const { run, sent } = slides();
-  const made = success(
-    await run(
-      call(createPresentation, { account: "new-a", title: "Board review" })
-    )
-  );
-  assert.deepEqual(sent[0]?.body, { title: "Board review" });
-  assert.equal(made.slide_ids.length, 1);
-  assert.equal(
-    made.edit_link,
-    `https://docs.google.com/presentation/d/${made.presentation_id}/edit`
-  );
 });
 
 test("a change's wide event names the kinds of request, never the text sent", async () => {

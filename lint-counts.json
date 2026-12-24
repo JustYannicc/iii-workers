@@ -199,7 +199,6 @@
     "workers/google-sheets/live/shapes.ts": 4,
     "workers/google-sheets/live/structure.ts": 1,
     "workers/google-sheets/live/values.ts": 1,
-    "workers/google-sheets/src/spreadsheets.ts": 1,
     "workers/google-sheets/src/transfer.ts": 1,
     "workers/google-sheets/tests/spreadsheets.test.ts": 1,
     "workers/google-slides/live/fake.ts": 8,

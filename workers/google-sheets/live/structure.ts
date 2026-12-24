@@ -48,10 +48,22 @@ const Request = Schema.Struct({
       properties: Schema.Struct({ sheetId: Count, title: Schema.String }),
     })
   ),
+  updateSpreadsheetProperties: Schema.optionalKey(
+    Schema.Struct({
+      properties: Schema.Struct({
+        locale: Schema.optionalKey(Schema.String),
+        timeZone: Schema.optionalKey(Schema.String),
+      }),
+    })
+  ),
 });
 const Requests = Schema.Struct({ requests: Schema.Array(Request) });
 
 const apply = (sheet: Book, request: typeof Request.Type) => {
+  if (request.updateSpreadsheetProperties !== undefined) {
+    Object.assign(sheet, request.updateSpreadsheetProperties.properties);
+    return {};
+  }
   if (request.addSheet !== undefined) {
     const { properties } = request.addSheet;
     const added = tab(

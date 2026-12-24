@@ -79,7 +79,7 @@ Of iii's stock workers, `storage` is the layer Drive sits nearest: it keeps plai
 
 | Function | Does |
 | --- | --- |
-| `google-drive::files::create` | An empty folder, Google Doc, Sheet, Slides or Drawing, or a shortcut to a file (`target_id`), in a folder or My Drive. |
+| `google-drive::files::create` | An empty folder, Google Doc, Sheet, Slides or Drawing, or a shortcut to a file (`target_id`), in a folder or My Drive. An organisation's default of opening new files to everyone in it is skipped |
 | `google-drive::files::update` | Rename, describe, star, color a folder, move between folders, trash or untrash, lock against edits, let editors share or not, let viewers download, print and copy or not |
 | `google-drive::files::copy` | A copy, under a new name or in another folder that is [not shared](#what-asks-first); not of a Google Sheet, a Google Form or a shortcut |
 | `google-drive::files::copy-any` | Any copy, into a shared folder too, optionally made a Google Doc, Sheet or Slides. [Asks the person first](#what-asks-first) |
