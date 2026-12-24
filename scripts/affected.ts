@@ -1,8 +1,10 @@
 // What a change can affect, for CI: which packages to test, split into shards, and which workers
 // to pack. A change that stays inside `workers/*/` and `packages/*/` affects those packages and
 // everything that depends on them, as pnpm's `...[<ref>]` filter selects them; a change anywhere
-// else (the root manifest, the lockfile, a tsconfig, `scripts/`, `.github/`, the lint config) can
-// affect every package, so it selects everything.
+// else (the root manifest, a tsconfig, `scripts/`, `.github/`, the lint config) can affect every
+// package, so it selects everything, but for what no package reads (readByNoPackage) and a lockfile
+// that only links changed packages to others here (onlyLinks). The lander proves every package
+// whatever the change touches.
 //   node scripts/affected.ts                  everything
 //   node scripts/affected.ts --since <ref>    what changed since the merge base with <ref>
 // In GitHub Actions it writes `everything`, `shards` and `workers` to $GITHUB_OUTPUT.
@@ -11,8 +13,16 @@
 // package at a time, from a run's log groups; a package not listed counts as DEFAULT_SECONDS),
 // the longest first onto the shard with the least so far.
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, readdirSync, realpathSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+} from "node:fs";
 import path from "node:path";
+
+import { isMap, parseAllDocuments } from "yaml";
 
 import weights from "./test-weights.json" with { type: "json" };
 
@@ -27,6 +37,17 @@ const SECONDS: Readonly<Record<string, number>> = weights;
 // step (`pnpm --filter anki python`); provider-sherpa's test script makes its own.
 const PYTHON_PACKAGES = new Set(["anki", "provider-sherpa"]);
 const INSIDE_A_PACKAGE = /^(?:workers|packages)\/[^/]+\//u;
+
+// Read by scripts/ alone, whose tests and checks run on every change: the documentation, the lint
+// counts, the lists of rules' exceptions, and the tests of scripts/ themselves.
+const READ_BY_NO_PACKAGE =
+  /^(?:docs\/.+|[^/]+\.md|lint-counts\.json|scripts\/on-behalf\/[^/]+\.json|scripts\/[^/]+-pending\.json|scripts\/[^/]+\.test\.ts)$/u;
+
+/** Whether a file outside every package is one no package's tests, bundle or start can depend on. */
+export const readByNoPackage = (file: string): boolean =>
+  READ_BY_NO_PACKAGE.test(file);
+
+const LOCKFILE = "pnpm-lock.yaml";
 
 export interface Package {
   readonly name: string;
@@ -54,6 +75,44 @@ export interface Plan {
 /** Whether a changed file lies outside every package, so the change can affect all of them. */
 export const touchesEverything = (files: readonly string[]): boolean =>
   files.some((file) => !INSIDE_A_PACKAGE.test(file));
+
+/** A lockfile's documents without the workspace's packages, and those packages' entries by document. */
+const lockParts = (text: string) => {
+  const importers = new Map<string, string>();
+  const rest = parseAllDocuments(text).map((document, index) => {
+    const listed: unknown = document.get("importers");
+    if (isMap(listed)) {
+      for (const { key, value } of listed.items) {
+        importers.set(`${index} ${String(key)}`, JSON.stringify(value));
+      }
+      document.delete("importers");
+    }
+    return JSON.stringify(document);
+  });
+  return { importers, rest: rest.join("\n") };
+};
+
+/**
+ * Whether the lockfile changed only in the entries of packages the change touches anyway: a package
+ * linked to another here, or a version the lockfile already had. Anything else, a new version among
+ * them, can reach every package.
+ */
+export const onlyLinks = (
+  before: string,
+  after: string,
+  changedDirs: ReadonlySet<string>
+): boolean => {
+  const was = lockParts(before);
+  const now = lockParts(after);
+  return (
+    was.rest === now.rest &&
+    [...new Set([...was.importers.keys(), ...now.importers.keys()])].every(
+      (key) =>
+        was.importers.get(key) === now.importers.get(key) ||
+        changedDirs.has(key.slice(key.indexOf(" ") + 1))
+    )
+  );
+};
 
 /**
  * Names dealt into at most MAX_SHARDS shards of about SHARD_SIZE (always one), the longest-running
@@ -121,7 +180,11 @@ export const planFor = (
 });
 
 const git = (...args: string[]) =>
-  execFileSync("git", args, { cwd: root, encoding: "utf-8" }).trim();
+  execFileSync("git", args, {
+    cwd: root,
+    encoding: "utf-8",
+    maxBuffer: 64 * 1024 * 1024,
+  }).trim();
 
 const isPackage = (value: unknown): value is { name: string; path: string } =>
   typeof value === "object" &&
@@ -174,7 +237,20 @@ const plan = (since: string | undefined): Plan => {
   const changed = git("diff", "--name-only", base)
     .split("\n")
     .filter((file) => file !== "");
-  if (touchesEverything(changed)) {
+  const changedDirs = new Set(
+    changed.map((file) => file.split("/").slice(0, 2).join("/"))
+  );
+  const linksOnly =
+    changed.includes(LOCKFILE) &&
+    onlyLinks(
+      git("show", `${base}:${LOCKFILE}`),
+      readFileSync(path.join(root, LOCKFILE), "utf-8"),
+      changedDirs
+    );
+  const reaching = changed.filter(
+    (file) => !readByNoPackage(file) && !(linksOnly && file === LOCKFILE)
+  );
+  if (touchesEverything(reaching)) {
     return plan(undefined);
   }
   return planFor(false, pnpmPackages([`...[${base}]`]));
@@ -190,7 +266,7 @@ if (import.meta.main) {
   const result = plan(since);
   console.log(
     result.everything
-      ? "Everything: the change reaches outside workers/*/ and packages/*/, or there is no base."
+      ? "Everything: the change can reach every package, or there is no base."
       : "Only what the change can affect:"
   );
   for (const shard of result.shards) {
