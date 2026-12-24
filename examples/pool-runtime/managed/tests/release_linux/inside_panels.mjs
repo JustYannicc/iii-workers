@@ -53,6 +53,7 @@ const known = new Set([
   "ForecastUnavailable",
   "GaugeFailure",
   "GaugeRetry",
+  "LiveLimitsUnavailable",
   "PlanningStatusUnavailable",
   "TeamNotConfigured",
   "TIMEOUT",
@@ -80,12 +81,12 @@ function failure(error) {
 const mode = process.argv[2];
 const seeded = mode === "complete" || mode === "damaged";
 const complete = mode === "complete";
-const reads = panels.map(({ name, input, seeded: alternative }) => {
+const reads = panels.map(({ name, input, seeded: alternative, waiting }) => {
   const spec = Object.values(contracts).find(
     (item) => item?.id === `gateway::team::${name}`
   );
   assert.ok(spec);
-  return [spec, seeded ? (alternative ?? input) : input];
+  return [spec, seeded ? (alternative ?? input) : input, waiting];
 });
 
 // Each of two accounts spends six 1,000-point loads out of 10,000.
@@ -114,6 +115,9 @@ function checked(spec, result) {
     }
     assert.ok(!("sparePercent" in row));
     return "learning";
+  }
+  if (spec === contracts.teamLiveLimits) {
+    assert.ok(result.rows.every((row) => row.provider === "codex"));
   }
   if (spec === contracts.teamForecast) {
     assert.ok(result.enrolled > 0);
@@ -170,7 +174,7 @@ async function registered() {
 const pending = process.argv[2] === "--hold-tools";
 try {
   await registered();
-  for (const [spec, payload = {}] of pending
+  for (const [spec, payload = {}, waiting] of pending
     ? [[contracts.teamTools]]
     : reads) {
     const name = spec.id.split("::").at(-1);
@@ -198,6 +202,10 @@ try {
       process.stdout.write(`PANEL ${name} ${checked(spec, answer.value)}\n`);
     } catch (error) {
       const [tag, code] = failure(error);
+      if (waiting !== undefined && code === waiting) {
+        process.stdout.write(`PANEL ${name} waiting\n`);
+        continue;
+      }
       process.stdout.write(`PANEL ${name} failed ${tag} ${code}\n`);
       process.exitCode = 1;
     }

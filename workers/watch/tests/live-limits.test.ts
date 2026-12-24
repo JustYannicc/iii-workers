@@ -357,3 +357,19 @@ test("an unused Claude limit keeps its balance and never invents a reset", () =>
     []
   );
 });
+
+test("a provider clock just ahead never promises a reset beyond one period", () => {
+  const a = route(start, [0, 0]);
+  const ahead = {
+    ...a,
+    windows: a.windows.map((w) => ({
+      ...w,
+      resetAt: start + (w.periodMs ?? 0) + 30_000,
+    })),
+  };
+  const report = live([ahead]);
+  assert.ok(Schema.is(LiveLimitsView)(report));
+  const [first] = report.rows;
+  assert.ok(first?.cadence === "live");
+  assert.equal(first.nextReset, start + 300 * minute);
+});
