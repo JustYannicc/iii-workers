@@ -265,7 +265,7 @@ export default class VaultSync extends Plugin {
       }
       if (report.skipped.length > 0) {
         tell(
-          `these stay on this device: ${named(report.skipped)}. Each is too large, named like another file but for case, or refused by the vault until it changes.`,
+          `these stay on this device: ${named(report.skipped)}. Each is too large, named like another file but for case, or refused by the vault, which is asked again when it changes and after the next start.`,
           NOTICE_MS
         );
       }

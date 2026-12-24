@@ -1709,3 +1709,38 @@ test("a file the vault refused goes by itself after the next start, once the rea
   assert.deepEqual(started.skipped, []);
   assert.equal(await onDisk(root, "Private/a.md"), "a\n");
 });
+
+test("an edit goes before what the vault refused, so a sync cut short brings it along all the same", async () => {
+  const { laptop, laptopSync, root } = await twoSynced({ "Note.md": "note\n" });
+  const store = memoryStore();
+  await writeFile(nodePath.join(root, ".gitignore"), "Private/\n");
+  laptop.disk.set("Private/a.md", utf8("a\n"));
+  await laptopSync.run();
+  await store.save(laptopSync.state());
+  assert.deepEqual(Object.keys(laptopSync.state().refused), ["private/a.md"]);
+  laptop.disk.set("Zebra.md", utf8("z\n"));
+  const real = remoteOf(root);
+  const tried: string[] = [];
+  await assert.rejects(
+    createSync({
+      again: true,
+      device: { id: "laptop", name: "laptop" },
+      maxFileBytes: 1_000_000,
+      operation: () => `laptop-${randomUUID()}`,
+      remote: {
+        ...real,
+        push: async (input) => {
+          tried.push(...input.edits.map(({ path }) => path));
+          if (tried.length > 1) {
+            throw new Error("Obsidian closed");
+          }
+          return await real.push(input);
+        },
+      },
+      store,
+      vault: laptop.vault,
+    }).run()
+  );
+  assert.deepEqual(tried, ["Zebra.md", "Private/a.md"]);
+  assert.equal(await onDisk(root, "Zebra.md"), "z\n");
+});

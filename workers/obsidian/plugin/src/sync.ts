@@ -65,11 +65,20 @@ export const createSync = (options: SyncOptions) => {
       : await pushUntilClear(here, all, already + pushed);
   };
 
+  /** What the vault refused before, once more (`again`), after everything else has gone. */
+  const pushAgain = async (
+    here: () => LocalIndex,
+    first: Pushed
+  ): Promise<Pushed> => {
+    if (options.again !== true || Object.keys(state.refused).length === 0) {
+      return first;
+    }
+    await core.save({ ...state, refused: {} });
+    return await pushUntilClear(here, first.conflicts, first.pushed);
+  };
+
   const run = async (): Promise<SyncReport> => {
     state = byIdentity({ ...emptyState, ...(await options.store.load()) });
-    if (options.again === true && Object.keys(state.refused).length > 0) {
-      await core.save({ ...state, refused: {} });
-    }
     await options.remote.hello({
       device: options.device.id,
       name: options.device.name,
@@ -81,7 +90,10 @@ export const createSync = (options: SyncOptions) => {
     await push.recover(here());
     const thawing = await pull.thaw(here());
     const first = await pull.pullAll();
-    const { conflicts, pushed, skipped } = await pushUntilClear(here);
+    const { conflicts, pushed, skipped } = await pushAgain(
+      here,
+      await pushUntilClear(here)
+    );
     const second = pushed > 0 ? await pull.pullAll() : { named: [], pulled: 0 };
     return {
       conflicts,
