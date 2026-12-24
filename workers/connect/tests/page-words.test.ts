@@ -103,6 +103,10 @@ const TABLES_OFF_THE_PAGE = new Map<string, string>([
     "TokenStoreFailed is in no page contract's errors; page paths map it to their own phrases.",
   ],
   [
+    "tools",
+    "connect::call-tool and its kit, which service workers call, and registration by workers.",
+  ],
+  [
     "web-accounts",
     "Account reason and last_error text of web accounts, shown as text in the list.",
   ],
