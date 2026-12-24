@@ -87,6 +87,7 @@ export const provenStatus = (
   if (proof === "unreachable") {
     return at === undefined
       ? {
+          ...status,
           said: `${name} hasn't confirmed this account yet. iii keeps trying.`,
           state: "checking",
         }

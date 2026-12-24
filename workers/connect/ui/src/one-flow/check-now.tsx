@@ -29,7 +29,8 @@ const CheckButton = ({
   return (
     <Button
       aria-label={`${FIX_WORDS.check}: ${called}`}
-      className={asLink ? "h-auto p-0" : undefined}
+      // The console's accent is too dark to read as text on its dark theme.
+      className={asLink ? "text-foreground h-auto p-0 underline" : undefined}
       disabled={busy}
       onClick={() => {
         if (!inFlight()) {
