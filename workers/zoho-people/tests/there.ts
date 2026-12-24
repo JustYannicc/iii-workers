@@ -18,16 +18,23 @@ export const OTHER_LOG = "900000000000000008";
 /** Whose the records are, and what they are called: one thing of them may be otherwise. */
 export interface World {
   readonly day: string;
+  /** When the permission starts, in minutes of the day. */
+  readonly minutes: number;
   readonly mine: boolean;
   readonly name: string;
 }
-const USUAL: World = { day: "05", mine: true, name: "Vacation" };
+const USUAL: World = {
+  day: "05",
+  mine: true,
+  minutes: 540,
+  name: "Vacation",
+};
 
 const employeeRecord = zoho(
   `{"response":{"result":[{"${ME}":[{"EmailID":"ada@example.com","Zoho_ID":${ME}}]}],"status":0}}`
 );
 
-const routes = ({ day, mine, name }: World) => {
+const routes = ({ day, mine, minutes, name }: World) => {
   const owner = mine ? ME : GRACE;
   const called = mine ? "Ada Lovelace" : "Grace Hopper";
   const mail = mine ? "ada@example.com" : "grace@example.com";
@@ -129,8 +136,10 @@ const routes = ({ day, mine, name }: World) => {
             date,
             employeeName: called,
             erecno: owner,
+            fromTime: minutes,
             permissionName: name,
             recordId: ID,
+            toTime: 660,
           },
         },
         status: 0,

@@ -225,12 +225,18 @@ export const {
     date: Day.annotate({
       description: "Its day, as zoho-people::permissions::list gives it.",
     }),
+    from: Clock.annotate({
+      description: "When it starts, as HH:MM, as that list gives it.",
+    }),
+    to: Clock.annotate({
+      description: "When it ends, as HH:MM, as that list gives it.",
+    }),
     type_name: nameNow("permission type"),
   }),
   line: (input) =>
     fitted(
       () =>
-        `Cancel ${whose(input.employee_name)} hourly permission in Zoho People: ${whole(input.type_name)}, ${input.date} ${onRecord(input)}. ${SEES}`,
+        `Cancel ${whose(input.employee_name)} hourly permission in Zoho People: ${whole(input.type_name)}, ${input.date} ${input.from}-${input.to} ${onRecord(input)}. ${SEES}`,
       input.account
     ),
   output: Ok,
