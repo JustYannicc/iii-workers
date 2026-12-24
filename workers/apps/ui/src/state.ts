@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { action, consoleRuntime, query } from "iii-effect-ui";
+import { action, consoleRuntime, query, tabReturn } from "iii-effect-ui";
 import { call } from "iii-effect/client";
 
 import {
@@ -84,7 +84,14 @@ export const names = Atom.make(
     )
 );
 
-const savedRows = query(listAutomations, {}, [changed]);
+/** Read again when the person comes back to the tab too: no event tells that the rules changed. */
+const savedRows = query(listAutomations, {}, [changed, tabReturn]);
+
+/** Whether an agent may build one here; undefined until that is known. */
+export const canBuild = Atom.make(
+  (get_): boolean | undefined =>
+    Option.getOrUndefined(AsyncResult.value(get_(savedRows)))?.canSave
+);
 
 /** The automations the person keeps here, by id: whether each is on, and why one was stopped. */
 export const saved = Atom.make((get_): ReadonlyMap<string, SavedRow> => {

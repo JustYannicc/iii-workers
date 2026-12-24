@@ -4,6 +4,7 @@ import { Clock, Effect, Layer, Option, Schema } from "effect";
 import { LanguageModel } from "effect/ai";
 import { CurrentInvocation, EvlogLogger, implement, serve } from "iii-effect";
 import * as IiiLanguageModel from "iii-effect-adapters/language-model";
+import { runPreCallChain } from "iii-effect-adapters/tool-gate";
 
 import { change, existing, startedBy } from "./changing.ts";
 import { needsEvent } from "./check.ts";
@@ -14,6 +15,7 @@ import {
   NoSuchAutomation,
   NotStarted,
   runAutomation,
+  saveAutomation,
   switchAutomation,
   think,
 } from "./contracts.ts";
@@ -44,14 +46,22 @@ const rowFor = (automation: Automation) =>
     return stoppedBecause === undefined ? ran : { ...ran, stoppedBecause };
   });
 
+/** Asked anew each time: whoever changes the engine's rules need not tell this worker. */
+const agentsMaySave = runPreCallChain(
+  { sessionId: "automation-check" },
+  { arguments: {}, functionId: saveAutomation.id, id: "may-save" }
+).pipe(Effect.map(({ decision }) => decision !== "deny"));
+
 const listLive = implement(listAutomations, ({ removed = false }) =>
   Effect.gen(function* list() {
     const all = (yield* (yield* Store).automations)
       .filter((automation) => automation.removed === removed)
       .toSorted((a, b) => a.name.localeCompare(b.name));
-    return {
-      automations: yield* Effect.forEach(all, rowFor, { concurrency: 50 }),
-    };
+    const [automations, canSave] = yield* Effect.all(
+      [Effect.forEach(all, rowFor, { concurrency: 50 }), agentsMaySave],
+      { concurrency: "unbounded" }
+    );
+    return { automations, canSave };
   })
 );
 

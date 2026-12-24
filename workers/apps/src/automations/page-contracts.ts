@@ -154,7 +154,13 @@ export const listAutomations = defineFunction({
       })
     ),
   }),
-  output: Schema.Struct({ automations: Schema.Array(Row) }),
+  output: Schema.Struct({
+    automations: Schema.Array(Row),
+    canSave: Schema.Boolean.annotate({
+      description:
+        "Whether an agent may save one here, at once or once the person allows it. false: this engine's rules refuse apps::automations::save, so offer none.",
+    }),
+  }),
   readOnly: true,
 });
 

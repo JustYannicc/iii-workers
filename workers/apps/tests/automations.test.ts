@@ -107,7 +107,7 @@ test("a definition that cannot work saves nothing and names every problem", asyn
       );
       assert.equal(failed._tag, "NotSaved");
       assert.equal(failed._tag === "NotSaved" ? failed.problems.length : 0, 3);
-      assert.deepEqual(yield* call(listAutomations, {}), { automations: [] });
+      assert.deepEqual((yield* call(listAutomations, {})).automations, []);
     })
   );
 });
@@ -163,7 +163,7 @@ test("switched off it starts by hand only, removed it leaves the list and comes 
       yield* call(runAutomation, { event: arrived, id });
       yield* sentIs(world, 1);
       yield* call(switchAutomation, { id, to: "remove" });
-      assert.deepEqual(yield* call(listAutomations, {}), { automations: [] });
+      assert.deepEqual((yield* call(listAutomations, {})).automations, []);
       yield* call(switchAutomation, { id, to: "on" });
       assert.equal((yield* call(listAutomations, {})).automations.length, 1);
     })
@@ -1019,6 +1019,23 @@ test("a run begun while it was being switched off is over before it does anythin
         ["stopped"]
       );
       assert.deepEqual(world.sent, []);
+    })
+  );
+});
+
+test("the list says whether an agent may save one, by what the engine's rules answer now", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* askingRules() {
+      const canSave = call(listAutomations, {}).pipe(
+        Effect.map((listed) => listed.canSave)
+      );
+      assert.equal(yield* canSave, true);
+      world.guardSays = { decision: "deny", reason: "not here" };
+      assert.equal(yield* canSave, false);
+      world.guardSays = { decision: "hold" };
+      assert.equal(yield* canSave, true);
     })
   );
 });

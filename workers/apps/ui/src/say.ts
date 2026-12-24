@@ -47,6 +47,16 @@ export const timeOf = (at: number): string =>
     timeStyle: "short",
   }).format(at);
 
+/** What stands where the automations will be: how to get a first one, where one can be built. */
+export const noneYet = (canBuild: boolean | undefined): string => {
+  if (canBuild === undefined) {
+    return "None yet.";
+  }
+  return canBuild
+    ? "None yet. Describe one in a chat, such as “Every weekday at 8, send me my calendar for the day”."
+    : "None yet. Building automations comes with the next update.";
+};
+
 /** How a run stands. */
 export const RUN_STATES: Readonly<Record<Run["state"], string>> = {
   done: "Done",

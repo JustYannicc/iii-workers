@@ -26,9 +26,10 @@ import type { ReactNode } from "react";
 
 import type { AppSummary } from "../../src/shapes.ts";
 import { AppIcon } from "./app-icon.tsx";
-import { countsOf, lastRunOf } from "./say.ts";
+import { countsOf, lastRunOf, noneYet } from "./say.ts";
 import {
   apps,
+  canBuild,
   groups,
   left,
   opened,
@@ -134,6 +135,7 @@ const Automations = ({
   readonly isSearching: boolean;
   readonly list: readonly AppSummary[];
 }) => {
+  const mayBuild = useAtomValue(canBuild);
   if (list.length > 0) {
     return <Group list={list} title="Automations" />;
   }
@@ -145,8 +147,7 @@ const Automations = ({
         </CardTitle>
       </CardHeader>
       <CardContent className="text-muted-foreground text-sm text-pretty">
-        None yet. Describe one in a chat, such as “Every weekday at 8, send me
-        my calendar for the day”.
+        {noneYet(mayBuild)}
       </CardContent>
     </Card>
   );

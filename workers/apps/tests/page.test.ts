@@ -12,7 +12,7 @@ import { describe, summarise } from "../src/describe.ts";
 import { diagramsOf } from "../src/diagram.ts";
 import { indexOf } from "../src/lookup.ts";
 import type { AppSummary } from "../src/shapes.ts";
-import { actsOf, countsOf, lastRunOf } from "../ui/src/say.ts";
+import { actsOf, countsOf, lastRunOf, noneYet } from "../ui/src/say.ts";
 import {
   apps,
   appView,
@@ -125,6 +125,7 @@ const keeping = () => {
       case "apps::automations::list": {
         return {
           automations: kept.removed ? [] : [{ ...row, on: kept.on }],
+          canSave: false,
         };
       }
       case "apps::automations::get": {
@@ -246,4 +247,13 @@ test("a row says when an automation last ran and what came of it", () => {
     lastRunOf({ lastRun: { ...ran, state: "failed", why: "No such mail" } }),
     /: Failed\. No such mail$/u
   );
+});
+
+test("where nothing can be built, the page does not ask for it", () => {
+  assert.match(noneYet(true), /Describe one in a chat/u);
+  assert.equal(
+    noneYet(false),
+    "None yet. Building automations comes with the next update."
+  );
+  assert.equal(noneYet(undefined), "None yet.");
 });
