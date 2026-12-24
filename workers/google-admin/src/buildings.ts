@@ -9,9 +9,12 @@ import {
   asks,
   Before,
   changesSomething,
+  givesWhatIsNew,
   goneFrom,
   HANDS_BACK,
+  newIn,
   now,
+  orOnlyNew,
   saysWhatGoes,
   showsWhole,
 } from "./asks.ts";
@@ -40,24 +43,42 @@ import {
 import { describing, takesAll } from "./takes.ts";
 import { asRead, onlyGoes, replaced } from "./there.ts";
 
+const Address = Schema.Struct({
+  addressLines: Schema.optionalKey(Schema.Array(Schema.String)),
+  administrativeArea: optional,
+  languageCode: optional,
+  locality: optional,
+  postalCode: optional,
+  regionCode: Schema.String,
+  sublocality: optional,
+});
+const Floors = Schema.Array(Schema.String)
+  .check(Schema.isMinLength(1))
+  .annotate({
+    description:
+      "The names of all floors, at least one, from the lowest to the highest.",
+  });
 const fields = {
-  address: Schema.optionalKey(
-    Schema.Struct({
-      addressLines: Schema.optionalKey(Schema.Array(Schema.String)),
-      administrativeArea: optional,
-      languageCode: optional,
-      locality: optional,
-      postalCode: optional,
-      regionCode: Schema.String,
-      sublocality: optional,
-    })
-  ),
+  address: Schema.optionalKey(Address),
   buildingName: optional,
   coordinates: Schema.optionalKey(
     Schema.Struct({ latitude: Schema.Finite, longitude: Schema.Finite })
   ),
   description: optional,
   floorNames: Schema.optionalKey(Schema.Array(Schema.String)),
+};
+
+/** The same as a call gives them: Google takes no list of floors or address lines without any. */
+const toGive = {
+  ...fields,
+  address: Schema.optionalKey(
+    Address.check(
+      Schema.makeFilter(({ addressLines }) =>
+        addressLines?.length === 0 ? "an address has at least one line" : true
+      )
+    )
+  ),
+  floorNames: Schema.optionalKey(Floors),
 };
 
 export const Building = Schema.Struct({ ...fields, buildingId: Schema.String });
@@ -135,10 +156,10 @@ export const createBuilding = defineFunction({
   input: Schema.Struct({
     account,
     building: Schema.Struct({
-      ...fields,
+      ...toGive,
       buildingId: Segment.check(Schema.isMaxLength(100)),
       buildingName: Schema.String,
-      floorNames: Schema.Array(Schema.String),
+      floorNames: Floors,
     }),
     coordinates_source: CoordinatesSource,
   }).check(
@@ -165,15 +186,25 @@ export const updateBuilding = defineFunction({
         description: goneFrom("addressLines", "the address's lines now"),
       })
     ),
-    changes: Schema.Struct(fields),
+    changes: Schema.Struct(toGive),
     coordinates_source: CoordinatesSource,
     floors_gone: Schema.optionalKey(
       Schema.Array(Schema.String).annotate({
         description: goneFrom("floorNames", "the building's floors now"),
       })
     ),
+    floors_new: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({ description: newIn("floorNames") })
+    ),
   }).check(
-    showsWhole(updateBuildingLine),
+    showsWhole(updateBuildingLine, orOnlyNew("floors_new")),
+    givesWhatIsNew(
+      ({ changes, floors_new }) => ({
+        added: floors_new,
+        given: changes.floorNames,
+      }),
+      "changes.floorNames and floors_new"
+    ),
     saysWhatGoes(
       ({ changes, floors_gone }) => ({
         given: changes.floorNames,
@@ -282,6 +313,7 @@ export const buildings = serve(
       const { changes, coordinates_source } = input;
       const { found, raw } = yield* theBuilding(input);
       yield* onlyGoes("list of floors", {
+        added: input.floors_new,
         given: changes.floorNames,
         gone: input.floors_gone,
         now: found.floorNames,

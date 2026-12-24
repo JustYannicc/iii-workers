@@ -5,6 +5,8 @@
 import { Effect, Schema } from "effect";
 import { describeId, NeedsPersonApproval } from "person-approval/contract";
 
+import { without } from "./lists.ts";
+import type { Replacing } from "./lists.ts";
 import { Failure, writes } from "./shared.ts";
 import { isWhole } from "./words.ts";
 import type { Line } from "./words.ts";
@@ -34,7 +36,11 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
   { what: What }
 ) {
   override get message() {
-    return `Nothing was changed: the ${this.what} is otherwise at Google than this call says, or is not there. Read it again and ask with what it says now.`;
+    const how =
+      this.what === "list of values"
+        ? "Read them again with google-admin::users::get and with_custom_fields, and ask with every value exactly as it is there."
+        : "Read it again and ask with what it says now.";
+    return `Nothing was changed: the ${this.what} is otherwise at Google than this call says, or is not there. ${how}`;
   }
 }
 
@@ -165,16 +171,24 @@ export const HANDS_BACK =
 export const Before = Schema.Record(Schema.String, Schema.Json);
 
 /** Refuses a call whose line would not show whole whom and what it must. */
-export const showsWhole = <I>(line: (input: I) => Line) =>
+export const showsWhole = <I>(line: (input: I) => Line, instead = "") =>
   Schema.makeFilter((input: I) =>
     isWhole(line(input))
       ? true
-      : "the person could not read whole, in the 256 characters they are shown, everything this names: change fewer things in one call, or say it shorter; where names alone are too long, an administrator does it in Google's Admin console"
+      : `the person could not read whole, in the 256 characters they are shown, everything this names: change fewer things in one call, or say it shorter${instead}; where names alone are too long, an administrator does it in Google's Admin console`
   );
 
 /** What a call says of a list it gives: Google takes it as the whole list. */
 export const goneFrom = (list: string, now: string) =>
   `Exactly what goes when ${list} takes the place of the list there is: each of ${now} that ${list} leaves out, and empty when nothing goes. It goes with ${list}, and only with it. The person reads it when approving, and nothing changes when anything else would go.`;
+
+/** What a call can say of a long list instead of showing the person all of it. */
+export const newIn = (list: string) =>
+  `Only with a ${list} too long for the person to read whole: exactly its entries that are not there yet, and empty when none is. They then read these, each with the one it comes after, what goes, and how many stay as they are. Those that stay keep their order, and nothing changes when anything is otherwise by then.`;
+
+/** What to do where a list is too long to be read whole. */
+export const orOnlyNew = (name: string) =>
+  `; of a long list, name what is new in ${name}, and they read that instead of all of it`;
 
 /** Refuses a list without what goes for it, and the other way round. */
 export const saysWhatGoes = <A>(
@@ -186,6 +200,19 @@ export const saysWhatGoes = <A>(
     return (given === undefined) === (gone === undefined)
       ? true
       : `${names} go together: Google takes the list as the whole one, so the call says what it leaves out`;
+  });
+
+/** Refuses what a call says is new in a list and does not give in it. */
+export const givesWhatIsNew = <A>(
+  told: (input: A) => Pick<Replacing, "added" | "given">,
+  names: string
+) =>
+  Schema.makeFilter((input: A) => {
+    const { added, given } = told(input);
+    return added === undefined ||
+      (given !== undefined && without(added, given).length === 0)
+      ? true
+      : `${names}: what is new in a list is in the list itself too`;
   });
 
 /** Refuses a call that would change nothing: an approval of it would mislead. */

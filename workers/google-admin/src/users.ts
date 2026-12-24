@@ -14,13 +14,22 @@ import {
   HANDS_BACK,
   heldTo,
   never,
+  orOnlyNew,
   OwnAccount,
   readNow,
   SendFailure,
   showsWhole,
   spends,
 } from "./asks.ts";
-import { keptValues, ValuesGone, valuesOf } from "./custom-values.ts";
+import {
+  customOf,
+  CustomValues,
+  keptValues,
+  saysWhichValuesGo,
+  ValuesGone,
+  ValuesNew,
+  valuesOf,
+} from "./custom-values.ts";
 import {
   createGuestLine,
   createUserLine,
@@ -129,12 +138,7 @@ export const user = (found: typeof GoogleUser.Type): User => ({
 // The fields a person sets on a user, in Google's names.
 const userFields = {
   changePasswordAtNextLogin: Schema.optionalKey(Schema.Boolean),
-  customSchemas: Schema.optionalKey(
-    Schema.Record(Schema.String, Schema.Record(Schema.String, Json)).annotate({
-      description:
-        "Values of custom schema fields, by schema name then field name.",
-    })
-  ),
+  customSchemas: Schema.optionalKey(CustomValues),
   includeInGlobalAddressList: Schema.optionalKey(Schema.Boolean),
   orgUnitPath: Schema.optionalKey(OrgUnitPlace),
   suspended: Schema.optionalKey(Schema.Boolean),
@@ -181,11 +185,30 @@ export const listUsers = defineFunction({
 export const getUser = defineFunction({
   ...reads,
   description:
-    "Reads one user of the Workspace the account administers, by id or email address.",
+    "Reads one user of the Workspace the account administers, by id or email address. With with_custom_fields it answers the values of the Workspace's own fields too, which can be personal.",
   error: Failure,
   id: "google-admin::users::get",
-  input: Schema.Struct({ account, user: Key }),
-  output: User,
+  input: Schema.Struct({
+    account,
+    user: Key,
+    with_custom_fields: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "Also answers custom_fields: what the user has in the fields the Workspace added itself, such as an employee number or a home address. Ask for it only when it is needed; google-admin::users::update needs it to change one that has several values.",
+      })
+    ),
+  }),
+  output: Schema.Struct({
+    ...User.fields,
+    custom_fields: Schema.optionalKey(
+      Schema.Record(Schema.String, Schema.Record(Schema.String, Json)).annotate(
+        {
+          description:
+            "The custom fields the user has a value in, by schema name then field name, as Google has them: a field with several values is a list of objects. Only with with_custom_fields.",
+        }
+      )
+    ),
+  }),
 });
 
 export const createUser = defineFunction({
@@ -209,7 +232,7 @@ export const describeCreateUser = describeContract(createUser);
 export const updateUser = defineFunction({
   ...asks(
     "google-admin::users::update",
-    `Changes a user: name, primary address, org unit, suspension, directory entry or custom fields. Fields left out stay as they are, custom ones too. A custom field with several values is given as the whole list: every value that stays is in it, and keeps its type unless one is given, and values_gone names the others. ${HANDS_BACK} With another name, Google says, they get a new ChromeOS profile and lose the old one with what is saved in it. Another org unit brings its services and settings and, where it licenses automatically, another licence, which can cost another price. Another primary address is what they sign in with then, and the old one stays an alias; Google says they lose their ChromeOS profile with what is saved in it, their Android work profile and the data of some apps. A suspended user cannot sign in, gets no new mail or invitations, and costs the same as before. The account the call is made with cannot be suspended. Archiving is google-admin::users::set-archived, since it can cost money. Another person's password and recovery details are not among these: google-admin::users::set-sign-in says why.`
+    `Changes a user: name, primary address, org unit, suspension, directory entry or custom fields. Fields left out stay as they are, custom ones too. A custom field with several values is given as the whole list: every value that stays is in it, and keeps its type unless one is given, and values_gone names the others, as google-admin::users::get with with_custom_fields reads them; so it does when a field is emptied with null. ${HANDS_BACK} With another name, Google says, they get a new ChromeOS profile and lose the old one with what is saved in it. Another org unit brings its services and settings and, where it licenses automatically, another licence, which can cost another price. Another primary address is what they sign in with then, and the old one stays an alias; Google says they lose their ChromeOS profile with what is saved in it, their Android work profile and the data of some apps. A suspended user cannot sign in, gets no new mail or invitations, and costs the same as before. The account the call is made with cannot be suspended. Archiving is google-admin::users::set-archived, since it can cost money. Another person's password and recovery details are not among these: google-admin::users::set-sign-in says why.`
   ),
   error: Schema.Union([SendFailure, OwnAccount]),
   input: Schema.Struct({
@@ -222,8 +245,10 @@ export const updateUser = defineFunction({
       primaryEmail: Schema.optionalKey(Address),
     }),
     values_gone: Schema.optionalKey(ValuesGone),
+    values_new: Schema.optionalKey(ValuesNew),
   }).check(
-    showsWhole(updateUserLine),
+    showsWhole(updateUserLine, orOnlyNew("values_new")),
+    saysWhichValuesGo,
     changesSomething(({ changes }) => changes)
   ),
   output: Schema.Struct({ ...User.fields, before: Before }),
@@ -420,9 +445,26 @@ const isDeleted = Effect.fnUntraced(function* isDeleted({
 export const users = serve(
   listUsersLive,
   implement(getUser, (input) =>
-    ask({ account: input.account, ...one(input.user) }, GoogleUser).pipe(
-      Effect.map(user)
-    )
+    input.with_custom_fields === true
+      ? ask(
+          {
+            account: input.account,
+            ...one(input.user),
+            query: { projection: "full" },
+          },
+          Schema.Struct({
+            ...GoogleUser.fields,
+            customSchemas: Schema.optionalKey(Json),
+          })
+        ).pipe(
+          Effect.map(({ customSchemas = null, ...found }) => ({
+            ...user(found),
+            custom_fields: customOf({ customSchemas }),
+          }))
+        )
+      : ask({ account: input.account, ...one(input.user) }, GoogleUser).pipe(
+          Effect.map(user)
+        )
   ),
   implement(createUser, (input) =>
     Effect.gen(function* create() {
@@ -452,7 +494,12 @@ export const users = serve(
         yield* notOwnAccount(input.account, found);
       }
       const custom = customSchemas && {
-        customSchemas: yield* keptValues(raw, customSchemas, input.values_gone),
+        customSchemas: yield* keptValues(
+          raw,
+          customSchemas,
+          input.values_gone,
+          input.values_new
+        ),
       };
       const updated = yield* ask(
         {

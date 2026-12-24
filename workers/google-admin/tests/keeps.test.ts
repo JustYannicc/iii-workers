@@ -2,12 +2,18 @@
 // goes, the person reads it, and nothing changes when anything else would go with it.
 import assert from "node:assert/strict";
 
+import { withConnect } from "connect/testing";
 import { Schema } from "effect";
+import { call } from "iii-effect";
 import { test } from "vitest";
 
 import * as admin from "../src/contracts.ts";
+import { served } from "../src/served.ts";
 import { allowed, having, linesOf } from "./approvals.ts";
 import type { There } from "./approvals.ts";
+
+type Json = typeof Schema.Json.Type;
+type Mail = Readonly<Record<string, string>>;
 
 const D = "/admin/directory/v1";
 const RESOURCES = `${D}/customer/my_customer/resources`;
@@ -55,13 +61,21 @@ test("an address line goes only when the call names it, and other parts are not 
   const changes = {
     address: { addressLines: ["Main St 2"], regionCode: "CH" },
   };
-  const forgot = await allowed(
-    admin.updateBuilding,
-    { ...onHq, address_lines_gone: ["Main St 1"], changes },
-    building
-  );
-  assert.ok(forgot.failure instanceof admin.NotWhatWasApproved);
-  assert.deepEqual(forgot.changes, []);
+  for (const address_lines_gone of [
+    [],
+    ["Main St 1"],
+    ["Main St 1", "Yard", "Attic"],
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one gate stands in for all of them
+    const forgot = await allowed(
+      admin.updateBuilding,
+      { ...onHq, address_lines_gone, changes },
+      building
+    );
+    assert.ok(forgot.failure instanceof admin.NotWhatWasApproved);
+    assert.equal(forgot.failure.what, "list of address lines");
+    assert.deepEqual(forgot.changes, []);
+  }
   const named = await allowed(
     admin.updateBuilding,
     { ...onHq, address_lines_gone: ["Yard", "Main St 1"], changes },
@@ -113,20 +127,23 @@ const room = keeping(ROOM, {
 
 test("a room's feature goes only when the call names it", async () => {
   const changes = { featureInstances: [feature("Screen"), feature("Board")] };
-  const forgot = await allowed(
-    admin.updateCalendarResource,
-    { ...onRoom, changes, features_gone: [] },
-    room
-  );
-  assert.ok(forgot.failure instanceof admin.NotWhatWasApproved);
-  assert.equal(forgot.failure.what, "list of features");
-  assert.deepEqual(forgot.changes, []);
-  const call = { ...onRoom, changes, features_gone: ["Phone"] };
-  const named = await allowed(admin.updateCalendarResource, call, room);
+  for (const features_gone of [[], ["Screen"], ["Phone", "Sink"]]) {
+    // oxlint-disable-next-line no-await-in-loop -- one gate stands in for all of them
+    const forgot = await allowed(
+      admin.updateCalendarResource,
+      { ...onRoom, changes, features_gone },
+      room
+    );
+    assert.ok(forgot.failure instanceof admin.NotWhatWasApproved);
+    assert.equal(forgot.failure.what, "list of features");
+    assert.deepEqual(forgot.changes, []);
+  }
+  const input = { ...onRoom, changes, features_gone: ["Phone"] };
+  const named = await allowed(admin.updateCalendarResource, input, room);
   assert.equal(named.failure, undefined);
   assert.equal(named.changes.length, 1);
   assert.deepEqual(
-    await linesOf(admin.describeUpdateCalendarResource, [call]),
+    await linesOf(admin.describeUpdateCalendarResource, [input]),
     [
       'Change "Room 1" ("r1"), which everyone can book: has "Screen", "Board"; no longer has "Phone". As default account',
     ]
@@ -141,7 +158,7 @@ const ada = {
       mails: [
         { type: "work", value: "a@example.org" },
         { customType: "old", type: "custom", value: "b@example.org" },
-      ],
+      ] as const,
     },
   },
   id: "1001",
@@ -159,63 +176,270 @@ const user = having({
   [`GET ${ADA}`]: ada,
   [`PATCH ${D}/users/1001`]: ada,
 });
-const mailing = (...values: readonly string[]) => ({
-  customSchemas: {
-    Staff: { mails: values.map((value) => ({ value })) },
-  },
+const [WORK, OLD] = ada.customSchemas.Staff.mails;
+const NEW = { value: "c@example.org" };
+/** A change of the addresses, with what the call says goes, and is new. */
+const mails = (
+  given: readonly Mail[] | null,
+  gone: readonly Json[],
+  added?: readonly Mail[]
+) => ({
+  ...onAda,
+  changes: { customSchemas: { Staff: { mails: given } } },
+  values_gone: { Staff: { mails: gone } },
+  ...(added && { values_new: { Staff: { mails: added } } }),
 });
 
-test("one of several values goes only when the call names it, and one that stays keeps its type", async () => {
-  const changes = mailing("b@example.org", "c@example.org");
-  const going = (mails: readonly string[]) => ({
-    ...onAda,
-    changes,
-    values_gone: { Staff: { mails } },
-  });
-  for (const input of [
-    { ...onAda, changes },
-    going(["b@example.org"]),
-    going(["a@example.org", "b@example.org"]),
+test("one of several values goes only when the call names it as it was read, and one that stays keeps its type", async () => {
+  const given = [{ value: "b@example.org" }, NEW];
+  for (const gone of [
+    [],
+    [OLD],
+    [WORK, OLD],
+    ["a@example.org"],
+    [WORK, WORK],
   ]) {
     // oxlint-disable-next-line no-await-in-loop -- one gate stands in for all of them
-    const forgot = await allowed(admin.updateUser, input, user);
+    const forgot = await allowed(admin.updateUser, mails(given, gone), user);
     assert.ok(forgot.failure instanceof admin.NotWhatWasApproved);
     assert.equal(forgot.failure.what, "list of values");
+    assert.match(forgot.failure.message, /users::get and with_custom_fields/u);
     assert.deepEqual(forgot.changes, []);
   }
-  const named = await allowed(admin.updateUser, going(["a@example.org"]), user);
+  const named = await allowed(admin.updateUser, mails(given, [WORK]), user);
+  assert.equal(named.failure, undefined);
   assert.deepEqual(
     named.changes.map(({ body }) => body),
+    [{ customSchemas: { Staff: { mails: [OLD, NEW] } } }]
+  );
+  assert.deepEqual(
+    await linesOf(admin.describeUpdateUser, [mails(given, [WORK])]),
     [
-      {
-        customSchemas: {
-          Staff: {
-            mails: [
-              { customType: "old", type: "custom", value: "b@example.org" },
-              { value: "c@example.org" },
-            ],
-          },
-        },
-      },
+      'Change the account of "ada@example.com" ("Ada Lovelace"): "Staff.mails" = "b@example.org", "c@example.org"; "Staff.mails" LOSES "a@example.org" (work). As default account',
     ]
   );
-  const [line = ""] = await linesOf(admin.describeUpdateUser, [
-    going(["a@example.org"]),
-  ]);
-  assert.match(line, /; "Staff\.mails" LOSES "a@example\.org"\./u);
 });
 
-test("a value in place of a whole list names the list, and a field that is emptied says so", async () => {
-  const changes = { customSchemas: { Staff: { mails: "c@example.org" } } };
-  const forgot = await allowed(admin.updateUser, { ...onAda, changes }, user);
+test("a type that changes, and one of two that are alike, go only when the call names them", async () => {
+  const home = { type: "home", value: "a@example.org" };
+  const retyped = [home, OLD];
+  const twice = having({
+    [`GET ${ADA}`]: {
+      ...ada,
+      customSchemas: { Staff: { mails: [WORK, home] } },
+    },
+    [`PATCH ${D}/users/1001`]: ada,
+  });
+  for (const [input, there, isTaken] of [
+    [mails(retyped, []), user, false],
+    [mails(retyped, [WORK]), user, true],
+    [mails([{ value: "a@example.org" }], []), twice, false],
+    [mails([{ value: "a@example.org" }], [home]), twice, true],
+    [mails([home], [WORK]), twice, true],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one gate stands in for all of them
+    const { changes, failure } = await allowed(admin.updateUser, input, there);
+    assert.equal(failure === undefined, isTaken, JSON.stringify(input));
+    assert.equal(changes.length, isTaken ? 1 : 0);
+  }
+});
+
+const emptying = (gone: readonly Json[]) => ({
+  ...onAda,
+  changes: { customSchemas: { Staff: { desk: null } } },
+  values_gone: { Staff: { desk: gone } },
+});
+
+test("a field that is emptied names all that goes, of one value too", async () => {
+  for (const input of [mails(null, []), mails(null, [WORK]), emptying([])]) {
+    // oxlint-disable-next-line no-await-in-loop -- one gate stands in for all of them
+    const { changes, failure } = await allowed(admin.updateUser, input, user);
+    assert.ok(failure instanceof admin.NotWhatWasApproved);
+    assert.deepEqual(changes, []);
+  }
+  for (const input of [mails(null, [OLD, WORK]), emptying(["1b"])]) {
+    // oxlint-disable-next-line no-await-in-loop -- one gate stands in for all of them
+    const { changes, failure } = await allowed(admin.updateUser, input, user);
+    assert.equal(failure, undefined);
+    assert.deepEqual(
+      changes.map(({ body }) => body),
+      [input.changes]
+    );
+  }
+});
+
+test("several values in place of one name it, and are sent as they are given", async () => {
+  const given = [{ value: "1b" }];
+  const changes = { customSchemas: { Staff: { desk: given } } };
+  const listing = (desk: readonly Json[]) => ({
+    ...onAda,
+    changes,
+    values_gone: { Staff: { desk } },
+  });
+  const forgot = await allowed(admin.updateUser, listing([]), user);
   assert.ok(forgot.failure instanceof admin.NotWhatWasApproved);
-  const emptied = await allowed(
+  const named = await allowed(admin.updateUser, listing(["1b"]), user);
+  assert.deepEqual(
+    named.changes.map(({ body }) => body),
+    [changes]
+  );
+});
+
+test("one value never takes the place of several", async () => {
+  const changes = { customSchemas: { Staff: { mails: "c@example.org" } } };
+  const { failure } = await allowed(
     admin.updateUser,
-    { ...onAda, changes: { customSchemas: { Staff: { mails: null } } } },
+    { ...onAda, changes },
     user
   );
-  assert.equal(emptied.failure, undefined);
-  assert.equal(emptied.changes.length, 1);
+  assert.ok(failure instanceof admin.NotWhatWasApproved);
+});
+
+test("what goes from custom fields is said before anybody is asked, for each of them and no other", () => {
+  const isTaken = Schema.is(admin.updateUser.input);
+  const { values_gone, ...unsaid } = mails([NEW], [WORK]);
+  assert.ok(isTaken({ ...unsaid, values_gone }));
+  assert.ok(!isTaken(unsaid));
+  assert.ok(!isTaken({ ...unsaid, values_gone: { Staff: { desk: ["1b"] } } }));
+  const { values_gone: _all, ...emptied } = mails(null, []);
+  assert.ok(!isTaken(emptied));
+  const suspending = { ...onAda, changes: { suspended: true } };
+  assert.ok(isTaken(suspending));
+  assert.ok(!isTaken({ ...suspending, values_gone }));
+  assert.ok(!isTaken({ ...suspending, values_new: values_gone }));
+  const desk = {
+    ...onAda,
+    changes: { customSchemas: { Staff: { desk: "2a" } } },
+  };
+  assert.ok(isTaken(desk));
+  assert.ok(!isTaken({ ...desk, values_gone: { Staff: { desk: ["1b"] } } }));
+});
+
+const giving = (one: Json) => ({
+  ...onAda,
+  changes: { customSchemas: { Staff: { mails: [one] } } },
+  values_gone: { Staff: { mails: [] } },
+});
+
+test("each of several values is an object with its value, and its type where it has one", () => {
+  const isTaken = Schema.is(admin.updateUser.input);
+  for (const one of [NEW, OLD, { type: "home", value: 7 }]) {
+    assert.ok(isTaken(giving(one)), JSON.stringify(one));
+  }
+  for (const one of [
+    "c@example.org",
+    { type: "work" },
+    { type: "custom", value: "c" },
+    { customType: "old", type: "work", value: "c" },
+    { type: "office", value: "c" },
+    { primary: true, value: "c" },
+  ]) {
+    assert.ok(!isTaken(giving(one)), JSON.stringify(one));
+  }
+});
+
+test("custom fields are read only when they are asked for, as Google has them", async () => {
+  const { run, sent } = withConnect(served, { body: ada, status: 200 });
+  const plain = await run(call(admin.getUser, { user: "1001" }));
+  const all = await run(
+    call(admin.getUser, { user: "1001", with_custom_fields: true })
+  );
+  assert.ok(plain._tag === "Success" && all._tag === "Success");
+  assert.ok(!("custom_fields" in plain.success));
+  assert.deepEqual(all.success.custom_fields, ada.customSchemas);
+  assert.deepEqual(
+    sent.map(({ query }) => query?.projection),
+    [undefined, "full"]
+  );
+});
+
+const FLOORS = Array.from({ length: 35 }, (_, at) => `${at + 1}`);
+const tower = keeping(HQ, { ...hq, floorNames: FLOORS });
+const PLACES = Array.from({ length: 9 }, (_, at) => ({
+  type: "work",
+  value: `person.${at}@example.org`,
+}));
+
+test("a long list is changed by what is new in it, what goes and how many stay", async () => {
+  const floors = {
+    ...onHq,
+    changes: { floorNames: ["B1", ...FLOORS.slice(0, 34), "34a", "36"] },
+    floors_gone: ["35"],
+    floors_new: ["36", "B1", "34a"],
+  };
+  const values = mails([...PLACES.slice(1), NEW], PLACES.slice(0, 1), [NEW]);
+  assert.deepEqual(await linesOf(admin.describeUpdateBuilding, [floors]), [
+    'Change the building "Head" ("hq"): floors: new "B1" first, "34a", "36" after "34", 34 stay as they are; TAKES AWAY the floors "35", and Google does not say what becomes of rooms there. As default account',
+  ]);
+  assert.deepEqual(await linesOf(admin.describeUpdateUser, [values]), [
+    'Change the account of "ada@example.com" ("Ada Lovelace"): "Staff.mails": new "c@example.org" after "person.8@example.org" (work), 8 stay as they are; "Staff.mails" LOSES "person.0@example.org" (work). As default account',
+  ]);
+  const built = await allowed(admin.updateBuilding, floors, tower);
+  assert.deepEqual(
+    built.changes.map(({ body }) => body),
+    [floors.changes]
+  );
+  const changed = await allowed(
+    admin.updateUser,
+    values,
+    having({
+      [`GET ${ADA}`]: { ...ada, customSchemas: { Staff: { mails: PLACES } } },
+      [`PATCH ${D}/users/1001`]: ada,
+    })
+  );
+  assert.equal(changed.failure, undefined);
+  assert.equal(changed.changes.length, 1);
+
+  const [one = "", two = "", ...others] = FLOORS;
+  for (const [floorNames, floors_new] of [
+    [[...FLOORS, "36"], []],
+    [
+      [...FLOORS, "36"],
+      ["36", "35"],
+    ],
+    // Those that stay are in another order, which the line would not say.
+    [[two, one, ...others, "36"], ["36"]],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one gate stands in for all of them
+    const other = await allowed(
+      admin.updateBuilding,
+      { ...onHq, changes: { floorNames }, floors_gone: [], floors_new },
+      tower
+    );
+    assert.ok(other.failure instanceof admin.NotWhatWasApproved);
+    assert.deepEqual(other.changes, []);
+  }
+});
+
+test("what is new is in the list itself, and too long a list says how to go on", () => {
+  const isTaken = Schema.is(admin.updateBuilding.input);
+  const floors = { ...onHq, changes: { floorNames: ["1"] }, floors_gone: [] };
+  assert.ok(isTaken({ ...floors, floors_new: ["1"] }));
+  assert.ok(!isTaken({ ...floors, floors_new: ["2"] }));
+  assert.ok(!isTaken({ ...floors, floors_new: ["1", "1"] }));
+  assert.throws(
+    () =>
+      Schema.decodeUnknownSync(admin.updateBuilding.input)({
+        ...onHq,
+        changes: { floorNames: FLOORS },
+        floors_gone: [],
+      }),
+    /name what is new in floors_new/u
+  );
+});
+
+test("a building has a floor, and an address a line, or Google would refuse", () => {
+  const isTaken = Schema.is(admin.updateBuilding.input);
+  assert.ok(
+    !isTaken({ ...onHq, changes: { floorNames: [] }, floors_gone: [] })
+  );
+  assert.ok(
+    !isTaken({
+      ...onHq,
+      address_lines_gone: [],
+      changes: { address: { addressLines: [], regionCode: "CH" } },
+    })
+  );
 });
 
 test("a list comes only with what it leaves out, never one without the other", () => {

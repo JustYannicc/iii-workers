@@ -182,6 +182,13 @@ const USER_FIELDS = [
   { name: { ...NAME, familyName: "Byron" } },
   { primaryEmail: "bo@example.com" },
 ];
+/** A change of a user, which says that nothing goes where it empties a field. */
+const withGone = (changes: (typeof USER_FIELDS)[number]) => ({
+  changes,
+  ...(changes.customSchemas?.Staff.number === null
+    ? { values_gone: { Staff: { number: [] } } }
+    : undefined),
+});
 const newUser = { name: NAME, primaryEmail: "ada@example.com" };
 
 fields(
@@ -201,14 +208,38 @@ fields(
   [
     ...ofUser,
     ...adminNow,
-    ...USER_FIELDS.map((changes) => ({ changes })),
+    ...USER_FIELDS.map(withGone),
     ...adminNow.flatMap((admin_was) =>
-      USER_FIELDS.map((changes) => ({ ...admin_was, changes }))
+      USER_FIELDS.map((changes) => ({ ...admin_was, ...withGone(changes) }))
     ),
     { changes: { orgUnitPath: "/Sales", suspended: true } },
-    ...[["a"], ["b"], ["a", "b"], [7]].map((mails) => ({
-      changes: { customSchemas: { Staff: { mails: [{ value: "c" }] } } },
-      values_gone: { Staff: { mails } },
+    ...[
+      ["a"],
+      ["b"],
+      ["a", "b"],
+      [7],
+      [{ type: "work", value: "a" }],
+      [{ type: "home", value: "a" }],
+      [{ customType: "x", type: "custom", value: "a" }],
+      [{ customType: "y", type: "custom", value: "a" }],
+    ].flatMap((mails) => [
+      {
+        changes: { customSchemas: { Staff: { mails: [{ value: "c" }] } } },
+        values_gone: { Staff: { mails } },
+      },
+      {
+        changes: { customSchemas: { Staff: { mails: null } } },
+        values_gone: { Staff: { mails } },
+      },
+    ]),
+    ...[[], ["c"], ["c", "d"], ["d"]].map((added) => ({
+      changes: {
+        customSchemas: {
+          Staff: { mails: [{ value: "c" }, { value: "d" }, { value: "e" }] },
+        },
+      },
+      values_gone: { Staff: { mails: [] } },
+      values_new: { Staff: { mails: added.map((value) => ({ value })) } },
     })),
   ]
 );
@@ -445,7 +476,6 @@ const BUILDING_FIELDS = [
   { buildingName: "Annex" },
   { description: "Old" },
   { floorNames: ["1", "2"] },
-  { floorNames: [] },
   { coordinates: { latitude: 1, longitude: 2 } },
   { coordinates: { latitude: 2, longitude: 2 } },
   { coordinates: { latitude: 1, longitude: 3 } },
@@ -489,6 +519,11 @@ fields(
     })),
     { changes: { floorNames: ["1"] }, floors_gone: ["2"] },
     { changes: { floorNames: ["1"] }, floors_gone: ["3"] },
+    ...[[], ["1"], ["2"], ["1", "2"], ["1", "3"]].map((floors_new) => ({
+      changes: { floorNames: ["1", "2", "3"] },
+      floors_gone: [],
+      floors_new,
+    })),
     {
       address_lines_gone: ["Main St 2"],
       changes: { address: { ...address, addressLines: ["Main St 1"] } },
@@ -550,6 +585,16 @@ fields(
     })),
     { changes: { featureInstances: [] }, features_gone: ["Screen"] },
     { changes: { featureInstances: [] }, features_gone: ["Phone"] },
+    ...[[], ["Screen"], ["Phone"]].map((features_new) => ({
+      changes: {
+        featureInstances: [
+          { feature: { name: "Screen" } },
+          { feature: { name: "Phone" } },
+        ],
+      },
+      features_gone: [],
+      features_new,
+    })),
   ]
 );
 fields(

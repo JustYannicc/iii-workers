@@ -9,9 +9,12 @@ import {
   asks,
   Before,
   changesSomething,
+  givesWhatIsNew,
   goneFrom,
   HANDS_BACK,
+  newIn,
   now,
+  orOnlyNew,
   saysWhatGoes,
   showsWhole,
 } from "./asks.ts";
@@ -145,9 +148,21 @@ export const updateCalendarResource = defineFunction({
         description: goneFrom("featureInstances", "the names of its features"),
       })
     ),
+    features_new: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({
+        description: newIn("featureInstances"),
+      })
+    ),
     ...onResource,
   }).check(
-    showsWhole(updateRoomLine),
+    showsWhole(updateRoomLine, orOnlyNew("features_new")),
+    givesWhatIsNew(
+      ({ changes, features_new }) => ({
+        added: features_new,
+        given: changes.featureInstances?.map(({ feature }) => feature.name),
+      }),
+      "changes.featureInstances and features_new"
+    ),
     saysWhatGoes(
       ({ changes, features_gone }) => ({
         given: changes.featureInstances,
@@ -256,6 +271,7 @@ export const calendarResources = serve(
       yield* takesAll(updateCalendarResource, input);
       const { found, raw } = yield* theResource(input);
       yield* onlyGoes("list of features", {
+        added: input.features_new,
         given: namesOf(input.changes.featureInstances),
         gone: input.features_gone,
         now: namesOf(found.featureInstances),

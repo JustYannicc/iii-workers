@@ -1,6 +1,15 @@
 // The lines about the Workspace's shape: org units, its own fields, buildings, rooms and features.
 import { quoted, whole } from "../words.ts";
-import { either, exact, joined, lineOf, named, said, text } from "./said.ts";
+import {
+  either,
+  exact,
+  joined,
+  lineOf,
+  named,
+  newSaid,
+  said,
+  text,
+} from "./said.ts";
 
 interface Account {
   readonly account?: string | undefined;
@@ -231,15 +240,14 @@ export const placedBy = (
 const buildingSaid = (
   building: BuildingFields,
   source: Source | undefined,
-  most: number
+  most: number,
+  floorsNew?: readonly string[]
 ) =>
   `${said(
     {
       buildingName: exact("name"),
       floorNames: (floors: readonly string[]) =>
-        floors.length === 0
-          ? "no floors"
-          : `floors ${floors.map(whole).join(", ")}`,
+        `floors${floorsNew === undefined ? ` ${floors.map(whole).join(", ")}` : `: ${newSaid(floors.map(whole), floorsNew.map(whole))}`}`,
       address: addressSaid,
       coordinates: ({ latitude, longitude }) => `at ${latitude}, ${longitude}`,
       description: text("description"),
@@ -276,15 +284,17 @@ export const updateBuildingLine = lineOf(
       changes,
       coordinates_source,
       floors_gone = [],
+      floors_new,
     }: OnBuilding & {
       readonly address_lines_gone?: readonly string[] | undefined;
       readonly changes: BuildingFields;
       readonly coordinates_source?: Source | undefined;
       readonly floors_gone?: readonly string[] | undefined;
+      readonly floors_new?: readonly string[] | undefined;
     },
     most
   ) =>
-    `Change the building ${named(building_name_now)} (${whole(building)}): ${buildingSaid(changes, coordinates_source, most)}${goes("TAKES AWAY the floors", floors_gone, ", and Google does not say what becomes of rooms there")}${goes("TAKES AWAY the address lines", address_lines_gone)}`
+    `Change the building ${named(building_name_now)} (${whole(building)}): ${buildingSaid(changes, coordinates_source, most, floors_new)}${goes("TAKES AWAY the floors", floors_gone, ", and Google does not say what becomes of rooms there")}${goes("TAKES AWAY the address lines", address_lines_gone)}`
 );
 
 export const deleteBuildingLine = lineOf(
@@ -313,7 +323,11 @@ const CATEGORY = {
   OTHER: "no meeting room",
 } as const;
 
-const roomSaid = (room: RoomFields, most: number) =>
+const roomSaid = (
+  room: RoomFields,
+  most: number,
+  featuresNew?: readonly string[]
+) =>
   said(
     {
       resourceName: exact("name"),
@@ -323,10 +337,13 @@ const roomSaid = (room: RoomFields, most: number) =>
       buildingId: exact("in the building"),
       floorName: exact("floor"),
       floorSection: exact("section"),
-      featureInstances: (all) =>
-        all.length === 0
-          ? "no features"
-          : `has ${all.map(({ feature }) => whole(feature.name)).join(", ")}`,
+      featureInstances: (all) => {
+        const names = all.map(({ feature }) => whole(feature.name));
+        if (featuresNew !== undefined) {
+          return `features: ${newSaid(names, featuresNew.map(whole))}`;
+        }
+        return names.length === 0 ? "no features" : `has ${names.join(", ")}`;
+      },
       userVisibleDescription: text("description"),
       resourceDescription: text("description for admins"),
     },
@@ -356,15 +373,17 @@ export const updateRoomLine = lineOf(
     {
       changes,
       features_gone = [],
+      features_new,
       resource,
       resource_name_now,
     }: OnRoom & {
       readonly changes: RoomFields;
       readonly features_gone?: readonly string[] | undefined;
+      readonly features_new?: readonly string[] | undefined;
     },
     most
   ) =>
-    `Change ${named(resource_name_now)} (${whole(resource)}), which everyone can book: ${roomSaid(changes, most)}${goes("no longer has", features_gone)}`
+    `Change ${named(resource_name_now)} (${whole(resource)}), which everyone can book: ${roomSaid(changes, most, features_new)}${goes("no longer has", features_gone)}`
 );
 
 export const deleteRoomLine = lineOf(
