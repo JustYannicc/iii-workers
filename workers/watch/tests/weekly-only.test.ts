@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
+import { boundaryUsage } from "../src/boundary-usage.ts";
 import type { LayoutCache } from "../src/capture-layout.ts";
 import { session as fiveHours, week } from "../src/claude-inventory.ts";
 import { gaugeView } from "../src/gauge-projection.ts";
@@ -9,13 +10,14 @@ import { gaugeSpeed } from "../src/gauge-speed.ts";
 import { pageStatus } from "../src/page-status.ts";
 import type { Evidence } from "../src/planning.ts";
 import { prepareCapacity } from "../src/prepare-capacity.ts";
-import { projectCapacity } from "../src/projection.ts";
+import { growthBreach, projectCapacity } from "../src/projection.ts";
 import { forecast } from "../src/runway.ts";
 import { minute, route, sample, start } from "./claude-data.ts";
 import type { Route } from "./claude-data.ts";
 
 const end = start + 2 * week;
 const minutes = week / minute;
+const hour = 60 * minute;
 
 interface Plan {
   readonly account: string;
@@ -199,6 +201,59 @@ test.each([
   assert.equal(row?.quality === "ready" && row.additional === 0, fits);
 });
 
+// The five-hour limit alone is missed in both weeks. An idle week beside it
+// can take that work, so the pool as a whole kept its reserve.
+test.each(providers)(
+  "%s bursts that an idle week can take raise no reserve alert",
+  (provider) => {
+    const busy = { ...both, spend: 300, burst: 9000 };
+    const breach = (plans: readonly Plan[]) => {
+      const { request, verify } = prepareCapacity(
+        evidence(provider, plans, "a"),
+        [],
+        false
+      );
+      return growthBreach(request, provider, verify)?.breach;
+    };
+    assert.equal(breach([busy]), true);
+    assert.equal(breach([busy, { ...weekly, spend: 100 }]), false);
+  }
+);
+
+const holding = (
+  provider: Provider,
+  plan: Plan,
+  at: number,
+  remaining: number
+) => {
+  const row = routeFor(provider, plan, at);
+  return { ...row, windows: row.windows.map((w) => ({ ...w, remaining })) };
+};
+
+// A week that continues across the other account's refill.
+const continuing = (at: number, remaining: number) => {
+  const row = holding("codex", { ...weekly, account: "c" }, at, remaining);
+  const resetAt = start + week + 3 * hour;
+  return { ...row, windows: row.windows.map((w) => ({ ...w, resetAt })) };
+};
+
+const openSplit = (other: Plan, at: number) =>
+  boundaryUsage(
+    sample(at - minute, [
+      continuing(at - minute, 3000),
+      holding("codex", other, at - minute, 10_000),
+    ]),
+    sample(at, [continuing(at, 1000), holding("codex", other, at, 10_000)]),
+    "codex",
+    at,
+    false
+  )?.unplaceable;
+
+test("only a refilled week leaves the side of weekly work open", () => {
+  assert.equal(openSplit(weekly, start + week), true);
+  assert.equal(openSplit(both, start + 100 * hour), false);
+});
+
 const rows = (at: number, n: number, rate: number) =>
   sample(
     at,
@@ -234,7 +289,6 @@ test("live speed compares the week when any account has no five-hour limit", () 
   assert.equal(speed(20), undefined);
 });
 
-const hour = 60 * minute;
 const status = (
   provider: Provider,
   plans: readonly (Plan & { readonly left: number; readonly rate: number })[]
@@ -281,6 +335,30 @@ test.each(providers)(
       { ...weekly, left: 9000, rate },
     ]);
     assert.equal(fine.state, "healthy");
+  }
+);
+
+test.each(providers)(
+  "a pause of the only %s plan without a five-hour limit does not empty the pool",
+  (provider) => {
+    const at = start + 2 * hour;
+    const state = (left: number) =>
+      forecast(
+        provider,
+        Array.from({ length: 61 }, (_, i) => {
+          const time = at - (60 - i) * minute;
+          return sample(time, [
+            holding(provider, both, time, left + 60 - i),
+            {
+              ...holding(provider, weekly, time, 9000 + 60 - i),
+              healthy: i < 60,
+            },
+          ]);
+        }),
+        at
+      ).state;
+    assert.equal(state(9000), "learning");
+    assert.equal(state(0), "exhausted");
   }
 );
 

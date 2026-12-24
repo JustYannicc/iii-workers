@@ -460,11 +460,12 @@ Watch sizes Claude accounts using all reported counters, including the Opus, Son
 
 A Claude or Codex plan can have no five-hour limit. Watch then checks only the limits that the plan reports and never fills in the missing one:
 
-- **Health levels and the runway** use the week. In a pool with both kinds of plan, work measured on a plan without a five-hour limit stays on such plans, because its cost on a five-hour limit is unknown. Other work can use either kind.
-- **The forecast and dials** apply the same rule. A further account helps that work only if the `equivalentAccount` in the price policy has no five-hour limit either. Otherwise the plan reads as `review` with no account count when such work does not fit. A missing five-hour limit is never counted as five-hour supply.
+- **Health levels and the runway** use the week. In a pool with both kinds of plan, work measured on a plan without a five-hour limit stays on such plans, because its cost on a five-hour limit is unknown. Other work can use either kind. If the plans without the limit cannot take their usual work right now and another account can still serve, the runway reads **learning**, not **exhausted**.
+- **The forecast and dials** apply the same rule. A further account helps that work only if the `equivalentAccount` in the price policy has no five-hour limit either. Otherwise the plan reads as `review` with no account count, and the dial as unavailable, when such work does not fit. A missing five-hour limit is never counted as five-hour supply.
+- **The reserve alert** does not count a missed five-hour reserve in a pool with both kinds of plan, since a plan without the limit can take that work. If it has no room left, the plan still shows the accounts needed, but only a missed weekly reserve or sustained growth raises the alert.
 - **Speed** compares the week for the whole provider as soon as one account has no five-hour limit.
 
-When an account gains or loses the limit, its earlier weeks no longer describe its plan. Watch records nothing for the pool until the declaration has been reviewed, and withholds estimates until the history it uses holds only complete weeks on the new plan.
+When an account gains or loses the limit, its earlier weeks no longer describe its plan. Watch records the pool as unavailable until the declaration has been reviewed, and withholds estimates until the history it uses holds only complete weeks on the new plan.
 
 A fresh Claude limit with no reset keeps the measured percentage. Idle minutes count toward the week. When the first reset appears, Watch counts only the change in balance and keeps outstanding reservations. A missing date cannot trigger a refill. Watch withholds a projection when the readings cannot establish which cycle a debit belongs to.
 
