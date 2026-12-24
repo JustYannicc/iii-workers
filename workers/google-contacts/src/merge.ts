@@ -1,7 +1,7 @@
 // Merging contacts, as Google Contacts' Merge does it, with the API's own reads, one update and
 // one delete. Every field Google lets a change write is read and carried over, so deleting the
 // other contacts loses nothing a change could have kept.
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { changedSince } from "./changes.ts";
@@ -85,6 +85,13 @@ const withoutMetadata = (entry: Record<string, unknown>) =>
     Object.entries(entry).filter(([key]) => key !== "metadata")
   );
 
+/** The same, still marked as the main one of its field when it was. */
+const asMain = (entry: Parameters<typeof withoutMetadata>[0]) =>
+  Predicate.hasProperty(entry.metadata, "sourcePrimary") &&
+  entry.metadata.sourcePrimary === true
+    ? { ...withoutMetadata(entry), metadata: { sourcePrimary: true } }
+    : withoutMetadata(entry);
+
 /**
  * The notes of every contact as one, each paragraph once, so merging again after a failed delete
  * does not repeat them. They stay HTML only when every note was.
@@ -126,10 +133,13 @@ const combine = (
   for (const field of LISTS) {
     // The first of each kind wins, so the kept contact's own entries come first.
     const unique = new Map<string, Record<string, unknown>>();
-    for (const entry of all.flatMap((each) => entriesOf(each, field))) {
+    for (const [index, entry] of all.flatMap((each, at) =>
+      entriesOf(each, field).map((one) => [at, one] as const)
+    )) {
       const key = sameness(field, entry);
       if (!unique.has(key)) {
-        unique.set(key, withoutMetadata(entry));
+        // The kept contact's main one stays the main one; a field has at most one.
+        unique.set(key, index === 0 ? asMain(entry) : withoutMetadata(entry));
       }
     }
     if (unique.size > 0) {

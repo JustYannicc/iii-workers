@@ -25,7 +25,7 @@ Google keeps three kinds of people. Saved contacts are the ones the person added
 ## Boundaries
 
 - `AsksFirst` means nothing was changed: call the function in `function_id`, which fails with `NeedsPersonApproval` until the person approves exactly that call. `FieldNotTaken` names a field the function does not take.
-- An update's answer hands back what it replaced as `before`; its entry with `metadata.sourcePrimary` was the main one, so give that one `main: true` to undo. `update-many` names under `refused` and `unknown` the contacts that were not, or may not have been, changed.
+- An update's answer hands back what it replaced as `before`, in the fields it takes: give that again to undo it. `PartNotKept` means nothing was changed, since a field to be replaced holds something that could not be put back: leave that field out. `update-many` names under `refused` and `unknown` the contacts that were not, or may not have been, changed; with `batch_failure` any of `unknown` may have been.
 - `NoWayBack`: the contact would leave an old group of Google's own, such as `contactGroups/friends`, which Google lets nobody back into. Nothing was changed; keep that group in `labels`.
 - A field given to a change replaces that whole field: passing `emails` with one address removes the others. Read the contact first and send everything that should stay.
 - Changes for one account go one at a time: Google asks for that, and parallel changes can fail.

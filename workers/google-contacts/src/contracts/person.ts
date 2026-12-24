@@ -37,8 +37,14 @@ export type Person = typeof Person.Type;
 
 const DateText = Maybe.annotate({
   description:
-    "As YYYY-MM-DD, or --MM-DD when the year is not known; null when only text was given.",
+    "As YYYY-MM-DD, --MM-DD when the year is not known, or YYYY-MM or YYYY; null when only text was given.",
 });
+
+/** A part only few contacts have: left out where there is none. */
+const Some = Schema.optionalKey(Schema.String);
+const SomeDate = Schema.optionalKey(
+  Schema.String.annotate({ description: "As YYYY-MM-DD, YYYY-MM or YYYY." })
+);
 
 /** A person with everything google-contacts::people::get reads. */
 export const PersonDetails = Schema.Struct({
@@ -47,9 +53,12 @@ export const PersonDetails = Schema.Struct({
     Schema.Struct({
       city: Maybe,
       country: Maybe,
+      country_code: Some,
+      extended: Some.annotate({ description: "The second line." }),
       formatted: Maybe.annotate({
         description: "The whole address as one text, as Google formats it.",
       }),
+      po_box: Some,
       postal_code: Maybe,
       region: Maybe,
       street: Maybe,
@@ -78,6 +87,9 @@ export const PersonDetails = Schema.Struct({
     description:
       "The saved contact's version. Pass it to google-contacts::people::update to refuse a change made since you read it; null for people who are not saved contacts.",
   }),
+  emails: Schema.Array(
+    Schema.Struct({ ...Labelled.fields, display_name: Some })
+  ),
   events: Schema.Array(Schema.Struct({ date: DateText, type: Maybe })).annotate(
     { description: "Significant dates, such as an anniversary." }
   ),
@@ -94,13 +106,35 @@ export const PersonDetails = Schema.Struct({
       given: Maybe,
       middle: Maybe,
       phonetic_family: Maybe,
+      phonetic_full: Some,
       phonetic_given: Maybe,
       phonetic_middle: Maybe,
+      phonetic_prefix: Some,
+      phonetic_suffix: Some,
       prefix: Maybe,
       suffix: Maybe,
+      unstructured: Some,
     })
   ),
   nicknames: Schema.Array(Schema.String),
+  organizations: Schema.Array(
+    Schema.Struct({
+      cost_center: Some,
+      current: Schema.optionalKey(Schema.Boolean),
+      department: Maybe,
+      domain: Some,
+      end_date: SomeDate,
+      full_time_millipercent: Schema.optionalKey(Schema.Int),
+      job_description: Some,
+      location: Some,
+      name: Maybe,
+      phonetic_name: Some,
+      start_date: SomeDate,
+      symbol: Some,
+      title: Maybe,
+      type: Some,
+    })
+  ).annotate({ description: "Where they work or worked." }),
   relations: Schema.Array(
     Schema.Struct({ person: Schema.String, type: Maybe })
   ).annotate({ description: "Related people, such as a spouse or a manager." }),
@@ -142,13 +176,44 @@ const LabelledIn = Schema.Struct({
   ),
   value: Schema.NonEmptyString,
 });
-const Day = Schema.Struct({
-  day: Schema.Int.check(Schema.isBetween({ maximum: 31, minimum: 1 })),
-  month: Schema.Int.check(Schema.isBetween({ maximum: 12, minimum: 1 })),
+const dayFields = {
+  day: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ maximum: 31, minimum: 1 }))
+  ),
+  month: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ maximum: 12, minimum: 1 }))
+  ),
   year: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ maximum: 9999, minimum: 1 }))
   ),
-});
+};
+interface DayParts {
+  readonly day?: number;
+  readonly month?: number;
+  readonly year?: number;
+}
+const DAYS =
+  "A day and month, with or without the year; a year; or a year and month.";
+const isDay = ({ day, month, year }: DayParts) =>
+  day === undefined ? year !== undefined : month !== undefined;
+const Day = Schema.Struct(dayFields)
+  .check(Schema.makeFilter((date) => (isDay(date) ? undefined : DAYS)))
+  .annotate({ description: DAYS });
+const Birthday = Schema.Struct({
+  ...dayFields,
+  text: Schema.optionalKey(
+    Schema.NonEmptyString.annotate({
+      description:
+        "The birthday in words, which Google keeps from old contacts; give a date instead.",
+    })
+  ),
+}).check(
+  Schema.makeFilter(({ text, ...date }) =>
+    isDay(date) || (text !== undefined && Object.keys(date).length === 0)
+      ? undefined
+      : DAYS
+  )
+);
 
 /**
  * What a write may set on a saved contact: every field of Google Contacts' edit form. A field
@@ -162,6 +227,21 @@ export const ContactFields = Schema.Struct({
         main,
         city: Text,
         country: Text,
+        country_code: Schema.optionalKey(
+          Schema.String.annotate({ description: "Two letters, such as US." })
+        ),
+        extended: Schema.optionalKey(
+          Schema.String.annotate({
+            description: "The second line, such as an apartment number.",
+          })
+        ),
+        formatted: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "The whole address as one text. Leave it out for an address given in parts: Google puts it together.",
+          })
+        ),
+        po_box: Text,
         postal_code: Text,
         region: Text,
         street: Text,
@@ -170,7 +250,9 @@ export const ContactFields = Schema.Struct({
     )
   ),
   birthday: Schema.optionalKey(
-    Schema.NullOr(Day).annotate({ description: "null removes the birthday." })
+    Schema.NullOr(Birthday).annotate({
+      description: `${DAYS} null removes the birthday.`,
+    })
   ),
   chat: Schema.optionalKey(
     oneMain(
@@ -188,12 +270,23 @@ export const ContactFields = Schema.Struct({
     oneMain(
       Schema.Struct({
         main,
-        key: Schema.NonEmptyString,
+        key: Schema.optionalKey(
+          Schema.String.annotate({ description: "The field's label." })
+        ),
         value: Schema.String,
       })
     )
   ),
-  emails: Schema.optionalKey(oneMain(LabelledIn)),
+  emails: Schema.optionalKey(
+    oneMain(
+      Schema.Struct({
+        ...LabelledIn.fields,
+        display_name: Schema.optionalKey(
+          Schema.String.annotate({ description: "The name beside it." })
+        ),
+      })
+    )
+  ),
   events: Schema.optionalKey(
     oneMain(
       Schema.Struct({
@@ -213,32 +306,90 @@ export const ContactFields = Schema.Struct({
     })
   ),
   name: Schema.optionalKey(
-    Schema.Struct({
-      family: Text,
-      given: Text,
-      middle: Text,
-      phonetic_family: Text,
-      phonetic_given: Text,
-      phonetic_middle: Text,
-      prefix: Text,
-      suffix: Text,
-    }).annotate({ description: "Replaces the whole name." })
+    Schema.NullOr(
+      Schema.Struct({
+        family: Text,
+        given: Text,
+        middle: Text,
+        phonetic_family: Text,
+        phonetic_full: Text,
+        phonetic_given: Text,
+        phonetic_middle: Text,
+        phonetic_prefix: Text,
+        phonetic_suffix: Text,
+        prefix: Text,
+        suffix: Text,
+        unstructured: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "The whole name as one text. Leave it out for a name given in parts.",
+          })
+        ),
+      })
+    ).annotate({
+      description: "Replaces the whole name; null removes it.",
+    })
   ),
   nicknames: Schema.optionalKey(
     oneMain(
       Schema.Union([
         Schema.NonEmptyString,
-        Schema.Struct({ main, value: Schema.NonEmptyString }),
+        Schema.Struct({
+          main,
+          type: Schema.optionalKey(
+            Schema.Literals([
+              "ALTERNATE_NAME",
+              "DEFAULT",
+              "GPLUS",
+              "INITIALS",
+              "MAIDEN_NAME",
+              "OTHER_NAME",
+              "SHORT_NAME",
+            ])
+          ),
+          value: Schema.NonEmptyString,
+        }),
       ])
     )
   ),
   notes: Schema.optionalKey(
-    Schema.NullOr(Schema.String).annotate({
-      description: "Plain text; null removes the notes.",
+    Schema.NullOr(
+      Schema.Union([
+        Schema.String,
+        Schema.Struct({
+          content_type: Schema.Literals(["text_plain", "text_html"]),
+          value: Schema.String,
+        }),
+      ])
+    ).annotate({
+      description:
+        "Plain text, or with content_type text_html HTML; null removes the notes.",
     })
   ),
   organizations: Schema.optionalKey(
-    oneMain(Schema.Struct({ department: Text, main, name: Text, title: Text }))
+    oneMain(
+      Schema.Struct({
+        main,
+        cost_center: Text,
+        current: Schema.optionalKey(Schema.Boolean),
+        department: Text,
+        domain: Text,
+        end_date: Schema.optionalKey(Day),
+        full_time_millipercent: Schema.optionalKey(
+          Schema.Int.annotate({ description: "100000 is full time." })
+        ),
+        job_description: Text,
+        location: Text,
+        name: Text,
+        phonetic_name: Text,
+        start_date: Schema.optionalKey(Day),
+        symbol: Text,
+        title: Text,
+        type: Schema.optionalKey(
+          Schema.String.annotate({ description: "Such as work or school." })
+        ),
+      })
+    )
   ),
   phones: Schema.optionalKey(oneMain(LabelledIn)),
   relations: Schema.optionalKey(
