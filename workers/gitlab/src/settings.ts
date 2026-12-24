@@ -1,5 +1,5 @@
 // What a person can change in iii while the worker runs: what a call gets when it does not say, and
-// which accounts report changes, how often.
+// which accounts report changes, how often, and how often a watch looks.
 import { Effect, Option, Schema } from "effect";
 import { defineSettings } from "iii-effect";
 
@@ -96,11 +96,22 @@ const Fields = Schema.Struct({
     }),
     20
   ),
+  watchSeconds: withDefault(
+    "watchSeconds",
+    Schema.Int.check(Schema.isBetween({ maximum: 3600, minimum: 30 })).annotate(
+      {
+        description:
+          "How often to check GitLab for changes to a merge request, issue or pipeline a chat watches.",
+        title: "Check interval of a watch (seconds)",
+      }
+    ),
+    60
+  ),
 });
 
 export const settings = defineSettings({
   description:
-    "How many items a list returns and how much of a job's log is shown when a call does not say, and which accounts report changes, how often.",
+    "How many items a list returns and how much of a job's log is shown when a call does not say, which accounts report changes and how often, and how often a watched item is checked.",
   // The same for a value that holds no settings at all.
   schema: Fields.pipe(
     Schema.catchDecoding(() =>

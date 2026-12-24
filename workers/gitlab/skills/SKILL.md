@@ -18,6 +18,7 @@ It needs `connect` running on the same engine, with at least one connected accou
 - For recent activity on merge requests or issues, use `order_by: updated_at` and `sort: desc`. The default puts newly created items first.
 - A person wants a file shown in an issue or comment: `gitlab::upload::create`, then put its `markdown` in the text.
 - A person wants a file changed without a checkout: `gitlab::repo::commit` on a new branch (`start_branch`), then `gitlab::mr::create`.
+- A person wants to be told when one merge request, issue or pipeline needs them or is done: `gitlab::mr::watch`, `gitlab::issue::watch` or `gitlab::pipeline::watch`, as in [Observing events](#observing-events).
 - A function fails with `NotOffered`: tell the person what its `route` says; do not retry.
 - A person asks about one merge request: `gitlab::mr::view` for its state, whether it can merge, its pipeline and approvals; `gitlab::mr::diff` for the change; `gitlab::mr::commits` for its commits; `gitlab::mr::discussions` for review threads.
 - You need how many merge requests or issues stand at once: `gitlab::linked-items::read` with each one's `host`, `scope` (project path) and `key` (number).
@@ -85,6 +86,7 @@ It needs `connect` running on the same engine, with at least one connected accou
 - `gitlab::member::view`, `gitlab::member::add`, `gitlab::member::update`, `gitlab::member::remove` — one person in a project: their role and what a group gives them; let them in, change the role or its end, take them out. Read `view` first: a change takes what it says. Say it is done only when `added` or `changed` is true.
 - `gitlab::variable::list`, `gitlab::variable::set`, `gitlab::variable::delete` — CI/CD variables, never their values; set only one that is not a secret.
 - `gitlab::on-merge-request-changed`, `gitlab::on-issue-changed`, `gitlab::on-pipeline-finished` — events: a merge request or an issue of the account's that changed, a pipeline of its that finished.
+- `gitlab::mr::watch`, `gitlab::mr::unwatch`, `gitlab::mr::watch-status`, `gitlab::issue::watch`, `gitlab::issue::unwatch`, `gitlab::issue::watch-status`, `gitlab::pipeline::watch`, `gitlab::pipeline::unwatch`, `gitlab::pipeline::watch-status` — follow one of them for this chat until it is done, stop, or say how it stands; observe its `on-event`, never call it.
 - `gitlab::job::terminal`, `gitlab::token::create` — refuse with `NotOffered`, saying why.
 - `gitlab::user::password`, `gitlab::user::two-factor`, `gitlab::user::sign-in` — always refuse with `NotPossible`: only the person changes the account itself.
 - `gitlab::api::get`, `gitlab::api` — what no other function covers: any REST read but secrets and files that are no text, and one everyday REST write, once approved.
@@ -115,5 +117,30 @@ worker.observe(
     capture: ["input"],
   },
   "triage::on-failed"
+);
+```
+
+To follow one merge request, issue or pipeline, use its watch, here for a merge request; `gitlab::issue::watch` and `gitlab::pipeline::watch` go the same way. What the calls take and say is in their live descriptions; the order matters:
+
+1. Observe `gitlab::mr::on-event` first, with the filter `input.watch_id` on an id you make up, or a change right after the start is lost.
+2. Call `gitlab::mr::watch` with the same `watch_id`. If it fails, nothing was started: remove the observer.
+3. When you are notified, act on each of `items` you have not seen. They never have words: read a comment with `gitlab::mr::discussions` or `gitlab::issue::notes`, a failed pipeline with `gitlab::pipeline::view`. Unless `final_event` is true, observe again the same way before your turn ends, then call `gitlab::mr::watch-status`.
+4. If the watch has ended meanwhile, act on what is in `untold`. After `no_observer` you were away too long: call `watch` again with the same `watch_id`, and skip what it names once more.
+5. After changing the thing yourself, call `watch` again with the same `watch_id`, so your own change does not come back as an event.
+
+```ts
+worker.registerFunction("chat::on-mr-news", async ({ input }) => {
+  for (const { event_id, kind } of input.items) {
+    await tellOnce(event_id, kind, input.snapshot.iid);
+  }
+  return null;
+});
+worker.observe(
+  {
+    function_id: "gitlab::mr::on-event",
+    filters: { "input.watch_id": { $eq: "mr-12" } },
+    capture: ["input"],
+  },
+  "chat::on-mr-news"
 );
 ```
