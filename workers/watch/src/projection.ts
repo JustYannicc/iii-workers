@@ -1333,7 +1333,7 @@ const boundPlan = (
     reason: refusedWork,
     required: null,
     replay: null,
-    // Only the monitor asks without a mode.
+    // The monitor asks without a mode. Nothing publishes this field.
     ...(!mode && { monitor: shortLimit(runs, headcount, reserve) }),
     ...((mode === "only" || minimumAccounts !== undefined) && {
       minimum: {
