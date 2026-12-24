@@ -166,10 +166,18 @@ export const makeWorld = (world: World = {}) => {
       functionId === "storage::putObject" &&
       !object.key.endsWith("/.ready")
     ) {
-      return refusal(functionId, "invocation_failed", world.putFails);
+      return refusal(
+        functionId,
+        "invocation_failed",
+        `handler error: ${world.putFails}`
+      );
     }
     if (world.storageFails !== undefined) {
-      return refusal(functionId, "invocation_failed", world.storageFails);
+      return refusal(
+        functionId,
+        "invocation_failed",
+        `handler error: ${world.storageFails}`
+      );
     }
     if (world.storageAbsent === true) {
       return refusal(
@@ -196,10 +204,12 @@ export const makeWorld = (world: World = {}) => {
       ? refusal(
           functionId,
           "invocation_failed",
-          JSON.stringify({
+          // As iii's storage worker says it, behind the prefix its SDK puts there.
+          `handler error: ${JSON.stringify({
+            bucket: object.bucket,
             code: "OBJECT_NOT_FOUND",
-            message: "no such object",
-          })
+            key: object.key,
+          })}`
         )
       : Effect.succeed({ size: Buffer.from(found.body, "base64").length });
   };

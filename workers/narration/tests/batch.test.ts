@@ -1157,6 +1157,10 @@ test("a bucket that takes no files refuses before anything is rendered or billed
     refused._tag === "Failure" && refused.failure instanceof NarrationRefused
   );
   assert.equal(refused.failure.reason, "unavailable");
+  assert.match(
+    refused.failure.message,
+    /does not take files \(UNKNOWN_BUCKET\)/u
+  );
   assert.equal(world.calls.spoken.length, 0);
 });
 
