@@ -45,7 +45,7 @@ const CheckButton = ({
   );
 };
 
-interface SuiteCheck {
+export interface SuiteCheck {
   readonly row: AccountRow;
   readonly suite: SuiteRow;
 }

@@ -854,7 +854,7 @@
     "workers/confluence/tests/attachments.test.ts": 1,
     "workers/confluence/tests/fake-answers.ts": 2,
     "workers/connect/src/api.ts": 6,
-    "workers/connect/src/kit.ts": 2,
+    "workers/connect/src/kit.ts": 1,
     "workers/connect/src/oauth.ts": 5,
     "workers/connect/tests/bytes.test.ts": 1,
     "workers/connect/tests/harness.ts": 1,

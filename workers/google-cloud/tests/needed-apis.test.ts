@@ -70,6 +70,17 @@ test("every service of every Google worker has its APIs in the table, and the ta
   assert.deepEqual([...NEEDED_APIS.keys()].toSorted(), ids.toSorted());
 });
 
+test("connect asks each service for the very API the table names", () => {
+  // connect's own table (its google-apis.ts) gives each description its API and a read of it.
+  for (const { service } of Object.values(byWorker).flat()) {
+    assert.deepEqual(
+      service.api.switch === undefined ? [] : [service.api.switch.name],
+      NEEDED_APIS.get(service.id),
+      service.id
+    );
+  }
+});
+
 test("a worker that signs in through the Google suite is one this test reads", () => {
   const google = readdirSync(workers).filter((worker) =>
     sourceOf(worker).includes("suites.google(")

@@ -2,12 +2,7 @@
 // read out of Google's error body, which the kit reduces to its status and code: an account that has not
 // set up Google Health, with the link where the person does, and a 429 with how long to wait.
 import { request, ServiceUnavailable } from "connect/contracts";
-import {
-  googleErrors,
-  queryOf,
-  ServiceRefused,
-  statusMeant,
-} from "connect/service";
+import { queryOf, refusalMeant, ServiceRefused } from "connect/service";
 import type { ServiceCall } from "connect/service";
 import { Effect, Schema } from "effect";
 import { GOOGLE_HEALTH_SET_UP_URL } from "health/contracts";
@@ -36,13 +31,7 @@ const errorOf = (answer: Schema.Json | undefined) => {
   const linked = details.find(
     (each) => textAt(each, "reason") === "ACCOUNT_NOT_LINKED"
   );
-  const status = textAt(errorObject, "status");
   return {
-    // Google's canonical code, as the kit keeps it for every Google service; never its message.
-    code:
-      status !== undefined && googleErrors.codes.includes(status)
-        ? status
-        : "other",
     // Where Google says to set it up (its redirect_uri) is Google's text: never passed on.
     notLinked: linked !== undefined,
   };
@@ -135,9 +124,13 @@ export const ask = Effect.fn("google-health.send")(function* ask(
   }
   // Google's message may echo what the request carried: only its status and Google's code
   // reach the caller.
+  const { code, reason } = refusalMeant(via.service, {
+    body: bodyOf(response.body),
+    status: response.status,
+  });
   return yield* new ServiceRefused({
-    code: error.code,
-    reason: statusMeant(response.status),
+    code,
+    reason,
     service: via.service.name,
     status: response.status,
   });

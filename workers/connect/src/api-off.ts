@@ -1,0 +1,59 @@
+// What a refusal says of an API that somebody has to switch on at the provider (api.switch), and the
+// address of the page that does. Pure, so a worker's kit reads a refusal as connect does.
+import type { Service } from "./contracts.ts";
+import { codeIn } from "./error-code.ts";
+import type { Refusal } from "./error-code.ts";
+
+type Switched = Pick<Service, "api" | "errors">;
+
+/** Whether a refusal's code says that the service's API is switched off. */
+export const saysApiOff = (
+  { api }: Pick<Service, "api">,
+  status: number,
+  code: string | undefined
+): boolean =>
+  status === 403 &&
+  code !== undefined &&
+  api.switch?.off.includes(code) === true;
+
+/**
+ * What an answer says of the service's API: off by the provider's own code alone, on by any answer
+ * the API itself gave, one that finds nothing included. A 401, any other 403, a limit and trouble at
+ * the service come before the API is reached, or may, so they say nothing.
+ */
+export const apiStateIn = (
+  service: Switched,
+  answer: Refusal
+): "off" | "on" | undefined => {
+  const { status } = answer;
+  if (saysApiOff(service, status, codeIn(service, answer))) {
+    return "off";
+  }
+  const reached =
+    (status >= 200 && status < 300) || status === 400 || status === 404;
+  return reached ? "on" : undefined;
+};
+
+/** The number of the project an OAuth client belongs to, where its ID begins with one, as Google's do. */
+const projectOf = (clientId: string | undefined) =>
+  /^(?<project>[1-9]\d{0,24})[-.]/u.exec(clientId ?? "")?.groups?.project;
+
+/** The page that switches on exactly these services' APIs; none where the app's project is not known. */
+export const switchOnAt = (
+  services: readonly Pick<Service, "api">[],
+  clientId: string | undefined
+): string | undefined => {
+  const switches = services.flatMap(({ api }) => api.switch ?? []);
+  const page = switches[0]?.page;
+  const project = projectOf(clientId);
+  if (
+    page === undefined ||
+    (project === undefined && page.includes("{project}"))
+  ) {
+    return undefined;
+  }
+  const names = [...new Set(switches.map(({ name }) => name))].toSorted();
+  return page
+    .replaceAll("{apis}", names.join(","))
+    .replaceAll("{project}", project ?? "");
+};

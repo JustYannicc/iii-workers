@@ -199,6 +199,7 @@ const inUse = (row: AccountRow): boolean =>
   row.reviewUnknown !== true &&
   row.deliveryPending !== true &&
   !failsUntilFixed(row) &&
+  row.apisOff === undefined &&
   !lacksInput(row) &&
   !waitsOnPage(row);
 
@@ -239,6 +240,7 @@ export const needsAttention = (suite: SuiteRow): boolean => {
           row.needsPerson ||
           waitsOnPage(row) ||
           failsUntilFixed(row) ||
+          row.apisOff !== undefined ||
           // It works, but only until its sign-in has to be renewed.
           row.trouble === "app_secret_missing" ||
           row.inputs.some(wantedNow)

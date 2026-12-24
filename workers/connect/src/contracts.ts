@@ -980,6 +980,33 @@ export const ApiCheck = Schema.Struct({
 });
 export type ApiCheck = typeof ApiCheck.Type;
 
+/**
+ * An API that works only once somebody switched it on at the provider, in the project of the OAuth
+ * app connect signs in with, as each of Google's is.
+ */
+export const ApiSwitch = Schema.Struct({
+  name: Schema.String.annotate({
+    description:
+      "What the provider's page calls the API, such as gmail.googleapis.com. Services that need the same one share its state.",
+  }),
+  off: Schema.Array(Schema.String).annotate({
+    description:
+      "The machine codes, each one of errors.codes, that a 403 names when the API is switched off. Nothing else says so.",
+  }),
+  page: Schema.String.annotate({
+    description:
+      "The provider's page that switches APIs on: an HTTPS address in which {apis} stands for the names of those that are off, joined by commas, and {project} for the number the OAuth app's client ID begins with.",
+  }),
+  read: Schema.Struct({
+    path: Schema.String,
+    query: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  }).annotate({
+    description:
+      "A small GET under api.base_url that costs nothing, by which connect asks whether the API is on. It need not find anything: a 404 says that it is on.",
+  }),
+});
+export type ApiSwitch = typeof ApiSwitch.Type;
+
 export const Service = Schema.Struct({
   lasts: Schema.optionalKey(
     Lasts.annotate({
@@ -992,6 +1019,12 @@ export const Service = Schema.Struct({
       ApiCheck.annotate({
         description:
           "For a service whose identity nobody can ask for (no identity.path or identity.url): a small read of its own API that proves the sign-in or key works. An account shows as connected only after it, or another real request, went through.",
+      })
+    ),
+    switch: Schema.optionalKey(
+      ApiSwitch.annotate({
+        description:
+          "For an API that must be switched on at the provider for the OAuth app: connect asks each such service of an account after it signed in, at every check and in between, and the account says which are off.",
       })
     ),
     discovered: Schema.optionalKey(Discovered),
@@ -1451,6 +1484,15 @@ export const Account = Schema.Struct({
     Schema.Literal(true).annotate({
       description:
         "Connect couldn't finish the check and will try again. The previous result still stands.",
+    })
+  ),
+  apis_off: Schema.optionalKey(
+    Schema.Struct({
+      services: Schema.Array(ServiceId),
+      url: Schema.optionalKey(Schema.String),
+    }).annotate({
+      description:
+        "The services turned on for this account that cannot work now, because their API is switched off at the provider in the project of the OAuth app iii signs in with. Signing in again does not help. url opens the provider's page that switches exactly those on, for whoever owns that project; a worker or an agent cannot. Absent when none is known to be off.",
     })
   ),
   checked_at: Schema.optionalKey(Schema.String),

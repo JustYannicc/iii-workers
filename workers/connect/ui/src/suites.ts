@@ -207,6 +207,11 @@ export interface AccountRow {
     /** Why none of its services can be connected yet. */
     readonly waiting?: string;
   };
+  /** Its services whose API is switched off at the provider, by name, and the page that switches them on. */
+  readonly apisOff?: {
+    readonly names: readonly string[];
+    readonly url?: string;
+  };
   /** Which trouble it has, where connect knows it by name. */
   readonly trouble?: NonNullable<Account["trouble"]>;
   /** Its sign-in is not offered for the moment, while one of the row is being checked. */
@@ -730,6 +735,13 @@ const accountRow = (
   }
   if (account.ends !== undefined) {
     row.ends = account.ends;
+  }
+  if (account.apis_off !== undefined) {
+    const { services: off, url } = account.apis_off;
+    const names = off.map(
+      (id) => members.find((member) => member.id === id)?.name ?? id
+    );
+    row.apisOff = url === undefined ? { names } : { names, url };
   }
   if (account.trouble !== undefined) {
     row.trouble = account.trouble;

@@ -31,6 +31,7 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { sharesApp } from "./apart.ts";
+import { askApisOf } from "./api-states.ts";
 import {
   identityBound,
   identityOrigin,
@@ -1062,9 +1063,15 @@ export const checkNow = Effect.fn("connect.checkNow")(function* checkNow(
   record: AccountRecord
 ) {
   const service = checkedAt(yield* membersOf(record.service), record);
-  return Option.isSome(service)
-    ? yield* checkOnce(service.value, record, "timer", true)
-    : Option.none<Checked>();
+  if (Option.isNone(service)) {
+    return Option.none<Checked>();
+  }
+  const checked = yield* checkOnce(service.value, record, "timer", true);
+  if (Option.contains(checked, "connected")) {
+    // Who is signed in is answered whether or not its services' APIs are switched on.
+    yield* askApisOf(record, "all");
+  }
+  return checked;
 });
 
 /**

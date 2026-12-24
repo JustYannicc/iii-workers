@@ -198,6 +198,10 @@ const whyNotIdentity = (service: Service): Said | undefined => {
     : undefined;
 };
 
+/** Whether a path is a whole one under the service's address, with nothing to fill in and no query. */
+const isPlainPath = (path: string) =>
+  path.startsWith("/") && !path.startsWith("//") && !/[?#\\{}]/u.test(path);
+
 /** Why the small read that proves an account cannot be taken, if it cannot. */
 const whyNotCheck = ({ api }: Service): Said | undefined => {
   const { check } = api;
@@ -205,9 +209,7 @@ const whyNotCheck = ({ api }: Service): Said | undefined => {
     return undefined;
   }
   const { path } = check;
-  const plain =
-    path.startsWith("/") && !path.startsWith("//") && !/[?#\\{}]/u.test(path);
-  return plain &&
+  return isPlainPath(path) &&
     (check.body === undefined || check.method === "POST") &&
     // A refusal's status proves nothing without what the body says, and never one of a credential.
     (check.status === undefined ||
@@ -216,6 +218,23 @@ const whyNotCheck = ({ api }: Service): Said | undefined => {
     !isSecretPath(api.secret_answers, path)
     ? undefined
     : say("services.api-check");
+};
+
+/** Why what a description says of its API's switch cannot be taken, if it cannot. */
+const whyNotSwitch = ({ api, errors }: Service): Said | undefined => {
+  if (api.switch === undefined) {
+    return undefined;
+  }
+  const { name, off, page, read } = api.switch;
+  return /^[a-z0-9][a-z0-9.-]{0,99}$/u.test(name) &&
+    off.length > 0 &&
+    off.every((code) => errors?.codes.includes(code) === true) &&
+    isPlainPath(read.path) &&
+    !isSecretPath(api.secret_answers, read.path) &&
+    page.includes("{apis}") &&
+    safeAddress(page)
+    ? undefined
+    : say("services.api-switch");
 };
 
 /** Why a key's placement cannot be taken, if it cannot. */
@@ -719,6 +738,7 @@ const whyNotParts = (service: Service): Said | undefined =>
   whyNotKeyEnds(service) ??
   whyNotRenewalRefused(service) ??
   whyNotCheck(service) ??
+  whyNotSwitch(service) ??
   whyNotWords(service);
 
 /** Why a service's description cannot be taken, if it cannot. */
