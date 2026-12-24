@@ -333,7 +333,7 @@ const clock = () => {
 };
 const MINUTE = 60_000;
 
-test("an answer is dropped an hour after it was last shown", async () => {
+test("an answer is dropped an hour after the visit that read it", async () => {
   clock();
   const { engine, Page } = await readOnce(query(list, {}));
   engine.answers(waits);
@@ -382,6 +382,24 @@ test("looking at an answer that cannot be read again does not keep it for longer
   await back.until({ locked: true, words: "one" });
   back.leave();
   vi.advanceTimersByTime(40 * MINUTE);
+  assert.deepEqual(visit(engine, Page).first, NOTHING);
+});
+
+test("an old answer on screen stays there for as long as the page is open", async () => {
+  clock();
+  const { engine, Page } = await readOnce(query(list, {}));
+  engine.answers(fails("TIMEOUT"));
+  vi.advanceTimersByTime(40 * MINUTE);
+  const back = visit(engine, Page);
+  await back.until({ locked: true, words: "one" });
+  // Tried again every half minute meanwhile, never with an answer.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30 * MINUTE);
+  });
+  assert.equal(back.seen().words, "one");
+  back.leave();
+  // The page is closed for good a moment after it was left.
+  vi.advanceTimersByTime(1000);
   assert.deepEqual(visit(engine, Page).first, NOTHING);
 });
 
@@ -495,9 +513,45 @@ test("an answer that lands as the page closes is not kept where nothing listens 
   assert.deepEqual(visit(engine, Page, options).first, NOTHING);
 });
 
+/** The page's own observers end a moment after it closed; what the tab's memory has stay. */
+const closed = async ({ host }: ReturnType<typeof tab>) => {
+  await vi.waitFor(() => {
+    assert.deepEqual(
+      host.observers.filter(
+        ({ target }) => !/^iii-effect-ui::(?:forget|outdate)::/u.test(target)
+      ),
+      []
+    );
+  });
+};
+
+test("a change made elsewhere while the page is closed is not heard unless the page asks", async () => {
+  const { engine, Page } = await readOnce(query(list, {}, [add]));
+  await closed(engine);
+  assert.deepEqual(engine.host.observers, []);
+  await engine.host.fire(add.id);
+  engine.answers(waits);
+  assert.equal(visit(engine, Page).first.words, "one");
+});
+
+test("a console that cannot observe is left with no handler of a page that asked", async () => {
+  const options = { outdateOn: [add.id] };
+  const engine = tab(says("one"));
+  engine.host.refuseObserve();
+  const Page = page(query(list, {}));
+  const before = engine.host.handlers();
+  const first = visit(engine, Page, options);
+  await first.until({ ...FRESH, words: "one" });
+  first.leave();
+  await vi.waitFor(() => {
+    assert.equal(engine.host.handlers(), before);
+  });
+});
+
 test("a change made elsewhere while the page is closed is heard where the page asks for it", async () => {
   const options = { outdateOn: [add.id] };
   const { engine, Page } = await readOnce(query(list, {}, [add]), options);
+  await closed(engine);
   await engine.host.fire(add.id);
   engine.answers(waits);
   assert.deepEqual(visit(engine, Page, options).first, NOTHING);
@@ -506,9 +560,27 @@ test("a change made elsewhere while the page is closed is heard where the page a
 test("such a change outdates only the reads that depend on it", async () => {
   const options = { outdateOn: [add.id] };
   const { engine, Page } = await readOnce(query(list, {}), options);
+  await closed(engine);
   await engine.host.fire(add.id);
   engine.answers(waits);
   assert.equal(visit(engine, Page, options).first.words, "one");
+});
+
+test("a fresh answer that lands as such a page closes takes the old one's place", async () => {
+  const options = { forgetOn: [pointedElsewhere] };
+  const { engine, Page } = await readOnce(query(list, {}), options);
+  const ends = Deferred.makeUnsafe<typeof Words.Type>();
+  engine.answers(async () => await Effect.runPromise(Deferred.await(ends)));
+  const calls = engine.host.calls.length;
+  const back = visit(engine, Page, options);
+  await vi.waitFor(() => {
+    assert.equal(engine.host.calls.length, calls + 1);
+  });
+  back.leave();
+  Deferred.doneUnsafe(ends, Effect.succeed({ words: ["two"] }));
+  await Effect.runPromise(Effect.yieldNow);
+  engine.answers(waits);
+  assert.equal(visit(engine, Page, options).first.words, "two");
 });
 
 test("a lost connection may have hidden such a call, so nothing from before it is shown", async () => {

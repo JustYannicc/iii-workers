@@ -28,6 +28,8 @@ interface Held {
   readonly inUse: () => boolean;
   /** The atom it belongs to: an `Atom.family` keeps its members only while something holds them. */
   readonly owner: Atom.Atom<unknown>;
+  /** The visit that showed it last: what is on screen stays there for as long as that lasts. */
+  shownIn: Visit | undefined;
   /** When the visit that read it last showed it, in epoch milliseconds. */
   usedAt: number;
 }
@@ -99,26 +101,30 @@ const observing = (
       stop();
     }
   };
+  // Each on its own: when the console refuses the next one, those before it still end.
+  const until = (stop: () => void) => {
+    ends.push(stop);
+  };
   try {
-    ends.push(
+    until(
       iii.addConnectionStateListener((state) => {
         if (state !== "connected") {
           missed();
         }
-      }),
-      iii.on(id, clear)
+      })
     );
+    until(iii.on(id, clear));
     for (const functionId of forgetOn) {
-      ends.push(iii.observe(functionId, `${id}::${iii.browserId}`, {}));
+      until(iii.observe(functionId, `${id}::${iii.browserId}`, {}));
     }
     for (const functionId of outdateOn) {
       const own = `iii-effect-ui::outdate::${randomId()}`;
-      ends.push(
+      until(
         iii.on(own, () => {
           outdated(functionId);
-        }),
-        iii.observe(functionId, `${own}::${iii.browserId}`, {})
+        })
       );
+      until(iii.observe(functionId, `${own}::${iii.browserId}`, {}));
     }
     return end;
   } catch {
@@ -342,28 +348,42 @@ export const makeAnswers = <A>(
       changed(memory);
     },
     remember: (memory, key, answer, began, owner) => {
-      forget(memory, key);
       if (began !== stamp(memory)) {
+        forget(memory, key);
         return;
       }
       const { kept, users } = shelfOf(memory);
+      const before = kept.get(key);
       const held = {
         ...answer,
-        drop: () => kept.delete(key),
+        drop: () => {
+          if (kept.get(key) === held) {
+            kept.delete(key);
+          }
+        },
         inUse: () => users.has(key),
         owner,
+        shownIn: before?.shownIn,
         stamp: began,
         usedAt: Date.now(),
       };
       kept.set(key, held);
+      // The new one first: with nothing kept in between, nobody would watch for `forgetOn` any more.
       memory.keep(held);
+      if (before !== undefined) {
+        memory.forget(before);
+      }
     },
     stamp,
     use: (memory, key, now) => {
       const { kept, users } = shelfOf(memory);
       const before = kept.get(key);
-      if (before !== undefined && isExpired(before)) {
-        memory.forget(before);
+      if (before !== undefined) {
+        // A read made again gives its answer up and takes it back: the same visit still shows it.
+        if (before.shownIn !== now && isExpired(before)) {
+          memory.forget(before);
+        }
+        before.shownIn = now;
       }
       users.set(key, (users.get(key) ?? 0) + 1);
       return () => {
