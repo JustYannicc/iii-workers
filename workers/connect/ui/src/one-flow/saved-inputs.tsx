@@ -6,6 +6,7 @@ import { useId, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { inputName, stopsWithout } from "../asked-words.ts";
+import { useSettledPress } from "../double-press.ts";
 import { nameOnRow } from "../look.ts";
 import type { Manage } from "../manage.ts";
 import { useOneSend } from "../one-send.ts";
@@ -83,8 +84,12 @@ export const useDeleteInput = ({
 }): DeletesInput => {
   const { busy, inFlight, send } = useOneSend();
   const [asked, setAsked] = useState<InputRow>();
-  const [problem, setProblem] = useState<string>();
+  // Why the one asked about stayed.
+  const [problem, setProblem] = useState<{ of: InputRow; why: string }>();
+  // The question's Delete can lie where the list's was: a double press would agree to it unread.
+  const { pressed } = useSettledPress();
   const onDelete = (input: InputRow) => {
+    pressed();
     setProblem(undefined);
     setAsked(input);
   };
@@ -111,9 +116,11 @@ export const useDeleteInput = ({
     setProblem(undefined);
     await send(async () => {
       const why = await manage.deleteInput(suite, row, input);
-      setProblem(why);
+      // By now the question may be about another: this answer is not that one's.
       if (why === undefined) {
-        setAsked(undefined);
+        setAsked((now) => (now === asked ? undefined : now));
+      } else {
+        setProblem({ of: asked, why });
       }
     });
   };
@@ -148,7 +155,7 @@ export const useDeleteInput = ({
       <p className="text-pretty">
         The account stays. If something needs this again, iii asks you for it.
       </p>
-      <Said said={problem} />
+      <Said said={problem?.of === asked ? problem.why : undefined} />
     </Dialog>
   );
   return { onDelete, question };

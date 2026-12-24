@@ -189,7 +189,7 @@ test("an S/MIME key goes in from what the person gave connect, and never comes b
       {
         fills: [
           {
-            doing: "add an S/MIME certificate to Gmail",
+            doing: "add a password-protected S/MIME certificate to Gmail",
             path: SMIME_PATH,
             pointers: ["/encryptedKeyPassword"],
           },
