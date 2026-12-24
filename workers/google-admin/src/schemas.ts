@@ -6,7 +6,14 @@ import { defineFunction, implement, serve } from "iii-effect";
 import { refusing, requirePersonApproval } from "person-approval";
 import { describeContract } from "person-approval/contract";
 
-import { administers, asks, never, showsWhole } from "./asks.ts";
+import {
+  administers,
+  asks,
+  goneFrom,
+  never,
+  saysWhatGoes,
+  showsWhole,
+} from "./asks.ts";
 import { refusedLine } from "./lines/said.ts";
 import { createSchemaLine } from "./lines/workspace.ts";
 import {
@@ -69,7 +76,15 @@ const NewField = Schema.Struct({
 });
 const FIELDS =
   "The schema's fields in Google's names (https://developers.google.com/workspace/admin/directory/reference/rest/v1/schemas#SchemaFieldSpec).";
-const Fields = Schema.Array(Field).annotate({ description: FIELDS });
+/** The whole list a changed schema has, where who reads each field is never left to a default. */
+const Fields = Schema.Array(
+  Schema.Struct({
+    ...Field.fields,
+    readAccessType: NewField.fields.readAccessType,
+  })
+).annotate({
+  description: `${FIELDS} It is the whole list: every field that stays is in it.`,
+});
 
 export const listSchemas = defineFunction({
   ...reads,
@@ -109,16 +124,26 @@ export const describeCreateSchema = describeContract(createSchema);
 export const updateSchema = defineFunction({
   ...administers("google-admin::schemas::update", {
     capability:
-      "changing fields every user has, and what becomes of their values",
-    does: "Changes a custom user schema's display name or fields.",
+      "changing fields every user has, where a field that is left out goes with what everybody has in it",
+    does: "Changes a custom user schema's display name or fields. Google takes fields as the whole list, so fields_gone names each that is left out, which goes with what every user has in it, and each field given says who can read it.",
     instead: "Directory > Users > More options > Manage custom attributes",
   }),
   input: Schema.Struct({
     account,
     display_name: Schema.optionalKey(Schema.String),
     fields: Schema.optionalKey(Fields),
+    fields_gone: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({
+        description: goneFrom("fields", "the schema's fields, by fieldName,"),
+      })
+    ),
     schema: SchemaKey,
-  }),
+  }).check(
+    saysWhatGoes(
+      ({ fields, fields_gone }) => ({ given: fields, gone: fields_gone }),
+      "fields and fields_gone"
+    )
+  ),
   output: UserSchema,
 });
 export const describeUpdateSchema = describeContract(updateSchema);

@@ -22,7 +22,12 @@ export const neverCases: readonly PlannedCase[] = [
   },
   {
     contract: admin.updateRole,
-    input: { description: "First line", role: "9170" },
+    input: {
+      description: "First line",
+      privileges: [{ privilegeName: "USERS_RETRIEVE", serviceId: "s1" }],
+      privileges_gone: [{ privilegeName: "USERS_UPDATE", serviceId: "s1" }],
+      role: "9170",
+    },
   },
   { contract: admin.deleteRole, input: { role: "9170" } },
   {
@@ -32,7 +37,18 @@ export const neverCases: readonly PlannedCase[] = [
   { contract: admin.deleteRoleAssignment, input: { role_assignment: "777" } },
   {
     contract: admin.updateSchema,
-    input: { display_name: "Staff", schema: "s1" },
+    input: {
+      display_name: "Staff",
+      fields: [
+        {
+          fieldName: "desk",
+          fieldType: "STRING",
+          readAccessType: "ADMINS_AND_SELF",
+        },
+      ],
+      fields_gone: ["number"],
+      schema: "s1",
+    },
   },
   { contract: admin.deleteSchema, input: { schema: "s1" } },
   {

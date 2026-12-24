@@ -26,6 +26,7 @@ It needs `connect` running on the same engine. It is off by default: it runs onl
 - No write runs by itself. Each asks the person, who reads every field in one line, so change few things per call. It takes what the thing is called now (`name_now`, `admin_now`, `role_now`, `serial_number_now` and so on): read it first, and name users and groups by address, never by id or alias, and org units by path. `NotWhatWasApproved` means it is otherwise by then: read it again.
 - What opens somebody's account or data, gives or takes admin power, or reaches people nobody can list is never done here: it fails with `NotPossible`, whose `instead` says where in the Admin console an administrator does it. Tell the person that; do not look for another way.
 - `GroupHoldsRole`: the group gives its members an admin role, or Google does not say. An administrator changes its members.
+- A list given in an update is the whole list: read it first, give every entry that stays, and name exactly those that go (`floors_gone`, `address_lines_gone`, `features_gone`, `values_gone`).
 - An update answers `before`, which undoes it. Deleting a user is permanent after 20 days, deleting anything else at once.
 - Users, groups and members come back in this worker's own field names; everything else, and every `changes` given, uses Google's field names from its reference.
 - Lists come in pages: pass `next_page_token` back as `page_token` until it is null.

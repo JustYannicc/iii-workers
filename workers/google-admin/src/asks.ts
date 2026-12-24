@@ -15,6 +15,10 @@ const What = Schema.Literals([
   "building",
   "device",
   "group",
+  "list of address lines",
+  "list of features",
+  "list of floors",
+  "list of values",
   "member",
   "org unit",
   "organization",
@@ -167,6 +171,22 @@ export const showsWhole = <I>(line: (input: I) => Line) =>
       ? true
       : "the person could not read whole, in the 256 characters they are shown, everything this names: change fewer things in one call, or say it shorter; where names alone are too long, an administrator does it in Google's Admin console"
   );
+
+/** What a call says of a list it gives: Google takes it as the whole list. */
+export const goneFrom = (list: string, now: string) =>
+  `Exactly what goes when ${list} takes the place of the list there is: each of ${now} that ${list} leaves out, and empty when nothing goes. It goes with ${list}, and only with it. The person reads it when approving, and nothing changes when anything else would go.`;
+
+/** Refuses a list without what goes for it, and the other way round. */
+export const saysWhatGoes = <A>(
+  pair: (input: A) => { readonly given: unknown; readonly gone: unknown },
+  names: string
+) =>
+  Schema.makeFilter((input: A) => {
+    const { given, gone } = pair(input);
+    return (given === undefined) === (gone === undefined)
+      ? true
+      : `${names} go together: Google takes the list as the whole one, so the call says what it leaves out`;
+  });
 
 /** Refuses a call that would change nothing: an approval of it would mislead. */
 export const changesSomething = <A extends object>(

@@ -9,15 +9,19 @@ import {
   asks,
   Before,
   changesSomething,
+  goneFrom,
   HANDS_BACK,
   now,
+  saysWhatGoes,
   showsWhole,
 } from "./asks.ts";
 import {
   createBuildingLine,
   deleteBuildingLine,
+  placedBy,
   updateBuildingLine,
 } from "./lines/workspace.ts";
+import type { Source as PlacedBy } from "./lines/workspace.ts";
 import {
   account,
   act,
@@ -34,7 +38,7 @@ import {
   Segment,
 } from "./shared.ts";
 import { describing, takesAll } from "./takes.ts";
-import { asRead, replaced } from "./there.ts";
+import { asRead, onlyGoes, replaced } from "./there.ts";
 
 const fields = {
   address: Schema.optionalKey(
@@ -71,9 +75,32 @@ const CoordinatesSource = Schema.optionalKey(
     "SOURCE_UNSPECIFIED",
   ]).annotate({
     description:
-      "Where the coordinates come from: as given, or resolved from the address (the default when an address is given).",
+      "Where the coordinates come from: CLIENT_SPECIFIED takes those given; RESOLVED_FROM_ADDRESS finds them from the address, which is what Google does whenever an address is given and this is not.",
   })
 );
+
+interface Placed {
+  readonly address?: unknown;
+  readonly coordinates?: unknown;
+}
+
+/** Refuses coordinates Google would ignore, and a source that has none. */
+const placesIt = <A>(
+  placed: (input: A) => {
+    readonly fields: Placed;
+    readonly source: PlacedBy | undefined;
+  }
+) =>
+  Schema.makeFilter((input: A) => {
+    const { fields: given, source } = placed(input);
+    const by = placedBy(given, source);
+    if (given.coordinates !== undefined && by === "RESOLVED_FROM_ADDRESS") {
+      return "Google would take the coordinates from the address and ignore those given: give coordinates_source CLIENT_SPECIFIED, or leave the coordinates out";
+    }
+    return by === "CLIENT_SPECIFIED" && given.coordinates === undefined
+      ? "CLIENT_SPECIFIED takes the coordinates given, and none are"
+      : true;
+  });
 
 export const listBuildings = defineFunction({
   ...reads,
@@ -114,7 +141,13 @@ export const createBuilding = defineFunction({
       floorNames: Schema.Array(Schema.String),
     }),
     coordinates_source: CoordinatesSource,
-  }).check(showsWhole(createBuildingLine)),
+  }).check(
+    showsWhole(createBuildingLine),
+    placesIt(({ building, coordinates_source }) => ({
+      fields: building,
+      source: coordinates_source,
+    }))
+  ),
   output: Building,
 });
 export const describeCreateBuilding = describeContract(createBuilding);
@@ -122,15 +155,43 @@ export const describeCreateBuilding = describeContract(createBuilding);
 export const updateBuilding = defineFunction({
   ...asks(
     "google-admin::buildings::update",
-    `Changes a building's name, description, floors, address or coordinates. Fields left out stay as they are. ${HANDS_BACK}`
+    `Changes a building's name, description, floors, address or coordinates. Fields left out stay as they are, and so do parts of the address. floorNames and addressLines are whole lists: every floor or line that stays is in them, and floors_gone and address_lines_gone name the others. Another address places the building anew where that is, unless coordinates_source is CLIENT_SPECIFIED with coordinates. ${HANDS_BACK}`
   ),
   input: Schema.Struct({
     account,
     ...onBuilding,
+    address_lines_gone: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({
+        description: goneFrom("addressLines", "the address's lines now"),
+      })
+    ),
     changes: Schema.Struct(fields),
     coordinates_source: CoordinatesSource,
+    floors_gone: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({
+        description: goneFrom("floorNames", "the building's floors now"),
+      })
+    ),
   }).check(
     showsWhole(updateBuildingLine),
+    saysWhatGoes(
+      ({ changes, floors_gone }) => ({
+        given: changes.floorNames,
+        gone: floors_gone,
+      }),
+      "changes.floorNames and floors_gone"
+    ),
+    saysWhatGoes(
+      ({ address_lines_gone, changes }) => ({
+        given: changes.address?.addressLines,
+        gone: address_lines_gone,
+      }),
+      "changes.address.addressLines and address_lines_gone"
+    ),
+    placesIt(({ changes, coordinates_source }) => ({
+      fields: changes,
+      source: coordinates_source,
+    })),
     changesSomething(({ changes }) => changes)
   ),
   output: Schema.Struct({ ...Building.fields, before: Before }),
@@ -218,18 +279,37 @@ export const buildings = serve(
     Effect.gen(function* update() {
       yield* requirePersonApproval(updateBuilding);
       yield* takesAll(updateBuilding, input);
-      const { raw } = yield* theBuilding(input);
+      const { changes, coordinates_source } = input;
+      const { found, raw } = yield* theBuilding(input);
+      yield* onlyGoes("list of floors", {
+        given: changes.floorNames,
+        gone: input.floors_gone,
+        now: found.floorNames,
+      });
+      yield* onlyGoes("list of address lines", {
+        given: changes.address?.addressLines,
+        gone: input.address_lines_gone,
+        now: found.address?.addressLines,
+      });
+      const isMoved =
+        placedBy(changes, coordinates_source) === "RESOLVED_FROM_ADDRESS";
       const updated = yield* ask(
         {
           account: input.account,
-          body: input.changes,
+          body: changes,
           method: "PATCH",
           ...one(input.building),
-          query: { coordinatesSource: input.coordinates_source },
+          query: { coordinatesSource: coordinates_source },
         },
         Building
       );
-      return { ...updated, before: replaced(raw, Object.keys(input.changes)) };
+      return {
+        ...updated,
+        before: replaced(raw, [
+          ...Object.keys(changes),
+          ...(isMoved ? ["coordinates"] : []),
+        ]),
+      };
     })
   ),
   implement(deleteBuilding, (input) =>

@@ -173,6 +173,10 @@ interface Address {
   readonly sublocality?: string;
 }
 
+/** What a list the call gives leaves out of the one there is, and what follows. */
+const goes = (what: string, gone: readonly string[], then = "") =>
+  gone.length === 0 ? "" : `; ${what} ${gone.map(whole).join(", ")}${then}`;
+
 const addressSaid = (address: Address) =>
   `address ${said(
     {
@@ -199,15 +203,30 @@ interface BuildingFields {
   readonly floorNames?: readonly string[];
 }
 
-type Source =
+export type Source =
   | "CLIENT_SPECIFIED"
   | "RESOLVED_FROM_ADDRESS"
   | "SOURCE_UNSPECIFIED";
-const SOURCE = {
-  CLIENT_SPECIFIED: ", placed at the coordinates given",
-  RESOLVED_FROM_ADDRESS: ", placed where its address is",
-  SOURCE_UNSPECIFIED: ", placed as Google decides",
-} as const;
+/**
+ * Where Google takes a building's coordinates from, its own choice included; undefined when they
+ * are not touched.
+ * https://developers.google.com/workspace/admin/directory/reference/rest/v1/CoordinatesSource
+ */
+export const placedBy = (
+  {
+    address,
+    coordinates,
+  }: { readonly address?: unknown; readonly coordinates?: unknown },
+  source: Source | undefined
+) => {
+  if (source !== undefined && source !== "SOURCE_UNSPECIFIED") {
+    return source;
+  }
+  if (address !== undefined) {
+    return "RESOLVED_FROM_ADDRESS" as const;
+  }
+  return coordinates === undefined ? undefined : ("CLIENT_SPECIFIED" as const);
+};
 
 const buildingSaid = (
   building: BuildingFields,
@@ -227,7 +246,7 @@ const buildingSaid = (
     },
     building,
     most
-  )}${source === undefined ? "" : SOURCE[source]}`;
+  )}${placedBy(building, source) === "RESOLVED_FROM_ADDRESS" ? ", placed where its address is" : ""}`;
 
 export const createBuildingLine = lineOf(
   (
@@ -251,17 +270,21 @@ interface OnBuilding extends Account {
 export const updateBuildingLine = lineOf(
   (
     {
+      address_lines_gone = [],
       building,
       building_name_now,
       changes,
       coordinates_source,
+      floors_gone = [],
     }: OnBuilding & {
+      readonly address_lines_gone?: readonly string[] | undefined;
       readonly changes: BuildingFields;
       readonly coordinates_source?: Source | undefined;
+      readonly floors_gone?: readonly string[] | undefined;
     },
     most
   ) =>
-    `Change the building ${named(building_name_now)} (${whole(building)}): ${buildingSaid(changes, coordinates_source, most)}`
+    `Change the building ${named(building_name_now)} (${whole(building)}): ${buildingSaid(changes, coordinates_source, most)}${goes("TAKES AWAY the floors", floors_gone, ", and Google does not say what becomes of rooms there")}${goes("TAKES AWAY the address lines", address_lines_gone)}`
 );
 
 export const deleteBuildingLine = lineOf(
@@ -332,12 +355,16 @@ export const updateRoomLine = lineOf(
   (
     {
       changes,
+      features_gone = [],
       resource,
       resource_name_now,
-    }: OnRoom & { readonly changes: RoomFields },
+    }: OnRoom & {
+      readonly changes: RoomFields;
+      readonly features_gone?: readonly string[] | undefined;
+    },
     most
   ) =>
-    `Change ${named(resource_name_now)} (${whole(resource)}), which everyone can book: ${roomSaid(changes, most)}`
+    `Change ${named(resource_name_now)} (${whole(resource)}), which everyone can book: ${roomSaid(changes, most)}${goes("no longer has", features_gone)}`
 );
 
 export const deleteRoomLine = lineOf(

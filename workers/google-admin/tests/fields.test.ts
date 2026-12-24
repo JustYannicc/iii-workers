@@ -206,6 +206,10 @@ fields(
       USER_FIELDS.map((changes) => ({ ...admin_was, changes }))
     ),
     { changes: { orgUnitPath: "/Sales", suspended: true } },
+    ...[["a"], ["b"], ["a", "b"], [7]].map((mails) => ({
+      changes: { customSchemas: { Staff: { mails: [{ value: "c" }] } } },
+      values_gone: { Staff: { mails } },
+    })),
   ]
 );
 fields(
@@ -436,9 +440,7 @@ fields(
 );
 
 const address = { regionCode: "CH" };
-const PLACED = (
-  ["CLIENT_SPECIFIED", "RESOLVED_FROM_ADDRESS", "SOURCE_UNSPECIFIED"] as const
-).map((coordinates_source) => ({ coordinates_source }));
+const coordinates = { latitude: 1, longitude: 2 };
 const BUILDING_FIELDS = [
   { buildingName: "Annex" },
   { description: "Old" },
@@ -460,7 +462,11 @@ const building = { buildingId: "hq", buildingName: "Head", floorNames: ["1"] };
 fields(admin.createBuilding, admin.describeCreateBuilding, { building }, [
   { building: { ...building, buildingId: "h2" } },
   ...BUILDING_FIELDS.map((each) => ({ building: { ...building, ...each } })),
-  ...PLACED,
+  { coordinates_source: "RESOLVED_FROM_ADDRESS" },
+  {
+    building: { ...building, address, coordinates },
+    coordinates_source: "CLIENT_SPECIFIED",
+  },
 ]);
 const buildingNow = { building: "hq", building_name_now: "Head" };
 const ofBuilding = [
@@ -472,7 +478,27 @@ fields(
   admin.updateBuilding,
   admin.describeUpdateBuilding,
   { ...buildingNow, changes: { description: "New" } },
-  [...ofBuilding, ...BUILDING_FIELDS.map((changes) => ({ changes })), ...PLACED]
+  [
+    ...ofBuilding,
+    ...BUILDING_FIELDS.map((changes) => ({
+      changes,
+      ...("floorNames" in changes ? { floors_gone: [] } : undefined),
+      ...("address" in changes && "addressLines" in changes.address
+        ? { address_lines_gone: [] }
+        : undefined),
+    })),
+    { changes: { floorNames: ["1"] }, floors_gone: ["2"] },
+    { changes: { floorNames: ["1"] }, floors_gone: ["3"] },
+    {
+      address_lines_gone: ["Main St 2"],
+      changes: { address: { ...address, addressLines: ["Main St 1"] } },
+    },
+    { coordinates_source: "RESOLVED_FROM_ADDRESS" },
+    {
+      changes: { address, coordinates },
+      coordinates_source: "CLIENT_SPECIFIED",
+    },
+  ]
 );
 fields(
   admin.deleteBuilding,
@@ -516,7 +542,15 @@ fields(
   admin.updateCalendarResource,
   admin.describeUpdateCalendarResource,
   { ...roomNow, changes: { capacity: 8 } },
-  [...ofRoom, ...ROOM_FIELDS.map((changes) => ({ changes }))]
+  [
+    ...ofRoom,
+    ...ROOM_FIELDS.map((changes) => ({
+      changes,
+      ...("featureInstances" in changes ? { features_gone: [] } : undefined),
+    })),
+    { changes: { featureInstances: [] }, features_gone: ["Screen"] },
+    { changes: { featureInstances: [] }, features_gone: ["Phone"] },
+  ]
 );
 fields(
   admin.deleteCalendarResource,

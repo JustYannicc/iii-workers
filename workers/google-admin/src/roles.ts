@@ -6,7 +6,7 @@ import { defineFunction, implement, serve } from "iii-effect";
 import { refusing } from "person-approval";
 import { describeContract } from "person-approval/contract";
 
-import { administers, never } from "./asks.ts";
+import { administers, goneFrom, never, saysWhatGoes } from "./asks.ts";
 import { refusedLine } from "./lines/said.ts";
 import {
   account,
@@ -127,8 +127,9 @@ export const describeCreateRole = describeContract(createRole);
 
 export const updateRole = defineFunction({
   ...administers("google-admin::roles::update", {
-    capability: "changing an admin role, for everybody who holds it",
-    does: "Changes a custom role's name, description or privileges.",
+    capability:
+      "changing an admin role, for everybody who holds it, where a privilege that is left out is taken from them",
+    does: "Changes a custom role's name, description or privileges. Google takes privileges as the whole list, so privileges_gone names each that is left out, which everybody who holds the role loses.",
     instead: "Account > Admin roles",
   }),
   input: Schema.Struct({
@@ -136,8 +137,21 @@ export const updateRole = defineFunction({
     description: Schema.optionalKey(Schema.String),
     name: Schema.optionalKey(Schema.String),
     privileges: Schema.optionalKey(Privileges),
+    privileges_gone: Schema.optionalKey(
+      Schema.Array(RolePrivilege).annotate({
+        description: goneFrom("privileges", "the role's privileges"),
+      })
+    ),
     role: RoleId,
-  }),
+  }).check(
+    saysWhatGoes(
+      ({ privileges, privileges_gone }) => ({
+        given: privileges,
+        gone: privileges_gone,
+      }),
+      "privileges and privileges_gone"
+    )
+  ),
   output: Role,
 });
 export const describeUpdateRole = describeContract(updateRole);

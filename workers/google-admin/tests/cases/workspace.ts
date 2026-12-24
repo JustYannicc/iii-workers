@@ -296,10 +296,13 @@ export const workspace: readonly Case[] = [
   {
     answer: hq,
     contract: admin.createBuilding,
-    input: { building: hq, coordinates_source: "CLIENT_SPECIFIED" },
+    input: {
+      building: { ...hq, coordinates: { latitude: 47, longitude: 8 } },
+      coordinates_source: "CLIENT_SPECIFIED",
+    },
     output: hq,
     sent: {
-      body: hq,
+      body: { ...hq, coordinates: { latitude: 47, longitude: 8 } },
       method: "POST",
       path: `${C}/resources/buildings`,
       query: { coordinatesSource: "CLIENT_SPECIFIED" },

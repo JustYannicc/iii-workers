@@ -20,6 +20,7 @@ import {
   showsWhole,
   spends,
 } from "./asks.ts";
+import { keptValues, ValuesGone, valuesOf } from "./custom-values.ts";
 import {
   createGuestLine,
   createUserLine,
@@ -208,7 +209,7 @@ export const describeCreateUser = describeContract(createUser);
 export const updateUser = defineFunction({
   ...asks(
     "google-admin::users::update",
-    `Changes a user: name, primary address, org unit, suspension, directory entry or custom fields. Fields left out stay as they are. ${HANDS_BACK} With another name, Google says, they get a new ChromeOS profile and lose the old one with what is saved in it. Another org unit brings its services and settings and, where it licenses automatically, another licence, which can cost another price. Another primary address is what they sign in with then, and the old one stays an alias; Google says they lose their ChromeOS profile with what is saved in it, their Android work profile and the data of some apps. A suspended user cannot sign in, gets no new mail or invitations, and costs the same as before. The account the call is made with cannot be suspended. Archiving is google-admin::users::set-archived, since it can cost money. Another person's password and recovery details are not among these: google-admin::users::set-sign-in says why.`
+    `Changes a user: name, primary address, org unit, suspension, directory entry or custom fields. Fields left out stay as they are, custom ones too. A custom field with several values is given as the whole list: every value that stays is in it, and keeps its type unless one is given, and values_gone names the others. ${HANDS_BACK} With another name, Google says, they get a new ChromeOS profile and lose the old one with what is saved in it. Another org unit brings its services and settings and, where it licenses automatically, another licence, which can cost another price. Another primary address is what they sign in with then, and the old one stays an alias; Google says they lose their ChromeOS profile with what is saved in it, their Android work profile and the data of some apps. A suspended user cannot sign in, gets no new mail or invitations, and costs the same as before. The account the call is made with cannot be suspended. Archiving is google-admin::users::set-archived, since it can cost money. Another person's password and recovery details are not among these: google-admin::users::set-sign-in says why.`
   ),
   error: Schema.Union([SendFailure, OwnAccount]),
   input: Schema.Struct({
@@ -220,6 +221,7 @@ export const updateUser = defineFunction({
       name: Schema.optionalKey(Name),
       primaryEmail: Schema.optionalKey(Address),
     }),
+    values_gone: Schema.optionalKey(ValuesGone),
   }).check(
     showsWhole(updateUserLine),
     changesSomething(({ changes }) => changes)
@@ -372,23 +374,6 @@ const one = (key: string): Where => ({
   path: `${DIRECTORY}/users/{key}`,
 });
 
-type CustomValues = NonNullable<
-  (typeof updateUser.input.Type)["changes"]["customSchemas"]
->;
-const Values = Schema.Record(Schema.String, Json);
-const isValues = Schema.is(Values);
-
-/** The values of the custom fields a call changes, as Google had them. */
-const valuesOf = (raw: typeof Values.Type, changes: CustomValues) => {
-  const all = isValues(raw.customSchemas) ? raw.customSchemas : {};
-  return Object.fromEntries(
-    Object.entries(changes).map(([schema, fields]) => {
-      const now = all[schema];
-      return [schema, replaced(isValues(now) ? now : {}, Object.keys(fields))];
-    })
-  );
-};
-
 /** Pages of 500: more people than anybody deletes in 20 days. */
 const PAGES = 20;
 
@@ -466,10 +451,13 @@ export const users = serve(
       if (changes.suspended === true) {
         yield* notOwnAccount(input.account, found);
       }
+      const custom = customSchemas && {
+        customSchemas: yield* keptValues(raw, customSchemas, input.values_gone),
+      };
       const updated = yield* ask(
         {
           account: input.account,
-          body: changes,
+          body: { ...changes, ...custom },
           method: "PATCH",
           ...one(found.id),
         },
