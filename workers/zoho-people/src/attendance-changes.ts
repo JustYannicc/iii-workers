@@ -15,7 +15,7 @@ import {
   updateAttendance,
 } from "./contracts/attendance-changes.ts";
 import { formatDate, minutesOf } from "./dates.ts";
-import { entryOf, isEntry } from "./held.ts";
+import { isEntry } from "./held.ts";
 import { pressCheck } from "./pages.ts";
 import { ask, emailOf, formatFor } from "./people.ts";
 import { service } from "./service.ts";
@@ -146,14 +146,17 @@ export const updateAttendanceLive = implement(updateAttendance, (input) =>
 
 export const deleteAttendanceLive = implement(deleteAttendance, (input) =>
   Effect.gen(function* deleteEntry() {
-    const { format } = yield* entryOf(input);
-    return yield* ask({
+    yield* requirePersonApproval(deleteAttendance);
+    const format = yield* formatFor(input.account);
+    const before = yield* isEntry(input);
+    yield* ask({
       account: input.account,
       method: "DELETE",
       params: { id: input.id },
       path: `/api/v3/attendance/entries/{id}`,
       query: { date: formatDate(input.date, format) },
-    }).pipe(Effect.as({ ok: true as const }));
+    });
+    return { before: given(before), ok: true as const };
   })
 );
 

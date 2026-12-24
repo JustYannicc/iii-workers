@@ -6,12 +6,11 @@ import { test } from "vitest";
 
 import {
   createTimeLog,
-  deleteTimeLogs,
   listJobs,
   listTimeLogs,
   updateTimeLog,
 } from "../src/contracts.ts";
-import { DETAILS, standIn, timeLogDetails, zoho } from "./stand-in.ts";
+import { standIn, zoho } from "./stand-in.ts";
 
 const TIME_LOGS = {
   response: {
@@ -179,23 +178,6 @@ test("the person's own functions refuse another employee, and log nothing", asyn
     ["Failure", "Failure"]
   );
   assert.deepEqual(sent, []);
-});
-
-test("deleting time logs sends their ids in one request", async () => {
-  const { run, sent } = standIn((request) =>
-    request.path === DETAILS
-      ? timeLogDetails(request, "ada@example.com")
-      : zoho({
-          response: { message: "Timelog(s) deleted successfully", status: 0 },
-        })
-  );
-  const result = await run(call(deleteTimeLogs, { ids: ["1", "2", "1"] }));
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, { deleted: 2 });
-  assert.deepEqual(
-    sent.map((each) => each.query),
-    [{ timelogId: "1" }, { timelogId: "2" }, { timeLogId: "1,2" }]
-  );
 });
 
 test("jobs come with their project and client, and say when there are more", async () => {

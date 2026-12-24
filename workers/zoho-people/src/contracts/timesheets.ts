@@ -1,10 +1,12 @@
-// Timesheets and another employee's time: what goes to an approver, answers someone, or changes a
-// colleague's record runs only on the person's approval of exactly that call.
+// Timesheets, another employee's time and deleting time: what goes to an approver, answers someone,
+// changes a colleague's record or takes something out of the employer's for good runs only on the
+// person's approval of exactly that call.
 import { Schema } from "effect";
 
 import {
   Day,
   Email,
+  Hours,
   Id,
   account,
   employee,
@@ -35,6 +37,11 @@ const jobName = Schema.NonEmptyString.annotate({
   description:
     "What the job is called, from zoho-people::jobs::list. The person reads it when approving, and nothing is sent when Zoho calls it otherwise.",
 });
+
+const namesOneTwice = (logs: readonly { readonly id: string }[]) =>
+  new Set(logs.map(({ id }) => id)).size === logs.length
+    ? undefined
+    : "time_logs names a time log twice";
 
 const billed = (billable: boolean | undefined) =>
   billable === undefined ? undefined : `${billable ? "" : "not "}billable`;
@@ -115,6 +122,46 @@ export const { contract: updateTimeLogFor, describe: describeUpdateFor } =
       ((input.job_id === undefined) === (input.job_name === undefined)
         ? oneWay(input)
         : "job_id and job_name go together"),
+  });
+
+export const { contract: deleteTimeLogs, describe: describeDeleteTimeLogs } =
+  asking({
+    description:
+      "Deletes time logs of the person's own, for good, and hands back what each was in before. The worker first reads every one, and deletes none when one is of another day, job or length than the call says, or anybody else's (NotTheirTime). As many at once as the person can read in one line: two or three.",
+    error: Schema.Union([AskFailure, NotTheirTime]),
+    id: "zoho-people::time-logs::delete",
+    input: Schema.Struct({
+      account,
+      time_logs: Schema.NonEmptyArray(
+        Schema.Struct({
+          date: Day,
+          hours: Hours,
+          id: Id.annotate({ description: "The time log." }),
+          job_name: jobName,
+        }).annotate({ parseOptions: { onExcessProperty: "error" } })
+      ).annotate({
+        description:
+          "The time logs, each as zoho-people::time-logs::list gives it now. The person reads them when approving.",
+      }),
+    }),
+    line: (input) =>
+      fitted(
+        () =>
+          `Delete FOR GOOD from your time in Zoho People, with all it says: ${input.time_logs
+            .map(
+              ({ date, hours, id, job_name }) =>
+                `${date} ${hours} hours ${called(job_name, id)}`
+            )
+            .join(", ")}`,
+        input.account
+      ),
+    output: Schema.Struct({
+      before: Schema.Array(TimeLog).annotate({
+        description: "The time logs as they were.",
+      }),
+      deleted: Schema.Int,
+    }),
+    wrong: ({ time_logs: logs }) => namesOneTwice(logs),
   });
 
 export const { contract: createTimesheet, describe: describeCreateTimesheet } =
@@ -227,8 +274,5 @@ export const { contract: decideTimesheet, describe: describeDecideTimesheet } =
         input.account
       ),
     output: Schema.Struct({ id: Id }),
-    wrong: ({ time_logs: logs = [] }) =>
-      new Set(logs.map(({ id }) => id)).size === logs.length
-        ? undefined
-        : "time_logs names a time log twice",
+    wrong: ({ time_logs: logs = [] }) => namesOneTwice(logs),
   });

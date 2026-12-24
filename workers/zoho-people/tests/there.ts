@@ -13,6 +13,7 @@ export const TYPE = "900000000000000004";
 export const JOB = "900000000000000002";
 export const PROJECT = "900000000000000003";
 export const LOG = "900000000000000007";
+export const OWN_LOG = "900000000000000018";
 export const OTHER_LOG = "900000000000000008";
 
 /** Whose the records are, and what they are called: one thing of them may be otherwise. */
@@ -146,10 +147,11 @@ const routes = ({ day, mine, minutes, name }: World) => {
       }),
     "/people/api/forms/employee/getRecords": () => employeeRecord,
     "/people/api/timetracker/gettimelogdetails": (sent: Sent) =>
-      timeLogDetails(sent, "grace@example.com", {
-        jobName: name,
-        workDate: `2026-03-${day}`,
-      }),
+      timeLogDetails(
+        sent,
+        sent.query?.timelogId === LOG ? "grace@example.com" : mail,
+        { jobName: name, workDate: `2026-03-${day}` }
+      ),
     // https://www.zoho.com/people/api/timesheet/get-timesheets-details.html
     "/people/api/timetracker/gettimesheetdetails": () =>
       zoho({
