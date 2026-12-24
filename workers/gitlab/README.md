@@ -327,7 +327,7 @@ A path spelled so connect would not match it to its endpoint (`variables.json`, 
 | `AccountNotFound` | No GitLab account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | GitLab no longer takes the token: it expired or was revoked | A person opens its `sign_in_url` |
 | `ServiceUnavailable` | GitLab or connect could not be reached, or did not answer in time | Try again later; for a change, look first whether it is there, since GitLab may have done it |
-| `ServiceRefused` | GitLab answered with an error, such as `404 Project Not Found` | Read its `reason` |
+| `ServiceRefused` | GitLab answered with an error, such as `404 Project Not Found`, or with a redirect: `gitlab::api` follows none | Read its `reason`. A change that was redirected to another host may have happened: look before sending it again |
 | `LineNotPlaced` | A comment on a line has no place in the diff that was read, GitLab no longer has that diff, or `sha` alone does not say which it was; nothing was posted | Read `gitlab::mr::diff` again and comment with the `sha` and `version` it gives |
 | `UnexpectedAnswer` | GitLab answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `AnswerTooLarge` | An answer other than a download or a log is larger than connect hands on (10 MB unless set otherwise) | For a list or a diff, ask for a smaller page; otherwise raise connect's `most_answer_megabytes` |
