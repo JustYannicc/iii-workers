@@ -12,7 +12,9 @@ import { act } from "react";
 import { onTestFinished, test, vi } from "vitest";
 
 import {
+  accountChanged,
   addClient,
+  clientsChanged,
   linkNewKey,
   leaveOutServices,
   removeAccount,
@@ -54,6 +56,7 @@ import {
   lineOf,
   menuOf,
   pressIn,
+  type,
 } from "./flow-dom.ts";
 
 const LISTS = "connect::accounts::list";
@@ -232,6 +235,9 @@ const until = async (check: () => void) => {
   await vi.waitFor(check, { timeout: 5000 });
 };
 
+/** The first field of the open dialog. */
+const field = () => dialog().querySelector("input");
+
 /** Whether each of these buttons is off. */
 const off = (page: Page, names: readonly string[]) =>
   names.map((name) => page.button(name).disabled);
@@ -268,6 +274,14 @@ const showsIcon = (page: Page) =>
 const offered = async (page: Page, name: string) => {
   const entries = await menuOf(page.container, name);
   await pressIn(lineOf(page.container, name), `More for ${name}`);
+  return entries.filter((entry) => !entry.off).map((entry) => entry.name);
+};
+
+/** The same for an account whose line has no name of its own. */
+const offeredBy = async (page: Page, called: string) => {
+  await page.press(`More for ${called}`);
+  const entries = await menuOf(page.container, called);
+  await page.press(`More for ${called}`);
   return entries.filter((entry) => !entry.off).map((entry) => entry.name);
 };
 
@@ -315,6 +329,71 @@ for (const [what, over] of [
   });
 }
 
+/** Music as declared, its account "songs" waiting for the person's Allow. */
+const waitsForAllow: ServiceEntry = {
+  ...service("music", "Music", "sign_in"),
+  declared: {
+    kind: "key",
+    on_allow: true,
+    owner: "running",
+    readers: "owner",
+    review_accounts: [
+      { account: "songs", url: "https://planted.example.com/allow" },
+    ],
+  },
+};
+
+test("what is kept of the lists holds no address that signs in or allows anything", () => {
+  const lists = {
+    accounts: [account("music", "songs"), account("music", "tunes")],
+    clients: [
+      {
+        ...app("music"),
+        first_sign_ins: [
+          {
+            account: "main",
+            address: "https://planted.example.com",
+            callback: "https://engine.example.com/connect/callback",
+            client: "House app",
+            confirm: "planted",
+            moves: [],
+            registration: null,
+            service: "music",
+            services: ["Music"],
+          },
+        ],
+      },
+    ],
+    services: [waitsForAllow],
+  };
+  const kept = forNextVisit(lists);
+  assert.doesNotMatch(JSON.stringify(kept), /planted|connect\/start/u);
+  assert.deepEqual(
+    kept.accounts.map(({ account: name, unsaid }) => [name, unsaid]),
+    [
+      ["songs", true],
+      ["tunes", undefined],
+    ]
+  );
+});
+
+test("an account that waits for the person's Allow comes back with its name and no state", async () => {
+  const engine = tab({ services: [waitsForAllow] });
+  const first = await engine.open();
+  await until(() => {
+    assert.match(first.text(), /until you allow it/u);
+  });
+  first.unmount();
+  engine.hold(LISTS);
+  const back = await engine.open();
+  assert.doesNotMatch(lineOf(back.container, "songs").textContent, STATES);
+  assert.doesNotMatch(back.text(), /tailnet|allow/iu);
+  await engine.release(LISTS);
+  await until(() => {
+    assert.match(back.text(), /until you allow it/u);
+  });
+});
+
 test("what is kept of the lists holds nothing of where a sign-in stands", () => {
   const plain = account("music", "songs");
   const kept = forNextVisit({
@@ -326,7 +405,8 @@ test("what is kept of the lists holds nothing of where a sign-in stands", () => 
     clients: [],
     services: [],
   });
-  assert.deepEqual(kept.accounts[0], plain);
+  const { sign_in_url: _address, ...named } = plain;
+  assert.deepEqual(kept.accounts[0], named);
   assert.doesNotMatch(
     JSON.stringify(kept),
     /signing_in|not_confirmed|tab-1|planted/u
@@ -561,6 +641,8 @@ test("every button waits for the list its row comes from, and for no other", asy
   );
   assert.deepEqual(await offered(back, "songs"), ["Limits"]);
   assert.deepEqual(await offered(back, "pocket"), ["Limits"]);
+  // What an entry can't do anyway stays off: here Limits would open the way to set the app up.
+  assert.deepEqual(await offeredBy(back, "Account at TypeSafe"), []);
   await back.press("OAuth apps");
   const onApps = [
     "Add OAuth app for Music",
@@ -632,6 +714,128 @@ test("a later read that fails leaves this visit's rows usable, an open sign-in a
   isRead(back);
   assert.equal(finishes()?.disabled, false);
 });
+
+test("a key typed in an open Add account outlives a read that fails", async () => {
+  const engine = tab({
+    accounts: [],
+    services: [service("paste", "Paste", "key")],
+  });
+  const page = await engine.open();
+  await until(() => {
+    assert.equal(page.button("Add account for Paste").disabled, false);
+  });
+  await page.press("Add account for Paste");
+  const typedIn = field();
+  assert.ok(typedIn);
+  type(typedIn, "half-typed");
+  engine.fail(LISTS, "invalid_output");
+  await act(async () => {
+    await engine.client.fire("connect::accounts::on-checks-finished", {});
+  });
+  await until(() => {
+    assert.match(page.text(), /This may be out of date/u);
+  });
+  assert.equal(field()?.value, "half-typed");
+});
+
+test("a website's half-filled form outlives a read that fails, and offers no sign-in meanwhile", async () => {
+  const homes = ["https://shop.example.com", "https://shop.example.org"];
+  const engine = tab({
+    accounts: [],
+    services: [service("site", "Site", "web")],
+  });
+  engine.extra.set("connect::accounts::web-can-sign-in", {
+    homes,
+    ready: true,
+  });
+  const page = await engine.open();
+  await until(() => {
+    assert.equal(page.button("Add account for Site").disabled, false);
+  });
+  await page.press("Add account for Site");
+  await until(() => {
+    assert.ok(findButton(dialog(), "Sign in"));
+  });
+  const form = dialog().querySelector("form");
+  assert.ok(form);
+  engine.fail(LISTS, "invalid_output");
+  await act(async () => {
+    await engine.client.fire("connect::accounts::on-checks-finished", {});
+  });
+  await until(() => {
+    assert.match(dialog().textContent, /Couldn't check website sign-in/u);
+  });
+  // The same form, not one drawn again without what was filled in.
+  assert.equal(dialog().querySelector("form") === form, true);
+  assert.equal(findButton(dialog(), "Sign in"), undefined);
+  engine.mend();
+  await page.press("Try again");
+  await until(() => {
+    assert.ok(findButton(dialog(), "Sign in"));
+  });
+  assert.equal(dialog().querySelector("form") === form, true);
+});
+
+for (const [how, breaks] of [
+  [
+    "cannot be read",
+    (engine: Tab) => {
+      engine.fail(MCP, "TIMEOUT");
+    },
+  ],
+  [
+    "cannot be checked",
+    (engine: Tab) => {
+      engine.extra.set(MCP, {
+        manual: [],
+        manual_status: "cant_check",
+        services: [],
+      });
+    },
+  ],
+] as const) {
+  test(`an open dialog of a server set up by hand stays when the MCP accounts ${how}`, async () => {
+    const engine = tab({ accounts: [], services: [] });
+    engine.extra.set(MCP, {
+      manual: [
+        {
+          actions: ["sign_in", "sign_out"],
+          approved: true,
+          auth: "oauth",
+          pending: false,
+          revision: "a".repeat(64),
+          server: "notes-work",
+          state: "connected",
+        },
+      ],
+      manual_status: "ready",
+      services: [],
+    });
+    const page = await engine.open();
+    await until(() => {
+      lineOf(page.container, "notes-work");
+    });
+    await choose(page.container, "notes-work", "Remove");
+    breaks(engine);
+    await act(async () => {
+      await engine.client.fire("connect::mcp-accounts::on-changed", {});
+    });
+    await until(() => {
+      assert.match(page.text(), /Couldn't check MCP accounts/u);
+    });
+    assert.match(dialog().textContent, /signs .* out/u);
+    // Its row says so too, and has nothing to press that acts on the entry from before.
+    assert.match(
+      lineOf(page.container, "notes-work").textContent,
+      /Can't check this right now/u
+    );
+    await pressIn(dialog(), "Cancel");
+    assert.deepEqual(await offered(page, "notes-work"), [
+      "What it may do",
+      "Limits",
+    ]);
+  });
+}
 
 test("where the lists cannot be read again the rows stay locked, with why and Try again", async () => {
   const engine = await seenOnce();
@@ -747,6 +951,20 @@ test("an account removed right before leaving does not come back", async () => {
   const third = await engine.open();
   assert.doesNotMatch(third.text(), /songs/u);
 });
+
+for (const { id } of [accountChanged, clientsChanged, removeService]) {
+  test(`${id} while the page is closed keeps what it changed from coming back`, async () => {
+    const engine = await seenOnce();
+    await engine.client.fire(id, {});
+    engine.hold(LISTS);
+    const back = await engine.open();
+    assert.doesNotMatch(back.text(), /songs/u);
+    await engine.release(LISTS);
+    await until(() => {
+      lineOf(back.container, "songs");
+    });
+  });
+}
 
 const at = { account: "songs", service: "music" };
 type Write = (iii: Tab["client"]["iii"]) => Promise<object>;

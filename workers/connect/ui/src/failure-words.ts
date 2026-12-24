@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { noAnswer } from "iii-effect-ui";
+import { CallFailed } from "iii-effect/contract";
 
 import { blockedSiteWords } from "../../src/connection-status.ts";
 import type {
@@ -31,16 +32,23 @@ interface Said {
   message: string;
   /** The service list supplies the explanation, even if the row changes tabs. */
   serviceNotReady?: true;
-  /** The call it is about got no answer, so what was read before may still be so. */
-  unanswered?: true;
+  /** The call it is about was refused: what was read before is no longer the person's to see. */
+  refused?: true;
 }
 
 /** A sentence the page itself says, as a failure: shown as it is. */
 export class SaidHere extends Data.TaggedError("SaidHere")<Readonly<Said>> {}
 
-/** Whether a read's failure leaves what it answered before standing: any other clears it. */
-export const leavesLast = (failure: Error): boolean =>
-  failure instanceof SaidHere ? failure.unanswered === true : noAnswer(failure);
+const wasRefused = (failure: Failure | Error): boolean =>
+  failure instanceof SaidHere
+    ? failure.refused === true
+    : failure instanceof CallFailed && !noAnswer(failure);
+
+/**
+ * Whether a read's failure leaves what it answered before standing. Only a refusal clears it: an
+ * open sign-in, a dialog or a half-filled form never goes because one read failed.
+ */
+export const leavesLast = (failure: Error): boolean => !wasRefused(failure);
 
 /** What any failure the page has no sentence of its own for is said as. */
 export const GENERIC =
@@ -868,8 +876,8 @@ export const inWords = <A, E extends Failure, R>(
       if (failure instanceof SaidHere && failure.serviceNotReady === true) {
         said.serviceNotReady = true;
       }
-      if (failure instanceof Error && leavesLast(failure)) {
-        said.unanswered = true;
+      if (wasRefused(failure)) {
+        said.refused = true;
       }
       return new SaidHere(said);
     }),

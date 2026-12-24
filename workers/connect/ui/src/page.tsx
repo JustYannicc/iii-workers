@@ -15,6 +15,7 @@ import {
 import { Blocks } from "console-blocks/react";
 import { Button } from "console-blocks/ui/button";
 import { Card, CardContent } from "console-blocks/ui/card";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   PageScroll,
@@ -27,6 +28,7 @@ import { CircleAlert, Plug, TriangleAlert } from "lucide-react";
 import { useCallback, useMemo, useState, useEffect } from "react";
 import type { ReactNode } from "react";
 
+import type { mcpAccountsList } from "../../src/contracts.ts";
 import { appSend, inputSend, keyForPage, keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { useInstallations } from "./app-settings.ts";
@@ -258,19 +260,56 @@ const useNow = () => {
   return now;
 };
 
+type McpInventory = typeof mcpAccountsList.output.Type;
+type McpManual = NonNullable<McpInventory["manual"]>;
+
+const NO_SERVERS: McpManual = [];
+
+/**
+ * The MCP accounts. A read that fails takes no row away, and no dialog open on it: its rows stay,
+ * say that they can't be checked, and offer nothing to press until a read goes through.
+ */
 const useMcpInventory = () => {
   const mcp = useAtomValue(mcpAccountRows);
   const mcpProblems = useMcpProblems();
   const refreshMcp = useAtomRefresh(mcpAccountRows);
-  const inventory = AsyncResult.isSuccess(mcp) ? mcp.value : undefined;
-  const mcpFailed =
-    AsyncResult.isFailure(mcp) || inventory?.manual_status === "cant_check";
+  const notRead = AsyncResult.isFailure(mcp);
+  const last = Option.getOrUndefined(AsyncResult.value(mcp));
+  const [servers, setServers] = useState(NO_SERVERS);
+  const now = last?.manual ?? NO_SERVERS;
+  const isListed = last === undefined || last.manual_status === "ready";
+  if (isListed && servers !== now) {
+    setServers(now);
+  }
+  const mcpFailed = notRead || last?.manual_status === "cant_check";
+  const manual = useMemo(
+    () =>
+      mcpFailed
+        ? servers.map((server): McpManual[number] => ({
+            ...server,
+            actions: [],
+            blocked: "cant_check",
+          }))
+        : servers,
+    [mcpFailed, servers]
+  );
+  const services = useMemo(
+    () =>
+      notRead
+        ? last?.services.map((service): McpInventory["services"][number] => ({
+            ...service,
+            mcp_client: "cant_check",
+          }))
+        : last?.services,
+    [last, notRead]
+  );
   return {
-    inventory,
-    mcpFailed,
-    refreshMcp,
     checkingMcp: mcp.waiting || AsyncResult.isInitial(mcp),
+    manual,
+    mcpFailed,
     mcpProblems,
+    refreshMcp,
+    services,
   };
 };
 
@@ -320,8 +359,14 @@ const Body = ({
   onStopWaiting: (suite: SuiteRow) => void;
   onContinue: (suite: SuiteRow, wait: Waiting) => void;
 }): ReactNode => {
-  const { inventory, mcpFailed, refreshMcp, checkingMcp, mcpProblems } =
-    useMcpInventory();
+  const {
+    checkingMcp,
+    manual,
+    mcpFailed,
+    mcpProblems,
+    refreshMcp,
+    services: mcpServices,
+  } = useMcpInventory();
   const { apps, failed, keeper } = useInstallations();
   const opening = useAtomValue(openingNow);
   const readingAccounts = useAtomValue(snapshot).waiting;
@@ -335,16 +380,8 @@ const Body = ({
     () =>
       data === null
         ? { rows: [] }
-        : catalogue(
-            data,
-            steps.rows,
-            apps,
-            keeper,
-            sites,
-            inventory?.services,
-            inventory?.manual_status === "ready" ? inventory.manual : []
-          ),
-    [data, steps.rows, apps, keeper, sites, inventory]
+        : catalogue(data, steps.rows, apps, keeper, sites, mcpServices, manual),
+    [data, steps.rows, apps, keeper, sites, mcpServices, manual]
   );
   const reading = useReading();
   const stepPhases = useAtomValue(phases);
@@ -379,7 +416,7 @@ const Body = ({
   }
   const hasRows = rows.length + mcpProblems.messages.size > 0;
   if (!hasRows && !failed && !mcpFailed && steps.error === null) {
-    return inventory === undefined ? (
+    return mcpServices === undefined ? (
       <LoadingAccounts />
     ) : (
       <Card>

@@ -1,11 +1,12 @@
 // What of the lists is kept for the person's next visit in this tab: everything but where a sign-in
-// stands. That one is open, or could not be confirmed, is true only of the moment it was read, so
-// the page's memory never holds it: such an account comes back with its name and no state at all.
+// stands and the addresses that sign in or allow. That a sign-in is open, could not be confirmed or
+// waits for the person's Allow is true only of the moment it was read, so the page's memory never
+// holds it: such an account comes back with its name and no state at all.
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import { standingOf } from "iii-effect-ui";
 import type { Visit } from "iii-effect-ui";
 
-import type { Account, Snapshot } from "./suites.ts";
+import type { Account, ServiceEntry, Snapshot } from "./suites.ts";
 
 /**
  * Whether what a read shows is from before this visit. A later read of this visit that fails leaves
@@ -19,9 +20,15 @@ export const isOld = <A, E>(
   return "at" in standing && standing.at < now.began;
 };
 
-const forNextVisitOf = (account: Account): Account => {
-  if (account.signing_in === undefined && account.not_confirmed === undefined) {
-    return account;
+/** The account as it is kept, with no state where `isUnsaid` or where a sign-in of it is under way. */
+const accountForNextVisit = (account: Account, isUnsaid: boolean): Account => {
+  const { sign_in_url: _address, ...kept } = account;
+  if (
+    !isUnsaid &&
+    account.signing_in === undefined &&
+    account.not_confirmed === undefined
+  ) {
+    return kept;
   }
   // Why it needs its person and when it ends are of the same sign-in.
   const {
@@ -30,11 +37,47 @@ const forNextVisitOf = (account: Account): Account => {
     reason: _reason,
     signing_in: _open,
     ...rest
-  } = account;
+  } = kept;
   return { ...rest, unsaid: true };
 };
 
-export const forNextVisit = (lists: Snapshot): Snapshot => ({
-  ...lists,
-  accounts: lists.accounts.map(forNextVisitOf),
-});
+/** A service without the pages it opens: an account's Allow page is asked for again. */
+const serviceForNextVisit = ({
+  declared,
+  sign_in_url: _address,
+  ...service
+}: ServiceEntry): ServiceEntry => {
+  if (declared === undefined) {
+    return service;
+  }
+  const { review_accounts: _allow, ...rest } = declared;
+  return { ...service, declared: rest };
+};
+
+const named = (suite: string | undefined, account: string): string =>
+  JSON.stringify([suite, account]);
+
+/** The lists with no address that signs in or allows anything, and nothing of a sign-in. */
+export const forNextVisit = (lists: Snapshot): Snapshot => {
+  const suites = new Map(lists.services.map(({ id, suite }) => [id, suite]));
+  const reviewed = new Set(
+    lists.services.flatMap(({ declared, suite }) =>
+      (declared?.review_accounts ?? []).map(({ account }) =>
+        named(suite, account)
+      )
+    )
+  );
+  return {
+    ...lists,
+    accounts: lists.accounts.map((account) =>
+      accountForNextVisit(
+        account,
+        reviewed.has(named(suites.get(account.service), account.account))
+      )
+    ),
+    clients: lists.clients.map(
+      ({ first_sign_ins: _first, ...client }) => client
+    ),
+    services: lists.services.map(serviceForNextVisit),
+  };
+};

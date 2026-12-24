@@ -86,6 +86,9 @@ const draw = async (
       .map(({ payload }) => payload);
   return {
     ...page,
+    recover: () => {
+      available = true;
+    },
     refresh,
     writes,
     /** Presses an account's one button. */
@@ -295,12 +298,27 @@ test("a stale sign-in closes its tab, reports the refusal and reloads the server
   );
 });
 
-test("a failed inventory hides stale actions until a fresh read", async () => {
+test("a failed inventory leaves its rows and none of their actions until a fresh read", async () => {
   const page = await draw([work]);
   await page.refresh([work], false);
   assert.match(page.container.textContent, /Couldn't check MCP accounts/u);
-  assert.doesNotMatch(page.container.textContent, /notes-work/u);
+  assert.match(
+    lineOf(page.container, "notes-work").textContent,
+    /Can't check this right now/u
+  );
+  assert.equal(
+    await isOff(page.container, "notes-work", "Sign in again"),
+    true
+  );
+  assert.equal(await isOff(page.container, "notes-work", "Remove"), true);
+  const fixes = findButton(page.container, "Sign in again: notes-work");
+  assert.equal(fixes?.disabled ?? true, true);
   assert.deepEqual(page.writes(), []);
+  page.recover();
+  await page.press("Check MCP accounts");
+  await vi.waitFor(() => {
+    assert.equal(page.button("Sign in again: notes-work").disabled, false);
+  });
 });
 
 test("pending consent and a missing guard keep only the removal connect offers", async () => {

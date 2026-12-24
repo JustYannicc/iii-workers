@@ -342,7 +342,7 @@ export const AccountLine = ({
       {actsOn && (
         <LineMenu
           called={called}
-          cannot={locked ? entries.filter(changes) : cannot}
+          cannot={locked ? [...cannot, ...entries.filter(changes)] : cannot}
           entries={entries}
           onMenu={onMenu}
           whyNot={account.whyNot}

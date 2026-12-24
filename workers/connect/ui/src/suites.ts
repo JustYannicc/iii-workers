@@ -3,7 +3,6 @@
 // suite still needs before anyone can connect it (an OAuth app the instance has not been given). Stored
 // descriptions without a running worker stay separate, even in a suite that still has a sign-in.
 import { canConnect, notYetOf } from "../../src/connection-status.ts";
-import { isServiceAccount } from "../../src/contracts.ts";
 import type {
   ServiceAccountRow,
   listAccounts,
@@ -21,14 +20,32 @@ import type { Installation } from "./page-lists.ts";
 import type { WebBlock, WebOptions, WebReadiness } from "./web-readiness.ts";
 
 /** An account as connect lists it, or as the page kept it from the person's last visit. */
-export type Account = ServiceAccountRow & {
-  /** Kept from the last visit, when a sign-in of it was open or unconfirmed: nothing says how it is. */
+export type Account = Omit<ServiceAccountRow, "sign_in_url"> & {
+  /** Never kept: the page signs in by its own calls and reads no address from here. */
+  readonly sign_in_url?: string;
+  /**
+   * Kept from the last visit, when a sign-in of it was open or unconfirmed, or it waited for the
+   * person's Allow: nothing says how it is.
+   */
   readonly unsaid?: true;
 };
 
+/** What connect lists: an account, or a sign-in that a worker manages through its own steps. */
+type ListedAccount =
+  | Account
+  | (typeof listAccounts.output.Type)["accounts"][number];
+
+const isAccount = (row: ListedAccount): row is Account =>
+  row.services !== undefined;
+
 /** One service connect offers: an entry of what connect::services::list returns. */
-export type ServiceEntry =
-  (typeof listServices.output.Type)["services"][number];
+export type ServiceEntry = Omit<
+  (typeof listServices.output.Type)["services"][number],
+  "sign_in_url"
+> & {
+  /** Never kept, as an account's. */
+  readonly sign_in_url?: string;
+};
 
 export type Unserved = NonNullable<
   (typeof listServices.output.Type)["unserved"]
@@ -45,7 +62,7 @@ export type ClientEntry = (typeof listClients.output.Type)["clients"][number];
 export interface Snapshot {
   readonly unavailable?: readonly Installation[];
   readonly unserved?: readonly Unserved[];
-  readonly services: (typeof listServices.output.Type)["services"];
+  readonly services: readonly ServiceEntry[];
   readonly accounts: readonly Account[];
   /** Which sign-ins need an OAuth app the instance has not been given yet. */
   readonly clients: (typeof listClients.output.Type)["clients"];
@@ -1141,11 +1158,11 @@ const deviceWayOf = (first: ServiceEntry): Partial<SuiteRow> => {
  */
 export const signInsOf = (
   services: readonly ServiceEntry[],
-  accounts: (typeof listAccounts.output.Type)["accounts"],
+  accounts: readonly ListedAccount[],
   clients: readonly ClientEntry[] = [],
   readiness?: WebReadiness
 ): readonly SuiteRow[] => {
-  const regular = accounts.filter(isServiceAccount);
+  const regular = accounts.filter(isAccount);
   // Managed MCP accounts have their own actions and never use a suite's sign-in or key form.
   const bySuite = Map.groupBy(
     services.filter(({ takes }) => takes !== "mcp_client"),
@@ -1337,7 +1354,7 @@ const checksOf = (
  */
 export const suitesOf = (
   services: readonly ServiceEntry[],
-  accounts: (typeof listAccounts.output.Type)["accounts"],
+  accounts: readonly ListedAccount[],
   clients: readonly ClientEntry[] = [],
   readiness?: WebReadiness
 ): readonly SuiteRow[] => {

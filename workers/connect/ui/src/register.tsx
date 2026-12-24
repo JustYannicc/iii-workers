@@ -3,6 +3,11 @@ import type * as Ui from "@iii-dev/console-ui";
 import { ConsolePage } from "iii-effect-ui/react";
 import type { ComponentType, ReactNode } from "react";
 
+import {
+  accountChanged,
+  clientsChanged,
+  removeService,
+} from "../../src/contracts.ts";
 import { AgentsPage } from "./agents-page.tsx";
 import { CONNECTIONS_PAGE, openWhenBack } from "./come-back.ts";
 import { AccountsPage } from "./page.tsx";
@@ -18,6 +23,14 @@ export type ConsoleUi = Pick<
   readonly Confirmation: ComponentType<{ children: ReactNode }>;
 };
 
+/**
+ * Heard while Connections is closed too: an account, an app or a service that another tab, an agent
+ * or the service itself took away does not come back from the last visit.
+ */
+const CHANGED_ELSEWHERE = [accountChanged, clientsChanged, removeService].map(
+  ({ id }) => id
+);
+
 export const registerPages = (
   host: Pick<Host, "iii" | "pages" | "panels">,
   ui: ConsoleUi
@@ -27,7 +40,7 @@ export const registerPages = (
     // Page ids are one namespace across every worker's pages: gateway's Models page is "accounts".
     id: CONNECTIONS_PAGE,
     render: (props) => (
-      <ConsolePage host={host}>
+      <ConsolePage host={host} outdateOn={CHANGED_ELSEWHERE}>
         <ui.Confirmation>
           <AccountsPage ui={ui} {...props} panels={host.panels} />
         </ui.Confirmation>
