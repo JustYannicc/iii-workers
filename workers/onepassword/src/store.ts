@@ -18,6 +18,7 @@ import { cooldowns } from "./cooldown.ts";
 import type { Operation } from "./cooldown.ts";
 import { classify, StoreFailed } from "./failures.ts";
 import type { FailureKind } from "./failures.ts";
+import type { KeyOverview, OpenedKey } from "./key-item.ts";
 import type { LoginOverview, OpenedLogin } from "./login-item.ts";
 import { readQueue } from "./read-queue.ts";
 
@@ -81,6 +82,9 @@ export interface Port {
     vaultId: string,
     itemId: string
   ) => Promise<OpenedLogin>;
+  /** The vault's active API Credential and Password items, without a field of any. */
+  readonly keys?: (vaultId: string) => Promise<readonly KeyOverview[]>;
+  readonly openKey?: (vaultId: string, itemId: string) => Promise<OpenedKey>;
 }
 
 export interface ItemStore {
@@ -126,6 +130,13 @@ export interface ItemStore {
     vaultId: string,
     itemId: string
   ) => Effect.Effect<OpenedLogin, StoreFailed>;
+  readonly keys: (
+    vaultId: string
+  ) => Effect.Effect<readonly KeyOverview[], StoreFailed>;
+  readonly openKey: (
+    vaultId: string,
+    itemId: string
+  ) => Effect.Effect<OpenedKey, StoreFailed>;
 }
 
 export class OnePassword extends Context.Service<OnePassword, ItemStore>()(
@@ -346,8 +357,18 @@ export const storeOver = (
         }).pipe(Effect.onError(() => discard));
       }),
     items: (vaultId) => use("read", async (each) => await each.items(vaultId)),
+    keys: (vaultId) =>
+      use("read", async (each) => (await each.keys?.(vaultId)) ?? []),
     logins: (vaultId) =>
       use("read", async (each) => (await each.logins?.(vaultId)) ?? []),
+    openKey: (vaultId, itemId) =>
+      use("read", async (each) => {
+        const opened = await each.openKey?.(vaultId, itemId);
+        if (opened === undefined) {
+          throw new StoreFailed({ kind: "not_found" });
+        }
+        return opened;
+      }),
     openLogin: (vaultId, itemId) =>
       use("read", async (each) => {
         const opened = await each.openLogin?.(vaultId, itemId);

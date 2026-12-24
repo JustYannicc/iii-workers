@@ -188,6 +188,7 @@ import { stepsStepLive } from "./steps.ts";
 import { stockConnectionsLayer } from "./stock-connections.ts";
 import { engineTokenStore, TokenStore } from "./token-store.ts";
 import { webCancelLive } from "./web-cancel.ts";
+import { findVaultKeysLive, useVaultKeyLive } from "./vault-keys.ts";
 import {
   startWebSessions,
   WEB_OBSERVER_ID,
@@ -297,6 +298,8 @@ const functions = serve(
   getAccountLive,
   linkKeyLive,
   linkNewKeyLive,
+  findVaultKeysLive,
+  useVaultKeyLive,
   mcpClientsListLive,
   mcpClientsShownLive,
   mcpClientsRevokeLive,

@@ -673,7 +673,7 @@ const declaredLinkRefused = Effect.fnUntraced(function* declaredLinkRefused(
 });
 
 /** Asks when the key an account was just given ends, once nothing holds the account any more. */
-const endOf = (id: string, account: string) =>
+export const endOf = (id: string, account: string) =>
   Effect.gen(function* asked() {
     const service = yield* findForStart(id);
     const record = yield* findAccount(suiteOf(service), account);
@@ -763,8 +763,15 @@ const replacingKey = <A, E, R>(
         service
       );
 
-/** Keeps a pasted key and connects it: the page's one step for a key, declared or not. */
-const pasteNew = (service: Service, input: typeof linkNewKey.input.Type) =>
+/**
+ * Keeps a pasted key and connects it: the page's one step for a key, declared or not. `onPage` is
+ * false for one connect took from the person's vault (vault-keys.ts): no paste of theirs stands for it.
+ */
+export const pasteNew = (
+  service: Service,
+  input: typeof linkNewKey.input.Type,
+  onPage = true
+) =>
   Effect.gen(function* pasteNewKey() {
     const store = yield* TokenStore;
     const extras = extrasOf(input);
@@ -781,7 +788,7 @@ const pasteNew = (service: Service, input: typeof linkNewKey.input.Type) =>
         saved,
         link(
           { ...extras, secret: saved, service: service.id },
-          { nameByIdentity: true, onPage: true, replacing }
+          { nameByIdentity: true, onPage, replacing }
         )
       );
     }
@@ -809,7 +816,7 @@ const pasteNew = (service: Service, input: typeof linkNewKey.input.Type) =>
       secret,
       link(
         { ...extras, secret, service: service.id },
-        { fresh: name, nameByIdentity: true, onPage: true, replacing }
+        { fresh: name, nameByIdentity: true, onPage, replacing }
       )
     ).pipe(
       // Replacing one account's key with one the service names someone or something else for (a

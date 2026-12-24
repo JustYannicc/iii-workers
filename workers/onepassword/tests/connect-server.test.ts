@@ -766,7 +766,7 @@ const worker = async <A, E>(
   const layer = serve(putLive, getLive, itemsLive, removeLive, statusLive).pipe(
     Layer.provide(
       Layer.mergeAll(
-        settings.of({ logins_vault: "", vault: "Secrets" }),
+        settings.of({ logins_vault: "", offer_keys: false, vault: "Secrets" }),
         access(manifest.version),
         callersLayer
       )

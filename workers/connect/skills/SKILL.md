@@ -16,6 +16,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 
 - A function of a service worker failed with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` from the failure.
 - When a person asks to connect a service or add an account, give them the `sign_in_url` from its entry in the `services` array of `connect::services::list`. Entries in `unserved` have no sign-in link. Explain that the service is unavailable until its worker runs again.
+- A person says a service's key is in their password vault ("check 1Password"): `connect::vault-keys::find`, then `connect::vault-keys::use`. Never ask them to paste a key into the chat.
 - You need to know which accounts exist before choosing an `account` argument: `connect::accounts::list`. Leave `account` out to use the service's default; with several accounts and no default the failure lists the names.
 - You want to tell a person what is waiting for them: `connect::accounts::list` with `needs_person: true`.
 - You are writing a worker for a new service and need its requests signed: register the service once and send requests through `connect::request`.
@@ -52,6 +53,8 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::accounts::sign-in-tab` — Connections page only. Confirms an OAuth destination and opens the provider in the person's browser.
 - `connect::accounts::code-sign-in` — Connections page only. Starts a sign-in by code (AWS, Plex, Audible) and shows the code on its row.
 - `connect::accounts::sign-in` — not for agents (denied to them): the sign-in link for a service worker or the Connections page. A new account uses the default OAuth client unless the caller supplies `client_ref`.
+- `connect::vault-keys::find` — names of keys the person put in the vault this server opens, by words of the name or website, with the `services` each is for. Never a value. Nothing found does not mean there is none: their other vaults are not searched.
+- `connect::vault-keys::use` — connect `service` with the key called exactly `name`. Refused unless the item names that service; pass on what the refusal says to do. Answers the new `account`, for the service's own functions.
 - `connect::accounts::link` — not for agents (only the Connections page may call it): connect an account of a service that uses an API key, from a key given to connect alone.
 - `connect::accounts::import` — only connect's own page may call it, which has no form for it now, never an agent: bring in an account signed in elsewhere without signing in again: the refresh token exported into the secret store, named by `secret://` reference, and the OAuth client id it was issued to, which must be the app set for the suite. The exported copy is deleted once connect has its own.
 - `connect::accounts::import-check` — not for agents (denied to them): the dry run of an import: what it needs and would do, checked without renewing the token or sending anything; shows no value.

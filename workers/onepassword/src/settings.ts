@@ -13,6 +13,11 @@ export const settings = defineSettings({
       description:
         "Changing vaults blocks access to existing items until you switch back.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
+    offer_keys: Schema.Boolean.annotate({
+      title: "Let agents find your own keys by name",
+      description:
+        "Agents see the names of the API keys and passwords you put in this vault yourself, never a value or a website login, and can connect a service with a key whose item names that service.",
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
     logins_vault: Schema.String.annotate({
       title: "Vault with your website logins",
       description:

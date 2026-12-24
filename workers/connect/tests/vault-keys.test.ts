@@ -1,0 +1,316 @@
+// A key of the person's own vault, found and connected by its name: what an agent is told, which
+// service a key may go to, and that its value is in no answer and no wide event. The vault is a
+// stand-in answering as onepassword's own contracts say.
+import assert from "node:assert/strict";
+
+import type { Layer } from "effect";
+import { Cause, Effect, Exit, Option, Schema } from "effect";
+import type { WideEvent } from "evlog";
+import { call, CurrentInvocation, serve } from "iii-effect";
+import { listKeys, releaseKey } from "onepassword/contracts";
+import { onTestFinished, test } from "vitest";
+
+import { findVaultKeys, useVaultKey } from "../src/contracts.ts";
+import type { Service } from "../src/contracts.ts";
+import { registerServiceLive } from "../src/services.ts";
+import { answersTo, isFor } from "../src/vault-key-match.ts";
+import {
+  findVaultKeysLive,
+  MOST_FOUND,
+  useVaultKeyLive,
+} from "../src/vault-keys.ts";
+import { makeWorld, open } from "./harness.ts";
+import { startProvider } from "./provider.ts";
+
+const provider = await startProvider();
+const API = provider.service.api.base_url;
+const KEY = "k-canary-0123456789abcdef";
+
+const notes: Service = {
+  api: { base_url: API },
+  auth: { in: "header", name: "x-api-key", type: "api_key" },
+  connecting: { key_from: { url: "https://notes.example.com/keys" } },
+  id: "notes",
+  identity: { id: "id", name: "email", path: "/api/me" },
+  name: "Notes",
+};
+/** Nobody can say whose its key is, so only the key itself tells two accounts apart. */
+const plain: Service = {
+  api: { base_url: API },
+  auth: { in: "header", name: "x-api-key", type: "api_key" },
+  connecting: { key_from: { url: "https://plain.example.net/keys" } },
+  id: "plain",
+  name: "Plain",
+};
+
+interface Item {
+  readonly title: string;
+  readonly value?: string;
+  readonly websites?: readonly string[];
+}
+
+/** What the vault says of an item. */
+const factsOf = ({ title, websites = [] }: Item) => ({ title, websites });
+const titled = (title: string) => ({ title, websites: [] });
+
+/** Connect beside a vault holding these items, called from outside as an agent's harness calls. */
+const world = (
+  items: readonly Item[],
+  vault: "answers" | "down" | "off" = "answers"
+) => {
+  const events: WideEvent[] = [];
+  const asked: string[] = [];
+  const made = makeWorld(
+    {
+      caller: { worker: "harness" },
+      onEvent: (event) => {
+        events.push(event);
+      },
+    },
+    ({ functionId, payload }, proceed) => {
+      if (functionId !== listKeys.id && functionId !== releaseKey.id) {
+        return proceed;
+      }
+      asked.push(functionId);
+      if (vault === "down") {
+        return Effect.succeed({
+          error: { code: "ONEPASSWORD_UNAVAILABLE", message: "vault-words" },
+        });
+      }
+      if (vault === "off") {
+        return Effect.succeed({
+          error: { code: "KEYS_NOT_OFFERED", message: "vault-words" },
+        });
+      }
+      if (functionId === listKeys.id) {
+        return Effect.succeed({
+          keys: items.map((item, index) => ({
+            id: `i${index}`,
+            ...factsOf(item),
+          })),
+        });
+      }
+      const { id } = Schema.decodeUnknownSync(
+        Schema.Struct({ id: Schema.String })
+      )(payload);
+      const item = items[Number(id.slice(1))];
+      return Effect.succeed(
+        item?.value === undefined
+          ? { error: { code: "VALUE_MISSING", message: "vault-words" } }
+          : { ...factsOf(item), value: item.value }
+      );
+    }
+  );
+  const opened = open(made);
+  onTestFinished(opened.close);
+  const run = async <A, E>(
+    effect: Effect.Effect<A, E, Layer.Success<typeof made.layer>>
+  ) =>
+    await opened.run(
+      Effect.gen(function* registered() {
+        for (const service of [notes, plain]) {
+          yield* registerServiceLive.handler(service).pipe(
+            Effect.provideService(CurrentInvocation, {
+              caller: {
+                function: undefined,
+                invocation: undefined,
+                worker: service.id,
+              },
+              functionId: "connect::services::register",
+              invocationId: "test",
+              within: undefined,
+            })
+          );
+        }
+        return yield* effect.pipe(
+          Effect.provide(serve(findVaultKeysLive, useVaultKeyLive))
+        );
+      })
+    );
+  return { asked, events, made, run };
+};
+
+const find = (query: string) => call(findVaultKeys, { query });
+const use = (name: string, service = "notes") =>
+  call(useVaultKey, { name, service });
+
+/** What a refused call said, in connect's words. */
+const wordsOf = <A, E>(exit: Exit.Exit<A, E>) => {
+  assert.ok(Exit.isFailure(exit), "it was refused");
+  return JSON.stringify(
+    Option.getOrUndefined(Cause.findErrorOption(exit.cause))
+  );
+};
+
+test("a search answers names and the services each is for, never a value", async () => {
+  const { asked, events, run } = world([
+    { title: "Notes API key", value: KEY },
+    { title: "Work", value: KEY, websites: ["https://app.plain.example.net"] },
+    { title: "Something else", value: KEY },
+  ]);
+  const exit = await run(
+    Effect.all([find("notes"), find("EXAMPLE plain"), find("nothing")])
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, [
+    { keys: [{ name: "Notes API key", services: ["notes"] }], more: false },
+    { keys: [{ name: "Work", services: ["plain"] }], more: false },
+    { keys: [], more: false },
+  ]);
+  assert.equal(asked.includes(releaseKey.id), false, "no item was opened");
+  const said = JSON.stringify([exit.value, events]);
+  assert.equal(said.includes(KEY), false);
+  assert.equal(JSON.stringify(events).includes("Notes API key"), false);
+});
+
+test("a search answers at most twenty names, and says there are more", async () => {
+  const { run } = world(
+    Array.from({ length: MOST_FOUND + 1 }, (_, index) => ({
+      title: `Notes ${index}`,
+    }))
+  );
+  const exit = await run(find("notes"));
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.keys.length, MOST_FOUND);
+  assert.equal(exit.value.more, true);
+});
+
+test("a key is connected by its name: connect keeps it, and the caller gets the account's name alone", async () => {
+  provider.keys.set(KEY, { email: "ada@example.com", id: "u-ada" });
+  const { events, made, run } = world([{ title: "Notes API key", value: KEY }]);
+  const exit = await run(use("Notes API key"));
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, {
+    account: "ada-example-com",
+    service: "notes",
+  });
+  const kept = [...made.secrets].filter(([, value]) => value === KEY);
+  assert.equal(kept.length, 1);
+  assert.match(kept[0]?.[0] ?? "", /^NOTES_KEY_/u);
+  const written = JSON.stringify([
+    events,
+    made.events,
+    made.records("connect.accounts"),
+  ]);
+  assert.equal(written.includes(KEY), false);
+  assert.equal(JSON.stringify(events).includes("Notes API key"), false);
+});
+
+test("asked again, it answers the same account and keeps no second copy", async () => {
+  provider.keys.set(KEY, { email: "ada@example.com", id: "u-ada" });
+  const { made, run } = world([{ title: "Plain", value: KEY }]);
+  const exit = await run(
+    Effect.all([use("Plain", "plain"), use("Plain", "plain")], {
+      concurrency: 2,
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value[0], exit.value[1]);
+  assert.equal(
+    [...made.secrets.values()].filter((value) => value === KEY).length,
+    1
+  );
+});
+
+test.each([
+  ["a website of another service", ["https://plain.example.net"]],
+  ["a website that cannot be read", ["::"]],
+])(
+  "an item with %s is not sent to the service its title names",
+  async (_, websites) => {
+    provider.keys.set(KEY, { email: "ada@example.com", id: "u-ada" });
+    const before = provider.headers.length;
+    const { made, run } = world([
+      { title: "Notes API key", value: KEY, websites },
+    ]);
+    const exit = await run(use("Notes API key"));
+    assert.match(wordsOf(exit), /vault-keys\.not-for-service/u);
+    assert.equal(provider.headers.length, before, "nothing was sent");
+    assert.equal([...made.secrets.values()].includes(KEY), false);
+  }
+);
+
+test("a name nobody has, one two items share, and an item without a key are each said", async () => {
+  const { run } = world([
+    { title: "Notes twice", value: KEY },
+    { title: "Notes twice", value: KEY },
+    { title: "Notes empty" },
+  ]);
+  assert.match(
+    wordsOf(await run(use("notes twice"))),
+    /vault-keys\.not-found/u
+  );
+  assert.match(
+    wordsOf(await run(use("Notes twice"))),
+    /vault-keys\.ambiguous/u
+  );
+  assert.match(wordsOf(await run(use("Notes empty"))), /vault-keys\.empty/u);
+});
+
+test("a key the service refuses leaves nothing behind, and is not repeated", async () => {
+  const { events, made, run } = world([
+    { title: "Notes", value: "k-refused-canary" },
+  ]);
+  const words = wordsOf(await run(use("Notes")));
+  assert.match(words, /keys\.refused-401/u);
+  assert.equal(
+    JSON.stringify([words, events]).includes("k-refused-canary"),
+    false
+  );
+  assert.equal([...made.secrets.values()].includes("k-refused-canary"), false);
+});
+
+test("a vault that does not answer is said without its words", async () => {
+  const { run } = world([], "down");
+  const said = [
+    wordsOf(await run(find("notes"))),
+    wordsOf(await run(use("Notes"))),
+  ];
+  for (const words of said) {
+    assert.match(words, /vault-keys\.unreachable/u);
+    assert.equal(words.includes("vault-words"), false);
+  }
+});
+
+test("while the person has not turned it on, a search says so", async () => {
+  const { run } = world([], "off");
+  assert.match(wordsOf(await run(find("notes"))), /vault-keys\.off/u);
+});
+
+test("a service at each account's own address takes only an item that names that very host", () => {
+  const desk: Service = {
+    api: { base_url: "https://{site}.example.com/api" },
+    auth: { in: "header", name: "x-api-key", type: "api_key" },
+    id: "desk",
+    name: "Desk",
+    site: { example: "acme", kind: "label", name: "Your subdomain" },
+  };
+  const key = { title: "Desk", websites: ["https://acme.example.com/agent"] };
+  assert.equal(isFor(key, desk, [desk], "acme"), true);
+  assert.equal(isFor(key, desk, [desk], "evil"), false);
+  assert.equal(isFor(key, desk, [desk]), false);
+  assert.equal(
+    isFor({ title: "Desk", websites: [] }, desk, [desk], "acme"),
+    false
+  );
+});
+
+test("a title counts for the longest service it names, and for none when it names two", () => {
+  const maps: Service = { ...plain, id: "notes-maps", name: "Notes Maps" };
+  const known = [notes, maps, plain];
+  assert.equal(isFor(titled("Notes Maps key"), maps, known), true);
+  assert.equal(isFor(titled("Notes Maps key"), notes, known), false);
+  assert.equal(isFor(titled("Notes and Plain"), notes, known), false);
+  assert.equal(isFor(titled("Footnotes"), notes, known), false);
+});
+
+test("every word asked for has to be in the name or a website", () => {
+  const key = {
+    title: "Notes API key",
+    websites: ["https://notes.example.com"],
+  };
+  assert.equal(answersTo(key, "api NOTES"), true);
+  assert.equal(answersTo(key, "notes.example"), true);
+  assert.equal(answersTo(key, "notes plain"), false);
+  assert.equal(answersTo(key, "%"), false);
+});

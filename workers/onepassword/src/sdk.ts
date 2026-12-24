@@ -7,6 +7,7 @@ import type { Client, ItemField } from "@1password/sdk";
 import { Effect } from "effect";
 
 import { FIELD, NOTES } from "./item.ts";
+import { keysOver } from "./sdk-keys.ts";
 import { loginsOver } from "./sdk-logins.ts";
 import type { Port } from "./store.ts";
 import { storeSignedIn, tokenSource } from "./token.ts";
@@ -51,6 +52,7 @@ export const portOver = (client: SdkClient): Port => ({
       vaultId: item.vaultId,
     }));
   },
+  ...keysOver(client),
   ...loginsOver(client),
   read: async (vaultId, itemId) => {
     const item = await client.items.get(vaultId, itemId);

@@ -152,7 +152,11 @@ const run = async <A, E>(
   const layer = serve(findLoginsLive, releaseLoginLive).pipe(
     Layer.provide(
       Layer.mergeAll(
-        settings.of({ logins_vault: options.vault ?? "Logins", vault: "" }),
+        settings.of({
+          logins_vault: options.vault ?? "Logins",
+          offer_keys: false,
+          vault: "",
+        }),
         loginsLayer(manifest.version),
         callersLayer
       )

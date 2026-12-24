@@ -3171,6 +3171,96 @@ export const linkNewKey = defineFunction({
   ]),
 });
 
+/**
+ * `connect::vault-keys::*`: a key the person already keeps in their password vault, found and
+ * connected by its name. Neither answers a value, and the second sends it only to a service the
+ * item itself names.
+ */
+export const findVaultKeys = defineFunction({
+  description:
+    "Finds keys the person keeps in the password vault this server can open, by words of their name or website. Answers names only, never a value, each with the services it can be connected to by connect::vault-keys::use. Website logins and the person's other vaults are not searched, so nothing found does not mean they have no such key.",
+  error: SignInFailed,
+  id: "connect::vault-keys::find",
+  input: Schema.Struct({
+    query: Schema.String.check(
+      Schema.isPattern(/[\p{L}\p{N}]/u),
+      Schema.isMaxLength(200)
+    ).annotate({
+      description:
+        "Words of the item's name or website, such as todoist. Every word has to be there.",
+    }),
+  }),
+  // An observer would receive the names of the person's items.
+  observable: false,
+  output: Schema.Struct({
+    keys: Schema.Array(
+      Schema.Struct({
+        name: Schema.String.annotate({
+          description: "The item's name in the vault, exactly.",
+        }),
+        services: Schema.Array(Schema.String).annotate({
+          description:
+            "The services this item says it is for, by id. Empty when it names none, or when the service has an address of each account's own, which use takes as site.",
+        }),
+      })
+    ).annotate({ description: "At most 20." }),
+    more: Schema.Boolean.annotate({
+      description:
+        "Whether more were found than are answered: ask with more words.",
+    }),
+  }),
+  readOnly: true,
+});
+
+export const useVaultKey = defineFunction({
+  description:
+    "Connects a service with a key the person keeps in their password vault, named as connect::vault-keys::find answers it. Connect reads the key itself, only when the item names that service by its website or, without one, its name, checks it with the service and keeps it. No key is ever answered: from then on the service's own functions work with the account. It adds an account and never replaces the key of one.",
+  error: Schema.Union([UnknownService, SignInFailed]),
+  id: "connect::vault-keys::use",
+  input: Schema.Struct({
+    fields: Schema.optionalKey(
+      Schema.Record(
+        Schema.String,
+        Schema.String.check(Schema.isMaxLength(MOST_FIELD_LENGTH))
+      ).annotate({
+        description:
+          "For a service that asks for plain fields beside its key: each by name. A field left out takes its default. Never a secret.",
+      })
+    ),
+    name: Schema.String.check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(1000)
+    ).annotate({
+      description: "The item's name, exactly as find answered it.",
+    }),
+    service: ServiceId,
+    site: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "For a service whose address is each account's own: this account's. The item has to have that address among its websites.",
+      })
+    ),
+    user: Schema.optionalKey(
+      Schema.String.check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(254)
+      ).annotate({
+        description:
+          "For a service that takes the key with a user or a client id: that one. Not secret.",
+      })
+    ),
+  }),
+  observable: false,
+  // An account of the person's own, with their own key; the Connections page removes it again.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    account: AccountLabel.annotate({
+      description: "The new account's name, for the service's own functions.",
+    }),
+    service: ServiceId,
+  }),
+});
+
 /** A call only one named worker may make. */
 export class NotOwnerOf extends Schema.TaggedError<NotOwnerOf>()("NotOwnerOf", {
   worker: Schema.String,
