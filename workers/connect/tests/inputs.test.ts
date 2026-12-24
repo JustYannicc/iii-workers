@@ -80,6 +80,7 @@ const world = () => {
   const events: WideEvent[] = [];
   const spans: Tracer.Span[] = [];
   const made = makeWorld({
+    caller: { worker: "connect" },
     onEvent: (event) => {
       events.push(event);
     },

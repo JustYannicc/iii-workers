@@ -30,6 +30,7 @@ import {
 
 import { accountsOf, onOf, services, suiteOf } from "./accounts.ts";
 import { workersList } from "./callees.ts";
+import { CallingWorker } from "./calling-worker.ts";
 import { isGitHubCli, removeService, UnknownService } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import {
@@ -283,8 +284,17 @@ export const claim = Effect.fn("connect.claim")(function* claim(
 ) {
   // An empty name names no worker either.
   const invocation = yield* CurrentInvocation;
-  const given = invocation?.caller?.worker;
-  const caller = given === undefined || given === "" ? undefined : given;
+  // Not being able to tell is no refusal: the call fails, and the worker registers again.
+  const calling = yield* CallingWorker.use((worker) => worker.now);
+  if (invocation !== undefined && calling._tag === "unknown") {
+    return yield* Effect.die(
+      new Error("the engine did not say which worker is registering")
+    );
+  }
+  const caller =
+    invocation !== undefined && calling._tag === "worker"
+      ? calling.name
+      : undefined;
   // The service being registered, by its registered name: never a worker's name or an id.
   const service =
     name === undefined

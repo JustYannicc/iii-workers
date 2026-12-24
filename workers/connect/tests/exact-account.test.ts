@@ -77,6 +77,7 @@ const world = (state = memoryState()) => {
   const { traced, tracer } = recordingTracer();
   const made = makeWorld(
     {
+      caller: { worker: "connect" },
       onEvent: (event) => {
         events.push(event);
       },
@@ -679,7 +680,7 @@ test("the kit takes an exact account for a plain GET alone, and sends nothing el
 });
 
 test("a connect from before exact accounts answers nothing, and nothing is sent", async () => {
-  const made = makeWorld();
+  const made = makeWorld({ caller: { worker: "connect" } });
   const kit = defineService(provider.service);
   const exit = await Effect.runPromiseExit(
     Effect.gen(function* older() {
@@ -1108,7 +1109,7 @@ const takenWhileRenewing = async (withSignIn: boolean) => {
   // Set once both accounts are there.
   let takeOver: (() => void) | undefined;
   const made = makeWorld(
-    {},
+    { caller: { worker: "connect" } },
     (sent, proceed) => {
       if (
         reads < 0 ||

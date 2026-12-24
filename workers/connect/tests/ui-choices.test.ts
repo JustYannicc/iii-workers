@@ -346,3 +346,21 @@ test("no checklist for one service, a key, a declared suite, or a service that w
   );
   assert.equal(waits.choices?.length, 4);
 });
+
+test("what an account may do names the workers besides a service's own that send through it", () => {
+  const suite = google(
+    [account()],
+    SERVICES.map((each) =>
+      each.id === "gmail" ? { ...each, also_sent_by: ["newsletter"] } : each
+    )
+  );
+  const row = rowOf(suite);
+  assert.match(
+    aboutOf(suite, row, "gmail") ?? "",
+    /Also used by newsletter\.$/u
+  );
+  assert.doesNotMatch(
+    aboutOf(suite, row, "google-drive") ?? "",
+    /Also used by/u
+  );
+});

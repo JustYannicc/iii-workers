@@ -34,6 +34,9 @@ const aboutOf = (
     use.about,
     use.limitedTo,
     use.knownLimit,
+    use.alsoSentBy === undefined
+      ? undefined
+      : `Also used by ${namesIn(use.alsoSentBy)}`,
     use.untickedBecause,
     use.sendsTo === undefined
       ? undefined

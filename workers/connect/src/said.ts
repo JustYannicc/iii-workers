@@ -40,6 +40,7 @@ import { mcpClientsPhrases } from "./phrases/mcp-clients.ts";
 import { mediaPhrases } from "./phrases/media.ts";
 import { oauthClientsPhrases } from "./phrases/oauth-clients.ts";
 import { oauthPhrases } from "./phrases/oauth.ts";
+import { ownerOnlyPhrases } from "./phrases/owner-only.ts";
 import { pathTemplatePhrases } from "./phrases/path-template.ts";
 import { pinSignInPhrases } from "./phrases/pin-sign-in.ts";
 import { reportPhrases } from "./phrases/report.ts";
@@ -167,6 +168,7 @@ const PHRASES = {
   ...mediaPhrases,
   ...oauthClientsPhrases,
   ...oauthPhrases,
+  ...ownerOnlyPhrases,
   ...pathTemplatePhrases,
   ...pinSignInPhrases,
   ...discoveredAnswersPhrases,

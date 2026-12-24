@@ -19,6 +19,10 @@
 //                      name for them, separated by spaces or commas. Unset: web-sessions.
 // CONNECT_OWNER_READS  The key services whose own worker may read their key (auth.read_by: owner),
 //                      by service id, separated by spaces or commas. Unset: none.
+// CONNECT_SENDERS      JSON, for each service id the workers besides its own that may send requests as
+//                      its accounts: {"gmail": ["newsletter"]}. Unset: a service's own worker alone.
+//                      It opens neither key material (connect::request-secret) nor a service only
+//                      its owner reads.
 // CONNECT_SIGN_IN_HERE_LOOPBACK 1 lets a sign-in open in iii's browser with public_url an http
 //                      address on this machine (127.0.0.1, localhost), for a scratch engine. Unset:
 //                      only an https public_url.
@@ -43,7 +47,7 @@
 // CONNECT_GITHUB_RUNNER_REPOSITORIES The private repositories a runner may be registered at, JSON
 //                      by full name with GitHub's number of each: {"owner/name": 123}. Unset or
 //                      empty: none, and no socket.
-import { Context, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schema } from "effect";
 
 import { publicAddress } from "./addresses.ts";
 import { consolesFrom } from "./consoles.ts";
@@ -63,6 +67,8 @@ export interface OperatorChoices {
   readonly consoles: readonly string[];
   readonly webKeepers: readonly string[];
   readonly ownerReads: readonly string[];
+  /** The workers besides a service's own that may send as its accounts, by service id. */
+  readonly senders: Readonly<Record<string, readonly string[]>>;
   /** Whether an http public_url on this machine may carry a sign-in in iii's browser. */
   readonly signInHereLoopback: boolean;
 }
@@ -126,6 +132,26 @@ export class Operator extends Context.Service<Operator, OperatorChoices>()(
 
 const DeliverTo = Schema.Record(Schema.String, Schema.Array(Schema.String));
 
+const sendersIn = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Record(Schema.String, Schema.Array(Schema.String))
+  )
+);
+
+/** Why CONNECT_SENDERS is ignored, when it is set and does not list workers by service id. */
+export const sendersProblem = (given: string | undefined): string | undefined =>
+  (given ?? "").trim() === "" || Option.isSome(sendersIn(given))
+    ? undefined
+    : "CONNECT_SENDERS is not JSON listing workers by service id; every service is sent for by its own worker alone";
+
+/** At start, says so in the log when the list of senders cannot be read. */
+export const sendersChecked = Layer.effectDiscard(
+  Effect.suspend(() => {
+    const problem = sendersProblem(process.env.CONNECT_SENDERS);
+    return problem === undefined ? Effect.void : Effect.logWarning(problem);
+  })
+);
+
 /** Words separated by spaces or commas. */
 const listOf = (given: string | undefined): string[] => [
   ...new Set(
@@ -161,6 +187,7 @@ export const operatorFromEnv = (
     httpWorker: httpWorker === "" ? "http" : httpWorker,
     mcpEndpoint: mcpEndpointOf(env.CONNECT_MCP_PUBLIC_URL),
     ownerReads: listOf(env.CONNECT_OWNER_READS),
+    senders: Option.getOrElse(sendersIn(env.CONNECT_SENDERS), () => ({})),
     signInHereLoopback:
       (env.CONNECT_SIGN_IN_HERE_LOOPBACK ?? "").trim() === "1",
     webKeepers: keepers.length === 0 ? ["web-sessions"] : keepers,

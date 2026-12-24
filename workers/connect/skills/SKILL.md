@@ -68,7 +68,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::inputs::set` and `connect::inputs::remove` — only the Connections page may call them: give, replace or forget one of an account's inputs, the secrets a service's requests may carry ({"$input": name} in a request's body). A `RequestRefused` that says something only the person can give is missing means one of these: tell the person to open Connections, where the account now asks for it, then call the function again.
 - `connect::inputs::on-changed` — an input was asked for, given or let go (`status`: `asked`, `given`, `not_given`); observe it, never call it (only connect can).
 - `connect::accounts::remove` — only the Connections page may call it: forget an account and delete its saved sign-in.
-- `connect::request` — send one HTTP request to a service's API as one of its accounts. For service workers.
+- `connect::request` — send one HTTP request to a service's API as one of its accounts. Only for the service's own worker, or one the operator listed beside it (`NotOwner` otherwise): from anywhere else, call the service worker's functions.
 - `connect::request-exact` — not for agents (denied to them): one GET as one account named by its id, to one named host, or a refusal. The kit calls it for a service worker.
 - `connect::accounts::get-by-id` — the account with this id, whatever it is called now; refused when none has it.
 - `connect::request-secret` — not for agents (denied to them; refuses every caller but the service's own worker): `connect::request` for answers that hold key material, at the paths a service's `api.secret_answers` names; no observer sees it. The kit picks it.

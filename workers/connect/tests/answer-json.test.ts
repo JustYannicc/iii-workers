@@ -45,7 +45,7 @@ test("where field names can be trusted, the same answer is read as it is", () =>
 });
 
 test("connect::request refuses an answer whose names this runtime cannot vouch for, and passes one it can", async () => {
-  const world = makeWorld();
+  const world = makeWorld({ caller: { worker: "connect" } });
   const live = serve(requestLive).pipe(Layer.provideMerge(world.layer));
   const exit = await Effect.runPromiseExit(
     Effect.gen(function* odd() {
@@ -71,7 +71,7 @@ test("connect::request refuses an answer whose names this runtime cannot vouch f
 });
 
 test("a renewal whose token answer this runtime cannot vouch for takes no token and keeps the sign-in", async () => {
-  const world = makeWorld();
+  const world = makeWorld({ caller: { worker: "connect" } });
   const live = serve(requestLive).pipe(Layer.provideMerge(world.layer));
   const exit = await Effect.runPromiseExit(
     Effect.gen(function* renew() {
@@ -106,7 +106,7 @@ test("a renewal whose token answer this runtime cannot vouch for takes no token 
 
 /** A base64 request to the stand-in's backslash-named answer, its service withholding password. */
 const asBytes = async (trusted: boolean) => {
-  const world = makeWorld();
+  const world = makeWorld({ caller: { worker: "connect" } });
   const live = serve(requestLive).pipe(Layer.provideMerge(world.layer));
   // A field the service withholds: the bytes may only go back once it is blanked.
   const withholding = {
@@ -171,7 +171,7 @@ const asked = async (
   path: string,
   answer?: "base64"
 ) => {
-  const world = makeWorld();
+  const world = makeWorld({ caller: { worker: "connect" } });
   const live = serve(requestLive).pipe(Layer.provideMerge(world.layer));
   return await Effect.runPromiseExit(
     Effect.gen(function* ask() {

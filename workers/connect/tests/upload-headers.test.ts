@@ -41,7 +41,9 @@ interface Upload {
 
 // Run the kit and connect::request together with an in-memory HTTP transport.
 const fixture = (sent: Upload[]) => {
-  const live = serve(requestLive).pipe(Layer.provideMerge(makeWorld().layer));
+  const live = serve(requestLive).pipe(
+    Layer.provideMerge(makeWorld({ caller: { worker: "connect" } }).layer)
+  );
   return Layer.provide(
     live,
     Layer.succeed(FetchHttpClient.Fetch, async (input, init) => {

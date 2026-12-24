@@ -7,7 +7,7 @@ import { findService, services } from "./accounts.ts";
 import { isAmazon } from "./contracts.ts";
 import type { request, Service } from "./contracts.ts";
 import { copyOnlyRefusal, usedOnlyThroughCopy } from "./copy-only.ts";
-import { ownerOnly, ownerOnlyWhenReadByOwner } from "./owner-only.ts";
+import { callerKnown, ownerOnly, senderOnly } from "./owner-only.ts";
 import { nameOf, say } from "./said.ts";
 import type { Said } from "./said.ts";
 
@@ -24,12 +24,13 @@ export const serviceForRequest = Effect.fnUntraced(function* serviceForRequest(
     log.set({ connect: { refused: "copy_only" } });
     return yield* copyOnlyRefusal(known.value);
   }
+  yield* callerKnown(id);
   if (secret) {
     yield* ownerOnly(id);
   }
   const carried = Option.isSome(known) ? known.value : yield* findService(id);
   if (!secret) {
-    yield* ownerOnlyWhenReadByOwner(carried);
+    yield* senderOnly(carried);
   }
   return carried;
 });
