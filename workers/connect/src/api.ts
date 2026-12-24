@@ -1686,12 +1686,12 @@ const canPass = (service: Service) =>
   service.auth.type === "api_key" && provingRequest(service) === undefined;
 
 /**
- * Notes such a 401, and answers whether it ended the key, or was its first use: only a second one does, minutes after the first
- * (nextNo), with nothing that worked in between, and where a check of its suite is free, only what
- * that check says there and then ends the key. Not on a key's first use, at a path that would have
- * shown it to work: that one counts
- * at once, as when a key is given. All of it is judged on the record as it is stored now: another
- * request may have shown meanwhile that the key works.
+ * Notes such a 401, and answers whether it ended the key, as its first use or as a second no. Only a
+ * second one counts, minutes after the first (nextNo) with nothing that worked in between, and where
+ * a check of its suite is free, only what that check says there and then ends the key. Not on a key's
+ * first use, at a path that would have shown it to work: that one counts at once, as when a key is
+ * given. All of it is judged on the record as it is stored now: another request may have shown
+ * meanwhile that the key works.
  */
 const saidNoTo = Effect.fnUntraced(function* saidNoTo(
   service: Service,
