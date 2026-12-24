@@ -1,6 +1,6 @@
 {
   "exits": [
-    {"id":"jira-service-management::api::attach-temporary-file","to":"nobody_else","why":"uploads a file to a desk's temporary store; it is on no request, and seen by nobody, until a function that asks puts it there"},
+    {"id":"jira-service-management::api::attach-temporary-file","to":"nobody_else","why":"uploads a file to a desk's temporary store; that alone puts it on no request and shows it to nobody"},
     {"id":"jira-service-management::api::subscribe","to":"nobody_else","why":"the account itself is mailed about one request; the operation has no field for anybody else"},
     {"id":"jira-service-management::api::unsubscribe","to":"nobody_else","why":"the account itself is no longer mailed about one request; the operation has no field for anybody else"},
     {"id":"jira-service-management::assets::object-navigator-list-deprecated","to":"readOnly","why":"a search of Assets objects under its old name; Atlassian offers it to no sign-in, so it is refused before it is sent"},

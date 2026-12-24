@@ -23,6 +23,7 @@ import {
   rotationsDropped,
   stepsDropped,
   tagsDropped,
+  unsaid,
 } from "../names/dropped.ts";
 import {
   escalationName,
@@ -116,20 +117,29 @@ const wrongResponder = (given: Given) =>
 const inNoRotation = (given: Given) => {
   const rotations = valueAt(given, "body", "rotationIds");
   return Array.isArray(rotations) && rotations.length === 0
-    ? "body.rotationIds has to name a rotation, or be left out for every one: Atlassian does not say what an empty list is"
+    ? "body.rotationIds has to name a rotation, or be null for every one: Atlassian does not say what an empty list is"
     : undefined;
 };
 const wrongOverride = (given: Given) =>
   wrongResponder(given) ?? inNoRotation(given);
-/** Atlassian takes an override that names no rotation for every one. */
+/** Atlassian takes a new override that names no rotation for every one. */
 const inEvery = (given: Given) =>
-  valueAt(given, "body", "rotationIds") === undefined
+  (valueAt(given, "body", "rotationIds") ?? null) === null
     ? ", in every rotation"
     : "";
-const onRotations: Show = (value, { given, most, names }) =>
-  Array.isArray(value) && value.length === names("rotations").length
+/** What a change without them does to those there are, Atlassian does not say. */
+const sameRotations = (given: Given) =>
+  valueAt(given, "body", "rotationIds") === undefined
+    ? "body.rotationIds has to be given, as they are or others, or null for every one: Atlassian does not say what a change without them does"
+    : undefined;
+const onRotations: Show = (value, { given, most, names }) => {
+  if (value === null) {
+    return "";
+  }
+  return Array.isArray(value) && value.length === names("rotations").length
     ? `only in rotations ${eachNamed(textsAt(given, "body", "rotationIds"), names("rotations"), most)}`
     : undefined;
+};
 const override = {
   "body.responder": whom("on call"),
   "body.rotationIds": onRotations,
@@ -503,7 +513,7 @@ export const onCall: DeskMarks = {
       },
       said: ["id", "teamId"],
       says: (call) =>
-        `Change the escalation ${withId(call, "escalation", "id")} of ${theTeam(call)}${valueAt(call.given, "body", "rules") === undefined ? "" : ", ALL its steps"}${noLonger(call, "CALLING")}`,
+        `Change the escalation ${withId(call, "escalation", "id")} of team ${withId(call, "team", "teamId")}${valueAt(call.given, "body", "rules") === undefined ? "" : ", ALL its steps"}${noLonger(call, "CALLING", "team", "whom")}`,
     }),
     before: now(
       "/teams/{team}/escalations/{escalation}",
@@ -519,7 +529,8 @@ export const onCall: DeskMarks = {
           lacks(
             "body.enabled",
             "has to say whether it is on: Atlassian documents that it switches it on otherwise"
-          )(given)),
+          )(given) ??
+          unsaid(stepsDropped)(given)),
     why: ONE_TEAM,
   },
   "ops::update-forwarding": {
@@ -581,7 +592,8 @@ export const onCall: DeskMarks = {
       )(given) ??
       (textAt(given, "name") === textAt(given, "names", "heartbeat")
         ? undefined
-        : "names.heartbeat has to be the heartbeat's name, as name has it"),
+        : "names.heartbeat has to be the heartbeat's name, as name has it") ??
+      unsaid(tagsDropped)(given),
     why: "The team is called, or not, when the system goes quiet.",
   },
   "ops::update-override": {
@@ -597,7 +609,7 @@ export const onCall: DeskMarks = {
       },
       said: [...DATES, "alias", "scheduleId"],
       says: (call) =>
-        `Change who stands in on ${theSchedule(call)}, now ${nobodyOr(call.name("now"))}, ${until(call)}${inEvery(call.given)}${noLonger(call, "in")}`,
+        `Change who stands in on ${theSchedule(call).replace(/^the schedule/u, "schedule")}, now ${nobodyOr(call.name("now"))}, ${until(call)}${inEvery(call.given)}${noLonger(call, "in", "rotations")}`,
     }),
     before: now(
       "/schedules/{schedule}/overrides/{alias}",
@@ -605,7 +617,10 @@ export const onCall: DeskMarks = {
       ["endDate", "responder", "rotationIds", "startDate"]
     ),
     mark: "sends",
-    refusedFor: wrongOverride,
+    refusedFor: (given) =>
+      wrongOverride(given) ??
+      sameRotations(given) ??
+      unsaid(rotationsDropped)(given),
     why: "Somebody else, or nobody, is called.",
   },
   "ops::update-rotation": {
@@ -619,7 +634,7 @@ export const onCall: DeskMarks = {
       },
       said: ["id", "scheduleId"],
       says: (call) =>
-        `Change the rotation ${withId(call, "rotation", "id")} of ${theSchedule(call)}, now ${call.names("now").map(nobodyOr).join(", ") || "NOBODY"}${insteadOf(call, { "body.timeRestriction": "hours" })}`,
+        `Change the rotation ${withId(call, "rotation", "id")} of ${theSchedule(call)}, now ${call.names("now").map(nobodyOr).join(", ") || "NOBODY"}${insteadOf(call, { "body.timeRestriction": "hours" }, "at other times it may put nobody on call")}`,
     }),
     before: now(
       "/schedules/{schedule}/rotations/{rotation}",
@@ -656,7 +671,7 @@ export const onCall: DeskMarks = {
       },
       said: ["id", "teamId"],
       says: (call) =>
-        `Change routing rule ${theRule(call)} of team ${withId(call, "team", "teamId")}${insteadOf(call, { "body.criteria": "conditions", "body.timeRestriction": "hours" })}${noLonger(call, "CALLING")}`,
+        `Change routing rule ${theRule(call)} of team ${withId(call, "team", "teamId")}${insteadOf(call, { "body.criteria": "conditions", "body.timeRestriction": "hours" }, "other alerts may CALL nobody")}${noLonger(call, "CALLING", "team", "whom")}`,
     }),
     before: now(
       "/teams/{team}/routing-rules/{rule}",
@@ -664,7 +679,10 @@ export const onCall: DeskMarks = {
       ["criteria", "name", "notify", "order", "timeRestriction", "timezone"]
     ),
     mark: "sends",
-    refusedFor: (given) => changesNothing(routing)(given) ?? ZONE(given),
+    refusedFor: (given) =>
+      changesNothing(routing)(given) ??
+      ZONE(given) ??
+      unsaid(notifyDropped)(given),
     why: ONE_TEAM,
   },
   "ops::update-schedule": {

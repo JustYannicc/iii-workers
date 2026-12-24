@@ -19,6 +19,7 @@ import {
   valueNames,
   valuesDropped,
 } from "../names/assets.ts";
+import { unsaid } from "../names/dropped.ts";
 import { asks } from "../names/reads.ts";
 import type { Site } from "../names/reads.ts";
 import { service } from "../service.ts";
@@ -158,7 +159,9 @@ export const assets: DeskMarks = {
     }),
     before: attributesNow,
     mark: "sends",
-    refusedFor: lacks("body.attributes", "has to hold what changes"),
+    refusedFor: (given) =>
+      lacks("body.attributes", "has to hold what changes")(given) ??
+      unsaid(valuesDropped)(given),
     why: SEEN,
     without: NO_PICTURE,
   },

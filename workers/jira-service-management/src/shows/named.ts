@@ -3,6 +3,13 @@
 // where it can be seen; the id never goes.
 import { quoted, shownId, textAt, valueAt, whole } from "atlassian";
 import type { LineOf, Show } from "atlassian";
+import type { Schema } from "effect";
+
+/** What a line calls what Atlassian does not find any more; its id always stands beside it. */
+export const NAMELESS = "(name unknown)";
+
+/** Said of an override that was for every rotation, and now is for some. */
+export const EVERY_OTHER = "every other rotation";
 
 /** Below this much room for each text a line says the same in fewer words. */
 export const ROOM = 24;
@@ -34,24 +41,51 @@ export const calledWithId =
       ? `${label} none`
       : `${label} ${named(name(key), textAt({ value }, "value") ?? "", most)}`;
 
-/** What a call's new list leaves out of the one there is now, by the names it carries for that. */
-export const noLonger = (
-  { names }: { readonly names: (key: "dropped") => readonly string[] },
-  what: string
-) => {
-  const dropped = names("dropped");
-  return dropped.length === 0
-    ? ""
-    : `, no longer ${what} ${dropped.map(whole).join(", ")}`;
-};
+const ID = / \(id \S+\)$/u;
+const withoutId = (said: string) => said.replace(ID, "");
 
 /**
- * That conditions or hours a call gives take the place of those there are. What those were is not
- * in the line; the answer has it as `before`.
+ * What a call's new list leaves out of the one there is now, by the names it carries for that. In
+ * a full line an id goes where the call has names `beside` them, unless another that goes or stands
+ * there is called the same: then a name alone would not say which.
+ */
+export const noLonger = <K extends string>(
+  { most, names }: Pick<LineOf<K | "dropped">, "most" | "names">,
+  what: string,
+  ...beside: readonly K[]
+) => {
+  const dropped = names("dropped");
+  const others = beside.flatMap((key) => names(key));
+  const said = dropped.map((each, place) => {
+    const bare = withoutId(each);
+    const isShared =
+      dropped.some((one, at) => at !== place && withoutId(one) === bare) ||
+      others.some((name) => bare === name || bare.endsWith(` ${name}`));
+    return most >= ROOM ||
+      beside.length === 0 ||
+      isShared ||
+      bare.endsWith(NAMELESS)
+      ? each
+      : bare;
+  });
+  return said.length === 0
+    ? ""
+    : `, no longer ${what} ${said.map((each) => (each === EVERY_OTHER ? each : whole(each))).join(", ")}`;
+};
+
+const EVERY = "match-all";
+/** Whether what a call gives there can leave something out: conditions of some alerts, or hours. */
+const isNarrow = (value: Schema.Json | undefined) =>
+  (value ?? null) !== null && textAt(value, "type") !== EVERY;
+/**
+ * That conditions or hours a call gives take the place of those there are, and `others`: what that
+ * means for whatever does not fit them. What those were is not in the line; the answer has it as
+ * `before`.
  */
 export const insteadOf = (
   { given, most }: Pick<LineOf<string>, "given" | "most">,
-  fields: Readonly<Record<string, string>>
+  fields: Readonly<Record<string, string>>,
+  others: string
 ) => {
   const replaced = Object.entries(fields).flatMap(([field, what]) =>
     valueAt(given, ...field.split(".")) === undefined ? [] : [what]
@@ -59,9 +93,13 @@ export const insteadOf = (
   if (replaced.length === 0) {
     return "";
   }
-  return most < ROOM
-    ? `, new ${replaced.join(" and ")}`
-    : `, in place of its ${replaced.join(" and ")} of now`;
+  if (most < ROOM) {
+    return `, new ${replaced.join(" and ")}`;
+  }
+  const isNarrower = Object.keys(fields).some((field) =>
+    isNarrow(valueAt(given, ...field.split(".")))
+  );
+  return `, in place of its ${replaced.join(" and ")} of now${isNarrower ? `; ${others}` : ""}`;
 };
 
 /** Several of them, `names` in the order of `ids`. */

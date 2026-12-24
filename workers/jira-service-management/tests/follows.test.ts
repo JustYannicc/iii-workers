@@ -1,5 +1,5 @@
-// What follows from a call, where the wrong word would promise the opposite: alarms that come again
-// or are held back once a maintenance ends, a rule that takes every alert, a run that is over.
+// What follows from a call, where the wrong word would promise the opposite: alarms that may come
+// or be held back once a maintenance ends, a rule that takes every alert, a run that is over.
 import assert from "node:assert/strict";
 
 import { NotWhatWasApproved } from "atlassian";
@@ -24,7 +24,7 @@ const maintenance = (id: string, now: readonly string[]) => ({
   names: { maintenance: "New disks", now },
 });
 
-test("a maintenance that ends brings back alarms, or a policy that holds them back, and says which", () => {
+test("a maintenance that ends may let alarms come, or a policy hold them back, and promises neither", () => {
   const ends = (...now: readonly string[]) =>
     lineOf("ops::cancel-global-maintenance", maintenance("m-1", now));
   const policy = ends("OFF policy Quiet hours (id pol-1)");
@@ -32,18 +32,18 @@ test("a maintenance that ends brings back alarms, or a policy that holds them ba
     policy,
     /which switches OFF policy "Quiet hours" \(id pol-1\): a policy that is ON can change or SILENCE alarms\./u
   );
-  assert.doesNotMatch(policy, /come again/u);
+  assert.doesNotMatch(policy, /alarms may come/u);
   isRefused(ends("Quiet hours"), /names\.now has to say ON or OFF/u);
   assert.match(
     ends("ON policy Quiet hours (id pol-1)"),
-    /: a policy that is OFF holds no alarm back\./u
+    /: what was ON may hold none back\./u
   );
   assert.match(
     ends(
       "OFF integration Pager (id int-1)",
       "OFF policy Quiet hours (id pol-1)"
     ),
-    /: (?:the )?alarms (?:of what was OFF )?come again, (?:a policy that is|policies) ON can/u
+    /: alarms may come(?: from what was OFF)?, (?:a policy that is|policies) ON can/u
   );
   const { id, names } = maintenance("m-1", [
     "OFF policy Quiet hours (id pol-1)",
@@ -207,16 +207,16 @@ test("a maintenance's new list says what the old one held and what follows from 
   );
   assert.match(
     lineOf(key, changing(["OFF sync Tickets (id syn-1)"], PAGER)),
-    /, so the alarms of what was OFF come again: /u
+    /, so alarms may come from what was OFF: /u
   );
   assert.match(
     lineOf(key, changing(["ON integration Pager (id int-1)"], PAGER)),
-    /, so what was ON goes off again and brings no alarms: /u
+    /, so what was ON may bring no alarms: /u
   );
   // Another of the same name is another.
   assert.match(
     lineOf(key, changing(["OFF integration Pager (id int-2)"], PAGER)),
-    /, so the alarms of what was OFF come again: /u
+    /, so alarms may come from what was OFF: /u
   );
   isRefused(
     lineOf(key, {

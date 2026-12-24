@@ -116,6 +116,154 @@ test("a routing rule for a working week names its hours and their time zone", ()
   );
 });
 
+const own = (to: string) => ({
+  contact: { method: "sms", to },
+  enabled: true,
+  sendAfter: 5,
+});
+const OWN_RULE = {
+  actionType: "create-alert",
+  criteria: { type: "match-all" },
+  enabled: true,
+  name: "By day",
+};
+const STAND_IN = {
+  alias: "c73c3ffa-dcc3-4f28-ad13-d150ec108fc9",
+  body: {
+    endDate: "2027-01-11T08:00:00Z",
+    responder: someone(0),
+    startDate: "2027-01-04T08:00:00Z",
+  },
+  scheduleId: ID.schedule,
+};
+const standsIn = {
+  now: "Bentley Cook",
+  rotations: ["Weekdays"],
+  schedule: "Nights",
+  whom: ["Ada Lovelace"],
+};
+const ROTATION = "dec43451-becf-4d2b-99c6-2f98ff2c1eb3";
+/** Changes a team makes every week, each with what the new list leaves out. */
+const CHANGES: readonly (readonly [
+  what: string,
+  key: string,
+  call: Given,
+  says: RegExp,
+])[] = [
+  [
+    "an escalation of two steps, one person dropped",
+    "ops::update-escalation",
+    {
+      body: {
+        enabled: true,
+        rules: [
+          step(0, "default", { id: ID.schedule, type: "schedule" }),
+          step(5, "default", someone(0)),
+        ],
+      },
+      id: ID.escalation,
+      names: {
+        dropped: ["Bentley Cook (id …7d4e11)"],
+        escalation: "Nights",
+        team: "Roofers",
+        whom: ["Nights", "Ada Lovelace"],
+      },
+      teamId: ID.team,
+    },
+    /no longer CALLING "Bentley Cook/u,
+  ],
+  [
+    "an escalation of one step, two people dropped",
+    "ops::update-escalation",
+    {
+      body: { enabled: true, rules: [step(0, "default", someone(0))] },
+      id: ID.escalation,
+      names: {
+        dropped: ["Bentley Cook (id …7d4e11)", "Grace Hopper (id …7d4e22)"],
+        escalation: "Nights",
+        team: "Roofers",
+        whom: ["Ada Lovelace"],
+      },
+      teamId: ID.team,
+    },
+    /no longer CALLING "Bentley Cook[^"]*", "Grace Hopper/u,
+  ],
+  [
+    "an override of every rotation that is for one now",
+    "ops::update-override",
+    {
+      ...STAND_IN,
+      body: { ...STAND_IN.body, rotationIds: [ROTATION] },
+      names: { ...standsIn, dropped: ["every other rotation"] },
+    },
+    /no longer in every other rotation: /u,
+  ],
+  [
+    "an override with one rotation dropped",
+    "ops::update-override",
+    {
+      ...STAND_IN,
+      body: { ...STAND_IN.body, rotationIds: [ROTATION] },
+      names: { ...standsIn, dropped: ["Weekends (id …7606d8)"] },
+    },
+    /no longer in "Weekends/u,
+  ],
+  [
+    "a routing rule with new conditions and another schedule",
+    "ops::update-routing-rule",
+    {
+      body: {
+        criteria: {
+          conditions: [
+            { expectedValue: "disk", field: "message", operation: "contains" },
+          ],
+          type: "match-all-conditions",
+        },
+        notify: { id: ID.schedule, type: "schedule" },
+        timezone: "Europe/Paris",
+      },
+      id: ID.escalation,
+      names: {
+        dropped: ["schedule Weekends (id …7606d8)"],
+        rule: "At night",
+        team: "Roofers",
+        whom: ["Nights"],
+      },
+      teamId: ID.team,
+    },
+    /no longer CALLING "schedule Weekends/u,
+  ],
+  [
+    "an own alarm rule of one step, one dropped",
+    "ops::update-notification-rule",
+    {
+      body: { ...OWN_RULE, steps: [own("+1 555 010 0000")] },
+      id: ID.escalation,
+      names: { dropped: ["email ada@example.com"], rule: "By day" },
+    },
+    /no longer with "email ada@example\.com"/u,
+  ],
+  [
+    "an own alarm rule of two steps, none dropped",
+    "ops::update-notification-rule",
+    {
+      body: {
+        ...OWN_RULE,
+        steps: [own("+1 555 010 0000"), own("+1 555 010 0001")],
+      },
+      id: ID.escalation,
+      names: { dropped: [], rule: "By day" },
+    },
+    /0000" after 5 min; by sms at "\+1 555 010 0001"/u,
+  ],
+];
+
+test("a list changed by one or two fits, with whoever it leaves out", () => {
+  for (const [what, key, call, says] of CHANGES) {
+    assert.match(lineOf(key, call), says, what);
+  }
+});
+
 test("two of one name have their ids beside them, however full the line", () => {
   const line = lineOf("ops::create-rotation", {
     body: {

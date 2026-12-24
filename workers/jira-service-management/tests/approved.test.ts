@@ -143,12 +143,14 @@ const another = (name: Schema.Json): Schema.Json => {
 };
 /** One that takes a single word: any other is refused before it is read. */
 const isFixed = (name: Schema.Json) => name === "not ended";
+/** Nothing is dropped: dropped.test.ts has what comes of saying that wrongly. */
+const isEmpty = (name: Schema.Json) => Array.isArray(name) && name.length === 0;
 
 /** Every call once for each name it carries, with that name another one. */
 const renamed = cases.flatMap((one) => {
   const { names = {} } = one.input;
   return Object.entries(isRecord(names) ? names : {}).flatMap(([key, name]) =>
-    isFixed(name)
+    isFixed(name) || isEmpty(name)
       ? []
       : [
           {

@@ -6,6 +6,7 @@ import { Effect, Schema } from "effect";
 
 import { service } from "../service.ts";
 import { switchName } from "../shows/maintenance.ts";
+import { NAMELESS } from "../shows/named.ts";
 import { refsAt } from "../shows/ops.ts";
 import type { Ref } from "../shows/ops.ts";
 import { LIKE, MAY, MAY_NOT } from "../shows/rights.ts";
@@ -379,6 +380,20 @@ export const partyName = (
     ? Effect.succeed("nobody")
     : nameOf(at, { id: id ?? "", kind: type ?? "" }, team);
 
+/**
+ * What a thing of an old list is called, NAMELESS where Atlassian has no name for it any more: what
+ * is deleted can still stand there, and must not make the list impossible to change.
+ */
+export const orNameless = (reading: Reading) =>
+  reading.pipe(
+    Effect.catchTag("ServiceRefused", (refused) =>
+      refused.status === NOT_FOUND
+        ? Effect.succeed(undefined)
+        : Effect.fail(refused)
+    ),
+    Effect.map((name) => name ?? NAMELESS)
+  );
+
 /** Who an override puts on call as it stands. */
 export const overrideNow: Reads = one({
   description:
@@ -509,7 +524,7 @@ export const maintenanceName: Reads = one({
 /** What a maintenance switches off or on now, each by its state, its kind and its name. */
 export const switchedNow: Reads = several({
   description:
-    "Each integration, sync or policy it switches now: ON or OFF, its kind, its name and the last six characters of its id, or all of a short one, as in: OFF policy Quiet hours (id …1e9b42) (jira-service-management::ops::get-team-maintenance or ::get-global-maintenance, rules: a state of disabled is OFF).",
+    "Each integration, sync or policy it switches now: ON or OFF, its kind, its name and the last six characters of its id, or all of a short one, as in: OFF policy Quiet hours (id …1e9b42); one Atlassian does not find any more as in: OFF policy (name unknown) (id …1e9b42) (jira-service-management::ops::get-team-maintenance or ::get-global-maintenance, rules: a state of disabled is OFF).",
   of: [],
   read: (given, at) =>
     maintenanceAt(at, given).pipe(
@@ -521,15 +536,13 @@ export const switchedNow: Reads = several({
       Effect.flatMap(({ rules }) =>
         Effect.all(
           rules.map(({ entity, state }) =>
-            partyName(at, entity, idAt(given, "teamId")).pipe(
+            orNameless(partyName(at, entity, idAt(given, "teamId"))).pipe(
               Effect.map((name) =>
-                name === undefined
-                  ? undefined
-                  : switchName(state ?? "", {
-                      id: entity.id ?? "",
-                      kind: entity.type ?? "",
-                      name,
-                    })
+                switchName(state ?? "", {
+                  id: entity.id ?? "",
+                  kind: entity.type ?? "",
+                  name,
+                })
               )
             )
           )

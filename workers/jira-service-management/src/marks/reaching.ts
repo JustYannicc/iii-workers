@@ -14,10 +14,16 @@ import type { Given, LineOf, Show } from "atlassian";
 
 import { idOf, kept } from "../before.ts";
 import { changesNothing, lacks } from "../lacks.ts";
-import { rulePartsDropped } from "../names/dropped.ts";
+import { rulePartsDropped, unsaid } from "../names/dropped.ts";
 import { contactNow, ownRuleName, scheduleNames } from "../names/ops.ts";
 import { asks } from "../names/reads.ts";
-import { eachNamed, insteadOf, noLonger, withId } from "../shows/named.ts";
+import {
+  ROOM,
+  eachNamed,
+  insteadOf,
+  noLonger,
+  withId,
+} from "../shows/named.ts";
 import { again, criteria, ownSteps, reachedAt } from "../shows/ops.ts";
 import { onlyIn } from "../shows/when.ts";
 import { OPS } from "../site.ts";
@@ -78,6 +84,9 @@ const everyAlert = (given: Given) =>
   valueAt(given, "body", "criteria") === undefined &&
   !OF_SCHEDULES.has(textAt(given, "body", "actionType") ?? "");
 const ONLY_FIRST = "The first that fits counts";
+/** The same where a line that changes a rule has no more room. */
+const onlyFirst = ({ most }: Pick<LineOf<string>, "most">) =>
+  most < ROOM ? "First fit counts" : ONLY_FIRST;
 
 export const reaching: DeskMarks = {
   "ops::activate": {
@@ -155,7 +164,7 @@ export const reaching: DeskMarks = {
       },
       said: ["id"],
       says: (call) =>
-        `Change ${theRule(call, "id")}${insteadOf(call, { "body.criteria": "conditions", "body.timeRestriction": "hours" })}${noLonger(call, "with")}. ${ONLY_FIRST}`,
+        `Change ${theRule(call, "id")}${insteadOf(call, { "body.criteria": "conditions", "body.timeRestriction": "hours" }, "it may stay silent for others")}${noLonger(call, "with", "schedules")}. ${onlyFirst(call)}`,
     }),
     before: kept(
       (at, given) =>
@@ -181,7 +190,7 @@ export const reaching: DeskMarks = {
     refusedFor: (given) =>
       everyAlert(given)
         ? "body.criteria has to be given, as they are or others: Atlassian documents EVERY alert otherwise"
-        : undefined,
+        : unsaid(rulePartsDropped)(given),
     why: RELIED_ON,
   },
   "ops::update-notification-rule-step": {

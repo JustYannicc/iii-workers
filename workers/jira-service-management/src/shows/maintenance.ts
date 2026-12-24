@@ -118,18 +118,24 @@ const follows = (things: readonly Switch[], { given, most }: Call) => {
   ].filter((part) => part !== false);
 };
 
-/** What follows once `things` are no longer switched: each of them the other way round. */
+/**
+ * What can follow once `things` are no longer switched. Atlassian does not say whether each goes
+ * back to how it was, and one that has not begun switched nothing yet, so nothing here is a fact.
+ */
 const undone = (things: readonly Switch[], call: Call) => {
   const sources = things.filter((each) => !isPolicy(each));
   return [
     sources.some(({ isOn }) => !isOn) &&
       (call.most < ROOM
-        ? "alarms come again"
-        : "the alarms of what was OFF come again"),
-    sources.some(({ isOn }) => isOn) &&
-      "what was ON goes off again and brings no alarms",
+        ? "alarms may come"
+        : "alarms may come from what was OFF"),
+    sources.some(({ isOn }) => isOn) && "what was ON may bring no alarms",
+    things.some((each) => isPolicy(each) && each.isOn) &&
+      "what was ON may hold none back",
     ...follows(
-      things.map((each) => ({ ...each, isOn: !each.isOn })),
+      things.flatMap((each) =>
+        isPolicy(each) && !each.isOn ? [{ ...each, isOn: true }] : []
+      ),
       call
     ),
   ].filter((part) => part !== false);

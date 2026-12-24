@@ -86,7 +86,7 @@ export const connections: DeskMarks = {
       says: (call) =>
         call.text("body.conditionMatchType") === "match-all"
           ? `Have the integration ${withId(call, "integration", "integrationId")} pass on EVERY alert`
-          : `Have the integration ${withId(call, "integration", "integrationId")} pass on, instead of what it passes on now, only alerts where ${call.text("body.conditionMatchType") === "match-any-condition" ? "one of these holds" : "all of these hold"}`,
+          : `Have the integration ${withId(call, "integration", "integrationId")} pass on, instead of what it passes on now, only alerts where ${call.text("body.conditionMatchType") === "match-any-condition" ? "one of these holds" : "all of these hold"}; others are not passed on`,
     }),
     before: kept(
       (at, given) =>

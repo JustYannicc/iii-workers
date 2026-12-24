@@ -1,12 +1,12 @@
-// What is the person's alone: whether they themselves are mailed about a request, and a file nobody
-// sees before a function that asks puts it on one. These run.
+// What is the person's alone: whether they themselves are mailed about a request, and a file that
+// is on no request and that nobody sees. These run.
 import type { DeskMarks } from "./refusing.ts";
 
 export const own: DeskMarks = {
   "api::attach-temporary-file": {
     mark: "nobody_else",
     takes: ["files", "serviceDeskId"],
-    why: "On no request, and seen by nobody, until a function that asks puts it there.",
+    why: "That alone puts it on no request and shows it to nobody.",
   },
   "api::subscribe": {
     mark: "nobody_else",

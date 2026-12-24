@@ -279,12 +279,14 @@ const changing = (
 test("an attribute whose values are bare ids is refused, and one that is emptied says so", async () => {
   const empty = changing([attribute("1")], {
     attributes: ["Name"],
+    dropped: [],
     values: [],
   });
   assert.match(lineOf("assets::object-update", empty), /"Name" EMPTY/u);
   // Atlassian says what a project's id is nowhere in Assets.
   const project = changing([attribute("5", "10000")], {
     attributes: ["Project"],
+    dropped: [],
     values: ["10000"],
   });
   const { result, sent } = await approved("assets::object-update", project);

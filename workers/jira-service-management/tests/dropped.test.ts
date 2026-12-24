@@ -10,7 +10,7 @@ import { test } from "vitest";
 import { ASSETS, changesIn, OPS, THERE } from "./desk-answers.ts";
 import type { There } from "./desk-answers.ts";
 import { examples, joined } from "./examples.ts";
-import { approved, lineOf } from "./lines-of.ts";
+import { approved, isRefused, lineOf } from "./lines-of.ts";
 
 const TEAM = `${OPS}/teams/team-1`;
 const team = { team: "Roofers" };
@@ -240,7 +240,7 @@ test("conditions and hours that are replaced are said to be, and so is what an i
   const { call } = examples["ops::integration-outgoing-filters-update"];
   assert.match(
     lineOf("ops::integration-outgoing-filters-update", call),
-    /pass on, instead of what it passes on now, only alerts where/u
+    /pass on, instead of what it passes on now, only alerts where .* hold; others are not passed on: /u
   );
   const hours = { endHour: 17, endMin: 0, startHour: 9, startMin: 0 };
   assert.match(
@@ -252,24 +252,229 @@ test("conditions and hours that are replaced are said to be, and so is what an i
         timezone: "UTC",
       },
       id: "rr-1",
-      names: { ...team, rule: "At night" },
+      names: { ...team, dropped: [], rule: "At night" },
     }),
-    /, in place of its conditions and hours of now: /u
+    /, in place of its conditions and hours of now; other alerts may CALL nobody: /u
   );
 });
 
-test("an override that names no rotation is for every one, and says so", () => {
-  const body = {
-    endDate: "2027-01-02T09:00:00Z",
-    responder: { type: "noone" },
-    startDate: "2027-01-01T09:00:00Z",
+const OVERRIDE = {
+  endDate: "2027-01-02T09:00:00Z",
+  responder: { type: "noone" },
+  startDate: "2027-01-01T09:00:00Z",
+};
+
+test("an override that names no rotation is for every one, and says so", async () => {
+  for (const body of [OVERRIDE, { ...OVERRIDE, rotationIds: null }]) {
+    assert.match(
+      lineOf("ops::create-override", {
+        body,
+        names: { schedule: "Nights" },
+        scheduleId: "sch-1",
+      }),
+      /, in every rotation: on call NOBODY\./u
+    );
+  }
+  const key = "ops::update-override";
+  const change = {
+    alias: "ov-1",
+    names: { now: "nobody", schedule: "Nights" },
+    scheduleId: "sch-1",
   };
-  assert.match(
-    lineOf("ops::create-override", {
-      body,
-      names: { schedule: "Nights" },
-      scheduleId: "sch-1",
-    }),
-    /, in every rotation: on call NOBODY/u
+  // What a change without them does to those there are, Atlassian does not say.
+  isRefused(
+    lineOf(key, { ...change, body: OVERRIDE }),
+    /body\.rotationIds has to be given, as they are or others, or null for every one/u
   );
+  const every = { ...change, body: { ...OVERRIDE, rotationIds: null } };
+  assert.match(lineOf(key, every), /, in every rotation: on call NOBODY\./u);
+  const { bodies, result } = await approved(key, every, {
+    [`${OPS}/schedules/sch-1/overrides/ov-1`]: {
+      responder: { type: "noone" },
+      rotationIds: ["rot-1"],
+    },
+  });
+  assert.equal(result._tag, "Success", JSON.stringify(result));
+  assert.match(JSON.stringify(bodies), /"rotationIds":null/u);
+});
+
+test("a call that replaces a list and does not say what goes is refused before anyone is asked", () => {
+  for (const { call, key, names } of CASES) {
+    isRefused(
+      lineOf(key, joined(call, { names })),
+      /names\.dropped has to say what the new list leaves out .*: an empty list when nothing/u
+    );
+  }
+});
+
+const calling = (names: Schema.JsonObject, ...rules: Schema.JsonArray) => ({
+  ...ofTheTeam,
+  body: { enabled: true, rules },
+  id: "esc-1",
+  names: joined(joined({ escalation: "Wake them" }, team), names),
+});
+const calledNow = (...rules: Schema.JsonArray) => ({
+  [`${TEAM}/escalations/esc-1`]: { enabled: true, name: "Wake them", rules },
+});
+const ofThem = (notifyType: string, id: string, type: string) => ({
+  ...step(id, type),
+  notifyType,
+});
+
+test("one of two called the same has its id, however full the line", () => {
+  const call = calling(
+    {
+      dropped: ["Ada Lovelace (id u-9)", "Cy Young (id u-2)"],
+      escalation: "Whoever is awake, around the clock and all year long",
+      whom: ["Ada Lovelace"],
+    },
+    step("u-1", "user")
+  );
+  assert.match(
+    lineOf("ops::update-escalation", call),
+    /no longer CALLING "Ada Lovelace \(id u-9\)", "Cy Young": /u
+  );
+});
+
+test("a team that is still called but not all of it says so", async () => {
+  const key = "ops::update-escalation";
+  const dropped = ["ALL of team Roofers (id team-1)"];
+  const next = ofThem("admins", "team-1", "team");
+  const input = calling({ dropped, whom: ["Roofers"] }, next);
+  assert.match(
+    lineOf(key, input),
+    /no longer CALLING "ALL of team Roofers \(id team-1\)": .* admins of this team/u
+  );
+  const all = ofThem("all", "team-1", "team");
+  const admins = await approved(key, input, calledNow(all));
+  assert.equal(admins.result._tag, "Success", JSON.stringify(admins.result));
+  // From its admins to all of it, and from one kind to the same, drops nobody.
+  for (const [before, after] of [
+    [next, all],
+    [next, next],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other keeps the failure readable
+    const { result } = await approved(
+      key,
+      calling({ dropped: [], whom: ["Roofers"] }, after),
+      calledNow(before)
+    );
+    assert.equal(result._tag, "Success", JSON.stringify(result));
+  }
+});
+
+test("a schedule that is deleted but still called stands with its id, and can be taken out", async () => {
+  const key = "ops::update-escalation";
+  const input = calling(
+    {
+      dropped: ["schedule (name unknown) (id sch-9)"],
+      whom: ["Ada Lovelace"],
+    },
+    step("u-1", "user")
+  );
+  assert.match(
+    lineOf(key, input),
+    /no longer CALLING "schedule \(name unknown\) \(id sch-9\)"/u
+  );
+  const { result } = await approved(
+    key,
+    input,
+    calledNow(step("sch-9", "schedule"), step("u-1", "user"))
+  );
+  assert.equal(result._tag, "Success", JSON.stringify(result));
+  const team9 = "team (name unknown) (id team-9)";
+  const { result: gone } = await approved(
+    key,
+    calling({ dropped: [team9], whom: ["Ada Lovelace"] }, step("u-1", "user")),
+    calledNow(step("team-9", "team"))
+  );
+  assert.equal(gone._tag, "Success", JSON.stringify(gone));
+});
+
+test("a policy that is deleted does not keep its maintenance from being ended", async () => {
+  const { result } = await approved(
+    "ops::cancel-global-maintenance",
+    {
+      id: "m-1",
+      names: {
+        maintenance: "New disks",
+        now: ["OFF policy (name unknown) (id pol-9)"],
+      },
+    },
+    {
+      [`${OPS}/maintenances/m-1`]: {
+        description: "New disks",
+        rules: [{ entity: { id: "pol-9", type: "policy" }, state: "disabled" }],
+      },
+    }
+  );
+  assert.equal(result._tag, "Success", JSON.stringify(result));
+});
+
+test("one of two steps alike that goes is counted", async () => {
+  const sms = { method: "sms", to: "+1 555 010 0000" };
+  const told = { contact: sms, enabled: true };
+  const input = {
+    body: {
+      actionType: "create-alert",
+      criteria: { type: "match-all" },
+      enabled: true,
+      name: "By day",
+      steps: [told],
+    },
+    id: "nr-1",
+    names: { dropped: ["1 of 2 sms +1 555 010 0000"], rule: "By day" },
+  };
+  const { result } = await approved("ops::update-notification-rule", input, {
+    [RULE]: { name: "By day", steps: [told, told] },
+  });
+  assert.equal(result._tag, "Success", JSON.stringify(result));
+});
+
+const person = (key: string, displayValue: string) => ({
+  displayValue,
+  user: { key },
+});
+
+test("two people of one name in an attribute have their ids", async () => {
+  const input = {
+    body: {
+      attributes: [
+        {
+          objectAttributeValues: [{ value: "u-2" }],
+          objectTypeAttributeId: "3",
+        },
+      ],
+      objectTypeId: "23",
+    },
+    id: "88",
+    names: {
+      attributes: ["Owner"],
+      dropped: [
+        "Owner: Ada Lovelace (id u-1)",
+        "Owner: Ada Lovelace (id u-3)",
+        "Owner: Grace Hopper",
+      ],
+      object: "ITSM-88 Ada's laptop",
+      type: "Laptop",
+      values: ["Bentley Cook"],
+    },
+    workspaceId: "ws-1",
+  };
+  const { result } = await approved("assets::object-update", input, {
+    [`${ASSETS}/object/88`]: joined(LAPTOP, {
+      attributes: [
+        {
+          objectAttributeValues: [
+            person("u-1", "Ada Lovelace"),
+            person("u-3", "Ada Lovelace"),
+            person("u-4", "Grace Hopper"),
+            person("u-2", "Bentley Cook"),
+          ],
+          objectTypeAttributeId: "3",
+        },
+      ],
+    }),
+  });
+  assert.equal(result._tag, "Success", JSON.stringify(result));
 });

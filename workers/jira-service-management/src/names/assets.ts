@@ -1,7 +1,7 @@
 // What an Assets object, its type and its attributes are called. A value of an attribute is a text,
 // or stands for something else: another object by its key, a person, a status. The call says what
 // each reads as, and the line shows both where they differ.
-import { listAt, one, several, textAt } from "atlassian";
+import { listAt, one, several, shownId, textAt, textsAt } from "atlassian";
 import type { Given } from "atlassian";
 import { Effect, Schema } from "effect";
 
@@ -399,13 +399,16 @@ export const settableAs = ({
     value,
 });
 
+const shownAs = ({ displayValue, value }: typeof Value.Type) =>
+  known(displayValue ?? value);
+
 /**
  * The values an attribute that holds several, or is emptied, has now and loses. One value in place
  * of one other is an ordinary change, and comes back as `before`.
  */
 export const valuesDropped: Reads = droppedOf(
   ["body.attributes"],
-  "Each value that an attribute of the call which holds several now, or is emptied, no longer has after this, by the attribute's name and the value as Assets shows it (displayValue), as in: Owner: Ada Lovelace.",
+  "Each value that an attribute of the call which holds several now, or is emptied, no longer has after this, by the attribute's name and the value as Assets shows it (displayValue), as in: Owner: Ada Lovelace; with the last six characters of its id or key, or all of a short one, where another value there or in the call reads the same, as in: Owner: Ada Lovelace (id …7d4ef5).",
   (given, site) =>
     Effect.gen(function* readsDropped() {
       const kinds = yield* attributesOf(site, given);
@@ -426,11 +429,19 @@ export const valuesDropped: Reads = droppedOf(
                 .filter(
                   (each) => !values.includes(settableAs(each).value ?? "")
                 )
-                .map((each) =>
-                  all([called, known(each.displayValue ?? each.value)])?.join(
-                    ": "
-                  )
-                )
+                .map((each) => {
+                  const own = settableAs(each).value ?? "";
+                  const said = shownAs(each);
+                  const isShared =
+                    now.filter((other) => shownAs(other) === said).length > 1 ||
+                    textsAt(given, "names", "values").includes(said ?? "");
+                  return all([
+                    called,
+                    isShared && said !== undefined && own !== said
+                      ? `${said} (id ${shownId(own)})`
+                      : said,
+                  ])?.join(": ");
+                })
             : [];
         })
       );

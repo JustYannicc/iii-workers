@@ -220,7 +220,7 @@ const UNLESS = new Map([
   ["if-not-closed", "unless closed"],
 ]);
 /** Whom of a schedule or a team a step calls, by Atlassian's own description. */
-const OF_THEM = new Map([
+export const OF_THEM = new Map([
   ["admins", "admins of "],
   ["all", "ALL of "],
   ["default", ""],
@@ -346,7 +346,7 @@ export const reachedAt = (value: Value) => {
 /** The steps of somebody's own rule: how, where, after how long. */
 export const ownSteps: Show = (value) =>
   after(
-    "telling them ",
+    "telling ",
     eachOf(value, (step) => {
       if (
         !isRecord(step) ||

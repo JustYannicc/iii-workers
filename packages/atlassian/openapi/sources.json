@@ -447,6 +447,10 @@
       "queries": [
         "validateStakeholderCommsSubscriberToken"
       ],
+      "nullable": [
+        "CreateOverrideRequest.rotationIds",
+        "UpdateOverrideRequest.rotationIds"
+      ],
       "excluded": [],
       "files": [],
       "root": "api",

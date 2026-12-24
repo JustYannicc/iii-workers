@@ -68,7 +68,7 @@ const NAMED_ROUTE = {
   teamId: "team-1",
 };
 const RULE_ID = { id: "rr-1" };
-const ruleNames = { rule: "At night" };
+const ruleNames = { dropped: [], rule: "At night" };
 /** Everything `call` has, for the rule there is already. */
 const ofTheRule = (call: typeof NAMED_ROUTE | typeof ROUTE) => ({
   ...call,
@@ -499,6 +499,7 @@ export const examples = {
       id: "88",
       names: {
         ...attributeNames,
+        dropped: [],
         object: "ITSM-88 Ada's laptop",
         type: "Laptop",
       },
@@ -981,6 +982,7 @@ export const examples = {
         id: "esc-1",
         names: {
           ...team,
+          dropped: [],
           escalation: "Wake them",
           whom: ["Nights", "Painters"],
         },
@@ -1027,7 +1029,7 @@ export const examples = {
     call: {
       body: BEAT,
       name: "backup",
-      names: beatNames,
+      names: { ...beatNames, dropped: [] },
       teamId: "team-1",
     },
     others: beatOthers,
@@ -1037,7 +1039,7 @@ export const examples = {
       call: {
         body: OWN_SCHEDULES,
         id: "nr-1",
-        names: { rule: "By day", schedules: ["Nights"] },
+        names: { dropped: [], rule: "By day", schedules: ["Nights"] },
       },
       others: scheduleOthers,
     },
@@ -1045,7 +1047,7 @@ export const examples = {
       call: {
         body: { ...UNPLACED_RULE, ...EVERY },
         id: "nr-1",
-        names: { rule: "By day" },
+        names: { dropped: [], rule: "By day" },
       },
       instead: { "body.criteria.type": BY_CRITERIA },
       others: ruleOthers,
@@ -1055,7 +1057,7 @@ export const examples = {
       instead: orderOf({
         body: { ...MORE_OF_IT, ...EVERY, order: 1 },
         id: "nr-1",
-        names: { rule: "By day" },
+        names: { dropped: [], rule: "By day" },
       }),
       others: ownCriteriaOthers,
     },
@@ -1063,14 +1065,14 @@ export const examples = {
       call: {
         body: { ...MORE_OF_IT, ...EVERY, order: 1 },
         id: "nr-1",
-        names: { rule: "By day" },
+        names: { dropped: [], rule: "By day" },
       },
       instead: {
         "body.criteria.type": BY_CRITERIA,
         ...kindOfHours({
           body: { ...UNPLACED_RULE, ...EVERY },
           id: "nr-1",
-          names: { rule: "By day" },
+          names: { dropped: [], rule: "By day" },
         }),
       },
       others: moreOthers,
@@ -1101,7 +1103,7 @@ export const examples = {
     instead: {
       "body.responder.type": {
         alias: "ov-1",
-        body: { ...DATES, responder: { type: "noone" } },
+        body: { ...DATES, responder: { type: "noone" }, rotationIds: null },
         names: { ...schedule, now: "nobody" },
         scheduleId: "sch-1",
       },
