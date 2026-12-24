@@ -120,12 +120,29 @@ const EntryRef = {
 const NOW =
   "as zoho-people::attendance-entries::list gives it; leave out when it has none. The person reads it when approving, and nothing changes when it is otherwise.";
 
+/** Which of an entry's times a change leaves as it is. */
+const staying = (input: {
+  readonly check_in?: string | undefined;
+  readonly check_in_now?: string | undefined;
+  readonly check_out?: string | undefined;
+  readonly check_out_now?: string | undefined;
+}) => {
+  const kept = [
+    input.check_in === undefined && input.check_in_now !== undefined && "in",
+    input.check_out === undefined && input.check_out_now !== undefined && "out",
+  ].filter((one) => one !== false);
+  if (kept.length === 0) {
+    return "";
+  }
+  return `; ${kept.join(" and ")} ${kept.length === 1 ? "stays" : "stay"}`;
+};
+
 export const {
   contract: updateAttendance,
   describe: describeUpdateAttendance,
 } = asking({
   description:
-    "Changes one attendance entry's check-in or check-out time, or its notes. The times it replaced come back in before; Zoho does not say what a note read before.",
+    "Changes one attendance entry's check-in or check-out time, or its notes. A time the call leaves out stays: the worker sends it to Zoho again as it was. A note cannot stay that way: Zoho gives none back, and does not say whether it keeps one the call leaves out, so ask the person for it and give it again. The times it replaced come back in before.",
   error: AskFailure,
   id: "zoho-people::attendance-entries::update",
   input: Schema.Struct({
@@ -151,7 +168,7 @@ export const {
         input.check_out !== undefined && `out ${at(input.check_out)}`,
         said("in note", input.check_in_note, most),
         said("out note", input.check_out_note, most)
-      )}${input.check_in_note === undefined && input.check_out_note === undefined ? "" : `. ${isBrief ? "Old note lost" : "Any old note is lost"}`}. Payroll may read it; ${TOLD}`;
+      )}${staying(input)}. ${isBrief ? "Old notes" : "Any old note"} ${input.check_in_note === undefined || input.check_out_note === undefined ? "may" : "will"} ${isBrief ? "go" : "be lost"}. Payroll may read it; ${TOLD}`;
     }, input.account),
   output: ChangedFrom,
   wrong: (input) =>

@@ -249,11 +249,11 @@ test("a short line of a changed entry says its day once, and another day whole",
   ]);
   assert.match(
     noted ?? "",
-    /now in 08:15, out 17:15\): in 08:00, out 17:00, in note .*\. Old note lost\. Payroll/u
+    /now in 08:15, out 17:15\): in 08:00, out 17:00, in note .*\. Old notes may go\. Payroll/u
   );
   assert.match(
     late ?? "",
-    /out 17:15\): in 08:00, out 2026-03-06T00:30\. Payroll/u
+    /out 17:15\): in 08:00, out 2026-03-06T00:30\. Old notes may go\. Payroll/u
   );
 });
 

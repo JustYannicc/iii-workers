@@ -176,8 +176,16 @@ export const create = (
 
 const BILLINGS: ReadonlySet<unknown> = new Set(Object.values(BILLING));
 
-/** Zoho said how long and whether billable, which timeLogOf otherwise takes as 0 and not. */
+/** A text, or none: Zoho leaves an empty one out. Anything else there is not known to be none. */
+const isTextOrNone = Schema.is(Schema.NullishOr(Schema.String));
+
+/**
+ * Zoho said how long and whether billable, which timeLogOf otherwise takes as 0 and not, and gave its
+ * texts as texts.
+ */
 const isWhole = (row: typeof Row.Type, read: TimeLog) =>
+  isTextOrNone(row.description) &&
+  isTextOrNone(row.taskName) &&
   (hoursOf(row.hours) ?? numberOf(row.totaltime)) !== undefined &&
   BILLINGS.has(string(row.billingStatus)?.toLowerCase()) &&
   (String(row.type) !== "1" ||
@@ -207,9 +215,29 @@ export const asItWas = Effect.fnUntraced(function* asItWas(
   return before;
 });
 
+/** How long as Zoho takes it: as the call says, else as it was. */
+const lengthOf = (
+  { from, hours, to }: typeof updateTimeLog.input.Type,
+  before: TimeLog
+) => {
+  if ((from ?? hours ?? to) !== undefined) {
+    return howLong(given({ from, hours, to }));
+  }
+  return before.from === undefined || before.to === undefined
+    ? howLong({ hours: before.hours })
+    : howLong({ from: before.from, to: before.to });
+};
+
+/**
+ * The change laid over the time log as it was. Zoho's page asks for the job and the day only where they
+ * change, and does not say that it keeps anything else a call leaves out, so the rest goes out as it
+ * was; but not the length of one a timer made, which would take the place of the stretches it ran.
+ * https://www.zoho.com/people/api/timesheet/modify-timelogs.html
+ */
 export const change = (
   input: typeof updateTimeLog.input.Type,
-  employee: string | undefined
+  employee: string | undefined,
+  { before, row }: { readonly before: TimeLog; readonly row: typeof Row.Type }
 ) =>
   Effect.gen(function* changeTime() {
     // This address names somebody to Zoho; it does not say whose the time log is.
@@ -219,15 +247,15 @@ export const change = (
       method: "POST",
       path: "/people/api/timetracker/edittimelog",
       query: {
-        billingStatus: billing(input.billable),
+        billingStatus: billing(input.billable ?? before.billable),
         dateFormat: ISO,
-        description: input.description,
+        description: input.description ?? before.description,
         jobId: input.job_id,
         timeLogId: input.id,
         user,
         workDate: input.date,
-        workItem: input.work_item,
-        ...howLong(input),
+        workItem: input.work_item ?? before.work_item,
+        ...(isTimed(row) ? undefined : lengthOf(input, before)),
       },
     }).pipe(service.as(LoggedAnswer));
     return loggedId(body) ?? input.id;
@@ -253,7 +281,7 @@ export const updateTimeLogLive = implement(updateTimeLog, (input) =>
     if (date !== undefined && date !== before.date) {
       yield* dayNotSubmitted({ account, date, user });
     }
-    return { before, id: yield* change(input, user) };
+    return { before, id: yield* change(input, user, { before, row }) };
   })
 );
 

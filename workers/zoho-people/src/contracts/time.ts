@@ -207,7 +207,7 @@ export const relogged = {
 
 export const updateTimeLog = defineFunction({
   description:
-    "Changes a time log of the person's own: its day, job, hours or range, billing, work item or description. Its day, job, hours or range, billing, work item and description as they were come back in before, to set them back. The worker first reads the time log, and refuses anybody else's with NotTheirTime, and one that is waiting for approval or approved with AlreadySubmitted: zoho-people::time-logs::update-for changes that once the person approves it. It moves none onto a day in such a timesheet, and leaves the day and length of one a timer made alone.",
+    "Changes a time log of the person's own: its day, job, hours or range, billing, work item or description. What the call leaves out stays: the worker sends it to Zoho again as it was. Its day, job, hours or range, billing, work item and description as they were come back in before, to set them back. The worker first reads the time log, and refuses anybody else's with NotTheirTime, and one that is waiting for approval or approved with AlreadySubmitted: zoho-people::time-logs::update-for changes that once the person approves it. It moves none onto a day in such a timesheet, and leaves the day and length of one a timer made alone.",
   error: OwnOpenFailure,
   id: "zoho-people::time-logs::update",
   input: closed(
