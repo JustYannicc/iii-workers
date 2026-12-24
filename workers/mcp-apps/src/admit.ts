@@ -145,6 +145,7 @@ export const admit = (functionId: string, args: Schema.Json, turn: Turn) =>
         approvalEvaluate,
         {
           arguments: args,
+          exact: true,
           function_id: functionId,
           implicit_namespace: namespace,
           namespace,

@@ -845,7 +845,7 @@ export const agent = Effect.gen(function* () {
 
 - With no pre-call hook observing, every tool call runs. When `engine::observers::list` fails, the call is denied, as the harness fails closed.
 - A call the chain refuses does not run; the model gets a failed tool result, `CallFailed` with `code` `denied` or `held`, the hook's reason and `origin` naming the hook, and the refusal is logged on the wide event. Hooks are read at each call, so a guard added later applies to the next call.
-- `approval-gate`'s own target, `approval::gate`, is asked through `approval::evaluate` instead: the same decision, with no pending approval written that no turn could resume.
+- `approval-gate`'s own target, `approval::gate`, is asked through `approval::evaluate` instead, with `exact: true`, since the arguments are the ones it would get here (a hook after it can still rewrite them, as in the harness): the same decision, with no pending approval written that no turn could resume.
 
 **What it does not**
 

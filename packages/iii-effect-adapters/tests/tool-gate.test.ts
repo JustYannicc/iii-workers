@@ -228,6 +228,7 @@ test("approval-gate's hook is asked through its dry run, which writes no hold", 
   );
   assert.deepEqual(asked[0]?.payload, {
     arguments: { city: "Lisbon" },
+    exact: true,
     function_id: "weather::forecast",
     implicit_namespace: "default",
     namespace: "default",
