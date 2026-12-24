@@ -118,6 +118,22 @@ test("a GitLab job is not started, an npm seat not bought, a ref not written", (
   assert.deepEqual(openOf("npm", ["PUT /-/org/o/user"]), []);
 });
 
+test("an ending a service ignores opens nothing", () => {
+  const closed = ["variables", "triggers", "hooks", "runners", "access_tokens"];
+  assert.deepEqual(
+    openOf(
+      "glab",
+      closed.flatMap((name) => [
+        `GET /api/v4/projects/1/${name}.x`,
+        `GET /api/v4/projects/1/${name}.json`,
+        `GET /api/v4/projects/1/${name}%2Ejson`,
+        `GET /api/v4/groups/1/${name}.x`,
+      ])
+    ),
+    []
+  );
+});
+
 test("only a package's name is taken for one", () => {
   const packages = ["GET /js-tokens", "GET /@scope%2Fname", "GET /_old"];
   assert.deepEqual(openOf("npm", packages), packages);
@@ -163,6 +179,14 @@ const masked = (text: string) =>
     maskedBody(Buffer.from(text).toString("base64")),
     "base64"
   ).toString();
+
+test("a runner's token is blanked in every list of projects", () => {
+  // As GET /users/:id/projects answers for a project the person maintains.
+  assert.equal(
+    masked('[{"id":1,"runners_token":"GR-x"},{"runners_token":"GR-y"}]'),
+    '[{"id":1,"runners_token":"[withheld]"},{"runners_token":"[withheld]"}]'
+  );
+});
 
 test("credentials are blanked in lines of JSON and after a byte order mark too", () => {
   assert.equal(
