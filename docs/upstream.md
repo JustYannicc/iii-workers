@@ -1151,11 +1151,11 @@ Status: **filed** [iii-hq/workers#2179](https://github.com/iii-hq/workers/pull/2
 
 Status: **filed** [iii-hq/workers#2463](https://github.com/iii-hq/workers/pull/2463), merged as `4699c5b3d`.
 
-The `chromium_provider` setting names a worker such as [`cloakbrowser`](../workers/cloakbrowser). Before launching Chromium, `browser` asks `<worker>::browser::launch` for the build to download, its SHA-256, the launch environment and which switches to add or omit.
+The `chromium_provider` setting names a worker such as [`cloakbrowser`](../workers/cloakbrowser). Before launching its shared interactive Chromium, `browser` asks `<worker>::browser::launch` for the build to download, its SHA-256, the launch environment and which switches to add or omit.
 
 ### `browser`: the cookies of a tab's context, not only its page
 
-Status: **filed** [iii-hq/workers#2600](https://github.com/iii-hq/workers/pull/2600).
+Status: **filed** [iii-hq/workers#2600](https://github.com/iii-hq/workers/pull/2600), open.
 
 On Chromium, the proposed `urls` input lets `browser::cookies::list` and `browser::cookies::clear` select cookies for up to 32 HTTP or HTTPS URLs. Other engines refuse that input. A sign-in can span several hosts or set a cookie that only goes to a particular path. With `urls`, a caller can read those cookies without visiting each endpoint, including one that accepts only POST requests.
 
