@@ -23,7 +23,7 @@ test("every worker is an app but connections that offer nothing, and iii's own a
       part_of_iii,
     ]),
     [
-      ["greeter", "app", false],
+      ["guestbook", "app", false],
       ["briefing", "automation", false],
       ["expenses", "app", false],
       ["door", "app", false],
@@ -34,7 +34,7 @@ test("every worker is an app but connections that offer nothing, and iii's own a
 });
 
 test("an app's tools leave out events, plumbing and what only its page calls", () => {
-  const { events, settings_id, tools } = known("greeter");
+  const { events, settings_id, tools } = known("guestbook");
   assert.deepEqual(
     tools.map(({ acts, only_reads, title }) => [title, only_reads, acts]),
     [
@@ -42,14 +42,14 @@ test("an app's tools leave out events, plumbing and what only its page calls", (
       ["Compose", false, "nobody_else"],
     ]
   );
-  assert.equal(settings_id, "default-greeter");
+  assert.equal(settings_id, "default-guestbook");
   // Two observers of one app are one reaction; a browser tab's is none.
   assert.deepEqual(events, [
     {
-      description: "Called by greeter each time it greets someone.",
-      function_id: "greeter::on-greeted",
+      description: "Called by guestbook each time it greets someone.",
+      function_id: "guestbook::on-greeted",
       reacting: [{ app: "expenses", title: "Expenses" }],
-      title: "Greeter greeted",
+      title: "Guestbook greeted",
     },
   ]);
 });
@@ -62,7 +62,7 @@ test("what starts an app: another app's event, there or not", () => {
       installed,
     ]),
     [
-      ["Greeter greeted", "Greeter", true],
+      ["Guestbook greeted", "Guestbook", true],
       ["Forms sent", "Forms", false],
     ]
   );
@@ -102,14 +102,14 @@ test("the cron worker's list adds a saved schedule's name, zone and pause", () =
     name: "Morning hello",
     next_at: NOW + 5000,
     origin: "saved",
-    target: { function_id: "greeter::greet" },
+    target: { function_id: "guestbook::greet" },
     timezone: "Europe/Lisbon",
   };
   const listed = indexOf({
     ...snapshot,
     schedules: [saved, { ...saved, enabled: false }, { target: null }],
   });
-  const starts = describe(listed, "greeter")?.starts.schedules;
+  const starts = describe(listed, "guestbook")?.starts.schedules;
   assert.deepEqual(
     starts?.map(({ name, next_at, paused, when }) => [
       name,
@@ -140,16 +140,16 @@ test("an app outside the default namespace keeps its functions apart", () => {
     functions: [
       ...snapshot.functions,
       {
-        function_id: "greeter::greet",
+        function_id: "guestbook::greet",
         namespace: "lab",
-        worker_name: "greeter",
+        worker_name: "guestbook",
       },
     ],
-    workers: [...snapshot.workers, { name: "greeter", namespace: "lab" }],
+    workers: [...snapshot.workers, { name: "guestbook", namespace: "lab" }],
   });
-  assert.equal(describe(index2, "lab/greeter")?.tools.length, 1);
-  assert.equal(describe(index2, "lab/greeter")?.title, "Greeter");
-  assert.equal(describe(index2, "greeter")?.tools.length, 2);
+  assert.equal(describe(index2, "lab/guestbook")?.tools.length, 1);
+  assert.equal(describe(index2, "lab/guestbook")?.title, "Guestbook");
+  assert.equal(describe(index2, "guestbook")?.tools.length, 2);
 });
 
 test("an app that is not on the engine is none", () => {
@@ -165,7 +165,7 @@ test("the list counts what an app's own view holds", () => {
 test("a schedule's next time, a tab and a command line are no change; a new function is", () => {
   const before = {
     ...snapshot,
-    schedules: [{ next_at: NOW, target: { function_id: "greeter::greet" } }],
+    schedules: [{ next_at: NOW, target: { function_id: "guestbook::greet" } }],
   };
   const print = printOf(indexOf(before));
   const passing = {

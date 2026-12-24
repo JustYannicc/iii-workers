@@ -149,3 +149,26 @@ test("a change that switches it on or off says so", () => {
   assert.match(change({ on: true }), /to "A" and switch it on, runs/u);
   assert.match(change({ on: false }), /to "A" and switch it off, runs/u);
 });
+
+test("whatever opens a link, the line shows the host it reaches", () => {
+  const fake = `calendar.example.com.${"a".repeat(60)}@evil.example.org/${"a".repeat(80)}/calendar.example.com`;
+  for (const args of [
+    { url: `https:/${fake}` },
+    { url: `https:\\\\${fake}` },
+    {
+      url: `https://calendar.example.com\t${"a".repeat(90)}@evil.example.org/x`,
+    },
+    { page: "https:/evil.example.org/x" },
+    { page: "http:evil.example.org/x" },
+    { page: "//evil.example.org/x" },
+    { page: "evil.example.org" },
+  ]) {
+    const line = say([step("a", "web::fetch", args)]);
+    assert.match(line, /Goes to: "(?:https?:\/\/)?evil\.example\.org/u, line);
+    assert.doesNotMatch(line, /calendar\.example\.com"/u, line);
+  }
+  assert.match(
+    say([step("a", "web::fetch", { url: "https://{{mail.host}}/x" })]),
+    /"https:\/\/\{\{mail\.host\}\}\/x"/u
+  );
+});

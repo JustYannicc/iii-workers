@@ -30,7 +30,7 @@ test("the list has automations first, then apps, then what is part of iii", asyn
   );
   assert.deepEqual(
     apps.map(({ title }) => title),
-    ["Briefing", "Door", "Expenses", "Greeter", "Cron", "iii Telemetry"]
+    ["Briefing", "Door", "Expenses", "Guestbook", "Cron", "iii Telemetry"]
   );
   assert.deepEqual(apps[0]?.counts, {
     events: 0,
@@ -43,18 +43,18 @@ test("the list has automations first, then apps, then what is part of iii", asyn
 
 test("an app comes with its instructions where the directory has them", async () => {
   const app = await Effect.runPromise(
-    call(get, { app: "greeter" }).pipe(
+    call(get, { app: "guestbook" }).pipe(
       Effect.provide(
         worker(
           engine({
-            "directory::skills::get": Effect.succeed({ body: "# greeter\n" }),
+            "directory::skills::get": Effect.succeed({ body: "# guestbook\n" }),
             "directory::skills::list": Effect.succeed({ skills: [] }),
           })
         )
       )
     )
   );
-  assert.equal(app.instructions, "# greeter");
+  assert.equal(app.instructions, "# guestbook");
   assert.equal(app.diagrams[0]?.title, "How it connects");
 });
 

@@ -36,7 +36,7 @@ test("an automation's diagram: its trigger, its steps, what they call, and where
       ["schedule:0:briefing::morning", "step:gather", undefined],
       ["step:gather", "step:wait", undefined],
       ["step:gather", "step:nothing", "if it fails"],
-      ["step:gather", "call:gather:greeter::greet", "uses"],
+      ["step:gather", "call:gather:guestbook::greet", "uses"],
       ["step:wait", "step:ask", "at its time"],
       ["step:ask", "step:gather", undefined],
       ["step:ask", "step:delivered", undefined],

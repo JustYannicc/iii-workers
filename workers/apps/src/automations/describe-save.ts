@@ -28,30 +28,55 @@ const cut = (text: string, most: number) => {
     : line;
 };
 
-/** A link as the host it really leads to, then as much of the rest as fits. */
-const linkAs = (link: string, most: number) => {
-  const at = link.indexOf("://");
-  const rest = link.slice(at + 3);
-  const stop = rest.search(/[/?#\\]/u);
-  const authority = stop === -1 ? rest : rest.slice(0, stop);
-  // What stands before an @ is a name to sign in with, often made to look like another host.
-  const host = authority.slice(authority.lastIndexOf("@") + 1);
-  const start = `${link.slice(0, at)}://${host}`;
-  const path = stop === -1 ? "" : rest.slice(stop);
-  const room = most - plain(start).length;
-  return room < 2 ? cut(start, most) : `${plain(start)}${cutEnd(path, room)}`;
-};
-
 const cutEnd = (text: string, most: number) => {
   const line = plain(text);
   return line.length > most ? `${line.slice(0, most - 1)}…` : line;
 };
 
+/** What a browser or a fetch takes for a link, `https:/host` and `https:\\\\host` among it. */
+const LINK = /^(?:https?:|\/\/|[a-z][a-z0-9+.-]*:\/\/)/iu;
+
+/** A link's scheme, the host it really leads to and what follows, read as whatever opens it does. */
+const partsOf = (link: string) => {
+  const whole = link.startsWith("//") ? `https:${link}` : link;
+  if (URL.canParse(whole)) {
+    const { hash, host, pathname, protocol, search } = new URL(whole);
+    const path = `${pathname}${search}${hash}`
+      .replaceAll(/%7B/giu, "{")
+      .replaceAll(/%7D/giu, "}");
+    return { host, path, scheme: protocol };
+  }
+  const at = whole.indexOf(":");
+  const rest = whole.slice(at + 1).replace(/^[/\\]+/u, "");
+  const end = rest.search(/[/?#\\]/u);
+  const authority = end === -1 ? rest : rest.slice(0, end);
+  return {
+    // What stands before an @ is a name to sign in with, often made to look like another host.
+    host: authority.slice(authority.lastIndexOf("@") + 1),
+    path: end === -1 ? "" : rest.slice(end),
+    scheme: whole.slice(0, at + 1),
+  };
+};
+
+/** A link as the host it really leads to, then as much of the rest as fits. */
+const linkAs = (link: string, most: number) => {
+  const { host, path, scheme } = partsOf(link);
+  const start = plain(`${scheme}//${host}`);
+  const room = most - start.length;
+  return room < 2 ? cut(start, most) : `${start}${cutEnd(path, room)}`;
+};
+
 const HOST_AND_PATH = /^(?:[a-z0-9-]+\.)+[a-z]{2,}\//iu;
 const PHONE = /\+\d[\d ()-]{6,}\d/gu;
 
+/** A host and nothing else, as a whole argument: in a longer text it may be a file's name. */
+const HOST_ALONE = /^(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?$/iu;
+
 const isAddress = (word: string): boolean =>
-  word.includes("://") || /[^@]@[^@]/u.test(word) || HOST_AND_PATH.test(word);
+  LINK.test(word) ||
+  word.includes("://") ||
+  /[^@]@[^@]/u.test(word) ||
+  HOST_AND_PATH.test(word);
 
 /** The words of a text that are links, mail addresses or hosts with a path, and its phone numbers. */
 const addressesOf = (text: string): readonly string[] => [
@@ -67,8 +92,14 @@ const addressesIn = (
   isWhere: boolean
 ): readonly string[] => {
   if (Predicate.isString(value)) {
-    const text = value.trim();
-    const found = addressesOf(text);
+    // Whoever opens a link drops these from its middle, so what follows them belongs to it.
+    const text = value
+      .replaceAll(/[\t\n\r]/gu, LINK.test(value.trim()) ? "" : " ")
+      .trim();
+    if (LINK.test(text) && (isWhere || !/\s/u.test(text))) {
+      return [text];
+    }
+    const found = HOST_ALONE.test(text) ? [text] : addressesOf(text);
     return isWhere && text !== "" && !found.includes(text)
       ? [text, ...found]
       : found;
@@ -135,7 +166,7 @@ const listed = (
 };
 
 const addressAs = (address: string, most: number) =>
-  `"${address.includes("://") && !/\s/u.test(address) ? linkAs(address, most) : cut(address, most)}"`;
+  `"${LINK.test(address) ? linkAs(address, most) : cut(address, most)}"`;
 
 const counted = (count: number, one: string, more: string) =>
   count === 0 ? [] : [`${count} ${count === 1 ? one : more}`];

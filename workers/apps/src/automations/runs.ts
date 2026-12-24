@@ -126,6 +126,18 @@ const send = (run: Run, message: string, key: string) => {
   );
 };
 
+/** Whether a run is from before its automation was last switched off, and so is to end. */
+export const isToStop = (run: Run, { stoppedAt }: Automation): boolean =>
+  run.stopping !== undefined ||
+  (stoppedAt !== undefined && run.startedAt <= stoppedAt);
+
+/** The same, looked up: off counts from the moment it is stored, marked on the run or not. */
+export const wasStopped = (run: Run) =>
+  Effect.gen(function* lookUpOff() {
+    const automation = yield* (yield* Store).automation(run.automation);
+    return Option.isNone(automation) || isToStop(run, automation.value);
+  });
+
 /**
  * Hands a saved run to the harness, trying until it takes it: the harness starts a key once, so
  * trying again after a lost answer starts nothing twice.
@@ -135,7 +147,7 @@ export const handOver = (run: Run) =>
     const store = yield* Store;
     // Looked at before every try: one stopped meanwhile is not begun any more.
     const found = yield* store.run(run);
-    if (Option.isSome(found) && found.value.stopping === undefined) {
+    if (Option.isSome(found) && !(yield* wasStopped(found.value))) {
       yield* send(run, `Run ${run.name}`, chatOf(run));
       yield* store.taken(run);
       if (yield* isObserved(changed)) {
@@ -166,7 +178,11 @@ export const newRun = (automation: Automation, event: Schema.Json, by: By) =>
       event,
       id: runIdOf(by, automation, event),
       name: automation.name,
-      startedAt: yield* Clock.currentTimeMillis,
+      // Started by hand after it was switched off, however soon after.
+      startedAt: Math.max(
+        yield* Clock.currentTimeMillis,
+        (automation.stoppedAt ?? 0) + 1
+      ),
       state: "starting",
       steps: automation.steps,
     };
@@ -243,11 +259,6 @@ export const stop = (key: Run, why: string) =>
       }
     }
   });
-
-/** Whether a run is from before its automation was last switched off, and so is to end. */
-export const isToStop = (run: Run, { stoppedAt }: Automation): boolean =>
-  run.stopping !== undefined ||
-  (stoppedAt !== undefined && run.startedAt <= stoppedAt);
 
 const MINUTE = 60_000;
 /** With an hour between the last ones, about a day. */

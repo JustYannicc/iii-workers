@@ -30,6 +30,15 @@ import { appView, left, names, opened, saved } from "./state.ts";
 const settingsHref = (id: string) =>
   ["#/configuration/workers", encodeURIComponent(id)].join("/");
 
+/**
+ * An app opened on the person's click, which took the button they were on away. Once per app: a
+ * function made anew on every render would take the focus back each time something is read again.
+ */
+const takeFocus = (heading: HTMLElement | null) => {
+  heading?.focus({ preventScroll: true });
+  heading?.closest("[data-page-scroll]")?.scrollTo({ top: 0 });
+};
+
 const Heading = ({ app }: { readonly app: App }) => (
   <div className="flex items-start gap-3 px-1">
     <span className="mt-0.5 shrink-0">
@@ -39,11 +48,7 @@ const Heading = ({ app }: { readonly app: App }) => (
       <div className="flex flex-wrap items-center gap-2">
         <h2
           className="text-xl font-medium break-words focus:outline-none"
-          ref={(heading) => {
-            // It opened on the person's click, which took the button they were on away.
-            heading?.focus({ preventScroll: true });
-            heading?.closest("[data-page-scroll]")?.scrollTo({ top: 0 });
-          }}
+          ref={takeFocus}
           tabIndex={-1}
         >
           {app.title}
@@ -92,7 +97,7 @@ const Whole = ({
   const setOpened = useAtomSet(opened);
   return (
     <>
-      <Heading app={app} />
+      <Heading app={app} key={app.app} />
       {row === undefined ? null : <SavedControls row={row} />}
       {app.diagrams.map(({ diagram, title }) => (
         <Part key={title} title={title}>

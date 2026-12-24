@@ -37,6 +37,11 @@ import {
   unfolded,
 } from "./state.ts";
 
+/** The row of the app that was just left, once: the same function on every render runs only once. */
+const takeFocus = (row: HTMLElement | null) => {
+  row?.focus();
+};
+
 const Row = ({ app }: { readonly app: AppSummary }) => {
   const [, setOpened] = useAtom(opened);
   const [last, setLast] = useAtom(left);
@@ -52,11 +57,7 @@ const Row = ({ app }: { readonly app: AppSummary }) => {
           setLast(undefined);
           setOpened(app.app);
         }}
-        ref={(row) => {
-          if (row !== null && last === app.app) {
-            row.focus();
-          }
-        }}
+        ref={last === app.app ? takeFocus : undefined}
         type="button"
       >
         <span className="mt-0.5 shrink-0">
@@ -238,6 +239,7 @@ const Results = () => {
 
 export const AppList = () => {
   const [typed, setTyped] = useAtom(search);
+  const [, setLast] = useAtom(left);
   return (
     <>
       <InputGroup>
@@ -248,6 +250,8 @@ export const AppList = () => {
           aria-label="Search apps"
           autoComplete="off"
           onChange={(event) => {
+            // A row that comes back with the search does not take the focus from it.
+            setLast(undefined);
             setTyped(event.target.value);
           }}
           placeholder="Search apps"

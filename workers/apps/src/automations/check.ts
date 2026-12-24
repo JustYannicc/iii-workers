@@ -520,6 +520,7 @@ const pathsWhere = (
 };
 
 const STARTS_ANOTHER = "apps::automations::run";
+const SAVES_ANOTHER = "apps::automations::save";
 
 /** The paths in a call that let a model's answer say where something goes, or which arguments there are. */
 const steering = (
@@ -534,7 +535,9 @@ const steering = (
   // What reaches nobody may keep an address a model read, such as a new contact's; what it opens or
   // connects to is never a model's to say.
   const isWhere =
-    facts.get(called)?.staysWithPerson === true ? saysPlace : saysWhere;
+    facts.get(called)?.staysWithPerson === true && called !== SAVES_ANOTHER
+      ? saysPlace
+      : saysWhere;
   return [...whole, ...pathsWhere(given, isWhere)];
 };
 
