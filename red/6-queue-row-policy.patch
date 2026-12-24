@@ -1,0 +1,24 @@
+must fail: chat_tools::tests::allowed::a_rewritten_queue_row_changes_no_policy
+
+diff --git a/harness/src/functions/ext_turn.rs b/harness/src/functions/ext_turn.rs
+index 963a081b13..4dafebad08 100644
+--- a/harness/src/functions/ext_turn.rs
++++ b/harness/src/functions/ext_turn.rs
+@@ -93,7 +93,7 @@ pub struct TurnOpts {
+     /// named keeps the last turn's. Never serialized: the worker and
+     /// `harness::status` have no use for it, and a queued message's row is
+     /// public state ([`crate::chat_tools::queued`]).
+-    #[serde(skip)]
++    #[serde(default, skip_serializing)]
+     pub functions: Option<FunctionPolicy>,
+ }
+ 
+@@ -1644,7 +1644,7 @@ pub(crate) async fn finalize_locked(
+         crate::state::delete_queued(&deps.iii, session_id, &row.id, timeout).await?;
+         queued::retain(deps, session_id, &waiting).await;
+         let mut opts = row.turn_opts.clone().unwrap_or_else(|| finished.opts());
+-        opts.functions = functions;
++        opts.functions = opts.functions.or(functions);
+         let (next, failed) = launch(
+             deps,
+             &target,

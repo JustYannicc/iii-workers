@@ -1,0 +1,14 @@
+must fail: chat_tools::tests::a_stopped_turn_withdraws_its_waiting_calls
+
+diff --git a/harness/src/functions/ext_turn.rs b/harness/src/functions/ext_turn.rs
+index 963a081b13..873abae583 100644
+--- a/harness/src/functions/ext_turn.rs
++++ b/harness/src/functions/ext_turn.rs
+@@ -2094,7 +2094,6 @@ pub(crate) async fn stop_with_deadline(
+     }
+     spawn_cancel(deps, &record);
+     arm_stop_deadline(deps, &record, deadline_ms);
+-    crate::chat_tools::withdraw(deps, session_id, &record.turn_id).await;
+     answer(true)
+ }
+ 

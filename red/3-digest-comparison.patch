@@ -1,0 +1,16 @@
+must fail: chat_key::tests::a_pointer_left_behind_opens_nothing
+
+diff --git a/harness/src/chat_key.rs b/harness/src/chat_key.rs
+index 84cc7a2963..2eb4c2a876 100644
+--- a/harness/src/chat_key.rs
++++ b/harness/src/chat_key.rs
+@@ -182,8 +182,7 @@ async fn find(deps: &Deps, fingerprint: &str) -> Result<Option<ChatKey>, Harness
+     let Some(session_id) = pointer.as_str() else {
+         return Ok(None);
+     };
+-    let row = get(deps, session_id).await?;
+-    Ok(row.filter(|row| row.fingerprint == fingerprint))
++    get(deps, session_id).await
+ }
+ 
+ /// The function whose registration makes a connection the one that starts

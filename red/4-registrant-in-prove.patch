@@ -1,0 +1,15 @@
+must fail: chat_key::tests::a_digest_is_a_proof_only_from_the_mcp_endpoint
+
+diff --git a/harness/src/chat_key.rs b/harness/src/chat_key.rs
+index 84cc7a2963..7e3db39869 100644
+--- a/harness/src/chat_key.rs
++++ b/harness/src/chat_key.rs
+@@ -349,7 +349,7 @@ pub async fn prove(
+     }
+     let key = match (&caller.context, key_digest) {
+         (Some(context), None) => by_context(deps, context).await?,
+-        (None, Some(digest)) if is_registrant(deps, &caller.connection, ENDPOINT_ID).await? => {
++        (None, Some(digest)) => {
+             match fingerprint(digest) {
+                 Some(fingerprint) => find(deps, &fingerprint).await?,
+                 None => None,
