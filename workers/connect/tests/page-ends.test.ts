@@ -104,6 +104,32 @@ test("a day that ends every key has no button, since a new one ends then too", (
   );
 });
 
+test("one that works without its app's secret comes after those that stopped, before those that end", () => {
+  const secret = { button: "Give the secret", what: "secret" } as const;
+  assert.deepEqual(
+    said([
+      account({ ends }),
+      account({
+        service: "music",
+        serviceName: "Music",
+        wants: { ...secret, works: true },
+      }),
+      account({
+        service: "search",
+        serviceName: "Search",
+        wants: { what: "payment" },
+      }),
+      account({ service: "files", serviceName: "Files", wants: secret }),
+    ]),
+    [
+      "Files needs its app's client secret again. [Give the secret]",
+      "Search wants a payment before it works again.",
+      "Music works for now, but needs its app's client secret again. [Give the secret]",
+      "Spotify ends on 23 March. [Sign in again]",
+    ]
+  );
+});
+
 test("two accounts never read the same, nor a service twice in one name", () => {
   const ada = account({ needsPerson: true, title: "Ada" });
   assert.deepEqual(

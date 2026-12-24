@@ -9,7 +9,11 @@ import { onTestFinished, test, vi } from "vitest";
 
 import type { McpAccountRow } from "../../ui/src/mcp-accounts.ts";
 import type { StepRow } from "../../ui/src/steps.ts";
-import type { Account, ServiceEntry } from "../../ui/src/suites.ts";
+import type {
+  Account,
+  ClientEntry,
+  ServiceEntry,
+} from "../../ui/src/suites.ts";
 import {
   answers,
   chat,
@@ -61,6 +65,8 @@ const cloud = (state: McpAccountRow["state"]): McpAccountRow => ({
 
 interface World {
   accounts?: readonly Account[];
+  /** The OAuth apps saved here. */
+  readonly clients?: readonly ClientEntry[];
   /** Whether a consent page can open in iii's browser. */
   readonly here?: boolean;
   readonly mcp?: readonly McpAccountRow[];
@@ -114,6 +120,9 @@ const mounted = async (world: World) => {
         case "connect::accounts::list": {
           await world.accountsAfter;
           return { accounts: world.accounts ?? [] };
+        }
+        case "connect::clients::list": {
+          return { clients: world.clients ?? [] };
         }
         case "connect::steps::list": {
           await world.stepsAfter;
@@ -468,6 +477,13 @@ test("nothing is drawn while all is well, nor for what signing in cannot help", 
       home("search", { status: "connected" }),
       home("network", { site_blocked: true }),
       home("later"),
+      home("later", { ...lostSecret, account: "work", proof: "refused" }),
+      home("network", {
+        account: "work",
+        proof: "unpaid",
+        site_blocked: true,
+        status: "connected",
+      }),
     ],
     mcp: [
       cloud("connected"),
@@ -491,6 +507,130 @@ test("nothing is drawn while all is well, nor for what signing in cannot help", 
   });
   assert.deepEqual(page.lines(), []);
   assert.doesNotMatch(page.container.textContent, /Needs you/u);
+});
+
+/** The OAuth app a suite's account signed in with, whose client secret is gone. */
+const appOf = (suite: string): ClientEntry => ({
+  accounts_bound: ["home"],
+  client_id: "example",
+  client_ref: "example",
+  default: true,
+  name: "Work",
+  redirect_uri: "https://engine.example.com/connect/callback",
+  secret_set: false,
+  services: [suite],
+  state: "set",
+  suite,
+});
+const lostSecret = {
+  status: "connected",
+  trouble: "app_secret_missing",
+} as const;
+
+test.each([
+  {
+    line: "Music (home) needs its app's client secret again.",
+    proof: "refused",
+  },
+  {
+    line: "Music (home) works for now, but needs its app's client secret again.",
+    proof: "proved",
+  },
+] as const)(
+  "an account whose app lost its secret, $proof, leads to the form that takes it",
+  async ({ line, proof }) => {
+    const world: World = {
+      accounts: [home("music", { ...lostSecret, proof })],
+      clients: [appOf("music")],
+      services: music,
+    };
+    const row = await mounted(world);
+    await row.listed(1);
+    assert.deepEqual(row.lines(), [line]);
+    await row.press(row.button("Give the secret: home"));
+    const dialog = form();
+    row.unmount();
+
+    const list = await mounted(world);
+    await list.listed(1);
+    await list.press(list.inBlock("Give the secret"));
+    assert.match(dialog ?? "", /^Edit Work/u);
+    assert.equal(form(), dialog);
+    assert.deepEqual(list.begun(), []);
+  }
+);
+
+test("an account whose app is gone altogether leads to the form for an app", async () => {
+  const { client_id: _id, client_ref: _ref, ...none } = appOf("music");
+  const page = await mounted({
+    accounts: [home("music", { ...lostSecret, proof: "refused" })],
+    clients: [{ ...none, accounts_bound: [], state: "needed" }],
+    services: music,
+  });
+  await page.listed(1);
+  assert.deepEqual(page.lines(), [
+    "Music (home) needs its app's client secret again.",
+  ]);
+  await page.press(page.inBlock("Sign in again"));
+  assert.ok(
+    document.querySelector('[role="dialog"] input[type="password"]') !== null,
+    form()
+  );
+  assert.deepEqual(page.begun(), []);
+});
+
+test("an account that needs a sign-in keeps its button where nobody knows which app it lost", async () => {
+  const [first, second] = ["one", "two"].map((ref) => ({
+    ...appOf("music"),
+    accounts_bound: [],
+    client_ref: ref,
+    default: ref === "one",
+  }));
+  assert.ok(first && second);
+  const page = await mounted({
+    accounts: [home("music", { trouble: "app_secret_missing" })],
+    clients: [first, second],
+    services: music,
+  });
+  await page.listed(1);
+  assert.deepEqual(page.lines(), ["Music (home) needs you to sign in again."]);
+  page.inBlock("Sign in again");
+});
+
+test("an app's secret given on another service's row is asked for there, with nothing to press", async () => {
+  const page = await mounted({
+    accounts: [home("cloud-files", { ...lostSecret, proof: "refused" })],
+    clients: [{ ...appOf("music"), accounts_bound: [] }],
+    services: [
+      ...music,
+      {
+        ...service("cloud-files", "Cloud files", "sign_in"),
+        apart: { because: "It is asked for alone.", with: "music" },
+      },
+    ],
+  });
+  await page.listed(1);
+  assert.deepEqual(page.lines(), [
+    "Cloud files (home) needs its app's client secret again. Give it for Music, under OAuth apps.",
+  ]);
+  assert.equal(page.block()?.querySelectorAll("li button").length, 1);
+});
+
+test("an account to be paid for is said, with nothing to press but its name", async () => {
+  const page = await mounted({
+    accounts: [home("search", { proof: "unpaid", status: "connected" })],
+    services: search,
+  });
+  await page.listed(1);
+  assert.deepEqual(page.lines(), [
+    "Search (home) wants a payment before it works again.",
+  ]);
+  assert.equal(page.block()?.querySelectorAll("li button").length, 1);
+  await page.press(page.inBlock("Search (home)"));
+  assert.match(
+    document.activeElement?.textContent ?? "",
+    /Search wants a payment before it answers\. Sort that out at Search\./u
+  );
 });
 
 test("an account whose sign-in is open is left out, and its neighbour is not", async () => {
