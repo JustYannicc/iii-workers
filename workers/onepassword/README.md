@@ -79,7 +79,7 @@ The first three are the `secrets` worker's backend contract (see its README, "Wo
 | Code | Means |
 | --- | --- |
 | `SECRET_FORBIDDEN` | The caller is not the `secrets` worker of this namespace |
-| `CALLER_LOOKUP_FAILED` | `engine::workers::list` failed, so the caller is unknown |
+| `CALLER_LOOKUP_FAILED` | `engine::workers::info` failed, so the caller is unknown |
 | `BACKEND_AUTH_FAILED` | No token is set (`OP_SERVICE_ACCOUNT_TOKEN`, or the file `OP_SERVICE_ACCOUNT_TOKEN_FILE` names; with `OP_CONNECT_HOST` set, `OP_CONNECT_TOKEN` or `OP_CONNECT_TOKEN_FILE`), or it was refused |
 | `SECRET_NOT_FOUND` | No item at `reference`, or one this worker did not create |
 | `REFERENCE_INVALID` | `reference` is not one this worker gave out |

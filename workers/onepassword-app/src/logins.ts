@@ -21,13 +21,13 @@ const refusal = (input: {
 }) =>
   Effect.gen(function* checkCaller() {
     const callers = yield* Callers;
-    const caller = yield* callers
-      .nameOf(input._caller_worker_id)
-      .pipe(Effect.map(Option.getOrUndefined), Effect.option);
-    if (Option.isNone(caller)) {
+    const isBrowser = yield* callers
+      .isWorker(BROWSER_WORKER, input._caller_worker_id)
+      .pipe(Effect.option);
+    if (Option.isNone(isBrowser)) {
       return "caller_unknown" as const;
     }
-    if (caller.value !== BROWSER_WORKER) {
+    if (!isBrowser.value) {
       return "logins_forbidden" as const;
     }
     return pageAt(input.origin) === undefined

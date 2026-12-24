@@ -1,5 +1,5 @@
 // The functions on a test worker over a stand-in for 1Password (a map), with the engine's
-// workers::list standing in for who is calling. No engine, no 1Password account.
+// workers::info standing in for who is calling. No engine, no 1Password account.
 import assert from "node:assert/strict";
 
 import { AuthExpiredError, RateLimitExceededError } from "@1password/sdk";
@@ -30,21 +30,20 @@ import { TAG } from "../src/item.ts";
 import { settings } from "../src/settings.ts";
 import { layerOver, OnePassword, storeOver } from "../src/store.ts";
 import type { ItemStore, Port, Vault } from "../src/store.ts";
+import { infoOver, WORKERS_INFO } from "./support/engine-workers.ts";
 
 const VALUE = "s3cr3t-value-never-logged";
 
-// The connections the engine lists: the secrets worker, another worker, and a worker named
+// The connections the engine has: the secrets worker, another worker, and a worker named
 // secrets in another namespace.
 const SECRETS = "conn-secrets";
 const OTHER = "conn-router";
 const FOREIGN = "conn-foreign-secrets";
-const WORKERS = {
-  workers: [
-    { id: SECRETS, name: "secrets", namespace: "default" },
-    { id: OTHER, name: "llm-router", namespace: "default" },
-    { id: FOREIGN, name: "secrets", namespace: "other-project" },
-  ],
-};
+const WORKERS = [
+  { id: SECRETS, name: "secrets", namespace: "default", pid: 1 },
+  { id: OTHER, name: "llm-router", namespace: "default", pid: 1 },
+  { id: FOREIGN, name: "secrets", namespace: "other-project", pid: 1 },
+];
 
 interface Stored {
   vaultId: string;
@@ -134,11 +133,11 @@ const run = async <A, E>(
     readonly port?: Port | undefined;
     readonly vault?: string;
     readonly store?: ItemStore;
-    readonly listing?: Effect.Effect<unknown, CallFailed>;
+    readonly lookup?: Effect.Effect<unknown, CallFailed>;
   } = {}
 ) => {
   const events: WideEvent[] = [];
-  const listed: string[] = [];
+  const lookups: string[] = [];
   const { port } = options;
   const worker = serve(
     putLive,
@@ -163,16 +162,22 @@ const run = async <A, E>(
     Layer.provideMerge(
       testLayer({
         caller: { worker: options.caller ?? "" },
-        intercept: ({ functionId }, proceed) => {
+        intercept: ({ functionId, payload }, proceed) => {
           if (
             functionId === "secrets::backend-references" &&
             options.index !== undefined
           ) {
             return options.index;
           }
+          if (functionId === WORKERS_INFO) {
+            lookups.push(functionId);
+            return options.lookup ?? infoOver(WORKERS, payload);
+          }
+          // Never needed to know who is calling.
           if (functionId === "engine::workers::list") {
-            listed.push(functionId);
-            return options.listing ?? Effect.succeed(WORKERS);
+            return Effect.fail(
+              new CallFailed({ code: "TIMEOUT", functionId, message: "" })
+            );
           }
           return proceed;
         },
@@ -186,7 +191,7 @@ const run = async <A, E>(
   const result = await Effect.runPromise(
     Effect.result(effect).pipe(Effect.provide(worker))
   );
-  return { events, listed, result };
+  return { events, lookups, result };
 };
 
 const success = <A>(result: Result.Result<A, unknown>): A => {
@@ -210,7 +215,7 @@ test.each(["legacy", "redacted"])(
     const { port, state } = standIn();
     vi.stubEnv("III_EFFECT_FAILURE_WIRE_MODE", format);
     try {
-      const { events, listed, result } = await run(
+      const { events, lookups, result } = await run(
         call(mismatched, {
           _caller_worker_id: SECRETS,
           name: "synthetic-slot",
@@ -232,7 +237,7 @@ test.each(["legacy", "redacted"])(
       const observed = JSON.stringify({ events, message });
       assert.equal(observed.includes(VALUE), false);
       assert.equal(observed.includes("synthetic-slot"), false);
-      assert.deepEqual(listed, []);
+      assert.deepEqual(lookups, []);
       assert.equal(state.calls, 0);
     } finally {
       vi.unstubAllEnvs();
@@ -358,10 +363,10 @@ test.each(names)(
     success(forbidden.result);
     refusedEvents(forbidden.events, "SECRET_FORBIDDEN");
     const unknown = await run(attempts(name, SECRETS), {
-      listing: Effect.fail(
+      lookup: Effect.fail(
         new CallFailed({
           code: "TIMEOUT",
-          functionId: "engine::workers::list",
+          functionId: WORKERS_INFO,
           message: name,
         })
       ),
@@ -445,9 +450,9 @@ test("only the secrets worker of this namespace is answered", async () => {
   assert.equal(state.calls, 0);
 });
 
-test("a caller the engine cannot name is refused, and its listing is asked again next time", async () => {
+test("a caller the engine cannot name is refused, and the engine is asked again next time", async () => {
   const { port } = standIn();
-  const { listed, result } = await run(
+  const { lookups, result } = await run(
     Effect.gen(function* twice() {
       const first = yield* call(put, {
         _caller_worker_id: SECRETS,
@@ -462,10 +467,10 @@ test("a caller the engine cannot name is refused, and its listing is asked again
       return [first, second];
     }),
     {
-      listing: Effect.fail(
+      lookup: Effect.fail(
         new CallFailed({
           code: "TIMEOUT",
-          functionId: "engine::workers::list",
+          functionId: WORKERS_INFO,
           message: "timed out",
         })
       ),
@@ -476,12 +481,38 @@ test("a caller the engine cannot name is refused, and its listing is asked again
     assert.ok("error" in answer);
     assert.equal(answer.error.code, "CALLER_LOOKUP_FAILED");
   }
-  assert.equal(listed.length, 2);
+  assert.equal(lookups.length, 2);
+});
+
+test("a credential is read while the engine cannot list its workers", async () => {
+  const { items, port } = standIn();
+  items.set("i1", { tags: [TAG], title: "A", value: VALUE, vaultId: "v1" });
+  const { result } = await run(
+    call(get, {
+      _caller_worker_id: SECRETS,
+      name: "A",
+      reference: "v1/i1",
+    }),
+    { port }
+  );
+  assert.deepEqual(success(result), { value: VALUE });
+});
+
+test("while no secrets worker is connected every caller is refused, not left unknown", async () => {
+  const { port, state } = standIn();
+  const { result } = await run(
+    call(get, { _caller_worker_id: OTHER, name: "A", reference: "v1/i1" }),
+    { lookup: infoOver([], { name: "secrets", namespace: "default" }), port }
+  );
+  const answer = success(result);
+  assert.ok("error" in answer);
+  assert.equal(answer.error.code, "SECRET_FORBIDDEN");
+  assert.equal(state.calls, 0);
 });
 
 test("a known caller is looked up once", async () => {
   const { port } = standIn();
-  const { listed, result } = await run(
+  const { lookups, result } = await run(
     Effect.gen(function* twice() {
       yield* call(put, { _caller_worker_id: SECRETS, name: "A", value: VALUE });
       return yield* call(put, {
@@ -493,7 +524,7 @@ test("a known caller is looked up once", async () => {
     { port }
   );
   assert.deepEqual(success(result), { reference: "v1/i2" });
-  assert.equal(listed.length, 1);
+  assert.equal(lookups.length, 1);
 });
 
 test("an item this worker did not create is not read or deleted", async () => {
