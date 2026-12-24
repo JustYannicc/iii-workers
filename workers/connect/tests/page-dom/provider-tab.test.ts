@@ -202,6 +202,29 @@ test("a sign-in the person says no to, asked after the press, is said to be unfi
   );
 });
 
+test("saying no to a sign-in that was cancelled before leaves nothing on the row", async () => {
+  const looked = Promise.withResolvers<undefined>();
+  const { container, prompts, tabs } = await opened(
+    consent.href,
+    [MOVE],
+    looked.promise
+  );
+  await send();
+  await pressIn(dialog(), "Cancel");
+  await act(async () => {
+    looked.resolve(undefined);
+    await looked.promise;
+  });
+  await vi.waitFor(() => {
+    assert.equal(
+      tabs.every(({ closed }) => closed),
+      true
+    );
+  });
+  assert.ok(prompts.length <= 1);
+  assert.doesNotMatch(container.textContent, /not finished|didn't/u);
+});
+
 test("one press opens just the provider's page, in one detached tab, through the app picked", async () => {
   const { prompts, started, tabs } = await opened();
   await pickOffice();

@@ -215,6 +215,9 @@ test("while one key of a service is on its way, another cannot be sent and be lo
   assert.equal(buttonIn(dialog(), "Connect").disabled, true);
   render({ give });
   assert.equal(buttonIn(dialog(), "Connect").disabled, false);
+  // Nor while a sign-in of the service is only being opened.
+  render({ opening: true });
+  assert.equal(buttonIn(dialog(), "Connect").disabled, true);
 });
 
 test("a key its service refuses still did not work", () => {

@@ -723,20 +723,18 @@ export interface SignInStart {
 const NO_TAB =
   "The browser did not open a new tab. Allow this console to open tabs and try again.";
 
-/** A click's sign-in did not start: nothing waits any more, and the row says why where it failed. */
+/** A click's sign-in did not start: nothing waits any more, and the row says why. */
 const notStarted = (
   registry: AtomRegistry,
   entry: Waiting,
-  message?: string
+  message: string
 ) => {
   if (isGivenUp(registry, entry)) {
     return;
   }
   const { suite } = entry;
   registry.set(waitState, { suite, type: "stop" });
-  if (message !== undefined) {
-    registry.set(problems, { ...registry.get(problems), [suite]: message });
-  }
+  registry.set(problems, { ...registry.get(problems), [suite]: message });
 };
 
 /**
