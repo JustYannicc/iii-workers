@@ -11,14 +11,19 @@ import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { beforeEach, onTestFinished, test } from "vitest";
 
-import { describeId, NeedsPersonApproval } from "../src/contract.ts";
-import { requirePersonApproval } from "../src/index.ts";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "../src/contract.ts";
+import { implementDescription, requirePersonApproval } from "../src/index.ts";
 import { lineHeldTo } from "../src/line-asked.ts";
 import { canLeaveOut } from "../src/line-made.ts";
 import {
   approvalLine,
   asked,
   askedWithTotals,
+  cutList,
   cutSized,
   elseTotals,
   exact,
@@ -371,6 +376,57 @@ test("unshownFields holds the totals line to the contract too", async () => {
   assert.deepEqual(problems, []);
 });
 
+test("a contract that takes described by mistake has every call shown whole too", async () => {
+  withGateKey();
+  const mistaken = contractOf(commit.described);
+  gate.allow(mistaken, plain, "s_1");
+  const refused = await outcomeOf(plain, mistaken);
+  assert.equal(reasonOf(refused), "not_shown_in_full");
+  assert.deepEqual(ran, []);
+  gate.allowShownWhole(mistaken, plain, "s_1");
+  assert.equal(await outcomeOf(plain, mistaken).then(reasonOf), "ran");
+});
+
+const describes = (input: FunctionSpec<Committed, null, null>["input"]) =>
+  describeContract({ ...commitFiles, input });
+
+test("a describe function answers no line that its contract's input is not held to", () => {
+  const other = askedWithTotals(Commit, lineOf);
+  for (const input of [Commit, other.described, other.input]) {
+    assert.throws(
+      () => implementDescription(describes(input), commit.line),
+      /test::commit::describe answers with the line of an asked\(…\) that did not make its input/u
+    );
+  }
+  // The line of the same one is served, and so are words of the worker's own.
+  for (const input of [commit.described, commit.input]) {
+    assert.doesNotThrow(() =>
+      implementDescription(describes(input), commit.line)
+    );
+  }
+  assert.doesNotThrow(() =>
+    implementDescription(describes(Commit), () => "Commit")
+  );
+});
+
+test("a full line that would leave names out gives way to the totals", () => {
+  const listed = askedWithTotals(Commit, ({ changed }) =>
+    elseTotals(line`Change ${cutList(changed)}`, {
+      always: line`Change files`,
+      parts: [named(changed, "file")],
+    })
+  );
+  const few = { ...plain, changed: ["a.tf", "b.tf"] };
+  assert.equal(listed.line(few), 'Change "a.tf", "b.tf"');
+  const more = { ...plain, changed: paths(12) };
+  assert.match(listed.line(more), /^12 files\. Change files\. There is more/u);
+  // Without totals it fits, with how many more there are at its end.
+  assert.match(
+    asked(Commit, ({ changed }) => line`Change ${cutList(changed)}`).line(more),
+    /and \d+ more$/u
+  );
+});
+
 test("what is published of the input stays the same", () => {
   const published = JSON.stringify(
     Schema.toJsonSchemaDocument(commit.input).schema
@@ -378,6 +434,10 @@ test("what is published of the input stays the same", () => {
   assert.equal(
     published,
     JSON.stringify(Schema.toJsonSchemaDocument(takesOnly(Commit)).schema)
+  );
+  assert.equal(
+    published,
+    JSON.stringify(Schema.toJsonSchemaDocument(commit.described).schema)
   );
 });
 
