@@ -7,6 +7,7 @@ export const RepositoryState = Schema.Literals([
   "waiting",
   "running",
   "paused",
+  "held",
   "failing",
 ]);
 
@@ -26,7 +27,8 @@ export const RepositoryStatus = Schema.Struct({
   repository: Schema.String.annotate({ description: "owner/name" }),
   state: RepositoryState,
   why: Schema.NullOr(Schema.String).annotate({
-    description: "While failing: what is wrong, and who can put it right",
+    description:
+      "While failing or held: what is wrong, and who can put it right",
   }),
 });
 
@@ -38,6 +40,10 @@ export const status = defineFunction({
   output: Schema.Struct({
     label: Schema.String.annotate({
       description: "What a job says in runs-on to run here",
+    }),
+    problem: Schema.NullOr(Schema.String).annotate({
+      description:
+        "What is missing before anything can run here: a variable of the worker's environment",
     }),
     repositories: Schema.Array(RepositoryStatus),
   }),

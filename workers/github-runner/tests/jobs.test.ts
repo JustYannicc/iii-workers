@@ -8,9 +8,9 @@ import type { IIIWorker } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
+import { boardOf } from "../src/board.ts";
 import { jobFinished, status, statusChanged } from "../src/contracts.ts";
 import {
-  boardOf,
   jobFinishedLive,
   jobsLive,
   statusChangedLive,
@@ -25,11 +25,13 @@ import { startConnect } from "./machine-stand-in.ts";
 
 const REPOSITORY = "Ada/jobs";
 type GitHub = Awaited<ReturnType<typeof startGitHub>>;
+const RAN = { how: "ran" } as const;
+const FAILED = { how: "failed" } as const;
 type Run = (github: GitHub, jit: string) => Effect.Effect<Ended>;
 
 /** A machine whose runner takes the waiting job, as GitHub's runner does with its registration. */
 const works: Run = (github, jit) =>
-  Effect.sync(() => (github.take(jit.replace("jit-", "")) ? "ran" : "failed"));
+  Effect.sync(() => (github.take(jit.replace("jit-", "")) ? RAN : FAILED));
 
 const started = async (
   options: {
@@ -45,12 +47,14 @@ const started = async (
     connect.refusals.push({ error: options.refusal, status: 409 });
   }
   const told: unknown[] = [];
+  const changes: unknown[] = [];
   const lines: string[] = [];
   const ran: string[] = [];
   const given = {
     api: github.api,
     label: "iii",
     repositories: options.repositories ?? [REPOSITORY],
+    retryMs: 5,
   };
   const machines = Layer.succeed(Machines, {
     run: (repository, jit) =>
@@ -76,6 +80,9 @@ const started = async (
           Effect.sync(() => {
             if (made.functionId === jobFinished.id) {
               told.push(made.payload);
+            }
+            if (made.functionId === statusChanged.id) {
+              changes.push(made.payload);
             }
             lines.push(JSON.stringify(made.payload));
           }).pipe(Effect.andThen(proceed)),
@@ -123,7 +130,19 @@ const started = async (
     "the listener",
     () => github.capacities.length > 0 || connect.asked.length > 0
   );
-  return { connect, github, isAt, lines, ran, row, stop, told, until, why };
+  return {
+    changes,
+    connect,
+    github,
+    isAt,
+    lines,
+    ran,
+    row,
+    stop,
+    told,
+    until,
+    why,
+  };
 };
 
 test("a pushed job runs in a machine, GitHub's word on it is told once, and nothing stays registered", async () => {
@@ -195,7 +214,7 @@ test("a repository somebody made public runs nothing more", async () => {
   const { github, isAt, ran, until, why } = await started();
   github.state.public = true;
   github.push("build");
-  await until("the refusal", async () => await isAt("failing"));
+  await until("the refusal", async () => await isAt("held"));
   assert.match(await why(), /public/u);
   assert.deepEqual(ran, []);
   assert.equal(github.runners.size, 0);
@@ -212,17 +231,87 @@ test("turned off, it says it has no room, and no job reaches it", async () => {
   assert.ok(await isAt("paused"));
 });
 
-test("a machine that could not start leaves no runner behind", async () => {
-  const { github, ran, until } = await started({
-    run: () => Effect.succeed("later"),
+test("a machine that can't start now leaves no runner behind, and says why", async () => {
+  const { github, isAt, ran, until, why } = await started({
+    run: () => Effect.succeed({ how: "later", why: "9 GiB of memory" }),
   });
   github.push("build");
-  await until("the try", () => ran.length === 1 && github.runners.size === 0);
-  assert.ok(
-    github.calls.some((made) =>
-      made.startsWith("DELETE /tenant/_apis/distributedtask/pools/0/agents/")
-    )
-  );
+  await until("the reason", async () => await isAt("held"));
+  assert.equal(await why(), "9 GiB of memory");
+  assert.equal(ran.length, 1);
+  assert.equal(github.runners.size, 0);
+});
+
+test("GitHub's trouble during a job ends no job, brief or lasting", async () => {
+  // Brief trouble is tried again; after five tries, or at once for a refusal, the listener fails.
+  for (const [answered, times, tries] of [
+    [502, 2, 2],
+    [500, 99, 5],
+    [403, 99, 1],
+  ] as const) {
+    const release = Promise.withResolvers<undefined>();
+    // eslint-disable-next-line no-await-in-loop -- one after the other
+    const { github, ran, until } = await started({
+      run: (hub, jit) =>
+        Effect.promise(async () => {
+          await release.promise;
+        }).pipe(Effect.andThen(works(hub, jit))),
+    });
+    github.push("long");
+    // eslint-disable-next-line no-await-in-loop -- one after the other
+    await until("the machine", () => ran.length === 1);
+    const trouble = { status: answered, times };
+    github.instead.set("/queue/messages", trouble);
+    // eslint-disable-next-line no-await-in-loop -- one after the other
+    await until("the trouble", () => trouble.times === times - tries);
+    release.resolve(undefined);
+    // eslint-disable-next-line no-await-in-loop -- one after the other
+    await until("the job's end", () => github.jobs[0]?.state === "over");
+    assert.equal(ran.length, 1);
+  }
+});
+
+test("when GitHub won't say whether it is public, connect is asked, and its word counts", async () => {
+  const { connect, github, ran, until, why } = await started();
+  github.instead.set("/repos/Ada/jobs", { status: 403, times: 9 });
+  github.push("one");
+  await until("the first job", () => ran.length === 1);
+  assert.equal(connect.asked.length, 2);
+  connect.refusals.push({ error: "not-private", status: 403 });
+  github.push("two");
+  await until("the refusal", async () => (await why()) !== "");
+  assert.match(await why(), /public/u);
+  assert.equal(ran.length, 1);
+  assert.equal(connect.asked.length, 3);
+});
+
+test("news that does not read jams nothing, and a job without a result is told all the same", async () => {
+  const { github, told, until } = await started({
+    run: (hub, jit) =>
+      Effect.sync(() => {
+        hub.tell({ messageType: 7 });
+        return hub.take(jit.replace("jit-", ""), null) ? RAN : FAILED;
+      }),
+  });
+  github.push("build");
+  await until("the job's end", () => told.length === 1);
+  assert.deepEqual(told, [
+    {
+      event_id: "id-build",
+      repository: "jobs",
+      result: "unknown",
+      run_id: 77,
+    },
+  ]);
+});
+
+test("an idle worker tells nothing: only a change is told", async () => {
+  const { changes, github, until } = await started();
+  await until("some polls", () => github.capacities.length > 5);
+  assert.deepEqual(changes, [
+    { repository: "jobs", state: "starting" },
+    { repository: "jobs", state: "waiting" },
+  ]);
 });
 
 test("a job GitHub took back before a runner had it is told to nobody", async () => {
@@ -230,7 +319,7 @@ test("a job GitHub took back before a runner had it is told to nobody", async ()
     run: (hub) =>
       Effect.sync(() => {
         hub.withdraw();
-        return "failed";
+        return FAILED;
       }),
   });
   github.push("build");
@@ -271,7 +360,7 @@ test("a stopped worker gives its session back", async () => {
 
 test("a listener that fails says why, and nobody is told what GitHub answered", async () => {
   const { connect, github, isAt, lines, until, why } = await started();
-  github.instead.set("/queue/messages", { status: 500, times: 1 });
+  github.instead.set("/queue/messages", { status: 500, times: 99 });
   await until("the failure", async () => await isAt("failing"));
   assert.equal(await why(), "GitHub answered 500: waiting for jobs");
   assert.equal(github.state.sessionOpen, false);

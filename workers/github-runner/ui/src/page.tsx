@@ -29,6 +29,7 @@ type Row = typeof RepositoryStatus.Type;
 
 const STATES = {
   failing: { tone: "destructive", word: "Not working" },
+  held: { tone: "destructive", word: "Job can't start" },
   paused: { tone: "outline", word: "Paused" },
   running: { tone: "default", word: "Running a job" },
   starting: { tone: "outline", word: "Starting" },
@@ -43,6 +44,12 @@ const lastOf = ({ last_job: last }: Row) =>
   last === null
     ? "No job has run here yet."
     : `Last job: ${last.job} ${wordFor(last.result)}, ${new Date(last.finished_at).toLocaleString()}`;
+
+/** What the empty list says: what is missing, or that nobody has named a repository. */
+const emptyFor = (problem: string | null) =>
+  problem === null
+    ? "No repository runs its jobs here yet."
+    : `Nothing can run here yet: ${problem}. Whoever runs this server sets it.`;
 
 const Repository = ({ row }: { readonly row: Row }) => (
   <li className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3">
@@ -97,7 +104,7 @@ export const Page = ({ onRequestClose }: PageRenderProps) => {
                     state={getBlockState(status, shown?.repositories ?? null)}
                   >
                     <BlockStateRows
-                      emptyMessage="No repository runs its jobs here yet."
+                      emptyMessage={emptyFor(shown?.problem ?? null)}
                       rows={2}
                     />
                   </BlockStateProvider>

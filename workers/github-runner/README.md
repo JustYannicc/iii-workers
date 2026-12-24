@@ -31,12 +31,12 @@ jobs:
 
 ```sh
 pnpm call github-runner::status '{}'
-# { "label": "iii", "repositories": [{ "repository": "octocat/hello-world", "state": "running", "why": null, "last_job": null }] }
+# { "label": "iii", "problem": null, "repositories": [{ "repository": "octocat/hello-world", "state": "running", "why": null, "last_job": null }] }
 ```
 
 ## Configuration
 
-What the worker may start, and for whom, comes from its environment. Any caller of `configuration::set` can change a setting, so none of these is one.
+What the worker may start, and for whom, comes from its environment. Any caller of `configuration::set` can change a setting, so none of these is one. Without them the worker starts, runs no job, and says on its page and in `github-runner::status` which one is missing.
 
 | Variable | Default | What it says |
 | --- | --- | --- |
@@ -56,8 +56,8 @@ One setting can be changed in iii while the worker runs. In Compose, the default
 `GITHUB_RUNNER_VM` is run once per job, and is all this worker knows about virtual machines, so any kind will do.
 
 - **Its input** is one JSON document: `{"jit": "…", "repository": "owner/name"}`. `jit` is GitHub's registration for exactly one job; inside the machine, GitHub's runner takes it as `./run.sh --jitconfig`. It comes through the pipe alone, never as an argument or in the environment, and belongs in no log.
-- **Its exit code** says how it went: `0`, a job ran and the machine is gone; `75`, nothing was started and nothing used up, so the worker tries again; anything else, it failed.
-- **SIGTERM** means that the worker stops. The program then has 45 seconds to end the machine and clear up.
+- **Its exit code** says how it went: `0`, a job ran and the machine is gone; `75`, nothing was started and nothing used up, so the worker tries again in half a minute; anything else, it failed, and the repository waits longer each time, up to ten minutes. After a `75` the first line of its output is shown as the reason; nothing else it says is kept.
+- **It outlives the worker.** It runs in a process group of its own, and the worker never stops it, so a restart of the worker or the engine ends no job. It must bound itself: a time limit, and no second machine beside the first. Whoever asks while one is at work gets a `75`. A supervisor that ends every process of the worker's container, as Docker does, ends the job too.
 
 What the machine must do for itself, because the worker can't see into it: keep a job away from the host and its network, and refuse a job from a fork or an app before its first step. A job has the run of its machine.
 
@@ -65,7 +65,7 @@ What the machine must do for itself, because the worker can't see into it: keep 
 
 | Function | Does |
 | --- | --- |
-| `github-runner::status` | The label, and for each repository its state (`starting`, `waiting`, `running`, `paused`, `failing`), why it is failing, and its last job since the worker started |
+| `github-runner::status` | The label, what is missing before anything can run here (`problem`), and for each repository its state (`starting`, `waiting`, `running`, `held`, `paused`, `failing`), why it is held or failing, and its last job since the worker started |
 
 ## Events
 
@@ -74,15 +74,15 @@ What the machine must do for itself, because the worker can't see into it: keep 
 | `github-runner::on-job-finished` | A job that ran here is over: `repository` (without its owner), `run_id`, `result` and `event_id` |
 | `github-runner::on-status-changed` | A repository's state or last job has changed: `repository` (without its owner) and `state`. The worker's page follows it |
 
-`on-job-finished` is raised only while something observes it, at least once per job: GitHub tells the worker again what it had not taken off the queue. Drop repeats by `event_id`.
+`on-job-finished` is raised only while something observes it, before the news is taken off GitHub's queue, so a crash in between tells it again: drop repeats by `event_id`. A job is missed only when raising it fails four times in a row, which the log says.
 
 ## How it listens
 
-For each repository the worker keeps one of GitHub's runner scale sets, named like the label, and holds a request open that GitHub answers within seconds of a push ([`actions/scaleset`](https://github.com/actions/scaleset), a public preview). With each request it says how many jobs it has room for: one while the machine is free, none while another repository has it or `take_jobs` is off. GitHub keeps the rest in its own queue.
+For each repository the worker keeps one of GitHub's runner scale sets, named like the label, and holds a request open that GitHub answers within seconds of a push ([`actions/scaleset`](https://github.com/actions/scaleset), a public preview). With each request it says how many jobs it has room for: one while the machine is free, none while another repository has it or `take_jobs` is off. GitHub keeps the rest in its own queue. When several repositories have jobs, the one that has waited longest since its last job goes next.
 
-The GitHub login never reaches this worker. Connect asks GitHub for a registration and hands over that alone; it lasts an hour, and connect checks each time that the repository is still private. Before each job the worker asks GitHub, without any login, whether the repository has become public, and stops if it has.
+The GitHub login never reaches this worker. Connect asks GitHub for a registration and hands over that alone; it lasts an hour, and connect checks each time that the repository is still private. Before each job the worker asks GitHub, without any login, whether anybody can see the repository. If so, the job gets no machine; if GitHub won't say, connect is asked again.
 
-A listener that fails begins again after 30 seconds, then after twice as long each time, up to ten minutes. The page and `github-runner::status` say why. After a crash GitHub keeps the old listener's place for about a minute.
+A request that meets GitHub's own trouble is made again, up to four times. A listener that fails all the same takes no running job with it, and begins again after 30 seconds, then after twice as long each time, up to ten minutes. The page and `github-runner::status` say why. After a crash GitHub keeps the old listener's place for about a minute.
 
 ## Console page
 
