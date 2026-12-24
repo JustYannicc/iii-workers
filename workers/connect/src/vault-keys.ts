@@ -16,6 +16,7 @@ import {
   suiteOf,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
+import { identityBound } from "./api.ts";
 import { canConnect } from "./connection-status.ts";
 import { findVaultKeys, MOST_KEY_LENGTH, useVaultKey } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
@@ -127,15 +128,31 @@ export const findVaultKeysLive = implement(findVaultKeys, ({ query }) =>
   })
 );
 
-/** Whether an account has the user and fields the caller gave: with others it is another account. */
+/**
+ * Whether an account has the user and fields this call would give it: with others it is another
+ * account. A user the service does not take says nothing, as when a key is linked.
+ */
 const saysTheSame = (
+  { auth }: Service,
   record: AccountRecord,
   { fields = {}, user }: typeof useVaultKey.input.Type
-) =>
-  (user === undefined || record.user === user) &&
-  Object.entries(fields).every(
-    ([name, value]) => record.fields?.[name] === value.trim()
+) => {
+  const takesUser =
+    auth.type === "client_credentials" ||
+    (auth.type === "api_key" && auth.in === "basic");
+  const asked = auth.type === "api_key" ? (auth.fields ?? []) : [];
+  return (
+    (!takesUser || user === undefined || record.user === user) &&
+    Object.keys(fields).every((name) =>
+      asked.some((field) => field.name === name)
+    ) &&
+    asked.every(
+      (field) =>
+        record.fields?.[field.name] ===
+        (fields[field.name] ?? field.default ?? "").trim()
+    )
   );
+};
 
 /**
  * The account that already works with this very key, so asking again (a lost answer, another chat)
@@ -158,7 +175,8 @@ const alreadyWith = Effect.fnUntraced(function* alreadyWith(
       record.site === site &&
       // One linked at an address the service has left is used by nothing until it is linked again.
       onOf(record)[service.id] === boundOf(atSite(service, site)) &&
-      saysTheSame(record, input)
+      identityBound(atSite(service, site), record) &&
+      saysTheSame(service, record, input)
     ) {
       const kept = yield* store.read(name).pipe(
         Effect.tapError(() =>
@@ -318,7 +336,12 @@ export const useVaultKeyLive = implement(useVaultKey, (input) =>
         const { account } = yield* pasteNew(
           service,
           givenWith(input, key, site),
-          false
+          {
+            allowed: (now) =>
+              isFor(released, now, known, site)
+                ? Effect.void
+                : Effect.fail(notFor(now)),
+          }
         ).pipe(
           // Said of a key the page was given: here it is the person who is connected already.
           Effect.mapError((failure) =>

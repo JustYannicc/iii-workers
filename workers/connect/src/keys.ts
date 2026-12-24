@@ -315,6 +315,8 @@ interface LinkOptions {
    * account carries the page's mark: never for connect's own HTML page, which any request reaches.
    */
   readonly onPage?: boolean;
+  /** Judges the service as it is described now, before the key is sent: another read may differ. */
+  readonly allowed?: (service: Service) => Effect.Effect<void, SignInFailed>;
   /** The name of a key this very call put in the store: it is bound where it connects. */
   readonly fresh?: string;
   /** A key that replaces the named account's: refused if that account is gone by now. */
@@ -519,6 +521,9 @@ const storedKeyForOwner = Effect.fnUntraced(function* storedKeyForOwner(
   );
 });
 
+const judged = (service: Service, { allowed }: LinkOptions) =>
+  allowed === undefined ? Effect.void : allowed(service);
+
 export const link = (
   input: typeof linkKey.input.Type,
   options: LinkOptions = {}
@@ -534,6 +539,7 @@ export const link = (
         say("keys.signs-in", { service: nameOf(given) })
       );
     }
+    yield* judged(given, options);
     const keptAs = yield* givenKey(input.secret);
     yield* storedKeyForOwner(given, suite, options.fresh === keptAs);
     const others = yield* accountsOf(suite);
@@ -763,14 +769,17 @@ const replacingKey = <A, E, R>(
         service
       );
 
+/** A key the person pasted on the page. */
+const PASTED = { onPage: true } as const;
+
 /**
- * Keeps a pasted key and connects it: the page's one step for a key, declared or not. `onPage` is
- * false for one connect took from the person's vault (vault-keys.ts): no paste of theirs stands for it.
+ * Keeps a pasted key and connects it: the page's one step for a key, declared or not. `from`
+ * is for one connect took from the person's vault (vault-keys.ts): no paste of theirs stands for it.
  */
 export const pasteNew = (
   service: Service,
   input: typeof linkNewKey.input.Type,
-  onPage = true
+  from: Pick<LinkOptions, "allowed" | "onPage"> = PASTED
 ) =>
   Effect.gen(function* pasteNewKey() {
     const store = yield* TokenStore;
@@ -788,7 +797,7 @@ export const pasteNew = (
         saved,
         link(
           { ...extras, secret: saved, service: service.id },
-          { nameByIdentity: true, onPage, replacing }
+          { ...from, nameByIdentity: true, replacing }
         )
       );
     }
@@ -816,7 +825,7 @@ export const pasteNew = (
       secret,
       link(
         { ...extras, secret, service: service.id },
-        { fresh: name, nameByIdentity: true, onPage, replacing }
+        { ...from, fresh: name, nameByIdentity: true, replacing }
       )
     ).pipe(
       // Replacing one account's key with one the service names someone or something else for (a

@@ -25,7 +25,7 @@ export const vaultKeysPhrases = {
   "vault-keys.takes-no-key":
     "{{service}} is not connected with a key kept in a vault. The person connects it on the Connections page.",
   "vault-keys.shared-suite":
-    "More than one part of this server signs in as {{service}}, so its key is only taken from the person. They paste it on the Connections page.",
+    "It is not clear which one part of this server {{service}} belongs to, so its key is only taken from the person. They paste it on the Connections page.",
   "vault-keys.on-the-page":
     "{{service}} is set up by whoever runs this server, so its key is only taken from the person. They paste it on the Connections page.",
 } as const satisfies Phrases<"vault-keys">;
