@@ -68,7 +68,8 @@ export const add = defineFunction({
     "Adds a photo or video to the person's photo library and raises photos::on-added. The bytes come inline as base64 or from iii's storage worker. To put it into an album, call photos::albums::add with the photo this answers: that asks the person, since the album may be shared.",
   error: Failure,
   id: "photos::add",
-  // A photo into the person's own library: it reaches nobody else.
+  // A photo into the person's own library. It names nobody and no album; what their own Google Photos
+  // settings share by themselves (an album that adds people's photos, partner sharing) still applies.
   onBehalf: "nobody_else",
   input: takesOnly(
     Schema.Struct({
