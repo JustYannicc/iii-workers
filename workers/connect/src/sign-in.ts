@@ -519,15 +519,19 @@ const noteLacking = (
     );
     if (lacks.length > 0) {
       yield* savedAfterwards(
-        updateAccount(record, (current) =>
+        updateAccount(record, (current) => {
+          // Its own word on what was taken out, for when the accounts could not be read before.
+          const outHere = takenOut(then, [current]);
           // Removed meanwhile, and its name given to another account: that one was asked for nothing.
-          sameAccount(current, record)
+          return sameAccount(current, record)
             ? rechosen(current, {
-                asked: lacks.map(({ id }) => id),
+                asked: lacks.flatMap(({ id }) =>
+                  outHere.includes(id) ? [] : [id]
+                ),
                 on: Object.keys(onOf(current)),
               })
-            : current
-        ),
+            : current;
+        }),
         NOTED
       );
     }
