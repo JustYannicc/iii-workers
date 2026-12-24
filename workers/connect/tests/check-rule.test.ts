@@ -811,9 +811,9 @@ test("a request's 401 and a check's 403 in turn count from the first of them: re
       yield* TestClock.adjust("1 hour");
       yield* retryChecks("timer");
       assert.equal(standsOf(yield* row), "red");
-      // The second 401 ends it, whatever the check said in between.
+      // Its check knows the key, so no 401 of Routes' ends it.
       yield* routeOf(routes).pipe(Effect.exit);
-      assert.equal(standsOf(yield* row), "signed out");
+      assert.equal(standsOf(yield* row), "red");
     })
   );
 });
@@ -833,13 +833,7 @@ test("a check's 403 and a request's 401 in turn, each often, do not start each o
         seen.push(standsOf(yield* row));
         yield* TestClock.adjust("2 minutes");
       }
-      assert.deepEqual(seen, [
-        "quiet",
-        "quiet",
-        "signed out",
-        "signed out",
-        "signed out",
-      ]);
+      assert.deepEqual(seen, ["quiet", "quiet", "red", "red", "red"]);
     })
   );
 });
@@ -1013,6 +1007,74 @@ test("a request that works between the second 401 and the write that would end t
   );
 });
 
+// Routes refuses a key every 30 seconds, and rounds run every minute: the second 401 that counts comes
+// before the round in which Places' free check is due. Places is asked before the key ends.
+test.each([
+  { ended: 0, places: "200", stands: "works" },
+  { ended: 1, places: "401", stands: "signed out" },
+  { ended: 0, places: "403", stands: "red" },
+  { ended: 0, places: "no answer", stands: "quiet" },
+  { ended: 0, places: "429", stands: "quiet" },
+] as const)(
+  "a key refused at Routes every 30 seconds, while Places answers $places: $stands",
+  async ({ ended, places: says, stands }) => {
+    const { answers, asked, run, world } = stage();
+    await run(
+      Effect.gen(function* often() {
+        yield* sharedWith(world, places);
+        const events = world.events.length;
+        answers.checks = ANSWERS[says];
+        answers.reply = ANSWERS["401"];
+        asked.length = 0;
+        for (let half = 0; half <= 24; half += 1) {
+          yield* routeOf(routes).pipe(Effect.exit);
+          if (half === 10) {
+            assert.equal(standsOf(yield* row), stands);
+          }
+          if (half % 2 === 0) {
+            yield* retryChecks("timer");
+          }
+          yield* TestClock.adjust("30 seconds");
+        }
+        assert.equal((yield* row).status === "needs_sign_in", ended === 1);
+        assert.equal(
+          world.events
+            .slice(events)
+            .filter(({ status }) => status === "needs_sign_in").length,
+          ended
+        );
+        const checks = asked.filter((path) => path.startsWith("/v1/check"));
+        assert.ok(checks.length >= 1 && checks.length <= 3, `${checks.length}`);
+      })
+    );
+  }
+);
+
+test("many requests refused at once ask the suite's check once, and not again within a minute", async () => {
+  const { answers, asked, run, world } = stage();
+  await run(
+    Effect.gen(function* together() {
+      yield* sharedWith(world, places);
+      answers.checks = ANSWERS["no answer"];
+      answers.reply = ANSWERS["401"];
+      yield* routeOf(routes).pipe(Effect.exit);
+      yield* TestClock.adjust("5 minutes");
+      asked.length = 0;
+      const five = Array.from({ length: 5 }, () =>
+        routeOf(routes).pipe(Effect.exit)
+      );
+      yield* Effect.all(five, { concurrency: "unbounded" });
+      yield* TestClock.adjust("50 seconds");
+      yield* Effect.all(five, { concurrency: "unbounded" });
+      assert.equal(
+        asked.filter((path) => path.startsWith("/v1/check")).length,
+        1
+      );
+      assert.equal((yield* row).status, "connected");
+    })
+  );
+});
+
 const paid: Service = {
   ...places,
   api: { ...places.api, check: { ...CHECK, costs: "a tenth of a US cent" } },
@@ -1141,14 +1203,16 @@ const UNCHECKED = {
     ],
     where: [SUITE_CHECKS],
   },
-  "and one nobody answers leaves it to the next request": {
-    steps: [
-      [360, "request", "401", "quiet"],
-      [5, "round", "503", "quiet"],
-      [1, "request", "401", "signed out"],
-    ],
-    where: [SUITE_CHECKS],
-  },
+  "and one nobody answers leaves the key, until it is asked again and refuses it":
+    {
+      steps: [
+        [360, "request", "401", "quiet"],
+        [5, "round", "503", "quiet"],
+        [1, "request", "401", "quiet"],
+        [4, "request", "401", "signed out"],
+      ],
+      where: [SUITE_CHECKS],
+    },
 } as const satisfies Record<
   string,
   { readonly steps: readonly Unchecked[]; readonly where: readonly Where[] }

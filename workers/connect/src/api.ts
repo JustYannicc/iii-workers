@@ -25,7 +25,7 @@ import {
   sameKey,
   wasRefusedLately,
 } from "./accounts.ts";
-import type { AccountRecord } from "./accounts.ts";
+import type { AccountRecord, AccountsEnv } from "./accounts.ts";
 import { isLoopbackHttp, publicAddress, safeAddress } from "./addresses.ts";
 import { AnswerNamesTrusted, readAnswerJson } from "./answer-json.ts";
 import { nextNo, offline } from "./check-retry.ts";
@@ -60,6 +60,7 @@ import type { Said } from "./said.ts";
 import { isSecretPath } from "./secret-answers.ts";
 import { settings } from "./settings.ts";
 import { identityAddress } from "./sites.ts";
+import type { TokenStore } from "./token-store.ts";
 import { statusAttributes, traceWithoutUrl } from "./traced.ts";
 
 export interface ApiRequest {
@@ -1601,6 +1602,27 @@ const refusedOnce = (service: Service) =>
   );
 
 /**
+ * Asks the free check of an account's suite whether its key is known, before a refusal elsewhere ends
+ * it, and answers whether that ended it. check.ts, which makes every check and imports this file,
+ * hands it over as it loads; without it nobody confirms a refusal, and the key stays.
+ */
+type AskSuite = (
+  record: AccountRecord
+) => Effect.Effect<
+  boolean,
+  never,
+  | AccountsEnv
+  | Credentials
+  | HttpClient.HttpClient
+  | TokenStore
+  | Effect.Services<typeof settings.get>
+>;
+let askSuite: AskSuite | undefined;
+export const asksSuiteWith = (ask: AskSuite) => {
+  askSuite = ask;
+};
+
+/**
  * Whether a plain 401 to a request with a key is one no among others: its service has no identity
  * address and no check of its own to ask, so one that passes looks as one that lasts.
  */
@@ -1609,8 +1631,9 @@ const canPass = (service: Service) =>
 
 /**
  * Notes such a 401, and answers whether it counts: only a second one does, minutes after the first
- * (nextNo), with nothing that worked in between. A check of its suite, where one is free, is
- * made by then. Not on a key's first use, at a path that would have shown it to work: that one counts
+ * (nextNo), with nothing that worked in between, and where a check of its suite is free, only what
+ * that check says there and then ends the key. Not on a key's first use, at a path that would have
+ * shown it to work: that one counts
  * at once, as when a key is given. All of it is judged on the record as it is stored now: another
  * request may have shown meanwhile that the key works.
  */
@@ -1625,12 +1648,15 @@ const saidNoTo = Effect.fnUntraced(function* saidNoTo(
     pickService(bestToProve(members), record),
     () => service
   );
-  const firstUse = service.api.key_check?.paths.includes(request.path) === true;
-  const judge = (stored: AccountRecord) => ({
-    ...nextNo(stored.first_no, "credential", at, service),
-    ...(firstUse && neverShown(stored) && { counts: true }),
-  });
+  const looked = service.api.key_check?.paths.includes(request.path) === true;
+  const judge = (stored: AccountRecord) => {
+    const no = nextNo(stored.first_no, "credential", at, service);
+    const firstUse = looked && neverShown(stored);
+    return { ...no, counts: no.counts || firstUse, firstUse };
+  };
+  const free = canProve(checked) && !costsToProve(checked);
   let counts = false;
+  let firstUse = false;
   yield* modifyAccount(record, (stored) => {
     counts = false;
     if (
@@ -1643,7 +1669,7 @@ const saidNoTo = Effect.fnUntraced(function* saidNoTo(
     }
     const no = judge(stored);
     const { first, second } = no;
-    ({ counts } = no);
+    ({ counts, firstUse } = no);
     noteRefusal(stored);
     if (counts || Equal.equals(first, stored.first_no)) {
       return Option.none();
@@ -1654,7 +1680,7 @@ const saidNoTo = Effect.fnUntraced(function* saidNoTo(
       first_no: first,
     };
     // Said on its row only where a check follows by itself and takes it back: nothing else would.
-    if (canProve(checked) && !costsToProve(checked)) {
+    if (free) {
       // What stands against it already is not taken back by a no that may pass.
       if (!isRed(stored)) {
         noted.last_error = refusedOnce(service);
@@ -1670,6 +1696,9 @@ const saidNoTo = Effect.fnUntraced(function* saidNoTo(
   });
   if (!counts) {
     return false;
+  }
+  if (free && !firstUse) {
+    return askSuite === undefined ? false : yield* askSuite(record);
   }
   // Ended here and not by whoever is told, since only here is it known what would take it back: a
   // request that worked since the refusal was judged keeps the key.

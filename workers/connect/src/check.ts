@@ -32,6 +32,7 @@ import {
 import type { AccountRecord } from "./accounts.ts";
 import { sharesApp } from "./apart.ts";
 import {
+  asksSuiteWith,
   identityBound,
   identityOrigin,
   provingRequest,
@@ -1018,12 +1019,11 @@ const takesForced = (members: readonly Service[], record: AccountRecord) =>
 // Accounts being checked now. A first check and a round that meet at one account make one call.
 const checking = new Set<string>();
 
-/** Checks an account unless it is being checked: then there is nothing to say of this one. */
-const checkOnce = (
-  service: Service,
+/** Does what checks an account unless it is being checked: then there is nothing to say of this one. */
+const unlessChecking = <A, E, R>(
   record: AccountRecord,
-  wake: Wake,
-  onDemand?: boolean
+  service: Service,
+  check: Effect.Effect<A, E, R>
 ) => {
   const name = keyOf(record.service, record.account);
   return Effect.acquireUseRelease(
@@ -1037,12 +1037,7 @@ const checkOnce = (
       }
       return true;
     }),
-    (mine) =>
-      mine
-        ? checkAccount(service, record, wake, onDemand).pipe(
-            Effect.map(Option.some)
-          )
-        : Effect.succeedNone,
+    (mine) => (mine ? check.pipe(Effect.map(Option.some)) : Effect.succeedNone),
     (mine) =>
       Effect.sync(() => {
         if (mine) {
@@ -1051,6 +1046,82 @@ const checkOnce = (
       })
   );
 };
+
+const checkOnce = (
+  service: Service,
+  record: AccountRecord,
+  wake: Wake,
+  onDemand?: boolean
+) =>
+  unlessChecking(
+    record,
+    service,
+    checkAccount(service, record, wake, onDemand)
+  );
+
+/** The least time between two checks that a request's refusal asks for. */
+const ASKED_AGAIN_MS = 60_000;
+
+/**
+ * Whether a request's refusal may have its account checked now: not while a check that was not
+ * answered waits to be made again, nor just after any other, nor sooner than the schedule would where
+ * the account shows as an error, or where only its owner reads the key.
+ */
+const mayAsk = (
+  record: AccountRecord,
+  members: readonly Service[],
+  at: number
+) => {
+  const age =
+    record.checked_at === undefined
+      ? Infinity
+      : at - Date.parse(record.checked_at);
+  if (members.some(readByOwner) && age < OWNER_READ_FLOOR_HOURS * 3_600_000) {
+    return false;
+  }
+  return record.check_retry === undefined
+    ? age >= (isRed(record) ? RED_AGAIN_MS : ASKED_AGAIN_MS)
+    : retryDue(record.check_retry, at, "timer");
+};
+
+/**
+ * Before a request's 401 ends a key: asks the check of its suite, one at a time for an account, and
+ * answers whether the key is over. That check is written as any other is, so one that works takes the
+ * refusal back, and one that is refused with a 403 or not answered ends nothing.
+ */
+const endedByCheck = Effect.fn("connect.checkRefused")(function* endedByCheck(
+  record: AccountRecord
+) {
+  const members = yield* membersOf(record.service);
+  const service = Option.getOrUndefined(checkedAt(members, record));
+  const stored = storedAccount(record).pipe(Effect.map(Option.getOrUndefined));
+  if (service !== undefined) {
+    const made = yield* unlessChecking(
+      record,
+      service,
+      Effect.gen(function* asks() {
+        // Read once no other check is being made: what that one came to is in it.
+        const current = yield* stored;
+        const at = yield* Clock.currentTimeMillis;
+        if (
+          current?.status !== "connected" ||
+          !sameAccount(current, record) ||
+          !sameKey(current, record) ||
+          !mayAsk(current, members, at)
+        ) {
+          return false;
+        }
+        yield* checkAccount(service, current);
+        return true;
+      })
+    );
+    if (Option.contains(made, true)) {
+      yield* rereadPages;
+    }
+  }
+  return (yield* stored)?.status === "needs_sign_in";
+});
+asksSuiteWith(endedByCheck);
 
 /** One account's check, asked for now, at the service of its suite that is best to ask. */
 export const checkNow = Effect.fn("connect.checkNow")(function* checkNow(
