@@ -147,7 +147,7 @@ const TellingInput = Schema.Struct({
 
 export const updateCheckItemTelling = defineFunction({
   approvalDescribe: describeId({ id: TELLING }),
-  description: `Assigns an item of a Trello card's checklist to someone on the board, or to nobody, or changes its words to some that mention someone (@name): Trello tells them. A date can be given with it. ${ASKS}`,
+  description: `Assigns an item of a Trello card's checklist to someone on the board, or to nobody, or changes its words to some that mention someone (@name): Trello tells them, and may tell whoever it is taken from. A date can be given with it. Trello offers people and dates on items only on boards of a paid Workspace. ${ASKS}`,
   error: ChangeFailure,
   id: TELLING,
   input: TellingInput.check(showsWhole(checkItemLine)),
