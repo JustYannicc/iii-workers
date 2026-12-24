@@ -60,9 +60,15 @@ export const dropLockWithoutRecords = (scope: string, placeKey: string) =>
 
 /**
  * What the records under `key` keep about accounts. They are found by their keys in state, not by
- * the worker's settings, so the record of a key no longer looked at is found too.
+ * the worker's settings, so the record of a key no longer looked at is found too. `startAfresh` is
+ * run for each key whose records went: a refusal it waited after was the removed account's, and
+ * must not hold up another signed in under the same name.
  */
-export const keptUnder = (scope: string, key: string): Kept<IIIWorker> => {
+export const keptUnder = (
+  scope: string,
+  key: string,
+  startAfresh: (at: string) => Effect.Effect<void>
+): Kept<IIIWorker> => {
   const ownerAt = (placeKey: string) =>
     call(stateGet, { key: placeKey, scope }).pipe(
       Effect.tap((stored) =>
@@ -97,15 +103,21 @@ export const keptUnder = (scope: string, key: string): Kept<IIIWorker> => {
   const clearIfOf = (accountId: string, placeKey: string) =>
     Effect.gen(function* clearOwned() {
       const owner = yield* ownerAt(placeKey);
-      if (owner?.account_id === accountId) {
-        yield* clearRecords(scope, placeKey);
+      if (owner?.account_id !== accountId) {
+        return false;
       }
+      yield* clearRecords(scope, placeKey);
+      return true;
     }).pipe(
       withLock(placeKey, {
         lease: LEASE,
         scope: lockScopeOf(scope),
         timeout: "0 millis",
       }),
+      // Before the lock goes: should state fail there, no later look finds a record to end it by.
+      Effect.tap((cleared) =>
+        cleared ? startAfresh(placeKey.slice(key.length + 1)) : Effect.void
+      ),
       // The lock's key may hold the account's name.
       Effect.andThen(dropLock(placeKey, lockScopeOf(scope))),
       // A look holds the key: `owners` still names the account, and it is asked again.

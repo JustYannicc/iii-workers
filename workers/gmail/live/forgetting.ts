@@ -13,13 +13,23 @@ import path from "node:path";
 import { accountChanged, registerService, request } from "connect/contracts";
 import { asSent } from "connect/testing";
 import { Effect, Layer, Schedule, Schema } from "effect";
-import { call, implement, layer, raise, runMain, serve } from "iii-effect";
+import {
+  call,
+  defineFunction,
+  implement,
+  layer,
+  observe,
+  raise,
+  runMain,
+  serve,
+} from "iii-effect";
 import { connectAccounts } from "removed-accounts/testing";
 
 import { refuseSharedEngine } from "../../../packages/google-suite/live/own-engine.ts";
 import {
   createScheduled,
   listScheduled,
+  messageReceived,
   onAccountRemoved,
 } from "../src/contracts.ts";
 
@@ -31,6 +41,16 @@ connected.add("work");
 connected.add("home");
 const sends: string[] = [];
 
+/** Listens for new mail, so that gmail watches each mailbox. */
+const heard = defineFunction({
+  description: "Takes each new mail and does nothing with it.",
+  id: "connect::heard-mail",
+  input: Schema.Struct({}),
+  internal: true,
+  output: Schema.Struct({}),
+  readOnly: true,
+});
+
 const connect = Layer.mergeAll(
   connected.layer,
   serve(
@@ -41,6 +61,7 @@ const connect = Layer.mergeAll(
       })
     ),
     implement(accountChanged, (event) => Effect.succeed(event)),
+    implement(heard, () => Effect.succeed({})),
     implement(request, (given) =>
       Effect.gen(function* gmailAnswers() {
         const sent = asSent(given);
@@ -52,6 +73,18 @@ const connect = Layer.mergeAll(
           labels: [],
           status: 200,
         });
+        const name = sent.account ?? "work";
+        if (sent.path.endsWith("/profile")) {
+          return answer({
+            emailAddress: `${name}@example.com`,
+            historyId: `read-to-${name}`,
+            messagesTotal: 0,
+            threadsTotal: 0,
+          });
+        }
+        if (sent.path.endsWith("/history")) {
+          return answer({ historyId: `read-to-${name}` });
+        }
         if (!sent.path.endsWith("/drafts/send")) {
           const id = sent.path.split("/").at(-1) ?? "";
           return answer({ id, message: { id: `m-${id}`, threadId: "t1" } });
@@ -123,6 +156,11 @@ const proof = Effect.gen(function* prove() {
     Effect.sync(() => inState("draft-waiting"))
   );
   yield* check("what is kept is in state", inState("draft-in-flight"));
+  yield* observe(messageReceived, heard);
+  yield* until(
+    "both mailboxes to be watched",
+    Effect.sync(() => inState("read-to-work") && inState("read-to-home"))
+  );
 
   // The other account, which stays renamed: a send that is due after a rename fails, as the README
   // says, so the one in flight below is of an account that was not.
@@ -158,12 +196,20 @@ const proof = Effect.gen(function* prove() {
   yield* check("the mail in flight went out once", sends.length === 1);
   yield* until(
     "state's files to hold nothing of the removed account's",
-    Effect.sync(() => !inState("draft-waiting") && !inState("draft-in-flight"))
+    Effect.sync(
+      () =>
+        !inState("draft-waiting") &&
+        !inState("draft-in-flight") &&
+        !inState("read-to-work")
+    )
   );
-  yield* check("nothing of it is left on disk, the history included", true);
   yield* check(
-    "the other account's send is still there",
-    inState("draft-other")
+    "nothing of it is left on disk, the history and how far its mail was read included",
+    true
+  );
+  yield* check(
+    "the other account's send, and how far its mail was read, are still there",
+    inState("draft-other") && inState("read-to-home")
   );
   const again = yield* call(onAccountRemoved, {});
   yield* check(

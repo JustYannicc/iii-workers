@@ -7,7 +7,7 @@ import { accountRemoved } from "removed-accounts/contract";
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export { AsksFirst, FieldNotTaken, NotWhatWasApproved } from "./asks.ts";
 
-/** Deletes what the worker keeps about removed accounts: its scheduled sends and snoozes. */
+/** Deletes what is kept about removed accounts: sends, snoozes and how far their mail was read. */
 export const onAccountRemoved = accountRemoved("gmail");
 export {
   Compose,

@@ -2,15 +2,15 @@
 // due list and the lock. Another account's records, and a cursor started afresh, stay.
 import assert from "node:assert/strict";
 
-import { Effect, Layer, Schema } from "effect";
+import { Clock, Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { call, CallFailed, defineFunction, memoryState } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
-import { stateTake } from "iii-effect/state";
+import { stateSwap, stateTake } from "iii-effect/state";
 import { test } from "vitest";
 
-import { changes, PollFailed } from "../src/changes.ts";
-import { testWorker } from "./support/test-worker.ts";
+import { changes, PollFailed, refusedPoll } from "../src/changes.ts";
+import { advanceUntil, testWorker } from "./support/test-worker.ts";
 
 const Change = Schema.Struct({ event_id: Schema.String });
 const onChanged = defineFunction({
@@ -246,4 +246,155 @@ test("a look cut short between dropping the old account's two records does not s
     "home",
     "new",
   ]);
+});
+
+const HOUR_S = 3600;
+const isDroppingLock = Schema.is(
+  Schema.Struct({ scope: Schema.String, value: Schema.Null })
+);
+
+/** A worker of one key whose service refuses for an hour, and counts how often it is asked. */
+const refusingForAnHour = (keys?: readonly string[]) => {
+  let account = "work";
+  let refusing = false;
+  let asked = 0;
+  const options = {
+    event: onChanged,
+    every: Effect.succeed("30 seconds" as const),
+    poll: () =>
+      Effect.suspend(() => {
+        asked += 1;
+        return refusing
+          ? Effect.fail(
+              refusedPoll({ message: "too many", retry_after: HOUR_S })
+            )
+          : Effect.succeed({
+              changes: [],
+              cursor: "1",
+              owner: ownerOf(account),
+            });
+      }),
+  };
+  const watch =
+    keys === undefined
+      ? changes(options)
+      : changes({ ...options, keys: Effect.succeed(keys) });
+  return {
+    ...watch,
+    askedTimes: () => asked,
+    refuse: Effect.sync(() => {
+      refusing = true;
+    }),
+    /** The person removes the account and signs another in under its name. */
+    signInAnother: Effect.sync(() => {
+      account = "new";
+      refusing = false;
+    }),
+  };
+};
+
+for (const keys of [undefined, ["work"]]) {
+  test(`a refusal of a removed account holds up nobody signed in under its name, ${keys === undefined ? "with one record" : "with keys"}`, async () => {
+    const at = refusingForAnHour(keys);
+    const asks = (n: number) =>
+      advanceUntil(`${n} asked`, () => at.askedTimes() >= n, "1 second");
+    const waited = await Effect.runPromise(
+      Effect.gen(function* takingTheName() {
+        yield* asks(1);
+        yield* at.refuse;
+        yield* asks(2);
+        yield* TestClock.adjust("5 minutes");
+        assert.equal(at.askedTimes(), 2, "it waits as the service asked");
+        yield* at.signInAnother;
+        yield* at.kept.forget(ownerOf("work"));
+        const from = yield* Clock.currentTimeMillis;
+        yield* asks(3);
+        return (yield* Clock.currentTimeMillis) - from;
+      }).pipe(
+        Effect.provide(
+          at.layer.pipe(
+            Layer.provideMerge(
+              testWorker({
+                observed: (id) => id === onChanged.id,
+                state: memoryState(),
+              })
+            ),
+            Layer.provideMerge(TestClock.layer())
+          )
+        )
+      )
+    );
+    assert.ok(waited <= 2000, `asked after ${waited} ms`);
+  });
+}
+
+test("the wait ends though state fails at the lock, since the records it is known by are gone", async () => {
+  const at = refusingForAnHour(["work"]);
+  const asks = (n: number) =>
+    advanceUntil(`${n} asked`, () => at.askedTimes() >= n, "1 second");
+  const waited = await Effect.runPromise(
+    Effect.gen(function* failingAtTheLock() {
+      yield* asks(1);
+      yield* at.refuse;
+      yield* asks(2);
+      yield* at.signInAnother;
+      const failure = yield* Effect.flip(at.kept.forget(ownerOf("work")));
+      assert.equal(failure.code, "TIMEOUT");
+      const from = yield* Clock.currentTimeMillis;
+      yield* asks(3);
+      return (yield* Clock.currentTimeMillis) - from;
+    }).pipe(
+      Effect.provide(
+        at.layer.pipe(
+          Layer.provideMerge(
+            testWorker({
+              // Only deleting a lock puts null in its place.
+              intercept: ({ functionId, payload }, proceed) =>
+                functionId === stateSwap.id && isDroppingLock(payload)
+                  ? Effect.fail(
+                      new CallFailed({
+                        code: "TIMEOUT",
+                        functionId,
+                        message: "state is away",
+                      })
+                    )
+                  : proceed,
+              observed: (id) => id === onChanged.id,
+              state: memoryState(),
+            })
+          ),
+          Layer.provideMerge(TestClock.layer())
+        )
+      )
+    )
+  );
+  assert.ok(waited <= 2000, `asked after ${waited} ms`);
+});
+
+test("a look that removes nothing leaves a refused account's wait as it is", async () => {
+  const at = refusingForAnHour(["work"]);
+  const asks = (n: number) =>
+    advanceUntil(`${n} asked`, () => at.askedTimes() >= n, "1 second");
+  await Effect.runPromise(
+    Effect.gen(function* removingAnother() {
+      yield* asks(1);
+      yield* at.refuse;
+      yield* asks(2);
+      yield* at.kept.forget(ownerOf("home"));
+      yield* TestClock.adjust("5 minutes");
+      assert.equal(at.askedTimes(), 2);
+    }).pipe(
+      Effect.provide(
+        at.layer.pipe(
+          Layer.provideMerge(
+            testWorker({
+              observed: (id) => id === onChanged.id,
+              state: memoryState(),
+            })
+          ),
+          Layer.provideMerge(TestClock.layer())
+        )
+      )
+    )
+  );
 });

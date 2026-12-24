@@ -1,9 +1,11 @@
-// What the worker keeps about scheduled sends and snoozes goes: all of an account's when the person
-// removes it on Connections, and a finished one's after keepFinishedDays, a failed snooze aside. First the wait is
-// stopped, then the run's history goes, then the row, which is what says there is more to delete:
-// cut short anywhere, the next look finds the row and goes on.
+// What the worker keeps about an account goes when the person removes it on Connections: where its
+// mailbox was read to (events.ts), and its scheduled sends and snoozes. A finished one of those goes
+// after keepFinishedDays too, a failed snooze aside. First the wait is stopped, then the run's
+// history goes, then the row, which is what says there is more to delete: cut short anywhere, the
+// next look finds the row and goes on.
 import { Effect, Schedule } from "effect";
 import { saidOnce } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
 import type { Owner } from "iii-effect-adapters/owner";
 import { History } from "iii-effect-workflow";
 import type { StepNames } from "iii-effect-workflow";
@@ -12,6 +14,7 @@ import { forgetsRemoved } from "removed-accounts";
 import type { Kept } from "removed-accounts";
 
 import { onAccountRemoved } from "./contracts.ts";
+import { watchesKept } from "./events.ts";
 import type { Scheduled } from "./scheduled-contracts.ts";
 import * as scheduled from "./scheduled.ts";
 import { service } from "./service.ts";
@@ -217,7 +220,10 @@ const expire = Effect.gen(function* expireFinished() {
   }
 });
 
-export const forgetting = forgetsRemoved({
+// The rows need the workflow engine and the watches do not, so what all of it needs is said here.
+export const forgetting = forgetsRemoved<
+  IIIWorker | Effect.Services<typeof expire>
+>({
   contract: onAccountRemoved,
   expire,
   kept: [
@@ -233,6 +239,7 @@ export const forgetting = forgetsRemoved({
       ({ snoozed_at }) => snoozed_at,
       deleteSnooze
     ),
+    ...watchesKept,
   ],
   service: service.service,
 });

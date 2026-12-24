@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import type { Sent } from "connect/testing";
 import { Deferred, Effect, Schema } from "effect";
 import { call, waitFor } from "iii-effect";
+import { ownerOf } from "removed-accounts";
 import { connectAccounts } from "removed-accounts/testing";
 import { test } from "vitest";
 
@@ -17,6 +18,8 @@ import {
   createSnoozed,
   listScheduled,
   listSnoozed,
+  messageChanged,
+  messageReceived,
   onAccountRemoved,
 } from "../src/contracts.ts";
 import { gmail, ok, refused } from "./harness.ts";
@@ -41,10 +44,18 @@ interface WorldOptions extends Omit<Options, "connected"> {
   readonly answer?: (sent: Sent) => ReturnType<typeof ok> | undefined;
 }
 
+/** One of the two records changes() keeps for a mailbox: its cursor, or what is due behind it. */
+interface WatchRecord {
+  readonly cursor?: string;
+  readonly cursor_version?: number;
+  readonly owner?: ReturnType<typeof ownerOf>;
+  readonly version: number;
+}
+
 const world = ({ answer, ...options }: WorldOptions = {}) => {
   const connected = connectAccounts("gmail", "google");
-  connected.add("work");
-  connected.add("home");
+  const work = connected.add("work");
+  const home = connected.add("home");
   const harness = gmail(
     (request: Sent) =>
       answer?.(request) ??
@@ -98,6 +109,13 @@ const world = ({ answer, ...options }: WorldOptions = {}) => {
       }
     },
     edit,
+    home,
+    /** A record of what a mailbox is watched with, as changes() keeps it. */
+    keep: (key: string, value: WatchRecord) => {
+      state("state::set", { key, scope: "changes", value });
+    },
+    watches: () => keysIn("changes"),
+    work,
     /** Every key left in state, as `scope key`. */
     left: () =>
       [...scopes].flatMap((scope) =>
@@ -165,6 +183,34 @@ test("removing an account stops its waiting sends and snoozes and leaves nothing
   });
   assert.deepEqual(w.left(), []);
   assert.equal(w.sends(), 0);
+  await w.dispose();
+});
+
+test("how far a removed account's mail was read goes too, for both events, and the other account's stays", async () => {
+  const w = world();
+  for (const [name, owner] of Object.entries({ home: w.home, work: w.work })) {
+    for (const event of [messageReceived.id, messageChanged.id]) {
+      w.keep(`${event}/${name}`, {
+        cursor: "where it was read to",
+        owner: ownerOf(owner),
+        version: 1,
+      });
+      w.keep(`${event}/${name}#due`, { cursor_version: 1, version: 1 });
+    }
+  }
+  w.connected.remove("work");
+  assert.deepEqual(await w.told("work"), {
+    forgotten: 1,
+    missing: 0,
+    waiting: 0,
+  });
+  assert.deepEqual(
+    w.watches().toSorted(),
+    [messageChanged.id, messageReceived.id].flatMap((event) => [
+      `${event}/home`,
+      `${event}/home#due`,
+    ])
+  );
   await w.dispose();
 });
 

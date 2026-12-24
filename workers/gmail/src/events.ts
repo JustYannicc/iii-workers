@@ -21,6 +21,8 @@ import type {
   PollFailed,
   RestartReason,
 } from "iii-effect-adapters/changes";
+import { ownerOf } from "removed-accounts";
+import type { Owner } from "removed-accounts";
 
 import { messageChanged, messageReceived } from "./event-contracts.ts";
 import type { MessageChanged, MessageReceived } from "./event-contracts.ts";
@@ -265,8 +267,11 @@ const encode = (cursor: Cursor) =>
 
 /** Where the mailbox is now: the starting point of a first look, and of one that starts again. */
 const startAt = (
+  {
+    mailbox,
+    owner,
+  }: { readonly mailbox: string; readonly owner: Owner | undefined },
   account: string,
-  mailbox: string,
   restarted: RestartReason | undefined
 ) =>
   Effect.gen(function* readWhereNowIs() {
@@ -276,6 +281,7 @@ const startAt = (
     return {
       changes: [],
       cursor: yield* encode({ history: historyId, mailbox }),
+      owner,
       restarted,
     };
   });
@@ -296,20 +302,23 @@ const pollHistory =
   (stored: string | undefined, account: string) =>
     Effect.gen(function* readHistory() {
       const log = yield* EvlogLogger;
-      const { identity } = yield* service
+      const connected = yield* service
         .find(account)
         .pipe(Effect.mapError(refusedPoll));
-      const mailbox = mailboxOf(identity.id);
+      const mailbox = mailboxOf(connected.identity.id);
+      // Whose the cursor is in connect, so it goes with the account; `mailbox` is whose it is at
+      // Google, which a new sign-in of the same account could change.
+      const whose = { mailbox, owner: ownerOf(connected) };
       if (stored === undefined) {
-        return yield* startAt(account, mailbox, undefined);
+        return yield* startAt(whose, account, undefined);
       }
       const at = yield* Schema.decodeEffect(Cursor)(stored).pipe(
         Effect.orElseSucceed(constUndefined)
       );
       if (at === undefined || at.mailbox !== mailbox) {
         return yield* startAt(
+          whose,
           account,
-          mailbox,
           at === undefined ? "token_dropped" : "account_changed"
         );
       }
@@ -328,7 +337,7 @@ const pollHistory =
         HistoryPage
       );
       if (page === undefined) {
-        return yield* startAt(account, mailbox, "token_dropped");
+        return yield* startAt(whose, account, "token_dropped");
       }
       const { found, stopped } = yield* find(
         page.history ?? [],
@@ -342,6 +351,7 @@ const pollHistory =
           stopped === undefined ? after(at, page) : goOnFrom(at, stopped)
         ),
         more: stopped !== undefined || page.nextPageToken !== undefined,
+        owner: whose.owner,
       } satisfies Poll<C>;
     });
 
@@ -390,3 +400,6 @@ export const changedEvents = changes({
   event: messageChanged,
   poll: pollChanged,
 });
+
+/** Where each mailbox was read to, which goes when the person removes its account. */
+export const watchesKept = [receivedEvents.kept, changedEvents.kept];
