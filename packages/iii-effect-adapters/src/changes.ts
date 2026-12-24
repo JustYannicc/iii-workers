@@ -143,9 +143,9 @@ export const changes = <C extends Change, R = never, RE = never>(
       );
       const due = whileObserved ? anyObserved : Effect.succeed(true);
       // The keys whose last look failed, and when each may be asked again. In memory: a restart
-      // asks once more. The clock's own wait covers a poll whose every key failed; this one covers
-      // the key that is refused while others answer, or page a second apart. Only the clock waits: a
-      // poll made by hand asks every key now.
+      // asks once more. With `keys` this alone keeps a refused key from being asked too soon: the
+      // clock goes on ticking for the others. Only the clock honours it: a poll made by hand asks
+      // every key now.
       const refusals = new Map<
         string,
         { readonly failures: number; readonly until: number }
@@ -258,7 +258,7 @@ export const changes = <C extends Change, R = never, RE = never>(
         });
 
       // Every key's look, one after the other; one key failing does not hold the others, and the
-      // poll fails (for the clock to back off) only when every key failed.
+      // poll fails only when every key failed.
       const lookAtEach = (keys: readonly string[], dueOnly: boolean) =>
         Effect.gen(function* everyKey() {
           const looks = yield* Effect.all(
@@ -277,7 +277,7 @@ export const changes = <C extends Change, R = never, RE = never>(
             return yield* Effect.fail(
               new PollFailed({
                 reason: failures.map((failure) => failure.reason).join("; "),
-                // The soonest any key may be asked again: the others wait by themselves.
+                // For who polled by hand: the soonest any key may be asked again.
                 retry_after_ms: Math.min(
                   ...failures.map((failure) => failure.retry_after_ms ?? 0)
                 ),

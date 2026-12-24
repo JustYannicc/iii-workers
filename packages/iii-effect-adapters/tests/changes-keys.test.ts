@@ -382,7 +382,7 @@ test("a look that asked nothing leaves a key's wait as it was", async () => {
   );
 });
 
-test("when every key is refused, the clock comes back for the one that may be asked first", async () => {
+test("when every key is refused, the failure names the soonest any may be asked again", async () => {
   const { run, service, spec } = setup(new Set([onUpload.id]));
   service.refusing.add("work");
   service.refusing.add("home");
@@ -393,7 +393,7 @@ test("when every key is refused, the clock comes back for the one that may be as
   assert.equal(failure.retry_after_ms, 60_000);
 });
 
-test("a poll fails only when every key failed, so the clock backs off", async () => {
+test("a poll fails only when every key failed", async () => {
   const { run, service, spec } = setup(new Set([onUpload.id]));
   service.refusing.add("work");
   service.refusing.add("home");

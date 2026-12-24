@@ -51,8 +51,8 @@ const Cursor = Schema.fromJsonString(
     history: Schema.String,
     mailbox: Schema.String,
     page: Schema.optionalKey(Schema.String),
-    // The record a look read only some arrivals of, and the messages it is done with: by id, so it
-    // does not matter in which order Gmail lists them next time, nor whether it still lists all.
+    // The record a look read only some arrivals of, and the messages it is done with: by id, so
+    // none is passed over should Gmail list them in another order next time, or no longer all.
     begun: Schema.optionalKey(
       Schema.Struct({
         done: Schema.Array(Schema.String),
