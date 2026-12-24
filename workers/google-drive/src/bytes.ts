@@ -181,7 +181,10 @@ type Bytes = Pick<typeof uploadFile.input.Type, "base64" | "content_type">;
  * What may become a Google Sheet without asking: a table, or an Excel workbook, whose formulas stay
  * inside it, as the bytes to send; undefined for any other file.
  */
-const plainSheet = ({ base64, content_type }: Bytes): Bytes | undefined => {
+const plainSheet = Effect.fn("google-drive.plainSheet")(function* plainSheet({
+  base64,
+  content_type,
+}: Bytes) {
   if (isPlainTable(content_type, base64)) {
     // What was looked through as UTF-8 is read as that, not as what Drive guesses.
     return {
@@ -190,11 +193,13 @@ const plainSheet = ({ base64, content_type }: Bytes): Bytes | undefined => {
     };
   }
   const workbook =
-    content_type.toLowerCase() === EXCEL ? plainWorkbook(base64) : undefined;
+    content_type.toLowerCase() === EXCEL
+      ? yield* plainWorkbook(base64)
+      : undefined;
   return workbook === undefined
     ? undefined
     : { base64: workbook, content_type: EXCEL };
-};
+});
 
 /**
  * Fails for what only the person may let happen: google-drive::files::upload is for the rest.
@@ -216,7 +221,7 @@ const onlyNewAndOwn = (input: typeof uploadFile.input.Type) =>
       );
     }
     const plain =
-      input.convert_to === "spreadsheet" ? plainSheet(input) : input;
+      input.convert_to === "spreadsheet" ? yield* plainSheet(input) : input;
     if (plain === undefined && !(yield* callerIs(isSheets))) {
       return yield* refuse(
         403,
