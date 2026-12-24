@@ -142,7 +142,10 @@ export const PersonDetails = Schema.Struct({
 });
 export type PersonDetails = typeof PersonDetails.Type;
 
-const Text = Schema.optionalKey(Schema.String);
+/** A part of an entry; null takes away the one it has. */
+const part = <S extends Schema.Top>(of: S) =>
+  Schema.optionalKey(Schema.NullOr(of));
+const Text = part(Schema.String);
 
 type MayBeMain = string | { readonly main?: boolean };
 
@@ -171,7 +174,7 @@ const oneMain = <S extends Schema.Top & { readonly Type: MayBeMain }>(
 
 const LabelledIn = Schema.Struct({
   main,
-  type: Schema.optionalKey(
+  type: part(
     Schema.String.annotate({ description: "Such as home, work or mobile." })
   ),
   value: Schema.NonEmptyString,
@@ -200,25 +203,33 @@ const Day = Schema.Struct(dayFields)
   .check(Schema.makeFilter((date) => (isDay(date) ? undefined : DAYS)))
   .annotate({ description: DAYS });
 const Birthday = Schema.Struct({
-  ...dayFields,
-  text: Schema.optionalKey(
+  day: part(dayFields.day.schema),
+  month: part(dayFields.month.schema),
+  text: part(
     Schema.NonEmptyString.annotate({
       description:
         "The birthday in words, which Google keeps from old contacts; give a date instead.",
     })
   ),
+  year: part(dayFields.year.schema),
 }).check(
-  Schema.makeFilter(({ text, ...date }) =>
-    isDay(date) || (text !== undefined && Object.keys(date).length === 0)
+  Schema.makeFilter(({ text, ...date }) => {
+    const known = {
+      ...(Predicate.isNotNullish(date.day) && { day: date.day }),
+      ...(Predicate.isNotNullish(date.month) && { month: date.month }),
+      ...(Predicate.isNotNullish(date.year) && { year: date.year }),
+    };
+    return isDay(known) ||
+      (Predicate.isNotNullish(text) && Object.keys(known).length === 0)
       ? undefined
-      : DAYS
-  )
+      : DAYS;
+  })
 );
 
 /**
- * What a write may set on a saved contact: every field of Google Contacts' edit form. A field
- * given replaces all of that field, so passing emails replaces every email address; a field left
- * out is not touched.
+ * What a write may set on a saved contact: every field of Google Contacts' edit form. A list
+ * given is all of that field, so passing emails replaces every email address; a field left out is
+ * not touched. In a change, an entry keeps the parts it does not name (../keeps.ts).
  */
 export const ContactFields = Schema.Struct({
   addresses: Schema.optionalKey(
@@ -227,15 +238,15 @@ export const ContactFields = Schema.Struct({
         main,
         city: Text,
         country: Text,
-        country_code: Schema.optionalKey(
+        country_code: part(
           Schema.String.annotate({ description: "Two letters, such as US." })
         ),
-        extended: Schema.optionalKey(
+        extended: part(
           Schema.String.annotate({
             description: "The second line, such as an apartment number.",
           })
         ),
-        formatted: Schema.optionalKey(
+        formatted: part(
           Schema.String.annotate({
             description:
               "The whole address as one text. Leave it out for an address given in parts: Google puts it together.",
@@ -258,7 +269,7 @@ export const ContactFields = Schema.Struct({
     oneMain(
       Schema.Struct({
         main,
-        protocol: Schema.optionalKey(
+        protocol: part(
           Schema.String.annotate({ description: "Such as skype or jabber." })
         ),
         type: Text,
@@ -270,7 +281,7 @@ export const ContactFields = Schema.Struct({
     oneMain(
       Schema.Struct({
         main,
-        key: Schema.optionalKey(
+        key: part(
           Schema.String.annotate({ description: "The field's label." })
         ),
         value: Schema.String,
@@ -281,7 +292,7 @@ export const ContactFields = Schema.Struct({
     oneMain(
       Schema.Struct({
         ...LabelledIn.fields,
-        display_name: Schema.optionalKey(
+        display_name: part(
           Schema.String.annotate({ description: "The name beside it." })
         ),
       })
@@ -292,7 +303,7 @@ export const ContactFields = Schema.Struct({
       Schema.Struct({
         main,
         date: Day,
-        type: Schema.optionalKey(
+        type: part(
           Schema.String.annotate({ description: "Such as anniversary." })
         ),
       })
@@ -319,7 +330,7 @@ export const ContactFields = Schema.Struct({
         phonetic_suffix: Text,
         prefix: Text,
         suffix: Text,
-        unstructured: Schema.optionalKey(
+        unstructured: part(
           Schema.String.annotate({
             description:
               "The whole name as one text. Leave it out for a name given in parts.",
@@ -327,7 +338,8 @@ export const ContactFields = Schema.Struct({
         ),
       })
     ).annotate({
-      description: "Replaces the whole name; null removes it.",
+      description:
+        "A change keeps the parts of the name that are not given; null for one takes it away, null for the name all of it.",
     })
   ),
   nicknames: Schema.optionalKey(
@@ -336,7 +348,7 @@ export const ContactFields = Schema.Struct({
         Schema.NonEmptyString,
         Schema.Struct({
           main,
-          type: Schema.optionalKey(
+          type: part(
             Schema.Literals([
               "ALTERNATE_NAME",
               "DEFAULT",
@@ -371,21 +383,21 @@ export const ContactFields = Schema.Struct({
       Schema.Struct({
         main,
         cost_center: Text,
-        current: Schema.optionalKey(Schema.Boolean),
+        current: part(Schema.Boolean),
         department: Text,
         domain: Text,
-        end_date: Schema.optionalKey(Day),
-        full_time_millipercent: Schema.optionalKey(
+        end_date: part(Day),
+        full_time_millipercent: part(
           Schema.Int.annotate({ description: "100000 is full time." })
         ),
         job_description: Text,
         location: Text,
         name: Text,
         phonetic_name: Text,
-        start_date: Schema.optionalKey(Day),
+        start_date: part(Day),
         symbol: Text,
         title: Text,
-        type: Schema.optionalKey(
+        type: part(
           Schema.String.annotate({ description: "Such as work or school." })
         ),
       })
@@ -399,7 +411,7 @@ export const ContactFields = Schema.Struct({
         person: Schema.NonEmptyString.annotate({
           description: "The related person's name.",
         }),
-        type: Schema.optionalKey(
+        type: part(
           Schema.String.annotate({ description: "Such as spouse or manager." })
         ),
       })
