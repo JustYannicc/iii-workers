@@ -9,6 +9,10 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 /** Where a field stands in a call: `guests`, `[1]`, `role`. */
 export type Path = readonly string[];
 
+/** The schema itself, also where it is suspended, as one that contains itself has to be. */
+export const unfolded = (ast: SchemaAST.AST): SchemaAST.AST =>
+  SchemaAST.isSuspend(ast) ? unfolded(ast.thunk()) : ast;
+
 /** What a schema is sent as: itself, or what it is read from. */
 export const sentAs = (ast: SchemaAST.AST): SchemaAST.AST =>
   ast.encoding === undefined ? ast : sentAs(ast.encoding.at(-1)?.to ?? ast);
@@ -43,6 +47,12 @@ export const REFUSES_UNTAKEN = new SchemaTransformation.Transformation(
   SchemaGetter.passthrough<typeof Schema.Json.Type>(),
   SchemaGetter.passthrough<typeof Schema.Json.Type>()
 );
+
+/**
+ * The steps by which `described` reads a call, of every `asked`: they take fields that its function
+ * does not, to say in the line that such a call will be refused.
+ */
+export const DESCRIBES = new WeakSet<object>();
 
 /** Whether one step of a codec hands on what it read as it is. */
 export const handsOnAsIs = ({ transformation }: SchemaAST.Link) =>
