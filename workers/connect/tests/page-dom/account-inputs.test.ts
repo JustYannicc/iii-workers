@@ -324,6 +324,20 @@ const saved = () =>
 const DELETE = "Delete Your certificate";
 const QUESTION = /Delete \u201CYour certificate\u201D\?/u;
 
+/** Presses Delete in the list, and waits until a click is no more the second one of that press. */
+const asks = async (name: string) => {
+  await pressIn(opened(), name);
+  await vi.waitFor(() => {
+    let landed = false;
+    const lands = () => {
+      landed = true;
+    };
+    opened().addEventListener("click", lands, { once: true });
+    opened().click();
+    assert.equal(landed, true);
+  });
+};
+
 test("what is saved is listed with what it is for, each with a Delete of its own; nothing else is", async () => {
   const other = { ...password, label: "Never given", name: "other" };
   const { uses } = await kept({
@@ -363,7 +377,7 @@ test("the question says what stops, and Cancel deletes nothing", async () => {
     services: [mail([signing, password])],
   });
   await uses("ada@example.com");
-  await pressIn(opened(), DELETE);
+  await asks(DELETE);
   assert.match(said(), QUESTION);
   assert.match(said(), /ada@example\.com/u);
   assert.match(said(), /iii can't add a certificate or sign a message/u);
@@ -384,10 +398,10 @@ test("the question says so when the service can't work without it, or says nothi
     services: [mail([{ ...signing, needed: "always" }, password])],
   });
   await uses("ada@example.com");
-  await pressIn(opened(), DELETE);
+  await asks(DELETE);
   assert.match(said(), /Notes can't work without this\./u);
   await pressIn(opened(), "Cancel");
-  await pressIn(opened(), "Delete Its password");
+  await asks("Delete Its password");
   assert.match(said(), /Whatever uses it in Notes stops working\./u);
 });
 
@@ -399,7 +413,7 @@ test("yes deletes exactly that one, once, with the button off until connect answ
     services: [mail([signing, password])],
   });
   await drawn.uses("ada@example.com");
-  await pressIn(opened(), DELETE);
+  await asks(DELETE);
   await pressIn(opened(), "Delete");
   assert.equal(buttonIn(opened(), "Delete").disabled, true);
   await pressIn(opened(), "Delete");
@@ -416,6 +430,57 @@ test("yes deletes exactly that one, once, with the button off until connect answ
   assert.match([...drawn.said.values()].join(" "), /Your certificate/u);
 });
 
+test("the second click of a double press on Delete does not agree to the question it opened", async () => {
+  const { deleted, uses } = await kept({
+    accounts: [holding],
+    services: [mail([signing, password])],
+  });
+  await uses("ada@example.com");
+  await pressIn(opened(), DELETE);
+  // The question's own Delete can lie right under the pointer.
+  await pressIn(opened(), "Delete");
+  assert.match(said(), QUESTION);
+  assert.deepEqual(deleted(), []);
+});
+
+for (const refused of [true, false]) {
+  test(`the answer for one input ${refused ? "is not said of" : "does not close the question about"} another`, async () => {
+    const answer = Promise.withResolvers<object>();
+    const drawn = await kept({
+      accounts: [holding],
+      remove: async () => await answer.promise,
+      services: [mail([signing, password])],
+    });
+    await drawn.uses("ada@example.com");
+    await asks(DELETE);
+    await pressIn(opened(), "Delete");
+    // Connect's event takes it off the list before the call itself is answered.
+    await drawn.gone([{ ...ada, inputs: ["notes:password"] }]);
+    await vi.waitFor(() => {
+      assert.deepEqual(saved(), ["Its passwordDelete"]);
+    });
+    await asks("Delete Its password");
+    await act(async () => {
+      if (refused) {
+        answer.reject(new Error("raw store words"));
+      } else {
+        answer.resolve({});
+      }
+      await Promise.resolve();
+    });
+    // Once the first is over, the question about the second can be answered.
+    await vi.waitFor(async () => {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      assert.equal(buttonIn(opened(), "Delete").disabled, false);
+    });
+    assert.match(said(), /Delete \u201CIts password\u201D\?/u);
+    assert.equal(opened().querySelectorAll('[role="alert"]').length, 0);
+    assert.equal(drawn.deleted().length, 1);
+  });
+}
+
 test("a refused delete says why in the page's words, and it stays listed", async () => {
   const { deleted, uses } = await kept({
     accounts: [holding],
@@ -430,7 +495,7 @@ test("a refused delete says why in the page's words, and it stays listed", async
     services: [mail([signing, password])],
   });
   await uses("ada@example.com");
-  await pressIn(opened(), DELETE);
+  await asks(DELETE);
   await pressIn(opened(), "Delete");
   await vi.waitFor(() => {
     assert.equal(
@@ -444,7 +509,7 @@ test("a refused delete says why in the page's words, and it stays listed", async
   await pressIn(opened(), "Cancel");
   assert.equal(saved().length, 2);
   // Asked about another, the dialog no longer says why the first one stayed.
-  await pressIn(opened(), "Delete Its password");
+  await asks("Delete Its password");
   assert.equal(opened().querySelectorAll('[role="alert"]').length, 0);
 });
 
@@ -454,7 +519,7 @@ test("one deleted in another window goes from the list, and its question with it
     services: [mail([signing, password])],
   });
   await uses("ada@example.com");
-  await pressIn(opened(), DELETE);
+  await asks(DELETE);
   await gone([{ ...ada, inputs: ["notes:password"] }]);
   await vi.waitFor(() => {
     assert.deepEqual(saved(), ["Its passwordDelete"]);
@@ -494,7 +559,7 @@ test("of several services and accounts, only the one pressed is deleted, a servi
   });
   await uses("bo@example.com");
   assert.equal(saved().length, 2);
-  await pressIn(opened(), `${DELETE} · Files`);
+  await asks(`${DELETE} · Files`);
   assert.match(said(), /bo@example\.com/u);
   await pressIn(opened(), "Delete");
   assert.deepEqual(deleted(), [

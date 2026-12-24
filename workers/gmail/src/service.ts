@@ -29,7 +29,6 @@ const google = suites.google({
 /** Where an S/MIME certificate is uploaded, as the request writes it. */
 export const SMIME_PATH =
   "/gmail/v1/users/me/settings/sendAs/{sendAsEmail}/smimeInfo";
-const ADDING_SMIME = "add an S/MIME certificate to Gmail";
 
 export const service = defineService({
   ...google,
@@ -47,7 +46,11 @@ export const service = defineService({
         purpose:
           "Only for signing and decrypting mail with a certificate, as some companies require.",
         fills: [
-          { doing: ADDING_SMIME, path: SMIME_PATH, pointers: ["/pkcs12"] },
+          {
+            doing: "add an S/MIME certificate to Gmail",
+            path: SMIME_PATH,
+            pointers: ["/pkcs12"],
+          },
         ],
       },
       {
@@ -60,7 +63,7 @@ export const service = defineService({
           "Only if you add a certificate and its file is locked with a password.",
         fills: [
           {
-            doing: ADDING_SMIME,
+            doing: "add a password-protected S/MIME certificate to Gmail",
             path: SMIME_PATH,
             pointers: ["/encryptedKeyPassword"],
           },
