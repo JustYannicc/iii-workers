@@ -1,11 +1,6 @@
 // Every handler the worker serves, in one list for index.ts and the tests.
 import { apiReadLive, apiWriteLive } from "./api.ts";
-import {
-  createCommentLive,
-  createUploadLive,
-  downloadAttachmentLive,
-  listCommentsLive,
-} from "./conversation.ts";
+import { downloadAttachmentLive, listCommentsLive } from "./conversation.ts";
 import {
   deleteApiTokenLive,
   deleteOAuthClientLive,
@@ -16,14 +11,16 @@ import {
   updateApiTokenLive,
   updateOAuthClientLive,
 } from "./credentials.ts";
-import { applyMacroLive, listMacrosLive } from "./macros.ts";
+import * as describing from "./describing.ts";
+import { applyMacroLive, listMacrosLive, previewMacroLive } from "./macros.ts";
 import { plannedLive } from "./planned.ts";
 import {
+  createCommentLive,
   createTicketLive,
-  getTicketLive,
-  listTicketsLive,
+  createUploadLive,
   updateTicketLive,
-} from "./tickets.ts";
+} from "./ticket-changes.ts";
+import { getTicketLive, listTicketsLive } from "./tickets.ts";
 import {
   getMeLive,
   getUserLive,
@@ -49,6 +46,7 @@ export const functions = [
   getUserLive,
   listTicketFieldsLive,
   listMacrosLive,
+  previewMacroLive,
   applyMacroLive,
   apiReadLive,
   apiWriteLive,
@@ -61,4 +59,5 @@ export const functions = [
   updateApiTokenLive,
   updateOAuthClientLive,
   ...plannedLive,
+  ...Object.values(describing),
 ] as const;

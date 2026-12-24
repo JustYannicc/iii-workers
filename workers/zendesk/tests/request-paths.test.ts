@@ -12,26 +12,20 @@ import { test } from "vitest";
 
 import {
   apiRead,
-  apiWrite,
-  applyMacro,
-  createComment,
   downloadAttachment,
   getTicket,
   getUser,
   listComments,
-  updateTicket,
   viewTickets,
 } from "../src/contracts.ts";
 import {
   deleteApiToken,
   deleteOAuthClient,
-  revokeOAuthToken,
-  updateApiToken,
-  updateOAuthClient,
 } from "../src/credential-contracts.ts";
 import { functions } from "../src/functions.ts";
 import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
+import { changes } from "./changes.ts";
 import { rawTicket } from "./harness.ts";
 
 const served = serve(...functions).pipe(
@@ -93,11 +87,6 @@ const cases: readonly Case[] = [
     ["GET /api/v2/tickets/12345.json"],
   ],
   [
-    "changing a ticket",
-    call(updateTicket, { account: "work", id: 12_345, status: "pending" }),
-    ["PUT /api/v2/tickets/12345.json"],
-  ],
-  [
     "listing a ticket's comments",
     call(listComments, { account: "work", ticket_id: 12_345 }),
     [
@@ -118,16 +107,6 @@ const cases: readonly Case[] = [
     ],
   ],
   [
-    "commenting on a ticket",
-    call(createComment, {
-      account: "work",
-      body: "Fixed: a.b+c@example.com, see Q3 plan/draft",
-      public: true,
-      ticket_id: 12_345,
-    }),
-    ["PUT /api/v2/tickets/12345.json"],
-  ],
-  [
     "downloading an attachment whose file address ends in a slash",
     call(downloadAttachment, { account: "work", id: 31 }),
     [
@@ -141,15 +120,6 @@ const cases: readonly Case[] = [
     [
       "GET /api/v2/attachments/32.json",
       "GET /attachments/token/T0k3n?name=Q3+plan%2Fdraft+%40a%2Bb.png",
-    ],
-  ],
-  [
-    "applying a macro: the ticket read, the macro worked out, the ticket saved",
-    call(applyMacro, { account: "work", id: 678, ticket_id: 12_345 }),
-    [
-      "GET /api/v2/tickets/12345.json",
-      "GET /api/v2/tickets/12345/macros/678/apply.json",
-      "PUT /api/v2/tickets/12345.json",
     ],
   ],
   [
@@ -192,51 +162,31 @@ const cases: readonly Case[] = [
     ["GET /api/v2/organizations/12/organization_fields.v2.json"],
   ],
   [
-    "writing to any API path",
-    call(apiWrite, {
-      account: "work",
-      body: { organization: { notes: "Q3 plan/draft" } },
-      method: "PUT",
-      path: "/api/v2/organizations/12.json",
-    }),
-    ["PUT /api/v2/organizations/12.json"],
-  ],
-  [
-    "deleting at any API path",
-    call(apiWrite, {
-      account: "work",
-      method: "DELETE",
-      path: "/api/v2/tickets/12345/tags.json",
-      query: { tags: "a b,c+d" },
-    }),
-    ["DELETE /api/v2/tickets/12345/tags.json?tags=a+b%2Cc%2Bd"],
-  ],
-  [
     "deleting an API token: turned off, then removed",
     call(deleteApiToken, { account: "work", id: 41 }),
     ["PUT /api/v2/api_tokens/41.json", "DELETE /api/v2/api_tokens/41.json"],
-  ],
-  [
-    "changing an API token",
-    call(updateApiToken, { account: "work", active: false, id: 41 }),
-    ["PUT /api/v2/api_tokens/41.json"],
   ],
   [
     "deleting an OAuth client",
     call(deleteOAuthClient, { account: "work", id: 52 }),
     ["DELETE /api/v2/oauth/clients/52.json"],
   ],
-  [
-    "changing an OAuth client",
-    call(updateOAuthClient, { account: "work", id: 52, name: "Q3 plan/draft" }),
-    ["PUT /api/v2/oauth/clients/52.json"],
-  ],
-  [
-    "revoking an OAuth token",
-    call(revokeOAuthToken, { account: "work", id: 63 }),
-    ["DELETE /api/v2/oauth/tokens/63.json"],
-  ],
 ];
+
+// asks.test.ts holds every path the functions that ask send; here, that each kind with an id is there.
+test("the paths with an id in them are asserted for the functions that ask", () => {
+  const inPath = changes
+    .flatMap(({ expected }) => expected.paths)
+    .map((path) => path.split("?")[0] ?? "")
+    .filter((path) => !path.startsWith("GET ") && /\/\d+/u.test(path));
+  assert.deepEqual([...new Set(inPath)].toSorted(), [
+    "DELETE /api/v2/oauth/tokens/12.json",
+    "POST /api/v2/tickets/7/merge",
+    "PUT /api/v2/api_tokens/4.json",
+    "PUT /api/v2/oauth/clients/9.json",
+    "PUT /api/v2/tickets/7.json",
+  ]);
+});
 
 for (const [name, effect, expected] of cases) {
   test(`${name} sends ${expected.join(", ")}`, async () => {

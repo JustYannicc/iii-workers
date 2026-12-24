@@ -3,91 +3,18 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
+import { Schema } from "effect";
 import { test } from "vitest";
 
-import {
-  apiRead,
-  apiWrite,
-  updateOAuthClient,
-  updateApiToken,
-  renewOAuthClientSecret,
-  changePassword,
-  createApiToken,
-  createOAuthClient,
-  deleteApiToken,
-  deleteOAuthClient,
-  getBilling,
-  getReport,
-  listApiTokens,
-  listConversations,
-  listOAuthClients,
-  listOAuthTokens,
-  placeCall,
-  readApp,
-  replyToConversation,
-  revokeOAuthToken,
-  setUpTwoFactor,
-  storeWebhookSecret,
-  ticketViewers,
-  applyMacro,
-  createComment,
-  createTicket,
-  createUpload,
-  downloadAttachment,
-  getMe,
-  getTicket,
-  getUser,
-  listComments,
-  listMacros,
-  listTicketFields,
-  listTickets,
-  listViews,
-  search,
-  updateTicket,
-  viewTickets,
-} from "../src/contracts.ts";
+import * as exported from "../src/contracts.ts";
 
-const contracts: readonly { readonly id: string }[] = [
-  apiRead,
-  apiWrite,
-  updateOAuthClient,
-  updateApiToken,
-  renewOAuthClientSecret,
-  changePassword,
-  createApiToken,
-  createOAuthClient,
-  deleteApiToken,
-  deleteOAuthClient,
-  getBilling,
-  getReport,
-  listApiTokens,
-  listConversations,
-  listOAuthClients,
-  listOAuthTokens,
-  placeCall,
-  readApp,
-  replyToConversation,
-  revokeOAuthToken,
-  setUpTwoFactor,
-  storeWebhookSecret,
-  ticketViewers,
-  applyMacro,
-  createComment,
-  createTicket,
-  createUpload,
-  downloadAttachment,
-  getMe,
-  getTicket,
-  getUser,
-  listComments,
-  listMacros,
-  listTicketFields,
-  listTickets,
-  listViews,
-  search,
-  updateTicket,
-  viewTickets,
-];
+const isContract = Schema.is(
+  Schema.Struct({
+    id: Schema.String.check(Schema.isPattern(/^zendesk::/u)),
+    readOnly: Schema.optionalKey(Schema.Boolean),
+  })
+);
+const contracts = Object.values(exported).filter(isContract);
 
 test("agents may call every read without approval and no write", async () => {
   const file = await readFile(
@@ -101,7 +28,7 @@ test("agents may call every read without approval and no write", async () => {
   );
   const reads = new Set(
     contracts
-      .filter((contract) => Reflect.get(contract, "readOnly") === true)
+      .filter(({ readOnly }) => readOnly === true)
       .map((contract) => contract.id)
   );
   assert.deepEqual(open, reads);

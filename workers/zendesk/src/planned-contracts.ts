@@ -4,12 +4,20 @@
 import { SecretReference } from "connect/contracts";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { NeedsPersonApproval } from "person-approval/contract";
 
-import { refusing } from "./not-offered.ts";
+import { refused } from "./asking.ts";
+import { NotOffered, refusing } from "./not-offered.ts";
 import { service } from "./service.ts";
 import { ZendeskId } from "./shapes.ts";
+import { fitted, quoted, whole } from "./words.ts";
 
 const { account } = service;
+/** One that would reach somebody or change an account: it would ask the person first. */
+const sending = (description: string) => ({
+  ...refusing(description),
+  error: Schema.Union([service.Failure, NeedsPersonApproval, NotOffered]),
+});
 const text = (description: string) => Schema.String.annotate({ description });
 const SecretName = Schema.String.check(
   Schema.isPattern(/^[A-Z][A-Z0-9_]*$/u)
@@ -82,8 +90,11 @@ export const listConversations = defineFunction({
   readOnly: true,
 });
 
-export const replyToConversation = defineFunction({
-  ...refusing(
+export const {
+  contract: replyToConversation,
+  describe: describeReplyToConversation,
+} = refused({
+  ...sending(
     "Answers in a messaging or live chat conversation, as the person."
   ),
   id: "zendesk::conversations::reply",
@@ -92,7 +103,16 @@ export const replyToConversation = defineFunction({
     id: text("The conversation's id."),
     text: Schema.String.check(Schema.isMinLength(1)),
   }),
+  line: ({ account: as, id, text: said }) =>
+    fitted(
+      (most) =>
+        `Answer ${quoted(said, most)} in the Zendesk conversation ${whole(id)}: the customer reads it`,
+      as
+    ),
+  onBehalf: "sends",
   output: Schema.Struct({ message_id: Schema.String }),
+  refuses:
+    "Zendesk's Support API does not carry messaging; its messaging API is not connected.",
 });
 
 export const ticketViewers = defineFunction({
@@ -123,55 +143,92 @@ export const readApp = defineFunction({
   readOnly: true,
 });
 
-export const placeCall = defineFunction({
-  ...refusing("Places or answers a Zendesk Talk call."),
+export const { contract: placeCall, describe: describePlaceCall } = refused({
+  ...sending("Places or answers a Zendesk Talk call."),
   id: "zendesk::calls::place",
   input: Schema.Struct({
     account,
     phone: text("The number to call, in international form."),
   }),
+  line: ({ account: as, phone }) =>
+    fitted(
+      () => `Call ${whole(phone)} through Zendesk Talk, which can cost money`,
+      as
+    ),
+  onBehalf: "sends",
   output: Schema.Struct({ call_id: Schema.String }),
+  refuses:
+    "a call is audio in the person's own browser or phone, which no function carries.",
 });
 
-export const setUpTwoFactor = defineFunction({
-  ...refusing("Turns on two-factor sign-in for the person's own Zendesk user."),
-  id: "zendesk::me::two-factor::set-up",
-  input: Schema.Struct({ account }),
-  output: Schema.Struct({ enabled: Schema.Boolean }),
-});
+export const { contract: setUpTwoFactor, describe: describeSetUpTwoFactor } =
+  refused({
+    ...sending(
+      "Turns on two-factor sign-in for the person's own Zendesk user."
+    ),
+    id: "zendesk::me::two-factor::set-up",
+    input: Schema.Struct({ account }),
+    line: ({ account: as }) =>
+      fitted(() => "Turn on two-factor sign-in for your own Zendesk user", as),
+    onBehalf: "administers",
+    output: Schema.Struct({ enabled: Schema.Boolean }),
+    refuses:
+      "Zendesk proves the second factor with the person's own device, on its own sign-in pages.",
+  });
 
-export const changePassword = defineFunction({
-  ...refusing(
-    "Changes the person's Zendesk password to one kept in the secret store, named by reference."
-  ),
-  id: "zendesk::me::password::change",
-  input: Schema.Struct({
-    account,
-    password: Schema.String.check(
-      Schema.isPattern(/^secret:\/\/[A-Z][A-Z0-9_]*$/u)
-    ).annotate({
-      description:
-        "Where the new password is kept: secret://NAME. Never the password.",
+export const { contract: changePassword, describe: describeChangePassword } =
+  refused({
+    ...sending(
+      "Changes the person's Zendesk password to one kept in the secret store, named by reference."
+    ),
+    id: "zendesk::me::password::change",
+    input: Schema.Struct({
+      account,
+      password: Schema.String.check(
+        Schema.isPattern(/^secret:\/\/[A-Z][A-Z0-9_]*$/u)
+      ).annotate({
+        description:
+          "Where the new password is kept: secret://NAME. Never the password.",
+      }),
     }),
-  }),
-  output: Schema.Struct({ changed: Schema.Boolean }),
-});
+    line: ({ account: as, password }) =>
+      fitted(
+        () => `Change your own Zendesk password to the one kept at ${password}`,
+        as
+      ),
+    onBehalf: "administers",
+    output: Schema.Struct({ changed: Schema.Boolean }),
+    refuses:
+      "connect cannot read a password from the secret store into a request yet, and how the account is signed in to is the person's to change.",
+  });
 
-export const createApiToken = defineFunction({
-  ...refusing(
-    "Would create a Zendesk API token kept in the secret store under store_as. Zendesk stopped creating API tokens on 2026-10-27 and turns every remaining one off on 2027-04-30: use an OAuth client."
-  ),
-  id: "zendesk::api-tokens::create",
-  input: Schema.Struct({
-    account,
-    description: Schema.String.check(Schema.isMinLength(1)),
-    store_as: SecretName,
-  }),
-  output: Schema.Struct({ id: Schema.Int, secret: KeptAt }),
-});
+export const { contract: createApiToken, describe: describeCreateApiToken } =
+  refused({
+    ...sending(
+      "Would create a Zendesk API token kept in the secret store under store_as. Zendesk stopped creating API tokens on 2026-10-27 and turns every remaining one off on 2027-04-30: use an OAuth client."
+    ),
+    id: "zendesk::api-tokens::create",
+    input: Schema.Struct({
+      account,
+      description: Schema.String.check(Schema.isMinLength(1)),
+      store_as: SecretName,
+    }),
+    line: ({ account: as, description, store_as: name }) =>
+      fitted(
+        (most) =>
+          `Make the Zendesk API token ${quoted(description, most)}, which reaches the whole account, and keep it as secret://${name}`,
+        as
+      ),
+    onBehalf: "sends",
+    output: Schema.Struct({ id: Schema.Int, secret: KeptAt }),
+    refuses: "Zendesk stopped creating API tokens on 2026-10-27.",
+  });
 
-export const createOAuthClient = defineFunction({
-  ...refusing(
+export const {
+  contract: createOAuthClient,
+  describe: describeCreateOAuthClient,
+} = refused({
+  ...sending(
     "Creates a Zendesk OAuth client and keeps its secret in the secret store under store_as; returns only where it is kept."
   ),
   id: "zendesk::oauth-clients::create",
@@ -182,16 +239,37 @@ export const createOAuthClient = defineFunction({
     redirect_uris: Schema.Array(Schema.String),
     store_as: SecretName,
   }),
+  line: (input) =>
+    fitted(
+      () =>
+        `Make the Zendesk OAuth client ${whole(input.name)} (${whole(input.identifier)}), sending sign-ins to ${input.redirect_uris.map(whole).join(", ") || "nowhere"}, and keep its secret as secret://${input.store_as}`,
+      input.account
+    ),
+  onBehalf: "sends",
   output: Schema.Struct({ id: Schema.Int, secret: KeptAt }),
+  refuses:
+    "a credential from Zendesk's answer cannot go straight into the secret store yet",
 });
 
-export const renewOAuthClientSecret = defineFunction({
-  ...refusing(
+export const {
+  contract: renewOAuthClientSecret,
+  describe: describeRenewOAuthClientSecret,
+} = refused({
+  ...sending(
     "Gives a Zendesk OAuth client a new secret and keeps it in the secret store under store_as; returns only where it is kept. The old secret stops working."
   ),
   id: "zendesk::oauth-clients::new-secret",
   input: Schema.Struct({ account, id: ZendeskId, store_as: SecretName }),
+  line: ({ account: as, id, store_as: name }) =>
+    fitted(
+      () =>
+        `Give the Zendesk OAuth client ${id} a new secret, kept as secret://${name}: whatever uses the old one is cut off`,
+      as
+    ),
+  onBehalf: "sends",
   output: Schema.Struct({ secret: KeptAt }),
+  refuses:
+    "a credential from Zendesk's answer cannot go straight into the secret store yet",
 });
 
 export const storeWebhookSecret = defineFunction({
@@ -204,5 +282,8 @@ export const storeWebhookSecret = defineFunction({
     id: text("The webhook's id."),
     store_as: SecretName,
   }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({ secret: KeptAt }),
+  refuses:
+    "a webhook's signing secret cannot go straight into the secret store yet.",
 });

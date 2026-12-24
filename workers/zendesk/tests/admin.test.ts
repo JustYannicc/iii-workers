@@ -21,10 +21,7 @@ import {
   placeCall,
   readApp,
   renewOAuthClientSecret,
-  updateApiToken,
-  updateOAuthClient,
   replyToConversation,
-  revokeOAuthToken,
   setUpTwoFactor,
   storeWebhookSecret,
   ticketViewers,
@@ -99,19 +96,15 @@ test("API tokens, OAuth clients and their sign-ins are listed without a token or
   });
 });
 
-test("an API token is turned off before it is removed; a client and a sign-in are removed at once", async () => {
+test("an API token is turned off before it is removed; a client is removed at once", async () => {
   const { run, sent } = zendesk({
     "DELETE /api/v2/api_tokens/4.json": { body: null, status: 204 },
     "DELETE /api/v2/oauth/clients/9.json": { body: null, status: 204 },
     "PUT /api/v2/api_tokens/4.json": ok({
       api_token: { active: false, description: "Reporting", id: 4 },
     }),
-    "DELETE /api/v2/oauth/tokens/12.json": { body: null, status: 204 },
   });
   assert.deepEqual(success(await run(call(deleteApiToken, { id: 4 }))), {
-    removed: true,
-  });
-  assert.deepEqual(success(await run(call(revokeOAuthToken, { id: 12 }))), {
     removed: true,
   });
   assert.deepEqual(success(await run(call(deleteOAuthClient, { id: 9 }))), {
@@ -122,7 +115,6 @@ test("an API token is turned off before it is removed; a client and a sign-in ar
     [
       "PUT /api/v2/api_tokens/4.json",
       "DELETE /api/v2/api_tokens/4.json",
-      "DELETE /api/v2/oauth/tokens/12.json",
       "DELETE /api/v2/oauth/clients/9.json",
     ]
   );
@@ -175,38 +167,4 @@ test("a password is only ever named by reference", async () => {
   assert.ok(
     result._tag === "Failure" && !(result.failure instanceof NotOffered)
   );
-});
-
-test("editing an API token or an OAuth client sends only what changes, and no secret comes back", async () => {
-  const { run, sent } = zendesk({
-    "PUT /api/v2/api_tokens/4.json": ok({
-      api_token: { active: false, description: "Reporting", id: 4 },
-    }),
-    "PUT /api/v2/oauth/clients/9.json": ok({
-      client: {
-        id: 9,
-        identifier: "agents",
-        name: "Agents",
-        redirect_uri: ["https://engine.example.com/connect/callback"],
-        secret: "shh",
-      },
-    }),
-  });
-  const token = success(
-    await run(call(updateApiToken, { active: false, id: 4 }))
-  );
-  assert.deepEqual(token, { active: false, description: "Reporting", id: 4 });
-  assert.deepEqual(sent[0]?.body, { api_token: { active: false } });
-  const client = success(
-    await run(
-      call(updateOAuthClient, {
-        id: 9,
-        redirect_uris: ["https://engine.example.com/connect/callback"],
-      })
-    )
-  );
-  assert.ok(!JSON.stringify(client).includes("shh"));
-  assert.deepEqual(sent[1]?.body, {
-    client: { redirect_uri: ["https://engine.example.com/connect/callback"] },
-  });
 });

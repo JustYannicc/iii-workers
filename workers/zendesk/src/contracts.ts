@@ -4,6 +4,8 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
+import { writeLine, wrongWrite } from "./api-writes.ts";
+import { asking, AskFailure } from "./asking.ts";
 import { NotOffered } from "./not-offered.ts";
 import { service } from "./service.ts";
 import {
@@ -33,10 +35,29 @@ export {
   View,
 } from "./shapes.ts";
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
+export { NeedsPersonApproval } from "person-approval/contract";
+export { NotWhatWasApproved } from "./asking.ts";
 export { NotOffered } from "./not-offered.ts";
+export {
+  applyMacro,
+  describeApplyMacro,
+  previewMacro,
+} from "./macro-contracts.ts";
+export {
+  createComment,
+  createTicket,
+  describeCreateComment,
+  describeCreateTicket,
+  describeUpdateTicket,
+  updateTicket,
+} from "./ticket-change-contracts.ts";
+export { createUpload, describeCreateUpload } from "./upload-contracts.ts";
 export {
   deleteApiToken,
   deleteOAuthClient,
+  describeRevokeOAuthToken,
+  describeUpdateApiToken,
+  describeUpdateOAuthClient,
   listApiTokens,
   listOAuthClients,
   listOAuthTokens,
@@ -48,6 +69,13 @@ export {
   changePassword,
   createApiToken,
   createOAuthClient,
+  describeChangePassword,
+  describeCreateApiToken,
+  describeCreateOAuthClient,
+  describePlaceCall,
+  describeRenewOAuthClientSecret,
+  describeReplyToConversation,
+  describeSetUpTwoFactor,
   getBilling,
   getReport,
   listConversations,
@@ -81,21 +109,6 @@ const TicketPage = Schema.Struct({
   next: Next,
   tickets: Schema.Array(TicketSummary),
 });
-
-const Status = Schema.Literals(["new", "open", "pending", "hold", "solved"]);
-const Priority = Schema.Literals(["low", "normal", "high", "urgent"]);
-const Kind = Schema.Literals(["problem", "incident", "question", "task"]);
-const CustomFields = Schema.Array(
-  Schema.Struct({
-    id: ZendeskId,
-    value: Schema.Unknown.annotate({
-      description:
-        "Text, a number, true or false, a drop-down option's value, or a list of values for a multi-select.",
-    }),
-  })
-);
-const Tags = Schema.Array(Schema.String.check(Schema.isMinLength(1)));
-const Body = Schema.String.check(Schema.isMinLength(1));
 
 export const getMe = defineFunction({
   description:
@@ -142,75 +155,6 @@ export const getTicket = defineFunction({
   readOnly: true,
 });
 
-export const createTicket = defineFunction({
-  description:
-    "Opens a Zendesk ticket. The first comment is public unless public is false; without a requester, the person is the requester.",
-  error: Failure,
-  id: "zendesk::tickets::create",
-  input: Schema.Struct({
-    account,
-    assignee_id: optional(ZendeskId, "The agent to assign it to."),
-    body: Body.annotate({ description: "The first comment." }),
-    custom_fields: optional(CustomFields, "Custom fields to set."),
-    group_id: optional(ZendeskId, "The group to assign it to."),
-    priority: optional(Priority, "How urgent it is."),
-    public: optional(
-      Schema.Boolean,
-      "false to make the first comment an internal note. true unless given."
-    ),
-    requester: optional(
-      Schema.Union([
-        ZendeskId,
-        Schema.Struct({
-          email: Schema.String.check(Schema.isPattern(/^[^\s@]+@[^\s@]+$/u)),
-          name: Schema.optionalKey(Schema.String),
-        }),
-      ]),
-      "Who it is for: a user id, or an email address (and name) Zendesk finds the user by, or adds one with."
-    ),
-    status: optional(Status, "new unless given."),
-    subject: Schema.String.check(Schema.isMinLength(1)),
-    tags: optional(Tags, "Tags to put on it."),
-    type: optional(Kind, "What kind of ticket it is."),
-  }),
-  output: Ticket,
-});
-
-export const updateTicket = defineFunction({
-  description:
-    "Changes a Zendesk ticket's fields: status, priority, type, assignee, group, tags, subject, due date and custom fields. To reply or add a note, use zendesk::comments::create.",
-  error: Failure,
-  id: "zendesk::tickets::update",
-  input: Schema.Struct({
-    account,
-    add_tags: optional(Tags, "Tags to add, keeping the others."),
-    assignee_id: optional(
-      Schema.NullOr(ZendeskId),
-      "The agent to assign it to; null to unassign."
-    ),
-    custom_fields: optional(CustomFields, "Custom fields to set."),
-    due_at: optional(
-      Schema.NullOr(Schema.String),
-      "When a task is due, as an ISO 8601 time; null to clear."
-    ),
-    group_id: optional(Schema.NullOr(ZendeskId), "The group to assign it to."),
-    id: ticketId,
-    priority: optional(Priority, "How urgent it is."),
-    remove_tags: optional(Tags, "Tags to take off."),
-    status: optional(Status, "Its new status."),
-    subject: optional(
-      Schema.String.check(Schema.isMinLength(1)),
-      "A new subject."
-    ),
-    type: optional(Kind, "What kind of ticket it is."),
-    updated_at: optional(
-      Schema.String,
-      "The ticket's updated_at as it was read. When given, Zendesk refuses the change (409) if someone changed the ticket since."
-    ),
-  }),
-  output: Ticket,
-});
-
 export const listComments = defineFunction({
   description:
     "Reads a Zendesk ticket's conversation: replies the requester sees and internal notes, oldest first unless sorted otherwise, with their attachments.",
@@ -228,28 +172,6 @@ export const listComments = defineFunction({
   }),
   output: Schema.Struct({ comments: Schema.Array(Comment), next: Next }),
   readOnly: true,
-});
-
-export const createComment = defineFunction({
-  description:
-    "Replies on a Zendesk ticket, or adds an internal note: public true sends the requester an email, public false is seen by agents only. It may set the status in the same update, as Submit as Solved does.",
-  error: Failure,
-  id: "zendesk::comments::create",
-  input: Schema.Struct({
-    account,
-    body: Body.annotate({ description: "What to say, as text." }),
-    public: Schema.Boolean.annotate({
-      description:
-        "true for a reply the requester sees, false for an internal note.",
-    }),
-    status: optional(Status, "The status to set with it."),
-    ticket_id: ticketId,
-    uploads: optional(
-      Schema.Array(Schema.String),
-      "Tokens from zendesk::uploads::create, to attach files."
-    ),
-  }),
-  output: Ticket,
 });
 
 export const search = defineFunction({
@@ -361,15 +283,6 @@ export const listMacros = defineFunction({
   readOnly: true,
 });
 
-export const applyMacro = defineFunction({
-  description:
-    "Applies a Zendesk macro to a ticket and saves it, as an agent does from the ticket: its reply or note with its files, field changes, tags and CCs (files a macro adds without any words are left out). Refused (409) if the ticket changed while the macro was being applied.",
-  error: Failure,
-  id: "zendesk::macros::apply",
-  input: Schema.Struct({ account, id: id("macro"), ticket_id: ticketId }),
-  output: Ticket,
-});
-
 export const downloadAttachment = defineFunction({
   description:
     "Reads one file attached to a Zendesk comment, such as a customer's screenshot, as base64.",
@@ -383,22 +296,6 @@ export const downloadAttachment = defineFunction({
   readOnly: true,
 });
 
-export const createUpload = defineFunction({
-  description:
-    "Uploads a file to Zendesk for a comment, and returns the token to pass to zendesk::comments::create. An unused upload expires after three days.",
-  error: Failure,
-  id: "zendesk::uploads::create",
-  input: Schema.Struct({
-    account,
-    base64: Schema.String.check(Schema.isMinLength(1)).annotate({
-      description: "The file's bytes.",
-    }),
-    content_type: Schema.String.annotate({ description: "Such as image/png." }),
-    file_name: Schema.String.check(Schema.isMinLength(1)),
-  }),
-  output: Schema.Struct({ attachment: Attachment, token: Schema.String }),
-});
-
 // Everything else in Zendesk's Support API v2: triggers, automations, SLAs, organizations, groups,
 // users, custom objects and the rest of its 693 operations. The path is fixed under /api/v2 of the
 // account's own subdomain.
@@ -406,7 +303,7 @@ const ApiPath = Schema.String.check(
   Schema.isPattern(/^\/api\/v2(?:\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)+$/u)
 ).annotate({
   description:
-    "A path of Zendesk's Support API v2, such as /api/v2/organizations/12.json, as in Zendesk's API reference. Paths of Zendesk's own credentials (API tokens, OAuth, signing secrets, and passwords for a write) refuse with NotOffered: use zendesk::api-tokens::*, zendesk::oauth-clients::*, zendesk::oauth-tokens::*, zendesk::webhooks::signing-secret and zendesk::me::password::change.",
+    "A path of Zendesk's Support API v2, such as /api/v2/organizations/12.json, as in Zendesk's API reference. Paths of Zendesk's own credentials (API tokens, OAuth, signing secrets) refuse: use zendesk::api-tokens::*, zendesk::oauth-clients::*, zendesk::oauth-tokens::*, zendesk::webhooks::signing-secret and zendesk::me::password::change.",
 });
 const ApiQuery = optional(
   Schema.Record(Schema.String, Schema.String),
@@ -428,20 +325,31 @@ export const apiRead = defineFunction({
   readOnly: true,
 });
 
-export const apiWrite = defineFunction({
+export const { contract: apiWrite, describe: describeApiWrite } = asking({
   description:
-    "Changes anything in Zendesk's Support API v2 the typed functions do not cover (POST, PUT, PATCH or DELETE), such as merging tickets, editing an organization or a trigger. Acts in the person's name. A body that carries a credential (a password, token or secret, a webhook's authentication) refuses with NotOffered: a credential reaches Zendesk only by secret:// reference, which waits on connect.",
-  error: Schema.Union([Failure, NotOffered]),
+    "Sends one write to Zendesk's Support API v2 that no other function covers: merging and deleting tickets, bringing a deleted one back, side conversations, organizations, groups' names, macros' and views' titles, suspended tickets. Only the writes its README lists go out, since a person can only agree to an effect somebody knows; any other fails, saying what to do instead.",
+  error: AskFailure,
   id: "zendesk::api::write",
   input: Schema.Struct({
     account,
-    body: optional(
-      Schema.Unknown,
-      "Sent as JSON, as Zendesk's reference shows."
+    fields: optional(
+      Schema.Record(Schema.String, Schema.Json),
+      "The write's fields as the README names them, without Zendesk's wrapper object; one it does not take is refused by name."
     ),
-    method: Schema.Literals(["POST", "PUT", "PATCH", "DELETE"]),
+    method: Schema.Literals(["POST", "PUT", "DELETE"]),
+    now: optional(
+      Schema.Record(Schema.String, Schema.String),
+      'What each id stands for, as Zendesk has it now, such as {"ticket": "Printer jam"} for /tickets/7. A call without it is told what to give. The person reads it when approving, and nothing changes when it is another.'
+    ),
     path: ApiPath,
-    query: ApiQuery,
   }),
-  output: ApiAnswer,
+  line: writeLine,
+  output: Schema.Struct({
+    ...ApiAnswer.fields,
+    before: optional(
+      Schema.Unknown,
+      "What was changed or deleted, as Zendesk had it just before."
+    ),
+  }),
+  wrong: wrongWrite,
 });
