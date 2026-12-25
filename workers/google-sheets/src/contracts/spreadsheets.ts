@@ -5,6 +5,7 @@ import { Missed, reads } from "google-suite";
 import { change } from "google-suite/asking";
 import { defineFunction } from "iii-effect/contract";
 
+import { resets, resetsSaid } from "./replaces.ts";
 import { GoogleRequest } from "./requests.ts";
 import {
   About,
@@ -179,7 +180,7 @@ export const createSpreadsheet = change({
 
 export const batchUpdateSpreadsheet = change({
   description:
-    "Changes a spreadsheet's structure and formatting with Google's batchUpdate requests: tabs, formats, borders, merges, rows and columns, rules, charts, named ranges, developer metadata. Applied together or not at all, in order. A request with fields changes what is named there, where * is everything, and resets what is named and not given: give a list with all it shall hold. updateChartSpec, updateConditionalFormatRule, setBasicFilter and setDataValidation have no fields, so give the whole chart, rule or filter. updateCells clears those fields in the cells of its range that its rows leave out, and deleteDuplicates takes hidden rows too. Google does not say what becomes of the other cells' values where mergeCells makes one of several: read them first. A person can bring back an earlier version under File > Version history, which no function here can do; Google does not say that it keeps named ranges, filter views and developer metadata, so before answers those the batch changes or deletes, and those that go with a tab it deletes or change or move where it deletes rows, columns or cells. For the common tab changes, google-sheets::tabs::* are simpler.",
+    "Changes a spreadsheet's structure and formatting with Google's batchUpdate requests: tabs, formats, borders, merges, rows and columns, rules, charts, named ranges, developer metadata. Applied together or not at all, in order. A request with fields changes what is named there, where * is everything, and resets what is named and not given: give a list with all it shall hold. updateChartSpec, setBasicFilter and setDataValidation have no fields, so give the whole chart, filter or rule: what a chart loses, and a rule taken off cells, the call has to say in resets. A new conditional format rule takes the place of another by deleteConditionalFormatRule and addConditionalFormatRule, and the rows of updateCells fill its range. deleteDuplicates takes hidden rows too. Google does not say what becomes of the other cells' values where mergeCells makes one of several: read them first. A person can bring back an earlier version under File > Version history, which no function here can do; Google does not say that it keeps named ranges, filter views and developer metadata, so before answers those the batch changes or deletes, and those that go with a tab it deletes or change or move where it deletes rows, columns or cells. For the common tab changes, google-sheets::tabs::* are simpler.",
   error: Failure,
   id: "google-sheets::spreadsheets::batch-update",
   input: Schema.Struct({
@@ -188,8 +189,9 @@ export const batchUpdateSpreadsheet = change({
       Schema.isMinLength(1),
       Schema.isMaxLength(500)
     ),
+    resets,
     spreadsheet_id: edited_spreadsheet_id,
-  }),
+  }).check(resetsSaid),
   output: Schema.Struct({
     before: Before,
     replies: Schema.Array(GoogleObject).annotate({

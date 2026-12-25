@@ -44,6 +44,7 @@ export interface There {
   readonly after?: object;
   /** Whether that answer is larger than connect hands on. */
   readonly isTooLarge?: boolean;
+  readonly charts?: readonly object[];
   readonly filterViews?: readonly object[];
   readonly metadata?: readonly object[];
   /** The same once a batch is done, where it is another. */
@@ -121,7 +122,10 @@ const reply = (sent: Sent, there: There) => {
 };
 
 /** Of the first spreadsheet only what is asked for. */
-const askedFor = (fields: string, { filterViews, namedRanges }: There) =>
+const askedFor = (
+  fields: string,
+  { charts, filterViews, namedRanges }: There
+) =>
   given({
     namedRanges: fields.includes("namedRanges") ? namedRanges : undefined,
     properties: fields.includes("properties(title")
@@ -130,6 +134,10 @@ const askedFor = (fields: string, { filterViews, namedRanges }: There) =>
     sheets: fields.includes("sheets(")
       ? about(ID, "Budget").sheets.map(({ properties }) =>
           given({
+            charts:
+              properties.sheetId === 0 && fields.includes("charts")
+                ? charts
+                : undefined,
             filterViews:
               properties.sheetId === 0 && fields.includes("filterViews")
                 ? filterViews
