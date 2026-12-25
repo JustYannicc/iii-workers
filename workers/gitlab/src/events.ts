@@ -207,11 +207,20 @@ const lookAtMergeRequests = (
       place
     ).pipe(Effect.mapError(refusedPoll));
     const since = place?.since ?? "";
-    // By GitLab's clock, a moment before it answered.
-    const justNow = earlierBy(look.place.since, DATING_MS - OVERLAP_MS);
+    // By GitLab's clock, a moment before it answered last: from the list read furthest, since after
+    // a long absence the others stand further back, and what is left must be read again by each.
+    let furthest = look.place.since;
+    for (const { from } of Object.values(look.place.lists)) {
+      furthest = from > furthest ? from : furthest;
+    }
+    const justNow = earlierBy(furthest, DATING_MS - OVERLAP_MS);
     const found: MergeRequestChanged[] = [];
     const undated = new Set<string>();
     for (const change of look.changed) {
+      if (undated.has(change.id)) {
+        // In a second list, changed again since the first: left with it.
+        continue;
+      }
       let told = happened(change, since, user);
       if (isUndated(change, told.kind)) {
         if (!look.more && change.at >= justNow) {
