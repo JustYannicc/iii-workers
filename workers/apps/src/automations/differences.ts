@@ -5,12 +5,15 @@ import * as Equal from "effect/Equal";
 
 import type { Definition, Step } from "./definition.ts";
 import { cutEnd } from "./describe-save.ts";
+import { headerOf } from "./next.ts";
 
 const NAME_SHOWN = 24;
 
-/** A name from the automation: what could pass for words of ours is in quotes, on one line. */
-const nameAs = (name: string): string =>
-  /^[\w-]{1,24}$/u.test(name) ? name : `"${cutEnd(name, NAME_SHOWN)}"`;
+/** A name from the automation, in quotes: a filter may be called `gone`, an argument `place`. */
+const nameAs = (name: string): string => `"${cutEnd(name, NAME_SHOWN)}"`;
+
+/** A step's id is one word of up to 40 letters and digits, so it is never cut; it may be `gone` too. */
+const stepAs = (id: string): string => `"${id}"`;
 
 interface Placed {
   readonly step: Step;
@@ -59,17 +62,22 @@ const WORDS: Readonly<
 };
 const CALLED = new Map(Object.entries(WORDS));
 
+/** The title where the person may decide by it: as the head of a question, or beside a call that asks. */
+const headingOf = (step: Step) =>
+  step.kind === "ask" || step.kind === "call"
+    ? { heading: headerOf(step) }
+    : {};
+
 const fieldsOf = (step: Step): Fields =>
   new Map(
-    // A question's title is the head of the card the person answers.
-    Object.entries(
-      step.kind === "ask" ? { ...step, heading: step.title } : step
-    ).flatMap(([name, value]): [string, unknown][] => {
-      const called = CALLED.get(name);
-      // To stop is what it does when nothing is said.
-      const isUnsaid = name === "ifItFails" && value === "stop";
-      return called === undefined || isUnsaid ? [] : [[called, value]];
-    })
+    Object.entries({ ...step, ...headingOf(step) }).flatMap(
+      ([name, value]): [string, unknown][] => {
+        const called = CALLED.get(name);
+        // To stop is what it does when nothing is said.
+        const isUnsaid = name === "ifItFails" && value === "stop";
+        return called === undefined || isUnsaid ? [] : [[called, value]];
+      }
+    )
   );
 
 const argumentsOf = (step: Step): Fields =>
@@ -105,21 +113,21 @@ const between = (
 const betweenSteps = (was: Placed, now: Placed): readonly Difference[] => {
   const { id } = was.step;
   if (was.step.kind !== now.step.kind) {
-    return [{ text: `step ${id} is now ${now.step.kind}`, weight: 0 }];
+    return [{ text: `step ${stepAs(id)} is now ${now.step.kind}`, weight: 0 }];
   }
   return [
     ...(was.place === now.place
       ? []
-      : [{ text: `place of ${id}`, weight: 0 } as const]),
+      : [{ text: `place of ${stepAs(id)}`, weight: 0 } as const]),
     ...between(
       fieldsOf(was.step),
       fieldsOf(now.step),
-      (name) => `${name} of ${id}`
+      (name) => `${name} of ${stepAs(id)}`
     ),
     ...between(
       argumentsOf(was.step),
       argumentsOf(now.step),
-      (name) => `${nameAs(name)} of ${id}`
+      (name) => `${nameAs(name)} of ${stepAs(id)}`
     ),
   ];
 };
@@ -162,7 +170,7 @@ const orderOf = (
   among: ReadonlyMap<string, Placed>
 ) => [...steps.keys()].filter((id) => among.has(id)).join(" ");
 
-/** What is different, what matters most to whoever is asked first; names and titles aside. */
+/** What is different, what matters most to whoever is asked first; its name aside. */
 export const differences = (
   was: Compared,
   now: Compared
@@ -181,11 +189,13 @@ export const differences = (
     ...[...before].flatMap(([id, one]): readonly Difference[] => {
       const same = after.get(id);
       return same === undefined
-        ? [{ text: `step ${id} gone`, weight: 0 }]
+        ? [{ text: `step ${stepAs(id)} gone`, weight: 0 }]
         : betweenSteps(one, same);
     }),
     ...[...after.keys()].flatMap((id) =>
-      before.has(id) ? [] : [{ text: `step ${id} new`, weight: 2 } as const]
+      before.has(id)
+        ? []
+        : [{ text: `step ${stepAs(id)} new`, weight: 2 } as const]
     ),
     ...(orderOf(before, after) === orderOf(after, before)
       ? []

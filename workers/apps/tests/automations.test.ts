@@ -1412,7 +1412,7 @@ test("the question for a change says what is different, or that it could not be 
       const trigger = { event: "mail::on-received", kind: "event" } as const;
       assert.match(
         yield* asked({ ...unlimited, trigger }),
-        /Changes: limit 3 gone, filter place gone\./u
+        /Changes: limit 3 gone, filter "place" gone\./u
       );
       for (const other of [{ id: "nothing-000000" }, { revision: 2 }]) {
         assert.match(
