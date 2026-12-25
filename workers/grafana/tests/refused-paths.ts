@@ -64,21 +64,46 @@ export const POINTS = [
   "/apis/notifications.alerting.grafana.app/v0alpha1/namespaces/default/receivers/r1",
 ] as const;
 
-/** What Grafana hands on to another system, or what is not known: grafana::api::get-through asks. */
+/** Another system has a part in these answers, and they are known: grafana::api::get-through asks. */
+export const KNOWN = [
+  "/api/datasources/uid/pg/health",
+  "/api/datasources/uid/pg/resources/api/v1/labels",
+  "/api/datasources/uid/pg/resources/api/v1/label/__name__/values",
+  "/api/datasources/uid/pg/resources/labels",
+  "/api/datasources/pg/cache",
+  "/api/alertmanager/pg/api/v2/silences",
+  "/api/prometheus/pg/api/v1/rules",
+  "/api/ruler/pg/api/v1/rules",
+  "/api/ruler/pg/api/v1/rules/team%2Fa/slow",
+  "/api/access-control/datasources/pg",
+  "/api/v1/ngalert/alertmanagers",
+  "/api/plugins/grafana-slo-app/resources/v1/slo",
+] as const;
+
+/** Another system answers these, or nobody here knows what they answer: refused by both. */
 export const HANDED_ON = [
   "/api/datasources/proxy/uid/pg/api/v1/labels",
+  "/api/datasources/proxy/uid/pg/",
   "/api/datasources/proxy/4/x",
   "/api/datasources/%70roxy/uid/pg/x",
-  "/api/datasources/uid/pg/resources/labels",
-  "/api/datasources/uid/pg/health",
+  "/api/datasources/4/health",
   "/api/datasources/4/resources/x",
+  "/api/datasources/uid/pg/resources",
+  "/api/datasources/uid/pg/resources/api/v1/targets",
+  "/api/datasources/uid/pg/resources/api/v1/status/config",
+  "/api/datasources/uid/pg/resources/api/v1/label/a%2Fb/values",
+  "/api/datasources/uid/pg/resources/config",
+  "/api/datasources/uid/pg/health/more",
+  "/apis/prometheus.datasource.grafana.app/v0alpha1/namespaces/default/datasources/pg/resource/x",
   "/api/plugins/some-app/resources/run",
   "/api/plugins/some-app/health",
   "/api/plugin-proxy/some-app/x",
+  "/api/plugins/grafana-slo-app/resources/v1/settings",
+  "/api/plugin-proxy/grafana-slo-app/v1/slo",
   "/api/gnet/plugins",
-  "/api/ruler/pg/api/v1/rules",
-  "/api/alertmanager/pg/api/v2/silences",
-  "/api/prometheus/pg/api/v1/rules",
+  "/api/admin/settings",
+  "/api/alertmanager/pg/api/v2/receivers",
+  "/apis/provisioning.grafana.app/v0alpha1/namespaces/default/repositories/r",
   "/api/snapshots/abc",
   "/api/something-new",
   "/api/annotations/mass-delete",

@@ -1,5 +1,6 @@
-// Which paths grafana::api::get reads without asking: those Grafana answers itself. Everything it
-// hands on, and everything not known, goes to grafana::api::get-through.
+// Which paths grafana::api::get reads without asking: those Grafana answers itself. The few another
+// system has a part in and whose answer is known go to grafana::api::get-through, which asks; every
+// other path is refused by both, whatever a person says. And what is secret in an answer is blank.
 import assert from "node:assert/strict";
 
 import type { Answer } from "connect/testing";
@@ -15,7 +16,7 @@ import {
 import { allowed, lineOf, linesOf } from "./gate.ts";
 import type { Has } from "./gate.ts";
 import { answering, ok } from "./harness.ts";
-import { HANDED_ON, POINTS } from "./refused-paths.ts";
+import { HANDED_ON, KNOWN, POINTS } from "./refused-paths.ts";
 
 const OWN = [
   "/api/folders",
@@ -50,7 +51,32 @@ test("what Grafana keeps is read without asking", async () => {
   assert.equal(sent.length, OWN.length);
 });
 
-test("what Grafana hands on, or what is not known, is refused, naming the function that asks", async () => {
+/** What names the data source a path goes through, where it goes through one. */
+const named = (path: string) =>
+  /\/pg(?:\/|$)/u.test(path) && !path.includes("access-control")
+    ? { datasourceName: "Platform", path }
+    : { path };
+
+test("an answer another system has a part in is read by the function that asks alone, where it is known", async () => {
+  const { run, sent } = answering(() => ok([]));
+  const results = await Promise.all(
+    KNOWN.map(async (path) => await run(call(apiGet, { path })))
+  );
+  for (const [at, result] of results.entries()) {
+    assert.ok(result._tag === "Failure", KNOWN[at]);
+    assert.match(
+      JSON.stringify(result.failure),
+      /use grafana::api::get-through/u,
+      KNOWN[at]
+    );
+  }
+  assert.deepEqual(sent, []);
+  for (const line of await linesOf(describeApiGetThrough, KNOWN.map(named))) {
+    assert.match(line, /^Fetch .*\. It only reads/u);
+  }
+});
+
+test("what another system answers, or what is not known, is refused by both, approved or not", async () => {
   const { run, sent } = answering(() => ok([]));
   const results = await Promise.all(
     HANDED_ON.map(async (path) => await run(call(apiGet, { path })))
@@ -59,11 +85,31 @@ test("what Grafana hands on, or what is not known, is refused, naming the functi
     assert.ok(result._tag === "Failure", HANDED_ON[at]);
     assert.match(
       JSON.stringify(result.failure),
-      /use grafana::api::get-through/u,
+      /could be a credential/u,
       HANDED_ON[at]
     );
   }
   assert.deepEqual(sent, []);
+  const lines = await linesOf(describeApiGetThrough, HANDED_ON.map(named));
+  for (const [at, line] of lines.entries()) {
+    assert.match(line, /^This will be refused: /u, HANDED_ON[at]);
+  }
+  // Approved, it is refused all the same, before anything is sent.
+  const asked: string[] = [];
+  const approved = await Promise.allSettled(
+    HANDED_ON.map(
+      async (path) =>
+        await allowed(apiGetThrough, named(path), (request) => {
+          asked.push(request.path);
+          return ok({});
+        })
+    )
+  );
+  assert.deepEqual(
+    approved.map(({ status }) => status),
+    HANDED_ON.map(() => "rejected")
+  );
+  assert.deepEqual(asked, []);
 });
 
 /** Where each path that is read without asking starts. */
@@ -175,50 +221,130 @@ test("a record's secrets are null, and nothing else is", async () => {
   );
 });
 
-const TWO: Has = (sent) => {
-  const byPath = new Map([
-    ["/api/datasources/12", { id: 12, name: "Shop", uid: "shop" }],
-    ["/api/datasources/uid/12", { id: 40, name: "Payroll", uid: "12" }],
-  ]);
-  return ok(byPath.get(sent.path) ?? { results: { A: { frames: [] } } });
-};
+/** A Grafana whose data source pg is of this kind, and answers this. */
+const behind =
+  (type: string, body: Answer["body"]): Has =>
+  (sent) =>
+    ok(
+      sent.path === "/api/datasources/uid/pg"
+        ? { name: "Platform", type, uid: "pg" }
+        : body
+    );
+const LABELS = "/api/datasources/uid/pg/resources/api/v1/labels";
 
-test("a data source of number 12 is not taken for the one of uid 12", async () => {
+test("a plugin's answer comes back as its known fields alone", async () => {
+  const label = { data: ["job"], status: "success", token: "k1" };
+  const cases = [
+    [LABELS, "prometheus", label, { data: ["job"], status: "success" }],
+    [
+      "/api/datasources/uid/pg/resources/labels",
+      "loki",
+      label,
+      { data: ["job"], status: "success" },
+    ],
+    [
+      "/api/datasources/uid/pg/health",
+      "some-plugin",
+      {
+        details: { url: "https://example.com/?k=k2" },
+        message: "Get https://example.com/k3: refused",
+        status: "OK",
+      },
+      { status: "OK" },
+    ],
+  ] as const;
+  const ran = await Promise.all(
+    cases.map(
+      async ([path, type, body]) =>
+        await allowed(apiGetThrough, named(path), behind(type, body))
+    )
+  );
+  assert.deepEqual(
+    ran.map(({ answer }) => answer),
+    cases.map((one) => ({ body: one[3] }))
+  );
+});
+
+test("an SLO comes back without the queries and alerts a person can write anything into", async () => {
+  const slo = {
+    description: "",
+    name: "API",
+    objectives: [{ value: 0.99, window: "28d" }],
+    query: { type: "grafanaQueries" },
+    uuid: "s1",
+  };
+  const ran = await allowed(
+    apiGetThrough,
+    { path: "/api/plugins/grafana-slo-app/resources/v1/slo" },
+    () =>
+      ok({
+        slos: [
+          {
+            ...slo,
+            alerting: { annotations: [{ key: "a", value: "k1" }] },
+            query: { ...slo.query, grafanaQueries: { grafanaQueries: ["k2"] } },
+          },
+        ],
+      })
+  );
+  assert.deepEqual(ran.answer, { body: { slos: [slo] } });
+});
+
+test("a data source of another kind, or another answer than the known one, hands back nothing", async () => {
+  const other = await allowed(
+    apiGetThrough,
+    named(LABELS),
+    behind("some-plugin", { data: ["k1"], status: "success" })
+  );
+  assert.deepEqual(
+    [other.failure, other.paths],
+    ["another_kind", ["GET /api/datasources/uid/pg"]]
+  );
+  const unlike = await allowed(
+    apiGetThrough,
+    named(LABELS),
+    behind("prometheus", { data: { token: "k1" } })
+  );
+  assert.ok(unlike.failure !== undefined);
+  assert.ok(!JSON.stringify(unlike).includes("k1"));
+});
+
+test("a data source by another name than the approved one is not asked", async () => {
+  const ran = await allowed(
+    apiGetThrough,
+    { datasourceName: "Payroll", path: LABELS },
+    behind("prometheus", { data: [] })
+  );
+  assert.deepEqual(
+    [ran.failure, ran.paths],
+    ["reads_otherwise", ["GET /api/datasources/uid/pg"]]
+  );
+});
+
+const PAYROLL: Has = (sent) =>
+  ok(
+    sent.path === "/api/datasources/uid/12"
+      ? { id: 40, name: "Payroll", uid: "12" }
+      : { results: { A: { frames: [] } } }
+  );
+
+test("a query goes to the data source of the uid it names alone", async () => {
   const query = { datasource: "12", model: { rawSql: "select 1" } };
   const wrong = await allowed(
     runQuery,
     { ...query, datasourceName: "Shop" },
-    TWO
+    PAYROLL
   );
   assert.deepEqual([wrong.failure, wrong.changes], ["reads_otherwise", []]);
   const right = await allowed(
     runQuery,
     { ...query, datasourceName: "Payroll" },
-    TWO
+    PAYROLL
   );
   assert.equal(right.failure, undefined, right.said);
   assert.match(
     JSON.stringify(right.changes[0]?.body),
     /"datasource":\{"uid":"12"\}/u
-  );
-  const byUid = "/api/datasources/proxy/uid/12/x";
-  const byNumber = "/api/datasources/proxy/12/x";
-  const through = await Promise.all(
-    [
-      { datasourceName: "Shop", path: byUid },
-      { datasourceName: "Payroll", path: byNumber },
-      { datasourceName: "Payroll", path: byUid },
-      { datasourceName: "Shop", path: byNumber },
-    ].map(async (input) => await allowed(apiGetThrough, input, TWO))
-  );
-  assert.deepEqual(
-    through.map(({ failure, paths }) => [failure, paths]),
-    [
-      ["reads_otherwise", ["GET /api/datasources/uid/12"]],
-      ["reads_otherwise", ["GET /api/datasources/12"]],
-      [undefined, ["GET /api/datasources/uid/12", `GET ${byUid}`]],
-      [undefined, ["GET /api/datasources/12", `GET ${byNumber}`]],
-    ]
   );
 });
 
@@ -231,109 +357,6 @@ test("a path where digits may be a uid or a number is refused", async () => {
   );
   for (const line of lines) {
     assert.match(line, /^This will be refused: a data source named by digits/u);
-  }
-});
-
-test("a data source under a name of its own kind, or a number not written plainly, is refused", async () => {
-  const lines = await linesOf(describeApiGetThrough, [
-    { path: "/api/datasources/proxy/+12/x" },
-    { path: "/api/datasources/proxy/%2B12/x" },
-    { path: "/api/datasources/+12/health" },
-    { path: "/api/datasources/%0A12/x" },
-    {
-      path: "/apis/prometheus.datasource.grafana.app/v0alpha1/namespaces/default/datasources/pg/resource/x",
-    },
-  ]);
-  for (const line of lines) {
-    assert.match(
-      line,
-      /^This will be refused: it goes to a data source without naming it/u
-    );
-  }
-});
-
-test("a system's own configuration is refused behind a data source, whatever stands between", async () => {
-  const ends = [
-    "api/v1/alerts",
-    "api/v1/status",
-    "api/v1/status/config",
-    "api/v2/status",
-    "config",
-    "configs/alertmanager",
-    "multitenant_alertmanager/configs",
-    "runtime_config/",
-  ];
-  const starts = [
-    "/api/datasources/proxy/uid/am/",
-    "/api/datasources/proxy/4/",
-    "/api/datasources/uid/am/resources/",
-    "/api/datasources/4/resources/",
-  ];
-  const paths = starts.flatMap((start) =>
-    ends.flatMap((end) => [`${start}${end}`, `${start}alertmanager/x/${end}`])
-  );
-  const lines = await linesOf(
-    describeApiGetThrough,
-    [
-      ...paths,
-      "/api/datasources/proxy/uid/am/api/v2/%73tatus",
-      "/api/datasources/proxy/uid/am/api/v2/%2573tatus",
-      "/api/datasources/proxy/uid/am/API/v2/Status",
-      "/api/datasources/proxy/uid/am/x%2Fconfig",
-      "/api/datasources/proxy/uid/am/config%3Fx",
-      "/api/datasources/proxy/uid/am/config%0A",
-      "/api/datasources/proxy/uid/am/api/v2/status;x",
-    ].map((path) => ({ datasourceName: "Mimir", path }))
-  );
-  for (const [at, line] of lines.entries()) {
-    assert.match(
-      line,
-      /^This will be refused: a system's own configuration/u,
-      paths[at]
-    );
-  }
-  const fine = await linesOf(
-    describeApiGetThrough,
-    ["api/v1/labels", "api/v2/alerts", "api/v1/rules", "configs"].map(
-      (end) => ({
-        datasourceName: "Mimir",
-        path: `/api/datasources/proxy/uid/am/${end}`,
-      })
-    )
-  );
-  for (const line of fine) {
-    assert.match(line, /^Fetch /u);
-  }
-});
-
-test("a Grafana behind a data source keeps its contact points too", async () => {
-  const starts = [
-    "/api/datasources/proxy/uid/am/",
-    "/api/datasources/proxy/4/grafana/",
-    "/api/datasources/uid/am/resources/",
-  ];
-  const ends = [
-    "api/v1/provisioning/contact-points",
-    "api/alertmanager/grafana/config/api/v1/receivers",
-    "API/v1/provisioning/contact%252Dpoints/export",
-    "apis/notifications.alerting.grafana.app/v0alpha1/namespaces/x/receivers",
-    "api/org/invites",
-    "api/dashboard/snapshots",
-  ];
-  const lines = await linesOf(
-    describeApiGetThrough,
-    starts.flatMap((start) =>
-      ends.map((end) => ({
-        datasourceName: "Mimir",
-        path: `${start}${end}`,
-      }))
-    )
-  );
-  for (const line of lines) {
-    assert.match(
-      line,
-      /^This will be refused: (?:contact points are read|this would hand)/u
-    );
   }
 });
 
@@ -372,35 +395,88 @@ test("a sign-in in an address and a key in a record's settings are blank, by nam
       },
     ]
   );
-  const through = await allowed(
-    apiGetThrough,
-    { datasourceName: "Platform", path: "/api/datasources/proxy/uid/pg/x" },
-    (sent) =>
-      sent.path === "/api/datasources/uid/pg"
-        ? ok({ name: "Platform", uid: "pg" })
-        : ok({ line: "to https://ada:pw@example.com failed, ask a@b" })
+});
+
+test("a key is blank wherever its name says so, and a page's next token is not one", async () => {
+  assert.deepEqual(
+    await read("/api/dashboards/uid/d1", {
+      headers: { Accept: "text/csv", Authorization: "Bearer k1" },
+      links: [
+        { url: "https://example.com/x?var-key=shop&api_key=k2&from=now" },
+        { url: "https://example.com/?token=k3" },
+      ],
+      panels: [{ groupKey: "job", password: "k4", valueKey: "x" }],
+      targets: [
+        { key: "X-Api-Key", value: "k5" },
+        { name: "team", value: "shop" },
+      ],
+    }),
+    {
+      headers: { Accept: "text/csv", Authorization: null },
+      links: [
+        { url: "https://example.com/x?var-key=shop&api_key=[blank]&from=now" },
+        { url: "https://example.com/?token=[blank]" },
+      ],
+      panels: [{ groupKey: "job", password: null, valueKey: "x" }],
+      targets: [
+        { key: "X-Api-Key", value: null },
+        { name: "team", value: "shop" },
+      ],
+    }
   );
-  assert.deepEqual(through.answer, {
-    body: { line: "to https://[blank]@example.com failed, ask a@b" },
-  });
+  assert.deepEqual(
+    await read("/api/datasources/uid/pg", {
+      jsonData: { customQueryParameters: "apikey=k1&max=5" },
+      url: "https://example.com/api?key=k2",
+    }),
+    {
+      jsonData: { customQueryParameters: "apikey=[blank]&max=5" },
+      url: "https://example.com/api?key=[blank]",
+    }
+  );
+  assert.deepEqual(
+    await read("/api/prometheus/grafana/api/v1/rules", {
+      data: { groupNextToken: "page2" },
+    }),
+    { data: { groupNextToken: "page2" } }
+  );
+});
+
+test("a long text of what begins a parameter is read at once", async () => {
+  const text = `${"?".repeat(200_000)}${"&a".repeat(100_000)}`;
+  const started = performance.now();
+  assert.deepEqual(await read("/api/search", [{ text }]), [{ text }]);
+  assert.ok(performance.now() - started < 2000);
+});
+
+test("an export is read as JSON alone, whose keys have names", async () => {
+  const { run, sent } = answering(() => ok({ groups: [] }));
+  const path = "/api/v1/provisioning/alert-rules/export";
+  const results = await Promise.all(
+    [
+      { path },
+      { path, query: { format: "yaml" } },
+      { path: "/api/ruler/grafana/api/v1/export/rules" },
+      { path, query: { format: "json" } },
+    ].map(async (input) => await run(call(apiGet, input)))
+  );
+  assert.deepEqual(
+    results.map(({ _tag }) => _tag),
+    ["Failure", "Failure", "Failure", "Success"]
+  );
+  assert.equal(sent.length, 1);
 });
 
 test("a path through a data source names it, plainly, or is refused", async () => {
-  const path = "/api/datasources/proxy/uid/pg/x";
-  const lines = await Promise.all([
-    lineOf(describeApiGetThrough, { path }),
-    lineOf(describeApiGetThrough, {
+  const lines = await linesOf(describeApiGetThrough, [
+    { path: LABELS },
+    { datasourceName: "Platform", path: LABELS.replace("pg", "p%67") },
+    { path: LABELS.replace("uid", "%75id") },
+    {
       datasourceName: "Platform",
-      path: "/api/datasources/proxy/uid/p%67/x",
-    }),
-    lineOf(describeApiGetThrough, {
-      path: "/api/datasources/%70roxy/uid/pg/x",
-    }),
-    lineOf(describeApiGetThrough, {
-      datasourceName: "Platform",
-      path: "/api/gnet/plugins",
-    }),
-    lineOf(describeApiGetThrough, { path: "/api/gnet/%zz" }),
+      path: "/api/plugins/grafana-slo-app/resources/v1/slo",
+    },
+    { path: "/api/plugins/grafana-slo-app/resources/v1/slo/%zz" },
   ]);
   for (const line of lines) {
     assert.match(line, /^This will be refused: /u);

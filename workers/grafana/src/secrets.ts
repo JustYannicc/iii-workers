@@ -11,20 +11,13 @@ const isText = Schema.is(Schema.NonEmptyString);
 
 /** Null wherever it stands. */
 const BLANK: ReadonlySet<string> = new Set([
-  "accessToken",
   "deleteKey",
   "deleteUrl",
   "lastNotifyAttemptError",
-  "publicDashboardAccessToken",
 ]);
-/** Null in a data source's record too. */
-const WITH_PASSWORDS: ReadonlySet<string> = new Set([
-  ...BLANK,
-  "basicAuthPassword",
-  "password",
-]);
-const DATASOURCES =
-  /^\/api\/datasources(?:$|\/(?:$|\d+\/*$|name\/|uid\/[^/]+\/*$))/u;
+/** The name of a password or a key, wherever it stands; a page's nextToken is none. */
+const NAMED =
+  /(?:(?:access|api|private|secret)[-_]?key|connection[-_]?string|credentials?|passphrase|passwd|password|pwd|secret|(?<!next[-_]?)token)$|^(?:proxy-)?authorization$|^cookie$/iu;
 
 /** Where an address carries a name or a password: `https://ada:pw@example.com`. */
 const SIGN_IN = /:\/\/[^/\s]*@/gu;
@@ -32,37 +25,50 @@ const SIGN_IN = /:\/\/[^/\s]*@/gu;
 const KEY =
   /(?:connectionstring|credentials?|key|passphrase|passwd|password|pwd|secret|token)$|^httpheadervalue/iu;
 const SETTINGS_OF = "jsonData";
+/** A parameter of an address that is a key by its name; a dashboard's var-… is none. */
+const PARAMETER =
+  /(?<name>[?&](?!var-)[^=&#?\s"']*(?:auth|credentials?|key|passwd|password|pwd|secret|sig|signature|token)=)[^&#\s"']+/giu;
 
-const without = (
-  value: Json,
-  keys: ReadonlySet<string>,
-  isSettings = false
-): Json => {
+const textWithout = (text: string, isSettings: boolean) => {
+  // A setting can be the parameters alone, as Prometheus's customQueryParameters is.
+  const hasStart = isSettings && !text.startsWith("?");
+  const plain = (hasStart ? `?${text}` : text)
+    .replaceAll(SIGN_IN, "://[blank]@")
+    .replaceAll(PARAMETER, "$<name>[blank]");
+  return hasStart ? plain.slice(1) : plain;
+};
+/** A header or a parameter written as its name beside its value. */
+const isNamedPair = ({ key, name, value }: Row) =>
+  isText(value) &&
+  [key, name].some((called) => isText(called) && NAMED.test(called));
+
+/** An answer of Grafana's without its secrets. */
+export const withoutKeys = (value: Json, isSettings = false): Json => {
   if (isList(value)) {
-    return value.map((one) => without(one, keys, isSettings));
+    return value.map((one) => withoutKeys(one, isSettings));
   }
   if (isText(value)) {
-    return value.replaceAll(SIGN_IN, "://[blank]@");
+    return textWithout(value, isSettings);
   }
-  return isRow(value)
-    ? Object.fromEntries(
-        Object.entries(value).map(([key, inner]) => {
-          const isKey =
-            keys.has(key) || (isSettings && isText(inner) && KEY.test(key));
-          return [
-            key,
-            isKey && inner !== ""
-              ? null
-              : without(inner, keys, isSettings || key === SETTINGS_OF),
-          ];
-        })
-      )
-    : value;
+  if (!isRow(value)) {
+    return value;
+  }
+  const isPair = isNamedPair(value);
+  return Object.fromEntries(
+    Object.entries(value).map(([key, inner]) => {
+      const isKey =
+        BLANK.has(key) ||
+        (isText(inner) && (NAMED.test(key) || (isSettings && KEY.test(key)))) ||
+        (isPair && key === "value");
+      return [
+        key,
+        isKey && inner !== ""
+          ? null
+          : withoutKeys(inner, isSettings || key === SETTINGS_OF),
+      ];
+    })
+  );
 };
-
-/** The answer to a GET of this path, decoded and in lowercase, without its secrets. */
-export const withoutKeys = (path: string, answer: Json): Json =>
-  without(answer, DATASOURCES.test(path) ? WITH_PASSWORDS : BLANK);
 
 /**
  * The settings of a contact point that are null, in lowercase: its secrets and the addresses it posts

@@ -27,7 +27,7 @@ const answer = (sent: Sent): Answer => {
   }
   if (sent.path.startsWith("/api/datasources/uid/")) {
     const uid = sent.path.split("/").at(-1);
-    return { body: { name: "Prom", uid }, status: 200 };
+    return { body: { name: "Prom", type: "prometheus", uid }, status: 200 };
   }
   return sent.path.startsWith("/render/")
     ? { body: "iVBORw0KGgo=", content_type: "image/png", status: 200 }
@@ -93,16 +93,16 @@ const cases: readonly Case[] = [
     ["GET /api/folders?limit=5&query=Q3+plan%2Fdraft"],
   ],
   [
-    "reading through a data source's proxy, many segments deep",
+    "reading a data source's own answer, many segments deep",
     once(apiGetThrough, {
       account: "ops",
       datasourceName: "Prom",
-      path: "/api/datasources/proxy/uid/prom/api/v1/label/__name__/values",
+      path: "/api/datasources/uid/prom/resources/api/v1/label/__name__/values",
       query: { "match[]": 'up{job="api"}' },
     }),
     [
       "GET /api/datasources/uid/prom",
-      "GET /api/datasources/proxy/uid/prom/api/v1/label/__name__/values?match%5B%5D=up%7Bjob%3D%22api%22%7D",
+      "GET /api/datasources/uid/prom/resources/api/v1/label/__name__/values?match%5B%5D=up%7Bjob%3D%22api%22%7D",
     ],
   ],
   [
@@ -128,9 +128,9 @@ const cases: readonly Case[] = [
     once(apiGetThrough, {
       account: "ops",
       datasourceName: "Prom",
-      path: "/api/datasources/proxy/uid/json/",
+      path: "/api/datasources/uid/json/health/",
     }),
-    ["GET /api/datasources/uid/json", "GET /api/datasources/proxy/uid/json/"],
+    ["GET /api/datasources/uid/json", "GET /api/datasources/uid/json/health/"],
   ],
   [
     "reading a path with letters beyond ASCII and brackets",
@@ -157,8 +157,8 @@ test("the paths with an id in them are asserted for the functions that ask", () 
     "DELETE /api/alertmanager/grafana/api/v2/silence/s2",
     "GET /api/alertmanager/grafana/api/v2/silence/s2",
     "GET /api/dashboards/uid/d1",
-    "GET /api/datasources/proxy/uid/pg/api/v1/labels",
     "GET /api/datasources/uid/pg",
+    "GET /api/datasources/uid/pg/resources/api/v1/labels",
     "GET /api/folders/f1",
     "GET /api/folders/f2",
     "POST /api/folders/f1/move",

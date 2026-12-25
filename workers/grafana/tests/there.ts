@@ -53,10 +53,11 @@ export const world = (called = "Platform"): Has => {
         meta: {},
       }),
     ],
-    // What the data source behind the proxy answers.
-    ["/api/datasources/proxy/uid/pg/api/v1/labels", ok({ data: ["job"] })],
-    ["/api/datasources/4", ok({ name: called, uid: "pg" })],
-    ["/api/datasources/uid/pg", ok({ name: called, uid: "pg" })],
+    ["/api/datasources/uid/pg/resources/api/v1/labels", ok({ data: ["job"] })],
+    [
+      "/api/datasources/uid/pg",
+      ok({ name: called, type: "prometheus", uid: "pg" }),
+    ],
     [
       "/api/folders/f1",
       ok({

@@ -13,10 +13,10 @@ import {
   decoded,
   isEitherWay,
   isOwnRead,
-  isUnnamed,
 } from "./api-reads.ts";
 import { writeLine, wrongWrite } from "./api-writes.ts";
 import { AskFailure, asking, refused } from "./asking.ts";
+import { knownAt } from "./known-answers.ts";
 import { heldBy, heldByPath, lineHolding } from "./query-words.ts";
 import { grafana } from "./service.ts";
 import { between } from "./settings.ts";
@@ -70,7 +70,7 @@ const ApiPath = Schema.String.check(
   )
 ).annotate({
   description:
-    "A path of Grafana's HTTP API, such as /api/folders or /api/datasources/proxy/uid/prom/api/v1/labels. Grafana's API reference lists them.",
+    "A path of Grafana's HTTP API, such as /api/folders or /api/datasources/uid/prom/resources/api/v1/labels. Grafana's API reference lists them.",
 });
 // Refused whatever the person says: what is a person's to see in Grafana, or deletes through a link.
 // grafana::invites::* handle invitations without showing a code.
@@ -87,12 +87,6 @@ const ALWAYS = [
   /^\/apis\/.*\/(?:deletekey|publicdashboards?|(?:dashboard)?snapshots?)(?:\/|$)/su,
   /^\/(?:.*\/)?snapshots\/.+\/deletekey(?:\/|$)/su,
 ];
-/** A path behind a data source, as Grafana hands it on. */
-const BEHIND =
-  /^\/api\/datasources\/(?:proxy\/(?:uid\/[^/]+|\d+)|(?:uid\/[^/]+|\d+)\/resources)\/(?<rest>.+)$/su;
-/** A system's own configuration, whatever its address starts with: a person reads it there. */
-const CONFIGURATION =
-  /(?:^|\/)(?:api\/v1\/(?:alerts|status)|api\/v2\/status|multitenant_alertmanager\/configs|configs\/alertmanager|(?:runtime_)?config)\/*(?:[?#;\s].*)?$/su;
 /** Contact points as they are kept: grafana::contact-points::list answers them. */
 const CONTACT_POINTS = [
   /^\/api\/alert-notifications(?:\/|$)/u,
@@ -113,38 +107,32 @@ const plainly = (path: string) => {
   return plain;
 };
 
-/** The same paths of a Grafana that is itself behind a data source, whatever its address starts with. */
-const anywhere = (patterns: readonly RegExp[]) =>
-  patterns.map(
-    ({ source }) => new RegExp(source.replace(/^\^\\\//u, "(?:^|/)"), "su")
-  );
-const ALWAYS_BEHIND = anywhere(ALWAYS);
-const CONTACT_POINTS_BEHIND = anywhere(CONTACT_POINTS);
-
 const refusal = (
   path: string,
   query: Readonly<Record<string, string>> | undefined
 ) => {
   const plain = plainly(path);
-  const behind = BEHIND.exec(plain)?.groups?.rest ?? "";
-  const isOneOf = (own: readonly RegExp[], theirs: readonly RegExp[]) =>
-    own.some((pattern) => pattern.test(plain)) ||
-    theirs.some((pattern) => pattern.test(behind));
-  if (CONFIGURATION.test(behind)) {
-    return "a system's own configuration is not read here: a person reads it there. A Prometheus's alerts are at /api/prometheus/<its uid>/api/v1/alerts";
-  }
-  if (isOneOf(CONTACT_POINTS, CONTACT_POINTS_BEHIND)) {
+  const isOneOf = (patterns: readonly RegExp[]) =>
+    patterns.some((pattern) => pattern.test(plain));
+  if (isOneOf(CONTACT_POINTS)) {
     return "contact points are read with grafana::contact-points::list, on an account of the Grafana that has them";
   }
-  return isOneOf(ALWAYS, ALWAYS_BEHIND) ||
+  return isOneOf(ALWAYS) ||
     Object.keys(query ?? {}).some((name) => name.toLowerCase() === "decrypt")
     ? "this would hand a credential to the caller, or delete through a link. grafana::invites::* manage invitations without their codes; the rest a person reads in Grafana"
     : undefined;
 };
+/** An export is a text unless it is asked for as JSON, and a text has no fields to blank. */
+const isTextExport = (
+  path: string,
+  query: Readonly<Record<string, string>> | undefined
+) =>
+  /\/export(?:\/rules)?\/*$/u.test(decoded(path)) && query?.format !== "json";
 const Query = Schema.Record(Schema.String, Schema.String);
 const Answer = Schema.Struct({
   body: Schema.Unknown.annotate({
-    description: "Grafana's answer as it sent it: parsed JSON, or text.",
+    description:
+      "Grafana's answer, parsed, with what is secret in it null or [blank].",
   }),
 });
 
@@ -155,19 +143,30 @@ const Reading = Schema.Struct({
 });
 const THROUGH = "grafana::api::get-through";
 
+const UNKNOWN =
+  "what this path answers is not known here and could be a credential, so nothing reads it, approved or not: a person does, in Grafana. grafana::datasources::run queries a data source";
 /** Why grafana::api::get does not read a path, or undefined for one it reads. */
-const wrongRead = ({ path, query }: Omit<typeof Reading.Type, "account">) =>
-  refusal(path, query) ??
-  (isOwnRead(path)
-    ? undefined
-    : `this path is not known to read only what Grafana keeps: use ${THROUGH}, which asks the person first`);
+const wrongRead = ({ path, query }: Omit<typeof Reading.Type, "account">) => {
+  const why = refusal(path, query);
+  if (why !== undefined) {
+    return why;
+  }
+  if (!isOwnRead(path)) {
+    return knownAt(path) === undefined
+      ? UNKNOWN
+      : `another system has a part in this answer: use ${THROUGH}, which asks the person first`;
+  }
+  return isTextExport(path, query)
+    ? 'an export is read as JSON: give query {"format":"json"}'
+    : undefined;
+};
 const isApiPath = Schema.is(ApiPath);
 /** Whether grafana::api::get may go there: its own rule, for where a redirect leads. */
 export const mayRead = (to: Parameters<typeof wrongRead>[0]) =>
   isApiPath(to.path) && wrongRead(to) === undefined;
 
 export const apiGet = defineFunction({
-  description: `Reads what a Grafana itself keeps, by a path of its HTTP API: folders, playlists, teams, users of the org, query history, library panels, a dashboard's JSON and versions, alert rules and policies, silences. Grafana answers what the account's role may see. Changes nothing. A path Grafana hands on to a data source, a plugin or grafana.com, and one not known here, refuses: ${THROUGH} reads those once the person approved it. Refuses the reads that would hand over a credential.`,
+  description: `Reads what a Grafana itself keeps, by a path of its HTTP API: folders, playlists, teams, users of the org, query history, library panels, a dashboard's JSON and versions, alert rules and policies, silences. Grafana answers what the account's role may see. Changes nothing. A path whose answer is a data source's, a plugin's or grafana.com's, or is not known here, refuses: ${THROUGH} reads the few of those whose answer is known. What is secret in an answer is null or [blank]; the reads that would hand over a credential refuse.`,
   error: Failure,
   id: "grafana::api::get",
   input: Reading.check(Schema.makeFilter(wrongRead)),
@@ -184,9 +183,8 @@ const Through = Schema.Struct({
   ),
 });
 
-/** Where a GET goes: a path behind a data source's proxy without what names the data source. */
-const PROXIED =
-  /^\/api\/datasources\/proxy\/(?:uid\/(?<uid>[^/]+)|(?<number>\d+))\/(?<rest>.+)$/u;
+/** Where a GET goes: a path at a data source without what names the data source. */
+const AT_DATASOURCE = /^\/api\/datasources\/uid\/[^/]+\/(?<rest>.+)$/u;
 /** In a parameter as shown, what would pass for the end of it. */
 const inAddress = (text: string) =>
   text.replaceAll(/[%&#]/gu, (one) => encodeURIComponent(one));
@@ -218,20 +216,18 @@ const throughLine = (input: typeof Through.Type) => {
   // Each is a character at least: with more of them no line fits.
   const given = Object.entries(query).slice(0, SHOWN);
   const plain = plainly(path);
-  const { number, rest, uid } = PROXIED.exec(path)?.groups ?? {};
+  const { rest } = AT_DATASOURCE.exec(path)?.groups ?? {};
+  const uid = datasourceIn(path);
   const name = datasourceName === undefined ? "" : whole(datasourceName);
   const through = (id: IdShown) => {
     if (datasourceName === undefined) {
       return "from Grafana";
     }
-    if (uid !== undefined) {
-      return `through Grafana's ${name}${idBeside(uid, id)}`;
-    }
-    return `through Grafana's ${name}${number === undefined ? "" : ` (number ${number})`}`;
+    return `through Grafana's ${name}${uid === undefined ? "" : idBeside(uid, id)}`;
   };
   return lineHolding(
     [
-      ...heldByPath(PROXIED.exec(plain)?.groups?.rest ?? plain),
+      ...heldByPath(AT_DATASOURCE.exec(plain)?.groups?.rest ?? plain),
       ...heldBy(given.map(([, value]) => value)),
       ...given
         .flat()
@@ -239,7 +235,7 @@ const throughLine = (input: typeof Through.Type) => {
     ],
     as,
     (most, id) =>
-      `Fetch ${addressOf(datasourceName === undefined ? path : (rest ?? path), given, most)} ${through(id)}. What it does there is not known`
+      `Fetch ${addressOf(datasourceName === undefined ? path : (rest ?? path), given, most)} ${through(id)}. It only reads`
   );
 };
 
@@ -252,28 +248,34 @@ const wrongThrough = (input: typeof Through.Type) => {
     return "a path may not have an empty part, . or .. in it, encoded or not";
   }
   if (isEitherWay(path)) {
-    return "a data source named by digits alone may be a uid or a number here: go through /api/datasources/proxy/uid/ instead";
+    return "a data source named by digits alone may be a uid or a number here, so nobody can tell which one is meant";
   }
-  if (isUnnamed(decoded(path))) {
-    return "it goes to a data source without naming it plainly: go through /api/datasources/proxy/uid/ instead";
+  const why = refusal(path, query);
+  if (why !== undefined) {
+    return why;
   }
-  const id = datasourceIn(path)?.id;
-  const other = datasourceIn(decoded(path))?.id;
+  if (knownAt(path) === undefined) {
+    return isOwnRead(path)
+      ? "grafana::api::get reads this without asking"
+      : UNKNOWN;
+  }
+  const id = datasourceIn(path);
+  const other = datasourceIn(decoded(path));
   if (other !== id?.toLowerCase() || (id !== undefined && !UID.test(id))) {
     return "write the path plainly up to the data source's uid, with nothing encoded";
   }
-  if ((id === undefined) !== (datasourceName === undefined)) {
-    return id === undefined
-      ? "it goes through no data source: leave datasourceName out"
-      : "give datasourceName: what the data source is called";
+  if ((id === undefined) === (datasourceName === undefined)) {
+    return;
   }
-  return refusal(path, query);
+  return id === undefined
+    ? "it goes through no data source: leave datasourceName out"
+    : "give datasourceName: what the data source is called";
 };
 
 export const { contract: apiGetThrough, describe: describeApiGetThrough } =
   asking({
     description:
-      "Sends a GET that Grafana hands on: to a data source's own API through Grafana's proxy, to a plugin's, to grafana.com, or to a path grafana::api::get does not know. What it does there is that system's to say, so the person is asked. One with a text over 256 characters runs only where the person was shown the whole call (not_shown_in_full otherwise). Refuses the reads that would hand over a credential.",
+      "Reads one of the few answers another system has a part in and whose fields are known, once the person approved it: whether a data source works, the labels, series and metrics of a Prometheus or Loki one, the rules, alerts and silences of a ruler or an Alertmanager outside Grafana, a data source's permissions and cache, the external Alertmanagers, and SLOs. The README lists the paths. Only known fields come back; any other path refuses, approved or not. One with a text over 256 characters runs only where the person was shown the whole call (not_shown_in_full otherwise).",
     error: AskFailure,
     id: THROUGH,
     input: Through,

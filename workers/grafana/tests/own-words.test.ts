@@ -146,7 +146,7 @@ test("a time that is none is refused, and not repeated", async () => {
 });
 
 test("a parameter cannot pass for another, nor for the worker's words", async () => {
-  const path = "/api/datasources/proxy/uid/pg/x";
+  const path = "/api/datasources/uid/pg/health";
   const [line] = await linesOf(describeApiGetThrough, [
     {
       account: "ops",
@@ -157,7 +157,7 @@ test("a parameter cannot pass for another, nor for the worker's words", async ()
   ]);
   assert.equal(
     line,
-    'Fetch "x?a%3Db=1%26c=2&changes=nothing.&only=reads\\"" through Grafana\'s "Platform" (pg). What it does there is not known. As account "ops"'
+    'Fetch "health?a%3Db=1%26c=2&changes=nothing.&only=reads\\"" through Grafana\'s "Platform" (pg). It only reads. As account "ops"'
   );
 });
 
@@ -175,13 +175,13 @@ test("several spaces in a name cannot fold into one, those of a query stay as th
   const [fetched] = await linesOf(describeApiGetThrough, [
     {
       datasourceName: "Plat  form",
-      path: "/api/datasources/proxy/uid/pg/x",
+      path: "/api/datasources/uid/pg/health",
       query: { q: "a  b" },
     },
   ]);
   assert.match(
     fetched ?? "",
-    /"x\?q=a {2}b" through Grafana's "Plat \\u0020form"/u
+    /"health\?q=a {2}b" through Grafana's "Plat \\u0020form"/u
   );
 });
 
@@ -211,7 +211,7 @@ test("two data sources whose names differ only in what nobody sees read differen
     describeApiGetThrough,
     names.map((datasourceName) => ({
       datasourceName,
-      path: "/api/datasources/proxy/uid/pg/x",
+      path: "/api/datasources/uid/pg/health",
     }))
   );
   for (const lines of [runs, fetched]) {
