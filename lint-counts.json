@@ -278,7 +278,7 @@
     "packages/iii-effect-adapters/src/database.ts": 1,
     "packages/iii-effect-adapters/src/language-model.ts": 1,
     "packages/iii-effect-adapters/src/router-prompt.ts": 3,
-    "packages/iii-effect-adapters/src/tool-gate.ts": 2,
+    "packages/iii-effect-adapters/src/tool-gate.ts": 1,
     "packages/iii-effect-adapters/tests/config.test.ts": 1,
     "packages/iii-effect-adapters/tests/in-process-resources.test.ts": 1,
     "packages/iii-effect-adapters/tests/map-settings-layer.test.ts": 1,

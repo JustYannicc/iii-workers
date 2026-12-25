@@ -297,9 +297,11 @@ const copyPath = (source: unknown, segments: readonly string[]): unknown => {
   }
   const value =
     each && Array.isArray(child)
-      ? child.map((item) => copyPath(item, rest))
+      ? child.map((item) => copyPath(item, rest) ?? null)
       : copyPath(child, rest);
-  return { [name]: value };
+  // A path that ends in nothing is left out whole: `{ arguments: undefined }` is no JSON, and a hook
+  // that asks for one argument would then refuse every call without it.
+  return value === undefined ? undefined : { [name]: value };
 };
 
 const merge = (into: Record<string, unknown>, from: unknown) => {
