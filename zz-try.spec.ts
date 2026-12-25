@@ -35,16 +35,18 @@ test('a running answer, and coming back after a break', async ({ page, stack }) 
   /** The console reloads the page after a break of a second or more: then the chat is opened again. */
   const mark = () => page.evaluate(() => { (window as { __before?: boolean }).__before = true })
   const settle = async () => {
-    for (let i = 0; i < 24; i++) {
-      const same = await page.evaluate(() => (window as { __before?: boolean }).__before === true && !document.body.innerText.includes('Engine')).catch(() => false)
-      if (!same) {
-        await page.waitForFunction(() => !(window as { __before?: boolean }).__before, undefined, { timeout: 20_000 }).catch(() => undefined)
+    // Two quiet seconds on the same page, or a new page.
+    for (let i = 0, quiet = 0; i < 120; i++) {
+      const now = await page.evaluate(() => ((window as { __before?: boolean }).__before !== true ? 'new' : document.querySelector('[data-engine-overlay]') ? 'covered' : 'same')).catch(() => 'new')
+      if (now === 'new') {
         await openSession(page, stack)
         return 'the page was loaded again'
       }
+      quiet = now === 'same' ? quiet + 1 : 0
+      if (quiet === 8) return 'the page stayed'
       await page.waitForTimeout(250)
     }
-    return 'the page stayed'
+    return 'it never came back'
   }
 
   const call = async (id: string, payload: Record<string, unknown>) => (await stack.invoke(id, payload)) as Record<string, any>
