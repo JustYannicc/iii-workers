@@ -926,7 +926,9 @@ test("a start that is given up answers a waiting callback at once and forgets th
 const endsWith = async (
   expected: Parameters<typeof expectEnded>[2],
   change: (back: Record<string, string>) => Record<string, string>,
-  afterStart = HUB
+  afterStart = HUB,
+  /** The app somebody registered for it; none where connect registers its own. */
+  app?: string
 ) => {
   const seen = browser();
   const { close, run } = open(
@@ -940,6 +942,9 @@ const endsWith = async (
   const exit = await run(
     Effect.gen(function* ends() {
       yield* services.set(tasks.id, tasks);
+      if (app !== undefined) {
+        yield* operatorClients.set(tasks.id, { client_id: app });
+      }
       const started = yield* signInHereLive.handler({
         account: "work",
         service: tasks.id,
@@ -1011,6 +1016,31 @@ test("a mismatch after a switch names only the callback sent before the switch",
   );
   // The attempt names the callback that was sent (checked in endsWith); the tab names none.
   assertSaysNothing(page);
+});
+
+test("a right refused to a registered app is read by its attempt, and the closing tab says nothing", async () => {
+  const { account, page, seen } = await endsWith(
+    { key: "sign-in.app-lacks-rights" },
+    ({ state }) => ({
+      error: "invalid_scope",
+      error_description: PLANTED,
+      state: state ?? "",
+    }),
+    HUB,
+    "given"
+  );
+  assertSaysNothing(page);
+  assert.equal(account, undefined);
+  assert.deepEqual(seen.ended, [
+    {
+      account: "work",
+      app_lacks_rights: true,
+      outcome: "failed",
+      service: tasks.id,
+      tab: "tab-1",
+    },
+  ]);
+  assert.ok(!JSON.stringify(page).includes(PLANTED));
 });
 
 test("only a validated error code can trigger the redirect instructions", async () => {

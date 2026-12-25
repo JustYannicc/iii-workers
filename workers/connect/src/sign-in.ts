@@ -939,6 +939,10 @@ type SignInsNeed = Attempts | OAuth | Credentials | TokenStore;
 const mismatches = new WeakMap<SignInFailed, string>();
 export const refusedRedirect = (error: SignInFailed) => mismatches.get(error);
 
+/** Where the app is registered whose rights a provider refused, as its service's description says. */
+const appPages = new WeakMap<SignInFailed, string>();
+export const appPageOf = (error: SignInFailed) => appPages.get(error);
+
 export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
   Layer.effect(
     SignIns,
@@ -1394,6 +1398,21 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
                     say("sign-in.redirect-mismatch", { suite })
                   );
                   mismatches.set(error, attempt.redirectUri);
+                  return error;
+                }
+                // An app the worker registered by itself has no rights anybody could add.
+                if (
+                  failure.code === "invalid_scope" &&
+                  attempt.clientRef !== undefined
+                ) {
+                  const error = signInFailed(
+                    "service",
+                    say("sign-in.app-lacks-rights", { suite })
+                  );
+                  const page = service.connecting?.app_from?.url;
+                  if (page !== undefined) {
+                    appPages.set(error, page);
+                  }
                   return error;
                 }
               }

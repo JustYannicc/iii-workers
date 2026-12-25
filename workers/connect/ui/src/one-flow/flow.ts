@@ -138,6 +138,10 @@ export const appNow = (
     ? app
     : appFor(service, apps, app, site);
 
+/** Whether an app is one somebody registered, not one the service makes by itself. */
+export const isOwnApp = (app: string | undefined): app is string =>
+  app !== undefined && app !== AUTOMATIC;
+
 /** Whether nothing is left to ask for of what the person can tick. */
 export const nothingLeft = ({ uses }: Service, { leftOut }: Flow): boolean =>
   uses !== undefined &&

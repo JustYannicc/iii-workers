@@ -5,6 +5,7 @@ import { ExternalLinkIcon, Loader2Icon } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
 import type { Opener } from "../sign-in-tab.ts";
+import { CheckTheApp } from "./app-form.tsx";
 import { useLate } from "./late.ts";
 import type { Code, Service } from "./service.ts";
 
@@ -32,6 +33,10 @@ const StillWaiting = ({
     <p className="text-muted-foreground text-pretty">{said}</p>
   );
 };
+
+/** For a sign-in nobody came back from for a while: its page may have refused for the app's sake. */
+const LateAtTheApp = ({ service }: { readonly service: Service }) =>
+  useLate() ? <CheckTheApp service={service} /> : null;
 
 /** While what was given is tried at the service. */
 export const Checking = () => (
@@ -114,6 +119,7 @@ export const WaitingStep = ({
   children,
   code,
   openTab,
+  ownApp = false,
   service,
 }: {
   /** Whether the person is back from the provider already. */
@@ -123,6 +129,8 @@ export const WaitingStep = ({
   readonly code: Code | undefined;
   /** For the page that approves a code; its link opens as any other without it. */
   readonly openTab?: (() => Opener) | undefined;
+  /** Whether it goes through an app somebody registered, not one the service makes by itself. */
+  readonly ownApp?: boolean;
   readonly service: Service;
 }) => {
   const approver = service.approver ?? service.name;
@@ -162,6 +170,7 @@ export const WaitingStep = ({
       <StillWaiting first="This closes by itself once you are signed in.">
         {`Still waiting for ${approver}. If its page doesn't come back, try again.`}
       </StillWaiting>
+      {ownApp && <LateAtTheApp service={service} />}
     </>
   );
 };

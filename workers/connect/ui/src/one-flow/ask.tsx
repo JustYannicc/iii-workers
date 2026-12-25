@@ -8,12 +8,12 @@ import { Input } from "console-blocks/ui/input";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import { saysRanOut } from "../failure-words.ts";
+import { saysAppLacksRights, saysRanOut } from "../failure-words.ts";
 import { keyPageAt } from "../site.ts";
 import type { Mutable } from "../suites.ts";
-import { CheckTheApp, GetIt, Said } from "./app-form.tsx";
+import { CheckTheApp, GetIt, Said, WhereTheApp } from "./app-form.tsx";
 import { usedBy } from "./apps-list.tsx";
-import { appNow, appsAt, nothingLeft } from "./flow.ts";
+import { appNow, appsAt, isOwnApp, nothingLeft } from "./flow.ts";
 import type { Flow, Happened } from "./flow.ts";
 import { CLEARED, SecretInput, useSecret } from "./secret-input.tsx";
 import { AUTOMATIC, ITS_OWN, signsInWithApp } from "./service.ts";
@@ -185,6 +185,26 @@ const Uses = ({
   );
 };
 
+/** What to look at in the person's own app, for a sign-in through it that ended so. */
+const AtTheApp = ({
+  said,
+  service,
+}: {
+  readonly said: string | undefined;
+  readonly service: Service;
+}) => {
+  if (said === undefined) {
+    return null;
+  }
+  if (saysAppLacksRights(said, service.name)) {
+    // The sentence says what to do there already.
+    return <WhereTheApp service={service} />;
+  }
+  return saysRanOut(said, service.name) ? (
+    <CheckTheApp service={service} />
+  ) : null;
+};
+
 export const Ask = ({
   about,
   apps,
@@ -218,7 +238,6 @@ export const Ask = ({
   const [address, setAddress] = useState(before?.site ?? keyAt?.default ?? "");
   const said = problem ?? (flow.step.at === "ask" ? flow.step.said : undefined);
   const picked = appNow(service, apps, flow);
-  const goesThroughOwnApp = picked !== undefined && picked !== AUTOMATIC;
   return (
     <form
       id={formId}
@@ -329,9 +348,7 @@ export const Ask = ({
         )}
         {about}
         <Said said={said} />
-        {said !== undefined &&
-          saysRanOut(said, service.name) &&
-          goesThroughOwnApp && <CheckTheApp service={service} />}
+        {isOwnApp(picked) && <AtTheApp said={said} service={service} />}
       </FieldGroup>
     </form>
   );
