@@ -2,8 +2,9 @@
 // presentations.batchUpdate, which Google applies whole or not at all.
 import { Schema } from "effect";
 import { change, IN_HISTORY } from "google-suite/asking";
+import { resets } from "google-suite/fields";
 
-import { GoogleRequest } from "./requests.ts";
+import { GoogleRequest, saysResets } from "./requests.ts";
 import {
   account,
   Changed,
@@ -44,7 +45,7 @@ export const createPresentation = change({
 
 export const batchUpdate = change({
   description:
-    "Sends Google Slides' own batchUpdate requests, for a change no other function makes, such as {\"updateShapeProperties\": …}. Each request is one object named after its kind, as in Google's reference (developers.google.com/workspace/slides/api/reference/rest/v1/presentations/request), with the fields Google documents; all are applied, or none. A change of style or properties changes what it names in fields, where * is everything, and resets what is named there and not given. replaceImage takes some effects of the old image off. Comments, charts from Google Sheets and videos from Drive are refused. A person can bring back an earlier version under File > Version history. A presentation published to the web shows the change there by itself.",
+    "Sends Google Slides' own batchUpdate requests, for a change no other function makes, such as {\"updateShapeProperties\": …}. Each request is one object named after its kind, as in Google's reference (developers.google.com/workspace/slides/api/reference/rest/v1/presentations/request), with the fields Google documents; all are applied, or none. A change of style or properties changes what it names in fields, where * is every field; one named there without a value goes back to the default, which the call has to say in resets. replaceImage takes some effects of the old image off. Comments, charts from Google Sheets and videos from Drive are refused. A person can bring back an earlier version under File > Version history. A presentation published to the web shows the change there by itself.",
   error: Failure,
   id: "google-slides::presentations::batch-update",
   input: Schema.Struct({
@@ -52,7 +53,8 @@ export const batchUpdate = change({
     presentation_id: editedPresentationId,
     required_revision_id: requiredRevisionId,
     requests: Schema.Array(GoogleRequest).check(Schema.isMinLength(1)),
-  }),
+    resets,
+  }).check(saysResets),
   output: Schema.Struct({
     presentation_id: Schema.String,
     replies: Schema.Array(Schema.Record(Schema.String, Schema.Json)).annotate({

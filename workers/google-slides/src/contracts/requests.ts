@@ -4,7 +4,7 @@
 // not run.
 // https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations/request
 import { Schema } from "effect";
-import { whyNotTaken } from "google-suite/fields";
+import { resetsSaid, whyNotTaken } from "google-suite/fields";
 import { fieldName } from "google-suite/words";
 
 import { FIELDS } from "./google-fields.ts";
@@ -87,6 +87,9 @@ const whyNotHeld = (type: string, field: string, held: Json) =>
   ADDRESSES.has(field) && !isText(held)
     ? `${field} in Google's ${type} is an address as text`
     : undefined;
+
+/** Holds a call of these requests to what it says it resets. */
+export const saysResets = resetsSaid(FIELDS);
 
 export const GoogleRequest = Schema.Record(Schema.String, Schema.Json).check(
   Schema.makeFilter((request) => {

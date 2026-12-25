@@ -39,7 +39,7 @@ Every change is one Google batchUpdate, applied whole or not at all, and answers
 - `google-slides::pages::thumbnail` — a PNG of a slide, as base64.
 - `google-slides::presentations::create` — a new deck with one slide, which only the account can open.
 - `google-slides::presentations::rename`, `google-slides::presentations::copy`, `google-slides::presentations::trash`, `google-slides::presentations::export`, `google-slides::presentations::share` — the deck as a file in Drive, through the `google-drive` worker (sharing refuses and names `google-drive::permissions::create`, which asks the person): title, copy, bin, and downloading as PowerPoint, PDF or text.
-- `google-slides::presentations::batch-update` — Google's own batchUpdate requests, for what the other functions do not do.
+- `google-slides::presentations::batch-update` — Google's own batchUpdate requests, for what the other functions do not do. Name in `fields` only what changes (`*` is every field); one without a value is reset, which `resets` has to say (`["updateTextStyle.bold"]`).
 - `google-slides::slides::create`, `google-slides::slides::move` — add a slide on a layout; move slides to a position.
 - `google-slides::objects::delete`, `google-slides::objects::duplicate`, `google-slides::objects::transform` — delete, copy, or move and scale a slide or element.
 - `google-slides::images::create`, `google-slides::shapes::create`, `google-slides::tables::create` — put an image, a text box or shape, or an empty table on a slide.
