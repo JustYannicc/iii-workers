@@ -43,6 +43,10 @@ const leavingOut = Effect.fnUntraced(function* leavingOut(
     )
   );
   const leftOut = input.left_out.filter((id) => members.has(id));
+  // No longer left out: the person was shown it as left out here, and took it off the list.
+  const dropped = (record.left_out ?? []).filter(
+    (id) => members.has(id) && !leftOut.includes(id)
+  );
   const staysOn = (of: AccountRecord) =>
     Object.entries(onOf(of)).filter(([id]) => !leftOut.includes(id));
   const goesOff = (of: AccountRecord) =>
@@ -81,8 +85,9 @@ const leavingOut = Effect.fnUntraced(function* leavingOut(
   for (const other of apart) {
     yield* staysOn(other).length === 0
       ? Effect.andThen(
-          // What was left out there outlives it, as at a removal.
-          keepChoice(other),
+          // What was left out there outlives it, as at a removal, but not what the person took off
+          // the list just now.
+          keepChoice(other, dropped),
           removeHeld(
             { account: other.account, service: other.service },
             Effect.void
