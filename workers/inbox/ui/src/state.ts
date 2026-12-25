@@ -3,7 +3,7 @@
 import * as Atom from "effect/reactivity/Atom";
 import { action, noAnswer, query } from "iii-effect-ui";
 
-import { InboxError, answer, list } from "../../src/contracts.ts";
+import { InboxError, answer, list, notices } from "../../src/contracts.ts";
 import type { Reply } from "../../src/contracts.ts";
 
 export const queue = query(
@@ -16,6 +16,11 @@ export const queue = query(
       (failure instanceof InboxError && failure.reason === "unavailable"),
   }
 );
+
+/** What was told and is not over. It names accounts, so it is not kept for the next visit. */
+export const standing = query(notices, {}, ["inbox::refresh", "inbox::sweep"], {
+  remember: false,
+});
 
 /** The answer draft for each item. It is sent only after the person submits that item. */
 export const drafts = Atom.make<Record<string, readonly Reply[]>>({});

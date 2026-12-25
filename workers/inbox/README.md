@@ -67,12 +67,17 @@ Once the gate no longer holds a call, Inbox asks notify to take its messages bac
 | --- | --- |
 | `inbox::raise` | Save a question. The same worker and request id return the same item. A different question under that id fails with `conflict`. |
 | `inbox::list` | List your own questions by default. Set `includeClosed` for outcomes. Only `scope: "all"` reads the harness. There, `stockAvailable: false` means the list may be incomplete. |
+| `inbox::notices` | For the console page alone: what iii's workers told the person and that is not over, and whether it reached their device. |
 | `inbox::get` | Read your own automation question and its outcome by id. Another owner's id returns `missing`. |
 | `inbox::answer` | Submit the page's replies to an open question. The first valid answer wins. A late or repeated answer fails. |
 | `inbox::take` | Claim an outcome once as the worker that asked. Only a successful claim authorizes the next step of that automation. |
 | `inbox::refresh` | Internal observer of `harness::on-needs-you`. |
 
 Each minute a cron job records expirations and recovers pending events and notifications. A question stays open until answered or its deadline passes. Inbox checks the deadline after reading the question, at answer acceptance. An answer checked at or after the deadline fails. An earlier valid answer can finish writing after the deadline if its compare-and-set wins against expiry. The state worker stores questions and delivery receipts in the private scopes `inbox.questions` and `inbox.delivery`. Both outlive a restart. Outcomes stay available even if the asker is offline. A claim never removes the answer. If a claim's response is lost, check the destination before acting. Use the item id as its idempotency key. Inbox cannot confirm what happened in another system.
+
+### What iii told you
+
+The console page also lists the notices iii's workers sent the person through [notify](https://github.com/JustYannicc/iii-workers/tree/main/workers/notify): a connection that needs a new sign-in, a mail that was not sent, an automation that was paused. Their phone shows two short lines. Here each stands whole, with its links and where they lead, until the worker that told it says that it is over, or for 14 days. One that did not reach the phone says so, and the page warns above the list when any did not, or when `notify` cannot be asked. For that, set `NOTIFY_BACKEND` for Inbox to the value `notify` has. With notices going to a chat there is no list. The page gets this without a grant, as it gets what waits in chats. Agents do not.
 
 ### Automation requests
 

@@ -253,7 +253,7 @@ test("many at once end in a pause and one word to the person", async () => {
       assert.equal(world.told.length, 1);
       assert.match(
         world.told[0] ?? "",
-        /^Paused: Invoices, please!: It started/u
+        /^Invoices, please! was paused: It started/u
       );
       assert.equal((yield* call(getAutomation, { id })).automation.on, false);
     })

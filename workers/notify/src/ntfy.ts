@@ -3,7 +3,7 @@ import { createConnection } from "node:net";
 import { Effect, Schema } from "effect";
 
 import type { notify } from "./contracts.ts";
-import type { Payload } from "./store.ts";
+import type { Notice, Payload } from "./store.ts";
 
 type Input = typeof notify.input.Type;
 const approval = "An agent asks for your approval";
@@ -34,20 +34,129 @@ const PRODUCERS = new Set([
   "luma",
   "gateway",
   "connect",
+  "google-cloud",
+  "gmail",
+  "apps",
 ]);
-const permitted = (caller: string, input: Input) =>
+const TITLE_BYTES = 240;
+const BODY_BYTES = 4000;
+const permitted = (caller: string, { actions, body, title }: Input) =>
   !(
     !PRODUCERS.has(caller) ||
-    input.actions !== undefined ||
-    !input.title.trim() ||
-    !input.body.trim() ||
-    Buffer.byteLength(input.body) > 4000 ||
-    Buffer.byteLength(input.title) > 240 ||
-    /[\r\n]/u.test(input.title) ||
-    /(?:[a-z]+:\/\/|www\.)/iu.test(`${input.title} ${input.body}`)
+    actions !== undefined ||
+    !title.trim() ||
+    !body.trim() ||
+    Buffer.byteLength(body) > BODY_BYTES ||
+    Buffer.byteLength(title) > TITLE_BYTES ||
+    /[\r\n]/u.test(title) ||
+    /(?:[a-z]+:\/\/|www\.)/iu.test(`${title} ${body}`)
   );
 
+/** `text` in at most `bytes`, cut between characters and seen to be cut. */
+const within = (text: string, bytes: number) => {
+  if (Buffer.byteLength(text) <= bytes) {
+    return text;
+  }
+  const end = "…";
+  let kept = "";
+  let size = Buffer.byteLength(end);
+  for (const character of text) {
+    size += Buffer.byteLength(character);
+    if (size > bytes) {
+      break;
+    }
+    kept += character;
+  }
+  return `${kept.trimEnd()}${end}`;
+};
+
+const isAddress = (word: string) =>
+  word.includes("://") || word.toLowerCase().includes("www.");
+/** Also a name such as `example.org/a` or a mail address, which a device may make a link of. */
+const mayBeAddress = (written: string) => {
+  // Wide letters and digits read as the plain ones.
+  const word = written.normalize("NFKC");
+  return (
+    isAddress(word) ||
+    word.includes("@") ||
+    /[\p{L}\p{M}\p{N}]\.\p{L}{2}/u.test(word) ||
+    // Dots of other scripts lead to the same place, and end a sentence between their own letters.
+    /[a-z\d][\u3002\uFF0E\uFF61][a-z]{2}/iu.test(word) ||
+    /\d{1,3}(?:\.\d{1,3}){3}/u.test(word)
+  );
+};
+
+/** A warning is worth more than an address in it, which the person finds in iii. */
+const withoutAddresses = (caller: string, text: string) => {
+  // An agent may have written what an automation says.
+  const isKept = caller === "apps" ? mayBeAddress : isAddress;
+  return text.replaceAll(/\S+/gu, (word) =>
+    isKept(word) ? "(address in iii)" : word
+  );
+};
+const oneLine = (text: string) => text.replaceAll(/\s+/gu, " ").trim();
+
+/** How `apps` begins the title of what a run tells, with the automation's name. */
+const NAMED = 'Automation "';
+
+/** Whoever wrote it, an agent for an automation, its title says where it comes from. */
+const titleFrom = (caller: string, title: string) => {
+  if (caller !== "apps") {
+    return title;
+  }
+  // Nothing that is not seen may stand before what says so.
+  const seen = oneLine(title.replaceAll(/\p{C}+/gu, " "));
+  return seen === "" || seen.startsWith(NAMED) ? seen : `Automation: ${seen}`;
+};
+
+/** What a device gets of a notice that is not Inbox's: words alone, short enough, no address. */
+const forDevice = (caller: string, { body, title, urgency }: Input): Input => {
+  const line = oneLine(withoutAddresses(caller, title));
+  return {
+    body: within(withoutAddresses(caller, body).trim(), BODY_BYTES),
+    title: line === "" ? "" : within(titleFrom(caller, line), TITLE_BYTES),
+    ...(urgency !== undefined && { urgency }),
+  };
+};
+
+const isWebAddress = (link: string) => URL.parse(link)?.protocol === "https:";
+
+const MOST_LINKS = 5;
+const LABEL_BYTES = 120;
+const LINK_BYTES = 2000;
+
+/** The notice for iii's own page: its words as they were written, and the links a device does not get. */
+export const noticeFor = (caller: string, input: Input): Notice => {
+  const { actions = [], body, details, link, title } = input;
+  return {
+    body: within(body.trim(), BODY_BYTES),
+    from: caller,
+    links: [
+      ...(link === undefined ? [] : [{ label: "Open", link }]),
+      ...actions,
+    ]
+      .filter(
+        (each) =>
+          isWebAddress(each.link) && Buffer.byteLength(each.link) <= LINK_BYTES
+      )
+      .slice(0, MOST_LINKS)
+      .map((each) => ({
+        label: within(oneLine(each.label), LABEL_BYTES),
+        link: each.link,
+      })),
+    title: within(titleFrom(caller, oneLine(title)), TITLE_BYTES),
+    ...(details !== undefined && { details: within(details, BODY_BYTES) }),
+  };
+};
+
 const reminder = "Reminder: approval requested";
+/** A title as it reads: its letters and digits, whatever stands between or around them. */
+const asRead = (title: string) =>
+  title
+    .normalize("NFKC")
+    .toLowerCase()
+    .replaceAll(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
 const reserved = new Set(
   [
     approval,
@@ -55,7 +164,7 @@ const reserved = new Set(
     reminder,
     "Approval requested",
     "Your Inbox needs you",
-  ].map((value) => value.toLowerCase())
+  ].map(asRead)
 );
 const plainNotice = (title: string, message: string): Payload | undefined => {
   if (
@@ -82,19 +191,14 @@ export const prepare = (
   input: Input,
   origin: string
 ): Payload | undefined => {
-  if (!permitted(caller, input)) {
+  // Another worker's links stay in iii and in the chat. Never make them device actions.
+  const shown = caller === "inbox" ? input : forDevice(caller, input);
+  if (!permitted(caller, shown)) {
     return;
   }
-  const { title, body: message } = input;
-  // Calendar URLs remain in chat only. Never make them device actions.
-  const link =
-    caller === "luma" &&
-    /^https:\/\/luma\.com\/(?:event\/)?[a-z0-9_-]+$/iu.test(input.link ?? "")
-      ? undefined
-      : input.link;
+  const { link, title, body: message } = shown;
   if (link !== undefined) {
     if (
-      caller !== "inbox" ||
       title !== approval ||
       message !== "Open the link to see it and allow or deny it." ||
       !decision(link, origin)
@@ -106,7 +210,7 @@ export const prepare = (
   if (caller === "inbox") {
     return plainNotice(title, message);
   }
-  if (reserved.has(title.trim().toLowerCase())) {
+  if (reserved.has(asRead(title))) {
     return;
   }
   if (input.urgency === "urgent") {

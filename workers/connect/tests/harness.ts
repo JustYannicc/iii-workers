@@ -110,6 +110,7 @@ export const SCOPES = [
   "connect.step-services",
   "connect.step-accounts",
   "connect.told",
+  "connect.told-over",
 ] as const;
 type Scope = (typeof SCOPES)[number];
 

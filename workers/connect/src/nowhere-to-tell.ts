@@ -11,10 +11,28 @@ export class NowhereToTell extends Schema.TaggedError<NowhereToTell>()(
 ) {}
 
 /**
+ * notify has the notice and looks after it: it still tries, or tried for a day and shows in iii that
+ * it did not reach the person's device.
+ */
+const WithNotify = Schema.Union([
+  Schema.TaggedStruct("DeliveryPending", {}),
+  Schema.TaggedStruct("DeliveryExpired", {}),
+]);
+
+/** notify sent it and cannot say whether it arrived. */
+const Unsure = Schema.TaggedStruct("DeliveryUnknown", {});
+
+/** notify could not read or write its records. Under the same id it never sends one twice. */
+const Unwritten = Schema.TaggedStruct("OutboxUnavailable", {});
+
+/**
  * Or the network it is on is not running, it was written to too often, or its id is none
  * (messages/contracts).
  */
 export const NotTold = Schema.Union([
+  WithNotify,
+  Unsure,
+  Unwritten,
   NowhereToTell,
   CallFailed,
   Schema.TaggedStruct("BadId", {}),
@@ -29,10 +47,22 @@ const DOORS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Whether the message surely reached nobody. A failed call from further in, which notify passes on,
+ * Whether the same notice may go again at once: it surely reached nobody, or notify knows by its id
+ * whether it did. A failed call from further in, which notify passes on,
  * may have come after it was sent, whatever its code.
  */
-export const surelyNotTold = (failure: typeof NotTold.Type): boolean =>
+export const mayGoAgain = (failure: typeof NotTold.Type): boolean =>
   failure instanceof CallFailed
     ? DOORS.has(failure.functionId) && neverLanded(failure)
-    : true;
+    : !Schema.is(Schema.Union([WithNotify, Unsure]))(failure);
+
+export const isUnsure = Schema.is(Unsure);
+
+/** Whether notify has it now, so nobody needs to hand it over again. */
+export const isWithNotify = Schema.is(WithNotify);
+
+/** Whether the same would come of it at the next look: no chat to write to, or a wrong one. */
+export const nobodyToTell = (failure: typeof NotTold.Type): boolean =>
+  failure instanceof NowhereToTell ||
+  failure._tag === "BadId" ||
+  failure._tag === "NoSuchBackend";

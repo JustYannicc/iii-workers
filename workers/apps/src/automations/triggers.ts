@@ -249,13 +249,14 @@ const isOld = (
   return now < since + CATCHING_UP && at < since - CLOCKS_DIFFER;
 };
 
-/** A word to the person, in their own chat. The page says it too, so one that fails loses nothing. */
+/** A word to the person. The page says it too, so one that fails loses nothing. */
 const tellPaused = (automation: Automation, why: string) =>
   call(
     notify,
     {
-      body: `${why} What happens until then is left out.`,
-      title: `Paused: ${automation.name}`,
+      body: "It started too often. Open Automations in iii to switch it on again.",
+      details: `${why} What happens until then is left out.`,
+      title: `${automation.name} was paused`,
     },
     { timeout: "20 seconds" }
   ).pipe(saidOnce("telling the person that an automation was paused"));

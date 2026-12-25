@@ -117,7 +117,7 @@ test("when the draft is still there nobody knows, and the person is told so", as
   assert.equal(sends, 1);
   assert.equal(told.length, 1);
   assert.equal(told[0]?.title, "A scheduled mail may have gone out");
-  assert.match(told[0]?.body ?? "", /It is not sent again/u);
+  assert.match(told[0]?.details ?? "", /It is not sent again/u);
 });
 
 test("a run replayed after a crash mid-send only looks at the draft", async () => {
@@ -159,7 +159,7 @@ test("a mail Gmail was never asked to send did not go out", async () => {
   const { row, sends, told } = await scheduled(() => BUSY, isTold);
   assert.equal(row.may_have_gone_out, false);
   assert.equal(sends, 0);
-  assert.match(told[0]?.body ?? "", /Gmail could not be reached/u);
+  assert.match(told[0]?.details ?? "", /Gmail could not be reached/u);
 });
 
 test("an account that is signed out is named as the reason", async () => {
@@ -171,7 +171,7 @@ test("an account that is signed out is named as the reason", async () => {
     },
   });
   assert.equal(row.failure, "SignInRequired");
-  assert.match(told[0]?.body ?? "", /needs you to sign in again/u);
+  assert.match(told[0]?.details ?? "", /needs you to sign in again/u);
 });
 
 test("a notice that did not arrive is given again until it does", async () => {
@@ -193,7 +193,26 @@ test("a notice that did not arrive is given again until it does", async () => {
     );
     assert.equal(row.status, "failed");
     assert.equal(told.length, 3, why._tag);
-    assert.match(told[0]?.body ?? "", /because Gmail refused it/u);
+    assert.equal(new Set(told.map((each) => each.deliveryId)).size, 1);
+    assert.match(told[0]?.details ?? "", /because Gmail refused it/u);
+  }
+});
+
+test("a notice that notify has is given once, whether it still tries, gave up or cannot say", async () => {
+  for (const _tag of [
+    "DeliveryPending",
+    "DeliveryExpired",
+    "DeliveryUnknown",
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one worker after the other.
+    const { told } = await scheduled(
+      (request) => (isSend(request) ? refused(400, "Invalid To") : DRAFT),
+      isTold,
+      { refusesNotice: () => noticeFailure({ _tag }) }
+    );
+    assert.equal(told.length, 1, _tag);
+    // What a locked screen shows names no account.
+    assert.doesNotMatch(`${told[0]?.title} ${told[0]?.body}`, /account/u);
   }
 });
 
