@@ -98,7 +98,7 @@ export const replaceAllText = change({
 });
 
 export const deleteContent = change({
-  description: `Deletes the content of a Google Doc between two indexes. Google refuses to delete part of a table or the body's last line break. ${HISTORY}`,
+  description: `Deletes the content of a Google Doc between two indexes. Google refuses to delete part of a table or the body's last line break. Across the end of a paragraph the two become one, which can change its style, its list, and images and bookmarks beside it. ${HISTORY}`,
   error: Failure,
   id: "google-docs::content::delete",
   input: Schema.Struct({ ...inSegment, ...rangeFields }).check(rangeChecked),
@@ -108,7 +108,7 @@ export const deleteContent = change({
 
 export const updateTextStyle = change({
   description:
-    "Styles the text of a Google Doc between two indexes: bold, italic, size, colour, font, a link.",
+    "Styles the text of a Google Doc between two indexes: bold, italic, size, colour, font, a link. Google gives a new link its own colour and an underline unless the call sets them, moves a link the range overlaps to the new address, and gives text whose link is taken off the style of the text before it.",
   error: Failure,
   id: "google-docs::text::update-style",
   input: Schema.Struct({
@@ -125,7 +125,7 @@ export const updateTextStyle = change({
 
 export const updateParagraphStyle = change({
   description:
-    "Styles the paragraphs of a Google Doc that overlap a range: heading level, alignment, spacing, indents.",
+    "Styles the paragraphs of a Google Doc that overlap a range: heading level, alignment, spacing, indents. Google changes other parts of a paragraph's style with its heading level, before those the call gives.",
   error: Failure,
   id: "google-docs::paragraphs::update-style",
   input: Schema.Struct({
@@ -142,7 +142,7 @@ export const updateParagraphStyle = change({
 
 export const createBullets = change({
   description:
-    "Turns the paragraphs of a Google Doc that overlap a range into a bulleted or numbered list. Leading tabs set each paragraph's nesting level and are removed, which moves later indexes.",
+    "Turns the paragraphs of a Google Doc that overlap a range into a bulleted or numbered list. Leading tabs alone set each paragraph's nesting level, so one that is nested in a list already needs them; they are removed, which moves later indexes.",
   error: Failure,
   id: "google-docs::paragraphs::bullets",
   input: Schema.Struct({
@@ -263,7 +263,7 @@ export const deleteNamedRange = change({
 });
 
 export const replaceNamedRange = change({
-  description: `Replaces the content of named ranges of a Google Doc with text, by name (every range with it) or by id. A name nobody has changes nothing; an unknown id is refused. ${HISTORY}`,
+  description: `Replaces the content of named ranges of a Google Doc with text, by name (every range with it) or by id. A name nobody has changes nothing; an unknown id is refused. Where a named range is in several parts, the text goes into the first, and Google deletes the others with their content. ${HISTORY}`,
   error: Failure,
   id: "google-docs::named-ranges::replace",
   input: Schema.Struct({
