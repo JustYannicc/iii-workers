@@ -406,6 +406,40 @@ test("what is kept apart is one list with the rest, and only what is missing is 
   ]);
 });
 
+test("taking out the last service of a sign-in kept apart says that this sign-in is deleted, and only then", async () => {
+  const all = ["gmail", "google-admin", "google-drive"];
+  const page = await mount(
+    [
+      account({ services: all }),
+      account({
+        service: "google-cloud",
+        services: ["google-cloud", "google-cloud-enable"],
+      }),
+      // On there though its worker is stopped: that sign-in stays for it.
+      account({
+        service: "google-health",
+        services: ["google-health", "google-health-of-before"],
+      }),
+    ],
+    EVERYTHING
+  );
+  await page.mayDo("ada@example.com");
+  await page.tick("Google Drive");
+  await page.tick("Projects");
+  await page.tick("Sleep");
+  assert.match(
+    sheet().textContent,
+    /Google Drive, Projects and Sleep stop here as soon as you save\. Google may/u
+  );
+  await page.tick("APIs");
+  assert.match(
+    sheet().textContent,
+    /as soon as you save\. The separate sign-in for Google Cloud is deleted here too\. Google may/u
+  );
+  await page.tick("Projects");
+  assert.doesNotMatch(sheet().textContent, /separate sign-in/u);
+});
+
 test("what an account can never use is said once, and not offered again", async () => {
   const page = await mount([
     account({
