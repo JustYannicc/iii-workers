@@ -9,6 +9,7 @@ import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
 import { NoProvider } from "./errors.ts";
+import { whoseItem } from "./provider-contracts.ts";
 import { OPERATIONS } from "./provider.ts";
 import {
   Entry,
@@ -68,6 +69,22 @@ export {
   WatchChange,
   WatchEvent,
 } from "./history.contracts.ts";
+export {
+  Archive,
+  ArchiveName,
+  importArchive,
+  listArchives,
+  listRatings,
+  Rating,
+  removeArchive,
+} from "./archive.contracts.ts";
+export {
+  addToOwnList,
+  ownListItems,
+  ownLists,
+  ownVersion,
+  removeFromOwnList,
+} from "./own-lists.contracts.ts";
 export type { ConnectLike } from "./failures.ts";
 export {
   CONTRACT_VERSION,
@@ -175,6 +192,7 @@ export const listListItems = defineFunction({
 
 const listChange = {
   account,
+  ...whoseItem,
   item_id: ItemId,
   list: Schema.NonEmptyString.annotate({
     description: "The list's id from watching::lists::list.",

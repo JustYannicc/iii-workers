@@ -968,6 +968,10 @@
     "why": "The door MCP hosts come in by, for iii's http worker alone: called directly, a caller writes the whole request itself. The door refuses every other caller too."
   },
   {
+    "glob": "watching::archives::remove",
+    "why": "Deletes for good everything an import brought into the watch history. A person undoes an import with watching's own command; no agent does."
+  },
+  {
     "glob": "agent-guard::classify",
     "why": "The person's choice of which functions agents may use, and the guard's own reading of the engine's functions: an agent that could call these would decide its own reach."
   },

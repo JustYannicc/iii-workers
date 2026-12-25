@@ -56,6 +56,10 @@ Entry `default-watching` in the default Compose namespace (`watching` when start
 | `watching::history::list`, `watching::history::get` | The history, newest first, filtered; one play | `NoSuchPlay`, `HistoryUnavailable` |
 | `watching::history::correct`, `watching::history::forget` | Change a play; leave it out of every read (it stays on disk: see [Forgetting a play](#forgetting-a-play)) | `NoSuchPlay`, `HistoryUnavailable` |
 | `watching::history::import` | Read a service's own history into this one, 1000 plays a call unless `most` says otherwise | `NotOffered`, `NotPossible`, `ServiceFailed`, `NoProvider`, `HistoryUnavailable` |
+| `watching::archives::import` | Brings another tracker's plays, ratings and lists in (see [Moving from another tracker](#moving-from-another-tracker)) | `HistoryUnavailable` |
+| `watching::archives::list` | The archives brought in, and how much each holds | `HistoryUnavailable` |
+| `watching::archives::remove` | Deletes for good exactly what an archive brought | `HistoryUnavailable` |
+| `watching::ratings::list` | The person's own ratings kept here, 0 to 10, newest first | `HistoryUnavailable` |
 | `watching::on-watch` | The event raised at most once for each change to the history |  |
 
 `NotOffered` names something the person can do in the service's own app that the backend does not do, why, and the route it needs. `NotPossible` names something the service itself does not do, and why. `ServiceFailed` carries a `code` and, when only the person can fix it, a `sign_in_url`; the layer knows `sign_in_required`, `account_not_found`, `refused`, `unavailable`, `unexpected` and `not_found`, and a service may send a snake_case code of its own (such as `quota_exceeded`), which a caller that does not know it treats as `unexpected`. `NoProvider` means no worker on the engine serves that service's function. `HistoryUnavailable` says what kind of database failure it was (`its database failed the statement (UniqueViolation)`, or a row that does not read as a play) and never what the database said: a database's message can hold the statement and the values of the row it refused, and a row's schema error quotes the row, while the reason reaches the caller and the wide event. Every value in a statement is a bound parameter.
@@ -87,7 +91,7 @@ Otherwise it is a new play. The look and the write are one transaction, so two r
 - What a person corrected (`at`, `started_at`, `finished`, `position_seconds`, `item`) is locked: later reports change the rest, never those. A note locks nothing.
 - `viewer` keeps people apart: a service whose plays of more than one person reach the engine sets it uniquely per person (Plex: server id and user id). Plays without one are the engine owner's.
 - A correction that moves a play to another service, or its times to another day while it is still being reported, can leave later reports of it unmatched: correct a play once it has ended.
-- It lives in one table, `watching_plays`, made at start if missing.
+- It lives in one table, `watching_plays`, made at start if missing. What archives brought is told apart in `watching_archive_plays`; ratings and the lists kept here are in `watching_ratings`, `watching_own_lists` and `watching_own_list_items`.
 
 ### Forgetting a play
 
@@ -98,6 +102,40 @@ Erasing a play for good takes more than this worker does:
 1. Remove it from the service's own history first, in the service's app. Once its row is gone, the next import or look brings it back as a new play.
 2. Delete its row from `watching_plays` in the database the `database` worker's connection points at, then have the database rewrite the freed space (`VACUUM` on SQLite): a deleted row can stay readable in the file until then.
 3. Deal with the copies outside the table: backups or snapshots of that database, and whatever observers of `watching::on-watch` kept, since each event raised for the play carried its item. The engine's traces hold no payloads (see [Observability](#observability)), and its wide events only the play's id.
+
+## Moving from another tracker
+
+`watching::archives::import` takes what another tracker kept: plays, ratings and lists, up to 500 of each a call, under an archive's name such as `ryot`. Each play, rating and list carries the archive's own id for it (`key`).
+
+- **Once.** The same call again adds nothing. What changed in the old tracker since (a play left half way and then finished, a rating, a list's name) is `updated`, unless the person changed it here; nothing is taken away because the old tracker no longer has it.
+- **No doubles.** A play the history has from a service already is `matched`: the same film or episode, by a shared catalogue id or else by its title (an episode's show, season and number), within `merge_minutes` plus its length. The archive's copy is written and hidden behind the service's, one for one, so a rewatch, which begins after the other play ended, stays a play of its own; where the two disagree on whether it was finished, the service's stands and it is counted under `conflicts`. It works the other way round too: a play a service reports or imports later takes the place of the archive's, and what the person changed on that one carries over. Two finished plays in the archive that end closer together than the item runs are one viewing noted twice (`repeated`), and the second is hidden.
+- **What it cannot tell.** Without a shared catalogue id, a title in another language is another title. A service's play the person had moved to another item or time before the import is not recognised as the archive's. The same film twice in a row, each time kept by another tracker that gives no start, reads as one viewing. An archive's plays name no viewer: they match a service's plays while those are of one viewer, and where a service has several, give the archive's plays the person's `viewer`.
+- **Dry run.** `dry_run` answers the same counts and writes nothing. Give all plays of one item in one call, or a dry run cannot see the repeats among them.
+- **Undo.** `watching::archives::remove` deletes the archive's own rows and nothing else: what a service recorded was never changed for it. Plays the person corrected, noted or forgot stay (`kept`) unless `even_changed`.
+- **Quiet.** None of it raises `watching::on-watch`: what was watched years ago is no news.
+
+The archive's lists are kept here and show in `watching::lists::list` under the service `watching`, beside every service's own; so `watching::services::list` names `watching` itself too. An item taken off one stays off when the archive is brought in again. Items are told apart by service, account and id. Where several of a list share an id, `add` and `remove` change none and refuse with `NotOffered`, unless `item_service` and `item_account` say whose item is meant, as the list gives them (no `item_account` for an item that has none).
+
+### From Ryot
+
+[`archives/`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching/archives) moves a person's [Ryot](https://github.com/IgnisDa/ryot) (version 10) over: films and episodes with their times, whether they were finished and how far, ratings, and every list but the three Ryot fills by itself from the plays (Completed, In Progress, Monitoring). Books, games and the rest have no kind here: they are counted under `left_out`, not moved. Items are named in TMDB. Ryot must hold one person.
+
+```sh
+# 1. Ryot's database, read only, into one private file.
+umask 077
+psql -X -q -t -A -v ON_ERROR_STOP=1 -f archives/ryot.sql > ryot.ndjson
+# 2. What the file holds. Asks no engine.
+node archives/bring.ts count ryot.ndjson
+# 3. What it would do, then do it, then again: the second time adds nothing.
+node --env-file=../../.env archives/bring.ts dry-run ryot.ndjson
+node --env-file=../../.env archives/bring.ts import ryot.ndjson
+node --env-file=../../.env archives/bring.ts import ryot.ndjson
+# To take it out again.
+node --env-file=../../.env archives/bring.ts undo-dry-run
+node --env-file=../../.env archives/bring.ts undo
+```
+
+Where a service's plays are of several viewers, name the person's after the file (`bring.ts import ryot.ndjson <viewer>`). It prints counts only, never a title, over one connection to the engine at `III_URL`. Delete the file once you are done.
 
 ## Adding a service
 
@@ -178,7 +216,7 @@ A signal of the moment is not such an event and carries no `event_id`. `watching
 
 ## Permissions
 
-Reads may be open to agents. Changing a list, progress or watched state changes the person's own things in the service (`onBehalf: "nobody_else"`, here and on every backend's `<service>::watching::…`): what a service shows the person's friends of them follows the person's own privacy setting there, which these calls do not send. The history is the person's own record too. Agents should still ask before changing any of them. `watching::on-watch` and `watching::on-config-change` are denied: only the worker raises them.
+Reads may be open to agents. Changing a list, progress or watched state changes the person's own things in the service (`onBehalf: "nobody_else"`, here and on every backend's `<service>::watching::…`): what a service shows the person's friends of them follows the person's own privacy setting there, which these calls do not send. The history is the person's own record too. Agents should still ask before changing any of them. `watching::archives::remove` deletes for good and is no agent's to call: a person undoes an import with the command above, so it asks nobody, and agent-guard's default list and this worker's rules both refuse agents. `watching::on-watch` and `watching::on-config-change` are denied: only the worker raises them.
 
 ## Observability
 

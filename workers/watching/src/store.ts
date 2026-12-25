@@ -7,6 +7,7 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql";
 
+import { migrateArchives } from "./archive-tables.ts";
 import { HistoryUnavailable, WatchEvent } from "./contracts.ts";
 import { Item } from "./shapes.ts";
 
@@ -37,6 +38,7 @@ export const migrate = Effect.gen(function* migrateHistory() {
   )`;
   yield* sql`CREATE INDEX IF NOT EXISTS watching_plays_at ON watching_plays (at_ms, id)`;
   yield* sql`CREATE INDEX IF NOT EXISTS watching_plays_item ON watching_plays (service, item_id, at_ms)`;
+  yield* migrateArchives;
 });
 
 export const Row = Schema.Struct({
@@ -117,6 +119,20 @@ export const rows = (
   statement: Effect.Effect<readonly unknown[], SqlError.SqlError>
 ) => statement.pipe(Effect.flatMap(decodeRows), Effect.mapError(unavailable));
 
+/** Leaves out an archive's plays that stand behind another play of the same thing. */
+const notHidden = (sql: SqlClient.SqlClient) =>
+  sql`id NOT IN (SELECT play_id FROM watching_archive_plays WHERE same_as IS NOT NULL)`;
+
+/** The row under an id as a person sees it: not one hidden behind another, nor a forgotten one. */
+export const shownById = (id: string) =>
+  Effect.gen(function* findShown() {
+    const sql = yield* SqlClient.SqlClient;
+    const found = yield* rows(
+      sql`SELECT * FROM watching_plays WHERE id = ${id} AND forgotten = 0 AND ${notHidden(sql)}`
+    );
+    return found[0];
+  });
+
 /** The row under an id, forgotten ones included. */
 export const byId = (id: string) =>
   Effect.gen(function* findById() {
@@ -164,7 +180,7 @@ export interface Filter {
 export const listPlays = (filter: Filter) =>
   Effect.gen(function* listing() {
     const sql = yield* SqlClient.SqlClient;
-    const where = [sql`forgotten = 0`];
+    const where = [sql`forgotten = 0`, notHidden(sql)];
     if (filter.service !== undefined) {
       where.push(sql`service = ${filter.service}`);
     }
@@ -250,6 +266,16 @@ export const correctPlay = (row: Row, correction: Correction) =>
         ? {}
         : { started_at, started_ms: Date.parse(started_at) }),
     };
+    // An archive's play keeps what the archive said of it, the first time it is corrected.
+    yield* sql`UPDATE watching_archive_plays SET said = ${JSON.stringify({
+      at_ms: row.at_ms,
+      finished: row.finished,
+      item: row.item,
+      position_seconds: row.position_seconds,
+      started_ms: row.started_ms,
+    })} WHERE play_id = ${row.id} AND said IS NULL`.pipe(
+      Effect.mapError(unavailable)
+    );
     yield* sql`UPDATE watching_plays SET ${sql.update(fields)} WHERE id = ${row.id}`.pipe(
       Effect.mapError(unavailable)
     );
