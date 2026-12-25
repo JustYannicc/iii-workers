@@ -11,13 +11,13 @@ jobs:
       fail-fast: false
       matrix:
         run:
-          - google-chrome --version && set -o pipefail && cargo test --locked --test integration person -- --nocapture 2>&1 | tee ran && cargo test --locked --test integration sentence -- --nocapture 2>&1 | tee -a ran && ! grep -q skipping ran && cargo test --locked --no-fail-fast
+          - google-chrome --version && set -o pipefail && cargo test --locked --test integration person -- --nocapture 2>&1 | tee ran && cargo test --locked --test integration marked -- --nocapture 2>&1 | tee -a ran && ! grep -q skipping ran && cargo test --locked --no-fail-fast
           - cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 0f585f2ddfb89c9f44341178e4745ad06a8c9345 # the full hash, pushed to the fork
+      COMMIT: 1d737c49343af0df1e9dda655cf70d816ecc0615 # the full hash, pushed to the fork
       FOLDER: browser # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
