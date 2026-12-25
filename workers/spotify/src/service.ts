@@ -48,9 +48,11 @@ export const spotify = {
     type: "oauth2",
   },
   // Where whoever runs the engine registers the app, for the Connections page.
+  // It starts with what Spotify's Developer Policy (section III, https://developer.spotify.com/policy)
+  // does not allow, since this is the one text everybody setting Spotify up reads.
   connecting: {
     app_from: {
-      how: "Create a Web API app and add the redirect address shown here. On the Personal tier, the app owner needs Spotify Premium and has access automatically. In the dashboard, select the app and open User Management. Add up to five other users by full name and exact Spotify email address.",
+      how: "Spotify does not let AI models or agents read its content, so connect it only for your own use by hand. Create a Web API app and add the redirect address shown here. The app owner needs Spotify Premium. In User Management, add up to five other people by full name and exact Spotify email address.",
       url: "https://developer.spotify.com/dashboard",
     },
   },
