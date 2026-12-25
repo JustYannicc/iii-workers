@@ -1,0 +1,15 @@
+node_guard:
+  ports: []
+  allow: []
+egress:
+  routes:
+    office:
+      exit_nodes: [office-primary, office-backup]
+      on_down: fail-over
+      switch_back_minutes: 10
+      socks5_port: 19080
+      probe_seconds: 60
+      probe_failures: 2
+      auth_key: secret://OFFICE_ROUTE_AUTH_KEY
+      hostname: pool-office-route
+      expect_addresses: ["203.0.113.10", "198.51.100.20"]
