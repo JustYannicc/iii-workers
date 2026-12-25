@@ -49,9 +49,17 @@ const missing = (row: Exclude<Row, Estimate>) => {
   }
 };
 
+const notMeasured = ({ accounts }: Estimate) =>
+  accounts &&
+  `${accounts.unknown} of ${plural(accounts.measured + accounts.unknown, "account", "accounts")} not measured`;
+
 const status = (row: Estimate) => {
   if (row.additionalAtZero > 0) {
     return "Not enough";
+  }
+  const absent = notMeasured(row);
+  if (absent !== undefined) {
+    return absent;
   }
   if (row.upperBound) {
     return row.window === "week" ? "Weekly spare quota" : "Spare quota";
@@ -156,7 +164,13 @@ const speedDetail = (unavailable: boolean | undefined) =>
       };
 
 const describePace = (row: Estimate, dial: Dial, details: GaugeDetail[]) => {
-  if (row.upperBound) {
+  const absent = notMeasured(row);
+  if (absent !== undefined) {
+    details.unshift({
+      label: "Missing",
+      value: `${absent}. It counts as unused, so spare quota may be lower and more accounts may be needed.`,
+    });
+  } else if (row.upperBound) {
     details.unshift({
       label: row.window === "week" ? "Weekly limit" : "Upper limit",
       value: `${missed}, so spare quota may be lower. Growth is excluded. The dial may jump when those weeks drop out and growth returns.`,

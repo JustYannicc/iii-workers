@@ -6,6 +6,7 @@ import { Schema } from "effect";
 import { GaugeView } from "health-contract/gauges";
 import type { Gauge, Gauges } from "health-contract/gauges";
 
+import { bridgeReadings } from "./bridged-readings.ts";
 import { observation } from "./gauge-projection.ts";
 import { gaugeSpeed } from "./gauge-speed.ts";
 import { addLocalDays, weekStart } from "./history.ts";
@@ -14,6 +15,7 @@ import { minute, quarter } from "./page-quarters.ts";
 import type { PolicyValues } from "./policy.ts";
 import { replayPosition } from "./reading-order.ts";
 import type { Reading } from "./readings.ts";
+import { unreadAccounts } from "./unread-accounts.ts";
 
 const Stamp = Schema.Struct({
   at: Schema.Int,
@@ -140,14 +142,33 @@ const sameInventory = (stamp: typeof Stamp.Type, live: readonly Reading[]) => {
   return matched;
 };
 
+// A bound rests on the accounts it was made without.
+const stillRead = (
+  latest: Reading,
+  now: number,
+  row: Extract<Gauge, { sparePercent: number }>
+) => {
+  const unread = unreadAccounts(latest, row.provider);
+  if (unread.size !== (row.accounts?.unknown ?? 0)) {
+    return;
+  }
+  const reading = observation(
+    { inventoryNow: latest, now },
+    row.provider,
+    unread
+  );
+  return "state" in reading ? undefined : reading;
+};
+
 export const reuseGauges = (
   plan: GaugePlan,
   context: Context,
-  live: readonly Reading[],
+  recorded: readonly Reading[],
   comparisons: readonly Reading[] | null = []
 ): Gauges | undefined => {
   const { stamp, view } = plan;
   const { now, roster, policy } = context;
+  const live = bridgeReadings(recorded);
   const latest = live.at(-1);
   if (
     !stamp ||
@@ -166,15 +187,16 @@ export const reuseGauges = (
       : gaugeSpeed([...comparisons, ...live], roster, policy.zone);
   const providers: Gauge[] = [];
   for (const row of view.providers) {
-    const reading = observation({ inventoryNow: latest, now }, row.provider);
     if (!("sparePercent" in row)) {
+      const reading = observation({ inventoryNow: latest, now }, row.provider);
       // Never promote an unverified provider on a narrow read. In particular,
       // do not give old counts or a historical refusal a fresh timestamp.
       providers.push("state" in reading ? reading : row);
       continue;
     }
     const { speed: _previous, ...base } = row;
-    if ("state" in reading) {
+    const reading = stillRead(latest, now, row);
+    if (!reading) {
       return;
     }
     const multiple = speed?.(row.provider);

@@ -215,7 +215,11 @@ test("duplicate counters, missing terms and non-equivalent models stay unknown",
 
 test("only a short uncovered interval at a verified reset can be estimated", () => {
   assert.equal(closingDebit(299, 300 * minute, minute), 1);
-  assert.equal(closingDebit(299, 300 * minute, 66_000), undefined);
+  // The last answer of a week is up to a minute and a half old at its close.
+  assert.equal(closingDebit(299, 300 * minute, 86_000), 2);
+  // A missing capture and a late date can add up to two minutes and more.
+  assert.equal(closingDebit(299, 300 * minute, 2 * minute), 3);
+  assert.equal(closingDebit(299, 300 * minute, 4 * minute), undefined);
   assert.equal(closingDebit(299, minute, minute), undefined);
   const result = minutes(2, (at, i) => {
     const r = route(at, [0, 0]);

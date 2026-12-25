@@ -64,24 +64,26 @@ export const observedInTime = (
   at: number,
   through: number,
   gap: number,
-  resetAfter = through
+  balanceAt = through
 ) => {
-  const current = (timestamp: number) =>
-    timestamp <= at && through - timestamp < gap;
+  const current = (timestamp: number, until: number) =>
+    timestamp <= at && until - timestamp < gap;
   return (
     at <= through &&
-    current(route.observedAt) &&
+    current(route.observedAt, through) &&
     route.windows.every(
       (w) =>
-        current(w.observedAt) && (w.resetAt === null || w.resetAt > resetAfter)
+        current(w.observedAt, balanceAt) &&
+        (w.resetAt === null || w.resetAt > balanceAt)
     )
   );
 };
 
-/** Planning needs an account and its terms, not its last balance. A Claude
- * limit that refills before the next reading has its whole allowance then,
- * so only its own reading has to precede the reset. */
-export const planResetAfter = (provider: string, at: number, through: number) =>
+/** Until when a balance has to hold for planning. A plan needs the account and
+ * its terms now, but not its last balance. A Claude limit that refills before
+ * the next reading has its whole allowance then, so its balance only has to be
+ * current in its own reading. */
+export const planBalanceAt = (provider: string, at: number, through: number) =>
   provider === "claude" ? Math.min(at, through) : through;
 
 const week = 604_800_000;

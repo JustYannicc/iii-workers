@@ -719,6 +719,28 @@ test("a burst keeps an existing shortfall separate from its empty projection", a
   assert.doesNotMatch(details, /A burst alone/u);
 });
 
+test("the dial stays with an account missing, and says so", async () => {
+  const { panel } = await mount(() => ({
+    providers: [
+      {
+        ...estimate,
+        accounts: { measured: 4, unknown: 1 },
+        subscriptions: 4,
+        upperBound: true,
+      },
+    ],
+  }));
+  assert.equal(panel().querySelector("meter")?.getAttribute("value"), "37");
+  assert.equal(
+    panel().querySelector(".pool-gauge-status")?.textContent,
+    "1 of 5 accounts not measured"
+  );
+  assert.match(
+    panel().querySelector("[popover]")?.textContent ?? "",
+    /spare quota may be lower and more accounts may be needed/u
+  );
+});
+
 test("a burst replaces the short line and leaves the ordinary projection in Details", async () => {
   let burst = true;
   const { panel, click, reads } = await mount(() => ({

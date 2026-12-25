@@ -5,7 +5,7 @@ import {
   DEFAULT_MAX_SAMPLE_GAP_MS,
   consistentScopes,
   observedInTime,
-  planResetAfter,
+  planBalanceAt,
 } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 import { routeKey } from "./replay.ts";
@@ -23,7 +23,7 @@ export const freshAtClose = (provider: string, end: Reading, cutoff: number) =>
         end.at,
         cutoff - 1,
         DEFAULT_MAX_SAMPLE_GAP_MS - 1,
-        planResetAfter(provider, end.at, cutoff - 1)
+        planBalanceAt(provider, end.at, cutoff - 1)
       )
   );
 

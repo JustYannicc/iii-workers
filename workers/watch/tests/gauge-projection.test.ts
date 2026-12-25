@@ -266,6 +266,8 @@ test("a withheld gauge counts distinct accounts without identifying a slot or te
   assert.deepEqual(decode(view), view);
   const accounts = { measured: 9, unknown: 1 };
   assert.throws(() => decode({ providers: [{ ...estimate(25), accounts }] }));
+  const bound = { ...estimate(25), accounts, upperBound: true };
+  assert.deepEqual(decode({ providers: [bound] }).providers, [bound]);
   assert.throws(() =>
     decode({
       providers: [

@@ -15,14 +15,16 @@ import type { ProjectionPeak } from "./projection.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import { renewed } from "./subscription-cycle.ts";
 
-// Allow one poll plus jitter at a known refill or the end of training.
-// Never estimate across a missed collection.
+// An answer is less than two minutes old in its capture, and the next capture
+// follows in less than two. Estimate the rest of a cycle for no longer than
+// both at a known refill or the end of training.
+const longestEstimate = 2 * DEFAULT_MAX_SAMPLE_GAP_MS;
 export const closingDebit = (
   spent: number,
   period: number,
   missing: number
 ) => {
-  if (missing < 0 || missing > 65_000 || missing >= period) {
+  if (missing < 0 || missing >= longestEstimate || missing >= period) {
     return;
   }
   return Math.min(
@@ -46,10 +48,31 @@ interface Cycle {
 
 const keyFor = (slot: Slot) => JSON.stringify(slot.models);
 
+/** An account left out of the readings, and what is known of its plan. */
+export interface UnreadPlan {
+  readonly models: ReadonlySet<string>;
+  /** Its limits as last read. Unset when no reading shows them. */
+  readonly limits?: ReadonlySet<string> | undefined;
+}
+
+// An unread account without this limit could take any of the work the limit
+// holds back. Only the common week is part of every plan.
+const sharedWith = (
+  { models }: Slot,
+  { name }: Counter,
+  unread: readonly UnreadPlan[]
+) =>
+  name === "seven_day" ||
+  unread.every(
+    (plan) =>
+      plan.limits?.has(name) === true || !models.some((m) => plan.models.has(m))
+  );
+
 const weekUsage = (
   range: EpochRange,
   enrolledAt: (at: number) => number,
-  sessionless: ReadonlySet<string>
+  sessionless: ReadonlySet<string>,
+  unread: readonly UnreadPlan[] = []
 ) => {
   const cycles = new Map<string, Cycle>();
   let burn = 0;
@@ -62,7 +85,8 @@ const weekUsage = (
       // bounds it. The minute replay still enforces both accounts' limits.
       if (
         end === noReset ||
-        (counter.name === "five_hour" && sessionless.has(keyFor(slot)))
+        (counter.name === "five_hour" && sessionless.has(keyFor(slot))) ||
+        !sharedWith(slot, counter, unread)
       ) {
         return;
       }
@@ -260,7 +284,8 @@ export const measureUsage = (
   frames: readonly Frame[],
   ranges: readonly EpochRange[],
   enrolledAt: (at: number) => number,
-  readOn = false
+  readOn = false,
+  unread?: readonly UnreadPlan[]
 ) => {
   const [first] = frames;
   const [opening] = ranges;
@@ -273,7 +298,9 @@ export const measureUsage = (
   const sessionless = new Set(
     first.slots.filter((s) => !hasSession(s)).map(keyFor)
   );
-  const weeks = ranges.map((r) => weekUsage(r, enrolledAt, sessionless));
+  const weeks = ranges.map((r) =>
+    weekUsage(r, enrolledAt, sessionless, unread)
+  );
   const steps: Step[] = [];
   const size = first.slots.reduce((n, s) => n + s.counters.length, 0);
   const totals = new Uint32Array(size);

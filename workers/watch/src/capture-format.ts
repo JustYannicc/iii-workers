@@ -1,9 +1,11 @@
+import { Schema } from "effect";
+
 import { invalidHistory } from "./aliases.ts";
-import { compile } from "./capture-layout.ts";
+import { compile, omitAccounts, packCapture } from "./capture-layout.ts";
 import type { Envelope, LayoutCache } from "./capture-layout.ts";
-import type { RecordedMinute } from "./contracts.ts";
+import { RecordedMinute } from "./contracts.ts";
 import { withPosition } from "./reading-order.ts";
-import type { Reading } from "./readings.ts";
+import type { Reading, RouteReading } from "./readings.ts";
 
 type Minute = typeof RecordedMinute.Type;
 const numberAt = (values: readonly number[], i: number) => {
@@ -105,7 +107,7 @@ export const compactFresh = (
   provider: string,
   through: number,
   gap: number,
-  resetAfter = through
+  balanceAt = through
 ) => {
   const source = patterns.get(row);
   const counters = source?.pattern.privateCounters?.get(provider);
@@ -113,18 +115,18 @@ export const compactFresh = (
     return;
   }
   const { values } = source;
-  const current = (n: number) => n <= row.at && through - n < gap;
+  const current = (n: number, until: number) => n <= row.at && until - n < gap;
   return (
     row.unavailable !== true &&
     source.pattern.entries.every(
       ({ s, offset }) =>
-        s.provider !== provider || current(numberAt(values, offset))
+        s.provider !== provider || current(numberAt(values, offset), through)
     ) &&
     counters.every((w) => {
       const reset = numberAt(values, w.offset + 3);
       return (
-        current(numberAt(values, w.offset)) &&
-        (reset === -1 || reset > resetAfter)
+        current(numberAt(values, w.offset), balanceAt) &&
+        (reset === -1 || reset > balanceAt)
       );
     })
   );
@@ -202,6 +204,34 @@ export const openCapture = (
   return remember(meta, { pattern, values, order });
 };
 
+const decodeMinute = Schema.decodeUnknownSync(RecordedMinute);
+
+/** The same minute with other readings of the same routes, in their order. A
+ * compact capture stays one. */
+export const recapture = (
+  row: Reading,
+  routes: readonly RouteReading[],
+  cache: LayoutCache
+): Reading => {
+  const source = patterns.get(row);
+  if (!source) {
+    return { ...row, routes };
+  }
+  const { at, regular, unmeasured } = row;
+  return openCapture(
+    packCapture(
+      decodeMinute({
+        at,
+        ...(regular !== undefined && { regular }),
+        ...(unmeasured !== undefined && { unmeasured }),
+        routes,
+      })
+    ),
+    source.order,
+    cache
+  );
+};
+
 /** The same minute with other reset dates. A compact capture stays one. */
 export const withResets = (
   row: Reading,
@@ -239,4 +269,31 @@ export const withResets = (
     }
   }
   return remember(row, { pattern, values, order });
+};
+
+/** The same minutes without some accounts of a provider. */
+export const withoutAccounts = (
+  provider: string,
+  left: ReadonlySet<string>
+) => {
+  const known = new Map<object, ReturnType<typeof omitAccounts>>();
+  return (row: Reading): Reading => {
+    const source = patterns.get(row);
+    if (!source) {
+      return {
+        ...row,
+        routes: row.routes.filter(
+          (r) => r.provider !== provider || !left.has(r.account)
+        ),
+      };
+    }
+    const pattern =
+      known.get(source.pattern) ?? omitAccounts(source.pattern, provider, left);
+    known.set(source.pattern, pattern);
+    return remember(row, {
+      pattern,
+      values: source.values,
+      order: pattern.kept.map((i) => numberAt(source.order, i)),
+    });
+  };
 };

@@ -5,18 +5,19 @@ import type { RouteReading, WindowReading } from "./readings.ts";
 
 type Plan = Pick<RouteReading, "provider" | "billing">;
 
-/** Claude gives no reset time while a limit is unused. The whole allowance
- * is left then and no clock runs. */
-const untouched = ({ provider }: Plan, w: WindowReading) =>
-  provider === "claude" &&
-  w.cadence === "fixed" &&
-  w.resetAt === null &&
-  w.limit !== null &&
-  w.remaining === w.limit;
+const undated = ({ provider }: Plan, w: WindowReading) =>
+  provider === "claude" && w.cadence === "fixed" && w.resetAt === null;
 
-/** Whether the reading tells where this limit stands. */
+/** With some of the limit used, a missing reset time contradicts the balance. */
+export const contradictory = (plan: Plan, w: WindowReading) =>
+  undated(plan, w) && w.remaining !== w.limit;
+
+/** Whether a plan can rest on this limit now. Claude gives no reset time while
+ * a limit is unused: the whole allowance is left and no clock runs. The plan
+ * takes no balance from the latest reading, so a missing date changes nothing
+ * in it. Refusing one would show the minute somebody starts. */
 export const knownCycle = (plan: Plan, w: WindowReading) =>
-  untouched(plan, w) || cycleStart(w, resetLead(plan)) !== undefined;
+  undated(plan, w) || cycleStart(w, resetLead(plan)) !== undefined;
 
 interface Next {
   readonly observedAt: number;

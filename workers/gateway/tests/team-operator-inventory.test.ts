@@ -23,6 +23,7 @@ import {
   inventoryBytes,
   inventoryState,
   readInventory,
+  withoutMisfits,
 } from "../src/team/operator-inventory.ts";
 import { inventoryLifetime } from "../src/team/quota-expectations.ts";
 import {
@@ -290,4 +291,120 @@ test("a suspended sampler skips its slot and resumes after the shared deadline r
       yield* Fiber.interrupt(run);
     }).pipe(Effect.provide(TestClock.layer()))
   );
+});
+
+const claudeSlot = (name: string, shared = false, bucket = name) => ({
+  account: name,
+  provider: "claude",
+  service: false,
+  inactive: false,
+  models: [{ model: "claude-opus-5-6", restricted: false }],
+  shared,
+  bucket,
+  claudeWindows: ["five_hour", "seven_day"],
+});
+const claudeReply = (
+  accounts: readonly {
+    readonly name: string;
+    readonly names?: readonly string[];
+    readonly bucket?: string;
+    readonly shared?: boolean;
+  }[]
+) => {
+  const [first] = route.windows;
+  assert.ok(first);
+  return {
+    inventory: accounts.map(
+      ({
+        name,
+        names = ["five_hour", "seven_day"],
+        bucket = name,
+        shared = false,
+      }) => ({
+        ...route,
+        account: name,
+        provider: "claude",
+        model: "claude-opus-5-6",
+        windows: names.map((window) => ({
+          ...first,
+          bucket: `${bucket}-${window}`,
+          shared,
+        })),
+      })
+    ),
+    capabilities: accounts.map(({ name }) => ({
+      account: name,
+      provider: "claude",
+      method: "loopback" as const,
+      status: "connected" as const,
+      observedAt: 1000,
+    })),
+  };
+};
+
+test.each([
+  ["one more limit", ["five_hour", "seven_day", "seven_day_fable"]],
+  ["one limit fewer", ["seven_day"]],
+  ["another limit instead", ["five_hour", "seven_day_opus"]],
+  ["no limit at all", []],
+])("an account with %s is left out of history alone", (_name, names) => {
+  const declared = decodeInventory({
+    ...value,
+    accounts: [claudeSlot("one"), claudeSlot("two")],
+  });
+  const reply = claudeReply([{ name: "one", names }, { name: "two" }]);
+  assert.ok(!agrees(declared, reply.inventory, reply.capabilities));
+  const kept = withoutMisfits(declared, reply);
+  assert.equal(kept.misfits, 1);
+  assert.ok(agrees(declared, kept.inventory, kept.capabilities));
+  assert.deepEqual(
+    kept.capabilities.map((row) => row.status),
+    ["unknown_quota", "connected"]
+  );
+  const [one, two] = kept.inventory;
+  assert.deepEqual([one?.healthy, one?.windows], [false, []]);
+  assert.deepEqual(two, reply.inventory[1]);
+});
+
+test("keys on one subscription are left out together", () => {
+  const declared = decodeInventory({
+    ...value,
+    accounts: [
+      claudeSlot("one", true, "joint"),
+      claudeSlot("two", true, "joint"),
+      claudeSlot("three"),
+    ],
+  });
+  const joint = { bucket: "joint", shared: true };
+  const kept = withoutMisfits(
+    declared,
+    claudeReply([
+      { ...joint, name: "one", names: ["seven_day"] },
+      { ...joint, name: "two" },
+      { name: "three" },
+    ])
+  );
+  assert.deepEqual(
+    kept.inventory.map((r) => r.windows.length),
+    [0, 0, 2]
+  );
+});
+
+test("an inventory that fits is stored unchanged, and a wrong owner still withholds it", () => {
+  const declared = decodeInventory({
+    ...value,
+    accounts: [claudeSlot("one"), claudeSlot("two")],
+  });
+  const fits = claudeReply([{ name: "one" }, { name: "two" }]);
+  assert.deepEqual(withoutMisfits(declared, fits), { ...fits, misfits: 0 });
+  for (const wrong of [
+    claudeReply([{ name: "one", bucket: "two" }, { name: "two" }]),
+    claudeReply([{ name: "one", shared: true }, { name: "two" }]),
+    claudeReply([{ name: "one" }, { name: "three" }]),
+    claudeReply([{ name: "one" }]),
+  ]) {
+    const kept = withoutMisfits(declared, wrong);
+    assert.equal(kept.misfits, 0);
+    assert.ok(!agrees(declared, kept.inventory, kept.capabilities));
+  }
 });
