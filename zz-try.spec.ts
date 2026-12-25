@@ -13,7 +13,7 @@ test('coming back after a break without loading the page again', async ({ page, 
   mkdirSync(PICS, { recursive: true })
   const say = (...words: unknown[]) => console.log('TRY', ...words.map((w) => (typeof w === 'string' ? w : JSON.stringify(w))))
   // What arrives, by the function it belongs to: the traces beside the chat are far more than the chat.
-  const wire = { by: new Map<string, number>(), away: false, sockets: new Set<WebSocketRoute>() }
+  const wire = { by: new Map<string, number>(), away: false, sockets: new Set<WebSocketRoute>(), loseAnswerTo: '', lost: 0 }
   const count = (data: string | Buffer) => {
     const id = /"function_id":"([^"]+)"/.exec(String(data).slice(0, 4_000))?.[1] ?? 'other'
     const name = id.replace(/^(?:user::|iii::)?/, '').replace(/_live_\d+.*|::[0-9a-f-]{8,}.*$/, '')
@@ -26,7 +26,19 @@ test('coming back after a break without loading the page again', async ({ page, 
     if (wire.away) return void socket.close({ code: 1011, reason: 'away' })
     const server = socket.connectToServer()
     wire.sockets.add(socket).add(server)
-    server.onMessage((data) => { count(data); if (!wire.away) socket.send(data) })
+    server.onMessage((data) => {
+      count(data)
+      if (wire.away) return
+      const text = String(data)
+      if (wire.loseAnswerTo && text.includes('"invocationresult"') && text.includes(`"${wire.loseAnswerTo}"`)) {
+        // The engine has answered; the page never hears it.
+        wire.loseAnswerTo = ''
+        wire.lost += 1
+        void leave()
+        return
+      }
+      socket.send(data)
+    })
     socket.onMessage((data) => { if (!wire.away) server.send(data) })
   })
   const leave = async () => { await mark(); wire.away = true; for (const s of wire.sockets) await s.close({ code: 1011, reason: 'away' }).catch(() => undefined); wire.sockets.clear(); await page.waitForTimeout(500) }
@@ -241,6 +253,29 @@ test('coming back after a break without loading the page again', async ({ page, 
       { const how = await settle(); say(' ', how); expect(how).toBe('the page stayed') }
       await expect.poll(() => onScreen(full), { timeout: 20_000 }).toBe(true)
     }
+  })
+
+  await step('8 The break comes right after Enter, and takes the answer to the send with it', async () => {
+    const said = stack.ready.message
+    const box = page.locator('[contenteditable=true][role=textbox], [contenteditable=true]').last()
+    await box.click()
+    await page.keyboard.press('Control+a')
+    await page.keyboard.press('Backspace')
+    await page.keyboard.insertText(said)
+    const mineOf = async () => ((await call('session::messages', { session_id: mine })).messages as { message?: { role?: string; content?: { text?: string }[] } }[]).filter((entry) => entry.message?.role === 'user' && entry.message.content?.some((part) => part.text?.includes(said))).length
+    const before = await mineOf()
+    wire.loseAnswerTo = 'harness::send'
+    await page.keyboard.press('Enter')
+    await expect.poll(() => wire.lost, { timeout: 15_000 }).toBe(1)
+    await page.waitForTimeout(2_500)
+    back()
+    say(' ', await settle())
+    await page.waitForTimeout(13_000)
+    const after = await mineOf()
+    const composer = (await box.innerText()).trim()
+    say('  messages written:', after - before, 'left in the box:', composer)
+    expect(after - before).toBe(1)
+    expect(composer).not.toContain(said)
   })
 
   say(failed.length ? `${failed.length} FAILED` : 'ALL OK')

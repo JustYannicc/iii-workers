@@ -12,7 +12,7 @@ jobs:
       matrix:
         # The change, and main as it is: there the page is loaded again.
         include:
-          - commit: df747002e931d729f6aa8526634035674dcbf118
+          - commit: 58f61d5a0e710c7a4b085eb7c0d634407304d732
             stack: "51724960513"
           - commit: 5054c34891b2a96e8a134643de76df3b890b3836
             stack: "51724960513"
