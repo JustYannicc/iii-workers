@@ -174,7 +174,6 @@ const breaks: readonly [
     ({ up }) =>
       Effect.succeed({ ...up, listening: { socks: false, http: null } }),
   ],
-  ["the worker is away", () => Effect.fail("away")],
 ];
 
 test("one bad status ends the proof, even when the line looks the same again", async () => {

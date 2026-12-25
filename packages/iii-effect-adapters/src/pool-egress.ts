@@ -4,7 +4,7 @@ import { chmodSync } from "node:fs";
 import { createServer, isIP, Socket } from "node:net";
 import path from "node:path";
 
-import { Clock, Effect, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import type { IIIWorker } from "iii-effect";
 
 import { denied, EgressUnavailable, isAway, routeProof } from "./pool-route.ts";
@@ -75,6 +75,10 @@ const admit = <R>(
         return yield* denied;
       }
       yield* o.check;
+      // The lease can take seconds to confirm. The proof must outlast that too.
+      if (!proof.stands(line)) {
+        return yield* denied;
+      }
     });
   });
 
@@ -216,14 +220,15 @@ export const serveEgress = <R>(o: EgressOptions<R>) =>
     const scope = yield* Effect.scope;
     let checks = 0;
     let settled = 0;
+    let newestCut = 0;
     let listening = false;
     const ready = Effect.suspend(() => {
       checks += 1;
       const order = checks;
       // Checks overlap. An older one never replaces what a newer one found.
-      const settle = (what: RouteAway | "slow" | undefined) => {
-        if (order > settled) {
-          settled = order;
+      const settle = (what: RouteAway | "slow" | undefined, from = order) => {
+        if (from > settled) {
+          settled = from;
           o.onAway?.(what);
         }
       };
@@ -232,12 +237,11 @@ export const serveEgress = <R>(o: EgressOptions<R>) =>
       let slow = false;
       const wait: RouteProof["wait"] = (seen) =>
         Effect.gen(function* awaitProof() {
-          const began = yield* Clock.monotonicTimeNanos;
           waiting = true;
           const line = yield* proof.wait(seen);
           waiting = false;
           waited = true;
-          slow = (yield* Clock.monotonicTimeNanos) - began >= slowNanos;
+          slow = line.took !== undefined && line.took >= slowNanos;
           return line;
         });
       return Effect.gen(function* probe() {
@@ -266,13 +270,14 @@ export const serveEgress = <R>(o: EgressOptions<R>) =>
                 settle(slow ? "address_check" : undefined);
                 return yield* denied;
               }
+              newestCut = Math.max(newestCut, order);
               if (!listening) {
                 listening = true;
                 yield* proof.landed.pipe(
                   Effect.flatMap((what) =>
                     Effect.sync(() => {
                       listening = false;
-                      settle(what);
+                      settle(what, newestCut);
                     })
                   ),
                   Effect.forkIn(scope, { startImmediately: true })

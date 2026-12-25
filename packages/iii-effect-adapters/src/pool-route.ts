@@ -2,7 +2,7 @@
 // makes it. Readiness and connections only read it, and wait where there is none.
 import { isIP } from "node:net";
 
-import { Cause, Clock, Deferred, Effect, Exit, Schema } from "effect";
+import { Clock, Deferred, Effect, Exit, Schema } from "effect";
 import { call } from "iii-effect";
 
 import { egressStatus, egressVerify } from "./egress-contracts.ts";
@@ -31,11 +31,13 @@ const proofNanos = 15_000_000_000n;
 // The next fetch follows a right one after this long,
 const renewNanos = 5_000_000_000n;
 // and any other sooner, also while it is still open: two lost in a row cost nobody
-// a request.
+// a request. A new line may ask once ahead of that. One that keeps flickering asks
+// no more often in the long run.
 const againNanos = 3_000_000_000n;
 // The worker fetches the page through the route and then directly, and gives
 // each fifteen seconds. Only its answer says whether something is away.
 const answerMs = 35_000;
+// For each line, so that what hangs on a dead one never holds up the next.
 const maxOpen = 3;
 const lookMs = 1000;
 
@@ -118,13 +120,27 @@ const proven = (
   result.direct_address !== result.address_seen &&
   o.exits[exit]?.includes(result.address_seen) === true;
 
+// A page that broke off or answered with something else. It says nothing about
+// where the route leaves.
+const unreadable = (
+  o: RouteOptions,
+  exit: string,
+  {
+    address_seen: seen,
+    direct_address: direct,
+  }: typeof egressVerify.output.Type
+) =>
+  isIP(seen ?? "") === 0 ||
+  (o.exits[exit]?.includes(seen ?? "") === true && isIP(direct ?? "") === 0);
+
 /** The line as last seen, never put back once it was replaced: whoever still holds
  * the old one, a fetch included, holds nothing. */
 interface Line {
   readonly name: string;
   readonly since: number;
-  /** When the newest right fetch began. */
+  /** When the newest right fetch began, and how long it took. */
   proof?: bigint;
+  took?: bigint;
   /** What the last finished fetch found, where it was not right. */
   found?: RouteAway | EgressUnavailable | undefined;
   due: bigint;
@@ -138,18 +154,20 @@ export const routeProof = (o: RouteOptions) =>
     const scope = yield* Effect.scope;
     const now = () => clock.monotonicTimeNanosUnsafe();
     let line: Line | undefined;
+    let paidUntil = 0n;
     let landing = Deferred.makeUnsafe<RouteAway | undefined>();
 
     const stands = (at: Line) =>
       at === line && at.proof !== undefined && now() - at.proof < proofNanos;
 
-    /** The line as its worker says it is now. Anything but a line that is up ends
-     * the proof, whoever saw it. The worker keeps `since` when only its gate has
-     * closed, so the line that follows is a new one even if it reads the same. */
+    /** The line as its worker says it is now. Anything it says but that the line is
+     * up ends the proof, whoever asked. A question without an answer refuses only
+     * the one who asked. The worker keeps `since` when only its gate has closed, so
+     * the line that follows is a new one even if it reads the same. */
     const look = status(o).pipe(
-      Effect.onExit((exit) =>
+      Effect.tapError((failure) =>
         Effect.sync(() => {
-          if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) {
+          if (failure instanceof EgressUnavailable || isAway(failure)) {
             line = undefined;
           }
         })
@@ -202,11 +220,12 @@ export const routeProof = (o: RouteOptions) =>
         word = "address_check";
         if (asked.proof === undefined || asked.proof < began) {
           asked.proof = began;
+          asked.took = now() - began;
           asked.found = stands(asked) ? undefined : word;
-        }
-        if (asked.due < began + renewNanos) {
           asked.due = began + renewNanos;
         }
+      } else if (unreadable(o, asked.name, end.value)) {
+        asked.found = new EgressUnavailable();
       } else {
         line = {
           name: asked.name,
@@ -224,9 +243,11 @@ export const routeProof = (o: RouteOptions) =>
     const fetchWhenDue = (at: Line) =>
       Effect.suspend(() => {
         const began = now();
-        if (at !== line || began < at.due || at.open >= maxOpen) {
+        const early = began + againNanos < paidUntil;
+        if (at !== line || early || began < at.due || at.open >= maxOpen) {
           return Effect.void;
         }
+        paidUntil = (paidUntil > began ? paidUntil : began) + againNanos;
         at.due = began + againNanos;
         at.open += 1;
         return call(
