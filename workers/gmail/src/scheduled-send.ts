@@ -3,6 +3,7 @@
 // its own, its answer was lost, the worker died meanwhile) is never sent again: the draft is looked
 // at instead, since sending uses it up. Gone means that the mail went out; still there after a
 // while means that nobody can say, and the person is told so.
+import { RefusedBy } from "connect/tool-contract";
 import { asRun } from "connect/tools";
 import { Context, Duration, Effect, Option, Schema } from "effect";
 import { asUnit } from "iii-effect";
@@ -67,6 +68,7 @@ export const Outcome = Schema.Struct({
   gmail_status: Schema.optionalKey(Schema.Int),
   may_have_gone_out: Schema.optionalKey(Schema.Boolean),
   message_id: Schema.optionalKey(Schema.String),
+  refused_by: Schema.optionalKey(RefusedBy),
   status: Schema.Literals(["sent", "gone", "changed", "failed"]),
 });
 export type Outcome = typeof Outcome.Type;
@@ -92,18 +94,22 @@ const draftNow = ({ account, draft_id: id }: Payload) =>
 class Dismissed extends Schema.TaggedError<Dismissed>()("Dismissed", {}) {}
 const DISMISSED: Outcome = { failure: "Dismissed", status: "failed" };
 
+type Why = Pick<Outcome, "failure" | "gmail_status" | "refused_by">;
+
 const failedBy = (failure: {
   readonly _tag: string;
+  readonly by?: RefusedBy;
   readonly status?: number;
-}): Pick<Outcome, "failure" | "gmail_status"> =>
-  failure.status === undefined
-    ? { failure: failure._tag }
-    : { failure: failure._tag, gmail_status: failure.status };
+}): Why => ({
+  failure: failure._tag,
+  ...(failure.status !== undefined && { gmail_status: failure.status }),
+  ...(failure.by !== undefined && { refused_by: failure.by }),
+});
 
 /** What became of a mail Gmail was asked to send without a clear answer, by looking at its draft. */
 const whatBecameOf = Effect.fnUntraced(function* whatBecameOf(
   payload: Payload,
-  why: Pick<Outcome, "failure" | "gmail_status">
+  why: Why
 ) {
   const { tries } = yield* Waits;
   const owner = yield* rows.ownerOf(payload.id);

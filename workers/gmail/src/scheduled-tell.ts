@@ -30,6 +30,7 @@ const mayHaveGoneOut = ({
   (send_attempts > 0 &&
     (failure !== "ServiceRefused" || passing({ _tag: failure, status })));
 
+const THERE = "The draft is still in Gmail: send it there.";
 const AGAIN =
   "The draft is still in Gmail: send it there, or have it scheduled again.";
 
@@ -83,7 +84,17 @@ const whyNot = (row: Scheduled, kept: Kept) => {
   if (row.failure === "OutcomeUnknown") {
     return `it was cut short before Gmail was asked. ${AGAIN}`;
   }
-  const failure = { _tag: row.failure ?? "", status: row.gmail_status ?? 0 };
+  if (row.failure === "QuestionOpen" || row.refused_by === "question") {
+    return `Google wants your own yes to it first, and iii cannot ask you that for a scheduled mail. ${THERE}`;
+  }
+  if (row.failure === "ToolNotListed") {
+    return `iii was not ready to send it, as right after an update. ${THERE}`;
+  }
+  const failure = {
+    _tag: row.failure ?? "",
+    status: row.gmail_status ?? 0,
+    ...(row.refused_by !== undefined && { by: row.refused_by }),
+  };
   return passing(failure)
     ? `Gmail could not be reached or had no time for it. ${AGAIN}`
     : `Gmail refused it. ${AGAIN}`;
