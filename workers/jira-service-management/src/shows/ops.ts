@@ -192,6 +192,9 @@ export const conditions = (value: Value, how: string) => {
     : said.join(` ${between} `);
 };
 
+/** The type of conditions somebody wrote as a query. */
+export const QUERY = "advanced-query";
+
 /** Which alerts something is for. */
 export const criteria: Show = (value) => {
   if (!isRecord(value)) {
@@ -201,7 +204,7 @@ export const criteria: Show = (value) => {
   if (type === "match-all") {
     return hasOnly(value, ["type"]) ? "for EVERY alert" : undefined;
   }
-  if (type === "advanced-query") {
+  if (type === QUERY) {
     // A tree of conditions beside the query would be a second word for the same, unread.
     return hasOnly(value, ["query", "type"]) && Predicate.isString(value.query)
       ? `for alerts that match ${whole(value.query)}`

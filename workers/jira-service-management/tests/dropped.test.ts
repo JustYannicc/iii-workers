@@ -31,6 +31,12 @@ interface Case {
   readonly there: There;
 }
 const RULE = `${OPS}/notification-rules/nr-1`;
+const ONE_CONDITION = {
+  conditions: [
+    { expectedValue: "disk", field: "message", operation: "contains" },
+  ],
+  type: "match-all-conditions",
+};
 const LAPTOP = THERE[`${ASSETS}/object/88`];
 const CASES: readonly Case[] = [
   {
@@ -70,6 +76,45 @@ const CASES: readonly Case[] = [
       [`${TEAM}/routing-rules/rr-1`]: {
         name: "At night",
         notify: { id: "sch-1", type: "schedule" },
+      },
+    },
+  },
+  {
+    call: {
+      ...ofTheTeam,
+      body: { criteria: { type: "match-all" }, timezone: "UTC" },
+      id: "rr-1",
+    },
+    dropped: ["its advanced condition"],
+    key: "ops::update-routing-rule",
+    names: { ...team, rule: "At night" },
+    says: ", REPLACES its advanced condition: for EVERY alert",
+    there: {
+      [`${TEAM}/routing-rules/rr-1`]: {
+        criteria: { query: "priority:P1", type: "advanced-query" },
+        name: "At night",
+        notify: { id: "sch-1", type: "schedule" },
+      },
+    },
+  },
+  {
+    call: {
+      body: {
+        actionType: "create-alert",
+        criteria: ONE_CONDITION,
+        enabled: true,
+        name: "By day",
+      },
+      id: "nr-1",
+    },
+    dropped: ["its advanced condition"],
+    key: "ops::update-notification-rule",
+    names: { rule: "By day" },
+    says: ", REPLACES its advanced condition; it may stay silent for others. ",
+    there: {
+      [RULE]: {
+        criteria: { query: "priority:P1", type: "advanced-query" },
+        name: "By day",
       },
     },
   },
@@ -302,7 +347,7 @@ test("a call that replaces a list and does not say what goes is refused, and its
   for (const { call, key, names } of CASES) {
     isRefused(
       lineOf(key, joined(call, { names })),
-      /names\.dropped has to say what the new list leaves out .*: an empty list when nothing/u
+      /names\.dropped has to say what the change takes out .*: an empty list when nothing/u
     );
   }
 });
@@ -409,6 +454,81 @@ test("a policy that is deleted does not keep its maintenance from being ended", 
     }
   );
   assert.equal(result._tag, "Success", JSON.stringify(result));
+});
+
+const QUERY = { query: "tags:prod", type: "advanced-query" };
+const NOW_ADVANCED = { query: "priority:P1", type: "advanced-query" };
+/** Each kind of rule, changed as the texts of names.dropped, the README and the skill say. */
+const RULES = [
+  {
+    call: (criteria: Schema.JsonObject, dropped: readonly string[]) => ({
+      ...ofTheTeam,
+      body: { criteria, timezone: "UTC" },
+      id: "rr-1",
+      names: { ...team, dropped, rule: "At night" },
+    }),
+    key: "ops::update-routing-rule",
+    path: `${TEAM}/routing-rules/rr-1`,
+    there: { name: "At night", notify: null },
+  },
+  {
+    call: (criteria: Schema.JsonObject, dropped: readonly string[]) => ({
+      body: {
+        actionType: "create-alert",
+        criteria,
+        enabled: true,
+        name: "By day",
+      },
+      id: "nr-1",
+      names: { dropped, rule: "By day" },
+    }),
+    key: "ops::update-notification-rule",
+    path: RULE,
+    there: { name: "By day" },
+  },
+];
+
+test("basic criteria drop an advanced condition, and a query in place of a query drops nothing", async () => {
+  const goes = ["its advanced condition"];
+  for (const { call, key, path, there } of RULES) {
+    for (const [next, now, dropped] of [
+      [ONE_CONDITION, NOW_ADVANCED, goes],
+      [{ type: "match-all" }, NOW_ADVANCED, goes],
+      [QUERY, NOW_ADVANCED, []],
+      [QUERY, ONE_CONDITION, []],
+      [ONE_CONDITION, { type: "match-all" }, []],
+      [ONE_CONDITION, null, []],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other keeps the failure readable
+      const { result } = await approved(key, call(next, dropped), {
+        [path]: { ...there, criteria: now },
+      });
+      assert.equal(result._tag, "Success", `${key}: ${JSON.stringify(result)}`);
+    }
+    // Conditions of a kind Atlassian does not say: nobody can tell whether a query goes.
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    const { result, sent } = await approved(key, call(ONE_CONDITION, []), {
+      [path]: { ...there, criteria: {} },
+    });
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NotWhatWasApproved,
+      `${key}: ${JSON.stringify(result)}`
+    );
+    assert.deepEqual(changesIn(sent), []);
+    assert.match(
+      lineOf(key, call({ conditions: [] }, [])),
+      /^This will be refused/u
+    );
+  }
+  assert.match(
+    lineOf("ops::update-routing-rule", {
+      ...ofTheTeam,
+      body: { notify: null, timezone: "UTC" },
+      id: "rr-1",
+      names: { ...team, dropped: [], rule: "At night" },
+    }),
+    /^This will be refused/u
+  );
 });
 
 test("one of two steps alike that goes is counted", async () => {

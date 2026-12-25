@@ -219,7 +219,7 @@ const OWN_CRITERIA = {
 const BY_CRITERIA = {
   body: OWN_CRITERIA,
   id: "nr-1",
-  names: { rule: "By day" },
+  names: { dropped: [], rule: "By day" },
 };
 const MORE_OF_IT = {
   actionType: "create-alert",

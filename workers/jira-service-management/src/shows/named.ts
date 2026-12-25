@@ -1,7 +1,7 @@
 // Things two can share the name of: a schedule, a policy, an integration, a team. The line has the
 // id beside the name, or a Yes to one could be a Yes to the other. A long name may be cut there,
 // where it can be seen; the id never goes.
-import { quoted, shownId, textAt, valueAt, whole } from "atlassian";
+import { quoted, shownId, textAt, textsAt, valueAt, whole } from "atlassian";
 import type { LineOf, Show } from "atlassian";
 import type { Schema } from "effect";
 
@@ -10,6 +10,9 @@ export const NAMELESS = "(name unknown)";
 
 /** Said of an override that was for every rotation, and now is for some. */
 export const EVERY_OTHER = "every other rotation";
+
+/** Said of a rule whose query other conditions take the place of. */
+export const ADVANCED = "its advanced condition";
 
 /** Below this much room for each text a line says the same in fewer words. */
 export const ROOM = 24;
@@ -54,7 +57,8 @@ export const noLonger = <K extends string>(
   what: string,
   ...beside: readonly K[]
 ) => {
-  const dropped = names("dropped");
+  // `insteadOf` says that one, beside what takes its place.
+  const dropped = names("dropped").filter((each) => each !== ADVANCED);
   const others = beside.flatMap((key) => names(key));
   const said = dropped.map((each, place) => {
     const bare = withoutId(each);
@@ -73,33 +77,41 @@ export const noLonger = <K extends string>(
     : `, no longer ${what} ${said.map((each) => (each === EVERY_OTHER ? each : whole(each))).join(", ")}`;
 };
 
+const CRITERIA = "body.criteria";
 const EVERY = "match-all";
 /** Whether what a call gives there can leave something out: conditions of some alerts, or hours. */
 const isNarrow = (value: Schema.Json | undefined) =>
   (value ?? null) !== null && textAt(value, "type") !== EVERY;
 /**
  * That conditions or hours a call gives take the place of those there are, and `others`: what that
- * means for whatever does not fit them. What those were is not in the line; the answer has it as
- * `before`.
+ * means for whatever does not fit them. What those were is not in the line, only that they were a
+ * query somebody wrote; the answer has them as `before`.
  */
 export const insteadOf = (
   { given, most }: Pick<LineOf<string>, "given" | "most">,
   fields: Readonly<Record<string, string>>,
   others: string
 ) => {
+  const isAdvanced = textsAt(given, "names", "dropped").includes(ADVANCED);
+  const advanced = isAdvanced ? `, REPLACES ${ADVANCED}` : "";
   const replaced = Object.entries(fields).flatMap(([field, what]) =>
-    valueAt(given, ...field.split(".")) === undefined ? [] : [what]
+    valueAt(given, ...field.split(".")) === undefined ||
+    (isAdvanced && field === CRITERIA)
+      ? []
+      : [what]
   );
-  if (replaced.length === 0) {
+  if (replaced.length === 0 && !isAdvanced) {
     return "";
   }
-  if (most < ROOM) {
-    return `, new ${replaced.join(" and ")}`;
-  }
+  const isShort = most < ROOM;
+  const places = replaced.join(" and ");
+  const plain = isShort
+    ? `, new ${places}`
+    : `, in place of its ${places} of now`;
   const isNarrower = Object.keys(fields).some((field) =>
     isNarrow(valueAt(given, ...field.split(".")))
   );
-  return `, in place of its ${replaced.join(" and ")} of now${isNarrower ? `; ${others}` : ""}`;
+  return `${advanced}${replaced.length === 0 ? "" : plain}${isNarrower && !isShort ? `; ${others}` : ""}`;
 };
 
 /** Several of them, `names` in the order of `ids`. */

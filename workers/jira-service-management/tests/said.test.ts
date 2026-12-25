@@ -201,7 +201,11 @@ const routed = (body: Schema.JsonObject) =>
   lineOf("ops::update-routing-rule", {
     body: joined({ timezone: "Europe/Paris" }, body),
     id: "rr-1",
-    names: { ...team, rule: "At night" },
+    names: {
+      ...team,
+      ...(body.criteria !== undefined && { dropped: [] }),
+      rule: "At night",
+    },
     teamId: "team-1",
   });
 
