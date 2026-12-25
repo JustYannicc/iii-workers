@@ -15,7 +15,7 @@ const NotSent = Schema.Struct({
   }),
   reason: Schema.Literals(["changed", "failed"]).annotate({
     description:
-      "changed: the draft is not the one the person approved. failed: anything else, such as Gmail refusing it, the account having to be signed in again, or its name being gone or another Google account's by now.",
+      "changed: the draft is not the one the person approved. failed: anything else, such as Gmail refusing it, the account having to be signed in again, Gmail being turned off for it, or its name being gone or another Google account's by now.",
   }),
   send_at: Schema.String,
 });
