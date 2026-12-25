@@ -30,10 +30,14 @@ jobs:
           git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
           git log --oneline -1
           echo "CHANGED=$(git diff --name-only HEAD~1 -- ade/web | sed 's|^ade/web/||' | tr '\n' ' ')" >> "$GITHUB_ENV"
-      - name: Install the packages and build the harness's page
+      - name: Install the packages and build the pages the worker embeds
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          pnpm --dir harness/ui build
+          for w in ${{ matrix.dir }} ${{ matrix.dir == 'approval-gate' && 'state' || '' }}; do
+            for page in ui native-ui; do
+              if [ "$w" != ade/web ] && [ -f "$w/$page/package.json" ]; then pnpm --dir "$w/$page" build; fi
+            done
+          done
       - name: Get the engine the tests start
         if: matrix.dir != 'ade/web'
         run: |
@@ -48,7 +52,6 @@ jobs:
       - name: Build the State worker the gate's tests start beside the engine
         if: matrix.dir == 'approval-gate'
         run: |
-          pnpm --dir state/ui build
           cargo build --locked --manifest-path state/Cargo.toml --bin state
           test -x state/target/debug/state && echo "III_STATE_BIN=$PWD/state/target/debug/state" >> "$GITHUB_ENV"
       - name: Run it
