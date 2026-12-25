@@ -214,6 +214,24 @@ for (const [what, html, status, yes] of [
   });
 }
 
+const { sign_in: _form, ...withoutForm } = site;
+for (const [what, html, yes] of [
+  ["the login button it names", '<a class="visitor">Log in</a>', false],
+  ["any sign-in form", '<input autocomplete="username">', false],
+] as const) {
+  test(`an error page with ${what} is a sign-out on a site whose form is not described`, async () => {
+    const described: Site = {
+      ...withoutForm,
+      signed_in: {
+        css: "[data-user]",
+        path: "/account",
+        signed_out: ".visitor",
+      },
+    };
+    assert.equal(await check(showing(html, 503), described), yes);
+  });
+}
+
 const accountPage: Site = {
   ...site,
   pages: ["/account"],
