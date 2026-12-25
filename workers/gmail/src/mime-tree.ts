@@ -115,9 +115,11 @@ export const contentIn = (node: Node) =>
     CRLF
   );
 
-/** Whether a part is a file to whoever gets the mail. */
+export const isMultipart = (node: Node) => node.type.startsWith("multipart/");
+
+/** Whether a part is a file to whoever gets the mail; one made of several is when it has a name. */
 export const isFile = (node: Node) =>
-  !["text/html", "text/plain"].includes(node.type) ||
+  !(isMultipart(node) || ["text/html", "text/plain"].includes(node.type)) ||
   /^attachment/iu.test(fieldOf(node, "content-disposition") ?? "") ||
   ["content-disposition", "content-type"].some((name) =>
     /;\s*(?:file)?name(?:\*\d*\*?)?\s*=/iu.test(fieldOf(node, name) ?? "")

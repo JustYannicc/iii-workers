@@ -34,6 +34,10 @@ export {
   updateDraft,
 } from "./compose-contracts.ts";
 export {
+  describeUpdateAnyDraft,
+  updateAnyDraft,
+} from "./draft-change-contracts.ts";
+export {
   blockSender,
   deleteDraft,
   deleteLabel,

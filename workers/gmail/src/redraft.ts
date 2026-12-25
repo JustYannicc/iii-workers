@@ -9,6 +9,7 @@ import {
   fieldOf,
   holding,
   isFile,
+  isMultipart,
   treeOf,
 } from "./mime-tree.ts";
 import type { Node } from "./mime-tree.ts";
@@ -31,12 +32,12 @@ interface Files {
   readonly inside: readonly Node[];
 }
 
-/** Every part that holds no others, with whether it stands beside the text. */
+/** Every part that holds no others, a file always whole, with whether it stands beside the text. */
 const leavesOf = (
   node: Node,
   isBeside = true
 ): readonly (readonly [Node, boolean])[] =>
-  node.type.startsWith("multipart/")
+  isMultipart(node) && !isFile(node)
     ? (node.parts ?? []).flatMap((part) =>
         leavesOf(part, isBeside && node.type === "multipart/mixed")
       )
@@ -49,7 +50,8 @@ const KNOWN = new Set([
 ]);
 /** Whether all of a message can be taken apart; a signed or encrypted one cannot. */
 const isKnown = (node: Node): boolean =>
-  !node.type.startsWith("multipart/") ||
+  !isMultipart(node) ||
+  isFile(node) ||
   (KNOWN.has(node.type) &&
     node.parts !== null &&
     node.parts.every((part) => isKnown(part)));
@@ -117,7 +119,7 @@ const endOf = (id: string, html: string, from: number) => {
 };
 
 /** Whether an HTML shows the part of its mail with this Content-ID, and not one that goes on. */
-const showsId = (html: string, id: string) => {
+export const showsId = (html: string, id: string) => {
   const signs = withSigns(html);
   return [...signs.matchAll(/cid:/giu)].some(({ index }) => {
     const end = endOf(id, signs, index + "cid:".length);
@@ -139,7 +141,7 @@ const withoutFiles = (
   tree: Node,
   html: string | null
 ): string | null => {
-  if (node.parts === null) {
+  if (node.parts === null || isFile(node)) {
     return isFile(node) && !shows(html, node) ? null : asPart(node, tree);
   }
   const parts = node.parts.flatMap(

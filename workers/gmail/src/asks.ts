@@ -13,6 +13,8 @@ const WHY = {
   bins: "every later mail it is about would go to the bin, where Gmail deletes it after 30 days, or nobody can tell (give disposition to say otherwise)",
   deletes:
     "mail deleted in a mail program would then be gone for good, or nobody can tell (give expungeBehavior to say otherwise)",
+  draft_files:
+    "a file, or a picture in the text, would go out of the draft for good, and goes says which of the files that gmail::drafts::get gives",
   forwards: "it decides who gets the person's mail",
   spam: "Google gets a copy of mail that is moved to Spam",
 } as const;
@@ -23,7 +25,19 @@ export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
     description:
       "The function that does it, once the person approved exactly that call.",
   }),
-  reason: Schema.Literals(["bins", "deletes", "forwards", "spam"]),
+  goes: Schema.optionalKey(
+    Schema.Array(Schema.Int).annotate({
+      description:
+        "Of a draft: the places, from 1, of what would go in files of gmail::drafts::get.",
+    })
+  ),
+  reason: Schema.Literals([
+    "bins",
+    "deletes",
+    "draft_files",
+    "forwards",
+    "spam",
+  ]),
 }) {
   override get message() {
     return `Nothing was changed: ${WHY[this.reason]}. ${this.function_id} does it, once the person approved exactly that call.`;
