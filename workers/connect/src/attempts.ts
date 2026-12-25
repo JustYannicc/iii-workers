@@ -44,6 +44,8 @@ interface Entry {
   step?: PageResponse;
   /** A sign-in mcp-client runs: the account, by its label and its entry's full name there. */
   mcp?: { readonly label: string; readonly server: string };
+  /** The person ended it on Connections: no page says that it failed. */
+  cancelled?: true;
   web?: {
     accountId: string;
     site: string;
@@ -489,6 +491,22 @@ const make = () => {
           }
         }
       }),
+    /** The person ended this website sign-in: a page that still follows it stops, with nothing said. */
+    webCancelled: (accountId: string, signIn: string) =>
+      Effect.gen(function* webCancelled() {
+        const at = yield* Clock.currentTimeMillis;
+        for (const { entry } of entries.values()) {
+          if (
+            entry.web?.accountId === accountId &&
+            entry.web.signIn === signIn
+          ) {
+            entry.cancelled = true;
+            entry.until = at + TEN_MINUTES;
+            delete entry.timeout;
+            delete entry.web;
+          }
+        }
+      }),
     read: (id: string) =>
       Clock.currentTimeMillis.pipe(
         Effect.map((at): Status => {
@@ -496,6 +514,9 @@ const make = () => {
           if (found === undefined || expired(found.entry, at)) {
             entries.delete(id);
             return { service: "", state: "gone" };
+          }
+          if (found.entry.cancelled === true) {
+            return { cancelled: true, service: "", state: "gone" };
           }
           found.entry.asked = (found.entry.asked ?? 0) + 1;
           if (found.entry.status.state !== "waiting") {
@@ -553,7 +574,10 @@ const beforeRestart = Effect.fnUntraced(function* beforeRestart(id: string) {
 export const accountAttemptLive = implement(accountAttempt, ({ attempt }) =>
   Effect.gen(function* readAttempt() {
     const held = yield* (yield* Attempts).read(attempt);
-    const status = held.state === "gone" ? yield* beforeRestart(attempt) : held;
+    const status =
+      held.state === "gone" && held.cancelled !== true
+        ? yield* beforeRestart(attempt)
+        : held;
     (yield* EvlogLogger).set({
       connect: { service: status.service, state: status.state },
     });

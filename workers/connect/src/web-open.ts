@@ -13,6 +13,7 @@ import type { AccountRecord } from "./accounts.ts";
 import type { WebState } from "./callees.ts";
 import { checksFinished } from "./contracts.ts";
 import type { OpenSignIn } from "./contracts.ts";
+import { isHeld } from "./web-cancelling.ts";
 
 export type WebOpen = NonNullable<AccountRecord["web_open"]>;
 
@@ -98,6 +99,9 @@ export const keepOpen = (
   known?: OpenBeforeRead
 ) =>
   keep(record, (stored) => {
+    if (isHeld(state, stored)) {
+      return stored.web_open;
+    }
     if (
       state.checked_at !== undefined &&
       stored.web_checked_at !== undefined &&

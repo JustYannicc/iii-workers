@@ -14,7 +14,7 @@ export interface Manage {
     services: readonly string[]
   ) => void;
   readonly remove: (suite: SuiteRow, row: AccountRow) => void;
-  /** Ends an open sign-in with the account it made; nothing for an account that was here before. */
+  /** Ends an open website sign-in, and the account with it only where that sign-in made it. */
   readonly cancelSignIn: (suite: SuiteRow, row: AccountRow) => void;
   /** Deletes one saved input; settles once connect has answered, with why when it stayed. */
   readonly deleteInput: (

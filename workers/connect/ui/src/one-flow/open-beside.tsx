@@ -136,8 +136,8 @@ const Strip = ({
   const { openTab } = manage;
   const tab = openTab === undefined ? undefined : open?.tab;
   const checking = busy || wait?.checking === true;
-  // Nothing at connect ends the open sign-in of an account that has a session, but its time.
-  const ends = open === undefined || open.first !== undefined;
+  // A connect that does not say which sign-in is open cannot end it: only its time does.
+  const ends = open === undefined || open.id !== undefined;
   const finishOpen =
     open === undefined || row === undefined
       ? undefined
@@ -177,6 +177,7 @@ const Strip = ({
               }
         }
         onPrivate={checking ? undefined : privately}
+        open={open}
         onStartOver={
           checking ? undefined : startOver({ page, suite }, row, wait, onStart)
         }

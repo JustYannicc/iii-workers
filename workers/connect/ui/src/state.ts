@@ -1237,6 +1237,12 @@ const followAttempt = Atom.family((attempt: string) =>
         if (wait.mcp !== undefined) {
           get.refresh(mcpAccountRows);
         }
+        if (answer.state === "gone" && answer.cancelled === true) {
+          // The person ended it, in another window: its row is as it was before, and says no more.
+          get.refresh(snapshot);
+          get.set(waitState, { type: "stop", suite });
+          return;
+        }
         if (answer.state === "gone") {
           yield* forgotten(reachOf(get), current);
           // That asked for the accounts itself: the row shows what it found, not the read before it.
@@ -2998,7 +3004,7 @@ export const removeHere = consoleRuntime.fn<AccountAt>()(
   { concurrent: true }
 );
 
-/** A web account's first sign-in, as the row showed it when its person pressed Cancel. */
+/** A web account's open sign-in, as the row showed it when its person pressed Cancel. */
 export interface CancelAt {
   readonly suite: SuiteRow;
   readonly account: string;
@@ -3007,28 +3013,53 @@ export interface CancelAt {
   readonly open: string;
 }
 
+/** The open sign-ins this page is ending now, by connect's id: each is asked for once. */
+export const endingSignIns = Atom.make<readonly string[]>([]).pipe(
+  Atom.keepAlive
+);
+
+const whileEnding = <A, E, R>(open: string, ending: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* marked() {
+    const registry = yield* AtomRegistry;
+    registry.set(endingSignIns, [...registry.get(endingSignIns), open]);
+    return yield* ending.pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          registry.set(
+            endingSignIns,
+            registry.get(endingSignIns).filter((each) => each !== open)
+          );
+        })
+      )
+    );
+  });
+
 /**
- * Cancel on a first sign-in (connect::accounts::web-cancel). It may have finished as the person
- * pressed: connect then changes nothing, and the lists read again show the account as it is.
+ * Cancel on an open website sign-in (connect::accounts::web-cancel): an account that was there before
+ * stays as it was. It may have finished as the person pressed: connect then changes nothing, and the
+ * lists read again show the account as it is.
  */
 export const cancelSignIn = consoleRuntime.fn<CancelAt>()(
   ({ account, open, service, suite }) =>
-    thenRead(
-      forSuiteSaying(
-        suite,
-        call(
-          webCancelFn,
-          { account, service, sign_in: open },
-          { timeout: REMOVE_TIMEOUT }
-        ).pipe(
-          Effect.tap(({ cancelled }) =>
-            cancelled ? forgetAsked(suite, account) : Effect.void
-          )
-        ),
-        ({ cancelled }) =>
-          cancelled
-            ? `The ${suite.name} sign-in is cancelled.`
-            : `Nothing was cancelled. The ${suite.name} row shows how its account is now.`
+    whileEnding(
+      open,
+      thenRead(
+        forSuiteSaying(
+          suite,
+          call(
+            webCancelFn,
+            { account, service, sign_in: open },
+            { timeout: REMOVE_TIMEOUT }
+          ).pipe(
+            Effect.tap(({ cancelled }) =>
+              cancelled ? forgetAsked(suite, account) : Effect.void
+            )
+          ),
+          ({ cancelled }) =>
+            cancelled
+              ? `The ${suite.name} sign-in is cancelled.`
+              : `Nothing was cancelled. The ${suite.name} row shows how its account is now.`
+        )
       )
     ),
   { concurrent: true }
