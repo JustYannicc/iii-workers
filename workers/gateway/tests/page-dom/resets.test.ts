@@ -148,7 +148,7 @@ test("nothing is sent without a yes to the question", async () => {
   );
   assert.match(
     question.textContent,
-    /It refills the weekly limit now\. The week still.*Weekly limit: 88% used now, refills by itself \d\d\.\d\d\.2026, \d\d:\d\d\..*Of the 2, this uses the one that ends first\. Unused, it ends \d\d\.\d\d\.2026, \d\d:\d\d\..*This cannot be undone\. Left of this kind afterwards: 1\..*Read \d\d\.\d\d\.2026/su
+    /It refills the weekly limit now\. The week still.*Weekly limit: 12% left now, refills by itself \d\d\.\d\d\.2026, \d\d:\d\d\..*Of the 2, this uses the one that ends first\. Unused, it ends \d\d\.\d\d\.2026, \d\d:\d\d\..*This cannot be undone\. Left of this kind afterwards: 1\..*Read \d\d\.\d\d\.2026/su
   );
   // The figures were read for this question, not taken from the row.
   assert.deepEqual(
