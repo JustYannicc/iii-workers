@@ -86,7 +86,7 @@ export const area: Area = {
       id: "clustercron-make",
       capability: "`ClusterCron.make`",
       onIii:
-        "It needs `Sharding`. `schedule` does the job on the engine's cron; its `missed` option runs once for all missed fires, where ClusterCron with `calculateNextRunFromPrevious` runs each one in order.",
+        "It needs `Sharding`. `schedule` does the job on the engine's cron; fires missed while nobody observed are lost, where ClusterCron with `calculateNextRunFromPrevious` runs each one in order.",
       backedBy: "`cron::on-tick`",
       adapter: "`iii-effect-adapters/schedule`",
       status: "does-not-fit",
@@ -94,7 +94,7 @@ export const area: Area = {
         engine: ["packages/iii-effect-adapters/live/schedule.ts"],
         source: ["effect/src/cluster/ClusterCron.ts"],
         unverified:
-          "`ClusterCron` itself was not run, inside a worker or otherwise; the engine run is the schedule adapter's `missed` option.",
+          "`ClusterCron` itself was not run, inside a worker or otherwise; the engine run is the schedule adapter's.",
       },
     },
     {

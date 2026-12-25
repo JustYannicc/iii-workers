@@ -447,7 +447,7 @@ An observer misses what arrives while its worker or the engine is down. Three th
 
 1. **A queue in front.** The source enqueues each event on a named queue (`iii-effect-adapters/queue`) instead of only calling a function; the queue holds it until a consumer is back. Needs the source to do it.
 2. **The source's own cursor.** If the source can list what happened since a point (a mailbox's history, an API's `since`), give the flow `catchUp: { every?, poll }`: `poll(cursor)` returns `{ items, cursor }`, the flow starts each item (a key already started starts nothing) and keeps the cursor in `state`. It runs when the layer starts and every `every` (5 minutes) on a sweep. The trigger and the catch-up may both see an item; the key makes that one record.
-3. **A catch-up on start for timed work**, as `iii-effect-adapters/schedule`'s `missed` does for cron fires.
+3. **A saved schedule for timed work**: iii's `cron::schedules::create` with `missed: "run_once"` calls its target once for the fires it missed.
 
 ## The guard
 
