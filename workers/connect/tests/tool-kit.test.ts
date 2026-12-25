@@ -5,7 +5,14 @@ import assert from "node:assert/strict";
 
 import { Effect, Layer, Result, Schema } from "effect";
 import type { WideEvent } from "evlog";
-import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
+import {
+  asUnit,
+  call,
+  defineFunction,
+  implement,
+  serve,
+  testLayer,
+} from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
@@ -13,11 +20,12 @@ import { callTool, request } from "../src/contracts.ts";
 import {
   ServiceUnavailable,
   serviceFailures,
+  SignInRequired,
 } from "../src/service-contract.ts";
 import { askedAtEveryStep, toolReply, toolStandIn } from "../src/testing.ts";
 import type { ToolReply, ToolSent } from "../src/testing.ts";
 import { toolFailures } from "../src/tool-failures.ts";
-import { byRoute, defineTools, Route } from "../src/tool-kit.ts";
+import { asRun, byRoute, defineTools, Route } from "../src/tool-kit.ts";
 import { notes, published } from "./tool-world.ts";
 
 const tools = defineTools(notes, { search: "reads", send: "once" });
@@ -170,6 +178,82 @@ test("a once tool that says nothing was done leaves the function free to go on",
   );
   assert.ok(Result.isSuccess(result));
   assert.deepEqual(sent, ["send", "send"]);
+});
+
+test("each step of a workflow is a run of its own, held to once like an invocation", async () => {
+  const { result, sent } = await once(() =>
+    asRun(send("d1")).pipe(Effect.andThen(asRun(search("a"))))
+  );
+  assert.ok(Result.isSuccess(result));
+  assert.deepEqual(sent, ["send", "search"]);
+  const twice = await once(() =>
+    asRun(send("d1").pipe(Effect.andThen(send("d2"))))
+  );
+  assert.match(twice.why, /a once tool went out before it/u);
+  assert.deepEqual(twice.sent, ["send"]);
+});
+
+test("a step of a workflow calls tools outside any invocation, and nothing else does", async () => {
+  const { door, sent } = toolStandIn({
+    answer,
+    published,
+    tools,
+  });
+  // An engine names the calling worker outside an invocation too.
+  const engine = door.pipe(
+    Layer.provideMerge(testLayer({ caller: { worker: "test-worker" } }))
+  );
+  const run = async (step: Effect.Effect<unknown, unknown, IIIWorker>) =>
+    await Effect.runPromise(step.pipe(Effect.provide(engine)));
+  await assert.rejects(run(send("d1").pipe(asUnit("made", {}))), /asRun/u);
+  assert.deepEqual(sent, []);
+  await run(send("d1").pipe(asRun, asUnit("made", {})));
+  assert.equal(sent.length, 1);
+});
+
+test("a function that refuses this way for now is held to it", async () => {
+  const contract = spec("made");
+  const refusing = async (body: () => Body) =>
+    await askedAtEveryStep(
+      contract,
+      {},
+      {
+        answer,
+        published,
+        refuses: ({ _tag }) => _tag === "SignInRequired",
+        tools,
+        world: worldOf(
+          serve(implement(contract, () => body().pipe(Effect.as({}))))
+        ),
+      }
+    );
+  const refusal = Effect.fail(
+    new SignInRequired({
+      account: "work",
+      reason: "made for the test",
+      service: "notes",
+      sign_in_url: "https://iii.example.com/connect/start",
+    })
+  );
+  assert.equal(await refusing(() => refusal), 0);
+  for (const body of [
+    () => send("d1"),
+    () => search("a").pipe(Effect.andThen(refusal)),
+    () => Effect.void,
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one function after the other.
+    await assert.rejects(refusing(body), /no longer refuses/u);
+  }
+  await assert.rejects(
+    refusing(() =>
+      call(request, {
+        method: "GET",
+        path: "/drafts/d1",
+        service: "notes",
+      }).pipe(Effect.ignore, Effect.andThen(refusal))
+    ),
+    /asks the service's API/u
+  );
 });
 
 test("the run at every step fails a worker that sends twice, which its kit cannot see in one invocation", async () => {
