@@ -142,7 +142,7 @@ export class GateUnavailable extends Schema.TaggedError<GateUnavailable>()(
   { reason: Schema.String }
 ) {
   override get message() {
-    return `approval-gate cannot hold these calls (${this.reason}), so asks was not recorded: install or start approval-gate, or choose never`;
+    return `approval-gate cannot hold these calls (${this.reason}), so asks was not recorded: install, start or repair approval-gate, or choose never`;
   }
 }
 
