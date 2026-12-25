@@ -318,6 +318,8 @@ const cases: readonly Case[] = [
       ],
       // Google refuses the call when the document has moved on; it changes nothing otherwise.
       required_revision_id: KNOWN_BY_ITS_NAME,
+      // It goes with a request that resets something, so it never changes alone: tested below.
+      resets: KNOWN_BY_ITS_NAME,
     },
   }),
 ];
@@ -658,6 +660,27 @@ test("what is no address does not stop a comment", async () => {
 
 const link = (url: string) => ({
   updateTextStyle: { fields: "link", textStyle: { link: { url } } },
+});
+
+test("a suggestion says what it resets, of edits it does not show too", async () => {
+  const input = {
+    ...inDocument,
+    requests: [
+      ...Array.from({ length: 20 }, () => ({ insertText: { text: LONG } })),
+      { updateTextStyle: { fields: "bold,link", textStyle: { bold: true } } },
+    ],
+  };
+  const refused = await asked(untyped(contracts.createSuggestion), input);
+  assert.match(String(refused.failure), /or say it in resets/u);
+  assert.equal(refused.sent.length, 0);
+  const [line = ""] = await linesOf(contracts.describeSuggestion, [
+    { ...input, resets: ["updateTextStyle.link"] },
+  ]);
+  assert.ok(
+    line.includes('. RESETS to the default "updateTextStyle.link"'),
+    line
+  );
+  assert.ok(line.length <= SHOWN, line);
 });
 
 test("a suggestion says every address it leads to whole, of edits it does not show too", async () => {

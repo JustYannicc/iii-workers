@@ -2,6 +2,7 @@
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request
 import { Option, Schema } from "effect";
 import { asking } from "google-suite/asking";
+import { resets } from "google-suite/fields";
 import { fitted, isShown, quoted, whole } from "google-suite/words";
 
 import {
@@ -13,7 +14,7 @@ import {
   requiredRevisionId,
   TabNotFound,
 } from "./fields.ts";
-import { whyNotRequest } from "./google-fields.ts";
+import { saysResets, whyNotRequest } from "./google-fields.ts";
 
 /**
  * What can be suggested: the requests this worker's own content and formatting edits send. Not a
@@ -157,13 +158,18 @@ const inWords = (
 
 const edits = (count: number) => (count === 1 ? "1 edit" : `${count} edits`);
 
-/** The edits, as many as the line shows, and how many more the call has. */
+/** The edits, as many as the line shows, how many more the call has, and all that it resets. */
 export const suggestionLine = (input: {
   readonly account?: string;
   readonly document_title: string;
   readonly requests: readonly Readonly<Record<string, Schema.Json>>[];
+  readonly resets?: readonly string[];
 }) => {
-  const { requests } = input;
+  const { requests, resets: back = [] } = input;
+  const resetting =
+    back.length === 0
+      ? ""
+      : `. RESETS to the default ${back.map(whole).join(", ")}`;
   const lineOf = (shown: number) =>
     fitted(
       (most) =>
@@ -172,7 +178,7 @@ export const suggestionLine = (input: {
           ...(shown === requests.length
             ? []
             : [`${requests.length - shown} more in the call`]),
-        ].join(", ")}${leadingTo(requests)}`,
+        ].join(", ")}${resetting}${leadingTo(requests)}`,
       input.account
     );
   // Few fit at once, so a long call is not written out to its end.
@@ -200,7 +206,8 @@ export const { contract: createSuggestion, describe: describeSuggestion } =
           description: `Google's requests, each with one key, one of ${SUGGESTED.join(", ")}.`,
         }),
       required_revision_id: requiredRevisionId,
-    }),
+      resets,
+    }).check(saysResets),
     line: suggestionLine,
     output: Edited,
   });
