@@ -1,0 +1,101 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.crate }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { crate: harness, commit: b7e10cee2f727e8d9f0052152933073a963f42d1 }
+          - { crate: session-manager, commit: b7e10cee2f727e8d9f0052152933073a963f42d1 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      REPOSITORY: JustYannicc/workers
+      III_TELEMETRY_ENABLED: "false"
+      III_E2E_REQUIRE: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      RUST_TEST_THREADS: "4"
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ matrix.crate }}
+    steps:
+      - name: Get the commit
+        working-directory: .
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        if: matrix.crate != 'email' && matrix.crate != 'slack'
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Build the worker's pages
+        if: matrix.crate != 'email' && matrix.crate != 'slack'
+        run: |
+          npm install -g pnpm@11.13.1
+          for page in ui native-ui; do [ ! -d $page ] || (cd $page && pnpm install --frozen-lockfile && pnpm build); done
+      - name: Engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          III_RELEASE_TAG: ${{ (matrix.crate == 'harness' || matrix.crate == 'session-manager') && 'iii/v0.28.0' || 'iii/v0.27.0' }}
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+          sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+          dirname "$(command -v iii)" >> "$GITHUB_PATH"
+          iii --version
+      - name: Toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: The real workers for the harness's tests
+        if: matrix.crate == 'harness'
+        working-directory: .
+        run: |
+          time .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/harness-test-workers state queue session-manager
+          ls -la target/harness-test-workers
+          echo "III_WORKER_BIN_DIR=$GITHUB_WORKSPACE/target/harness-test-workers" >> "$GITHUB_ENV"
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Tests
+        if: ${{ !cancelled() }}
+        env: { CI: "true" }
+        run: cargo test --locked --all-features --no-fail-fast 2>&1 | tee /tmp/tests.out
+      - name: State, and the tests of the website watch that need it
+        if: ${{ !cancelled() && matrix.crate == 'web' }}
+        run: |
+          (cd ../state/ui && pnpm install --frozen-lockfile && pnpm build)
+          cargo build --locked --manifest-path ../state/Cargo.toml --bin state
+          bash tests/run-page-reader-engine.sh 2>&1 | tee /tmp/engine.out
+          ! grep -q skipping /tmp/engine.out
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --keep-going --locked --all-targets --all-features -- -D warnings 2>&1 | tee /tmp/clippy.out
+      # Readable over GraphQL, also when the logs are not.
+      - name: The CI scripts' own tests
+        if: ${{ !cancelled() && matrix.crate == 'harness' }}
+        run: cd .. && python3 -m pip install --quiet --break-system-packages pytest pyyaml && python3 -m pytest -q .github/scripts/tests
+      - name: The archive test ten times
+        if: ${{ !cancelled() && matrix.crate == 'harness' }}
+        run: |
+          set +e; bad=0; for n in $(seq 10); do timeout 400 cargo test --locked --all-features --test archive_engine > /tmp/again.out 2>&1; r=$?; [ $n = 1 ] && grep -E '^test ' /tmp/again.out; [ $r = 0 ] || { bad=$((bad+1)); grep -E -A8 'panicked at|FAILED' /tmp/again.out | head -40; }; done
+          echo "failed: $bad of 10"; [ $bad = 0 ]
+      - name: Say what failed
+        if: ${{ failure() }}
+        run: |
+          grep -hE -A9 '^error|panicked at|^test .*FAILED|^failures:' /tmp/*.out | head -c 40000 | split -b 3500 - /tmp/part. || true
+          for part in $(ls /tmp/part.* 2>/dev/null | head -9); do
+            echo "::error::$(sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g' "$part")"
+          done
+      - name: Golden files as the code makes them
+        if: ${{ failure() }}
+        run: |
+          UPDATE_GOLDENS=1 cargo test --locked --all-features > /dev/null 2>&1 || true
+          git diff -- . | head -c 60000
