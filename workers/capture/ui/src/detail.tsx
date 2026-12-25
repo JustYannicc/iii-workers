@@ -134,6 +134,14 @@ export const CaptureDetail = ({
         <section aria-live="polite" className="capture-detail-section">
           <h3>Transcript</h3>
           <p className="capture-detail-text">{transcript}</p>
+          {item.cleanup ? (
+            <p className="capture-detail-transcription-state">
+              {item.cleanup.limited
+                ? "Still as it was heard: the clean-up model’s limit is reached. Next try: "
+                : "Still as it was heard: the clean-up model didn’t answer. Next try: "}
+              {when(item.cleanup.nextAt)}
+            </p>
+          ) : null}
         </section>
       ) : null}
 

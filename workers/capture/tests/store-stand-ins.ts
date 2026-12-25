@@ -81,6 +81,23 @@ const notFound = (functionId: string) =>
     })
   );
 
+/** What the router answers when the model behind it refuses. */
+export interface ModelFailure {
+  readonly content: readonly [];
+  readonly error_details: {
+    readonly resets_at_ms: number;
+    readonly usage_limit: boolean;
+  } | null;
+  readonly error_kind: string;
+  readonly error_message: string;
+  readonly stop_reason: string;
+}
+
+interface Stop {
+  failed?: ModelFailure;
+  reason: string;
+}
+
 interface TranscriptWrite {
   landed: () => void;
   timeout: string;
@@ -97,7 +114,7 @@ export const storeWorld = (
   const modelled = title !== undefined || chat !== undefined;
   const failures = new Map<string, string>();
   /** Why the chat model ended its answer. */
-  const stop = { reason: "end" };
+  const stop: Stop = { reason: "end" };
   /** What a function refuses with, as the message a stock worker answers. */
   const refusals = new Map<string, string>();
   /** Loses the answer to a transcript's write, which `landed` can use before the caller knows. */
@@ -232,6 +249,7 @@ export const storeWorld = (
                 provider: "p",
                 role: "assistant",
                 stop_reason: stop.reason,
+                ...stop.failed,
                 timestamp: 0,
                 usage: { cache_read: 0, cost_usd: 0, input: 10, output: 5 },
               },

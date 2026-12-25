@@ -3,7 +3,16 @@
 import assert from "node:assert/strict";
 import { Writable } from "node:stream";
 
-import { Deferred, Effect, Fiber, Layer, Schema, Stream, Tracer } from "effect";
+import {
+  DateTime,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Schema,
+  Stream,
+  Tracer,
+} from "effect";
 import {
   Chat,
   EmbeddingModel,
@@ -443,6 +452,35 @@ test("the router's failures become AiError reasons a caller can retry on", async
     }),
   });
   assert.equal(exhausted._tag, "QuotaExhaustedError");
+  const cooling = async (error: Record<string, unknown>) =>
+    await reasonOf({
+      answer: message([], {
+        error_kind: "rate_limited",
+        error_message: JSON.stringify({
+          error: { code: "model_cooldown", ...error },
+        }),
+        stop_reason: "error",
+      }),
+    });
+  const usedUp = "usage_limit_reached: The usage limit has been reached";
+  const dated = await cooling({
+    last_upstream_error: usedUp,
+    reset_seconds: 107_733,
+  });
+  assert.ok(dated._tag === "QuotaExhaustedError" && dated.resetAt);
+  const wait = DateTime.toEpochMillis(dated.resetAt) - Date.now();
+  assert.ok(wait > 107_000_000 && wait <= 107_733_000, String(wait));
+  for (const reset_seconds of [undefined, "soon", -5, 0, 700_000]) {
+    // eslint-disable-next-line no-await-in-loop -- one odd number after the other
+    const odd = await cooling({ last_upstream_error: usedUp, reset_seconds });
+    assert.ok(odd._tag === "QuotaExhaustedError");
+    assert.equal(odd.resetAt, undefined);
+  }
+  const brief = await cooling({
+    last_upstream_error: "too_many_requests",
+    reset_seconds: 5,
+  });
+  assert.equal(brief._tag, "RateLimitError");
   const unknown = await reasonOf({
     refuse: new CallFailed({
       code: "router/no_provider_for_model",

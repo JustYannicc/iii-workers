@@ -267,6 +267,45 @@ export interface RouterFailure {
   readonly details?: typeof ErrorDetails.Type | null | undefined;
 }
 
+/**
+ * What a gateway in front of a provider says when the limit of every account is used up: JSON in
+ * the message, beside `rate_limited` and without `error_details`.
+ */
+const Cooldown = Schema.fromJsonString(
+  Schema.Struct({
+    error: Schema.Struct({
+      last_upstream_error: Schema.String,
+      reset_seconds: Schema.optionalKey(Schema.Unknown),
+    }),
+  })
+);
+/** The longest window of a usage limit is a week. More is a mistake. */
+const LONGEST_RESET_SECONDS = 8 * 24 * 60 * 60;
+
+const usedUp = (message: string) => {
+  const found = Option.getOrUndefined(
+    Schema.decodeUnknownOption(Cooldown)(message)
+  )?.error;
+  if (
+    found === undefined ||
+    !found.last_upstream_error.startsWith("usage_limit_reached")
+  ) {
+    return;
+  }
+  const seconds = found.reset_seconds;
+  return new AiError.QuotaExhaustedError(
+    Predicate.isNumber(seconds) &&
+      seconds > 0 &&
+      seconds <= LONGEST_RESET_SECONDS
+      ? {
+          resetAt: DateTime.fromDateUnsafe(
+            new Date(Date.now() + seconds * 1000)
+          ),
+        }
+      : {}
+  );
+};
+
 const reasonOf = (failure: RouterFailure): AiError.AiErrorReason => {
   const description = given(failure.code)
     ? `${failure.code}: ${failure.message}`
@@ -282,7 +321,7 @@ const reasonOf = (failure: RouterFailure): AiError.AiErrorReason => {
   }
   switch (failure.kind ?? kindOfCode(failure.code) ?? "") {
     case "rate_limited": {
-      return new AiError.RateLimitError({});
+      return usedUp(failure.message) ?? new AiError.RateLimitError({});
     }
     case "auth_expired": {
       return new AiError.AuthenticationError({

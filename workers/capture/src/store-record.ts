@@ -33,7 +33,12 @@ export const StoredCapture = Schema.Struct({
   source: Schema.Literals(["android", "ride", "mac", "windows", "clip"]),
   /** A clean-up of the transcript that is still to be done. */
   cleanup: Schema.optionalKey(
-    Schema.Struct({ failures: Schema.Int, nextAt: Schema.Int })
+    Schema.Struct({
+      failures: Schema.Int,
+      /** The model whose usage limit is reached. Waiting for it costs no try. */
+      limited: Schema.optionalKey(Schema.String),
+      nextAt: Schema.Int,
+    })
   ),
   /** The transcript as it was heard, once `transcript` is the cleaned one. */
   heard: Schema.optionalKey(StoredObject),
@@ -74,6 +79,13 @@ export const sameRecord = (a: CaptureRecord, b: CaptureRecord): boolean =>
   a.audio === b.audio &&
   sameObject(a.text, b.text) &&
   sameObject(a.wav, b.wav);
+
+/** Why the transcript is still as heard. Before the first try nothing is wrong: it takes a moment. */
+export const cleanupWait = ({ cleanup }: CaptureRecord) =>
+  cleanup === undefined ||
+  (cleanup.failures === 0 && cleanup.limited === undefined)
+    ? undefined
+    : { limited: cleanup.limited !== undefined, nextAt: cleanup.nextAt };
 
 /** The object keys a record points at. */
 export const keysOf = (record: CaptureRecord): readonly string[] =>

@@ -29,7 +29,7 @@ import {
   removeObject,
   TransferFailed,
 } from "./store-objects.ts";
-import { keysOf, requested, sameRecord } from "./store-record.ts";
+import { cleanupWait, keysOf, requested, sameRecord } from "./store-record.ts";
 import type { CaptureRecord } from "./store-record.ts";
 import { createRef, enrich, getRef, listRefs } from "./store-state.ts";
 
@@ -314,7 +314,10 @@ export const detail = (
       original.marked = markedPassages(marks, yield* wordTimes(bucket, words));
     }
     if (transcript) {
-      return { ...original, transcript };
+      const cleanup = cleanupWait(found.value);
+      return cleanup
+        ? { ...original, cleanup, transcript }
+        : { ...original, transcript };
     }
     if (found.value.transcription) {
       return { ...original, transcription: found.value.transcription.status };
