@@ -1124,6 +1124,13 @@ test("connect is told what removing an account would stop, only what waits and o
     Object.keys(counts).toSorted(),
     "the description has words for every kind counted"
   );
+  assert.deepEqual(
+    service.service.removal_costs?.flatMap(({ id, off }) =>
+      off === undefined ? [] : [id]
+    ),
+    ["mails", "conversations"],
+    "a failed snooze is the same whether Gmail is on or off"
+  );
   const rows = await w.scheduled();
   assert.equal(rows.length, 4, "asking changes nothing");
   await w.dispose();
