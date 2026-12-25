@@ -11,7 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import type { Json } from "effect/Schema";
-import { call } from "iii-effect";
+import { call, failureName } from "iii-effect";
 
 import { portalSite } from "./contracts.ts";
 
@@ -95,9 +95,9 @@ export const readReply = (reply: typeof request.output.Type) =>
     Effect.orDie
   );
 
-const logRefusal = (refused: { readonly message: string }) =>
+const logRefusal = (refused: { readonly _tag: string }) =>
   Effect.logError(
-    `connect did not take the AWS description, so nobody can sign in to AWS: ${refused.message}`
+    `connect did not take the AWS description, so nobody can sign in to AWS: ${failureName(refused)}`
   );
 
 /** Connect did not answer (not running yet), as opposed to answering no. */
@@ -116,7 +116,9 @@ export const registered = Layer.effectDiscard(
   call(registerService, description).pipe(
     Effect.tapError((failure) =>
       notYet(failure)
-        ? Effect.logWarning(`connect is not answering yet: ${failure.message}`)
+        ? Effect.logWarning(
+            `connect is not answering yet: ${failureName(failure)}`
+          )
         : Effect.void
     ),
     Effect.retry({ schedule: Schedule.spaced("5 seconds"), while: notYet }),

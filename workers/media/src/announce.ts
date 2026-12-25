@@ -18,10 +18,10 @@ export const announceLive = Layer.effect(
       send: (event) =>
         raise(onJob, event).pipe(
           Effect.asVoid,
-          Effect.catchTag("CallFailed", ({ code, message }) =>
-            Effect.logWarning(
-              `${onJob.id} was not raised (${code}): ${message}`
-            ).pipe(Effect.annotateLogs({ code, event: onJob.id }))
+          Effect.catchTag("CallFailed", ({ code }) =>
+            Effect.logWarning(`${onJob.id} was not raised (${code})`).pipe(
+              Effect.annotateLogs({ code, event: onJob.id })
+            )
           ),
           Effect.provideContext(context)
         ),

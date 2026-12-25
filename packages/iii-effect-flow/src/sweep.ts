@@ -2,10 +2,11 @@
 // and the rest go on; sets finished, closed and deleted; ended records deleted after `keepEnded`;
 // and, with `catchUp`, what the trigger missed. A record's timer sweeps just that record.
 import { Clock, Duration, Effect, Option } from "effect";
+import { failureKind } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import type { FlowOptions } from "./declare.ts";
-import { messageOf, millis } from "./runtime.ts";
+import { millis } from "./runtime.ts";
 import type { Runtime } from "./runtime.ts";
 import type { makeSets } from "./sets.ts";
 
@@ -119,7 +120,7 @@ export const makeSweep = <D, S extends string, R>(
           Effect.gen(function* reportOne() {
             failed.push(record.key);
             yield* Effect.logWarning(
-              `${rt.id}: ${record.key} in ${record.stage}: ${messageOf(cause)}`
+              `${rt.id}: ${record.key} in ${record.stage}: ${failureKind(cause)}`
             );
           })
         )
@@ -136,7 +137,7 @@ export const makeSweep = <D, S extends string, R>(
     if (now - last.purge > Math.min(PURGE_EVERY, keep / 4)) {
       yield* purge(keep).pipe(
         Effect.catchCause((cause) =>
-          Effect.logWarning(`${rt.id}: purge: ${messageOf(cause)}`)
+          Effect.logWarning(`${rt.id}: purge: ${failureKind(cause)}`)
         )
       );
     }
@@ -145,9 +146,9 @@ export const makeSweep = <D, S extends string, R>(
       options.catchUp !== undefined && now - last.catchUp >= every
         ? yield* catchUp.pipe(
             Effect.catchCause((cause) =>
-              Effect.logWarning(`${rt.id}: catch-up: ${messageOf(cause)}`).pipe(
-                Effect.as(0)
-              )
+              Effect.logWarning(
+                `${rt.id}: catch-up: ${failureKind(cause)}`
+              ).pipe(Effect.as(0))
             )
           )
         : 0;

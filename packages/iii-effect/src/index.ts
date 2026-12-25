@@ -64,6 +64,7 @@ export type { KeyGuard } from "./backslash-keys.ts";
 export { functionFacts, setFunctionFact } from "./function-facts.ts";
 export {
   failureKind,
+  failureName,
   failureText,
   saidOnce,
   sayingChanges,

@@ -2,7 +2,7 @@
 // signed in, and the pages that mean the person is needed. No JSON endpoint is listed: every edit
 // goes through LinkedIn's own forms, as a person makes it.
 import { Effect, Layer, Schedule, Stream } from "effect";
-import { call } from "iii-effect";
+import { call, failureName } from "iii-effect";
 import { registrationContract, register } from "web-sessions/contracts";
 import { defineSite } from "web-sessions/site";
 import type { Site } from "web-sessions/site";
@@ -111,14 +111,20 @@ export const registered = settings.changes.pipe(
     Stream.fromEffect(
       call(register, describeLinkedIn(pace)).pipe(
         Effect.tapError((failure) =>
-          Effect.logWarning(`web-sessions is not answering: ${failure.message}`)
+          Effect.logWarning(
+            `web-sessions is not answering: ${failureName(failure)}`
+          )
         ),
         Effect.retry({
           schedule: Schedule.spaced("5 seconds"),
           while: (failure) =>
             failure._tag === "CallFailed" || failure._tag === "SiteUnavailable",
         }),
-        Effect.catchTag("NotAllowed", ({ message }) => Effect.logError(message))
+        Effect.catchTag("NotAllowed", (failure) =>
+          Effect.logError(
+            `web-sessions does not take this site: ${failureName(failure)}`
+          )
+        )
       )
     )
   ),

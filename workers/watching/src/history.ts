@@ -47,12 +47,10 @@ const raise = (change: WatchChange) =>
     ? Effect.void
     : raiseEvent(onWatch, change).pipe(
         Effect.asVoid,
-        Effect.catchTag("CallFailed", ({ code, message }) =>
+        Effect.catchTag("CallFailed", ({ code }) =>
           Effect.gen(function* notRaised() {
             (yield* EvlogLogger).set({ not_raised: { [onWatch.id]: code } });
-            yield* Effect.logWarning(
-              `${onWatch.id} was not raised (${code}): ${message}`
-            );
+            yield* Effect.logWarning(`${onWatch.id} was not raised (${code})`);
           })
         )
       );

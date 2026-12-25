@@ -14,7 +14,13 @@ import {
   Schema,
   Semaphore,
 } from "effect";
-import { call, defineFunction, observe, saidOnce } from "iii-effect";
+import {
+  call,
+  defineFunction,
+  observe,
+  saidOnce,
+  failureName,
+} from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
 
@@ -203,9 +209,9 @@ export const followRouter = Layer.effectDiscard(
     onRouterReady,
     { id: "provider-sherpa-router-ready" }
   ).pipe(
-    Effect.catch(({ message }) =>
+    Effect.catchTag("ObserveFailed", (failure) =>
       Effect.logWarning(
-        `provider-sherpa could not observe router::on-ready: ${message}`
+        `provider-sherpa could not observe router::on-ready: ${failureName(failure)}`
       )
     )
   )

@@ -191,6 +191,7 @@ const look = Effect.fnUntraced(function* look(asksAnyway: boolean) {
     found.push(project);
     // Said once when it starts or changes, and once when everything is on again.
     if (project.outcome !== "switching_on") {
+      // Logged in words on purpose: a sentence of this worker's about Google APIs, by their names.
       yield* sayOnChange(
         `keeping the APIs of Google Cloud project ${number} on`,
         project.message

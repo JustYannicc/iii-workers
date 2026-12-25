@@ -7,7 +7,7 @@
 import { ServiceUnavailable } from "connect/service";
 import { Clock, Effect, Option, Result, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence";
-import { EvlogLogger, implement, raise } from "iii-effect";
+import { EvlogLogger, implement, raise, failureName } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
 
@@ -324,7 +324,9 @@ export const watch = schedule(
             Effect.catch((error) =>
               Effect.sync(() => {
                 log.set({
-                  audible: { [`failed_${name || "default"}`]: String(error) },
+                  audible: {
+                    [`failed_${name || "default"}`]: failureName(error),
+                  },
                 });
               })
             )

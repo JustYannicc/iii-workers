@@ -1,6 +1,7 @@
 // Runs the journal cut short: counted on the run row, and at a limit the row is marked stuck so
 // sweeps stop replaying an execution whose journal writes keep failing.
 import { Effect, Option } from "effect";
+import { failureName } from "iii-effect";
 import type { CallFailed } from "iii-effect/contract";
 
 import type { Journal } from "./journal.ts";
@@ -45,13 +46,17 @@ export const makeFailures = (options: {
         yield* detached(
           Effect.logError(
             `workflow run stuck after ${failures} runs the journal cut short; sweeps skip it until Workflow.resume`,
-            { error: failed.code, executionId: id, message: failed.message }
+            { error: failed.code, executionId: id }
           )
         );
       }
     }).pipe(
       Effect.catchTag("CallFailed", (outage) =>
-        detached(Effect.logWarning("workflow run failure not counted", outage))
+        detached(
+          Effect.logWarning(
+            `workflow run failure not counted: ${failureName(outage)}`
+          )
+        )
       )
     );
 

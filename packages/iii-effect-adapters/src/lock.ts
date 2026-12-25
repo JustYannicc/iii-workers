@@ -1,7 +1,7 @@
 // Mutual exclusion across workers on iii's `state` worker: a claim under one key, taken and given
 // back with compare-and-set. State has no TTL, so the claim carries its own expiry.
 import { Clock, Duration, Effect, Option, Random, Schema } from "effect";
-import { call } from "iii-effect";
+import { call, failureName } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
 import { stateGet, stateSwap, stateTake } from "iii-effect/state";
 
@@ -118,7 +118,7 @@ const release = (at: Target, claim: typeof Claim.Type) =>
     ),
     Effect.catchTag("CallFailed", (failed) =>
       Effect.logWarning(
-        `releasing lock ${at.scope}/${at.key} failed: ${failed.message}`
+        `releasing lock ${at.scope}/${at.key} failed: ${failureName(failed)}`
       )
     )
   );

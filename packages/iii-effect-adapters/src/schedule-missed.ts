@@ -10,7 +10,7 @@ import {
   Schedule,
   Schema,
 } from "effect";
-import { call, EvlogLogger } from "iii-effect";
+import { call, EvlogLogger, failureName } from "iii-effect";
 import type { CallFailed, FunctionSpec, IIIWorker } from "iii-effect";
 import { stateGet, stateSwap } from "iii-effect/state";
 
@@ -195,7 +195,7 @@ export const makeMissed = (
         const log = yield* EvlogLogger;
         const outcome = yield* Effect.result(attempt);
         if (outcome._tag === "Failure") {
-          log.set({ cron: { missed_error: outcome.failure.message } });
+          log.set({ cron: { missed_error: failureName(outcome.failure) } });
         } else if (
           outcome.success.corrupt &&
           !(yield* Ref.getAndSet(warned, true))

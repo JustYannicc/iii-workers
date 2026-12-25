@@ -53,7 +53,6 @@ const raiseOne = <C extends Change>(
             failed: {
               code: failure.code,
               event_id: change.event_id,
-              reason: failure.message,
             },
           },
         });

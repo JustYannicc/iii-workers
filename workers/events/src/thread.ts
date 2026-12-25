@@ -5,7 +5,7 @@
 import type { MessagePort } from "node:worker_threads";
 
 import { Cause, Deferred, Effect, Exit, Layer, Stream } from "effect";
-import { layer } from "iii-effect";
+import { layer, failureKind } from "iii-effect";
 
 import { isRecord } from "./facts.ts";
 import { Recording } from "./handlers.ts";
@@ -111,7 +111,7 @@ export const runRecorderThread = (
   fiber.addObserver((exit) => {
     const failed = Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause);
     if (failed) {
-      say(`the recorder failed: ${Cause.pretty(exit.cause)}`);
+      say(`the recorder failed: ${failureKind(exit.cause)}`);
     }
     process.exit(failed ? 1 : 0);
   });
@@ -222,7 +222,7 @@ export const recorderThread = (
             // Whatever ends a life, a thread that cannot be started included, the next one is tried.
             const ended = yield* life.pipe(
               Effect.map((code) => `exit ${code}`),
-              Effect.catchCause((cause) => Effect.succeed(Cause.pretty(cause)))
+              Effect.catchCause((cause) => Effect.succeed(failureKind(cause)))
             );
             say(
               `the recorder ended (${ended}); starting it again in ${wait} ms`

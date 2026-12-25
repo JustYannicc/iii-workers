@@ -1,7 +1,7 @@
 // What the worker reads of the engine: one list call per kind, whatever the number of apps. Only
 // the fields it uses are decoded; the rest of each entry is ignored.
 import { Clock, Effect, Option, Schema } from "effect";
-import { call } from "iii-effect";
+import { call, failureName } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 
 import { PARTS } from "./parts.ts";
@@ -131,7 +131,9 @@ const readSchedules = call(schedulesList, {}, { timeout: EXTRA }).pipe(
   Effect.map(({ schedules }) => schedules),
   // A cron worker that is slow, or answers another shape: the observers say when, without names.
   Effect.tapError((failure) =>
-    Effect.logDebug(`no schedules from the cron worker: ${failure.message}`)
+    Effect.logDebug(
+      `no schedules from the cron worker: ${failureName(failure)}`
+    )
   ),
   Effect.option
 );
@@ -142,7 +144,7 @@ const readSkills = call(skillsList, {}, { timeout: EXTRA }).pipe(
       new Map(skills.map(({ description, id }) => [id, description ?? ""]))
   ),
   Effect.tapError((failure) =>
-    Effect.logDebug(`no skill descriptions: ${failure.message}`)
+    Effect.logDebug(`no skill descriptions: ${failureName(failure)}`)
   ),
   Effect.orElseSucceed(() => new Map<string, string>())
 );
@@ -190,7 +192,9 @@ export const readInstructions = (snapshot: Snapshot, worker: string) =>
     ? call(skillGet, { id: worker }, { timeout: EXTRA }).pipe(
         Effect.map(({ body }): string | undefined => body.trim() || undefined),
         Effect.tapError((failure) =>
-          Effect.logDebug(`no instructions for ${worker}: ${failure.message}`)
+          Effect.logDebug(
+            `no instructions for ${worker}: ${failureName(failure)}`
+          )
         ),
         Effect.option,
         Effect.map(Option.getOrUndefined)

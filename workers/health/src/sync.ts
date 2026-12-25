@@ -3,7 +3,13 @@
 // in one transaction, and goes on while the source says there is more, up to pages_per_sync. The
 // engine's cron runs it every 15 minutes; each source is pulled when sync_every_minutes passed.
 import { Effect, Result, Schema, Semaphore } from "effect";
-import { call, defineFunction, EvlogLogger, implement } from "iii-effect";
+import {
+  call,
+  defineFunction,
+  EvlogLogger,
+  implement,
+  failureName,
+} from "iii-effect";
 import { schedule } from "iii-effect-adapters/schedule";
 import type { CallFailed } from "iii-effect/contract";
 
@@ -137,9 +143,11 @@ const run = (only: readonly string[] | undefined, dueOnly: boolean) =>
       const current = yield* settings.get;
       const pulled: Pulled[] = [];
       const found = yield* sources.pipe(
-        Effect.catch(({ message }) =>
+        Effect.catchTag("CallFailed", (failure) =>
           Effect.as(
-            Effect.logWarning(`the engine's function list: ${message}`),
+            Effect.logWarning(
+              `the engine's function list: ${failureName(failure)}`
+            ),
             []
           )
         )
@@ -199,8 +207,8 @@ export const syncSchedule = schedule(
   () =>
     run(undefined, true).pipe(
       Effect.asVoid,
-      Effect.catch(({ message }) =>
-        Effect.logWarning(`health sync failed: ${message}`)
+      Effect.catchTag("StoreUnavailable", (failure) =>
+        Effect.logWarning(`health sync failed: ${failureName(failure)}`)
       )
     )
 );

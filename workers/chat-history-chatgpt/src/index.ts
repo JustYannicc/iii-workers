@@ -3,7 +3,7 @@
 // defaulted: an environment that says otherwise does not turn capture back on.
 import "iii-effect/private";
 import { Effect, Layer, Schedule, Stream } from "effect";
-import { layer, observe, runMain, serve } from "iii-effect";
+import { layer, observe, runMain, serve, failureName } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { onExportUploaded } from "./contracts.ts";
@@ -39,7 +39,7 @@ const follow = (bucket: string) =>
     // say so, and try again.
     Effect.tapError((failure) =>
       Effect.logWarning(
-        `uploads to ${bucket} are not heard yet: ${failure.message}`
+        `uploads to ${bucket} are not heard yet: ${failureName(failure)}`
       )
     ),
     Effect.retry({

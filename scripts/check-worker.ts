@@ -95,6 +95,10 @@ import {
 import { lineHeldProblems } from "./line-held.ts";
 import { lintDirectiveProblems } from "./lint-directives.ts";
 import { mergeBase } from "./lint-since.ts";
+import {
+  loggedFailureProblems,
+  packageLogProblems,
+} from "./logged-failures.ts";
 import { readBaseline } from "./on-behalf-baseline.ts";
 import {
   ON_BEHALF_DIR,
@@ -763,6 +767,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ...keepsProblems(acts, keepsPending[folder]),
     ...tracePayloadProblems(sources),
     ...traceHeaderProblems(sources),
+    ...loggedFailureProblems(sources),
     ...secretAnswerProblems(name, sources, read("src/index.ts")),
     ...secretDoorProblems(name, sources),
     ...requestPathProblems(name, sources, pending.get(name)),
@@ -923,6 +928,7 @@ const everyProblem = [
         ),
         ...listProblems(LISTED, layers),
         ...packageProblems(root, swallowedListed),
+        ...packageLogProblems(root),
         ...goneUnits(swallowedListed, [
           ...folders.map((folder) => `workers/${folder}`),
           ...readdirSync(path.join(root, "packages")).map(

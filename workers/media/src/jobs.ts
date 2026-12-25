@@ -117,7 +117,6 @@ const forFunction = <A>() =>
             yield* set({
               media: {
                 ...fields(seconds),
-                message: failure.message,
                 reason: failure.reason,
               },
               outcome: "failure",

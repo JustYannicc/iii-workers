@@ -543,9 +543,8 @@ export const fetchLive = implement(fetch, (input) =>
               .findLast((each) => !each.ok)
               ?.step.startsWith("media::") === true;
           if (failed.reason === "unavailable" && media) {
-            // The media worker's own words stay on the read's wide event: they can be a program's
-            // error output or the host's network. The note names the setting when that is what
-            // is missing.
+            // The media worker's own words are not repeated: they can be a program's error output or
+            // the host's network. The note names the setting when that is what is missing.
             const note = mediaUnread(
               input.url,
               `${mediaCannot(failed.message, true)}.`

@@ -1,5 +1,12 @@
 import { Effect } from "effect";
-import { call, EvlogLogger, implement, isObserved, raise } from "iii-effect";
+import {
+  call,
+  EvlogLogger,
+  implement,
+  isObserved,
+  raise,
+  failureName,
+} from "iii-effect";
 
 import { BlankName, greet, greeted, shout, welcome } from "./contracts.ts";
 import { settings } from "./settings.ts";
@@ -22,7 +29,7 @@ export const greetLive = implement(greet, ({ name }) =>
       yield* raise(greeted, { name, word: greeting }).pipe(
         Effect.catch((error) =>
           Effect.sync(() => {
-            log.set({ greeting: { event_failed: error.message } });
+            log.set({ greeting: { event_failed: failureName(error) } });
           })
         )
       );

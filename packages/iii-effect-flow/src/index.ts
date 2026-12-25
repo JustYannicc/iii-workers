@@ -24,6 +24,7 @@ import {
   observe,
   reconnects,
   serve,
+  failureKind,
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
@@ -40,7 +41,7 @@ import {
   picture,
 } from "./declare.ts";
 import type { FlowOptions, Stage } from "./declare.ts";
-import { messageOf, move, Outcome, TryInput } from "./runtime.ts";
+import { move, Outcome, TryInput } from "./runtime.ts";
 import type { Runtime, StageSpec } from "./runtime.ts";
 import { makeSets } from "./sets.ts";
 import { makeStore } from "./store.ts";
@@ -297,7 +298,7 @@ export const defineFlow = <D, const S extends string, R>(
           ).pipe(
             Effect.catchCause((cause) =>
               Effect.logDebug(
-                `${id}: try of ${record.key}: ${messageOf(cause)}; the sweep will see it`
+                `${id}: try of ${record.key}: ${failureKind(cause)}; the sweep will see it`
               )
             ),
             Effect.ensuring(
@@ -345,7 +346,7 @@ export const defineFlow = <D, const S extends string, R>(
                 ),
                 Effect.catchCause((cause) =>
                   Effect.logDebug(
-                    `${id}: timer for ${key}: ${messageOf(cause)}; the sweep will see it`
+                    `${id}: timer for ${key}: ${failureKind(cause)}; the sweep will see it`
                   )
                 )
               )
@@ -499,7 +500,7 @@ export const defineFlow = <D, const S extends string, R>(
                 times: 10,
               }),
               Effect.catchCause((cause) =>
-                Effect.logWarning(`${id}: first sweep: ${messageOf(cause)}`)
+                Effect.logWarning(`${id}: first sweep: ${failureKind(cause)}`)
               ),
               Effect.asVoid
             )
@@ -540,7 +541,7 @@ export const defineFlow = <D, const S extends string, R>(
                     }),
                     Effect.catchCause((cause) =>
                       Effect.logWarning(
-                        `${id}: sweep after reconnecting: ${messageOf(cause)}`
+                        `${id}: sweep after reconnecting: ${failureKind(cause)}`
                       )
                     )
                   )

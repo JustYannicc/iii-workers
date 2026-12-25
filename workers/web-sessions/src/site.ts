@@ -2,7 +2,7 @@
 // describe the site once, register it when the worker starts, run steps, call endpoints.
 // The service worker is never given a session, a cookie or a password.
 import { Effect, Layer, Ref, Schedule, Schema } from "effect";
-import { call } from "iii-effect";
+import { call, failureName } from "iii-effect";
 import type { CallOptions } from "iii-effect";
 import type { ApprovalSpec, PersonApproved } from "person-approval";
 
@@ -142,12 +142,12 @@ export const defineSite = (site: Site) => ({
         contract: registrationContract(site),
       }).pipe(
         Effect.tapError((failure) =>
-          Ref.getAndSet(said, failure.message).pipe(
+          Ref.getAndSet(said, failureName(failure)).pipe(
             Effect.flatMap((before) =>
-              before === failure.message
+              before === failureName(failure)
                 ? Effect.void
                 : Effect.logWarning(
-                    `web-sessions is not answering yet: ${failure.message}`
+                    `web-sessions is not answering yet: ${failureName(failure)}`
                   )
             )
           )
@@ -157,7 +157,11 @@ export const defineSite = (site: Site) => ({
           while: (failure) =>
             failure._tag === "CallFailed" || failure._tag === "SiteUnavailable",
         }),
-        Effect.catchTag("NotAllowed", ({ message }) => Effect.logError(message))
+        Effect.catchTag("NotAllowed", (failure) =>
+          Effect.logError(
+            `web-sessions does not take ${site.id}: ${failure.code ?? failureName(failure)}`
+          )
+        )
       );
     }).pipe(Effect.forkScoped)
   ),

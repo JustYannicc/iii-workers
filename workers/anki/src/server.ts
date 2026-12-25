@@ -9,6 +9,7 @@ import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
 import { Context, Effect, Layer, Option } from "effect";
+import { failureName } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import type { ServerCode as ServerCodes } from "./contract/sync.ts";
@@ -110,7 +111,7 @@ const sweep = (folder: string) =>
     const leftover = yield* stopLeftover(folder).pipe(
       Effect.catch((error) =>
         Effect.logWarning(
-          `anki: a sync server left behind could not be checked (${String(error)})`
+          `anki: a sync server left behind could not be checked (${failureName(error)})`
         ).pipe(Effect.as(Option.none<number>()))
       )
     );
@@ -159,7 +160,7 @@ export const syncServerLive = Layer.effect(
         yield* forgetPid(folder).pipe(
           Effect.catch((error) =>
             Effect.logWarning(
-              `anki: the sync server's pidfile could not be removed (${String(error)})`
+              `anki: the sync server's pidfile could not be removed (${failureName(error)})`
             )
           )
         );

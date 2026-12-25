@@ -22,6 +22,7 @@ import {
   isObserved,
   serve,
   sayOnChange,
+  failureName,
 } from "iii-effect";
 
 import {
@@ -513,7 +514,7 @@ export const changes = <C extends Change, R = never, RE = never>(
           // Otherwise the call itself failed (the engine away, an answer refused): said once
           // while it repeats, then tried again at the next tick.
           if (error._tag !== "PollFailed") {
-            yield* sayOnChange(`${event.id}: a poll`, error.message);
+            yield* sayOnChange(`${event.id}: a poll`, failureName(error));
           }
         }
       });

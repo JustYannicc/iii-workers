@@ -28,6 +28,7 @@ import {
   implement,
   observe,
   serve,
+  failureKind,
 } from "iii-effect";
 
 import type { HttpRequest } from "./http-payload.ts";
@@ -72,9 +73,6 @@ const isAnswered = (reason: Cause.Reason<unknown>): boolean => {
     ErrorReporter.isIgnored(error)
   );
 };
-
-const firstLine = (cause: Cause.Cause<unknown>) =>
-  Cause.pretty(cause).split("\n", 1)[0] ?? "";
 
 const currentTraceparent = Effect.currentSpan.pipe(
   Effect.map((span) => HttpTraceContext.toHeaders(span).traceparent),
@@ -121,7 +119,7 @@ const respond = <E, R>(
     // toHandled fails with the original cause after it answered a failure (a bad body, a typed
     // error): the answer stands, and the cause goes on the wide event.
     if (Exit.isFailure(exit)) {
-      log.set({ http: { cause: firstLine(exit.cause) } });
+      log.set({ http: { cause: failureKind(exit.cause) } });
     }
     const sent = yield* Ref.get(answer);
     if (Option.isSome(sent)) {

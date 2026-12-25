@@ -6,7 +6,7 @@ import { setImmediate } from "node:timers/promises";
 
 import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { implement, serve, waitFor } from "iii-effect";
+import { CallFailed, implement, serve, waitFor } from "iii-effect";
 import { stateSwap } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
@@ -350,7 +350,13 @@ test("a save that crashed is logged by its kind, never by what the failure said"
       },
       ({ payload }, proceed) =>
         away.yes && inScope("connect.accounts")(payload)
-          ? Effect.die({ _tag: "CallFailed", message: "planted-words" })
+          ? Effect.die(
+              new CallFailed({
+                code: "TIMEOUT",
+                functionId: "state::get",
+                message: "planted-words",
+              })
+            )
           : proceed
     )
   );
@@ -375,7 +381,7 @@ test("a save that crashed is logged by its kind, never by what the failure said"
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   const log = logged.join("\n");
-  assert.match(log, /crashed while it was saved: CallFailed/u);
+  assert.match(log, /crashed while it was saved: CallFailed \(TIMEOUT\)/u);
   assert.doesNotMatch(log, /planted-words/u);
 });
 

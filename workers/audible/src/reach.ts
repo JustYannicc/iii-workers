@@ -7,6 +7,7 @@
 import type { AccountWithId } from "connect/contracts";
 import { Clock, Effect, Option, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence";
+import { failureName } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 
 import type { Marketplace } from "./service.ts";
@@ -55,7 +56,7 @@ const keptReach = (key: string) =>
   }).pipe(
     Effect.catchTag("KeyValueStoreError", (failure) =>
       Effect.logWarning(
-        `the marketplaces found before could not be read: ${failure.message}`
+        `the marketplaces found before could not be read: ${failureName(failure)}`
       ).pipe(Effect.as(Option.none()))
     )
   );
@@ -67,7 +68,7 @@ const keepReach = (key: string, reach: typeof Reach.Type) =>
   }).pipe(
     Effect.catchTag("KeyValueStoreError", (failure) =>
       Effect.logWarning(
-        `the marketplaces found could not be kept: ${failure.message}`
+        `the marketplaces found could not be kept: ${failureName(failure)}`
       )
     )
   );

@@ -2,6 +2,7 @@
 // visit, so a record that comes back to the same question asks it again, and an answer to an
 // older question changes nothing.
 import { Clock, Duration, Effect, Option } from "effect";
+import { failureKind } from "iii-effect";
 
 import { isAsk } from "./declare.ts";
 import type { AskStage } from "./declare.ts";
@@ -9,7 +10,6 @@ import {
   contextOf,
   dataOf,
   holds,
-  messageOf,
   millis,
   move,
   neverStarted,
@@ -119,7 +119,7 @@ export const remind = <D, R>(
         unserved(sent.cause, reminder.calls) || neverStarted(sent.cause);
       const lost = atMostOnce && !neverRan;
       yield* Effect.logWarning(
-        `${rt.id}: reminder for ${record.key} failed${lost ? ", and is not sent again (at most once)" : ""}: ${messageOf(sent.cause)}`
+        `${rt.id}: reminder for ${record.key} failed${lost ? ", and is not sent again (at most once)" : ""}: ${failureKind(sent.cause)}`
       );
       yield* rt.store.update(record.key, stillMine, (stored) => {
         const { reminding: _other, reminded: _sent, ...unclaimed } = stored;

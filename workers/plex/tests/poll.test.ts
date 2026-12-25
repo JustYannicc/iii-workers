@@ -188,7 +188,7 @@ test("a linked account starts following with one info line, a server that does n
   ]);
   // Eight looks failed the same way: said once.
   assert.deepEqual(said(logged, "Warn"), [
-    "checking the Plex server failed: plex could not be reached, and the saved sign-in was kept: no answer",
+    "checking the Plex server failed: ServiceUnavailable",
   ]);
 });
 
@@ -226,7 +226,7 @@ test("connect not answering at start is said once over every retry, and once whe
     })
   );
   assert.deepEqual(said(logged, "Warn"), [
-    "asking connect for the Plex account failed: connect is not running",
+    "asking connect for the Plex account failed: CallFailed (function_not_found)",
   ]);
   assert.deepEqual(said(logged, "Info"), [
     "asking connect for the Plex account works again",

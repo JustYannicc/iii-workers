@@ -13,6 +13,7 @@ import {
   observe,
   runMain,
   serve,
+  failureName,
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
@@ -230,9 +231,9 @@ const publicUrl = Layer.effect(
     const local = yield* Effect.cachedWithTTL(
       call(httpStatus, {}).pipe(
         Effect.map(({ url }) => url ?? LOCAL),
-        Effect.catchTag("CallFailed", ({ message }) =>
+        Effect.catchTag("CallFailed", (failed) =>
           Effect.logWarning(
-            `iii's http worker did not say where it listens: ${message}`
+            `iii's http worker did not say where it listens: ${failureName(failed)}`
           ).pipe(Effect.as(LOCAL))
         ),
         Effect.provideContext(context)
@@ -261,8 +262,8 @@ const announce = Layer.effect(
       send: (change) =>
         call(accountChanged, change).pipe(
           Effect.asVoid,
-          Effect.catchTag("CallFailed", ({ message }) =>
-            Effect.logWarning(`nobody was told: ${message}`)
+          Effect.catchTag("CallFailed", (failed) =>
+            Effect.logWarning(`nobody was told: ${failureName(failed)}`)
           ),
           Effect.provideContext(context)
         ),

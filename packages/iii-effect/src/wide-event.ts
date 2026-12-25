@@ -6,6 +6,8 @@ import { EvlogLogger, withLogger } from "evlog/effect";
 
 import { expectedError, identitySource, messageOf } from "./errors.ts";
 import { jsonSafe, prepareEvent } from "./event-safe.ts";
+import { isRecord } from "./is-record.ts";
+import { loggable, namingWithin } from "./logged-failures.ts";
 import type { Invocation } from "./service.ts";
 import { defectOf } from "./wire.ts";
 
@@ -52,6 +54,19 @@ const markInterrupted = (logger: RequestLogger) => {
   logger.setLevel("warn");
 };
 
+/** `fields` with each failure in them named, not quoted. */
+const namedFields = (
+  fields: Record<string, unknown> | undefined
+): Record<string, unknown> => {
+  const named = namingWithin(fields);
+  return isRecord(named) ? named : {};
+};
+
+const errorOf = (given: Error | string): Error | string => {
+  const said = given instanceof Error ? loggable(given) : given;
+  return said instanceof Error ? said : given;
+};
+
 /**
  * The logger handed to the code: a `set` that throws (a getter that throws in the fields, a
  * proxy) records why on the event instead of failing the unit of work.
@@ -59,19 +74,41 @@ const markInterrupted = (logger: RequestLogger) => {
 const guarded = (logger: RequestLogger): RequestLogger => {
   const set = (fields: Record<string, unknown>) => {
     try {
-      logger.set(fields);
+      logger.set(namedFields(fields));
     } catch (error) {
-      const copy = jsonSafe(fields);
+      const copy = jsonSafe(namedFields(fields));
       logger.set({
         ...(typeof copy === "object" && copy !== null ? copy : {}),
-        evlog: { setFailed: messageOf(error) },
+        evlog: { setFailed: messageOf(namingWithin(error)) },
       });
     }
   };
+  const ours: Partial<RequestLogger> = {
+    debug: (message, fields) => {
+      logger.debug(message, namedFields(fields));
+    },
+    error: (given, fields) => {
+      logger.error(errorOf(given), namedFields(fields));
+    },
+    fatal: (message, fields) => {
+      logger.fatal(message, namedFields(fields));
+    },
+    info: (message, fields) => {
+      logger.info(message, namedFields(fields));
+    },
+    set,
+    trace: (message, fields) => {
+      logger.trace(message, namedFields(fields));
+    },
+    warn: (message, fields) => {
+      logger.warn(message, namedFields(fields));
+    },
+  };
   // Everything else is the logger's own; `this` stays the logger for its methods.
+  const named = new Map<string | symbol, unknown>(Object.entries(ours));
   return new Proxy(logger, {
     get: (target, property, receiver): unknown =>
-      property === "set" ? set : Reflect.get(target, property, receiver),
+      named.get(property) ?? Reflect.get(target, property, receiver),
   });
 };
 

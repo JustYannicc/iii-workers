@@ -59,8 +59,13 @@ export const say = (message: string): void => {
   );
 };
 
-const describe = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
+/** An error by its name and code: its message can hold what an event did. */
+const describe = (error: unknown) => {
+  if (!(error instanceof Error)) {
+    return "not an Error";
+  }
+  return "code" in error ? `${error.name} (${String(error.code)})` : error.name;
+};
 
 const total = (counted: Record<string, number> | undefined) => {
   let sum = 0;

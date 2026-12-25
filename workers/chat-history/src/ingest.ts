@@ -239,13 +239,13 @@ export const ingestFinishLive = implement(
         // Nobody observing is fine. A raise that fails never fails the import: it is said on this
         // import's wide event with the engine's code, and the event is not raised again.
         yield* raise(onConversationsChanged, event).pipe(
-          Effect.catchTag("CallFailed", ({ code, message }) =>
+          Effect.catchTag("CallFailed", ({ code }) =>
             Effect.sync(() => {
               log.set({ on_changed: { code, raised: false } });
             }).pipe(
               Effect.andThen(
                 Effect.logWarning(
-                  `chat-history::on-conversations-changed was not raised (${code}): ${message}`
+                  `chat-history::on-conversations-changed was not raised (${code})`
                 )
               )
             )

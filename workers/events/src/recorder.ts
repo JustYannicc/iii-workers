@@ -5,7 +5,6 @@
 // It runs on a connection without telemetry (see thread.ts): a recorder that left a span or a
 // wide event for every record it reads would feed itself, and double what the engine keeps.
 import {
-  Cause,
   Context,
   Effect,
   Layer,
@@ -25,6 +24,7 @@ import {
   reconnects,
   serve,
   unreadableKeyIn,
+  failureKind,
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
@@ -135,7 +135,7 @@ const reported =
       Effect.asVoid,
       // Said, then a pause: a loop that fails every time must not spin.
       Effect.catchCause((cause) =>
-        say(`${what}: ${Cause.pretty(cause)}`).pipe(
+        say(`${what}: ${failureKind(cause)}`).pipe(
           Effect.andThen(Effect.sleep("1 second"))
         )
       )
