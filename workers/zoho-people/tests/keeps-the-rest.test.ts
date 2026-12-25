@@ -251,10 +251,16 @@ test("hours say that from and to go, and a long line of a time log leaves out no
     { ...log, job_id: "900000000000000019", job_name: "K".repeat(40) },
   ]);
   assert.match(hours ?? "", /2:00 hours, no from and to/u);
+  for (const line of [hours, range]) {
+    assert.match(
+      line ?? "",
+      /\. Any location or comments on it may be lost\./u
+    );
+  }
   assert.match(range ?? "", /: 08:00 to 10:00\./u);
   assert.match(
     moved ?? "",
-    /^Change "g+@example\.com"'s SUBMITTED .*job "K{40}" \(9/u
+    /^Change "g+@example\.com"'s SUBMITTED .*job "K{40}" \(9\d+\)\. Location and comments may go\. As/u
   );
 });
 

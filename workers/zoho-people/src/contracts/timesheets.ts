@@ -15,7 +15,7 @@ import {
   text,
   NotTheirTime,
 } from "../shapes.ts";
-import { fitted, fittedOrBrief, listing, whole } from "../words.ts";
+import { fitted, fittedIn, fittedOrBrief, listing, whole } from "../words.ts";
 import { AskFailure, asking, changesNothing, closed } from "./asking.ts";
 import {
   called,
@@ -100,7 +100,7 @@ export const { contract: createTimeLogFor, describe: describeCreateFor } =
 export const { contract: updateTimeLogFor, describe: describeUpdateFor } =
   asking({
     description:
-      "Changes another employee's time log in Zoho People, where the account may, or the person's own that is submitted, which Zoho may still refuse. Nothing changes when the log is of another day, job or approval, or somebody else's, than the call says. What the call leaves out stays as it was: Zoho is asked to change the day and the job only where the call names them, and the worker sends the rest again. Hours take the place of a range, whose from and to go. Of a location or comments on it Zoho gives nothing back and does not say whether they stay. The day and length of one a timer made cannot be changed, and its length is not sent.",
+      "Changes another employee's time log in Zoho People, where the account may, or the person's own that is submitted, which Zoho may still refuse. Nothing changes when the log is of another day, job or approval, or somebody else's, than the call says. Its day, job, hours or range, billing, work item and description stay as they were where the call leaves them out: Zoho is asked to change the day and the job only where the call names them, and the worker sends the others again. Hours take the place of a range, whose from and to go. A location or comments on it may be lost: Zoho gives neither back and does not say whether they stay. The day and length of one a timer made cannot be changed, and its length is not sent.",
     error: Schema.Union([AskFailure, NotTheirTime]),
     id: UPDATE_FOR,
     input: Schema.Struct({
@@ -117,9 +117,9 @@ export const { contract: updateTimeLogFor, describe: describeUpdateFor } =
       ),
       job_name_now: jobName,
     }),
-    line: (input) =>
-      fittedOrBrief((most, isBrief) => {
-        const what = listing(
+    line: (input) => {
+      const what = (most: number) =>
+        listing(
           input.date !== undefined && `day ${input.date}`,
           (input.hours !== undefined || input.from !== undefined) &&
             howLongNow(input),
@@ -129,12 +129,22 @@ export const { contract: updateTimeLogFor, describe: describeUpdateFor } =
           said("item", input.work_item, most),
           said("described", input.description, most)
         );
-        const log = `time log of ${input.date_now} on ${whole(input.job_name_now)}`;
-        const theirsNow = `Change ${whose(input.employee)} ${SENT[input.approval_now]}`;
-        return isBrief
-          ? `${theirsNow}Zoho ${log} (${input.id}): ${what}`
-          : `${theirsNow}${log} in Zoho People (${input.id}): ${what}. The rest should stay`;
-      }, input.account),
+      const log = `time log of ${input.date_now} on ${whole(input.job_name_now)}`;
+      const theirsNow = `Change ${whose(input.employee)} ${SENT[input.approval_now]}`;
+      const gone = "Location and comments may go";
+      // The shortest leaves out the log's number, which says nothing to a person: the log is held to
+      // its day, its job, its approval and whose it is all the same.
+      return fittedIn(
+        [
+          (most) =>
+            `${theirsNow}${log} in Zoho People (${input.id}): ${what(most)}. Any location or comments on it may be lost`,
+          (most) =>
+            `${theirsNow}Zoho ${log} (${input.id}): ${what(most)}. ${gone}`,
+          (most) => `${theirsNow}Zoho ${log}: ${what(most)}. ${gone}`,
+        ],
+        input.account
+      );
+    },
     output: Schema.Struct({
       before: TimeLog.annotate({
         description: "The time log as it was before the change.",
