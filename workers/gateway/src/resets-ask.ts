@@ -201,7 +201,8 @@ export const windowOf = (
   resetsAt: string | undefined,
   windowMinutes?: number
 ): Limits["windows"] =>
-  used === null || used === undefined
+  // A window of 0 minutes is one the plan does not have, as in the accounts' own reading.
+  used === null || used === undefined || windowMinutes === 0
     ? []
     : [
         {

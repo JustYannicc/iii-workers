@@ -165,16 +165,16 @@ test("a figure that is not known is said to be unknown, each on its own", () => 
 });
 
 test.each([
-  [0, "100%"],
-  [0.4, "99%"],
-  [61, "39%"],
-  [99, "1%"],
-  [99.6, "<1%"],
-  [100, "0%"],
-  [104, "0%"],
+  { left: "100%", usedPercent: 0 },
+  { left: "99%", usedPercent: 0.4 },
+  { left: "39%", usedPercent: 61 },
+  { left: "1%", usedPercent: 99 },
+  { left: "<1%", usedPercent: 99.6 },
+  { left: "0%", usedPercent: 100 },
+  { left: "0%", usedPercent: 104 },
 ])(
-  "at %s%% used the question says %s left, never more than there is, nor none while a little is left",
-  (usedPercent, left) => {
+  "with $usedPercent percent used the question says $left left: never more than there is, nor none while a little is",
+  ({ left, usedPercent }) => {
     assert.equal(
       second([{ name: "7d", usedPercent }]),
       `Weekly limit: ${left} left now, when it refills by itself is unknown.`

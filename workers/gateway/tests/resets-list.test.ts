@@ -266,6 +266,25 @@ test("one account read for the question brings its limits, and no other account 
   );
 });
 
+test("a window the plan does not have is no limit of the account", async () => {
+  const codex = world({
+    answers: {
+      [CODEX_USAGE_URL]: said({
+        rate_limit: {
+          primary_window: { limit_window_seconds: 604_800, used_percent: 3 },
+          secondary_window: { limit_window_seconds: 0, used_percent: 0 },
+        },
+      }),
+    },
+  });
+  const [found] = await codex.check(CODEX);
+  assert.ok(found?.state === "read");
+  assert.deepEqual(
+    found.limits?.windows.map(({ name }) => name),
+    ["primary"]
+  );
+});
+
 test("limits that cannot be read leave the resets readable and the limits out", async () => {
   const codex = world({ answers: { [CODEX_USAGE_URL]: said({}, 500) } });
   const [found] = await codex.check(CODEX);
