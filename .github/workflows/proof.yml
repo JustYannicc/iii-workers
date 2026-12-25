@@ -8,16 +8,19 @@ jobs:
   test:
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
-        part: [tests, loop, loop-fixed]
-    runs-on: ubuntu-24.04
+        include:
+          - { part: checks, os: ubuntu-24.04 }
+          - { part: tests, os: ubuntu-24.04 }
+          - { part: before, os: ubuntu-24.04 }
+          - { part: again, os: ubuntu-24.04 }
+          - { part: macos, os: macos-15 }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 901d240111b10b96608f91baee6e2a7ca0b752a1
-      BEFORE: 45095a78dcace19cdbee12a8b0370c3cc9208e7d
-      FOLDER: tmux
+      COMMIT: a3ad225ebd5bdab2fbd75ed3852cc7f9fc298ee6
+      BEFORE: 901d240111b10b96608f91baee6e2a7ca0b752a1
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -34,99 +37,51 @@ jobs:
       - name: Tools
         working-directory: tmux
         run: |
-          command -v tmux || { sudo apt-get update && sudo apt-get install -y tmux; }
+          command -v tmux || { [ "$RUNNER_OS" = macOS ] && brew install tmux || { sudo apt-get update && sudo apt-get install -y tmux; }; }
           tmux -V; python3 --version; uname -r
           rustup show active-toolchain || rustup toolchain install
-      - name: The code before the change
-        if: matrix.part != 'loop-fixed'
-        run: git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$BEFORE" && git diff --stat FETCH_HEAD HEAD
-      - name: Format, Clippy and all tests
-        if: matrix.part == 'tests'
+      - name: Let a user make namespaces, or the container test skips itself
+        if: runner.os == 'Linux'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          unshare --user --map-root-user --mount --pid --fork --kill-child true
+      - name: Format and Clippy
+        if: matrix.part == 'checks' || matrix.part == 'macos'
         working-directory: tmux
         run: |
           cargo fmt --check
           cargo clippy --locked --all-targets --all-features -- -D warnings
-          cargo test --locked --all-features --no-fail-fast
-      - name: What a scan costs, and the new tests against the code before the change, which have to fail
-        if: ${{ matrix.part == 'tests' && !cancelled() }}
+      - name: All tests
+        if: matrix.part == 'tests'
         working-directory: tmux
         run: |
-          cat > tests/diag_scan_time.rs <<'RS'
-          #[test]
-          fn scan_time() {
-              let mut scanner = tmux::procs::Scanner::new();
-              let first = scanner.processes().len();
-              let started = std::time::Instant::now();
-              for _ in 0..200 {
-                  scanner.processes();
-              }
-              println!("SCAN {first} processes, {:?} each", started.elapsed() / 200);
-          }
-          RS
-          cargo test --locked --all-features --test diag_scan_time -- --nocapture | grep SCAN
-          python3 - <<'PY'
-          p = "src/procs/linux.rs"
-          s = open(p).read()
-          assert s.count(".contains(inode)\n    });") == 1
-          open(p, "w").write(s.replace(".contains(inode)\n    });", ".contains(inode)\n            || live.contains(inode)\n    });"))
-          PY
-          cargo test --locked --all-features --lib finds_a_socket 2>&1 | tee socket.txt || true
-          grep -q 'finds_a_socket_this_test_listens_on ... FAILED' socket.txt
+          cargo test --locked --all-features --no-fail-fast -- --nocapture 2>&1 | tee out.txt
+          grep -q 'claude_code_in_a_container_is_asked_by_what_it_sees' out.txt
+          ! grep 'no namespaces for this user' out.txt
+      - name: The unit tests on macOS
+        if: matrix.part == 'macos'
+        working-directory: tmux
+        run: cargo test --locked --all-features --no-fail-fast --lib
+      - name: The live deletion test on macOS
+        if: ${{ matrix.part == 'macos' && !cancelled() }}
+        working-directory: tmux
+        run: cargo test --locked --all-features --test live_accounts a_folder_is_deleted_only
+      - name: The container test against the code before, where it has to fail
+        if: matrix.part == 'before'
+        working-directory: tmux
+        run: |
+          git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$BEFORE"
           git checkout -q FETCH_HEAD -- src
-          cargo test --locked --all-features --no-run --test diag_scan_time --test starting_process
-          cargo test --locked --all-features --test diag_scan_time -- --nocapture | grep SCAN
-          cargo test --locked --all-features --test starting_process 2>&1 | tee out.txt || true
-          grep -q 'claude_code_seen_too_early_is_still_found_on_its_account ... FAILED' out.txt
-          grep -q 'a_worker_seen_too_early_still_gets_its_name_and_folder ... FAILED' out.txt
-          cargo test --locked --all-features --test live_accounts a_folder_is_deleted_only 2>&1 | tee kept.txt || true
-          grep -q 'a_folder_is_deleted_only_when_no_claude_code_uses_it ... FAILED' kept.txt
-      - name: The live account tests in a loop, noting every first read that was wrong
-        if: startsWith(matrix.part, 'loop')
+          cargo test --locked --all-features --test in_container -- --nocapture 2>&1 | tee out.txt || true
+          grep -q 'claude_code_in_a_container_is_asked_by_what_it_sees ... FAILED\|test result: FAILED' out.txt
+          grep 'panicked at' -A3 out.txt
+      - name: Both deletion tests, many times
+        if: matrix.part == 'again'
         working-directory: tmux
         run: |
-          [ "${{ matrix.part }}" = loop-fixed ] || git checkout -q FETCH_HEAD -- src
-          python3 - <<'PY'
-          p = "src/activity.rs"
-          s = open(p).read()
-          before = "value: claude_config_dir(pid),"
-          after = "known.dir = read();"
-          assert s.count(before) + s.count(after) == 1
-          s = s.replace(before, "value: diag(pid, claude_config_dir(pid)),")
-          s = s.replace(after, "known.dir = read();\n            if now == known.seen {\n                diag(pid, known.dir.clone());\n            }")
-          s += '''
-          /// Compares the folder first read for `pid` with the one it shows 1.5 s later.
-          fn diag(pid: u32, kept: Option<PathBuf>) -> Option<PathBuf> {
-              let first = kept.clone();
-              std::thread::spawn(move || {
-                  std::thread::sleep(Duration::from_millis(1500));
-                  let there = procs::environ_var(pid, "HOME").is_some();
-                  let now = claude_config_dir(pid);
-                  let word = match (there, now == first) {
-                      (false, _) => "GONE",
-                      (true, true) => "SAME",
-                      (true, false) => "WRONG",
-                  };
-                  if let Ok(path) = std::env::var("DIAG")
-                      && let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path)
-                  {
-                      use std::io::Write as _;
-                      let _ = file.write_all(format!("{word} pid {pid} kept {first:?} now {now:?}\\n").as_bytes());
-                  }
-              });
-              kept
-          }
-          '''
-          open(p, "w").write(s)
-          PY
-          cargo test --locked --all-features --no-run --test live_accounts 2>&1 | tee build.txt
-          bin=$(sed -n 's/.*(\(target[^)]*live_accounts-[^)]*\)).*/\1/p' build.txt | tail -1); [ -x "$bin" ]
-          mkdir -p runs; until=$(( $(date +%s) + 1500 ))
-          lane() { n=0; while [ "$(date +%s)" -lt "$until" ]; do n=$((n+1)); r=runs/$1-$n; code=0; DIAG="$PWD/$r.diag" timeout 300 "$bin" --skip a_folder_is_deleted_only > "$r.out" 2>&1 || code=$?; echo $code > "$r.code"; done; }
-          lane a & lane b & wait
-          ran=$(ls runs/*.code | wc -l); failed=$(grep -Lx 0 runs/*.code | sed 's/.code$//')
-          echo "=== runs $ran, failed $(echo $failed | wc -w)"
-          echo "=== first reads: $(cat runs/*.diag | cut -d' ' -f1 | sort | uniq -c | tr '\n' ' ')"
-          grep -H WRONG runs/*.diag || true
-          for r in $failed; do echo "=== $r: wrong first reads in this run: $(grep -c WRONG $r.diag || true)"; grep -E 'FAILED|panicked at|timed out' "$r.out" || tail -5 "$r.out"; done
-          echo "::notice::$ran runs, $(echo $failed | wc -w) failed, $(cat runs/*.diag | grep -c WRONG || true) wrong first reads"
-          [ "$ran" -ge 10 ] || { echo "::error::too few runs"; exit 1; }
+          cargo test --locked --all-features --no-run --test in_container --test live_accounts
+          for n in $(seq 25); do
+            cargo test -q --locked --all-features --test in_container > in.txt 2>&1 || { echo "container test, run $n"; cat in.txt; exit 1; }
+            cargo test -q --locked --all-features --test live_accounts a_folder_is_deleted_only > live.txt 2>&1 || { echo "live test, run $n"; cat live.txt; exit 1; }
+          done
+          echo "::notice::25 runs of each, none failed"
