@@ -9,6 +9,7 @@ jobs:
   test:
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         run:
           - google-chrome --version && set -o pipefail && cargo test --locked --test integration person -- --nocapture 2>&1 | tee ran && cargo test --locked --test integration marked -- --nocapture 2>&1 | tee -a ran && cargo test --locked --test integration question -- --nocapture 2>&1 | tee -a ran && ! grep -q skipping ran && cargo test --locked --no-fail-fast
