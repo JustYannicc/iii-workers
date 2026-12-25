@@ -26,11 +26,11 @@ jobs:
           - { name: "guest list", commit: 32682003a4352eb76aac16705532ff967f17f179, folder: code-runner, run: "cargo test --locked --test agent_dispatch" }
           - { name: "ide tests", commit: 294279300cad3beff1c0104b054d47bff6c2ab86, folder: ide, run: "cargo test --locked --all-features --no-fail-fast" }
           - { name: "ide clippy", commit: 294279300cad3beff1c0104b054d47bff6c2ab86, folder: ide, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "harness tests", commit: 3ea7999efec59482e684c76b8b8b16549d63575a, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness clippy", commit: 3ea7999efec59482e684c76b8b8b16549d63575a, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "terminal client", commit: 3ea7999efec59482e684c76b8b8b16549d63575a, folder: harness-tui, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "scenario crate", commit: 3ea7999efec59482e684c76b8b8b16549d63575a, folder: harness, run: "cargo test --locked -p harness-integration && make integration-validate" }
-          - { name: "permissions with the card", commit: 3ea7999efec59482e684c76b8b8b16549d63575a, folder: approval-gate, run: "cargo test --locked --test repository_permissions" }
+          - { name: "harness tests", commit: 2af978bfe1f0a9815924225c10aac4b79d6e9cfd, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness clippy", commit: 2af978bfe1f0a9815924225c10aac4b79d6e9cfd, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "terminal client", commit: 2af978bfe1f0a9815924225c10aac4b79d6e9cfd, folder: harness-tui, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "scenario crate", commit: 2af978bfe1f0a9815924225c10aac4b79d6e9cfd, folder: harness, run: "cargo test --locked -p harness-integration && make integration-validate" }
+          - { name: "permissions with the card", commit: 2af978bfe1f0a9815924225c10aac4b79d6e9cfd, folder: approval-gate, run: "cargo test --locked --test repository_permissions" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -67,7 +67,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 3ea7999efec59482e684c76b8b8b16549d63575a && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 2af978bfe1f0a9815924225c10aac4b79d6e9cfd && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Engine
         run: |
@@ -124,9 +124,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "the card", commit: 3ea7999efec59482e684c76b8b8b16549d63575a, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat" }
+          - { name: "the card", commit: 2af978bfe1f0a9815924225c10aac4b79d6e9cfd, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat" }
           - { name: "the shell", commit: 294279300cad3beff1c0104b054d47bff6c2ab86, run: "pnpm --dir ide/ui build && pnpm --dir ide/ui test" }
-          - { name: "storing a key", commit: 39f6900d933b00431725d3e4f20dbedc67a14b12, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/secrets" }
+          - { name: "storing a key", commit: 49ffdd37d3fd7df8e27338cb9d3800022a2ab959, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/secrets src/lib/onboarding" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
