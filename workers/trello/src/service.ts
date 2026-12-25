@@ -15,7 +15,11 @@ export const note = (
 
 export const service = defineService({
   // Bearer tokens from Trello's OAuth 2.0 are taken here as well as at trello.com/1.
-  api: { base_url: "https://api.trello.com" },
+  api: {
+    base_url: "https://api.trello.com",
+    // When Trello answered, by its own clock: what the event goes on from (trello-time.ts).
+    pass_headers: ["date"],
+  },
   auth: {
     // Trello's sign-in runs on Atlassian's authorization server, but with a client of its own,
     // made on the "OAuth 2.0" tab of an app at trello.com/apps/admin, and scopes that are

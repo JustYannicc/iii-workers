@@ -19,10 +19,12 @@ import {
 import { checkItemsLive } from "./check-items.ts";
 import { checklistsLive } from "./checklists.ts";
 import { commentsLive } from "./comments.ts";
+import { events } from "./events.ts";
 import { findingLive } from "./find.ts";
 import { labelsLive } from "./labels.ts";
 import { listChangesLive } from "./list-changes.ts";
 import { service } from "./service.ts";
+import { settings } from "./settings.ts";
 
 const worker = layer({
   connections: manifest.connections,
@@ -53,7 +55,11 @@ const functions = serve(
   ...findingLive
 );
 
-// The functions, and the description connect needs, registered when the worker starts.
+// The functions, the event on its settings, and the description connect needs, registered at start.
 runMain(
-  Layer.mergeAll(functions, service.registered).pipe(Layer.provide(worker))
+  Layer.mergeAll(
+    functions,
+    events.pipe(Layer.provide(settings.layer)),
+    service.registered
+  ).pipe(Layer.provide(worker))
 );

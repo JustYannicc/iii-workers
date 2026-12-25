@@ -79,3 +79,8 @@ It needs `connect` running on the same engine, with Trello's OAuth app set up th
 - `trello::workspaces::list` — the account's Workspaces, where a board can go.
 - `trello::search::find` — cards and boards by words or Trello's search operators.
 - `trello::notifications::list` — what Trello told the account about; marks nothing as read.
+- `trello::on-card-changed` — event: something was done to a card on one of the account's boards.
+
+## Observing events
+
+When something should happen as a card changes, observe `trello::on-card-changed` rather than polling a board: `worker.observe({ function_id: "trello::on-card-changed", filters: { "input.kind": { $eq: "moved" }, "input.list_id": { $eq: "<list id>" } }, capture: ["input"] }, "desk::on-ready")`. It is called once per thing anybody does to a card on an open board the account is a member of, usually within a minute, with `account`, `board_id`, `card_id`, `at`, `event_id` and `kind`: `created`, `moved` (to another list, or here from another board), `left` (to another board), `commented` (with `comment_id`), `done`, `archived`, `restored`, `deleted` or `changed`. `list_id` is the list it is in after, and `by_account` is true when it was done as this account; either is missing when Trello does not say. It never holds a name, a text or a person: read the card with `trello::cards::get` (`card_id` as `id`, with `account`). Labels, reworded comments and new checklist items are not reported. One can come twice: act once per `event_id`. A subscriber that was away while others observed misses what they got.

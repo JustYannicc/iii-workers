@@ -320,11 +320,13 @@ test("exactly the functions that change nothing are read-only, and only those ar
     "trello::labels::delete",
     "trello::lists::move",
   ]);
-  // Every other write can be taken back and shows nobody anything new.
-  assert.ok(
-    contracts.every(
-      ({ onBehalf, readOnly }) =>
-        readOnly === true || onBehalf === "sends" || onBehalf === "nobody_else"
-    )
+  // Every other write can be taken back and shows nobody anything new. The event acts for nobody.
+  assert.deepEqual(
+    contracts.flatMap(({ id, onBehalf, readOnly }) =>
+      readOnly === true || onBehalf === "sends" || onBehalf === "nobody_else"
+        ? []
+        : [id]
+    ),
+    ["trello::on-card-changed"]
   );
 });

@@ -90,6 +90,11 @@ export {
   describeDeleteAttachment,
   listAttachments,
 } from "./attachment-contracts.ts";
+export {
+  CardChanged,
+  cardChanged,
+  onAccountRemoved,
+} from "./event-contracts.ts";
 export { find, FoundCard, listNotifications } from "./find-contracts.ts";
 export { AsksFirst } from "./asks-first.ts";
 export {
