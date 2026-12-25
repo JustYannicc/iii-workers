@@ -1,7 +1,9 @@
 // The line a person approves, and their words in it. The gate cuts a line at 256 characters, so a
 // long subject or text is shortened here, where it can be seen, with its length. Nothing a call sends
 // or loses is left out: what does not fit is refused. Names of people, addresses, labels and
-// accounts are never shortened: two may differ only in what would be left out.
+// accounts are never shortened: two may differ only in what would be left out. One line names whole
+// as many people as fit and says how many more there are, without a refusal: that of deleting a
+// draft (`namesSome`), which reaches none of them.
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 /** The start of a text, at most `most` long, never cut inside a character such as an emoji. */
@@ -132,8 +134,10 @@ export interface Line {
   readonly account?: string | undefined;
   /** Whom the call adds or takes off, each as the line names them, whole. */
   readonly people?: readonly string[];
+  /** Whether it may name only as many of them as fit, and say how many more there are. */
+  readonly namesSome?: boolean;
   /** The same by their addresses alone, for a line without room for their names. */
-  readonly bare?: readonly string[];
+  readonly bare?: readonly string[] | undefined;
   /** Why the call will be refused whatever the person answers, when that is known already. */
   readonly refused?: string | undefined;
   readonly says: (room: Room) => string;
@@ -166,9 +170,31 @@ const fitted = ({ account, says }: Line, people: string, bare = people) => {
   return lines.find(isShown) ?? lines.at(-1) ?? "";
 };
 
-/** The line with everyone in it. */
-const complete = (line: Line) =>
-  fitted(line, (line.people ?? []).join(", "), line.bare?.join(", "));
+/** The line with fewer and fewer people in it, `more` for how many are left out. */
+const shorterOf = (line: Line, more: (left: number, all: number) => string) => {
+  const people = line.people ?? [];
+  const listed = (all: readonly string[], left: number) =>
+    [...all.slice(0, all.length - left), more(left, all.length)].join(", ");
+  return people.map((_, at) =>
+    fitted(line, listed(people, at + 1), listed(line.bare ?? people, at + 1))
+  );
+};
+
+/** The line with everyone in it, or with as many as fit where that is enough. */
+const complete = (line: Line) => {
+  const all = fitted(
+    line,
+    (line.people ?? []).join(", "),
+    line.bare?.join(", ")
+  );
+  const some =
+    line.namesSome === true && !isShown(all)
+      ? shorterOf(line, (left, of) =>
+          left === of ? `${left} who do not fit here` : `and ${left} more`
+        ).find(isShown)
+      : undefined;
+  return some ?? all;
+};
 
 /** Whether the person can read everyone and everything the line must name whole. */
 export const isWhole = (line: Line) =>
@@ -189,11 +215,9 @@ export const lineFor = (line: Line) => {
   if (reason !== undefined) {
     return `This will be REFUSED, whatever is answered: ${reason}`;
   }
-  const people = line.people ?? [];
-  const shorter = people.map((_, left) => {
-    const named = people.slice(0, -1 - left);
-    const more = `and ${left + 1} MORE who do not fit: this will be REFUSED`;
-    return fitted(line, [...named, more].join(", "));
-  });
+  const shorter = shorterOf(
+    { ...line, bare: undefined },
+    (left) => `and ${left} MORE who do not fit: this will be REFUSED`
+  );
   return shorter.find(isShown) ?? "Too much to show: this will be refused";
 };

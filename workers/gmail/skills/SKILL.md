@@ -25,7 +25,7 @@ Plain mail belongs to iii's stock `email` worker: sending a message now with no 
 
 ## Boundaries
 
-- `AsksFirst` means nothing was changed: call the function in `function_id`, which fails with `NeedsPersonApproval` until the person approves exactly that call. `NotWhatWasApproved`: read the thing again and ask with what it says now. To delete a draft, label, S/MIME certificate or key pair, give what its list or get says of it beside the id.
+- `AsksFirst` means nothing was changed: call the function in `function_id`, which fails with `NeedsPersonApproval` until the person approves exactly that call. `NotWhatWasApproved`: read the thing again and ask with what it says now. To delete a draft, give its `id` and everything in `deletable`; for a label, S/MIME certificate or key pair, what its list or get says of it beside the id.
 - A call that asks names labels by name, and everything it gives must fit the one line the person reads. `FieldNotTaken` names a field the function does not take.
 - A draft changed after it was scheduled is not sent; the send is listed as `changed` and the person is told: schedule it again. One `failed` with `may_have_gone_out` is never sent again: look whether the mail is under Sent before anything else.
 - A mail with any style, colour, table or picture is `formatted`: its line tells the person to open the draft in Gmail before they approve, so say that too. Plain paragraphs, lists and links are shown as they are. `links_to` names every place its links lead to.

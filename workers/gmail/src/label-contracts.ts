@@ -37,6 +37,17 @@ export const LabelMade = Schema.Struct({
   type: Schema.Literals(["system", "user"]),
 });
 
+/** How a label looked. */
+export const LabelBefore = Schema.Struct({
+  background_color: Schema.NullOr(Schema.String),
+  label_list_visibility: Schema.NullOr(Schema.String),
+  message_list_visibility: Schema.NullOr(Schema.String),
+  name: Schema.String,
+  text_color: Schema.NullOr(Schema.String),
+}).annotate({
+  description: "The label before; null for what Gmail gives none of.",
+});
+
 export const createLabel = defineFunction({
   ...writes,
   description:
@@ -70,14 +81,6 @@ export const updateLabel = defineFunction({
   ),
   output: Schema.Struct({
     ...LabelMade.fields,
-    before: Schema.Struct({
-      background_color: Schema.NullOr(Schema.String),
-      label_list_visibility: Schema.NullOr(Schema.String),
-      message_list_visibility: Schema.NullOr(Schema.String),
-      name: Schema.String,
-      text_color: Schema.NullOr(Schema.String),
-    }).annotate({
-      description: "The label before; null for what Gmail gives none of.",
-    }),
+    before: LabelBefore,
   }),
 });

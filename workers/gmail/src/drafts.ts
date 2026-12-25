@@ -18,6 +18,7 @@ import {
   sendDraft,
   updateDraft,
 } from "./contracts.ts";
+import { deletableOf } from "./deletable.ts";
 import { sendLine } from "./draft-send-contracts.ts";
 import { AT_ONCE, Draft, DraftList, header, ME } from "./google.ts";
 import { hiddenIn, TOO_MUCH } from "./hidden-parts.ts";
@@ -60,6 +61,7 @@ export const listDraftsLive = implement(listDrafts, (input) =>
           .pipe(
             service.as(Draft),
             Effect.map((draft) => ({
+              deletable: deletableOf(draft.message),
               id: draft.id,
               message: summaryOf(draft.message),
             }))
@@ -216,6 +218,7 @@ export const getDraftLive = implement(getDraft, ({ account, id }) =>
       .pipe(Effect.mapError(gone(id)), service.as(Draft));
     const said = sendableOf(draft.message);
     return {
+      deletable: deletableOf(draft.message),
       hidden_parts: "hidden" in said ? (said.hidden ?? []) : [],
       id: draft.id,
       message: readOf(draft.message, maxBodyChars),

@@ -9,6 +9,7 @@ import { describeContract, describeId } from "person-approval/contract";
 
 import { ASKS, SendFailure, showsWhole } from "./asks.ts";
 import { DraftNotFound } from "./compose-contracts.ts";
+import { Deletable } from "./deletable.ts";
 import {
   blockLine,
   certificateLine,
@@ -16,6 +17,7 @@ import {
   keyPairLine,
   labelLine,
 } from "./delete-lines.ts";
+import { LabelBefore } from "./label-contracts.ts";
 import { Blocked } from "./sender-contracts.ts";
 import { service } from "./service.ts";
 import { AddressInPath, KeyInPath } from "./thin.ts";
@@ -27,28 +29,12 @@ const HELD =
 const asGiven = (what: string, by: string) => `${what}, as ${by} gives it.`;
 
 const DRAFT = { id: "gmail::drafts::delete" };
-const DRAFTS = "gmail::drafts::list or ::get";
-const DraftInput = Schema.Struct({
-  account,
-  id: Id,
-  message_id: Schema.String.annotate({
-    description: `The id of its message, which every change of the draft renews, as ${DRAFTS} gives it (message.id).`,
-  }),
-  snippet: Schema.String.annotate({
-    description: asGiven("How its text begins", `message.snippet of ${DRAFTS}`),
-  }),
-  subject: Schema.NullOr(Schema.String).annotate({
-    description: asGiven("Its subject", `message.subject of ${DRAFTS}`),
-  }),
-  to: Schema.NullOr(Schema.String).annotate({
-    description: asGiven("Whom it is to", `message.to of ${DRAFTS}`),
-  }),
-});
+const DraftInput = Schema.Struct({ ...Deletable.fields, account, id: Id });
 export const deleteDraft = defineFunction({
   ...writes,
   ...DRAFT,
   approvalDescribe: describeId(DRAFT),
-  description: `Deletes a draft of a Gmail account for good, any files in it too; it does not go to the trash. A send scheduled of it does not go out then. Give what gmail::drafts::list says of it. ${HELD} ${ASKS} Fails with DraftNotFound when it is already gone.`,
+  description: `Deletes a draft of a Gmail account for good, any files in it too; it does not go to the trash. A send scheduled of it does not go out then. Give its id and everything in deletable, as gmail::drafts::list and ::get answer it. ${HELD} ${ASKS} Fails with DraftNotFound when it is already gone.`,
   error: Schema.Union([SendFailure, DraftNotFound]),
   input: DraftInput.check(showsWhole(draftLine)),
   onBehalf: "deletes_for_good",
@@ -71,11 +57,11 @@ export const deleteLabel = defineFunction({
   ...writes,
   ...LABEL,
   approvalDescribe: describeId(LABEL),
-  description: `Deletes a label of a Gmail account for good and takes it off every message; the messages stay. ${HELD} ${ASKS}`,
+  description: `Deletes a label of a Gmail account for good and takes it off every message; the messages stay. How it looked comes back as before, to make one like it; which messages had it does not. ${HELD} ${ASKS}`,
   error: SendFailure,
   input: LabelInput.check(showsWhole(labelLine)),
   onBehalf: "deletes_for_good",
-  output: Schema.Struct({ id: Schema.String }),
+  output: Schema.Struct({ before: LabelBefore, id: Schema.String }),
 });
 export const describeDeleteLabel = describeContract({
   ...deleteLabel,
@@ -83,7 +69,15 @@ export const describeDeleteLabel = describeContract({
 });
 
 const BLOCK = { id: "gmail::senders::block" };
-const BlockInput = Schema.Struct({ account, address: AddressInPath });
+// Gmail reads the address of a filter as it reads a search, where some signs may mean more than
+// themselves.
+const OneSender = Schema.String.check(
+  Schema.isPattern(/^[\p{L}\p{N}][^\s/\\?#%*|,{}()"]*@[^\s/\\?#%*|,{}()"@]+$/u)
+).annotate({
+  description:
+    "One email address, such as ada@example.com: it starts with a letter or figure and has none of * | , { } ( ) or a quote.",
+});
+const BlockInput = Schema.Struct({ account, address: OneSender });
 export const blockSender = defineFunction({
   ...writes,
   ...BLOCK,
