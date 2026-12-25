@@ -5,6 +5,7 @@
 // iii's github worker answers the same.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { Refusal } from "linked-items";
 
 import { Failure, optional } from "./shapes.ts";
 
@@ -48,8 +49,7 @@ const Item = Schema.Struct({
   }),
   key: Schema.String.annotate({ description: "Its number in the project." }),
   kind: Schema.String.annotate({
-    description:
-      "pull_request (a merge request) or issue; others are left out.",
+    description: "pull_request (a merge request) or issue.",
   }),
   scope: Schema.String.annotate({
     description: "The project's full path, such as group/subgroup/project.",
@@ -62,7 +62,7 @@ export type LinkedAnswer = typeof LinkedAnswer.Type;
 
 export const readLinkedItems = defineFunction({
   description:
-    "Reads how up to 50 GitLab merge requests and issues stand at once: title, state and check counts. One that cannot be read is left out, or named in unread when that may pass. For everything about one of them, gitlab::mr::view or gitlab::issue::view.",
+    "Reads how up to 50 GitLab merge requests and issues stand at once: title, state and check counts. One that is gone is left out; one that can't be read now is in unread, one that can't be asked about in refused. For everything about one of them, gitlab::mr::view or gitlab::issue::view.",
   error: Failure,
   id: "gitlab::linked-items::read",
   input: Schema.Struct({
@@ -73,9 +73,13 @@ export const readLinkedItems = defineFunction({
   }),
   output: Schema.Struct({
     items: Schema.Array(LinkedAnswer),
+    refused: Schema.Array(Refusal).annotate({
+      description:
+        "Each that nobody was asked about, and what to change: asking again as it is changes nothing.",
+    }),
     unread: Schema.Array(Schema.String).annotate({
       description:
-        "The id of each that no account knew while one of them could not be asked, or failed on it: it may well be there, so ask again later. One in neither list is gone, or no account may see it.",
+        "The id of each that no account knew while one of them could not be asked, or failed on it: it may well be there, so ask again later. One in no list is gone, or no account may see it.",
     }),
   }),
   readOnly: true,

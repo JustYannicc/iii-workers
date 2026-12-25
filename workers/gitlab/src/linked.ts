@@ -9,7 +9,7 @@ import {
 import { Effect, Schema } from "effect";
 import { call, implement } from "iii-effect";
 import { firstAnswer, inOrder, readInTurn, titleLine } from "linked-items";
-import type { Group, Late } from "linked-items";
+import type { Group, Late, Why } from "linked-items";
 
 import {
   findLinkedItems,
@@ -312,14 +312,45 @@ const late: Late<ServiceUnavailable> = (waitedFor) =>
     service: service.id,
   });
 
+const OTHER_HOST: Why = {
+  message: "No GitLab account on this host is connected.",
+  reason: "other_host",
+};
+
+/** Why GitLab can't be asked about an item. Of the item it says nothing: that is outside text. */
+const whyNot = ({ key, kind, scope }: LinkedItem): Why | undefined => {
+  if (kind !== "pull_request" && kind !== "issue") {
+    return {
+      message: "`kind` is pull_request (a merge request) or issue.",
+      reason: "invalid_kind",
+    };
+  }
+  if (!isPath(scope)) {
+    return {
+      message:
+        "`scope` is the project's full path, such as group/project, without the host.",
+      reason: "invalid_scope",
+    };
+  }
+  return /^[1-9]\d{0,9}$/u.test(key)
+    ? undefined
+    : {
+        message: "`key` is the number alone, such as 12.",
+        reason: "invalid_key",
+      };
+};
+
 export const readLinkedItemsLive = implement(readLinkedItems, ({ items }) =>
   Effect.gen(function* read() {
     const projects = new Map<string, LinkedItem[]>();
+    const refused = new Map<string, Why>();
     for (const item of items) {
-      const known = item.kind === "pull_request" || item.kind === "issue";
-      if (known && /^[1-9]\d{0,9}$/u.test(item.key) && isPath(item.scope)) {
+      const why = whyNot(item);
+      if (why === undefined) {
         const at = `${item.host}/${item.scope}`.toLowerCase();
         projects.set(at, [...(projects.get(at) ?? []), item]);
+      } else {
+        refused.set(item.id, why);
       }
     }
     const known = yield* readInTurn({
@@ -331,10 +362,14 @@ export const readLinkedItemsLive = implement(readLinkedItems, ({ items }) =>
       })),
       late,
     });
-    const answer = inOrder(items, known);
+    for (const id of known.unreached) {
+      refused.set(id, OTHER_HOST);
+    }
+    const answer = inOrder(items, known, refused);
     yield* note({
       asked: items.length,
       found: answer.items.length,
+      refused: answer.refused.length,
       unread: answer.unread.length,
     });
     return answer;

@@ -41,7 +41,7 @@ It needs `connect` running on the same engine and an Atlassian account with Jira
 
 - `jira::sites::list` — the Jira sites the account reaches.
 - `jira::issues::search` — issues matching JQL, with key, summary, status, type, priority, assignee and project.
-- `jira::issues::get`, `jira::linked-items::read` — one issue with its description as text, labels, dates, parent and subtasks; how many issues stand at once, by host and key, on any site the accounts reach. One in `unread` could not be read this time: ask again later. One in neither list is gone, or no account may see it.
+- `jira::issues::get`, `jira::linked-items::read` — one issue with its description as text, labels, dates, parent and subtasks; how many issues stand at once, by host and key, on any site the accounts reach. One in `unread` could not be read this time: ask again later. One in `refused` was never asked about, and its `message` says what to change. One in no list is gone, or no account may see it.
 - `jira::issues::create`, `jira::issues::delete` — a new issue or subtask in a project; deleting one for good.
 - `jira::issues::update` — change summary, description, assignee, priority, labels, due date or any field.
 - `jira::issues::start-watching`, `jira::issues::stop-watching` — the person themselves watches an issue or stops; runs.

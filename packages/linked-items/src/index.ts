@@ -1,6 +1,6 @@
 // Reading linked items from several accounts on several hosts, within the time iii's harness
 // waits: whoever hangs or refuses costs nobody else their answer.
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Schema } from "effect";
 
 /** iii's harness waits 25 seconds for the whole call. */
 const ANSWER_WITHIN = 20_000;
@@ -56,16 +56,32 @@ export interface Group<I> {
   readonly items: readonly I[];
 }
 
+/** An item nobody was asked about. The reasons are those of iii's github worker. */
+export const Refusal = Schema.Struct({
+  id: Schema.String,
+  message: Schema.String.annotate({ description: "What to change." }),
+  reason: Schema.Literals([
+    "invalid_key",
+    "invalid_kind",
+    "invalid_scope",
+    "other_host",
+  ]),
+});
+/** Why, without the item it is about. */
+export type Why = Omit<typeof Refusal.Type, "id">;
+
 interface Read<A, E> {
   readonly answered: boolean;
   readonly found: readonly A[];
   readonly refused: readonly E[];
+  readonly unreached: readonly string[];
   readonly unread: readonly string[];
 }
 
 /**
  * What the accounts on each host know of its items, in no order, and the ids nobody knew while
- * somebody could not be asked. Fails when no account answered and one was refused.
+ * somebody could not be asked. `unreached` are those on a host no account reaches. Fails when no
+ * account answered and one was refused.
  */
 export const readInTurn = <
   I extends { readonly id: string },
@@ -132,6 +148,10 @@ export const readInTurn = <
           answered: answered || found.size > 0,
           found: [...found.values()],
           refused,
+          unreached:
+            answered || found.size > 0 || refused.length > 0
+              ? []
+              : items.map(({ id }) => id),
           unread: refused.length > 0 ? missing().map(({ id }) => id) : [],
         };
       });
@@ -147,20 +167,28 @@ export const readInTurn = <
     }
     return {
       found: read.flatMap(({ found }) => found),
+      unreached: read.flatMap(({ unreached }) => unreached),
       unread: read.flatMap(({ unread }) => unread),
     };
   });
 
-/** The same in the order the items were asked for, each id once. */
+/** The same in the order the items were asked for, each id once; `refused` says why by id. */
 export const inOrder = <A extends { readonly id: string }>(
   items: readonly { readonly id: string }[],
-  read: { readonly found: readonly A[]; readonly unread: readonly string[] }
+  read: { readonly found: readonly A[]; readonly unread: readonly string[] },
+  refused: ReadonlyMap<string, Why> = new Map()
 ) => {
   const found = new Map(read.found.map((answer) => [answer.id, answer]));
   const unread = new Set(read.unread);
   const ids = [...new Set(items.map(({ id }) => id))];
   return {
     items: ids.flatMap((id) => found.get(id) ?? []),
+    refused: ids.flatMap((id): (typeof Refusal.Type)[] => {
+      const why = refused.get(id);
+      return why === undefined || found.has(id) || unread.has(id)
+        ? []
+        : [{ id, ...why }];
+    }),
     unread: ids.filter((id) => unread.has(id) && !found.has(id)),
   };
 };
