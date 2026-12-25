@@ -15,6 +15,7 @@ import {
   modifyMembers,
   updateGroup,
 } from "../src/contracts.ts";
+import { asking, once } from "./gate.ts";
 import { functions } from "./support.ts";
 
 const friends = {
@@ -104,7 +105,7 @@ test("reading a group asks for its members, and many groups list the unknown one
 });
 
 test("creating, renaming and deleting a group", async () => {
-  const { run, sent } = withConnect(functions(), (asked) => ({
+  const { run, sent } = asking((asked) => ({
     body:
       asked.method === "DELETE"
         ? {}
@@ -123,8 +124,10 @@ test("creating, renaming and deleting a group", async () => {
     })
   );
   const deleted = await run(
-    call(deleteGroup, {
+    once(deleteGroup, {
       delete_contacts: true,
+      member_count: 2,
+      name: "Friends",
       resource_name: "contactGroups/a1",
     })
   );
@@ -143,6 +146,7 @@ test("creating, renaming and deleting a group", async () => {
     [
       "GET /v1/contactGroups/a1",
       "PUT /v1/contactGroups/a1",
+      "GET /v1/contactGroups/a1",
       "DELETE /v1/contactGroups/a1",
     ]
   );
@@ -155,7 +159,7 @@ test("creating, renaming and deleting a group", async () => {
     readGroupFields: "groupType,memberCount,metadata,name",
     updateGroupFields: "name",
   });
-  assert.deepEqual(sent[3]?.query, { deleteContacts: "true" });
+  assert.deepEqual(sent.at(-1)?.query, { deleteContacts: "true" });
 });
 
 test("renaming with a stale etag writes nothing and fails with Changed", async () => {
@@ -275,7 +279,11 @@ test("group names that would leave the group's address are refused before anythi
   const results = await Promise.all([
     run(call(getGroup, { resource_name: "contactGroups/../people/me" })),
     run(
-      call(deleteGroup, { resource_name: "contactGroups/a1/members:modify" })
+      call(deleteGroup, {
+        member_count: 0,
+        name: "Friends",
+        resource_name: "contactGroups/a1/members:modify",
+      })
     ),
     run(call(modifyMembers, { add: ["people/me"], group: "contactGroups/a1" })),
   ]);

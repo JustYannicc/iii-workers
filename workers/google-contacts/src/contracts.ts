@@ -33,9 +33,6 @@ export {
 export {
   createPeople,
   createPerson,
-  deletePeople,
-  deletePerson,
-  deletePhoto,
   describeReplacePhoto,
   replacePhoto,
   updatePeople,
@@ -46,7 +43,6 @@ export {
   Group,
   GroupWithMembers,
   createGroup,
-  deleteGroup,
   getGroup,
   getGroups,
   listGroups,
@@ -59,13 +55,28 @@ export {
   listDirectory,
   searchDirectory,
 } from "./contracts/directory.ts";
-export { findDuplicates, mergePeople } from "./contracts/fix.ts";
+export {
+  deleteGroup,
+  deletePeople,
+  deletePerson,
+  deletePhoto,
+  describeDeleteGroup,
+  describeDeletePeople,
+  describeDeletePerson,
+  describeDeletePhoto,
+  describeMergePeople,
+  mergePeople,
+} from "./contracts/deletes.ts";
+export { findDuplicates } from "./contracts/fix.ts";
 export {
   addDelegate,
   contactHistory,
   deleteOtherContacts,
   describeAddDelegate,
+  describeDeleteOtherContacts,
+  describeEmptyTrash,
   describeRemoveDelegate,
+  describeUndoChanges,
   emptyTrash,
   frequentPeople,
   getFileAs,

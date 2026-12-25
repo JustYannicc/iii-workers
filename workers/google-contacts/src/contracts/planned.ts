@@ -78,20 +78,25 @@ export const emptyTrash = defineFunction({
   ...writes,
   description:
     "Deletes contacts in the Trash forever, the ones named or all of them. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
-  error,
+  approvalDescribe: describeId({ id: "google-contacts::trash::empty" }),
+  error: Schema.Union([error, NeedsPersonApproval]),
   id: "google-contacts::trash::empty",
   input: Schema.Struct({
     account,
     resource_names: Schema.optionalKey(Names(ContactName)),
   }),
   output: Schema.Struct({ deleted: Schema.Int }),
+  onBehalf: "deletes_for_good",
+  refuses: NO_API,
 });
+export const describeEmptyTrash = describeContract(emptyTrash);
 
 export const undoChanges = defineFunction({
   ...writes,
   description:
     "Puts every contact back as it was at a moment in the last 30 days, as Google Contacts' Undo changes does. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
-  error,
+  approvalDescribe: describeId({ id: "google-contacts::changes::undo" }),
+  error: Schema.Union([error, NeedsPersonApproval]),
   id: "google-contacts::changes::undo",
   input: Schema.Struct({
     account,
@@ -105,7 +110,10 @@ export const undoChanges = defineFunction({
     }),
   }),
   output: Schema.Struct({ undone_to: Schema.String }),
+  onBehalf: "deletes_for_good",
+  refuses: NO_API,
 });
+export const describeUndoChanges = describeContract(undoChanges);
 
 export const contactHistory = defineFunction({
   ...reads,
@@ -143,11 +151,18 @@ export const deleteOtherContacts = defineFunction({
   ...writes,
   description:
     "Deletes other contacts, people Google collected from mail. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
-  error,
+  approvalDescribe: describeId({
+    id: "google-contacts::other-contacts::delete",
+  }),
+  error: Schema.Union([error, NeedsPersonApproval]),
   id: "google-contacts::other-contacts::delete",
   input: Schema.Struct({ account, resource_names: Names(OtherContactName) }),
   output: Schema.Struct({ deleted: Schema.Array(OtherContactName) }),
+  onBehalf: "deletes_for_good",
+  refuses: NO_API,
 });
+export const describeDeleteOtherContacts =
+  describeContract(deleteOtherContacts);
 
 const Settings = Schema.Struct({
   name_format: Schema.Literals(["first_name_first", "last_name_first"]),

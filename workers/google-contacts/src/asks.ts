@@ -28,13 +28,15 @@ export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
 }
 
 const NOT_SO = {
+  other_group:
+    "the group is called otherwise, or has another number of contacts, than this call says",
   other_name: "the contact is called otherwise than this call says",
 } as const;
 
 /** An approved call names something other than what the person read. Nothing was changed. */
 export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()(
   "NotWhatWasApproved",
-  { reason: Schema.Literals(["other_name"]) }
+  { reason: Schema.Literals(["other_group", "other_name"]) }
 ) {
   override get message() {
     return `Nothing was changed: ${NOT_SO[this.reason]}. Read it again and ask with what it says now.`;

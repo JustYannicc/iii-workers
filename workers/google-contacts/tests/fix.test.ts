@@ -17,6 +17,7 @@ import {
   updateSettings,
 } from "../src/contracts.ts";
 import { DETAIL_FIELDS } from "../src/person.ts";
+import { asking, once } from "./gate.ts";
 import { functions } from "./support.ts";
 
 const person = (
@@ -130,7 +131,7 @@ test("a merge reads each contact, combines them into the first without repeats, 
       phoneNumbers: [{ type: "mobile", value: "+1 555 0100" }],
     }),
   };
-  const { run, sent } = withConnect(functions(), (asked: Sent): Answer =>
+  const { run, sent } = asking((asked: Sent): Answer =>
     asked.method === "GET"
       ? { body: contacts[asked.path], status: 200 }
       : {
@@ -139,19 +140,25 @@ test("a merge reads each contact, combines them into the first without repeats, 
         }
   );
   const result = await run(
-    call(mergePeople, { resource_names: ["people/c1", "people/c2"] })
+    once(mergePeople, {
+      names: ["Ada Lovelace", "A. Lovelace"],
+      resource_names: ["people/c1", "people/c2"],
+    })
   );
   assert.ok(result._tag === "Success");
   assert.deepEqual(
     sent.map((each) => `${each.method} ${each.path}`).toSorted(),
     [
+      // What each is called, then all of it.
       "GET /v1/people/c1",
+      "GET /v1/people/c1",
+      "GET /v1/people/c2",
       "GET /v1/people/c2",
       "PATCH /v1/people/c1:updateContact",
       "POST /v1/people:batchDeleteContacts",
     ]
   );
-  assert.equal(sent[0]?.query?.sources, "READ_SOURCE_TYPE_CONTACT");
+  assert.equal(sent[2]?.query?.sources, "READ_SOURCE_TYPE_CONTACT");
   const update = sent.find((each) => each.method === "PATCH");
   assert.deepEqual(update?.query, {
     personFields: DETAIL_FIELDS,
@@ -195,8 +202,13 @@ test("a merge reads each contact, combines them into the first without repeats, 
 test("a merge names at least two different contacts", async () => {
   const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
   const results = await Promise.all([
-    run(call(mergePeople, { resource_names: ["people/c1"] })),
-    run(call(mergePeople, { resource_names: ["people/c1", "people/c1"] })),
+    run(call(mergePeople, { names: [null], resource_names: ["people/c1"] })),
+    run(
+      call(mergePeople, {
+        names: [null, null],
+        resource_names: ["people/c1", "people/c1"],
+      })
+    ),
   ]);
   assert.deepEqual(
     results.map((each) => each._tag),
@@ -255,7 +267,7 @@ test("a merge counts one number written two ways once, and notes merged before o
       phoneNumbers: [{ canonicalForm: "+447700900123", value: "07700 900123" }],
     }),
   };
-  const { run, sent } = withConnect(functions(), (asked: Sent): Answer =>
+  const { run, sent } = asking((asked: Sent): Answer =>
     asked.method === "GET"
       ? { body: contacts[asked.path], status: 200 }
       : {
@@ -263,7 +275,12 @@ test("a merge counts one number written two ways once, and notes merged before o
           status: 200,
         }
   );
-  await run(call(mergePeople, { resource_names: ["people/c1", "people/c2"] }));
+  await run(
+    once(mergePeople, {
+      names: ["Ada", "Ada"],
+      resource_names: ["people/c1", "people/c2"],
+    })
+  );
   const update = sent.find((each) => each.method === "PATCH");
   const body = update?.body;
   assert.ok(Predicate.hasProperty(body, "phoneNumbers"));
@@ -275,7 +292,7 @@ test("a merge counts one number written two ways once, and notes merged before o
     { canonicalForm: "+447700900123", value: "+44 7700 900123" },
   ]);
   // Every field a change can write is read, so deleting the other contact loses none of them.
-  const read = String(sent[0]?.query?.personFields).split(",");
+  const read = String(sent[2]?.query?.personFields).split(",");
   for (const kept of [
     "externalIds",
     "genders",

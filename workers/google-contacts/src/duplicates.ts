@@ -5,6 +5,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { findDuplicates } from "./contracts/fix.ts";
 import { readEveryone } from "./people.ts";
+import { personOf } from "./person.ts";
 import type { GooglePerson } from "./person.ts";
 
 type Because = "email" | "phone" | "name";
@@ -115,7 +116,11 @@ const groupsOf = (people: readonly GooglePerson[]) => {
         because: [...pair.because].toSorted(),
       })),
       names: members.map(
-        (index) => people[index]?.names?.[0]?.displayName ?? null
+        // As google-contacts::people::get says it, which a merge is held to.
+        (index) => {
+          const person = people[index];
+          return person === undefined ? null : personOf(person).name;
+        }
       ),
       resource_names: members.map(name),
     };

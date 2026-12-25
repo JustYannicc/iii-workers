@@ -4,25 +4,33 @@
 # birthdays and notes, and a Workspace organization's directory. Until a rule decides what an
 # agent may read unattended, none is listed here, so each call needs approval.
 #
-# The worker itself holds google-contacts::photos::replace to the person's approval of exactly that
-# call (package person-approval), and refuses without it, since the old photo is gone for good. Keep
-# it in approval-gate's always_ask, where no mode or grant lifts it. The ::describe functions are
-# what the person reads there; they change nothing.
+# The worker itself holds these to the person's approval of exactly that call (package
+# person-approval), and refuses without it, since it cannot give back what goes:
+# google-contacts::people::delete, ::delete-many and ::merge, google-contacts::groups::delete,
+# google-contacts::photos::delete and ::replace. Keep them in approval-gate's always_ask, where no
+# mode or grant lifts it. The ::describe functions are what the person reads there; they change
+# nothing.
 #
-# google-contacts::people::delete, ::delete-many and ::merge, google-contacts::groups::delete and
-# google-contacts::photos::delete delete, or may, for good, and do not ask by themselves yet: keep
-# them in always_ask too. The writes Google's API does not offer (the trash, changes::undo,
-# other-contacts::delete, settings, delegates and file-as) refuse every call. Every other write
-# changes only the person's own address book. What people::update and ::update-many replace comes
-# back in their answer for them to put back, and what they could not put back they refuse to
-# replace; the others are undone by deleting what they made, naming it back or taking it out again.
-# Whether an agent's call of one waits is up to the deployment's gate and its mode.
+# The writes Google's API does not offer (the trash, changes::undo, other-contacts::delete,
+# settings, delegates and file-as) refuse every call. Every other write changes only the person's
+# own address book. What people::update and ::update-many replace comes back in their answer for them
+# to put back, and what they could not put back they refuse to replace; the others are undone by
+# deleting what they made, naming it back or taking it out again. Whether an agent's call of one
+# waits is up to the deployment's gate and its mode.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
 version: 1
 
 rules:
+  - google-contacts::changes::undo::describe
   - google-contacts::delegates::add::describe
   - google-contacts::delegates::remove::describe
+  - google-contacts::groups::delete::describe
+  - google-contacts::other-contacts::delete::describe
+  - google-contacts::people::delete-many::describe
+  - google-contacts::people::delete::describe
+  - google-contacts::people::merge::describe
+  - google-contacts::photos::delete::describe
   - google-contacts::photos::replace::describe
+  - google-contacts::trash::empty::describe

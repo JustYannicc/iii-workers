@@ -3,6 +3,7 @@
 // caller's etag refuse a change made since they looked.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
 import { PartNotKept, PartsNotNamed } from "./asks.ts";
 import { bodyOf, Entry, heldBy } from "./body.ts";
@@ -13,13 +14,16 @@ import {
   createPerson,
   deletePeople,
   deletePerson,
+  describeDeletePeople,
+  describeDeletePerson,
   updatePeople,
   updatePerson,
 } from "./contracts.ts";
 import { ContactFields } from "./contracts/person.ts";
 import { letBackIn } from "./groups.ts";
 import { keeping, undoing } from "./keeps.ts";
-import { personAt } from "./people.ts";
+import { deletePeopleLine } from "./lines.ts";
+import { personAt, stillCalled } from "./people.ts";
 import {
   DETAIL_FIELDS,
   detailsOf,
@@ -29,7 +33,7 @@ import {
   placesOf,
 } from "./person.ts";
 import { service } from "./service.ts";
-import { takesAll } from "./takes.ts";
+import { describing, takesAll } from "./takes.ts";
 
 type Change = ContactFields & {
   readonly resource_name: string;
@@ -378,8 +382,10 @@ export const updatePeopleLive = implement(updatePeople, (input) =>
 
 export const deletePersonLive = implement(deletePerson, (input) =>
   Effect.gen(function* remove() {
+    yield* requirePersonApproval(deletePerson);
     yield* takesAll(deletePerson, input);
     const log = yield* EvlogLogger;
+    yield* stillCalled(input.account, [input.resource_name], [input.name]);
     yield* service.send({
       account: input.account,
       method: "DELETE",
@@ -392,8 +398,10 @@ export const deletePersonLive = implement(deletePerson, (input) =>
 
 export const deletePeopleLive = implement(deletePeople, (input) =>
   Effect.gen(function* removeMany() {
+    yield* requirePersonApproval(deletePeople);
     yield* takesAll(deletePeople, input);
     const log = yield* EvlogLogger;
+    yield* stillCalled(input.account, input.resource_names, input.names);
     yield* service.send({
       account: input.account,
       body: { resourceNames: input.resource_names },
@@ -403,4 +411,18 @@ export const deletePeopleLive = implement(deletePeople, (input) =>
     log.set({ people: { deleted: input.resource_names.length } });
     return { deleted: input.resource_names };
   })
+);
+
+export const describeDeletePersonLive = describing(
+  describeDeletePerson,
+  ({ name, resource_name, ...whose }) =>
+    deletePeopleLine({
+      ...whose,
+      names: [name],
+      resource_names: [resource_name],
+    })
+);
+export const describeDeletePeopleLive = describing(
+  describeDeletePeople,
+  deletePeopleLine
 );

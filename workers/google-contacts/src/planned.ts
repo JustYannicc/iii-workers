@@ -11,7 +11,10 @@ import {
   contactHistory,
   deleteOtherContacts,
   describeAddDelegate,
+  describeDeleteOtherContacts,
+  describeEmptyTrash,
   describeRemoveDelegate,
+  describeUndoChanges,
   emptyTrash,
   frequentPeople,
   getFileAs,
@@ -25,7 +28,13 @@ import {
   updateFileAs,
   updateSettings,
 } from "./contracts/planned.ts";
-import { addDelegateLine, removeDelegateLine } from "./lines.ts";
+import {
+  addDelegateLine,
+  deleteOthersLine,
+  emptyTrashLine,
+  removeDelegateLine,
+  undoChangesLine,
+} from "./lines.ts";
 import { describing } from "./takes.ts";
 
 /**
@@ -106,6 +115,39 @@ const removeDelegateLive = implement(
       })
   )
 );
+const emptyTrashLive = implement(
+  emptyTrash,
+  refusing(
+    emptyTrash,
+    () =>
+      new NotOffered({
+        capability: "deleting contacts forever from the Trash",
+        route: browser("contacts.google.com/trash"),
+      })
+  )
+);
+const undoChangesLive = implement(
+  undoChanges,
+  refusing(
+    undoChanges,
+    () =>
+      new NotOffered({
+        capability: "Undo changes (putting contacts back as they were)",
+        route: browser("contacts.google.com (Fix & manage, Undo changes)"),
+      })
+  )
+);
+const deleteOtherContactsLive = implement(
+  deleteOtherContacts,
+  refusing(
+    deleteOtherContacts,
+    () =>
+      new NotOffered({
+        capability: "deleting other contacts",
+        route: browser("contacts.google.com/other"),
+      })
+  )
+);
 
 export const plannedLive = [
   refuse(
@@ -114,16 +156,10 @@ export const plannedLive = [
     browser("contacts.google.com/trash")
   ),
   restoreTrashLive,
-  refuse(
-    emptyTrash,
-    "deleting contacts forever from the Trash",
-    browser("contacts.google.com/trash")
-  ),
-  refuse(
-    undoChanges,
-    "Undo changes (putting contacts back as they were)",
-    browser("contacts.google.com (Fix & manage, Undo changes)")
-  ),
+  emptyTrashLive,
+  describing(describeEmptyTrash, emptyTrashLine),
+  undoChangesLive,
+  describing(describeUndoChanges, undoChangesLine),
   refuse(
     contactHistory,
     "a contact's change history",
@@ -134,11 +170,8 @@ export const plannedLive = [
     "the frequently contacted list",
     browser("contacts.google.com/frequent")
   ),
-  refuse(
-    deleteOtherContacts,
-    "deleting other contacts",
-    browser("contacts.google.com/other")
-  ),
+  deleteOtherContactsLive,
+  describing(describeDeleteOtherContacts, deleteOthersLine),
   refuse(
     getSettings,
     "Contacts settings",

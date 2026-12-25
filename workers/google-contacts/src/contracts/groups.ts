@@ -141,25 +141,6 @@ export const updateGroup = defineFunction({
   }),
 });
 
-export const deleteGroup = defineFunction({
-  ...writes,
-  description:
-    "Deletes a contact group the person made. Its contacts stay saved unless delete_contacts is true, which deletes them too.",
-  error: WriteFailure,
-  id: "google-contacts::groups::delete",
-  input: Schema.Struct({
-    account,
-    delete_contacts: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description:
-          "Also delete every contact in the group; false unless given.",
-      })
-    ),
-    resource_name: GroupName,
-  }),
-  output: Schema.Struct({ deleted: GroupName }),
-});
-
 export const modifyMembers = defineFunction({
   ...writes,
   description:
