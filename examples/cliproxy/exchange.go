@@ -270,11 +270,11 @@ func (a *slot) unrenewed(ctx context.Context, claim string, c credential, e *exc
 		a.tell("the provider ended this sign-in: sign in again")
 		return "", credential{}, unavailable
 	case unknown:
-		a.renewals.undecided(a.Account, true, e.after)
+		a.renewals.lost(a.Account)
 		a.tell("nobody knows whether the provider renewed it: sign it out, then sign in again")
 		return "", credential{}, unavailable
 	}
-	a.renewals.undecided(a.Account, false, e.after)
+	a.renewals.undecided(a.Account, e.after)
 	a.postpone(e.reason, c, e.after)
 	back, cancel := context.WithTimeout(ctx, finishDeadline)
 	defer cancel()

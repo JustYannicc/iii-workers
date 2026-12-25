@@ -106,10 +106,8 @@ export const directory = Effect.acquireRelease(
       rmSync(path, { recursive: true, force: true });
     })
 );
-const refused = (functionId: string) =>
-  Effect.fail(
-    new CallFailed({ functionId, code: "BACKEND_ERROR", message: "refused" })
-  );
+const refused = (functionId: string, code = "BACKEND_ERROR") =>
+  Effect.fail(new CallFailed({ functionId, code, message: "refused" }));
 export const vaultFixture = Effect.gen(function* vaultFixture() {
   const entered = yield* Deferred.make<undefined>();
   const resume = yield* Deferred.make<undefined>();
@@ -123,6 +121,7 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
   let pause = false;
   let limited = false;
   let reason = "rate_limited";
+  let silent = false;
   let metadataUntilPause = 0;
   /** The office route, and what happens while its page is fetched. */
   const route = { up: true, fetching: Effect.void };
@@ -210,6 +209,9 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
           return Effect.succeed({ name, value: current });
         }
         case "secrets::compare-and-set": {
+          if (silent) {
+            return refused(functionId, "SECRET_BACKEND_UNAVAILABLE");
+          }
           if (limited) {
             return refused(functionId);
           }
@@ -257,6 +259,10 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
     limit: (now: boolean, why = "rate_limited") => {
       limited = now;
       reason = why;
+    },
+    /** The store answers no write, as when it hangs. */
+    silence: (now: boolean) => {
+      silent = now;
     },
     entered,
     resume,

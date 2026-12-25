@@ -334,7 +334,7 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 		}
 		return raw, c, nil
 	}
-	if !rotate || !refreshDue(c, now.Add(-stagger(a.Account, c))) || now.Before(a.claimAfter) || !a.renewals.begin(a.Account, now) {
+	if !rotate || !refreshDue(c, now.Add(-stagger(a.Account, c))) || now.Before(a.claimAfter) || !a.renewals.begin(a.tries, now) {
 		return keep()
 	}
 	defer a.renewals.done()

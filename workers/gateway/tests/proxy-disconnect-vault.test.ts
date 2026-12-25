@@ -366,25 +366,30 @@ test.each(["pause", "stop"])(
           ),
           200
         );
-        backend.limit(true);
+        // Refused, the next try comes in a second. Unanswered, in five minutes.
+        if (event === "stop") {
+          backend.silence(true);
+        } else {
+          backend.limit(true);
+        }
         const commit = yield* Effect.forkScoped(
           post(config, { expected: claim, value }, "commit")
         );
         const swaps = () =>
           backend.calls.filter((id) => id === "secrets::compare-and-set")
             .length;
-        // The claim, and two tries: the next one is two seconds away.
-        while (swaps() < 3) {
+        while (swaps() < 2) {
           yield* Effect.sleep(5);
         }
         yield* Effect.sleep(50);
         backend.limit(false);
+        backend.silence(false);
         if (event === "stop") {
           stop();
         } else {
           suspend();
-          yield* Effect.sleep(2200);
-          assert.equal(swaps(), 3);
+          yield* Effect.sleep(1500);
+          assert.equal(swaps(), 2);
           assert.equal(backend.current(), claim);
           yield* confirm;
         }
