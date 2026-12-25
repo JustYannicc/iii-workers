@@ -16,7 +16,7 @@ import {
   NotCreated,
   setPublishSettings,
 } from "../src/contracts.ts";
-import { OWNER, permission, runs } from "./approvals.ts";
+import { OWNER, permission, runs, SIGNED_OUT, SILENT } from "./approvals.ts";
 import type { There } from "./approvals.ts";
 import { google } from "./harness.ts";
 
@@ -38,13 +38,18 @@ const AUDIENCE = others(
 const LINK = others(permission("anyone", { view: null }));
 
 /** Who can open a file at one look: all of it, in pages, or no answer. */
-type Look = typeof OWNER | readonly (typeof OWNER)[] | "silent" | "endless";
+type Look =
+  | typeof OWNER
+  | readonly (typeof OWNER)[]
+  | "silent"
+  | "signed_out"
+  | "endless";
 const isPaged = (look: Look): look is readonly (typeof OWNER)[] =>
   Array.isArray(look[0]);
 
 const answerTo = (look: Look, page_token: string | undefined) => {
-  if (look === "silent") {
-    return "silent" as const;
+  if (look === "silent" || look === "signed_out") {
+    return look;
   }
   if (look === "endless") {
     return { next_page_token: "more", permissions: [...OWNER] };
@@ -396,6 +401,54 @@ test("a title Google refuses is Google's refusal, once the form is empty and in 
   });
   assert.equal(failure?._tag, "ServiceRefused");
   assert.equal(moves.at(-1), `bin ${firstId}`);
+});
+
+test("a form or a copy whose answer never comes may be there, and is told of", async () => {
+  const lost = await making([OWNER], undefined, {
+    answer: (sent) => {
+      const answer = google(sent);
+      return sent.path === "/v1/forms" ? SILENT : answer;
+    },
+  });
+  // Google made it all the same.
+  assert.equal(lost.titles[lost.firstId], UNTITLED);
+  assert.ok(lost.failure instanceof NotCreated, lost.failure?.message);
+  assert.deepEqual(lost.failure.forms, []);
+
+  const copied = await making([EVERYONE], [OWNER], { losesCopy: true });
+  assert.equal(copied.titles[copied.copyId], UNTITLED);
+  assert.ok(copied.failure instanceof NotCreated, copied.failure?.message);
+  assert.deepEqual(copied.failure.forms, [
+    { id: copied.firstId, in_bin: true, title: "never_in" },
+  ]);
+  for (const { failure, wentTo } of [lost, copied]) {
+    assert.ok(failure instanceof NotCreated);
+    assert.equal(failure.reason, "stopped");
+    assert.equal(failure.maybe_another, true);
+    assert.match(failure.message, /There may be one more, an empty/u);
+    assert.deepEqual(wentTo, []);
+  }
+});
+
+test("a sign-in that was taken back is said as such, with its link, whatever is left", async () => {
+  const looking = await making(["signed_out"]);
+  assert.equal(looking.failure?._tag, "SignInRequired");
+  assert.deepEqual(looking.moves, [`bin ${looking.firstId}`]);
+  const reading = await making([OWNER], undefined, {
+    answer: (sent) => (sent.method === "GET" ? SIGNED_OUT : google(sent)),
+  });
+  assert.equal(reading.failure?._tag, "SignInRequired");
+
+  const { failure, firstId } = await making([OWNER, "signed_out"], undefined, {
+    takes: ({ name }) => name === PARTY.document_title,
+  });
+  assert.ok(failure instanceof NotCreated, failure?.message);
+  assert.equal(failure.reason, "stopped");
+  assert.equal(failure.sign_in_url, SIGNED_OUT.sign_in_url);
+  assert.deepEqual(failure.forms, [
+    { id: firstId, in_bin: false, title: "still_in" },
+  ]);
+  assert.doesNotMatch(failure.message, /try again/u);
 });
 
 test("a form Google may have made without saying so is told of", async () => {

@@ -74,7 +74,7 @@ export const setPublishSettings = defineFunction({
   ...writes,
   ...PUBLISH,
   approvalDescribe: describeId(PUBLISH),
-  description: `Publishes or unpublishes a Google Form, and opens or closes it for answers. Whoever it is shared with can then open and answer it, or no longer; on a closed one they are told that it takes no answers. When the form's results summary is on, which Google's API does not show, everybody who can answer sees everybody's answers. An unpublished form takes no answers. Legacy forms are refused. ${ASKS}`,
+  description: `Publishes or unpublishes a Google Form, and opens or closes it for answers. Whoever it is shared with can then open and answer it, or can no longer answer it; on a closed one they are told that it takes no answers. When the form's results summary is on, which Google's API does not show, everybody who can answer sees everybody's answers. An unpublished form takes no answers. Legacy forms are refused. ${ASKS}`,
   error: SendFailure,
   input: Schema.Struct({
     accepting_responses: Schema.optionalKey(
@@ -88,7 +88,7 @@ export const setPublishSettings = defineFunction({
     may_answer_now: MayAnswer,
     published: Schema.Boolean.annotate({
       description:
-        "Whether whoever it is shared with can open the form afterwards.",
+        "Whether the form is published afterwards: whoever it is shared with can then open it, and answer it unless it is closed. One that is not published they can no longer answer.",
     }),
     title_now: formTitle,
   }).check(

@@ -2,9 +2,9 @@
 // nobody, one the person allowed, one they said no to, and the line they read.
 import assert from "node:assert/strict";
 
-import { ServiceUnavailable } from "connect/service";
+import { ServiceUnavailable, SignInRequired } from "connect/service";
 import { withConnect } from "connect/testing";
-import type { Answer, Sent } from "connect/testing";
+import type { Answer, ConnectFailure, Sent } from "connect/testing";
 import { Effect, Layer, Schema } from "effect";
 import {
   copyFile,
@@ -66,17 +66,19 @@ export const permission = (
 
 /** What stands in, and how: Drive's file, who may answer it, and Google's own answers. */
 export interface There {
-  readonly answer?: (sent: Sent) => Answer;
+  readonly answer?: (sent: Sent) => Answer | ConnectFailure;
   readonly copy?: string;
   /**
    * Who can open a file, by its id, how often it was looked at before and the page asked for; or
-   * that Drive does not answer.
+   * that Drive does not answer, or wants the person to sign in again.
    */
   readonly openTo?: (
     id: string,
     look: number,
     page_token: string | undefined
-  ) => Listed | "silent";
+  ) => Listed | "signed_out" | "silent";
+  /** Whether Drive makes the copy and its answer does not come. */
+  readonly losesCopy?: boolean;
   /** Whether Drive answers this change of a file; it does unless this says no. */
   readonly takes?: (input: typeof updateFile.input.Type) => boolean;
   /** Whether google-drive is not running. */
@@ -92,8 +94,15 @@ export const OWNER = [permission("user", { role: "owner", view: null })];
 export const ANYONE = [[permission("anyone")]];
 export const ANYONE_NOW = { anyone: true, domains: [], named: 0 };
 
-/** What google-drive fails with when Drive does not answer. */
-const SILENT = new ServiceUnavailable({
+/** What google-drive fails with when the person took the access back. */
+export const SIGNED_OUT = new SignInRequired({
+  account: "work",
+  reason: "Google no longer accepts the sign-in.",
+  service: "google-drive",
+  sign_in_url: "https://connect.example.com/sign-in",
+});
+/** What a request fails with whose answer does not come. */
+export const SILENT = new ServiceUnavailable({
   reason: "Drive did not answer in time",
   service: "Google Drive",
 });
@@ -142,13 +151,13 @@ const drive = (there: There, asked: { id: string; input: Asked }[]) => {
         trashed: input.trashed ?? false,
       });
     }),
-    implement(copyFile, (input) =>
-      did(copyFile.id, input, {
-        ...FILE,
-        id: there.onCopy?.(input.id) ?? there.copy ?? "form2",
-        web_link: null,
-      })
-    ),
+    implement(copyFile, (input) => {
+      const id = there.onCopy?.(input.id) ?? there.copy ?? "form2";
+      const answer = did(copyFile.id, input, { ...FILE, id, web_link: null });
+      return there.losesCopy === true
+        ? Effect.andThen(answer, Effect.fail(SILENT))
+        : answer;
+    }),
     ...(there.openTo === undefined
       ? []
       : [
@@ -162,9 +171,11 @@ const drive = (there: There, asked: { id: string; input: Asked }[]) => {
             ).length;
             const answer =
               there.openTo?.(input.file_id, look, input.page_token) ?? "silent";
-            return answer === "silent"
+            return answer === "silent" || answer === "signed_out"
               ? did(listPermissions.id, input, answer).pipe(
-                  Effect.andThen(Effect.fail(SILENT))
+                  Effect.andThen(
+                    Effect.fail(answer === "silent" ? SILENT : SIGNED_OUT)
+                  )
                 )
               : did(listPermissions.id, input, answer);
           }),

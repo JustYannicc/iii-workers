@@ -37,7 +37,7 @@ A form's id is the one in its edit link (`docs.google.com/forms/d/<id>/edit`), n
 ## Functions
 
 - `google-forms::forms::get` — a form's title, description, publish state, responder link, and its questions, sections and other items with what is in them, right answers too.
-- `google-forms::forms::create` — a new form with a title, as a draft only its owner can open; needs the `google-drive` worker. `NotCreated` names what it left behind: tell the person of a form that is not in the bin or is `still_in`.
+- `google-forms::forms::create` — a new form with a title, as a draft only its owner can open; needs the `google-drive` worker. `NotCreated` names what it left behind: tell the person of a form that is not in the bin or is `still_in`, or that there may be one more (`maybe_another`), and give them its `sign_in_url` if it has one.
 - `google-forms::forms::batch-update` — change a draft with Google's batchUpdate requests.
 - `google-forms::forms::batch-update-any` — asks: change a published form, add an image, turn a quiz off, reword or remove a title or description that is there, give a short answer, paragraph or checkboxes anew, make a question one of another kind (multiple choice to checkboxes, short to long text), or move a section that choices lead to.
 - `google-forms::forms::set-publish-settings` — asks: publish or unpublish a form, and open or close it for answers.

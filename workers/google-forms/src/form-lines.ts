@@ -80,7 +80,7 @@ export const publishLine = ({
     if (!published) {
       return isNobody(may_answer_now)
         ? `Unpublish ${called}: nobody but its editors could answer it, and now nobody can`
-        : `Unpublish ${called}: ${who} can no longer open or answer it`;
+        : `Unpublish ${called}: ${who} can no longer answer it`;
     }
     // What people are told on a closed form: https://support.google.com/docs/answer/139706
     if (accepting_responses === false) {

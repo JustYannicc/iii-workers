@@ -16,7 +16,7 @@ import { ASKING, leftTo } from "./asks.ts";
 import type { FormMade } from "./asks.ts";
 import { createForm, NotCreated } from "./contracts.ts";
 import { accountFor, drive, permissionsOf } from "./drive.ts";
-import { isClosed } from "./files.ts";
+import { closed } from "./files.ts";
 import { GoogleForm } from "./google.ts";
 import { service } from "./service.ts";
 import { takesAll } from "./takes.ts";
@@ -44,6 +44,30 @@ class Stopped extends Data.TaggedError("Stopped")<{
 }> {}
 
 /**
+ * Whether a request ended without an answer that settles it. One that makes a file may have made it
+ * all the same, with nobody told its id. ServiceUnavailable is among them: connect says it of an
+ * answer that did not come in time too.
+ */
+const isUnsettled = (error: {
+  readonly _tag: string;
+  readonly status?: number;
+}) =>
+  error._tag === "ServiceUnavailable" ||
+  error._tag === "UnexpectedAnswer" ||
+  error._tag === "AnswerTooLarge" ||
+  (error._tag === "ServiceRefused" && (error.status ?? 0) >= 500);
+
+/** A look that got no answer, as its own reason; any other failure, such as a sign-in, as it is. */
+const orStopped =
+  (reason: Stopped["reason"]) =>
+  <E extends Parameters<typeof isUnsettled>[0] & { readonly message: string }>(
+    error: E
+  ) =>
+    isUnsettled(error)
+      ? new Stopped({ because: error.message, reason })
+      : error;
+
+/**
  * Whether only its owner can open a draft: "Drive controls access by evaluating the item's ACL", the
  * list of all its permissions, an organisation's among them. Who may answer the form is in the list
  * too, and cannot open it while it is not published. A list without an end, or without an owner,
@@ -57,9 +81,7 @@ const isPrivate = (file: File) =>
       const open = all?.filter(({ view }) => view !== "published") ?? [];
       return open.length > 0 && open.every(({ role }) => role === "owner");
     }),
-    Effect.mapError(
-      ({ message }) => new Stopped({ because: message, reason: "drive_silent" })
-    )
+    Effect.mapError(orStopped("drive_silent"))
   );
 
 const titled = (file: File, title: string, includeForm = false) =>
@@ -88,7 +110,10 @@ const named = Effect.fnUntraced(function* named(
 
 /** The form with its title, once only its owner can open it; null when others can. */
 const filled = Effect.fnUntraced(function* filled(file: Made, input: Input) {
-  if (!(yield* isClosed(file.account, file.id))) {
+  const isDraft = yield* closed(file.account, file.id).pipe(
+    Effect.mapError(orStopped("not_closed"))
+  );
+  if (!isDraft) {
     return yield* new Stopped({ reason: "not_closed" });
   }
   if (!(yield* isPrivate(file))) {
@@ -144,14 +169,6 @@ const tidied = Effect.fnUntraced(function* tidied(made: readonly Made[]) {
   return forms;
 });
 
-/** Whether a request that makes a file may have made one all the same, with nobody told its id. */
-const mayHaveMade = (error: {
-  readonly _tag: string;
-  readonly status?: number;
-}) =>
-  error._tag === "UnexpectedAnswer" ||
-  (error._tag === "ServiceRefused" && (error.status ?? 0) >= 500);
-
 export const createFormLive = implement(createForm, (input) =>
   Effect.gen(function* createFormHandler() {
     yield* takesAll(createForm, input);
@@ -162,9 +179,9 @@ export const createFormLive = implement(createForm, (input) =>
     yield* drive(getFile, { account, id: "root" });
     const made: Made[] = [];
     let maybe_another = false;
-    const noted = (error: Parameters<typeof mayHaveMade>[0]) =>
+    const noted = (error: Parameters<typeof isUnsettled>[0]) =>
       Effect.sync(() => {
-        maybe_another = mayHaveMade(error);
+        maybe_another = isUnsettled(error);
       });
     const known = (id: string) => {
       const file: Made = { account, id, mayHaveTitle: false };
@@ -234,6 +251,9 @@ export const createFormLive = implement(createForm, (input) =>
                 forms,
                 maybe_another,
                 reason: "stopped",
+                ...("sign_in_url" in error && {
+                  sign_in_url: error.sign_in_url,
+                }),
               });
         })
       ),
