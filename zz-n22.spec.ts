@@ -335,7 +335,7 @@ test('chats in worktrees of their own, in a running console', async ({ page, sta
       await ask.scrollIntoViewIfNeeded({ timeout: 30_000 })
       await ask.click()
       await page.getByRole('option', { name: 'Never, use the last project' }).click()
-      await until('it is saved', async () => JSON.stringify(await call('configuration::get', { id: 'console' })).includes('"last"'), 15_000)
+      await until('it is saved', async () => JSON.stringify([await call('configuration::get', { id: 'ade' }), await call('configuration::get', { id: 'console' })]).includes('"last"'), 15_000)
       await picture('16-setting')
       await page.goto(stack.consoleUrl)
       await page.waitForTimeout(3_000)
