@@ -18,9 +18,9 @@ env:
   L8: b5ed5b54e9e1656f7f95e870dab4bac88f7f12a3
   L9: afe07dc8aeb14a2685452017208791562b5a698d
   L10: ff07be20aae970018c2b8051edfcd0f65a448627
-  L11: 1ab2e26e9cd83a49469a8109dd8efe413ab9b655
-  L12: 2b87d7c30f94f4472873fdc8b118f3feb9fa9784
-  L13: 997b878c2688bab4c478ab5a9c71de94e465cd95
+  L11: 2a808911eb52d339a4397aa162df17ba22e00a54
+  L12: c624085a05ca3a1af78e608a3b00009bdd689be7
+  L13: 2c7f7e519ff16efd897e940cc1c9d2b74dad7f09
 
 jobs:
   test:
@@ -36,12 +36,13 @@ jobs:
           - { name: harness, layers: "2 5", kind: harness, pages: harness, engine: true }
           - { name: harness-new-chats, layers: "13", kind: harness, pages: harness, engine: true }
           - { name: provider-openai, layers: "1 2 4 7 12", kind: crates, crates: provider-openai, pages: "llm-router provider-openai", engine: true }
-          - { name: anthropic-codex, layers: "1 2 3 7 8 12", kind: crates, crates: "provider-anthropic provider-openai-codex", pages: "llm-router provider-anthropic provider-openai-codex", engine: true }
+          - { name: anthropic-codex, layers: "1 2 3 7 8 11 12", kind: crates, crates: "provider-anthropic provider-openai-codex", pages: "llm-router provider-anthropic provider-openai-codex", engine: true }
           - { name: claude-code-acp, layers: "2 6 7 9 10 12 13", kind: crates, crates: "provider-claude-code acp-client", pages: "llm-router provider-claude-code acp-client", engine: true }
           - { name: providers-a, layers: "2 7 10 12", kind: crates, crates: "provider-antigravity provider-command-code provider-deepseek provider-gemini provider-github-copilot provider-kimi", pages: all-providers, engine: true }
           - { name: providers-b, layers: "2 7 10 12", kind: crates, crates: "provider-llamacpp provider-opencode-go provider-openrouter provider-sarvam provider-xai provider-zai", pages: all-providers, engine: true }
           - { name: contracts-a, layers: "1 2 3 4 5 6 7 10 12", kind: contracts, crates: "provider-anthropic provider-claude-code provider-command-code provider-deepseek provider-kimi", pages: all-providers, engine: true }
           - { name: contracts-b, layers: "1 2 3 4 5 7 8 10 12", kind: contracts, crates: "provider-openai provider-openai-codex provider-openrouter provider-xai provider-zai", pages: all-providers, engine: true }
+          - { name: clients, layers: "11", kind: clients, pages: "ade ide telegram-bot eval" }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -171,6 +172,8 @@ jobs:
             lint ide
             step "ide commit messages" crate ide cargo test --locked --lib --bins commit
             step "ide levels" crate ide cargo test --locked --lib --bins scm
+            lint eval
+            step "eval tests" crate eval cargo test --locked --lib --bins
             for pages in ide/ui eval/ui ade/ui; do
               step "$pages build" pnpm --dir "$pages" build
               step "$pages tests" pnpm --dir "$pages" test
