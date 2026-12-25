@@ -1,0 +1,56 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.folder }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { folder: llm-router, commit: e999080d5482fb28bdaf0931539127a2d2a878bc }
+          - { folder: provider-github-copilot, commit: e999080d5482fb28bdaf0931539127a2d2a878bc }
+          - { folder: acp-client, commit: 44ad53030fa8d2f79c329a73dafed5af219339ad }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the pages the crates carry
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in llm-router/ui "${{ matrix.folder }}"/ui "${{ matrix.folder }}"/web state/ui state/native-ui; do
+            if [ -f "$p/package.json" ]; then pnpm --dir "$p" build; fi
+          done
+      - name: The iii engine and the state worker, without which engine tests skip themselves
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          III_RELEASE_TAG: iii/v0.28.0
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors https://install.iii.dev/iii/main/install.sh | sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --manifest-path state/Cargo.toml --bin state
+          { echo "III_ENGINE_BIN=$(command -v iii)"; echo "III_STATE_BIN=$PWD/state/target/debug/state"; } >> "$GITHUB_ENV"
+          { echo "$HOME/.local/bin"; echo "$HOME/.iii/bin"; } >> "$GITHUB_PATH"
+      - name: Run it
+        shell: bash
+        working-directory: ${{ matrix.folder }}
+        run: |
+          set +e; ok=0
+          cargo fmt --all -- --check || ok=1
+          cargo clippy --locked --all-targets --all-features -- -D warnings || ok=1
+          cargo test --locked --all-features --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/out"; [ "${PIPESTATUS[0]}" = 0 ] || ok=1
+          if grep -E "^(skipping|skipped): " "$RUNNER_TEMP/out"; then echo "a test skipped itself"; ok=1; fi
+          exit $ok
