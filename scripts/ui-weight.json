@@ -1,11 +1,12 @@
 {
   "form": 26,
   "opened": {
+    "aws": 520,
     "package-updates": 470
   },
   "pages": {
     "apps": 570,
-    "aws": 520,
+    "aws": 80,
     "capture": 310,
     "connect": 1260,
     "dictionary": 400,
