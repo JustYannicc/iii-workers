@@ -503,44 +503,49 @@ test("a wait that ends while another key is looked at does not have the others a
   assert.ok(third >= 69, `${third} seconds`);
 });
 
-test("a key that is reset during a poll by hand is looked at once that poll is over", async () => {
-  const { polls, reset, run, service, spec } = setup(new Set([onUpload.id]));
-  const waited = await run(
-    Effect.gen(function* duringByHand() {
-      yield* advanceUntil(
-        "a first look",
-        () => service.asked.length >= 2,
-        "1 second"
-      );
-      const letGo = yield* Deferred.make<boolean>();
-      service.held.set("home", letGo);
-      const hand = yield* Effect.forkChild(call(spec, {}));
-      yield* advanceUntil(
-        "the poll by hand at home",
-        () => service.asked.length >= 4,
-        "1 second"
-      );
-      const ticks = polls();
-      yield* call(reset, { key: "work" });
-      yield* advanceUntil(
-        "a tick that finds it polling",
-        () => polls() > ticks,
-        "1 second"
-      );
-      service.held.clear();
-      yield* Deferred.succeed(letGo, true);
-      yield* Fiber.join(hand);
-      const from = yield* Clock.currentTimeMillis;
-      yield* advanceUntil(
-        "work's look",
-        () => service.asked.length >= 5,
-        "1 second"
-      );
-      return ((yield* Clock.currentTimeMillis) - from) / 1000;
-    })
-  );
-  assert.ok(waited <= 3, `${waited} seconds`);
-});
+for (const [name, input] of [
+  ["a poll by hand", {}],
+  ["a poll by hand that asks as the clock does", { due_only: true }],
+] as const) {
+  test(`a key that is reset during ${name} is looked at once that poll is over`, async () => {
+    const { polls, reset, run, service, spec } = setup(new Set([onUpload.id]));
+    const waited = await run(
+      Effect.gen(function* duringByHand() {
+        yield* advanceUntil(
+          "a first look",
+          () => service.asked.length >= 2,
+          "1 second"
+        );
+        const letGo = yield* Deferred.make<boolean>();
+        service.held.set("home", letGo);
+        const hand = yield* Effect.forkChild(call(spec, input));
+        yield* advanceUntil(
+          "that poll at home",
+          () => service.asked.length >= 4,
+          "1 second"
+        );
+        const ticks = polls();
+        yield* call(reset, { key: "work" });
+        yield* advanceUntil(
+          "a tick that finds it polling",
+          () => polls() > ticks,
+          "1 second"
+        );
+        service.held.clear();
+        yield* Deferred.succeed(letGo, true);
+        yield* Fiber.join(hand);
+        const from = yield* Clock.currentTimeMillis;
+        yield* advanceUntil(
+          "work's look",
+          () => service.asked.length >= 5,
+          "1 second"
+        );
+        return ((yield* Clock.currentTimeMillis) - from) / 1000;
+      })
+    );
+    assert.ok(waited <= 3, `${waited} seconds`);
+  });
+}
 
 test("a failed poll by hand does not shorten the wait, and a reset ends it", async () => {
   const observed = new Set([onUpload.id]);

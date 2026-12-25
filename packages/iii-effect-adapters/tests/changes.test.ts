@@ -1076,6 +1076,31 @@ test("the loop polls once a tick while observed, and backs off as long as the se
   );
 });
 
+test("a reset is over with one look: polls by hand after it leave the wait the service asked for", async () => {
+  const { reset, run, spec, upstream } = setup();
+  const polls = (n: number) =>
+    advanceUntil(`${n} polls`, () => upstream.polls >= n, "1 second");
+  await run(
+    Effect.gen(function* afterReset() {
+      yield* polls(1);
+      upstream.refuse(
+        new PollFailed({ reason: "HTTP 429", retry_after_ms: 300_000 })
+      );
+      yield* call(reset, {});
+      yield* polls(2);
+      // By hand, refused as well: neither wakes the clock.
+      yield* TestClock.adjust("60 seconds");
+      yield* Effect.flip(poll(spec));
+      yield* TestClock.adjust("60 seconds");
+      yield* Effect.flip(poll(spec));
+      yield* polls(5);
+    })
+  );
+  const looked = upstream.at[1] ?? 0;
+  const next = upstream.at[4] ?? 0;
+  assert.ok(next - looked >= 300, upstream.at.join(" "));
+});
+
 test("a poll called while another runs is skipped, saying so", async () => {
   const result = await Effect.runPromise(
     Effect.gen(function* overlapping() {
