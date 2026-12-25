@@ -79,7 +79,7 @@ test("the question says the account, what it refills, how much is left, when it 
       `Unused, it ends ${dayText(UNTIL)}.`,
       "This cannot be undone. Left of this kind afterwards: 1.",
     ],
-    title: "Use a limit reset on claude-work?",
+    title: "Use a limit reset on claude-work (aaaaaa)?",
   });
   assert.deepEqual(
     ask(reset({ refills: "both" }), [five, week]).lines.slice(2, 4),
@@ -219,6 +219,23 @@ test("a Fable reset shows Fable's own week too, and an unstated one every limit 
 
 const whose = (holder: ResetHolder, index: string) =>
   question(holder, reset(), { index, provider: "claude" }).lines[0];
+
+test("on a shared screen the question names the account by its tag alone", () => {
+  const holder = {
+    email: "me@example.com",
+    label: "claude-bbbbbb",
+    organization: "Example",
+    plan: "default_claude_max_20x",
+  };
+  const entry = { index: "bbbbbb2222222222", provider: "claude" } as const;
+  const { lines, title } = question(holder, reset(), entry, true);
+  assert.equal(title, "Use a limit reset on claude-bbbbbb?");
+  assert.equal(lines[0], "Claude account Max 20x · claude-bbbbbb.");
+  assert.equal(
+    question(holder, reset(), entry).title,
+    "Use a limit reset on me@example.com, claude-bbbbbb?"
+  );
+});
 
 test("the question tells two accounts with one address apart, by plan, organization and tag", () => {
   const email = "me@example.com";

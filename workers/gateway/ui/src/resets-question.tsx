@@ -1,5 +1,10 @@
 import type { useConfirm } from "@iii-dev/console-ui";
-import { useAtom, useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
+import {
+  confirmPrivate,
+  useAtom,
+  useAtomRefresh,
+  useAtomValue,
+} from "iii-effect-ui/react";
 import { useState } from "react";
 
 // The question before a limit reset is used.
@@ -72,14 +77,16 @@ export const useQuestion = (account: Account, confirm: Confirm) => {
       readAgain();
       return undefined;
     }
-    const { lines, title } = question(holder, reset, entry);
-    const sure = await confirm({
-      confirmLabel: "Use the reset",
-      description: (
-        <Said lines={[...opening, ...lines, `Read ${dayText(readAt)}.`]} />
-      ),
-      title,
-      tone: "danger",
+    const sure = await confirmPrivate(confirm, (live) => {
+      const { lines, title } = question(holder, reset, entry, live);
+      return {
+        confirmLabel: "Use the reset",
+        description: (
+          <Said lines={[...opening, ...lines, `Read ${dayText(readAt)}.`]} />
+        ),
+        title,
+        tone: "danger",
+      };
     });
     if (!sure) {
       return undefined;

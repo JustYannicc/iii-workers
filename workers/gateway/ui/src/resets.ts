@@ -8,7 +8,7 @@ import type {
   ResetRefused,
   ResetResult,
 } from "../../src/resets-contract.ts";
-import { accountName, accountTag } from "./account-name.ts";
+import { accountEmail, accountTag, nameInQuestion } from "./account-name.ts";
 import { leftText, planName, plural } from "./format.ts";
 import { leftShare, windowLabel } from "./limits.ts";
 import { formatMoment, readerFormat } from "./pool/moments.ts";
@@ -176,17 +176,17 @@ const affectedLines = (
 /** "Claude account anna@example.com · Max 20x · organization “Example” · claude-bbbbbb." */
 const holderText = (
   holder: ResetHolder,
-  { index, provider }: Pick<ReadResets, "index" | "provider">
+  { index, provider }: Pick<ReadResets, "index" | "provider">,
+  live: boolean
 ) => {
-  const name = accountName(holder);
-  const tag = accountTag({ index, label: holder.label });
+  const email = live ? undefined : accountEmail(holder);
   const parts = [
-    name === holder.label ? tag : name,
+    email,
     holder.plan === undefined ? undefined : planName(holder.plan),
-    holder.organization === undefined
+    holder.organization === undefined || live
       ? undefined
       : `organization “${holder.organization}”`,
-    name === holder.label ? undefined : tag,
+    accountTag({ index, label: holder.label }),
   ].filter((part) => part !== undefined);
   return `${provider === "claude" ? "Claude" : "Codex"} account ${parts.join(" · ")}.`;
 };
@@ -198,7 +198,9 @@ const holderText = (
 export const question = (
   holder: ResetHolder,
   reset: Reset,
-  entry: Pick<ReadResets, "index" | "limits" | "provider">
+  entry: Pick<ReadResets, "index" | "limits" | "provider">,
+  /** On a stream or a shared screen: the account goes by its tag. */
+  live = false
 ) => {
   const { limits, provider } = entry;
   const vendor = vendorName(provider);
@@ -225,7 +227,7 @@ export const question = (
       : `Unused, it ends ${dayText(first.until)}.`;
   return {
     lines: [
-      holderText(holder, entry),
+      holderText(holder, entry, live),
       `${does}${usual}`,
       ...affectedLines(reset.refills, limits?.windows ?? []),
       severalEnds
@@ -233,7 +235,7 @@ export const question = (
         : ends,
       `This cannot be undone. Left of this kind afterwards: ${after === 0 ? "none" : after}.`,
     ],
-    title: `Use a limit reset on ${accountName(holder)}?`,
+    title: `Use a limit reset on ${nameInQuestion({ ...holder, index: entry.index }, live)}?`,
   };
 };
 

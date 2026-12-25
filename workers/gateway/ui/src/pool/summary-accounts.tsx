@@ -1,8 +1,9 @@
 import { Badge, uiClasses } from "@iii-dev/console-ui";
 
 import type { UsageAccountSeries } from "../../../src/history-contract.ts";
-import { accountName } from "../account-name.ts";
+import { accountEmail } from "../account-name.ts";
 import { labHealth } from "../account-state.ts";
+import { AccountTitle } from "../account-title.tsx";
 import { accountPages } from "./account-pages.ts";
 import type { SeriesRead } from "./account-pages.ts";
 import { Button } from "./controls.tsx";
@@ -45,6 +46,10 @@ const accountLocation = {
   former: ["In pool", "Former pool account"],
 } as const;
 
+/** An id with a colon was made by the import and tells nobody which account it is. */
+const ownIndex = (id: string | null) =>
+  id === null || id.includes(":") ? "" : id;
+
 const AccountRows = function AccountRows({
   groups,
   lab,
@@ -71,17 +76,16 @@ const AccountRows = function AccountRows({
         accountLocation[
           display?.kind ?? (id === null ? "no-account-recorded" : "former")
         ];
-      const currentEmail = account?.email?.trim();
-      const title = accountName({
-        label: account?.label ?? display?.label ?? fallback,
-        email:
-          currentEmail === undefined || currentEmail === ""
-            ? (display?.email ?? "")
-            : currentEmail,
-      });
+      const email =
+        (account === undefined ? undefined : accountEmail(account)) ??
+        (display === undefined ? undefined : accountEmail(display));
       return {
         key: `${where} ${index}`,
-        title,
+        named: {
+          index: account?.index ?? display?.index ?? ownIndex(id),
+          label: account?.label ?? display?.label ?? fallback,
+          ...(email !== undefined && { email }),
+        },
         where:
           account === undefined && where === "In pool"
             ? "Former pool account"
@@ -108,7 +112,7 @@ const AccountRows = function AccountRows({
         <li key={row.key} className="pool-drill-row">
           <div className="pool-drill-identity">
             <div className="pool-drill-name-line">
-              <span className="pool-drill-name">{row.title}</span>
+              <AccountTitle account={row.named} className="pool-drill-name" />
               <Badge>{row.where}</Badge>
             </div>
             {row.health && (

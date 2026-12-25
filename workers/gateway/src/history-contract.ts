@@ -172,6 +172,12 @@ const AccountSeries = Schema.Struct({
             "The account email, returned only to the gateway worker and its console page.",
         })
       ),
+      index: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "The current account's `index`, also where the group goes by an imported id. Returned with the email only.",
+        })
+      ),
       label: Schema.optionalKey(Schema.String),
     })
   ),

@@ -1,7 +1,7 @@
 import { Card, useConfirm } from "@iii-dev/console-ui";
 import { errorMessage } from "@iii-dev/console-ui/format";
 import { failureOf } from "iii-effect-ui";
-import { useAtom } from "iii-effect-ui/react";
+import { confirmPrivate, useAtom } from "iii-effect-ui/react";
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 
@@ -9,7 +9,11 @@ import type { ReactNode } from "react";
 // (behind the console's confirmation) and signing in again. Each action re-reads the list and is
 // announced; after a removal, focus goes to the lab's heading (or this section's, once the lab is
 // gone), never to the page's top.
-import { accountName } from "./account-name.ts";
+import {
+  accountName,
+  nameInQuestion,
+  nameWithoutEmail,
+} from "./account-name.ts";
 import { AccountRow } from "./account-row.tsx";
 import type { RowActions } from "./account-row.tsx";
 import { LabTile } from "./bits.tsx";
@@ -52,7 +56,7 @@ const ManagedAccountRow = ({
     !result.waiting && failure !== undefined ? errorMessage(failure) : null;
   const run = async (kind: "toggle" | "remove") => {
     last.current = kind;
-    const name = accountName(account);
+    const name = nameWithoutEmail(account);
     try {
       if (kind === "toggle") {
         await write({ kind, enabled: !account.enabled });
@@ -67,13 +71,13 @@ const ManagedAccountRow = ({
     }
   };
   const remove = async () => {
-    const sure = await confirm({
+    const sure = await confirmPrivate(confirm, (live) => ({
       confirmLabel: "Remove",
       description:
         "The proxy deletes its sign-in and stops sending it requests. Signing in to the same account again adds it back.",
-      title: `Remove ${accountName(account)}?`,
+      title: `Remove ${nameInQuestion(account, live)}?`,
       tone: "danger",
-    });
+    }));
     if (sure) {
       await run("remove");
     }

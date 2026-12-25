@@ -15,7 +15,8 @@ import { resetsList } from "../../src/resets-contract.ts";
 import { fixtureApi } from "../../ui/fixtures/client.ts";
 import { code, engine, settle } from "./returning.ts";
 
-const AMBER = "amber@example.com";
+/** What its row is called: never the email, which stays covered. */
+const AMBER_ROW = "account-1 (fixtur)";
 const ACTS = ["Turn off", "Remove", "Sign in again", "Use one"];
 const every = (locks: readonly boolean[], locked: boolean) =>
   locks.length > 0 && locks.every((lock) => lock === locked);
@@ -24,7 +25,7 @@ const every = (locks: readonly boolean[], locked: boolean) =>
 const visited = async (...given: Parameters<typeof engine>) => {
   const tab = engine(...given);
   const first = await tab.visit();
-  assert.match(first.row(AMBER), /58% left/u);
+  assert.match(first.row(AMBER_ROW), /58% left/u);
   assert.match(first.usage(), /By lab/u);
   first.leave();
   return tab;
@@ -36,14 +37,14 @@ test("coming back waits for the mode, shows every last figure at once, and then 
   hold();
   hold([poolMode]);
   const unsure = await visit();
-  assert.equal(unsure.row(AMBER), "");
+  assert.equal(unsure.row(AMBER_ROW), "");
   assert.equal(unsure.usage(), "");
   unsure.leave();
 
   answersAgain([poolMode]);
   const back = await visit();
   assert.match(
-    back.row(AMBER),
+    back.row(AMBER_ROW),
     /58% left.*2 resets · each refills the weekly limit/su
   );
   assert.ok(back.dials());
@@ -149,18 +150,18 @@ test("changed settings clear everything, with the page closed and with old figur
   await settle(1000);
   await closed.host.fire("gateway::on-config-change");
   const nothing = await closed.visit();
-  assert.equal(nothing.row(AMBER) + nothing.usage(), "");
+  assert.equal(nothing.row(AMBER_ROW) + nothing.usage(), "");
   nothing.leave();
 
   const shown = await visited();
   shown.hold();
   const back = await shown.visit();
-  assert.match(back.row(AMBER), /58% left/u);
+  assert.match(back.row(AMBER_ROW), /58% left/u);
   await act(async () => {
     await shown.host.fire("gateway::on-config-change");
   });
   await settle();
-  assert.equal(back.row(AMBER) + back.usage(), "");
+  assert.equal(back.row(AMBER_ROW) + back.usage(), "");
 });
 
 test("an hour after the page closed nothing of it is left", async () => {
@@ -168,5 +169,5 @@ test("an hour after the page closed nothing of it is left", async () => {
   hold();
   await settle(61 * 60_000);
   const back = await visit();
-  assert.equal(back.row(AMBER) + back.usage(), "");
+  assert.equal(back.row(AMBER_ROW) + back.usage(), "");
 });

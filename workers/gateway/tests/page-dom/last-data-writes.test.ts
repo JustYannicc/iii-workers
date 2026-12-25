@@ -26,6 +26,8 @@ import { fixtureAccounts, stamp } from "../../ui/fixtures/usage-rows.ts";
 import { code, engine, settle, waits } from "./returning.ts";
 
 const AMBER = "amber@example.com";
+/** What its row is called: never the email, which stays covered. */
+const AMBER_ROW = "account-1 (fixtur)";
 const index = "fixture-1";
 /** The count of resets the fixture's first account has. */
 const COUNT = /2 resets · each refills the weekly limit/u;
@@ -87,12 +89,12 @@ for (const [name, write] of [
     const tab = engine();
     const { hold, visit } = tab;
     const first = await visit();
-    assert.match(first.row(AMBER), /58% left/u);
+    assert.match(first.row(AMBER_ROW), /58% left/u);
     hold();
     await write(tab);
     first.leave();
     const back = await visit();
-    assert.equal(back.row(AMBER), "");
+    assert.equal(back.row(AMBER_ROW), "");
     assert.doesNotMatch(back.text(), /Worked out|refills the weekly limit/u);
     assert.match(back.usage(), /By lab/u);
   });
@@ -114,7 +116,7 @@ for (const write of [
     });
     first.leave();
     const back = await visit();
-    assert.equal(back.row(AMBER), "");
+    assert.equal(back.row(AMBER_ROW), "");
     assert.doesNotMatch(back.text(), /Worked out|refills the weekly limit/u);
   });
 }
@@ -129,7 +131,7 @@ test("a balance run drops the shares alone", async () => {
   });
   first.leave();
   const back = await visit();
-  assert.match(back.row(AMBER), /58% left/u);
+  assert.match(back.row(AMBER_ROW), /58% left/u);
   assert.doesNotMatch(back.text(), /Worked out/u);
 });
 
@@ -141,7 +143,7 @@ test("pressing Turn off and leaving at once never brings the old row back", asyn
   await first.press("Turn off");
   first.leave();
   const back = await visit();
-  assert.equal(back.row(AMBER), "");
+  assert.equal(back.row(AMBER_ROW), "");
 });
 
 const deviceSignIn = (answers: Tab["answers"], status: "ok" | "wait") => {
@@ -173,7 +175,7 @@ test("a page left in the middle of a sign-in comes back without it", async () =>
     )
   );
   const back = await visit();
-  assert.match(back.row(AMBER), /58% left/u);
+  assert.match(back.row(AMBER_ROW), /58% left/u);
   assert.doesNotMatch(back.text(), /BIRD-1234|Cancel/u);
   assert.equal(
     back.container.querySelector('a[href*="example.com/device"]'),
@@ -198,7 +200,7 @@ test("a sign-in begun over old accounts does not claim an account it cannot know
   answersAgain();
   await settle(3000);
   await settle();
-  assert.match(back.row(AMBER), /58% left/u);
+  assert.match(back.row(AMBER_ROW), /58% left/u);
   assert.match(back.text(), /Signed in to Claude\./u);
   assert.match(back.text(), /may take a moment to list it/u);
 });
@@ -207,11 +209,11 @@ test("an unanswered use stays said when the resets cannot be read, and how a use
   const open = engine("open");
   const first = await open.visit();
   const warned = /A reset was sent .* and no answer came\./u;
-  assert.match(first.row(AMBER), warned);
+  assert.match(first.row(AMBER_ROW), warned);
   first.leave();
   open.answers(resetsList, code("TIMEOUT"));
   const back = await open.visit();
-  assert.match(back.row(AMBER), warned);
+  assert.match(back.row(AMBER_ROW), warned);
   assert.match(back.text(), /Limit resets read .* · Couldn’t read them again/u);
   assert.ok(back.locked("Use one").every(Boolean));
   back.leave();
@@ -221,10 +223,10 @@ test("an unanswered use stays said when the resets cannot be read, and how a use
   await page.press("Use one");
   await page.press("Use the reset");
   await settle();
-  assert.match(page.row(AMBER), /Reset used\./u);
+  assert.match(page.row(AMBER_ROW), /Reset used\./u);
   page.leave();
   const later = await used.visit();
-  assert.doesNotMatch(later.row(AMBER), /Reset used\./u);
+  assert.doesNotMatch(later.row(AMBER_ROW), /Reset used\./u);
 });
 
 test("a lost answer is not covered by the count from before it, nor by a refused account list", async () => {
@@ -235,8 +237,8 @@ test("a lost answer is not covered by the count from before it, nor by a refused
   answers(resetsList, code("TIMEOUT"));
   await page.press("Use the reset");
   await settle();
-  assert.match(page.row(AMBER), /The reset may have been used/u);
-  assert.doesNotMatch(page.row(AMBER), COUNT);
+  assert.match(page.row(AMBER_ROW), /The reset may have been used/u);
+  assert.doesNotMatch(page.row(AMBER_ROW), COUNT);
   answers(accountsList, () => {
     throw typedFailure(accountsList.id, {
       _tag: "ManagementRefused",
@@ -247,29 +249,32 @@ test("a lost answer is not covered by the count from before it, nor by a refused
     });
   });
   await settle(60_000);
-  assert.equal(page.row(AMBER), "");
+  assert.equal(page.row(AMBER_ROW), "");
   answersAgain([accountsList]);
   await settle(60_000);
-  assert.match(page.row(AMBER), /The reset may have been used/u);
+  assert.match(page.row(AMBER_ROW), /The reset may have been used/u);
 });
 
 test("a use heard from another tab takes the count away when the resets cannot be read after it", async () => {
   const { answers, host, visit } = engine();
   const page = await visit();
-  assert.match(page.row(AMBER), COUNT);
+  assert.match(page.row(AMBER_ROW), COUNT);
   answers(resetsList, code("TIMEOUT"));
   await page.press("Read resets again");
   await settle();
   // Nothing was used: the count stands, with when it was read.
-  assert.match(page.row(AMBER), COUNT);
-  assert.match(page.row(AMBER), /As of \d\d:\d\d/u);
+  assert.match(page.row(AMBER_ROW), COUNT);
+  assert.match(page.row(AMBER_ROW), /As of \d\d:\d\d/u);
   assert.ok(page.locked("Use one").every(Boolean));
   await act(async () => {
     await host.fire(resetUse.id);
   });
   await settle();
-  assert.doesNotMatch(page.row(AMBER), COUNT);
-  assert.match(page.row(AMBER), /Unknown: the gateway could not read them\./u);
+  assert.doesNotMatch(page.row(AMBER_ROW), COUNT);
+  assert.match(
+    page.row(AMBER_ROW),
+    /Unknown: the gateway could not read them\./u
+  );
 });
 
 test("Use one waits for this visit's accounts too, not only for the resets", async () => {
@@ -278,7 +283,7 @@ test("Use one waits for this visit's accounts too, not only for the resets", asy
   first.leave();
   hold([accountsList]);
   const back = await visit();
-  assert.match(back.row(AMBER), COUNT);
+  assert.match(back.row(AMBER_ROW), COUNT);
   assert.ok(back.locked("Use one").length > 0);
   assert.ok(back.locked("Use one").every(Boolean));
   back.leave();
@@ -296,7 +301,7 @@ test("changed settings empty the open page, so nothing acts on another proxy's a
     await host.fire("gateway::on-config-change");
   });
   await settle();
-  assert.equal(page.row(AMBER), "");
+  assert.equal(page.row(AMBER_ROW), "");
   assert.deepEqual(page.locked("Remove"), []);
 });
 
@@ -318,14 +323,14 @@ test("a use under way stays busy through changed settings, and is not sent again
   const ends = Deferred.makeUnsafe<typeof RESET>();
   answers(resetUse, async () => await Effect.runPromise(Deferred.await(ends)));
   await useOne(page);
-  assert.match(page.row(AMBER), /Using one…/u);
+  assert.match(page.row(AMBER_ROW), /Using one…/u);
   await act(async () => {
     await host.fire("gateway::on-config-change");
   });
   await settle();
-  assert.match(page.row(AMBER), COUNT);
-  assert.match(page.row(AMBER), /Using one…/u);
-  const own = page.container.querySelector(`li[aria-label="${AMBER}"]`);
+  assert.match(page.row(AMBER_ROW), COUNT);
+  assert.match(page.row(AMBER_ROW), /Using one…/u);
+  const own = page.container.querySelector(`li[aria-label="${AMBER_ROW}"]`);
   assert.ok(
     [...(own?.querySelectorAll("button") ?? [])]
       .filter(({ textContent }) => textContent === "Use one")
@@ -336,19 +341,19 @@ test("a use under way stays busy through changed settings, and is not sent again
     await Promise.resolve();
   });
   await settle();
-  assert.doesNotMatch(page.row(AMBER), /Using one…/u);
+  assert.doesNotMatch(page.row(AMBER_ROW), /Using one…/u);
 });
 
 test("while the resets are read again the row says when its count is from", async () => {
   const { hold, host, visit } = engine();
   const page = await visit();
-  assert.doesNotMatch(page.row(AMBER), /As of/u);
+  assert.doesNotMatch(page.row(AMBER_ROW), /As of/u);
   hold([resetsList]);
   await act(async () => {
     await host.fire(resetUse.id);
   });
   await settle();
-  assert.match(page.row(AMBER), /As of \d\d:\d\d/u);
+  assert.match(page.row(AMBER_ROW), /As of \d\d:\d\d/u);
 });
 
 /** Sends a use, changes the settings before it answers, and lets it answer. */
@@ -376,7 +381,7 @@ const usedThroughSettings = async (after?: (tab: Tab) => void) => {
 
 test("a use that ends under changed settings says how it went on its own account", async () => {
   const page = await usedThroughSettings();
-  assert.match(page.row(AMBER), /Reset used\./u);
+  assert.match(page.row(AMBER_ROW), /Reset used\./u);
 });
 
 test("a use that ends under changed settings says nothing on another place's account", async () => {
@@ -395,8 +400,8 @@ test("a use that ends under changed settings says nothing on another place's acc
       readAt: stamp(0),
     }));
   });
-  assert.match(page.row(AMBER), /Limit resetsNone/u);
-  assert.doesNotMatch(page.row(AMBER), /Using one…|Reset used/u);
+  assert.match(page.row(AMBER_ROW), /Limit resetsNone/u);
+  assert.doesNotMatch(page.row(AMBER_ROW), /Using one…|Reset used/u);
 });
 
 test("a use refused for want of a connection says so also after changed settings", async () => {
@@ -414,7 +419,7 @@ test("a use refused for want of a connection says so also after changed settings
   await page.press("Use the reset");
   await settle();
   assert.match(
-    page.row(AMBER),
+    page.row(AMBER_ROW),
     /Nothing was sent: this page is not connected/u
   );
 });

@@ -20,7 +20,8 @@ import { historyReads } from "../../src/usage/history-read.ts";
 import { statusFixture } from "../../ui/fixtures/usage.ts";
 import { code, engine, settle, waits } from "./returning.ts";
 
-const AMBER = "amber@example.com";
+/** What its row is called: never the email, which stays covered. */
+const AMBER_ROW = "account-1 (fixtur)";
 
 /** One visit that read the whole history, and left. */
 const usageSeen = async () => {
@@ -126,7 +127,7 @@ test("a history sync drops the usage and leaves the accounts", async () => {
   first.leave();
   const back = await visit();
   assert.equal(back.usage(), "");
-  assert.match(back.row(AMBER), /58% left/u);
+  assert.match(back.row(AMBER_ROW), /58% left/u);
 });
 
 test("a refused history takes the figures of every range away, not only the one on screen", async () => {

@@ -18,7 +18,7 @@ import { RefreshCw } from "lucide-react";
 // is shown with its time and its buttons locked.
 import { ResetRefused } from "../../src/resets-contract.ts";
 import type { AccountResets, ResetResult } from "../../src/resets-contract.ts";
-import { accountName } from "./account-name.ts";
+import { nameWithoutEmail } from "./account-name.ts";
 import { InlineError } from "./bits.tsx";
 import type { Announce } from "./focus.ts";
 import { fromBefore } from "./old-figures.ts";
@@ -234,7 +234,7 @@ export const useResets = ({
   );
   const { busy, failure, send, used } = useLastUse(account.index, entry);
   const asking = useQuestion(account, confirm);
-  const name = accountName(account);
+  const name = nameWithoutEmail(account);
 
   const askAndUse = async (offer: string) => {
     const from = await asking.ask(offer);
