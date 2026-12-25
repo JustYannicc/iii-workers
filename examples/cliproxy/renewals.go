@@ -37,41 +37,55 @@ func retryWait(account string, tries int) time.Duration {
 
 // renewals is what one provider's accounts know of its token host. Each try
 // costs two writes in the secret store, and after an answer nobody got, an
-// account. So once two accounts got no decision, or one was lost, a single
+// account. So once a second account got no decision, or one was lost, a single
 // account at a time tries, ever more rarely, until one gets a new sign-in.
 type renewals struct {
 	mu      sync.Mutex
 	running int
-	failed  map[string]bool
-	lost    bool
-	tries   int
-	// Accounts refused in a row. One is that account's own trouble.
-	ended map[string]bool
-	last  time.Time
-	until time.Time
+	// Since the last new sign-in: accounts without a decision, accounts whose
+	// answer nobody got, and accounts the provider refused.
+	undecidedBy, lostBy, refusedBy map[string]bool
+	tries                          int
+	last, until, lastLoss          time.Time
 }
 
 const (
 	// Renewals of one provider at the same time.
 	togetherAtMost = 4
-	// An account that has not failed itself waits no longer than this behind
-	// others that have: they may be the trouble, not the provider.
+	// An account waits no longer than this behind others without a decision
+	// until it has itself failed more than fewTries times in a row: they may
+	// be the trouble, not the provider.
 	behindOthers = 5 * time.Minute
+	fewTries     = 2
 )
 
-func (r *renewals) begin(account string, now time.Time) bool {
+// losses needs r.mu held. One refused account is that account's own trouble.
+// A second one, with nobody renewed between, may be somebody else answering
+// for the provider, and counts like a lost answer.
+func (r *renewals) losses() int {
+	return len(r.lostBy) + max(0, len(r.refusedBy)-1)
+}
+
+// begin reports whether an account that failed this many times in a row may
+// renew now; done must follow a true answer.
+func (r *renewals) begin(failures int, now time.Time) bool {
 	if r == nil {
 		return true
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.failed) > 0 && r.running > 0 || r.running >= togetherAtMost {
+	losses := r.losses()
+	if (len(r.undecidedBy) > 0 || losses > 0) && r.running > 0 || r.running >= togetherAtMost {
 		return false
 	}
-	if len(r.failed) > 1 || r.lost {
+	// Only another loss makes the wait after a loss longer.
+	if losses > 0 && now.Before(r.lastLoss.Add(retryWait("", losses+1))) {
+		return false
+	}
+	if len(r.undecidedBy) > 1 {
 		until := r.until
-		if own := r.last.Add(behindOthers); !r.lost && !r.failed[account] && own.Before(until) {
-			until = own
+		if soon := r.last.Add(behindOthers); failures <= fewTries && soon.Before(until) {
+			until = soon
 		}
 		if now.Before(until) {
 			return false
@@ -81,77 +95,66 @@ func (r *renewals) begin(account string, now time.Time) bool {
 	return true
 }
 
-func (r *renewals) done() {
+// change runs f under the lock.
+func (r *renewals) change(f func()) {
 	if r != nil {
 		r.mu.Lock()
-		r.running--
-		r.mu.Unlock()
+		defer r.mu.Unlock()
+		f()
 	}
 }
 
+func with(set map[string]bool, account string) map[string]bool {
+	if set == nil {
+		set = map[string]bool{}
+	}
+	set[account] = true
+	return set
+}
+
+func (r *renewals) done() { r.change(func() { r.running-- }) }
+
 // renewed: the provider works, so nobody has to wait for the others.
 func (r *renewals) renewed() {
-	if r != nil {
-		r.mu.Lock()
-		r.failed, r.ended, r.lost, r.tries = nil, nil, false, 0
-		r.mu.Unlock()
-	}
+	r.change(func() { r.undecidedBy, r.lostBy, r.refusedBy, r.tries = nil, nil, nil, 0 })
 }
 
 // forget drops an account that was signed out or signed in anew.
 func (r *renewals) forget(account string) {
-	if r != nil {
-		r.mu.Lock()
-		delete(r.failed, account)
-		delete(r.ended, account)
-		r.lost = r.lost && len(r.failed) > 0
-		r.mu.Unlock()
-	}
+	r.change(func() {
+		delete(r.undecidedBy, account)
+		delete(r.lostBy, account)
+		delete(r.refusedBy, account)
+	})
 }
 
-func (r *renewals) undecided(account string, lost bool, after time.Duration) {
-	if r != nil {
-		r.mu.Lock()
-		r.hold(account, lost, after)
-		r.mu.Unlock()
-	}
+func (r *renewals) undecided(account string, after time.Duration) {
+	r.change(func() {
+		r.undecidedBy = with(r.undecidedBy, account)
+		r.last = time.Now()
+		r.until = r.last.Add(max(retryWait("", r.tries), after))
+		r.tries++
+	})
 }
 
-// refused: this sign-in is over. A second account refused right after it, with
-// nobody renewed between, may be somebody else answering for the provider, so
-// the others then go one by one, as after a lost answer.
+func (r *renewals) lost(account string) {
+	r.change(func() { r.lostBy, r.lastLoss = with(r.lostBy, account), time.Now() })
+}
+
 func (r *renewals) refused(account string) {
-	if r == nil {
-		return
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.ended == nil {
-		r.ended = map[string]bool{}
-	}
-	r.ended[account] = true
-	if len(r.ended) > 1 {
-		r.hold(account, true, 0)
-	}
-}
-
-// hold needs r.mu held.
-func (r *renewals) hold(account string, lost bool, after time.Duration) {
-	if r.failed == nil {
-		r.failed = map[string]bool{}
-	}
-	r.failed[account] = true
-	r.lost = r.lost || lost
-	r.last = time.Now()
-	r.until = r.last.Add(max(retryWait("", r.tries), after))
-	r.tries++
+	r.change(func() { r.refusedBy, r.lastLoss = with(r.refusedBy, account), time.Now() })
 }
 
 // postpone sets when this account tries again: ever later, no sooner than the
 // provider asked, and once more before the access runs out.
 func (a *slot) postpone(reason string, c credential, after time.Duration) {
 	now := time.Now()
-	a.claimAfter = now.Add(retryWait(a.Account, a.tries))
+	wait := retryWait(a.Account, a.tries)
+	if reason == routeClosed {
+		// The look before the next claim costs nothing, so be back soon.
+		wait = min(wait, behindOthers+share(a.Account, time.Minute))
+	}
+	a.claimAfter = now.Add(wait)
 	a.tries++
 	if last := c.Expires.Add(-lastProbeLead); last.After(now.Add(firstRetry)) && last.Before(a.claimAfter) {
 		a.claimAfter = last

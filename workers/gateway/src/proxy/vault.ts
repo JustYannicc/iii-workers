@@ -217,7 +217,12 @@ const sendReplacement = (
           // Refused before saving, and the record still shows what it showed:
           // nothing was written. A commit may then be sent again.
           if (marks && beforeSaving.has(code)) {
-            const now = yield* verifySlot(options, account);
+            const shown = verifySlot(options, account);
+            // A commit is safe to send again even if nothing can be shown: it
+            // still replaces only its own claim.
+            const now = yield* step === "commit"
+              ? Effect.orElseSucceed(shown, () => ({ envelope: before }))
+              : shown;
             if (before !== undefined && now.envelope === before) {
               restoreMark?.();
               // Learn why, so nothing else is started at a limit.
@@ -308,6 +313,8 @@ const checkedSwap = (
 // its limit for example, may take it later, so it waits with the slot closed.
 // Every try checks the lease and the record again, and still replaces only its
 // own claim: a sign-out meanwhile wins. An hourly limit ends within the hour.
+// A refusal can also be a write the store's worker could not confirm, which
+// leaves an item too, so these tries grow rare quickly: a dozen at most.
 const commitPatienceMs = 65 * 60_000;
 // A store that did not answer may still be busy with the write, and finishes
 // it into an item nobody uses. So the next one comes late, then ever later:
@@ -344,7 +351,7 @@ const patientCommit = <E, R>(
         unansweredMs *= 2;
       } else {
         until += refusedMs;
-        refusedMs = Math.min(refusedMs * 2, 60_000);
+        refusedMs = Math.min(refusedMs * 4, 10 * 60_000);
       }
       // In short steps. A pause of the lease is waited out. A planned stop is
       // not: it gets one last try.

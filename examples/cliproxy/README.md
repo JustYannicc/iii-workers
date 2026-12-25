@@ -185,7 +185,15 @@ The line between the first and the last row is Go's `GotConn`: the HTTP client r
 
 A 5xx can hide a token the provider did replace. Trying the old one again can then end that sign-in, and a provider may end everything issued from it. Nobody holds the replacement in that case, so the account would have needed a new sign-in anyway.
 
-An account tries again after 30 seconds, then twice as long each time, up to 30 minutes plus up to a quarter that differs from account to account, and once more 8 minutes 30 seconds before its access runs out. One whose access has run out is out until a try succeeds, then comes back by itself. Once two accounts of a provider got no decision, or one got an unknown one, only one account at a time tries, ever more rarely. One that has not failed itself waits at most 5 minutes behind the others, because they may be the trouble and not the provider. After an unknown answer it waits its full turn, since each try can cost an account. Fourteen accounts make about 15 tries in the first hour of an outage and 55 in a day. The first new sign-in lets the others go. A second account refused right after another, with none renewed between, also makes the rest go one by one: something else may be answering for the provider. Meanwhile `POST /capabilities` reports the account as `not_rotated`, and standard error names the slot and one of `route_closed`, `provider_busy`, `provider_blocks` or `client_refused`. `client_refused` is about this program, not the account: expect it on every account of the provider.
+An account tries again after 30 seconds, then twice as long each time, up to 30 minutes plus up to a quarter that differs from account to account. While the token host can't be reached, the longest wait is about 5 minutes, since the look costs nothing. Unless the rules below hold it back, it tries once more 8 minutes 30 seconds before its access runs out. One whose access has run out is out until a try succeeds, then comes back by itself.
+
+Accounts of one provider learn from each other until one of them gets a new sign-in:
+
+- **Two or more got no decision:** one account at a time tries, ever more rarely. One that has failed at most twice in a row waits no longer than 5 minutes behind the others, because they may be the trouble and not the provider.
+- **An answer was lost:** each try can cost an account, so the next one comes after 2 minutes, then 4, 8, 16 and at last 30 after each further loss.
+- **A second account was refused** with none renewed between: the same, because something else may be answering for the provider.
+
+A new sign-in ends these waits. An account that failed before still keeps its own. Fourteen accounts make about 15 tries in the first hour of an outage and 80 in a day. Meanwhile `POST /capabilities` reports the account as `not_rotated`, and standard error names the slot and one of `route_closed`, `provider_busy`, `provider_blocks` or `client_refused`. `client_refused` is about this program, not the account: expect it on every account of the provider. A refusal whose body can't be read, or names a code not listed above, shows as `provider_blocks` and is tried again.
 
 Accounts signed in together renew up to an eighth of the lead apart, at most 15 minutes, and at most four of a provider at once.
 

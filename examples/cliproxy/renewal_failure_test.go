@@ -552,7 +552,7 @@ func TestAnOutageCostsFewTries(t *testing.T) {
 	for _, tc := range []struct {
 		span time.Duration
 		most int
-	}{{time.Hour, 18}, {24 * time.Hour, 70}} {
+	}{{time.Hour, 18}, {24 * time.Hour, 100}} {
 		synctest.Test(t, func(t *testing.T) {
 			host := &renewals{}
 			var slots []*slot
@@ -564,13 +564,13 @@ func TestAnOutageCostsFewTries(t *testing.T) {
 			for start := time.Now(); time.Since(start) < tc.span; time.Sleep(time.Minute) {
 				var going []*slot
 				for _, a := range slots {
-					if !time.Now().Before(a.claimAfter) && host.begin(a.Account, time.Now()) {
+					if !time.Now().Before(a.claimAfter) && host.begin(a.tries, time.Now()) {
 						going = append(going, a)
 					}
 				}
 				for _, a := range going {
 					tries++
-					host.undecided(a.Account, false, 0)
+					host.undecided(a.Account, 0)
 					a.postpone(providerBusy, c, 0)
 					host.done()
 				}
@@ -581,7 +581,7 @@ func TestAnOutageCostsFewTries(t *testing.T) {
 			}
 			// The first new sign-in lets the others go.
 			host.renewed()
-			if !host.begin("slot-1", time.Now()) || !host.begin("slot-2", time.Now()) {
+			if !host.begin(0, time.Now()) || !host.begin(0, time.Now()) {
 				t.Fatal("the others still wait")
 			}
 		})
@@ -592,16 +592,16 @@ func TestAnOutageCostsFewTries(t *testing.T) {
 func TestALostAnswerHoldsTheOthersBack(t *testing.T) {
 	host := &renewals{}
 	now := time.Now()
-	if !host.begin("one", now) {
+	if !host.begin(0, now) {
 		t.Fatal("the first may go")
 	}
-	host.undecided("one", true, 0)
+	host.lost("one")
 	host.done()
-	if host.begin("two", now) {
+	if host.begin(0, now) {
 		t.Fatal("a second account risked its sign-in at once")
 	}
 	later := now.Add(time.Hour)
-	if !host.begin("two", later) || host.begin("three", later) {
+	if !host.begin(0, later) || host.begin(0, later) {
 		t.Fatal("later, one account tries for all")
 	}
 }
@@ -612,80 +612,98 @@ func TestRefusalsInARowHoldTheOthersBack(t *testing.T) {
 	host, now := &renewals{}, time.Now()
 	host.refused("one")
 	host.refused("one")
-	if !host.begin("two", now) {
+	if !host.begin(0, now) {
 		t.Fatal("one refused account held the others back")
 	}
 	host.done()
 	host.refused("two")
-	if host.begin("three", now) || !host.begin("three", now.Add(time.Hour)) {
+	if host.begin(0, now) || !host.begin(0, now.Add(time.Hour)) {
 		t.Fatal("the third account did not wait")
 	}
 	host.renewed()
 	host.refused("four")
-	if !host.begin("five", now) {
+	if !host.begin(0, now) {
 		t.Fatal("a renewal did not clear the row of refusals")
 	}
 	// An account that was signed out no longer counts.
 	host.done()
-	host.undecided("four", true, 0)
+	host.lost("four")
 	host.forget("four")
-	if !host.begin("five", time.Now()) {
+	if !host.begin(0, time.Now()) {
 		t.Fatal("a signed-out account still holds the others back")
 	}
 }
 
-// Accounts that never get a decision, beside healthy ones, for many days: no
-// healthy account's access may run out behind them.
+// Accounts that never get a decision, some told to wait an hour, beside healthy
+// ones that meet a passing fault now and then, or lose one answer a day, and
+// are then signed in anew. No healthy access may run out behind the others.
 func TestBrokenAccountsDoNotHoldUpHealthyOnes(t *testing.T) {
 	for _, tc := range []struct {
 		healthy, broken int
-		life            time.Duration
+		life, after     time.Duration
 	}{
-		{13, 1, time.Hour}, {12, 2, time.Hour}, {11, 3, time.Hour}, {1, 3, time.Hour},
-		{12, 2, 8 * time.Hour}, {11, 3, 8 * time.Hour}, {1, 2, 8 * time.Hour}, {12, 2, 240 * time.Hour},
+		{13, 1, time.Hour, 0}, {12, 2, time.Hour, 0}, {1, 3, time.Hour, 0},
+		{12, 2, 8 * time.Hour, 0}, {1, 1, 8 * time.Hour, time.Hour}, {1, 2, 8 * time.Hour, 0},
+		{1, 2, 8 * time.Hour, time.Hour}, {2, 3, 8 * time.Hour, 0}, {12, 2, 240 * time.Hour, 0},
 	} {
-		t.Run(fmt.Sprintf("%d and %d, %s", tc.healthy, tc.broken, tc.life), func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				random := mathrand.New(mathrand.NewPCG(1, 2))
-				type one struct {
-					*slot
-					c       credential
-					healthy bool
-				}
-				host := &renewals{}
-				var all []*one
-				for i := range tc.healthy + tc.broken {
-					issued := time.Now().Add(-time.Duration(random.Int64N(int64(tc.life / 2))))
-					all = append(all, &one{&slot{account: account{Account: fmt.Sprintf("slot-%d", i)}, renewals: host}, credential{Issued: issued, Expires: issued.Add(tc.life)}, i < tc.healthy})
-				}
-				shortest := tc.life
-				for start := time.Now(); time.Since(start) < 30*24*time.Hour; time.Sleep(time.Minute) {
-					var going []*one
-					for _, i := range random.Perm(len(all)) {
-						a, now := all[i], time.Now()
-						if refreshDue(a.c, now.Add(-stagger(a.Account, a.c))) && !now.Before(a.claimAfter) && host.begin(a.Account, now) {
-							going = append(going, a)
+		for _, event := range []string{"no fault", "passing faults", "a lost answer a day"} {
+			t.Run(fmt.Sprintf("%d and %d, %s, %s, %s", tc.healthy, tc.broken, tc.life, tc.after, event), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					random := mathrand.New(mathrand.NewPCG(1, 2))
+					type one struct {
+						*slot
+						c       credential
+						healthy bool
+					}
+					host := &renewals{}
+					var all []*one
+					for i := range tc.healthy + tc.broken {
+						issued := time.Now().Add(-time.Duration(random.Int64N(int64(tc.life / 2))))
+						all = append(all, &one{&slot{account: account{Account: fmt.Sprintf("slot-%d", i)}, renewals: host}, credential{Issued: issued, Expires: issued.Add(tc.life)}, i < tc.healthy})
+					}
+					fresh := func(a *one) {
+						a.tries, a.claimAfter = 0, time.Time{}
+						a.c = credential{Issued: time.Now(), Expires: time.Now().Add(tc.life)}
+					}
+					shortest, lost, faults := tc.life, time.Now(), 0
+					for start := time.Now(); time.Since(start) < 120*24*time.Hour; time.Sleep(time.Minute) {
+						var going []*one
+						for _, i := range random.Perm(len(all)) {
+							a, now := all[i], time.Now()
+							if refreshDue(a.c, now.Add(-stagger(a.Account, a.c))) && !now.Before(a.claimAfter) && host.begin(a.tries, now) {
+								going = append(going, a)
+							}
+						}
+						for _, a := range going {
+							switch {
+							case !a.healthy:
+								host.undecided(a.Account, tc.after)
+								a.postpone(providerBlocks, a.c, tc.after)
+							case event == "passing faults" && random.IntN(50) == 0:
+								faults++
+								host.undecided(a.Account, 0)
+								a.postpone(providerBusy, a.c, 0)
+							case event == "a lost answer a day" && time.Since(lost) > 24*time.Hour:
+								faults++
+								lost = time.Now()
+								host.lost(a.Account)
+								// Somebody signs it in anew. The others still wait.
+								fresh(a)
+							default:
+								shortest = min(shortest, time.Until(a.c.Expires))
+								host.renewed()
+								fresh(a)
+							}
+							host.done()
 						}
 					}
-					for _, a := range going {
-						if a.healthy {
-							shortest = min(shortest, time.Until(a.c.Expires))
-							host.renewed()
-							a.tries = 0
-							a.c = credential{Issued: time.Now(), Expires: time.Now().Add(tc.life)}
-						} else {
-							host.undecided(a.Account, false, 0)
-							a.postpone(providerBlocks, a.c, 0)
-						}
-						host.done()
+					t.Logf("%d faults, the closest a healthy account came to its end: %s", faults, shortest)
+					if shortest < 5*time.Minute || event != "no fault" && faults == 0 {
+						t.Fatal("a healthy account was held up")
 					}
-				}
-				t.Log("the closest a healthy account came to its end:", shortest)
-				if shortest < 5*time.Minute {
-					t.Fatal("a healthy account was held up")
-				}
+				})
 			})
-		})
+		}
 	}
 }
 
