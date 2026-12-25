@@ -167,6 +167,7 @@ test("closed and merged between two looks come once each, whoever did it, and on
   // Merged a moment before GitLab wrote down when and by whom.
   const bare = gitlab.mergeRequest();
   gitlab.touch(bare, { state: "merged" });
+  gitlab.record(bare, "merged", other);
   await look("mergeRequests");
   assert.deepEqual(
     take()
@@ -177,7 +178,7 @@ test("closed and merged between two looks come once each, whoever did it, and on
       { by_account: undefined, iid: old.iid, kind: "changed" },
       { by_account: true, iid: closing.iid, kind: "closed" },
       { by_account: true, iid: quick.iid, kind: "merged" },
-      { by_account: undefined, iid: bare.iid, kind: "merged" },
+      { by_account: false, iid: bare.iid, kind: "merged" },
     ]
   );
 });
@@ -273,6 +274,62 @@ test("only an open issue that changed takes a request of its own, and one GitLab
     `/api/v4/projects/42/issues/${old.iid}/resource_state_events`
   );
   assert.equal(issueIn(take().at(-1)).kind, "changed");
+});
+
+test("an issue GitLab always fails on is changed, and holds up no other", async () => {
+  let broken = "";
+  const { add, look, take } = world({
+    instead: ({ path }) =>
+      path.endsWith(broken) && broken !== ""
+        ? { body: { message: "500 Internal Server Error" }, status: 500 }
+        : undefined,
+  });
+  const gitlab = add("work");
+  const bad = gitlab.issue();
+  const good = gitlab.issue();
+  gitlab.later(HOUR);
+  await look("issues");
+  broken = `/issues/${bad.iid}/resource_state_events`;
+  gitlab.later(MINUTE);
+  gitlab.touch(bad);
+  gitlab.close(good, me);
+  await look("issues");
+  assert.deepEqual(
+    take()
+      .map((event) => issueIn(event))
+      .map(({ iid, kind }) => ({ iid, kind }))
+      .toSorted((a, b) => a.iid - b.iid),
+    [
+      { iid: bad.iid, kind: "changed" },
+      { iid: good.iid, kind: "closed" },
+    ]
+  );
+});
+
+test("merge requests merged before GitLab kept when are changed by a comment, and only some are asked about", async () => {
+  const { add, look, sent, take } = world();
+  const gitlab = add("work");
+  const old = Array.from({ length: 15 }, () =>
+    gitlab.mergeRequest({ state: "merged" })
+  );
+  gitlab.later(HOUR);
+  await look("mergeRequests");
+  for (const _ of ["first", "second"]) {
+    gitlab.later(HOUR);
+    for (const each of old) {
+      gitlab.touch(each);
+    }
+    // oxlint-disable-next-line no-await-in-loop -- one look after each comment.
+    await look("mergeRequests");
+    const kinds = take().map((event) => mrIn(event).kind);
+    assert.equal(kinds.length, 15);
+    assert.deepEqual([...new Set(kinds)], ["changed"]);
+  }
+  // At the first comment alone: at the second they are known to be merged.
+  assert.equal(
+    sent.filter(({ path }) => path.endsWith("/resource_state_events")).length,
+    12
+  );
 });
 
 test("an odd record is said and passed over, and an odd field costs only itself", async () => {

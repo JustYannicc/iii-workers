@@ -69,6 +69,14 @@ export const fakeGitLab = (clock?: () => number) => {
     status: 200,
   });
 
+  /** GitLab's own record of openings, closings and merges. */
+  const record = (each: Thing, state: string, user: Person) => {
+    stateEvents.set(each.iid, [
+      ...(stateEvents.get(each.iid) ?? []),
+      { created_at: at(), state, user },
+    ]);
+  };
+
   const thing = (more: Partial<Thing>): Thing => {
     made += 1;
     return {
@@ -147,8 +155,10 @@ export const fakeGitLab = (clock?: () => number) => {
       if (path === "/api/v4/pipelines") {
         return started(user, query);
       }
-      const iid = /\/issues\/(?<iid>\d+)\/resource_state_events$/u.exec(path)
-        ?.groups?.iid;
+      const iid =
+        /\/(?:issues|merge_requests)\/(?<iid>\d+)\/resource_state_events$/u.exec(
+          path
+        )?.groups?.iid;
       return iid === undefined
         ? {
             body: { message: "404 Not Found" },
@@ -166,6 +176,7 @@ export const fakeGitLab = (clock?: () => number) => {
     touch: (each: Thing, more: Partial<Thing> = {}) => {
       Object.assign(each, more, { updated_at: at() });
     },
+    record,
     merge: (each: Thing, by: Person) => {
       Object.assign(each, {
         merge_user: by,
@@ -173,6 +184,7 @@ export const fakeGitLab = (clock?: () => number) => {
         state: "merged",
         updated_at: at(),
       });
+      record(each, "merged", by);
     },
     close: (each: Thing, by: Person) => {
       Object.assign(each, {
@@ -181,10 +193,7 @@ export const fakeGitLab = (clock?: () => number) => {
         state: "closed",
         updated_at: at(),
       });
-      stateEvents.set(each.iid, [
-        ...(stateEvents.get(each.iid) ?? []),
-        { created_at: at(), state: "closed", user: by },
-      ]);
+      record(each, "closed", by);
     },
     reopen: (each: Thing, by: Person) => {
       Object.assign(each, {
@@ -193,10 +202,7 @@ export const fakeGitLab = (clock?: () => number) => {
         state: "opened",
         updated_at: at(),
       });
-      stateEvents.set(each.iid, [
-        ...(stateEvents.get(each.iid) ?? []),
-        { created_at: at(), state: "reopened", user: by },
-      ]);
+      record(each, "reopened", by);
     },
     mergeRequest: (more: Partial<Thing> = {}) => {
       const one = thing({

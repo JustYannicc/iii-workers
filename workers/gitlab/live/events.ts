@@ -119,12 +119,12 @@ const askUntil = async (
   }
   throw new Error(`${function_id} never answered: ${said}`);
 };
-/** Looks now, once the worker knows that somebody observes. */
+/** Looks now, once the worker knows that somebody observes and no other look is under way. */
 const look = async (event: string) => {
   await askUntil(
     `gitlab::${event}::poll`,
     {},
-    (said) => said.includes('"key"') && !said.includes('"skipped":"nobody')
+    (said) => said.includes('"key"') && !/"skipped":"(?!first poll)/u.test(said)
   );
 };
 /** Forgets where an earlier run on this engine stopped: its GitLabs are gone, their ids come again. */

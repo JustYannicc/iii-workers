@@ -113,10 +113,11 @@ const isNew = (pipeline: Pipeline, finished: string, place: Place) => {
     // Not among the newest then: started since, or in view again, as after another was deleted.
     return finished >= place.since;
   }
-  // Without a finish time of GitLab's, a later updated_at need not be another end.
+  // Without a finish time of GitLab's, a later updated_at need not be another end. The first finish
+  // time after an upgrade to 19.4 is no later than the updated_at that stood in for it.
   return (
     last === UNFINISHED ||
-    (last !== finished && pipeline.finished_at !== undefined)
+    (last < finished && pipeline.finished_at !== undefined)
   );
 };
 
