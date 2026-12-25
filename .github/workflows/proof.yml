@@ -4,6 +4,7 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
+# checks, web and clients are green on these commits in run 51731733557.
 # A stack of thirteen commits, each on top of the one before; L0 is main.
 env:
   L0: 853b8350d842bf8a126a52f2640b1584e6daa84c
@@ -29,8 +30,6 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: checks, layers: "1 2 3 4 5 6 7 8 9 10 11 12 13", kind: checks }
-          - { name: web, layers: "2 8", kind: web }
           - { name: fails-first, layers: "3 4", kind: fails_first, pages: "llm-router provider-openai", engine: true }
           - { name: llm-router, layers: "1 2 3 4 5 7 12", kind: router, pages: llm-router, engine: true }
           - { name: harness, layers: "2 5", kind: harness, pages: harness, engine: true }
@@ -42,7 +41,6 @@ jobs:
           - { name: providers-b, layers: "2 7 10 12", kind: crates, crates: "provider-llamacpp provider-opencode-go provider-openrouter provider-sarvam provider-xai provider-zai", pages: all-providers, engine: true }
           - { name: contracts-a, layers: "1 2 3 4 5 6 7 10 12", kind: contracts, crates: "provider-anthropic provider-claude-code provider-command-code provider-deepseek provider-kimi", pages: all-providers, engine: true }
           - { name: contracts-b, layers: "1 2 3 4 5 7 8 10 12", kind: contracts, crates: "provider-openai provider-openai-codex provider-openrouter provider-xai provider-zai", pages: all-providers, engine: true }
-          - { name: clients, layers: "11", kind: clients, pages: "ade ide telegram-bot" }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -81,7 +79,7 @@ jobs:
           export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
           iii --version
           rustup show active-toolchain || rustup toolchain install
-          pnpm --dir state/ui build
+          pnpm --dir state/ui build && pnpm --dir state/native-ui build
           cargo build --locked --manifest-path state/Cargo.toml --bin state
           test -x "$PWD/state/target/debug/state"
           { echo "III_ENGINE_BIN=$(command -v iii)"; echo "III_STATE_BIN=$PWD/state/target/debug/state"; } >> "$GITHUB_ENV"
