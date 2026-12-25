@@ -71,7 +71,7 @@ const watching = (
       names,
       said: ["accountId", field],
       says: (call) => {
-        const who = whole(call.person(call.text("accountId")));
+        const who = call.holder(call.text("accountId"));
         return starts
           ? `Make ${who} watch ${what(call)}. Confluence mails them about it from then on`
           : `Stop ${who} watching ${what(call)}. Confluence no longer mails them about it`;

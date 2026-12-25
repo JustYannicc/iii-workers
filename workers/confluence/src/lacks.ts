@@ -1,8 +1,13 @@
 // Why a call is refused, and nothing changes: it says too little, two things at once, or
 // something Confluence would read otherwise than the line does.
-import { textAt, valueAt } from "atlassian";
+import { namesGiven, quoted, textAt, valueAt } from "atlassian";
 import type { Given } from "atlassian";
 import { Predicate } from "effect";
+
+import { unclearName } from "./apart.ts";
+
+/** How much of a name a refusal repeats: it is the caller's word. */
+const MOST_OF_A_NAME = 60;
 
 export type Check = (given: Given) => string | undefined;
 
@@ -91,3 +96,16 @@ export const saidName =
     valueAt(given, "names", key) === undefined
       ? `names.${key} has to say ${what}, [] for none`
       : undefined;
+
+/** Refuses the name `key` where an entry could mean two people, one of `others` in the call among them. */
+export const saidApart =
+  (
+    key: string,
+    others: (given: Given) => readonly string[] = () => []
+  ): Check =>
+  (given) => {
+    const name = unclearName(namesGiven(given, key), others(given));
+    return name === undefined
+      ? undefined
+      : `names.${key}: ${quoted(name, MOST_OF_A_NAME)} alone does not say who is meant, so the whole account id has to stand behind it, as in Ada Example (id 712020:5b10) can edit`;
+  };

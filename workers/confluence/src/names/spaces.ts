@@ -5,6 +5,7 @@ import type { Given } from "atlassian";
 import { Effect, Schema } from "effect";
 
 import { ofSpace, orElse } from "../before.ts";
+import { isAnyone } from "../lists.ts";
 import { service } from "../service.ts";
 import { all, idAt, known, maybe, oneOf, text, whoItIs } from "./reads.ts";
 import type { Reads, Site } from "./reads.ts";
@@ -129,7 +130,7 @@ const Rights = Schema.Struct({
 
 /** Whose right a call takes away, and which. */
 export const rightTaken: Reads = oneOf(
-  "Whose right it is and which, as in: Ada Example: delete page; the group editors: read space. From confluence::api::get-space-permissions-assignments.",
+  "Whose right it is and which, a person with their whole account id, as in: Ada Example (id 712020:5b10): delete page; the group editors: read space. From confluence::api::get-space-permissions-assignments, which answers ids; a person's name (displayName) from confluence::api-v1::get-user, a group's from confluence::api-v1::get-group-by-group-id.",
   "id",
   (at, id, given) =>
     Effect.gen(function* readRight() {
@@ -148,15 +149,14 @@ export const rightTaken: Reads = oneOf(
         .pipe(service.as(Rights));
       const right = results?.find((each) => each.id === id);
       const what = right?.operation;
-      const who = yield* whoItIs(
-        at,
-        right?.principal?.type,
-        right?.principal?.id
-      );
+      const { id: whose, type } = right?.principal ?? {};
+      const who = yield* whoItIs(at, type, whose);
       const parts = all([who, known(what?.key), known(what?.targetType)]);
+      const withId =
+        type === "user" && !isAnyone(whose) ? ` (id ${whose})` : "";
       return parts === undefined
         ? undefined
-        : `${parts[0]}: ${parts[1]} ${parts[2]}`;
+        : `${parts[0]}${withId}: ${parts[1]} ${parts[2]}`;
     })
 );
 

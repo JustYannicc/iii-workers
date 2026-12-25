@@ -3,7 +3,9 @@ import { listAt, one, several, textAt, valueAt } from "atlassian";
 import type { Given } from "atlassian";
 import { Effect, Predicate, Schema } from "effect";
 
+import { BY_ID, toldApart } from "../apart.ts";
 import { orElse, partOf } from "../before.ts";
+import { isAnyone } from "../lists.ts";
 import { service } from "../service.ts";
 import {
   all,
@@ -12,6 +14,7 @@ import {
   known,
   maybe,
   oneOf,
+  personName,
   whoItIs,
   text,
 } from "./reads.ts";
@@ -92,32 +95,6 @@ const Permissions = Schema.Struct({
 /** The most entries of a list that are read; one with more is not changed. */
 export const MOST_LISTED = 250;
 
-/** What one entry of a list says, in words; undefined when Confluence leaves a part out. */
-const entryNow = (
-  at: Site,
-  {
-    operation,
-    principal,
-  }: {
-    readonly operation?: string | null | undefined;
-    readonly principal?:
-      | {
-          readonly principalId?: string | null | undefined;
-          readonly principalType?: string | null | undefined;
-        }
-      | null
-      | undefined;
-  }
-) =>
-  whoItIs(at, principal?.principalType, principal?.principalId).pipe(
-    Effect.map((name) => {
-      const can = CAN.get(operation ?? "");
-      return name === undefined || can === undefined
-        ? undefined
-        : `${name} ${can}`;
-    })
-  );
-
 type Entry = NonNullable<
   NonNullable<(typeof Permissions.Type)["results"]>[number]
 >;
@@ -141,16 +118,59 @@ const entriesOf = (
         known(_links?.next) === undefined ? known(results) : undefined
       )
     );
-const inWords = (at: Site, entries: readonly Entry[] | undefined) =>
-  entries === undefined
-    ? Effect.succeed(undefined)
-    : Effect.all(entries.map((entry) => entryNow(at, entry))).pipe(
-        Effect.map(all)
-      );
+/** Whether a principal is one person, and not a group or everybody of a kind. */
+const isUser = (type: string | null | undefined) =>
+  type?.toLowerCase() === "user";
+/**
+ * What entries of a list say, in words, each person told apart from the others in them and from those
+ * in the call; undefined when Confluence leaves a part out.
+ */
+const inWords = (
+  at: Site,
+  entries: readonly Entry[] | undefined,
+  inCall: readonly string[] = []
+) =>
+  Effect.gen(function* saysEntries() {
+    if (entries === undefined) {
+      return;
+    }
+    const found = yield* Effect.all(
+      entries.map(({ operation, principal }) =>
+        whoItIs(at, principal?.principalType, principal?.principalId).pipe(
+          Effect.map((name) => ({
+            can: CAN.get(operation ?? ""),
+            id: known(principal?.principalId) ?? "",
+            isPerson:
+              isUser(principal?.principalType) &&
+              !isAnyone(principal?.principalId),
+            name,
+          }))
+        )
+      )
+    );
+    const others = yield* Effect.all(
+      inCall.map((id) =>
+        personName(at, id).pipe(Effect.map((name) => ({ id, name })))
+      )
+    );
+    const people = [...found.filter(({ isPerson }) => isPerson), ...others];
+    const called = toldApart(
+      people.flatMap(({ id, name }) =>
+        name === undefined ? [] : [{ id, name }]
+      )
+    );
+    return all(
+      found.map(({ can, id, isPerson, name }) =>
+        name === undefined || can === undefined
+          ? undefined
+          : `${isPerson ? called({ id, name }) : name} ${can}`
+      )
+    );
+  });
 
 /** What an entry of such a list says, and where an agent reads it: the list itself has only ids. */
 const entriesFrom = (kind: Kind) =>
-  `Each is there once, as in: Ada Example can edit; the group editors can view. Who and which right from confluence::api::get-${kind}-permissions, which answers ids; a person's name (displayName) from confluence::api-v1::get-user, a group's from confluence::api-v1::get-group-by-group-id.`;
+  `Each is there once, as in: Ada Example can edit; the group editors can view. Who and which right from confluence::api::get-${kind}-permissions, which answers ids; a person's name (displayName) from confluence::api-v1::get-user, a group's from confluence::api-v1::get-group-by-group-id. ${BY_ID}`;
 
 /**
  * Who stands on a thing's own list now. A call that takes entries off by a filter gets only those
@@ -158,7 +178,7 @@ const entriesFrom = (kind: Kind) =>
  */
 export const listedNow = (kind: Kind): Reads =>
   several({
-    description: `Who is on its own list now, of those the call replaces or takes off; an empty list for nobody. ${entriesFrom(kind)}`,
+    description: `Who is on its own list now, of those the call replaces or takes off; an empty list for nobody. With principal-id only the entry of whoever it names, who then shares their name with nobody. ${entriesFrom(kind)}`,
     of: [],
     read: (given, at) =>
       entriesOf(kind, given, at, {
@@ -199,7 +219,13 @@ export const fallsOff = (kind: Kind): Reads =>
                     entry.principal?.principalId
                   )
                 )
-            )
+            ),
+            principals(given).flatMap((each) => {
+              const id = textAt(each, "principalId");
+              return isUser(textAt(each, "principalType")) && !isAnyone(id)
+                ? (id ?? [])
+                : [];
+            })
           );
         })
       ),

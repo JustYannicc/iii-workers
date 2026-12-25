@@ -12,11 +12,12 @@ import {
 import type { Given, LineOf } from "atlassian";
 import { Effect } from "effect";
 
+import { GROUP, needlessId } from "../apart.ts";
 import { partOf, whatItIs } from "../before.ts";
 import { InputRefused } from "../contracts/shared.ts";
-import { firstOf, lacks, only, saidName } from "../lacks.ts";
+import { firstOf, lacks, only, saidApart, saidName } from "../lacks.ts";
 import type { Check } from "../lacks.ts";
-import { GROUP, everyoneIn } from "../lists.ts";
+import { everyoneIn } from "../lists.ts";
 import {
   MOST_LISTED,
   NO_EDITOR,
@@ -125,6 +126,13 @@ const wholeFilter = (given: Given) => {
     : "principal-type and principal-id go together, and operation only with them";
 };
 
+/** Of whoever the call names by id, only their own entry is there: nobody they share a name with. */
+const byNameAlone: Check = (given) =>
+  textAt(given, "principal-id") === undefined ||
+  needlessId(namesGiven(given, "listed")) === undefined
+    ? undefined
+    : "names.listed: principal-id says who it is, so their entry has the name alone, as in Ada Example can edit";
+
 /** Whom it is open to now, in a word. */
 const now = (call: LineOf<"state">) =>
   ` (${BRIEFLY.get(call.name("state")) ?? whole(call.name("state"))} now)`;
@@ -172,8 +180,9 @@ const theirRight = (
       ? `${GROUP}${call.names("groups")[0] ?? ""}`
       : call.person(call.text("principal-id"));
   const [entry, ...more] = call.names("listed");
-  const right = ["view", "edit"].find(
-    (each) => entry === `${name} can ${each}`
+  const withId = `${name} (id ${call.text("principal-id")})`;
+  const right = ["view", "edit"].find((each) =>
+    [name, withId].some((who) => entry === `${who} can ${each}`)
   );
   const asked = call.text("operation");
   return more.length === 0 && (asked === "" || rightIn(asked) === right)
@@ -243,6 +252,8 @@ const accessOf = (
       refusedFor: firstOf(
         wholeFilter,
         saidName("listed", "who goes off it"),
+        saidApart("listed"),
+        byNameAlone,
         opensSaid((given) => textAt(given, "principal-id") === undefined),
         saidName("opens", "whether that leaves nobody on it")
       ),
@@ -276,6 +287,8 @@ const accessOf = (
             ? undefined
             : "body.permissions has to be the whole new list",
         saidName("loses", "who falls off the list"),
+        // Whoever falls off is not in the call, so somebody there of that name is another person.
+        saidApart("loses", (given) => namesGiven(given, "people")),
         opensSaid(isNobody)
       ),
       why,
@@ -300,7 +313,10 @@ const accessOf = (
       }),
       before: stateAndList(kind),
       mark: "sends",
-      refusedFor: saidName("listed", "who is on its list"),
+      refusedFor: firstOf(
+        saidName("listed", "who is on its list"),
+        saidApart("listed")
+      ),
       why,
       without: LOCKED_OUT,
     },

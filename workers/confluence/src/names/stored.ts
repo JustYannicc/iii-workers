@@ -5,9 +5,10 @@ import { one, several, textAt, wholeList } from "atlassian";
 import type { Given, LineOf } from "atlassian";
 import { Effect, Schema } from "effect";
 
+import { ANYONE } from "../apart.ts";
 import { formattingOf } from "../formatting.ts";
 import type { Check } from "../lacks.ts";
-import { ANYONE, numbers } from "../lists.ts";
+import { numbers } from "../lists.ts";
 import { service } from "../service.ts";
 import { holdsOf, readStorage, storageText } from "../texts.ts";
 import { DRAFT, wherever } from "../written.ts";
