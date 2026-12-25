@@ -457,6 +457,8 @@ test("a key that is reset, or back, while another reads on is looked at at once"
       service.held.clear();
       yield* Deferred.succeed(letGo, true);
       const afterReset = yield* untilWork;
+      // The reset is over with that look: the next comes in work's own time.
+      const itsOwnTime = yield* untilWork;
       // Again, between two ticks.
       yield* call(reset, { key: "work" });
       const between = yield* untilWork;
@@ -468,12 +470,76 @@ test("a key that is reset, or back, while another reads on is looked at at once"
         "1 second"
       );
       keys.push("work");
-      return { afterReset, back: yield* untilWork, between };
+      return { afterReset, back: yield* untilWork, between, itsOwnTime };
     })
   );
   assert.ok(waited.afterReset <= 3, `${waited.afterReset} seconds`);
+  assert.ok(waited.itsOwnTime >= 28, `${waited.itsOwnTime} seconds`);
   assert.ok(waited.between <= 3, `${waited.between} seconds`);
   assert.ok(waited.back <= 3, `${waited.back} seconds`);
+});
+
+test("a wait that ends while another key is looked at does not have the others asked early", async () => {
+  const { run, service } = setup(new Set([onUpload.id]));
+  const looks = (key: string) =>
+    service.asked.filter((each) => each === key).length;
+  // Refused once, work waits a minute.
+  service.refusing.add("work");
+  await run(
+    Effect.gen(function* slowTick() {
+      yield* advanceUntil("a first look", () => looks("home") >= 1, "1 second");
+      // The second tick leaves work out and is held at home until work's wait is over.
+      const letGo = yield* Deferred.make<boolean>();
+      service.held.set("home", letGo);
+      yield* advanceUntil("home's look", () => looks("home") >= 2, "1 second");
+      yield* TestClock.adjust("40 seconds");
+      service.held.clear();
+      yield* Deferred.succeed(letGo, true);
+      yield* advanceUntil("a third look", () => looks("home") >= 3, "1 second");
+    })
+  );
+  const [, third = 0] = gapsOf(service, "home");
+  // Forty seconds held, then a whole wait.
+  assert.ok(third >= 69, `${third} seconds`);
+});
+
+test("a key that is reset during a poll by hand is looked at once that poll is over", async () => {
+  const { polls, reset, run, service, spec } = setup(new Set([onUpload.id]));
+  const waited = await run(
+    Effect.gen(function* duringByHand() {
+      yield* advanceUntil(
+        "a first look",
+        () => service.asked.length >= 2,
+        "1 second"
+      );
+      const letGo = yield* Deferred.make<boolean>();
+      service.held.set("home", letGo);
+      const hand = yield* Effect.forkChild(call(spec, {}));
+      yield* advanceUntil(
+        "the poll by hand at home",
+        () => service.asked.length >= 4,
+        "1 second"
+      );
+      const ticks = polls();
+      yield* call(reset, { key: "work" });
+      yield* advanceUntil(
+        "a tick that finds it polling",
+        () => polls() > ticks,
+        "1 second"
+      );
+      service.held.clear();
+      yield* Deferred.succeed(letGo, true);
+      yield* Fiber.join(hand);
+      const from = yield* Clock.currentTimeMillis;
+      yield* advanceUntil(
+        "work's look",
+        () => service.asked.length >= 5,
+        "1 second"
+      );
+      return ((yield* Clock.currentTimeMillis) - from) / 1000;
+    })
+  );
+  assert.ok(waited <= 3, `${waited} seconds`);
 });
 
 test("a failed poll by hand does not shorten the wait, and a reset ends it", async () => {
