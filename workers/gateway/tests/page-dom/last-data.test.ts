@@ -41,7 +41,10 @@ test("coming back waits for the mode, shows every last figure at once, and then 
 
   answersAgain([poolMode]);
   const back = await visit();
-  assert.match(back.row(AMBER), /58% left.*2 · refills week/su);
+  assert.match(
+    back.row(AMBER),
+    /58% left.*2 resets · each refills the weekly limit/su
+  );
   assert.ok(back.dials());
   assert.match(back.text(), /Left right now/u);
   assert.match(back.text(), /Where new conversations go.*33%/su);
@@ -81,7 +84,7 @@ test("a read again within a visit locks no account button, whether it is under w
 for (const [name, read, figure] of [
   ["accounts", accountsList, /58% left/u],
   ["shares", balanceExplain, /Worked out/u],
-  ["limit resets", resetsList, /2 · refills week/u],
+  ["limit resets", resetsList, /2 resets · each refills the weekly limit/u],
   ["usage", usageOverview, /By lab/u],
 ] as const) {
   test(`the last ${name} stay when no answer can be had, and go for good once refused`, async () => {
