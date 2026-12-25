@@ -8,6 +8,8 @@ export const grafana = defineService({
   api: {
     // Filled with the account's own address. The only origin its token is ever sent to.
     base_url: "https://{site}",
+    // Whether what a write of alerting makes can still be edited on Grafana's pages.
+    send_headers: ["x-disable-provenance"],
   },
   // A service account token (glsa_…), picked from the secret store on connect's page and sent as
   // a bearer token. Grafana decides what it may see from the service account's role.

@@ -7,9 +7,11 @@ import type { FunctionSpec } from "iii-effect/contract";
 import { refusing, requirePersonApproval } from "person-approval";
 
 import { datasourceIn, decoded } from "./api-reads.ts";
-import { isListed, plain } from "./api-table.ts";
+import { plain } from "./api-table.ts";
+import type { Entry, Named } from "./api-table.ts";
 import { matched, namedIn } from "./api-writes.ts";
 import { exactly, heldTo, isDatasource, notFound } from "./held.ts";
+import { isListed } from "./lists.ts";
 import {
   apiGet,
   apiGetThrough,
@@ -122,6 +124,59 @@ const filledIn = (template: string, ids: Readonly<Record<string, string>>) =>
     encodeURIComponent(ids[name] ?? "")
   );
 
+/** The thing of an id is called what the person read, or holds the list they read. */
+const isCalled = (
+  { by, from, id, in: key, replacedBy, thing }: Named,
+  answer: Json,
+  ids: Readonly<Record<string, string>>,
+  now: Readonly<Record<string, string>>
+) => {
+  const what = "thing its path names";
+  const there = thingIn(
+    key === undefined ? answer : (fieldAt(answer, key) ?? null),
+    ids[id] ?? ""
+  );
+  const name =
+    from === undefined || there === undefined
+      ? fieldAt(there, by)
+      : from(there);
+  if (replacedBy !== undefined && name !== undefined) {
+    return heldTo(what, isListed(now[thing] ?? "", name));
+  }
+  return name === undefined || name === null
+    ? notFound(what)
+    : heldTo(what, plain(name) === now[thing]);
+};
+
+const PROVISIONING = "/api/v1/provisioning/";
+/** On a request there, Grafana leaves what it changes to be edited on its pages. */
+const UNLOCKED = { "x-disable-provenance": "true" };
+const isTextOrNone = Schema.is(Schema.UndefinedOr(Schema.String));
+
+/**
+ * The header a write of alerting carries. Without it Grafana marks what is changed as provisioned, and
+ * nobody can edit it on its pages any more; with it Grafana refuses to change what is marked already. So
+ * it goes along exactly where nothing is marked, which Grafana says by leaving `provenance` out:
+ * https://github.com/grafana/grafana/blob/v12.0.0/pkg/services/ngalert/api/api_provisioning.go
+ */
+const markedAs = Effect.fnUntraced(function* markedAs(
+  { before: read, path }: Entry,
+  before: Json | undefined
+) {
+  if (!path.startsWith(PROVISIONING)) {
+    return;
+  }
+  if (read === undefined) {
+    // It is new: nothing is marked.
+    return UNLOCKED;
+  }
+  const provenance = fieldAt(before, "provenance");
+  if (!isRow(before) || !isTextOrNone(provenance)) {
+    return yield* notFound("thing its path names");
+  }
+  return (provenance ?? "") === "" ? UNLOCKED : undefined;
+});
+
 export const apiSendLive = implement(apiSend, (input) =>
   Effect.gen(function* apiSendHandler() {
     yield* requirePersonApproval(apiSend);
@@ -142,39 +197,27 @@ export const apiSendLive = implement(apiSend, (input) =>
           .map(({ id }) => [id, plain(fields[id] ?? null)])
       ),
     };
-    const read = (template: string) =>
-      exactly({
+    // Each once: what is compared with what the person read is what the change is laid over.
+    const answers = new Map<string, Json>();
+    const named = names.map(({ path }) => path);
+    const reads = entry.before === undefined ? named : [...named, entry.before];
+    for (const path of new Set(reads.map((each) => filledIn(each, ids)))) {
+      const answer = yield* exactly({
         account,
         method: "GET",
-        ...asRaw(filledIn(template, ids)),
+        ...asRaw(path),
       }).pipe(grafana.as(Schema.Json));
-    yield* Effect.forEach(
-      names,
-      ({ by, id, in: key, path, replacedBy, thing }) =>
-        read(path).pipe(
-          Effect.flatMap((answer) => {
-            const there = thingIn(
-              key === undefined ? answer : (fieldAt(answer, key) ?? null),
-              ids[id] ?? ""
-            );
-            const name = fieldAt(there, by);
-            if (replacedBy !== undefined && name !== undefined) {
-              return heldTo(
-                "thing its path names",
-                isListed(now[thing] ?? "", name)
-              );
-            }
-            return name === undefined || name === null
-              ? notFound("thing its path names")
-              : heldTo("thing its path names", plain(name) === now[thing]);
-          })
-        ),
-      { discard: true }
-    );
+      answers.set(path, answer);
+    }
+    const answerAt = (template: string) =>
+      answers.get(filledIn(template, ids)) ?? null;
+    for (const one of names) {
+      yield* isCalled(one, answerAt(one.path), ids, now);
+    }
     const before =
       entry.before === undefined
         ? undefined
-        : thingIn(yield* read(entry.before), ids.uid ?? "");
+        : thingIn(answerAt(entry.before), ids.uid ?? "");
     // Newer Grafanas read a name in a path as a uid too: it has to be the one that was named.
     if (params.name !== undefined) {
       yield* heldTo(
@@ -185,6 +228,7 @@ export const apiSendLive = implement(apiSend, (input) =>
     const body = yield* exactly({
       account,
       body: entry.body?.(fields, isRow(before) ? before : undefined),
+      headers: yield* markedAs(entry, before),
       method: entry.method,
       ...asRaw(input.path),
     });
