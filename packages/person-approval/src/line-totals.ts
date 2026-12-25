@@ -49,7 +49,7 @@ interface Named {
  * many there are is counted here, so the line cannot say another number than the call holds.
  *
  * `isFirst` picks the names a person should read before any other, of whichever kind: who is from
- * elsewhere among many colleagues. The line then says the rest in fewer words until one of them fits.
+ * elsewhere among many colleagues. The line says the rest in fewer words where one of them then fits.
  */
 export const named: Named = (
   names: readonly string[],

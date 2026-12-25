@@ -146,9 +146,9 @@ const partsOf = (everyone: Everyone) => {
     named(takenOff.filter(isPerson), "TAKEN OFF", "TAKEN OFF", isElsewhere),
     named(takenOff.filter(isRoom), "room TAKEN OFF", "rooms TAKEN OFF"),
     named(invited.filter(isPerson), "invited", "invited", isElsewhere),
-    // The invitation is said once: `41 invited, 1 as optional`.
+    // Said beside the others, so that nobody takes them for some of those: `40 invited, 1 more optional`.
     invited.some(isPerson)
-      ? named(optional, "as optional", "as optional", isElsewhere)
+      ? named(optional, "more optional", "more optional", isElsewhere)
       : named(
           optional,
           "invited as optional",

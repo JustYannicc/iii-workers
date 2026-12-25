@@ -560,6 +560,10 @@ test("sharing: everything a role allows, that all may find it, and that other ru
               [
                 ...allows(role, on.calendar_id, rule_id === "default"),
                 [ROLES.indexOf(role) < ROLES.indexOf(role_now), OTHERS],
+                // Said only of less than before; that it is less may also show by the old role.
+                ...(ROLES.indexOf(role) < ROLES.indexOf(role_now)
+                  ? []
+                  : ([[false, /now only/u]] as const)),
               ],
             ] as const
         )

@@ -305,6 +305,25 @@ test("the words get fewer until one name to read first fits, and what may go las
   );
 });
 
+test("what goes last stays, also where a name to read first would fit without it", () => {
+  const eve = `${"eve".repeat(17)}@example.org`;
+  const said = (place: string) =>
+    askedWithTotals(Schema.Struct({ to: Schema.Array(Schema.String) }), () =>
+      elseTotals(line`Invite ${exactList([...paths(30, "team"), eve])}`, {
+        always: line`${exact("x".repeat(128))}${place === "" ? nothing : mayGo(2, own(" in the garden"))}`,
+        parts: [
+          named([...paths(30, "team"), eve], "guest", "guests", (name) =>
+            name.startsWith("eve")
+          ),
+        ],
+      })
+    ).line({ to: [] });
+  assert.match(said(""), /Some of it: guests "eve/u);
+  const whole = said("garden");
+  assert.match(whole, / in the garden\. More: /u);
+  assert.doesNotMatch(whole, /"eve/u);
+});
+
 test("a name that comes again and again keeps no other out", () => {
   const changed = [...paths(300).fill("a.tf"), "b.tf"];
   assert.match(

@@ -95,7 +95,7 @@ test("those from elsewhere are counted without saying who belongs, and named fir
       attendees: [first, "eve@example.org", ...others],
       optional_attendees: ["opt@EXAMPLE.com"],
     }),
-    '41 invited, 1 as optional. 41 at example.com, 1 elsewhere. Create "Party", 2026-12-10 11:00 to 12:00 (America/Chicago), calendar "Team", guests may invite. Mails non-Google guests. More: open the whole call. As account "work"'
+    '41 invited, 1 more optional. 41 at example.com, 1 elsewhere. Create "Party", 2026-12-10 11:00 to 12:00 (America/Chicago), calendar "Team", guests may invite. Mails non-Google guests. More: open the whole call. As account "work"'
   );
 });
 
@@ -218,6 +218,92 @@ test("an address named twice is refused, and nothing is sent", async () => {
     assert.match(String(failure), /name each guest once/u);
     assert.deepEqual(changes, []);
   }
+});
+
+/** Every number in some of a line's words. */
+const sumIn = (words: string) =>
+  [...words.matchAll(/\d+/gu)].reduce((sum, [each]) => sum + Number(each), 0);
+
+const isPerson = (email: string) =>
+  !email.endsWith("@resource.calendar.google.com");
+test("the numbers of a line add up to those the call names", async () => {
+  const mixes = [0, 1, 9].flatMap((required) =>
+    [0, 1, 9].flatMap((optional) =>
+      [0, 9].flatMap((off) =>
+        [0, 2].flatMap((rooms) =>
+          [0, 1].map((outside) => ({
+            add_guests: [
+              ...guests(required).map((each) => `a.${each}`),
+              ...guests(rooms, "resource.calendar.google.com"),
+            ],
+            add_optional_guests: [
+              ...guests(optional).map((each) => `b.${each}`),
+              ...guests(optional * outside * 3, "client.example"),
+            ],
+            // One of the two, or there is no room for so many kinds.
+            make_optional: guests(off === 0 ? 12 : 0).map(
+              (each) => `c.${each}`
+            ),
+            remove_guests: guests(
+              off,
+              outside === 0 ? "example.com" : "example.org"
+            ),
+          }))
+        )
+      )
+    )
+  );
+  const lines = await linesOf(
+    describeUpdateAny,
+    // A list a call gives names somebody.
+    mixes.map((named) => ({
+      ...change,
+      ...RIGHTS_NOW,
+      ...Object.fromEntries(
+        Object.entries(named).filter(([, emails]) => emails.length > 0)
+      ),
+    }))
+  );
+  const running = lines.flatMap((line, at) =>
+    line.startsWith("This will be refused: ") ? [] : [{ at, line }]
+  );
+  assert.ok(running.length * 3 > lines.length * 2, `${running.length}`);
+  for (const { at, line } of running) {
+    const named = Object.values(mixes[at] ?? {}).flat();
+    const [counted = "", where = ""] = line.split(". ");
+    assert.equal(sumIn(counted), named.length, line);
+    const people = named.filter(isPerson);
+    const home = / at (?<home>\S+?)(?::|,|$)/u.exec(where)?.groups?.home ?? "";
+    const away = people.filter((email) => !email.endsWith(`@${home}`)).length;
+    if (where.startsWith("NOT at ")) {
+      assert.equal(sumIn(where), away, line);
+    } else if (where.startsWith("All ")) {
+      assert.equal(away, 0, line);
+    } else {
+      // `9 at example.com, 3 elsewhere`: everybody, by where they are.
+      assert.equal(sumIn(where), people.length, line);
+    }
+  }
+});
+
+test("optional guests from elsewhere are counted beside those invited and taken off", async () => {
+  assert.match(
+    await lineOf(describeUpdateAny, {
+      ...change,
+      ...RIGHTS_NOW,
+      add_guests: ["bo@example.com"],
+      add_optional_guests: [...guests(6), ...guests(3, "example.org")],
+      remove_guests: guests(9, "example.net"),
+    }),
+    /^9 TAKEN OFF, 1 invited, 9 more optional\. NOT at example\.com: 9 TAKEN OFF, 3 invited\. Change/u
+  );
+  assert.match(
+    await lineOf(describeCreateAny, {
+      ...party,
+      optional_attendees: guests(40).map((each) => `b.${each}`),
+    }),
+    /^40 invited, 40 more optional\. All at example\.com\. Create/u
+  );
 });
 
 test("a domain that could pass for the line's own words is in quotes", async () => {
@@ -343,7 +429,7 @@ test.each([
         describeCreateAny,
         LENGTHS.map((length) => ({ ...making(length), public_calendar: true }))
       ),
-    [...ALWAYS, /Calendar is PUBLIC/u],
+    [...ALWAYS, /Calendar is PUBLIC|in PUBLIC "/u],
   ],
   [
     "a private event",

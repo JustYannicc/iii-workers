@@ -27,7 +27,7 @@ import {
 } from "./event-parts.ts";
 import type { File, Look, Remind, Rights, RightsNow } from "./event-parts.ts";
 import { group, orCounted } from "./people-lines.ts";
-import { mails, seenByAll } from "./reached.ts";
+import { mails, seenByAll, thenPublic, toPublic } from "./reached.ts";
 import type { SendUpdates } from "./reached.ts";
 import { spanOf, timesSaid } from "./span.ts";
 import type { Span, Zone } from "./span.ts";
@@ -131,7 +131,7 @@ export const createLine = (
       line`Create ${mayGo(2, line`${THE_EVENT}${titled(input.summary)}`, own("an event"))}`,
       spanOf(input),
       repeats,
-      line`${fewer(own("calendar"), own("in"))} ${calendarCalled(input.calendar_name, input.calendar_id)}`,
+      line`${fewer(own("calendar"), own("in"))} ${toPublic(input.public_calendar)}${calendarCalled(input.calendar_name, input.calendar_id)}`,
       people,
       ...texts,
       input.meet === true ? fewer(own("Meet link"), own("Meet")) : undefined,
@@ -143,7 +143,7 @@ export const createLine = (
       remindersSaid(input.reminders),
       input.id === undefined ? undefined : line`with the id ${exact(input.id)}`,
     ]);
-    return line`${parts ?? nothing}${mails(input.send_updates, invited.length > 0)}${seenByAll(input.public_calendar)}`;
+    return line`${parts ?? nothing}${mails(input.send_updates, invited.length > 0)}${thenPublic(input.public_calendar)}`;
   };
   return orCounted(says, {
     account: input.account,
@@ -190,7 +190,9 @@ const changesSaid = (input: Changes) => {
       ? seen
       : line`${seen} on ALL dates of its series`,
     files,
-    input.meet === true ? own("Meet link if it has none") : undefined,
+    input.meet === true
+      ? fewer(own("Meet link if it has none"), own("Meet if none"))
+      : undefined,
     input.busy === undefined
       ? undefined
       : line`shown as ${input.busy ? own("busy") : own("free")}`,
