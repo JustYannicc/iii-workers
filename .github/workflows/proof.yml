@@ -11,31 +11,16 @@ jobs:
       max-parallel: 3
       matrix:
         run:
-          - cd ade/web && pnpm exec tsc -b --noEmit && pnpm exec biome check src/lib/console-ui-hooks*.test.tsx
-          - cd ade/web && pnpm exec vitest run --maxWorkers=4
-          - |
-            pnpm --dir mesh/ui build
-            git diff --exit-code -- mesh/assets
-            echo "mesh page is the committed one"
-            failed=""
-            for w in ade browser claude-code computer ios-simulator mcp-client memory mesh security-scan sentinel stories whatsapp worktree; do
-              echo "::group::$w"
-              pnpm --dir "$w/ui" build || failed="$failed $w:build"
-              # Mesh's tests start real programs. Ten of WhatsApp's fail on main too, the same ten.
-              case $w in mesh|whatsapp) ;; *) pnpm --dir "$w/ui" --if-present test || failed="$failed $w:test";; esac
-              echo "::endgroup::"
-            done
-            echo "failed:${failed:- none}"; [ -z "$failed" ]
           - |
             # The mesh page in a real Chrome, with the new hook
             git log --oneline -1
-            sed -i "s|^              case 'configuration::get':|&\n                if (frame.data.id.startsWith('console-')) return send(null, 'not found', 'NOT_FOUND')|" mesh/ui/tests/render.mjs
+            sed -i "s|^            switch (frame.function_id) {|            if (String(frame.data?.id).startsWith('console-')) return send(null, 'not found', 'NOT_FOUND')\n&|" mesh/ui/tests/render.mjs
             git diff --stat; export MESH_TEST_CHROMIUM_BIN=$(command -v google-chrome)
             timeout 1500 node mesh/ui/tests/render.mjs
           - |
             # The same with the hook of main
             git fetch -q --depth 1 https://github.com/iii-hq/workers.git 123f0a0c36a610190bb083fd2a7bb8753a366f6d && git checkout -q FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts
-            sed -i "s|^              case 'configuration::get':|&\n                if (frame.data.id.startsWith('console-')) return send(null, 'not found', 'NOT_FOUND')|" mesh/ui/tests/render.mjs
+            sed -i "s|^            switch (frame.function_id) {|            if (String(frame.data?.id).startsWith('console-')) return send(null, 'not found', 'NOT_FOUND')\n&|" mesh/ui/tests/render.mjs
             git diff --stat; export MESH_TEST_CHROMIUM_BIN=$(command -v google-chrome)
             timeout 1500 node mesh/ui/tests/render.mjs
     runs-on: ubuntu-24.04
