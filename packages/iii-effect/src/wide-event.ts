@@ -54,10 +54,11 @@ const markInterrupted = (logger: RequestLogger) => {
   logger.setLevel("warn");
 };
 
+/** What evlog takes as an event's fields. */
+type Fields = Parameters<RequestLogger["set"]>[0];
+
 /** `fields` with each failure in them named, not quoted. */
-const namedFields = (
-  fields: Record<string, unknown> | undefined
-): Record<string, unknown> => {
+const namedFields = (fields: Fields | undefined): Fields => {
   const named = namingWithin(fields);
   return isRecord(named) ? named : {};
 };
@@ -72,7 +73,7 @@ const errorOf = (given: Error | string): Error | string => {
  * proxy) records why on the event instead of failing the unit of work.
  */
 const guarded = (logger: RequestLogger): RequestLogger => {
-  const set = (fields: Record<string, unknown>) => {
+  const set = (fields: Fields) => {
     try {
       logger.set(namedFields(fields));
     } catch (error) {
