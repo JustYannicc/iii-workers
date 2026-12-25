@@ -470,3 +470,39 @@ test("wide events carry counts and ids, never the search, names, email addresses
     assert.ok(!written.includes(secret), `${secret} reached a wide event`);
   }
 });
+
+/** An entry with where Google has it from. */
+const sourced = (type: string, value: string) => ({
+  metadata: { source: { id: "1", type }, sourcePrimary: true },
+  value,
+});
+
+test("what a read adds from the person's own Google account or profile is said not to be the contact's", async () => {
+  const { run } = withConnect(functions(), {
+    body: {
+      emailAddresses: [
+        sourced("ACCOUNT", "account@example.com"),
+        sourced("DOMAIN_PROFILE", "colleague@example.com"),
+        sourced("PROFILE", "profile@example.com"),
+        sourced("CONTACT", "ada@example.com"),
+      ],
+      resourceName: "people/c7",
+    },
+    status: 200,
+  });
+  const result = await run(call(getPerson, { resource_name: "people/c7" }));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(
+    result.success.emails.map(({ from_profile, main, value }) => [
+      value,
+      main ?? false,
+      from_profile ?? false,
+    ]),
+    [
+      ["ada@example.com", true, false],
+      ["account@example.com", false, true],
+      ["colleague@example.com", false, true],
+      ["profile@example.com", false, true],
+    ]
+  );
+});

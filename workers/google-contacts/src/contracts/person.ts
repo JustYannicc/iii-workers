@@ -193,7 +193,7 @@ export const isMain = (entry: MayBeMain) =>
 const main = Schema.optionalKey(
   Schema.Boolean.annotate({
     description:
-      "true for the contact's main one of these, at most one; without it Google chooses.",
+      "true for the contact's main one of these, at most one; without it Google chooses for a new contact, and a change keeps the mark or asks.",
   })
 );
 

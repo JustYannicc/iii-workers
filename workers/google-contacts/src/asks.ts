@@ -51,7 +51,10 @@ export class FieldNotTaken extends Schema.TaggedError<FieldNotTaken>()(
   { fields: Schema.Array(Schema.String), function_id: Schema.String }
 ) {
   override get message() {
-    return `Nothing was changed: ${this.function_id} does not take ${this.fields.join(", ")}. Leave it out, or use the function that takes it.`;
+    const what = this.fields.includes("from_profile")
+      ? "An entry with from_profile is not the contact's own: leave that whole entry out, not the word alone."
+      : "Leave it out, or use the function that takes it.";
+    return `Nothing was changed: ${this.function_id} does not take ${this.fields.join(", ")}. ${what}`;
   }
 }
 

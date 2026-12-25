@@ -168,7 +168,7 @@ export const placesOf = (entries: readonly unknown[]) => {
   return entries.map((_, at) => shown.indexOf(at) + 1);
 };
 
-const PROFILES = new Set(["DOMAIN_PROFILE", "PROFILE"]);
+const PROFILES = new Set(["ACCOUNT", "DOMAIN_PROFILE", "PROFILE"]);
 
 /** Whether an entry is not the contact's own but a profile's. */
 const sourceOf = ({ metadata }: Sourced) =>
