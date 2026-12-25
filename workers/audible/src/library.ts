@@ -42,7 +42,7 @@ export const libraryItemOf =
   });
 
 /** One page of a marketplace's library as Audible keeps it, newest purchase first. */
-const libraryPage = (
+export const libraryPage = (
   account: string | undefined,
   marketplace: Marketplace,
   size: number,
@@ -130,21 +130,31 @@ export const listLibraryLive = implement(
     })
 );
 
+/** One book of the library, which refuses one that is not in it with 404. */
+export const libraryBook = (
+  account: string | undefined,
+  marketplace: Marketplace | undefined,
+  asin: string
+) =>
+  service
+    .send({
+      account,
+      method: "GET",
+      path: `/1.0/library/${encodeURIComponent(asin)}`,
+      query: { image_sizes: "500", response_groups: LIBRARY_GROUPS },
+      ...at(marketplace),
+    })
+    .pipe(
+      service.as(Schema.Struct({ item: RawProduct })),
+      Effect.map(({ item }) => libraryItemOf(marketplace ?? "us")(item))
+    );
+
 export const getLibraryItemLive = implement(
   getLibraryItem,
   ({ account, asin, marketplace }) =>
     Effect.gen(function* reading() {
       yield* note({ asin, marketplace });
-      const answer = yield* service
-        .send({
-          account,
-          method: "GET",
-          path: `/1.0/library/${encodeURIComponent(asin)}`,
-          query: { image_sizes: "500", response_groups: LIBRARY_GROUPS },
-          ...at(marketplace),
-        })
-        .pipe(service.as(Schema.Struct({ item: RawProduct })));
-      return libraryItemOf(marketplace ?? "us")(answer.item);
+      return yield* libraryBook(account, marketplace, asin);
     })
 );
 
@@ -165,23 +175,25 @@ const LastPositions = Schema.Struct({
   ),
 });
 
-export const getPositionsLive = implement(
-  getPositions,
-  ({ account, asins, marketplace }) =>
-    Effect.gen(function* positions() {
-      yield* note({ asins: asins.join(","), marketplace });
-      const answer = yield* service
-        .send({
-          account,
-          method: "GET",
-          path: "/1.0/annotations/lastpositions",
-          query: { asins: asins.join(",") },
-          ...at(marketplace),
-        })
-        .pipe(service.as(LastPositions));
+/** Where listening stopped in up to 25 books of one marketplace. */
+export const positionsOf = (
+  account: string | undefined,
+  marketplace: Marketplace | undefined,
+  asins: readonly string[]
+) =>
+  service
+    .send({
+      account,
+      method: "GET",
+      path: "/1.0/annotations/lastpositions",
+      query: { asins: asins.join(",") },
+      ...at(marketplace),
+    })
+    .pipe(
+      service.as(LastPositions),
       // A book never opened answers DoesNotExist and no position: it is left out.
-      return {
-        positions: answer.asin_last_position_heard_annots.flatMap(
+      Effect.map((answer) =>
+        answer.asin_last_position_heard_annots.flatMap(
           ({ asin, last_position_heard }) =>
             typeof last_position_heard?.position_ms === "number" &&
             last_position_heard.status !== "DoesNotExist"
@@ -196,8 +208,16 @@ export const getPositionsLive = implement(
                   },
                 ]
               : []
-        ),
-      };
+        )
+      )
+    );
+
+export const getPositionsLive = implement(
+  getPositions,
+  ({ account, asins, marketplace }) =>
+    Effect.gen(function* positions() {
+      yield* note({ asins: asins.join(","), marketplace });
+      return { positions: yield* positionsOf(account, marketplace, asins) };
     })
 );
 

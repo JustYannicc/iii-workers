@@ -119,6 +119,16 @@ The pages and selectors in `src/web.ts` follow Audible's help pages (Account det
 
 Older records keyed by name remain unread because a name alone cannot identify the account that wrote them. The first check after upgrading records a fresh baseline without raising events. Events still pending in the old records and changes since the previous check will be missed. Compare the library, orders and wishlist with what observers handled to catch up. Once you have reconciled those changes and no longer need to roll back, you can delete the old `seen/<name>` and `seen/<name>/<marketplace>` records in `audible.watch` and `reach/<name>` records in `audible.reach`. Keep the new ID-based records. With an older Connect that supplies no account ID, library reads skip the marketplace cache and scheduled checks fail for that account.
 
+### Behind the watching layer
+
+The service is `audible` in [`watching`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching), so books stand beside what a person watches. A book's id there is its marketplace and ASIN, such as `de/B000000001`, since one account reaches several marketplaces.
+
+- `watching::lists::list` has the wishlist of each marketplace the account reaches, which `watching::list-items::add` and `remove` change, and the books begun.
+- `watching::history::import` with `service=audible` brings every book of the library that was begun or finished into the history, podcasts Audible keeps there among them. Audible keeps no single sittings, so a book is one play that stands where listening stopped, and importing again moves that play on. A finished book the person begins again, once Audible calls it unfinished, is a play of its own, and the one that ended keeps its date; opened again while Audible still calls it finished, its play moves to that day. A book Audible gives no time for is left out, and their number is on the call's wide event (`undated`). Each account is a viewer of its own, by its id at connect. Name the person's own under `my_viewers` in the settings of `watching`, as `watching::history::list` shows them, when more than one is connected or when that setting already holds a name of any service, such as a Plex one: from the first name on, only the names in it count. An account removed from connect and connected again has a new id, so the next import brings its books a second time, under that id: put the new id beside the old one in `my_viewers`, and what is finished counts again. Books given back and loans that ended are not in the library, so they are not brought in any more.
+- `watching::progress::get` says where the person is; a finished book with no position is finished at 0.
+- `watching::subscriptions::list` has the membership while it runs.
+- Setting a position and marking a book finished refuse with `NotOffered`, as `audible::progress::set` and `audible::library::mark-finished` do, and so does what came out from authors and series the person follows.
+
 ## What Audible's app does, and where it is here
 
 | In Audible's app | Through the API: 12 built, 10 refusing until built | Needs another route: 3 built through the website, 1 refusing | Not possible: 1 |

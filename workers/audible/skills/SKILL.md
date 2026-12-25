@@ -13,6 +13,7 @@ One account reaches every Audible marketplace (`us`, `uk`, `de`, `fr`, `ca`, `au
 ## When to Use
 
 - A person asks what they own, what they are in the middle of, or what is finished: `audible::library::list` (`status` finished or unfinished), which without `marketplace` merges every marketplace the account has books in (`page` and `limit` apply in each); then `audible::progress::get` for where they stopped, with the book's `marketplace`.
+- A person asks about books beside what they watch, one list for later or one history: `watching::…`, where Audible is the service `audible` and a book's id is its marketplace and ASIN, such as `de/B000000001`.
 - A person asks about a pre-order: `audible::orders::list` with `preorders: true`; pre-orders are not in the library until released.
 - A person looks for a book: `audible::catalog::search` by `keywords`, `title`, `author` or `narrator`; `audible::book::get` for one title in full, its price, whether a credit buys it, and whether they own it.
 - A person wants a title bought: read it with `audible::book::get` first, then `audible::book::buy` with its exact `title` and `pay` as it says (`credits` from `price.credits`, or `price` from `price.lowest`). It buys only after the person allowed this very call in approval-gate, once: `NeedsPersonApproval` means they did not (or the allow was used); tell the person what its message says, do not retry. `PriceChanged` means the title or price moved: read it again and ask again; `CannotBuy` says why it cannot be bought (owned, no credit, not sold).

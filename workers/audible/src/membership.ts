@@ -6,6 +6,7 @@ import { implement } from "iii-effect";
 import { getAccount } from "./contracts.ts";
 import type { Money } from "./contracts.ts";
 import { at, note, service } from "./service.ts";
+import type { Marketplace } from "./service.ts";
 
 const RawBill = Schema.Struct({
   base: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
@@ -102,25 +103,30 @@ const membershipOf = (answer: RawAccountInfo) => {
   };
 };
 
+/** The person's plan in one marketplace; null when they have none there. */
+export const membershipIn = (
+  account: string | undefined,
+  marketplace: Marketplace | undefined
+) =>
+  service
+    .send({
+      account,
+      method: "GET",
+      path: "/1.0/account/information",
+      // Without source=Credit the subscription is left out of the answer.
+      query: {
+        response_groups: "plan_summary,subscription_details,customer_benefits",
+        source: "Credit",
+      },
+      ...at(marketplace),
+    })
+    .pipe(service.as(RawAccount), Effect.map(membershipOf));
+
 export const getAccountLive = implement(
   getAccount,
   ({ account, marketplace }) =>
     Effect.gen(function* reading() {
-      const answer = yield* service
-        .send({
-          account,
-          method: "GET",
-          path: "/1.0/account/information",
-          // Without source=Credit the subscription is left out of the answer.
-          query: {
-            response_groups:
-              "plan_summary,subscription_details,customer_benefits",
-            source: "Credit",
-          },
-          ...at(marketplace),
-        })
-        .pipe(service.as(RawAccount));
-      const membership = membershipOf(answer);
+      const membership = yield* membershipIn(account, marketplace);
       yield* note({ member: membership !== null });
       return { marketplace: marketplace ?? ("us" as const), membership };
     })
