@@ -9,7 +9,7 @@ from typing import Optional
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from managed import console_port
+from managed import console_port, provisioning_port
 
 SOCKET = "managed-socket"
 PEERS = {"gateway": "10003:10004", "pools": "10002:10004"}
@@ -171,8 +171,13 @@ def sidecar(plan):
                     "wrong private socket mount or direction")
 
 
-def validate(plan, *, supervised_front=False, console=False):
-    require(type(supervised_front) is bool and type(console) is bool
+def published(port):
+    """One of the launcher's own ports, as Compose renders it."""
+    return {**port, "published": str(port["published"]), "mode": "ingress"}
+
+
+def validate(plan, *, supervised_front=False, console=False, provisioning=False):
+    require(type(supervised_front) is bool and type(console) is bool and type(provisioning) is bool
             and (supervised_front or not console), "invalid profile")
     services = plan["services"]
     require({"engine", *PEERS} <= services.keys(), "missing service")
@@ -186,21 +191,19 @@ def validate(plan, *, supervised_front=False, console=False):
             }, "unexpected socket volume")
     require(sum(v["name"] == volume["name"] for v in plan["volumes"].values()) == 1,
             "aliased socket volume")
-    engine_ports = services["engine"].get("ports", [])
-    if supervised_front:
-        expected = [{
-            "host_ip": "127.0.0.1", "published": "18317", "target": 8317,
-            "protocol": "tcp", "mode": "ingress",
-        }]
-        if console:
-            expected.append({**console_port.PUBLISHED, "published": str(console_port.HOST_PORT), "mode": "ingress"})
-        require(sorted(engine_ports, key=lambda port: port["target"]) == expected,
-                "unexpected supervised Gateway or console listener")
-    else:
-        require(not engine_ports, "unexpected published engine port")
+    expected = [published(port) for port, wanted in (
+        ({"host_ip": "127.0.0.1", "published": 18317, "target": 8317, "protocol": "tcp"}, supervised_front),
+        (provisioning_port.PUBLISHED, provisioning),
+        (console_port.PUBLISHED, console),
+    ) if wanted]
+    require(sorted(services["engine"].get("ports", []), key=lambda port: port["target"]) == expected,
+            "unexpected published engine port")
     engine_env = services["engine"].get("environment", {})
     require({key: engine_env[key] for key in console_port.ENGINE_ENV if key in engine_env}
             == (console_port.ENGINE_ENV if console else {}), "unexpected console listener address")
+    access_env = services.get("access", {}).get("environment", {})
+    require({key: access_env[key] for key in provisioning_port.ACCESS_ENV if key in access_env}
+            == (provisioning_port.ACCESS_ENV if provisioning else {}), "unexpected provisioning listener address")
     for name, service in services.items():
         require(not any(service.get(key) for key in (
             "group_add", "privileged", "cap_add", "volumes_from", "pid", "userns_mode",
@@ -271,9 +274,12 @@ if __name__ == "__main__":
                         help="check the opted-in loopback Gateway plan")
     parser.add_argument("--console", action="store_true",
                         help="also expect the published console port")
+    parser.add_argument("--provisioning", action="store_true",
+                        help="also expect the published provisioning port")
     args = parser.parse_args()
     try:
-        validate(json.load(sys.stdin), supervised_front=args.supervised_front, console=args.console)
+        validate(json.load(sys.stdin), supervised_front=args.supervised_front, console=args.console,
+                 provisioning=args.provisioning)
     except LayoutError as error:
         sys.exit(f"Invalid managed socket layout: {error}")
     except (TypeError, KeyError, AttributeError, ValueError):

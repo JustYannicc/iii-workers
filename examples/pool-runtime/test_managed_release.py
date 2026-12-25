@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from managed import docker_task, installed, release
-from managed.check_layout import BindLayoutError
+from managed.check_layout import BindLayoutError, LayoutError
 from managed.task_files import UID, check_plan
 import test_managed_task
 
@@ -40,11 +40,11 @@ def engine_files(root):
         (root / name).chmod(0o600)
 
 
-def render(root, images, limits=None):
+def render(root, images, limits=None, **options):
     if limits is None:
         limits = {role: {"cpus": 0.5, "memoryMiB": 64} for role in NAMES}
     with patch.dict(UID, engine=os.geteuid()):
-        return installed.base(images, "onepassword", root, "https://example.org", limits)
+        return installed.base(images, "onepassword", root, "https://example.org", limits, **options)
 
 
 class Release(unittest.TestCase):
@@ -349,6 +349,12 @@ print(Path(sys.modules[launch.Serving.__module__].__file__).resolve())
         self.assertEqual(check_plan(config, additions, fixture.task, "onepassword"), "onepassword")
         for name in NAMES:
             self.assertEqual(config["services"][name]["image"], images[name])
+        fixture.base.write_text(json.dumps(render(self.engine, images, provisioning=True)))
+        opened = json.loads(fixture.driver.dc("config", "--format", "json", timeout=docker_task.COMPOSE_CONFIG_SECONDS))
+        self.assertEqual(check_plan(opened, additions, fixture.task, "onepassword", provisioning=True), "onepassword")
+        for plan, provisioning in ((opened, False), (config, True)):
+            with self.subTest(provisioning=provisioning), self.assertRaises(LayoutError):
+                check_plan(plan, additions, fixture.task, "onepassword", provisioning=provisioning)
         engine = config["services"]["engine"]
         reserved = engine.pop("sysctls")
         with self.assertRaises(ValueError):

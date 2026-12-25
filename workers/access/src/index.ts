@@ -12,7 +12,7 @@ import manifest from "../package.json" with { type: "json" };
 import { status } from "./contracts.ts";
 import { dailyHandler, offlineDaily } from "./daily.ts";
 import { DeniedError } from "./error.ts";
-import { listeners } from "./server.ts";
+import { listeners, ScimHost } from "./server.ts";
 import { reportStartup, StartupRefusalError } from "./startup.ts";
 import { SettingsSchema } from "./trust.ts";
 
@@ -26,6 +26,7 @@ const worker = layer({
 const configuration = () => {
   const {
     ACCESS_CONFIG_FILE: file,
+    ACCESS_SCIM_HOST: scimHost = "127.0.0.1",
     POOL_NAME: pool,
     POOL_OWNER_FILE: ownerFile,
   } = process.env;
@@ -38,6 +39,9 @@ const configuration = () => {
     statSync(file).mode % 64 !== 0
   ) {
     throw new Error("Private access configuration required");
+  }
+  if (!Schema.is(ScimHost)(scimHost)) {
+    throw new Error("Invalid provisioning address");
   }
   const settings: unknown = JSON.parse(readFileSync(file, "utf-8"));
   const owner = readFileSync(ownerFile, "utf-8").trim();
@@ -55,7 +59,7 @@ const configuration = () => {
   ) {
     throw new Error("Invalid database transport");
   }
-  return { settings, owner, pool };
+  return { settings, owner, pool, scimHost };
 };
 
 const readiness = <R>(probe: Effect.Effect<boolean, never, R>) =>
@@ -78,7 +82,7 @@ const startup = Effect.gen(function* start() {
       Layer.provide(worker)
     );
   }
-  const { settings, owner, pool } = config;
+  const { settings, owner, pool, scimHost } = config;
   const driver = PgClient.layer({
     ...postgresTransport(Redacted.make(settings.databaseUrl), 11_000),
     acquireTimeout: "5 seconds",
@@ -108,7 +112,8 @@ const startup = Effect.gen(function* start() {
         token,
         settings,
         Number(process.env.ACCESS_PORT ?? 39_871),
-        Number(process.env.ACCESS_SCIM_PORT ?? 39_872)
+        Number(process.env.ACCESS_SCIM_PORT ?? 39_872),
+        scimHost
       );
       return serve(readiness(ready), dailyHandler(token));
     })

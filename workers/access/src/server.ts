@@ -39,6 +39,9 @@ type Transact = <A>(
 type Listener = (req: IncomingMessage) => Promise<Reply>;
 const Bearer = /^Bearer (?<key>[a-zA-Z0-9_-]{43})$/iu;
 const Input = Schema.Record(Schema.String, Schema.Json);
+// Only the provisioning listener may leave loopback: a container can publish
+// just what listens on all of its addresses. The internal API never does.
+export const ScimHost = Schema.Literals(["127.0.0.1", "0.0.0.0"]);
 const nowrite = { status: 404 };
 const strict = { onExcessProperty: "error" } as const;
 
@@ -314,7 +317,12 @@ export const dispatch = async (
     });
   }
 };
-const listen = (port: number, directory: boolean, handle: Listener) =>
+const listen = (
+  port: number,
+  host: typeof ScimHost.Type,
+  directory: boolean,
+  handle: Listener
+) =>
   Effect.acquireRelease(
     Effect.tryPromise(async () => {
       const server = createServer(
@@ -323,7 +331,7 @@ const listen = (port: number, directory: boolean, handle: Listener) =>
           dispatch(req, res, handle, directory).catch(() => res.destroy());
         }
       );
-      server.listen(port, "127.0.0.1");
+      server.listen(port, host);
       await once(server, "listening");
       return server;
     }).pipe(Effect.mapError(bindRefusal(directory))),
@@ -338,7 +346,8 @@ export const listeners = (
   token: Generation,
   settings: Settings,
   port: number,
-  scimPort: number
+  scimPort: number,
+  scimHost: typeof ScimHost.Type = "127.0.0.1"
 ) =>
   Effect.gen(function* servePrivate() {
     const sql = yield* SqlClient.SqlClient;
@@ -383,11 +392,13 @@ export const listeners = (
     );
     const api = yield* listen(
       port,
+      "127.0.0.1",
       false,
       privateApi(transact, flow, admin, probe)
     );
     const directory = yield* listen(
       scimPort,
+      scimHost,
       true,
       provisioning(transact, settings.scimDigest)
     );
