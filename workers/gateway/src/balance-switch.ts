@@ -33,8 +33,9 @@ const refuse = (connection: Connection, reason: string) =>
   });
 
 /**
- * Switch the writing on for `provider`, beside those of `providers` it is on for already. While the proxy has not taken both settings the record says
- * leaving, so a switch-on that failed or was cut is put back by the next run, never half on.
+ * Switch the writing on for `provider`, beside those of `providers` it is on for already. While the
+ * proxy has not taken both settings the record says leaving, so a switch-on that failed or was cut
+ * is put back by the next run, never half on.
  */
 export const switchOn = (
   connection: Connection,
@@ -74,7 +75,7 @@ export const switchOn = (
       (entry) =>
         strategy !== WEIGHTED && weightOf(entry) === 0 && !ownsNow(entry)
     );
-    const wakes = asleep.find((entry) => !providers.includes(entry.provider));
+    const wakes = asleep.find((entry) => entry.provider !== provider);
     if (wakes !== undefined) {
       return yield* refuse(
         connection,
@@ -97,7 +98,12 @@ export const switchOn = (
       providers,
       state: "on",
       weights,
-      wroteAt: {},
+      // The other provider's next write still waits for its gap.
+      wroteAt: Object.fromEntries(
+        Object.entries(prior?.wroteAt ?? {}).filter(
+          ([kind]) => kind !== provider
+        )
+      ),
       // What the gateway changed itself is no value to go back to: the one before it is.
       ...present({
         affinity: affinity === true ? prior?.affinity : affinity,

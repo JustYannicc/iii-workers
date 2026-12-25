@@ -926,3 +926,46 @@ test("switching one provider on leaves the other one's weights alone where a per
     })
   );
 });
+
+test("a 0 set by hand on the provider that is on is not woken by switching on the other one", async () => {
+  const stub = twoProviders([]);
+  const state = memoryState();
+  await gateway(stub, state).run(on());
+  await gateway(stub, state).run(run());
+  // The 0 does nothing while the strategy is not weighted, and would once it is again.
+  stub.has.strategy = "round-robin";
+  stub.set(FIRST, 0);
+  const before = stub.writes.length;
+  const refused = await gateway(stub, state).run(switching("codex", true));
+  assert.ok(refused._tag === "Failure");
+  assert.match(JSON.stringify(refused.failure), /weight_0_on_claude-aaaaaa/u);
+  assert.equal(stub.writes.length, before);
+  assert.deepEqual(stub.weights(), [0, undefined]);
+});
+
+const pinned = (first: number) => ({
+  balance: { pins: { [FIRST]: first, [SECOND]: 100 - first } },
+});
+
+test("switching one provider on does not shorten the gap between two writes for the other", async () => {
+  const stub = proxy();
+  const [, second] = stub.files;
+  assert.ok(second !== undefined);
+  stub.files.push({
+    ...second,
+    auth_index: "cccccc3333333333",
+    name: "codex-c.json",
+    provider: "codex",
+  });
+  const state = memoryState();
+  await gateway(stub, state, pinned(70)).run(on());
+  await gateway(stub, state, pinned(70)).run(run());
+  assert.deepEqual(stub.weights(), [70, 30, undefined]);
+  await gateway(stub, state, { ...pinned(30), ...later(10) }).run(
+    switching("codex", true)
+  );
+  await gateway(stub, state, { ...pinned(30), ...later(20) }).run(run());
+  assert.deepEqual(stub.weights(), [70, 30, 100]);
+  await gateway(stub, state, { ...pinned(30), ...later(90) }).run(run());
+  assert.deepEqual(stub.weights(), [30, 70, 100]);
+});
