@@ -103,6 +103,12 @@ export const trashFormLive = implement(trashForm, (input) =>
     yield* leftTo(ASKING.trash, "not_own", !details.owned_by_me);
     const published = yield* publishedNow(file.account, file.id);
     yield* leftTo(ASKING.trash, "published", published !== false);
+    // Taken out of the bin, nobody loses it.
+    yield* leftTo(
+      ASKING.trash,
+      "shared",
+      details.shared && input.restore !== true
+    );
     return yield* moveToBin(file, input.restore);
   })
 );

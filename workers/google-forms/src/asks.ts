@@ -40,6 +40,7 @@ const WHY = {
     "the text that is there may have formatting and links, which Google's API does not show and which could not be put back",
   quiz_off:
     "turning a quiz off deletes the points, right answers and feedback of every question for good",
+  shared: "others have the form too, and after 30 days in the bin it is gone",
   untitled:
     "the form is published and has no title, so people who answer it may see its name in Drive",
 } as const;
@@ -62,6 +63,7 @@ export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
     "published",
     "publishes",
     "quiz_off",
+    "shared",
     "text_format",
     "untitled",
   ]),

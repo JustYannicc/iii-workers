@@ -79,7 +79,7 @@ export const starDocument = change({
 });
 
 export const trashDocument = change({
-  description: `Moves a Google Doc to the trash, as File > Move to trash does, or with restore takes it out again. Drive keeps it there for 30 days; where the account may not take it out again, google-drive::files::update-any asks the person.${calls("files::update")}`,
+  description: `Moves a Google Doc to the trash, as File > Move to trash does, or with restore takes it out again. Drive keeps it there for 30 days; where others have it too, it is published to the web, or the account may not take it out again, google-drive::files::update-any asks the person.${calls("files::update")}`,
   error: Failure,
   id: "google-docs::documents::trash",
   input: Schema.Struct({

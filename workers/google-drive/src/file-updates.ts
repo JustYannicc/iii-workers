@@ -3,7 +3,7 @@ import { given } from "connect/service";
 // changes nothing for others; the rest waits for the person's approval.
 import { Clock, Effect, Schema } from "effect";
 import { heldTo } from "google-suite/asking";
-import { implement } from "iii-effect";
+import { callerIs, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
 import {
@@ -18,14 +18,19 @@ import {
 import { updateAnyFile, updateFile } from "./contracts.ts";
 import {
   ask,
+  at,
   DETAIL_FIELDS,
   detailed,
   DriveFileDetails,
   fileAt,
+  FOLDER,
+  FORM,
   note,
   notShared,
   refuse,
+  SHORTCUT,
 } from "./drive.ts";
+import { publishedToWeb } from "./files.ts";
 
 type Account = string | undefined;
 
@@ -260,6 +265,119 @@ const send = Effect.fnUntraced(function* send(
 const ASKS =
   "use google-drive::files::update-any, which needs the person's approval";
 
+/** The way on for the bin, with what the person has to be told and Drive says. */
+const binsWith = (restorable: boolean) =>
+  `${ASKS}, with trashed true and restorable ${restorable}, and no other change`;
+
+/** Whose a file is, as far as Drive says. */
+type Whose = Pick<Now, "driveId" | "ownedByMe" | "shared">;
+/** Whether nobody else was given it. Where Drive does not say, somebody may have been. */
+const givenToNobody = (seen: Whose) =>
+  !othersHave(seen) && seen.ownedByMe === true;
+
+/** A file of Google's own can be read by people it was given to nobody of: a page on the web, a form. */
+const mayBePublished = (mimeType: string) =>
+  mimeType.startsWith("application/vnd.google-apps.") &&
+  mimeType !== FOLDER &&
+  mimeType !== SHORTCUT;
+
+/** Only of these does Drive say whether a version is published to the web. */
+const SAYS_PUBLISHED = new Set(
+  ["document", "drawing", "presentation", "spreadsheet"].map(
+    (kind) => `application/vnd.google-apps.${kind}`
+  )
+);
+
+const Inside = Schema.Struct({
+  files: Schema.Array(
+    Schema.Struct({
+      driveId: Schema.optionalKey(Schema.String),
+      mimeType: Schema.String,
+      ownedByMe: Schema.optionalKey(Schema.Boolean),
+      shared: Schema.optionalKey(Schema.Boolean),
+    })
+  ),
+  incompleteSearch: Schema.optionalKey(Schema.Boolean),
+  nextPageToken: Schema.optionalKey(Schema.String),
+});
+
+/**
+ * Whether others may lose something with a folder of the account's own: what is in it goes along, and
+ * may be shared or published by itself. One look shows that, but not what is in a folder inside, nor
+ * whether a file of Google's own is published.
+ */
+const othersInside = (account: Account, id: string) =>
+  ask(Inside, {
+    account,
+    method: "GET",
+    ...at("files"),
+    query: {
+      fields:
+        "nextPageToken,incompleteSearch,files(driveId,mimeType,ownedByMe,shared)",
+      pageSize: 1000,
+      q: `'${id}' in parents and trashed = false`,
+    },
+  }).pipe(
+    Effect.map(
+      ({ files, incompleteSearch, nextPageToken }) =>
+        incompleteSearch === true ||
+        nextPageToken !== undefined ||
+        files.some(
+          (each) =>
+            each.mimeType === FOLDER ||
+            mayBePublished(each.mimeType) ||
+            !givenToNobody(each)
+        )
+    )
+  );
+
+const isForms = (worker: string) => worker === "google-forms";
+
+/** Whether others may lose a file that goes into the bin, or Drive does not say that they do not. */
+const othersMayLose = Effect.fnUntraced(function* othersMayLose(
+  account: Account,
+  was: Now
+) {
+  if (!givenToNobody(was)) {
+    return true;
+  }
+  if (was.mimeType === FOLDER) {
+    return yield* othersInside(account, was.id);
+  }
+  if (!SAYS_PUBLISHED.has(was.mimeType)) {
+    return mayBePublished(was.mimeType);
+  }
+  return (yield* publishedToWeb(account, was.id)) !== false;
+});
+
+/** Fails for a file that others may lose in the bin, or that the account could not bring back. */
+const onlyOwnBinned = Effect.fnUntraced(function* onlyOwnBinned(
+  account: Account,
+  was: Now
+) {
+  if (was.mimeType === FORM) {
+    // Drive does not say whether a form is published. google-forms finds out, and asks the person where others
+    // have it, so a form comes through here from there alone.
+    if (!(yield* callerIs(isForms))) {
+      return yield* refuse(
+        403,
+        "the file is a Google Form, and Drive does not say whether it is published: use google-forms::forms::trash, which looks and says when the person has to approve it"
+      );
+    }
+  } else if (yield* othersMayLose(account, was)) {
+    return yield* refuse(
+      403,
+      `others have the file or something in it, or Drive does not say, and after 30 days in the bin it is gone for them too: ${binsWith(mayRestore(was))}`
+    );
+  }
+  if (!mayRestore(was)) {
+    return yield* refuse(
+      403,
+      `the account may not take the file out of the bin again: ${binsWith(false)}`
+    );
+  }
+});
+
 /** Fails for what changes something for others: the person has to say yes to that. */
 const onlyOwn = Effect.fnUntraced(function* onlyOwn(
   input: typeof updateFile.input.Type,
@@ -294,11 +412,8 @@ const onlyOwn = Effect.fnUntraced(function* onlyOwn(
     );
   }
   // Out of the bin nobody loses anything.
-  if (input.trashed === true && !mayRestore(was)) {
-    return yield* refuse(
-      403,
-      `the account may not take the file out of the bin again: ${ASKS}`
-    );
+  if (input.trashed === true) {
+    yield* onlyOwnBinned(input.account, was);
   }
   if (move === undefined) {
     return yield* Effect.void;

@@ -60,7 +60,7 @@ const Trashed = Schema.Struct({
 
 export const trashForm = defineFunction({
   ...writes,
-  description: `Moves a Google Form of the account's own to the bin in Drive, or out of it again, through the google-drive worker. Drive keeps it there for 30 days, then deletes it for good. A published form, or one that is not the account's own, fails with AsksFirst, changing nothing: ${ASKING.trash} does it once the person approved it.`,
+  description: `Moves a Google Form of the account's own to the bin in Drive, or out of it again, through the google-drive worker. Drive keeps it there for 30 days, then deletes it for good. A published form, one that others have too, or one that is not the account's own, fails with AsksFirst, changing nothing: ${ASKING.trash} does it once the person approved it.`,
   error: RunFailure,
   id: "google-forms::forms::trash",
   input: on({ restore }),
@@ -75,7 +75,7 @@ export const trashAny = defineFunction({
   ...writes,
   ...TRASH,
   approvalDescribe: describeId(TRASH),
-  description: `Moves a Google Form to the bin in Drive, or out of it again, where google-forms::forms::trash refuses: a published one, or one that is not the account's own. After 30 days in the bin it is deleted for good, for everyone, with its answers; a spreadsheet they also went to stays. Until then others can still open it, Google says of any file, and does not say whether people can still open and answer a published form there: google-forms::forms::set-publish-settings stops them first. ${ASKS}`,
+  description: `Moves a Google Form to the bin in Drive, or out of it again, where google-forms::forms::trash refuses: a published one, one that others have too, or one that is not the account's own. After 30 days in the bin it is deleted for good, for everyone, with its answers; a spreadsheet they also went to stays. Until then others can still open it, Google says of any file, and does not say whether people can still open and answer a published form there: google-forms::forms::set-publish-settings stops them first. ${ASKS}`,
   error: SendFailure,
   input: on({
     name_now: formName,
