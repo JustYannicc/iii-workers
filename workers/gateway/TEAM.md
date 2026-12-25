@@ -131,7 +131,7 @@ The managed worker journals every account change before sending it to the vault.
 | `draining`, no outcome | The writer is waiting for the last hold. No swap has been sent. | On timeout the writer restores any prior claim, otherwise it abandons the change. A replacement treats a prior claim as uncertain. |
 | `abandoned`, `abandoned` | The credential is unchanged. The slot is eligible for selection again. | Check the credential's expiry before retrying. |
 | `pending`, no outcome | The slot was idle. The swap may already have reached the vault. | Wait for the writer. A replacement marks the result uncertain. |
-| `claimed` | The refresh claim was applied. The provider may already have consumed the previous refresh token. | Only a matching commit in this generation with no live holds skips the drain. A restart keeps the slot excluded unless it can confirm a later commit. |
+| `claimed` | The refresh claim was applied. The provider may already have consumed the previous refresh token. | Only a matching commit in this generation with no live holds skips the drain. It carries the new credential, or the old one [when the provider can't have replaced it](../../examples/cliproxy/README.md#when-a-renewal-fails). A restart keeps the slot excluded unless it can confirm a later commit. |
 | `pending`, `uncertain` | The writer could not confirm the result. | A replacement can confirm a tagged refresh commit. Otherwise reconcile the slot before using it again. If this was a sign-in replacing a disconnected slot's empty record, reconciling leaves the slot held behind its `disconnected` row: disconnect it again, then sign in. |
 
 At startup the writer adds the nullable `disconnect_actor` column and widens the phase constraint to include `disconnecting`, `disconnected` and `superseded`. Both are additive: the unique index for open changes is unchanged, so a slot still has at most one unresolved row, and the previous release's writer starts, reads and writes on a journal this one has used. The journal keeps the initiating Access caller in `disconnect_actor` so a retry can attribute the clear. Restrict read access to this table. Upgrade the writer and proxy together.
@@ -186,7 +186,9 @@ What the pool does depends on the state of its store alone. `answers` in `vault-
 
 A writer that starts while the store does not answer has read nothing yet and is not ready until it does: do not restart one to get past a limit. After the store answers again, allow up to 5 minutes, and with 1Password up to an hour, which is the longest its worker waits between tries. At a limit, an account whose record changed is out alone.
 
-A renewal has two writes. If the limit is reached between them, the provider has already replaced the credential and the pool could not store it. The account is `uncertain` and stays out. [Reconcile it](#reconciling-a-held-slot), then sign it in again.
+A renewal has two writes. If the store refuses the second one before saving it, at its limit for example, the writer keeps the sealed credential in memory and tries again for up to 65 minutes, at most a minute apart. The account is out meanwhile. A daily limit lasts longer, and a writer that stops or is replaced loses the credential. The account is then `uncertain` and stays out until it is [signed out and in again](#reconciling-a-held-slot).
+
+A renewal the provider did not decide costs the same 10 requests as one that succeeds, because the old credential goes back into the store. While a provider gives no decision, one account tries for all: about 70 requests in the first hour and 480 in a day for each provider, whatever the number of accounts.
 
 The operator report shows the state as `secretStore`.
 
@@ -288,7 +290,7 @@ Before a managed refresh commit reaches the vault, Pools replaces the claim dige
 
 If the vault stored the replacement but the writer lost the reply or stopped before recording success, the next writer checks the vault during startup. It checks the proxy's slot declarations, the storage backend and exclusive access, and verifies the exact fingerprint. Under its lease and the route lock it rechecks the journal and grant holds before recording the original operation as applied and clearing the fingerprint. Recovery never sends another exchange or vault write. The readback pass has five seconds in total. A missing or older untagged digest, changed record, unresolved grant or failed check leaves the slot withheld.
 
-A killed writer or proxy, a takeover from a frozen writer or a lost reply can leave a claim without a confirmed replacement. The provider may have invalidated the previous grant before its answer arrived. Following an unclean stop, use the query below once the next writer has recovered. The packaged supervisor leaves Gateway stopped. With a compatible Gateway, you can also check sign-in status for eligible slots. If a renewal remains uncertain after recovery, the writer could not prove the commit. The slot stays out of routing and the proxy reports it as unavailable. Stop the old writers, reconcile the record as described below and sign in again for a lost grant. Never restore an old grant or repeat the exchange.
+A killed writer or proxy, a takeover from a frozen writer or a lost reply can leave a claim without a confirmed replacement. The provider may have invalidated the previous grant before its answer arrived. Following an unclean stop, use the query below once the next writer has recovered. The packaged supervisor leaves Gateway stopped. With a compatible Gateway, you can also check sign-in status for eligible slots. If a renewal remains uncertain after recovery, the writer could not prove the commit. The slot stays out of routing and the proxy reports it as unavailable. Stop the old writers, reconcile the record as described below and sign in again for a lost grant. Never restore an old grant or repeat the exchange by hand.
 
 With managed quota sampling enabled, the sampler checks with the writer once per snapshot. Only the writer reads the journal. It identifies unreconciled uncertain refreshes by configured slot position and a private occurrence alias that survives writer replacement. A hold overrides a cached healthy reading immediately. Without a hold an account that became unusable can still read healthy for up to 120 seconds. If the writer cannot confirm the state, subscription quota is unknown for that capture. A missing answer alone opens no incident. See [Watch](../watch/README.md) for notice delivery and recovery.
 
@@ -301,6 +303,10 @@ WHERE pool = '<pool>' AND reconciled_at IS NULL
 ```
 
 ### Reconciling a held slot
+
+**For a subscription account, sign it out in the pool, then sign it in again.** The pool keeps running and no other account is affected. The sign-out takes over a `claimed`, `pending` or `uncertain` row, clears the record and refuses anything the interrupted change still sends. This works on the writer that made the claim and on its replacement. Revoke the old sign-in at the provider if its validity is in doubt.
+
+Use the steps below for a service slot or a retirement, or if the sign-out does not complete.
 
 1. Stop every writer for the pool and confirm all have stopped. A live writer may still complete a pending change.
 2. For a `claimed` renewal still held after recovery, revoke the credential, reset the record to `empty` and arrange a fresh sign-in. Never replay the refresh. For other phases, inspect the slot's vault record (`pool.<slot>`) with the secrets backend's tools.

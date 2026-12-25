@@ -5,7 +5,7 @@ import { ServerResponse, IncomingMessage } from "node:http";
 import { Socket } from "node:net";
 import { inspect } from "node:util";
 
-import { Effect, Redacted } from "effect";
+import { Effect, Fiber, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import {
   acquire,
@@ -302,6 +302,114 @@ test("disconnect cuts off the original renewal while its claim waits for the pro
     }).pipe(Effect.scoped, Effect.provide(postgres))
   );
 });
+
+// The account's old sign-in, or the new one, waits in the writer for a store
+// at its limit. A sign-out in that time ends the account for good.
+test("a sign-out while a commit waits for the store is never undone by that commit", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* waiting() {
+      const { backend, config, disconnect } = yield* setup;
+      const claim = envelope();
+      assert.equal(
+        yield* post(
+          config,
+          { expected: backend.current(), value: claim },
+          "claim"
+        ),
+        200
+      );
+      backend.limit(true);
+      const commit = yield* Effect.forkScoped(
+        post(config, { expected: claim, value: envelope() }, "commit")
+      );
+      while (
+        backend.calls.filter((id) => id === "secrets::compare-and-set").length <
+        2
+      ) {
+        yield* Effect.sleep(5);
+      }
+      // It is still waiting, with nothing decided.
+      const sql = yield* SqlClient.SqlClient;
+      assert.deepEqual(
+        yield* sql`SELECT phase,outcome FROM pool_account_audit`,
+        [{ phase: "pending", outcome: null }]
+      );
+      assert.equal(yield* disconnect(), "disconnecting");
+      backend.limit(false);
+      assert.equal(yield* Fiber.join(commit), 403);
+      assert.equal(yield* disconnect(), "disconnected");
+      const marker = backend.current();
+      assert.ok(emptyMarker(marker));
+      assert.equal(
+        yield* post(config, { expected: marker, value: envelope() }),
+        200
+      );
+    }).pipe(Effect.scoped, Effect.provide(postgres))
+  );
+});
+
+// An account whose renewal nobody can judge gets a new sign-in while the pool
+// runs on: signed out, then signed in, by the same writer or the next one.
+test.each(["this writer", "the next writer"])(
+  "a claim nobody can judge ends with a sign-out and a new sign-in at %s",
+  async (which) => {
+    await Effect.runPromise(
+      Effect.gen(function* repaired() {
+        const { backend, config, disconnect, restarted } = yield* setup;
+        const sql = yield* SqlClient.SqlClient;
+        assert.equal(
+          yield* post(
+            config,
+            { expected: backend.current(), value: envelope() },
+            "claim"
+          ),
+          200
+        );
+        if (which === "the next writer") {
+          const audit = yield* restarted;
+          assert.equal(yield* audit.isAvailable("one"), false);
+          assert.equal(
+            yield* audit.disconnect({
+              account: "one",
+              actor: randomUUID(),
+              stopping: () => false,
+              pending: Effect.succeed(true),
+              cut: () => {},
+              forget: Effect.void,
+              clear: Effect.void,
+              record: () => Effect.void,
+            }),
+            "disconnected"
+          );
+          yield* audit.perform(
+            "one",
+            "account.sign_in",
+            Effect.succeed("applied"),
+            undefined,
+            undefined,
+            true
+          );
+          assert.equal(yield* audit.isAvailable("one"), true);
+        } else {
+          assert.equal(yield* post(config), 403);
+          assert.equal(yield* disconnect(), "disconnected");
+          const fresh = envelope();
+          assert.equal(
+            yield* post(config, { expected: backend.current(), value: fresh }),
+            200
+          );
+          assert.equal(backend.current(), fresh);
+          assert.equal(yield* post(config), 200);
+        }
+        assert.deepEqual(
+          yield* sql`SELECT id FROM pool_account_audit WHERE phase IN ('disconnecting','disconnected')
+            OR outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL)`,
+          []
+        );
+      }).pipe(Effect.scoped, Effect.provide(postgres))
+    );
+  }
+);
 
 test("a restored old record cannot serve behind a disconnected journal, and retry clears it", async () => {
   await Effect.runPromise(

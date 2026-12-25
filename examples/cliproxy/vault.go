@@ -18,7 +18,8 @@ import (
 
 // The gateway knows only encrypted envelopes and a fixed list of slots.
 // A claim replaces the old refresh grant BEFORE any provider request.
-// An unresolved claim requires operator reconciliation before a new sign-in.
+// The claim's owner puts the old sign-in back when the provider can't have
+// taken it (exchange.go). Any other unresolved claim keeps the account out.
 type vault struct {
 	client *http.Client
 	key    string
@@ -69,12 +70,15 @@ const (
 	claimBackoff = 5 * time.Minute
 )
 
-func refreshDue(c credential, now time.Time) bool {
-	lead := refreshLead
+func leadOf(c credential) time.Duration {
 	if !c.Issued.IsZero() && c.Expires.After(c.Issued) {
-		lead = min(lead, c.Expires.Sub(c.Issued)/2)
+		return min(refreshLead, c.Expires.Sub(c.Issued)/2)
 	}
-	return c.Expires.Sub(now) <= max(lead, expiryFloor)
+	return refreshLead
+}
+
+func refreshDue(c credential, now time.Time) bool {
+	return c.Expires.Sub(now) <= max(leadOf(c), expiryFloor)
 }
 
 // The gateway gave up draining the account before the change. Nothing was
@@ -277,6 +281,9 @@ func (a *slot) swap(ctx context.Context, expected string, c credential, operatio
 	if operation != refreshClaim {
 		a.quota.fence(a.quota.begin(), operation == signIn)
 	}
+	if operation == signIn {
+		a.claimAfter, a.tries = time.Time{}, 0
+	}
 	a.unconfirmedReplacement.Store(nil)
 	a.reading = reading{}
 	a.useless = useless{}
@@ -320,14 +327,26 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	}
 	usable := func() bool { return time.Until(c.Expires) > expiryFloor }
 	now := time.Now()
-	if !rotate || !refreshDue(c, now) || now.Before(a.claimAfter) || !a.rotations.begin() {
+	keep := func() (string, credential, error) {
 		if !usable() {
 			return "", credential{}, unavailable
 		}
 		return raw, c, nil
 	}
+	if !rotate || !refreshDue(c, now.Add(-stagger(a.Account, c))) || now.Before(a.claimAfter) || !a.renewals.begin(now, !usable()) {
+		return keep()
+	}
+	defer a.renewals.done()
+	if !a.rotations.begin() {
+		return keep()
+	}
 	defer a.rotations.done()
 	detached := context.WithoutCancel(ctx)
+	if !a.reachable(detached) {
+		a.postpone(routeClosed, c, 0)
+		a.refused, a.failed = raw, ""
+		return keep()
+	}
 	// Read the provider on the credential still in force, never reusing an
 	// older reading: other probes report this one while the refresh holds the
 	// slot (pending.go).
@@ -373,10 +392,13 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	}
 	ctx, cancel := context.WithTimeout(detached, finishDeadline)
 	defer cancel()
-	fresh, err := a.refresh(ctx, c)
+	trial := &exchange{}
+	fresh, err := a.refresh(ctx, c, trial)
 	if err != nil {
-		return "", credential{}, unavailable
+		return a.unrenewed(detached, claim, c, trial)
 	}
+	a.renewals.decided()
+	a.tries = 0
 	version, err := a.commit(ctx, claim, c, fresh, refreshCommit)
 	if err == nil {
 		// As above: the new credential's first reading, on our own budget.

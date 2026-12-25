@@ -57,8 +57,13 @@ type slot struct {
 	proven atomic.Bool
 	// Ordinary backoff after a refused drain, shortened for live requests.
 	claimAfter time.Time
-	// The record version whose refresh claim the gateway last refused to
-	// drain. Any write gives the record a new version, so this stops matching
+	// Renewals in a row that brought no decision, and what the provider's
+	// other accounts know of its token host.
+	tries    int
+	renewals *renewals
+	// The record version that serves on though its last renewal did not
+	// happen: the gateway refused to drain it, or the provider can't have
+	// replaced it. Any write gives the record a new version, so this stops matching
 	// once a refresh commits or the slot signs in again. Kept in memory only.
 	refused string
 	// The record version whose refresh claim last failed for another reason

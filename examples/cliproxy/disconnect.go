@@ -70,7 +70,7 @@ func (a *slot) forget(ctx context.Context) bool {
 			a.useless = useless{}
 			a.found.Store(nil)
 			a.refused, a.failed = "", ""
-			a.claimAfter = time.Time{}
+			a.claimAfter, a.tries = time.Time{}, 0
 			if o := g.observer; o != nil {
 				o.latest = evidence{}
 			}

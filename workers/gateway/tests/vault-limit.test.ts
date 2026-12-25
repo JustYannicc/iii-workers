@@ -3,7 +3,7 @@
 import "iii-effect/private";
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
 import type { Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { test } from "vitest";
@@ -14,6 +14,7 @@ import {
   openWriter,
   pass,
   run,
+  sealed,
 } from "./vault-store-fixture.ts";
 
 const minute = 60_000;
@@ -246,6 +247,53 @@ test("at the limit a change under way does not lose its account", async () => {
       pool.blocked.add("account-1");
       assert.deepEqual(yield* pool.inventory, ["account-2", "account-3"]);
       assert.equal(pool.held.has("account-1"), false);
+    })
+  );
+});
+
+// Between a renewal's two writes only the commit still holds a sign-in, the
+// new one or the old one on its way back.
+test.each(["limited", "no_writes", "auth_failed"] as const)(
+  "a commit the store refuses (%s) waits and lands once the store takes it",
+  async (trouble) => {
+    await drill(({ store, pool }) =>
+      Effect.gen(function* patient() {
+        assert.equal((yield* pool.claim("account-1")).status, 200);
+        const value = sealed();
+        store.trouble(trouble);
+        const commit = yield* Effect.forkScoped(
+          pool.commit("account-1", value)
+        );
+        const spent = store.total();
+        for (let step = 0; step < 30; step += 1) {
+          yield* pool.ready;
+          yield* pass(minute);
+        }
+        assert.deepEqual(pool.outcomes, ["refresh:applied"]);
+        assert.notEqual(store.valueNow("account-1"), value);
+        assert.ok(store.total() - spent < 60, `${store.total() - spent}`);
+        store.trouble(undefined);
+        for (let step = 0; step < 34 && pool.outcomes.length < 2; step += 1) {
+          yield* pool.ready;
+          yield* pass(minute);
+        }
+        assert.equal((yield* Fiber.join(commit)).status, 200);
+        assert.deepEqual(pool.outcomes, ["refresh:applied", "refresh:applied"]);
+        assert.equal(store.valueNow("account-1"), value);
+      })
+    );
+  }
+);
+
+test("a commit that landed although the store refused it is not sent again", async () => {
+  await drill(({ store, pool }) =>
+    Effect.gen(function* landed() {
+      assert.equal((yield* pool.claim("account-1")).status, 200);
+      store.refuseLanded();
+      const { writes } = store.count;
+      assert.equal((yield* pool.commit("account-1", sealed())).status, 403);
+      assert.equal(store.count.writes, writes + 2);
+      assert.deepEqual(pool.outcomes, ["refresh:applied", "refresh:uncertain"]);
     })
   );
 });

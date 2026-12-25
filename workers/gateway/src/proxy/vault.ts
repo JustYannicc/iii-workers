@@ -210,9 +210,8 @@ const sendReplacement = (
             return "denied" as const;
           }
           // Refused before saving, and the record still shows what it showed:
-          // nothing was written. After a claim the provider has already
-          // renewed, so a commit stays uncertain whatever the store said.
-          if (marks && step !== "commit" && beforeSaving.has(code)) {
+          // nothing was written. A commit may then be sent again.
+          if (marks && beforeSaving.has(code)) {
             const now = yield* verifySlot(options, account);
             if (before !== undefined && now.envelope === before) {
               restoreMark?.();
@@ -299,6 +298,48 @@ const checkedSwap = (
     return result;
   });
 
+// A commit holds the only copy of a sign-in: the one the provider just issued,
+// or the old one on its way back. A store that refused it before saving, at
+// its limit for example, may take it later, so it waits with the slot closed.
+// Every try checks the lease and the record again, and still replaces only its
+// own claim: a sign-out meanwhile wins. An hourly limit ends within the hour.
+const commitPatienceMs = 65 * 60_000;
+const patientCommit = <E, R>(
+  options: Options,
+  attempt: Effect.Effect<"applied" | "failed" | "denied" | "abandoned", E, R>,
+  untouched: () => boolean
+) =>
+  Effect.gen(function* commitPatiently() {
+    const started = yield* Clock.currentTimeMillis;
+    let waitMs = 1000;
+    let waited = false;
+    while (true) {
+      const result = yield* attempt;
+      // Only the store's own refusal starts the wait. After that, a check
+      // that fails before a try is sent costs that try alone.
+      if (result !== "denied" || !(waited || untouched())) {
+        return result;
+      }
+      waited = true;
+      // In short steps, so a planned stop never waits for the store.
+      const until = (yield* Clock.currentTimeMillis) + waitMs;
+      while ((yield* Clock.currentTimeMillis) < until) {
+        if (
+          options.consumer !== "pools" ||
+          options.stopping() ||
+          options.fresh?.() === false
+        ) {
+          return result;
+        }
+        yield* Effect.sleep(1000);
+      }
+      if ((yield* Clock.currentTimeMillis) - started > commitPatienceMs) {
+        return result;
+      }
+      waitMs = Math.min(waitMs * 2, 60_000);
+    }
+  });
+
 const auditedSwap = (
   options: Options,
   account: string,
@@ -313,17 +354,22 @@ const auditedSwap = (
     let untouched = false;
     // Stock CAS checks the calling consumer, but cannot atomically require
     // the exact grant set or backend. Recheck inside the durable intent.
-    const attempt = checkedSwap(
-      options,
-      account,
-      expected,
-      value,
-      step,
-      disconnected,
-      () => {
-        untouched = true;
-      }
-    );
+    const once = Effect.suspend(() => {
+      untouched = false;
+      return checkedSwap(
+        options,
+        account,
+        expected,
+        value,
+        step,
+        disconnected,
+        () => {
+          untouched = true;
+        }
+      );
+    });
+    const attempt =
+      step === "commit" ? patientCommit(options, once, () => untouched) : once;
     const refresh = step && {
       step,
       fingerprint:

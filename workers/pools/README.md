@@ -92,7 +92,7 @@ These tests started replacements on fresh socket paths. The timeout does not sta
 
 The managed writer starts [active inventory probes](https://github.com/JustYannicc/iii-workers/tree/main/examples/cliproxy#keeping-idle-accounts-signed-in) after vault activation and the first successful Ledger pass, then at second 35 of each UTC minute. The probe shares a pending inventory read with admission. It works with sampling and passive snapshots disabled. The packaged supervisor discards the writer's console output. Check `inventoryEvidence` in the private writer snapshot described in the release's `managed/README.md`. A regular sample cannot confirm a scheduled probe. The sampler and draft command read only the passive snapshot. No extra managed timer is needed.
 
-A request held through a full drain in the final nine minutes of a credential may be interrupted once for renewal, even in an otherwise idle pool. A planned stop refuses new claims and waits for accepted rotations to commit. A claim still unresolved at the drain deadline or after lease loss may require [manual reconciliation](https://github.com/JustYannicc/iii-workers/tree/main/examples/cliproxy#unresolved-claims).
+A request held through a full drain in the final nine minutes of a credential may be interrupted once for renewal, even in an otherwise idle pool. A planned stop refuses new claims and waits for accepted rotations to commit. A claim still unresolved at the drain deadline or after lease loss may require [manual reconciliation](https://github.com/JustYannicc/iii-workers/tree/main/examples/cliproxy#when-a-renewal-fails).
 
 ## Weekly tool counts
 

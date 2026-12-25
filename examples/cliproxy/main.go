@@ -72,6 +72,7 @@ func configure(data []byte, key string, v *vault, transport http.RoundTripper) (
 	p := &pool{key: key, slots: map[string]*slot{}, rotations: &rotations{}}
 	report := newReporter(os.Stderr)
 	buckets := map[string]bool{}
+	hosts := map[string]*renewals{}
 	for i, a := range accounts {
 		switch {
 		case !slug.MatchString(a.Account):
@@ -123,7 +124,10 @@ func configure(data []byte, key string, v *vault, transport http.RoundTripper) (
 				}
 			}
 		}
-		p.slots[a.Account] = &slot{meter: meter, account: a, transport: transport, vault: v, rotations: p.rotations, watchTimes: defaultWatch, report: report}
+		if hosts[a.Provider] == nil {
+			hosts[a.Provider] = &renewals{}
+		}
+		p.slots[a.Account] = &slot{renewals: hosts[a.Provider], meter: meter, account: a, transport: transport, vault: v, rotations: p.rotations, watchTimes: defaultWatch, report: report}
 		if meter != nil {
 			p.slots[a.Account].clock = &p.clock
 		}
