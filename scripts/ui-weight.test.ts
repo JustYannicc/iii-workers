@@ -196,6 +196,10 @@ test("a module that the script loads as soon as it runs counts for every visit",
     ['function s(e){e.importModule("x/chart.js")}export{s as default};', 1],
     ['var s=e=>{e.importModule?.("x/chart.js")};export{s as default};', 1],
     ['import"/ui/x/chart.js";', 1],
+    ['function s(e){let{importModule:t}=e;t("x/chart.js")}', 1],
+    ['function s({importModule:t}){t("x/chart.js")}', 1],
+    ['function s(e){let t=e.importModule;t("x/chart.js")}', 1],
+    ['function s(e){let{importModule:t}=e;e.on(()=>t("x/chart.js"))}', 0],
     // Which one it is cannot be read, so it may be any.
     ["function s(e){e.importModule(e.path)}export{s as default};", 2],
     [
@@ -211,7 +215,8 @@ test("a module that the script loads as soon as it runs counts for every visit",
   writeFileSync(
     build,
     `${readFileSync(build, "utf-8")}
-writeFileSync("dist/page.js", 'export default (host) => { host.importModule("x/page-body.js"); };');`
+writeFileSync("dist/page.js", "export default () => {};");
+writeFileSync("dist/settings.js", 'export default (host) => { host.importModule("x/page-body.js"); };');`
   );
   const worker = path.basename(dir);
   const [problem] = await pageWeightProblems(dir, {

@@ -21,6 +21,8 @@ export type PageFromModuleOptions = Pick<
   PageHeaderProps,
   "description" | "icon"
 > & {
+  /** The class the page puts on its own `PageShell`. */
+  readonly className?: string;
   readonly title: string;
 };
 
@@ -72,13 +74,15 @@ const reloadTab = async () => {
  * to 300 ms after it showed a fallback, and shows one even for code that is already here.
  *
  * The components come from `host`, not from an import of `@iii-dev/console-ui`, which only
- * resolves inside a running console. The shell has no `data-autofocus` of its own: the console
- * waits for one, and gives the keys to the body's column when it mounts.
+ * resolves inside a running console. The shell has no `data-autofocus` of its own: from ade 1.18.1
+ * on (iii-hq/workers#2437) the console waits for one, and gives the keys to the body's column when
+ * it mounts. An older console looks only once, so the first time the page is opened, PageDown and
+ * the like work after a click in it.
  */
 export const pageFromModule = (
   host: Host,
   path: string,
-  { description, icon, title }: PageFromModuleOptions
+  { className, description, icon, title }: PageFromModuleOptions
 ): ComponentType<PageRenderProps> => {
   const { EmptyState, PageHeader, PageShell } = host.components;
   if (!EmptyState || !PageHeader || !PageShell) {
@@ -153,7 +157,7 @@ export const pageFromModule = (
     const message = notice(current);
     return h(
       PageShell,
-      { "aria-busy": current.loading, "aria-label": title },
+      { "aria-busy": current.loading, "aria-label": title, className },
       h(PageHeader, {
         description,
         icon,

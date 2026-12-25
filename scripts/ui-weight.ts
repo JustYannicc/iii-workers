@@ -25,6 +25,7 @@ import {
   isFunction,
   nameOf,
   nodesWithin,
+  pathOf,
   stringOf,
   treeOf,
 } from "./source-tree.ts";
@@ -239,12 +240,25 @@ export const scriptsIn = (source: string): readonly string[] => {
   return scripts.length === 0 ? ["page.js"] : [...new Set(scripts)];
 };
 
+/** The name a node binds `importModule` to: `{ importModule: load } = host`, `load = host.importModule`. */
+const loaderIn = (node: Node): string | undefined => {
+  if (node.type === "ObjectProperty") {
+    const key = nameOf(node.key) ?? stringOf(node.key);
+    return key === "importModule" ? nameOf(node.value) : undefined;
+  }
+  return node.type === "VariableDeclarator" &&
+    pathOf(node.init)?.at(-1) === "importModule"
+    ? nameOf(node.id)
+    : undefined;
+};
+
 /**
  * Which of `later` a built script loads as soon as it runs, so that they count for every visit after
- * all: one it imports, and one `importModule` is called with at the script's top level or straight in
- * a function there, as `setup` is. A name not written out in such a call may be any of them. A call
- * inside a further function (a click, an effect) waits for the person, as `pageFromModule`'s does.
- * Not seen: a load in a nested function that `setup` runs at once, which looks the same.
+ * all: one it imports, and one `importModule`, under whatever name it is bound to there, is called
+ * with at the script's top level or straight in a function there, be it `setup` or a helper, called
+ * at start or not. A name not written out in such a call may be any of them. A call in a function
+ * inside those is taken to wait for the person (a click, an effect, `pageFromModule`'s own), so one
+ * that `setup` runs at once is missed.
  */
 export const startUpFiles = (
   script: string,
@@ -257,16 +271,17 @@ export const startUpFiles = (
   const calls = [
     top,
     ...top.filter(isFunction).map((setup) => nodesWithin(setup, shallow)),
-  ]
-    .flat()
-    .flatMap((node) => callOf(node) ?? []);
+  ].flatMap((nodes) => {
+    const loaders = new Set(["importModule", ...nodes.map(loaderIn)]);
+    return nodes
+      .flatMap((node) => callOf(node) ?? [])
+      .filter(({ callee }) => loaders.has(callee));
+  });
   return new Set([
     ...importsOf(script, "page.js").flatMap((one) =>
       one.dynamic ? [] : names(one.specifier)
     ),
-    ...calls
-      .filter(({ callee }) => callee === "importModule")
-      .flatMap(({ args }) => names(stringOf(args[0]))),
+    ...calls.flatMap(({ args }) => names(stringOf(args[0]))),
   ]);
 };
 
@@ -311,9 +326,14 @@ export const pageWeightProblems = async (
   const atOnce = new Set(
     later.size === 0
       ? []
-      : scripts.flatMap((file) => [
-          ...startUpFiles(readFileSync(path.join(dist, file), "utf-8"), later),
-        ])
+      : [...files.keys()]
+          .filter((file) => file.endsWith(".js") && !later.has(file))
+          .flatMap((file) => [
+            ...startUpFiles(
+              readFileSync(path.join(dist, file), "utf-8"),
+              later
+            ),
+          ])
   );
   // The heaviest a console gets: what they share, and one of the scripts.
   const weigh = (without: (file: string) => boolean) =>

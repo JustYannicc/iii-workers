@@ -355,6 +355,9 @@ importers:
       esbuild:
         specifier: ^0.27.7
         version: 0.27.7
+      iii-effect-ui:
+        specifier: workspace:*
+        version: link:../iii-effect-ui
       linkedom:
         specifier: 0.18.15
         version: 0.18.15
