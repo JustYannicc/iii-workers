@@ -44,6 +44,25 @@ const many = (count: number, act: () => FakeAction) =>
 
 const ofWork = ({ key }: { readonly key: string }) => key === "work";
 
+/** A second in which somebody works on each: 60, 120, 170 and 220 actions in five minutes. */
+const workOn = (
+  clock: { readonly later: (seconds: number) => void },
+  boards: readonly FakeBoard[]
+) => {
+  const paces = [60, 120, 170, 220];
+  let second = 0;
+  return () => {
+    clock.later(1);
+    second += 1;
+    for (const [index, board] of boards.entries()) {
+      const each = Math.floor((5 * MINUTE) / (paces[index] ?? MINUTE));
+      if (second % each === 0) {
+        board.act("createCard", newId());
+      }
+    }
+  };
+};
+
 const recordsOf = (account: string) => [
   slotOf(account).key,
   slotOf(`${account}#due`).key,
@@ -650,19 +669,7 @@ test("boards somebody works on all the time are read once a round, and a quiet o
   assert.ok(quiet !== undefined);
   quiet.still(null);
   await look();
-  // So many actions in five minutes on each: more than a page every time, and never as many looks.
-  const paces = [60, 120, 170, 220];
-  let second = 0;
-  const work = () => {
-    clock.later(1);
-    second += 1;
-    for (const [index, board] of busy.entries()) {
-      const each = Math.floor((5 * MINUTE) / (paces[index] ?? MINUTE));
-      if (second % each === 0) {
-        board.act("createCard", newId());
-      }
-    }
-  };
+  const work = workOn(clock, busy);
   for (let passed = 0; passed < 10 * MINUTE; passed += 1) {
     work();
   }
@@ -722,6 +729,58 @@ test("a wait Trello does not name is a minute, and none holds the account for lo
   assert.equal(await isAskedAfter((HOUR + 1) * 1000), true);
   // The clock is set back: what is left of the wait makes no sense any more.
   assert.equal(await isAskedAfter(-30 * 24 * HOUR * 1000), true);
+});
+
+test("one board that fails while another's reading goes on holds nobody, and is asked once a round", async () => {
+  let down = false;
+  let ahead = 0;
+  const { add, clock, look, lookOn, sent, take } = world({
+    ahead: () => ahead,
+    instead: ({ path }) =>
+      down && isActionsOf(first, path)
+        ? { body: null, headers: { "retry-after": "3600" }, status: 503 }
+        : undefined,
+  });
+  const { boards, first } = add("work", ADA, 3);
+  const [, second, third] = boards;
+  assert.ok(second !== undefined && third !== undefined);
+  await look();
+  clock.later(HOUR);
+  many(120, () => first.act("createCard", newId()));
+  const started = await look();
+  assert.equal(started.more, true);
+  take();
+  // The only one still being read: no other answers in this round.
+  down = true;
+  ahead += 1000;
+  await look();
+  ahead += MINUTE * 1000;
+  clock.later(MINUTE);
+  const other = second.act("createCard", newId());
+  await look();
+  toldOnce(take(), [other]);
+
+  // Another with much to read makes a round of it: the one that fails has one turn in it.
+  many(120, () => third.act("createCard", newId()));
+  ahead += MINUTE * 1000;
+  sent.splice(0);
+  await lookOn();
+  assert.equal(sent.filter(({ path }) => isActionsOf(first, path)).length, 1);
+});
+
+test("a round from before the clock was set back does not go on without end", async () => {
+  let ahead = 0;
+  const { add, clock, look, lookOn } = world({ ahead: () => ahead });
+  const { boards } = add("work", ADA, 4);
+  await look();
+  const work = workOn(clock, boards);
+  for (let passed = 0; passed < 10 * MINUTE; passed += 1) {
+    work();
+  }
+  const started = await look();
+  assert.equal(started.more, true);
+  ahead = -30 * 24 * HOUR * 1000;
+  assert.ok((await lookOn(work)) <= 40);
 });
 
 test("the wait one board's failure names does not hold the others", async () => {

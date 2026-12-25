@@ -252,8 +252,10 @@ const lookAtBoards = (who: Who, at: Cursor) =>
     const listed = new Set(boards.map(({ id }) => id));
     const now = yield* Clock.currentTimeMillis;
     const gone = goneOf(at, listed, now);
-    // A board's own wait counts when no board answered: then it is Trello that asks for it.
-    const isLimited = read === 0 || said.has("limit_reached");
+    // A board's own wait counts when no board answered at a check: then it is Trello that asks for
+    // it. In a round that goes on it can be the only one asked.
+    const isLimited =
+      (round === undefined && read === 0) || said.has("limit_reached");
     return {
       boards: Object.fromEntries(
         [...places].filter(([id]) => listed.has(id) || gone[id] !== undefined)
