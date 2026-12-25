@@ -180,6 +180,34 @@ test("a once tool that says nothing was done leaves the function free to go on",
   assert.deepEqual(sent, ["send", "send"]);
 });
 
+test("a tool connect does not list yet is a failure that did nothing, and may be called again", async () => {
+  let isListed = false;
+  const contract = spec("made");
+  const { door, sent } = toolStandIn({
+    answer,
+    isListed: () => isListed,
+    published,
+    tools,
+  });
+  const functions = serve(
+    implement(contract, () =>
+      send("d1").pipe(
+        Effect.catchTag("ToolNotListed", () => {
+          isListed = true;
+          return send("d1");
+        }),
+        Effect.as({})
+      )
+    )
+  );
+  const { run } = worldOf(functions)(door);
+  assert.ok(Result.isSuccess(await run(call(contract, {}))));
+  assert.equal(sent.length, 1);
+  isListed = false;
+  const { result } = await once(() => send("d1"));
+  assert.ok(Result.isSuccess(result));
+});
+
 test("each step of a workflow is a run of its own, held to once like an invocation", async () => {
   const { result, sent } = await once(() =>
     asRun(send("d1")).pipe(Effect.andThen(asRun(search("a"))))

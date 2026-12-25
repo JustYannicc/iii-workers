@@ -1,4 +1,4 @@
-/* oxlint-disable max-classes-per-file, no-redeclare -- the two failures a tool adds, one tagged class each; a schema and its type share a name. */
+/* oxlint-disable max-classes-per-file, no-redeclare -- the failures a tool adds, one tagged class each; a schema and its type share a name. */
 // What a function that calls a service's tools can fail with beside what any of a service's functions
 // can (service-contract.ts): for its contract (`connect/tool-contract`). Nothing here runs, so a page
 // that imports its worker's contracts carries none of connect. Neither says a word of the service's.
@@ -68,5 +68,19 @@ export class QuestionOpen extends Schema.TaggedError<QuestionOpen>()(
   }
 }
 
+/**
+ * What connect knows of the service names no such tool: an older description, as in the moment after
+ * an update before the service's worker has registered its new one. Nothing was done, and asking
+ * again a little later is right.
+ */
+export class ToolNotListed extends Schema.TaggedError<ToolNotListed>()(
+  "ToolNotListed",
+  { service: Schema.String }
+) {
+  override get message() {
+    return `iii is not ready to do this in ${this.service} yet, as right after an update. Nothing was done: try again in a moment.`;
+  }
+}
+
 /** What a function that calls tools adds to its failures. */
-export const toolFailures = [ToolRefused, QuestionOpen] as const;
+export const toolFailures = [ToolRefused, QuestionOpen, ToolNotListed] as const;

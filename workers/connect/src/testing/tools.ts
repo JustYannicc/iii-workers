@@ -24,7 +24,7 @@ import { knowService, nameOf, say } from "../said.ts";
 import { defaults, settings } from "../settings.ts";
 import { callAs } from "../tool-call.ts";
 import { ToolCounts } from "../tool-counts.ts";
-import { QuestionOpen } from "../tool-failures.ts";
+import { QuestionOpen, ToolNotListed } from "../tool-failures.ts";
 import type { Tools } from "../tool-kit.ts";
 import { ToolSignIns } from "../tool-sign-in.ts";
 import type { ToolSignIn } from "../tool-sign-in.ts";
@@ -45,6 +45,8 @@ export interface ToolStandInOptions {
   readonly answer: (call: ToolSent, nth: number) => ToolReply;
   /** Whether the service asks the person before it runs this call: it then does nothing. */
   readonly asks?: (call: ToolSent) => boolean;
+  /** Whether connect's description of the service names this tool by now; it does unless given. */
+  readonly isListed?: (tool: string) => boolean;
   /** The worker whose service it is: the functions under test unless given. */
   readonly owner?: string;
   /** The service's published schemas, which every call is held to. */
@@ -84,6 +86,7 @@ const recordOf = (service: Service, account: string): AccountRecord => ({
 export const toolStandIn = ({
   answer,
   asks = () => false,
+  isListed = () => true,
   owner = "test-worker",
   published,
   tools: { service },
@@ -105,10 +108,12 @@ export const toolStandIn = ({
       if (input.service !== service.id || caller !== owner) {
         return yield* notOwner(input.service);
       }
-      if (tools === undefined || !tools.names.includes(input.tool)) {
-        return yield* requestRefused(
-          say("tools.not-listed", { service: nameOf(service) })
-        );
+      if (
+        tools === undefined ||
+        !tools.names.includes(input.tool) ||
+        !isListed(input.tool)
+      ) {
+        return yield* new ToolNotListed({ service: service.name });
       }
       const one: ToolSent = {
         account: input.account,

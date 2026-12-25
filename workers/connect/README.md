@@ -1416,6 +1416,7 @@ tools.callTool("send", { account, arguments: { id } }, Sent); // the answer's da
 | The service wants to ask the person first | `ToolRefused`, `by: "question"`: connect tells the service that it can show no form, so the service refuses. Once questions can be shown it is `QuestionOpen` with the question's number |  |
 | The person said no, or an administrator blocks it | `ToolRefused`, `by: "person"` or `"administrator"` |  |
 | The server no longer lists the tool | `ToolRefused`, `by: "gone"` |  |
+| `names`, as connect has the description now, does not hold the tool: before the worker's new one is registered after an update | `ToolNotListed`: worth asking again a little later |  |
 | Connect's own count says that the day's calls are spent | `ToolRefused`, `by: "limit"`, with `renews_at` |  |
 | The service says that a limit is reached (HTTP 429, or a code `errors.limit` names) | `ToolRefused`, `by: "limit"`, `renews_at` when it says it | yes |
 | Any other refusal with a 4xx | `ServiceRefused` with its `status` and declared `code` |  |

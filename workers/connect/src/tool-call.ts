@@ -28,7 +28,6 @@ import { callTool } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import {
   noClearAnswer,
-  requestRefused,
   signInRequired,
   toolFailed,
   toolRefused,
@@ -41,6 +40,7 @@ import type { ServiceTools } from "./service-tools.ts";
 import { judge, listedWithout, nothingDone } from "./tool-answer.ts";
 import type { ToolOutcome } from "./tool-answer.ts";
 import { costOf, ToolCounts } from "./tool-counts.ts";
+import { ToolNotListed } from "./tool-failures.ts";
 import { ToolSignIns, toolSignInRequired } from "./tool-sign-in.ts";
 import type { ToolSignIn } from "./tool-sign-in.ts";
 import { exchange } from "./tool-wire.ts";
@@ -231,16 +231,9 @@ export const callToolLive = implement(callTool, (input) =>
     // Who may ask, exactly as for connect::request, before any account is read.
     const service = yield* serviceForRequest(input.service, false);
     const { tools } = service.api;
-    if (tools === undefined) {
-      return yield* requestRefused(
-        say("tools.none", { service: nameOf(service) })
-      );
-    }
     // Compared with the list before it is written anywhere: until then it is the caller's word.
-    if (!tools.names.includes(input.tool)) {
-      return yield* requestRefused(
-        say("tools.not-listed", { service: nameOf(service) })
-      );
+    if (tools === undefined || !tools.names.includes(input.tool)) {
+      return yield* new ToolNotListed({ service: service.name });
     }
     log.set({ connect: { tool: input.tool } });
     const going: Going = { out: false };
