@@ -9,8 +9,8 @@ import type {
   ResetResult,
 } from "../../src/resets-contract.ts";
 import { accountName, accountTag } from "./account-name.ts";
-import { planName, plural } from "./format.ts";
-import { windowLabel } from "./limits.ts";
+import { leftText, planName, plural } from "./format.ts";
+import { leftShare, windowLabel } from "./limits.ts";
 import { formatMoment, readerFormat } from "./pool/moments.ts";
 import type { LimitWindow } from "./types.ts";
 
@@ -115,16 +115,18 @@ export const unknownText = (
   return `Unknown: ${reason}.`;
 };
 
+/** What is left in the words and the rounding of the account's row, and when it refills anyway. */
 const nowText = (label: string, window: LimitWindow | undefined) => {
-  const used =
-    window?.usedPercent === undefined
-      ? "how much is used now is unknown"
-      : `${Math.round(window.usedPercent)}% used now`;
+  const share = window === undefined ? null : leftShare(window);
+  const left =
+    share === null
+      ? "how much is left now is unknown"
+      : `${leftText(share * 100)} left now`;
   const refill =
     window?.resetsAt === undefined
       ? "when it refills by itself is unknown"
       : `refills by itself ${dayText(window.resetsAt)}`;
-  return `${label} limit: ${used}, ${refill}.`;
+  return `${label} limit: ${left}, ${refill}.`;
 };
 
 /** The limits a reset touches as they are now, one line each. What is not known says so. */
@@ -153,7 +155,7 @@ const affectedLines = (
     case "not_stated": {
       return windows.length === 0
         ? [
-            "How much of its limits is used now and when they refill by themselves is unknown.",
+            "How much of its limits is left now and when they refill by themselves is unknown.",
           ]
         : windows.map((window) => nowText(windowLabel(window), window));
     }
