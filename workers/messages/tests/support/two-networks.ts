@@ -26,7 +26,7 @@ import { listFunctions } from "../../src/backends.ts";
 import { backfill } from "../../src/backfill.ts";
 import { backendsList } from "../../src/contracts.ts";
 import { hub } from "../../src/hub.ts";
-import { Refused } from "../../src/model.ts";
+import { notSupported, Refused } from "../../src/model.ts";
 import type { Chat, Message, Person } from "../../src/model.ts";
 import { settings } from "../../src/settings.ts";
 import type { Settings } from "../../src/settings.ts";
@@ -37,6 +37,9 @@ import { postgresInMemory } from "./postgres.ts";
 export const CLOSED = /closedroom|zebra|quagga|15550177|okapi|tapir/iu;
 /** The same without its ids, for an answer that repeats the id the caller gave. */
 export const CLOSED_WORDS = /zebra|quagga|15550177|okapi|tapir/iu;
+
+/** The message a backend answers an edit of as deleted; any other is one that is not plain text. */
+export const DELETED = "deleted-1";
 
 /** Who calls: the worker the engine names (none: blank), and an agent's session on the call. */
 export interface Caller {
@@ -349,6 +352,24 @@ export const twoNetworks = (options: Options = {}) => {
       implement(
         b.forward,
         answering(b.forward.id, () => ({ done: true as const }))
+      ),
+      // As the bridges do: a deleted message, and one that is not plain text, is not edited.
+      implement(b.edit, ({ message }) =>
+        Effect.fail(
+          message === DELETED
+            ? notSupported({
+                backend: name,
+                operation: "edit",
+                route: "not_possible",
+                why: "the message was deleted",
+              })
+            : notSupported({
+                backend: name,
+                operation: "edit",
+                route: "another_route",
+                why: "only plain text is edited here",
+              })
+        )
       ),
       implement(
         b.arrange,

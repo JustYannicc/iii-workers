@@ -103,7 +103,7 @@ What each function does for a closed network, when the caller is not the console
 | `messages::files::get` | Refused for a file `messages::attachments::get` put into storage from a closed network |
 | `messages::chats::arrange`, `messages::chats::mark-unread` | Refused the same way: they need no approval, so a caller could try titles until one is right |
 | A write that sends a file received on it (`messages::send`, `messages::stories::post`, `messages::profile::update`), or `messages::forward` out of one of its chats | Refused, though the person approved it |
-| Every other write | Goes on as before, on the person's approval. When what it shows is not what the network has, `NotWhatWasShown` names the field and does not say what the network has instead |
+| Every other write | Goes on as before, on the person's approval. When what it shows is not what the network has, `NotWhatWasShown` names the field and does not say what the network has instead. When its backend does not make an edit, `NotSupported` does not say why, since that can tell what the message is |
 | `messages::accounts::list`, `messages::backends::list` | As before: which accounts exist, each with the person's own name, number or handle on it |
 | `messages::on-message` | As before: ids, times and whether the person sent it |
 

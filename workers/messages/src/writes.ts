@@ -10,6 +10,7 @@ import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
+import { hidingWhy } from "./agents.ts";
 import {
   callsStart,
   chatsAdmins,
@@ -104,7 +105,9 @@ export const sendLive = implement(send, (input) =>
 export const editLive = implement(edit, (input) =>
   Effect.gen(function* editing() {
     yield* requirePersonApproval(edit);
-    return yield* plainInChat(input, (b) => b.edit, "others");
+    return yield* plainInChat(input, (b) => b.edit, "others").pipe(
+      hidingWhy(input.network)
+    );
   })
 );
 export const removeLive = implement(remove, (input) =>

@@ -17,6 +17,7 @@ import {
   CLOSED,
   CLOSED_WORDS,
   CONSOLE,
+  DELETED,
   opened,
   OUTSIDERS,
   pages,
@@ -545,6 +546,31 @@ test("a write the person approved does not say what a closed chat is called", as
       assert.equal(failed.field, "to");
       assert.match(failed.actual, /not allowed to read telegram/u);
       saysNothingClosed(JSON.stringify(failed), world.events, CLOSED_WORDS);
+    })
+  );
+});
+
+test("an edit the person approved does not say why a message of a closed chat is not edited", async () => {
+  const world = twoNetworks();
+  const editing = (room: "closedroom" | "open", message: string) => {
+    const input = { ...shownIn(room), message, text: "hi" };
+    world.gate.allow(c.edit, input, "s_1");
+    return Effect.flip(world.as(AGENT, (sent) => call(c.edit, input, sent)));
+  };
+  await world.run(
+    Effect.gen(function* refusing() {
+      const deleted = yield* editing("closedroom", DELETED);
+      const picture = yield* editing("closedroom", "picture-1");
+      assert.ok(deleted._tag === "NotSupported", deleted._tag);
+      assert.match(deleted.reason, /not allowed to read telegram/u);
+      assert.equal(JSON.stringify(picture), JSON.stringify(deleted));
+      assert.doesNotMatch(
+        JSON.stringify([deleted, world.events]),
+        /was deleted|plain text/u
+      );
+      // On a network agents may read, the reason is what the backend says.
+      const open = yield* editing("open", DELETED);
+      assert.match(open.message, /not possible: the message was deleted/u);
     })
   );
 });
