@@ -15,6 +15,7 @@ jobs:
           - { part: tests, os: ubuntu-24.04 }
           - { part: before, os: ubuntu-24.04 }
           - { part: again, os: ubuntu-24.04 }
+          - { part: real, os: ubuntu-24.04 }
           - { part: macos, os: macos-15 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -23,7 +24,7 @@ jobs:
         shell: bash
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: a3ad225ebd5bdab2fbd75ed3852cc7f9fc298ee6
+      COMMIT: 90384417640c976d86be342cc204e69d7c123f26
       BEFORE: 901d240111b10b96608f91baee6e2a7ca0b752a1
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
@@ -89,3 +90,45 @@ jobs:
             cargo test -q --locked --all-features --test live_accounts a_folder_is_deleted_only > live.txt 2>&1 || { echo "live test, run $n"; cat live.txt; exit 1; }
           done
           echo "::notice::25 runs of each, none failed"
+      - name: Real containers and a real Electron app
+        if: matrix.part == 'real'
+        working-directory: tmux
+        run: |
+          cat > tests/diag_real.rs <<'RS'
+          #[test]
+          fn ask() {
+              let dir = std::path::PathBuf::from(std::env::var("ASK").unwrap());
+              println!("ANSWER {:?}", tmux::accounts::in_use::check(&dir, &Default::default()));
+          }
+          RS
+          cargo test --locked --all-features --no-run --test diag_real
+          B=$RUNNER_TEMP/b; mkdir -p "$B/team" "$B/other"
+          printf '#!/bin/sh\nwhile :; do sleep 1; done\n' > "$B/claude"; chmod +x "$B/claude"
+          ask() { ASK="$1" cargo test -q --locked --all-features --test diag_real -- --nocapture | grep -o 'ANSWER.*'; }
+          want() { a=$(ask "$2"); echo "$1: $a"; case "$a" in *"$3"*) ;; *) echo "::error::$1: wanted $3"; bad=1;; esac; }
+          bad=0; docker pull -q alpine:3.20
+          run() { docker run -d --rm --name c -v "$B/claude:/claude:ro" "$@" alpine:3.20 /claude >/dev/null; sleep 3; }
+          want "nobody" "$B/team" 'Ok(())'
+          run -u "$(id -u):$(id -g)" -v "$B/team:/cfg" -e CLAUDE_CONFIG_DIR=/cfg
+          want "mine in a container, on it" "$B/team" 'still runs on it in a container'
+          want "mine in a container, on another" "$B/other" 'Ok(())'
+          docker rm -f c >/dev/null
+          run -v "$B/team:/root/.claude"
+          want "root in a container" "$B/team" "Another user's Claude Code runs in a container"
+          docker rm -f c >/dev/null
+          run --pid=host -v "$B/team:/root/.claude"
+          want "root in a container with the host's numbers" "$B/team" "Another user's Claude Code runs in a container"
+          docker rm -f c >/dev/null
+          sudo sh -c "exec '$B/claude'" & sleep 2
+          want "root's outside a container" "$B/team" 'Ok(())'
+          sudo pkill -f "^/bin/sh $B/claude$" || true
+          mkdir "$B/e" && cd "$B/e" && npm init -y >/dev/null && npm install electron@33.2.0 >/dev/null 2>&1; [ -x node_modules/electron/dist/electron ] || node node_modules/electron/install.js
+          D=$B/e/node_modules/electron/dist; mv "$D/electron" "$D/claude-desktop"; mkdir -p "$D/resources/app"
+          echo '{"name":"claude-desktop","main":"m.js"}' > "$D/resources/app/package.json"
+          echo 'const e=require("electron");e.app.whenReady().then(()=>new e.BrowserWindow().loadURL("data:text/html,x"))' > "$D/resources/app/m.js"
+          sudo chown root "$D/chrome-sandbox"; sudo chmod 4755 "$D/chrome-sandbox"
+          cd - >/dev/null; xvfb-run -a "$D/claude-desktop" >/dev/null 2>&1 & sleep 10
+          for p in $(pgrep -f "^$D/claude-desktop"); do echo "electron $p: parts $(tr '\0' '\n' < /proc/$p/cmdline | grep -c .), environment $(wc -c < /proc/$p/environ 2>/dev/null || echo hidden)"; done
+          pgrep -f "^$D/claude-desktop" >/dev/null || { echo "::error::Electron did not run"; bad=1; }
+          want "a desktop app" "$B/team" 'Ok(())'
+          exit $bad
