@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { call, memoryState } from "iii-effect";
 import { deviceQueue } from "iii-effect-adapters/testing/device-notice";
-import { stateSet } from "iii-effect/state";
+import { stateGet, stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
 import { runwayOf } from "../src/capacity.ts";
@@ -297,4 +297,129 @@ test("a proxy that started again with a hold alone is not told of under another 
     queue.handed.map(({ title }) => title),
     ["Claude: 5-hour limit used up"]
   );
+});
+
+/** A Codex account of which that much of the week is used. */
+const codexWeek = (used: number) => {
+  const [entry] = list().files;
+  assert.ok(entry);
+  return {
+    ...entry,
+    provider: "codex",
+    quota: {
+      ...entry.quota,
+      signals: {
+        "x-codex-primary-reset-at": String(FIXTURE_NOW / 1000 + 4 * 86_400),
+        "x-codex-primary-used-percent": String(used),
+        "x-codex-primary-window-minutes": "10080",
+      },
+    },
+  };
+};
+
+test("a reading an hour is kept for the days to come, and the runway forecasts from it", async () => {
+  let hour = 0;
+  const memory = memoryState();
+  let kept = 0;
+  const stub = harness(
+    {},
+    {
+      now: () => FIXTURE_NOW + hour * HOUR,
+      respond: () => ({ body: { files: [codexWeek(50 + 2 * hour)] } }),
+      state: (id, payload) => {
+        if (id === stateSet.id && JSON.stringify(payload).includes("trail/")) {
+          kept += 1;
+        }
+        return memory(id, payload);
+      },
+    }
+  );
+  for (; hour <= 13; hour += 0.5) {
+    // oxlint-disable-next-line no-await-in-loop -- each reading follows on the one before.
+    const sampled = await stub.run(call(capacitySample, {}));
+    assert.equal(sampled._tag, "Success");
+  }
+  hour = 13;
+  // Every second reading is within the hour of the one before.
+  assert.equal(kept, 14);
+  const read = await stub.run(call(capacityRunway, { kind: "codex" }));
+  assert.ok(read._tag === "Success");
+  const readAt = new Date(FIXTURE_NOW + 13 * HOUR).toISOString();
+  assert.equal(read.success.readAt, readAt);
+  const outlook = read.success.kinds[0]?.outlook;
+  // The last hours are kept for six hours alone, so the day's pace comes from the trail.
+  assert.deepEqual(outlook?.paces, [3, 24]);
+  assert.equal(outlook.status, "runs-out");
+  assert.equal(outlook.from, new Date(FIXTURE_NOW + 25 * HOUR).toISOString());
+  // An account changed since: nothing is said until it was read again.
+  hour = 13.1;
+  stub.changes.set("main", FIXTURE_NOW + hour * HOUR);
+  const changed = await stub.run(call(capacityRunway, { kind: "codex" }));
+  assert.ok(changed._tag === "Success");
+  assert.equal(changed.success.kinds[0]?.outlook, undefined);
+  hour = 13.2;
+  const anew = await stub.run(call(capacitySample, {}));
+  assert.equal(anew._tag, "Success");
+  const again = await stub.run(call(capacityRunway, { kind: "codex" }));
+  assert.ok(again._tag === "Success");
+  assert.equal(again.success.kinds[0]?.outlook?.status, "runs-out");
+  // Two of the intervals later, ten minutes each, nobody knows any more.
+  hour = 13.6;
+  const late = await stub.run(call(capacityRunway, { kind: "codex" }));
+  assert.ok(late._tag === "Success");
+  assert.equal(late.success.kinds[0]?.outlook, undefined);
+});
+
+test("days before that cannot be read or kept cost the forecast alone", async () => {
+  const { layer: notify, queue } = deviceQueue();
+  const memory = memoryState();
+  const state: typeof memory = (id, payload) => {
+    if (JSON.stringify(payload).includes("trail/")) {
+      throw new Error("the state worker refuses");
+    }
+    return memory(id, payload);
+  };
+  const stub = harness(
+    {},
+    {
+      instances: [
+        instance,
+        { ...instance, name: "second", url: "https://second.example.com" },
+      ],
+      notify,
+      respond: () => ({ body: { files: [codexWeek(100)] } }),
+      state,
+    }
+  );
+  const sampled = await stub.run(call(capacitySample, {}));
+  assert.ok(sampled._tag === "Success");
+  assert.equal(sampled.success.instances, 2);
+  assert.equal(queue.handed.length, 2);
+  const read = await stub.run(call(capacityRunway, { kind: "codex" }));
+  assert.ok(read._tag === "Success");
+  assert.equal(read.success.kinds[0]?.samples, 1);
+  assert.equal(read.success.kinds[0].outlook, undefined);
+});
+
+test("a trail that is none is written over with the next reading", async () => {
+  const memory = memoryState();
+  const written: string[] = [];
+  const state: typeof memory = (id, payload) => {
+    const said = JSON.stringify(payload);
+    if (id === stateGet.id && said.includes("trail/")) {
+      return { value: "[{}]" };
+    }
+    if (id === stateSet.id && said.includes("trail/")) {
+      written.push(said);
+    }
+    return memory(id, payload);
+  };
+  const stub = harness(
+    { "auth-files": { body: { files: [codexWeek(20)] } } },
+    { state }
+  );
+  const sampled = await stub.run(call(capacitySample, {}));
+  assert.equal(sampled._tag, "Success");
+  assert.equal(written.length, 1);
+  assert.match(written.join(""), /used/u);
 });

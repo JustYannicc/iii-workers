@@ -4,6 +4,7 @@
 import { Context, Deferred, Effect, Layer, Schema, Scope } from "effect";
 import { implement } from "iii-effect";
 
+import { accountChanged, accountMayHaveChanged } from "./account-changes.ts";
 import {
   AccountNotFound,
   removeAccount,
@@ -17,7 +18,6 @@ import {
 } from "./accounts-contract.ts";
 import type { SignInProvider } from "./accounts-contract.ts";
 import { labelOf, readAccounts } from "./accounts.ts";
-import { nudgeBalance } from "./balance-triggers.ts";
 import { UnexpectedAnswer } from "./failures.ts";
 import { readError } from "./fields.ts";
 import { open } from "./handlers.ts";
@@ -66,7 +66,7 @@ export const setEnabledLive = implement(
           body: { auth_index: index, disabled: !enabled, name: file },
         })
         .pipe(Effect.catchTag("UnexpectedAnswer", scrubbed({ file, label })));
-      yield* nudgeBalance(connection.instance.name, "account-change");
+      yield* accountChanged(connection.instance.name);
       return { enabled, index };
     })
 );
@@ -83,7 +83,7 @@ export const removeAccountLive = implement(
       yield* connection
         .write("DELETE", "auth-files", Anything, { query: { name: file } })
         .pipe(Effect.catchTag("UnexpectedAnswer", scrubbed({ file, label })));
-      yield* nudgeBalance(connection.instance.name, "account-change");
+      yield* accountChanged(connection.instance.name);
       return { index, removed: true };
     })
 );
@@ -217,7 +217,7 @@ const watchSignIn = (connection: Connection, state: string) =>
             progress.value.status === "ok" &&
             !(yield* Deferred.isDone(stopped))
           ) {
-            yield* nudgeBalance(connection.instance.name, "account-change");
+            yield* accountChanged(connection.instance.name);
           }
           return;
         }
@@ -312,7 +312,7 @@ export const signInFinishLive = implement(
       }
       log.set({ gateway: { signIn: { status: progress.status } } });
       if (progress.status === "ok") {
-        yield* nudgeBalance(connection.instance.name, "account-change");
+        yield* accountChanged(connection.instance.name);
       }
       return progress;
     })
@@ -327,6 +327,9 @@ export const signInStatusLive = implement(
       log.set({
         gateway: { signIn: { status: progress.status, step: "status" } },
       });
+      if (progress.status === "ok") {
+        yield* accountMayHaveChanged(connection.instance.name);
+      }
       return progress;
     })
 );

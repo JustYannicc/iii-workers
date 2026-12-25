@@ -158,7 +158,7 @@ Each group tracks the first eight directories with qualifying settlements in its
 | `gateway::models::list` | `{ "instance"?: string }` | the models, each with its vendors and number of accounts | any read failure |
 | `gateway::usage::overview` | `{ from, to, instance? }` | daily lab totals, the previous period, hourly patterns and recent failure counts | `HistoryReadFailure`, `DestinationNotAllowed` |
 | `gateway::usage::series` | `{ from, to, instance? }` | daily model totals by lab | `HistoryReadFailure`, `DestinationNotAllowed` |
-| `gateway::capacity::runway` | `{ instance?, kind? }` | per kind of account: when it runs dry at the pace of the last `capacityPaceHours` (`dryAt`), when a window first resets after that (`backAt`), the pace, what is left and each account's longest window | `UnknownInstance`, `CapacityReadFailure` |
+| `gateway::capacity::runway` | `{ instance?, kind? }` | per kind of account: when it runs dry at the pace of the last `capacityPaceHours` (`dryAt`), when a window first resets after that (`backAt`), the pace, what is left, each account's longest window, and whether the kind runs out within 72 hours by three paces (`outlook`) | `UnknownInstance`, `CapacityReadFailure` |
 | `gateway::usage::forecast` | `{ from, to, instance? }` | projections for requests, tokens and estimated API cost | `HistoryReadFailure`, `DestinationNotAllowed` |
 | `gateway::usage::accounts` | `{ from, to, instance?, cursor? }` | paged daily usage per account | `HistoryReadFailure`, `DestinationNotAllowed` |
 | `gateway::history::status` | `{ instance? }` | configured source, retention, import counts and sync status | `HistoryReadFailure`, `DestinationNotAllowed` |
@@ -318,7 +318,7 @@ The estimate assumes separate, equal allowances. It requires a common known plan
 
 `gateway::capacity::runway` says when each kind of account runs dry at the pace of the last hours, so a person or an automation can see it coming and check it every half hour.
 
-- **Readings.** Every `capacitySampleMinutes` (10 by default) the gateway reads each instance's accounts and keeps, per account, its longest window: the used share and when the window resets. The readings live in iii's state, scope `gateway.capacity`, and are dropped after twice `capacityPaceHours`.
+- **Readings.** Every `capacitySampleMinutes` (10 by default) the gateway reads each instance's accounts and keeps, per account, its longest window: the used share and when the window resets. The readings live in iii's state, scope `gateway.balance`, under `samples/<instance>`, and are dropped after twice `capacityPaceHours`.
 - **Pace.** The pace is how much the used shares grew over the last `capacityPaceHours` (3 by default), summed over the accounts of a kind, per hour. A window that reset between two readings adds nothing.
 - **Running dry.** The runway takes what is left now on the available accounts (nothing for one without a reading of its own), uses it up at that pace, and gives an account's used share back when its window resets on the way. The answer per kind:
   - `dryAt`: when nothing is left;
@@ -329,7 +329,16 @@ The estimate assumes separate, equal allowances. It requires a common known plan
   - An account that nobody has read yet counts as having quota, and a window that renewed since as a whole one; where the proxy started again and knows nothing, the last reading stands. One the vendor holds back has nothing left of the limit that ends with the hold; a pause of up to half an hour that ends with none is the proxy's own, and says nothing. One that is turned off, signed out or unpaid, or that shares another's subscription, is left out; an error of the vendor's that passes leaves an account the quota it has. Where an account has no five-hour limit, that limit is not told of.
   - Once for each time: running dry is news again only after quota came back, by a renewal, a used limit reset or another account, and while it still runs dry only where the end is over an hour later than the one told. Of the five hours, whose accounts renew one after the other, most has to come back of what the accounts can give back: one that its week holds back, or that is left out, does not count. An account that was left out and is listed again counts once it was read anew. Where the pace changed after a forecast, so that the end came over an hour sooner or later, that nothing is left is told once more when it is so. That holds across a restart.
   - A limit of one model alone, such as a week of its own, is not looked at. Team pools have the alarms of [`watch`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watch) instead.
-- **Accuracy.** It is a straight line through the recent pace: a burst of use pulls `dryAt` closer, a quiet hour pushes it out.
+- **Outlook.** One pace is a poor guess of the days ahead: a burst or a quiet night bends it. So `outlook` plays the longest limit of all usable accounts forward by three: the last 3 hours, 24 hours and 7 days. It looks 72 hours ahead:
+  - `runs-out`: every pace that could be read says so, two of them at least; `from` and `to` are the earliest and the latest time, `backAt` is the first reset after `to`;
+  - `may-run-out`: one does and another does not, or there is only one; `from` is the earliest time;
+  - `lasts`: none of at least two does, also without the accounts that nobody has read.
+
+  A pace counts once half of the hours it looks back were read, so the week's joins after three and a half days. It is the use of every account that was read, also of one that is gone since: the others carry it now. Only time between two readings of the same account counts, no more than two and a half hours apart, so neither a gap nor a new account bends it. For it the gateway keeps one short reading an hour for seven days, apart from the recent ones, under `trail/<instance>`. What an account has _now_ is only ever taken from the last hours, and `unread` counts the accounts without such a reading. There is no outlook while too little was read, while nothing is left, once the last reading (`readAt`) is older than two `capacitySampleMinutes` (`validUntil`), and from a change to an account made through the gateway until the next reading (the gateway forgets the change when it restarts, not the reading). If the hourly readings cannot be kept or read, only the outlook suffers: the readings, the runway and the warning go on.
+
+  The Models page shows the outlook under **Do we have enough accounts?** as **Running out**, **May run out** or **Covered**. Where no account can serve now, the page says that first. No pace can know that a vendor resets a limit before its time, or that a day will be busier than those before it.
+
+- **Accuracy of `dryAt`.** It is a straight line through the recent pace: a burst of use pulls `dryAt` closer, a quiet hour pushes it out.
 
 ## Managed front door
 

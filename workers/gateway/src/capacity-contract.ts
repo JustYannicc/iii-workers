@@ -18,6 +18,38 @@ const RunwayAccount = Schema.Struct({
   usedPercent: Schema.optionalKey(Schema.Finite),
 });
 
+const Outlook = Schema.Struct({
+  validUntil: Instant.annotate({
+    description:
+      "Until when it can be believed without another reading: two capacitySampleMinutes after the last one",
+  }),
+  backAt: Schema.optionalKey(Instant).annotate({
+    description: "The first renewal after `to`",
+  }),
+  from: Schema.optionalKey(Instant).annotate({
+    description: "The earliest time at which nothing is left",
+  }),
+  minutes: Schema.optionalKey(Schema.Finite).annotate({
+    description: "How long the limit is, where every account's is the same",
+  }),
+  paces: Schema.Array(Schema.Int).annotate({
+    description:
+      "The paces that could be read, by how many hours they look back: 3, 24 and 168",
+  }),
+  status: Schema.Literals(["runs-out", "may-run-out", "lasts"]).annotate({
+    description:
+      "Within 72 hours. runs-out: every pace uses the limit up, two of them at least. may-run-out: only one can be read and does, or another does not. lasts: none of two or more does",
+  }),
+  to: Schema.optionalKey(Instant).annotate({
+    description:
+      "The latest time by these paces. Absent where one of them lasts longer than 72 hours",
+  }),
+  unread: Schema.Int.annotate({
+    description:
+      "Accounts without a reading of the last hours; each counts as if nothing of it were used",
+  }),
+});
+
 const Runway = Schema.Struct({
   accounts: Schema.Array(RunwayAccount),
   backAt: Schema.optionalKey(Instant).annotate({
@@ -33,6 +65,10 @@ const Runway = Schema.Struct({
   leftPercent: Schema.Finite.annotate({
     description:
       "What is left now over the available accounts, in percentage points of one account's longest window",
+  }),
+  outlook: Schema.optionalKey(Outlook).annotate({
+    description:
+      "Whether the longest limit of all usable accounts is used up within 72 hours, by the paces of the last 3 hours, 24 hours and 7 days. Absent while too little was read to say, while nothing is left, and once the last reading is old",
   }),
   paceHours: Schema.Int,
   pacePercentPerHour: Schema.optionalKey(Schema.Finite).annotate({
@@ -57,6 +93,9 @@ export const capacityRunway = defineFunction({
     calculatedAt: Instant,
     instance: Schema.String,
     kinds: Schema.Array(Runway),
+    readAt: Schema.optionalKey(Instant).annotate({
+      description: "When the accounts were last read",
+    }),
   }),
   readOnly: true,
 });

@@ -127,6 +127,7 @@ const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
   const error = readError(list);
   const balance = useAtomValue(State.balance);
   const handleRefreshBalance = useAtomRefresh(State.balance);
+  const outlooks = useAtomValue(State.outlooks);
   const usage = useAtomValue(State.usage);
   const handleRefreshUsage = useAtomSet(State.retryUsage);
   const [range, onRange] = useAtom(State.range);
@@ -151,6 +152,7 @@ const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
         : ({
             accountRead,
             accounts: data.accounts,
+            outlooks,
             weeklyReservePercent: data.weeklyReservePercent,
             speeds: data.speeds,
             learningSpeed: data.learningSpeed,
@@ -158,7 +160,7 @@ const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
               ...new Set(data.accounts.map((account) => account.kind)),
             ].map((id) => ({ id, name: providerName(id) })),
           } as const),
-    [accountRead, data]
+    [accountRead, data, outlooks]
   );
   const history = usage.state?.summary;
   const historyProviders = history?.ok === true ? history.value.daily : [];

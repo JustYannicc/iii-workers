@@ -9,6 +9,8 @@ import { runningLowVerdict } from "../verdict.ts";
 import { dateText } from "../when.ts";
 import { notEnoughUseText, refusalText, waitingFor } from "./enough-history.ts";
 import type { DisplayFormat } from "./moments.ts";
+import { outlookVerdict } from "./outlook-words.ts";
+import type { Outlook } from "./outlook-words.ts";
 import type { Result, PoolUsageSummaryResult } from "./pool-types.ts";
 import { plural } from "./summary-format.ts";
 import { forecastFor } from "./summary-insights.ts";
@@ -25,6 +27,8 @@ const dayMs = 24 * hourMs;
 export type VerdictChip =
   | "Tight"
   | "Running low"
+  | "Running out"
+  | "May run out"
   | "Covered"
   | "Learning"
   | "Not enough use"
@@ -80,6 +84,7 @@ const horizonDays = (forecast: CapacityForecast, to: number) => {
 
 /**
  * - Tight: a forecast projects a run-out, or every serving account read 0 left this week.
+ * - Running out, May run out: the gateway's own outlook, by all of its paces or by some.
  * - Covered: every weekly forecast for the lab is estimated and projects no run-out.
  * - Not enough use: no estimate, and the usage forecast says the lab is too little used.
  * - Unavailable: a forecast exists but its own state says an input is missing, the limits
@@ -99,6 +104,8 @@ export const labVerdict = function labVerdict(input: {
   capacity: Result<PoolCapacityHistory | null> | undefined;
   summary: PoolUsageSummaryResult | undefined;
   display: DisplayFormat;
+  /** The gateway's own outlook, read in this visit. */
+  outlook?: Outlook | undefined;
   /** The usage read failed, so no capacity read will follow it. */
   failed: boolean;
   /** The page's clock: a run-out already past is the last reading's expectation, not a fact. */
@@ -164,11 +171,42 @@ export const labVerdict = function labVerdict(input: {
       ),
     };
   }
-  if (input.readings !== undefined) {
-    const warning = runningLowVerdict(input.readings, whenText);
-    if (warning !== null) {
-      return warning;
-    }
+  const said =
+    input.outlook === undefined || unreadable > 0
+      ? undefined
+      : outlookVerdict(input.outlook, input.now, whenText);
+  const outlook: LabVerdict | undefined = said && {
+    ...said,
+    reason: said.text,
+    text: withHistory(said.text),
+    title:
+      weekly === null
+        ? null
+        : `${leftText(weekly.share * 100)} of the weekly limit left.`,
+  };
+  const warning =
+    input.readings === undefined
+      ? null
+      : runningLowVerdict(input.readings, whenText);
+  const blocked = input.readings?.blocked;
+  const resting =
+    blocked === undefined
+      ? 0
+      : blocked.cooling + blocked.refused + blocked.usedUp;
+  // Where nobody can serve now, that is the news, and the days to come stand beside it.
+  const isNow = resting > 0 && resting === input.readings?.serving;
+  if (outlook?.chip === "Running out" && !isNow) {
+    return resting > 0 && warning !== null
+      ? { ...outlook, text: `${outlook.text} ${warning.reason}.` }
+      : outlook;
+  }
+  if (warning !== null) {
+    return outlook === undefined || outlook.chip === "Covered"
+      ? warning
+      : { ...warning, text: `${warning.text} ${outlook.reason}` };
+  }
+  if (outlook !== undefined) {
+    return outlook;
   }
   if (!limitsRead(lab)) {
     return {

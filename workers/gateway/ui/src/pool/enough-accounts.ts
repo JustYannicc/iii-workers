@@ -98,6 +98,7 @@ export const enoughRows = function enoughRows(
           weekly,
         },
         capacity,
+        outlook: view.outlooks?.get(lab),
         summary,
         now,
         failed,

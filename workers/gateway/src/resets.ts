@@ -3,8 +3,8 @@
 import { Clock, Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 
+import { accountChanged, accountMayHaveChanged } from "./account-changes.ts";
 import { canSeeAccountEmails } from "./account-email-access.ts";
-import { nudgeBalance } from "./balance-triggers.ts";
 import { present } from "./fields.ts";
 import { open } from "./handlers.ts";
 import type { Connection } from "./management.ts";
@@ -330,7 +330,7 @@ const afterwards = (connection: Connection, file: ResetFile, vendor: Vendor) =>
       })
       .pipe(Effect.isSuccess);
     const limits = yield* limitsOf(connection, file, vendor);
-    yield* nudgeBalance(connection.instance.name, "account-change");
+    yield* accountChanged(connection.instance.name);
     return present({
       limits,
       warning: cleared ? undefined : ("cooldown_not_cleared" as const),
@@ -373,6 +373,7 @@ export const resetUseLive = implement(resetUse, (input) =>
       gateway: { reset: { outcome, provider, refills: grant.refills } },
     });
     if (outcome === "no_answer") {
+      yield* accountMayHaveChanged(connection.instance.name);
       return { outcome, provider } satisfies ResetResult;
     }
     const used = outcome === "reset" || outcome === "already_used";

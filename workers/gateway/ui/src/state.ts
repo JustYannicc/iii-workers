@@ -31,6 +31,7 @@ import {
   balanceExplain,
   balanceRun,
 } from "../../src/balance-contract.ts";
+import { capacityRunway, capacitySample } from "../../src/capacity-contract.ts";
 import { accountsList, poolMode } from "../../src/contracts.ts";
 import {
   historySync,
@@ -42,6 +43,7 @@ import { resetsList, resetUse } from "../../src/resets-contract.ts";
 import type { AccountResets } from "../../src/resets-contract.ts";
 import { accountsAway, balanceAway, noAnswer } from "./old-figures.ts";
 import { accountPages, addAccountPage } from "./pool/account-pages.ts";
+import type { Outlook } from "./pool/outlook-words.ts";
 import { resultOf } from "./pool/summary-data.ts";
 import type { Breakdown, Metric } from "./pool/summary-model.ts";
 import { defaultRange, rangeKey } from "./pool/summary-range.ts";
@@ -100,6 +102,26 @@ export const accounts = query(accountsList, {}, listChanges, {
 export const balance = query(balanceExplain, {}, balanceChanges, {
   ...readOptions,
   unavailable: balanceAway,
+});
+/**
+ * When each lab's accounts run out. An old forecast is no forecast, so none is remembered, and after
+ * an account changed the gateway gives none until it has read the accounts again.
+ */
+const runway = query(capacityRunway, {}, [capacitySample, ...listChanges], {
+  ...readOptions,
+  keepOutdated: false,
+  remember: false,
+});
+/** By lab, from this visit's last answer. */
+export const outlooks = Atom.make((get): ReadonlyMap<string, Outlook> => {
+  const result = get(runway);
+  return new Map(
+    AsyncResult.isSuccess(result)
+      ? result.value.kinds.flatMap(({ kind, outlook }) =>
+          outlook === undefined ? [] : [[kind, outlook] as const]
+        )
+      : []
+  );
 });
 // Each read asks the vendors, so no timer makes one: only opening the page, "Read again" and what a
 // person changed here or in another tab. It is remembered although nobody may observe it: read for
