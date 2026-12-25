@@ -15,7 +15,7 @@ jobs:
       matrix:
         commit:
           - { name: "question panel", hash: 8afd5ebc09f4b3089689f367a0ce4970bf0977a9 }
-          - { name: "folder row", hash: 3d368e4fadaff46be390dab2b00e50ba7599f3ef }
+          - { name: "folder row", hash: 3586eef882af94dc249ec6e3d5738fc5bc1b14b4 }
         run:
           - pnpm typecheck && pnpm lint:design && pnpm exec vitest run --shard=1/3
           - pnpm exec vitest run --shard=2/3
