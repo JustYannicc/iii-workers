@@ -1,6 +1,6 @@
 // A field a function does not take is refused by its name. Decoding a call drops such a field, and
 // the call would then report a success without what it asked for.
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Schema, Struct } from "effect";
 import { CurrentInvocation } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
@@ -36,6 +36,10 @@ const missingFrom = (
   });
 };
 
+/** The call without the engine's own field, taken off first: its name is none a field here has. */
+const asCalled = (sent: Json): Json =>
+  isObject(sent) ? Struct.omit(sent, [ENGINES_OWN]) : sent;
+
 const jsonOf = Schema.decodeUnknownOption(Schema.Json);
 
 /** The fields of `sent` that its contract dropped to make `taken`. */
@@ -45,13 +49,7 @@ const droppedFrom = (
 ): readonly string[] =>
   Option.isNone(sent) || Option.isNone(taken)
     ? []
-    : [
-        ...new Set(
-          missingFrom(sent.value, taken.value).filter(
-            (name) => name !== ENGINES_OWN
-          )
-        ),
-      ];
+    : [...new Set(missingFrom(asCalled(sent.value), taken.value))];
 
 /** Fails with FieldNotTaken when the call named a field its contract dropped to make `input`. */
 export const takesAll = Effect.fnUntraced(function* takesAll<I, O, E>(
