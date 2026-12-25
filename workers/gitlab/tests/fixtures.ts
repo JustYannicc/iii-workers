@@ -1,3 +1,8 @@
+import { generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 import { listAccounts } from "connect/contracts";
 import { given } from "connect/service";
 import { withConnect } from "connect/testing";
@@ -7,7 +12,9 @@ import type { Answer, ConnectFailure, Sent } from "connect/testing";
 import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { implement, serve } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
 import { GateStandIn } from "person-approval/testing";
+import { onTestFinished } from "vitest";
 
 import { functions } from "../src/functions.ts";
 import { service } from "../src/service.ts";
@@ -20,6 +27,30 @@ export const gate = new GateStandIn();
 export const SESSION = "s_1";
 /** The call as the agent harness makes it for a session, once the gate released it. */
 export const fromSession = { metadata: { __harness_session: SESSION } };
+
+/** For the rest of the test the gate signs its answers, and the worker has the key to check them. */
+export const signingGate = () => {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const folder = mkdtempSync(path.join(tmpdir(), "receipt-key-"));
+  const file = path.join(folder, "approval-receipt.pub");
+  writeFileSync(file, publicKey.export({ format: "pem", type: "spki" }));
+  process.env.APPROVAL_RECEIPT_KEY_FILE = file;
+  gate.signing = { key: privateKey };
+  onTestFinished(() => {
+    Reflect.deleteProperty(process.env, "APPROVAL_RECEIPT_KEY_FILE");
+    gate.signing = undefined;
+    rmSync(folder, { force: true, recursive: true });
+  });
+};
+
+/** A person allows this call where they were shown all of it, which a commit needs. */
+export const allowShownWhole = <I>(
+  contract: FunctionSpec<I, unknown, unknown>,
+  input: I
+) => {
+  signingGate();
+  gate.allowShownWhole(contract, input, SESSION);
+};
 
 /** The worker with connect standing in, at an account on the given GitLab address. */
 export const gitlab = (

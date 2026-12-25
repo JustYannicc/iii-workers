@@ -8,7 +8,15 @@ import { Predicate, Schema } from "effect";
 import { call } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
-import { fromSession, gate, gitlab, ok, SESSION } from "./fixtures.ts";
+import {
+  allowShownWhole,
+  fromSession,
+  gate,
+  gitlab,
+  ok,
+  SESSION,
+  signingGate,
+} from "./fixtures.ts";
 
 /** What a run came to: why it failed, if it did, and where its requests went. */
 interface Ran {
@@ -99,12 +107,18 @@ export const change = <I extends object, O, E>(spec: {
   readonly other?: (sent: Sent) => Answer;
   /** Whether its `name` is a branch or a key, which a line never shortens. */
   readonly keepsName?: boolean;
+  /** Whether the person has to be shown the whole call, since its line can leave names out. */
+  readonly needsWhole?: boolean;
 }): Change => {
   const { answers, contract, describe, expected, input, other } = spec;
   const has = spec.has ?? (() => ok({}));
   const allow = () => {
     gate.clear();
-    gate.allow(contract, input, SESSION);
+    if (spec.needsWhole === true) {
+      allowShownWhole(contract, input);
+    } else {
+      gate.allow(contract, input, SESSION);
+    }
   };
   const failing = async (
     worker: ReturnType<typeof gitlab>,
@@ -135,6 +149,9 @@ export const change = <I extends object, O, E>(spec: {
     },
     denied: async () => {
       gate.clear();
+      if (spec.needsWhole === true) {
+        signingGate();
+      }
       gate.decide("person_denies", SESSION, contract.id, input);
       return await failing(worker());
     },

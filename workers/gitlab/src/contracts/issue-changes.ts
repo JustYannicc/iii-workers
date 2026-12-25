@@ -3,18 +3,17 @@
 import { Schema } from "effect";
 
 import {
-  after,
-  ending,
-  FOLLOWERS,
-  GITLAB,
-  labels,
-  people,
-  putOn,
-  told,
-  WATCHERS,
-} from "../said.ts";
+  keepsFirst,
+  keepsOneLabel,
+  letsRead,
+  reminds,
+  replacesLabels,
+  who,
+} from "../follows.ts";
+import { OPEN_TO_ALL, TEMPLATE } from "../phrases.ts";
+import { after, ending, GITLAB, labels, people, putOn, told } from "../said.ts";
 import { fitted, listing, quoted, whole } from "../words.ts";
-import type { Phrase, Say } from "../words.ts";
+import type { Say } from "../words.ts";
 import { asking, AskFailure, changesNothing, noCommandIn } from "./asking.ts";
 import { Issue } from "./issues.ts";
 import {
@@ -49,8 +48,9 @@ const issueOf = (
   say: Say
 ) =>
   say({
-    brief: `issue ${project}#${iid} ${quoted(title_now, most)}`,
+    brief: `${project}#${iid} ${quoted(title_now, most)}`,
     full: `GitLab issue #${iid} ${quoted(title_now, most)} of ${project}`,
+    small: `${project}#${iid} ${quoted(title_now, most)}`,
   });
 
 const DueDate = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u));
@@ -61,22 +61,12 @@ const assignees = optional(
 /** Who can read it, said both ways: false opens it to more people. */
 const readBy = (say: Say, confidential: boolean | undefined) =>
   confidential !== undefined &&
-  (confidential
-    ? "confidential"
-    : say({
-        brief: "NOT CONFIDENTIAL",
-        full: "not confidential: all who see the project read it",
-      }));
+  (confidential ? "confidential" : say(OPEN_TO_ALL));
 
 /** Ruby's blanks, which are not JavaScript's: GitLab takes a description of nothing else for none. */
 const BLANK = /^\p{White_Space}*$/u;
 const isBlank = (text: string | undefined): text is undefined =>
   text === undefined || BLANK.test(text);
-/** What an issue without a description gets, through the API as on its page. */
-const TEMPLATE: Phrase = {
-  brief: "ADDS PROJECT'S TEMPLATE, MAY TELL PEOPLE, RUN COMMANDS",
-  full: "Adds the project's own template, if any, which may tell people and run /commands",
-};
 
 export const { contract: createIssue, describe: describeCreateIssue } = asking({
   description: "Opens a GitLab issue in a project.",
@@ -119,7 +109,11 @@ export const { contract: createIssue, describe: describeCreateIssue } = asking({
   }) => {
     const follows = [
       isBlank(description) && TEMPLATE,
-      told(WATCHERS, title, description),
+      keepsOneLabel(put),
+      keepsFirst(whom),
+      letsRead(whom, confidential),
+      reminds(due_date),
+      told(who("watchers", { labels: put, people: whom }), title, description),
     ];
     return fitted(
       (most, say) =>
@@ -127,7 +121,7 @@ export const { contract: createIssue, describe: describeCreateIssue } = asking({
           readBy(say, confidential),
           whom !== undefined && `assignees ${people(whom)}`,
           !isBlank(description) && `description ${quoted(description, most)}`,
-          put !== undefined && `labels ${putOn(put)}`,
+          put !== undefined && `labels ${putOn(say, put)}`,
           milestone !== undefined && `milestone ${whole(milestone)}`,
           due_date !== undefined && `due ${due_date}`
         )}${ending(say, ...follows)}`,
@@ -185,7 +179,22 @@ export const { contract: editIssue, describe: describeEditIssue } = asking({
     title,
     ...which
   }) => {
-    const follows = [told(FOLLOWERS, title, description)];
+    const follows = [
+      replacesLabels(add_labels),
+      keepsOneLabel(add_labels),
+      keepsFirst(whom),
+      letsRead(whom, confidential),
+      state !== "close" && reminds(due_date),
+      told(
+        who("followers", {
+          changes: whom !== undefined,
+          labels: add_labels,
+          people: whom,
+        }),
+        title,
+        description
+      ),
+    ];
     return fitted(
       (most, say) =>
         `Change ${issueOf(which, most, say)}: ${listing(
@@ -195,7 +204,7 @@ export const { contract: editIssue, describe: describeEditIssue } = asking({
           whom !== undefined && `assignees now ${people(whom)}`,
           description !== undefined &&
             `description ${quoted(description, most)}`,
-          add_labels !== undefined && `label ${putOn(add_labels)}`,
+          add_labels !== undefined && `label ${putOn(say, add_labels)}`,
           remove_labels !== undefined && `unlabel ${labels(remove_labels)}`,
           milestone !== undefined &&
             (milestone === null
@@ -226,7 +235,7 @@ export const { contract: closeIssue, describe: describeCloseIssue } = asking({
     ),
   }),
   line: ({ account: as, comment, ...which }) => {
-    const follows = [told(FOLLOWERS, comment)];
+    const follows = [told(who("followers"), comment)];
     return fitted(
       (most, say) =>
         `Close ${issueOf(which, most, say)}${comment === undefined ? "" : `, commenting ${quoted(comment, most)}`}${ending(say, ...follows)}`,
@@ -249,7 +258,7 @@ export const { contract: commentIssue, describe: describeCommentIssue } =
       }),
     }),
     line: ({ account: as, body, ...which }) => {
-      const follows = [told(FOLLOWERS, body)];
+      const follows = [told(who("followers"), body)];
       return fitted(
         (most, say) =>
           `Comment ${quoted(body, most)} on ${issueOf(which, most, say)}${ending(say, ...follows)}`,

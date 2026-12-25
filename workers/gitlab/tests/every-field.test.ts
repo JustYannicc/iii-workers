@@ -101,7 +101,7 @@ const HELD: readonly Held[] = [
       assignees: [{ assignees: [] }],
       confidential: [{ confidential: true }],
       description: [{ description: "x" }],
-      due_date: [{ due_date: "2026-12-31" }],
+      due_date: [{ due_date: "2099-12-31" }],
       labels: [{ labels: [] }],
       milestone: [{ milestone: "Q3" }],
       title: [{ title: "Else" }],

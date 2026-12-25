@@ -9,6 +9,7 @@ import {
   GITLAB,
   HALFWAY,
   MAY_RUN,
+  MAY_START,
   secretsOn,
   withVariables,
 } from "../said.ts";
@@ -79,7 +80,7 @@ export const { contract: runPipeline, describe: describeRunPipeline } = asking({
   line: ({ account: as, project, ref, variables: given }) =>
     fitted(
       (most, say) =>
-        `Start a ${say(GITLAB)}pipeline of ${project} on ${refSaid(say, ref)}${withVariables(given, most)}${ending(say, FOLLOWS, MAY_RUN)}`,
+        `Start a ${say(GITLAB)}pipeline of ${project} on ${refSaid(say, ref)}${withVariables(given, most)}${ending(say, FOLLOWS, MAY_START)}`,
       as
     ),
   output: Pipeline,
@@ -94,7 +95,7 @@ export const { contract: retryPipeline, describe: describeRetryPipeline } =
     line: ({ account: as, pipeline_id, project, ref }) =>
       fitted(
         (_, say, room) =>
-          `${say({ brief: "Retry", full: "Run the failed and cancelled jobs of" })} ${say(GITLAB)}pipeline ${pipeline_id} of ${project} on ${settledRef(say, ref, room)}${say({ brief: "", full: " again" })}${ending(say, secretsOn(ref), FOLLOWS, MAY_RUN)}`,
+          `${say({ brief: "Retry failed+cancelled jobs of", full: "Run the failed and cancelled jobs of" })} ${say(GITLAB)}pipeline ${pipeline_id} of ${project} on ${settledRef(say, ref, room)}${say({ brief: "", full: " again" })}${ending(say, secretsOn(ref), FOLLOWS, MAY_RUN)}`,
         as
       ),
     output: Pipeline,
