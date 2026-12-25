@@ -8,11 +8,14 @@ import { Effect } from "effect";
 
 import { git, gitNames, gitText } from "./git.ts";
 import { at } from "./in-the-way.ts";
+import { FOLDER, MAIN } from "./repository.ts";
 import { belowUnreadRules } from "./rules.ts";
 import { warnOnce } from "./warned.ts";
 
 /** `git add --ignore-errors` answers 1 when it left out files it could not read. */
 const UNREADABLE = [1] as const;
+/** What git answers about a ref that is not there yet: a vault that was just made. */
+const NO_COMMIT = [128] as const;
 
 /** Every file whose tracking was switched off by hand, as `<letter> <path>`. */
 const switchedOff = (dir: string) =>
@@ -141,6 +144,43 @@ const isInside = (path: string, folder: string) =>
   path.startsWith(`${folder}/`);
 
 /**
+ * What a call that was cut off took out of the index and no further: the folder's last commit has
+ * it, and main still does. By path, as `ls-tree` says it, which `update-index` reads too.
+ */
+const takenHalfway = (dir: string) =>
+  Effect.gen(function* takenHalfwayEffect() {
+    const { read } = yield* gitNames(
+      dir,
+      [
+        "diff",
+        "--cached",
+        "--no-renames",
+        "--name-only",
+        "--diff-filter=D",
+        "-z",
+        FOLDER,
+      ],
+      { accept: NO_COMMIT }
+    );
+    if (read.length === 0) {
+      return [];
+    }
+    const inMain = new Set(
+      (yield* gitNames(dir, ["ls-tree", "-r", "-z", "--name-only", MAIN])).read
+    );
+    const taken = new Set(read.filter((path) => inMain.has(path)));
+    if (taken.size === 0) {
+      return [];
+    }
+    const entries = yield* gitNames(dir, ["ls-tree", "-r", "-z", FOLDER]);
+    return entries.read.flatMap((entry): (readonly [string, string])[] => {
+      const tab = entry.indexOf("\t");
+      const path = entry.slice(tab + 1);
+      return taken.has(path) ? [[path, entry.slice(0, tab)]] : [];
+    });
+  });
+
+/**
  * Puts back what `had` and the folder no longer has, while any file of ignore rules cannot be read:
  * a note renamed by hand would leave the vault under its old name, and could not come in under the
  * new one.
@@ -181,7 +221,10 @@ const nothingLeaves = (dir: string, had: ReadonlyMap<string, string>) =>
 export const folderTree = (dir: string) =>
   Effect.gen(function* folderTreeEffect() {
     yield* seeEveryFile(dir);
-    const had = yield* staged(dir);
+    const had = new Map([
+      ...(yield* takenHalfway(dir)),
+      ...(yield* staged(dir)),
+    ]);
     yield* git(dir, ["add", "-u", "--ignore-errors"], { accept: UNREADABLE });
     yield* stageNew(dir);
     // Symlinks (120000) and nested repositories (160000) are not notes, and a device could not

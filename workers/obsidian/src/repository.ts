@@ -16,6 +16,8 @@ import type { GitFailed } from "./git.ts";
 import { same } from "./links.ts";
 
 export const MAIN = "refs/heads/main";
+/** The commit the folder on disk was last brought to. */
+export const FOLDER = "refs/obsidian/folder";
 // check-public: allow-next-line a placeholder under .invalid, the domain reserved for exactly that
 const START = { email: "start@obsidian.invalid", name: "Vault" };
 const lock = Semaphore.makeUnsafe(1);

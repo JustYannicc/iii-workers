@@ -260,6 +260,25 @@ test("a deletion is undone through a conflict too, where nothing is in the way",
   assert.deepEqual(await onDevice(root), ["Home.md", "Private/a.md"]);
 });
 
+test("a note that came in beside another change can be restored too", async () => {
+  const root = await vault({ "Home.md": "home\n" });
+  const { revision: base } = await ok(root, call(read, { path: "Home" }));
+  await ok(
+    root,
+    pushed(base, "op-73000001", [{ content: "other\n", path: "Other.md" }])
+  );
+  await ok(
+    root,
+    pushed(base, "op-73000002", [{ content: "old\n", path: "Private/a.md" }])
+  );
+  assert.equal(gitIn(root, "log", "-1", "--format=%P", "main").length, 81);
+  const { revision } = await ok(root, call(read, { path: "Private/a" }));
+  await ok(root, call(remove, { path: "Private/a" }));
+  await writeFile(at(root, ".gitignore"), "Private/\n");
+  await ok(root, call(restore, { path: "Private/a", revision }));
+  assert.equal(await text(root, "Private/a.md"), "old\n");
+});
+
 test("a path the vault only ever turned down in a conflict is none it had", async () => {
   const root = await vault({ "Home.md": "home\n" });
   const { revision: base } = await ok(root, call(read, { path: "Home" }));
