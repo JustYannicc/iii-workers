@@ -16,9 +16,9 @@ import { byLab } from "./enough.ts";
 import type { Announce } from "./focus.ts";
 import { labName, percentText } from "./format.ts";
 import { limitsRead } from "./limits.ts";
-import { labsInUse, useSharesSwitch } from "./shares-switch.tsx";
+import { useSharesSwitch } from "./shares-switch.tsx";
 import type { SharesControls } from "./shares-switch.tsx";
-import { isSharedLab } from "./shares-words.ts";
+import { isModeOff, isSharedLab, labsSwitchedOn } from "./shares-words.ts";
 import type { SharedLab } from "./shares-words.ts";
 import type { Account, BalanceExplain, BalanceVendor } from "./types.ts";
 
@@ -50,16 +50,18 @@ const Vendor = ({
   now,
   when,
   button,
-  inUse = false,
+  isOn = false,
   said,
 }: VendorProps & {
   /** Has the proxy use the shares, or no longer. */
   readonly button?: ReactNode;
-  readonly inUse?: boolean;
+  /** Switched on; its shares are in use unless its mode is off. */
+  readonly isOn?: boolean;
   /** How that went. */
   readonly said?: ReactNode;
 }) => {
   const name = labName(vendor.kind);
+  const inUse = isOn && !isModeOff(vendor);
   return (
     <Card className="gateway-ui-balance">
       <div className="gateway-ui-balance-head">
@@ -79,6 +81,8 @@ const Vendor = ({
       {vendor.mode === "off" ? (
         <p className="gateway-ui-quiet gateway-ui-balance-note">
           Not worked out: its mode is off.
+          {isOn &&
+            " It is still switched on, and the proxy keeps spreading conversations by weight until you stop it here."}
         </p>
       ) : (
         <ul className="gateway-ui-balance-list">
@@ -255,7 +259,7 @@ export const BalanceSection = ({
           );
         })}
       {explain !== null &&
-        labsInUse(explain)
+        labsSwitchedOn(explain)
           .filter((lab) => !listed.has(lab))
           .map((lab) => (
             <Unlisted

@@ -33,22 +33,29 @@ const refuse = (connection: Connection, reason: string) =>
   });
 
 /**
- * Switch the writing on for `providers`. While the proxy has not taken both settings the record says
- * leaving, so a switch-on that failed or was cut is put back by the next run, never half on. The
- * next run also puts back a provider that is no longer named.
+ * Switch the writing on for `provider`, beside those of `providers` it is on for already. While the proxy has not taken both settings the record says
+ * leaving, so a switch-on that failed or was cut is put back by the next run, never half on.
  */
 export const switchOn = (
   connection: Connection,
   store: AppliedStore,
   prior: AppliedRecord | undefined,
-  providers: readonly string[],
-  settings: BalanceValues,
-  at: string
+  {
+    at,
+    provider,
+    providers,
+    settings,
+  }: {
+    readonly at: string;
+    readonly provider: string;
+    /** All of them, the new one too. */
+    readonly providers: readonly string[];
+    readonly settings: BalanceValues;
+  }
 ) =>
   Effect.gen(function* enter() {
-    const off = providers.find((kind) => modeOf(settings, kind) === "off");
-    if (off !== undefined) {
-      return yield* refuse(connection, `mode_off_for_${off}`);
+    if (modeOf(settings, provider) === "off") {
+      return yield* refuse(connection, `mode_off_for_${provider}`);
     }
     const strategy = yield* readStrategy(connection);
     if (!STRATEGIES.has(strategy)) {
@@ -67,7 +74,7 @@ export const switchOn = (
       (entry) =>
         strategy !== WEIGHTED && weightOf(entry) === 0 && !ownsNow(entry)
     );
-    const wakes = asleep.find(({ provider }) => !providers.includes(provider));
+    const wakes = asleep.find((entry) => !providers.includes(entry.provider));
     if (wakes !== undefined) {
       return yield* refuse(
         connection,

@@ -64,7 +64,7 @@ For historical requests, tokens and estimated API costs, use the usage history f
 - `gateway::resets::list` — the limit resets Claude and Codex have given each account. For the Models page only; an agent's call is refused.
 - `gateway::resets::use` — uses one reset when a person presses the button on the Models page. An agent, a schedule or another worker is refused.
 - `gateway::balance::shares` — the balancing rule, pure: accounts, readings, a time and the rule's settings in; per vendor a share, a weight out of 100 and a reason per account out.
-- `gateway::balance::apply` — writes the shares of the named providers to the proxy from now on, or puts everything back; the Models page only.
+- `gateway::balance::apply` — writes a provider's shares to the proxy from now on, or stops that and puts back what was there; the Models page only.
 - `gateway::balance::explain` — the latest balancing result per vendor: mode, each account's left, reset, share, weight, the proxy's weight and why, when it was worked out and what triggered the run.
 - `gateway::capacity::runway` — when each kind of account (claude, codex) runs dry at the pace of the last hours, with `dryAt`, `backAt` and each account's longest window; `status: "unknown"` until the gateway has two readings 20 minutes apart.
 

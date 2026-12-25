@@ -119,8 +119,10 @@ export const fixtureApi = ({
           ];
         }),
       })),
-    apply: async (providers: readonly string[]) =>
+    apply: async ({ on, provider }: typeof balanceApply.input.Type) =>
       await respond(() => {
+        const rest = (applied ?? []).filter((each) => each !== provider);
+        const providers = on ? [...rest, provider].toSorted() : rest;
         applied = providers.length === 0 ? undefined : providers;
         return { notes: [], providers, unfinished: false };
       }),
@@ -165,7 +167,7 @@ export const fixtureConsole = (options?: FixtureOptions) => {
       }
       case balanceApply.id: {
         return await fixture.apply(
-          Schema.decodeUnknownSync(balanceApply.input)(payload).providers
+          Schema.decodeUnknownSync(balanceApply.input)(payload)
         );
       }
       case historyStatus.id: {

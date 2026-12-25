@@ -83,7 +83,7 @@ const Body = ({
   }
   return (
     <div className="gateway-ui-sections">
-      {accounts.length > 0 && (
+      {(accounts.length > 0 || balance.data?.applying !== undefined) && (
         <BalanceSection
           accounts={accounts}
           accountsOld={locked}
