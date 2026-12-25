@@ -1,8 +1,6 @@
 // iii's `database` worker in memory for tests: its functions served as ordinary `implement`s that
 // run the SQL in node:sqlite, with the worker's wire forms, errors and transaction deadlines.
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { SQLInputValue } from "node:sqlite";
@@ -12,6 +10,7 @@ import { Base64 } from "effect/encoding";
 import { implement, serve } from "iii-effect";
 
 import * as Database from "../../src/database.ts";
+import { temporaryFolder } from "./temporary-folder.ts";
 
 /** One call the stand-in received. */
 export interface Call {
@@ -122,11 +121,7 @@ const write = (conn: DatabaseSync, sql: string, params: readonly unknown[]) => {
   };
 };
 
-// Removed when the test file's process exits, after every test of it.
-const folder = mkdtempSync(path.join(tmpdir(), "sql-client-"));
-process.once("exit", () => {
-  rmSync(folder, { force: true, recursive: true });
-});
+const folder = temporaryFolder("sql-client");
 
 /**
  * The worker's functions on a fresh SQLite file: reads on a query-only connection, one connection
@@ -134,7 +129,7 @@ process.once("exit", () => {
  * transactions still open.
  */
 export const databaseInMemory = () => {
-  const file = path.join(folder, `${randomUUID()}.db`);
+  const file = path.join(folder(), `${randomUUID()}.db`);
   const main = new DatabaseSync(file);
   main.exec("PRAGMA journal_mode = WAL");
   // The worker reads in a read-only transaction: a write fails with SQLITE_READONLY.
