@@ -137,7 +137,7 @@ Record the project and generation. Read the [private host history](supervisor.md
 
 ### Opt in to a supervised Gateway
 
-Add `--profile supervised-front` to the installed `start` or `upgrade` command only on a dedicated, trusted host. The verified manifest must declare `"managedGateway": true`. Without this option the supervisor starts six services and publishes no ports, except the [provisioning port](#publish-the-provisioning-port) if you ask for it. Rehearse the exact release, including the two shutdown replies below, before routing traffic.
+Add `--profile supervised-front` to the installed `start` or `upgrade` command only on a dedicated, trusted host. The verified manifest must declare `"managedGateway": true`, and the host needs a [Docker that protects published ports](#check-docker-before-publishing-a-port). Without this option the supervisor starts six services and publishes no ports, except the [provisioning port](#publish-the-provisioning-port) if you ask for it. Rehearse the exact release, including the two shutdown replies below, before routing traffic.
 
 **Trust Gateway with the entire pool.** It connects to the same trusted iii engine as the vault backend. A faulty or compromised Gateway can read plaintext metered keys and read, replace or delete every credential record. Its separate UID and read-only socket mount do not restrict calls on that engine. Keep both managers and the console private to administrators.
 
@@ -154,6 +154,26 @@ The engine gives a reconnecting Gateway a new worker ID. Check for `reconnecting
 A terminal Gateway fault closes that front and records the first alarm. It does not spend a launch or restart a healthy writer. On withdrawal the supervisor signals Gateway, escalates to KILL after five seconds and verifies exit, removal and socket detachment before cleanup. If cleanup is unverified, preserve the project and [reconcile the blocked host](supervisor.md#5-reconcile-a-blocked-host). Check for surviving processes even if the supervisor itself has died. Each replacement uses a fresh Gateway and socket volume. Expect a gap. To return to six services, stop cleanly and omit the profile on the next start.
 
 On a planned stop, verify that a handed-off HTTP request awaiting headers and an upgrade awaiting its 101 both receive a 502 with `x-should-retry: false`. A reset fails this check. An already open WebSocket can only be cut. Never automatically replay a turn after a lost response or a possibly completed write.
+
+### Check Docker before publishing a port
+
+`--profile supervised-front`, `--console` and `--provisioning` publish ports on the host's `127.0.0.1`. Only some versions of Docker Engine keep other machines away from them:
+
+| Docker Engine | A port published on `127.0.0.1` |
+| --- | --- |
+| Before 28.0.0 | [Machines on the same network segment can reach it](https://docs.docker.com/engine/network/port-publishing/). |
+| 28.0 and 28.1 | Protected |
+| 28.2.0 to 28.3.2 | Other machines can reach it [after a firewalld reload](https://github.com/moby/moby/security/advisories/GHSA-x4rx-4gw3-53p4). |
+| 28.3.3 and newer | Protected |
+
+`start` and `upgrade` with any of these options refuse the other versions, and a version they cannot read. The message names the version found and the versions allowed. Nothing on the host has changed by then. A pool that publishes no port starts on any version.
+
+**Before you stop a running pool for an upgrade,** run `docker version --format '{{.Server.Version}}'`. The check runs only on `start` and `upgrade`, so a running pool and its automatic replacements go on with the Docker they have. If the version is refused, stop the pool cleanly, update Docker and then upgrade. A refused upgrade leaves the way back open: the previous release starts as before. A release from before this check starts on an affected Docker without a word, and its ports are then open as described above.
+
+The launcher checks the version only. It does not see what else lets other machines in:
+
+- Leave `allow-direct-routing` off, `DOCKER_INSECURE_NO_IPTABLES_RAW` unset and `iptables` on. In `default-network-opts` set neither the gateway mode `nat-unprotected` or `routed` nor `trusted_host_interfaces`.
+- Before 29.10.0 Docker [does not restore its rules](https://github.com/moby/moby/pull/54012) when firewalld is stopped, or started after Docker. Stop the pool cleanly and restart Docker after either.
 
 ### Publish the console port
 
@@ -253,7 +273,7 @@ Only this one listener moves. Access's internal API on port 39871 stays on task 
 
 **The port speaks plain HTTP and has no limits of its own.** Any process on the host can connect, and so can a container on the project bridge. While the pool is stopped or being replaced nothing holds the port, and any process on the host could take it and collect the bearer from the next request. It would also keep the pool from starting. **Publish it only where you trust every process on the host.** If anything else ever held the port, change the bearer and check the administrator group.
 
-The launcher refuses the option below Docker Engine 28 and from 28.2.0 to 28.3.2. The older versions let other hosts on the same network segment reach a port published on `127.0.0.1`. The others do so [after a firewalld reload](https://github.com/moby/moby/security/advisories/GHSA-x4rx-4gw3-53p4). Some Docker settings let other hosts in again, and the launcher does not see them. Leave `allow-direct-routing` off, `DOCKER_INSECURE_NO_IPTABLES_RAW` unset and `iptables` on. In `default-network-opts` set neither the gateway mode `nat-unprotected` or `routed` nor `trusted_host_interfaces`.
+The host needs a [Docker that protects published ports](#check-docker-before-publishing-a-port), as for the other two.
 
 Put a trusted ingress in front of the port before a directory uses it:
 
@@ -390,7 +410,7 @@ Watch reads earlier captures without a Fable week. Older Watch builds reject cap
 
 Keep traffic closed. Send TERM to the foreground supervisor, expect exit zero, verify the old containers and Watch deliveries have ended and retire the old observers and disposable task files. After a forced stop follow the supervisor's failure procedure and wait for lease expiry. Never delete a lease. Repeat step 4 with fresh task storage. Require a higher generation, current health files and functioning alarms. Record both generations.
 
-Upgrade a managed pool as a matched set. Stop and verify the old project first. There is no rolling upgrade order for Gateway and Watch. From the newly verified release run the following instead of `start`, using the previous installed archive and its independently approved SHA-256 from step 2. The administrator must identify the actual predecessor. Keep the archive immutable. Keep the same sampling option as the previous start, shown here with minute sampling enabled.
+Upgrade a managed pool as a matched set. If it publishes a port, [check the Docker version](#check-docker-before-publishing-a-port) while the old pool still runs. Stop and verify the old project first. There is no rolling upgrade order for Gateway and Watch. From the newly verified release run the following instead of `start`, using the previous installed archive and its independently approved SHA-256 from step 2. The administrator must identify the actual predecessor. Keep the archive immutable. Keep the same sampling option as the previous start, shown here with minute sampling enabled.
 
 ```sh
 python3 -IBS managed/installed.py upgrade --previous-archive "$PREVIOUS_ARCHIVE" \

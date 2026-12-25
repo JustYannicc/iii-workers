@@ -63,22 +63,14 @@ class Options(unittest.TestCase):
                     self.assertEqual(after["services"]["engine"].pop("ports"), [])
                 self.assertEqual(after, before)
 
-    def run_installed(self, *argv, docker=b"28.0.4"):
+    def run_installed(self, *argv):
         manifest = {"images": images(), "backend": "backend", "engineTracePolicy": "off-v1", "managedGateway": True}
 
         def read(path):
             return manifest if path.name == "release.json" else limits()
 
-        def output(command, **options):
-            self.commands.append(command[0])
-            if command[0] == "docker":
-                # As the launcher asks later. DOCKER_HOST could name another Docker.
-                self.assertEqual(options["env"], {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"]})
-            return {"node": b"v26.15.0\n", "docker": docker + b"\n"}[command[0]]
-
-        self.commands = []
         with patch.object(installed, "read_json", side_effect=read), \
-                patch.object(installed.subprocess, "check_output", side_effect=output), \
+                patch.object(installed.subprocess, "check_output", return_value=b"v26.15.0"), \
                 patch.object(installed, "base", return_value={"services": {}}) as base, \
                 patch.object(installed.launch, "main", return_value=0) as main, \
                 patch.dict(os.environ, {"POOLS_IMAGE": "unused"}), \
@@ -87,20 +79,6 @@ class Options(unittest.TestCase):
                 self.assertEqual(installed.main(), 0)
             finally:
                 self.base_call, self.launch_call = base.call_args, main.call_args
-
-    def test_a_docker_that_opens_loopback_ports_to_the_network_is_refused(self):
-        for docker in (b"27.5.1", b"9.0.0", b"28.2.0", b"28.3.2", b"", b"unknown"):
-            with self.subTest(docker=docker), \
-                    self.assertRaisesRegex(installed.InvalidStart, "^provisioning requires Docker Engine 28 or newer, "
-                                           "but not 28.2.0 to 28.3.2$"):
-                self.run_installed("start", *COMMON, "--provisioning", docker=docker)
-            self.assertIsNone(self.base_call)
-            self.assertIsNone(self.launch_call)
-        for docker in (b"28.0.0", b"28.1.1", b"28.3.3", b"29.1.2-rc.1", b"100.0.0"):
-            self.run_installed("start", *COMMON, "--provisioning", docker=docker)
-        # Without the option an older Docker keeps working as before.
-        self.run_installed("start", *COMMON, docker=b"27.5.1")
-        self.assertEqual(self.commands, ["node"])
 
     def test_start_and_upgrade_pass_the_option_on_with_and_without_the_others(self):
         for action, extra in (("start", []), ("upgrade", UPGRADE)):
