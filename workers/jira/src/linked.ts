@@ -159,8 +159,10 @@ const readAs = (
     return true;
   });
 
+/** One that is signed out is not asked while another works, and a token names no sites. */
 const OTHER_HOST: Why = {
-  message: "No connected account reaches this site.",
+  message:
+    "No signed-in account is known to reach this site: connect one or sign in again. For an account with an API token, set `default_site` to this site.",
   reason: "other_host",
 };
 

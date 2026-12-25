@@ -107,6 +107,9 @@ export const readInTurn = <
 }) =>
   Effect.gen(function* readAll() {
     const { accounts, ask, groups, late } = options;
+    if (groups.length === 0) {
+      return { found: [], unreached: [], unread: [] };
+    }
     const end = yield* endOfCall;
     const on = yield* inShare(() => accounts, {
       end,

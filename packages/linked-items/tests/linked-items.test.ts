@@ -164,6 +164,17 @@ test("it fails only when nobody answered, with the first refusal", async () => {
   assert.equal(refused.failure, "refused three");
   const away = await read({ one: "away" });
   assert.ok(away._tag === "Success");
+  assert.deepEqual(away.success, { found: [], unreached: ["1"], unread: [] });
+  // With nothing to ask, nobody is needed.
+  const nothing = await passing(
+    readInTurn({
+      accounts: Effect.fail("connect is away"),
+      ask: () => Effect.fail("no"),
+      groups: [],
+      late,
+    })
+  );
+  assert.equal(nothing._tag, "Success");
   const nobody = await passing(
     firstAnswer({
       accounts: Effect.succeed([]),

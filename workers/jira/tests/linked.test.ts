@@ -200,6 +200,13 @@ test("a site no account reaches is never asked", async () => {
     ["PROJ-1"]
   );
   assert.equal(bulk(token.sent).length, 1);
+  // It may well reach that site, so the answer says what would show it.
+  const unnamed = withTickets([{ key: "PROJ-1" }], { token: true });
+  const [why] = ok(
+    await unnamed.run(call(readLinkedItems, { items: [ticket("PROJ-1")] }))
+  ).refused;
+  assert.equal(why?.reason, "other_host");
+  assert.match(why.message, /sign in again.*`default_site`/u);
 });
 
 test("without any answer the call fails", async () => {
