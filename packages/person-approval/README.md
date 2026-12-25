@@ -169,14 +169,14 @@ export const describeOrderLive = implementDescription(
 
 approval-gate calls the function `approvalDescribe` names with `{ arguments }` when it holds the call, and shows the line with it. It changes nothing. Say what, which account, and how much: keep the amount among the arguments, so the person approves it too.
 
-The gate shows 256 characters of a line. `person-approval/line` writes one that fits, and makes its author say of every value what may happen to it: `cut` for words that may be shortened where it can be seen (a title), `cutSized` for a text whose length matters too (`"See you at lu…" (1,204 characters)`, the length only when it was cut), `exact` for what two of may differ only in what would be left out (an address, a file's name, a person, a tag). A text that is cut never ends inside the host of an `http` or `https` link in it, since the start of a host can read as another one; a bare address (`docs.example.com`) can still be cut inside, so an address the person decides by is `exact`. `asked` holds the function to that line: its `input` refuses a field the function does not take, inside its lists and objects too, what a third argument says no approval helps, and a call whose `exact` values do not fit ([unless its line has totals](#a-call-that-names-more-than-fits)). The person can be asked about such a call before it is refused, so the describe function takes `described` and answers `line`, which then says that the call will be refused, and why:
+The gate shows 256 characters of a line. `person-approval/line` writes one that fits, and makes its author say of every value what may happen to it: `cut` for words that may be shortened where it can be seen (a title), `cutSized` for a text whose length matters too (`"See you at lu…" (1,204 characters)`, the length only when it was cut), `exact` for what two of may differ only in what would be left out (a file's name, a person, a tag), and `address` for a mail or web address the person judges by ([below](#addresses)). A text that is cut never ends inside the host of an `http` or `https` link in it, since the start of a host can read as another one; a bare address (`docs.example.com`) can still be cut inside, so an address the person decides by is `address`, which is never shortened. `asked` holds the function to that line: its `input` refuses a field the function does not take, inside its lists and objects too, what a third argument says no approval helps, and a call whose `exact` values do not fit ([unless its line has totals](#a-call-that-names-more-than-fits)). The person can be asked about such a call before it is refused, so the describe function takes `described` and answers `line`, which then says that the call will be refused, and why:
 
 ```ts
 import {
+  address,
   approvalLine,
   asked,
   cutSized,
-  exact,
   line,
 } from "person-approval/line";
 
@@ -189,7 +189,7 @@ const invite = asked(
     to: Email,
   }),
   ({ account, note, to }) =>
-    approvalLine(line`Invite ${exact(to)}, saying ${cutSized(note)}`, {
+    approvalLine(line`Invite ${address(to)}, saying ${cutSized(note)}`, {
       account,
     }),
   // What no approval helps, in the worker's own words: the failure repeats them.
@@ -205,6 +205,42 @@ export const describeInvite = describeContract({
 export const describeInviteLive = implementDescription(
   describeInvite,
   invite.line
+);
+```
+
+### Addresses
+
+Where the person judges by an address, who gets something or where it goes, say it with `address(…)`: a mail address, a host or a web address. A plain one reads as `exact` has it. Behind any other stands, in words, what is odd about it:
+
+| In the call | In the line |
+| --- | --- |
+| `ada@example.com` | `"ada@example.com"` |
+| the same with a Cyrillic letter | `"ada@exаmple.com" (CYRILLIC а)` |
+| a plain letter with a sign to it | `"ada@bücher.example" (with ü)` |
+| a sign of no alphabet it knows | `"https://example.com⁄in.example.org/" (U+2044)` |
+| a host in the form browsers send | `"https://xn--exmple-cua.com" (READS AS "exämple.com", with ä)` |
+| another name before the host | `"https://example.com@example.org/in" (GOES TO "example.org")` |
+| a backslash, or slashes missing | `"https:example.com" (CAN BE READ IN TWO WAYS)` |
+| none a browser could go to | `"ada@a b.com" (NO HOST ANYBODY CAN READ)` |
+
+Of another alphabet it says so in capitals; a letter such as ü stands in many real names, so it is said in small ones. The words stand outside the quotes, where nothing a caller wrote can. An address is never shortened, and a call without room for it and its words is refused, but never for a small note: that goes where the line has no room otherwise.
+
+- `addressList(addresses)` is `exactList` for them, `bareAddress(host)` is `bare` (`38 at example.com`), and `asAddresses(named(people, "invited", "invited"))` is a part of the totals: those with something odd about them are named before all others (`ODD: "ada@…" (CYRILLIC а)`, or `Note: ` where they only have letters such as ü), by their host alone where the whole has no room (`ODD: at "…"`), and where not even one of them has room the total says how many they are (`40 invited (1 WITH ODD LETTERS)`). `oddCount(addresses)` says how many are odd where a word for all of them stands in their place (`files (1 ODD)`), `isOddAddress(address)` whether one is, and `addressed(address)` gives the same as `address` as words, for a line a worker still puts together itself, and `addressedInFew(address)` without the small note, for one that has no room otherwise.
+- **A person's name is no address.** Müller and Дарья are said with `exact` or `cut`, without a word about their letters. Where a service gives a mail address or, without one, a name, it is an address when it has an `@`.
+- **What it does not say:** that an address looks like another one in plain letters, such as `rn` for `m`, `1` for `l` or `example-support.com`. An address without a word behind it has not been checked against anything. Of a web address it says nothing about the path, and it does not look for addresses inside a text.
+
+`unmarkedAddresses` (`person-approval/testing`) swaps a letter in each address of the calls a test gives it and wants the line to say so:
+
+```ts
+assert.deepEqual(
+  await unmarkedAddresses({
+    calls: [one, manyPeople],
+    contract: inviteGuest,
+    // Fields that hold a host alone; mail and web addresses are found by themselves.
+    hosts: ["domain"],
+    lineOf,
+  }),
+  []
 );
 ```
 
@@ -358,11 +394,12 @@ A route that is written but not turned on yet (its contract still says `refuses`
 | `refusing(spec, refusal)` | The handler of a contract marked `refuses`: why on the wide event, then the refusal. Marked for `spec`, so `implement` takes no other handler for it |
 | `GateStandIn`, `GATE_CALLER` (`person-approval/testing`) | approval-gate with receipts, signed when given a key, for a worker's tests; and the caller of a call it runs itself |
 | `consumeReceipt` | The contract of `approval::receipt::consume` |
-| ``line`…` ``, `cut(words)`, `cutSized(words, unit?)`, `exact(words)`, `cutList`, `exactList`, `bare`, `joined`, `shorter`, `mayGo`, `shortestOf`, `nothing`, `own`, `count`, `moment`, `plainId`, `inRoom`, `approvalLine(what, { account, id? }?)`, `shown(line)` (`person-approval/line`) | The line itself. `line` takes no plain text among its values: each is `cut` (shortened where it can be seen; `cutSized` says how long it is then) or `exact` (never shortened; the account is one always), or the worker's own (`own` and `count` take only what is a literal in the source, no template with a caller's words in it; the plural is given too where the word ends in s, x, z, y, ch or sh, a plain `s` included: `count(3, "entry", "entries")`, `count(3, "day", "days")`). `moment` says a full ISO time with a zone in UTC, and any other text as it was given. `bare` is `exact` without quotes where the words can only be read as one name (letters, digits and `-_./:@+#`, with one of those signs in it: `team/engine`, `@ada`), and with them otherwise, also for a name with a word of four or more capitals, as short lines have their own. `shortestOf` takes the shortest of several ways to say the same. `plainId` is an id without quotes, behind words that say it is one. `inRoom(piece, { most, words })` is the text of a piece for a line that a worker still puts together itself. Cut texts are shortened alike until all of it fits, the id is left out first (one that is not letters, digits, `-` and `_` stands in quotes), and `shown` answers undefined when the exact ones still do not fit. Characters nobody sees, control characters and those that turn the text round are shown by their number. The joiners and selectors inside an emoji stay, but for the keycaps (`1️⃣`) and the flags of England, Scotland and Wales, which show some numbers |
+| ``line`…` ``, `cut(words)`, `cutSized(words, unit?)`, `exact(words)`, `address(address)`, `addressList`, `bareAddress`, `oddCount`, `isOddAddress`, `addressed`, `cutList`, `exactList`, `bare`, `joined`, `shorter`, `mayGo`, `shortestOf`, `nothing`, `own`, `count`, `moment`, `plainId`, `inRoom`, `approvalLine(what, { account, id? }?)`, `shown(line)` (`person-approval/line`) | The line itself. `line` takes no plain text among its values: each is `cut` (shortened where it can be seen; `cutSized` says how long it is then) or `exact` (never shortened; the account is one always), or `address` ([addresses](#addresses)), or the worker's own (`own` and `count` take only what is a literal in the source, no template with a caller's words in it; the plural is given too where the word ends in s, x, z, y, ch or sh, a plain `s` included: `count(3, "entry", "entries")`, `count(3, "day", "days")`). `moment` says a full ISO time with a zone in UTC, and any other text as it was given. `bare` is `exact` without quotes where the words can only be read as one name (letters, digits and `-_./:@+#`, with one of those signs in it: `team/engine`, `@ada`), and with them otherwise, also for a name with a word of four or more capitals, as short lines have their own. `shortestOf` takes the shortest of several ways to say the same. `plainId` is an id without quotes, behind words that say it is one. `inRoom(piece, { most, words })` is the text of a piece for a line that a worker still puts together itself. Cut texts are shortened alike until all of it fits, the id is left out first (one that is not letters, digits, `-` and `_` stands in quotes), and `shown` answers undefined when the exact ones still do not fit. Characters nobody sees, control characters and those that turn the text round are shown by their number. The joiners and selectors inside an emoji stay, but for the keycaps (`1️⃣`) and the flags of England, Scotland and Wales, which show some numbers |
 | `asked(struct, lineOf, wrong?)` (`person-approval/line`) | `input`, `described` and `line`: the input of a function that asks, held to its line, the input its describe function takes, and the line itself. |
 | `leavesNamesOut` (`person-approval/line`) | The annotation for a check of an input whose line a package makes in its own way and that can count instead of naming (`atlassian`): every call of its function runs only when the person was shown the whole call |
 | `askedWithTotals(struct, lineOf, wrong?, tooMuch?)`, `elseTotals(full, { always, parts, actsFor? })`, `named(names, one, others?, isFirst?)` (`person-approval/line`) | The same for a function whose calls can name more than fits, the line with its totals, and what a call names of one kind. `tooMuch` says what to do about a call without room even so (`"name fewer people"`) |
 | `takesOnly(struct)` (`person-approval/line`) | The input of a function that refuses a field it does not take, at any depth, by its path |
+| `unmarkedAddresses({ calls, contract, held, hosts, lineOf })` (`person-approval/testing`) | Which addresses of a call have a letter swapped without its line saying so; a test asserts there is nothing |
 | `unshownFields({ contract, lineOf, plain, crowd, samples, held })` (`person-approval/testing`) | Which fields of a call the line does not tell apart, and whether the contract's input is held to that line; a test asserts there is nothing |
 | `describeId(spec)`, `describeContract(spec)`, `implementDescription(contract, describe)` | The describe function: its id, its contract, its implementation |
 
