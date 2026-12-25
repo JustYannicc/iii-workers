@@ -31,8 +31,6 @@ import { sample } from "../../ui/fixtures/sample.ts";
 import { GENERIC } from "../../ui/src/failure-words.ts";
 import { manualRefusal, refusalWords } from "../../ui/src/mcp-accounts.ts";
 import type { McpRow } from "../../ui/src/mcp-accounts.ts";
-import { AccountUses } from "../../ui/src/one-flow/account-uses.tsx";
-import type { Bound } from "../../ui/src/one-flow/account-uses.tsx";
 import { mcpAccountsFrom } from "../../ui/src/one-flow/from-mcp.ts";
 import { McpFlow } from "../../ui/src/one-flow/mcp-flow.tsx";
 import { catalogue } from "../../ui/src/service-list.ts";
@@ -1518,161 +1516,39 @@ test("starting one service's sign-in does not stop another's", async () => {
   assert.equal(await cloudflare, `${authorize}?for=cloudflare`);
 });
 
-const generation = "a".repeat(32);
-const accessRow = (
-  state: "connected" | "sign_in_again" | "unknown"
-): McpRow => ({
-  ...ROW,
-  accounts: [
-    {
-      by: "connect",
-      label: "work",
-      server: "cloudflare-work",
-      state,
-      access:
-        state === "connected"
-          ? { state: "off", generation, revision: "shown" }
-          : { state: "unknown", revision: "shown" },
-    },
+test.each([
+  [
+    "opened",
+    "Agents can read what your settings open here. They ask before they change anything.",
+    true,
   ],
-});
-
-test("allowing all agents requires confirmation of the displayed sign-in", async () => {
-  const page = draw(accessRow("connected"), () => ({ granted: true }));
-  await page.choose(WORK, "What it may do");
-  assert.match(
-    dialog().textContent,
-    /You haven't allowed agent reads here, but your settings for agents may still open some tools\./u
-  );
-  await pressIn(dialog(), "Allow agent reads");
-  assert.match(
-    dialog().textContent,
-    /Allow all agents to read Cloudflare through work\?.*without asking each time\. What you allow here ends when you stop it or change sign-ins\./u
-  );
-  await pressIn(dialog(), "Cancel");
-  assert.deepEqual(page.calls, []);
-  await pressIn(dialog(), "Allow agent reads");
-  await pressIn(dialog(), "Allow agent reads");
-  await settled(() => {
-    assert.equal(page.calls.length, 1);
-  });
-  assert.deepEqual(page.calls[0], {
-    functionId: "connect::mcp-grants::grant",
-    payload: {
-      service: "cloudflare",
-      label: "work",
-      generation,
-      revision: "shown",
-    },
-  });
-});
-
-test("a yes is bound to the sign-in the question was asked about, not to one the list has since", async () => {
-  const root = createRoot(document.createElement("div"));
-  onTestFinished(() => {
-    act(() => {
-      root.unmount();
-    });
-  });
-  const allowed: Bound[] = [];
-  // Any service whose row carries a grant: this one has another name.
-  const show = (now: string) => {
-    act(() => {
-      root.render(
-        createElement(AccountUses, {
-          agents: {
-            access: { generation: now.repeat(32), revision: now, state: "off" },
-            busy: false,
-            canAllow: true,
-            onAllow: (bound) => {
-              allowed.push(bound);
-            },
-            onStop: () => assert.fail("nothing is stopped"),
-            said: undefined,
-            signedOut: false,
-          },
-          logo: null,
-          name: "Notes",
-          onClose: constVoid,
-          service: { id: "notes", kind: "mcp", name: "Notes" },
-        })
-      );
-    });
-  };
-  show("a");
-  await pressIn(dialog(), "Allow agent reads");
-  assert.match(dialog().textContent, /Allow all agents to read Notes\?/u);
-  show("b");
-  await pressIn(dialog(), "Allow agent reads");
-  assert.deepEqual(allowed, [{ generation: "a".repeat(32), revision: "a" }]);
-});
-
-test("an account without such a grant is asked nothing about agents", async () => {
-  const page = draw(ROW, () => ({}));
-  await page.choose(WORK, "What it may do");
-  assert.doesNotMatch(dialog().textContent, /agent/iu);
-});
-
-test("a saved grant says to sign in again when the account requires it", async () => {
-  const page = draw(accessRow("sign_in_again"), () => ({}));
-  assert.match(page.container.textContent, /workNeeds sign-in/u);
-  await page.choose(WORK, "What it may do");
-  const text = dialog().textContent;
-  assert.match(
-    text,
-    /Agents were allowed to read here\. Sign in again to check that\./u
-  );
-  assert.doesNotMatch(text, /Can't check that right now/u);
-  assert.equal(buttonIn(dialog(), "Stop allowing agent reads").disabled, false);
-  assert.doesNotMatch(text, /Allow agent reads/u);
-});
-
-test("stop is available even when the guard or mcp-client cannot answer", async () => {
-  const page = draw(
-    { ...accessRow("unknown"), guard: "unknown", mcp_client: "cant_check" },
-    () => ({ stopped: true })
-  );
-  assert.match(page.container.textContent, /workErrorCan't check/u);
-  await page.choose(WORK, "What it may do");
-  const text = dialog().textContent;
-  assert.match(
-    text,
-    /Agents were allowed to read here\. Can't check that right now\./u
-  );
-  assert.doesNotMatch(text, /Allow agent reads/u);
-  await pressIn(dialog(), "Stop allowing agent reads");
-  await settled(() => {
-    assert.equal(page.calls.length, 1);
-  });
-  assert.deepEqual(page.calls[0], {
-    functionId: "connect::mcp-grants::stop",
-    payload: { service: "cloudflare", label: "work" },
-  });
-});
-
-test("a stale entry keeps Stop available while it waits for removal", async () => {
-  const page = draw(
-    {
-      ...ROW,
-      accounts: [
-        {
-          by: "connect",
-          label: "work",
-          server: "cloudflare-work",
-          state: "remove_and_add",
-          access: { state: "unknown", revision: "saved" },
-        },
-      ],
-    },
-    () => ({ stopped: true })
-  );
-  assert.equal(buttonIn(page.line(WORK), "Remove: work").disabled, false);
-  assert.equal(await page.isOff(WORK, "Sign in again"), true);
-  await page.choose(WORK, "What it may do");
-  assert.doesNotMatch(dialog().textContent, /Allow agent reads/u);
-  await pressIn(dialog(), "Stop allowing agent reads");
-  await settled(() => {
-    assert.equal(page.calls.length, 1);
-  });
-  assert.equal(page.calls[0]?.functionId, "connect::mcp-grants::stop");
-});
+  ["nothing", "Agents can't use this account.", false],
+  [
+    "depends",
+    "What agents can do here depends on your settings for agents.",
+    true,
+  ],
+  // The answer says nothing of agents where agent-guard or mcp-client did not answer.
+  [undefined, "Can't check that right now.", false],
+] as const)(
+  "what agents can do with an account, and where a tool is blocked: %s",
+  async (agents, says, links) => {
+    const page = draw(
+      agents === undefined ? ROW : { ...ROW, agents },
+      () => ({})
+    );
+    await page.choose(WORK, "What it may do");
+    const text = dialog().textContent;
+    assert.ok(text.includes(says), text);
+    assert.doesNotMatch(text, INNER);
+    assert.deepEqual(
+      [...dialog().querySelectorAll("a")].map((link) => [
+        link.textContent,
+        link.getAttribute("href"),
+      ]),
+      links
+        ? [["Block a tool", "#/configuration/workers/agent-guard/deny"]]
+        : []
+    );
+  }
+);

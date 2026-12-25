@@ -125,11 +125,6 @@ import {
   mcpClientsRevokeLive,
   mcpClientsShownLive,
 } from "./mcp-clients.ts";
-import {
-  mcpGrantsGrantLive,
-  mcpGrantsStopLive,
-  mcpGrantsListLive,
-} from "./mcp-grants.ts";
 import { mcpAccountsManageLive } from "./mcp-manual.ts";
 import { mcpAccountsRenameLive } from "./mcp-rename.ts";
 import {
@@ -303,9 +298,6 @@ const functions = serve(
   engineClientsListLive,
   engineClientsCreateLive,
   engineClientsRevokeLive,
-  mcpGrantsGrantLive,
-  mcpGrantsStopLive,
-  mcpGrantsListLive,
   mcpAccountsListLive,
   mcpAccountsManageLive,
   mcpAccountsCheckLive,

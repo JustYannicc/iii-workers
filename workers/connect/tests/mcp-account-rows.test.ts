@@ -168,6 +168,7 @@ test("each account reads plainly; one set up by hand, or hand-made on connect's 
             state: "connected",
           },
         ],
+        agents: "nothing",
         guard: "ready",
         guard_glob: GLOB,
         mcp_client: "ready",
@@ -189,6 +190,7 @@ test("the row waits for the guard, can't check a stopped mcp-client, and says on
   };
   const missing = await read();
   assert.equal(missing.guard, "missing");
+  assert.equal(missing.agents, "depends");
   mcp.deny = [GLOB];
   mcp.hooked = false;
   const inactive = await read();
@@ -196,9 +198,16 @@ test("the row waits for the guard, can't check a stopped mcp-client, and says on
   mcp.hooked = true;
   const ready = await read();
   assert.equal(ready.guard, "ready");
+  assert.equal(ready.agents, "nothing");
+  mcp.deny = [];
+  mcp.guardMode = "default_deny";
+  mcp.readOnlyOnly = ["mcp::*"];
+  const named = await read();
+  assert.equal(named.agents, "opened");
   mcp.breaks.set("agent-guard::status", "down");
   const unknown = await read();
   assert.equal(unknown.guard, "unknown");
+  assert.equal(unknown.agents, undefined);
   mcp.breaks.clear();
   mcp.managed = false;
   const old = await read();
@@ -206,6 +215,7 @@ test("the row waits for the guard, can't check a stopped mcp-client, and says on
   mcp.running = false;
   const stopped = await read();
   assert.equal(stopped.mcp_client, "cant_check");
+  assert.equal(stopped.agents, undefined);
   mcp.running = true;
   mcp.managed = true;
   mcp.breaks.set("mcp-client::managed::list", "UNAVAILABLE");
