@@ -8,7 +8,8 @@
     "github-runner": 300,
     "greeter": 450,
     "inbox": 430,
-    "package-updates": 470
+    "package-updates": 470,
+    "sample-service": 430
   },
   "pages": {
     "apps": 70,
@@ -21,6 +22,6 @@
     "greeter": 90,
     "inbox": 50,
     "package-updates": 260,
-    "sample-service": 430
+    "sample-service": 60
   }
 }

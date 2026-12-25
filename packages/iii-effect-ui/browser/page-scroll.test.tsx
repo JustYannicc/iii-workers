@@ -8,6 +8,7 @@ import * as captureBody from "../../../workers/capture/ui/page-body.tsx";
 import capture from "../../../workers/capture/ui/page.tsx";
 
 import "../../../workers/capture/ui/styles.css";
+import * as sampleServiceBody from "../../../workers/sample-service/ui/page-body.tsx";
 import sample from "../../../workers/sample-service/ui/page.tsx";
 import { PageScroll } from "../src/react.tsx";
 import { fakeConsole, fakeImports } from "../src/testing.ts";
@@ -42,7 +43,10 @@ const answer = (id: string) => {
 };
 
 /** What the pages load once they are open, by the path the console serves each at. */
-const bodies = new Map<string, object>([["capture/page-body.js", captureBody]]);
+const bodies = new Map<string, object>([
+  ["capture/page-body.js", captureBody],
+  ["sample-service/page-body.js", sampleServiceBody],
+]);
 
 const unregister = () => {
   // The host belongs to one render and is discarded with it.
