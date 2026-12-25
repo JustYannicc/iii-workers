@@ -14,6 +14,7 @@ import {
 import type { LineOf } from "atlassian";
 import { Predicate } from "effect";
 
+import { rightSaid, saysWhose } from "../apart.ts";
 import { ofSpace, spaceNow, whatItIs } from "../before.ts";
 import {
   changesNothing,
@@ -178,9 +179,15 @@ export const spaces: ConfluenceMarks = {
       names: { ...bySpaceKeyOld, right: rightTaken },
       said: ["id", "spaceKey"],
       says: (call) =>
-        `Take a right in ${theSpace(call)} away: ${whole(call.name("right"))}. Without the right to read it, all others go too`,
+        `Take a right in ${theSpace(call)} away: ${rightSaid(call.name("right"))}. Without the right to read it, all others go too`,
     }),
     mark: "sends",
+    refusedFor: (given) => {
+      const right = textAt(given, "names", "right");
+      return right === undefined || saysWhose(right)
+        ? undefined
+        : "names.right has to say whose right it is with the whole account id, as in Ada Example (id 712020:5b10): delete page";
+    },
     why: "Takes a right from somebody.",
   },
   "api-v1::remove-template": {

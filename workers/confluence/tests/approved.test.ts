@@ -155,6 +155,10 @@ const renamed = cases.flatMap((each) => {
   return Object.entries(held).flatMap(([key, name]) =>
     WORDS.has(key) ||
     (key === "key" && "space" in held) ||
+    // Whoever falls off stands in both in the same words, or the contract refuses it.
+    (["listed", "loses"].includes(key) &&
+      "listed" in held &&
+      "loses" in held) ||
     // Plain text over anything but paragraphs is refused by the contract.
     (key === "formatting" && each.input.text !== undefined)
       ? []

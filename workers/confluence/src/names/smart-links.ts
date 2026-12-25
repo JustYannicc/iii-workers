@@ -4,10 +4,11 @@ import { one, several, textAt, valueAt } from "atlassian";
 import type { Given } from "atlassian";
 import { Effect, Schema } from "effect";
 
-import { ANYONE, isAnyone } from "../lists.ts";
+import { ANYONE, BY_ID, GROUP, toldApart } from "../apart.ts";
+import { isAnyone } from "../lists.ts";
 import { service } from "../service.ts";
 import { SHUTS, fixedWords, listOrResults, opening } from "./access.ts";
-import { idAt, known, maybe, text } from "./reads.ts";
+import { idAt, known, maybe, personName, text } from "./reads.ts";
 import type { Fails, Needs, Site } from "./reads.ts";
 import { placeOf } from "./things.ts";
 
@@ -67,11 +68,11 @@ export const RIGHTS = [
   ["update", "can edit"],
 ] as const;
 const TYPES = ["user", "group"] as const;
-/** Somebody on one of its lists: which list, who by id, and in words. */
+/** Somebody on one of its lists: which list, who by id, and their name. */
 interface OnIt {
   readonly id: string;
+  readonly name: string;
   readonly right: string;
-  readonly says: string;
   readonly type: (typeof TYPES)[number];
 }
 /** Everyone on its lists now; undefined when Confluence leaves out a list, an id or a name. */
@@ -80,7 +81,7 @@ const everyoneNow = (at: Site, given: Given) =>
     service.as(Schema.Struct({ read: Restriction, update: Restriction })),
     Effect.map((found): readonly OnIt[] | undefined => {
       const entries: OnIt[] = [];
-      for (const [right, can] of RIGHTS) {
+      for (const [right] of RIGHTS) {
         for (const type of TYPES) {
           const list = inFull(found[right]?.restrictions?.[type]);
           if (list === undefined) {
@@ -93,24 +94,13 @@ const everyoneNow = (at: Site, given: Given) =>
             if (id === undefined || name === undefined) {
               return undefined;
             }
-            const who = type === "user" ? name : `the group ${name}`;
-            entries.push({ id, right, says: `${who} ${can}`, type });
+            entries.push({ id, name, right, type });
           }
         }
       }
       return entries;
     })
   );
-
-export const listedNow = several<Site, Fails, Needs>({
-  description:
-    "Who is on its lists now, each as in: Ada Example can view; the group editors can edit. From confluence::api-v1::get-restrictions-by-operation; an empty list for nobody.",
-  of: [],
-  read: (given, at) =>
-    everyoneNow(at, given).pipe(
-      Effect.map((entries) => entries?.map(({ says }) => says))
-    ),
-});
 
 /** The ids a call puts on one list; undefined when it does not name that list, which then stays. */
 const putOn = (given: Given, right: string, type: OnIt["type"]) => {
@@ -121,6 +111,57 @@ const putOn = (given: Given, right: string, type: OnIt["type"]) => {
     (each) => textAt(each, type === "user" ? "accountId" : "id") ?? ""
   );
 };
+/** Everyone a call puts on a list, by account id. */
+const peoplePutOn = (given: Given) =>
+  RIGHTS.flatMap(([right]) => putOn(given, right, "user") ?? []).filter(
+    (id) => !isAnyone(id)
+  );
+/** What some of its entries say, each person told apart from all others on it and in the call. */
+const inWords = (
+  at: Site,
+  given: Given,
+  entries: readonly OnIt[] | undefined,
+  which: (entry: OnIt) => boolean = () => true
+) =>
+  Effect.gen(function* saysEntries() {
+    if (entries === undefined) {
+      return;
+    }
+    const people = entries.filter(
+      ({ id, type }) => type === "user" && !isAnyone(id)
+    );
+    const there = new Set(people.map(({ id }) => id));
+    const others = yield* Effect.forEach(
+      peoplePutOn(given).filter((id) => !there.has(id)),
+      (id) => personName(at, id).pipe(Effect.map((name) => ({ id, name })))
+    );
+    const called = toldApart([
+      ...people,
+      ...others.flatMap(({ id, name }) =>
+        name === undefined ? [] : [{ id, name }]
+      ),
+    ]);
+    const can = new Map<string, string>(RIGHTS);
+    const who = (entry: OnIt) => {
+      if (entry.type === "group") {
+        return `${GROUP}${entry.name}`;
+      }
+      return isAnyone(entry.id) ? entry.name : called(entry);
+    };
+    return entries.flatMap((entry) =>
+      which(entry) ? [`${who(entry)} ${can.get(entry.right) ?? ""}`] : []
+    );
+  });
+
+export const listedNow = several<Site, Fails, Needs>({
+  description: `Who is on its lists now, each as in: Ada Example can view; the group editors can edit. From confluence::api-v1::get-restrictions-by-operation; an empty list for nobody. ${BY_ID}`,
+  of: [],
+  read: (given, at) =>
+    everyoneNow(at, given).pipe(
+      Effect.flatMap((entries) => inWords(at, given, entries))
+    ),
+});
+
 /** The rights for which a call names somebody. */
 export const rightsGiven = (given: Given) =>
   RIGHTS.flatMap(([right]) =>
@@ -134,13 +175,12 @@ const stays = (given: Given, { id, right, type }: OnIt) =>
 
 /** Who falls off the lists a call replaces. */
 export const fallsOffLists = several<Site, Fails, Needs>({
-  description:
-    "Who falls off a list the call replaces, being on it now and not in the call, each as in: Ada Example can view. [] for nobody.",
+  description: `Who falls off a list the call replaces, being on it now and not in the call, each as in: Ada Example can view. [] for nobody. In the same words as in names.listed.`,
   of: [],
   read: (given, at) =>
     everyoneNow(at, given).pipe(
-      Effect.map((entries) =>
-        entries?.flatMap((entry) => (stays(given, entry) ? [] : [entry.says]))
+      Effect.flatMap((entries) =>
+        inWords(at, given, entries, (entry) => !stays(given, entry))
       )
     ),
 });

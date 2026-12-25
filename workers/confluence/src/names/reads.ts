@@ -6,8 +6,9 @@ import { asking, one, textAt } from "atlassian";
 import type { Given, Name } from "atlassian";
 import { Effect, Schema } from "effect";
 
+import { ANYONE, GROUP } from "../apart.ts";
 import type { Failure } from "../contracts/shared.ts";
-import { ANYONE, isAnyone } from "../lists.ts";
+import { isAnyone } from "../lists.ts";
 import { service } from "../service.ts";
 import type { siteOf } from "../site.ts";
 import { mentions } from "../texts.ts";
@@ -70,9 +71,7 @@ export const whoItIs = (
   }
   if (type === "group") {
     return groupName(at, id).pipe(
-      Effect.map((name) =>
-        name === undefined ? undefined : `the group ${name}`
-      )
+      Effect.map((name) => (name === undefined ? undefined : `${GROUP}${name}`))
     );
   }
   return type === "user" ? personName(at, id) : Effect.succeed(undefined);

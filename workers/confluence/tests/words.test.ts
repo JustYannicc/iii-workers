@@ -63,7 +63,7 @@ test("a list reaches what is under the page only where it decides who views", ()
 });
 
 test("whoever may edit and is added for viewing loses the right to edit, and the line says so", () => {
-  const loses = /view for "Ada Lovelace" \(LOSES editing\)/u;
+  const loses = /view for "Ada Lovelace" \(id u-1\) \(LOSES editing\)/u;
   assert.match(adding("read", "OPEN", "can edit"), loses);
   assert.doesNotMatch(adding("read", "OPEN", "can view"), /LOSES/u);
   assert.doesNotMatch(adding("update", "OPEN", "can edit"), /LOSES/u);
@@ -86,7 +86,7 @@ test("a list that is replaced names who falls off it, what the others could do, 
         },
       ]
     ),
-    `Set the list of ${PAGE}, and all under it for viewing (closed now), nobody left who may edit by name. OFF: "Bentley can edit". ON: view for "Ada" (LOSES editing)${AS}`
+    `Set the list of ${PAGE}, and all under it for viewing (closed now), nobody left who may edit by name. OFF: "Bentley can edit". ON: view for "Ada" (id u-1) (LOSES editing)${AS}`
   );
   const loses = ["Bentley can edit"];
   assert.equal(
@@ -202,7 +202,7 @@ const takingOff = (
           },
           names
         ),
-        "principal-id": "u-1",
+        "principal-id": "712020:7d4ef5a1b2c3",
         "principal-type": "user",
       },
       more
@@ -216,12 +216,12 @@ test("whoever is taken off a list stands there once, with what they can do, whic
   for (const more of [{}, EDITING]) {
     assert.equal(
       takingOff("Ada Lovelace", ["can edit"], opens, more),
-      `Take "Ada Lovelace", who can edit, ${after}`
+      `Take "Ada Lovelace" (id …a1b2c3), who can edit, ${after}`
     );
   }
   assert.equal(
     takingOff("Ada Lovelace", ["can view"], opens),
-    `Take "Ada Lovelace", who can view, ${after}`
+    `Take "Ada Lovelace" (id …a1b2c3), who can view, ${after}`
   );
   assert.match(
     takingOff(
@@ -251,7 +251,7 @@ test("an entry that is not theirs, or has another right than the call, stands th
   }
   assert.match(
     takingOff("Ada", ["can view"], {}, EDITING),
-    /^Take "Ada" off .*, if they can edit: "Ada can view"\. As/u
+    /^Take "Ada" \(id …a1b2c3\) off .*, if they can edit: "Ada can view"\. As/u
   );
   assert.match(
     takingOff("Ada", [], {}, EDITING),
@@ -337,15 +337,15 @@ test("giving or taking one right to a smart link says whom it shuts out or lets 
   const ITS = 'the smart link "Roof" in "Engineering"';
   assert.equal(
     oneRight("add-user-to", { shuts: [SHUTS] }),
-    `Give "Ada" the right to view ${ITS}, which "shuts out everyone else"${AS}`
+    `Give "Ada" (id u-1) the right to view ${ITS}, which "shuts out everyone else"${AS}`
   );
   assert.equal(
     oneRight("add-user-to", { shuts: [] }),
-    `Give "Ada" the right to view ${ITS}${AS}`
+    `Give "Ada" (id u-1) the right to view ${ITS}${AS}`
   );
   assert.equal(
     oneRight("remove-user-from", { opens: [OPENS] }),
-    `Take from "Ada" the right to view ${ITS}, left empty, which "may open it to the space"${AS}`
+    `Take from "Ada" (id u-1) the right to view ${ITS}, left empty, which "may open it to the space"${AS}`
   );
   assert.match(
     oneRight("add-user-to", {}),

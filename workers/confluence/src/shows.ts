@@ -8,7 +8,8 @@ import type { LineOf, Show } from "atlassian";
 import { Predicate } from "effect";
 import type { Schema } from "effect";
 
-import { ANYONE, isAnyone, numbers } from "./lists.ts";
+import { ANYONE } from "./apart.ts";
+import { numbers } from "./lists.ts";
 import { groupsIn } from "./names/access.ts";
 
 type Value = Schema.Json | undefined;
@@ -97,13 +98,16 @@ const EVERYONE = new Map([
   ["jsm-project-admins", "all Jira Service Management project admins"],
 ]);
 
-/** Somebody let in or taken off, by name; undefined for a kind or an id nobody could read. */
+/**
+ * Somebody a call lets in or takes off; undefined for a kind or an id nobody could read. A person stands
+ * there by name and the end of their id, since two people can share a name.
+ */
 export const whom = (
   {
     given,
+    holder,
     names,
-    person,
-  }: Pick<LineOf<"groups">, "given" | "names" | "person">,
+  }: Pick<LineOf<"groups">, "given" | "holder" | "names">,
   type: string | undefined,
   id: string | undefined
 ): string | undefined => {
@@ -116,8 +120,7 @@ export const whom = (
     return name === undefined ? undefined : `the group ${whole(name)}`;
   }
   if (kind === "user") {
-    const name = person(id);
-    return isAnyone(id) ? ANYONE : whole(name);
+    return holder(id);
   }
   return kind === "access_class" ? EVERYONE.get(id) : undefined;
 };

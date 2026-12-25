@@ -1,15 +1,16 @@
 // Who can see or edit a smart link in the page tree. Atlassian retired these functions for the ones in
 // access.ts, which take pages, blog posts, whiteboards, databases and folders, and made none for smart
 // links. So these are for smart links only: a call says that it is one, and Confluence has to agree.
-import { textAt, valueAt, wholeList } from "atlassian";
+import { namesGiven, textAt, valueAt, wholeList } from "atlassian";
 import type { LineOf, Show } from "atlassian";
 import { Effect } from "effect";
 import type { Schema } from "effect";
 
+import { ANYONE } from "../apart.ts";
 import { whatItIs } from "../before.ts";
-import { firstOf, lacks, only, saidName } from "../lacks.ts";
+import { firstOf, lacks, only, saidApart, saidName } from "../lacks.ts";
 import type { Check } from "../lacks.ts";
-import { ANYONE, everyoneByRight, numbers } from "../lists.ts";
+import { everyoneByRight, numbers } from "../lists.ts";
 import { groupNames, listOrResults, opening } from "../names/access.ts";
 import { all, asks, idAt } from "../names/reads.ts";
 import {
@@ -38,8 +39,17 @@ const isSmartLink: Check = (given) =>
 /** The same where the line says who is on its lists. */
 const isListed = firstOf(
   isSmartLink,
-  saidName("listed", "who is on its lists")
+  saidName("listed", "who is on its lists"),
+  saidApart("listed")
 );
+
+/** Whoever falls off is on its lists now, so both names say each of them the same way. */
+const losesOfListed: Check = (given) => {
+  const listed = namesGiven(given, "listed");
+  return namesGiven(given, "loses").every((entry) => listed.includes(entry))
+    ? undefined
+    : "names.loses has somebody who does not stand in names.listed in the same words";
+};
 
 const before = whatItIs((at, given) => listsNow(at, idAt(given, "id")));
 
@@ -218,6 +228,8 @@ const ofLists = (replaces: boolean) =>
       ...(replaces
         ? [
             saidName("loses", "who falls off the lists"),
+            saidApart("loses"),
+            losesOfListed,
             saidName("opens", "whether that leaves nobody with a right"),
           ]
         : [])
