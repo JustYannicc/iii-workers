@@ -5,7 +5,7 @@ A person's Google Drive as functions on the engine, for any Google account conne
 - find files in every connected account at once, and read Docs as Markdown, Sheets as CSV, Slides and text files as text;
 - make, rename, star, move, copy, trash and delete files and folders, and set their labels;
 - share them and answer requests for access, run approvals, comment and reply, keep or publish versions;
-- run shared drives, and follow what changed.
+- run shared drives, and follow what changed, by asking or as [events](#events).
 
 Drive is a service of the Google suite. One Google sign-in serves Drive, [Gmail](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
@@ -35,6 +35,10 @@ iii call google-drive::files::read id=https://docs.google.com/document/d/<id>/ed
 | Setting | Default | Does |
 | --- | --- | --- |
 | `maxChars` | 100000 | Most characters one `google-drive::files::read` answer carries, whatever `max_chars` the caller gives; the rest follows from `next_char` |
+| `pollSeconds` | 60 | How often Drive is asked for changed files, while something observes the [event](#events) |
+| `eventAccounts` | `[]` | The accounts whose changed files are reported; empty for every connected account with Drive on |
+| `dueLimit` | 1000 | Hold the look while this many changes wait for the engine to take them |
+| `eventAttempts` | 5 | Tries at one change whose delivery stays uncertain before it is passed over |
 
 Change it with `configuration::set` on the entry `default-google-drive` in the default Compose namespace (`google-drive` when started directly). The worker also offers google-drive::on-config-change, which re-reads its settings on the configuration worker's notice; it is denied to agents.
 
@@ -187,6 +191,66 @@ The browser route is iii's stock `browser` worker driving drive.google.com in a 
 
 Not possible from a server at all: making files available offline, scanning with the phone's camera, printing, and Drive for desktop's sync, which belong to a person's own device (`google-drive::files::download` covers printing).
 
+## Events
+
+`google-drive::on-file-changed` reports one file or folder that changed in a connected account, Google Docs, Sheets and Slides included, since each is a Drive file:
+
+| Field | Holds |
+| --- | --- |
+| `account`, `file_id` | Whose Drive, and the file or folder. Read it with `google-drive::files::get` (`id`, `account`) |
+| `kind` | `created`, `shared`, `changed`, `trashed`, `restored` or `removed`, as below |
+| `at` | When Google recorded the change |
+| `event_id` | The account, the file and that time: the same for the same change in every copy of the worker |
+| `mime_type` | Its type, such as `application/vnd.google-apps.spreadsheet` or `application/vnd.google-apps.folder`. Filter on it |
+| `modified_at` | When anyone last modified the file. Well before `at`, the change was probably not an edit |
+| `modified_by_me` | Whether the account itself made that last modification. It doesn't say who shared, trashed or starred the file |
+| `drive_id` | The shared drive it is in; left out in My Drive |
+
+It never carries a name, a link, a folder or a person, and Google isn't asked for them. The last four are left out when Google doesn't say them, and always for a file that is `removed`, which can no longer be read either.
+
+```ts
+worker.registerFunction("budget::on-sheet", async ({ input }) => {
+  await recalculate(input.account, input.file_id);
+  return null;
+});
+worker.observe(
+  {
+    function_id: "google-drive::on-file-changed",
+    filters: {
+      "input.mime_type": { $eq: "application/vnd.google-apps.spreadsheet" },
+    },
+    capture: ["input"],
+  },
+  "budget::on-sheet"
+);
+```
+
+Google pushes changes only to a public HTTPS address, so the worker reads each account's [change log](https://developers.google.com/workspace/drive/api/guides/about-changes) from the last page token: one request per account every `pollSeconds`, only while something observes. A request costs 100 of the [325,000 quota units](https://developers.google.com/workspace/drive/api/guides/limits) Google gives an account a minute, so the default uses 100 a minute. With more than 25 changes waiting, it reads on a page a second, about 6,000 a minute. `google-drive::on-file-changed::poll` is that look; call it to look now. When Google refuses (403 or 429 for its limits, 5xx), that account waits as long as Google asked, and longer after each refusal in a row, up to 30 minutes; the others go on.
+
+**What `kind` can tell.** The log says how a file stands now, not what was done to it. The kind comes from Google's times and a short memory of the last 200 new and 200 trashed files.
+
+| Kind | Means | What it can't tell |
+| --- | --- | --- |
+| `created` | Made after the watch began, by anyone, where the account sees it | A file uploaded with an older date of its own, as sync programs do, comes as `changed`. So does one that moved in from elsewhere |
+| `shared` | Shared with the account after the watch began | Who shared it |
+| `trashed` | It is in the trash. A file that changes while it is there comes as `trashed` again | Who trashed it |
+| `restored` | Back from the trash | One trashed before the watch began, or more than 200 trashed files ago, comes as `changed` |
+| `removed` | Deleted for good, or the account lost access | Which of the two: Google doesn't say |
+| `changed` | Anything else: an edit, a new name, a move, a star, who it is shared with, or the person opening it for the first time | Which of them. Google's documentation doesn't say whether a comment counts |
+
+What a subscriber may rely on:
+
+- **At least once.** The page token in `state` moves only after every change behind it was sent: act once per `event_id`. If a delivery fails and the file changes again before the next look, a new file can come as `created` twice, under two ids.
+- **One event per file and look, however often it was saved.** The log keeps only a file's newest entry, so the saves of a Doc being written are one event a look, and a file somebody writes in for an hour is up to 60. What happened in between isn't reported: a file made and deleted between two looks is only `removed`. A longer `pollSeconds` means fewer events.
+- **A change to a folder can be many.** When who may open a folder changes, Google logs every file in it by itself.
+- **Shared drives only in part.** The worker reads the account's own log. For a member of a shared drive, Google puts its files there [depending on how the person uses them](https://developers.google.com/workspace/drive/api/guides/about-changes) and says not to rely on it. By its documentation, a file that moves into a shared drive comes once more, as `changed` here, and then maybe never again. To follow a whole shared drive, use `google-drive::changes::start` and `google-drive::changes::list` with its `drive_id`. A shared drive that is joined, renamed or left is no file and isn't reported.
+- **While nothing observes, nothing is lost:** Google says page tokens don't expire, so the first subscriber back gets each file that changed meanwhile, once. If Drive refuses a token anyway (400, 404 or 410), the event starts again from now (`token_dropped` on the look's wide event). While others observe, one that is away misses what they got.
+- **A first look starts from now** and reports nothing that was there before. When an account's name is given to another Google account, the event starts from now there too (`account_changed`); renamed, it starts from now under its new name.
+- **Bounded.** An event the engine refused stays due until it goes out; one that may have been sent is tried `eventAttempts` times, then passed over with `gave_up`. While `dueLimit` events wait, the look is held and says `due_full`. An entry of the log that can't be read is skipped and named under `unreadable`.
+- **Gone with the account.** The records in `state` hold Google's page token, the account's name, a hash of Google's id of the person, short hashes of the remembered files and the ids of events still to be sent. They are deleted when the person removes the account on Connections, through [`removed-accounts`](https://github.com/JustYannicc/iii-workers/tree/main/packages/removed-accounts).
+
+`live/events.ts` proves it on a scratch engine against a stand-in for Drive: files made in two accounts, one saved 20 times, trashed, brought back and deleted, and one made around a restart of the worker, each change once, with no file's name in an event or in the engine's logs. It hasn't been run against a real Google account. `shared` is covered by tests only.
+
 ## Failures
 
 | Failure | Means | What helps |
@@ -212,7 +276,7 @@ No function is open to agents without approval ([`iii-permissions.yaml`](iii-per
 
 - **Large files.** A download larger than connect passes on (10 MB unless its `most_answer_megabytes` setting says otherwise) fails with `AnswerTooLarge`. Uploads use one multipart request, which Google means for files of 5 MB or less; Drive's resumable upload, for larger files, is not used.
 - **Links with a `resourcekey`.** Some files shared by link before 2021 need the key in a header, and connect sends no headers per call; such a file answers 404.
-- **Watching for changes** (`files.watch`, `changes.watch`, `channels.stop`). Drive's push notifications need a public HTTPS address that Google calls; `google-drive::changes::list` from a saved token covers the same need by asking.
+- **Push notifications** (`files.watch`, `changes.watch`, `channels.stop`). They need a public HTTPS address that Google calls; the [event](#events) covers the same need by asking.
 - **Team drives** (`teamdrives.*`). Google replaced them with shared drives ([`drives`](https://developers.google.com/workspace/drive/api/reference/rest/v3/teamdrives)), which are here.
 
 ## Files
@@ -228,8 +292,11 @@ No function is open to agents without approval ([`iii-permissions.yaml`](iii-per
 | `src/file-changes.ts` | Creating, changing, copying and deleting files; labels |
 | `src/permissions.ts`, `src/approvals.ts`, `src/comments.ts`, `src/revisions.ts` | Sharing and access requests; approvals; comments and replies; versions |
 | `src/drives.ts`, `src/account.ts` | Shared drives; about, apps, changes and operations |
+| `src/events.ts`, `src/change-memory.ts`, `src/contracts/events.ts` | The file event: reading the change log; which kind a change is; the contract |
 | `src/settings.ts` | What a person can change while the worker runs |
 | `src/planned.ts`, `src/contracts/planned.ts` | What the API cannot do yet: functions that refuse with the planned route |
 | `live/fake.ts` | Drive for the local proof (`packages/google-suite`, "Proving a Google worker"): files |
 | `live/fake-store.ts`, `live/fake-sharing.ts`, `live/fake-review.ts`, `live/fake-account.ts`, `live/fake-kit.ts` | The rest of the fake: its memory; sharing; approvals, comments and versions; labels, shared drives and the account; what they share |
+| `live/fake-changes.ts` | The fake's change log |
+| `live/events.ts`, `live/subscriber.ts` | The proof of the event on a scratch engine |
 | `tests/` | The handlers against a stand-in for connect |

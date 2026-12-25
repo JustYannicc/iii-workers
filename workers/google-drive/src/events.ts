@@ -15,9 +15,11 @@ import { constUndefined } from "effect/Function";
 import { EvlogLogger } from "iii-effect";
 import { changes, PollFailed, refusedPoll } from "iii-effect-adapters/changes";
 import type { Poll, RestartReason } from "iii-effect-adapters/changes";
+import type { Owner } from "iii-effect-adapters/owner";
+import { forgetsRemoved, ownerOf } from "removed-accounts";
 
 import { kindOf, Memory, timeOf } from "./change-memory.ts";
-import { fileChanged } from "./contracts.ts";
+import { fileChanged, onAccountRemoved } from "./contracts.ts";
 import type { FileChanged } from "./contracts.ts";
 import { at } from "./drive.ts";
 import { ID } from "./links.ts";
@@ -71,11 +73,11 @@ const Page = Schema.Struct({
 // Where the watch of one Drive stands: whose it is (a hash of Google's id of the person, so an
 // account name given to somebody else starts afresh), the next page token, and the memory.
 const Cursor = Schema.fromJsonString(
-  Schema.Struct({ memory: Memory, owner: Schema.String, token: Schema.String })
+  Schema.Struct({ drive: Schema.String, memory: Memory, token: Schema.String })
 );
 type Cursor = typeof Cursor.Type;
 
-const ownerOf = (identity: string) =>
+const driveOf = (identity: string) =>
   createHash("sha256").update(identity).digest("hex").slice(0, 16);
 
 const encode = (cursor: Cursor) =>
@@ -110,10 +112,16 @@ const ask = <A>(
       )
     );
 
+/** Whose Drive a look reads: the account's name, the person's hash, and connect's account. */
+interface Whose {
+  readonly account: string;
+  readonly drive: string;
+  readonly owner: Owner | undefined;
+}
+
 /** Where the Drive is now: the starting point of a first look, and of one that starts again. */
 const startAt = (
-  account: string,
-  owner: string,
+  { account, drive, owner }: Whose,
   restarted: RestartReason | undefined
 ) =>
   Effect.gen(function* readWhereNowIs() {
@@ -126,10 +134,11 @@ const startAt = (
     return {
       changes: [],
       cursor: yield* encode({
+        drive,
         memory: startedAt({ told: [], trash: [] }, headers),
-        owner,
         token: answer.startPageToken,
       }),
+      owner,
       restarted,
     };
   });
@@ -227,26 +236,26 @@ const changesIn = (
 const poll = (stored: string | undefined, account: string) =>
   Effect.gen(function* readChanges() {
     const log = yield* EvlogLogger;
-    const { identity } = yield* service
+    const connected = yield* service
       .find(account)
       .pipe(Effect.mapError(refusedPoll));
-    const owner = ownerOf(identity.id);
+    const drive = driveOf(connected.identity.id);
+    const whose = { account, drive, owner: ownerOf(connected) };
     if (stored === undefined) {
-      return yield* startAt(account, owner, undefined);
+      return yield* startAt(whose, undefined);
     }
     const cursor = yield* Schema.decodeEffect(Cursor)(stored).pipe(
       Effect.orElseSucceed(constUndefined)
     );
-    if (cursor === undefined || cursor.owner !== owner) {
+    if (cursor === undefined || cursor.drive !== drive) {
       return yield* startAt(
-        account,
-        owner,
+        whose,
         cursor === undefined ? "token_dropped" : "account_changed"
       );
     }
     const read = yield* readPage(account, cursor.token);
     if (read === undefined) {
-      return yield* startAt(account, owner, "token_dropped");
+      return yield* startAt(whose, "token_dropped");
     }
     const { answer: page, headers } = read;
     const token = page.nextPageToken ?? page.newStartPageToken;
@@ -267,11 +276,12 @@ const poll = (stored: string | undefined, account: string) =>
     return {
       changes: found,
       cursor: yield* encode({
+        drive,
         memory: startedAt(memory, headers),
-        owner,
         token,
       }),
       more: page.nextPageToken !== undefined,
+      owner: whose.owner,
       unreadable,
     } satisfies Poll<FileChanged>;
   });
@@ -299,4 +309,11 @@ export const fileEvents = changes({
   keys: watched,
   poll,
   raisesPerLook: Effect.succeed(PER_LOOK),
+});
+
+/** What is kept about an account, all of it in the cursor, goes when the person removes it. */
+export const forgetting = forgetsRemoved({
+  contract: onAccountRemoved,
+  kept: [fileEvents.kept],
+  service: service.service,
 });

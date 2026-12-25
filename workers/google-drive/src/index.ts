@@ -4,7 +4,7 @@ import { Layer } from "effect";
 import { layer, runMain } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { fileEvents } from "./events.ts";
+import { fileEvents, forgetting } from "./events.ts";
 import { functions } from "./functions.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -20,7 +20,7 @@ const worker = layer({
 // The functions, the file event, and the description connect needs, registered when the worker starts.
 runMain(
   Layer.mergeAll(
-    Layer.mergeAll(functions, fileEvents.layer).pipe(
+    Layer.mergeAll(functions, fileEvents.layer, forgetting).pipe(
       Layer.provide(settings.layer)
     ),
     service.registered

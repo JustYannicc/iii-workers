@@ -3,6 +3,7 @@
 // brought back or is gone. Ids, times and a type only: no name, link, folder or person.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { accountRemoved } from "removed-accounts/contract";
 
 /** `google-drive::on-file-changed`: one file or folder, as it stands after its latest change. */
 export const FileChanged = Schema.Struct({
@@ -67,3 +68,6 @@ export const fileChanged = defineFunction({
   output: FileChanged,
   private: true,
 });
+
+/** Deletes what the event keeps about removed accounts. */
+export const onAccountRemoved = accountRemoved("google-drive");

@@ -8,9 +8,10 @@ import { Predicate } from "effect";
 import type { Fake } from "../../../packages/google-suite/live/fake.ts";
 import { ACCOUNT } from "./fake-account.ts";
 import { contentOf, uploaded } from "./fake-bytes.ts";
+import { changesOf, logChanges, standing } from "./fake-changes.ts";
 import { DRIVES, EXPORTS, list, resource } from "./fake-files.ts";
 import type { Stored } from "./fake-files.ts";
-import { bodyOf, error, notFound, NOW, ok, routed } from "./fake-kit.ts";
+import { bodyOf, error, notFound, ok, routed } from "./fake-kit.ts";
 import type { Request } from "./fake-kit.ts";
 import { APPROVALS_AND_COMMENTS, REPLIES } from "./fake-review.ts";
 import { SHARING } from "./fake-sharing.ts";
@@ -25,6 +26,8 @@ const ROUTES = [
 ];
 const others = (request: Request) => routed(ROUTES, request);
 
+const now = () => new Date().toISOString();
+
 let made = 0;
 const newId = (prefix: string) => {
   made += 1;
@@ -37,9 +40,10 @@ const textOf = (value: unknown) =>
 // A new file from what a create sent: metadata only.
 const created = (given: Record<string, unknown>): Stored => ({
   content: "",
+  createdTime: now(),
   id: newId("1New"),
   mimeType: textOf(given.mimeType) ?? "application/octet-stream",
-  modifiedTime: NOW,
+  modifiedTime: now(),
   name: textOf(given.name) ?? "Untitled",
   parents: Array.isArray(given.parents) ? given.parents.map(String) : ["root"],
   ...(Predicate.hasProperty(given.shortcutDetails, "targetId")
@@ -69,7 +73,7 @@ const uploadTo = (request: Request, files: Stored[]): Answer | undefined => {
   };
   Object.assign(file, {
     content: bytes.toString("utf-8"),
-    modifiedTime: NOW,
+    modifiedTime: now(),
     name: textOf(fields.name) ?? file.name,
   });
   if (replacing === undefined) {
@@ -116,8 +120,9 @@ const write = (request: Request, files: Stored[]): Answer | undefined => {
   if (copying !== undefined) {
     const copy: Stored = {
       ...file,
+      createdTime: now(),
       id: newId("1Copy"),
-      modifiedTime: NOW,
+      modifiedTime: now(),
       name: textOf(given.name) ?? `Copy of ${file.name}`,
     };
     files.push(copy);
@@ -133,7 +138,7 @@ const write = (request: Request, files: Stored[]): Answer | undefined => {
     .split(",")
     .filter((each) => each !== "");
   Object.assign(file, given, {
-    modifiedTime: NOW,
+    modifiedTime: now(),
     parents: [
       ...(file.parents ?? ["root"]).filter((each) => !removed.has(each)),
       ...added,
@@ -155,6 +160,10 @@ const read = (request: Request, files: readonly Stored[]): Answer => {
   const { path, query = {} } = request;
   if (path === "/drive/v3/files") {
     return list(files, query);
+  }
+  const changes = changesOf(request, files);
+  if (changes !== undefined) {
+    return changes;
   }
   const [, id, exporting] =
     /^\/drive\/v3\/files\/(?<id>[A-Za-z0-9_-]+)(?<e>\/export)?$/u.exec(path) ??
@@ -201,8 +210,10 @@ const fake: Fake = {
         "cseDisabled"
       );
     }
+    const before = standing(files);
     const written = write(request, files);
     if (written !== undefined) {
+      logChanges(account, before, files);
       return written;
     }
     return method === "GET"
