@@ -321,10 +321,6 @@ export const readUnlessKnown = (
       // was signed out.
       const intact =
         !heldEmpty && last !== undefined && marks.matches(name, known, last);
-      return yield* Effect.fail(
-        limited || replaced || intact
-          ? new RecordUnread({ limited, replaced, intact })
-          : denied()
-      );
+      return yield* new RecordUnread({ limited, replaced, intact });
     }).pipe(marks.turn(name));
   }).pipe(Effect.withTracerEnabled(false));

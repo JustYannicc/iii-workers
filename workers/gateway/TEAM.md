@@ -184,7 +184,7 @@ What the pool does depends on the state of its store alone. `answers` in `vault-
 | Silent: its worker says nothing and tries fail | Served for 60 minutes after the last read. Tries go on, ever more rarely. | Ends | Tried now and then. While tries fail, no live answer ends. | Refused | Closes at once. Repeat it later to clear the record. |
 | `refused`: it took the pool's access away | Not served until the store says ok or answers a read | Ends | Not sent, no live answer ends | Refused | Closes at once. Repeat it later to clear the record. |
 
-A writer that starts while the store does not answer has read nothing yet and is not ready until it does: do not restart one to get past a limit. After the store answers again, allow up to 5 minutes, and with 1Password up to an hour, which is the longest its worker waits between tries. At a limit, an account whose record changed is out alone.
+A writer that starts while the store does not answer has read nothing yet and is not ready until it does: do not restart one to get past a limit. After the store answers again, allow up to 5 minutes, and with 1Password up to an hour, which is the longest its worker waits between tries. An account whose record nobody can vouch for is out alone, for example after a renewal with an unclear end, a sign-out or a change during the outage. The others go on for the time in the table. It serves again only once its record has been read. The pool is not ready if no other subscription account is left that can serve. A new writer has read nothing yet and still needs every record once.
 
 A renewal has two writes. If the store does not take the second one, the writer keeps the sealed credential in memory and tries again for up to 90 minutes. The account is out meanwhile.
 

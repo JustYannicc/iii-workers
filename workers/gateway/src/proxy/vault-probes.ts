@@ -16,7 +16,13 @@ interface ProbeOptions extends VaultPolicy {
 export const probeReads = (options: ProbeOptions) => {
   const live = new Map<
     string,
-    { reads: Set<string>; controller: AbortController }
+    {
+      reads: Set<string>;
+      controller: AbortController;
+      /** A slot nobody can vouch for now, and one that can serve. */
+      doubted?: true;
+      serving?: true;
+    }
   >();
   const verify = Effect.acquireUseRelease(
     Effect.sync(() => {
@@ -33,7 +39,13 @@ export const probeReads = (options: ProbeOptions) => {
         try: async (signal) => await options.readiness(signal, ticket),
         catch: denied,
       }).pipe(
-        Effect.flatMap((ok) => (ok ? Effect.void : Effect.fail(denied())))
+        Effect.flatMap((ok) => {
+          const { doubted, serving } = live.get(ticket) ?? {};
+          // A slot in doubt is out alone, as long as another one can serve.
+          return ok && (!doubted || serving)
+            ? Effect.void
+            : Effect.fail(denied());
+        })
       ),
     (ticket) =>
       Effect.sync(() => {
@@ -41,6 +53,15 @@ export const probeReads = (options: ProbeOptions) => {
         live.delete(ticket);
       })
   );
+  const note = (req: IncomingMessage, found: "doubted" | "serving") => {
+    const ticket = req.headers["x-pool-probe"];
+    const probe = Schema.is(Schema.String)(ticket)
+      ? live.get(ticket)
+      : undefined;
+    if (probe) {
+      probe[found] = true;
+    }
+  };
   const consume = (ticket: string, account: string, value: string) =>
     live
       .get(ticket)
@@ -72,5 +93,5 @@ export const probeReads = (options: ProbeOptions) => {
     );
     return signal;
   };
-  return { verify, consume, signalFor };
+  return { verify, consume, note, signalFor };
 };
