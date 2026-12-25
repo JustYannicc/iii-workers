@@ -7,11 +7,12 @@ import { deliveryFailure } from "./delivery-failure.ts";
 
 /**
  * Nothing was sent: no chat named as the person's own holds only the person, or the engine did not
- * say who called. The reason says which.
+ * say who called. The reason says which, and `passing` that the same notice may go again soon.
  */
 export class NowhereToTell extends Schema.TaggedError<NowhereToTell>()(
   "NowhereToTell",
   {
+    passing: Schema.optionalKey(Schema.Boolean),
     reason: Schema.String,
   }
 ) {
