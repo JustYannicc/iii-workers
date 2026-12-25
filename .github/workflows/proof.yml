@@ -1,0 +1,41 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        run:
+          - bash $RUNNER_TEMP/in/try.sh chromium
+          - bash $RUNNER_TEMP/in/try.sh firefox
+          - bash $RUNNER_TEMP/in/try.sh webkit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: 76740d3bdbe2c509f580250220818a05db35271b
+      III_TELEMETRY_ENABLED: "false"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      # computer/ui runs its .ts tests straight in Node, as in the repository's CI.
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "24"
+          # pnpm comes with the next step; the cache would ask for it here.
+          package-manager-cache: false
+      - name: Install
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Get the script
+        run: |
+          mkdir -p $RUNNER_TEMP/in && for f in try.mjs try.sh; do curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/in/$f https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/$f; done
+      - name: Run it
+        run: |
+          ${{ matrix.run }}
