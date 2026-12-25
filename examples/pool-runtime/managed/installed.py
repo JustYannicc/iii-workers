@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from managed import console_host, console_port, launch, provisioning_port, slack_alarms
+from managed import console_host, console_port, docker_version, launch, provisioning_port, slack_alarms
 from managed.trace_policy import InstalledPolicy, POLICY
 from managed.task_files import RESERVATION, RESERVED_PORTS, UID, bind, require
 from supervise import unique_fields
@@ -138,23 +138,6 @@ def base(images, backend, root, origin, limits, *, supervised_front=False, conso
         services["engine"].setdefault("ports", []).append(dict(provisioning_port.PUBLISHED))
         services["access"]["environment"] = dict(provisioning_port.ACCESS_ENV)
     return {"services": services}
-
-
-def loopback_enforced():
-    """Whether this Docker keeps other hosts away from ports published on loopback.
-
-    Before 28.0.0 hosts on the same network segment could reach them. 28.2.0 to 28.3.2 open them after a
-    firewalld reload (CVE-2025-54388).
-    """
-    # The same Docker as the launcher asks later, which gets no other variables either.
-    version = subprocess.check_output(["docker", "version", "--format", "{{.Server.Version}}"],
-                                      env={name: os.environ[name] for name in ("PATH", "HOME")},
-                                      timeout=10, stderr=subprocess.DEVNULL).decode("ascii")
-    match = re.match(r"([0-9]+)\.([0-9]+)\.([0-9]+)", version)
-    if match is None:
-        return False
-    number = tuple(map(int, match.groups()))
-    return number >= (28, 0, 0) and not (28, 2, 0) <= number < (28, 3, 3)
 
 
 def draft_inventory(args, image):
@@ -292,8 +275,6 @@ def main():
         supervised_front = profile_enabled(args.profile, manifest)
     with checking("console requires --profile supervised-front"):
         require(supervised_front or not args.console)
-    with checking("provisioning requires Docker Engine 28 or newer, but not 28.2.0 to 28.3.2"):
-        require(not args.provisioning or loopback_enforced())
     previous = (partial(legacy_archive, args.previous_archive, args.previous_sha256)
                 if args.action == "upgrade" else None)
     try:
@@ -304,6 +285,9 @@ def main():
         raise
     except (OSError, ValueError):
         raise InvalidStart("engine_layout_invalid") from None
+    # Any published port, whichever option asked for it. Nothing on this host has changed yet.
+    if any("ports" in service for service in plan["services"].values()) and (refused := docker_version.refusal()):
+        raise InvalidStart(refused)
     if args.slack and not slack_alarms.token_readable(args.engine):
         print("Slack has no usable token. The pool starts without it and Watch reports deliveryFailed.",
               file=sys.stderr, flush=True)

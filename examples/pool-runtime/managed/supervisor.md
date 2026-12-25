@@ -360,7 +360,7 @@ Two cases need a new engine directory or your word, and only for a pool that has
 
 | Message | Correct |
 | --- | --- |
-| `Managed preflight refused: …` | Release, limits, origin or a file under the engine directory. Nothing was recorded, so start again at once. |
+| `Managed preflight refused: …` | Release, limits, origin, [Docker version](release.md#check-docker-before-publishing-a-port) or a file under the engine directory. Nothing was recorded, so start again at once. |
 | `The task directory already exists.` | Choose a new `TASK` path. |
 | `Cannot connect to the database host.` | Address, port or firewall |
 | `The database host answers.` | Login names, passwords, certificate trust, grants, the pool name or `watch-alias.key` |
