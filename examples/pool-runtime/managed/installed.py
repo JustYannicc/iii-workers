@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from managed import console_port, launch, slack_alarms
+from managed import console_host, console_port, launch, slack_alarms
 from managed.trace_policy import InstalledPolicy, POLICY
 from managed.task_files import RESERVATION, RESERVED_PORTS, UID, bind, require
 from supervise import unique_fields
@@ -77,14 +77,18 @@ def checking(code):
         raise InvalidStart(code) from None
 
 
-def base(images, backend, root, origin, limits, *, supervised_front=False, console=False, slack=False):
-    require(all(type(option) is bool for option in (supervised_front, console, slack))
-            and (supervised_front or not console))
+def check_origin(origin):
     with checking("origin_invalid"):
         url = urlsplit(origin)
         require(url.scheme == "https" and url.hostname and re.fullmatch(r"[a-z0-9][a-z0-9.-]*", url.hostname))
         port = "" if url.port in (None, 443) else f":{url.port}"
         require(origin == f"{url.scheme}://{url.hostname}{port}" and url.port != 0)
+
+
+def base(images, backend, root, origin, limits, *, supervised_front=False, console=False, slack=False):
+    require(all(type(option) is bool for option in (supervised_front, console, slack))
+            and (supervised_front or not console))
+    check_origin(origin)
     with checking("limits_invalid"):
         require(set(limits) == set(SERVICES))
         services = {}
@@ -227,6 +231,9 @@ def main():
     destination = draft.add_mutually_exclusive_group(required=True)
     destination.add_argument("--check", action="store_true", help="check the snapshot without writing a file")
     destination.add_argument("--output", type=Path)
+    beside = commands.add_parser("console", help="run this release's console beside the pool")
+    beside.add_argument("--origin", help="the private HTTPS address it is also served under")
+    beside.add_argument("--stop", action="store_true", help="remove the console and leave the pool alone")
     args = parser.parse_args()
     with checking("release_invalid"):
         manifest = read_json(HERE.parent / "release.json")
@@ -237,6 +244,16 @@ def main():
             return draft_inventory(args, images["pools"])
         except (OSError, ValueError, subprocess.SubprocessError):
             sys.exit("Cannot draft inventory. Check the project, snapshot, slot observations, dates and new private path.")
+    if args.action == "console":
+        with checking("this release was built without a console"):
+            image = manifest["consoleImage"]
+            require(re.fullmatch(PIN, image))
+        if args.origin is not None:
+            check_origin(args.origin)
+        try:
+            return console_host.run(image, origin=args.origin, stop=args.stop)
+        except (OSError, subprocess.SubprocessError):
+            sys.exit("Docker could not change the console. The pool was not touched.")
     if args.action == "pull":
         for name in SERVICES:
             subprocess.run(["docker", "pull", "--platform", "linux/arm64", images[name]], check=True)

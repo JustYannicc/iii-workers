@@ -37,7 +37,8 @@ class ManagedApplicationStaging(unittest.TestCase):
         (build / "dist/index.js").write_text(f"runMain {markers}{panel}\n")
         if name == "gateway" and ui:
             (build / "ui/dist").mkdir(parents=True)
-            (build / "ui/dist/page.js").write_text('gateway page data-gateway-team":"tools" Weekly tool usage')
+            for page in app_release.PAGES:
+                (build / "ui/dist" / page).write_text('gateway page data-gateway-team":"tools" Weekly tool usage')
             (build / "ui/dist/styles.css").write_text("gateway styles")
         return build
 
@@ -90,10 +91,10 @@ class ManagedApplicationStaging(unittest.TestCase):
                 self.assertEqual((context / "dist/index.js").read_bytes(),
                                  (self.workers / name / "build/dist/index.js").read_bytes())
                 if name == "gateway":
-                    self.assertIn('data-gateway-team":"tools"',
-                                  (context / "ui/dist/page.js").read_text())
+                    for page in ("page.js", "pool.js"):
+                        self.assertIn('data-gateway-team":"tools"', (context / "ui/dist" / page).read_text())
+                        self.assertIn(f"ui/dist/{page} ./ui/dist/{page}", dockerfile)
                     self.assertEqual((context / "ui/dist/styles.css").read_text(), "gateway styles")
-                    self.assertIn("ui/dist/page.js", dockerfile)
                     self.assertIn("ui/dist/styles.css", dockerfile)
                 if name == "pools":
                     self.assertTrue((context / "run_socket.py").is_file())

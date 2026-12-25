@@ -1,0 +1,6 @@
+# The console's own settings. It cannot read the pool's, so these are the ones it runs with.
+http_host: 127.0.0.1
+http_port: 3113
+# A busy port stops it instead of moving it to another one.
+http_port_up_to: 3113
+data_dir: /run/console

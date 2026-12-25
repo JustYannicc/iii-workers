@@ -272,6 +272,6 @@ def exercise(work, host, tasks, install, node_trust, supervise, wait_ready, *, s
             return
         if console:
             import inside_console
-            inside_console.exercise(host, tasks, candidate, one, cluster, supervise, wait_ready)
+            inside_console.exercise(host, tasks, candidate, one, cluster, supervise, wait_ready, rollback)
             return
         scenarios(host, tasks, candidate, one, cluster, supervise, wait_ready, rollback, check)

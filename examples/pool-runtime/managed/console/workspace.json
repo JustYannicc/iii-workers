@@ -1,0 +1,4 @@
+{
+  "tabs": [{ "id": "models", "columns": 1, "screens": ["ext:gateway-models"] }],
+  "activeTabId": "models"
+}

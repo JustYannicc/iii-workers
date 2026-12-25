@@ -6,6 +6,7 @@ import subprocess
 from threading import Timer
 import time
 
+import console_browser
 import host_observer
 import inside
 import inside_calls
@@ -111,7 +112,14 @@ def absent():
         session.expect("refused-without-gateway")
 
 
-def exercise(host, tasks, candidate, previous, cluster, supervise, wait_ready):
+def exercise(*args):
+    try:
+        rehearse(*args)
+    finally:
+        console_browser.remove()
+
+
+def rehearse(host, tasks, candidate, previous, cluster, supervise, wait_ready, rollback):
     release = candidate.directory
     reader = host_observer.HostObserver(release)
     root = task = tasks / "console"
@@ -127,16 +135,39 @@ def exercise(host, tasks, candidate, previous, cluster, supervise, wait_ready):
         with client("follow") as tab:
             tab.send()
             tab.expect("same-session-reads-the-pool")
+            # The refusals count every function in the console's namespace, so the console comes after.
             refusals(release, child, project, token)
-            panels(host, release, task, project, cluster, root)
+        # A panel whose first read fails waits for a person, so the page opens once the pool has its captures.
+        panels(host, release, task, project, cluster, root)
+        console_browser.start(release)
+        with client("follow") as tab, console_browser.tab(host) as page:
+            tab.send()
+            tab.expect("same-session-reads-the-pool")
+            page.ask("panels")
+            page.ask("strangers")
+            page.ask("pictures models")
+            console_browser.killed_under_a_turn(host, page)
             inside_replacements.active_generation(reader, task, project, token, 0, serve)
+            page.ask("mark")
+            marked = time.time()
             task, project, token = inside_replacements.replacement(
                 child, reader, cluster, task, project, token, 0, 81, serve)
+            ready = (task / "ready").stat().st_mtime
+            print("The same browser tab read the replaced pool, seconds after it was ready",
+                  round(marked + page.ask("fresh") - ready))
             tab.send()
             tab.expect("same-session-reads-the-pool")
             print("The same tab reads the replaced pool through the same port")
+            page.ask("panels")
+            page.ask("pictures replaced")
+            seen = time.monotonic()
+            panels(host, release, task, project, cluster, root)
+            # A reading of the Claude limits holds for 120 seconds. Past that only a page that goes on by itself passes.
+            time.sleep(max(0, seen + 125 - time.monotonic()))
+            page.ask("panels")
+        console_browser.stop(release)
         refusals(release, child, project, token)
-        panels(host, release, task, project, cluster, root)
+        console_browser.start(release)
         inside.front_loss(reader, child, task, project, token)
         absent()
     # The option belongs to one start. Without it the port is gone.
@@ -148,3 +179,12 @@ def exercise(host, tasks, candidate, previous, cluster, supervise, wait_ready):
         assert "39875/tcp" not in engine["HostConfig"]["PortBindings"]
         assert not inside.reachable("127.0.0.1", 18375)
         print("Without the option the console port is unpublished")
+    # A console may outlive the release it came with.
+    original = rollback()
+    task = tasks / "earlier"
+    with supervise(host, original.directory, task, "--sampling-inputs") as (child, log):
+        wait_ready(child, task, log)
+        console = console_browser.container()
+        assert child.poll() is None and console["State"]["Running"] and not console["RestartCount"]
+        print("The earlier release served while the later console waited beside it")
+    console_browser.stop(release)

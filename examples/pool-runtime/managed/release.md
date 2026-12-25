@@ -59,6 +59,8 @@ python3 -IBS "$builder" stage --output "$work/stage" --runtime "$RUNTIME" \
   --backend onepassword --vault "$VAULT_LABEL"
 ```
 
+Add `--console ARCHIVE` to include [the console](#run-the-console), with the absolute path of the Linux ARM64 archive that `managed/console-release.json` pins. The version and target are in its address, `https://api.workers.iii.dev/download/ade/VERSION/TARGET`. The step checks both digests and adds an eighth image. Without the option the release has no console and is otherwise the same.
+
 Expect `Stage SHA256` followed by 64 hex digits. Review the staged contents on private storage. Keep the tree immutable. The digest covers all relative paths, modes and file bytes. It cannot establish their provenance. Set `STAGE_SHA256` to that digest. The following command **pushes images** by digest. Run only with release authority. Build steps run without a network. BuildKit needs registry access for the base image and pushes.
 
 ```sh
@@ -157,11 +159,11 @@ On a planned stop, verify that a handed-off HTTP request awaiting headers and an
 
 The engine has a third worker manager on port 39875 for iii's console. Unlike the other two it has an access list. It listens on task loopback and admits no session. Add `--console` beside `--profile supervised-front` on `start` or `upgrade` to publish it at `127.0.0.1:18375` on the host. Every generation of that supervisor uses the same address, so an open console reconnects after an automatic replacement. The option applies to one start. Without the supervised profile the launcher refuses it before touching the host.
 
-This publishes a port only. The release installs no console. Connect one with `III_URL=ws://127.0.0.1:18375` and `III_NAMESPACE=console`. In that namespace a caller names the pool's functions with the `default` namespace. Gateway does not offer its Models page to a console there.
+This publishes the port only. [Run the console](#run-the-console) separately. Gateway then offers it the Models page. A different client connects with `III_URL=ws://127.0.0.1:18375` and `III_NAMESPACE=console` and names the pool's functions with the `default` namespace.
 
 A session may call the team panel reads, `gateway::pool::mode`, `engine::functions::list` and `engine::workers::list`. It may observe `engine::on-workers-changed`, and use the console's own functions (`ade::*`, `iii::console::*` and each tab's handlers) in its own namespace. Beyond announcing itself, calls to everything else are refused, including secrets, the vault backend, configuration, Compose, state, Pools, Watch, Ledger, Access, logs and traces. Observing anything else is refused too, the panel reads included. Settings pages in the console therefore fail.
 
-Gateway decides who connects, what a session registers and what it observes. **Without a running Gateway nobody gets in.** A session already open then loses the panels and can neither register nor observe anything new. It keeps the two engine listings, what it already observes and the console's own functions. Restart the console and reload its page after a Gateway outage, since a refused observer is not asked for again. A session can hold names and functions only in the `console` namespace. It cannot take the name of a pool worker or register one of its functions, even while that worker restarts. A connection that carries a browser `Origin` is refused, so a website cannot use the port directly.
+Gateway decides who connects, what a session registers and what it observes. **Without a running Gateway nobody gets in.** A session already open then loses the panels and can neither register nor observe anything new. It keeps the two engine listings, what it already observes and the console's own functions. [Restart the console](#run-the-console) and reload its page after a Gateway outage, since a refused observer is not asked for again. A session can hold names and functions only in the `console` namespace. It cannot take the name of a pool worker or register one of its functions, even while that worker restarts. A connection that carries a browser `Origin` is refused, so a website cannot use the port directly.
 
 While the port is published the supervisor reads the pool's registrations by name in the pool's own namespace. What sessions register in `console` or say about themselves does not enter its decisions.
 
@@ -171,9 +173,33 @@ While the port is published the supervisor reads the pool's registrations by nam
 - A session can send telemetry frames. It can add false log records, metrics and spans under any service name, and push real records out of the engine's memory. Events accepts only signed audit deliveries. Do not treat engine logs as evidence while the port is published.
 - A session sees every connected worker's name, namespace, description, version, runtime, operating system, address, isolation, status, connection ID, connection time, and number of functions and running calls. The function listing shows it only what it may call.
 - The engine serves its channel addresses on every listener without asking Gateway. Opening one takes the random ID and key of a channel that is already open. A session can neither create a channel nor learn a key through this port.
-- Sessions share the `console` namespace and are not protected from each other. One can call another tab's handlers or take the console's own name while the console is down.
+- Sessions share the `console` namespace and are not protected from each other. One can call another tab's handlers or take the console's own name while the console is down, which leaves the page empty. Gateway refuses a session's offer of a script for the console's tabs, so the console's own extra pages are missing.
 
 To cut sessions off, stop cleanly and start without `--console`.
+
+### Run the console
+
+A release staged with `--console` contains iii's own console at the version pinned in `managed/console-release.json`. It runs beside the pool in a Compose project of its own, `managed-pool-console`. The supervisor neither counts, stops nor waits for it. The host needs **Linux 6.7 or newer with Landlock**, and the runtime base needs glibc 2.39 or newer, as in Ubuntu 24.04. On a kernel that cannot confine it the console does not start and says why, and its image fails to build on an older base. The pool itself needs neither.
+
+Start the pool with `--profile supervised-front --console` first. Then run on the same host:
+
+```sh
+python3 -IBS managed/installed.py console
+```
+
+Expect `The console answers on this host at http://127.0.0.1:3113`. The address opens the Models page. The console has no sign-in, so it listens on host loopback only. Forward local port 3113 to `127.0.0.1:3113` on this host from the administrator's computer, with OpenSSH's `-L` option or your usual remote access, and open `http://localhost:3113` there.
+
+To serve it under a private HTTPS address instead, put your own proxy with sign-in in front of port 3113 and add `--origin` with that exact address, such as `https://console.example.org`. Without it the console refuses the name. Forward WebSockets, keep the `Host` header and admit administrators only.
+
+The container shares the host's network because the port is on host loopback. Before the console starts, its entry point gives up the rest of the network for good. It may connect to TCP port 18375, listen on port 3113 and open ordinary TCP sockets over IPv4, and nothing else. The model listener, the registry and the web are out of its reach. The host's firewall covers what this leaves: the rule names ports, not addresses, so block port 18375 to other hosts, and let nobody reach a port of this host that it does not serve on purpose. The container runs as 10011:10011 with a read-only filesystem, no capabilities, no mounts, no secrets and 256 MiB of memory.
+
+- **During an automatic replacement** the open tab loses its connection, connects again and reads every panel again until the new pool answers. Nobody needs to reload it. Some panels wait longer: subscription balances need a closed quarter-hour.
+- **When the console dies** Docker starts it again and the open tab returns. Models are not affected. Its tabs are not kept: it opens on the Models page again.
+- **An empty page** means that no Gateway offers it. Check that the pool was started with `--console` and that Gateway is running. Then run the command above again, which restarts the console, and reload the page. If it stays empty, the console once failed to fetch the page from this Gateway and will not ask it again. A clean stop and start of the pool offers it anew.
+- **No answer on port 3113** within a minute usually means that there is no pool to connect to. The console waits for one and answers after about three minutes without. `docker logs managed-pool-console-console-1` has its reason, including a port 3113 in use and an unsuitable kernel.
+- The console's other pages, such as Workers, Traces and Settings, are not for this pool. They need functions the port refuses and show errors.
+
+After an upgrade, run the command from the new release to replace the console. After a rollback the newer console may stay. A release from before the port leaves it without a connection. Remove it with `python3 -IBS managed/installed.py console --stop`, which leaves the pool alone.
 
 ### Send Watch's alarms to Slack
 
