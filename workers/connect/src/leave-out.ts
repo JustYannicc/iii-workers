@@ -25,7 +25,12 @@ import type { Service } from "./contracts.ts";
 import { signInFailed } from "./failures.ts";
 import { removeHeld, resolveAccount, takeBackHandedOn } from "./functions.ts";
 import { say, suiteNameOf } from "./said.ts";
-import { keptOut, notWithheld, rechosen } from "./service-choice.ts";
+import {
+  keptOut,
+  notLeftOut,
+  notWithheld,
+  rechosen,
+} from "./service-choice.ts";
 import { changingAccount } from "./web-links.ts";
 
 type Input = typeof leaveOutServices.input.Type;
@@ -58,9 +63,19 @@ const leavingOut = Effect.fnUntraced(function* leavingOut(
       say("functions.nothing-on", { suite: suiteNameOf(service) })
     );
   }
-  const beside = (yield* accountsOfApp(suite)).filter(
+  const others = (yield* accountsOfApp(suite)).filter(
     (other) => other.service !== suite && samePerson(other, record)
   );
+  // Their other accounts say it no longer either, or one that goes would hand it back, now or at a
+  // later save. Before this account forgets it: where that fails, pressing again still finds it.
+  if (dropped.length > 0) {
+    for (const other of others) {
+      yield* updateAccount(other, (current) =>
+        sameAccount(current, other) ? notLeftOut(current, dropped) : current
+      );
+    }
+  }
+  const beside = others.map((other) => notLeftOut(other, dropped));
   // The same person's sign-ins kept apart from this one. One with nothing left on goes whole: its
   // grant is for nothing else.
   const apart = beside.filter(
@@ -85,9 +100,8 @@ const leavingOut = Effect.fnUntraced(function* leavingOut(
   for (const other of apart) {
     yield* staysOn(other).length === 0
       ? Effect.andThen(
-          // What was left out there outlives it, as at a removal, but not what the person took off
-          // the list just now.
-          keepChoice(other, dropped),
+          // What was left out there outlives it, as at a removal.
+          keepChoice(other),
           removeHeld(
             { account: other.account, service: other.service },
             Effect.void

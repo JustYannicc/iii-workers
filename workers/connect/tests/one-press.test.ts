@@ -1965,6 +1965,55 @@ test("what the person no longer leaves out is not handed back by a grant kept ap
   );
 });
 
+test("what the person no longer leaves out is not handed back by a grant kept apart that goes at a later save", async () => {
+  await world()(
+    Effect.gen(function* twoSaves() {
+      yield* pressAs("u-ada", "ada", ["projects"]);
+      yield* leavesOutApis("ada");
+      yield* adaLeavesOut("apis", "files");
+      yield* adaLeavesOut("files");
+      const cloud = yield* findAccount("google-cloud", "ada");
+      assert.deepEqual(
+        [cloud.left_out, cloud.left_out_marks],
+        [undefined, undefined]
+      );
+      yield* adaLeavesOut("files", "projects");
+      const { left_out: kept } = yield* findAccount("google", "ada");
+      assert.deepEqual(kept, ["files", "projects"]);
+    })
+  );
+});
+
+test.each(["google:ada", "google-cloud:ada"])(
+  "nor by one that goes when a save that failed at %s is pressed again",
+  async (key) => {
+    let fails = false;
+    const isIts = Schema.is(Schema.Struct({ key: Schema.Literal(key) }));
+    const made = makeWorld({}, ({ functionId, payload }, proceed) =>
+      fails && functionId === "state::compare-and-set" && isIts(payload)
+        ? Effect.die(new Error("down"))
+        : proceed
+    );
+    await world(made)(
+      Effect.gen(function* pressedAgain() {
+        yield* pressAs("u-ada", "ada", ["projects"]);
+        yield* leavesOutApis("ada");
+        yield* adaLeavesOut("apis", "files");
+        fails = true;
+        const ended = yield* adaLeavesOut("files", "projects").pipe(
+          Effect.exit
+        );
+        fails = false;
+        assert.equal(ended._tag, "Failure");
+        yield* adaLeavesOut("files", "projects");
+        assert.deepEqual(yield* accountsOf("google-cloud"), []);
+        const { left_out: kept } = yield* findAccount("google", "ada");
+        assert.deepEqual(kept, ["files", "projects"]);
+      })
+    );
+  }
+);
+
 test("taking a service out leaves a grant kept apart of the same id at another site alone", async () => {
   await world()(
     Effect.gen(function* elsewhere() {

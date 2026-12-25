@@ -43,14 +43,10 @@ const withChoiceOf = (
 
 /** Before an account is removed: keeps what it left out on the person's others in the same app. */
 export const keepChoice = Effect.fnUntraced(function* keepChoice(
-  record: AccountRecord,
-  /** What the person has just taken off the list of what they leave out. */
-  dropped: readonly string[] = []
+  record: AccountRecord
 ) {
   // One from before marks says nothing of when: it is not made newer than it was.
-  const marked = Object.entries(record.left_out_marks ?? {}).filter(
-    ([id]) => !dropped.includes(id)
-  );
+  const marked = Object.entries(record.left_out_marks ?? {});
   if (marked.length === 0) {
     return;
   }
