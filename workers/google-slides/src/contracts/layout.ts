@@ -40,7 +40,8 @@ export const skipSlide = change({
 });
 
 export const setBackground = change({
-  description: "Fills a slide's background with one colour.",
+  description:
+    "Fills a slide's background with one colour, in place of a picture there.",
   error: Failure,
   id: "google-slides::slides::background",
   input: Schema.Struct({
@@ -115,7 +116,7 @@ export const orderObjects = change({
 
 export const setBullets = change({
   description:
-    "Makes the paragraphs of a shape or table cell a bulleted or numbered list, or plain paragraphs again: all of its text, or the range given.",
+    "Makes the paragraphs of a shape or table cell a bulleted or numbered list, or plain paragraphs again: all of its text, or the range given. Leading tabs alone set each paragraph's level, so one that is nested in a list already needs them; they are removed, which moves later indexes. Straight after a list of the same preset, they join it.",
   error: Failure,
   id: "google-slides::text::bullets",
   input: Schema.Struct({
