@@ -258,10 +258,11 @@ test("updating many sends one mask for all, each contact keeping what it does no
 });
 
 test("deleting one or many contacts", async () => {
-  const { run, sent } = asking({
-    body: { resourceName: "people/c7" },
+  const { run, sent } = asking(({ path }) => ({
+    // Each contact as itself.
+    body: { resourceName: path.replace(/^\/v1\//u, "") },
     status: 200,
-  });
+  }));
   const one = await run(
     once(deletePerson, { name: null, resource_name: "people/c7" })
   );

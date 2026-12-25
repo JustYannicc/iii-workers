@@ -30,7 +30,8 @@ export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
 const NOT_SO = {
   other_group:
     "the group is called otherwise, or holds other contacts or another number of them, than this call says",
-  other_name: "the contact is called otherwise than this call says",
+  other_name:
+    "a contact is called otherwise than this call says, or Google gives another one for its resource_name",
 } as const;
 
 /** An approved call names something other than what the person read. Nothing was changed. */

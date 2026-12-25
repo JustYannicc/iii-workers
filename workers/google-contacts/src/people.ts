@@ -163,7 +163,10 @@ export const CALLED_FIELDS = "names,emailAddresses,phoneNumbers,organizations";
 
 /**
  * Fails with NotWhatWasApproved unless each contact is called now what the person read. Read as
- * google-contacts::people::get does: the name may be the person's profile's.
+ * google-contacts::people::get does: the name may be the person's profile's. One that Google answers
+ * under another resource name than asked is not taken for the contact the person read: such a name
+ * "can change when adding or removing fields that link a contact and profile"
+ * (https://developers.google.com/people/api/rest/v1/PersonResponse).
  */
 export const stillCalled = Effect.fnUntraced(function* stillCalled(
   account: string | undefined,
@@ -177,7 +180,11 @@ export const stillCalled = Effect.fnUntraced(function* stillCalled(
   );
   yield* heldTo(
     "other_name",
-    now.every((person, at) => isCalled(personOf(person), names[at] ?? null))
+    now.every(
+      (person, at) =>
+        person.resourceName === resourceNames[at] &&
+        isCalled(personOf(person), names[at] ?? null)
+    )
   );
 });
 
