@@ -6,11 +6,12 @@ import { call, eventText } from "iii-effect";
 import { test, vi } from "vitest";
 
 import { plain } from "../../../connect/src/steps-words.ts";
-import { accounts, cancel, chats, forget, step } from "../../src/contracts.ts";
+import { accounts, chats, forget, step } from "../../src/contracts.ts";
 import { networkOf } from "../../src/networks/index.ts";
 import { selfOf } from "../../src/portals.ts";
 import { signInFor, signInsHeld } from "../../src/sign-in-registry.ts";
 import { keptAccounts } from "../../src/sign-in-state.ts";
+import { cancelled } from "../cancelling.ts";
 import { GROUP, ROOM, USER } from "../homeserver.ts";
 import { BRIDGE_SECRET, world } from "../world.ts";
 import type { World } from "../world.ts";
@@ -285,25 +286,12 @@ test("a session ended in Telegram may sign in again, an account Telegram closed 
   assert.ok("show" in (await advance({ account: "home" })));
 });
 
-/**
- * A sign-in stopped by the person, as Cancel or a closed page stops it, and what happens on the
- * same running worker after Cancel has answered.
- */
 const stop = async (
   w: World,
   sign: { readonly account: string; readonly sign_in_id: string },
   after: () => Promise<void>
 ) => {
-  const answer = await w.run(
-    Effect.tap(call(cancel, { ...sign, service }), (answered) =>
-      Effect.promise(async () => {
-        assert.deepEqual(answered, { cancelled: true });
-        await after();
-      })
-    ),
-    "connect"
-  );
-  assert.ok(answer._tag === "Success");
+  await cancelled(w, { ...sign, service }, after);
 };
 
 /** Tells whether this very sign-in, held now, is being let go of and waits for what is on its way. */

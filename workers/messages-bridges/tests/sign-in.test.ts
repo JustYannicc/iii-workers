@@ -23,6 +23,7 @@ import { shownFor } from "../src/sign-in-show.ts";
 import type { SignIn } from "../src/sign-in-show.ts";
 import { bridgeForRow } from "../src/sign-in.ts";
 import { LOGIN, PAIRING, PHONE } from "./bridge.ts";
+import { cancelled } from "./cancelling.ts";
 import { BRIDGE_SECRET, MATRIX_TOKEN, world } from "./world.ts";
 import type { World } from "./world.ts";
 
@@ -210,7 +211,7 @@ test("cancel stops a sign-in at the bridge; forget logs the account's login out"
     service: WHATSAPP,
   });
   assert.ok("sign_in_id" in first);
-  const cancelled = await w.run(
+  const answered = await w.run(
     call(cancel, {
       account: "personal",
       service: WHATSAPP,
@@ -218,8 +219,8 @@ test("cancel stops a sign-in at the bridge; forget logs the account's login out"
     }),
     "connect"
   );
-  assert.ok(cancelled._tag === "Success");
-  assert.deepEqual(cancelled.success, { cancelled: true });
+  assert.ok(answered._tag === "Success");
+  assert.deepEqual(answered.success, { cancelled: true });
   assert.ok(w.wa.recorded.some((each) => each.path === "/login/cancel/proc1"));
 
   const second = await fromConnect(w, { account: "work", service: WHATSAPP });
@@ -884,13 +885,15 @@ test("a scan that lands as the sign-in is cancelled is ended", async () => {
   const w = await world();
   const { id, process } = await waitingAtBridge(w, "main");
   w.wa.scan(process);
-  const cancelled = await w.run(
-    call(cancel, { account: "main", service: WHATSAPP, sign_in_id: id }),
-    "connect"
+  await cancelled(
+    w,
+    { account: "main", service: WHATSAPP, sign_in_id: id },
+    async () => {
+      await vi.waitFor(() => {
+        assert.deepEqual(loginsAt(w), []);
+      });
+    }
   );
-  assert.ok(cancelled._tag === "Success");
-  assert.deepEqual(cancelled.success, { cancelled: true });
-  assert.deepEqual(loginsAt(w), []);
   assert.deepEqual(logoutsAt(w), [`/logout/${LOGIN}`]);
 });
 
@@ -1031,8 +1034,8 @@ test("the same phone signing in again: a cancel while the second sign-in is held
   );
   w.letSwapsGo();
   assert.deepEqual(await keeping, { done: { id: LOGIN, name: PHONE } });
-  const cancelled = await cancelling;
-  assert.ok(cancelled._tag === "Success", JSON.stringify(cancelled));
+  const answered = await cancelling;
+  assert.ok(answered._tag === "Success", JSON.stringify(answered));
   assert.deepEqual(logoutsAt(w), []);
   assert.deepEqual(loginsAt(w), [`${LOGIN} CONNECTED`]);
   assert.deepEqual(await keptAccounts(w), {
@@ -1040,37 +1043,49 @@ test("the same phone signing in again: a cancel while the second sign-in is held
   });
 });
 
-test("a cancelled sign-in whose logout the bridge does not answer leaves the login to a second sign-in of the same phone before it tries again", async () => {
+test("a second sign-in of the same phone begins only once the cancelled one's login is logged out, and is kept", async () => {
   const w = await world({ receiver: LOGIN });
   const first = await waitingAtBridge(w, "main");
   w.wa.scan(first.process);
   // The first sign-in's logout reaches the bridge and is held there, then answered 503.
   w.wa.holdLogouts.on = true;
   w.wa.logoutFails.status = 503;
-  const cancelling = w.run(
-    call(cancel, { account: "main", service: WHATSAPP, sign_in_id: first.id }),
-    "connect"
+  const starts = () =>
+    w.wa.recorded.filter(({ path }) => path.startsWith("/login/start/")).length;
+  await cancelled(
+    w,
+    { account: "main", service: WHATSAPP, sign_in_id: first.id },
+    async () => {
+      await vi.waitFor(() => {
+        assert.equal(w.wa.heldLogouts.length, 1);
+      });
+      const second = waitingAtBridge(w, "main");
+      // Long enough for a sign-in that waits for nobody to have begun.
+      await vi
+        .waitFor(
+          () => {
+            assert.equal(starts(), 2);
+          },
+          { timeout: 500 }
+        )
+        .catch(() => {});
+      assert.equal(starts(), 1);
+      w.wa.holdLogouts.on = false;
+      w.wa.letLogoutsGo();
+      await vi.waitFor(() => {
+        assert.equal(logoutsAt(w).length, 2);
+      });
+      w.wa.logoutFails.status = undefined;
+      const { id, process } = await second;
+      assert.deepEqual(loginsAt(w), []);
+      w.wa.scan(process);
+      assert.deepEqual(await stepOf(w, "main", id), {
+        done: { id: LOGIN, name: PHONE },
+      });
+    }
   );
-  await vi.waitFor(
-    () => {
-      assert.equal(w.wa.heldLogouts.length, 1);
-    },
-    { timeout: 10_000 }
-  );
-  w.wa.holdLogouts.on = false;
-  // Before it tries again, the same phone signs in again under the same id.
-  const second = await waitingAtBridge(w, "main");
-  w.wa.scan(second.process);
-  w.wa.letLogoutsGo();
-  const cancelled = await cancelling;
-  assert.ok(cancelled._tag === "Success", JSON.stringify(cancelled));
-  w.wa.logoutFails.status = undefined;
-  // Only the first try reached the bridge; the next found another sign-in there and left it.
-  assert.deepEqual(logoutsAt(w), [`/logout/${LOGIN}`]);
-  assert.deepEqual(await stepOf(w, "main", second.id), {
-    done: { id: LOGIN, name: PHONE },
-  });
   assert.deepEqual(loginsAt(w), [`${LOGIN} CONNECTED`]);
+  assert.deepEqual([...w.wa.linked.values()], [LOGIN]);
   assert.deepEqual(await keptAccounts(w), {
     [`${WHATSAPP}/main`]: { login: LOGIN, network: "whatsapp" },
   });

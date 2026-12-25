@@ -110,8 +110,21 @@ export const bridge = (secret: string) => {
     [...processes.entries()].flatMap(([id, each]) =>
       each.release === undefined ? [] : [id]
     );
+  /**
+   * The devices on the phone's own list, by the sign-in that put each there. One the bridge no
+   * longer knows of stays on it.
+   */
+  const linked = new Map<string, string>();
+  /** The sign-in whose device each login runs on. */
+  const runsOn = new Map<string, string>();
+  /** The phone confirmed: its device is linked, and the bridge has not said so yet. */
+  const confirm = (process: string, login = LOGIN) => {
+    linked.set(process, login);
+  };
   /** The person scans the code: the login, by default the one LOGIN names, is made. */
   const scan = (process: string, login = LOGIN, name = PHONE) => {
+    confirm(process, login);
+    runsOn.set(login, process);
     // The same account signing in again is the same login, connected anew: never a second one.
     const again = logins.findIndex((each) => each.id === login);
     if (again !== -1) {
@@ -270,6 +283,7 @@ export const bridge = (secret: string) => {
       return notFound;
     }
     logins.splice(at, 1);
+    linked.delete(runsOn.get(login) ?? "");
     return ok({});
   };
 
@@ -396,6 +410,7 @@ export const bridge = (secret: string) => {
   };
 
   return {
+    confirm,
     handle,
     held,
     heldLogouts,
@@ -404,6 +419,7 @@ export const bridge = (secret: string) => {
     holdStops,
     letLogoutsGo,
     letStopsGo,
+    linked,
     whoamiFails,
     whoamiWait,
     logins,

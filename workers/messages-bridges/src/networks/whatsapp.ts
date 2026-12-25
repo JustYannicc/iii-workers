@@ -6,6 +6,11 @@ import { WHATSAPP_LOGIN } from "../sign-in-words.ts";
 import type { NetworkModule } from "./network.ts";
 
 export const whatsapp: NetworkModule = {
+  // Once the phone confirmed, the bridge waits up to 10 seconds for WhatsApp to have it connect
+  // anew. Stopped there it just disconnects, and the device stays under Linked devices. Then it
+  // makes the login and waits up to 5 seconds for its keys before it says so: stopped there, the
+  // login stays at the bridge, found (login.go, Wait, onLoginComplete and Cancel).
+  answersFirst: 20,
   fields: {
     phone_number: {
       kind: "phone",
