@@ -72,6 +72,25 @@ const isGiven = (declared: DeclaredRow): boolean =>
  */
 export type Standing = "done" | "attention" | "available" | "unchecked";
 
+/** Whether nothing can tell now how an account of a declared service is: its row says why. */
+export const cantCheck = (suite: SuiteRow, row: AccountRow): boolean =>
+  suite.declared !== undefined &&
+  !row.needsPerson &&
+  (suite.declared.held === true ||
+    suite.declared.owner !== "running" ||
+    row.reviewUnknown === true);
+
+/**
+ * Whether an account waits for its services' APIs to be switched on. Not one that needs a sign-in
+ * first, nor one nothing the person does helps while its service or this server is so.
+ */
+export const waitsForApis = (suite: SuiteRow, row: AccountRow): boolean =>
+  row.apisOff !== undefined &&
+  !row.needsPerson &&
+  row.siteBlocked !== true &&
+  (suite.notYet === undefined || proven(row)) &&
+  !cantCheck(suite, row);
+
 /**
  * Where a declared row stands, by whether it still needs the person and never by its badge: Kept
  * and Connected are done; a key given once is unchecked; a sign-in or a key it waits on, or a held
@@ -95,6 +114,7 @@ export const declaredStanding = (suite: SuiteRow): Standing | undefined => {
         lacksInput(row) ||
         failsUntilFixed(row) ||
         waitsOnPage(row) ||
+        waitsForApis(suite, row) ||
         row.deliveryPending === true
     )
   ) {
@@ -119,14 +139,6 @@ export const takesNoKey = ({ declared }: SuiteRow, row?: AccountRow): boolean =>
   declared?.held === true ||
   declared?.keptUnreadable === true ||
   row?.keptUnreadable === true;
-
-/** Whether nothing can tell now how an account of a declared service is: its row says why. */
-export const cantCheck = (suite: SuiteRow, row: AccountRow): boolean =>
-  suite.declared !== undefined &&
-  !row.needsPerson &&
-  (suite.declared.held === true ||
-    suite.declared.owner !== "running" ||
-    row.reviewUnknown === true);
 
 /**
  * Whether an account can be signed in again, or given a key, on its row now. A held declared row

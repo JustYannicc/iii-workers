@@ -479,6 +479,89 @@ test.each([
   }
 );
 
+const OFF = {
+  apis_off: { services: ["exa"], url: "https://example.com/apis" },
+};
+const NOT_READY = { connecting: { not_yet: "Exa is not ready." } };
+
+test.each<{
+  readonly kind: string;
+  readonly entry?: Partial<ServiceEntry>;
+  /** What the list says of it; nothing where its row asks for nothing the person can do. */
+  readonly line: RegExp | undefined;
+  readonly over?: Partial<Account>;
+}>([
+  { kind: "a working one", line: /API is switched off/u },
+  {
+    kind: "one whose app lost its secret as well",
+    line: /client secret/u,
+    over: { trouble: "app_secret_missing" },
+  },
+  {
+    kind: "one to be paid for as well",
+    line: /payment/u,
+    over: { proof: "unpaid" },
+  },
+  {
+    kind: "one its service refuses as well",
+    line: /API is switched off/u,
+    over: { proof: "refused" },
+  },
+  {
+    kind: "one that has to sign in first",
+    line: /sign in again/u,
+    over: { status: "needs_sign_in" },
+  },
+  {
+    kind: "one at an address this server doesn't allow",
+    line: undefined,
+    over: { site_blocked: true },
+  },
+  {
+    entry: NOT_READY,
+    kind: "a working one of a service that takes no new sign-ins",
+    line: /API is switched off/u,
+  },
+  {
+    entry: NOT_READY,
+    kind: "one of such a service that no check has shown to work",
+    line: undefined,
+    over: { proof: "none" },
+  },
+  {
+    entry: { declared },
+    kind: "one of a declared service",
+    line: /API is switched off/u,
+  },
+  {
+    entry: { declared: { ...declared, owner: "not_running" } },
+    kind: "one of a declared service whose worker is stopped",
+    line: undefined,
+  },
+])(
+  "the tab and the list name the same accounts whose APIs are off: $kind",
+  ({ entry = {}, line, over = {} }) => {
+    const account: Account = {
+      ...ACCEPTED,
+      ...OFF,
+      proof: "proved",
+      ...over,
+    };
+    const suites = [...suitesOf([{ ...signedIn, ...entry }], [account], [app])];
+    const [suite] = suites;
+    assert.ok(suite);
+    const lines = endsLines(
+      listedEnds(
+        [{ apps: [], mcp: [], name: "Exa", steps: [], suites, unserved: [] }],
+        { accounts: [account], phases: {}, waiting: [] }
+      ).map(({ shown: ends }) => ends)
+    );
+    assert.equal(needsAttention(suite), line !== undefined);
+    assert.equal(lines.length, line === undefined ? 0 : 1);
+    assert.match(lines[0]?.text ?? "", line ?? /^$/u);
+  }
+);
+
 /** The apps an account may have been signed in through, as connect lists them. */
 const { client_id: _appId, client_ref: _appRef, ...noApp } = app;
 const other = { ...app, client_ref: "other", default: false, name: "Other" };

@@ -282,7 +282,8 @@ export const AccountLine = ({
   const cannot = account.cannot ?? [];
   const actsOn = entries.some((entry) => !cannot.includes(entry));
   /** Its button's work is not a sign-in, so it is there also where none can start. */
-  const fixes = fix?.does === "confirm" || fix?.does === "app";
+  const fixes =
+    fix?.does === "confirm" || fix?.does === "app" || fix?.does === "switch-on";
   const signIn = fixes
     ? onFix
     : () => {
