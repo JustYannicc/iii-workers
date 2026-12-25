@@ -113,7 +113,7 @@ export const unmergeTableCells = change({
 
 export const updateTableCellStyle = change({
   description:
-    "Styles cells of a table of a Google Doc: background colour, borders, padding, vertical alignment. A rectangle of cells, or every cell when row and column are left out.",
+    "Styles cells of a table of a Google Doc: background colour, borders, padding, vertical alignment. A rectangle of cells, or every cell when row and column are left out. A border two cells share changes for both.",
   error: Failure,
   id: "google-docs::table-cells::update-style",
   input: Schema.Struct({

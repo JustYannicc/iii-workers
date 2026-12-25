@@ -274,7 +274,7 @@ export const styleOf = (type: string, example: string) =>
 export const fieldMask = Schema.optionalKey(
   Schema.String.annotate({
     description:
-      "Which fields of style to set, comma-separated, such as bold,italic; a field named here but left out of style is reset. The fields given in style when left out.",
+      "Which fields of style to set, comma-separated, such as bold,italic; a field named here but left out of style is reset, and * names them all. The fields given in style when left out. Give one that holds others, such as a border, with all it holds: Google does not say that it keeps the rest.",
   })
 );
 

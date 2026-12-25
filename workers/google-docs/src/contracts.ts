@@ -194,7 +194,7 @@ export const createDocument = change({
 
 export const batchUpdate = change({
   description:
-    "Applies several edits to a Google Doc at once, all or none and in order, as Google's own batchUpdate requests: each an object with one key, such as { insertText: { text, location: { index } } }. It takes the kinds that change content or formatting, with the fields Google documents for them; any other is refused, naming the function that does it. A person can bring back an earlier version under File > Version history. A document published to the web shows the edits there by itself, unless whoever published it turned that off. See developers.google.com/workspace/docs/api/reference/rest/v1/documents/request.",
+    "Applies several edits to a Google Doc at once, all or none and in order, as Google's own batchUpdate requests: each an object with one key, such as { insertText: { text, location: { index } } }. It takes the kinds that change content or formatting, with the fields Google documents for them; any other is refused, naming the function that does it. A style changes what its request names in fields, where * is everything, and resets what is named there and not given. A person can bring back an earlier version under File > Version history. A document published to the web shows the edits there by itself, unless whoever published it turned that off. See developers.google.com/workspace/docs/api/reference/rest/v1/documents/request.",
   error: Failure,
   id: "google-docs::documents::batch-update",
   input: Schema.Struct({

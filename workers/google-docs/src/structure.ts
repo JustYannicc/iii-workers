@@ -124,7 +124,7 @@ export const insertSectionBreak = change({
 
 export const updateSectionStyle = change({
   description:
-    "Sets the columns, margins and page numbering of the sections of a Google Doc that overlap a range, as Format > Columns does.",
+    "Sets the columns, margins and page numbering of the sections of a Google Doc that overlap a range, as Format > Columns does. columnProperties is every column there is then.",
   error: Failure,
   id: "google-docs::sections::update-style",
   input: Schema.Struct({
@@ -257,7 +257,7 @@ export const deleteTab = change({
 
 export const replaceImage = change({
   description:
-    "Replaces an image of a Google Doc with another from a public address, as Image options > Replace image does: the new one fills the old one's box, cropped to fit.",
+    "Replaces an image of a Google Doc with another from a public address, as Image options > Replace image does: the new one fills the old one's box, cropped to fit. Google takes some effects of the old image off.",
   error: Failure,
   id: "google-docs::images::replace",
   input: Schema.Struct({
