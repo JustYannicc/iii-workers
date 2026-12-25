@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { describeCommitFiles } from "../src/contracts.ts";
+import { describeCommitFilesAny } from "../src/contracts.ts";
 import { lineOf } from "./change.ts";
 
 /** A project of 80 characters and a branch of 30. */
@@ -35,7 +35,7 @@ const commitOf = async (
   )[],
   where: typeof LONG = SHORT
 ) =>
-  await lineOf(describeCommitFiles, {
+  await lineOf(describeCommitFilesAny, {
     ...where,
     actions,
     message: "Make the network wider",

@@ -3,9 +3,12 @@
 # Reading changes nothing, so an agent may read merge requests, pipelines, job logs, issues, files
 # and search without approval; gitlab::api::get only sends GET, and what holds a credential or a CI/CD
 # variable's value comes back blanked or is refused. Marking one to-do done changes only what the
-# person sees, and GitLab's Undo puts it back, so it runs too. Every other change tells somebody,
-# shows them something or takes something from them: it is left out, so it needs approval, and its
-# handler runs only on the person's approval of exactly that call (onBehalf "sends").
+# person sees, and GitLab's Undo puts it back, so it runs too. So do the changes listed last: their
+# handlers read from GitLab whose project it is and refuse, before anything is written, whatever is
+# not in a private project of the person's own that nobody else is in, or may still reach somebody.
+# Beside each is a function ending in -any, which does it there. That one and every other change tell
+# somebody, show them something or take something from them: they are left out, so they need approval,
+# and their handlers run only on the person's approval of exactly that call (onBehalf "sends").
 # gitlab::token::create refuses today and would ask once its route lands. gitlab::on-config-change is
 # the settings reload hook: the engine calls it, agents may not. The events are observed, never
 # called.
@@ -71,3 +74,18 @@ rules:
   - gitlab::todo::done
   - gitlab::event::list
   - gitlab::variable::list
+  - gitlab::mr::create
+  - gitlab::mr::edit
+  - gitlab::mr::approve
+  - gitlab::mr::comment
+  - gitlab::mr::reply
+  - gitlab::issue::create
+  - gitlab::issue::edit
+  - gitlab::issue::close
+  - gitlab::issue::comment
+  - gitlab::repo::commit
+  - gitlab::branch::create
+  - gitlab::job::retry
+  - gitlab::job::cancel
+  - gitlab::pipeline::retry
+  - gitlab::pipeline::cancel

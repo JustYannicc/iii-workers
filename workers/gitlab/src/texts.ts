@@ -29,6 +29,11 @@ const INSTEAD = new Map(
   })
 );
 
+/** Ruby's blanks, which are not JavaScript's: GitLab takes a description of nothing else for none. */
+const BLANK = /^\p{White_Space}*$/u;
+export const isBlank = (text: string | undefined): text is undefined =>
+  text === undefined || BLANK.test(text);
+
 /** A fenced block of code opened and closed at the start of a line, which GitLab runs nothing in. */
 const CODE = /^```[\w+.-]*[ \t]*\n(?:(?![ \t]*```)[^\n]*\n)*```[ \t]*$/gmu;
 
@@ -100,6 +105,12 @@ const readAddress = (text: string) =>
     String.fromCodePoint(Number.parseInt(code, 16))
   );
 
+/**
+ * In HTML some names of characters need no `;`, and none of those is a letter or digit of ASCII. Looked
+ * for once every @ is read, since that may itself be written as a character or in an address.
+ */
+const BEFORE_AT = /&[a-z]{2,6}\d{0,2}(?=@)/giu;
+
 /** The text as GitLab shows it, as far as a name in it goes. */
 const shown = (text: string) =>
   text.replaceAll(
@@ -138,10 +149,10 @@ export const mayName = (text: string | undefined) =>
 
 const MENTION = /(?<![A-Za-z0-9])@[\p{L}\p{N}_][\p{L}\p{N}_./-]*/gu;
 
-/** The text as it is written, as GitLab shows it, and as it reads the addresses in that. */
-const readings = (text: string) => {
+/** The text as GitLab shows it, and as it reads the addresses in that. */
+const asShown = (text: string) => {
   const seen = shown(text);
-  return [text, seen, readAddress(seen)];
+  return [seen, readAddress(seen)].map((one) => one.replaceAll(BEFORE_AT, " "));
 };
 
 /**
@@ -150,7 +161,7 @@ const readings = (text: string) => {
  */
 export const mentionsIn = (text: string | undefined) => [
   ...new Set(
-    readings(text ?? "").flatMap((one) =>
+    [text ?? "", ...asShown(text ?? "")].flatMap((one) =>
       Array.from(one.matchAll(MENTION), ([mention]) =>
         mention.replace(/[./-]+$/u, "")
       )
@@ -169,11 +180,16 @@ const CLOSING = new RegExp(
 );
 const ONE_ISSUE = new RegExp(ISSUE, "gu");
 
-/** The issues a commit message or a description closes once it is on the default branch. */
+/**
+ * The issues a commit message or a description closes once it is on the default branch. GitLab looks for
+ * the closing words in the text as it is written, and reads only what follows them as it shows it.
+ */
 export const closesIn = (text: string | undefined) => [
   ...new Set(
     [...(text ?? "").matchAll(CLOSING)].flatMap(({ groups }) =>
-      Array.from((groups?.issues ?? "").matchAll(ONE_ISSUE), ([issue]) => issue)
+      asShown(groups?.issues ?? "").flatMap((one) =>
+        Array.from(one.matchAll(ONE_ISSUE), ([issue]) => issue)
+      )
     )
   ),
 ];

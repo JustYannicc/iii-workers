@@ -26,44 +26,48 @@ const TAKES: readonly (readonly [
   { readonly input: Schema.Top },
   (branch: string) => object,
 ])[] = [
-  ["branch", contracts.commitFiles, (branch) => ({ ...commit, branch })],
+  ["branch", contracts.commitFilesAny, (branch) => ({ ...commit, branch })],
   [
     "start_branch",
-    contracts.commitFiles,
+    contracts.commitFilesAny,
     (start_branch) => ({ ...commit, branch: "fix", start_branch }),
   ],
   [
     "name",
-    contracts.createBranch,
+    contracts.createBranchAny,
     (name) => ({ name, project, ref: "develop" }),
   ],
-  ["ref", contracts.createBranch, (ref) => ({ name: "fix", project, ref })],
+  ["ref", contracts.createBranchAny, (ref) => ({ name: "fix", project, ref })],
   ["name", contracts.deleteBranch, (name) => ({ name, project })],
   [
     "source_branch",
-    contracts.createMr,
+    contracts.createMrAny,
     (source_branch) => ({ ...opened, source_branch }),
   ],
   [
     "target_branch",
-    contracts.createMr,
+    contracts.createMrAny,
     (target_branch) => ({ ...opened, target_branch }),
   ],
   [
     "target_branch",
-    contracts.editMr,
+    contracts.editMrAny,
     (target_branch) => ({ ...onMr, target_branch }),
   ],
   ["into", contracts.mergeMr, (into) => ({ ...merge, into })],
   ["ref", contracts.runPipeline, (ref) => ({ project, ref })],
-  ["ref", contracts.retryPipeline, (ref) => ({ pipeline_id: 9, project, ref })],
   [
     "ref",
-    contracts.cancelPipeline,
+    contracts.retryPipelineAny,
     (ref) => ({ pipeline_id: 9, project, ref }),
   ],
-  ["ref", contracts.retryJob, (ref) => ({ ...onJob, ref })],
-  ["ref", contracts.cancelJob, (ref) => ({ ...onJob, ref })],
+  [
+    "ref",
+    contracts.cancelPipelineAny,
+    (ref) => ({ pipeline_id: 9, project, ref }),
+  ],
+  ["ref", contracts.retryJobAny, (ref) => ({ ...onJob, ref })],
+  ["ref", contracts.cancelJobAny, (ref) => ({ ...onJob, ref })],
   ["ref", contracts.playJob, (ref) => ({ ...onJob, ref })],
 ];
 
@@ -82,7 +86,7 @@ for (const [branch, start_branch] of [
   ["main", "main"],
 ] as const) {
   test(`a commit to ${branch} that starts from ${start_branch} is refused`, () => {
-    const takes = Schema.is(contracts.commitFiles.input);
+    const takes = Schema.is(contracts.commitFilesAny.input);
     assert.ok(!takes({ ...commit, branch, start_branch }));
   });
 }
@@ -132,8 +136,8 @@ test("a schedule takes a full ref, and its line says the branch's plain name", (
 test("a merge request opened without a description, or with an empty one, gets no template", async () => {
   // GitLab fills a template in on its own page only, never through the API.
   const [without, empty] = await Promise.all([
-    lineOf(contracts.describeCreateMr, opened),
-    lineOf(contracts.describeCreateMr, { ...opened, description: "" }),
+    lineOf(contracts.describeCreateMrAny, opened),
+    lineOf(contracts.describeCreateMrAny, { ...opened, description: "" }),
   ]);
   assert.doesNotMatch(without, /template|description/u);
   assert.equal(empty.replace(', description ""', ""), without);

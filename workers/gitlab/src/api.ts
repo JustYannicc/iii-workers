@@ -66,8 +66,8 @@ const sendOnce = Effect.fnUntraced(function* sendOnce(
             service: service.id,
           })
         ),
-      // Connect refuses this only for a service only its own worker reads (auth.read_by: owner),
-      // which this one is not: a fault, as in connect's kit.
+      // Connect refuses this to a worker that may not send for the service, and this one is the
+      // service's own: a fault, as in connect's kit.
       NotOwner: Effect.die,
       RequestRefused: ({ reason }) =>
         Effect.fail(

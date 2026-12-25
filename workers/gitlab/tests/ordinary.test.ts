@@ -41,24 +41,28 @@ interface As {
 }
 const LINES = {
   approve: async (as: As) =>
-    await lineOf(contracts.describeApproveMr, { ...as, ...onMr }),
+    await lineOf(contracts.describeApproveMrAny, { ...as, ...onMr }),
   "cancel a job": async (as: As) =>
-    await lineOf(contracts.describeCancelJob, { ...as, ...onJob }),
+    await lineOf(contracts.describeCancelJobAny, { ...as, ...onJob }),
   "cancel a pipeline": async (as: As) =>
-    await lineOf(contracts.describeCancelPipeline, { ...as, ...onPipeline }),
+    await lineOf(contracts.describeCancelPipelineAny, { ...as, ...onPipeline }),
   "change an issue": async (as: As) =>
-    await lineOf(contracts.describeEditIssue, {
+    await lineOf(contracts.describeEditIssueAny, {
       ...as,
       ...onIssue,
       state: "close",
       title,
     }),
   "close a merge request": async (as: As) =>
-    await lineOf(contracts.describeEditMr, { ...as, ...onMr, state: "close" }),
+    await lineOf(contracts.describeEditMrAny, {
+      ...as,
+      ...onMr,
+      state: "close",
+    }),
   commit: async (as: As) =>
-    await lineOf(contracts.describeCommitFiles, { ...as, ...commit }),
+    await lineOf(contracts.describeCommitFilesAny, { ...as, ...commit }),
   "commit two files": async (as: As) =>
-    await lineOf(contracts.describeCommitFiles, {
+    await lineOf(contracts.describeCommitFilesAny, {
       ...as,
       ...commit,
       actions: ["start", "stop"].map((name) => ({
@@ -68,7 +72,7 @@ const LINES = {
       })),
     }),
   "commit to a new branch": async (as: As) =>
-    await lineOf(contracts.describeCommitFiles, {
+    await lineOf(contracts.describeCommitFilesAny, {
       ...as,
       ...commit,
       start_branch: "main",
@@ -80,7 +84,7 @@ const LINES = {
       project,
     }),
   "make a branch": async (as: As) =>
-    await lineOf(contracts.describeCreateBranch, {
+    await lineOf(contracts.describeCreateBranchAny, {
       ...as,
       name: branch,
       project,
@@ -114,13 +118,13 @@ const LINES = {
       when_pipeline_succeeds: true,
     }),
   "move to another target": async (as: As) =>
-    await lineOf(contracts.describeEditMr, {
+    await lineOf(contracts.describeEditMrAny, {
       ...as,
       ...onMr,
       target_branch: branch,
     }),
   "open a merge request": async (as: As) =>
-    await lineOf(contracts.describeCreateMr, {
+    await lineOf(contracts.describeCreateMrAny, {
       ...as,
       description: "It starts in half the time now.",
       project,
@@ -129,7 +133,7 @@ const LINES = {
       title,
     }),
   "open an assigned issue": async (as: As) =>
-    await lineOf(contracts.describeCreateIssue, {
+    await lineOf(contracts.describeCreateIssueAny, {
       ...as,
       assignees: ["ada"],
       due_date: "2099-01-31",
@@ -138,7 +142,7 @@ const LINES = {
       title,
     }),
   "change an issue's people, label and due date": async (as: As) =>
-    await lineOf(contracts.describeEditIssue, {
+    await lineOf(contracts.describeEditIssueAny, {
       ...as,
       ...onIssue,
       add_labels: ["workflow::done"],
@@ -146,18 +150,18 @@ const LINES = {
       due_date: "2099-01-31",
     }),
   "mark a draft ready": async (as: As) =>
-    await lineOf(contracts.describeEditMr, {
+    await lineOf(contracts.describeEditMrAny, {
       ...as,
       ...onMr,
       title,
       title_now: `Draft: ${title}`,
     }),
   "open an issue": async (as: As) =>
-    await lineOf(contracts.describeCreateIssue, { ...as, project, title }),
+    await lineOf(contracts.describeCreateIssueAny, { ...as, project, title }),
   "play a job": async (as: As) =>
     await lineOf(contracts.describePlayJob, { ...as, ...onJob }),
   "retry a pipeline": async (as: As) =>
-    await lineOf(contracts.describeRetryPipeline, { ...as, ...onPipeline }),
+    await lineOf(contracts.describeRetryPipelineAny, { ...as, ...onPipeline }),
   "set a variable": async (as: As) =>
     await lineOf(contracts.describeSetVariable, {
       ...as,

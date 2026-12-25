@@ -82,13 +82,13 @@ const CALLS = [
     {}
   ),
   logged(
-    contracts.createBranch,
+    contracts.createBranchAny,
     { ...at, name: WORD, ref: `${WORD}/a` },
     branch
   ),
   logged(contracts.deleteBranch, { ...at, name: WORD }, branch),
   logged(
-    contracts.commitFiles,
+    contracts.commitFilesAny,
     {
       ...at,
       actions: [{ action: "create", content: WORD, file_path: `${WORD}.md` }],
@@ -116,17 +116,17 @@ const CALLS = [
   ),
   logged(contracts.deleteVariable, { ...at, key: WORD }, variable),
   logged(
-    contracts.createIssue,
+    contracts.createIssueAny,
     { ...at, description: WORD, title: WORD },
     issue
   ),
   logged(
-    contracts.editIssue,
+    contracts.editIssueAny,
     { ...named, title: `New ${WORD}` },
     { ...issue, title: WORD }
   ),
   logged(
-    contracts.createMr,
+    contracts.createMrAny,
     { ...at, source_branch: WORD, target_branch: WORD, title: WORD },
     mergeRequest
   ),

@@ -1,5 +1,6 @@
 // Merge requests opened, changed, merged and reviewed. GitLab tells those who follow one of each,
-// so every one asks the person first.
+// so a merge asks first, and the others are two functions: one for the person's own projects, one that
+// asks first (split).
 import { Schema } from "effect";
 
 import {
@@ -53,7 +54,13 @@ import {
   whole,
 } from "../words.ts";
 import type { Phrase, Say } from "../words.ts";
-import { asking, AskFailure, changesNothing, noCommandIn } from "./asking.ts";
+import {
+  asking,
+  AskFailure,
+  changesNothing,
+  noCommandIn,
+  split,
+} from "./asking.ts";
 import { LineNotPlaced } from "./line-not-placed.ts";
 import { Discussion, MergeRequest } from "./mrs.ts";
 import {
@@ -137,10 +144,14 @@ const description = optional(
   "The description, Markdown, without /commands."
 );
 
-export const { contract: createMr, describe: describeCreateMr } = asking({
+export const {
+  contract: createMrAny,
+  describe: describeCreateMrAny,
+  own: createMr,
+} = split({
+  when: "the setting gitlabsWithoutInstanceVariables names this GitLab, it does not delete the branch once merged, the project has no CI/CD variables, and the call names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)",
   description:
     "Opens a GitLab merge request from one branch into another. Start the title with 'Draft:' for a draft.",
-  error: AskFailure,
   id: "gitlab::mr::create",
   input: Schema.Struct({
     account,
@@ -263,10 +274,14 @@ const EditInput = Schema.Struct({
   ),
 });
 
-export const { contract: editMr, describe: describeEditMr } = asking({
+export const {
+  contract: editMrAny,
+  describe: describeEditMrAny,
+  own: editMr,
+} = split({
+  when: "the merge request is not set to merge by itself, state is not close, for a new title, target or state the setting gitlabsWithoutInstanceVariables names this GitLab and the project has no CI/CD variables, and the call names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20) and takes nobody else off",
   description:
     "Changes a GitLab merge request: its title, description, target, labels, assignees or reviewers; closes or reopens it. Fields left out stay as they are; before in the answer is the merge request as it was.",
-  error: AskFailure,
   id: "gitlab::mr::edit",
   input: EditInput,
   line: (input) => {
@@ -414,10 +429,14 @@ export const { contract: mergeMr, describe: describeMergeMr } = asking({
   }),
 });
 
-export const { contract: approveMr, describe: describeApproveMr } = asking({
+export const {
+  contract: approveMrAny,
+  describe: describeApproveMrAny,
+  own: approveMr,
+} = split({
+  when: "the merge request is not set to merge by itself",
   description:
     "Approves a GitLab merge request as the account, or takes the approval back. Always give sha, the head that was read; a refusal says why.",
-  error: AskFailure,
   id: "gitlab::mr::approve",
   input: Schema.Struct({
     ...mr,
@@ -469,10 +488,15 @@ const inDiff = (
         version !== undefined && `diff version ${version}`
       );
 
-export const { contract: commentMr, describe: describeCommentMr } = asking({
+export const {
+  contract: commentMrAny,
+  describe: describeCommentMrAny,
+  own: commentMr,
+} = split({
+  when: "the call names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)",
   description:
     "Comments on a GitLab merge request as the account. With path and a line, the comment sits on that line of the diff and starts a thread: line for an added line, old_line for a removed one, both for an unchanged one. Give sha and version, as gitlab::mr::diff answered them with the line, or after a push the comment can land on another line.",
-  error: Schema.Union([AskFailure, LineNotPlaced]),
+  fails: LineNotPlaced,
   id: "gitlab::mr::comment",
   input: Schema.Struct({
     ...mr,
@@ -556,10 +580,14 @@ const answering = (
   return `Answer ${quoted(body, most)} in${resolve === undefined ? "" : ` and ${verb}`}`;
 };
 
-export const { contract: replyMr, describe: describeReplyMr } = asking({
+export const {
+  contract: replyMrAny,
+  describe: describeReplyMrAny,
+  own: replyMr,
+} = split({
+  when: "the merge request is not set to merge by itself, and the call names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)",
   description:
     "Answers in a thread of a GitLab merge request, and resolves or reopens the thread.",
-  error: AskFailure,
   id: "gitlab::mr::reply",
   input: Schema.Struct({
     ...mr,

@@ -10,8 +10,8 @@ import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
-  commentMr,
-  describeCommentMr,
+  commentMrAny,
+  describeCommentMrAny,
   LineNotPlaced,
   ServiceRefused,
 } from "../src/contracts.ts";
@@ -69,10 +69,10 @@ const having = (
 /** The comment sent once the person approved it. */
 const approved = async (
   { run }: ReturnType<typeof gitlab>,
-  input: typeof commentMr.input.Type
+  input: typeof commentMrAny.input.Type
 ) => {
-  gate.allow(commentMr, input, SESSION);
-  return await run(call(commentMr, input, fromSession));
+  gate.allow(commentMrAny, input, SESSION);
+  return await run(call(commentMrAny, input, fromSession));
 };
 
 const readBody = Schema.decodeUnknownOption(
@@ -86,7 +86,7 @@ const positionIn = (sent: readonly Sent[]) =>
 
 /** Why a comment on this diff was refused; nothing was sent. */
 const refusal = async (
-  read: Partial<typeof commentMr.input.Type>,
+  read: Partial<typeof commentMrAny.input.Type>,
   versions = VERSIONS
 ) => {
   const worker = having(versions);
@@ -241,7 +241,7 @@ test("without a head, a comment goes to the newest diff, and one on no line has 
   assert.equal(Object.hasOwn(loose.success, "sha"), false);
 });
 
-const ON_READ: typeof commentMr.input.Type = {
+const ON_READ: typeof commentMrAny.input.Type = {
   ...comment,
   line: 18,
   sha: headOf(2),
@@ -365,12 +365,12 @@ test("after no answer came the worker looks once too, and sends nothing again", 
 });
 
 /** The lines for longer and longer paths, up to the one that is refused for having no room. */
-const linesFor = async (read: Partial<typeof commentMr.input.Type>) =>
+const linesFor = async (read: Partial<typeof commentMrAny.input.Type>) =>
   await Promise.all(
     Array.from(
       { length: 36 },
       async (_, at) =>
-        await lineOf(describeCommentMr, {
+        await lineOf(describeCommentMrAny, {
           ...comment,
           ...read,
           account: "a-company",

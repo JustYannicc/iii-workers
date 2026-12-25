@@ -6,7 +6,7 @@ import type { Answer, Sent } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
-import { approveMr, mergeMr, ServiceRefused } from "../src/contracts.ts";
+import { approveMrAny, mergeMr, ServiceRefused } from "../src/contracts.ts";
 import { reworded } from "../src/requests.ts";
 import {
   fromSession,
@@ -38,11 +38,11 @@ const merge = async (
 /** The same for an approval. */
 const approve = async (
   { run }: ReturnType<typeof gitlab>,
-  more: Partial<typeof approveMr.input.Type> = {}
+  more: Partial<typeof approveMrAny.input.Type> = {}
 ) => {
   const input = { ...mr, ...more };
-  gate.allow(approveMr, input, SESSION);
-  return await run(call(approveMr, input, fromSession));
+  gate.allow(approveMrAny, input, SESSION);
+  return await run(call(approveMrAny, input, fromSession));
 };
 
 /** GitLab with the merge request as `now` says, answering `answer` to what changes it. */

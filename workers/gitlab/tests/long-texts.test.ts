@@ -4,14 +4,17 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { describeCommentIssue, describeCreateMr } from "../src/contracts.ts";
+import {
+  describeCommentIssueAny,
+  describeCreateMrAny,
+} from "../src/contracts.ts";
 import { lineOf } from "./change.ts";
 
 const LONG = 200_000;
 /** A line is written in a few milliseconds; this is far above that, and far below what a scan of all took. */
 const SOON = 1000;
 const openWith = async (description: string) =>
-  await lineOf(describeCreateMr, {
+  await lineOf(describeCreateMrAny, {
     description,
     project: "team/engine",
     source_branch: "fix",
@@ -48,7 +51,7 @@ test("names and issues within the length are found, and a line says there may be
 });
 
 test("a name is never cut in the middle where the search ends", async () => {
-  const line = await lineOf(describeCommentIssue, {
+  const line = await lineOf(describeCommentIssueAny, {
     body: `${"x ".repeat(4997)}@grace-hopper and more`,
     iid: 3,
     project: "team/engine",

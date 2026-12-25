@@ -1,5 +1,7 @@
-// What goes into a repository, once the person approved exactly this call. An attachment goes up as
-// one multipart/form-data body built here.
+// What goes into a repository. A commit and a new branch are two functions each: one looks first
+// and runs only where nothing of somebody else's is in reach (own.ts), the other once the person
+// approved exactly this call, as an upload and a deletion always do. An attachment goes up as one
+// multipart/form-data body built here.
 import { randomBytes } from "node:crypto";
 
 import { given } from "connect/service";
@@ -11,12 +13,25 @@ import {
   Branch,
   Commit,
   commitFiles,
+  commitFilesAny,
   createBranch,
+  createBranchAny,
   createUpload,
   deleteBranch,
   Project,
 } from "./contracts.ts";
+import { noFolder, refusesFolders } from "./folders-there.ts";
 import { heldTo } from "./held.ts";
+import {
+  besideDefault,
+  inOwn,
+  instanceChecked,
+  namesNobody,
+  noPipelineFile,
+  noSchedule,
+  nothingMerges,
+  noVariables,
+} from "./own.ts";
 import { below, get, projectAt, write } from "./requests.ts";
 import { note, service } from "./service.ts";
 
@@ -75,52 +90,95 @@ export const createUploadLive = implement(
     })
 );
 
-export const commitFilesLive = implement(
-  commitFiles,
-  ({ account, actions, branch, message, project, start_branch }) =>
-    Effect.gen(function* commit() {
-      yield* requirePersonApproval(commitFiles);
-      yield* note({ files: actions.length, project });
-      const made = yield* write(
-        account,
-        "POST",
-        below(projectAt(project), "/repository/commits"),
-        Commit,
-        {
-          actions: actions.map(({ base64, executable, ...action }) =>
-            given({
-              action: action.action,
-              content: action.content,
-              file_path: action.file_path,
-              previous_path: action.previous_path,
-              encoding: base64 === true ? "base64" : undefined,
-              execute_filemode: executable,
-            })
-          ),
-          branch,
-          commit_message: message,
-          start_branch,
-        }
-      );
-      yield* note({ commit: made.id });
-      return made;
-    })
+const committing = ({
+  account,
+  actions,
+  branch,
+  message,
+  project,
+  start_branch,
+}: typeof commitFiles.input.Type) =>
+  Effect.gen(function* commit() {
+    yield* note({ files: actions.length, project });
+    const made = yield* write(
+      account,
+      "POST",
+      below(projectAt(project), "/repository/commits"),
+      Commit,
+      {
+        actions: actions.map(({ base64, executable, ...action }) =>
+          given({
+            action: action.action,
+            content: action.content,
+            file_path: action.file_path,
+            previous_path: action.previous_path,
+            encoding: base64 === true ? "base64" : undefined,
+            execute_filemode: executable,
+          })
+        ),
+        branch,
+        commit_message: message,
+        start_branch,
+      }
+    );
+    yield* note({ commit: made.id });
+    return made;
+  });
+
+export const commitFilesLive = implement(commitFiles, (input) =>
+  inOwn(
+    commitFilesAny,
+    input,
+    instanceChecked,
+    besideDefault(input.branch),
+    noVariables,
+    noSchedule(input.branch),
+    nothingMerges,
+    noPipelineFile(input.actions),
+    noFolder(input),
+    namesNobody([input.message])
+  ).pipe(Effect.flatMap(committing))
+);
+export const commitFilesAnyLive = implement(commitFilesAny, (input) =>
+  Effect.gen(function* any() {
+    yield* requirePersonApproval(commitFilesAny);
+    yield* refusesFolders(input.account, input.project, input);
+    return yield* committing(input);
+  })
 );
 
 const branchesOf = (project: string) =>
   below(projectAt(project), "/repository/branches");
 
-export const createBranchLive = implement(
-  createBranch,
-  ({ account, name, project, ref }) =>
-    Effect.gen(function* create() {
-      yield* requirePersonApproval(createBranch);
-      yield* note({ project });
-      return yield* write(account, "POST", branchesOf(project), Branch, {
-        branch: name,
-        ref,
-      });
-    })
+const branching = ({
+  account,
+  name,
+  project,
+  ref,
+}: typeof createBranch.input.Type) =>
+  Effect.gen(function* create() {
+    yield* note({ project });
+    return yield* write(account, "POST", branchesOf(project), Branch, {
+      branch: name,
+      ref,
+    });
+  });
+
+export const createBranchLive = implement(createBranch, (input) =>
+  inOwn(
+    createBranchAny,
+    input,
+    instanceChecked,
+    noVariables,
+    noSchedule(input.name),
+    nothingMerges
+  ).pipe(Effect.flatMap(branching))
+);
+export const createBranchAnyLive = implement(createBranchAny, (input) =>
+  Effect.gen(function* any() {
+    yield* requirePersonApproval(createBranchAny);
+    return yield* branching(input);
+  })
 );
 
 export const deleteBranchLive = implement(

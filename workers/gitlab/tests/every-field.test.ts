@@ -93,8 +93,8 @@ const update = {
 
 const HELD: readonly Held[] = [
   held(
-    contracts.createIssue,
-    contracts.describeCreateIssue,
+    contracts.createIssueAny,
+    contracts.describeCreateIssueAny,
     { ...at, title: "Broken" },
     {
       ...to,
@@ -108,8 +108,8 @@ const HELD: readonly Held[] = [
     }
   ),
   held(
-    contracts.editIssue,
-    contracts.describeEditIssue,
+    contracts.editIssueAny,
+    contracts.describeEditIssueAny,
     { ...onIssue, state: "close" },
     {
       ...toIssue,
@@ -124,19 +124,19 @@ const HELD: readonly Held[] = [
       title: [{ title: "Else" }],
     }
   ),
-  held(contracts.closeIssue, contracts.describeCloseIssue, onIssue, {
+  held(contracts.closeIssueAny, contracts.describeCloseIssueAny, onIssue, {
     ...toIssue,
     comment: [{ comment: "x" }],
   }),
   held(
-    contracts.commentIssue,
-    contracts.describeCommentIssue,
+    contracts.commentIssueAny,
+    contracts.describeCommentIssueAny,
     { ...onIssue, body: "x" },
     { ...toIssue, body: [{ body: "y" }] }
   ),
   held(
-    contracts.createMr,
-    contracts.describeCreateMr,
+    contracts.createMrAny,
+    contracts.describeCreateMrAny,
     { ...at, source_branch: "fix", title: "Fix" },
     {
       ...to,
@@ -152,8 +152,8 @@ const HELD: readonly Held[] = [
     }
   ),
   held(
-    contracts.editMr,
-    contracts.describeEditMr,
+    contracts.editMrAny,
+    contracts.describeEditMrAny,
     { ...onIssue, state: "close" },
     {
       ...toIssue,
@@ -181,14 +181,14 @@ const HELD: readonly Held[] = [
       when_pipeline_succeeds: [{ when_pipeline_succeeds: true }],
     }
   ),
-  held(contracts.approveMr, contracts.describeApproveMr, onIssue, {
+  held(contracts.approveMrAny, contracts.describeApproveMrAny, onIssue, {
     ...toIssue,
     revoke: [{ revoke: true }],
     sha: [{ sha }],
   }),
   held(
-    contracts.commentMr,
-    contracts.describeCommentMr,
+    contracts.commentMrAny,
+    contracts.describeCommentMrAny,
     { ...onIssue, body: "x", line: 2, path: "a.ts" },
     {
       ...toIssue,
@@ -202,8 +202,8 @@ const HELD: readonly Held[] = [
     }
   ),
   held(
-    contracts.replyMr,
-    contracts.describeReplyMr,
+    contracts.replyMrAny,
+    contracts.describeReplyMrAny,
     {
       ...onIssue,
       body: "x",
@@ -231,19 +231,19 @@ const HELD: readonly Held[] = [
     }
   ),
   held(
-    contracts.retryPipeline,
-    contracts.describeRetryPipeline,
+    contracts.retryPipelineAny,
+    contracts.describeRetryPipelineAny,
     onPipeline,
     toPipeline
   ),
   held(
-    contracts.cancelPipeline,
-    contracts.describeCancelPipeline,
+    contracts.cancelPipelineAny,
+    contracts.describeCancelPipelineAny,
     onPipeline,
     toPipeline
   ),
-  held(contracts.retryJob, contracts.describeRetryJob, onJob, toJob),
-  held(contracts.cancelJob, contracts.describeCancelJob, onJob, toJob),
+  held(contracts.retryJobAny, contracts.describeRetryJobAny, onJob, toJob),
+  held(contracts.cancelJobAny, contracts.describeCancelJobAny, onJob, toJob),
   held(contracts.playJob, contracts.describePlayJob, onJob, {
     ...toJob,
     variables: [{ variables: { A: "1" } }],
@@ -267,8 +267,8 @@ const HELD: readonly Held[] = [
     }
   ),
   held(
-    contracts.commitFiles,
-    contracts.describeCommitFiles,
+    contracts.commitFilesAny,
+    contracts.describeCommitFilesAny,
     { ...at, actions: [update], branch: "main", message: "Fix" },
     {
       ...to,
@@ -279,8 +279,8 @@ const HELD: readonly Held[] = [
     }
   ),
   held(
-    contracts.createBranch,
-    contracts.describeCreateBranch,
+    contracts.createBranchAny,
+    contracts.describeCreateBranchAny,
     { ...at, name: "fix", ref: "main" },
     { ...to, name: [{ name: "fix-2" }], ref: [{ ref: "next" }] }
   ),
@@ -361,7 +361,7 @@ test("no function that asks is left out", () => {
   );
 });
 
-type Actions = typeof contracts.commitFiles.input.Type.actions;
+type Actions = typeof contracts.commitFilesAny.input.Type.actions;
 const PER_ACTION = {
   action: [[update], [{ ...update, action: "create" }]],
   base64: [
@@ -388,7 +388,9 @@ test("every field of a file in a commit changes its line", async () => {
       actions: Schema.Struct({ items: Properties }),
     }),
   });
-  const { schema } = Schema.toJsonSchemaDocument(contracts.commitFiles.input);
+  const { schema } = Schema.toJsonSchemaDocument(
+    contracts.commitFilesAny.input
+  );
   assert.deepEqual(
     Object.keys(PER_ACTION).toSorted(),
     Object.keys(
@@ -401,7 +403,7 @@ test("every field of a file in a commit changes its line", async () => {
       const [one, other] = await Promise.all(
         pair.map(
           async (actions) =>
-            await lineOf(contracts.describeCommitFiles, {
+            await lineOf(contracts.describeCommitFilesAny, {
               ...at,
               actions,
               branch: "main",

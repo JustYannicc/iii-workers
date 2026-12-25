@@ -190,6 +190,79 @@ export const asking = <I extends Given, O, E>({
   };
 };
 
+/** The id of the function that asks, for the one that runs in the person's own project alone. */
+export const anyOf = (id: string) => `${id}-any`;
+/** What the one that asks says of itself beside what both do. */
+export const anywhere = (id: string) =>
+  `For what ${id} refuses: it does the same in any project.`;
+
+/**
+ * The function that runs without asking, only in the person's own project and only `when`: its handler
+ * looks first (own.ts), and what it refuses goes to the one with -any.
+ */
+export const inTheirOwn = <I, O, F = never>({
+  description,
+  fails,
+  id,
+  when,
+  ...spec
+}: {
+  readonly description: string;
+  /** What it can fail with beside what every one does. */
+  readonly fails?: WireSchema<F> | undefined;
+  readonly id: string;
+  readonly input: WireSchema<I>;
+  readonly output: WireSchema<O>;
+  /** What else has to hold, in words: the conditions its handler looks for. */
+  readonly when?: string | undefined;
+}) => {
+  const plainly = Schema.Union([Failure, NotWhatWasApproved]);
+  const only = `a private project of the person's own namespace that nobody else is in or invited to, that is no fork, and that has no integration, webhook or push mirror${when === undefined ? "" : `, and only when ${when}`}`;
+  return defineFunction({
+    ...spec,
+    description: `${description} Runs without asking, only in ${only}. Otherwise it refuses with status 403 and changes nothing: call ${anyOf(id)} with the same input.`,
+    error: fails === undefined ? plainly : Schema.Union([plainly, fails]),
+    id,
+    onBehalf: "nobody_else",
+  });
+};
+
+/**
+ * Two functions for one change, since an approval gate sees which is called, not with what: `own`
+ * keeps the id and runs in the person's own project, the one with -any asks, and does it anywhere.
+ * Both take the same input, so a refused call is made again as it was.
+ */
+export const split = <I extends Given, O, F = never>({
+  fails,
+  when,
+  ...spec
+}: Omit<Parameters<typeof asking<I, O, never>>[0], "error"> & {
+  /** What both can fail with beside what every one does. */
+  readonly fails?: WireSchema<F>;
+  readonly when?: string;
+}) => {
+  const { description, id, output, wrong } = spec;
+  return {
+    ...asking({
+      ...spec,
+      description: `${description} ${anywhere(id)}`,
+      error:
+        fails === undefined ? AskFailure : Schema.Union([AskFailure, fails]),
+      id: anyOf(id),
+    }),
+    own: inTheirOwn({
+      description,
+      fails,
+      id,
+      input: closed(spec.input).pipe(
+        Schema.check(Schema.makeFilter((given: I) => wrong?.(given) ?? true))
+      ),
+      output,
+      when,
+    }),
+  };
+};
+
 /** A function that cannot act: the mark of what it would be, and why it refuses every call. */
 export const refused = <I, O, E>({
   line,

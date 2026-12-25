@@ -1,5 +1,5 @@
 // Issues opened, changed, closed and commented on. GitLab tells those who follow an issue of each,
-// so every one asks the person first.
+// so each is two functions: one for the person's own projects, one that asks first (split).
 import { Schema } from "effect";
 
 import {
@@ -12,9 +12,10 @@ import {
 } from "../follows.ts";
 import { OPEN_TO_ALL, TEMPLATE } from "../phrases.ts";
 import { after, ending, GITLAB, labels, people, putOn, told } from "../said.ts";
+import { isBlank } from "../texts.ts";
 import { fitted, listing, quoted, whole } from "../words.ts";
 import type { Say } from "../words.ts";
-import { asking, AskFailure, changesNothing, noCommandIn } from "./asking.ts";
+import { changesNothing, noCommandIn, split } from "./asking.ts";
 import { Issue } from "./issues.ts";
 import {
   account,
@@ -63,14 +64,13 @@ const readBy = (say: Say, confidential: boolean | undefined) =>
   confidential !== undefined &&
   (confidential ? "confidential" : say(OPEN_TO_ALL));
 
-/** Ruby's blanks, which are not JavaScript's: GitLab takes a description of nothing else for none. */
-const BLANK = /^\p{White_Space}*$/u;
-const isBlank = (text: string | undefined): text is undefined =>
-  text === undefined || BLANK.test(text);
-
-export const { contract: createIssue, describe: describeCreateIssue } = asking({
+export const {
+  contract: createIssueAny,
+  describe: describeCreateIssueAny,
+  own: createIssue,
+} = split({
+  when: "the call has a description that is not blank, and names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)",
   description: "Opens a GitLab issue in a project.",
-  error: AskFailure,
   id: "gitlab::issue::create",
   input: Schema.Struct({
     account,
@@ -160,10 +160,14 @@ const EditInput = Schema.Struct({
   title: optional(Schema.NonEmptyString, "The new title."),
 });
 
-export const { contract: editIssue, describe: describeEditIssue } = asking({
+export const {
+  contract: editIssueAny,
+  describe: describeEditIssueAny,
+  own: editIssue,
+} = split({
+  when: "the person opened the issue, confidential is left out, and the call names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20) and takes nobody else off",
   description:
     "Changes a GitLab issue: its title, description, labels, assignees, due date or milestone; closes or reopens it. Fields left out stay as they are; before in the answer is the issue as it was.",
-  error: AskFailure,
   id: "gitlab::issue::edit",
   input: EditInput,
   line: ({
@@ -223,9 +227,13 @@ export const { contract: editIssue, describe: describeEditIssue } = asking({
     ) ?? changesNothing(Object.keys(input), Object.keys(issue)),
 });
 
-export const { contract: closeIssue, describe: describeCloseIssue } = asking({
+export const {
+  contract: closeIssueAny,
+  describe: describeCloseIssueAny,
+  own: closeIssue,
+} = split({
+  when: "the person opened the issue, and the call names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)",
   description: "Closes a GitLab issue, with a comment first if one is given.",
-  error: AskFailure,
   id: "gitlab::issue::close",
   input: Schema.Struct({
     ...issue,
@@ -246,25 +254,28 @@ export const { contract: closeIssue, describe: describeCloseIssue } = asking({
   wrong: noCommandIn(({ comment }) => comment),
 });
 
-export const { contract: commentIssue, describe: describeCommentIssue } =
-  asking({
-    description: "Comments on a GitLab issue as the account.",
-    error: AskFailure,
-    id: "gitlab::issue::comment",
-    input: Schema.Struct({
-      ...issue,
-      body: Schema.NonEmptyString.annotate({
-        description: "The comment, Markdown, without /commands.",
-      }),
+export const {
+  contract: commentIssueAny,
+  describe: describeCommentIssueAny,
+  own: commentIssue,
+} = split({
+  when: "the person opened the issue, and the call names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)",
+  description: "Comments on a GitLab issue as the account.",
+  id: "gitlab::issue::comment",
+  input: Schema.Struct({
+    ...issue,
+    body: Schema.NonEmptyString.annotate({
+      description: "The comment, Markdown, without /commands.",
     }),
-    line: ({ account: as, body, ...which }) => {
-      const follows = [told(who("followers"), body)];
-      return fitted(
-        (most, say) =>
-          `Comment ${quoted(body, most)} on ${issueOf(which, most, say)}${ending(say, ...follows)}`,
-        as
-      );
-    },
-    output: Note,
-    wrong: noCommandIn(({ body }) => body),
-  });
+  }),
+  line: ({ account: as, body, ...which }) => {
+    const follows = [told(who("followers"), body)];
+    return fitted(
+      (most, say) =>
+        `Comment ${quoted(body, most)} on ${issueOf(which, most, say)}${ending(say, ...follows)}`,
+      as
+    );
+  },
+  output: Note,
+  wrong: noCommandIn(({ body }) => body),
+});

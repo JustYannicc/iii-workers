@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
-  describeCommitFiles,
-  describeCreateIssue,
+  describeCommitFilesAny,
+  describeCreateIssueAny,
   describeMergeMr,
 } from "../src/contracts.ts";
 import { quoted, whole } from "../src/words.ts";
@@ -35,7 +35,7 @@ for (const character of UNSEEN) {
       whole(`a${character}b.ts`),
       `"a\\u${code.length > 4 ? `{${code}}` : code.padStart(4, "0")}b.ts"`
     );
-    const line = await lineOf(describeCommitFiles, {
+    const line = await lineOf(describeCommitFilesAny, {
       actions: [{ action: "delete", file_path: `src/a${character}b.ts` }],
       branch: "main",
       message: "Drop it",
@@ -54,7 +54,7 @@ test("emoji in a text stay whole, and what they are made of is shown anywhere el
   assert.equal(quoted(family, 60), `"${family}"`);
   assert.equal(quoted("a\u200Db\uFE0F", 60), '"a\\u200db\\ufe0f"');
   assert.match(
-    await lineOf(describeCreateIssue, {
+    await lineOf(describeCreateIssueAny, {
       description: "x",
       project: "team/engine",
       title: family,
@@ -79,7 +79,7 @@ test("a name of one word keeps its quotes, so it is no word of the line", async 
     action: "delete" as const,
     file_path: `infrastructure/production/eu-central-1/network/${name}`,
   }));
-  const commit = await lineOf(describeCommitFiles, {
+  const commit = await lineOf(describeCommitFilesAny, {
     actions: files,
     branch: "now",
     message: "Drop what nobody uses any more since the network moved",

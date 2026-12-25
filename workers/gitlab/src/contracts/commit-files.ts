@@ -54,7 +54,18 @@ const TAKES: Readonly<
   update: { may: ["base64"], needs: ["content"] },
 };
 
+/**
+ * A mode as Git writes it before each name in a folder. Gitaly writes a file that has a path below it
+ * without its content's id, and Git then takes the next twenty bytes for one: a name with a mode in it
+ * can make them end where another name begins, so the folder reads as whole and the file is lost. Git
+ * refuses a new folder with any other mode.
+ */
+const MODE = /(?:100644|100755|120000|40000|160000) /u;
+
 export const wrongAction = (one: Change) => {
+  if (MODE.test(one.file_path) || MODE.test(one.previous_path ?? "")) {
+    return "a name in file_path or previous_path looks like a piece of Git's own data, a file mode and a blank: give the file another name, or change it with git";
+  }
   const { may, needs } = TAKES[one.action];
   const other = FIELDS.find(
     (field) => ![...may, ...needs].includes(field) && Object.hasOwn(one, field)

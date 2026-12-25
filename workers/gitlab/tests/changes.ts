@@ -89,8 +89,8 @@ const MILESTONE = `GET ${P}/milestones?include_ancestors=true&title=Q3+plan`;
 export const changes: readonly Change[] = [
   change({
     answers: issue,
-    contract: contracts.createIssue,
-    describe: contracts.describeCreateIssue,
+    contract: contracts.createIssueAny,
+    describe: contracts.describeCreateIssueAny,
     expected: {
       bodies: [
         {
@@ -121,8 +121,8 @@ export const changes: readonly Change[] = [
   }),
   change({
     answers: issue,
-    contract: contracts.editIssue,
-    describe: contracts.describeEditIssue,
+    contract: contracts.editIssueAny,
+    describe: contracts.describeEditIssueAny,
     expected: {
       bodies: [
         {
@@ -153,8 +153,8 @@ export const changes: readonly Change[] = [
   }),
   change({
     answers: { ...issue, ...note },
-    contract: contracts.closeIssue,
-    describe: contracts.describeCloseIssue,
+    contract: contracts.closeIssueAny,
+    describe: contracts.describeCloseIssueAny,
     expected: {
       bodies: [{ body: "Fixed in !12" }, { state_event: "close" }],
       line: 'Close GitLab issue #3 "Broken" of team/engine, commenting "Fixed in !12". Tells followers. As account "work"',
@@ -170,8 +170,8 @@ export const changes: readonly Change[] = [
   }),
   change({
     answers: note,
-    contract: contracts.commentIssue,
-    describe: contracts.describeCommentIssue,
+    contract: contracts.commentIssueAny,
+    describe: contracts.describeCommentIssueAny,
     expected: {
       bodies: [{ body: "Seen by @ada and @team/ops." }],
       line: 'Comment "Seen by @ada and @team/ops." on GitLab issue #3 "Broken" of team/engine. Tells @ada, @team/ops, followers. As account "work"',
@@ -183,8 +183,8 @@ export const changes: readonly Change[] = [
   }),
   change({
     answers: mergeRequest,
-    contract: contracts.createMr,
-    describe: contracts.describeCreateMr,
+    contract: contracts.createMrAny,
+    describe: contracts.describeCreateMrAny,
     expected: {
       bodies: [
         {
@@ -193,6 +193,7 @@ export const changes: readonly Change[] = [
           reviewer_ids: [8],
           source_branch: "fix/thing",
           target_branch: "main",
+          target_project_id: 42,
           title: "Fix the thing",
         },
       ],
@@ -211,8 +212,8 @@ export const changes: readonly Change[] = [
   }),
   change({
     answers: mergeRequest,
-    contract: contracts.editMr,
-    describe: contracts.describeEditMr,
+    contract: contracts.editMrAny,
+    describe: contracts.describeEditMrAny,
     expected: {
       bodies: [
         {
@@ -243,8 +244,8 @@ export const changes: readonly Change[] = [
   }),
   change({
     answers: mergeRequest,
-    contract: contracts.editMr,
-    describe: contracts.describeEditMr,
+    contract: contracts.editMrAny,
+    describe: contracts.describeEditMrAny,
     expected: {
       bodies: [{ remove_labels: "bug", title: "Ship it" }],
       line: 'Change GitLab MR !12 "Fix the thing" of team/engine: title "Ship it", unlabel "bug". If set to, it then merges by itself. May deploy, use paid CI. Tells followers. As account "work"',
@@ -285,8 +286,8 @@ export const changes: readonly Change[] = [
   }),
   change({
     answers: {},
-    contract: contracts.approveMr,
-    describe: contracts.describeApproveMr,
+    contract: contracts.approveMrAny,
+    describe: contracts.describeApproveMrAny,
     expected: {
       bodies: [{ sha: HEAD }],
       line: 'Approve GitLab MR !12 "Fix the thing" of team/engine at ab12ab12…. If set to, it then merges by itself. May deploy, use paid CI. Tells followers. As account "work"',
@@ -301,8 +302,8 @@ export const changes: readonly Change[] = [
   }),
   change({
     answers: {},
-    contract: contracts.approveMr,
-    describe: contracts.describeApproveMr,
+    contract: contracts.approveMrAny,
+    describe: contracts.describeApproveMrAny,
     expected: {
       bodies: [undefined],
       line: 'Take back the approval of GitLab MR !12 "Fix the thing" of team/engine. Tells followers. As account "work"',
@@ -317,8 +318,8 @@ export const changes: readonly Change[] = [
   }),
   change({
     answers: discussion,
-    contract: contracts.commentMr,
-    describe: contracts.describeCommentMr,
+    contract: contracts.commentMrAny,
+    describe: contracts.describeCommentMrAny,
     expected: {
       bodies: [
         {
@@ -355,8 +356,8 @@ export const changes: readonly Change[] = [
   // The same on the diff that was read, which is no longer the newest.
   change({
     answers: discussion,
-    contract: contracts.commentMr,
-    describe: contracts.describeCommentMr,
+    contract: contracts.commentMrAny,
+    describe: contracts.describeCommentMrAny,
     expected: {
       bodies: [
         {
@@ -395,8 +396,8 @@ export const changes: readonly Change[] = [
   }),
   change({
     answers: discussion,
-    contract: contracts.replyMr,
-    describe: contracts.describeReplyMr,
+    contract: contracts.replyMrAny,
+    describe: contracts.describeReplyMrAny,
     expected: {
       bodies: [{ body: "Done." }, { resolved: true }],
       line: 'Answer "Done." in and resolve the thread @ada began "Why this?" (6a9c1750…) on GitLab MR !12 "Fix the thing" of team/engine. If set to, it then merges by itself. May deploy, use paid CI. Tells followers. As account "work"',
@@ -440,8 +441,8 @@ export const changes: readonly Change[] = [
   }),
   change({
     answers: pipeline,
-    contract: contracts.retryPipeline,
-    describe: contracts.describeRetryPipeline,
+    contract: contracts.retryPipelineAny,
+    describe: contracts.describeRetryPipelineAny,
     expected: {
       bodies: [undefined],
       line: 'Run the failed and cancelled jobs of GitLab pipeline 900 of team/engine on "fix/thing" again. A set merge may follow. May deploy, use paid CI. As account "work"',
@@ -453,8 +454,8 @@ export const changes: readonly Change[] = [
   }),
   change({
     answers: pipeline,
-    contract: contracts.cancelPipeline,
-    describe: contracts.describeCancelPipeline,
+    contract: contracts.cancelPipelineAny,
+    describe: contracts.describeCancelPipelineAny,
     expected: {
       bodies: [undefined],
       line: 'Cancel GitLab pipeline 900 of team/engine on "fix/thing", and those it started. A deploy it is doing stops halfway. A set merge may follow. May deploy, use paid CI. As account "work"',
@@ -466,8 +467,8 @@ export const changes: readonly Change[] = [
   }),
   change({
     answers: job,
-    contract: contracts.retryJob,
-    describe: contracts.describeRetryJob,
+    contract: contracts.retryJobAny,
+    describe: contracts.describeRetryJobAny,
     expected: {
       bodies: [undefined],
       line: 'Run GitLab job "test" (5001) of team/engine on "fix/thing" again. A set merge may follow. May deploy, use paid CI. As account "work"',
@@ -479,8 +480,8 @@ export const changes: readonly Change[] = [
   }),
   change({
     answers: job,
-    contract: contracts.cancelJob,
-    describe: contracts.describeCancelJob,
+    contract: contracts.cancelJobAny,
+    describe: contracts.describeCancelJobAny,
     expected: {
       bodies: [undefined],
       line: 'Cancel GitLab job "test" (5001) of team/engine on "fix/thing". A deploy it is doing stops halfway. A set merge may follow. May deploy, use paid CI. As account "work"',
@@ -505,8 +506,8 @@ export const changes: readonly Change[] = [
   }),
   change({
     answers: commit,
-    contract: contracts.commitFiles,
-    describe: contracts.describeCommitFiles,
+    contract: contracts.commitFilesAny,
+    describe: contracts.describeCommitFilesAny,
     expected: {
       bodies: [
         {
@@ -526,7 +527,8 @@ export const changes: readonly Change[] = [
         },
       ],
       line: 'Commit "Fix, closes #4" to "fix" (new, from "main") of team/engine: update "docs/Q3 plan+a@.md" as "x", move c.txt to b/c.txt, create d.bin as 2 bytes. On the default branch it may close #4. May merge, deploy, use paid CI. As "work"',
-      paths: [`POST ${P}/repository/commits`],
+      // Which project it is, for whether a path is a folder there.
+      paths: [`GET ${P}`, `POST ${P}/repository/commits`],
     },
     input: {
       ...at,
@@ -543,8 +545,8 @@ export const changes: readonly Change[] = [
   }),
   change({
     answers: branch,
-    contract: contracts.createBranch,
-    describe: contracts.describeCreateBranch,
+    contract: contracts.createBranchAny,
+    describe: contracts.describeCreateBranchAny,
     expected: {
       bodies: [{ branch: "fix/Q3 plan+a@b", ref: "main" }],
       line: 'Make the branch "fix/Q3 plan+a@b" of GitLab team/engine from "main". A set merge into it may go. May deploy, use paid CI. As account "work"',

@@ -8,49 +8,49 @@ export const describeApiLive = implementDescription(
   contracts.describeApi,
   contracts.describeApi.line
 );
-export const describeApproveMrLive = implementDescription(
-  contracts.describeApproveMr,
-  contracts.describeApproveMr.line
+export const describeApproveMrAnyLive = implementDescription(
+  contracts.describeApproveMrAny,
+  contracts.describeApproveMrAny.line
 );
-export const describeCancelJobLive = implementDescription(
-  contracts.describeCancelJob,
-  contracts.describeCancelJob.line
+export const describeCancelJobAnyLive = implementDescription(
+  contracts.describeCancelJobAny,
+  contracts.describeCancelJobAny.line
 );
-export const describeCancelPipelineLive = implementDescription(
-  contracts.describeCancelPipeline,
-  contracts.describeCancelPipeline.line
+export const describeCancelPipelineAnyLive = implementDescription(
+  contracts.describeCancelPipelineAny,
+  contracts.describeCancelPipelineAny.line
 );
 export const describeChangePasswordLive = implementDescription(
   contracts.describeChangePassword,
   contracts.describeChangePassword.line
 );
-export const describeCloseIssueLive = implementDescription(
-  contracts.describeCloseIssue,
-  contracts.describeCloseIssue.line
+export const describeCloseIssueAnyLive = implementDescription(
+  contracts.describeCloseIssueAny,
+  contracts.describeCloseIssueAny.line
 );
-export const describeCommentIssueLive = implementDescription(
-  contracts.describeCommentIssue,
-  contracts.describeCommentIssue.line
+export const describeCommentIssueAnyLive = implementDescription(
+  contracts.describeCommentIssueAny,
+  contracts.describeCommentIssueAny.line
 );
-export const describeCommentMrLive = implementDescription(
-  contracts.describeCommentMr,
-  contracts.describeCommentMr.line
+export const describeCommentMrAnyLive = implementDescription(
+  contracts.describeCommentMrAny,
+  contracts.describeCommentMrAny.line
 );
-export const describeCommitFilesLive = implementDescription(
-  contracts.describeCommitFiles,
-  contracts.describeCommitFiles.line
+export const describeCommitFilesAnyLive = implementDescription(
+  contracts.describeCommitFilesAny,
+  contracts.describeCommitFilesAny.line
 );
-export const describeCreateBranchLive = implementDescription(
-  contracts.describeCreateBranch,
-  contracts.describeCreateBranch.line
+export const describeCreateBranchAnyLive = implementDescription(
+  contracts.describeCreateBranchAny,
+  contracts.describeCreateBranchAny.line
 );
-export const describeCreateIssueLive = implementDescription(
-  contracts.describeCreateIssue,
-  contracts.describeCreateIssue.line
+export const describeCreateIssueAnyLive = implementDescription(
+  contracts.describeCreateIssueAny,
+  contracts.describeCreateIssueAny.line
 );
-export const describeCreateMrLive = implementDescription(
-  contracts.describeCreateMr,
-  contracts.describeCreateMr.line
+export const describeCreateMrAnyLive = implementDescription(
+  contracts.describeCreateMrAny,
+  contracts.describeCreateMrAny.line
 );
 export const describeCreateTokenLive = implementDescription(
   contracts.describeCreateToken,
@@ -68,13 +68,13 @@ export const describeDeleteVariableLive = implementDescription(
   contracts.describeDeleteVariable,
   contracts.describeDeleteVariable.line
 );
-export const describeEditIssueLive = implementDescription(
-  contracts.describeEditIssue,
-  contracts.describeEditIssue.line
+export const describeEditIssueAnyLive = implementDescription(
+  contracts.describeEditIssueAny,
+  contracts.describeEditIssueAny.line
 );
-export const describeEditMrLive = implementDescription(
-  contracts.describeEditMr,
-  contracts.describeEditMr.line
+export const describeEditMrAnyLive = implementDescription(
+  contracts.describeEditMrAny,
+  contracts.describeEditMrAny.line
 );
 export const describeJobTerminalLive = implementDescription(
   contracts.describeJobTerminal,
@@ -88,17 +88,17 @@ export const describePlayJobLive = implementDescription(
   contracts.describePlayJob,
   contracts.describePlayJob.line
 );
-export const describeReplyMrLive = implementDescription(
-  contracts.describeReplyMr,
-  contracts.describeReplyMr.line
+export const describeReplyMrAnyLive = implementDescription(
+  contracts.describeReplyMrAny,
+  contracts.describeReplyMrAny.line
 );
-export const describeRetryJobLive = implementDescription(
-  contracts.describeRetryJob,
-  contracts.describeRetryJob.line
+export const describeRetryJobAnyLive = implementDescription(
+  contracts.describeRetryJobAny,
+  contracts.describeRetryJobAny.line
 );
-export const describeRetryPipelineLive = implementDescription(
-  contracts.describeRetryPipeline,
-  contracts.describeRetryPipeline.line
+export const describeRetryPipelineAnyLive = implementDescription(
+  contracts.describeRetryPipelineAny,
+  contracts.describeRetryPipelineAny.line
 );
 export const describeRunPipelineLive = implementDescription(
   contracts.describeRunPipeline,

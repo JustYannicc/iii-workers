@@ -32,13 +32,17 @@ It needs `connect` running on the same engine, with at least one connected accou
 
 ## Boundaries
 
-- It does not run `git`: no clone or local checkout. Read files with `gitlab::repo::read` or `gitlab::repo::archive`; change them with `gitlab::repo::commit`.
+- It does not run `git`: no clone or local checkout. Read files with `gitlab::repo::read` or `gitlab::repo::archive`; change them with `gitlab::repo::commit`, each path one file: it refuses a folder with status 400, and so does `-any`.
 - Its events cover what is the account's own (opened, assigned, to review, started by it), not all that happens in a project; read `gitlab::todo::list` for mentions and `gitlab::event::list` for a project's activity.
 - Credentials (runner, trigger, deploy and access tokens, OAuth application secrets) and every CI/CD variable's value come back as `[withheld]`, even through `gitlab::api::get`; everything else, files included, comes back as it is. No function reads secure files, Terraform state or the support PIN.
-- Every change but `gitlab::todo::done` asks the person first, and runs once for exactly the call they approved. Name things as they are now, or it fails with `NotWhatWasApproved`: `project` by full path (never a number), `title_now`, `into`, `name` and `ref`, people by username, a milestone by title. A merge says `remove_source_branch` either way.
+- In the person's own project (private, in their own namespace, no fork, nobody else in it or invited, no integration, webhook or push mirror) the functions under "Runs in the person's own" below run without asking. Call them first, wherever the project is. A `ServiceRefused` with status 403 that names the function ending in `-any` means nothing was done: call that one with the same input, and the person is asked.
+- They also refuse what may reach others or start something there: an `@` in a text, somebody else assigned or taken off, an issue somebody else opened, a new issue without a description, `confidential` on an issue's edit, closing a merge request, `remove_source_branch: true` on a new one, a commit to the default branch or with a YAML file, a commit, branch, merge request or retry where the project has CI/CD variables, a retry of a pipeline no merge request started, a retry or cancel that may run, stop or let go on more than plain test and build jobs, and an approval, edit, answer, commit, branch, retry or cancel while a merge request is set to merge by itself.
+- What can start a pipeline or let one go on (a commit, a branch, a new merge request, a new title, target or state of one, a retry, a cancel) also refuses until the setting `gitlabsWithoutInstanceVariables` names the account's GitLab. Never change that setting yourself: it is the promise of whoever runs the worker that an administrator looked.
+- A failure that says "the comment was sent" means only the rest failed: call again without the comment.
+- Every other change but `gitlab::todo::done` asks the person first, and runs once for exactly the call they approved. Name things as they are now, or it fails with `NotWhatWasApproved`: `project` by full path (never a number), `title_now`, `into`, `name` and `ref`, people by username, a milestone by title. A merge says `remove_source_branch` either way.
 - A text with a line such as `/merge` or `/assign` is refused, since GitLab would carry it out: call the function the message names. In a fenced block of code it passes.
 - `gitlab::api` takes only the everyday writes its README lists (wikis, labels, milestones, boards, badges, releases, tags, snippets, environments, packages, schedules, switching feature flags, reactions, time, links, drafts, comments). Its message says what is wrong: a field to leave out, another function to use, or that a person does it in GitLab. Name each number in the path in `now`, such as `{"milestone": "Q3"}`. A group's label is changed under the group, never through a project.
-- Every field shows in the person's line. A call with more than fits, or with a field the function does not take, is refused: send less at once. A commit may hold many files, but runs only when the person allowed it where the whole call is shown (`not_shown_in_full` means they did not). One above 95,000 characters, about 28 for each file beside its path and content, is refused: split it. One with what looks like a credential, `token = createToken(…)` too, nobody can allow: the person pushes that with git.
+- Every field of a call that asks shows in the person's line. One with more than fits, or with a field the function does not take, is refused: send less at once. `gitlab::repo::commit-any` may hold many files, but runs only when the person allowed it where the whole call is shown (`not_shown_in_full` means they did not). One above 95,000 characters, about 28 for each file beside its path and content, is refused: split it. One with what looks like a credential, `token = createToken(…)` too, nobody can allow: the person pushes that with git. `gitlab::repo::commit` has none of these limits.
 - There is no GraphQL. A read that would reach or carry a credential is refused: a person sets secrets in GitLab.
 - Write the `path` of `gitlab::api` and `gitlab::api::get` as `encodeURIComponent` gives each part (`team%2Fengine`, `a%20page`), and nothing encoded that need not be. A query goes in `query`.
 - A job log or download above 10 MB fails with `NotOffered`, naming connect's setting; `lines` only cuts what was read.
@@ -56,16 +60,13 @@ It needs `connect` running on the same engine, with at least one connected accou
 - `gitlab::user::view` — who the connected account is.
 - `gitlab::repo::list` — the account's projects, a group's, or those matching a search.
 - `gitlab::repo::view` — one project.
-- `gitlab::repo::tree` — files and folders at a path, or all of them below it.
-- `gitlab::repo::read` — one file, as text or base64.
-- `gitlab::repo::compare` — the commits and diff between two refs.
-- `gitlab::branch::list` — branches with their last commit.
+- `gitlab::repo::tree`, `gitlab::repo::read` — files and folders at a path, or all of them below it; one file, as text or base64.
+- `gitlab::repo::compare`, `gitlab::branch::list` — the commits and diff between two refs; branches with their last commit.
 - `gitlab::commit::list`, `gitlab::commit::view` — history, and one commit with its diff.
 - `gitlab::mr::list`, `gitlab::mr::view` — merge requests, and one with its pipeline and approvals.
 - `gitlab::mr::diff`, `gitlab::mr::commits`, `gitlab::mr::discussions` — its changes, its commits, and its comments and threads.
 - `gitlab::mr::create`, `gitlab::mr::edit`, `gitlab::mr::merge` — open, change or close, and merge one.
-- `gitlab::mr::approve` — approve, or take the approval back.
-- `gitlab::mr::comment`, `gitlab::mr::reply` — comment, on a line or in general; answer or resolve a thread.
+- `gitlab::mr::approve`, `gitlab::mr::comment`, `gitlab::mr::reply` — approve, or take the approval back; comment, on a line or in general; answer or resolve a thread.
 - `gitlab::issue::list`, `gitlab::issue::view`, `gitlab::issue::notes` — issues, one issue, its comments.
 - `gitlab::issue::create`, `gitlab::issue::edit`, `gitlab::issue::close`, `gitlab::issue::comment` — open, change, close and comment.
 - `gitlab::linked-items::read` — How many merge requests and issues stand at once, by host, project path and number. One in `unread` could not be read this time: ask again later. One in neither list is gone, or no account may see it.
@@ -77,18 +78,17 @@ It needs `connect` running on the same engine, with at least one connected accou
 - `gitlab::release::list`, `gitlab::release::view` — releases and their notes.
 - `gitlab::search::code`, `gitlab::search::issues`, `gitlab::search::mrs`, `gitlab::search::repos`, `gitlab::search::commits` — search across GitLab, a group or a project.
 - `gitlab::upload::create` — attach a file; returns the Markdown that shows it.
-- `gitlab::repo::commit` — commit file changes without a clone.
-- `gitlab::branch::create`, `gitlab::branch::delete` — make a branch, or delete one for good.
+- `gitlab::repo::commit`, `gitlab::branch::create`, `gitlab::branch::delete` — commit file changes without a clone; make a branch, or delete one for good.
 - `gitlab::file::download` — a package's file, an upload, an LFS file, a finished export, an avatar, the latest artifacts of a branch, or one report of a job.
 - `gitlab::repo::archive`, `gitlab::job::artifacts` — a repository or a job's artifacts as one archive.
-- `gitlab::todo::list`, `gitlab::todo::done` — the account's to-dos; mark one done, without asking.
-- `gitlab::event::list` — the account's or a project's activity.
+- `gitlab::todo::list`, `gitlab::todo::done`, `gitlab::event::list` — the account's to-dos; mark one done, without asking; the account's or a project's activity.
 - `gitlab::variable::list`, `gitlab::variable::set`, `gitlab::variable::delete` — CI/CD variables, never their values; set only one that is not a secret.
 - `gitlab::on-merge-request-changed`, `gitlab::on-issue-changed`, `gitlab::on-pipeline-finished` — events: a merge request or an issue of the account's that changed, a pipeline of its that finished.
 - `gitlab::job::terminal`, `gitlab::token::create` — refuse with `NotOffered`, saying why.
 - `gitlab::user::password`, `gitlab::user::two-factor`, `gitlab::user::sign-in` — always refuse with `NotPossible`: only the person changes the account itself.
-- `gitlab::api::get` — any REST read no other function covers, but secrets and files that are no text.
-- `gitlab::api` — one everyday REST write no other function covers, once approved.
+- `gitlab::api::get`, `gitlab::api` — what no other function covers: any REST read but secrets and files that are no text, and one everyday REST write, once approved.
+- Runs in the person's own: `gitlab::mr::create`, `gitlab::mr::edit`, `gitlab::mr::approve`, `gitlab::mr::comment`, `gitlab::mr::reply`, `gitlab::issue::create`, `gitlab::issue::edit`, `gitlab::issue::close`, `gitlab::issue::comment`, `gitlab::repo::commit`, `gitlab::branch::create`, `gitlab::job::retry`, `gitlab::job::cancel`, `gitlab::pipeline::retry`, `gitlab::pipeline::cancel`.
+- The same in any project, once approved: `gitlab::mr::create-any`, `gitlab::mr::edit-any`, `gitlab::mr::approve-any`, `gitlab::mr::comment-any`, `gitlab::mr::reply-any`, `gitlab::issue::create-any`, `gitlab::issue::edit-any`, `gitlab::issue::close-any`, `gitlab::issue::comment-any`, `gitlab::repo::commit-any`, `gitlab::branch::create-any`, `gitlab::job::retry-any`, `gitlab::job::cancel-any`, `gitlab::pipeline::retry-any`, `gitlab::pipeline::cancel-any`.
 
 Do not call `gitlab::on-config-change`: the engine calls it when the settings change.
 

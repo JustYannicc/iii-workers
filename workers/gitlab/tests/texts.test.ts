@@ -96,6 +96,12 @@ test("a name counts as it is written and as GitLab shows it", () => {
     ["100%40", []],
     ["[hi](&percnt;40grace)", ["@grace"]],
     ["&percnt;40&percnt;67race", ["@grace"]],
+    ["<p>x&nbsp@grace &copy@ada</p>", ["@grace", "@ada"]],
+    ["<p>&copy&#64;grace</p>", ["@grace"]],
+    ["<p>&copy&#x40;grace</p>", ["@grace"]],
+    ["<p>&copy&commat;grace</p>", ["@grace"]],
+    ['<a href="&copy%40grace">hi</a>', ["@grace"]],
+    ["R&D@example.com", []],
     ["&#9999999999;", []],
   ] as const;
   for (const [text, expected] of names) {
@@ -183,4 +189,16 @@ test("the issues a text closes are GitLab's default closing words and references
     ]
   );
   assert.deepEqual(closesIn("implements: issues #1 and #2"), ["#1", "#2"]);
+  // Only what the closing words are followed by as it is written counts, in the form GitLab shows.
+  const FOUR = "https://gitlab.com/team/engine/-/issues/4";
+  for (const four of ["&#52;", "%34"]) {
+    assert.deepEqual(
+      closesIn(`Closes https://gitlab.com/team/engine/-/issues/${four}`),
+      [FOUR]
+    );
+  }
+  assert.deepEqual(
+    closesIn(String.raw`Closes team/engine\#1, fixes&Tab;#2`),
+    []
+  );
 });

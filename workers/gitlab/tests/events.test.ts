@@ -14,6 +14,7 @@ import {
 } from "../src/contracts.ts";
 import { mergeRequestEvents } from "../src/events.ts";
 import { service } from "../src/service.ts";
+import { NONE } from "../src/settings.ts";
 import { eventsWorld } from "./events-world.ts";
 import type { WorldOptions } from "./events-world.ts";
 import { person, WORDS } from "./fake-gitlab.ts";
@@ -548,6 +549,12 @@ test("each account is looked at by itself, or only those the settings name, and 
     [...new Set(named.sent.map(({ account }) => account))],
     ["home"]
   );
+
+  // What stands in the list when it cannot be read is nobody's name.
+  const unread = world({ eventAccounts: NONE });
+  unread.add("work");
+  await unread.look("issues");
+  assert.deepEqual(unread.sent, []);
 });
 
 test("GitLab's limit fails the poll with the wait it asked for", async () => {

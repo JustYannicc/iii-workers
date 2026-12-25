@@ -125,21 +125,25 @@ export const getPage = <A>(
     )
   );
 
+/** How many pages of a list are read at most. */
+const PAGES = 10;
+
 /**
- * Read a pipeline's jobs or a commit's files. GitLab can omit Link on a full page,
+ * Read a whole list, such as a pipeline's jobs or a commit's files. GitLab can omit Link on a full page,
  * so check the following page unless the request limit has been reached.
  */
 export const everyPage = <A>(
   account: string | undefined,
   where: At,
   schema: Schema.Codec<A, unknown>,
-  pages = 10
+  query: Query = {}
 ) =>
   Effect.gen(function* allPages() {
     const items: A[] = [];
     let page = 1;
-    for (let read = 0; read < pages; read += 1) {
+    for (let read = 0; read < PAGES; read += 1) {
       const found = yield* getPage(account, where, schema, {
+        ...query,
         page,
         per_page: 100,
       });
@@ -174,10 +178,14 @@ export const write = <A>(
     })
     .pipe(service.as(schema));
 
-/** The same refusal with its reason in words; its status, code and waiting time stay. */
+/** The same refusal with its reason in words; all else it says stays. */
 export const reworded = (refused: ServiceRefused, reason: string) =>
   new ServiceRefused({
-    ...given({ code: refused.code, retry_after: refused.retry_after }),
+    ...given({
+      code: refused.code,
+      redirected_to: refused.redirected_to,
+      retry_after: refused.retry_after,
+    }),
     reason,
     service: refused.service,
     status: refused.status,
