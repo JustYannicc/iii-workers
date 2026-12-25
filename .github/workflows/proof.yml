@@ -18,10 +18,10 @@ jobs:
             commit: 2c7949d96ce041b51497be6abecaa1abfeda4fd1
             base: 5054c34891b2a96e8a134643de76df3b890b3836
           - what: app server
-            commit: a8cad6dfb1080f311879f3a430bff4f8db8614d8
+            commit: c6c97e8d90b030bef10cbf28a8822023cfe83681
             base: 6ae5c7fe9d4d8d9478bf97b0c737ceaa42548c71
           - what: who ended the turn
-            commit: b191abd3ff936c76ababbfe7ee17b95b9d666dba
+            commit: 85a56b39b2aecdc9e3de0dc0a1c0feb4b6a49627
             base: 6ae5c7fe9d4d8d9478bf97b0c737ceaa42548c71
     runs-on: ubuntu-24.04
     timeout-minutes: 45
