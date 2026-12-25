@@ -237,3 +237,13 @@ test("an attachment that is not there fails as Jira refuses it", async () => {
   assert.equal(result._tag, "Failure");
   assert.match(JSON.stringify(result), /ServiceRefused/u);
 });
+
+test("the write that comes after set-default-values always refuses, as its description says", () => {
+  for (const key of [
+    "api::set-context-default-values",
+    "api::set-default-values",
+  ]) {
+    const { [key]: mark } = marks;
+    assert.ok(mark !== undefined && "refuses" in mark, key);
+  }
+});
