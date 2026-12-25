@@ -105,20 +105,26 @@ def proxy(root, path):
 
 
 def stop_registry(ident):
-    run("docker", "stop", ident)
-    # Docker can return from stop before --rm has finished. Only the
-    # stopped registry may still be present, never another container.
+    try:
+        run("docker", "stop", ident)
+    except subprocess.CalledProcessError:
+        # --rm may have removed it already. The list below decides.
+        print("Docker did not confirm stopping the loopback registry")
+    # Docker answers stop before its list has the new state, so the registry can
+    # still be listed as running, and --rm removes it only after that. Wait for it
+    # to be gone in whatever state it is listed, but never for another container.
     deadline = time.monotonic() + 10
-    reported = False
+    reported = None
     while rows := run("docker", "ps", "-a", "--no-trunc", "--format", "{{.ID}} {{.State}}"):
-        if rows not in (ident + " exited", ident + " removing"):
-            print("Unexpected container or registry state after stop")
+        states = dict(row.split(" ", 1) for row in rows.splitlines())
+        if set(states) != {ident}:
+            print("Unexpected container after registry stop. Listed states:", ", ".join(sorted(states.values())))
             raise AssertionError
-        if not reported:
-            print("Stopped loopback registry still awaiting automatic removal")
-            reported = True
+        if states[ident] != reported:
+            reported = states[ident]
+            print("Stopped loopback registry still awaiting automatic removal. Listed state:", reported)
         if time.monotonic() >= deadline:
-            print("Registry removal timed out")
+            print("Registry removal timed out. Last listed state:", reported)
             raise TimeoutError
         time.sleep(0.1)
 

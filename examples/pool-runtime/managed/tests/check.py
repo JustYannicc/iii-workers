@@ -300,6 +300,7 @@ def main():
              "test_managed_commands.py", "test_managed_front.py", "test_managed_release.py", "test_managed_host_control.py",
              "test_managed_first_start.py",
              "test_managed_release_modes.py",
+             "test_managed_registry_cleanup.py",
              "test_managed_signals.py", "test_managed_trace_admission.py", "test_managed_trace_policy.py", "test_shutdown.py",
              "test_managed_host_probes.py", "test_managed_host_signals.py", "test_managed_outside_reader.py", "test_managed_proxy_exit.py",
              "test_managed_slack_alarms.py")
