@@ -30,7 +30,7 @@ Every function takes `account`, the name of a connected Twitch account, and uses
 - `twitch::chat::send` and `twitch::clips::create` take `channel_login` with `channel_id`; a login that is not that channel's fails with `WrongChannel` and sends nothing.
 - `twitch::subscriptions::check` answers `subscribed: "unknown"` for a sub product Twitch keeps out of its API; a sign-in without its scope fails with `SignInRequired` instead.
 - Through the watching layer, VOD resume positions and the VODs watched fail with `NotOffered`: Twitch's site keeps them, its API never had them. Twitch has no watch-later list, watchlist or watched mark: those fail with `NotPossible`, and lists come back empty.
-- Following, whispering, reporting, moderating, voting in a poll, changing the person's own channel or account settings, predicting, redeeming, cheering, subscribing, a Prime sub, buying Bits or Turbo, an extension and donating reach someone else in the person's name or spend what is theirs: each is marked for the person's approval of exactly that call, and each refuses with `NotOffered` before anything is asked.
+- Following, whispering, reporting, moderating, voting in a poll, changing the person's own channel or account settings, predicting, redeeming, cheering, subscribing, a Prime sub, buying Bits or Turbo, an extension and donating reach someone else in the person's name or spend what is theirs: each is marked for the person's approval of exactly that call, and each refuses with `NotOffered`, so a yes changes nothing.
 
 ## Functions
 

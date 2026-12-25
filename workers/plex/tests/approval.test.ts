@@ -1,7 +1,7 @@
 // What acts in the person's name: a rating is shown to others, so it runs only on the person's
 // approval of exactly that call, once, and only for the item they approved by title; sharing
-// libraries gives another person access and refuses with NotOffered before anything is asked of
-// the person. Against a stand-in for connect, the server and approval-gate's receipts.
+// libraries gives another person access and refuses with NotOffered, asking the
+// person nothing itself. Against a stand-in for connect, the server and approval-gate's receipts.
 import assert from "node:assert/strict";
 
 import { withConnect } from "connect/testing";

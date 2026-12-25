@@ -424,7 +424,7 @@ export const removeSkillLive = implement(removeSkill, (input) =>
 );
 
 /**
- * Turning Open to work off is refused, the route named, before the person is asked: the form
+ * Turning Open to work off is refused, the route named, before an approval is used: the form
  * shows nothing that reads as the call's own words when it deletes it, so a save could never be
  * held to what the person approved.
  */
@@ -470,7 +470,7 @@ export const setOpenToWorkLive = implement(setOpenToWork, (input) =>
 );
 
 /**
- * An uploaded file is refused, the route named, before the person is asked: web-sessions uploads
+ * An uploaded file is refused, the route named, before an approval is used: web-sessions uploads
  * nothing, so an approval for it would be spent on a call that can never save.
  */
 const noUpload = (item: FeaturedItem) =>

@@ -3,8 +3,8 @@
 // Showing a ticket at inspection fails with NotPossible.
 //
 // What spends money or sends something in the person's name runs only on the person's approval of
-// exactly that call (person-approval). While its route is not built it refuses before it asks
-// anyone, so no approval is used up on a call that could not act.
+// exactly that call (person-approval). While its route is not built it only refuses and asks
+// nobody itself, so no approval is used up on a call that could not act.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
@@ -68,10 +68,10 @@ const whose = (account: string | undefined) =>
 const chf = (money: { readonly amount: number }) =>
   `CHF ${money.amount.toFixed(2)}`;
 
-// Spending and sending. Each needs a route nothing serves yet, so it refuses before it asks
-// anyone (person-approval's refusing): no approval is spent on a call that cannot act. With the
-// route built, its handler starts with the person's approval (requirePersonApproval, or the quote
-// store's spend for a purchase or refund) and loses its contract's refuses.
+// Spending and sending. Each needs a route nothing serves yet, so it only refuses and asks
+// nobody itself (person-approval's refusing): no approval is spent on a call that cannot act. With
+// the route built, its handler starts with the person's approval (requirePersonApproval, or the
+// quote store's spend for a purchase or refund) and loses its contract's refuses.
 const routeMissing = (contract: { readonly id: string }) => () =>
   new NeedsAnotherRoute(
     ROUTES.get(contract.id) ?? { capability: contract.id, route: "none named" }

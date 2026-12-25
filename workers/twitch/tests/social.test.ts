@@ -194,7 +194,7 @@ test("clipping a channel asks Twitch for it and hands back where to edit it", as
 test("what needs another route refuses with NotOffered, naming it, and sends nothing", async () => {
   gate.clear();
   const { run, sent } = twitch(() => ok({}));
-  // Those that send or spend refuse first, before anything is asked of the person.
+  // Those that send or spend only refuse, and ask the person nothing themselves.
   const whisper = { message: "hi", to_user_id: "22", to_user_login: "beta" };
   const sub = {
     channel_id: "11",

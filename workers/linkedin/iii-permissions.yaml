@@ -11,9 +11,9 @@
 #
 # What would reach another person but this worker does not do (a message, an invitation, a post,
 # a comment, a reaction, an endorsement, a follow, viewing a member's profile, the photo, Easy
-# Apply) is declared as the send it would be and refuses with NeedsAnotherRoute before it asks
-# anyone: agents are not offered it. Turning Open to work off refuses the same way, before any
-# page or approval. Reading the feed or job
+# Apply) is declared as the send it would be and refuses with NeedsAnotherRoute, asking
+# nobody itself: agents are not offered it. Turning Open to work off refuses the same way, and
+# opens no page. Reading the feed or job
 # listings, and changing the account itself (the person's own), refuse the same way and change
 # nothing, so they are listed: an agent may call them to learn why.
 #

@@ -121,7 +121,7 @@ Reads are open to agents. Every write says in whose name it acts (`onBehalf`):
 
 - **`plex::items::rate` sends:** a rating is an opinion shown to others in the person's name, so it runs only on the person's approval of exactly that call, once (package `person-approval`). It names the item by `title`, checks that title is the item's before rating (`NotThatItem` otherwise), and goes in the deployment's approval-gate `always_ask`. Its describe line is `plex::items::rate::describe`.
 - **`plex::playlists::delete` sends too:** Plex lets a playlist be shared with others, does not tell this worker whether one is, and names no way to bring it back, so deleting one may take it from them for good. It asks the same way, names the playlist by `name_now`, checks that name first (`NotThatPlaylist` otherwise), and goes in `always_ask`. Its describe line is `plex::playlists::delete::describe`.
-- **`plex::libraries::share` sends** and refuses with `NotOffered` before anything is asked of the person; it goes in `always_ask` too.
+- **`plex::libraries::share` sends** and only refuses, with `NotOffered`: a yes changes nothing. It goes in `always_ask` too.
 - **The rest change only the person's own things** (`nobody_else`): lists and the watchlist, making and renaming playlists, collections, progress and watched state, their own players, the DVR schedule and the watch history. What Plex shows the person's friends of their watchlist, ratings or history follows the person's own privacy setting at Plex, which these calls do not send. They are still left out of the rules above, so an agent asks before it changes them.
 
 Nothing here spends money. `plex::on-play`, the webhook and the settings hook are denied.

@@ -1,7 +1,7 @@
 // What a person does in LinkedIn's app and this worker does not: each function refuses with
 // NeedsAnotherRoute, naming the route that does it and why this worker does not, and opens no page
 // on web-sessions. What would reach another person is declared
-// as the send it would be and refuses before it asks anyone, a person's allow included.
+// as the send it would be and only refuses, also with a person's allow.
 import assert from "node:assert/strict";
 
 import { Effect } from "effect";
@@ -137,7 +137,7 @@ const SENDS = TABLE.filter(
   (row) => ![readFeed.id, searchJobs.id, changeAccount.id].includes(row.id)
 );
 
-test("each that would reach another person is a send that refuses before it asks: marked, described, its allow left unspent", async () => {
+test("each that would reach another person is a send that only refuses: marked, described, its allow left unspent", async () => {
   const h = harness();
   for (const row of SENDS) {
     assert.equal(row.fn.onBehalf, "sends", row.id);

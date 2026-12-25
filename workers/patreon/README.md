@@ -191,7 +191,7 @@ Put the fifteen writes in the deployment's approval-gate `always_ask`, so an age
 | `src/refusals.ts` | Why each function refuses, the route it names, and the handlers that refuse |
 | `src/identity.ts` | The one request everything comes from, and reading Patreon's JSON:API answer |
 | `src/functions.ts` | The worker's own handlers |
-| `src/approval.ts` | The writes in the person's name, which refuse before asking for approval; and the line the person approving one would read |
+| `src/approval.ts` | The writes in the person's name, which only refuse, and ask for no approval themselves; and the line the person approving one would read |
 | `src/describe.ts` | The describe contracts approval-gate calls for those lines |
 | `src/watching.ts` | The operations behind the watching layer |
 | `src/settings.ts` | The settings |

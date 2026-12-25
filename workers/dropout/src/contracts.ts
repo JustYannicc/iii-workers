@@ -195,7 +195,7 @@ const CHANGE_MEMBERSHIP = "dropout::membership::change";
  */
 export const changeMembership = defineFunction({
   approvalDescribe: describeId({ id: CHANGE_MEMBERSHIP }),
-  description: `Changes the person's Dropout membership: another plan, cancel at the end of the period, or resume a cancelled one. Membership changes are not implemented and return NotOffered before asking for approval.`,
+  description: `Changes the person's Dropout membership: another plan, cancel at the end of the period, or resume a cancelled one. Membership changes are not implemented: it refuses with NotOffered, and nothing changes.`,
   error: Schema.Union([
     NotOffered,
     NotPossible,

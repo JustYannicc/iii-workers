@@ -95,7 +95,7 @@ export const reportReasonsLive = implement(
 /**
  * A report is made in the person's name against someone else's video (onBehalf "sends"): it is
  * marked for the person's approval of exactly this report (person-approval), and refuses with
- * NotOffered first, before any approval is asked for or used, so nothing is sent.
+ * NotOffered, using no approval, so nothing is sent.
  */
 const REPORTING = {
   capability: "reporting a video",

@@ -70,13 +70,13 @@ Nebula's own:
 | --- | --- |
 | `nebula::channels::get` | Refuses with `NotOffered`: a creator's channel, podcast or class |
 | `nebula::channel-videos::list` | Refuses with `NotOffered`: its videos or episodes, newest first, or a class's lessons in course order |
-| `nebula::following::set` | Refuses with `NotOffered`: follows or unfollows it, which the creator may see. A call the rules hold never runs, and every other call refuses before anything is asked of the person |
+| `nebula::following::set` | Refuses with `NotOffered`: follows or unfollows it, which the creator may see. A call the rules hold never runs, and every other call refuses, asking the person nothing itself |
 | `nebula::videos::list` | Refuses with `NotOffered`: the catalogue, a category, or Originals, Plus, First |
 | `nebula::videos::get` | Refuses with `NotOffered`: one video, by slug or id |
 | `nebula::videos::search` | Refuses with `NotOffered`: videos, channels, podcasts and classes matching a query |
 | `nebula::categories::list` | Refuses with `NotOffered`: Nebula's categories |
 | `nebula::membership::get` | Refuses with `NotOffered`: the membership, active, plan, when it renews or ends |
-| `nebula::membership::change` | Refuses with `NotOffered`: another plan, cancel or resume, with what it charges among its arguments. It spends money: a call the rules hold never runs, and every other call refuses before anything is asked of the person, spending no approval |
+| `nebula::membership::change` | Refuses with `NotOffered`: another plan, cancel or resume, with what it charges among its arguments. It spends money: a call the rules hold never runs, and every other call refuses, asking the person nothing itself and spending no approval |
 
 ## Permissions
 

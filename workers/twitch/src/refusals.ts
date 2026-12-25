@@ -1,5 +1,5 @@
 // The functions whose route is not Helix: each fails with NotOffered, saying why and naming the
-// route that does it, before it sends anything or asks anything of the person.
+// route that does it. It sends nothing, and asks the person nothing itself.
 import { implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { refusing } from "person-approval";

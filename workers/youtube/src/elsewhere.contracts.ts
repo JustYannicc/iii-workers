@@ -6,7 +6,7 @@
 // people in the person's name (onBehalf "sends"), and memberships and Super Chat spend their
 // money ("spends"): those three are marked for the person's approval of exactly that call
 // (person-approval), each with a describe function saying what it would do, from which account,
-// for how much, and each refuses first, before any approval is asked for or used.
+// for how much, and each only refuses, and uses no approval.
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
@@ -60,7 +60,7 @@ export const joinMembership = defineFunction({
   ...writes,
   approvalDescribe: describeId({ id: JOIN_MEMBERSHIP }),
   description:
-    "Joins a channel's paid membership, at a tier. It spends the person's money, so it is marked to run only on the person's approval of exactly this call; YouTube's API cannot join one, so it refuses with NotOffered first, before any approval is asked for or used, and sends nothing.",
+    "Joins a channel's paid membership, at a tier. It spends the person's money, so it is marked to run only on the person's approval of exactly this call; YouTube's API cannot join one, so it refuses with NotOffered, uses no approval and sends nothing.",
   error: Schema.Union([NotOffered, NeedsPersonApproval]),
   id: JOIN_MEMBERSHIP,
   refuses:
@@ -164,7 +164,7 @@ export const postComment = defineFunction({
   ...writes,
   approvalDescribe: describeId({ id: POST_COMMENT }),
   description:
-    "Posts a comment on a video in the person's name, for everyone to read, so it is marked to run only on the person's approval of exactly this call. YouTube's API offers it and YouTube (changes) has the permission, but this worker does not post yet, so it refuses with NotOffered first, before any approval is asked for or used, and sends nothing.",
+    "Posts a comment on a video in the person's name, for everyone to read, so it is marked to run only on the person's approval of exactly this call. YouTube's API offers it and YouTube (changes) has the permission, but this worker does not post yet, so it refuses with NotOffered, uses no approval and sends nothing.",
   error: Schema.Union([NotOffered, NeedsPersonApproval]),
   id: POST_COMMENT,
   refuses: "This worker does not post comments yet; YouTube's API offers it.",
@@ -188,7 +188,7 @@ export const superChat = defineFunction({
   ...writes,
   approvalDescribe: describeId({ id: SUPER_CHAT }),
   description:
-    "Sends a Super Chat (a paid message) in a live stream's chat. It spends the person's money and speaks to everyone watching, so it is marked to run only on the person's approval of exactly this call; YouTube's API cannot send one, so it refuses with NotOffered first, before any approval is asked for or used, and sends nothing.",
+    "Sends a Super Chat (a paid message) in a live stream's chat. It spends the person's money and speaks to everyone watching, so it is marked to run only on the person's approval of exactly this call; YouTube's API cannot send one, so it refuses with NotOffered, uses no approval and sends nothing.",
   error: Schema.Union([NotOffered, NeedsPersonApproval]),
   id: SUPER_CHAT,
   refuses:
@@ -277,7 +277,7 @@ export const uploadVideo = defineFunction({
   ...writes,
   approvalDescribe: describeId({ id: UPLOAD_VIDEO }),
   description:
-    "Uploads a video to the person's channel, for others to watch, so it is marked to run only on the person's approval of exactly this call. This worker reads and keeps what a person watches and does not publish their own videos, so it refuses with NotOffered first, naming the Data API's videos.insert, before any approval is asked for or used.",
+    "Uploads a video to the person's channel, for others to watch, so it is marked to run only on the person's approval of exactly this call. This worker reads and keeps what a person watches and does not publish their own videos, so it refuses with NotOffered, naming the Data API's videos.insert, and uses no approval.",
   error: Schema.Union([NotOffered, NeedsPersonApproval]),
   id: UPLOAD_VIDEO,
   onBehalf: "sends",
@@ -302,7 +302,7 @@ export const updateVideo = defineFunction({
   ...writes,
   approvalDescribe: describeId({ id: UPDATE_VIDEO }),
   description:
-    "Changes the title, description or privacy of one of the person's own videos, which others watch, so it is marked to run only on the person's approval of exactly this call. This worker does not publish their own videos, so it refuses with NotOffered first, naming the Data API's videos.update, before any approval is asked for or used.",
+    "Changes the title, description or privacy of one of the person's own videos, which others watch, so it is marked to run only on the person's approval of exactly this call. This worker does not publish their own videos, so it refuses with NotOffered, naming the Data API's videos.update, and uses no approval.",
   error: Schema.Union([NotOffered, NeedsPersonApproval]),
   id: UPDATE_VIDEO,
   onBehalf: "sends",
@@ -324,7 +324,7 @@ export const deleteVideo = defineFunction({
   ...writes,
   approvalDescribe: describeId({ id: DELETE_VIDEO }),
   description:
-    "Deletes one of the person's own videos, which others watch, so it is marked to run only on the person's approval of exactly this call. This worker does not publish their own videos, so it refuses with NotOffered first, naming the Data API's videos.delete, before any approval is asked for or used.",
+    "Deletes one of the person's own videos, which others watch, so it is marked to run only on the person's approval of exactly this call. This worker does not publish their own videos, so it refuses with NotOffered, naming the Data API's videos.delete, and uses no approval.",
   error: Schema.Union([NotOffered, NeedsPersonApproval]),
   id: DELETE_VIDEO,
   input: Schema.Struct({ account, id: VideoId }),

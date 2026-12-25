@@ -26,7 +26,7 @@ const Post = Text.annotate({ description: "The post, urn:li:activity:<id>" });
 const ALWAYS =
   "Always fails with NeedsAnotherRoute, naming the route that does it and why this worker does not.";
 
-/** A function that would reach another person, and refuses before it asks anyone. */
+/** A function that would reach another person, and only refuses, asking nobody itself. */
 const refusesToSend = (
   name: keyof typeof WHY,
   id: string,

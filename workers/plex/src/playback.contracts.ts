@@ -167,13 +167,13 @@ const SHARE = "plex::libraries::share";
 /**
  * Sharing gives another person access in the person's name (`onBehalf: "sends"`), so once its
  * route is built it runs only after the person approves exactly this call: keep it in the
- * deployment's `always_ask`. Nothing serves its route, so it refuses with NotOffered before
- * anything is asked of the person.
+ * deployment's `always_ask`. Nothing serves its route, so it refuses with NotOffered, and
+ * nothing is shared.
  */
 export const shareLibrary = defineFunction({
   approvalDescribe: describeId({ id: SHARE }),
   description:
-    "Shares libraries of the person's server with another Plex user, as Plex's apps do. It gives another person access in the person's name, and nothing serves its route: it refuses with NotOffered before anything is asked of the person.",
+    "Shares libraries of the person's server with another Plex user, as Plex's apps do. It gives another person access in the person's name, and nothing serves its route: it refuses with NotOffered, and nothing is shared.",
   error: Schema.Union([NotOffered, Failure, NeedsPersonApproval]),
   id: SHARE,
   input: Schema.Struct({

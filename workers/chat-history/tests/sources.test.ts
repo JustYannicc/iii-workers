@@ -312,7 +312,7 @@ test("a source that fails an action for a reason of its own says so, typed", asy
   assert.match(refused.message, /refused the title/u);
 });
 
-test("share with a source that cannot share fails as that source says, before asking the person", async () => {
+test("share with a source that cannot share fails as that source says, and not for want of an approval", async () => {
   const folder = dataDir();
   offer(chats());
   shared.length = 0;

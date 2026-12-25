@@ -228,7 +228,7 @@ test("what the API lacks is refused with NotOffered and the route, and nothing i
   assert.equal(sent.length, 0);
 });
 
-test("a send refuses with NotOffered before asking anyone, and sends nothing", async () => {
+test("a send refuses with NotOffered, asks nobody itself and sends nothing", async () => {
   const { run, sent } = standIn({});
   const results = await Promise.all(
     [community, sendToFriends, sharing].map(

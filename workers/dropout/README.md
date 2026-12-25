@@ -62,7 +62,7 @@ Marking watched returns `NotPossible`.
 
 ## Permissions
 
-Agents read lists through watching. The backend functions are internal. Keep `dropout::membership::change` in the approval gate's `always_ask` rules because it would spend money. It refuses before asking for approval. The description function only describes the proposed charge.
+Agents read lists through watching. The backend functions are internal. Keep `dropout::membership::change` in the approval gate's `always_ask` rules because it would spend money. It only refuses, and nothing changes: the gate can ask the person about such a call first, and a yes then does nothing. The description function only describes the proposed charge.
 
 ## Observability
 

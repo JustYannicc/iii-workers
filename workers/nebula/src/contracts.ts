@@ -331,7 +331,7 @@ const CHANGE_MEMBERSHIP = "nebula::membership::change";
  */
 export const changeMembership = defineFunction({
   approvalDescribe: describeId({ id: CHANGE_MEMBERSHIP }),
-  description: `Changes the person's Nebula membership: another plan, cancel at the end of the period, or resume a cancelled one. It spends the person's money, and refuses with NotOffered before asking for approval.`,
+  description: `Changes the person's Nebula membership: another plan, cancel at the end of the period, or resume a cancelled one. It would spend the person's money, and is not implemented: it refuses with NotOffered, and nothing changes.`,
   error: Schema.Union([
     NotOffered,
     NotPossible,

@@ -386,7 +386,7 @@ export const reportVideo = defineFunction({
   ...writes,
   approvalDescribe: describeId({ id: REPORT_VIDEO }),
   description:
-    "Reports a video to YouTube as abusive, in the person's name, for one of youtube::videos::report-reasons. It sends something about someone else in the person's name, so it is marked to run only on the person's approval of exactly this report; this worker sends no reports, so it refuses with NotOffered first, before any approval is asked for or used, and sends nothing.",
+    "Reports a video to YouTube as abusive, in the person's name, for one of youtube::videos::report-reasons. It sends something about someone else in the person's name, so it is marked to run only on the person's approval of exactly this report; this worker sends no reports, so it refuses with NotOffered, uses no approval and sends nothing.",
   error: Schema.Union([NotOffered, NeedsPersonApproval]),
   id: REPORT_VIDEO,
   refuses:

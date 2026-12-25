@@ -226,7 +226,7 @@ export const edit = defineFunction({
 
 /**
  * A write that reaches other people as the person: it runs only on their approval of exactly
- * that call, and refuses before asking while no library carries it.
+ * that call, and only refuses while no library carries it.
  */
 const inTheirName = (id: string) => ({
   ...writes,
