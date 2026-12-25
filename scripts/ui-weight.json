@@ -2,6 +2,7 @@
   "form": 26,
   "opened": {
     "apps": 570,
+    "audiobook-feed": 450,
     "aws": 520,
     "capture": 310,
     "dictionary": 400,
@@ -13,6 +14,7 @@
   },
   "pages": {
     "apps": 70,
+    "audiobook-feed": 60,
     "aws": 80,
     "capture": 30,
     "connect": 1260,

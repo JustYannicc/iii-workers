@@ -85,7 +85,9 @@ const newBooks = Layer.effectDiscard(
 ).pipe(Layer.provideMerge(functions));
 
 // Its page in iii's console: ui/build.mjs writes ui/dist, which pnpm pack-worker ships.
-const page = consolePage(new URL("../ui/dist/", import.meta.url));
+const page = consolePage(new URL("../ui/dist/", import.meta.url), {
+  modules: ["page-body.js"],
+});
 
 const store = keyValueStore({ scope: SCOPE });
 const services = Layer.mergeAll(settings.layer, store);
