@@ -52,7 +52,7 @@ const EMPTY_TAB: Readonly<Record<Tab, string>> = {
 };
 
 const forWorker = Schema.is(Schema.Struct({ worker: Schema.String }));
-/** A sign-in's tab that came back names its service (come-back.ts). */
+/** A sign-in's tab that came back names its service (open-when-back.ts). */
 const forService = Schema.is(Schema.Struct({ service: Schema.String }));
 
 // A settings form identifies the worker, even when it offers several sign-ins under one suite.

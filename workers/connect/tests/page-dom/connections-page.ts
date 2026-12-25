@@ -1,17 +1,14 @@
 import assert from "node:assert/strict";
 
-import type {
-  PageRegistration,
-  PageRenderProps,
-  PanelOpenRequest,
-} from "@iii-dev/console-ui";
-import { constVoid } from "effect/Function";
+import type { PageRenderProps, PanelOpenRequest } from "@iii-dev/console-ui";
 import type { fakeConsole } from "iii-effect-ui/testing";
 import { act, createElement } from "react";
+import type { ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished } from "vitest";
 
-import { registerPages } from "../../ui/src/register.tsx";
+import { ConnectPage } from "../../ui/src/connect-page.tsx";
+import type { ConsoleUi } from "../../ui/src/connect-page.tsx";
 import { RowDialogs } from "../../ui/src/row-dialogs.ts";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -48,7 +45,7 @@ export const mountConnections = async (
     tabs.push(tab);
     return tab;
   };
-  // As ui/page.tsx's: asking for a tab opens it at once, whether or not anything uses it.
+  // As ui/page-body.tsx's: asking for a tab opens it at once, whether or not anything uses it.
   const openTab = () => {
     const tab = newTab();
     return { console, host: "console.example.com", open: () => tab };
@@ -57,16 +54,7 @@ export const mountConnections = async (
   const prompts: string[] = [];
   /** What the page said out loud, by its number. */
   const said = new Map<number, string>();
-  const pages = new Map<string, PageRegistration>();
-  const host: Parameters<typeof registerPages>[0] = {
-    iii: client.iii,
-    pages: {
-      register: (page) => {
-        pages.set(page.id, page);
-        return constVoid;
-      },
-    },
-  };
+  const host: ComponentProps<typeof ConnectPage>["host"] = { iii: client.iii };
   if (options.panels === true) {
     host.panels = {
       open: (request) => {
@@ -74,7 +62,7 @@ export const mountConnections = async (
       },
     };
   }
-  registerPages(host, {
+  const ui: ConsoleUi = {
     consoleAddress: () => console,
     openTab,
     PageShell: ({ children }) => createElement("div", null, children),
@@ -99,7 +87,7 @@ export const mountConnections = async (
         },
         children
       ),
-  });
+  };
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -115,8 +103,7 @@ export const mountConnections = async (
     id: string,
     context?: Readonly<Record<string, string>>
   ) => {
-    const page = pages.get(id);
-    assert.ok(page);
+    const agents = id === "connect-coding-agents";
     await act(async () => {
       const props: PageRenderProps = { panelSide: "left", tabId: id };
       if (context !== undefined) {
@@ -124,10 +111,20 @@ export const mountConnections = async (
         requests += 1;
         props.panelContext = { id: requests, pageId: id, context };
       }
-      root.render(createElement(page.render, props));
+      root.render(
+        createElement(ConnectPage, {
+          ...props,
+          host,
+          ui,
+          which: agents ? "agents" : "connections",
+        })
+      );
       await Promise.resolve();
     });
-    assert.equal(container.querySelector("h1")?.textContent, page.title);
+    assert.equal(
+      container.querySelector("h1")?.textContent,
+      agents ? "Coding agents" : "Connections"
+    );
   };
   await open("connect-accounts", options.context);
   /** The page as a reload makes it: drawn anew, with nothing it remembered. */

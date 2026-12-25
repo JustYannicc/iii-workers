@@ -5,9 +5,17 @@
 // `root` is this file's folder.
 //   node ui/build.mjs            (from workers/connect; --watch rebuilds on change)
 import { buildConsoleBlocksPage } from "console-blocks/build";
+import { pageModules } from "iii-effect-ui/page-modules";
 
 // The folder from the module's own URL, without Node's path helpers: the type-aware lint reads
 // this file with the page's browser tsconfig, which has no Node types.
 const root = decodeURIComponent(new URL(".", import.meta.url).pathname);
 
-await buildConsoleBlocksPage({ root, scope: "connect" });
+await buildConsoleBlocksPage({
+  // The pages themselves, which the console loads when somebody opens one.
+  plugins: [
+    pageModules({ modules: { "page-body.tsx": [] }, scope: "connect" }),
+  ],
+  root,
+  scope: "connect",
+});
