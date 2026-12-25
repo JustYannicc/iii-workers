@@ -33,7 +33,7 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const RESERVE = 20;
 
-const limits = (now: number) => {
+const limits = (now: number, scene: TeamScene) => {
   const asOf = Math.floor(now / QUARTER) * QUARTER;
   const minute = Math.floor(now / MINUTE) * MINUTE;
   const row = (
@@ -41,10 +41,11 @@ const limits = (now: number) => {
     name: LimitRow["name"],
     percent: number,
     resetIn: number,
-    total: number
+    total: number,
+    measured = total
   ) => ({
     cadence: "live",
-    measured: total,
+    measured,
     name,
     nextReset: minute + resetIn,
     observedAt: now - 10_000,
@@ -55,6 +56,8 @@ const limits = (now: number) => {
     validUntil: now + 100_000,
     without: 0,
   });
+  // In the warning scene one of five Codex accounts could not be read.
+  const [total, measured] = scene === "warning" ? [5, 4] : [3, 3];
   return {
     asOf,
     expiresAt: asOf + QUARTER,
@@ -63,8 +66,8 @@ const limits = (now: number) => {
       row("claude", "Session", 71, 2 * HOUR, 4),
       row("claude", "Weekly", 46, 38 * HOUR, 4),
       row("claude", "Opus", 12, 38 * HOUR, 4),
-      row("codex", "Session", 88, 3 * HOUR, 3),
-      row("codex", "Weekly", 64, 61 * HOUR, 3),
+      row("codex", "Session", 88, 3 * HOUR, total, measured),
+      row("codex", "Weekly", 64, 61 * HOUR, total, measured),
     ],
   };
 };
@@ -109,17 +112,15 @@ const gauges = (now: number, scene: TeamScene): PageGauges => {
             additionalAtZero: 2,
             relation: "below",
           },
-          {
-            accounts: { measured: 4, unknown: 1 },
-            observedAt: now - 10_000,
-            provider: "codex",
-            state: "unavailable",
-          },
+          { ...codex, accounts: { measured: 4, unknown: 1 }, upperBound: true },
         ],
       }
     : {
         projectedAt: now - 2 * MINUTE,
-        providers: [estimate(now, "claude", 34), codex],
+        providers: [
+          estimate(now, "claude", 34),
+          { ...codex, subscriptions: 3 },
+        ],
       };
 };
 
@@ -166,7 +167,7 @@ const health = (now: number, scene: TeamScene): StatusView => {
       ],
       providers: [
         provider("claude", 4, 4, "limited"),
-        { ...provider("codex", 4, 5, "tight"), adminDisconnected: true },
+        provider("codex", 4, 5, "tight"),
       ],
       unmeasured: [{ provider: "xai", slots: 2 }],
     };
@@ -301,10 +302,22 @@ const forecast = (now: number, scene: TeamScene): ForecastView => {
         annualUsd: null,
         headcount: 12,
         incrementalMonthlyUsd: null,
-        monthEndUsd: scene === "young" ? null : 1600,
+        monthEndUsd: scene === "figures" ? 1200 : null,
         providers: [
           provider("claude", 4, scene === "warning" ? 7 : 4),
-          provider("codex", 3, 2),
+          scene === "warning"
+            ? {
+                ...provider("codex", 5, 2),
+                additional: null,
+                exactNotComputed: true,
+                healthy: 4,
+                minimumAccounts: 2,
+                monthlyUsd: null,
+                quality: "review",
+                reason: "Blocked work is not quantified",
+                required: null,
+              }
+            : provider("codex", 3, 2),
         ],
       },
     ],
@@ -331,7 +344,7 @@ export const teamAnswers =
         if (scene === "young") {
           throw new Error("Subscription limits are unavailable.");
         }
-        return limits(now);
+        return limits(now, scene);
       }
       case teamGauges.id: {
         return gauges(now, scene);

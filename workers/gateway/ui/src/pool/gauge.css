@@ -86,6 +86,9 @@
   .pool-gauge-status[data-tone="good"] {
   color: var(--pool-emerald-400);
 }
+[data-iii-ui="gateway"] .pool-gauge-status[data-tone="neutral"] {
+  color: var(--pool-quiet);
+}
 [data-iii-ui="gateway"] .pool-gauge-status[data-tone="warn"] {
   color: var(--pool-dial-warning);
 }

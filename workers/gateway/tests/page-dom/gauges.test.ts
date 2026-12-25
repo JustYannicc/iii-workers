@@ -731,10 +731,11 @@ test("the dial stays with an account missing, and says so", async () => {
     ],
   }));
   assert.equal(panel().querySelector("meter")?.getAttribute("value"), "37");
-  assert.equal(
-    panel().querySelector(".pool-gauge-status")?.textContent,
-    "1 of 5 accounts not measured"
-  );
+  const line = panel().querySelector<HTMLElement>(".pool-gauge-status");
+  assert.equal(line?.textContent, "1 of 5 accounts not measured");
+  // The line is grey, while the dial itself keeps its green zone.
+  assert.equal(line.dataset.tone, "neutral");
+  assert.ok(panel().querySelector('svg[data-tone="good"]'));
   assert.match(
     panel().querySelector("[popover]")?.textContent ?? "",
     /spare quota may be lower and more accounts may be needed/u
