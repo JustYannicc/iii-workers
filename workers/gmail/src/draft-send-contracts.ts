@@ -9,6 +9,7 @@ import { askedWithTotals } from "person-approval/line";
 
 import { ASKS, SendFailure, showsWhole } from "./asks.ts";
 import { DraftNotFound, MessageSent } from "./compose-contracts.ts";
+import { isCountable } from "./people.ts";
 import { InvalidTime, Scheduled } from "./scheduled-contracts.ts";
 import { sendLine } from "./send-line.ts";
 import { mailLine, ofDraft } from "./sendable.ts";
@@ -17,13 +18,19 @@ import type { Line } from "./words.ts";
 
 const SEND = { id: "gmail::drafts::send" };
 const SendInput = Schema.Struct(ofDraft);
+/** The same line, to ask whether a mail has room in it. */
+const readable = askedWithTotals(SendInput, sendLine);
 const send = askedWithTotals(
   SendInput,
   sendLine,
-  ({ bcc, cc, to }) =>
-    to.length + cc.length + bcc.length === 0
-      ? "the mail goes to nobody"
-      : undefined,
+  (mail) => {
+    if (mail.to.length + mail.cc.length + mail.bcc.length === 0) {
+      return "the mail goes to nobody";
+    }
+    return isCountable(mail) || Schema.is(readable.input)(mail)
+      ? undefined
+      : "it holds a recipient that cannot be read as one address: send this draft in Gmail";
+  },
   "it holds too much for one line beside whom it goes to: send this draft in Gmail"
 );
 

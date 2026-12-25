@@ -6,7 +6,13 @@ import type { Sent } from "connect/testing";
 import { NeedsPersonApproval } from "person-approval/contract";
 import { test } from "vitest";
 
-import { describeSendDraft, sendDraft } from "../src/contracts.ts";
+import {
+  describeCreateScheduled,
+  describeSendDraft,
+  sendDraft,
+} from "../src/contracts.ts";
+import { writtenIn } from "../src/mime.ts";
+import { onePerson } from "../src/people.ts";
 import { allowed, allowedUnseen, lineOf, linesOf, runs } from "./approvals.ts";
 import type { Route } from "./approvals.ts";
 import { draftOf, SENDABLE } from "./drafts-there.ts";
@@ -42,7 +48,7 @@ const reasonOf = (failure: Error | undefined) =>
 test("a mail to 40 people says how many, and goes out once the person was shown them all", async () => {
   assert.equal(
     await lineOf(describeSendDraft, toForty),
-    '40 recipients. All at example.com. Send "Happy holidays" to them, subject "Hi", from "Bo <bo@example.com>", no reply-to set in the draft. More: open the whole call. As account "work"'
+    '40 people. All at example.com. Send "Happy holidays" to them, subject "Hi", from "Bo <bo@example.com>", no reply-to set in the draft. More: open the whole call. Some of it: people "firstname.lastname0@example.com". As account "work"'
   );
   const route = there(toForty.to);
   const unseen = await allowedUnseen(sendDraft, toForty, route);
@@ -71,15 +77,21 @@ test("copies, blind copies and who is outside always stand, beside all an ordina
   const line = await lineOf(describeSendDraft, {
     ...toForty,
     ...busy,
-    bcc: people(2),
-    cc: [...people(5), ...people(3, "example.org")],
+    bcc: ["b0@example.com", "b1@example.com"],
+    cc: [
+      ...Array.from({ length: 5 }, (_, at) => `c${at}@example.com`),
+      ...people(3, "example.org"),
+    ],
   });
   assert.ok(line.length <= SHOWN, line);
   assert.match(
     line,
-    /^40 recipients, 8 cc, 2 BCC\. 3 OUTSIDE example\.com\. Send a mail to them, re "What we talked/u
+    /^40 people, 8 cc, 2 BCC, 3 link places\. 47 at example\.com, 3 elsewhere\. Send "Dear all,…" \(1084\) to them, /u
   );
-  assert.match(line, /, as an answer, LINKS TO /u);
+  assert.match(
+    line,
+    /, as an answer, with "Minutes of the meeting\.pdf \(48213 bytes\)"\. /u
+  );
   assert.match(line, /More: open the whole call\./u);
 });
 
@@ -94,34 +106,167 @@ test("a formatted mail to many is still to be opened first", async () => {
   assert.ok(line.length <= SHOWN, line);
   assert.match(
     line,
-    /^40 recipients, 3 cc\. 3 OUTSIDE example\.com\. FORMATTED: open the draft first\. Send it to them, /u
+    /^40 people, 3 cc, 3 link places\. 40 at example\.com, 3 elsewhere\. FORMATTED: open the draft first\. Send it to them, /u
   );
-  assert.match(line, /, LINKS TO 3 places, with 1 FILE\. /u);
+  assert.match(line, /, as an answer, with 1 FILE\. /u);
 });
 
-test("an address that may look like another is counted where it is not named", async () => {
+test("an address that may look like another is counted, and the first name to read, with its letter by number", async () => {
   const line = await lineOf(describeSendDraft, {
     ...mail,
+    links_to: ["example.org"],
     to: [...people(10), "Ada <ada@ex\u0430mple.com>"],
   });
   assert.match(
     line,
-    /^11 recipients\. 1 OUTSIDE example\.com\. 1 WITH UNUSUAL LETTERS\. Send/u
+    /^11 people, 1 link place\. 10 at example\.com, 1 elsewhere\. 1 WITH UNUSUAL LETTERS\. Send.* Some of it: people "ada@ex\[U\+0430\]mple\.com"/u
   );
 });
 
-test("the case of a domain, a name beside an address or none make nobody an outsider", async () => {
-  const to = [...people(10), "bo@EXAMPLE.com", "nobody we know"];
+const others = (many: number) =>
+  Array.from({ length: many }, (_, at) => `person${at}@example.org`);
+/** Headers that hold many people, of which a comma alone makes one entry. */
+const MERGED = {
+  "a quote in a comment": `eve@example.org (6" pipe), ${others(20).join(", ")}, bob@example.com`,
+  "a quote in a comment, a name last": `eve@example.org (6" pipe), ${others(20).join(", ")}, Bob <bob@example.com>`,
+  "an angle bracket in a comment": `eve@example.org (<), ${others(20).join(", ")}, bob@example.com`,
+  semicolons: `eve@example.org; ${others(20).join("; ")}; bob@example.com`,
+  "semicolons, a name last": `eve@example.org; ${others(20).join("; ")}; Bob <bob@example.com>`,
+};
+test.each(Object.entries(MERGED))(
+  "people who stand in one entry are never counted as one, nor said by the last of them: %s",
+  async (_, header) => {
+    const to = writtenIn(header);
+    assert.equal(to.length, 1);
+    const input = { ...mail, to };
+    assert.equal(
+      await lineOf(describeSendDraft, input),
+      "This will be refused: it holds a recipient that cannot be read as one address: send this draft in Gmail"
+    );
+    const { failure, sent } = await runs(sendDraft, input, there(to));
+    assert.ok(failure !== undefined && "code" in failure, String(failure));
+    assert.equal(failure.code, "invalid_input");
+    assert.deepEqual(sent, []);
+    // Beside others too, in every one of the three headers.
+    const lines = await linesOf(describeSendDraft, [
+      { ...toForty, bcc: to },
+      { ...toForty, cc: to },
+      { ...toForty, to: [...toForty.to, ...to] },
+    ]);
+    for (const line of lines) {
+      assert.match(line, /cannot be read as one address/u);
+    }
+  }
+);
+
+test("an entry of several people that fits stands whole, however little room there is, now or at a time", async () => {
+  const header = "eve@example.org; person0@example.org; Bob <bob@example.com>";
+  const calls = Array.from({ length: 30 }, (_, at) => ({
+    ...mail,
+    is_answer: true,
+    links_to: ["www.example.com", "maps.example.com"],
+    subject: "s".repeat(at * 4 + 1),
+    to: writtenIn(header),
+  }));
+  const lines = [
+    ...(await linesOf(describeSendDraft, calls)),
+    ...(await linesOf(
+      describeCreateScheduled,
+      calls.map((each) => ({ ...each, send_at: "2026-12-26T08:00:00+01:00" }))
+    )),
+  ];
+  const running = lines.filter((line) => !/refused/iu.test(line));
+  assert.ok(running.length > 30);
+  for (const line of running) {
+    assert.ok(line.includes(header), line);
+  }
+});
+
+test.each([
+  ["ada@example.com", "ada@example.com"],
+  ["Ada <ada@example.com>", "ada@example.com"],
+  ["Lovelace, Ada <ada@example.com>", "ada@example.com"],
+  ["P0 <x> <ada@example.com>", "ada@example.com"],
+  ["ada@example.com <ada@example.com>", "ada@example.com"],
+  ["nobody we know", undefined],
+  ["Team: ada@example.com", undefined],
+  ["ada@example.com;", undefined],
+  ["ada@example.com (at work)", undefined],
+  ["ada@example.com@example.org", undefined],
+  ["Eve eve@example.org <ada@example.com>", undefined],
+  ["Eve eve\uFF20example.org <ada@example.com>", undefined],
+  ["a\u200Bda@example.com", undefined],
+  ["<ada@example.com> eve", undefined],
+])(
+  "an entry is one person only when it can be nobody else: %s",
+  (entry, address) => {
+    assert.equal(onePerson(entry)?.address, address);
+  }
+);
+
+test("somebody named several times counts once, in the first header that names them", async () => {
+  const ten = people(10);
   assert.match(
-    await lineOf(describeSendDraft, { ...mail, to }),
-    /^12 recipients\. 1 OUTSIDE example\.com\. /u
+    await lineOf(describeSendDraft, {
+      ...mail,
+      bcc: [...ten, "new@example.com"],
+      cc: [...ten, ...people(2, "example.org")],
+      to: [...ten, ...ten.map((each) => each.toUpperCase())],
+    }),
+    /^10 people, 2 cc, 1 BCC\. 11 at example\.com, 2 elsewhere\. /u
+  );
+});
+
+/** The written form of a domain with an ü in it. */
+const WRITTEN = "xn--mnchen-3ya.example.com";
+test("a domain is one however it is written, and a name in brackets makes nobody an outsider", async () => {
+  const to = [
+    "a@m\u00FCnchen.example.com",
+    `b@${WRITTEN}`,
+    "c@M\u00DCNCHEN.EXAMPLE.COM",
+    ...Array.from({ length: 9 }, (_, at) => `P <x> <p${at}@${WRITTEN}>`),
+  ];
+  const line = await lineOf(describeSendDraft, {
+    ...mail,
+    from: `Dee <x> <dee@${WRITTEN}>`,
+    to,
+  });
+  assert.match(line, /^12 people\. 2 WITH UNUSUAL LETTERS\. /u);
+  assert.doesNotMatch(line, /elsewhere/u);
+  assert.match(
+    await lineOf(describeSendDraft, {
+      ...toForty,
+      from: "bo@example.net",
+      to: [...people(20, "example.net"), "eve@ex%61mple.net"],
+    }),
+    /^21 people\. 20 at example\.net, 1 elsewhere\. /u
+  );
+});
+
+test("that all are at one domain goes before how the text begins does", async () => {
+  const line = await lineOf(describeSendDraft, {
+    ...toForty,
+    ...busy,
+    links_to: [],
+    reply_to: ["Team <team-of-the-garden@example.com>"],
+  });
+  assert.match(line, /^40 people\. Send "Dear/u);
+});
+
+test("a mail to nobody at the sender's own domain says so", async () => {
+  assert.match(
+    await lineOf(describeSendDraft, {
+      ...mail,
+      to: people(12, "example.org"),
+    }),
+    /^12 people\. None at example\.com, 12 elsewhere\. /u
   );
 });
 
 test("a draft without a sender leaves out who is outside, since it does not tell", async () => {
   assert.match(
     await lineOf(describeSendDraft, { ...toForty, from: null }),
-    /^40 recipients\. Send "Happy holidays" to them/u
+    /^40 people\. Send "Happy holidays" to them/u
   );
 });
 
@@ -161,27 +306,48 @@ test("what has no room beside the numbers is refused, and nothing is sent", asyn
 const HOLDING = [
   [{ formatted: true }, /FORMATTED: open the draft/u],
   [{ is_answer: true }, /as an answer/u],
-  [{ links_to: ["example.com", "example.org"] }, /LINKS TO/u],
+  [{ links_to: ["example.com", "example.org"] }, /LINKS TO|2 link places/u],
   [{ other_headers: ["X-Priority: 1"] }, /header "X-Priority: 1"/u],
   [{ other_plain_text: true }, /OTHER/u],
   [{ reply_to: ["Eve <eve@example.org>"] }, /ANSWERS GO TO.*eve@example\.org/u],
   [{ files: busy.files }, /with (?:"Minutes|1 FILE)/u],
+  [{ pictures: 3 }, /3 PICTURES/u],
+  [{ subject: null }, /no subject/u],
+  [{ starts_with: "" }, /a mail WITHOUT TEXT/u],
   [
-    { cc: people(3, "example.org") },
-    /3 cc.*3 OUTSIDE example\.com|cc .*cc .*cc /u,
+    { cc: ["c0@example.org", "c1@example.org", "c2@example.org"] },
+    /3 cc.* at [^ ]*example\.com, (?:3|4|43) elsewhere|cc .*cc .*cc /u,
   ],
-  [{ bcc: people(1) }, /1 BCC|BCC /u],
+  [
+    { bcc: ["eve@example.org"] },
+    /1 BCC.* at [^ ]*example\.com, (?:1|2|41) elsewhere|BCC "?eve@example\.org/u,
+  ],
+  [
+    { cc: ["Ada <ada@ex\u0430mple.com>"] },
+    /1 WITH UNUSUAL LETTERS|ADDRESS WITH UNUSUAL LETTERS: ada@xn--/u,
+  ],
 ] as const;
-test.each(HOLDING)(
-  "what a mail holds is said in every length of its line: %o",
-  async (given, fact) => {
+/** Long senders, so that every length of the line comes up: the name alone, then the address. */
+const SENDERS = [
+  ...Array.from(
+    { length: 40 },
+    (_, at) => `${"B".repeat(at * 6 + 1)} <bo@example.com>`
+  ),
+  ...Array.from(
+    { length: 45 },
+    (_, at) => `Bo <bo@${"b".repeat(at * 5 + 1)}.example.com>`
+  ),
+];
+test.each(
+  HOLDING.flatMap(([given, fact]) =>
+    [1, 40].map((many) => [many, given, fact] as const)
+  )
+)(
+  "what a mail holds is said in every length of its line, to %i: %o",
+  async (many, given, fact) => {
     const lines = await linesOf(
       describeSendDraft,
-      Array.from({ length: 45 }, (_, at) => ({
-        ...mail,
-        from: `Bo <${"b".repeat(at * 5 + 1)}@example.com>`,
-        ...given,
-      }))
+      SENDERS.map((from) => ({ ...mail, from, to: people(many), ...given }))
     );
     const running = lines.filter((line) => !line.startsWith("This will be"));
     assert.ok(running.length > 0 && running.length < lines.length);
@@ -190,3 +356,47 @@ test.each(HOLDING)(
     }
   }
 );
+
+test("a place outside the sender's domain is the first name to read, a host below it is not outside", async () => {
+  const inside = ["example.com", "a.example.com", "docs.example.com:8080"];
+  const lines = await linesOf(
+    describeSendDraft,
+    [
+      [...inside, "example.org"],
+      [...inside, "badexample.com"],
+      [...inside, "A LINK NOBODY CAN READ"],
+      [...inside, "OPENS AN APP: app://example.com"],
+      [...inside, "eve@example.net"],
+      inside,
+    ].map((links_to) => ({
+      ...toForty,
+      cc: ["Eve <eve@example.org>"],
+      links_to,
+    }))
+  );
+  assert.deepEqual(
+    lines.map(
+      (line) => /Some of it: (?<first>.*?"[^"]*")/u.exec(line)?.groups?.first
+    ),
+    [
+      'link places "example.org"',
+      'link places "badexample.com"',
+      'link places "A LINK NOBODY CAN READ"',
+      'link places "OPENS AN APP: app://example.com"',
+      'link places "eve@example.net"',
+      // Nowhere outside to lead to: then who is outside.
+      'cc "eve@example.org"',
+    ]
+  );
+});
+
+test("a draft without a sender says no place to be inside", async () => {
+  assert.match(
+    await lineOf(describeSendDraft, {
+      ...toForty,
+      from: null,
+      links_to: ["example.com"],
+    }),
+    /^40 people, 1 link place\. .* Some of it: link place "example\.com"/u
+  );
+});

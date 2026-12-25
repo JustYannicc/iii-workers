@@ -22,7 +22,16 @@ import {
 import type { ElseTotals, Said } from "person-approval/line";
 
 import { APP, UNREADABLE } from "./links.ts";
-import { addressOf, FORMATTED, MOST_PLACES, OTHER } from "./sendable.ts";
+import {
+  byNumber,
+  everybody,
+  isCountable,
+  isUnusual,
+  onePerson,
+  sameForm,
+} from "./people.ts";
+import type { Person } from "./people.ts";
+import { FORMATTED, MOST_PLACES, OTHER } from "./sendable.ts";
 import type { Sendable } from "./sendable.ts";
 import { unusualIn } from "./words.ts";
 
@@ -45,10 +54,16 @@ const marked = (words: string, said: Said) => {
     ? said
     : line`${said} (ADDRESS WITH UNUSUAL LETTERS: ${joined(unusual.map((each) => bare(each.replaceAll(BY_NUMBER, "[U+$<long>$<short>]"))))})`;
 };
-/** Somebody by name and address, or by their address: it decides who gets the mail. */
+/**
+ * Somebody by name and address, or by their address: it decides who gets the mail. An entry that is not
+ * surely one person stands whole in every form.
+ */
 const person = (words: string) => {
-  const address = addressOf(words);
-  return mayGo(1, marked(words, exact(words)), marked(address, bare(address)));
+  const whole = marked(words, exact(words));
+  const one = onePerson(words);
+  return one === undefined
+    ? whole
+    : mayGo(1, whole, marked(one.address, bare(one.address)));
 };
 
 const placeSaid = (place: string): Said => {
@@ -59,8 +74,32 @@ const placeSaid = (place: string): Said => {
     ? line`${own(APP)}${placeSaid(place.slice(APP.length))}`
     : marked(place, bare(place));
 };
-/** Where the links lead: the first places whole and how many more there are, then all by their number. */
-const linksSaid = ({ links_to: places }: Mail) => {
+/** The domain a mail is sent from, which only the draft's own sender tells. */
+const sentFrom = ({ from }: Mail) =>
+  from === null ? undefined : onePerson(from)?.domain;
+/**
+ * Whether a link leads outside the domain the mail is sent from, a host below it counted as inside. One
+ * that opens an app or that nobody can read is outside, and so is every one of a draft without a sender.
+ */
+const leadsOutside = (mail: Mail) => {
+  const domain = sentFrom(mail);
+  return (place: string) => {
+    const written = place.slice(place.lastIndexOf("@") + 1);
+    const host = sameForm(written.replace(/:\d+$/u, ""));
+    return (
+      domain === undefined ||
+      place.startsWith(APP) ||
+      !(host === domain || host.endsWith(`.${domain}`))
+    );
+  };
+};
+
+/** Where the links lead: the first places whole, those outside before others, and how many more there are. */
+const linksSaid = (mail: Mail) => {
+  const isOutside = leadsOutside(mail);
+  const places = mail.links_to.toSorted(
+    (one, other) => Number(isOutside(other)) - Number(isOutside(one))
+  );
   if (places.length === 0) {
     return;
   }
@@ -117,7 +156,7 @@ const filesSaid = ({ files }: Mail) =>
     ? undefined
     : line`with ${mayGo(2, exactList(files), count(files.length, "FILE", "FILES"))}`;
 
-const mailSaid = (mail: Mail, people: Said) => {
+const mailSaid = (mail: Mail, people: Said, links?: Said) => {
   const { from, other_headers, subject } = mail;
   const opens = shorter(own(FORMATTED.ample), own(FORMATTED.short));
   const re = shorter(own("subject"), own("subject"), own("re"));
@@ -129,7 +168,7 @@ const mailSaid = (mail: Mail, people: Said) => {
         : stands(line`${re} ${beginning(subject)}`),
       stands(from === null ? undefined : line`from ${person(from)}`),
       stands(mail.is_answer ? own("as an answer") : undefined),
-      stands(linksSaid(mail)),
+      stands(links),
       answersSaid(mail),
       picturesSaid(mail),
       stands(
@@ -148,41 +187,58 @@ const mailSaid = (mail: Mail, people: Said) => {
   );
 };
 
-const domainOf = (words: string) => {
-  const address = addressOf(words);
-  const at = address.lastIndexOf("@");
-  return at === -1 ? undefined : address.slice(at + 1).toLowerCase();
-};
-/** Who is outside the domain the mail is sent from, which only the draft's own sender tells. */
-const outsideSaid = (from: string | null, everyone: readonly string[]) => {
-  const domain = from === null ? undefined : domainOf(from);
+/** How many are at the domain the mail is sent from, and how many have an address that may look like another. */
+const aboutThem = (domain: string | undefined, people: readonly Person[]) => {
+  const unusual = people.filter(isUnusual).length;
+  const looksLike =
+    unusual === 0 ? nothing : line`${unusual} WITH UNUSUAL LETTERS. `;
   if (domain === undefined) {
-    return nothing;
+    return looksLike;
   }
-  const outside = everyone.filter((each) => domainOf(each) !== domain).length;
-  // That there is nobody from outside may go: the call holds every address.
+  const inside = people.filter((each) => each.domain === domain).length;
+  const outside = people.length - inside;
+  // That there is nobody from outside may go, before the text does: the call holds every address.
   return outside === 0
-    ? mayGo(2, line`All at ${bare(domain)}. `)
-    : line`${outside} OUTSIDE ${bare(domain)}. `;
+    ? line`${mayGo(1, line`All at ${bare(domain)}. `)}${looksLike}`
+    : line`${inside === 0 ? own("None") : line`${inside}`} at ${bare(domain)}, ${outside} elsewhere. ${looksLike}`;
 };
 
 export const sendLine = (mail: Mail): ElseTotals => {
-  const { bcc, cc, from, to } = mail;
-  const everyone = [...to, ...cc, ...bcc];
-  const unusual = everyone.filter((each) => unusualIn(each).length > 0).length;
-  const people = joined([
+  const { bcc, cc, links_to, to } = mail;
+  const entries = joined([
     ...to.map(person),
     ...cc.map((each) => line`cc ${person(each)}`),
     ...bcc.map((each) => line`BCC ${person(each)}`),
   ]);
   const actsFor = { account: mail.account };
-  return elseTotals(approvalLine(mailSaid(mail, people), actsFor), {
+  const full = approvalLine(mailSaid(mail, entries, linksSaid(mail)), actsFor);
+  if (!isCountable(mail)) {
+    // Nobody can be counted, so a mail without room for every entry whole is refused.
+    return elseTotals(full, { always: nothing, parts: [] });
+  }
+  const domain = sentFrom(mail);
+  const { all, inBcc, inCc, inTo } = everybody(mail);
+  // To be read before any other name: an address that may look like another, then where a link leads
+  // outside or, when none does, who is outside.
+  const isPlaceOutside = leadsOutside(mail);
+  const isPersonNext = domain !== undefined && !links_to.some(isPlaceOutside);
+  const first = new Set(
+    all.flatMap((each) =>
+      isUnusual(each) || (isPersonNext && each.domain !== domain)
+        ? [byNumber(each)]
+        : []
+    )
+  );
+  const isFirst = (address: string) => first.has(address);
+  return elseTotals(full, {
     actsFor,
-    always: line`${outsideSaid(from, everyone)}${unusual === 0 ? nothing : line`${unusual} WITH UNUSUAL LETTERS. `}${mailSaid(mail, own("them"))}`,
+    always: line`${aboutThem(domain, all)}${mailSaid(mail, own("them"))}`,
     parts: [
-      named(to, "recipient"),
-      named(cc, "cc", "cc"),
-      named(bcc, "BCC", "BCC"),
+      named(inTo.map(byNumber), "person", "people", isFirst),
+      named(inCc.map(byNumber), "cc", "cc", isFirst),
+      named(inBcc.map(byNumber), "BCC", "BCC", isFirst),
+      // Counted here, so the line beside the numbers does not say them again.
+      named(links_to, "link place", "link places", isPlaceOutside),
     ],
   });
 };
