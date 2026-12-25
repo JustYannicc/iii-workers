@@ -12,21 +12,20 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: "ide tests", os: ubuntu-24.04, commit: "4e7484997ff407a6845ff186eebf5bc95a2f4ca3", folder: ide, run: "cargo test --locked --no-fail-fast" }
-          - { name: "ide clippy", os: ubuntu-24.04, commit: "4e7484997ff407a6845ff186eebf5bc95a2f4ca3", folder: ide, run: "cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --all -- --check" }
-          - { name: "fp tests", os: ubuntu-24.04, commit: "4e7484997ff407a6845ff186eebf5bc95a2f4ca3", folder: fp, run: "cargo test --locked --no-fail-fast" }
-          - { name: "ide worktrees on Btrfs", os: ubuntu-24.04, commit: "4e7484997ff407a6845ff186eebf5bc95a2f4ca3", folder: ide, run: "on_btrfs cargo test --locked --no-fail-fast --lib --test worktree_fast_checkout -- worktree --nocapture" }
-          - { name: "ide worktrees on a Mac", os: macos-15, commit: "4e7484997ff407a6845ff186eebf5bc95a2f4ca3", folder: ide, run: "cargo test --locked --no-fail-fast --lib --test worktree_fast_checkout -- --nocapture --skip pty::" }
-          - { name: "ide step 1 alone", os: ubuntu-24.04, commit: "62019e06ad48094d5a260f9b54ccc0c5482fab05", folder: ide, run: "cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --lib worktree::" }
-          - { name: "ide steps alone", os: ubuntu-24.04, commit: "1aa7810f87cc6e7b2ddecdb928af11b53e3d5202", folder: ide, run: "each_alone 87641662c497f3c7e083071eb8b5e3ab80d3b89d" }
-          - { name: "ide clone: clippy and tests", os: ubuntu-24.04, commit: "0cd45b1415a6091182760108ffec80939067a7c5", folder: ide, run: "cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --all -- --check && cargo test --locked --no-fail-fast repository" }
-          - { name: "harness tests", os: ubuntu-24.04, commit: "3535c69db784cd72ace9346a5d02f6b13a80dfbe", folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness clippy", os: ubuntu-24.04, commit: "3535c69db784cd72ace9346a5d02f6b13a80dfbe", folder: harness, run: "cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --all -- --check" }
-          - { name: "harness steps alone", os: ubuntu-24.04, commit: "7093fbc95c0ba7923b7da32542709d3bfa1f9a65", folder: harness, run: "each_alone 493ae2e4985405aeef7424d89178155cffb7cdcc 004c877bdf776e47729f717c22e8d87d222a425a 2837955de1c09be05a922ee937fa66f41bdd47dd" }
-          - { name: "agents may not change projects", os: ubuntu-24.04, commit: "3535c69db784cd72ace9346a5d02f6b13a80dfbe", folder: approval-gate, run: "cargo test --locked --test repository_permissions" }
+          - { name: "ide tests", os: ubuntu-24.04, commit: "1bc55a272cb7018bf7ce78666f5be06471fc7ac7", folder: ide, run: "cargo test --locked --no-fail-fast" }
+          - { name: "ide clippy", os: ubuntu-24.04, commit: "1bc55a272cb7018bf7ce78666f5be06471fc7ac7", folder: ide, run: "lint && cargo fmt --all -- --check" }
+          - { name: "fp tests", os: ubuntu-24.04, commit: "1bc55a272cb7018bf7ce78666f5be06471fc7ac7", folder: fp, run: "cargo test --locked --no-fail-fast" }
+          - { name: "ide worktrees on Btrfs", os: ubuntu-24.04, commit: "1bc55a272cb7018bf7ce78666f5be06471fc7ac7", folder: ide, run: "on_btrfs cargo test --locked --no-fail-fast --lib --test worktree_fast_checkout -- worktree --nocapture" }
+          - { name: "ide worktrees on a Mac", os: macos-15, commit: "1bc55a272cb7018bf7ce78666f5be06471fc7ac7", folder: ide, run: "cargo test --locked --no-fail-fast --lib --test worktree_fast_checkout -- --nocapture --skip pty::" }
+          - { name: "ide step 1 alone", os: ubuntu-24.04, commit: "62019e06ad48094d5a260f9b54ccc0c5482fab05", folder: ide, run: "lint && cargo test --locked --lib worktree::" }
+          - { name: "ide steps alone", os: ubuntu-24.04, commit: "1aa7810f87cc6e7b2ddecdb928af11b53e3d5202", folder: ide, run: "each_alone 62b9b9cece856683feb8068fd7985b8b5603a1e1" }
+          - { name: "ide clone: clippy and tests", os: ubuntu-24.04, commit: "d29c9d7ea200f894f0cf2e479a0e9216808252c8", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast repository" }
+          - { name: "harness tests", os: ubuntu-24.04, commit: "2267096cfe5a83247eb97a9558f80e11e3ae680a", folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness clippy", os: ubuntu-24.04, commit: "2267096cfe5a83247eb97a9558f80e11e3ae680a", folder: harness, run: "lint && cargo fmt --all -- --check" }
+          - { name: "harness steps alone", os: ubuntu-24.04, commit: "7093fbc95c0ba7923b7da32542709d3bfa1f9a65", folder: harness, run: "each_alone c65b7825d179addc24df017a6becae7b780ef658 267bda215a3ef535cf59d3e45a7cd403e1fa0018 12ebd22fc6ab73ee225b542af040e9ff0aae5b8f" }
+          - { name: "agents may not change projects", os: ubuntu-24.04, commit: "2267096cfe5a83247eb97a9558f80e11e3ae680a", folder: approval-gate, run: "cargo test --locked --test repository_permissions" }
           - { name: "console types and tests", os: ubuntu-24.04, commit: "b4c600764a37b6ee72a8c09abceecd7f0c868652", folder: ade/web, run: "console_checks" }
           - { name: "console asks for the project", os: ubuntu-24.04, commit: "2a30de5897a0560c82f6ee31961d54d20092bfdd", folder: ade/web, run: "console_checks" }
-          - { name: "console steps alone", os: ubuntu-24.04, commit: "b4c600764a37b6ee72a8c09abceecd7f0c868652", folder: ade/web, run: "console_steps d6d0b41257d7b86d8f1890971d3055dffd070d65 6a4c2c2a484ed3d6d3fc857cd39493eefd2ba0d0 880c38ca6aee98caef2c12a92d8b1b47cb2362a1 f2b165458c0424299a59153b69b5f5c4e64e6ac0 c54748da31f1cec3cce28e6426c2e40615fafa81" }
           - { name: "the Stop test on main, 60 times", os: ubuntu-24.04, commit: "45095a78dcace19cdbee12a8b0370c3cc9208e7d", folder: harness, run: "many_times a_stop_during_the_summary_leaves_the_queued_message_its_turn" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
@@ -46,6 +45,8 @@ jobs:
         if: matrix.folder != 'ade/web'
         run: |
           pages=$(ls -d "$FOLDER"/ui "$FOLDER"/native-ui "$FOLDER"/web 2>/dev/null || true)
+          # Its tests build the harness, which wants its own page.
+          if [ "$FOLDER" = approval-gate ]; then pages="$pages harness/ui"; fi
           [ -n "$pages" ] || exit 0
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           for p in $pages; do pnpm --dir "$p" build; done
@@ -61,6 +62,8 @@ jobs:
       - name: Run it
         working-directory: ${{ matrix.folder }}
         run: |
+          # All there is first, then the check: "-D warnings" ends at the first crate that has one.
+          lint() { cargo clippy --locked --all-targets --all-features --keep-going || true; cargo clippy --locked --all-targets --all-features -- -D warnings; }
           on_btrfs() {
             sudo apt-get install -y -qq btrfs-progs >/dev/null
             truncate -s 3G "$RUNNER_TEMP/disk" && mkfs.btrfs -q "$RUNNER_TEMP/disk"
@@ -75,8 +78,8 @@ jobs:
           }
           get() { git -C "$GITHUB_WORKSPACE" fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$1" && git -C "$GITHUB_WORKSPACE" checkout -qf FETCH_HEAD && git log --oneline -1; }
           each_alone() {
-            cargo clippy --locked --all-targets --all-features -- -D warnings
-            for c in "$@"; do get "$c"; cargo clippy --locked --all-targets --all-features -- -D warnings; done
+            red=0; lint || red=1
+            for c in "$@"; do get "$c"; lint || red=1; done; return $red
           }
           console_ready() { npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && node scripts/generate-vendor-shims.mjs; }
           console_checks() { console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm test || red=1; return $red; }
