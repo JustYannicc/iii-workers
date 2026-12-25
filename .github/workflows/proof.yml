@@ -12,9 +12,9 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { folder: llm-router, commit: e999080d5482fb28bdaf0931539127a2d2a878bc }
-          - { folder: provider-github-copilot, commit: e999080d5482fb28bdaf0931539127a2d2a878bc }
-          - { folder: acp-client, commit: 44ad53030fa8d2f79c329a73dafed5af219339ad }
+          - { folder: llm-router, commit: 8da40607af93e5d08efc94c27ab0cc74bde91fd6 }
+          - { folder: provider-github-copilot, commit: 8da40607af93e5d08efc94c27ab0cc74bde91fd6 }
+          - { folder: acp-client, commit: 29217c1c08d8a04a5cc7af5aafaf316d0037bded }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
