@@ -21,6 +21,7 @@ import {
   teamForecast,
   teamGauges,
   teamHealth,
+  teamLiveLimits,
   teamPlanningStatus,
   teamPool,
   teamTools,
@@ -100,6 +101,27 @@ const reads: readonly Read[] = [
       ],
     },
     figure: /3 healthy/u,
+  },
+  {
+    id: teamLiveLimits.id,
+    answer: {
+      asOf: now,
+      // The contract's own quarter hour.
+      expiresAt: now + HOUR / 4,
+      reservePercent: 45,
+      rows: [
+        {
+          cadence: "quarter",
+          measured: 1,
+          name: "Weekly",
+          provider: "claude",
+          total: 1,
+          upper: 50,
+          without: 0,
+        },
+      ],
+    },
+    figure: /40–50% left/u,
   },
   {
     id: teamPlanningStatus.id,

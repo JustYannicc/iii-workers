@@ -100,7 +100,7 @@ export const workedOutText = (
     : `Worked out ${ago}, ${why.join(" and ")}`;
 };
 
-/** The live account list takes precedence over the last run's reading. */
+/** The account list's weight, where `current` was read in this visit, before the last run's. */
 export const proxyWeightText = (
   account: BalanceAccount,
   current?: { readonly weight?: number }
