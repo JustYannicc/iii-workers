@@ -21,6 +21,7 @@ import {
   CurrentInvocation,
   EvlogLogger,
   implement,
+  neverLanded,
   observe,
   saidOnce,
   serve,
@@ -29,6 +30,7 @@ import {
 import type { IIIWorker, ObserveSource } from "iii-effect";
 import { isFire, Tick, toIIIExpression } from "iii-effect-adapters/schedule";
 import { notify } from "notify/contracts";
+import type { Failure as NotTold } from "notify/contracts";
 
 import { settings } from "../settings.ts";
 import { isClosed } from "./check.ts";
@@ -250,7 +252,29 @@ const isOld = (
   return now < since + CATCHING_UP && at < since - CLOCKS_DIFFER;
 };
 
-/** A word to the person. The page says it too, so one that fails loses nothing. */
+/** The two calls a word goes through before anything is sent. */
+const DOORS: ReadonlySet<string> = new Set([
+  "messages::notes::send",
+  "notify::send",
+]);
+
+/**
+ * Whether surely nothing was sent and a moment later it may be: notify or messages is away, the chat
+ * was written to too often, or notify was not told who calls.
+ * A worker missing further in, which notify passes on, may be missed after the message went out.
+ */
+export const isToSayAgain = (failure: typeof NotTold.Type): boolean =>
+  (failure._tag === "CallFailed" &&
+    DOORS.has(failure.functionId) &&
+    neverLanded(failure)) ||
+  failure._tag === "NotificationLinkRefused" ||
+  failure._tag === "TooFast" ||
+  (failure._tag === "NowhereToTell" && failure.passing === true);
+
+/**
+ * A word to the person, tried for ten minutes while surely nothing was sent. A restart ends the tries.
+ * The page says it too, so one that fails after all loses nothing.
+ */
 const tellPaused = (automation: Automation, why: string) =>
   call(
     notify,
@@ -260,7 +284,17 @@ const tellPaused = (automation: Automation, why: string) =>
       title: `${automation.name} was paused`,
     },
     { timeout: "20 seconds" }
-  ).pipe(saidOnce("telling the person that an automation was paused"));
+  ).pipe(
+    Effect.retry({
+      schedule: Schedule.min([
+        Schedule.exponential("1 second"),
+        Schedule.spaced("30 seconds"),
+      ]),
+      times: 24,
+      while: isToSayAgain,
+    }),
+    saidOnce("telling the person that an automation was paused")
+  );
 
 /** Pauses an automation that starts too often. */
 const brake = (automation: Automation, times: number) =>

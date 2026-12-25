@@ -84,6 +84,8 @@ export interface World {
   notifyAway: number;
   /** What notify fails with, when it does. */
   notifyFails: typeof Failure.Type | undefined;
+  /** What it fails with first, one for each try. */
+  readonly untold: (typeof Failure.Type)[];
   /** The model accounts that are set up. */
   providers: (typeof routerProviders.output.Type)["providers"];
   /** Who the engine says makes the calls of this world. */
@@ -128,6 +130,7 @@ export const makeWorld = (state = withJournalScopes(memoryState())): World => ({
   notices: [],
   notifyAway: 0,
   notifyFails: undefined,
+  untold: [],
   whileReading: Effect.void,
   sent: [],
   state,
@@ -234,6 +237,10 @@ const standIns = (world: World) =>
           });
         }
         world.notices.push(input);
+        const refusal = world.untold.shift();
+        if (refusal !== undefined) {
+          return yield* Effect.fail(refusal);
+        }
         if (world.notifyFails !== undefined) {
           return yield* Effect.fail(world.notifyFails);
         }
