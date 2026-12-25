@@ -1,15 +1,24 @@
 import assert from "node:assert/strict";
-import { globSync } from "node:fs";
+import {
+  globSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { test } from "vitest";
+import { onTestFinished, test } from "vitest";
 
 import {
   foreignIds,
   lastDataProblems,
   pageBundle,
   pageBuildProblems,
+  pageEntries,
   pageScrollProblems,
+  uiProblems,
 } from "./worker-ui.ts";
 
 test("a page's own ids and its browser handlers pass; another worker's id is named, a mention in a sentence is not", () => {
@@ -263,13 +272,47 @@ test("a page that keeps a read's last answer says when it is from an earlier vis
   );
 });
 
+test("another worker's id is found in a file the page loads once open, and one whose source is not there is named", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "worker-ui-"));
+  onTestFinished(() => {
+    rmSync(dir, { recursive: true });
+  });
+  mkdirSync(path.join(dir, "src"));
+  mkdirSync(path.join(dir, "ui"));
+  const write = (file: string, text: string) => {
+    writeFileSync(path.join(dir, file), text);
+  };
+  write("src/contracts.ts", "export const none = [];");
+  write(
+    "src/index.ts",
+    'consolePage(dist, { modules: ["page-body.js", "gone.js"] });'
+  );
+  write("ui/page.tsx", "export default () => undefined;");
+  write(
+    "ui/page-body.tsx",
+    'export default (iii: { call: (id: string) => void }) => iii.call("connect::request");'
+  );
+  const problems = await uiProblems(dir);
+  assert.equal(problems.length, 2, problems.join("\n"));
+  assert.match(problems[0] ?? "", /there is no ui\/gone\.tsx/u);
+  assert.match(problems[1] ?? "", /function ids \(connect::request\)/u);
+});
+
 const root = path.resolve(import.meta.dirname, "..");
 for (const page of globSync("workers/*/ui/page.tsx", { cwd: root })) {
   const worker = page.split(path.sep)[1] ?? "";
   test(`the page check reads ${worker}'s page`, async () => {
     // A page that does not bundle passes the check unread, which is ui/build.mjs's to report.
-    const { barrels, text } = await pageBundle(path.join(root, page));
-    assert.match(text, new RegExp(`["'\`]${worker}::[a-z]`, "u"));
-    assert.deepEqual(barrels, []);
+    const { entries, unread } = pageEntries(path.join(root, "workers", worker));
+    assert.deepEqual(unread, []);
+    const bundles = await Promise.all(entries.map(pageBundle));
+    assert.match(
+      bundles.map(({ text }) => text).join("\n"),
+      new RegExp(`["'\`]${worker}::[a-z]`, "u")
+    );
+    assert.deepEqual(
+      bundles.flatMap(({ barrels }) => barrels),
+      []
+    );
   });
 }

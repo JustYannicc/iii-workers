@@ -15,10 +15,12 @@ import dictionary from "../../../workers/dictionary/ui/page.tsx";
 import githubRunner from "../../../workers/github-runner/ui/page.tsx";
 import greeter from "../../../workers/greeter/ui/page.tsx";
 import inbox from "../../../workers/inbox/ui/page.tsx";
+import * as packageUpdatesBody from "../../../workers/package-updates/ui/page-body.tsx";
 import packageUpdates from "../../../workers/package-updates/ui/page.tsx";
 import podcasts from "../../../workers/podcasts/ui/page.tsx";
 import sampleService from "../../../workers/sample-service/ui/page.tsx";
-import { fakeConsole, typedFailure } from "../src/testing.ts";
+import { fakeConsole, fakeImports, typedFailure } from "../src/testing.ts";
+import { EmptyState, PageHeader, PageShell } from "./console.tsx";
 
 /** What each function answers, by its id. */
 type Answers = Readonly<Record<string, Schema.Json>>;
@@ -241,6 +243,9 @@ const examples: readonly Example[] = [
   ),
 ];
 
+/** What the pages load once they are open, by the path the console serves each at. */
+const bodies = new Map([["package-updates/page-body.js", packageUpdatesBody]]);
+
 const unregister = () => {
   // The host belongs to one test and is discarded with it.
 };
@@ -264,10 +269,13 @@ const tab = ({ before, setup }: Example) => {
     return answers[id];
   });
   setup({
-    components: {},
+    components: { EmptyState, PageHeader, PageShell },
     configForms: { register: () => unregister },
     functionCalls: { register: () => unregister },
     iii: engine.iii,
+    importModule: fakeImports(
+      async (path) => await Promise.resolve(bodies.get(path) ?? {})
+    ),
     pages: {
       register: (entry) => {
         pages.push(entry);
