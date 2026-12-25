@@ -106,7 +106,8 @@ const silence = (value: string, times = 1) => ({
 });
 
 test("a pattern made to be slow is read at once", async () => {
-  const started = performance.now();
+  // The time this process computes, which other programs on the machine do not change.
+  const started = process.cpuUsage();
   const lines = await linesOf(describeCreateSilence, [
     silence("(?:.|.)*(?:.|.){16}~~"),
     silence("(?:.|.)*(?:.|.){16}"),
@@ -133,5 +134,5 @@ test("a pattern made to be slow is read at once", async () => {
   for (const line of lines.slice(6)) {
     assert.match(line, /^This will be refused: the person could not read all/u);
   }
-  assert.ok(performance.now() - started < 5000);
+  assert.ok(process.cpuUsage(started).user < 5_000_000);
 });

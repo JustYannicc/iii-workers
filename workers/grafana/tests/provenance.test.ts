@@ -1,3 +1,4 @@
+/* oxlint-disable no-await-in-loop -- the gate holds one approval at a time. */
 // A write of alerting leaves what it changes to be edited on Grafana's pages, as it was before: Grafana
 // marks what comes in without the header as provisioned.
 import assert from "node:assert/strict";
@@ -44,7 +45,6 @@ test("what nobody marked stays unmarked, and what is marked is sent as marked", 
   for (const entry of ALERTING) {
     const name = `${entry.method} ${entry.path}`;
     const isNew = entry.method === "POST";
-    /* oxlint-disable no-await-in-loop -- the gate holds one approval at a time. */
     assert.deepEqual(await sentWith(entry), HEADER, name);
     assert.deepEqual(await sentWith(entry, ""), HEADER, name);
     assert.deepEqual(
@@ -64,7 +64,6 @@ test("what nobody marked stays unmarked, and what is marked is sent as marked", 
       isNew ? HEADER : "not_found",
       name
     );
-    /* oxlint-enable no-await-in-loop */
   }
 });
 
