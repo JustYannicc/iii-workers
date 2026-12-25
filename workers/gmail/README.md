@@ -98,7 +98,7 @@ Every row is something a person can do or see in Gmail on the web or the phone. 
 | Send from another address | `gmail::drafts::create` (`from`) |  |  |
 | Attach files, up to Gmail's 25 MB | `gmail::drafts::create` (`attachments`; over 5 MiB by Gmail's upload endpoint; up to the `maxMessageMegabytes` setting) |  |  |
 | Rich text | `gmail::drafts::create` (`html`) |  |  |
-| Save, edit, open, delete drafts | `gmail::drafts::create`, `::update`, `::get`, `::list`, `::delete` |  |  |
+| Save, edit, open, delete drafts | `gmail::drafts::create`, `::update`, `::get`, `::list`, `::delete` (**asks**) |  |  |
 | Schedule send, see and cancel scheduled mail |  | built: `gmail::scheduled::create` (**asks**), `::list`, `::cancel` (durable wait, then the draft is sent) |  |
 | Undo send |  | built: `gmail::scheduled::create` a few seconds ahead, `gmail::scheduled::cancel` within them |  |
 | Confidential mode |  | planned: `gmail::messages::send-confidential` (browser) |  |
@@ -118,11 +118,11 @@ Every row is something a person can do or see in Gmail on the web or the phone. 
 | Report phishing |  | planned: `gmail::messages::report-phishing` (browser) |  |
 | Mute a conversation |  | planned: `gmail::threads::mute` (browser) |  |
 | Snooze, unsnooze, see snoozed |  | built: `gmail::snoozed::create`, `::cancel`, `::list` (archive, durable wait, back unread) |  |
-| Block, unblock a sender |  | built: `gmail::senders::block`, `::unblock`, `::blocked` (a filter to Spam) |  |
+| Block, unblock a sender |  | built: `gmail::senders::block` (**asks**), `::unblock`, `::blocked` (a filter to Spam) |  |
 | Unsubscribe | `gmail::messages::how-to-unsubscribe`, then `gmail::messages::unsubscribe` (List-Unsubscribe by email; **asks**) | planned for web-only lists: `gmail::messages::how-to-unsubscribe` answers the link; following it needs iii's http or browser worker |  |
 | **Labels and filters** |  |  |  |
 | Create, rename, colour, nest, show or hide a label | `gmail::labels::create`, `gmail::labels::update` |  |  |
-| Delete a label | `gmail::labels::delete` |  |  |
+| Delete a label | `gmail::labels::delete` (**asks**) |  |  |
 | Create, see, delete filters | `gmail::filters::create`, `::list`, `::delete` |  |  |
 | A filter that forwards, bins or marks as Spam | `gmail::filters::create-any` (**asks**; `forward` to an address already verified), `gmail::filters::delete-forwarding` (**asks**) | planned for a new address: `gmail::settings::forwarding-addresses::create` (browser) |  |
 | **Settings** |  |  |  |
@@ -136,8 +136,8 @@ Every row is something a person can do or see in Gmail on the web or the phone. 
 | Language | `gmail::settings::language::get`, `::update` |  |  |
 | Grant access to the account (delegates) |  | planned: `gmail::settings::delegates::list`, `::create`, `::delete` (administrator only; browser) |  |
 | Check mail from other accounts, import mail and contacts |  |  | `gmail::settings::accounts::check-mail-from` refuses: Gmail [takes no new ones](https://support.google.com/mail/answer/17101213) and stops in January 2027 |
-| S/MIME certificates | `gmail::send-as::smime::list`, `::get`, `::insert`, `::delete`, `::set-default` |  |  |
-| Client-side encryption identities and keys | `gmail::cse::identities::list`, `::get`, `::create`, `::update`, `::delete`, `gmail::cse::keypairs::list`, `::get`, `::create`, `::enable`, `::disable`, `::obliterate` |  |  |
+| S/MIME certificates | `gmail::send-as::smime::list`, `::get`, `::insert`, `::delete` (**asks**), `::set-default` |  |  |
+| Client-side encryption identities and keys | `gmail::cse::identities::list`, `::get`, `::create`, `::update`, `::delete`, `gmail::cse::keypairs::list`, `::get`, `::create`, `::enable`, `::disable`, `::obliterate` (**asks**) |  |  |
 | Display and behaviour: inbox type and tabs, reading pane, density, conversation view, undo-send period, smart compose and reply, nudges, shortcuts, stars, notifications, auto-advance, theme |  | planned: `gmail::settings::display::get`, `::update` (browser) |  |
 | **The mailbox** |  |  |  |
 | Message and conversation counts | `gmail::profile::get` |  |  |
@@ -150,7 +150,7 @@ A **browser** route is iii's stock `browser` worker driving Gmail's own page beh
 
 ## What asks the person first
 
-A change that reaches someone, decides who gets the person's mail or can lose it later is a send (`onBehalf: "sends"`, marked **asks** above). It runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and does nothing. Put these functions in approval-gate's `always_ask`:
+A change that reaches someone or decides who gets the person's mail is a send (`onBehalf: "sends"`), and one that takes something from the person that nothing gives back, now or later, a deletion for good (`"deletes_for_good"`); both are marked **asks** above. Such a change runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and does nothing. Put these functions in approval-gate's `always_ask`:
 
 | Asks | Why |
 | --- | --- |
@@ -160,18 +160,20 @@ A change that reaches someone, decides who gets the person's mail or can lose it
 | `gmail::send-as::update` | A reply-to address sends other people's answers elsewhere |
 | `gmail::filters::create-any`, `gmail::filters::delete-forwarding` | They decide who gets later mail, or bin it |
 | `gmail::settings::imap::update-any`, `gmail::settings::pop::update-any` | Mail is then deleted for good, or binned, later: with POP sent mail too |
+| `gmail::drafts::delete`, `gmail::labels::delete` | A draft does not go to the bin; nothing says any more which mail had the label |
+| `gmail::senders::block` | The sender's later mail goes to Spam or the bin, where Gmail deletes it after 30 days |
+| `gmail::send-as::smime::delete`, `gmail::cse::keypairs::obliterate` | The key goes too: mail encrypted with a destroyed key pair can never be read again |
 | `gmail::messages::import` | Google does not say whether filters that forward, or the vacation reply, act on it |
 | `gmail::cse::identities::create`, `gmail::cse::identities::update` | Whoever holds the key can read the mail encrypted with it |
 | `gmail::watch::start` | Whoever reads the topic learns when the mailbox changes |
 
-The functions that refuse with `NotOffered` and would reach somebody are marked the same and ask nobody. Every other marked write runs. Where one function would sometimes do the one and sometimes the other there are two: the one that runs refuses with `AsksFirst`, naming the one that asks, before anything is changed.
+The functions that refuse with `NotOffered` and would reach somebody or delete for good are marked the same and ask nobody. Every other marked write runs. Where one function would sometimes do the one and sometimes the other there are two: the one that runs refuses with `AsksFirst`, naming the one that asks, before anything is changed.
 
 - **The person reads one line**, with every field the call sends. The gate shows 256 characters of it, so a long text or subject is shortened, with its length; people, addresses, files and labels never are. A call that does not fit is refused.
-- **A call says what the thing is now**, and the worker checks it against Gmail after the approval and before the change: `NotWhatWasApproved` when it is otherwise. For a draft that is `sendable` of `gmail::drafts::get`, given as it is with the `id`. Labels go by name in a call that asks, never by id.
+- **A call says what the thing is now**, and the worker checks it against Gmail after the approval and before the change: `NotWhatWasApproved` when it is otherwise. For a draft that is `sendable` of `gmail::drafts::get`, given as it is with the `id`. A deletion takes what `gmail::drafts::list`, `gmail::labels::list`, `gmail::send-as::smime::list` or `gmail::cse::keypairs::get` says of the thing beside its id. In a filter or an import that asks, labels go by name, never by id.
 - **approval-gate's card shows strings up to 256 characters.** A call with a longer one, such as a vacation text or a `raw` message, needs an allow from where the whole call is shown (person-approval's README, "What the person sees").
 - **A change hands back what it replaced** as `before`: give it back to undo it. It comes once Gmail confirms the change. When Gmail's answer is lost or an error of its own (`ServiceUnavailable`, `UnexpectedAnswer`, `ServiceRefused` with a 5xx status) the change may have been made and `before` is lost, except in the functions that answer `unknown` ([Changing messages](#changing-messages)): look before trying again, and read the thing first when it matters. `gmail::drafts::update` hands back the old text and headers, but of its files only the names.
 - **A field a write does not take** is refused by its name (`FieldNotTaken`), never ignored.
-- **Not asking by themselves yet**, though they delete for good: `gmail::drafts::delete`, `gmail::labels::delete`, `gmail::senders::block` (its mail is lost after 30 days), `gmail::send-as::smime::delete` and `gmail::cse::keypairs::obliterate`. Put them in `always_ask` too.
 
 ## Running it
 
@@ -236,7 +238,7 @@ For a scheduled send or a snooze the worker keeps a row in iii's `state`: the ac
 
 ### Blocking and unsubscribing
 
-`gmail::senders::block` adds a filter that takes the sender's mail out of the inbox into Spam, or into the trash where Gmail refuses Spam in a filter (`to` says which; Spam in a filter is not yet tried against Google itself); `gmail::senders::blocked` lists exactly those filters and `gmail::senders::unblock` deletes them. Gmail's own list of blocked addresses is not reachable through its API, so these show under Filters in Gmail. `gmail::messages::how-to-unsubscribe` reads the message's `List-Unsubscribe`: the mail to send when it names an address, and its web link (`one_click` when the sender takes RFC 8058 one-click), for the person to open. `gmail::messages::unsubscribe` takes that mail with the `message_id`, asks the person and sends it, unless the message says otherwise.
+`gmail::senders::block`, once the person approved it, adds a filter that takes the sender's mail out of the inbox into Spam, or into the trash where Gmail refuses Spam in a filter (`to` says which; Spam in a filter is not yet tried against Google itself); `gmail::senders::blocked` lists exactly those filters and `gmail::senders::unblock` deletes them. Gmail's own list of blocked addresses is not reachable through its API, so these show under Filters in Gmail. `gmail::messages::how-to-unsubscribe` reads the message's `List-Unsubscribe`: the mail to send when it names an address, and its web link (`one_click` when the sender takes RFC 8058 one-click), for the person to open. `gmail::messages::unsubscribe` takes that mail with the `message_id`, asks the person and sends it, unless the message says otherwise.
 
 ### Changing messages
 
@@ -306,7 +308,7 @@ What a subscriber may rely on:
 | `OnlyDrafts` | The message is a draft, or the conversation holds drafts alone, which take no labels; nothing was changed | Send, change or delete the draft instead |
 | `AsksFirst` | The change belongs to a function that asks; nothing was changed | Call the function in `function_id`, which asks the person |
 | `NeedsPersonApproval` | A function that asks was called without the person's approval of exactly that call; nothing was done | Ask again in a way the person can approve |
-| `NotWhatWasApproved` | The draft, filter, senders or unsubscribe address are not as the call says; nothing was changed | Read it again and ask with what it says now |
+| `NotWhatWasApproved` | The draft, filter, label, certificate, key pair, senders or unsubscribe address are not as the call says; nothing was changed | Read it again and ask with what it says now |
 | `FieldNotKnown` | `gmail::settings::imap::update` or `::pop::update` leaves a field out (`fields`) that Gmail does not say the present value of, and every field is sent, since Google does not say what leaving one out does; nothing was changed | Give that field too |
 | `FieldNotTaken` | A write was given a field it does not take, by name in `fields`; nothing was changed | Leave it out, or use the function that takes it |
 | `NotHandedBack` | Gmail does not give all of the draft's text, so changing it would lose it; nothing was changed | `gmail::drafts::create` |
@@ -333,10 +335,10 @@ Signalbox's Gmail had 95 tools: 11 written by hand, 84 generated from Google's A
 | `src/contracts.ts` | Every contract, for callers (`gmail/contracts`); each group's contracts are in a `*-contracts.ts` file of its own |
 | `src/google.ts` | Gmail's answers, as Google documents them |
 | `src/body.ts`, `src/mime.ts`, `src/forward.ts` | A message's MIME tree read as text; a message built as RFC 5322; a forward |
-| `src/messages.ts`, `src/drafts.ts`, `src/compose.ts`, `src/modify.ts`, `src/labels.ts`, `src/filters.ts`, `src/mailbox.ts`, `src/senders.ts` | Mail, drafts, changes, labels, filters, the mailbox, senders |
+| `src/messages.ts`, `src/drafts.ts`, `src/compose.ts`, `src/modify.ts`, `src/labels.ts`, `src/filters.ts`, `src/mailbox.ts`, `src/senders.ts`, `src/deletes.ts` | Mail, drafts, changes, labels, filters, the mailbox, senders; what is deleted for good |
 | `src/preferences.ts`, `src/send-as.ts`, `src/cse.ts`, `src/thin.ts` | Settings, send-as and S/MIME, client-side encryption: one Gmail method each |
 | `src/asks.ts`, `src/takes.ts` | How a function leaves something to one that asks, and holds a call to what the person read; fields not taken |
-| `src/words.ts`, `src/setting-lines.ts`, `src/filter-lines.ts`, `src/refusal-lines.ts`, `src/raw-head.ts` | The lines the person approving reads |
+| `src/words.ts`, `src/setting-lines.ts`, `src/filter-lines.ts`, `src/delete-lines.ts`, `src/refusal-lines.ts`, `src/raw-head.ts` | The lines the person approving reads |
 | `src/sendable.ts`, `src/sendable-now.ts`, `src/spam.ts` | A draft as a send names it, and held against Gmail; reporting spam |
 | `src/scheduled.ts`, `src/snooze.ts`, `src/workflows.ts`, `src/rows.ts` | Scheduled sends and snoozes on the workflow engine, and their rows |
 | `src/events.ts`, `src/event-contracts.ts` | New and changed mail as events |

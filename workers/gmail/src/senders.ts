@@ -1,17 +1,16 @@
-import { ServiceRefused } from "connect/service";
-// Blocking senders with a filter, and unsubscribing by List-Unsubscribe (RFC 2369, RFC 8058).
+// The senders blocked with a filter (deletes.ts blocks one), and unsubscribing by List-Unsubscribe (RFC 2369, RFC 8058).
 import { Effect, Equal } from "effect";
 import { implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
 import { heldTo } from "./asks.ts";
 import { prepare } from "./compose.ts";
-import { filtersOf, GmailFilter } from "./filters.ts";
+import type { GmailFilter } from "./filters.ts";
+import { filtersOf } from "./filters.ts";
 import { header, ME, Message } from "./google.ts";
 import { addressesIn } from "./mime.ts";
 import { outcomeOf, outcomesIn } from "./outcomes.ts";
 import {
-  blockSender,
   describeUnsubscribe,
   howToUnsubscribe,
   listBlocked,
@@ -24,8 +23,6 @@ import { describing, takesAll } from "./takes.ts";
 
 const FILTERS = `${ME}/settings/filters`;
 
-// A block is a filter on one address whose action sends mail to Spam (or, where Gmail refuses
-// SPAM in a filter, to the trash, as its "Delete it").
 // Exactly what gmail::senders::block makes: one address, its mail out of the inbox into Spam or
 // the trash, and nothing else, so a person's own filters are not taken for blocks.
 const blockTarget = (filter: GmailFilter): "spam" | "trash" | null => {
@@ -55,42 +52,6 @@ const blocksIn = (filters: readonly GmailFilter[]) =>
       ? []
       : [{ address: each.criteria?.from ?? "", filter_id: each.id, to }];
   });
-
-const createBlock = (
-  account: string | undefined,
-  address: string,
-  to: string
-) =>
-  service
-    .send({
-      account,
-      body: {
-        action: { addLabelIds: [to], removeLabelIds: ["INBOX"] },
-        criteria: { from: address },
-      },
-      method: "POST",
-      path: FILTERS,
-    })
-    .pipe(service.as(GmailFilter));
-
-export const blockSenderLive = implement(blockSender, (input) =>
-  Effect.gen(function* block() {
-    yield* takesAll(blockSender, input);
-    const { account, address } = input;
-    return yield* createBlock(account, address, "SPAM").pipe(
-      Effect.map((filter) => ({ filter, to: "spam" as const })),
-      Effect.catchIf(
-        (failure) =>
-          failure instanceof ServiceRefused && failure.status === 400,
-        () =>
-          createBlock(account, address, "TRASH").pipe(
-            Effect.map((filter) => ({ filter, to: "trash" as const }))
-          )
-      ),
-      Effect.map(({ filter, to }) => ({ address, filter_id: filter.id, to }))
-    );
-  })
-);
 
 export const listBlockedLive = implement(listBlocked, ({ account }) =>
   filtersOf(account).pipe(
@@ -224,7 +185,6 @@ export const unsubscribeLive = implement(unsubscribe, (input) =>
 );
 
 export const senderFunctions = [
-  blockSenderLive,
   listBlockedLive,
   unblockSenderLive,
   howToUnsubscribeLive,

@@ -9,7 +9,6 @@ import { test } from "vitest";
 import {
   createDraft,
   createFilter,
-  deleteDraft,
   DraftNotFound,
   InvalidMessage,
   LabelNotFound,
@@ -355,19 +354,6 @@ test("sending a draft: sent, gone (404), or refused otherwise, told apart", asyn
     other._tag === "Failure" && other.failure instanceof ServiceRefused
   );
   assert.equal(other.failure.status, 400);
-});
-
-test("deleting a draft, and one already gone", async () => {
-  const answers = [{ body: null, status: 204 }, refused(404, "Not Found")];
-  let next = 0;
-  const { run, sent } = gmail(
-    () => answers[(next += 1) - 1] ?? refused(500, "?")
-  );
-  const done = await run(call(deleteDraft, { id: "d1" }));
-  assert.equal(sent[0]?.method, "DELETE");
-  assert.ok(done._tag === "Success");
-  const gone = await run(call(deleteDraft, { id: "d1" }));
-  assert.ok(gone._tag === "Failure" && gone.failure instanceof DraftNotFound);
 });
 
 test("listing drafts reads each one's headers", async () => {

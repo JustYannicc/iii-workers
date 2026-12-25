@@ -1,4 +1,4 @@
-// Drafts: created, replaced, read, listed, sent and deleted. A draft's message is composed in
+// Drafts: created, replaced, read, listed and sent; deletes.ts deletes them. A draft's message is composed in
 // compose.ts; a 404 on a draft is DraftNotFound, so a caller can tell "gone" from a refusal.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
@@ -9,7 +9,6 @@ import type { Compose } from "./compose-contracts.ts";
 import { prepare } from "./compose.ts";
 import {
   createDraft,
-  deleteDraft,
   describeSendDraft,
   DraftNotFound,
   getDraft,
@@ -137,25 +136,6 @@ export const sendDraftLive = implement(sendDraft, (input) =>
   })
 );
 export const describeSendDraftLive = describing(describeSendDraft, sendLine);
-
-export const deleteDraftLive = implement(deleteDraft, (input) =>
-  Effect.gen(function* remove() {
-    yield* takesAll(deleteDraft, input);
-    const { account, id } = input;
-    return yield* service
-      .send({
-        account,
-        method: "DELETE",
-        params: { id },
-        path: DRAFT,
-      })
-      .pipe(
-        Effect.mapError(gone(id)),
-        Effect.tap(() => noted({ draft_id: id })),
-        Effect.as({ id })
-      );
-  })
-);
 
 /** The message a change is about to destroy, or a refusal when Gmail does not give all of it. */
 const beforeOf = Effect.fnUntraced(function* beforeOf(

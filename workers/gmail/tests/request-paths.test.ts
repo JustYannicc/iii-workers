@@ -214,8 +214,18 @@ const cases: readonly Case[] = [
   ],
   [
     "deleting a draft",
-    call(deleteDraft, { account: "work", id: "r_1-a" }),
-    ["DELETE /gmail/v1/users/me/drafts/r_1-a"],
+    once(deleteDraft, {
+      account: "work",
+      id: "r_1-a",
+      message_id: GIVEN,
+      snippet: "",
+      subject: null,
+      to: null,
+    }),
+    [
+      "GET /gmail/v1/users/me/drafts/r_1-a?format=metadata",
+      "DELETE /gmail/v1/users/me/drafts/r_1-a",
+    ],
   ],
   [
     "replacing a draft",
@@ -296,8 +306,15 @@ const cases: readonly Case[] = [
   ],
   [
     "deleting a label",
-    call(deleteLabel, { account: "work", id: "Label_1" }),
-    ["DELETE /gmail/v1/users/me/labels/Label_1"],
+    once(deleteLabel, {
+      account: "work",
+      id: "Label_1",
+      name: "Q3 plan/draft",
+    }),
+    [
+      "GET /gmail/v1/users/me/labels/Label_1",
+      "DELETE /gmail/v1/users/me/labels/Label_1",
+    ],
   ],
   [
     "deleting a filter",
@@ -503,8 +520,16 @@ const cases: readonly Case[] = [
   ],
   [
     "deleting an S/MIME certificate",
-    call(deleteSmime, { account: "work", id: KEY, sendAsEmail: EMAIL }),
+    once(deleteSmime, {
+      account: "work",
+      expiration: null,
+      id: KEY,
+      isDefault: false,
+      issuerCn: null,
+      sendAsEmail: EMAIL,
+    }),
     [
+      "GET /gmail/v1/users/me/settings/sendAs/a.b%2Bc%40example.com/smimeInfo/k%2B1%3D%40x%3Ay",
       "DELETE /gmail/v1/users/me/settings/sendAs/a.b%2Bc%40example.com/smimeInfo/k%2B1%3D%40x%3Ay",
     ],
   ],
@@ -561,8 +586,13 @@ const cases: readonly Case[] = [
   ],
   [
     "obliterating a key pair",
-    call(obliterateCseKeyPair, { account: "work", keyPairId: KEY }),
+    once(obliterateCseKeyPair, {
+      account: "work",
+      keyPairId: KEY,
+      subjectEmailAddresses: [],
+    }),
     [
+      "GET /gmail/v1/users/me/settings/cse/keypairs/k%2B1%3D%40x%3Ay",
       "POST /gmail/v1/users/me/settings/cse/keypairs/k%2B1%3D%40x%3Ay:obliterate",
     ],
   ],

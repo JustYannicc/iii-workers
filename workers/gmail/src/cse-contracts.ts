@@ -133,12 +133,3 @@ export const disableCseKeyPair = state(
   "disable",
   "Turns a client-side encryption key pair off: until it is turned on again, identities using it cannot sign or encrypt, and mail encrypted with it cannot be read."
 );
-export const obliterateCseKeyPair = defineFunction({
-  ...writes,
-  description:
-    "Deletes a client-side encryption key pair for good, after it has been off for 30 days. Mail encrypted with it can no longer be read. It cannot be undone.",
-  error: WriteFailure,
-  id: "gmail::cse::keypairs::obliterate",
-  input: Schema.Struct(keyPair),
-  output: Schema.Struct({ keyPairId: Schema.String }),
-});

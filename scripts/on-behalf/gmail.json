@@ -1,16 +1,4 @@
 {
-  "backlog": [
-    "gmail::cse::keypairs::obliterate",
-    "gmail::drafts::delete",
-    "gmail::labels::delete",
-    "gmail::messages::delete-forever",
-    "gmail::send-as::delete",
-    "gmail::send-as::smime::delete",
-    "gmail::senders::block",
-    "gmail::spam::empty",
-    "gmail::templates::save",
-    "gmail::trash::empty"
-  ],
   "exits": [
     {"id":"gmail::cse::identities::delete","to":"nobody_else","why":"takes away an address's client-side encryption identity and hands it back once Gmail confirms the change, for gmail::cse::identities::create, which asks, to make one with the same configuration"},
     {"id":"gmail::cse::keypairs::create","to":"nobody_else","why":"uploads the key pair the caller gives; nothing signs or encrypts with it until gmail::cse::identities::create or ::update, which ask, point an address at it"},

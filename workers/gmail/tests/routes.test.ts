@@ -186,7 +186,7 @@ test("blocking is a filter to Spam, or to the trash where Gmail refuses Spam in 
     return ok({ filter: filters });
   });
   const blocked = await run(
-    call(blockSender, { address: "spammer@example.com" })
+    once(blockSender, { address: "spammer@example.com" })
   );
   assert.ok(blocked._tag === "Success");
   assert.deepEqual(sent[0]?.body, {
@@ -194,7 +194,7 @@ test("blocking is a filter to Spam, or to the trash where Gmail refuses Spam in 
     criteria: { from: "spammer@example.com" },
   });
   refuseSpam = true;
-  await run(call(blockSender, { address: "other@example.com" }));
+  await run(once(blockSender, { address: "other@example.com" }));
   assert.deepEqual(at(sent.at(-1)?.body, "action"), {
     addLabelIds: ["TRASH"],
     removeLabelIds: ["INBOX"],

@@ -207,15 +207,3 @@ export const updateDraft = defineFunction({
     thread_id: Schema.String,
   }),
 });
-
-const DraftFailure = Schema.Union([WriteFailure, DraftNotFound]);
-
-export const deleteDraft = defineFunction({
-  ...writes,
-  description:
-    "Deletes a draft of a Gmail account for good; it does not go to the trash. Fails with DraftNotFound when it is already gone.",
-  error: DraftFailure,
-  id: "gmail::drafts::delete",
-  input: Schema.Struct({ account, id: Id }),
-  output: Schema.Struct({ id: Schema.String }),
-});

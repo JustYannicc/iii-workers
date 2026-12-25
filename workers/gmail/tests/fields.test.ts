@@ -576,6 +576,102 @@ const cases: readonly Case[] = [
       treatAsAlias: [{ treatAsAlias: true }, { treatAsAlias: false }],
     }
   ),
+  fields(
+    contracts.deleteDraft,
+    contracts.describeDeleteDraft,
+    { id: "r1", message_id: "m9", snippet: "Hello", subject: "Hi", to: "ada" },
+    { snippet: TEXT, subject: TEXT },
+    {
+      account,
+      id: KNOWN_BY_WHAT_IS_IN_IT,
+      message_id: KNOWN_BY_WHAT_IS_IN_IT,
+      snippet: [{ snippet: "Goodbye" }, { snippet: "" }],
+      subject: [{ subject: "Bye" }, { subject: null }],
+      to: [{ to: "cy@example.com" }, { to: null }],
+    }
+  ),
+  fields(
+    contracts.deleteLabel,
+    contracts.describeDeleteLabel,
+    { id: "Label_7", name: "Receipts" },
+    { name: TEXT.slice(0, 120) },
+    { account, id: KNOWN_BY_WHAT_IS_IN_IT, name: [{ name: "Taxes" }] }
+  ),
+  fields(
+    contracts.blockSender,
+    contracts.describeBlockSender,
+    { address: "ada@example.com" },
+    { address: `${LONG}@example.com` },
+    { account, address: [{ address: "cy@example.com" }] }
+  ),
+  fields(
+    contracts.deleteSmime,
+    contracts.describeDeleteSmime,
+    {
+      expiration: "1798700000000",
+      id: "k1",
+      isDefault: false,
+      issuerCn: "Example CA",
+      sendAsEmail: "bo@example.com",
+    },
+    { issuerCn: TEXT.slice(0, 60) },
+    {
+      account,
+      expiration: [{ expiration: "1898700000000" }, { expiration: null }],
+      id: [{ id: "k2" }],
+      isDefault: [{ isDefault: true }],
+      issuerCn: [{ issuerCn: "Another CA" }, { issuerCn: null }],
+      sendAsEmail: [{ sendAsEmail: "team@example.com" }],
+    }
+  ),
+  fields(
+    contracts.obliterateCseKeyPair,
+    contracts.describeObliterateCseKeyPair,
+    { keyPairId: "k1", subjectEmailAddresses: ["bo@example.com"] },
+    { subjectEmailAddresses: [`${LONG}@example.com`] },
+    {
+      account,
+      keyPairId: [{ keyPairId: "k2" }],
+      subjectEmailAddresses: [
+        { subjectEmailAddresses: ["cy@example.com"] },
+        { subjectEmailAddresses: ["bo@example.com", "cy@example.com"] },
+        { subjectEmailAddresses: [] },
+      ],
+    }
+  ),
+  fields(
+    contracts.saveTemplate,
+    contracts.describeSaveTemplate,
+    { draft_id: "r1" },
+    {},
+    {
+      account,
+      draft_id: [{ draft_id: "r2" }],
+      replace_id: [{ replace_id: "t1" }, { replace_id: "t2" }],
+    }
+  ),
+  fields(
+    contracts.deleteSendAs,
+    contracts.describeDeleteSendAs,
+    { sendAsEmail: "cy@example.com" },
+    {},
+    { account, sendAsEmail: [{ sendAsEmail: "di@example.com" }] }
+  ),
+  fields(
+    contracts.deleteForever,
+    contracts.describeDeleteForever,
+    { ids: ["m1"] },
+    {},
+    { account, ids: [{ ids: ["m2"] }, { ids: ["m1", "m2"] }] }
+  ),
+  fields(
+    contracts.emptyTrash,
+    contracts.describeEmptyTrash,
+    {},
+    {},
+    { account }
+  ),
+  fields(contracts.emptySpam, contracts.describeEmptySpam, {}, {}, { account }),
 ];
 
 test("every function that asks the person is gone through here", () => {

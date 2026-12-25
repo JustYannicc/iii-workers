@@ -8,7 +8,6 @@ import { test } from "vitest";
 import {
   createCseKeyPair,
   createLabel,
-  deleteLabel,
   DraftNotFound,
   enableCseKeyPair,
   getCseKeyPair,
@@ -24,7 +23,6 @@ import {
   listHistory,
   listSendAs,
   listThreads,
-  obliterateCseKeyPair,
   startWatch,
   stopWatch,
   TooLarge,
@@ -217,7 +215,7 @@ test("an S/MIME key goes in from what the person gave connect, and never comes b
   );
 });
 
-test("client-side encryption key pairs: uploaded, turned on by :enable, obliterated", async () => {
+test("client-side encryption key pairs: uploaded, turned on by :enable", async () => {
   const pair = {
     enablementState: "enabled",
     keyPairId: "k1",
@@ -230,9 +228,7 @@ test("client-side encryption key pairs: uploaded, turned on by :enable, oblitera
       },
     ],
   };
-  const { run, sent } = gmail((request) =>
-    request.path.endsWith(":obliterate") ? ok({}) : ok(pair)
-  );
+  const { run, sent } = gmail(() => ok(pair));
   const made = await run(
     call(createCseKeyPair, {
       pkcs7: "-----BEGIN PKCS7-----",
@@ -260,25 +256,19 @@ test("client-side encryption key pairs: uploaded, turned on by :enable, oblitera
     { fields: ["kaclsData"], path: "/gmail/v1/users/*/settings/cse/keypairs" },
   ]);
   await run(call(enableCseKeyPair, { keyPairId: "k1" }));
-  const gone = await run(call(obliterateCseKeyPair, { keyPairId: "k1" }));
   assert.deepEqual(
     sent.map((each) => [each.method, each.path]),
     [
       ["POST", `${ME}/settings/cse/keypairs`],
       ["GET", `${ME}/settings/cse/keypairs/k1`],
       ["POST", `${ME}/settings/cse/keypairs/k1:enable`],
-      ["POST", `${ME}/settings/cse/keypairs/k1:obliterate`],
     ]
   );
-  assert.ok(gone._tag === "Success");
-  assert.deepEqual(gone.success, { keyPairId: "k1" });
 });
 
-test("a label is made, changed and deleted in Gmail's own names", async () => {
-  const { run, sent } = gmail((request) =>
-    request.method === "DELETE"
-      ? { body: null, status: 204 }
-      : ok({ id: "Label_9", name: "Taxes", type: "user" })
+test("a label is made and changed in Gmail's own names", async () => {
+  const { run, sent } = gmail(() =>
+    ok({ id: "Label_9", name: "Taxes", type: "user" })
   );
   const made = await run(
     call(createLabel, {
@@ -297,7 +287,6 @@ test("a label is made, changed and deleted in Gmail's own names", async () => {
   await run(
     call(updateLabel, { id: "Label_9", message_list_visibility: "hide" })
   );
-  await run(call(deleteLabel, { id: "Label_9" }));
   assert.deepEqual(
     sent.map((each) => [each.method, each.path, each.body]),
     [
@@ -312,7 +301,6 @@ test("a label is made, changed and deleted in Gmail's own names", async () => {
       ],
       ["GET", `${ME}/labels/Label_9`, undefined],
       ["PATCH", `${ME}/labels/Label_9`, { messageListVisibility: "hide" }],
-      ["DELETE", `${ME}/labels/Label_9`, undefined],
     ]
   );
 });

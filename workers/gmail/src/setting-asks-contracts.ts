@@ -1,5 +1,5 @@
 // Settings that answer people, or lose mail later, on the person's approval of exactly that change
-// (`onBehalf: "sends"`).
+// (`onBehalf`: `"sends"`, `"deletes_for_good"`).
 import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
@@ -45,7 +45,7 @@ export const updateAnyImap = defineFunction({
   description: `Changes the IMAP settings of a Gmail account so that mail deleted in a mail program is gone for good (expungeBehavior deleteForever), which gmail::settings::imap::update refuses. A personal account cannot turn IMAP off. ${BEFORE} ${ASKS}`,
   error: SendFailure,
   input: ImapInput.check(showsWhole(imapLine)),
-  onBehalf: "sends",
+  onBehalf: "deletes_for_good",
   output: Schema.Struct({ ...Imap.fields, before: Imap }),
 });
 export const describeUpdateAnyImap = describeContract({
@@ -66,7 +66,7 @@ export const updateAnyPop = defineFunction({
   description: `Changes the POP settings of a Gmail account so that every mail a mail program fetches, received or sent, goes to the bin (disposition trash), which gmail::settings::pop::update refuses. ${BEFORE} ${ASKS}`,
   error: SendFailure,
   input: PopInput.check(showsWhole(popLine)),
-  onBehalf: "sends",
+  onBehalf: "deletes_for_good",
   output: Schema.Struct({ ...Pop.fields, before: Pop }),
 });
 export const describeUpdateAnyPop = describeContract({
