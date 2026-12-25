@@ -18,7 +18,7 @@ export const settings = defineSettings({
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(30))),
     onlyReads: Schema.Boolean.annotate({
       description:
-        "Automations may only read, and tell you something: nothing that changes, sends to somebody else or opens a web address. Turn it off once the engine's rules ask you about each address an automation opens.",
+        "Keep automations to reading and telling you things, while off they may also change, send and open web addresses, some of it without asking you.",
       title: "Automations only read and tell you",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
     model: Schema.String.annotate({
