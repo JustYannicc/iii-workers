@@ -57,7 +57,7 @@ test("speaker notes are replaced: the old text deleted, the new inserted, at the
         account,
         presentation_id: `deck-${account}`,
         slide_id: "p",
-        text: "Start with the demo.",
+        text: "Start with the demo",
       })
     )
   );
@@ -66,6 +66,7 @@ test("speaker notes are replaced: the old text deleted, the new inserted, at the
     fields: "presentationId,revisionId,slides(objectId,slideProperties)",
   });
   assert.deepEqual(changed, {
+    before: { text: "Open with the numbers." },
     notes_object_id: "p:notes_body",
     presentation_id: `deck-${account}`,
     revision_id: "rev2",
@@ -80,7 +81,7 @@ test("speaker notes are replaced: the old text deleted, the new inserted, at the
           insertText: {
             insertionIndex: 0,
             objectId: "p:notes_body",
-            text: "Start with the demo.",
+            text: "Start with the demo",
           },
         },
       ],
@@ -92,7 +93,204 @@ test("speaker notes are replaced: the old text deleted, the new inserted, at the
       call(readPresentation, { account, presentation_id: `deck-${account}` })
     )
   );
-  assert.equal(read.slides[0]?.notes, "Start with the demo.");
+  assert.equal(read.slides[0]?.notes, "Start with the demo");
+});
+
+const deletedNotes = (startIndex: number, endIndex: number) => ({
+  deleteText: {
+    objectId: "p:notes_body",
+    textRange: { endIndex, startIndex, type: "FIXED_RANGE" },
+  },
+});
+
+const insertedNotes = (insertionIndex: number, text: string) => ({
+  insertText: { insertionIndex, objectId: "p:notes_body", text },
+});
+
+const batchAt = (requiredRevisionId: string, ...requests: object[]) => ({
+  requests,
+  writeControl: { requiredRevisionId },
+});
+
+test("only what differs in the notes is replaced, in whole words, and the same notes send nothing", async () => {
+  const { run, sent } = slides();
+  const account = "notes-part";
+  const update = async (text: string) =>
+    success(
+      await run(
+        call(updateNotes, {
+          account,
+          presentation_id: `deck-${account}`,
+          slide_id: "p",
+          text,
+        })
+      )
+    );
+  const sentFor = async (text: string) => {
+    const from = sent.length;
+    const { before } = await update(text);
+    return [before.text, batches(sent.slice(from))];
+  };
+  assert.deepEqual(await sentFor("Open with the number 👩‍🔬."), [
+    "Open with the numbers.",
+    [batchAt("rev1", deletedNotes(14, 21), insertedNotes(14, "number 👩‍🔬"))],
+  ]);
+  // An emoji made of several code units goes whole.
+  assert.deepEqual(await sentFor("Open with the number 👩‍🚀."), [
+    "Open with the number 👩‍🔬.",
+    [batchAt("rev2", deletedNotes(21, 26), insertedNotes(21, "👩‍🚀"))],
+  ]);
+  assert.deepEqual(await sentFor("Open with the number 👩‍🚀. Then pause."), [
+    "Open with the number 👩‍🚀.",
+    [batchAt("rev3", insertedNotes(27, " Then pause."))],
+  ]);
+  assert.deepEqual(await sentFor("Open with the number 👩‍🚀."), [
+    "Open with the number 👩‍🚀. Then pause.",
+    [batchAt("rev4", deletedNotes(27, 39))],
+  ]);
+  assert.deepEqual(await sentFor("Open with the number 👩‍🚀."), [
+    "Open with the number 👩‍🚀.",
+    [],
+  ]);
+  const read = success(
+    await run(
+      call(readPresentation, { account, presentation_id: `deck-${account}` })
+    )
+  );
+  assert.equal(read.slides[0]?.notes, "Open with the number 👩‍🚀.");
+});
+
+test("what differs is counted as Google counts it, and never splits a letter or an emoji", async () => {
+  const { run, sent } = slides();
+  const account = "notes-edges";
+  const presentation_id = `deck-${account}`;
+  const update = async (text: string) => {
+    const from = sent.length;
+    const answer = success(
+      await run(
+        call(updateNotes, { account, presentation_id, slide_id: "p", text })
+      )
+    );
+    return { answer, sent: sent.slice(from) };
+  };
+  const steps = [
+    // The first word alone, the last sign, the last word alone.
+    ["Start with the numbers.", 0, 4, "Start"],
+    ["Start with the numbers", 22, 23, ""],
+    ["Start with the rest", 15, 22, "rest"],
+    // A letter with its accent beside it goes with its word, there and back.
+    ["Start with the cafe\u0301", 15, 19, "cafe\u0301"],
+    ["Start with the cafe", 15, 20, "cafe"],
+    ["Start with the cafe\u{1F331}", 19, 19, "\u{1F331}"],
+    // Two emoji with the same first half: each is two of Google's units.
+    ["Start with the cafe\u{1F332}", 19, 21, "\u{1F332}"],
+    ["\u{1F331} with the cafe\u{1F332}", 0, 5, "\u{1F331}"],
+  ] as const;
+  for (const [at, [text, from, until, put]] of steps.entries()) {
+    // oxlint-disable-next-line no-await-in-loop -- each step starts from the one before
+    const step = await update(text);
+    assert.deepEqual(
+      batches(step.sent),
+      [
+        batchAt(
+          `rev${at + 1}`,
+          ...(until > from ? [deletedNotes(from, until)] : []),
+          ...(put === "" ? [] : [insertedNotes(from, put)])
+        ),
+      ],
+      text
+    );
+  }
+  // The same text again: Google is only read, and the answer has all it has otherwise.
+  const text = "\u{1F331} with the cafe\u{1F332}";
+  const same = await update(text);
+  assert.deepEqual(
+    same.sent.map(({ method }) => method),
+    ["GET"]
+  );
+  assert.deepEqual(same.answer, {
+    before: { text },
+    notes_object_id: "p:notes_body",
+    presentation_id,
+    revision_id: `rev${steps.length + 1}`,
+  });
+  const read = success(
+    await run(call(readPresentation, { account, presentation_id }))
+  );
+  assert.equal(read.slides[0]?.notes, text);
+});
+
+test("notes with a slide number Google fills in are replaced whole", async () => {
+  const { run, sent } = slides(({ method }) => ({
+    body:
+      method === "GET"
+        ? {
+            presentationId: "numbered",
+            revisionId: "rev1",
+            slides: [
+              {
+                objectId: "p",
+                slideProperties: {
+                  notesPage: {
+                    notesProperties: { speakerNotesObjectId: "n" },
+                    objectId: "np",
+                    pageElements: [
+                      {
+                        objectId: "n",
+                        shape: {
+                          text: {
+                            textElements: [
+                              { textRun: { content: "Slide " } },
+                              {
+                                autoText: {
+                                  content: "7",
+                                  type: "SLIDE_NUMBER",
+                                },
+                              },
+                              { textRun: { content: ": hello\n" } },
+                            ],
+                          },
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            ],
+          }
+        : {
+            presentationId: "numbered",
+            replies: [{}, {}],
+            writeControl: { requiredRevisionId: "rev2" },
+          },
+    status: 200,
+  }));
+  const { before } = success(
+    await run(
+      call(updateNotes, {
+        account: "numbered",
+        presentation_id: "numbered",
+        slide_id: "p",
+        text: "Slide 7: goodbye",
+      })
+    )
+  );
+  assert.equal(before.text, "Slide 7: hello");
+  assert.deepEqual(batches(sent), [
+    {
+      requests: [
+        { deleteText: { objectId: "n", textRange: { type: "ALL" } } },
+        {
+          insertText: {
+            insertionIndex: 0,
+            objectId: "n",
+            text: "Slide 7: goodbye",
+          },
+        },
+      ],
+      writeControl: { requiredRevisionId: "rev1" },
+    },
+  ]);
 });
 
 test("notes that do not exist yet are only inserted, and clearing empty notes sends nothing", async () => {
@@ -330,7 +528,7 @@ test("a shape is made, filled and styled; its id comes from Google's reply", asy
   const { run, sent } = slides();
   const account = "shape-a";
   const presentation_id = `deck-${account}`;
-  const shape = success(
+  const box = success(
     await run(
       call(createShape, {
         account,
@@ -344,7 +542,7 @@ test("a shape is made, filled and styled; its id comes from Google's reply", asy
       })
     )
   );
-  assert.equal(shape.object_id, "box_1");
+  assert.equal(box.object_id, "box_1");
   success(
     await run(
       call(insertText, {

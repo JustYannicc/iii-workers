@@ -161,8 +161,9 @@ const notesIdOf = (page: Page) =>
   page.slideProperties?.notesPage?.notesProperties?.speakerNotesObjectId;
 
 /**
- * A slide's speaker notes: the id of the shape that holds them, whether it exists yet, and their
- * text, "" when the shape is empty or does not exist yet. Undefined for a page without a notes page.
+ * A slide's speaker notes: the id of the shape that holds them, whether it exists yet, their text, ""
+ * when the shape is empty or does not exist yet, and whether they hold what Google fills in itself,
+ * which it may count otherwise than the text shows. Undefined for a page without a notes page.
  * https://developers.google.com/workspace/slides/api/guides/notes
  */
 export const notesOf = (slide: Page) => {
@@ -170,9 +171,17 @@ export const notesOf = (slide: Page) => {
   const shape = flatten(
     slide.slideProperties?.notesPage?.pageElements ?? []
   ).find((element) => element.objectId === id);
+  const text = shape?.shape?.text;
   return id === undefined
     ? undefined
-    : { exists: shape !== undefined, id, text: textOf(shape?.shape?.text) };
+    : {
+        exists: shape !== undefined,
+        id,
+        isFilledIn: (text?.textElements ?? []).some(
+          ({ autoText }) => autoText !== undefined
+        ),
+        text: textOf(text),
+      };
 };
 
 export const pageOf = (page: Page, textLimit: number): PageSummary => ({

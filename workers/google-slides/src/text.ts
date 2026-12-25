@@ -155,10 +155,35 @@ export const styleTextLive = implement(styleText, (input) =>
   })
 );
 
+const words = new Intl.Segmenter("en", { granularity: "word" });
+const wordsOf = (text: string) =>
+  [...words.segment(text)].map(({ segment }) => segment);
+
+/** From where to where a text differs from the one that is there, in whole words, and what goes there. */
+const differing = (was: string, text: string) => {
+  const [old, now] = [wordsOf(was), wordsOf(text)];
+  const least = Math.min(old.length, now.length);
+  let before = 0;
+  while (before < least && old[before] === now[before]) {
+    before += 1;
+  }
+  let after = 0;
+  while (after < least - before && old.at(-1 - after) === now.at(-1 - after)) {
+    after += 1;
+  }
+  const from = old.slice(0, before).join("").length;
+  return {
+    from,
+    insert: now.slice(before, now.length - after).join(""),
+    until: from + old.slice(before, old.length - after).join("").length,
+  };
+};
+
 // A slide's notes live in a shape on its notes page, named by speakerNotesObjectId. The shape may
 // not exist yet; inserting text into that id makes it, possibly under another id, so the id is
 // read back then. Deleting text from an empty shape is
-// refused, so the notes are read first and only what is there is deleted.
+// refused, so the notes are read first and only what is there is deleted. Text put in anew has lost
+// its bold, links and lists, so only what differs is replaced.
 // https://developers.google.com/workspace/slides/api/guides/notes
 export const updateNotesLive = implement(
   updateNotes,
@@ -186,18 +211,33 @@ export const updateNotesLive = implement(
         });
       }
       const notesId = notes.id;
+      const before = { text: notes.text };
+      const { from, insert, until } =
+        notes.isFilledIn && notes.text !== text
+          ? { from: 0, insert: text, until: notes.text.length }
+          : differing(notes.text, text);
+      const isAll = from === 0 && until === notes.text.length;
+      const textRange = isAll
+        ? { type: "ALL" }
+        : { endIndex: until, startIndex: from, type: "FIXED_RANGE" };
       const requests = [
-        ...(notes.text === ""
+        ...(until === from
+          ? []
+          : [{ deleteText: { objectId: notesId, textRange } }]),
+        ...(insert === ""
           ? []
           : [
-              { deleteText: { objectId: notesId, textRange: { type: "ALL" } } },
+              {
+                insertText: {
+                  insertionIndex: from,
+                  objectId: notesId,
+                  text: insert,
+                },
+              },
             ]),
-        ...(text === ""
-          ? []
-          : [{ insertText: { insertionIndex: 0, objectId: notesId, text } }]),
       ];
       if (requests.length === 0) {
-        return { ...unchanged(deck), notes_object_id: notesId };
+        return { ...unchanged(deck), before, notes_object_id: notesId };
       }
       const answer = yield* apply({
         account,
@@ -206,7 +246,7 @@ export const updateNotesLive = implement(
         revision: deck.revisionId,
       });
       if (notes.exists || text === "") {
-        return { ...changed(answer), notes_object_id: notesId };
+        return { ...changed(answer), before, notes_object_id: notesId };
       }
       // The insert made the shape, and Google may have given it another id than the one it
       // reserved: read it back.
@@ -218,6 +258,10 @@ export const updateNotesLive = implement(
       const made = notesOf(
         (after.slides ?? []).find((each) => each.objectId === slide_id) ?? slide
       );
-      return { ...changed(answer), notes_object_id: made?.id ?? notesId };
+      return {
+        ...changed(answer),
+        before,
+        notes_object_id: made?.id ?? notesId,
+      };
     })
 );
