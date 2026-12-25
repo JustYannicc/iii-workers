@@ -106,11 +106,11 @@ test("a scan cannot register in the middle of dispatch", async () => {
       w.letSwapsGo();
       yield* Fiber.join(registering);
       const after = signInFor(id);
-      yield* abandoning(id, sign, Effect.void);
       assert.equal(during, undefined);
       assert.equal(after, sign);
     })
   );
+  await w.run(abandoning(id, sign, Effect.void));
   const written = await writing;
   assert.ok(written._tag === "Success" && written.success.swapped);
 });

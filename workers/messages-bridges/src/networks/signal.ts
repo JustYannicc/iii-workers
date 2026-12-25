@@ -10,6 +10,10 @@ const isUuid: (value: string) => boolean = Schema.is(
 );
 
 export const signal: NetworkModule = {
+  // Once the phone confirmed, the bridge asks Signal to link the device and then makes the login.
+  // Stopped in between it drops what Signal answered, and the device keeps its slot on the phone's
+  // list (login.go:178-251, signalmeow/provisioning.go:142-215).
+  answersFirst: 20,
   flow: (flows, asked) =>
     !asked.code && flows.includes("qr") ? "qr" : undefined,
   // Signal has all the app-only operations in this contract, including polls and stories.

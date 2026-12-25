@@ -3,9 +3,10 @@
 // flow that abandons it: the id the completed step or the background wait holds, in memory. A
 // sign-in stays in memory, as ending, until that flow has settled. Every such logout attempt,
 // every keep and every forget runs under its bridge's lock, and a logout goes ahead only while no other sign-in is
-// at that bridge at all and no name keeps the login, read again at that moment. A logout the
-// bridge does not answer is tried again a few times; a login not logged out is left and found
-// (sweep.ts), never silently gone.
+// at that bridge at all and no name keeps the login, read again at that moment. One held up by
+// another sign-in is made up for when the last sign-in there is over. A logout the bridge does not
+// answer is tried again a few times; a login not logged out is left and found (sweep.ts), never
+// silently gone.
 // One messages-bridges runs per engine. Only browser hand-over ids and their age survive a restart.
 import type { StepUnavailable } from "connect/worker-steps";
 import {
@@ -19,7 +20,7 @@ import {
   Schedule,
   Semaphore,
 } from "effect";
-import { saidOnce } from "iii-effect";
+import { asUnit, saidOnce } from "iii-effect";
 
 import type { Bridge } from "./environment.ts";
 import { Machine } from "./machine.ts";
@@ -47,10 +48,8 @@ import type { InMemory } from "./sweep.ts";
 
 /** How long a sign-in nobody finishes is kept: the bridge gives up on its login after 30 minutes. */
 const KEPT_MS = 30 * 60 * 1000;
-/** How many more times a logout the bridge did not answer is tried within the flow. */
-const LOGOUT_RETRIES = 2;
-/** The wait before each of those tries. */
-const LOGOUT_RETRY_WAIT = "500 millis";
+/** How many more times a logout the bridge did not answer is tried within the flow, and how far apart. */
+const LOGOUT_AGAIN = { schedule: Schedule.spaced("500 millis"), times: 2 };
 /**
  * How long what is on its way is waited for while the person waits too. A shown code mostly has
  * nothing on its way, so the wait is short; one the phone confirmed can still take longer. An
@@ -63,12 +62,19 @@ export const momentFor = ({ step }: SignIn) =>
 /** How long a new sign-in waits for one being let go of at its bridge, a moment and its logout. */
 const FIRST_SECONDS = 15;
 
+const LEFT_THERE =
+  "A login a sign-in made was not logged out, since the bridge or iii's state did not answer; it is left there, listed as found";
+
 /** Sign-ins in progress, by id. */
 const signIns = new Map<string, SignIn>();
 /** Sign-ins abandoned or finished whose flow is still ending their logins, by id. */
 const ending = new Map<string, SignIn>();
 /** Logins whose keep is in progress (`<network>/<login>`), with the sign-in keeping each. */
 const keeping = new Map<string, SignIn>();
+/** Logins not ended yet because another sign-in was at their bridge, for the last one there to end. */
+const leftToEnd = new Map<string, { bridge: Bridge; login: string }>();
+/** Sign-ins whose own flow is over, and which now end what is in `leftToEnd`. */
+const over = new Set<SignIn>();
 
 export const signInFor = (id: string) => signIns.get(id);
 
@@ -178,9 +184,10 @@ export const heldInMemory: InMemory = {
  * Ends a login this sign-in made, by its id. Each attempt runs under the bridge's lock, and logs
  * out only while no other sign-in is at the bridge at all and no name keeps the login, read again
  * at that moment: the same phone signing in again comes back under the same id, and a login left
- * is safer than one ended under another sign-in. A logout the bridge does not answer is tried
- * LOGOUT_RETRIES more times. A login not logged out is left at the bridge, found and listed, and
- * this says so. Either way the sign-in no longer holds it.
+ * is safer than one ended under another sign-in. One left for that reason is ended when the last
+ * sign-in there is over (endLeft). A logout the bridge does not answer is tried again
+ * (LOGOUT_AGAIN), then the login is left at the bridge, found and listed, and this says so. Either
+ * way the sign-in no longer holds it.
  */
 const endOwn = (sign: SignIn, bridge: Bridge, login: string) =>
   Effect.gen(function* endingOwn() {
@@ -188,24 +195,30 @@ const endOwn = (sign: SignIn, bridge: Bridge, login: string) =>
       bridge,
       Effect.suspend(() =>
         othersAt(sign, bridge)
-          ? Effect.succeed(false)
+          ? Effect.sync(() => {
+              leftToEnd.set(`${bridge.network} ${bridge.url} ${login}`, {
+                bridge,
+                login,
+              });
+              return "later" as const;
+            })
           : logOutUnkept(bridge, { login, network: bridge.network }, 0).pipe(
-              Effect.as(true)
+              Effect.as("ended" as const)
             )
       )
     );
     const ended = yield* attempt.pipe(
-      Effect.retry({
-        schedule: Schedule.spaced(LOGOUT_RETRY_WAIT),
-        times: LOGOUT_RETRIES,
-      }),
+      Effect.retry(LOGOUT_AGAIN),
       // Swallowed on purpose: a login not logged out is said just below, and listed as found.
-      Effect.catchTag("StepUnavailable", () => Effect.succeed(false))
+      Effect.catchTag("StepUnavailable", () => Effect.succeed("left" as const))
     );
-    if (!ended) {
-      yield* Effect.logWarning(
-        "A login a sign-in made was not logged out (another sign-in is at the bridge, or the bridge did not answer); it is left there, listed as found"
+    if (ended === "later") {
+      yield* Effect.logInfo(
+        "A login a sign-in made is logged out once no other sign-in is at the bridge"
       );
+    }
+    if (ended === "left") {
+      yield* Effect.logWarning(LEFT_THERE);
     }
     sign.made.delete(login);
   });
@@ -219,8 +232,40 @@ export const settleOwn = (sign: SignIn, bridge: Bridge) =>
   });
 
 /**
+ * Ends the logins earlier sign-ins had to leave at the bridge (`leftToEnd`), once every sign-in
+ * there is over, unless a name keeps one by now. Two that are over at the same moment do not wait
+ * for each other: whichever is second finds none going on. Tried as often as endOwn's.
+ */
+const endLeft = (bridge: Bridge) =>
+  Effect.forEach(
+    [...leftToEnd].filter(([, left]) => atBridge(left.bridge, bridge)),
+    ([key, { login }]) =>
+      underLock(
+        bridge,
+        Effect.suspend(() => {
+          const goingOn = inMemory().some(
+            (sign) => !over.has(sign) && atBridge(sign.bridge, bridge)
+          );
+          return goingOn || !leftToEnd.has(key)
+            ? Effect.void
+            : logOutUnkept(bridge, { login, network: bridge.network }, 0).pipe(
+                Effect.tap(() => Effect.sync(() => leftToEnd.delete(key)))
+              );
+        })
+      ).pipe(
+        Effect.retry(LOGOUT_AGAIN),
+        Effect.catchTag("StepUnavailable", () => {
+          leftToEnd.delete(key);
+          return Effect.logWarning(LEFT_THERE);
+        })
+      ),
+    { discard: true }
+  );
+
+/**
  * Runs the flow that abandons or finishes a sign-in with the sign-in moved from in progress to
- * ending, so it stays visible in memory until the flow has settled.
+ * ending, so it stays visible in memory until the flow has settled. What earlier sign-ins left to
+ * end is ended behind it: nobody waits for that but the next sign-in there.
  */
 export const abandoning = <A, E, R>(
   id: string,
@@ -235,8 +280,29 @@ export const abandoning = <A, E, R>(
     return yield* flow.pipe(
       Effect.ensuring(
         Effect.suspend(() => {
-          ending.delete(id);
-          return Deferred.succeed(settled, undefined);
+          const { bridge } = sign;
+          const settle = Effect.suspend(() => {
+            over.delete(sign);
+            ending.delete(id);
+            return Effect.asVoid(Deferred.succeed(settled, undefined));
+          });
+          if (
+            bridge === undefined ||
+            ![...leftToEnd.values()].some((left) =>
+              atBridge(left.bridge, bridge)
+            )
+          ) {
+            return settle;
+          }
+          over.add(sign);
+          return endLeft(bridge).pipe(
+            Effect.ensuring(settle),
+            asUnit("messages-bridges::sign-in::ending", {
+              network: bridge.network,
+            }),
+            Effect.forkDetach({ startImmediately: true }),
+            Effect.asVoid
+          );
         })
       )
     );
