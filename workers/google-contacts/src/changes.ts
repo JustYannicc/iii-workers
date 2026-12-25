@@ -1,7 +1,7 @@
 // The handlers that change saved contacts. An update reads the contact first: Google wants the
 // contact's sources and etag sent back with the change (people.updateContact), and the read lets a
 // caller's etag refuse a change made since they looked.
-import { Effect, Predicate, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { PartNotKept, PartsNotNamed } from "./asks.ts";
@@ -26,6 +26,7 @@ import {
   etagOf,
   GooglePerson,
   PersonResponse,
+  placesOf,
 } from "./person.ts";
 import { service } from "./service.ts";
 import { takesAll } from "./takes.ts";
@@ -55,18 +56,6 @@ export const changedSince =
     );
 
 const Entries = Schema.Array(Entry);
-
-const isPrimary = ({ metadata }: typeof Entry.Type) =>
-  Predicate.hasProperty(metadata, "primary") && metadata.primary === true;
-
-/** The place of each entry, from 1, as google-contacts::people::get shows them: the primary first. */
-const placesOf = (entries: readonly (typeof Entry.Type)[]) => {
-  const shown = entries
-    .map((entry, at) => ({ at, isFirst: isPrimary(entry) }))
-    .toSorted((a, b) => Number(b.isFirst) - Number(a.isFirst))
-    .map(({ at }) => at);
-  return entries.map((_, at) => shown.indexOf(at) + 1);
-};
 
 const Words = Schema.Record(Schema.String, Schema.Json);
 

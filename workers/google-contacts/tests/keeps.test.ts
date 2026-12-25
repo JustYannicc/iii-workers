@@ -65,13 +65,33 @@ const ADA = {
   phoneNumbers: [{ type: "mobile", value: "+1 555 0100" }],
 } as const satisfies Fields;
 
-/** One contact at Google, which keeps what each change sends. */
-const book = (fields: Fields) => {
+const entriesOf = Schema.decodeUnknownSync(
+  Schema.Array(Schema.Record(Schema.String, Schema.Json))
+);
+/** An entry as Google answers it: with whose it is. */
+const answered = (type: string, entry: Fields) => ({
+  ...entry,
+  metadata: { ...fieldsOf(entry.metadata ?? {}), source: { id: "1", type } },
+});
+
+/** One contact at Google, which keeps what each change sends; `profile` is that of the same person. */
+const book = (fields: Fields, profile: Fields = {}) => {
   let now = fields;
-  const answer = () => ({
+  // A change reads the contact's own entries, anything else those of its profile first.
+  const answer = (isOwn: boolean) => ({
     metadata: { sources: [{ etag: "e1", id: "1", type: "CONTACT" }] },
     resourceName: "people/c7",
-    ...now,
+    ...Object.fromEntries(
+      Object.keys(now).map((field) => [
+        field,
+        [
+          ...entriesOf(isOwn ? [] : (profile[field] ?? [])).map((entry) =>
+            answered("PROFILE", entry)
+          ),
+          ...entriesOf(now[field]).map((entry) => answered("CONTACT", entry)),
+        ],
+      ])
+    ),
   });
   const google = ({ body, method, query }: Sent) => {
     if (method === "PATCH") {
@@ -82,7 +102,12 @@ const book = (fields: Fields) => {
         ...Object.fromEntries(mask.map((each) => [each, sent[each] ?? []])),
       };
     }
-    return { body: answer(), status: 200 };
+    return {
+      body: answer(
+        method === "PATCH" || query?.sources === "READ_SOURCE_TYPE_CONTACT"
+      ),
+      status: 200,
+    };
   };
   const { run, sent } = withConnect(functions(), google);
   const change = async (input: ContactFields) =>
@@ -263,7 +288,7 @@ const COMES_WITHOUT = [
   [{ nicknames: ["Ace"] }, open("nicknames", "value", ["type"])],
   [
     { websites: [{ value: "https://example.org" }] },
-    open("websites", "value", ["main", "type"]),
+    open("websites", "value", ["type"]),
   ],
   [
     { internet_calls: [{ value: "sip:al@example.com" }] },
@@ -401,17 +426,20 @@ test("a birthday is one date: a changed one gives all the parts it has", async (
   );
 });
 
-test("a country goes with its code, and a city with the place it is in", async () => {
+test("a country goes with its code, and another city is another address", async () => {
   const home = { ...FLAT, countryCode: "US", region: "EX" };
   const fields = { ...ADA, addresses: [home] };
   const street = "Main St 1";
   for (const [address, parts] of [
     [{ country: "Germany", street }, ["country_code"]],
     [{ country_code: "DE", street }, ["country"]],
-    [{ city: "B", street }, ["country", "postal_code", "region"]],
+    [
+      { city: "B" },
+      ["country", "country_code", "postal_code", "region", "street", "type"],
+    ],
     [
       { city: "B", country: "Germany", street },
-      ["country_code", "postal_code", "region"],
+      ["country_code", "postal_code", "region", "type"],
     ],
   ] as const) {
     // oxlint-disable-next-line no-await-in-loop -- one change after the other.
@@ -731,4 +759,148 @@ test("reading a contact shows every part and mark a refusal can name", async () 
   });
   assert.deepEqual(nicknames, [{ type: "MAIDEN_NAME", value: "Byron" }]);
   assert.equal(websites[0]?.main, true);
+});
+
+test("a contact's own entries come first, and a refusal counts them as they are shown", async () => {
+  const [ada, al] = ADA.emailAddresses;
+  const fields = { ...ADA, emailAddresses: [al, ada] };
+  const { change, run } = book(fields, {
+    emailAddresses: [
+      {
+        metadata: { primary: true, sourcePrimary: true },
+        type: "other",
+        value: "countess@example.com",
+      },
+    ],
+    names: [{ givenName: "Countess", metadata: { primary: true } }],
+  });
+  const read = await run(call(getPerson, { resource_name: "people/c7" }));
+  assert.ok(read._tag === "Success", JSON.stringify(read));
+  const { emails, name_parts } = read.success;
+  assert.deepEqual(
+    emails.map(({ from_profile, main, value }) => [value, main, from_profile]),
+    [
+      ["ada@example.com", true, undefined],
+      ["al@example.org", undefined, undefined],
+      ["countess@example.com", undefined, true],
+    ]
+  );
+  assert.equal(name_parts?.given, "Ada");
+  // The home address corrected: it is the second shown.
+  const result = await change({
+    emails: [
+      { value: "ada@example.com" },
+      { main: false, value: "new@example.com" },
+    ],
+  });
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof PartsNotNamed,
+    JSON.stringify(result)
+  );
+  assert.deepEqual(result.failure.entries, [
+    open("emails", "value", ["type"], 2),
+  ]);
+});
+
+test("a whole text given back as it was read is not given, once a part it says changes", async () => {
+  const [address] = ADA.addresses;
+  // What the parts say goes, and Google puts it together anew.
+  assert.deepEqual(
+    await changed("names", {
+      name: {
+        family: "Lovelace",
+        given: "Augusta",
+        unstructured: "Ada Lovelace",
+      },
+    }),
+    [{ familyName: "Lovelace", givenName: "Augusta" }]
+  );
+  const echoed = {
+    formatted: address.formattedValue,
+    street: "Example Street 1",
+  };
+  assert.deepEqual(
+    await changed("addresses", {
+      addresses: [{ ...echoed, postal_code: "12345" }],
+    }),
+    [{ ...HOME, postalCode: "12345" }]
+  );
+  // Also of an address that comes in the place of another.
+  const moved = await changed("addresses", {
+    addresses: [
+      {
+        ...echoed,
+        city: "Shelbyville",
+        country: null,
+        country_code: null,
+        extended: null,
+        po_box: null,
+        street: "New Street 2",
+        type: "home",
+      },
+    ],
+  });
+  assert.deepEqual(moved, [
+    { city: "Shelbyville", streetAddress: "New Street 2", type: "home" },
+  ]);
+  // One that says more has to be changed or taken away.
+  const own = {
+    ...ADA,
+    addresses: [{ ...HOME, formattedValue: "Example Street 1, ring twice" }],
+    birthdays: [{ date: { day: 10, month: 12 }, text: "10 December" }],
+    names: [{ ...NAME, phoneticFullName: "AY-da", phoneticGivenName: "AY-da" }],
+  };
+  for (const [input, entry] of [
+    [
+      {
+        addresses: [
+          { formatted: "Example Street 1, ring twice", postal_code: "12345" },
+        ],
+      },
+      open("addresses", "street", ["formatted"]),
+    ],
+    [
+      { name: { phonetic_full: "AY-da", phonetic_given: "OW" } },
+      open("name", null, ["phonetic_full"], null),
+    ],
+    [
+      { birthday: { day: 11, month: 12, text: "10 December" } },
+      open("birthday", null, ["text"], null),
+    ],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one change after the other.
+    const failure = await refused(input, own);
+    assert.deepEqual(failure.entries, [entry]);
+    assert.match(failure.message, /changed or as null, not as it was/u);
+  }
+  assert.deepEqual(
+    await changed(
+      "birthdays",
+      { birthday: { day: 11, month: 12, text: null } },
+      own
+    ),
+    [{ date: { day: 11, month: 12 } }]
+  );
+});
+
+test("the mark of the main one stays with one for one, and is asked for among several", async () => {
+  const main = { metadata: { sourcePrimary: true } } as const;
+  const one = { ...ADA, phoneNumbers: [{ ...ADA.phoneNumbers[0], ...main }] };
+  assert.deepEqual(
+    await changed(
+      "phoneNumbers",
+      { phones: [{ type: "mobile", value: "+1 555 0101" }] },
+      one
+    ),
+    [{ type: "mobile", value: "+1 555 0101", ...main }]
+  );
+  const input = {
+    emails: [
+      { display_name: null, type: "work", value: "new@example.com" },
+      { value: "al@example.org" },
+    ],
+  };
+  const { entries, message } = await refused(input);
+  assert.deepEqual(entries, [open("emails", "value", ["main"])]);
+  assert.match(message, /main as true or false, not null/u);
 });

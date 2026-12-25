@@ -85,6 +85,9 @@ export class PartNotKept extends Schema.TaggedError<PartNotKept>()(
   }
 }
 
+/** Parts that say others in one text, which are old once one of those changes. */
+const TEXTS = new Set(["formatted", "phonetic_full", "text", "unstructured"]);
+
 /**
  * A change leaves open what becomes of parts that entries held have: other entries come in their
  * place, or a part that says the same changes. Nothing was changed. It names parts, never what they
@@ -97,7 +100,7 @@ export class PartsNotNamed extends Schema.TaggedError<PartsNotNamed>()(
       Schema.Struct({
         entry: Schema.NullOr(Schema.Int).annotate({
           description:
-            "Which of the field's entries it is, from 1, in the order google-contacts::people::get shows them; null for the name and the birthday.",
+            "Which of the field's entries it is, from 1, in the order google-contacts::people::get shows them, where a linked profile's entries come after the contact's own; null for the name and the birthday.",
         }),
         field: Schema.String.annotate({
           description: "The field, as this function takes it.",
@@ -108,7 +111,7 @@ export class PartsNotNamed extends Schema.TaggedError<PartsNotNamed>()(
         }),
         parts: Schema.Array(Schema.String).annotate({
           description:
-            "The parts to give in every entry that takes its place: as they are, changed, or null to take them away.",
+            "The parts to give in every entry that takes its place: as they are, changed, or null to take them away. main is true or false, never null. A text that says other parts in one (formatted, unstructured, phonetic_full, a birthday's text) is given changed or as null: as it was, it would say what is changed.",
         }),
       })
     ),
@@ -120,7 +123,17 @@ export class PartsNotNamed extends Schema.TaggedError<PartsNotNamed>()(
       const which = entry === null ? field : `${field}, entry ${entry}`;
       return `${which}${known_by === null ? "" : `, known by its ${known_by}`}: ${parts.join(", ")}`;
     });
-    return `Nothing was changed: the call does not say what becomes of parts ${this.resource_name} has now (${said.join("; ")}). Read the contact, then give each part as it is, changed, or as null to take it away.`;
+    const parts = new Set(this.entries.flatMap((each) => each.parts));
+    const texts = [...parts].filter((part) => TEXTS.has(part));
+    const more = [
+      ...(parts.has("main") ? [" Give main as true or false, not null."] : []),
+      ...(texts.length === 0
+        ? []
+        : [
+            ` Give ${texts.join(", ")} changed or as null, not as it was: it says in one text what the call changes.`,
+          ]),
+    ];
+    return `Nothing was changed: the call does not say what becomes of parts ${this.resource_name} has now (${said.join("; ")}). Read the contact, then give each part as it is, changed, or as null to take it away.${more.join("")}`;
   }
 }
 
