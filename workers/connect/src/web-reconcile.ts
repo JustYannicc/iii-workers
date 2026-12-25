@@ -116,6 +116,17 @@ export const reconcileWebAccounts = Effect.fn("connect.reconcileWebAccounts")(
   }
 );
 
+/** Reads a site again now; one that fails is logged, and the next event or check reads it. */
+export const readNow = (site: string) =>
+  reconcileWebAccounts(site).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning(
+        `web-sessions' accounts on ${site} were not read`,
+        cause
+      )
+    )
+  );
+
 /**
  * Each site's read in progress, and whether a hint came in during it. Hints arriving while a site
  * is being read ask for one more read after it, not one each: a burst of events costs two reads.
@@ -131,14 +142,7 @@ export const readOnHint = (site: string) => {
       return;
     }
     do {
-      yield* reconcileWebAccounts(site).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning(
-            `web-sessions' accounts on ${site} were not read`,
-            cause
-          )
-        )
-      );
+      yield* readNow(site);
     } while (yield* another(site, held));
   }).pipe(
     // Interrupted while holding it: the site is free again.

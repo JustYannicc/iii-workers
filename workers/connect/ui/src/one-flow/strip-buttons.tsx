@@ -1,5 +1,9 @@
 // The buttons of a sign-in that is open on its service's row.
 import { Button } from "console-blocks/ui/button";
+import { useAtomValue } from "iii-effect-ui/react";
+
+import { endingSignIns } from "../state.ts";
+import type { OpenSignInRow } from "../suites.ts";
 
 /** What to do about an open sign-in: each button only where it can do what it says. */
 export const StripButtons = ({
@@ -9,6 +13,7 @@ export const StripButtons = ({
   onOpen,
   onPrivate,
   onStartOver,
+  open,
   which,
 }: {
   readonly busy: boolean;
@@ -17,58 +22,65 @@ export const StripButtons = ({
   readonly onOpen: (() => void) | undefined;
   readonly onPrivate: (() => void) | undefined;
   readonly onStartOver: (() => void) | undefined;
+  /** The website sign-in connect keeps, where it is one. */
+  readonly open: OpenSignInRow | undefined;
   readonly which: string;
-}) => (
-  <div className="flex flex-wrap gap-2">
-    {onFinish !== undefined && (
-      <Button
-        aria-label={`I'm signed in to ${which}`}
-        disabled={busy}
-        onClick={onFinish}
-        size="sm"
-      >
-        I&apos;m signed in
-      </Button>
-    )}
-    {onOpen !== undefined && (
-      <Button
-        aria-label={`Open the tab of the ${which} sign-in`}
-        onClick={onOpen}
-        size="sm"
-        variant="outline"
-      >
-        Open the tab
-      </Button>
-    )}
-    {onStartOver !== undefined && (
-      <Button
-        aria-label={`Try the ${which} sign-in again`}
-        onClick={onStartOver}
-        size="sm"
-        variant="outline"
-      >
-        Try again
-      </Button>
-    )}
-    {onPrivate !== undefined && (
-      <Button
-        aria-label={`Use a private tab for the ${which} sign-in`}
-        onClick={onPrivate}
-        size="sm"
-        variant="ghost"
-      >
-        Use a private tab
-      </Button>
-    )}
-    {onCancel !== undefined && (
-      <Button
-        aria-label={`Cancel the ${which} sign-in`}
-        onClick={onCancel}
-        size="sm"
-        variant="ghost"
-      >
-        Cancel
-      </Button>
-    )}
-  </div>
-);
+}) => {
+  const ending = useAtomValue(endingSignIns);
+  return (
+    <div className="flex flex-wrap gap-2">
+      {onFinish !== undefined && (
+        <Button
+          aria-label={`I'm signed in to ${which}`}
+          disabled={busy}
+          onClick={onFinish}
+          size="sm"
+        >
+          I&apos;m signed in
+        </Button>
+      )}
+      {onOpen !== undefined && (
+        <Button
+          aria-label={`Open the tab of the ${which} sign-in`}
+          onClick={onOpen}
+          size="sm"
+          variant="outline"
+        >
+          Open the tab
+        </Button>
+      )}
+      {onStartOver !== undefined && (
+        <Button
+          aria-label={`Try the ${which} sign-in again`}
+          onClick={onStartOver}
+          size="sm"
+          variant="outline"
+        >
+          Try again
+        </Button>
+      )}
+      {onPrivate !== undefined && (
+        <Button
+          aria-label={`Use a private tab for the ${which} sign-in`}
+          onClick={onPrivate}
+          size="sm"
+          variant="ghost"
+        >
+          Use a private tab
+        </Button>
+      )}
+      {onCancel !== undefined && (
+        <Button
+          aria-label={`Cancel the ${which} sign-in`}
+          // Pressed already, and connect has not answered yet.
+          disabled={open?.id !== undefined && ending.includes(open.id)}
+          onClick={onCancel}
+          size="sm"
+          variant="ghost"
+        >
+          Cancel
+        </Button>
+      )}
+    </div>
+  );
+};

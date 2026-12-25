@@ -458,6 +458,21 @@ export const webContinue = defineFunction({
   }),
 });
 
+/**
+ * web-sessions: end one open sign-in because its person chose to stop. The account is then what it was
+ * before. `ended: false` changed nothing. An older web-sessions has no such function.
+ */
+export const webEndSignIn = defineFunction({
+  description: "Ends one open sign-in in web-sessions, keeping the account.",
+  id: "web-sessions::accounts::end-sign-in",
+  input: Schema.Struct({
+    account: Schema.String,
+    sign_in: Schema.String,
+    site: Schema.String,
+  }),
+  output: Schema.Struct({ ended: Schema.Boolean }),
+});
+
 /** web-sessions: a check asked for again too soon, and when it may be made. */
 export class WebTooFast extends Schema.TaggedError<WebTooFast>()("TooFast", {
   retry_after_ms: Schema.Int,

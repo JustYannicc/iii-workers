@@ -2841,7 +2841,7 @@ export const OpenSignIn = Schema.Struct({
   first: Schema.optionalKey(
     Schema.Literal(true).annotate({
       description:
-        "This sign-in made the account, which never had a session: connect::accounts::web-cancel ends both, and nothing is lost.",
+        "This sign-in made the account, which never had a session: connect::accounts::web-cancel ends both, and nothing is lost. Without it, that ends the sign-in alone and the account stays.",
     })
   ),
   id: Schema.optionalKey(
@@ -2992,6 +2992,12 @@ export const accountAttempt = defineFunction({
       state: Schema.Literal("failed"),
     }),
     Schema.Struct({
+      cancelled: Schema.optionalKey(
+        Schema.Literal(true).annotate({
+          description:
+            "The person ended it on the Connections page: there is nothing to say of it.",
+        })
+      ),
       service: Schema.Literal(""),
       state: Schema.Literal("gone"),
     }),
@@ -5095,11 +5101,11 @@ export const webDiscardFn = defineFunction({
   visibility: ["app"],
 });
 
-/** `connect::accounts::web-cancel`: Cancel on an account's first sign-in. */
+/** `connect::accounts::web-cancel`: Cancel on an account's open website sign-in. */
 export const webCancelFn = defineFunction({
   callers: "app",
   description:
-    "Ends the open first sign-in of a web account, and the account with it. Only while sign_in is still open, made the account, and no session was ever placed: an account that was there before, connected meanwhile, or whose sign-in is being saved, stays as it is. For connect's own page.",
+    "Ends the open sign-in of a web account and closes its tab, because the person chose to stop. An account that was there before stays as it was: connected, or needing its person for the same reason. Only a sign-in that made its account, while no session was ever placed for it, ends the account too. For connect's own page.",
   error: UnknownService,
   id: "connect::accounts::web-cancel",
   input: Schema.Struct({
@@ -5113,7 +5119,8 @@ export const webCancelFn = defineFunction({
   onBehalf: "nobody_else",
   output: Schema.Struct({
     cancelled: Schema.Boolean.annotate({
-      description: "False when nothing was changed.",
+      description:
+        "False when the sign-in was not ended: it is over, was replaced, is being checked or saved, or web-sessions could not end it.",
     }),
   }),
   visibility: ["app"],

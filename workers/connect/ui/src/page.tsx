@@ -779,11 +779,11 @@ export const AccountsPage = ({
       },
       cancelSignIn: (suite, row) => {
         const { openSignIn } = row;
-        if (openSignIn?.first !== undefined) {
+        if (openSignIn?.id !== undefined) {
           endSignIn({
             account: row.account,
             service: openSignIn.service,
-            open: openSignIn.first,
+            open: openSignIn.id,
             suite,
           });
         }

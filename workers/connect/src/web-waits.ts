@@ -33,6 +33,14 @@ export const awaitSignIn = (record: {
   });
 };
 
+/** Waits no more for this sign-in of the account; for one started since, as before. */
+export const forgetWait = (accountId: string, signIn: string) => {
+  const held = signingIn.get(accountId);
+  if (held?.tab === undefined || held.tab === signIn) {
+    signingIn.delete(accountId);
+  }
+};
+
 const beforeWait = (id: string | undefined, checked: string) => {
   const since = id === undefined ? undefined : signingIn.get(id)?.since;
   return since !== undefined && checked <= since;

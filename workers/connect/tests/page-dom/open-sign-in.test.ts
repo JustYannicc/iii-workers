@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // A website sign-in left open: the row says so from what connect keeps, whichever window asks and
-// whatever this page remembers, and offers nothing that would end it.
+// whatever this page remembers, and Cancel ends it, never an account that was there before.
 import assert from "node:assert/strict";
 
 import { fakeConsole } from "iii-effect-ui/testing";
@@ -21,27 +21,41 @@ const site = "network";
 
 interface SigningIn {
   first?: true;
-  id: string;
+  id?: string;
   tab?: string;
 }
 
 /** Connections opened afresh while the account's sign-in is open; `open` false once it ended. */
 const opened = async ({
   checking = false,
+  answered,
+  ends = true,
   first = false,
+  named = true,
   tab,
+  waits = true,
   works = false,
 }: {
   readonly checking?: boolean;
+  /** Connect answers Cancel once this is done. */
+  readonly answered?: Promise<unknown>;
+  /** Whether web-sessions ends the sign-in when Cancel asks for it. */
+  readonly ends?: boolean;
+  /** Whether connect says which sign-in is open. */
+  readonly named?: boolean;
   /** Whether this sign-in made the account. */
   readonly first?: boolean;
   readonly tab?: string;
+  /** Whether a sign-in is open at all. */
+  readonly waits?: boolean;
   /** Whether the account's session from before still works. */
   readonly works?: boolean;
 } = {}) => {
   const world = {
+    /** The person ended the sign-in in another window. */
+    cancelled: false,
     kept: true,
-    open: true,
+    open: waits,
     status: works ? "connected" : "needs_sign_in",
   };
   const reply = answers([]);
@@ -49,7 +63,7 @@ const opened = async ({
   const removed: unknown[] = [];
   const cancelled: unknown[] = [];
   const started: unknown[] = [];
-  const client = fakeConsole((id, payload) => {
+  const client = fakeConsole(async (id, payload) => {
     if (id === "connect::services::list") {
       return {
         services: [
@@ -75,7 +89,7 @@ const opened = async ({
               reason: "It has not been signed in yet.",
               status: world.status,
             };
-      const signingIn: SigningIn = { id: "sign-in-1" };
+      const signingIn: SigningIn = named ? { id: "sign-in-1" } : {};
       if (tab !== undefined) {
         signingIn.tab = tab;
       }
@@ -101,9 +115,13 @@ const opened = async ({
     }
     if (id === "connect::accounts::web-cancel") {
       cancelled.push(payload);
-      // As connect decides it: only a sign-in that is still open goes, with its account.
-      const ended = world.open && world.status !== "connected";
-      world.kept = !ended;
+      await answered;
+      // As connect decides it: a sign-in that is still open goes, with its account if it made it.
+      const ended = world.open && ends;
+      if (ended) {
+        world.open = false;
+        world.kept = !first;
+      }
       return { cancelled: ended };
     }
     if (id === "connect::accounts::web-sign-in") {
@@ -116,7 +134,9 @@ const opened = async ({
       };
     }
     if (id === "connect::accounts::attempt") {
-      return { service: site, state: "waiting" };
+      return world.cancelled
+        ? { cancelled: true, service: "", state: "gone" }
+        : { service: site, state: "waiting" };
     }
     return reply(id, payload);
   });
@@ -274,17 +294,96 @@ test("Cancel on a row whose account connected meanwhile leaves it, shown as Conn
   assert.equal(page.container.querySelector("[role=alert]") === null, true);
 });
 
-test("an account that was here before its sign-in is never ended with it, though it never worked", async () => {
-  const { cancelled, page, removed, text } = await opened({ tab: "tab-1" });
-  assert.match(text(), /To give up, leave it: it ends by itself/u);
-  assert.throws(() => page.button(CANCEL));
-  assert.deepEqual([cancelled, removed], [[], []]);
+/** What the row says once its lists are read again. */
+const settles = async (text: () => string, words: RegExp) => {
+  await vi.waitFor(async () => {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    assert.match(text(), words);
+    assert.doesNotMatch(text(), /in the tab that opened/u);
+  });
+};
+
+for (const works of [true, false]) {
+  test(`Cancel leaves an account that was here before as it was, ${works ? "connected" : "needing its person"}`, async () => {
+    const without = await opened({ waits: false, works });
+    const before = without.text();
+    without.page.unmount();
+    const { cancelled, page, removed, text } = await opened({
+      tab: "tab-1",
+      works,
+    });
+    assert.doesNotMatch(text(), /To give up/u);
+    await page.press(CANCEL);
+    assert.deepEqual(cancelled, [
+      { account: "main", service: site, sign_in: "sign-in-1" },
+    ]);
+    await settles(text, works ? /Connected/u : /not been signed in/u);
+    assert.equal(text(), before);
+    assert.deepEqual(
+      [...page.said.values()],
+      ["The Network sign-in is cancelled."]
+    );
+    assert.deepEqual(removed, []);
+  });
+}
+
+test("a Cancel that ended nothing says so, and is still there", async () => {
+  const { page, text } = await opened({
+    ends: false,
+    tab: "tab-1",
+    works: true,
+  });
+  await page.press(CANCEL);
+  await vi.waitFor(() => {
+    assert.deepEqual(
+      [...page.said.values()],
+      ["Nothing was cancelled. The Network row shows how its account is now."]
+    );
+  });
+  assert.match(text(), /in the tab that opened/u);
+  assert.equal(page.button(CANCEL).disabled, false);
 });
 
-test("an account with a session is never removed to end its new sign-in, and says it works", async () => {
-  const { page, removed, text } = await opened({ tab: "tab-1", works: true });
-  assert.match(text(), /Connected/u);
+test("Cancel is asked for once, however long connect takes", async () => {
+  const answered = Promise.withResolvers<undefined>();
+  const { cancelled, page, text } = await opened({
+    answered: answered.promise,
+    tab: "tab-1",
+    works: true,
+  });
+  await page.press(CANCEL);
+  assert.equal(page.button(CANCEL).disabled, true);
+  await page.press(CANCEL);
+  assert.equal(cancelled.length, 1);
+  answered.resolve(undefined);
+  await settles(text, /Connected/u);
+});
+
+test("a connect that does not say which sign-in is open leaves it to end by itself", async () => {
+  const { page, text } = await opened({ named: false, tab: "tab-1" });
   assert.match(text(), /To give up, leave it: it ends by itself/u);
   assert.throws(() => page.button(CANCEL));
-  assert.deepEqual(removed, []);
+});
+
+test("a page that started the sign-in says nothing once another window cancelled it", async () => {
+  const { page, started, text, world } = await opened({
+    tab: "tab-1",
+    works: true,
+  });
+  await page.press(OVER);
+  assert.equal(started.length, 1);
+  assert.match(text(), /in the tab that opened/u);
+  const said = page.said.size;
+  world.open = false;
+  world.cancelled = true;
+  await act(async () => {
+    await page.fire("connect::accounts::on-attempt-ended", {
+      attempt: "try-2",
+    });
+  });
+  await settles(text, /Connected/u);
+  assert.equal(page.said.size, said);
+  assert.doesNotMatch(text(), /no longer open|finish|expired/u);
 });

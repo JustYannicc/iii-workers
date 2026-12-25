@@ -320,7 +320,7 @@ export const SuiteFlow = ({
     }
     setOpen(undefined);
   };
-  /** Stops waiting, and has connect end a new account's sign-in while it is still open. */
+  /** Stops waiting, and has connect end the sign-in while it is still open. */
   const cancel = (way: Entrance, row: AccountRow | undefined) => {
     if (beside) {
       setOpen(undefined);

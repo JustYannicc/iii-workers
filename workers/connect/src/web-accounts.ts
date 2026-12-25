@@ -33,6 +33,7 @@ import type { AccountEvent, Service } from "./contracts.ts";
 import { rereadPages } from "./pages-reread.ts";
 import { fromSaying, say, sayingOf } from "./said.ts";
 import type { Said } from "./said.ts";
+import { besideCancel, isAboutEarlier } from "./web-cancelling.ts";
 import { keepOpen } from "./web-open.ts";
 import type { OpenBeforeRead } from "./web-open.ts";
 import {
@@ -270,10 +271,12 @@ const checkedBy = (record: AccountRecord, state: WebState): AccountRecord =>
     ? record
     : { ...record, web_checked_at: state.checked_at };
 
-const sameReason = (stored: AccountRecord, reason: Said) =>
-  stored.status === "needs_sign_in" &&
-  stored.reason !== undefined &&
-  fromSaying(stored.reason).text === reason.text;
+/** Whether the account needs its person already, and the state gives no new reason for it. */
+const sameReason = (state: WebState, stored: AccountRecord, reason: Said) =>
+  isAboutEarlier(state, stored) ||
+  (stored.status === "needs_sign_in" &&
+    stored.reason !== undefined &&
+    fromSaying(stored.reason).text === reason.text);
 
 /** Whether web-sessions still looks at it again by itself: gone with the first list that says no such. */
 const looksOf = ({
@@ -293,7 +296,7 @@ const waitingFor = (
   at: string
 ): Option.Option<AccountRecord> => {
   const looks = looksOf(state);
-  if (sameReason(stored, reason)) {
+  if (sameReason(state, stored, reason)) {
     const isKnown =
       (state.checked_at === undefined ||
         state.checked_at === stored.web_checked_at) &&
@@ -392,6 +395,27 @@ const showMisses = ({
     ? Effect.void
     : rereadPages;
 
+/** The account connect keeps that a state is about, and the services of its site. */
+const accountOf = Effect.fnUntraced(function* accountOf(state: WebState) {
+  // A payment to confirm is about one order.
+  if (state.why === "payment_confirmation" || !isLabel(state.account)) {
+    return;
+  }
+  const members = webMembers(yield* services.list, state.site);
+  const [first] = members;
+  if (first === undefined) {
+    return;
+  }
+  const suite = suiteOf(first);
+  const found = yield* storedAccount({
+    account: state.account,
+    service: suite,
+  });
+  return Option.isNone(found)
+    ? undefined
+    : { first, found: found.value, members, suite };
+});
+
 /**
  * Brings one account connect keeps in step with what web-sessions says of it: connected (announced
  * when it was not, and the suite's default when none is chosen), or needing a person with why
@@ -399,47 +423,39 @@ const showMisses = ({
  * account is made only when a person asks to connect it on connect's page (keepWaitingWebAccount),
  * so a late state cannot bring back an account that was removed. What is older than web-sessions'
  * last time for the account is left, and every write is a compare-and-set against what was read,
- * announced only by the write that changed it. Signing in changes nothing yet, and a payment to
- * confirm is about one order.
+ * announced only by the write that changed it. Signing in changes nothing yet.
  */
 export const applyWebState = Effect.fn("connect.applyWebState")(
   function* applyWebState(
-    answer: WebState,
+    read: WebState,
     pending?: PendingBeforeRead,
     open?: OpenBeforeRead
   ) {
     const log = yield* EvlogLogger;
-    log.set({ connect: { site: answer.site, state: answer.state } });
-    if (answer.why === "payment_confirmation" || !isLabel(answer.account)) {
+    log.set({ connect: { site: read.site, state: read.state } });
+    const about = yield* accountOf(read);
+    if (about === undefined) {
       return;
     }
-    const members = webMembers(yield* services.list, answer.site);
-    const [first] = members;
-    if (first === undefined) {
+    const { first, found, members, suite } = about;
+    yield* keepOpen(found, read, open);
+    const told = yield* besideCancel(read, found);
+    if (Option.isNone(told)) {
       return;
     }
-    const suite = suiteOf(first);
-    const stored = yield* storedAccount({
-      account: answer.account,
-      service: suite,
-    });
-    if (Option.isNone(stored)) {
-      return;
-    }
-    yield* keepOpen(stored.value, answer, open);
-    const state = recoverWait(answer, stored.value, pending);
-    if (state === undefined || older(state, stored.value)) {
+    const { answer, stored } = told.value;
+    const state = recoverWait(answer, stored, pending);
+    if (state === undefined || older(state, stored)) {
       // A stale read can carry real tab results, but cannot imply a lost tab.
-      return yield* finishFailedTabs(answer, stored.value);
+      return yield* finishFailedTabs(answer, stored);
     }
-    const id = stored.value.account_id;
     if (state.state === "signing_in") {
       awaitSignIn({
-        account_id: id,
+        account_id: stored.account_id,
         tab: state.active_sign_in ?? undefined,
-        web_checked_at: state.checked_at ?? stored.value.web_checked_at,
+        web_checked_at: state.checked_at ?? stored.web_checked_at,
       });
-      return yield* finishTabs(state, stored.value);
+      return yield* finishTabs(state, stored);
     }
     const at = yield* now;
     // Announced from what each write replaced (a write that lost reads again and asks again), so
@@ -448,7 +464,7 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
       // Connected only once a keeper was told where its session is kept (web_session_at): a
       // state read before an account was removed cannot connect one made under its name since.
       const attempts = yield* Attempts;
-      const written = yield* modifyAccount(stored.value, (current) =>
+      const written = yield* modifyAccount(stored, (current) =>
         older(state, current) || current.web_session_at === undefined
           ? Option.none()
           : Option.some(
@@ -458,9 +474,9 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
         Effect.tap((change) =>
           Option.isSome(change)
             ? finishTabs(state, change.value.after)
-            : finishFailedTabs(state, stored.value)
+            : finishFailedTabs(state, stored)
         ),
-        attempts.withWebResult(state.site, stored.value.account_id)
+        attempts.withWebResult(state.site, stored.account_id)
       );
       if (Option.isNone(written)) {
         return;
@@ -483,7 +499,7 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
       return;
     }
     const reason = reasonFor(state);
-    const written = yield* modifyAccount(stored.value, (current) =>
+    const written = yield* modifyAccount(stored, (current) =>
       older(state, current)
         ? Option.none()
         : waitingFor(state, current, reason, at)
@@ -491,11 +507,11 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
     // An unchanged needs-person answer can end a second try with the same refusal.
     if (
       Option.isSome(written) ||
-      Option.isNone(waitingFor(state, stored.value, reason, at))
+      Option.isNone(waitingFor(state, stored, reason, at))
     ) {
       yield* finishTabs(
         state,
-        Option.isSome(written) ? written.value.after : stored.value
+        Option.isSome(written) ? written.value.after : stored
       );
     }
     if (Option.isNone(written)) {
@@ -507,7 +523,7 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
       shouldAnnounce(
         written.value.before,
         state,
-        !sameReason(written.value.before, reason)
+        !sameReason(state, written.value.before, reason)
       )
     ) {
       yield* (yield* Announce).send({
