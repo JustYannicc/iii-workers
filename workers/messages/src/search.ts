@@ -36,7 +36,8 @@ const SEARCH_WINDOW = 100;
  * one that says there is more, would tell that the rest was found on the others. The hub looks on
  * until the page is full and it knows whether this account has more, or SEARCH_ROUNDS is spent:
  * then the page says there may be more, and its cursor goes on from there. A look that finds more
- * than fits is asked again for what does, so nothing is found and dropped.
+ * than fits is asked again for what does, so nothing is found and dropped. A message found again,
+ * by its own words after those of its edit, is given once, as it was found first.
  */
 const filled = <E, R>(
   limit: number,
@@ -49,6 +50,11 @@ const filled = <E, R>(
   Effect.gen(function* filling() {
     const first = yield* one({ ...from, limit });
     const messages = [...first.messages];
+    const fresh = (page: Found) =>
+      page.messages.filter(
+        ({ chat, id }) =>
+          !messages.some((each) => each.id === id && each.chat === chat)
+      );
     let cursor = first.has_more ? first.older : undefined;
     for (
       let round = 0;
@@ -60,17 +66,21 @@ const filled = <E, R>(
       const looked = yield* Effect.result(
         one({ cursor: here, limit: SEARCH_WINDOW }).pipe(
           Effect.flatMap((page) =>
-            page.messages.length > room && room > 0
+            fresh(page).length > room && room > 0
               ? one({ cursor: here, limit: room })
               : Effect.succeed(page)
           )
         )
       );
       // A look that failed is asked again by the cursor; what was found before stands.
-      if (looked._tag === "Failure" || looked.success.messages.length > room) {
+      if (looked._tag === "Failure") {
         break;
       }
-      messages.push(...looked.success.messages);
+      const more = fresh(looked.success);
+      if (more.length > room) {
+        break;
+      }
+      messages.push(...more);
       cursor = looked.success.has_more ? looked.success.older : undefined;
     }
     const page = { has_more: cursor !== undefined, messages };

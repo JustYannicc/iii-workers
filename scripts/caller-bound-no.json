@@ -67,7 +67,7 @@
   {
     "worker": "messages",
     "id": "messages::attachments::get",
-    "why": "Only a console page is shown a network closed to agents; the gate's call gets none of it, like any other worker's, and every other answer is the same whoever asks."
+    "why": "Only a console page is shown a network closed to agents; the gate's call gets none of it, and every other answer is the same as any other worker's."
   },
   {
     "worker": "messages",
@@ -92,7 +92,7 @@
   {
     "worker": "messages",
     "id": "messages::chats::get",
-    "why": "Only a console page is shown a network closed to agents; the gate's call gets none of it, like any other worker's, and every other answer is the same whoever asks."
+    "why": "Only a console page is shown a network closed to agents; the gate's call gets none of it, and every other answer is the same as any other worker's."
   },
   {
     "worker": "messages",
@@ -102,7 +102,7 @@
   {
     "worker": "messages",
     "id": "messages::chats::list",
-    "why": "Only a console page is shown a network closed to agents; the gate's call gets none of it, like any other worker's, and every other answer is the same whoever asks."
+    "why": "Only a console page is shown a network closed to agents; the gate's call gets none of it, and every other answer is the same as any other worker's."
   },
   {
     "worker": "messages",
@@ -122,12 +122,12 @@
   {
     "worker": "messages",
     "id": "messages::chats::own",
-    "why": "Only a console page is shown a network closed to agents; the gate's call gets none of it, like any other worker's, and every other answer is the same whoever asks."
+    "why": "Only a console page is shown a network closed to agents; the gate's call gets none of it, and every other answer is the same as any other worker's."
   },
   {
     "worker": "messages",
     "id": "messages::chats::own-candidates",
-    "why": "Only a console page is shown a network closed to agents; the gate's call gets none of it, like any other worker's, and every other answer is the same whoever asks."
+    "why": "Only a console page is shown a network closed to agents; the gate's call gets none of it, and every other answer is the same as any other worker's."
   },
   {
     "worker": "messages",
@@ -152,7 +152,7 @@
   {
     "worker": "messages",
     "id": "messages::files::get",
-    "why": "Only a console page is shown a network closed to agents; the gate's call gets none of it, like any other worker's, and every other answer is the same whoever asks."
+    "why": "Only a console page is shown a network closed to agents; the gate's call gets none of it, and every other answer is the same as any other worker's."
   },
   {
     "worker": "messages",
@@ -162,12 +162,12 @@
   {
     "worker": "messages",
     "id": "messages::get",
-    "why": "Only a console page is shown a network closed to agents; the gate's call gets none of it, like any other worker's, and every other answer is the same whoever asks."
+    "why": "Only a console page is shown a network closed to agents; the gate's call gets none of it, and every other answer is the same as any other worker's."
   },
   {
     "worker": "messages",
     "id": "messages::list",
-    "why": "Only a console page is shown a network closed to agents; the gate's call gets none of it, like any other worker's, and every other answer is the same whoever asks."
+    "why": "Only a console page is shown a network closed to agents; the gate's call gets none of it, and every other answer is the same as any other worker's."
   },
   {
     "worker": "messages",
@@ -182,7 +182,7 @@
   {
     "worker": "messages",
     "id": "messages::people::search",
-    "why": "Only a console page is shown a network closed to agents; the gate's call gets none of it, like any other worker's, and every other answer is the same whoever asks."
+    "why": "Only a console page is shown a network closed to agents; the gate's call gets none of it, and every other answer is the same as any other worker's."
   },
   {
     "worker": "messages",
@@ -212,7 +212,7 @@
   {
     "worker": "messages",
     "id": "messages::search",
-    "why": "Only a console page is shown a network closed to agents; the gate's call gets none of it, like any other worker's, and every other answer is the same whoever asks."
+    "why": "Only a console page is shown a network closed to agents; the gate's call gets none of it, and every other answer is the same as any other worker's."
   },
   {
     "worker": "messages",

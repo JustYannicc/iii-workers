@@ -102,7 +102,7 @@ const onNetwork = <F extends Schema.Struct.Fields>(fields: F) =>
  */
 const readsForAll = {
   callerBound: {
-    no: "Only a console page is shown a network closed to agents; the gate's call gets none of it, like any other worker's, and every other answer is the same whoever asks.",
+    no: "Only a console page is shown a network closed to agents; the gate's call gets none of it, and every other answer is the same as any other worker's.",
   },
 };
 const writesForAll = {
