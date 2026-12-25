@@ -9,6 +9,7 @@ import { staysInside } from "google-suite/formulas";
 import { fieldName } from "google-suite/words";
 
 import { FIELDS } from "./google-fields.ts";
+import { whyNotOver } from "./replaces.ts";
 
 export const REQUESTS = [
   "addBanding",
@@ -189,7 +190,11 @@ export const GoogleRequest = Schema.Record(Schema.String, Schema.Json)
       ) {
         return `${kind} names its tab by a whole number, as google-sheets::spreadsheets::get gives it`;
       }
-      return whyNotTaken(FIELDS, "Request", request, whyNotHeld) ?? true;
+      return (
+        whyNotTaken(FIELDS, "Request", request, whyNotHeld) ??
+        whyNotOver(kind, body ?? null) ??
+        true
+      );
     })
   )
   .annotate({
