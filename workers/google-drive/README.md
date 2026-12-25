@@ -203,13 +203,14 @@ Not possible from a server at all: making files available offline, scanning with
 | `event_id` | The account, the file and that time: the same for the same change in every copy of the worker |
 | `mime_type` | Its type, such as `application/vnd.google-apps.spreadsheet` or `application/vnd.google-apps.folder`. Filter on it |
 | `modified_at` | When anyone last modified the file. Well before `at`, the change was probably not an edit |
-| `modified_by_me` | Whether the account itself made that last modification. It doesn't say who shared, trashed or starred the file |
+| `modified_by_me` | Whether the account itself made that last modification, by the person's hand or through this worker. It doesn't say who shared, trashed or starred the file, so an automation that does one of these to a file is called again and can't tell by this field |
 | `drive_id` | The shared drive it is in; left out in My Drive |
 
 It never carries a name, a link, a folder or a person, and Google isn't asked for them. The last four are left out when Google doesn't say them, and always for a file that is `removed`, which can no longer be read either.
 
 ```ts
 worker.registerFunction("budget::on-sheet", async ({ input }) => {
+  // It only reads the sheet: writing to it would be a change, and call this again.
   await recalculate(input.account, input.file_id);
   return null;
 });
@@ -227,11 +228,11 @@ worker.observe(
 
 Google pushes changes only to a public HTTPS address, so the worker reads each account's [change log](https://developers.google.com/workspace/drive/api/guides/about-changes) from the last page token: one request per account every `pollSeconds`, only while something observes. A request costs 100 of the [325,000 quota units](https://developers.google.com/workspace/drive/api/guides/limits) Google gives an account a minute, so the default uses 100 a minute. With more than 25 changes waiting, it reads on a page a second, about 6,000 a minute. `google-drive::on-file-changed::poll` is that look; call it to look now. When Google refuses (403 or 429 for its limits, 5xx), that account waits as long as Google asked, and longer after each refusal in a row, up to 30 minutes; the others go on.
 
-**What `kind` can tell.** The log says how a file stands now, not what was done to it. The kind comes from Google's times and a short memory of the last 200 new and 200 trashed files.
+**What `kind` can tell.** The log says how a file stands now, not what was done to it. The kind comes from Google's times and a short memory of the last 200 new and 200 trashed files. When more than 200 new files come at once, some of them can be `changed` instead of `created` or `shared`; each is still reported.
 
 | Kind | Means | What it can't tell |
 | --- | --- | --- |
-| `created` | Made after the watch began, by anyone, where the account sees it | A file uploaded with an older date of its own, as sync programs do, comes as `changed`. So does one that moved in from elsewhere |
+| `created` | Made after the watch began, by anyone, where the account sees it | It goes by the file's own date. One uploaded with a date from before the watch, as sync programs do, or with one in the future, comes as `changed`. One made since the watch began that only now comes into the account's sight, such as by a move, comes as `created` |
 | `shared` | Shared with the account after the watch began | Who shared it |
 | `trashed` | It is in the trash. A file that changes while it is there comes as `trashed` again | Who trashed it |
 | `restored` | Back from the trash | One trashed before the watch began, or more than 200 trashed files ago, comes as `changed` |
@@ -240,11 +241,11 @@ Google pushes changes only to a public HTTPS address, so the worker reads each a
 
 What a subscriber may rely on:
 
-- **At least once.** The page token in `state` moves only after every change behind it was sent: act once per `event_id`. If a delivery fails and the file changes again before the next look, a new file can come as `created` twice, under two ids.
+- **At least once.** The page token in `state` moves only after every change behind it was sent: act once per `event_id`. If a delivery fails and the file changes again before the next look, a new file can come as `created` twice, under two ids, and one that was trashed and brought back as `trashed`, then `changed`.
 - **One event per file and look, however often it was saved.** The log keeps only a file's newest entry, so the saves of a Doc being written are one event a look, and a file somebody writes in for an hour is up to 60. What happened in between isn't reported: a file made and deleted between two looks is only `removed`. A longer `pollSeconds` means fewer events.
 - **A change to a folder can be many.** When who may open a folder changes, Google logs every file in it by itself.
 - **Shared drives only in part.** The worker reads the account's own log. For a member of a shared drive, Google puts its files there [depending on how the person uses them](https://developers.google.com/workspace/drive/api/guides/about-changes) and says not to rely on it. By its documentation, a file that moves into a shared drive comes once more, as `changed` here, and then maybe never again. To follow a whole shared drive, use `google-drive::changes::start` and `google-drive::changes::list` with its `drive_id`. A shared drive that is joined, renamed or left is no file and isn't reported.
-- **While nothing observes, nothing is lost:** Google says page tokens don't expire, so the first subscriber back gets each file that changed meanwhile, once. If Drive refuses a token anyway (400, 404 or 410), the event starts again from now (`token_dropped` on the look's wide event). While others observe, one that is away misses what they got.
+- **While nothing observes, nothing is lost:** Google says page tokens don't expire, so the first subscriber back gets each file that changed meanwhile, once. If Drive refuses a token anyway (400, 404 or 410) and takes a new one, the event starts again from now (`token_dropped` on the look's wide event); if it refuses the new one too, the look fails and the old token is kept. While others observe, one that is away misses what they got.
 - **A first look starts from now** and reports nothing that was there before. When an account's name is given to another Google account, the event starts from now there too (`account_changed`); renamed, it starts from now under its new name.
 - **Bounded.** An event the engine refused stays due until it goes out; one that may have been sent is tried `eventAttempts` times, then passed over with `gave_up`. While `dueLimit` events wait, the look is held and says `due_full`. An entry of the log that can't be read is skipped and named under `unreadable`.
 - **Gone with the account.** The records in `state` hold Google's page token, the account's name, a hash of Google's id of the person, short hashes of the remembered files and the ids of events still to be sent. They are deleted when the person removes the account on Connections, through [`removed-accounts`](https://github.com/JustYannicc/iii-workers/tree/main/packages/removed-accounts).

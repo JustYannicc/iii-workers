@@ -29,7 +29,8 @@ import { settings } from "./settings.ts";
 // Changes a look reads: as many as it sends, so the next one starts on a new page.
 const PER_LOOK = 25;
 // What Drive may answer to a page token it no longer takes. Google documents that tokens do not
-// expire, and no status for one it refuses.
+// expire, and no status for one it refuses. A 400 can mean anything else that is wrong with the
+// request, so a new token is tried before the old one is given up (startAt).
 const TOKEN_REFUSED: ReadonlySet<number> = new Set([400, 404, 410]);
 
 // A field Google may leave out; one that cannot be read is left out too, never the whole file.
@@ -131,6 +132,15 @@ const startAt = (
       { fields: "startPageToken", supportsAllDrives: true },
       Schema.Struct({ startPageToken: Schema.String })
     ).pipe(Effect.mapError(refusedPoll));
+    if (
+      restarted === "token_dropped" &&
+      (yield* readPage(account, answer.startPageToken)) === undefined
+    ) {
+      // Not the token, then. Starting again would look like success and report nothing, for ever.
+      return yield* new PollFailed({
+        reason: "Google Drive refuses to read its changes from any page token",
+      });
+    }
     return {
       changes: [],
       cursor: yield* encode({
@@ -216,7 +226,7 @@ const changesIn = (
       gone: entry.removed === true && file === undefined,
       sharedWithMeTime: file?.sharedWithMeTime,
       time,
-      trashed: file?.trashed === true,
+      trashed: file?.trashed,
     });
     ({ memory } = seen);
     found.push({
