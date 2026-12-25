@@ -36,7 +36,9 @@ runMain(
       statusLive,
       transcribeLive
     ),
-    consolePage(new URL("../ui/dist/", import.meta.url)),
+    consolePage(new URL("../ui/dist/", import.meta.url), {
+      modules: ["page-body.js"],
+    }),
     deviceListener
   ).pipe(
     Layer.provide(transcriptionWorker),
