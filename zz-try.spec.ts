@@ -188,30 +188,10 @@ test('the IDE terminal runs on the shared terminal', async ({ page, stack }) => 
       await shot('10-two-panes')
     })
 
-    await step('11. close the tab and come back — the screen replays', async () => {
-      // A real "come back": reload the whole page (the hash, so it returns to
-      // the IDE). The terminal reclaims its shell lease and replays its screen.
-      await page.reload()
-      await page
-        .getByRole('heading', { name: 'IDE', level: 1 })
-        .waitFor({ timeout: 30_000 })
-        .catch(() => undefined)
-      await page.waitForTimeout(3_000)
-      // If the pane returned on its own, its canvas is already here; otherwise
-      // reopen it, which reclaims the same session and replays the scrollback.
-      if (!(await term.count())) {
-        const opener = page.getByText(/A shell in/i).first()
-        if (await opener.count()) await opener.click()
-      }
-      await term.waitFor({ state: 'visible', timeout: 30_000 })
-      await shot('11-replay')
-    })
-
-    await step('12. on a phone', async () => {
+    await step('11. on a phone', async () => {
+      // Before the reload, so it runs on the live engine (a clean picture).
       await page.setViewportSize({ width: 390, height: 844 })
       await page.waitForTimeout(1_000)
-      // Open a terminal at phone width and type in it, so the shot proves the
-      // terminal works there, not just the IDE's start page.
       if (!(await term.count())) {
         const opener = page.getByText(/A shell in/i).first()
         if (await opener.count()) await opener.click()
@@ -220,7 +200,30 @@ test('the IDE terminal runs on the shared terminal', async ({ page, stack }) => 
         .waitFor({ state: 'visible', timeout: 30_000 })
         .catch(() => undefined)
       await run('echo "hello from a phone"; ls')
-      await shot('12-phone')
+      await shot('11-phone')
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.waitForTimeout(500)
+    })
+
+    await step('12. close the tab and come back — the screen replays', async () => {
+      // A real "come back": reload the whole page (the hash, so it returns to
+      // the IDE). The engine stays up (scenario timeout raised for this proof),
+      // so the terminal can reclaim its shell lease and replay its screen.
+      await page.reload()
+      await page
+        .getByRole('heading', { name: 'IDE', level: 1 })
+        .waitFor({ timeout: 30_000 })
+        .catch(() => undefined)
+      await page.waitForTimeout(3_000)
+      // Note in the log whether the pane returned on its own, or needed a click.
+      const cameBack = (await term.count()) > 0
+      say('replay: pane auto-returned?', cameBack)
+      if (!cameBack) {
+        const opener = page.getByText(/A shell in/i).first()
+        if (await opener.count()) await opener.click()
+      }
+      await term.waitFor({ state: 'visible', timeout: 30_000 })
+      await shot('12-replay')
     })
 
     say('failed steps', failed)
