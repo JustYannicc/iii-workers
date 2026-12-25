@@ -33,7 +33,7 @@ import {
   TabId,
   Text,
 } from "./step-shapes.ts";
-import { QuestionOpen, ToolRefused } from "./tool-failures.ts";
+import { QuestionOpen, ToolNotListed, ToolRefused } from "./tool-failures.ts";
 import { ToolInUse } from "./tool-shapes.ts";
 
 export {
@@ -5683,6 +5683,7 @@ export const callTool = defineFunction({
     ServiceRefused,
     ToolRefused,
     QuestionOpen,
+    ToolNotListed,
   ]),
   id: "connect::call-tool",
   input: Schema.Struct({
@@ -5693,7 +5694,7 @@ export const callTool = defineFunction({
     service: ServiceId,
     tool: Schema.String.annotate({
       description:
-        "One of the names the service's api.tools lists. Any other is refused before anything is sent.",
+        "One of the names the service's api.tools lists. Any other is ToolNotListed, before anything is sent.",
     }),
   }),
   observable: false,
