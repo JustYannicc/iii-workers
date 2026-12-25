@@ -155,6 +155,8 @@ interface Now {
   readonly unlisted: Set<string>;
   /** Backend functions that fail, by id, with words that quote a chat. */
   readonly failing: Set<string>;
+  /** A message, by id, that a search finds by the words of its edit first, and again by its own. */
+  edited: string | undefined;
   stored: { readonly agentsMayRead?: Switches } | undefined;
 }
 
@@ -183,6 +185,7 @@ export const twoNetworks = (options: Options = {}) => {
   const events: WideEvent[] = [];
   const asked: { readonly id: string; readonly input: unknown }[] = [];
   const now: Now = {
+    edited: undefined,
     failing: new Set(),
     stored:
       options.mayRead === undefined ? {} : { agentsMayRead: options.mayRead },
@@ -288,6 +291,10 @@ export const twoNetworks = (options: Options = {}) => {
                 (input.chat === undefined || chat === input.chat)
             )
             .toSorted((x, y) => y.sent_at.localeCompare(x.sent_at));
+          const edited = found.find(({ id }) => id === now.edited);
+          if (edited !== undefined) {
+            found.unshift({ ...edited, text: "parcel, as edited" });
+          }
           const from = Number(input.cursor ?? "0");
           const to = from + (input.limit ?? 20);
           const page = {

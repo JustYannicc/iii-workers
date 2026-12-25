@@ -383,6 +383,29 @@ test("a search that finds nothing open looks on past the closed matches, and doe
   );
 });
 
+test.each([12, 20])(
+  "a search of %d that finds a message by its edit and again by its own words gives it once, as edited",
+  async (limit) => {
+    const world = twoNetworks();
+    world.now.edited = "open-0-m0";
+    await world.run(
+      Effect.gen(function* finding() {
+        const { has_more, messages } = yield* world.as(AGENT, (sent) =>
+          call(c.search, { account: "mix:wa", limit, query: "parcel" }, sent)
+        );
+        const ids = messages.map(({ id }) => id);
+        assert.equal(new Set(ids).size, 12);
+        assert.equal(ids.length, 12);
+        assert.equal(
+          messages.find(({ id }) => id === "open-0-m0")?.text,
+          "parcel, as edited"
+        );
+        assert.equal(has_more, false);
+      })
+    );
+  }
+);
+
 test("a file is told by the message it came in, and stays closed in storage", async () => {
   const world = twoNetworks();
   const fetch = (who: Caller, room: string) =>

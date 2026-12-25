@@ -28,7 +28,7 @@ export const settings = defineSettings({
     })
       .annotate({
         description:
-          "Which networks agents may read through Messages, with one that is off also closed to other workers and the command line because an agent can come through them.",
+          "Choose which networks agents may read, with the ones you switch off also closed to other programs, since an agent could use them.",
         title: "Networks agents may read",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
