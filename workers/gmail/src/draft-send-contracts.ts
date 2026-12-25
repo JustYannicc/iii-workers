@@ -88,7 +88,7 @@ export const createScheduled = defineFunction({
   ...SCHEDULE,
   approvalDescribe: describeId(SCHEDULE),
   description: `Sends a draft of a Gmail account at a time. ${ASKS} Make the draft with gmail::drafts::create, read it with gmail::drafts::get and give its sendable with the id. The draft stays in Gmail until then. When it is changed before the time, it is not sent, the send is listed as changed and the person is told: schedule it again. When it is sent or deleted first, nothing is sent.`,
-  error: Schema.Union([SendFailure, DraftNotFound, InvalidTime]),
+  error: Schema.Union([SendFailure, DraftNotFound, NotShownWhole, InvalidTime]),
   input: ScheduleInput.check(showsWhole(scheduleLine)),
   onBehalf: "sends",
   output: Scheduled,

@@ -25,12 +25,18 @@ const shownByTools = ({ account, id }: DraftOf) =>
     Shown
   );
 
+const notShown = (id: string) => Effect.fail(new NotShownWhole({ id }));
+
+/** Refuses a draft approved by what it says, on the way where nobody can hold it to that. */
+export const comparable = (id: string) =>
+  byRoute({ api: () => Effect.void, tools: () => notShown(id) });
+
 const lookByTools = Effect.fnUntraced(function* lookByTools(
   draft: DraftOf,
   approved: Approved
 ) {
   if ("sendable" in approved) {
-    return yield* new NotShownWhole({ id: draft.id });
+    return yield* notShown(draft.id);
   }
   const { messageId } = yield* shownByTools(draft);
   return yield* heldTo(

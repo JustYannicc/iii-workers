@@ -14,7 +14,7 @@ import { Route } from "connect/tools";
 import { Duration, Effect, Layer, ManagedRuntime, Predicate } from "effect";
 import type { WideEvent } from "evlog";
 import { implement, memoryState, serve, testLayer, waitFor } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
+import type { IIIWorker, MemoryState } from "iii-effect";
 import { withJournalScopes } from "iii-effect-workflow/testing";
 import { notify, withdraw } from "notify/contracts";
 import type { Failure as NotifyFailure } from "notify/contracts";
@@ -72,6 +72,8 @@ export interface Options {
   readonly isDoorAll?: boolean;
   /** Which way the functions with two go; as shipped unless given. */
   readonly route?: "api" | "tools";
+  /** What an earlier worker left in iii's state; empty unless given. */
+  readonly state?: MemoryState;
 }
 
 /** The waits of the scheduled sends, short enough for a test. */
@@ -92,7 +94,7 @@ export const gmail = (
   /** The ids of the notices taken back. */
   const takenBack: string[] = [];
   let speaking = FROM_HARNESS.caller.worker;
-  const state = memoryState();
+  const state = options.state ?? memoryState();
   const journalState = withJournalScopes(state);
   let onScope: ((scope: string) => void) | undefined;
   const connect = serve(
