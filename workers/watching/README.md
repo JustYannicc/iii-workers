@@ -88,7 +88,7 @@ Entry `default-watching` in the default Compose namespace (`watching` when start
 
 One play can reach the history by several routes, such as Plex's live session and later its history entry, so a report joins a play already kept when it is the same play:
 
-1. a play that already holds the report's `key` for the same item, whatever its state;
+1. the last play that already holds the report's `key` for the same item, whatever its state; one that had finished stays as it was when the service later says `finished: false` under the same key, since the person began again, and the report is a new play (one the person had forgotten stays forgotten, and the new one shows);
 2. else the nearest play of the same item and `viewer` that is either
    - not forgotten, within `merge_minutes` plus the item's length, holding no other key of the same kind (`history:…` and `history:…` are two plays, however close) unless the report continues it (a film stopped and resumed in a new session), and not finished before the report's play began (a rewatch is a new play); or
    - forgotten, and the report could still belong to it: from five minutes before it began to as long after it was last seen as it had left to run, and five minutes more. It absorbs the report and stays forgotten.

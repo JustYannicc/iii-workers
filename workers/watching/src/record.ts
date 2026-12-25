@@ -1,6 +1,7 @@
 // Recording what a service reports about a play. One play can be reported by several routes
 // (Plex's live session and later its history entry), so a report joins a play already kept:
-//  1. one that already holds the report's key for the same item, whatever its state;
+//  1. the last one that already holds the report's key for the same item, unless it had finished and
+//     the service now says it is not: that is a new play under the same key (isAgain);
 //  2. else the nearest play of the same item and viewer that is either
 //     - not forgotten, within the merge window, holding no other key of the same kind (two history
 //       entries are two plays, even an hour apart) unless the report continues it (a play resumed
@@ -58,6 +59,17 @@ const reached = (
 /** history:/x → history: the part of a key before its first colon. */
 const kindOf = (key: string) => key.slice(0, key.indexOf(":") + 1);
 
+/**
+ * A service with one key for a thing, such as a book's last position, says of a play it had called
+ * finished that it is not: the person began again, and the play that ended stays as it was. Not
+ * so when it was the person who called it finished.
+ */
+const isAgain = (last: Row, { finished }: Play, atMs: number) =>
+  finished === false &&
+  last.finished === 1 &&
+  atMs > last.at_ms &&
+  !last.locked.split(",").includes("finished");
+
 const findSame = (
   { finishedFraction, mergeMinutes, play }: Recording,
   atMs: number
@@ -72,10 +84,11 @@ const findSame = (
       AND id NOT IN (SELECT play_id FROM watching_archive_plays)`;
     if (play.key !== undefined) {
       const keyed = yield* rows(
-        sql`SELECT * FROM watching_plays WHERE ${same} AND instr(play_keys, ${`|${play.key}|`}) > 0 LIMIT 1`
+        sql`SELECT * FROM watching_plays WHERE ${same} AND instr(play_keys, ${`|${play.key}|`}) > 0 ORDER BY at_ms DESC LIMIT 1`
       );
-      if (keyed[0] !== undefined) {
-        return keyed[0];
+      const [last] = keyed;
+      if (last !== undefined && !isAgain(last, play, atMs)) {
+        return last;
       }
     }
     const kind = play.key === undefined ? "" : kindOf(play.key);
@@ -294,6 +307,9 @@ const recordInside = (recording: Recording) =>
       yield* sql`UPDATE watching_plays SET ${sql.update({
         at: atMs > same.at_ms ? play.at : same.at,
         at_ms: Math.max(atMs, same.at_ms),
+        // Known of it too, so that one begun again later is told from it. Only a report that says so
+        // counts: past the finish line alone, the same viewing may still go on a little earlier.
+        finished: bit(same.finished === 1 || play.finished === true),
         play_keys: withKey(same.play_keys, play.key),
       })} WHERE id = ${same.id}`.pipe(Effect.mapError(unavailable));
       return {

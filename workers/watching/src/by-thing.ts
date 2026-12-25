@@ -14,10 +14,12 @@ export const keysOf = (item: Item): string[] => {
   const { account = "", external_ids, id, kind, service, show, title } = item;
   const catalogued = isNumbered(item) ? Object.entries(external_ids ?? {}) : [];
   const numbers = [show?.season ?? null, show?.episode ?? null];
+  // Only an episode or a season can share its catalogue id with others of its show.
+  const apart = kind === "episode" || kind === "season" ? numbers : [];
   const keys = [
     JSON.stringify(["id", service, account, id]),
     ...catalogued.map((each) =>
-      JSON.stringify(["catalogue", kind, ...numbers, ...each])
+      JSON.stringify(["catalogue", kind, ...apart, ...each])
     ),
   ];
   // A service without catalogues has one id for everybody, whatever the account; where two
