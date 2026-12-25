@@ -15,7 +15,7 @@ import { defineFunction } from "iii-effect/contract";
 import type { CallFailed } from "iii-effect/contract";
 
 import { MODEL, PROVIDER } from "./harness.ts";
-import { nextOf } from "./next.ts";
+import { madeAs, nextOf } from "./next.ts";
 import { judgeCall } from "./only-reads.ts";
 import { onRouterReady, stream } from "./provider-contracts.ts";
 import type { Frame } from "./provider-contracts.ts";
@@ -134,7 +134,7 @@ const stepOf = (run: Run, chat: string) =>
     }
     if (next.kind === "call") {
       return {
-        function: next.function,
+        function: madeAs(next.function),
         id: next.callId,
         kind: "call",
         payload: verdict?.payload ?? next.payload,

@@ -17,6 +17,7 @@ export {
   runAutomation,
   saveAutomation,
   switchAutomation,
+  tell,
   think,
 } from "./automations/contracts.ts";
 export { AppNotFound, changed, get, list } from "./page-contracts.ts";

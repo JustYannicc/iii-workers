@@ -29,5 +29,7 @@ rules:
   - apps::automations::run
   # Only a running automation's step gets an answer; a run is an agent's session to the gate.
   - apps::think
+  # The same for its message to the person: whoever else calls it gets a refusal.
+  - apps::tell
   # Hands iii's console the worker's page; it holds nothing private.
   - apps::ui-content

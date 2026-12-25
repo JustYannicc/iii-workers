@@ -53,6 +53,14 @@ export const THINK = "apps::think";
 /** The function an `ask` step calls: the harness's own question card. */
 export const ASK = "harness::ask";
 
+/** iii's word for telling the person something, as a step has it. */
+export const NOTIFY = "notify::send";
+/** What a run calls in its place: this worker's own, which sends for a run and nobody else. */
+export const TELL = "apps::tell";
+
+/** The function a run really calls for a step that names `id`. */
+export const madeAs = (id: string): string => (id === NOTIFY ? TELL : id);
+
 /** The longest list `each` goes through. */
 export const MOST_ITEMS = 100;
 

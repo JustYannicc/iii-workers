@@ -5,7 +5,7 @@ import { Context, Effect, Layer, Option, Schema, Semaphore } from "effect";
 import type { IIIWorker } from "iii-effect";
 import { makeStateJournal } from "iii-effect-workflow/journal";
 import type { Table } from "iii-effect-workflow/journal";
-import type { CallFailed } from "iii-effect/contract";
+import { CallFailed } from "iii-effect/contract";
 
 import { StoredAutomation } from "./contracts.ts";
 import type { Automation } from "./contracts.ts";
@@ -15,6 +15,7 @@ const WORKER = "apps";
 const AUTOMATIONS = "apps.automations";
 const STARTS = "apps.starts";
 const LAST = "apps.last";
+const TOLD = "apps.told";
 const TOKEN = { key: "token", scope: "apps.router" };
 
 interface Key {
@@ -30,6 +31,7 @@ const overSlot = ({ automation, id }: Key) => ({
   scope: `apps.over.${automation}`,
 });
 
+const toldSlot = (key: string) => ({ key, scope: TOLD });
 const startsSlot = (key: string) => ({ key, scope: STARTS });
 const lastSlot = (key: string) => ({ key, scope: LAST });
 
@@ -80,9 +82,55 @@ const readEnd = Schema.decodeUnknownOption(over.codec);
 const starts: Table<typeof StoredStarts.Type> = {
   codec: Schema.toCodecJson(StoredStarts),
 };
+const StoredTold = Schema.Struct({
+  /** The messages of the last day, each once however often it was tried. */
+  at: Schema.Array(Schema.Struct({ at: Schema.Finite, id: Schema.String })),
+  /** The one that said there is more in Apps, and when. */
+  more: Schema.optionalKey(
+    Schema.Struct({ at: Schema.Finite, id: Schema.String })
+  ),
+});
+type Told = typeof StoredTold.Type;
+const told: Table<Told> = { codec: Schema.toCodecJson(StoredTold) };
 const tokens: Table<string> = { codec: Schema.toCodecJson(Schema.String) };
 
 const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+/** The most messages of one run, and of one automation within a day. */
+export const MOST_TOLD = { day: 10, run: 3 } as const;
+
+/** One message of a run: `id` names it, the same however often it is tried. */
+export interface Telling {
+  readonly automation: string;
+  /** How many the run asked for before this one. */
+  readonly before: number;
+  readonly id: string;
+}
+/** To be sent; tried before; to be sent as the one word that there is more in Apps; or not at all. */
+export type Turn = "message" | "tried" | "more" | "none";
+
+/** Whose turn it is, and what is kept of it when that is new. */
+interface Counted {
+  readonly next: Told | undefined;
+  readonly turn: Turn;
+}
+const verdict = (turn: Turn, next?: Told): Counted => ({ next, turn });
+
+const turnOf = (was: Told, telling: Telling, now: number): Counted => {
+  const { id } = telling;
+  if (was.at.some((one) => one.id === id)) {
+    return verdict("tried");
+  }
+  const at = was.at.filter((one) => one.at > now - DAY);
+  if (at.length < MOST_TOLD.day && telling.before < MOST_TOLD.run) {
+    return verdict("message", { ...was, at: [...at, { at: now, id }] });
+  }
+  if (was.more !== undefined && was.more.at > now - DAY) {
+    return verdict("none");
+  }
+  return verdict("more", { at, more: { at: now, id } });
+};
+
 /** Rounds of a change that keeps meeting somebody else's. */
 const ROUNDS = 10;
 
@@ -128,6 +176,8 @@ export class Store extends Context.Service<
       most: number
     ) => Kept<Option.Option<number>>;
     readonly forgetStarts: (automation: string) => Kept<void>;
+    /** Counts a message to the person, and answers whether it is still one to send. */
+    readonly countTold: (telling: Telling, now: number) => Kept<Turn>;
     /** What llm-router knows this worker's provider by; it refuses to be told again without it. */
     readonly token: Kept<Option.Option<string>>;
     readonly keepToken: (token: string) => Kept<void>;
@@ -218,6 +268,33 @@ export const storeLayer: Layer.Layer<Store, never, IIIWorker> = Layer.effect(
           }
           return Option.none<number>();
         }).pipe((counted) => counting.withPermit(counted)),
+      countTold: (telling, now) =>
+        Effect.gen(function* countMessage() {
+          const at = toldSlot(telling.automation);
+          for (let round = 0; round < ROUNDS; round += 1) {
+            const was = yield* journal.get(told, at);
+            const { next, turn } = turnOf(
+              Option.getOrElse(was, (): Told => ({ at: [] })),
+              telling,
+              now
+            );
+            if (next === undefined) {
+              return turn;
+            }
+            const wrote = Option.isNone(was)
+              ? Option.isNone(yield* journal.create(told, at, next))
+              : yield* journal.swap(told, at, was.value, next);
+            if (wrote) {
+              return turn;
+            }
+          }
+          // Not counted is not sent: the step fails, and says so.
+          return yield* new CallFailed({
+            code: "conflict",
+            functionId: "state::set",
+            message: "The messages of this automation could not be counted.",
+          });
+        }).pipe((counts) => counting.withPermit(counts)),
       create: (automation) =>
         journal
           .create(automations, slot(automation.id), automation)
