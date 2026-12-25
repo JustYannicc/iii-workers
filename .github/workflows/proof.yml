@@ -12,8 +12,10 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { what: regenerate, folder: harness, commit: 11b332416948d6f8c0319329e687114ea0ae8336 }
-          - { what: commit-box, folder: writing, commit: 61c25d52c79cbd32272a57404ff64218d6ab1837 }
+          - { what: kinds-complete, folder: writing, commit: 28d97d9281765afbb52598331a37c507bdca1f69 }
+          - { what: regenerate, folder: harness, commit: cae9b8d87850ecb87ccd7cb5f4e19b966624665d }
+          - { what: commit-box, folder: writing, commit: 43ca088f493a9b4fb11aecdcbed65702d48eea85 }
+          - { what: settings-page, folder: writing, commit: 7b796a7e44d2f6c6038e5b39d1259815042932f2 }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -51,3 +53,27 @@ jobs:
           cargo test --locked --all-features --no-fail-fast && tests=ok || tests=failed
           echo "clippy $lint, tests $tests"
           [ "$lint$tests" = okok ]
+  e2e:
+    name: writing on a real engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      III_RELEASE_TAG: iii/v0.27.0
+      III_TELEMETRY_ENABLED: "false"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7c4a98244751e64939b501fe20fa1575bfc4aba7 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Get the engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Run it
+        run: |
+          iii --version
+          npm install -g pnpm@11.13.1
+          rustup show active-toolchain || rustup toolchain install
+          writing/tests/e2e/run-tests.sh
