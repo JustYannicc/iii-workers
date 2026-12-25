@@ -13,13 +13,7 @@ import { keyPageAt } from "../site.ts";
 import type { Mutable } from "../suites.ts";
 import { CheckTheApp, GetIt, Said, WhereTheApp } from "./app-form.tsx";
 import { usedBy } from "./apps-list.tsx";
-import {
-  appNow,
-  appsAt,
-  isOwnApp,
-  MENU_WORDS,
-  nothingLeft,
-} from "./flow.ts";
+import { appNow, appsAt, isOwnApp, MENU_WORDS, nothingLeft } from "./flow.ts";
 import type { Flow, Happened } from "./flow.ts";
 import { CLEARED, SecretInput, useSecret } from "./secret-input.tsx";
 import { AUTOMATIC, ITS_OWN, signsInWithApp } from "./service.ts";
