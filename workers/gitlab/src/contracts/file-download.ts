@@ -1,6 +1,7 @@
 // The files GitLab hands out that no other function reads, one kind each with the fields it is found
 // by: never a path of the API, so what is refused elsewhere (secure files, Terraform state, a release's
 // links) has no kind here either.
+import { blanked } from "connect/service-contract";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -10,7 +11,6 @@ import { Refusal } from "./planned.ts";
 import {
   account,
   ArtifactPath,
-  blanked,
   GroupId,
   isDots,
   NumericId,

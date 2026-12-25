@@ -1,5 +1,6 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Pipelines and their jobs: what ran, why it failed, its log. Running and stopping them is in ci-changes.ts.
+import { blanked } from "connect/service-contract";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -8,7 +9,6 @@ import {
   account,
   Failure,
   ArtifactPath,
-  blanked,
   Iid,
   maybe,
   NumericId,

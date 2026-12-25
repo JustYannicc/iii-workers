@@ -2,6 +2,7 @@
 // already, under the name it will keep, so the gap is visible: today it fails with NotOffered,
 // naming the route planned for it (iii's browser worker on Google's own page, or another API).
 // When a route is built, the function's contract stays and only its handler changes.
+import { blankedOnly } from "connect/service-contract";
 import { Schema } from "effect";
 import { reads } from "google-suite";
 import { change, closed, refused } from "google-suite/asking";
@@ -296,6 +297,7 @@ export const exportSpreadsheet = defineFunction({
   }),
   output: Schema.Struct({
     base64: Schema.String,
+    blanked: blankedOnly("xlsx and pdf"),
     content_type: Schema.String,
     file_name: Schema.String,
   }),

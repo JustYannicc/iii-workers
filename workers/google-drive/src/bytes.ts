@@ -120,7 +120,12 @@ export const downloadFileLive = implement(downloadFile, (input) =>
     if (range !== undefined) {
       const part = yield* service
         .download({ ...asked, headers: rangeHeader(range) })
-        .pipe(Effect.flatMap((answer) => partOf(range, answer)));
+        .pipe(
+          Effect.tap(({ blanked }) =>
+            note({ file: { file_changed: blanked === true, id: file.id } })
+          ),
+          Effect.flatMap((answer) => partOf(range, answer))
+        );
       yield* note({
         file: {
           id: file.id,
@@ -142,12 +147,14 @@ export const downloadFileLive = implement(downloadFile, (input) =>
     yield* note({
       file: {
         exported: exportAs !== undefined,
+        file_changed: downloaded.blanked === true,
         id: file.id,
         mime_type: file.mimeType,
         size,
       },
     });
     return {
+      ...given({ blanked: downloaded.blanked }),
       base64: downloaded.base64,
       id: file.id,
       // Drive's own word for the type; a download's header may add a charset to it.
@@ -350,10 +357,18 @@ export const downloadRevisionLive = implement(downloadRevision, (input) =>
       input.file_id,
       input.id
     );
-    const { base64 } = downloaded;
+    const { base64, blanked } = downloaded;
     const size = sizeOf(base64);
-    yield* note({ revision: { file_id: input.file_id, id: input.id, size } });
+    yield* note({
+      revision: {
+        file_changed: blanked === true,
+        file_id: input.file_id,
+        id: input.id,
+        size,
+      },
+    });
     return {
+      ...given({ blanked }),
       base64,
       id: input.id,
       mime_type: revision.mimeType,

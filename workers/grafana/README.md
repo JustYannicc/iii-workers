@@ -56,7 +56,7 @@ Every function takes `account`, the name of a connected Grafana, and uses the de
 | --- | --- | --- |
 | `grafana::dashboards::search` | Dashboards by title words, tag, folder or starred | `dashboards:read` |
 | `grafana::dashboards::get` | One dashboard: panels with the queries behind each, variables, time range | `dashboards:read` |
-| `grafana::dashboards::render` | A dashboard or panel as Grafana draws it, a PNG | `dashboards:read`; Grafana's image renderer |
+| `grafana::dashboards::render` | A dashboard or panel as Grafana draws it, a PNG; `blanked: true` when something in it was changed on the way | `dashboards:read`; Grafana's image renderer |
 | `grafana::datasources::list` | Data sources and their uids | `datasources:read` |
 | `grafana::datasources::query` | One PromQL or LogQL query, frames as columns | `datasources:query` |
 | `grafana::datasources::run` | One query model as given: SQL, traces, profiles, a panel's (a write: it can change data) | `datasources:query` |

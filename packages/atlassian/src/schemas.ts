@@ -1,8 +1,10 @@
 // The contracts' schemas, out of the JSON Schemas Atlassian documents: every input with `account`
 // and `site`, every answer read leniently.
 import type { Withheld } from "connect/contracts";
+import { BLANKED } from "connect/service-contract";
 import type { JsonSchema } from "effect";
 import { Schema, SchemaRepresentation } from "effect";
+import { isObject } from "effect/Predicate";
 
 import type { InputSchema, Operation, OperationTable } from "./api.ts";
 import type { Given } from "./given.ts";
@@ -33,6 +35,18 @@ type Change<A> = (schema: A, operation: Operation) => A;
 
 const asIs = <A>(schema: A) => schema;
 
+const SAYS_BLANKED = { blanked: { const: true, description: BLANKED } };
+
+/** A file's answer with the field that says something in it was changed. */
+const sayingBlanked = (
+  answer: JsonSchema.JsonSchema
+): JsonSchema.JsonSchema => ({
+  ...answer,
+  properties: isObject(answer.properties)
+    ? { ...answer.properties, ...SAYS_BLANKED }
+    : SAYS_BLANKED,
+});
+
 /** The operations of `table` with their schemas, in order. */
 export const schemasOf = (
   table: OperationTable,
@@ -56,9 +70,13 @@ export const schemasOf = (
       },
     };
   });
-  const outputs = table.operations.map((operation, index) =>
-    changeAnswer(answers.outputs[index] ?? operation.output, operation)
-  );
+  const outputs = table.operations.map((operation, index) => {
+    const answer = answers.outputs[index] ?? operation.output;
+    return changeAnswer(
+      operation.file ? sayingBlanked(answer) : answer,
+      operation
+    );
+  });
   // Inputs and answers in one import, so the definitions they share are read once.
   const imported = SchemaRepresentation.fromJsonSchemaMultiDocument(
     {

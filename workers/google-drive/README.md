@@ -109,6 +109,8 @@ Of iii's stock workers, `storage` is the layer Drive sits nearest: it keeps plai
 
 Restoring a version and making a new one from another file upload bytes that were downloaded just before. Both refuse, with nothing done, where those did not come byte for byte as Drive has them. A person then downloads the version (under **Manage versions**) or the file in Drive and uploads it there as a new version.
 
+A downloaded file or version says `blanked: true` when something in it was changed on the way, so it is not byte for byte what Drive sent. A part of one, asked for with `range`, fails with `UnexpectedAnswer` instead.
+
 ### What asks first
 
 What stays the person's own, or can be taken back, runs. What reaches others, takes something from them or deletes for good is a function that runs only on the person's approval of exactly that call ([`person-approval`](https://github.com/JustYannicc/iii-workers/blob/main/packages/person-approval/README.md)): everything about sharing, approvals and comments, the labels, deleting, and these, for what the open functions refuse with `ServiceRefused` (403) before anything is changed.

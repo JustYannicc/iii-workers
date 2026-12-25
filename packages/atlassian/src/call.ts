@@ -2,6 +2,7 @@
 // becomes, sent as the account and to the site the call means. api.ts and marked.ts build the
 // functions around it.
 import type { Withheld } from "connect/contracts";
+import { given as withGiven } from "connect/service";
 import type { Schema } from "effect";
 import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
@@ -150,8 +151,9 @@ export const callOperation = <
     const request = filled === undefined ? asGiven : yield* built(filled);
     if (operation.file && at.download !== undefined) {
       // The file as the operation answers it: its bytes and type, not the answer's headers.
-      const { base64, content_type } = yield* at.download(request);
-      return { base64, content_type };
+      const { base64, blanked, content_type } = yield* at.download(request);
+      log.set({ [table.worker]: { file_changed: blanked === true } });
+      return { ...withGiven({ blanked }), base64, content_type };
     }
     const answer = yield* at.send(request);
     return answersNothing(operation) ? null : (answer ?? null);

@@ -1,4 +1,5 @@
 // The handlers of reach.ts: any endpoint, a drawn dashboard, and the planned routes.
+import { given } from "connect/service";
 import type { RedirectedTo } from "connect/service";
 import { Effect, Schema } from "effect";
 import { constFalse } from "effect/Function";
@@ -317,7 +318,9 @@ export const renderDashboardLive = implement(renderDashboard, (input) =>
         width: input.width,
       },
     });
+    log.set({ grafana: { file_changed: image.blanked === true } });
     return {
+      ...given({ blanked: image.blanked }),
       base64: image.base64,
       content_type: image.content_type ?? "image/png",
     };

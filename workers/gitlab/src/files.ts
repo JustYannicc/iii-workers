@@ -17,8 +17,11 @@ const download = (
   query = {}
 ) =>
   service.download({ account, method: "GET", ...where, query }).pipe(
-    Effect.tap(({ base64 }) =>
-      note({ bytes: Math.floor((base64.length * 3) / 4) })
+    Effect.tap(({ base64, blanked }) =>
+      note({
+        bytes: Math.floor((base64.length * 3) / 4),
+        file_changed: blanked === true,
+      })
     ),
     tooLarge(capability)
   );

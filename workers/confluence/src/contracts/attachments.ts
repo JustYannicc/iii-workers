@@ -2,6 +2,7 @@
 // details, versions, renaming, deleting) is a generated function: confluence::api::get-page-
 // attachments, confluence::api-v1::update-attachment-properties, confluence::api::delete-attachment
 // and the rest.
+import { blanked } from "connect/service-contract";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -28,6 +29,7 @@ export const downloadAttachment = defineFunction({
   }),
   output: Schema.Struct({
     base64: Schema.String,
+    blanked,
     content_type: Schema.NullOr(Schema.String),
     name: Schema.String,
     size: Schema.Int.annotate({ description: "Bytes." }),

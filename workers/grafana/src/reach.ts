@@ -1,4 +1,4 @@
-import { Id } from "connect/service";
+import { blanked as fileBlanked, Id } from "connect/service";
 // The rest of what a person does in Grafana. Any HTTP endpoint, read or written, for everything
 // the typed functions do not name. A dashboard or panel as Grafana draws it. And what Grafana's
 // HTTP API does not offer: each stands under the name it will keep and fails with
@@ -348,6 +348,7 @@ export const renderDashboard = defineFunction({
   }),
   output: Schema.Struct({
     base64: Schema.String.annotate({ description: "The PNG, base64-encoded." }),
+    blanked: fileBlanked,
     content_type: Schema.String,
   }),
   readOnly: true,

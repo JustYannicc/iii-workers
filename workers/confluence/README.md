@@ -185,6 +185,8 @@ pnpm call confluence::content::search '{"cql":"text ~ \"release plan\" AND type 
 pnpm call confluence::pages::get '{"id":"<id from the search>"}'
 ```
 
+The answer of a function that downloads a file says `blanked: true` when something in the file was changed on the way, so it is not byte for byte what Confluence sent.
+
 ### Generated: every documented operation
 
 `confluence::api::<operation>` for each of the 253 operations of the [Confluence REST API v2](https://developer.atlassian.com/cloud/confluence/rest/v2/) (150 reads), and `confluence::api-v1::<operation>` for each of the 125 of [v1](https://developer.atlassian.com/cloud/confluence/rest/v1/) (65 reads). `<operation>` is Atlassian's operationId in kebab case: `getPageById` is `confluence::api::get-page-by-id`, `movePage` is `confluence::api-v1::move-page`. The input of a read is the operation's documented path and query parameters by their documented names; a write takes those of them its contract lists, with `body` for a JSON body, `files: [{ base64, content_type, name }]` for an upload; the answer is Confluence's JSON as it comes. Reads, and the POSTs that only read, are `readOnly`. 15 v2 and 3 v1 operations are experimental at Atlassian and may change under the worker.

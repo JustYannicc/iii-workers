@@ -59,7 +59,7 @@ Every function takes `account`, the name of a connected Zendesk account, and use
 | `zendesk::tickets::update` | Status, priority, type, assignee, group, tags, subject, due date, custom fields; a multi-select that holds something needs `value_now`, all it holds, since the new list takes its place; `updated_at` refuses a stale change; `before` hands back what the ticket was | yes |
 | `zendesk::comments::list` | A ticket's conversation, replies and internal notes, with their files |  |
 | `zendesk::comments::create` | A reply the requester gets by email, or an internal note, with a status and files | yes |
-| `zendesk::attachments::download` | One file from a comment, as base64 |  |
+| `zendesk::attachments::download` | One file from a comment, as base64; `blanked: true` when something in it was changed on the way |  |
 | `zendesk::uploads::create` | Upload a file for the next comment; its token holds for 60 minutes, and until it is used anybody signed in to that Zendesk can open the file by its address | yes |
 | `zendesk::search` | Zendesk's search syntax across tickets, users, organizations and groups |  |
 | `zendesk::views::list` | The person's active views; `complete` is false past 2000 |  |

@@ -237,6 +237,8 @@ pnpm call jira::agile::move-issues-to-sprint-and-rank '{"sprintId":7,"body":{"is
 
 An attachment's bytes come from `jira::attachments::download`, with its name and size; the generated `jira::api::get-attachment-content`, its thumbnail and the avatar images answer the file's bytes through connect's download too.
 
+An answer says `blanked: true` when something in the file was changed on the way, so it is not byte for byte what Jira sent.
+
 ### Not offered yet: their routes
 
 What a person can do in Jira and Atlassian's OAuth API cannot is a function all the same, under the name it keeps once a route is built. Today each fails with `NotOffered` (`capability`, `reason`, `route`) and sends nothing to Jira.

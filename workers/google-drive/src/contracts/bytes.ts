@@ -1,6 +1,7 @@
 // Files as bytes, base64 both ways: download, upload, earlier versions. Connect carries one answer
 // up to its most_answer_megabytes setting (10 MB unless changed); a larger file fails with
 // AnswerTooLarge.
+import { blanked } from "connect/service-contract";
 import { Schema } from "effect";
 import { reads } from "google-suite";
 import { change } from "google-suite/asking";
@@ -25,6 +26,7 @@ export const MOST_PART_BYTES = 64 * 1024 * 1024;
 
 const Downloaded = Schema.Struct({
   base64: Base64,
+  blanked,
   id: Schema.String,
   mime_type: Schema.String.annotate({
     description:
@@ -69,7 +71,8 @@ export const downloadFile = defineFunction({
           description: "The first byte, counting from 0.",
         }),
       }).annotate({
-        description: "Read only these bytes of a file stored in Drive.",
+        description:
+          "Read only these bytes of a file stored in Drive. A part in which something was changed on the way fails with UnexpectedAnswer.",
       })
     ),
   }),

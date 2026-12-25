@@ -25,6 +25,21 @@ export const AccountLabel = slug(
  */
 export const Id = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]+$/u));
 
+/** What `blanked` says of a file, in every answer that hands one on. */
+export const BLANKED =
+  "Something in the file was changed, so it is not byte for byte what the service sent: a field was withheld, JSON was written anew, a note stands in place of what could not be read, or a credential connect put into the request was blanked.";
+/** The field a function that hands on a download says it in, as the kit's `download` gives it. */
+export const blanked = Schema.optionalKey(
+  Schema.Literal(true).annotate({ description: BLANKED })
+);
+/** `blanked` where only some of a function's formats can say it, such as "pdf and docx". */
+export const blankedOnly = (formats: string) =>
+  Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description: `Said of ${formats} only. ${BLANKED}`,
+    })
+  );
+
 export class AccountNotFound extends Schema.TaggedError<AccountNotFound>()(
   "AccountNotFound",
   {

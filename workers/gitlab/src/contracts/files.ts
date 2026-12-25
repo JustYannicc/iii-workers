@@ -1,13 +1,13 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Whole archives of a repository or a job's artifacts. What goes in (attachments, commits,
 // branches) is in repo-changes.ts.
+import { blanked } from "connect/service-contract";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
 import { Refusal } from "./planned.ts";
 import {
   account,
-  blanked,
   FilePath,
   NumericId,
   optional,

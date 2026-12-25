@@ -80,10 +80,12 @@ export interface Sender<F, R> {
     request: Omit<ServiceCall, "account">
   ) => Effect.Effect<unknown, F, R>;
   /** One download as that account: a file's bytes, for an operation that answers one. */
-  readonly download?: (
-    request: Omit<ServiceCall, "account">
-  ) => Effect.Effect<
-    { readonly base64: string; readonly content_type: string | null },
+  readonly download?: (request: Omit<ServiceCall, "account">) => Effect.Effect<
+    {
+      readonly base64: string;
+      readonly blanked?: true;
+      readonly content_type: string | null;
+    },
     F,
     R
   >;

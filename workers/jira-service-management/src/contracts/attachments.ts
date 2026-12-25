@@ -1,4 +1,5 @@
 // Downloading a file of a request: its bytes, as base64. Attaching files is in asked.ts.
+import { blanked } from "connect/service-contract";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -20,6 +21,7 @@ export const downloadAttachment = defineFunction({
   }),
   output: Schema.Struct({
     base64: Schema.String,
+    blanked,
     content_type: Schema.NullOr(Schema.String),
   }),
   readOnly: true,

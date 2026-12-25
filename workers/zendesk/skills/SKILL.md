@@ -39,6 +39,7 @@ It needs `connect` running on the same engine and at least one connected Zendesk
 - It never creates or shows a credential: creating an OAuth client, a new client secret and a webhook's signing secret refuse until connect can put them straight into the secret store. Zendesk no longer creates API tokens at all, and turns the rest off on 2027-04-30.
 - Removing the OAuth client or sign-in connect itself uses for this Zendesk ends this account's connection until someone signs in again.
 - `zendesk::api::*` take paths under `/api/v2` only and return Zendesk's answer untyped, with its credentials blanked; prefer a typed function when one fits. People, triggers, automations, webhooks and settings are a person's to change in Zendesk.
+- `blanked: true` on a downloaded file: something in it was changed on the way, so it is not byte for byte Zendesk's. Tell the person, and never upload it in place of the original.
 
 ## Functions
 

@@ -41,6 +41,7 @@ It needs `connect` running on the same engine and a Google account with Google D
 - Functions that fail with `NotOffered` do nothing; do not retry them.
 - Tabs, named ranges, column widths and deleting headers and footers cannot be suggested. No edit takes `suggest: true`: it is refused, never made as an edit.
 - While people are asked to approve the file (`google-drive::approvals::list`), an edit takes back the approvals already given, unless the request was started otherwise. Tell the person before editing such a document.
+- `blanked: true` on a PDF or Word export: something in it was changed on the way, so it is not byte for byte Google's. Tell the person, and never upload it in place of the original.
 
 ## Functions
 

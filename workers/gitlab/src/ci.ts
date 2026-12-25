@@ -125,6 +125,7 @@ export const jobArtifactLive = implement(
         })
       ),
       tooLarge("Reading an artifact this large"),
+      Effect.tap(({ blanked }) => note({ file_changed: blanked === true })),
       Effect.map(({ base64, blanked, content_type }) => ({
         ...given({ blanked }),
         ...textOrBase64(base64),

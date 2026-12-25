@@ -1,6 +1,7 @@
 // An attachment's file. Everything else about attachments (its details, uploading, deleting,
 // the settings) is a generated function: jira::api::get-attachment, jira::api::add-attachment,
 // jira::api::remove-attachment.
+import { blanked } from "connect/service-contract";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -18,6 +19,7 @@ export const downloadAttachment = defineFunction({
   }),
   output: Schema.Struct({
     base64: Schema.String,
+    blanked,
     content_type: Schema.NullOr(Schema.String),
     name: Schema.String,
     size: Schema.Int.annotate({ description: "Bytes." }),
