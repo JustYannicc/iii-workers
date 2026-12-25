@@ -29,6 +29,8 @@ import { GATE_WAY } from "./ways.ts";
 export { argumentsDigest, canonicalJson } from "./canonical.ts";
 export { unshownFields } from "./line-fields.ts";
 export type { LineFields } from "./line-fields.ts";
+export { unmarkedAddresses } from "./line-lookalikes.ts";
+export type { Addresses } from "./line-lookalikes.ts";
 
 /** When the stand-in spends a receipt, as the gate's clock would say it. */
 const CONSUMED_AT = 1_700_000_000_500;

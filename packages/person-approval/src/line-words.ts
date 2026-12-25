@@ -60,14 +60,16 @@ const SAYS: unique symbol = Symbol("a piece of the line a person approves");
 
 /**
  * How much room a line has: how long each text that may be cut is, whether the id is in it, how short
- * its wording is (`words`, in `shorter`), which parts are gone (`gone`, in `mayGo`), and whether every
- * name has to stand whole (`all`), because the call has another line for when they do not fit.
+ * its wording is (`words`, in `shorter`), which parts are gone (`gone`, in `mayGo`), whether every
+ * name has to stand whole (`all`), because the call has another line for when they do not fit, and
+ * whether even the small note behind an address is gone (`noNotes`), so that no call is refused for it.
  */
 export interface Room {
   readonly all?: boolean;
   readonly gone: 0 | 1 | 2;
   readonly id: boolean;
   readonly most: number;
+  readonly noNotes?: boolean;
   readonly words: 0 | 1 | 2;
 }
 
@@ -76,7 +78,7 @@ export interface Said {
   readonly [SAYS]: (room: Room) => string;
 }
 
-const said = (says: (room: Room) => string): Said => ({ [SAYS]: says });
+export const said = (says: (room: Room) => string): Said => ({ [SAYS]: says });
 
 /** Words as they are, for this module's own: a caller's would pass for the line's. */
 export const verbatim = (words: string): Said => said(() => words);
@@ -139,10 +141,15 @@ export const startedName = (name: string, most: number) => {
   return left === "" ? undefined : asName(whole(`${left}…`));
 };
 
-/** What is never shortened, in quotes: an address, a file's name, a person, an account, a tag. */
-export const exact = (words: string): Said =>
-  // One longer than the whole line has no room anywhere: it is not read to its end.
-  verbatim(asName(whole(words.length > SHOWN ? words.slice(0, SHOWN) : words)));
+/** A name in quotes, whole. One longer than the whole line has no room anywhere: it is not read to its end. */
+export const quotedName = (words: string) =>
+  asName(whole(words.length > SHOWN ? words.slice(0, SHOWN) : words));
+
+/**
+ * What is never shortened, in quotes: a file's name, a person, an account, a tag. An address the person
+ * judges by is `address`, which says what is odd about it too.
+ */
+export const exact = (words: string): Said => verbatim(quotedName(words));
 
 /**
  * What can be read as one name and nothing else: letters, digits and the signs of names, addresses and
@@ -157,17 +164,20 @@ const LIKE_A_NAME = /[./:@+#_-][A-Za-z0-9]/u;
  */
 const MISREAD = /[A-Z]{4}|:\/\/[^/]*@/u;
 
-/**
- * The same without quotes where it can only be read as a name: `team/engine`, `src/a.ts`, `@ada`, `#4`.
- * Anything else is in quotes, as `exact` has it: `"main"`, `"a.ts, delete b.ts"`.
- */
-export const bare = (words: string): Said =>
+/** What `bare` says, as words. */
+export const bareWords = (words: string) =>
   words.length <= SHOWN &&
   ONE_NAME.test(words) &&
   LIKE_A_NAME.test(words) &&
   !MISREAD.test(words)
-    ? verbatim(words)
-    : exact(words);
+    ? words
+    : quotedName(words);
+
+/**
+ * The same without quotes where it can only be read as a name: `team/engine`, `src/a.ts`, `@ada`, `#4`.
+ * Anything else is in quotes, as `exact` has it: `"main"`, `"a.ts, delete b.ts"`.
+ */
+export const bare = (words: string): Said => verbatim(bareWords(words));
 
 /**
  * A type that is some literals, never any text or a template with one in it: what the worker's
@@ -360,7 +370,8 @@ const ENOUGH = 20;
 
 /**
  * How a line is made to fit, the first step that does: its texts are cut, its words get fewer, what may
- * go in the first round goes, before the words get to their shortest, and last the second round. A line
+ * go in the first round goes, before the words get to their shortest, then the second round, and last the
+ * small note behind an address. A line
  * without `shorter` and `mayGo` is only cut.
  */
 export const STEPS = (
@@ -371,6 +382,8 @@ export const STEPS = (
     { gone: 0, words: 2 },
     { gone: 1, words: 2 },
     { gone: 2, words: 2 },
+    { gone: 0, noNotes: true, words: 2 },
+    { gone: 2, noNotes: true, words: 2 },
   ] as const
 ).map((step) => {
   const lengths = LENGTHS.filter((most) => step.words === 2 || most >= ENOUGH);
