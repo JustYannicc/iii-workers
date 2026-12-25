@@ -36,7 +36,7 @@ const EVENTS = new Set([
   mergeRequestChanged.id,
   pipelineFinished.id,
 ]);
-const LONGEST_PAUSE = 500;
+const LONGEST_PAUSE = 900;
 
 // The pauses between requests pass at once; the worker's own clocks, which wait longer, never ring,
 // so only the test looks.

@@ -6,6 +6,8 @@ import { Clock, DateTime, Effect, Option, Schema, SchemaGetter } from "effect";
 export const OVERLAP_MS = 120_000;
 /** Between two requests of one look. */
 export const BETWEEN_REQUESTS = "500 millis";
+/** Before each request about one thing alone: many of them in a row stay near 60 a minute. */
+export const BEFORE_ASKING = "900 millis";
 
 /** A time of GitLab's, read as UTC to the millisecond: 2026-12-20T10:00:00.000Z. */
 export const UtcTime = Schema.DateTimeUtcFromString.pipe(

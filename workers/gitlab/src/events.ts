@@ -24,13 +24,16 @@ import { pollFrom, shared } from "./event-poll.ts";
 import type { Who } from "./event-poll.ts";
 import { pipelinesKept } from "./pipeline-events.ts";
 import { below, fixedAt, get, projectAt } from "./requests.ts";
-import { BETWEEN_REQUESTS, ifReadable, UtcTime } from "./service-time.ts";
+import { BEFORE_ASKING, ifReadable, UtcTime } from "./service-time.ts";
 import { API, service } from "./service.ts";
 
 const MERGE_REQUESTS = 25;
-// Fewer, since an issue can take a request of its own (reopenedBy): two lists of these are what one
+// Fewer, since an issue can take a request of its own (recorded): two lists of these are what one
 // look can raise, and are read well inside its two minutes when GitLab is slow.
 const ISSUES = 12;
+// Merge requests that take a request of their own in one look. More are `changed`: a look that ran
+// out of its time would read the same ones again for ever.
+const MOST_ASKED = 12;
 
 // What both lists say of a thing. The rest is read where it can be, so an odd field costs only
 // itself.
@@ -54,7 +57,8 @@ const isUser = (person: typeof Person.Type | undefined, user: string) =>
 
 /**
  * What happened to a thing, and whether the account did it, as far as its own fields say. A time
- * GitLab left out does not say no: a merge request is merged a moment before GitLab writes down when.
+ * GitLab left out does not say no: a merge request is merged a moment before GitLab writes down when
+ * (isUndated).
  */
 const happened = (
   { before, item, state }: Changed<Item>,
@@ -98,40 +102,6 @@ const answering = <C>(
   found: readonly C[]
 ) => ({ changes: found, more, place, unreadable });
 
-const lookAtMergeRequests = (
-  { account, user }: Who,
-  place: Place | undefined
-) =>
-  changedSince(
-    {
-      account,
-      item: Item,
-      lists: [
-        { name: "author", query: { scope: "created_by_me" } },
-        { name: "assignee", query: { scope: "assigned_to_me" } },
-        // By id: an older GitLab does not know the scope reviews_for_me.
-        { name: "reviewer", query: { reviewer_id: user, scope: "all" } },
-      ].map((list) => ({ ...fixedAt(`${API}/merge_requests`), ...list })),
-      perPage: MERGE_REQUESTS,
-    },
-    place
-  ).pipe(
-    Effect.mapError(refusedPoll),
-    Effect.map((look) =>
-      answering(
-        look,
-        look.changed.map((change): MergeRequestChanged => {
-          const { did, kind } = happened(change, place?.since ?? "", user);
-          return {
-            ...common("merge-request", account, change),
-            ...didIt(did),
-            kind,
-          };
-        })
-      )
-    )
-  );
-
 const StateEvent = Schema.Struct({
   created_at: UtcTime,
   state: Schema.String,
@@ -139,40 +109,108 @@ const StateEvent = Schema.Struct({
 });
 const stateEventIn = Schema.decodeUnknownOption(StateEvent);
 const TOO_MANY = 429;
-const SERVER_ERROR = 500;
 
 /**
- * The reopening of an open issue since the last look, if there was one. The list does not tell it
- * from any other change, since GitLab forgets when an issue it opens again was closed, so its own
- * record of openings and closings is asked. An answer that cannot be had leaves it `changed`.
+ * When and by whom a thing last came into `state` since the last look, from GitLab's own record of
+ * its openings, closings and merges; undefined when it did not. An answer that cannot be had says
+ * nothing either, so the thing is `changed`: one GitLab always fails on must not hold up the others.
+ * Only GitLab's limit ends the look, since it holds for every request.
  */
-const reopenedBy = (account: string, item: Item, since: string) =>
-  get(
-    account,
-    below(
-      projectAt(String(item.project_id)),
-      "/issues/{iid}/resource_state_events",
-      { iid: item.iid }
+const recorded = (
+  account: string,
+  what: "issues" | "merge_requests",
+  item: Item,
+  state: string,
+  since: string
+) =>
+  Effect.sleep(BEFORE_ASKING).pipe(
+    Effect.andThen(
+      get(
+        account,
+        below(
+          projectAt(String(item.project_id)),
+          what === "issues"
+            ? "/issues/{iid}/resource_state_events"
+            : "/merge_requests/{iid}/resource_state_events",
+          { iid: item.iid }
+        ),
+        Schema.Array(Schema.Unknown),
+        { per_page: 100 }
+      )
     ),
-    Schema.Array(Schema.Unknown),
-    { per_page: 100 }
-  ).pipe(
     Effect.map((events) =>
       events
         .flatMap((event) => Option.toArray(stateEventIn(event)))
-        .findLast(
-          ({ created_at, state }) => state === "reopened" && created_at >= since
-        )
+        .findLast((event) => event.state === state && event.created_at >= since)
     ),
-    Effect.catchTags({
-      ServiceRefused: (refused) =>
-        refused.status === TOO_MANY || refused.status >= SERVER_ERROR
-          ? Effect.fail(refused)
-          : Effect.undefined,
-      UnexpectedAnswer: () => Effect.undefined,
-    }),
+    Effect.catchIf(
+      (refusal) =>
+        refusal._tag !== "ServiceRefused" || refusal.status !== TOO_MANY,
+      () =>
+        Effect.logWarning(
+          "GitLab did not say when one thing was last opened, closed or merged; it goes out as changed"
+        ).pipe(Effect.as(undefined))
+    ),
     Effect.mapError(refusedPoll)
   );
+
+/** Whether GitLab says a merge request is merged or closed, and not when. */
+const isUndated = (
+  { before, item }: Changed<Item>,
+  kind: MergeRequestChanged["kind"]
+) =>
+  before === undefined &&
+  ((kind === "merged" && item.merged_at === undefined) ||
+    (kind === "closed" && item.closed_at === undefined));
+
+const lookAtMergeRequests = (
+  { account, user }: Who,
+  place: Place | undefined
+) =>
+  Effect.gen(function* readMergeRequests() {
+    const look = yield* changedSince(
+      {
+        account,
+        item: Item,
+        lists: [
+          { name: "author", query: { scope: "created_by_me" } },
+          { name: "assignee", query: { scope: "assigned_to_me" } },
+          // By id: an older GitLab does not know the scope reviews_for_me.
+          { name: "reviewer", query: { reviewer_id: user, scope: "all" } },
+        ].map((list) => ({ ...fixedAt(`${API}/merge_requests`), ...list })),
+        perPage: MERGE_REQUESTS,
+      },
+      place
+    ).pipe(Effect.mapError(refusedPoll));
+    const since = place?.since ?? "";
+    const found: MergeRequestChanged[] = [];
+    let asked = 0;
+    for (const change of look.changed) {
+      let { did, kind } = happened(change, since, user);
+      // Merged a moment ago, before GitLab wrote down when, or years ago, before it kept that.
+      if (isUndated(change, kind)) {
+        const record =
+          asked < MOST_ASKED
+            ? yield* recorded(
+                account,
+                "merge_requests",
+                change.item,
+                kind,
+                since
+              )
+            : undefined;
+        asked += 1;
+        did = isUser(record?.user, user);
+        kind = record === undefined ? "changed" : kind;
+      }
+      found.push({
+        ...common("merge-request", account, change),
+        ...didIt(did),
+        kind,
+      });
+    }
+    return answering(look, found);
+  });
 
 /** What happened to an issue, asking GitLab about one that may have been reopened. */
 const happenedToIssue = (
@@ -196,8 +234,15 @@ const happenedToIssue = (
     if (kind !== "changed" || state !== "opened" || before === "opened") {
       return { did, kind };
     }
-    yield* Effect.sleep(BETWEEN_REQUESTS);
-    const reopened = yield* reopenedBy(account, item, since);
+    // The list does not tell a reopening from any other change, since GitLab forgets when an issue
+    // it opens again was closed.
+    const reopened = yield* recorded(
+      account,
+      "issues",
+      item,
+      "reopened",
+      since
+    );
     if (reopened === undefined && before !== "closed") {
       return { did, kind };
     }

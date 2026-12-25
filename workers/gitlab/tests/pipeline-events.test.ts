@@ -135,6 +135,32 @@ test("without a finish time, as in GitLab 19.3, its last change stands in, once"
   assert.equal(take().length, 1);
 });
 
+test("an upgrade from GitLab 19.3 reports no old pipeline again, and one that ran again still", async () => {
+  const { add, look, take } = world();
+  const gitlab = add("work");
+  const old = range(20).map(() => gitlab.pipeline({ status: "failed" }));
+  const finished = new Date(Date.parse(gitlab.at()) - 40).toISOString();
+  for (const each of old) {
+    delete each.finished_at;
+  }
+  await look("pipelines");
+  gitlab.later(24 * 60 * MINUTE);
+  for (const each of old) {
+    each.finished_at = finished;
+  }
+  await look("pipelines");
+  assert.deepEqual(take(), []);
+  gitlab.later(MINUTE);
+  const [again] = old;
+  assert.ok(again);
+  gitlab.finish(again, "success");
+  await look("pipelines");
+  assert.deepEqual(
+    take().map((event) => eventIn(event).pipeline_id),
+    [again.id]
+  );
+});
+
 test("a GitLab without the list says so and is asked again in half an hour", async () => {
   const { add, run } = world({
     instead: () => ({ body: { error: "404 Not Found" }, status: 404 }),
