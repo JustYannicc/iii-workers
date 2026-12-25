@@ -1,0 +1,32 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/skill-phrases-1"]
+permissions:
+  contents: read
+env:
+  WEB: 8337ae1c281661d3bd727d65ea56ec357ac44f01
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  page:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        run:
+          - pnpm typecheck && pnpm typecheck:e2e && pnpm lint && pnpm lint:design
+          - pnpm exec vitest run --shard=1/2
+          - pnpm exec vitest run --shard=2/2
+          - pnpm exec playwright install --with-deps chromium && pnpm exec playwright test e2e/skill-phrases.spec.ts --reporter=line --workers=1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CONSOLE_E2E_ARTIFACTS_DIR: ${{ github.workspace }}/target/console-e2e
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$WEB" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs
+      - working-directory: ade/web
+        run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always() && contains(matrix.run, 'playwright')
+        with: { name: pictures, path: target/console-e2e/playwright-output/, retention-days: 3, if-no-files-found: ignore }
