@@ -166,7 +166,7 @@ test("an update reads the contact, then sends it back with the change and only t
     { type: null, value: "new@example.com" },
   ]);
   assert.deepEqual(result.success.before, {
-    emails: [{ type: "home", value: "7@example.com" }],
+    emails: [{ main: false, type: "home", value: "7@example.com" }],
   });
 });
 
@@ -236,7 +236,22 @@ test("updating many sends one mask for all, each contact keeping what it does no
   assert.equal(result.success.people.length, 2);
   assert.deepEqual(result.success.before, [
     {
-      fields: { name: { given: "Person" } },
+      fields: {
+        name: {
+          family: null,
+          given: "Person",
+          middle: null,
+          phonetic_family: null,
+          phonetic_full: null,
+          phonetic_given: null,
+          phonetic_middle: null,
+          phonetic_prefix: null,
+          phonetic_suffix: null,
+          prefix: null,
+          suffix: null,
+          unstructured: null,
+        },
+      },
       resource_name: "people/c1",
     },
     { fields: { notes: null }, resource_name: "people/c2" },

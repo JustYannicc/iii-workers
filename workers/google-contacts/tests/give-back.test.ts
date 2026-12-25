@@ -259,7 +259,8 @@ test("reading a contact shows the parts a change would have to send along", asyn
   assert.ok(result._tag === "Success", JSON.stringify(result));
   const { addresses, custom_fields, emails, name_parts, organizations } =
     result.success;
-  const [home] = addresses;
+  // Its main one first.
+  const [, home] = addresses;
   assert.equal(home?.extended, "Apartment 4");
   assert.equal(home.po_box, "12");
   assert.equal(home.country_code, "US");
@@ -306,7 +307,9 @@ test("a batch refused as a whole, or without an answer, still says what was ther
     assert.deepEqual(
       result.success.before,
       names.map((resource_name) => ({
-        fields: { phones: [{ type: "mobile", value: "+1 555 0100" }] },
+        fields: {
+          phones: [{ main: false, type: "mobile", value: "+1 555 0100" }],
+        },
         resource_name,
       }))
     );

@@ -1,7 +1,7 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Google's Person, as the People API answers it, and how it becomes this worker's person.
 import { given } from "connect/service";
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 
 import type { Person, PersonDetails } from "./contracts/person.ts";
 
@@ -16,9 +16,15 @@ export const DETAIL_FIELDS = `${LIST_FIELDS},addresses,birthdays,biographies,nic
 const Metadata = Schema.optionalKey(
   Schema.Struct({
     primary: Schema.optionalKey(Schema.Boolean),
+    source: Schema.optionalKey(
+      Schema.Struct({ type: Schema.optionalKey(Schema.String) })
+    ),
     sourcePrimary: Schema.optionalKey(Schema.Boolean),
   })
 );
+/** An entry, for what Google says of where it comes from. */
+const Sourced = Schema.Struct({ metadata: Metadata });
+type Sourced = typeof Sourced.Type;
 export const Text = Schema.optionalKey(Schema.String);
 const Many = <F extends Schema.Struct.Fields>(fields: F) =>
   Schema.optionalKey(
@@ -120,14 +126,10 @@ const primaryFirst = <
 /** Entries that have a value, as `{ type, value }`. */
 const labelled = (
   entries:
-    | readonly {
+    | readonly (Sourced & {
         readonly type?: string;
         readonly value?: string;
-        readonly metadata?: {
-          readonly primary?: boolean;
-          readonly sourcePrimary?: boolean;
-        };
-      }[]
+      })[]
     | undefined
 ) =>
   primaryFirst(entries).flatMap((each) =>
@@ -136,29 +138,66 @@ const labelled = (
       : [{ type: each.type ?? null, value: each.value }]
   );
 
-/** The mark of the main entry of a contact's field, where it has one. */
-const mainOf = ({
-  metadata,
-}: {
-  readonly metadata?: {
-    readonly primary?: boolean;
-    readonly sourcePrimary?: boolean;
-  };
-}) => given({ main: metadata?.sourcePrimary === true ? true : undefined });
+const isOwn = ({ metadata }: Sourced) => metadata?.source?.type === "CONTACT";
 
-/** The same as `labelled`, with the mark of the main one. */
+/** The contact's own entries first, its main one ahead; then a profile's, the primary ahead. */
+const rankOf = (entry: Sourced) => {
+  if (isOwn(entry)) {
+    return entry.metadata?.sourcePrimary === true ? 0 : 1;
+  }
+  return entry.metadata?.primary === true ? 2 : 3;
+};
+
+/**
+ * Entries in the order google-contacts::people::get shows them, which an update, reading only the
+ * contact's own, counts them in too.
+ */
+const ownFirst = <A extends Sourced>(entries: readonly A[] | undefined): A[] =>
+  (entries ?? []).toSorted((a, b) => rankOf(a) - rankOf(b));
+
+const sourcedOf = Schema.decodeUnknownOption(Sourced);
+
+/** The place of each entry in that order, from 1. */
+export const placesOf = (entries: readonly unknown[]) => {
+  const shown = ownFirst(
+    entries.map((entry, at) => ({
+      at,
+      ...Option.getOrElse(sourcedOf(entry), () => ({})),
+    }))
+  ).map(({ at }) => at);
+  return entries.map((_, at) => shown.indexOf(at) + 1);
+};
+
+const PROFILES = new Set(["DOMAIN_PROFILE", "PROFILE"]);
+
+/** Whether an entry is not the contact's own but a profile's. */
+const sourceOf = ({ metadata }: Sourced) =>
+  given({
+    from_profile: PROFILES.has(metadata?.source?.type ?? "") ? true : undefined,
+  });
+
+/** The same, and whether it is the contact's main one of its field. */
+const marksOf = (entry: Sourced) => ({
+  ...sourceOf(entry),
+  ...given({
+    main:
+      isOwn(entry) && entry.metadata?.sourcePrimary === true ? true : undefined,
+  }),
+});
+
+/** The same as `labelled`, with those marks. */
 const marked = (entries: Parameters<typeof labelled>[0]) =>
-  primaryFirst(entries).flatMap((each) =>
-    labelled([each]).map((entry) => ({ ...entry, ...mainOf(each) }))
+  ownFirst(entries).flatMap((each) =>
+    labelled([each]).map((entry) => ({ ...entry, ...marksOf(each) }))
   );
 
-/** Nicknames as a write takes them: by themselves, or with their type and mark where they have one. */
+/** Nicknames as a write takes them: by themselves, or with their type and marks where they have one. */
 const nicknamesOf = ({ nicknames }: GooglePerson) =>
-  primaryFirst(nicknames).flatMap((each) => {
+  ownFirst(nicknames).flatMap((each) => {
     if (each.value === undefined) {
       return [];
     }
-    const more = given({ type: each.type, ...mainOf(each) });
+    const more = given({ type: each.type, ...marksOf(each) });
     return [
       Object.keys(more).length === 0
         ? each.value
@@ -212,7 +251,7 @@ export const etagOf = (person: GooglePerson): string | null =>
   null;
 
 const namePartsOf = (person: GooglePerson) => {
-  const [name] = primaryFirst(person.names);
+  const [name] = ownFirst(person.names);
   return name === undefined
     ? null
     : {
@@ -230,13 +269,14 @@ const namePartsOf = (person: GooglePerson) => {
           phonetic_suffix: name.phoneticHonorificSuffix,
           unstructured: name.unstructuredName,
         }),
+        ...sourceOf(name),
       };
 };
 
 export const detailsOf = (person: GooglePerson): PersonDetails => ({
   ...personOf(person),
   phones: marked(person.phoneNumbers),
-  addresses: primaryFirst(person.addresses).map((each) => ({
+  addresses: ownFirst(person.addresses).map((each) => ({
     city: each.city ?? null,
     country: each.country ?? null,
     formatted: each.formattedValue ?? null,
@@ -249,23 +289,25 @@ export const detailsOf = (person: GooglePerson): PersonDetails => ({
       extended: each.extendedAddress,
       po_box: each.poBox,
     }),
-    ...mainOf(each),
+    ...marksOf(each),
   })),
-  biographies: primaryFirst(person.biographies).flatMap((each) =>
+  biographies: ownFirst(person.biographies).flatMap((each) =>
     each.value === undefined
       ? []
       : [
           {
             content_type: CONTENT_TYPES[each.contentType ?? ""] ?? null,
             value: each.value,
+            ...sourceOf(each),
           },
         ]
   ),
-  birthdays: primaryFirst(person.birthdays).map((each) => ({
+  birthdays: ownFirst(person.birthdays).map((each) => ({
     date: dateOf(each.date),
     text: each.text ?? null,
+    ...sourceOf(each),
   })),
-  chat: primaryFirst(person.imClients).flatMap((each) =>
+  chat: ownFirst(person.imClients).flatMap((each) =>
     each.username === undefined
       ? []
       : [
@@ -273,16 +315,16 @@ export const detailsOf = (person: GooglePerson): PersonDetails => ({
             protocol: each.protocol ?? null,
             type: each.type ?? null,
             username: each.username,
-            ...mainOf(each),
+            ...marksOf(each),
           },
         ]
   ),
-  custom_fields: primaryFirst(person.userDefined).flatMap((each) =>
+  custom_fields: ownFirst(person.userDefined).flatMap((each) =>
     each.key === undefined && each.value === undefined
       ? []
-      : [{ key: each.key ?? "", value: each.value ?? "", ...mainOf(each) }]
+      : [{ key: each.key ?? "", value: each.value ?? "", ...marksOf(each) }]
   ),
-  emails: primaryFirst(person.emailAddresses).flatMap((each) =>
+  emails: ownFirst(person.emailAddresses).flatMap((each) =>
     each.value === undefined
       ? []
       : [
@@ -290,15 +332,15 @@ export const detailsOf = (person: GooglePerson): PersonDetails => ({
             type: each.type ?? null,
             value: each.value,
             ...given({ display_name: each.displayName }),
-            ...mainOf(each),
+            ...marksOf(each),
           },
         ]
   ),
   etag: etagOf(person),
-  events: primaryFirst(person.events).map((each) => ({
+  events: ownFirst(person.events).map((each) => ({
     date: dateOf(each.date),
     type: each.type ?? null,
-    ...mainOf(each),
+    ...marksOf(each),
   })),
   internet_calls: marked(person.sipAddresses),
   labels: (person.memberships ?? []).flatMap((each) => {
@@ -307,7 +349,7 @@ export const detailsOf = (person: GooglePerson): PersonDetails => ({
   }),
   name_parts: namePartsOf(person),
   nicknames: nicknamesOf(person),
-  organizations: primaryFirst(person.organizations).map((each) => ({
+  organizations: ownFirst(person.organizations).map((each) => ({
     department: each.department ?? null,
     name: each.name ?? null,
     title: each.title ?? null,
@@ -324,12 +366,12 @@ export const detailsOf = (person: GooglePerson): PersonDetails => ({
       symbol: each.symbol,
       type: each.type,
     }),
-    ...mainOf(each),
+    ...marksOf(each),
   })),
-  relations: primaryFirst(person.relations).flatMap((each) =>
+  relations: ownFirst(person.relations).flatMap((each) =>
     each.person === undefined
       ? []
-      : [{ person: each.person, type: each.type ?? null, ...mainOf(each) }]
+      : [{ person: each.person, type: each.type ?? null, ...marksOf(each) }]
   ),
   websites: marked(person.urls),
 });
