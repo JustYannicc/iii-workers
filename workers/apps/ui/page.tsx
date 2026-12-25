@@ -1,28 +1,20 @@
 // The Apps page in iii's console, built by build.mjs into dist/page.js and served by
 // consolePage in src/index.ts. Everything it registers goes through `host`, so a hot reload or a
-// disconnect takes it away again. ConsolePage gives the page's atoms the tab's engine client.
+// disconnect takes it away again. It only registers the page, since the console runs it on
+// every visit: the page itself is page-body.tsx, loaded when somebody opens it.
 import type { Host } from "@iii-dev/console-ui";
-import { ConsolePage } from "iii-effect-ui/react";
-
-import { Page } from "./src/page.tsx";
+import { pageFromModule } from "iii-effect-ui/page-from-module";
+import { LayoutGrid } from "lucide-react";
 
 export default function setup(host: Host) {
-  const { chat } = host;
-  // Absent on older consoles: the page then shows no way to a run's chat.
-  const openChat =
-    chat?.openConversation === undefined
-      ? undefined
-      : (sessionId: string) => {
-          chat.openConversation?.(sessionId);
-        };
   host.pages.register({
     configurationId: "apps",
     id: "apps-overview",
-    render: (props) => (
-      <ConsolePage host={host}>
-        <Page {...props} openChat={openChat} />
-      </ConsolePage>
-    ),
+    render: pageFromModule(host, "apps/page-body.js", {
+      description: "What each of your apps does and what starts it",
+      icon: <LayoutGrid size={16} />,
+      title: "Apps",
+    }),
     title: "Apps",
   });
 }

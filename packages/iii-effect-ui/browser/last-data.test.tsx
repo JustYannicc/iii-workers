@@ -8,6 +8,7 @@ import type * as Schema from "effect/Schema";
 import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test } from "vitest";
 
+import * as appsBody from "../../../workers/apps/ui/page-body.tsx";
 import apps from "../../../workers/apps/ui/page.tsx";
 import * as awsBody from "../../../workers/aws/ui/page-body.tsx";
 import aws from "../../../workers/aws/ui/page.tsx";
@@ -250,6 +251,7 @@ const examples: readonly Example[] = [
 
 /** What the pages load once they are open, by the path the console serves each at. */
 const bodies = new Map<string, object>([
+  ["apps/page-body.js", appsBody],
   ["aws/page-body.js", awsBody],
   ["capture/page-body.js", captureBody],
   ["dictionary/page-body.js", dictionaryBody],
