@@ -12,7 +12,15 @@ import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 
 export const served = functions.pipe(
-  Layer.provide(settings.of({ maxChars: 100_000 }))
+  Layer.provide(
+    settings.of({
+      dueLimit: 1000,
+      eventAccounts: [],
+      eventAttempts: 5,
+      maxChars: 100_000,
+      pollSeconds: 60,
+    })
+  )
 );
 
 /** A Google user as Drive answers one. */

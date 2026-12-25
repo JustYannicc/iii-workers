@@ -23,7 +23,15 @@ import { settings } from "../src/settings.ts";
 
 const functions = (maxChars = 100_000) =>
   serve(listFilesLive, getFileLive, readFileLive).pipe(
-    Layer.provide(settings.of({ maxChars }))
+    Layer.provide(
+      settings.of({
+        dueLimit: 1000,
+        eventAccounts: [],
+        eventAttempts: 5,
+        maxChars,
+        pollSeconds: 60,
+      })
+    )
   );
 
 const ID = "1AbCdEfGhIjKlMnOpQrStUvWxYz";

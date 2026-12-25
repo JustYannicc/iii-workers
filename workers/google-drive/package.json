@@ -18,12 +18,14 @@
     "evlog": "2.39.0",
     "google-suite": "workspace:*",
     "iii-effect": "workspace:*",
+    "iii-effect-adapters": "workspace:*",
     "person-approval": "workspace:*",
     "saxes": "6.0.0"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
     "fflate": "0.8.4",
+    "iii-sdk": "0.28.0",
     "typescript": "7.0.2"
   },
   "connections": {
