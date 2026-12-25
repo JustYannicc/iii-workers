@@ -11,7 +11,7 @@ import { ReviewLines, useReview } from "./review.tsx";
 import type { Reviewed } from "./review.tsx";
 import type { App, Given } from "./service.ts";
 import { signInFrom } from "./to-connect.ts";
-import { askedAs } from "./uses.ts";
+import { askedAs, onNow } from "./uses.ts";
 
 /** Whether the form says already that the app may lack rights. */
 const saysWhy = ({ step }: Flow, name: string): boolean =>
@@ -49,7 +49,12 @@ export const AboutSignIn = ({
       ? last
       : undefined;
   const waits = flow.step.at === "waiting";
-  const likely = asked === undefined ? [] : likelyIn(suite, asked.input);
+  // One that is on by now was not refused, and cannot be taken out here.
+  const on = row === undefined ? [] : onNow(suite, row);
+  const likely =
+    asked === undefined
+      ? []
+      : likelyIn(suite, asked.input).filter(({ id }) => !on.includes(id));
   const less = [...new Set([...flow.leftOut, ...likely.map(({ id }) => id)])];
   const given = givenFor(less);
   // Asked for before the press, so the press itself opens the service's page.

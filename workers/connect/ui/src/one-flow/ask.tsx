@@ -23,10 +23,11 @@ import {
 import type { Flow, Happened } from "./flow.ts";
 import { CLEARED, SecretInput, useSecret } from "./secret-input.tsx";
 import { AUTOMATIC, ITS_OWN, signsInWithApp } from "./service.ts";
-import type { App, Asked, Given, Service } from "./service.ts";
+import type { App, Asked, Given, Service, Use } from "./service.ts";
 import { SiteField, whyNotSiteOf } from "./site-field.tsx";
 import { typed } from "./typed.ts";
 import { UsesList } from "./uses-list.tsx";
+import { isTicked } from "./uses.ts";
 import { Rights } from "./waiting-step.tsx";
 
 const AskedField = ({
@@ -156,6 +157,16 @@ const AppChoice = ({
   );
 };
 
+/** What to say when nothing is left to ask for. */
+const whyNothing = (uses: readonly Use[] = []): string => {
+  if (!uses.some(({ on }) => on === true)) {
+    return "Tick at least one thing it may do.";
+  }
+  return uses.some(({ fixed }) => fixed === undefined)
+    ? "Tick at least one thing to add."
+    : "Everything you can add is on already.";
+};
+
 const Uses = ({
   flow,
   onHappen,
@@ -169,7 +180,7 @@ const Uses = ({
   if (uses.length < 2) {
     return null;
   }
-  const on = uses.length - flow.leftOut.length;
+  const on = uses.filter((use) => isTicked(use, flow.leftOut)).length;
   return (
     <details className="group rounded-lg border">
       <summary className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 font-medium">
@@ -264,11 +275,7 @@ export const Ask = ({
           return;
         }
         if (nothingLeft(service, flow)) {
-          setProblem(
-            service.uses?.some(({ on }) => on === true) === true
-              ? "Tick at least one thing to add."
-              : "Tick at least one thing it may do."
-          );
+          setProblem(whyNothing(service.uses));
           return;
         }
         const given: Mutable<Given> = {

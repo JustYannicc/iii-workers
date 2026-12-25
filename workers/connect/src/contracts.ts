@@ -1296,7 +1296,7 @@ export const Service = Schema.Struct({
             several: Schema.String,
           }).annotate({
             description:
-              "The same two sentences for when the person turns this service off and the account stays, such as {count} planned mails won't be sent if Gmail is off when they are due. Left out for a kind that being off changes nothing for: it is not mentioned then.",
+              "The same two sentences for when the person turns this service off and the account stays, such as {count} planned mails won't be sent if Gmail is off when they are due. Left out for a kind that being off changes nothing for: it is not mentioned then. Such a kind belongs to this service alone: the worker counts by account, so one shared with another of its services would count that one's too.",
           })
         ),
       })

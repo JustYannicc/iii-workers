@@ -76,6 +76,12 @@ export const usesFrom = (suite: SuiteRow, row?: AccountRow): readonly Use[] => {
   });
 };
 
+/** Whether a use shows its tick, with these left out. */
+export const isTicked = (
+  { fixed, id }: Use,
+  leftOut: readonly string[]
+): boolean => (fixed === undefined ? !leftOut.includes(id) : fixed === "on");
+
 /** The name connect is asked under: the account's own, or the next free one. None for the first. */
 export const askedAs = (
   suite: SuiteRow,
