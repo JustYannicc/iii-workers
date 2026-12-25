@@ -17,6 +17,9 @@ jobs:
           - { part: macos, os: macos-15 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
     env:
       REPOSITORY: JustYannicc/workers
       COMMIT: a3ad225ebd5bdab2fbd75ed3852cc7f9fc298ee6
@@ -57,7 +60,7 @@ jobs:
         run: |
           cargo test --locked --all-features --no-fail-fast -- --nocapture 2>&1 | tee out.txt
           grep -q 'claude_code_in_a_container_is_asked_by_what_it_sees' out.txt
-          ! grep 'no namespaces for this user' out.txt
+          if grep 'no namespaces for this user' out.txt; then exit 1; fi
       - name: The unit tests on macOS
         if: matrix.part == 'macos'
         working-directory: tmux
