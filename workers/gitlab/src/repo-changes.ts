@@ -22,16 +22,8 @@ import {
 } from "./contracts.ts";
 import { noFolder, refusesFolders } from "./folders-there.ts";
 import { heldTo } from "./held.ts";
-import {
-  besideDefault,
-  inOwn,
-  instanceChecked,
-  namesNobody,
-  noPipelineFile,
-  noSchedule,
-  nothingMerges,
-  noVariables,
-} from "./own.ts";
+import { branchAt, pushStartsNothing } from "./no-pipeline.ts";
+import { besideDefault, inOwn, namesNobody, noPipelineFile } from "./own.ts";
 import { below, get, projectAt, write } from "./requests.ts";
 import { note, service } from "./service.ts";
 
@@ -129,11 +121,11 @@ export const commitFilesLive = implement(commitFiles, (input) =>
   inOwn(
     commitFilesAny,
     input,
-    instanceChecked,
     besideDefault(input.branch),
-    noVariables,
-    noSchedule(input.branch),
-    nothingMerges,
+    ...pushStartsNothing(
+      input.branch,
+      branchAt(input.start_branch ?? input.branch)
+    ),
     noPipelineFile(input.actions),
     noFolder(input),
     namesNobody([input.message])
@@ -168,10 +160,8 @@ export const createBranchLive = implement(createBranch, (input) =>
   inOwn(
     createBranchAny,
     input,
-    instanceChecked,
-    noVariables,
-    noSchedule(input.name),
-    nothingMerges
+    // Where it starts: a branch, a tag or a commit, as GitLab reads it for the new branch too.
+    ...pushStartsNothing(input.name, input.ref)
   ).pipe(Effect.flatMap(branching))
 );
 export const createBranchAnyLive = implement(createBranchAny, (input) =>

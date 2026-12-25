@@ -6,20 +6,16 @@ export { api, apiGet, describeApi } from "./contracts/api.ts";
 export { AskFailure, NotWhatWasApproved } from "./contracts/asking.ts";
 export {
   cancelJob,
-  cancelJobAny,
   cancelPipeline,
-  cancelPipelineAny,
-  describeCancelJobAny,
-  describeCancelPipelineAny,
+  describeCancelJob,
+  describeCancelPipeline,
   describePlayJob,
-  describeRetryJobAny,
-  describeRetryPipelineAny,
+  describeRetryJob,
+  describeRetryPipeline,
   describeRunPipeline,
   playJob,
   retryJob,
-  retryJobAny,
   retryPipeline,
-  retryPipelineAny,
   runPipeline,
 } from "./contracts/ci-changes.ts";
 export {

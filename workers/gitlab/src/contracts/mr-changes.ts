@@ -60,6 +60,7 @@ import {
   changesNothing,
   noCommandIn,
   split,
+  STARTS_NOTHING,
 } from "./asking.ts";
 import { LineNotPlaced } from "./line-not-placed.ts";
 import { Discussion, MergeRequest } from "./mrs.ts";
@@ -149,7 +150,7 @@ export const {
   describe: describeCreateMrAny,
   own: createMr,
 } = split({
-  when: "the setting gitlabsWithoutInstanceVariables names this GitLab, it does not delete the branch once merged, the project has no CI/CD variables, and the call names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)",
+  when: `${STARTS_NOTHING}, it does not delete the branch once merged, and the call names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)`,
   description:
     "Opens a GitLab merge request from one branch into another. Start the title with 'Draft:' for a draft.",
   id: "gitlab::mr::create",
@@ -279,7 +280,7 @@ export const {
   describe: describeEditMrAny,
   own: editMr,
 } = split({
-  when: "the merge request is not set to merge by itself, state is not close, for a new title, target or state the setting gitlabsWithoutInstanceVariables names this GitLab and the project has no CI/CD variables, and the call names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20) and takes nobody else off",
+  when: `the merge request is not set to merge by itself, state is not close, for a new title, target or state it comes from this project, ${STARTS_NOTHING}, and the call names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20) and takes nobody else off`,
   description:
     "Changes a GitLab merge request: its title, description, target, labels, assignees or reviewers; closes or reopens it. Fields left out stay as they are; before in the answer is the merge request as it was.",
   id: "gitlab::mr::edit",

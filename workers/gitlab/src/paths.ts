@@ -68,3 +68,9 @@ export const inGit = (path: string) =>
     .split("/")
     .filter((part) => part !== "" && part !== ".")
     .join("/");
+
+/** A path as Git has it, and every folder above it: `a`, `a/b` and `a/b/c`. */
+export const beginningsOf = (path: string) => {
+  const parts = inGit(path).split("/");
+  return parts.map((_, at) => parts.slice(0, at + 1).join("/"));
+};

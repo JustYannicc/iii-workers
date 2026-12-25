@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 
 import { refusedWith } from "connect/testing";
+import { Schema } from "effect";
 import { call } from "iii-effect";
 import { beforeEach, describe, test } from "vitest";
 
@@ -17,7 +18,6 @@ import {
 } from "./fixtures.ts";
 import {
   NAMED,
-  SITE,
   answering,
   asksFolders,
   at,
@@ -26,7 +26,7 @@ import {
   isLook,
   refusal,
 } from "./own-world.ts";
-import type { Answers } from "./own-world.ts";
+import type { Answers, MODES } from "./own-world.ts";
 
 type Call = typeof contracts.commitFiles.input.Type;
 type Change = Call["actions"][number];
@@ -48,9 +48,7 @@ const outcome = async (
   input: Call,
   answers: Answers
 ) => {
-  const worker = gitlab(answering(answers, commit), {
-    gitlabsWithoutInstanceVariables: [SITE],
-  });
+  const worker = gitlab(answering(answers, commit));
   if (which === "commitFilesAny") {
     allowShownWhole(contracts.commitFilesAny, input);
   }
@@ -122,10 +120,11 @@ describe.each(["commitFiles", "commitFilesAny"] as const)("%s", (which) => {
     assert.equal(refused?.status, 400);
     assert.deepEqual(asked, [
       {
+        above: [],
         after: null,
+        branch: "next",
         path: "",
         project: "gid://gitlab/Project/42",
-        ref: "refs/heads/next",
       },
     ]);
     const elsewhere = await outcome(which, input, YAML);
@@ -171,7 +170,11 @@ describe.each(["commitFiles", "commitFilesAny"] as const)("%s", (which) => {
   test("goes on where the branch, the folder or all of the repository is not there", async () => {
     const input = of(change("create", "docs/new/a.md"));
     const nothing = ok({
-      data: { projects: { nodes: [{ repository: { tree: null } }] } },
+      data: {
+        projects: {
+          nodes: [{ repository: { blobs: { nodes: [] }, tree: null } }],
+        },
+      },
     });
     for (const answer of [holds([]), nothing]) {
       const there = { [inFolder("docs/new")]: answer };
@@ -183,13 +186,80 @@ describe.each(["commitFiles", "commitFilesAny"] as const)("%s", (which) => {
 });
 
 const failed = ok({
-  data: { projects: { nodes: [{ repository: { tree: null } }] } },
+  data: {
+    projects: { nodes: [{ repository: { blobs: { nodes: [] }, tree: null } }] },
+  },
   errors: [{ message: "no" }],
 });
 const unread = ok({ data: { projects: { nodes: [{ repository: null }] } } });
 const many = Array.from({ length: 51 }, (_, place) =>
   change("create", `f${place}/a.ts`)
 );
+/** `a/b` is there as this. */
+const having = (what: keyof typeof MODES) => ({
+  [inFolder("a/b/c")]: holds([], undefined, [
+    ["a", "folder"],
+    ["a/b", what],
+  ]),
+});
+
+describe.each(["commitFiles", "commitFilesAny"] as const)(
+  "a path below a file: %s",
+  (which) => {
+    const there = having("file");
+    const below = change("create", "/a//b/c/d.txt");
+
+    test("is refused, for a move there too", async () => {
+      const { asked, refused, why } = await outcome(which, of(below), there);
+      assert.equal(refused?.status, 400);
+      assert.match(
+        why,
+        /^a file stands where a folder is needed for actions\[0\]\.file_path, .*delete or move that file first/u
+      );
+      assert.deepEqual(asked[0]?.above, ["a", "a/b", "a/b/c"]);
+      const moved = of(change("move", "a/b/c/d.txt"));
+      const again = await outcome(which, moved, there);
+      assert.equal(again.refused?.status, 400);
+    });
+
+    test("is refused below a submodule, and runs below a folder", async () => {
+      const inside = await outcome(which, of(below), having("submodule"));
+      assert.equal(inside.refused?.status, 400);
+      const folder = await outcome(which, of(below), having("folder"));
+      assert.equal(folder.refused, null);
+    });
+
+    test("a new file in a folder that is there runs", async () => {
+      const src = {
+        [inFolder("src")]: holds([], undefined, [["src", "folder"]]),
+      };
+      const { asked, refused } = await outcome(
+        which,
+        of(change("create", "src/new.ts")),
+        src
+      );
+      assert.deepEqual([refused, asked[0]?.above], [null, ["src"]]);
+    });
+
+    test.each<[string, Change]>([
+      ["deleted", change("delete", "/a/b/")],
+      ["moved", { action: "move", file_path: "x", previous_path: "a/b" }],
+      [
+        "moved below itself",
+        { action: "move", file_path: "a/b/c/x", previous_path: "a/b" },
+      ],
+    ])(
+      "runs once the commit has %s that file, and not before",
+      async (_, away) => {
+        const after = await outcome(which, of(away, below), there);
+        assert.equal(after.refused, null);
+        const before = await outcome(which, of(below, away), there);
+        assert.equal(before.refused?.status, 400);
+      }
+    );
+  }
+);
+
 describe.each<[string, Call, Answers]>([
   [
     "refuses to say",
@@ -206,6 +276,16 @@ describe.each<[string, Call, Answers]>([
     "gives no way to the next page",
     of(change("delete", "a")),
     { [inFolder("")]: holds(["src"], null) },
+  ],
+  [
+    "does not say what a path above is",
+    of(change("create", "a/b.ts")),
+    { [inFolder("a")]: holds([], undefined, [["a", "unsaid"]]) },
+  ],
+  [
+    "may leave out some of more than 100 folders above",
+    of(change("create", `${"d/".repeat(100)}a.ts`)),
+    {},
   ],
   ["would be asked for more than 50 folders", of(...many), {}],
   [
@@ -258,4 +338,40 @@ test("the one that asks goes on when it cannot read which project it is", async 
     { ...YAML, [NAMED]: refusal(403) }
   );
   assert.deepEqual([refused, asked], [null, []]);
+});
+
+test.each<[string, readonly Change[]]>([
+  [
+    "made again",
+    [change("delete", "a"), change("create", "a"), change("create", "a/x")],
+  ],
+  ["new", [change("create", "/n/"), change("create", "n/x")]],
+  ["new, and comes last", [change("create", "n/m/x"), change("create", "n")]],
+  ["updated", [change("update", "a"), change("create", "a/x")]],
+  ["made executable", [change("chmod", "a"), change("create", "a/x")]],
+  ["moved to", [change("move", "a"), change("create", "a/x")]],
+])("neither function takes a path below one that is %s", (_, actions) => {
+  const { commitFiles, commitFilesAny, describeCommitFilesAny } = contracts;
+  const input = of(...actions);
+  assert.ok(!Schema.is(commitFiles.input)(input));
+  assert.ok(!Schema.is(commitFilesAny.input)(input));
+  assert.match(
+    describeCommitFilesAny.line(input),
+    /^This will be refused: one of its paths lies below another/u
+  );
+});
+
+test("a file may give its name to a folder, and lie beside a like name", () => {
+  const { commitFiles } = contracts;
+  const inputs = [
+    of(change("delete", "a"), change("create", "a/x")),
+    of(
+      change("create", "a"),
+      change("create", "ab/x"),
+      change("create", "b/a")
+    ),
+  ];
+  for (const input of inputs) {
+    assert.ok(Schema.is(commitFiles.input)(input));
+  }
 });

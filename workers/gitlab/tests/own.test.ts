@@ -1,7 +1,7 @@
 // The functions that run without asking: only in a private project of the person's own namespace,
 // and only when nothing GitLab says, or leaves out, may concern somebody else. Else nothing is
-// written, and the refusal names the function that asks. What a retry or a cancel sets going is in
-// own-jobs.test.ts, the setting in own-setting.test.ts.
+// written, and the refusal names the function that asks. Where nothing can start is in
+// no-pipeline.test.ts.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -26,14 +26,11 @@ import {
 import {
   NAMED,
   P,
-  SITE,
   all,
   answering,
   approveMr,
   asksInstead,
   at,
-  cancelJob,
-  cancelPipeline,
   closeIssue,
   commentIssue,
   commentMr,
@@ -47,11 +44,8 @@ import {
   mine,
   refusal,
   replyMr,
-  retryJob,
-  retryPipeline,
   runs,
   says,
-  schedule,
   somebody,
   there,
   endless,
@@ -232,53 +226,11 @@ const file = (file_path: string, more: Fields = {}) => ({
 });
 /** The project with this as the file its settings name for its pipelines, or with none said. */
 const named = (ci_config_path?: string) => ({
-  [NAMED]: says({ ...mine, ci_config_path }),
+  // With CI/CD off, so nothing else of it asks.
+  [NAMED]: says({ ...mine, builds_access_level: "disabled", ci_config_path }),
 });
 
-describe("what a pipeline of the change could do", () => {
-  test.each([commitFiles, createBranch, createMr, retryJob, retryPipeline])(
-    "$id refuses where there may be CI/CD variables",
-    async (one) => {
-      const key = { key: "FLAG" };
-      await Promise.all(
-        [ok([key]), refusal(403), endless(key)].map(async (answer) => {
-          await asksInstead(one, { [`${P}/variables`]: answer });
-        })
-      );
-    }
-  );
-
-  test("an edit of a merge request looks at them only when it may start one", async () => {
-    const answers = { [`${P}/variables`]: ok([{ key: "FLAG" }]) };
-    await runs(editMr, answers);
-    await Promise.all(
-      [{ target_branch: "next" }, { state: "reopen" }, { title: "Fix it" }].map(
-        async (other) => {
-          await runs(editMr, {}, other);
-          await asksInstead(editMr, answers, other);
-        }
-      )
-    );
-  });
-
-  test.each([commitFiles, createBranch])(
-    "$id refuses a branch a schedule may run on",
-    async (one) => {
-      const lists = [
-        ok([{ ...schedule, ref: "fix/thing" }]),
-        ok([{ ...schedule, ref: "refs/heads/fix/thing" }]),
-        ok([schedule]),
-        refusal(403),
-        endless({ ...schedule, ref: "main" }),
-      ];
-      await Promise.all(
-        lists.map(async (answer) => {
-          await asksInstead(one, { [`${P}/pipeline_schedules`]: answer });
-        })
-      );
-    }
-  );
-
+describe("a file that says what a pipeline runs", () => {
   test.each([
     [".gitlab-ci.yml"],
     ["/.gitlab-ci.yml"],
@@ -350,7 +302,7 @@ describe("what a pipeline of the change could do", () => {
     );
     await asksInstead(
       commitFiles,
-      { [NAMED]: ok({ ...mine, ci_config_path: "ci/main" }) },
+      named("ci/main"),
       file("old.txt", { action: "move", previous_path: "/ci/main" })
     );
     await asksInstead(
@@ -391,9 +343,7 @@ describe("a commit of many files", () => {
       branch: "fix/thing",
       message: "Fix the thing",
     };
-    const worker = gitlab(answering({}, commit), {
-      gitlabsWithoutInstanceVariables: [SITE],
-    });
+    const worker = gitlab(answering({}, commit));
     const result = await worker.run(call(plain, input));
     assert.equal(result._tag, "Success");
     const isSent = Schema.is(
@@ -435,7 +385,7 @@ describe("a commit of many files", () => {
   });
 });
 
-test.each([approveMr, editMr, replyMr, retryJob, retryPipeline])(
+test.each([approveMr, editMr, replyMr])(
   "$id refuses where a merge request may merge by itself",
   async (one) => {
     await Promise.all(
@@ -451,7 +401,7 @@ test.each([approveMr, editMr, replyMr, retryJob, retryPipeline])(
   }
 );
 
-test.each([commitFiles, createBranch, cancelJob, cancelPipeline])(
+test.each([commitFiles, createBranch])(
   "$id refuses while any open merge request may merge by itself",
   async (one) => {
     const waiting = { ...there, merge_when_pipeline_succeeds: true };
@@ -470,9 +420,9 @@ test.each([commitFiles, createBranch, cancelJob, cancelPipeline])(
   }
 );
 
-test("one plain commit asks GitLab eleven times, the commit included", async () => {
+test("one plain commit asks GitLab fifteen times with a merge request open from its branch, the commit included", async () => {
   const { sent } = await commitFiles.run();
-  assert.equal(sent, 11);
+  assert.equal(sent, 15);
 });
 
 test("changing who can read an issue asks, either way", async () => {
@@ -487,9 +437,7 @@ test("closing a merge request asks, since it stops its environments", async () =
 test("a merge request says which project it goes to, whatever its target", async () => {
   await Promise.all(
     [{}, { target_branch: "next" }].map(async (target) => {
-      const { run, sent } = gitlab(answering({}, mergeRequest), {
-        gitlabsWithoutInstanceVariables: [SITE],
-      });
+      const { run, sent } = gitlab(answering({}, mergeRequest));
       const input = { ...at, source_branch: "fix/thing", title: "Fix" };
       await run(call(contracts.createMr, { ...input, ...target }));
       const { body } = sent.at(-1) ?? {};
@@ -578,6 +526,26 @@ test.each(all)("$id looks as the account it writes as", async (one) => {
   // Without a name every request still says whose it is: the default may change in between.
   const byDefault = await one.run();
   assert.deepEqual([byDefault.refused, byDefault.as], [null, ["work"]]);
+});
+
+/** What concerns nobody else in any project, so it has none beside it that asks. */
+const ASKS_NOWHERE = ["gitlab::on-account-removed", "gitlab::todo::done"];
+test("what runs without asking has one beside it that asks, but for a few", () => {
+  const specs = Object.values(contracts).filter(
+    Schema.is(
+      Schema.Struct({
+        id: Schema.String,
+        onBehalf: Schema.optionalKey(Schema.Unknown),
+      })
+    )
+  );
+  const ids = new Set(specs.map(({ id }) => id));
+  assert.deepEqual(
+    specs.flatMap(({ id, onBehalf }) =>
+      onBehalf === "nobody_else" && !ids.has(`${id}-any`) ? [id] : []
+    ),
+    ASKS_NOWHERE
+  );
 });
 
 test("the permissions let an agent call only what reads or runs without asking", () => {

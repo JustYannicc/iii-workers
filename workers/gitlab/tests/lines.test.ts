@@ -15,12 +15,12 @@ import {
   createIssueAny,
   describeApi,
   describeCreateBranchAny,
-  describeCancelJobAny,
-  describeCancelPipelineAny,
+  describeCancelJob,
+  describeCancelPipeline,
   describeDeleteBranch,
   describePlayJob,
-  describeRetryJobAny,
-  describeRetryPipelineAny,
+  describeRetryJob,
+  describeRetryPipeline,
   describeRunPipeline,
   describeApproveMrAny,
   describeCommentIssueAny,
@@ -478,12 +478,12 @@ const longOnes = (as: { readonly account?: string }) => [
   lineOf(describeEditMrAny, { ...as, ...onLongMr, title: TITLE }),
   lineOf(describeApproveMrAny, { ...as, ...onLongMr, sha: "a".repeat(40) }),
   lineOf(describeRunPipeline, { ...as, ...onLongRun }),
-  lineOf(describeRetryPipelineAny, {
+  lineOf(describeRetryPipeline, {
     ...as,
     ...onLongRun,
     pipeline_id: 1_234_567_890,
   }),
-  lineOf(describeRetryJobAny, {
+  lineOf(describeRetryJob, {
     ...as,
     ...onLongRun,
     job_id: 12_345_678_901,
@@ -649,12 +649,12 @@ for (const { project, ref } of [
 ]) {
   test(`cancelling on ${ref} says that a later stage may start, a deploy among it`, async () => {
     const lines = await Promise.all([
-      lineOf(describeCancelPipelineAny, {
+      lineOf(describeCancelPipeline, {
         pipeline_id: 1_234_567_890,
         project,
         ref,
       }),
-      lineOf(describeCancelJobAny, {
+      lineOf(describeCancelJob, {
         job_id: 12_345_678_901,
         name: "deploy to production",
         project,
@@ -830,11 +830,11 @@ test("what starts, retries or cancels a pipeline or a job says that a set merge 
   const onJob = { job_id: 5, name: "a", project: "team/engine", ref: "main" };
   const lines = await Promise.all([
     lineOf(describeRunPipeline, { project: "team/engine", ref: "main" }),
-    lineOf(describeRetryPipelineAny, onPipeline),
-    lineOf(describeCancelPipelineAny, onPipeline),
-    lineOf(describeRetryJobAny, onJob),
+    lineOf(describeRetryPipeline, onPipeline),
+    lineOf(describeCancelPipeline, onPipeline),
+    lineOf(describeRetryJob, onJob),
     lineOf(describePlayJob, onJob),
-    lineOf(describeCancelJobAny, onJob),
+    lineOf(describeCancelJob, onJob),
   ]);
   for (const line of lines) {
     assert.match(line, /A set merge may follow\. /u);
@@ -846,12 +846,12 @@ test("a job or a pipeline of a merge request run again says that it can be a for
   const ref = "refs/merge-requests/12/head";
   const onJob = { job_id: 5, name: "a", project: "team/engine", ref };
   const lines = await Promise.all([
-    lineOf(describeRetryPipelineAny, {
+    lineOf(describeRetryPipeline, {
       pipeline_id: 9,
       project: "team/engine",
       ref,
     }),
-    lineOf(describeRetryJobAny, onJob),
+    lineOf(describeRetryJob, onJob),
     lineOf(describePlayJob, onJob),
   ]);
   for (const line of lines) {

@@ -8,7 +8,7 @@ import { Schema } from "effect";
 import { LOST } from "../phrases.ts";
 import { ending, fileOf, GITLAB, MAY_RUN, PUSHES_NEW } from "../said.ts";
 import { fitted, refSaid, whole } from "../words.ts";
-import { asking, AskFailure, split } from "./asking.ts";
+import { asking, AskFailure, split, STARTS_NOTHING } from "./asking.ts";
 import { Branch } from "./repos.ts";
 import { account, NamedProject, PlainRef } from "./shapes.ts";
 
@@ -66,7 +66,7 @@ export const {
   describe: describeCreateBranchAny,
   own: createBranch,
 } = split({
-  when: "the setting gitlabsWithoutInstanceVariables names this GitLab, the project has no CI/CD variables, no pipeline schedule runs on the branch, and no open merge request is set to merge by itself",
+  when: `${STARTS_NOTHING}, and no open merge request is set to merge by itself`,
   description:
     "Makes a branch of a GitLab repository from a branch, tag or commit.",
   id: "gitlab::branch::create",

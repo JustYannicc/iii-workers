@@ -1,6 +1,5 @@
 // What a person can change in iii while the worker runs: what a call gets when it does not say, and
-// which accounts report changes, how often. And which GitLabs they checked for variables the worker
-// cannot see.
+// which accounts report changes, how often.
 import { Effect, Option, Schema } from "effect";
 import { defineSettings } from "iii-effect";
 
@@ -16,8 +15,7 @@ const NONE_WATCHED = "no account is watched for these events";
 
 /**
  * A field that falls back to its default when it is left out and when its value is broken. A worker
- * otherwise keeps every last good value as soon as one is broken, and a GitLab taken out of the list
- * below would go on counting as checked. The log then names the setting, never its value.
+ * otherwise keeps every last good value as soon as one is broken. The log then names the setting, never its value.
  */
 const withDefault = <
   S extends Schema.Top & { readonly DecodingServices: never },
@@ -98,20 +96,11 @@ const Fields = Schema.Struct({
     }),
     20
   ),
-  gitlabsWithoutInstanceVariables: withDefault(
-    "gitlabsWithoutInstanceVariables",
-    Schema.Array(Schema.String).annotate({
-      description:
-        "A function may start a pipeline without asking at each GitLab whose address is listed here, such as gitlab.example.com, so list one only when its administrator found no CI/CD variables for the whole instance, and take it out as soon as it gets any.",
-      title: "GitLabs without instance-wide CI/CD variables",
-    }),
-    []
-  ),
 });
 
 export const settings = defineSettings({
   description:
-    "How many items a list returns and how much of a job's log is shown when a call does not say, which accounts report changes, how often, and at which GitLabs a function may start a pipeline without asking.",
+    "How many items a list returns and how much of a job's log is shown when a call does not say, and which accounts report changes, how often.",
   // The same for a value that holds no settings at all.
   schema: Fields.pipe(
     Schema.catchDecoding(() =>
