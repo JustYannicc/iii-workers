@@ -5,51 +5,50 @@ on:
 permissions:
   contents: read
 jobs:
-  prove:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        include:
-          - { name: "harness tests", commit: 2ed97f6698c95df44c6d2cc1add58d018477269a, dir: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness clippy", commit: 2ed97f6698c95df44c6d2cc1add58d018477269a, dir: harness, run: "a=0; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
-          - { name: "the new test is red without the fix", commit: 2ed97f6698c95df44c6d2cc1add58d018477269a, dir: harness, run: "git checkout -q HEAD~1 -- src/hooks/runner.rs && sed -i 's/tokio::time::timeout(Duration::from_millis(CHAIN_TIMEOUT_MS), chain)/tokio::time::timeout(self.chain_timeout, chain)/; s/^const CHAIN_TIMEOUT_MS: u64 = 600_000;/pub(super) const CHAIN_TIMEOUT: Duration = Duration::from_secs(600);/' src/hooks/runner.rs && cargo test --locked --all-features --lib a_batch_hook_out_of_time_follows_on_error 2>&1 | tee /tmp/red; grep -q '^test result: FAILED' /tmp/red" }
+  size:
+    name: file size check
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
+    timeout-minutes: 10
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
-          git log --oneline -1
-          echo "CHANGED=$(git diff --name-only HEAD~1 -- ade/web | sed 's|^ade/web/||' | tr '\n' ' ')" >> "$GITHUB_ENV"
-      - name: Install the packages and build the harness's page
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          pnpm --dir harness/ui build
-      - name: Get the engine the tests start
-        if: matrix.dir != 'ade/web'
-        run: |
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
-          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
-      - name: Rust
-        if: matrix.dir != 'ade/web'
-        run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
-      - name: Build the State worker the gate's tests start beside the engine
-        if: matrix.dir == 'approval-gate'
-        run: |
-          pnpm --dir state/ui build
-          cargo build --locked --manifest-path state/Cargo.toml --bin state
-          test -x state/target/debug/state && echo "III_STATE_BIN=$PWD/state/target/debug/state" >> "$GITHUB_ENV"
-      - name: Run it
-        working-directory: ${{ matrix.dir }}
+          git init -q . && git fetch -q --depth 4 https://github.com/JustYannicc/workers.git 8636533a3b007cfd7483fdff59ece0635de4e0a8 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: pip install --quiet pytest pyyaml && pytest .github/scripts/tests/test_file_size.py .github/scripts/tests/test_rust_ci_workflows.py -q
+      - name: The step as ci.yml has it, on this change and on one that is too long
         shell: bash {0}
-        run: ${{ matrix.run }}
+        run: |
+          python3 .github/scripts/file_size.py --base HEAD~3 --over warn --growth warn || exit 1
+          git config user.name t; git config user.email t@example.com
+          seq 501 | sed 's/^/x = /' > long.py; echo '// one more' >> harness/src/turn_loop.rs; git add -A; git commit -qm x
+          python3 .github/scripts/file_size.py --base HEAD^1 --over warn --growth warn | tee /tmp/out; [ "${PIPESTATUS[0]}" = 0 ] || exit 1
+          [ "$(grep -c '^::warning' /tmp/out)" = 2 ] || { echo "RED: not two warnings"; exit 1; }
+          if python3 .github/scripts/file_size.py --base HEAD^1; then echo "RED: did not fail when told to"; exit 1; fi
+  console:
+    name: Biome and the console's rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 4 https://github.com/JustYannicc/workers.git 8636533a3b007cfd7483fdff59ece0635de4e0a8 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Install as ci.yml does
+        run: |
+          npm install -g pnpm@11.13.1
+          pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
+      - run: pnpm --filter chat-app lint:design
+      - name: The step as ci.yml has it, against main
+        run: pnpm --filter chat-app lint:new --base HEAD~3 --warn
+      - name: Nothing new without --warn either, then something new
+        shell: bash {0}
+        run: |
+          pnpm --filter chat-app lint:new --base HEAD~3 || { echo "RED: finds something new in its own commits"; exit 1; }
+          printf '\nexport const x = (a: any) => a == 1\n' >> ade/web/src/lib/utils.ts
+          printf '\nexport const Z = () => <span title="x" />\n' >> ade/web/src/components/ui/TickSlider.tsx
+          pnpm --filter chat-app lint:new --base HEAD~3 --warn | tee /tmp/out; [ "${PIPESTATUS[0]}" = 0 ] || exit 1
+          grep -q '^::warning.*noDoubleEquals' /tmp/out || { echo "RED: Biome said nothing"; exit 1; }
+          grep -q '^::warning.*no-native-tooltip' /tmp/out || { echo "RED: our rules said nothing"; exit 1; }
+          [ "$(grep -c '^::warning.*no-native-tooltip' /tmp/out)" = 1 ] || { echo "RED: names old findings too"; exit 1; }
+          if pnpm --filter chat-app lint:new --base HEAD~3 > /dev/null; then echo "RED: did not fail when told to"; exit 1; fi
+          git checkout -q ade/web/src
+      - run: pnpm --filter chat-app test
+      - run: pnpm --filter chat-app typecheck
