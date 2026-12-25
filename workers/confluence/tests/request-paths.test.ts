@@ -1,6 +1,7 @@
 // Where each function whose path is a template sends its request, as connect fills the template:
 // the exact method, path and query, through connect's stand-in. Every path starts with the site's
-// cloud id; the generated functions build theirs from Atlassian's documents.
+// cloud id; the generated functions build theirs from Atlassian's documents. Where the changes go,
+// and what is looked up before them, is in approved.test.ts.
 import assert from "node:assert/strict";
 
 import { SiteLookup, TenantLookup } from "atlassian";
@@ -14,11 +15,6 @@ import {
   apiGetBlogPostById,
   apiGetPageContentPropertiesById,
   apiV1GetMacroBodyByMacroId,
-  createBlogPost,
-  createComment,
-  createInlineComment,
-  createPage,
-  deletePage,
   downloadAttachment,
   getBlogPost,
   getPage,
@@ -27,11 +23,7 @@ import {
   listInlineComments,
   listPages,
   listSpaces,
-  resolveInlineComment,
   searchContent,
-  updateBlogPost,
-  updatePage,
-  uploadAttachment,
 } from "../src/contracts.ts";
 import { served } from "../src/functions.ts";
 import { settings } from "../src/settings.ts";
@@ -150,41 +142,6 @@ const cases = [
     [`GET ${V2}/pages/123?body-format=storage`],
   ],
   [
-    "creating a page at the top of the tree",
-    call(createPage, { space: "98304", text: "Hi", title: "Q3 plan/draft" }),
-    [`POST ${V2}/pages?root-level=true`],
-  ],
-  [
-    "creating a page under a parent, the space by key",
-    call(createPage, {
-      parent_id: "123",
-      space: "ENG",
-      text: "Hi",
-      title: "Q3 plan/draft",
-    }),
-    [`GET ${V2}/spaces?keys=ENG`, `POST ${V2}/pages`],
-  ],
-  [
-    "renaming a page, which reads it first",
-    call(updatePage, { id: "123", title: "Q3 plan/draft" }),
-    [`GET ${V2}/pages/123?body-format=storage`, `PUT ${V2}/pages/123`],
-  ],
-  [
-    "replacing a page at a known version",
-    call(updatePage, {
-      id: "123",
-      text: "Hi",
-      title: "Q3 plan/draft",
-      version: 3,
-    }),
-    [`PUT ${V2}/pages/123`],
-  ],
-  [
-    "deleting a page",
-    call(deletePage, { id: "123" }),
-    [`DELETE ${V2}/pages/123`],
-  ],
-  [
     "listing a page's comments",
     call(listComments, { cursor: "a b+/=", id: "123" }),
     [
@@ -192,32 +149,10 @@ const cases = [
     ],
   ],
   [
-    "adding a comment",
-    call(createComment, { id: "123", text: "Q3 plan/draft" }),
-    [`POST ${V2}/footer-comments`],
-  ],
-  [
     "listing a page's inline comments",
     call(listInlineComments, { id: "123", resolution: ["open", "resolved"] }),
     [
       `GET ${V2}/pages/123/inline-comments?body-format=storage&limit=25&resolution-status=open%2Cresolved`,
-    ],
-  ],
-  [
-    "adding an inline comment, which reads the page first",
-    call(createInlineComment, {
-      id: "123",
-      selection: "Q3 plan/draft",
-      text: "a.b+c@example.com",
-    }),
-    [`GET ${V2}/pages/123?body-format=storage`, `POST ${V2}/inline-comments`],
-  ],
-  [
-    "resolving an inline comment at its next version",
-    call(resolveInlineComment, { comment_id: "789", resolved: true }),
-    [
-      `GET ${V2}/inline-comments/789?body-format=storage`,
-      `PUT ${V2}/inline-comments/789`,
     ],
   ],
   [
@@ -232,28 +167,6 @@ const cases = [
     "getting a blog post",
     call(getBlogPost, { id: "123" }),
     [`GET ${V2}/blogposts/123?body-format=storage`],
-  ],
-  [
-    "creating a blog post",
-    call(createBlogPost, {
-      space: "98304",
-      text: "Hi",
-      title: "Q3 plan/draft",
-    }),
-    [`POST ${V2}/blogposts`],
-  ],
-  [
-    "renaming a blog post, which reads it first",
-    call(updateBlogPost, { id: "123", title: "Q3 plan/draft" }),
-    [`GET ${V2}/blogposts/123?body-format=storage`, `PUT ${V2}/blogposts/123`],
-  ],
-  [
-    "attaching a file",
-    call(uploadAttachment, {
-      file: { base64: "aGk=", content_type: "text/plain", name: "notes.txt" },
-      id: "123",
-    }),
-    [`PUT ${V1}/content/123/child/attachment`],
   ],
   [
     "downloading an attachment, its container and id as Confluence names them",

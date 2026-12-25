@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 
 import { test } from "vitest";
 
+import { denied, denyList } from "../scripts/deny.ts";
 import { permissionsYaml } from "../scripts/permissions.ts";
 
 test("iii-permissions.yaml is what scripts/permissions.ts writes", () => {
@@ -31,4 +32,21 @@ test("iii-permissions.yaml is what scripts/permissions.ts writes", () => {
   ]) {
     assert.ok(!rules.includes(`  - ${write}`), write);
   }
+});
+
+test("whatever decides who may do what is denied to agents twice, before anything is allowed", () => {
+  const rules = permissionsYaml()
+    .split("\n")
+    .filter((line) => line.startsWith("  - "));
+  const firstAllowed = rules.findIndex((rule) => !rule.includes('"!'));
+  const ours = denied();
+  assert.equal(ours.length, 16);
+  assert.deepEqual(
+    rules.slice(1, firstAllowed),
+    ours.map(({ glob }) => `  - "!${glob}"`)
+  );
+  assert.deepEqual(
+    denyList().filter(({ glob }) => glob.startsWith("confluence::")),
+    ours
+  );
 });

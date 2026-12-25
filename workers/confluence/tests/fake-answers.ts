@@ -12,7 +12,7 @@ export interface StoredContent {
   title: string;
   body: string;
   version: number;
-  status: "current" | "trashed" | "archived";
+  status: "archived" | "current" | "draft" | "trashed";
   readonly labels: string[];
   readonly attachments: {
     readonly id: string;

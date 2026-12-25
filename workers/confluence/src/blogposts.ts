@@ -3,6 +3,7 @@ import { given } from "connect/service";
 // Titles and bodies never go on the wide event; ids, counts and the site do.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
 import {
   bodyOf,
@@ -20,6 +21,7 @@ import {
   listBlogPosts,
   updateBlogPost,
 } from "./contracts.ts";
+import { createBlogPostAsked, updateBlogPostAsked } from "./contracts/asked.ts";
 import { service } from "./service.ts";
 import { cursorOf, pageOf, siteOf } from "./site.ts";
 
@@ -58,8 +60,10 @@ export const getBlogPostLive = implement(getBlogPost, (input) =>
 
 export const createBlogPostLive = implement(createBlogPost, (input) =>
   Effect.gen(function* createBlogPostHandler() {
+    yield* requirePersonApproval(createBlogPost);
     const log = yield* EvlogLogger;
     const at = yield* siteOf(input, { space: input.space });
+    yield* createBlogPostAsked.heldTo(input, at);
     const created = yield* at
       .send({
         body: given({
@@ -82,7 +86,10 @@ export const createBlogPostLive = implement(createBlogPost, (input) =>
 
 export const updateBlogPostLive = implement(updateBlogPost, (input) =>
   Effect.gen(function* updateBlogPostHandler() {
+    yield* requirePersonApproval(updateBlogPost);
     const at = yield* siteOf(input, { blogpost: input.id });
-    return summaryOf(at, yield* updateContent(at, "blogposts", input));
+    yield* updateBlogPostAsked.heldTo(input, at);
+    const { before, now } = yield* updateContent(at, "blogposts", input);
+    return { ...summaryOf(at, now), before };
   })
 );

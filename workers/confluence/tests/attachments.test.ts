@@ -35,9 +35,13 @@ const fieldsOf = (sent: unknown) => {
 };
 
 test("an upload sends minorEdit, true by default, and the comment as form parts", async () => {
-  const { run, sent } = worker();
+  const { approved, sent } = worker();
   const first = ok(
-    await run(call(uploadAttachment, { file: file("one"), id: "1001" }))
+    await approved(uploadAttachment, {
+      names: { space: "Engineering", title: "Release plan" },
+      file: file("one"),
+      id: "1001",
+    })
   );
   assert.equal(sent.at(-1)?.method, "PUT");
   assert.equal(
@@ -48,14 +52,13 @@ test("an upload sends minorEdit, true by default, and the comment as form parts"
   assert.equal(first.name, "notes.txt");
   assert.equal(first.version, 1);
   const second = ok(
-    await run(
-      call(uploadAttachment, {
-        comment: "Second draft",
-        file: file("two"),
-        id: "1001",
-        minor_edit: false,
-      })
-    )
+    await approved(uploadAttachment, {
+      names: { space: "Engineering", title: "Release plan" },
+      comment: "Second draft",
+      file: file("two"),
+      id: "1001",
+      minor_edit: false,
+    })
   );
   assert.deepEqual(fieldsOf(sent.at(-1)), {
     comment: "Second draft",
@@ -67,9 +70,13 @@ test("an upload sends minorEdit, true by default, and the comment as form parts"
 });
 
 test("a download at a version reads that version's name and bytes", async () => {
-  const { run, sent, confluence } = worker();
+  const { approved, confluence, run, sent } = worker();
   const uploaded = ok(
-    await run(call(uploadAttachment, { file: file("one"), id: "1001" }))
+    await approved(uploadAttachment, {
+      names: { space: "Engineering", title: "Release plan" },
+      file: file("one"),
+      id: "1001",
+    })
   );
   // Renamed in Confluence since: its second version has another name.
   confluence.pages.get("1001")?.attachments[0]?.versions.push({
@@ -98,10 +105,12 @@ test("a download at a version reads that version's name and bytes", async () => 
 });
 
 test("Confluence refuses an upload that comes without X-Atlassian-Token", async () => {
-  const { run } = worker({ headers: {} });
-  const refused = await run(
-    call(uploadAttachment, { file: file("one"), id: "1001" })
-  );
+  const { approved } = worker({ headers: {} });
+  const refused = await approved(uploadAttachment, {
+    names: { space: "Engineering", title: "Release plan" },
+    file: file("one"),
+    id: "1001",
+  });
   assert.ok(
     refused._tag === "Failure" &&
       refused.failure instanceof ServiceRefused &&

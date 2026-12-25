@@ -401,7 +401,7 @@
       "segment": "api",
       "title": "Confluence REST API v2",
       "url": "https://developer.atlassian.com/cloud/confluence/openapi-v2.v3.json",
-      "sha256": "40535e2a2c01547d53d824d68299098c9073e5bf7ed98a71634706759becfa31",
+      "sha256": "3955b88ad4e11bedb3c1bbdc366ffd3d274a1f1a4937c1aa32831b13dbfe1319",
       "base": "/wiki/api/v2",
       "queries": [
         "convertContentIdsToContentTypes",
@@ -510,9 +510,11 @@
       "segment": "api-v1",
       "title": "Confluence REST API v1",
       "url": "https://developer.atlassian.com/cloud/confluence/swagger.v3.json",
-      "sha256": "06af2acc09b67d96dbfa1aeb2b92422d8c183cb6d511cb5f250c05e399d80231",
+      "sha256": "052112b733fa3d73fc5dc9662f9445bbe46109ace3cbc7955981322d0ed0a3da",
       "base": "",
       "queries": [
+        "asyncConvertContentBodyRequest",
+        "bulkAsyncConvertContentBodyRequest",
         "checkContentPermission"
       ],
       "excluded": [

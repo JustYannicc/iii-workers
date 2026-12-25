@@ -3,6 +3,7 @@ import { given } from "connect/service";
 // Titles and bodies never go on the wide event; ids, counts and the site do.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
 import {
   bodyOf,
@@ -26,6 +27,11 @@ import {
   searchContent,
   updatePage,
 } from "./contracts.ts";
+import {
+  createPageAsked,
+  deletePageAsked,
+  updatePageAsked,
+} from "./contracts/asked.ts";
 import { service } from "./service.ts";
 import { cursorOf, pageOf, siteOf } from "./site.ts";
 import { storageToText } from "./storage.ts";
@@ -191,8 +197,10 @@ export const getPageLive = implement(getPage, (input) =>
 
 export const createPageLive = implement(createPage, (input) =>
   Effect.gen(function* createPageHandler() {
+    yield* requirePersonApproval(createPage);
     const log = yield* EvlogLogger;
     const at = yield* siteOf(input, { space: input.space });
+    yield* createPageAsked.heldTo(input, at);
     const created = yield* at
       .send({
         body: given({
@@ -221,14 +229,19 @@ export const createPageLive = implement(createPage, (input) =>
 
 export const updatePageLive = implement(updatePage, (input) =>
   Effect.gen(function* updatePageHandler() {
+    yield* requirePersonApproval(updatePage);
     const at = yield* siteOf(input, { page: input.id });
-    return pageSummaryOf(at, yield* updateContent(at, "pages", input));
+    yield* updatePageAsked.heldTo(input, at);
+    const { before, now } = yield* updateContent(at, "pages", input);
+    return { ...pageSummaryOf(at, now), before };
   })
 );
 
 export const deletePageLive = implement(deletePage, (input) =>
   Effect.gen(function* deletePageHandler() {
+    yield* requirePersonApproval(deletePage);
     const at = yield* siteOf(input, { page: input.id });
+    yield* deletePageAsked.heldTo(input, at);
     yield* at.send({
       method: "DELETE",
       ...contentPath(at, "pages", input.id),

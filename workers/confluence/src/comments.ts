@@ -3,6 +3,7 @@
 // is meant, which this counts in the page's text as Confluence matches it (storage.ts's matchText). What comments say never goes on the wide event.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
 import { contentPath, listOf, readContent, Storage } from "./content.ts";
 import {
@@ -13,6 +14,11 @@ import {
   listInlineComments,
   resolveInlineComment,
 } from "./contracts.ts";
+import {
+  createCommentAsked,
+  createInlineCommentAsked,
+  resolveInlineCommentAsked,
+} from "./contracts/asked.ts";
 import { service } from "./service.ts";
 import { below, cursorOf, pageOf, siteOf } from "./site.ts";
 import type { Where } from "./site.ts";
@@ -83,8 +89,10 @@ export const listCommentsLive = implement(listComments, (input) =>
 
 export const createCommentLive = implement(createComment, (input) =>
   Effect.gen(function* createCommentHandler() {
+    yield* requirePersonApproval(createComment);
     const log = yield* EvlogLogger;
     const at = yield* siteOf(input, { page: input.id });
+    yield* createCommentAsked.heldTo(input, at);
     const created = yield* at
       .send({
         body: {
@@ -139,8 +147,10 @@ const occurrences = (text: string, words: string) => {
 
 export const createInlineCommentLive = implement(createInlineComment, (input) =>
   Effect.gen(function* createInlineCommentHandler() {
+    yield* requirePersonApproval(createInlineComment);
     const log = yield* EvlogLogger;
     const at = yield* siteOf(input, { page: input.id });
+    yield* createInlineCommentAsked.heldTo(input, at);
     const page = yield* readContent(at, "pages", input.id);
     const count = occurrences(
       matchText(page.body?.storage?.value ?? ""),
@@ -180,7 +190,9 @@ export const resolveInlineCommentLive = implement(
   resolveInlineComment,
   (input) =>
     Effect.gen(function* resolveInlineCommentHandler() {
+      yield* requirePersonApproval(resolveInlineComment);
       const at = yield* siteOf(input, { comment: input.comment_id });
+      yield* resolveInlineCommentAsked.heldTo(input, at);
       const inline: Where = {
         params: { comment_id: input.comment_id },
         path: `${at.v2}/inline-comments/{comment_id}`,

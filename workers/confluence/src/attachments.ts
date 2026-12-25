@@ -6,6 +6,7 @@
 import { multipart } from "atlassian";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
 import {
   downloadAttachment,
@@ -13,6 +14,7 @@ import {
   UnexpectedAnswer,
   uploadAttachment,
 } from "./contracts.ts";
+import { uploadAttachmentAsked } from "./contracts/asked.ts";
 import { service } from "./service.ts";
 import { siteOf } from "./site.ts";
 
@@ -40,8 +42,10 @@ const Uploaded = Schema.Struct({
 
 export const uploadAttachmentLive = implement(uploadAttachment, (input) =>
   Effect.gen(function* uploadAttachmentHandler() {
+    yield* requirePersonApproval(uploadAttachment);
     const log = yield* EvlogLogger;
     const at = yield* siteOf(input, { content: input.id });
+    yield* uploadAttachmentAsked.heldTo(input, at);
     log.set({
       confluence: {
         content_type: input.file.content_type,

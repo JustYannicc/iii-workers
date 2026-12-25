@@ -6,7 +6,6 @@ import { defineFunction } from "iii-effect/contract";
 
 import {
   account,
-  bodyInput,
   bodyOutput,
   ContentId,
   cursor,
@@ -15,7 +14,6 @@ import {
   NextCursor,
   site,
   SpaceRef,
-  Title,
   Url,
 } from "./shared.ts";
 
@@ -137,61 +135,10 @@ export const listPages = defineFunction({
 
 export const getPage = defineFunction({
   description:
-    "Reads one Confluence page: its title, space, version, and its body as text and in storage format.",
+    "Reads one Confluence page: its title, space, status, version, and its body as text and in storage format. Without a published one, it answers the draft (status draft), else the one archived or in the trash.",
   error: Failure,
   id: "confluence::pages::get",
   input: Schema.Struct({ account, id: ContentId, site }),
   output: Page,
   readOnly: true,
-});
-
-export const createPage = defineFunction({
-  description:
-    "Creates a Confluence page in a space, under a parent page or at the top of the space's page tree, from text or storage format.",
-  error: Failure,
-  id: "confluence::pages::create",
-  input: Schema.Struct({
-    account,
-    ...bodyInput,
-    parent_id: Schema.optionalKey(ContentId),
-    site,
-    space: SpaceRef,
-    title: Title,
-  }),
-  output: PageSummary,
-});
-
-export const updatePage = defineFunction({
-  description:
-    "Replaces a Confluence page's title or body, as a new version. Without version, the page's current one is read first; with it, a page changed since fails with 409.",
-  error: Failure,
-  id: "confluence::pages::update",
-  input: Schema.Struct({
-    account,
-    ...bodyInput,
-    id: ContentId,
-    message: Schema.optionalKey(
-      Schema.String.check(Schema.isMaxLength(500)).annotate({
-        description: "What changed, shown in the page's history.",
-      })
-    ),
-    site,
-    title: Schema.optionalKey(Title),
-    version: Schema.optionalKey(
-      Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
-        description:
-          "The version the change was made against, from confluence::pages::get.",
-      })
-    ),
-  }),
-  output: PageSummary,
-});
-
-export const deletePage = defineFunction({
-  description:
-    "Moves a Confluence page to the space's trash, where a space admin can restore it.",
-  error: Failure,
-  id: "confluence::pages::delete",
-  input: Schema.Struct({ account, id: ContentId, site }),
-  output: Schema.Struct({ id: Schema.String }),
 });

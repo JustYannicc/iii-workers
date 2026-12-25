@@ -1,14 +1,40 @@
 // The worker's functions on a test worker, with connect standing in and the fake Confluence
-// behind it, for every test file.
+// behind it, for every test file. `run` calls as another worker does; `approved` calls as an agent
+// does, once the person allowed exactly that call.
 import assert from "node:assert/strict";
 
+import { SiteLookup, TenantLookup } from "atlassian";
 import { productTestWorker } from "atlassian/testing";
-import { Layer } from "effect";
+import { withConnect } from "connect/testing";
+import { Effect, Layer, Option } from "effect";
+import { call, serve } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
+import { GateStandIn } from "person-approval/testing";
 
 import { served } from "../src/functions.ts";
 import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 import { fakeConfluence } from "./fake-confluence.ts";
+
+const SITE = {
+  id: "cloud-1",
+  name: "example",
+  url: "https://example.atlassian.net",
+};
+/** The one site, found without asking. */
+const oneSite = Layer.mergeAll(
+  Layer.succeed(
+    SiteLookup,
+    SiteLookup.of({
+      list: () => Effect.succeed([SITE]),
+      resolve: () => Effect.succeed({ account: "work", site: SITE }),
+    })
+  ),
+  Layer.succeed(
+    TenantLookup,
+    TenantLookup.of({ cloudId: () => Effect.succeed(Option.some(SITE.id)) })
+  )
+);
 
 export const worker = (
   options: {
@@ -21,23 +47,46 @@ export const worker = (
   const confluence = fakeConfluence(
     options.headers ?? service.service.api.headers ?? {}
   );
+  const configured = served.pipe(
+    Layer.provide(
+      settings.of({ default_site: options.default_site ?? "", page_size: 25 })
+    )
+  );
+  const tested = productTestWorker({
+    fake: confluence.answer,
+    functions: configured,
+    product: "confluence",
+    service,
+    sites: { "example.atlassian.net": SITE.id },
+    ...(options.token === undefined ? {} : { token: options.token }),
+  });
+  const gate = new GateStandIn();
+  const agent = withConnect(
+    Layer.mergeAll(
+      configured.pipe(Layer.provide(oneSite)),
+      serve(gate.consume)
+    ),
+    (request) => {
+      tested.sent.push(request);
+      return confluence.answer(request);
+    },
+    {
+      caller: { worker: "harness" },
+      onEvent: (event) => {
+        tested.events.push(event);
+      },
+    }
+  );
   return {
     confluence,
-    ...productTestWorker({
-      fake: confluence.answer,
-      functions: served.pipe(
-        Layer.provide(
-          settings.of({
-            default_site: options.default_site ?? "",
-            page_size: 25,
-          })
-        )
-      ),
-      product: "confluence",
-      service,
-      sites: { "example.atlassian.net": "cloud-1" },
-      ...(options.token === undefined ? {} : { token: options.token }),
-    }),
+    ...tested,
+    /** A call an agent makes, once the person allowed exactly it. */
+    approved: async <I, O, E>(contract: FunctionSpec<I, O, E>, input: I) => {
+      gate.allow(contract, input, "s_1");
+      return await agent.run(
+        call(contract, input, { metadata: { __harness_session: "s_1" } })
+      );
+    },
   };
 };
 

@@ -1,46 +1,55 @@
 // Writes src/contracts/generated.ts: each generated function's contract as a named export, so a
 // worker calling one imports it from confluence/contracts as it would a hand-written one, and the
-// repository's checks, which read src/contracts.ts, see every function the worker serves.
-// tests/generated.test.ts fails when the file and the tables disagree. Format it after writing
-// (pnpm fix), which wraps the long lines.
+// repository's checks, which read src/contracts.ts, see every function the worker serves. After
+// them, the functions that say what a call would do, for the person asked about it.
+// tests/generated.test.ts fails when the file is not what this writes.
 //   pnpm --filter confluence contracts
 import { writeFileSync } from "node:fs";
 
-import { tables } from "atlassian/tables";
+import { exportName } from "atlassian/handlers";
+import { format } from "oxfmt";
 
-const camel = (words: string) =>
-  words
-    .split("-")
-    .map((word, index) =>
-      index === 0 ? word : `${word.charAt(0).toUpperCase()}${word.slice(1)}`
-    )
-    .join("");
+import layout from "../../../oxfmt.config.ts";
+import { TABLES } from "../src/api.ts";
+import { marks } from "../src/marks.ts";
 
-/** The export's name: the segment, then the operation (confluence::api-v1::move-page is apiV1MovePage). */
-export const nameOf = (segment: string, operation: string) =>
-  camel(`${segment}-${operation}`);
-
-/** The file's text. */
-export const generatedContracts = () => {
-  const lines = [tables.confluenceV2, tables.confluenceV1].flatMap((table) =>
-    table.operations.map(
-      (operation) =>
-        `export const ${nameOf(table.segment, operation.name)} = contractOf("${table.worker}::${table.segment}::${operation.name}");\n`
-    )
+/** The file's text, laid out as the formatter leaves it. */
+export const generatedContracts = async () => {
+  const contracts = TABLES.flatMap((table) =>
+    table.operations.map(({ name }) => {
+      const key = `${table.segment}::${name}`;
+      return `export const ${exportName(key)} = contractOf("confluence::${key}");\n`;
+    })
   );
-  return [
-    "// Written by scripts/contracts.ts (pnpm --filter confluence contracts); do not edit. One export\n",
-    "// per operation of Atlassian's Confluence v2 and v1 documents, named for its function:\n",
-    "// confluence::api::get-page-by-id is apiGetPageById, confluence::api-v1::move-page apiV1MovePage.\n",
-    'import { contractOf } from "../api.ts";\n',
-    "\n",
-    ...lines,
-  ].join("");
+  const lines = Object.entries(marks)
+    .flatMap(([key, mark]) => ("asks" in mark ? [key] : []))
+    .toSorted()
+    .map(
+      (key) =>
+        `export const ${exportName(`describe-${key}`)} = lineOf("confluence::${key}::describe");\n`
+    );
+  const { code } = await format(
+    "generated.ts",
+    [
+      "// Written by scripts/contracts.ts (pnpm --filter confluence contracts); do not edit. One export per\n",
+      "// operation of Atlassian's Confluence v2 and v1 documents, named for its function:\n",
+      "// confluence::api::get-page-by-id is apiGetPageById. Then the functions that say what a call\n",
+      "// would do.\n",
+      'import { contractOf, lineOf } from "../api.ts";\n',
+      "\n",
+      ...contracts,
+      "\n",
+      ...lines,
+      'export const describeRefused = lineOf("confluence::refused::describe");\n',
+    ].join(""),
+    layout
+  );
+  return code;
 };
 
 if (import.meta.main) {
   writeFileSync(
     new URL("../src/contracts/generated.ts", import.meta.url),
-    generatedContracts()
+    await generatedContracts()
   );
 }
