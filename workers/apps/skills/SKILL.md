@@ -1,7 +1,7 @@
 ---
 name: apps
 description: >-
-  Builds automations from what a person describes ("every time a mail arrives, do x, y and z", "every weekday at 9") and shows every app on the engine with what it can do and what starts it. Reach for it when the person wants something to happen by itself, or asks what they have installed or running.
+  Makes things happen by themselves: "every morning at 8, tell me x", "every weekday", "whenever a mail arrives, do y". Use its apps::automations::save for a wish like that when its steps can be written down beforehand, instead of harness::observe or a cron schedule, which are for waking you in your own chat or for a worker's own schedule. Also shows every app on the engine with what it can do and what starts it: reach for it when the person asks what they have installed or running.
 ---
 
 # apps
@@ -32,7 +32,7 @@ To build one: find the event and the functions (`directory::search_functions`, o
 - A run keeps the steps it started with; a change reaches the next run.
 - Events of iii itself (`session`, `state`, `approval`, `harness`, `cron` and the like) cannot start one; for set times use the `schedule` trigger.
 - `apps::think` and `apps::on-trigger` are for running automations, never for you.
-- **Unless the person turned `onlyReads` off in this worker's settings, an automation may only read, and tell the person.** Look at `metadata` in `engine::functions::info`: a step's function has `read_only: true` or `on_behalf: "sends_to_person"` (`notify::send`), and a read takes no link or host. `NotSaved` names each step that does more: say so to the person, and offer one that tells them instead of doing it.
+- **Unless the person turned `onlyReads` off in this worker's settings, an automation may only read, and tell the person.** Look at `metadata` in `engine::functions::info`: a step's function has `read_only: true` or `on_behalf: "sends_to_person"` (`notify::send`), and a read takes no link or host. `NotSaved` names each step that does more: say so to the person, and offer one that tells them instead of doing it. Where `notify::send` cannot deliver (a run fails with `NowhereToTell`), show the text in an `ask` step, last, with options such as Seen and Not useful: it stands in the run's own chat, which the Apps page can open. Tell the person that no message comes then, and that each run waits for their answer.
 - A link has its host written in, with a `{{path}}` only after it, or is one `{{path}}` whole. In what you tell the person, write a link out up to its path, as in `https://example.com/`: values that meet in anything else that may be a link are told with spaces between. The same holds for `collect` lines, so put no `{{a}}/{{b}}` there for a search. Links in a `think` step's answer are taken out: give the person one from the event or from what a function answered.
 
 ## Functions
