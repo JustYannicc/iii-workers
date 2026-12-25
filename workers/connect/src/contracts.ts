@@ -5643,6 +5643,7 @@ export const requestSecret = defineFunction({
  * agents.
  */
 export const callTool = defineFunction({
+  callerBound: true,
   description:
     "Calls one tool of a service's own MCP server as one of its accounts, for the service's own worker. The sign-in for tools is added here and goes to the one address the description names (api.tools). A failure says whether anything can have been done (may_have_run), and connect never sends a call again after one that may have. Only the workers that may ask connect::request for the service may ask this (NotOwner for any other, before any account is read); its kit (connect/tools) calls it. Never for agents.",
   error: Schema.Union([

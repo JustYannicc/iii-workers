@@ -6,6 +6,7 @@
 import { Context, Effect, Exit, Option, Schema } from "effect";
 import type { Cause } from "effect";
 import * as CauseOf from "effect/Cause";
+import { constUndefined } from "effect/Function";
 import { call, CurrentInvocation, EvlogLogger, neverLanded } from "iii-effect";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
 
@@ -38,7 +39,7 @@ const PAYLOADS_ON =
 const atFault = (why: string) =>
   Effect.logError(why).pipe(Effect.andThen(Effect.die(new Error(why))));
 
-/** What one invocation has under way and behind it. */
+/** What one run, an invocation as a rule, has under way and behind it. */
 interface Running {
   /** Calls whose answer is not in. */
   going: number;
@@ -46,20 +47,36 @@ interface Running {
   spent: boolean;
 }
 
-const invocations = new WeakMap<object, Running>();
+/** The run a step of a workflow is, in place of an invocation. */
+const OwnRun = Context.Reference<object | undefined>("connect/OwnRun", {
+  defaultValue: constUndefined,
+});
 
-const running = CurrentInvocation.pipe(
-  Effect.flatMap((invocation) => {
-    if (invocation === undefined) {
-      return atFault(
-        "a tool is called only inside a function's invocation, which holds it to once"
-      );
-    }
-    const found = invocations.get(invocation) ?? { going: 0, spent: false };
-    invocations.set(invocation, found);
-    return Effect.succeed(found);
-  })
-);
+/**
+ * Makes one step of a durable workflow a run of its own for the tools it calls. A workflow goes on
+ * long after the invocation that began it, on a timer's or another invocation's fiber, so what its
+ * steps did is not that invocation's. What keeps it from doing a thing twice over several steps is
+ * its own journal, which has to say before a `once` tool goes out that it may have. Never for a
+ * function: there it would only hide a second send.
+ */
+export const asRun = <A, E, R>(
+  step: Effect.Effect<A, E, R>
+): Effect.Effect<A, E, R> =>
+  Effect.suspend(() => Effect.provideService(step, OwnRun, {}));
+
+const runs = new WeakMap<object, Running>();
+
+const running = Effect.gen(function* running() {
+  const run = (yield* OwnRun) ?? (yield* CurrentInvocation);
+  if (run === undefined) {
+    return yield* atFault(
+      "a tool is called only inside a function's invocation, or a workflow's step made a run of its own (asRun), which holds it to once"
+    );
+  }
+  const found = runs.get(run) ?? { going: 0, spent: false };
+  runs.set(run, found);
+  return found;
+});
 
 /** Why a call may not start now, if it may not. */
 const whyNotNow = (mark: Mark, { going, spent }: Running) => {
@@ -193,9 +210,10 @@ export interface Tools {
  * Whether a function that has both ways goes through the service's tools or its API. Off everywhere:
  * nothing but a test sets it, and it is no setting.
  *
- * Whoever decides it per account: gmail's scheduled sends (its src/scheduled.ts) and
- * gmail::drafts::send each read it for themselves, and what a scheduled send does after a restart
- * holds only while both act on one decision. So decide once, and hand that on with the call.
+ * Whoever decides it per account: gmail's scheduled sends (its src/scheduled-send.ts) read it for
+ * each try and each look, outside any call of an agent's, so it has to be decided for the account
+ * there too. No answer there may turn a mail that may have gone out into a second send: that is held
+ * by the row alone, on both routes.
  */
 export const Route = Context.Reference<"api" | "tools">("connect/Route", {
   defaultValue: () => "api",

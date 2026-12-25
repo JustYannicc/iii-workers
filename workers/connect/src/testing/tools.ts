@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 import { Effect, Layer, Redacted, Result, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { call, CurrentInvocation, implement, serve } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
+import type { CallFailed, IIIWorker } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
 import { boundOf, PublicUrl, suiteOf } from "../accounts.ts";
@@ -173,6 +173,24 @@ export interface EveryStep extends Omit<ToolStandInOptions, "asks"> {
   readonly world: (door: Layer.Layer<never, never, IIIWorker>) => ToolWorld;
 }
 
+/** How one function is run, where calling it plainly is not enough. */
+export interface Asked<I, O, E> {
+  /**
+   * How it is called; plainly unless given. For a function that waits for the person's approval, a
+   * call the test's gate lets through.
+   */
+  readonly calling?: (
+    contract: FunctionSpec<I, O, E>,
+    input: I
+  ) => Effect.Effect<O, E | CallFailed, IIIWorker>;
+  /**
+   * For a function that refuses every call on this way for now, before it calls any tool: which of
+   * its failures that is. It is held to it, so the day it goes further this fails, and it has to be
+   * asked at each step like any other.
+   */
+  readonly refuses?: (failure: E | CallFailed) => boolean;
+}
+
 /** Whether a repeat is the call it repeats: its tool, its account and its arguments. */
 const isSame = (a: ToolSent, b: ToolSent): boolean => isDeepStrictEqual(a, b);
 
@@ -222,7 +240,7 @@ const isQuestion = Schema.is(QuestionOpen);
 const askedAt = async <I, O, E extends { readonly message: string }>(
   contract: FunctionSpec<I, O, E>,
   input: I,
-  { world, ...options }: EveryStep,
+  { calling = call, world, ...options }: EveryStep & Asked<I, O, E>,
   step: number
 ): Promise<readonly string[]> => {
   let calls = 0;
@@ -240,7 +258,7 @@ const askedAt = async <I, O, E extends { readonly message: string }>(
   });
   const made = world(stand.door);
   const found: string[] = [];
-  const stopped = await made.run(call(contract, input));
+  const stopped = await made.run(calling(contract, input));
   // Only the question itself, as the function's failure, lets the call wait for its person.
   if (!Result.isFailure(stopped) || !isQuestion(stopped.failure)) {
     found.push(
@@ -248,7 +266,7 @@ const askedAt = async <I, O, E extends { readonly message: string }>(
     );
   }
   const before = stand.sent.length;
-  const again = await made.run(call(contract, input));
+  const again = await made.run(calling(contract, input));
   if (Result.isFailure(again)) {
     found.push(
       `fails when it is run again after question ${step}: ${again.failure.message}`
@@ -286,14 +304,24 @@ export const askedAtEveryStep = async <
 >(
   contract: FunctionSpec<I, O, E>,
   input: I,
-  options: EveryStep
+  options: EveryStep & Asked<I, O, E>
 ): Promise<number> => {
-  const { world, ...standIn } = options;
+  const { calling = call, refuses, world, ...standIn } = options;
   const plain = withoutApi(standIn);
   const made = world(plain.door);
-  const first = await made.run(call(contract, input));
+  const first = await made.run(calling(contract, input));
   const problems = [...(await plain.problems(made))];
-  if (Result.isFailure(first)) {
+  if (refuses !== undefined) {
+    if (
+      plain.sent.length > 0 ||
+      Result.isSuccess(first) ||
+      !refuses(first.failure)
+    ) {
+      problems.push(
+        "no longer refuses before it calls any tool: ask it at each step, without `refuses`"
+      );
+    }
+  } else if (Result.isFailure(first)) {
     problems.push(
       `fails before any question (its log says why): ${first.failure.message}`
     );
