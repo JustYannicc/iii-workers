@@ -10,6 +10,13 @@
 version: 1
 
 rules:
+  # The settings' reload hook, which the engine calls.
+  - "!vercel::on-config-change"
+  # Deletes what is kept about accounts removed on Connections; it runs by itself.
+  - "!vercel::on-account-removed"
+  # The event: observed, never called. Its poll asks Vercel on the worker's own clock.
+  - "!vercel::on-deployment-changed"
+  - "!vercel::on-deployment-changed::poll"
   - vercel::user::get
   - vercel::teams::list
   - vercel::projects::list

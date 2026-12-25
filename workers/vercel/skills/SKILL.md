@@ -1,7 +1,7 @@
 ---
 name: vercel
 description: >-
-  Reads a person's Vercel teams, projects, deployments, build logs and environment variable names, for any Vercel key they linked. Use it when a person asks what is deployed, why a deployment failed, or which variables a project has.
+  Reads a person's Vercel teams, projects, deployments, build logs and environment variable names, for any Vercel key they linked. Use it when a person asks what is deployed, why a deployment failed, or which variables a project has, or when something should happen once a deployment is ready, failed or was promoted.
 ---
 
 # vercel
@@ -14,6 +14,7 @@ One account can reach several teams. For projects, deployments and environment v
 
 - A person asks what is deployed, or whether the last deployment of a project worked: `vercel::deployments::list` with `project`, or `vercel::projects::get`, whose `targets.production` is the deployment serving production.
 - A deployment failed and the person wants to know why: `vercel::deployments::get` for its error, then `vercel::deployments::events` for the end of its build log.
+- Something should happen when a deployment is ready, failed, is canceled or goes to production: observe the event ([Observing events](#observing-events)).
 - A person asks which environment variables a project has, or in which environments one is set: `vercel::env::list`.
 - A person names a team you do not know: `vercel::teams::list`, then pass its slug or id as `team`.
 - On `AccountNotFound`, check the requested `account` against `available`. Ask which account to use if unclear. If the intended account is missing, direct the person to **Connections** → **Vercel**.
@@ -36,3 +37,25 @@ One account can reach several teams. For projects, deployments and environment v
 - `vercel::deployments::list` and `vercel::deployments::get` — a team's deployments, newest first, by project, environment, state or branch; or one with its error and commit.
 - `vercel::deployments::events` — a deployment's build log, the last lines by default, oldest first.
 - `vercel::env::list` — a project's environment variable names, kinds and environments, without values.
+- `vercel::on-deployment-changed` — event: a deployment was created, is ready, failed, was canceled or was promoted to production.
+
+## Observing events
+
+Observe `vercel::on-deployment-changed` rather than polling a list. It is called once for each step of a deployment, up to `pollSeconds` (60) after it, in every team of a connected account. `kind` is `created`, `ready`, `failed`, `canceled` or `promoted`; `target` is `production`, `preview` or `custom`. For "live in production" filter on `promoted`: `ready` only says that it is built. Rollbacks are not reported.
+
+It carries ids, never an address, name or commit: read them with `vercel::deployments::get`, passing `deployment_id` as `deployment`, and `team` and `account` as they are. One can come twice: act once per `event_id`. A subscriber that was away while others observed misses what they got.
+
+```ts
+worker.registerFunction("triage::on-failed", async ({ input }) => {
+  await triage(input.account, input.team, input.deployment_id);
+  return null;
+});
+worker.observe(
+  {
+    function_id: "vercel::on-deployment-changed",
+    filters: { "input.kind": { $eq: "failed" } },
+    capture: ["input"],
+  },
+  "triage::on-failed"
+);
+```
