@@ -24,6 +24,11 @@ export const moment = (text: string) => {
     : `${day} ${time}${seconds === "00" ? "" : `:${seconds}`}${zone}`;
 };
 
+const HALF_HOUR =
+  /T\d{2}:(?:00|30)(?::00(?:\.0+)?)?(?:Z|[+-]\d{2}:?(?:00|30))$/u;
+/** Whether Atlassian takes a rotation's date as it is; it moves another to the nearest half hour. */
+export const isOnTheHalfHour = (date: string) => HALF_HOUR.test(date);
+
 /** A moment in a field of its own. */
 export const onDate =
   (label: string): Show =>

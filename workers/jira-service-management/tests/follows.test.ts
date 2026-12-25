@@ -107,7 +107,10 @@ const changedRule = (body: Schema.JsonObject) =>
   lineOf("ops::update-notification-rule", {
     body,
     id: "nr-1",
-    names: { rule: "Quiet" },
+    names: {
+      ...(body.criteria !== undefined && { dropped: [] }),
+      rule: "Quiet",
+    },
   });
 
 const newRule = (body: Schema.JsonObject) =>
@@ -124,9 +127,10 @@ test("the person's own rule without criteria is for EVERY alert, and says so", (
     newRule({ actionType: "schedule-start" }),
     /EVERY alert/u
   );
-  isRefused(
+  // A changed one keeps the conditions it has, by Atlassian's own words.
+  assert.doesNotMatch(
     changedRule({ actionType: "create-alert", enabled: true, name: "Quiet" }),
-    /body\.criteria has to be given/u
+    /EVERY alert|refused/u
   );
   assert.match(
     changedRule({

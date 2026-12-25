@@ -260,11 +260,13 @@ export const attributesIn = (given: Given) =>
   }));
 
 const Attribute = Schema.Struct({
+  editable: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
   id: text,
   name: text,
   type: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
 });
-const attributesOf = (site: Site, given: Given) =>
+/** Every attribute an object of the call's type can have. */
+export const attributesOf = (site: Site, given: Given) =>
   at(
     site,
     given,

@@ -24,7 +24,7 @@ export const droppedOf = (
   read: (given: Given, at: Site) => Dropped
 ): Reads => ({
   ...several<Site, Fails, Needs>({
-    description: `${what} An empty list when nothing is; left out when the call gives no new list.`,
+    description: `${what} An empty list when nothing is; left out when the call gives nothing in the place of what is there.`,
     of: [],
     read,
   }),
@@ -39,12 +39,13 @@ export const droppedOf = (
 export const unsaid = (dropped: Reads) => (given: Given) =>
   dropped.needs(given) === 0 || valueAt(given, "names", "dropped") !== undefined
     ? undefined
-    : "names.dropped has to say what the new list leaves out of what is there now: an empty list when nothing";
+    : "names.dropped has to say what the change takes out of what is there now: an empty list when nothing";
 
 /** `schedule Nights (id …1e9b42)`, and a person by their name: `Ada Lovelace (id …7d4ef5)`. */
 const REF =
   "a schedule, a team or an escalation as in: schedule Nights (id …1e9b42); a person as in: Ada Lovelace (id …7d4ef5); the last six characters of the id, or all of a short one; one Atlassian has no name for as in: schedule (name unknown) (id …1e9b42)";
-const refCalled = (at: Site, given: Given, { how, ...ref }: Ref) =>
+export const NO_LONGER_CALLED = `Whom it calls now and no longer calls after this, each once: ${REF}.`;
+export const refCalled = (at: Site, given: Given, { how, ...ref }: Ref) =>
   orNameless(partyName(at, ref, idAt(given, "teamId"))).pipe(
     Effect.map((name) => {
       const kind = ref.type === "user" ? "" : `${ref.type} `;
@@ -84,31 +85,22 @@ const without = (now: readonly Ref[], next: readonly Ref[]) =>
       ? []
       : [ref];
   });
-const partyIn = (value: Schema.Json | undefined): Ref => ({
+export const partyIn = (value: Schema.Json | undefined): Ref => ({
   id: textAt(value, "id") ?? null,
   type: textAt(value, "type") ?? null,
 });
-const calledNoMore = (
-  field: string,
-  now: (given: Given, at: Site) => Effect.Effect<readonly Ref[], Fails, Needs>,
-  next: (given: Given) => readonly Ref[],
-  more = ""
+/** Those of `now` that `next` no longer calls, as the person reads them. */
+export const goneOf = (
+  at: Site,
+  given: Given,
+  now: readonly Ref[],
+  next: readonly Ref[]
 ) =>
-  droppedOf(
-    [field],
-    `Whom it calls now and no longer calls after this, each once: ${REF}.${more}`,
-    (given, at) =>
-      now(given, at).pipe(
-        Effect.flatMap((refs) =>
-          Effect.all(
-            without(refs, next(given)).map((ref) => refCalled(at, given, ref))
-          )
-        ),
-        Effect.map(all)
-      )
+  Effect.all(without(now, next).map((ref) => refCalled(at, given, ref))).pipe(
+    Effect.map(all)
   );
 
-const thingAt = (
+export const thingAt = (
   at: Site,
   given: Given,
   path: string,
@@ -117,8 +109,9 @@ const thingAt = (
   at.send({ method: "GET", params: idsAt(given, ids), path: `${OPS}${path}` });
 
 /** Whom the steps of an escalation call now and the new ones do not. */
-export const stepsDropped = calledNoMore(
-  "body.rules",
+export const stepsDropped = droppedOf(
+  ["body.rules"],
+  `${NO_LONGER_CALLED} A schedule or a team that is still called, but no longer the same of it (notifyType) nor all of it, as in: ALL of team Roofers (id …8e1b07), users of team …, admins of team …, anybody of team … (random), on call in schedule Nights (id …1e9b42) (default), next in schedule …, the one before in schedule … (previous).`,
   (given, at) =>
     thingAt(at, given, "/teams/{team}/escalations/{escalation}", {
       escalation: "id",
@@ -131,33 +124,21 @@ export const stepsDropped = calledNoMore(
           ),
         })
       ),
-      Effect.map(({ rules }) =>
-        rules.map(({ notifyType, recipient }) => ({
-          ...recipient,
-          how: notifyType ?? DEFAULT,
-        }))
+      Effect.flatMap(({ rules }) =>
+        goneOf(
+          at,
+          given,
+          rules.map(({ notifyType, recipient }) => ({
+            ...recipient,
+            how: notifyType ?? DEFAULT,
+          })),
+          listAt(given, "body", "rules").map((rule) => ({
+            ...partyIn(valueAt(rule, "recipient")),
+            how: textAt(rule, "notifyType") ?? DEFAULT,
+          }))
+        )
       )
-    ),
-  (given) =>
-    listAt(given, "body", "rules").map((rule) => ({
-      ...partyIn(valueAt(rule, "recipient")),
-      how: textAt(rule, "notifyType") ?? DEFAULT,
-    })),
-  " A schedule or a team that is still called, but no longer the same of it (notifyType) nor all of it, as in: ALL of team Roofers (id …8e1b07), users of team …, admins of team …, anybody of team … (random), on call in schedule Nights (id …1e9b42) (default), next in schedule …, the one before in schedule … (previous)."
-);
-
-/** What a routing rule calls now, when it calls something else after this. */
-export const notifyDropped = calledNoMore(
-  "body.notify",
-  (given, at) =>
-    thingAt(at, given, "/teams/{team}/routing-rules/{rule}", {
-      rule: "id",
-      team: "teamId",
-    }).pipe(
-      service.as(Schema.Struct({ notify: Party })),
-      Effect.map(({ notify }) => [notify])
-    ),
-  (given) => [partyIn(valueAt(given, "body", "notify"))]
+    )
 );
 
 /** The rotations an override changes now and no longer changes after this. */
@@ -238,65 +219,4 @@ export const tagsDropped = droppedOf(
           );
         })
       )
-);
-
-const Rule = Schema.Struct({
-  notificationTime: Schema.optionalKey(
-    Schema.NullOr(Schema.Array(Schema.String))
-  ),
-  schedules: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
-  steps: Schema.optionalKey(
-    Schema.NullOr(
-      Schema.Array(
-        Schema.Struct({ contact: Schema.Struct({ method: text, to: text }) })
-      )
-    )
-  ),
-});
-/** How the account is told now, of which schedules and when, that a changed rule leaves out. */
-export const rulePartsDropped = droppedOf(
-  ["body.notificationTime", "body.schedules", "body.steps"],
-  "Each part the rule has now and no longer has after this, of the lists the call gives: a step by how and where it tells, as in: sms +1 555 010 0000, and when some of several alike go: 1 of 2 sms +1 555 010 0000; a schedule as in: schedule Nights (id …1e9b42); a time as Atlassian has it, as in: just-before.",
-  (given, at) =>
-    thingAt(at, given, "/notification-rules/{rule}", { rule: "id" }).pipe(
-      service.as(Rule),
-      Effect.flatMap(({ notificationTime, schedules, steps }) => {
-        const gone = (
-          field: string,
-          now: readonly (string | undefined)[] | null | undefined,
-          next: readonly (string | undefined)[]
-        ) =>
-          valueAt(given, "body", field) === undefined
-            ? []
-            : [...new Set(now)].filter((each) => !next.includes(each));
-        const held = steps?.map(({ contact }) =>
-          all([known(contact.method), known(contact.to)])?.join(" ")
-        );
-        const kept = listAt(given, "body", "steps").map((step) =>
-          ["method", "to"]
-            .map((part) => textAt(step, "contact", part) ?? "")
-            .join(" ")
-        );
-        // Two steps can tell the same way and place, one after the other.
-        const fewer = [...new Set(held)].flatMap((step) => {
-          const [had, has] = [held ?? [], kept].map(
-            (each) => each.filter((other) => other === step).length
-          );
-          return has !== undefined && had !== undefined && has > 0 && has < had
-            ? [`${had - has} of ${had} ${step}`]
-            : [];
-        });
-        const told = [...gone("steps", held, kept), ...fewer];
-        const times = gone(
-          "notificationTime",
-          notificationTime,
-          textsAt(given, "body", "notificationTime")
-        );
-        return Effect.all(
-          gone("schedules", schedules, textsAt(given, "body", "schedules")).map(
-            (id) => refCalled(at, given, { id: id ?? null, type: "schedule" })
-          )
-        ).pipe(Effect.map((others) => all([...told, ...others, ...times])));
-      })
-    )
 );
