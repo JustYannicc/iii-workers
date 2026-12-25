@@ -18,7 +18,6 @@ import {
   earlierBy,
   later,
   secondAfter,
-  secondOf,
   toSecond,
 } from "./trello-time.ts";
 
@@ -28,6 +27,7 @@ export const OVERLAP_MS = 300_000;
 export const PAGE = 50;
 // Trello's most, for a second that holds more than a page, as when a whole list is archived.
 const MOST = 1000;
+const SECOND_MS = 1000;
 
 /** Where one board was read to. */
 export const Place = Schema.Struct({
@@ -89,14 +89,27 @@ interface Next {
 /** Where a walk goes on after a full page whose oldest action is from `oldest`. */
 const walkOn = (walk: Place["walk"], oldest: string, top: string): Next => {
   const before = secondAfter(oldest);
-  if (walk === undefined || before < walk.before) {
-    return { said: [], walk: { before, top } };
-  }
-  if (walk.crowded !== true) {
-    return { said: [], walk: { before, crowded: true, top } };
-  }
-  // A thousand in one second, and no way to ask for the rest of it: passed over, and said.
-  return { said: ["crowded_second"], walk: { before: secondOf(oldest), top } };
+  return walk === undefined || before < walk.before
+    ? { said: [], walk: { before, top } }
+    : { said: [], walk: { before, crowded: true, top } };
+};
+
+/** The start of the one second a crowded request asks for. */
+const crowdedSince = (before: string) => earlierBy(before, SECOND_MS);
+
+/** Where a walk goes on after a crowded second: before it, unless it began there. */
+const passCrowded = (
+  before: string,
+  from: string,
+  top: string,
+  full: boolean
+) => {
+  const start = crowdedSince(before);
+  // More than Trello's most in one second is passed over, and said.
+  const said = full ? ["crowded_second"] : [];
+  return start > from
+    ? ({ said, walk: { before: start, top } } satisfies Next)
+    : ({ said } satisfies Next);
 };
 
 /** What a page holds: the actions not seen before, and the time of its oldest. */
@@ -139,7 +152,8 @@ export const readBoard = (
   Effect.gen(function* readPage() {
     const { again, asked, from, seen, walk } = place;
     const isSecond = again === true || walk?.second === true;
-    const limit = walk?.crowded === true ? MOST : PAGE;
+    const crowded = walk?.crowded === true ? walk.before : undefined;
+    const limit = crowded === undefined ? PAGE : MOST;
     const { answered, items } = yield* readList({
       account,
       method: "GET",
@@ -152,7 +166,10 @@ export const readBoard = (
         limit,
         member: false,
         memberCreator: false,
-        since: toSecond(from),
+        // That second alone: all since `from` could be more than connect hands on in one answer.
+        since: toSecond(
+          crowded === undefined ? from : later(from, crowdedSince(crowded))
+        ),
       },
     });
     const top = walk?.top ?? later(from, earlierBy(answered, OVERLAP_MS));
@@ -163,6 +180,8 @@ export const readBoard = (
     if (actions.length < fresh.length) {
       // Only a crowded second can hold more than there is room for: the same page again, then.
       next = { said: [], walk };
+    } else if (crowded !== undefined) {
+      next = passCrowded(crowded, from, top, items.length >= limit);
     } else if (items.length >= limit) {
       if (oldest === undefined) {
         return;

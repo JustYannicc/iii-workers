@@ -17,4 +17,6 @@ test("connect's schema takes Trello's description, as an operator-client OAuth s
   // Without offline_access Atlassian hands out no refresh token, and every sign-in ends in an hour.
   assert.ok(decoded.auth.scopes.includes("offline_access"));
   assert.equal(decoded.suite, undefined);
+  // Trello's clock, not this machine's, says what is new to the event.
+  assert.deepEqual(decoded.api.pass_headers, ["date"]);
 });

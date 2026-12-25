@@ -42,6 +42,8 @@ const toldOnce = (
 const many = (count: number, act: () => FakeAction) =>
   Array.from({ length: count }, act);
 
+const ofWork = ({ key }: { readonly key: string }) => key === "work";
+
 const recordsOf = (account: string) => [
   slotOf(account).key,
   slotOf(`${account}#due`).key,
@@ -552,33 +554,166 @@ test("Trello's limit fails the look with the wait it asked for, and holds one ac
   toldOnce(take(), [waits]);
 });
 
-test("the limit in the middle of a look keeps what was read, and the rest comes later", async () => {
+test("the limit in the middle of a look keeps what was read, and nothing is asked before its wait is over", async () => {
   let left = Number.POSITIVE_INFINITY;
+  let ahead = 0;
   const { add, clock, look, sent, take } = world({
-    instead: ({ path }) => {
-      if (path === BOARDS) {
+    ahead: () => ahead,
+    instead: ({ account, path }) => {
+      if (path === BOARDS || account !== "work") {
         return;
       }
       left -= 1;
-      return left < 0 ? { body: null, status: 429 } : undefined;
+      return left < 0
+        ? { body: null, headers: { "retry-after": "600" }, status: 429 }
+        : undefined;
     },
   });
   const { boards } = add("work", ADA, 4);
+  const { first: home } = add("home", BOB);
   await look();
   clock.later(MINUTE);
   const done = boards.map((board) => board.act("createCard", newId()));
   left = 2;
   sent.splice(0);
   const { looks, more } = await look();
-  assert.deepEqual(looks?.[0]?.said, ["limit_reached"]);
+  assert.deepEqual(looks?.find(ofWork)?.said, ["limit_reached"]);
   assert.equal(more, false);
+  const asked = () =>
+    sent.splice(0).filter(({ account }) => account === "work").length;
   // The list, two boards, and the one refused: nothing is asked after a refusal.
-  assert.equal(sent.length, 4);
+  assert.equal(asked(), 4);
   assert.equal(take().length, 2);
-  left = 2;
-  const { looks: again } = await look();
-  assert.deepEqual(again?.[0]?.said, ["limit_reached"]);
+
+  // Another account with much to read has everybody looked at a second later.
+  left = Number.POSITIVE_INFINITY;
+  const theirs = home.act("createCard", newId());
+  ahead = 599_000;
+  const waiting = await look();
+  assert.deepEqual(waiting.looks?.find(ofWork)?.said, ["still_waiting"]);
+  assert.equal(asked(), 0);
+  toldOnce(take(), [theirs]);
+  ahead = 601_000;
+  await look();
   toldOnce(take(), done.slice(2));
+});
+
+test("when no board answers, the wait Trello asked for is kept", async () => {
+  let ahead = 0;
+  let down = true;
+  const { add, clock, look, sent, take } = world({
+    ahead: () => ahead,
+    instead: ({ path }) =>
+      down && path !== BOARDS
+        ? { body: null, headers: { "retry-after": "300" }, status: 503 }
+        : undefined,
+  });
+  const { boards } = add("work", ADA, 2);
+  await look();
+  clock.later(MINUTE);
+  const done = boards.map((board) => board.act("createCard", newId()));
+  await look();
+  down = false;
+  sent.splice(0);
+  ahead = 299_000;
+  await look();
+  assert.equal(sent.length, 0);
+  ahead = 301_000;
+  await look();
+  toldOnce(take(), done);
+});
+
+test("a board with much to read takes a list and a page a look, and no quiet board's turn", async () => {
+  const { add, clock, lookOn, look, sent, take } = world();
+  const { first: busy } = add("work", ADA, 5);
+  await look();
+  clock.later(HOUR);
+  const done = many(120, () => {
+    clock.later(1);
+    return busy.act("createCard", newId());
+  });
+  sent.splice(0);
+  await lookOn();
+  toldOnce(take(), done);
+  assert.equal(sent.length, 16);
+});
+
+test("a board that fails while it has more to read keeps no quiet board from its turn", async () => {
+  let down = false;
+  const { add, clock, look, take } = world({
+    instead: ({ path }) =>
+      down && isActionsOf(busy, path) ? { body: null, status: 500 } : undefined,
+  });
+  const { boards, first: busy } = add("work", ADA, 3);
+  await look();
+  clock.later(HOUR);
+  many(120, () => busy.act("createCard", newId()));
+  const started = await look();
+  assert.equal(started.more, true);
+  down = true;
+  take();
+  const quiet = boards.slice(1).map((board) => {
+    board.still(null);
+    return board.act("createCard", newId());
+  });
+  for (const _ of [...quiet, "one more"]) {
+    clock.later(MINUTE);
+    // oxlint-disable-next-line no-await-in-loop -- one look after another.
+    await look();
+  }
+  toldOnce(take(), quiet);
+});
+
+test("a second with more than a page is asked for alone", async () => {
+  const { add, clock, lookOn, look, sent, take } = world();
+  const { first: board } = add("work");
+  await look();
+  clock.later(HOUR);
+  const early = board.act("createCard", newId());
+  clock.later(HOUR);
+  const at = clock.iso().replace(/\.\d+Z$/u, "Z");
+  const done = many(60, () => board.act("createCard", newId()));
+  await lookOn();
+  toldOnce(take(), [early, ...done]);
+  const crowded = sent.filter(({ query }) => query?.limit === "1000");
+  assert.ok(crowded.length > 0);
+  assert.ok(crowded.every(({ query }) => query?.since === at));
+});
+
+test("a board brought back within a day of going is read on, however long ago its turn was", async () => {
+  let ahead = 0;
+  const { add, clock, look, lookOn, take } = world({ ahead: () => ahead });
+  const { boards, first } = add("work", ADA, 2);
+  await look();
+  await look();
+  await look();
+  first.still(null);
+  const DAY = 86_400_000;
+  // Nothing observed for two days; then something is done and the board archived at once.
+  ahead = 2 * DAY;
+  clock.later(48 * HOUR);
+  const last = first.act("createCard", newId());
+  // Longer than what every look reads again.
+  clock.later(10 * MINUTE);
+  boards.splice(boards.indexOf(first), 1);
+  await look();
+  ahead += DAY / 24;
+  clock.later(HOUR);
+  boards.push(first);
+  await lookOn();
+  await lookOn();
+  toldOnce(take(), [last]);
+  // Gone for longer, it is read from the last look on.
+  const lost = first.act("createCard", newId());
+  boards.splice(boards.indexOf(first), 1);
+  await look();
+  ahead += DAY + 1000;
+  clock.later(25 * HOUR);
+  await look();
+  boards.push(first);
+  await lookOn();
+  await lookOn();
+  assert.ok(!take().some(({ event_id }) => event_id.endsWith(lost.id)));
 });
 
 test("a board that is new to the account is read from the last look, one that comes back from where it stood", async () => {
@@ -662,6 +797,8 @@ test("what is kept of an account goes when the person removes it, another accoun
   const { add, connected, look, run, state } = world();
   add("work");
   add("home", BOB);
+  await look();
+  // Whose they are is said by every look, not by the first alone.
   await look();
   const Listed = Schema.Struct({ keys: Schema.Array(Schema.String) });
   const keys = () =>

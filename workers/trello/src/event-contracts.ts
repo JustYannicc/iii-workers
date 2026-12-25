@@ -53,7 +53,7 @@ export const CardChanged = Schema.Struct({
     "changed",
   ]).annotate({
     description:
-      "created: new, copied, sent in by email, or made from a checklist item. moved: to another list, or here from another board. left: taken from this board to another. commented: a new comment. done: marked complete. archived and restored: put away and brought back. deleted: gone for good. changed: its title, description, dates, cover, members, checklists, ticks or attachments.",
+      "created: new, copied, sent in by email, or made from a checklist item. moved: to another list, or here from another board. left: taken from this board to another. commented: a new comment. done: marked complete. archived and restored: put away and brought back. deleted: gone for good. changed: its title, description, dates or cover, a member, checklist or attachment, or a tick. One update that does several things is the first of archived or restored, done, moved, changed.",
   }),
   list_id: Schema.optionalKey(
     Id.annotate({
