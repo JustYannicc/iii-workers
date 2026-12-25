@@ -771,11 +771,17 @@ test('the side panel in a running console', async ({
           await expect(armed()).toHaveCount(0)
           expect(wrote()).toHaveLength(before)
           await on.keyboard.press('Escape')
-          // Checks that are not required still run: there is no Merge to name.
+          // Checks that are not required still run: the row has no Merge, so
+          // the item asks about a merge now itself.
           await menuOf(27)
-          await expect(whenReady()).toHaveAccessibleDescription(
-            'would merge now',
-          )
+          await expect(whenReady()).not.toHaveAttribute('aria-disabled', 'true')
+          await whenReady().click()
+          await expect(
+            on.getByRole('menuitemcheckbox', { name: /^Merge \w{7} into/ }),
+          ).toBeVisible()
+          await on.screenshot({ path: `${PICS}/11c-merges-now.png` })
+          expect(wrote()).toHaveLength(before)
+          await on.keyboard.press('Escape')
         } finally {
           change(25, {
             mergeStateStatus: 'BLOCKED',
