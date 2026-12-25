@@ -147,6 +147,7 @@ test('the pull requests page with the real worker', async ({ page, stack }) => {
       await page.getByRole('button', { name: 'Start or link a chat' }).click(); await page.waitForTimeout(500); await page.screenshot({ path: `${PICS}/chat-menu.png` })
       say('chat menu', await page.getByRole('menuitem').allTextContents())
       await page.getByRole('menuitem', { name: /Start a chat/ }).click(); await page.locator('[aria-label="message composer"]').first().getByText(/Invoice footer for 2027/).first().waitFor()
+      await page.getByRole('button', { name: /Invoice footer for 2027.*Show all of it/s }).first().click(); await page.waitForTimeout(600); await page.screenshot({ path: `${PICS}/chat-quote.png` }); await page.getByLabel('The whole quote').getByText(/The footer had the year typed in/).waitFor(); await page.keyboard.press('Escape')
     })
     await step('The issues', async () => { await open('#/issues'); await row('Checkout shows an error page').click(); await page.getByText('How to see it').first().waitFor(); await page.waitForTimeout(1_500) })
     await step('On a phone', async () => {
