@@ -11,12 +11,12 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { os: ubuntu-24.04, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { os: ubuntu-24.04, run: "ok=0; cargo fmt --all -- --check || ok=1; cargo clippy --locked --all-targets --all-features -- -D warnings || ok=1; cargo test --locked --all-features --no-fail-fast || ok=1; exit $ok" }
           - { os: macos-latest, run: "cargo test --locked --lib cli::link -- --test-threads=4" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
-      COMMIT: 4056cbbf3abd4ae36c1df27818352022536200f1
+      COMMIT: adee0c1a1b1ab01ec5d901afeecd51def7cf0f43
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
