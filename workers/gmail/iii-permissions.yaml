@@ -11,7 +11,7 @@
 #
 # The worker itself holds these to the person's approval of exactly that call (package
 # person-approval), and refuses without it, since they send mail or decide who gets it, or delete for
-# good, now or later: gmail::drafts::send and ::delete, gmail::scheduled::create,
+# good, now or later: gmail::drafts::send, ::delete and ::update-any, gmail::scheduled::create,
 # gmail::messages::unsubscribe and ::import, gmail::spam::report, gmail::senders::block,
 # gmail::labels::delete, gmail::settings::vacation::update, gmail::send-as::update,
 # gmail::send-as::smime::delete, gmail::filters::create-any and ::delete-forwarding,
@@ -51,6 +51,7 @@ rules:
   - gmail::cse::keypairs::obliterate::describe
   - gmail::drafts::delete::describe
   - gmail::drafts::send::describe
+  - gmail::drafts::update-any::describe
   - gmail::filters::create-any::describe
   - gmail::filters::delete-forwarding::describe
   - gmail::labels::delete::describe

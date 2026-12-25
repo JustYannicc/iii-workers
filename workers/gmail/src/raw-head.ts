@@ -22,7 +22,7 @@ const fromBase64 = (text: string) => {
   return atob(clean.length % 4 === 1 ? clean.slice(0, -1) : clean);
 };
 
-const fromQuoted = (text: string) =>
+export const fromQuoted = (text: string) =>
   text
     .replaceAll(/[=]\r?\n/gu, "")
     .replaceAll(/[=](?<hex>[0-9A-Fa-f]{2})/gu, (_, hex: string) =>

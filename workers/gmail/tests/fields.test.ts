@@ -180,7 +180,56 @@ const rawOf = (text: string) => Buffer.from(text).toString("base64");
 const RAW =
   "From: ada@example.com\r\nTo: bo@example.com\r\nSubject: Hi\r\n\r\n";
 
+const NEW_FILE = {
+  data: "aGk=",
+  filename: "b.txt",
+  mime_type: "text/plain",
+};
+
 const cases: readonly Case[] = [
+  fields(
+    contracts.updateAnyDraft,
+    contracts.describeUpdateAnyDraft,
+    {
+      files_gone: ["plan.pdf (8 bytes)"],
+      id: "r1",
+      message_id: "m9",
+      pictures_gone: [],
+      subject_now: "Plans",
+    },
+    { subject_now: TEXT },
+    {
+      account,
+      // What is there afterwards is said by its kind: gmail::drafts::update changes it without asking.
+      attachments: [
+        { attachments: [NEW_FILE] },
+        { attachments: [NEW_FILE, NEW_FILE] },
+      ],
+      bcc: [{ bcc: ["cy@example.com"] }],
+      body: [{ body: "New" }],
+      cc: [{ cc: ["cy@example.com"] }],
+      // It lets go only what files_gone and pictures_gone name, and looks that come back as before.
+      drop_formatting: [],
+      files_gone: [
+        { files_gone: ["plan.pdf (9 bytes)"] },
+        { files_gone: ["plan.pdf (8 bytes)", "text/calendar"] },
+      ],
+      forward_message_id: [{ forward_message_id: "m1" }],
+      from: [{ from: "team@example.com" }],
+      html: [{ html: "<p>New</p>" }],
+      id: KNOWN_BY_WHAT_IS_IN_IT,
+      message_id: KNOWN_BY_WHAT_IS_IN_IT,
+      pictures_gone: [
+        { pictures_gone: ["a.png (8 bytes)"] },
+        { pictures_gone: ["a.png (8 bytes)", "b.png (8 bytes)"] },
+      ],
+      reply_all: [{ reply_all: true, reply_to_message_id: "m1" }],
+      reply_to_message_id: [{ reply_to_message_id: "m1" }],
+      subject: [{ subject: "New" }],
+      subject_now: [{ subject_now: "Bills" }, { subject_now: null }],
+      to: [{ to: ["cy@example.com"] }],
+    }
+  ),
   fields(
     contracts.reportSpam,
     contracts.describeReportSpam,

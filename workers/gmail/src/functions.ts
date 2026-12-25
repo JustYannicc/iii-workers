@@ -3,13 +3,13 @@ import { serve } from "iii-effect";
 
 import { cseFunctions } from "./cse.ts";
 import { deleteFunctions } from "./deletes.ts";
+import { draftChangeFunctions } from "./draft-changes.ts";
 import {
   createDraftLive,
   describeSendDraftLive,
   getDraftLive,
   listDraftsLive,
   sendDraftLive,
-  updateDraftLive,
 } from "./drafts.ts";
 import { filterFunctions } from "./filters.ts";
 import { labelFunctions, listLabelsLive } from "./labels.ts";
@@ -64,7 +64,7 @@ export const functions = serve(
   createDraftLive,
   listDraftsLive,
   getDraftLive,
-  updateDraftLive,
+  ...draftChangeFunctions,
   sendDraftLive,
   describeSendDraftLive,
   createScheduledLive,

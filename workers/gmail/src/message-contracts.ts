@@ -280,6 +280,19 @@ export const getDraft = defineFunction({
   id: "gmail::drafts::get",
   input: Schema.Struct({ account, id: Id }),
   output: Schema.Struct({
+    files: Schema.Array(
+      Schema.Struct({
+        in_text: Schema.Boolean.annotate({
+          description: "Whether it is a picture that the draft's HTML shows.",
+        }),
+        name: Schema.String.annotate({
+          description: "Its name, or its type when it has none, and its size.",
+        }),
+      })
+    ).annotate({
+      description:
+        "Everything in the draft beside its text, in its order: what a change that takes some of it out names.",
+    }),
     html: Schema.NullOr(Schema.String).annotate({
       description:
         "Its HTML whole, to be changed and given back to gmail::drafts::update; null where it has none, or where it is longer than the worker's maxBodyChars setting.",

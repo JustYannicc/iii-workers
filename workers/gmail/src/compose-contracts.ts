@@ -7,7 +7,7 @@ import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
-import { LOOK_FIRST, WriteFailure } from "./asks.ts";
+import { AsksFirst, LOOK_FIRST, WriteFailure } from "./asks.ts";
 import { service } from "./service.ts";
 
 const { account } = service;
@@ -65,7 +65,7 @@ export class NotHandedBack extends Schema.TaggedError<NotHandedBack>()(
   { id: Schema.String }
 ) {
   override get message() {
-    return `Nothing was changed: Gmail does not give all of draft ${this.id}'s text, so it could not be handed back. gmail::drafts::create makes a new one.`;
+    return `Nothing was changed: draft ${this.id} could not be read whole, or changed while it was read, so what goes could not be handed back or named. Read it again, change it in Gmail, or make a new one with gmail::drafts::create.`;
   }
 }
 
@@ -208,49 +208,59 @@ export const createDraft = defineFunction({
   }),
 });
 
+/** A change of a draft: what a message is composed of, all of it left as it is unless given. */
+export const DraftChange = Schema.Struct({
+  ...Compose.fields,
+  drop_formatting: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "With body and no html: true lets the formatting of the text there now go, its signature, quoted mail and pictures included.",
+    })
+  ),
+  id: Id,
+});
+export type DraftChange = typeof DraftChange.Type;
+
+/** What a change of a draft can fail with, before anybody is asked about it. */
+export const ChangeFailure = Schema.Union([
+  ComposeFailure,
+  HasHiddenParts,
+  DraftNotFound,
+  FormattingGoes,
+  NotHandedBack,
+  NotKept,
+]);
+
+/** A draft after a change, and the message that was replaced. */
+export const DraftChanged = Schema.Struct({
+  before: Schema.Struct({
+    bcc: Schema.NullOr(Schema.String),
+    cc: Schema.NullOr(Schema.String),
+    files: Schema.Array(Schema.String),
+    from: Schema.NullOr(Schema.String),
+    headers: Schema.Array(
+      Schema.Struct({ name: Schema.String, value: Schema.String })
+    ),
+    html: Schema.NullOr(Schema.String),
+    subject: Schema.NullOr(Schema.String),
+    text: Schema.String,
+    thread_id: Schema.String,
+    to: Schema.NullOr(Schema.String),
+  }).annotate({
+    description:
+      "The message it replaced: every header as Gmail gives it, its text and HTML whole, its files' names and sizes, and its conversation.",
+  }),
+  id: Schema.String,
+  message_id: Schema.String,
+  thread_id: Schema.String,
+});
+
 export const updateDraft = defineFunction({
   ...writes,
-  description: `Changes a draft of a Gmail account in place: only what is given changes, and its recipients, copies, blind copies, sender, subject, text, files and other headers stay as they are otherwise, and so does its conversation, though Gmail may move it to another when its subject changes: thread_id says where it is. A list given is all of that field: attachments, given, are all its files, and [] takes them away; a picture the HTML shows is part of the text. body or html, given, is all of its text. body alone takes the place of a draft's plain lines; where the draft has more, such as a signature its program marks, a quoted mail, links or pictures in the text, it fails with FormattingGoes, which names them and changes nothing: give html too, with what should stay (gmail::drafts::get gives it), or drop_formatting: true. reply_to_message_id makes it a reply to that message, forward_message_id adds that message below the text given. The draft keeps its id. Something that could not be kept, such as a picture in the text the new HTML does not show, or a signed or encrypted mail, fails with NotKept, changing nothing. The old headers and text come back as before once Gmail confirms the change, its files only by name. ${LOOK_FIRST} A send already scheduled of it does not go out then. Fails with DraftNotFound when the draft is gone.`,
-  error: Schema.Union([
-    ComposeFailure,
-    HasHiddenParts,
-    DraftNotFound,
-    FormattingGoes,
-    NotHandedBack,
-    NotKept,
-  ]),
+  description: `Changes a draft of a Gmail account in place: only what is given changes, and its recipients, copies, blind copies, sender, subject, text, files and other headers stay as they are otherwise, and so does its conversation, though Gmail may move it to another when its subject changes: thread_id says where it is. A list given is all of that field: attachments, given, are all its files, and [] takes them away; a picture the HTML shows is part of the text. A change that would take a file or a picture out for good fails with AsksFirst, changing nothing: gmail::drafts::update-any does it; a file given again with the same type and bytes stays. body or html, given, is all of its text. body alone takes the place of a draft's plain lines; where the draft has more, such as a signature its program marks, a quoted mail, links or pictures in the text, it fails with FormattingGoes, which names them and changes nothing: give html too, with what should stay (gmail::drafts::get gives it), or drop_formatting: true. reply_to_message_id makes it a reply to that message, forward_message_id adds that message below the text given. The draft keeps its id. Something that could not be kept, such as a picture in the text the new HTML does not show, or a signed or encrypted mail, fails with NotKept, changing nothing. The old headers and text come back as before once Gmail confirms the change, its files only by name. ${LOOK_FIRST} A send already scheduled of it does not go out then. Fails with DraftNotFound when the draft is gone.`,
+  error: Schema.Union([ChangeFailure, AsksFirst]),
   id: "gmail::drafts::update",
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    ...Compose.fields,
-    drop_formatting: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description:
-          "With body and no html: true lets the formatting of the text there now go, its signature, quoted mail and pictures included.",
-      })
-    ),
-    id: Id,
-  }),
-  output: Schema.Struct({
-    before: Schema.Struct({
-      bcc: Schema.NullOr(Schema.String),
-      cc: Schema.NullOr(Schema.String),
-      files: Schema.Array(Schema.String),
-      from: Schema.NullOr(Schema.String),
-      headers: Schema.Array(
-        Schema.Struct({ name: Schema.String, value: Schema.String })
-      ),
-      html: Schema.NullOr(Schema.String),
-      subject: Schema.NullOr(Schema.String),
-      text: Schema.String,
-      thread_id: Schema.String,
-      to: Schema.NullOr(Schema.String),
-    }).annotate({
-      description:
-        "The message it replaced: every header as Gmail gives it, its text and HTML whole, its files' names and sizes, and its conversation.",
-    }),
-    id: Schema.String,
-    message_id: Schema.String,
-    thread_id: Schema.String,
-  }),
+  input: DraftChange,
+  output: DraftChanged,
 });

@@ -52,6 +52,7 @@ import {
   setDefaultSmime,
   unblockSender,
   updateCseIdentity,
+  updateAnyDraft,
   updateDraft,
   updateImap,
   updateLabel,
@@ -78,6 +79,7 @@ const message = {
   id: GIVEN,
   payload: {
     headers: [{ name: "From", value: "Ada <ada@example.com>" }],
+    mimeType: "multipart/mixed",
     parts: [
       { body: { data: "aGk" }, mimeType: "text/plain" },
       {
@@ -225,6 +227,24 @@ const cases: readonly Case[] = [
     ["GET /gmail/v1/users/me/drafts/r_1-a?format=full"],
   ],
   [
+    "taking a file out of a draft",
+    once(updateAnyDraft, {
+      account: "work",
+      attachments: [],
+      files_gone: ["Q3 plan/draft.pdf"],
+      id: "r_1-a",
+      message_id: GIVEN,
+      pictures_gone: [],
+      subject_now: null,
+    }),
+    [
+      "GET /gmail/v1/users/me/drafts/r_1-a?format=full",
+      "GET /gmail/v1/users/me/drafts/r_1-a?format=raw",
+      "GET /gmail/v1/users/me/drafts/r_1-a?format=minimal",
+      "PUT /gmail/v1/users/me/drafts/r_1-a",
+    ],
+  ],
+  [
     "deleting a draft",
     once(deleteDraft, {
       account: "work",
@@ -247,6 +267,7 @@ const cases: readonly Case[] = [
     [
       "GET /gmail/v1/users/me/drafts/r_1-a?format=full",
       "GET /gmail/v1/users/me/drafts/r_1-a?format=raw",
+      "GET /gmail/v1/users/me/drafts/r_1-a?format=minimal",
       "PUT /gmail/v1/users/me/drafts/r_1-a",
     ],
   ],
@@ -261,6 +282,7 @@ const cases: readonly Case[] = [
     [
       "GET /gmail/v1/users/me/drafts/r_1-a?format=full",
       "GET /gmail/v1/users/me/drafts/r_1-a?format=raw",
+      "GET /gmail/v1/users/me/drafts/r_1-a?format=minimal",
       "PUT /upload/gmail/v1/users/me/drafts/r_1-a?uploadType=multipart",
     ],
   ],

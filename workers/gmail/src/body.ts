@@ -40,6 +40,18 @@ export const isLegible = (part: Part): boolean => {
   }
 };
 
+/** Whether every byte of a part's text is in what is read of it. */
+export const isReadExactly = (part: Part): boolean => {
+  try {
+    new TextDecoder(charsetOf(part), { fatal: true }).decode(
+      Buffer.from(part.body?.data ?? "", "base64url")
+    );
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /** A part's content as text, decoded from base64url and from its character set. */
 export const decoded = (part: Part): string =>
   textOf(Buffer.from(part.body?.data ?? "", "base64url"), charsetOf(part));
@@ -165,7 +177,7 @@ export const textAsWritten = (payload: Part | undefined): string =>
 const isMultipart = (part: Part) => typeOf(part).startsWith("multipart/");
 
 /** A file by its name, or its type where it has none, and its size; one of several parts, by them. */
-const fileSaid = (part: Part): string => {
+export const fileSaid = (part: Part): string => {
   const name = part.filename ?? "";
   const called = name === "" ? (part.mimeType ?? "a file") : name;
   const size = part.body?.size ?? 0;
@@ -177,11 +189,17 @@ const fileSaid = (part: Part): string => {
   return more.length === 0 ? called : `${called} (${more.join(", ")})`;
 };
 
-/** Everything in a message beside its text. */
+/** Whether a part stands beside the text, a file with whatever it holds. */
+export const isBesideText = (part: Part) =>
+  !isText(part) && (!isMultipart(part) || isFile(part));
+
+/** Every part of a message beside its text. */
+export const fileParts = (payload: Part | undefined): readonly Part[] =>
+  (payload === undefined ? [] : leavesOf(payload)).filter(isBesideText);
+
+/** The same, each as it is said. */
 export const filesOf = (payload: Part | undefined): readonly string[] =>
-  (payload === undefined ? [] : leavesOf(payload)).flatMap((part) =>
-    isText(part) || (isMultipart(part) && !isFile(part)) ? [] : [fileSaid(part)]
-  );
+  fileParts(payload).map(fileSaid);
 
 /** Whether Gmail says what is in everything made of several parts. */
 export const areFilesClear = (payload: Part): boolean => {

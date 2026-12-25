@@ -466,7 +466,7 @@ test("a draft read as text, and replaced in place; a gone draft is DraftNotFound
     thread_id: "t9",
     to: null,
   });
-  assert.equal(sent[3]?.method, "PUT");
+  assert.equal(sent[4]?.method, "PUT");
   const gone = await run(call(updateDraft, { body: "x", id: "gone" }));
   assert.ok(gone._tag === "Failure" && gone.failure instanceof DraftNotFound);
 });

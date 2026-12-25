@@ -2,169 +2,51 @@
 // answers what a real one answers of it, so each change is read back from what it was sent.
 import assert from "node:assert/strict";
 
-import type { Sent } from "connect/testing";
 import { Schema } from "effect";
 import { test } from "vitest";
 
 import {
+  AsksFirst,
   FormattingGoes,
   getDraft,
   NotKept,
+  updateAnyDraft,
   updateDraft,
 } from "../src/contracts.ts";
-import { fieldOf, treeOf } from "../src/mime-tree.ts";
+import { treeOf } from "../src/mime-tree.ts";
 import type { Node } from "../src/mime-tree.ts";
-import { runs } from "./approvals.ts";
-
-const lines = (...all: readonly string[]) => all.join("\r\n");
-const HEAD = [
-  "From: Bo <team@example.com>",
-  "To: Ada <ada@example.com>",
-  "Cc: =?UTF-8?Q?C=C3=A9sar?= <cesar@example.com>,",
-  " di@example.com",
-  "Bcc: eve@example.com",
-  "Reply-To: desk@example.com",
-  "Subject: Re: Plans",
-  "In-Reply-To: <a1@example.com>",
-  "References: <a0@example.com> <a1@example.com>",
-  "Date: Thu, 24 Dec 2026 08:00:00 +0100",
-  "Message-ID: <old@example.com>",
-  "MIME-Version: 1.0",
-];
-const PLAIN = lines(
-  "Content-Type: text/plain; charset=UTF-8",
-  "",
-  "Half a tho"
-);
-const HTML = lines(
-  "Content-Type: text/html; charset=UTF-8",
-  "Content-Transfer-Encoding: quoted-printable",
-  "",
-  '<p>Half a tho</p><img src=3D"cid:pic1">'
-);
-const PICTURE = lines(
-  'Content-Type: image/png; name="a.png"',
-  "Content-Disposition: inline",
-  "Content-ID: <pic1>",
-  "Content-Transfer-Encoding: base64",
-  "",
-  "iVBORw0KGgo="
-);
-const PDF = lines(
-  "Content-Type: application/pdf",
-  "Content-Disposition: attachment; filename*=UTF-8''Pl%C3%A4ne.pdf",
-  "Content-Transfer-Encoding: base64",
-  "",
-  "JVBERi0="
-);
-const MAIL = lines(
-  "Content-Type: message/rfc822",
-  "Content-Disposition: attachment",
-  "",
-  "Subject: Inner",
-  "",
-  "Hello"
-);
-const multi = (kind: string, name: string, ...parts: readonly string[]) =>
-  lines(
-    `Content-Type: multipart/${kind}; boundary="${name}"`,
-    "",
-    ...parts.flatMap((part) => [`--${name}`, part]),
-    `--${name}--`,
-    ""
-  );
-const LINES = lines(
-  "Content-Type: text/html; charset=UTF-8",
-  "",
-  '<div dir="ltr"><div>Half a tho</div><div><br></div><div>&nbsp;<a href="https://example.com/a">https://example.com/a</a></div></div>'
-);
-const ALTERNATIVE = multi("alternative", "alt", PLAIN, LINES);
-const WITH_PICTURE = multi(
-  "alternative",
-  "alt",
+import { allowed, runs } from "./approvals.ts";
+import {
+  ALTERNATIVE,
+  draftOf,
+  gmailWith,
+  goingOf,
+  HTML,
+  leaves,
+  lines,
+  LINES,
+  MAIL,
+  multi,
+  PDF,
+  PICTURE,
   PLAIN,
-  multi("related", "rel", HTML, PICTURE)
-);
-const draftOf = (content: string) => lines(...HEAD, content);
+  Put,
+  typesOf,
+  WITH_PICTURE,
+} from "./written-drafts.ts";
 
-type Json = typeof Schema.Json.Type;
-/** A part as Gmail gives it in a full answer. */
-const partOf = (node: Node): Json => ({
-  body:
-    node.parts === null
-      ? {
-          data: Buffer.from(node.body, "latin1").toString("base64url"),
-          size: node.body.length,
-        }
-      : { size: 0 },
-  filename: /name\*?=/u.test(
-    `${fieldOf(node, "content-disposition") ?? ""}${fieldOf(node, "content-type") ?? ""}`
-  )
-    ? "file"
-    : "",
-  headers: node.fields.map(({ written }) => {
-    const colon = written.indexOf(":");
-    return {
-      name: written.slice(0, colon),
-      value: written.slice(colon + 1).trim(),
-    };
-  }),
-  mimeType: node.type,
-  ...(node.parts !== null && { parts: node.parts.map(partOf) }),
-});
-
-const Put = Schema.Struct({
-  message: Schema.Struct({ raw: Schema.String, threadId: Schema.String }),
-});
-const gmailWith =
-  (raw: string) =>
-  ({ body, method, path, query }: Sent): Json | undefined => {
-    if (path.endsWith("/settings/sendAs")) {
-      return {
-        sendAs: [
-          { isDefault: true, isPrimary: true, sendAsEmail: "bo@example.com" },
-        ],
-      };
-    }
-    if (path.endsWith("/messages/m1")) {
-      return {
-        id: "m1",
-        payload: {
-          headers: [
-            { name: "From", value: "fay@example.com" },
-            { name: "Subject", value: "News" },
-            { name: "Message-ID", value: "<b1@example.com>" },
-          ],
-          mimeType: "text/plain",
-        },
-        threadId: "t5",
-      };
-    }
-    const now =
-      method === "PUT"
-        ? Schema.decodeUnknownSync(Put)(body).message
-        : {
-            raw: Buffer.from(raw, "latin1").toString("base64url"),
-            threadId: "t9",
-          };
-    return {
-      id: "r1",
-      message: {
-        id: "m9",
-        threadId: now.threadId,
-        ...(query?.format === "raw"
-          ? { raw: now.raw }
-          : { payload: partOf(treeOf(raw)) }),
-      },
-    };
-  };
-
-type Change = Omit<
-  Parameters<typeof runs<typeof updateDraft.input.Type, unknown, never>>[1],
-  "id"
->;
-const change = async (content: string, input: Change) =>
-  await runs(updateDraft, { ...input, id: "r1" }, gmailWith(draftOf(content)));
+type Change = Omit<typeof updateDraft.input.Type, "id">;
+/** A change, by the function that asks the person where the other one leaves it to that. */
+const change = async (content: string, input: Change) => {
+  const gmail = gmailWith(draftOf(content));
+  const alone = await runs(updateDraft, { ...input, id: "r1" }, gmail);
+  if (!(alone.failure instanceof AsksFirst)) {
+    return alone;
+  }
+  assert.deepEqual(alone.changes, []);
+  const named = await goingOf(gmail, alone.failure);
+  return await allowed(updateAnyDraft, { ...input, ...named, id: "r1" }, gmail);
+};
 
 /** What a change makes of a draft: its message taken apart, and its conversation. */
 const changed = async (content: string, input: Change) => {
@@ -185,11 +67,8 @@ const written = (tree: Node, ...names: readonly string[]) =>
   names.map(
     (name) => tree.fields.find((field) => field.name === name)?.written
   );
-const leaves = (node: Node): readonly Node[] =>
-  node.parts?.flatMap(leaves) ?? [node];
 const readOf = (part: Node | undefined) =>
   Buffer.from(part?.body ?? "", "base64").toString();
-const typesOf = (tree: Node) => leaves(tree).map(({ type }) => type);
 
 const KEPT = [
   "from",
