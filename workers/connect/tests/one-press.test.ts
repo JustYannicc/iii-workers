@@ -1984,8 +1984,8 @@ test("what the person no longer leaves out is not handed back by a grant kept ap
   );
 });
 
-test.each(["google:ada", "google-cloud:ada"])(
-  "nor by one that goes when a save that failed at %s is pressed again",
+test.each(["google:ada", "google-cloud:ada", "google-health:ada"])(
+  "nor by either of two that go when a save that failed at %s is pressed again",
   async (key) => {
     let fails = false;
     const isIts = Schema.is(Schema.Struct({ key: Schema.Literal(key) }));
@@ -1996,19 +1996,24 @@ test.each(["google:ada", "google-cloud:ada"])(
     );
     await world(made)(
       Effect.gen(function* pressedAgain() {
-        yield* pressAs("u-ada", "ada", ["projects"]);
+        yield* pressAs("u-ada", "ada", ["projects", "sleep"]);
         yield* leavesOutApis("ada");
+        yield* leaveOutServicesLive.handler({
+          account: "ada",
+          left_out: ["apis"],
+          service: "google-health",
+        });
         yield* adaLeavesOut("apis", "files");
         fails = true;
-        const ended = yield* adaLeavesOut("files", "projects").pipe(
-          Effect.exit
-        );
+        const save = adaLeavesOut("files", "projects", "sleep");
+        const ended = yield* save.pipe(Effect.exit);
         fails = false;
         assert.equal(ended._tag, "Failure");
-        yield* adaLeavesOut("files", "projects");
+        yield* save;
         assert.deepEqual(yield* accountsOf("google-cloud"), []);
+        assert.deepEqual(yield* accountsOf("google-health"), []);
         const { left_out: kept } = yield* findAccount("google", "ada");
-        assert.deepEqual(kept, ["files", "projects"]);
+        assert.deepEqual(kept, ["files", "projects", "sleep"]);
       })
     );
   }
