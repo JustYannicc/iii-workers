@@ -14,7 +14,7 @@ export const Memory = Schema.Struct({
   // A file made or shared after this time (milliseconds) is new, unless it was told already. It
   // starts as Google's time when the watch began and rises only when `told` is full.
   since: Schema.optionalKey(Schema.Int),
-  // The files told as new: a short hash of each id, and when it was made or shared.
+  // The files that are not new any more: a short hash of each id, and when it was made or shared.
   told: Schema.Array(Schema.Tuple([Schema.String, Schema.Int])),
   // The files told as trashed, by the same hash, the latest last.
   trash: Schema.Array(Schema.String),
@@ -30,7 +30,8 @@ export interface Seen {
   readonly sharedWithMeTime: string | undefined;
   /** When the change was, in milliseconds. */
   readonly time: number;
-  readonly trashed: boolean;
+  /** Undefined when the log did not say. */
+  readonly trashed: boolean | undefined;
 }
 
 /** What kind of change it is, and the memory once it is told. */
@@ -65,7 +66,10 @@ const arrivalOf = ({ createdTime, sharedWithMeTime }: Seen) => {
     : ({ kind: "created", time: created } as const);
 };
 
-/** The memory with one more file told as new; full, it forgets the oldest and what came before. */
+/**
+ * The memory with one more file that is not new any more; full, it forgets the oldest and what
+ * came before.
+ */
 const tell = (memory: Memory, hash: string, time: number): Memory => {
   const told = [...memory.told, [hash, time] as const].toSorted(
     ([, one], [, other]) => one - other
@@ -85,22 +89,33 @@ export const kindOf = (before: Memory, seen: Seen): Told => {
     return { kind: "removed", memory: { ...before, trash } };
   }
   const arrival = arrivalOf(seen);
-  const isNew =
+  // A file is made once, and can be shared again later.
+  const unseen =
     arrival !== undefined &&
     before.since !== undefined &&
     arrival.time > before.since &&
-    arrival.time <= seen.time + CLOCKS_APART &&
-    !before.told.some(([one, time]) => one === hash && time === arrival.time);
-  // Told as whatever it is now: a file made and trashed at once is not new when it comes back.
-  const memory = isNew ? tell(before, hash, arrival.time) : before;
-  if (seen.trashed) {
+    !before.told.some(
+      ([one, time]) =>
+        one === hash && (arrival.kind === "created" || time >= arrival.time)
+    );
+  const madeUp =
+    arrival !== undefined && arrival.time > seen.time + CLOCKS_APART;
+  const isNew = unseen && !madeUp;
+  // Remembered whatever it is told as: a file made and trashed at once is not new when it comes
+  // back, nor is one with a made-up time once that time has come.
+  const memory = unseen
+    ? tell(before, hash, madeUp ? seen.time : arrival.time)
+    : before;
+  if (seen.trashed === true) {
     return {
       kind: "trashed",
       memory: { ...memory, trash: [...trash, hash].slice(-MOST_TRASHED) },
     };
   }
   if (wasTrashed) {
-    return { kind: "restored", memory: { ...memory, trash } };
+    return seen.trashed === false
+      ? { kind: "restored", memory: { ...memory, trash } }
+      : { kind: "changed", memory };
   }
   return { kind: isNew ? arrival.kind : "changed", memory };
 };

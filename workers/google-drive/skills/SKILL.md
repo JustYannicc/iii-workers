@@ -55,10 +55,11 @@ It needs `connect` on the same engine and a Google account with Drive turned on.
 
 ## Observing events
 
-`google-drive::on-file-changed` is called once per changed file or folder of a connected account, with `account`, `file_id`, `kind` (`created`, `shared`, `changed`, `trashed`, `restored`, `removed`), `at`, `event_id` and, unless it is removed, usually `mime_type`, `modified_at` and `modified_by_me` (the account itself made the last modification: skip those to not react to your own edits). It holds no name: read the file with `google-drive::files::get`; a removed one can't be read. `changed` covers edits, renames, moves, stars and sharing alike. Events come up to `pollSeconds` (60) after the change, at most one per file and look, and can come twice (act once per `event_id`). Files in shared drives are reported only in part. Observe it rather than polling `google-drive::changes::list`.
+`google-drive::on-file-changed` is called once per changed file or folder of a connected account, with `account`, `file_id`, `kind` (`created`, `shared`, `changed`, `trashed`, `restored`, `removed`), `at`, `event_id` and, unless it is removed, usually `mime_type`, `modified_at` and `modified_by_me` (the account itself made the last modification, the person's own included: skip those to not react to your own edits; it says nothing about sharing, starring or trashing, so before doing one of these check whether it is already done). It holds no name: read the file with `google-drive::files::get`; a removed one can't be read. `changed` covers edits, renames, moves, stars and sharing alike. Events come up to `pollSeconds` (60) after the change, at most one per file and look, and can come twice (act once per `event_id`). Files in shared drives are reported only in part. Observe it rather than polling `google-drive::changes::list`.
 
 ```ts
 worker.registerFunction("budget::on-sheet", async ({ input }) => {
+  // It only reads the sheet: writing to it would be a change, and call this again.
   await recalculate(input.account, input.file_id);
   return null;
 });

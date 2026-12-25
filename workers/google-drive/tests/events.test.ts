@@ -452,19 +452,110 @@ test("an odd entry is named and holds no other back, an odd field is left out, a
   assert.ok(second?.looks?.[0]?.codes?.includes("unreadable") === true);
 });
 
+/** What the look after a refusal says, when Drive refuses the first token and takes the next. */
+const restarted = async (status: number) => {
+  let starts = 0;
+  const { looks, raised } = watch(({ path, query }) => {
+    if (path === START) {
+      starts += 1;
+      return ok({ startPageToken: `s${starts}` });
+    }
+    return query?.pageToken === "s1"
+      ? refused(status)
+      : ok({ changes: [entry("a", 10)], newStartPageToken: "s3" });
+  });
+  const [, second] = await looks(3);
+  // What the new token gives is not lost to the read that tried it.
+  assert.deepEqual(kinds(raised), ["a changed"]);
+  return second?.looks?.[0]?.restarted;
+};
+
 test("a page token Drive no longer takes starts again from now, and says so", async () => {
-  const start = pages();
-  const restarted = async (status: number) => {
-    const { looks, raised } = watch((given) =>
-      given.path === START ? start(given) : refused(status)
-    );
-    const [, second] = await looks(2);
-    assert.deepEqual(raised, []);
-    return second?.looks?.[0]?.restarted;
-  };
   assert.equal(await restarted(400), "token_dropped");
   assert.equal(await restarted(404), "token_dropped");
   assert.equal(await restarted(410), "token_dropped");
+});
+
+test("a refusal that is not about the token fails the poll, and what waited comes once it is over", async () => {
+  const log = pages([entry("a", 10)]);
+  let broken = true;
+  const { raised, run } = watch((given) =>
+    given.path === START || !broken ? log(given) : refused(400)
+  );
+  const failure = await run(
+    Effect.gen(function* refusedThenNot() {
+      yield* call(fileEvents.spec, {});
+      const refusal = yield* Effect.flip(call(fileEvents.spec, {}));
+      broken = false;
+      yield* call(fileEvents.spec, {});
+      return refusal;
+    })
+  );
+  assert.equal(failure._tag, "PollFailed");
+  assert.deepEqual(kinds(raised), ["a changed"]);
+});
+
+test("a file with a date in the future is not new once that time has come", async () => {
+  const ahead = { createdTime: after(7200) };
+  const { looks, raised } = watch(
+    pages(
+      [entry("a", 10, ahead)],
+      [entry("a", 7100, ahead)],
+      [entry("a", 7300, ahead)]
+    )
+  );
+  await looks(4);
+  assert.deepEqual(kinds(raised), ["a changed", "a changed", "a changed"]);
+});
+
+test("a shared file whose time of sharing goes away is not new again", async () => {
+  const made = { createdTime: after(5) };
+  const { looks, raised } = watch(
+    pages(
+      [entry("a", 10, { ...made, sharedWithMeTime: after(9) })],
+      [entry("a", 20, made)]
+    )
+  );
+  await looks(3);
+  assert.deepEqual(kinds(raised), ["a shared", "a changed"]);
+});
+
+test("a trashed file the log says nothing of is not brought back", async () => {
+  const { looks, raised } = watch(
+    pages(
+      [entry("a", 10, { trashed: true })],
+      [{ ...entry("a", 20), file: "text" }],
+      [entry("a", 30)]
+    )
+  );
+  await looks(4);
+  assert.deepEqual(kinds(raised), ["a trashed", "a changed", "a restored"]);
+});
+
+test("new files that come late in a burst of more than are remembered are still reported", async () => {
+  // The first 20 of 300 changed again before they were read, so the log has them last.
+  const many = Array.from({ length: 300 }, (_, n) => ({
+    createdTime: after(n + 1),
+    id: `f${n}`,
+  }));
+  const log = [...many.slice(20), ...many.slice(0, 20)].map(
+    ({ createdTime, id }, n) => entry(id, 400 + n, { createdTime })
+  );
+  const { looks, raised } = watch(
+    pages(
+      ...Array.from({ length: 12 }, (_, n) => log.slice(n * 25, n * 25 + 25))
+    )
+  );
+  await looks(13);
+  assert.equal(new Set(raised.map(({ file_id }) => file_id)).size, 300);
+  assert.deepEqual(
+    new Set(raised.slice(0, 280).map(({ kind }) => kind)),
+    new Set(["created"])
+  );
+  assert.deepEqual(
+    new Set(raised.slice(280).map(({ kind }) => kind)),
+    new Set(["changed"])
+  );
 });
 
 test("an account name given to somebody else starts from now instead of reading their past", async () => {
