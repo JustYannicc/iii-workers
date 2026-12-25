@@ -163,7 +163,10 @@ export const isSignedIn = (
       ) {
         return yield* needsPerson(site, account, "unexpected_redirect");
       }
-      return yield* nobodyOn(tab, site, seen.status);
+      // A provider that wants a captcha or a code from the person has nobody signed in either.
+      return challenge(seen) === undefined
+        ? yield* nobodyOn(tab, site, seen.status)
+        : false;
     }
     const why = challenge(seen);
     if (why !== undefined) {
@@ -397,7 +400,7 @@ export const vaultSignIn = (
     }
     const ok = yield* isSignedIn(tab, site, account, turn, renewal).pipe(
       // The account was signed out before the login was typed. An error page after it is no missed
-      // check, which would type the login again at every later one.
+      // check: the hourly job would type the login again at each of them.
       Effect.catchTag("SiteUnavailable", (failure) =>
         "css" in site.signed_in ? Effect.succeed(false) : Effect.fail(failure)
       )

@@ -215,9 +215,12 @@ for (const [what, html, status, yes] of [
 }
 
 const { sign_in: _form, ...withoutForm } = site;
-for (const [what, html, yes] of [
-  ["the login button it names", '<a class="visitor">Log in</a>', false],
-  ["any sign-in form", '<input autocomplete="username">', false],
+const PROVIDER = "https://id.example.org";
+for (const [what, html, at] of [
+  ["the login button it names", '<a class="visitor">Log in</a>', SHOP],
+  ["any sign-in form", '<input autocomplete="username">', SHOP],
+  ["a sign-in form at its provider", '<input type="password">', PROVIDER],
+  ["a captcha at its provider", '<div class="g-recaptcha"></div>', PROVIDER],
 ] as const) {
   test(`an error page with ${what} is a sign-out on a site whose form is not described`, async () => {
     const described: Site = {
@@ -228,7 +231,7 @@ for (const [what, html, yes] of [
         signed_out: ".visitor",
       },
     };
-    assert.equal(await check(showing(html, 503), described), yes);
+    assert.equal(await check(showing(html, 503, at), described), false);
   });
 }
 
