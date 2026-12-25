@@ -143,7 +143,7 @@ Where GitLab keeps files in an object store it sends the request on there. Conne
 
 ### What asks first
 
-GitLab is where a team works, so a change that gives anybody a notice, shows them something new or takes something away runs only after the person approved exactly that call ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)). Without an approval-gate that keeps receipts they all refuse with `NeedsPersonApproval`.
+GitLab is where a team works, so a change that gives anybody a notice, shows them something new or takes something away runs only after the person approved exactly that call ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)). Without an approval-gate that keeps receipts they all refuse with `NeedsPersonApproval`. `gitlab::repo::commit` needs more than that, whatever its size: [the person has to be shown the whole call](#a-commit-of-many-files).
 
 | Function | Why it asks |
 | --- | --- |
@@ -163,57 +163,84 @@ The person reads one line of at most 256 characters. A number says nothing to th
 - `can_open` for an upload, `replaces` for a variable (whether it exists already), and `remove_source_branch` for a merge: `false` fails when the merge request itself is set to delete its branch, or does not say.
 - `now` for `gitlab::api`: what each number in its path stands for.
 
-The line names every field a call sends, with its value, what GitLab takes for one that is left out where that matters (a new issue all can read, a new variable for every branch, an active schedule), and everything it takes away. A long text is cut where that shows; people, projects, labels, addresses files and accounts never are, and a branch only as said below. A call naming more than fits is refused, such as a commit of more than a few files: push those with git. What GitLab does along with a change is said too: a push (a commit, a new branch, a merge, a rebase) makes it look again at every merge set to wait that goes into that branch, and cancels one from it; a new title or a finished pipeline can let a set merge go, a cancelled job or pipeline can do that too or let a later stage start, a deployment among them, closing a merge request stops its environments, and a merge that deletes its branch gives up to four merge requests that were to go into it its own target ("retargets") and cancels the merges set to go into it. Whether a merge squashes is decided by the project, a rule of the target branch and the merge request together. GitLab passes over `squash: false` when they squash anyway, so such a merge is refused with `squashes_otherwise`. It also passes over `true` where one of them forbids it: refused where the project never squashes, but GitLab's API does not tell a target branch's own rule, so the line says "squashed unless a rule forbids it", as for a merge request that is opened. Without `squash` it says "may squash". Whether a merge request being opened keeps its branch is always said and always sent, whatever the project's setting; an issue opened without a description gets the project's default template, if it has one, with the people it mentions and the commands in it. A label that does not exist yet is made by putting it on something, and the line says so. Mentions and `closes #4` are read from the title, the description and the comment, and said also when the text itself is cut. A field a function does not take is refused by name.
+The line names every field a call sends, with its value, what GitLab takes for one that is left out where that matters (a new issue all can read, a new variable for every branch, an active schedule), and everything it takes away. A long text is cut where that shows; people, projects, labels, addresses, files and accounts never are, and a branch only as said below. A call naming more than fits is refused, except [a commit](#a-commit-of-many-files). What GitLab does along with a change is said too: a push (a commit, a new branch, a merge, a rebase) makes it look again at every merge set to wait that goes into that branch, and cancels one from it; a new title or a finished pipeline can let a set merge go, a cancelled job or pipeline can do that too or let a later stage start, a deployment among them, closing a merge request stops its environments, and a merge that deletes its branch gives up to four merge requests that were to go into it its own target ("retargets") and cancels the merges set to go into it. Whether a merge squashes is decided by the project, a rule of the target branch and the merge request together. GitLab passes over `squash: false` when they squash anyway, so such a merge is refused with `squashes_otherwise`. It also passes over `true` where one of them forbids it: refused where the project never squashes, but GitLab's API does not tell a target branch's own rule, so the line says "squashed unless a rule forbids it", as for a merge request that is opened. Without `squash` it says "may squash". Whether a merge request being opened keeps its branch is always said and always sent, whatever the project's setting; an issue opened without a description gets the project's default template, if it has one, with the people it mentions and the commands in it. A label that does not exist yet is made by putting it on something, and the line says so. Mentions and `closes #4` are read from the title, the description and the comment, and said also when the text itself is cut. A field a function does not take is refused by name.
 
 Names and issues are looked for in the first 10,000 characters of a call's texts; of a longer one the line says that it may tell or close more.
 
-Where that has no room, the line says it in fewer words, still plain ones: it no longer says that GitLab tells those who follow the thing, names a merge request as `team/engine!12`, and says a folder several files of a commit share once, whole (`in src/engine: update start.ts, stop.ts`). Where that has no room either, for long names or many fields, it says the rest in capitals, with a commit as `@` and its first seven characters, and a merge request being opened as `team/engine: fix to main`. Then a branch may lose its middle (`feature/PLAT-1…start-faster`), only where the call's own number settles which one it is and GitLab is asked again before anything changes: the branch a merge request merges into, and the one a pipeline or a job runs on. A new target, a branch committed to and a merge request's branches when it is opened stay whole.
+Where that has no room, the line says it in fewer words, still plain ones. It leaves out nothing a call sets off and nobody it reaches, since that is not in the call and nobody could see that it is missing. It names the merge request a merge is about as `team/engine!12`, and says a folder several files of a commit share once, whole (`in src/engine: update start.ts, stop.ts`). Where that has no room either, it uses the fewest small words: `Ends branch, issues, envs, moves/cancels MRs` for what a merge takes along, `label followers, former` for whom a change tells. Each means what its capitals mean in the table below. For long names or many fields it says the rest in capitals, with a commit as `@` and its first seven characters, an issue as `team/engine#3`, and a merge request being opened as `team/engine: fix to main`. One `MAY` stands for all that follow it: `MAY MERGE, DEPLOY, PAID CI`. Then a branch may lose its middle (`feature/PLAT-1…start-faster`), only where the call's own number settles which one it is and GitLab is asked again before anything changes: the branch a merge request merges into, and the one a pipeline or a job runs on. A new target, a branch committed to and a merge request's branches when it is opened stay whole.
 
-Last, a commit leaves out how its files begin and says `TEXT OF FILES NOT SHOWN`. What still does not fit is refused.
+At the very end a commit leaves out how its files begin, then its message, and says `More: open the whole call`. What still does not fit is refused, or, for a commit, said by its numbers.
 
 | In a short line | Means |
 | --- | --- |
-| `MAY DEPLOY, PAID CI` | A pipeline may start. It can deploy or message somebody, and use CI minutes somebody pays for |
+| `MAY DEPLOY`, `PAID CI` | A pipeline may start. It can deploy or message somebody, and use CI minutes somebody pays for |
+| `STOP CI` | A new pipeline of a branch may cancel what older ones still have to do |
+| `NO CI UNLESS FORCED` | No pipeline starts, unless a policy of the group forces one |
 | `MAY MERGE` | A merge set to wait for a pipeline, an approval or a thread may go by itself |
 | `FORK GETS SECRETS` | A pipeline runs the merge request's code with the project's secrets, a fork's code too |
-| `DELETES BRANCH`, `KEEPS BRANCH` | What a merge does with the branch it comes from; for one being opened, once it is merged |
+| `MERGE DELETES BRANCH`, `KEEPS BRANCH` | What a merge does with the branch it comes from; for one being opened, once it is merged |
 | `HALTS A DEPLOY` | A deploy the job or pipeline is doing may stop halfway |
-| `GONE FOR GOOD`, `DELETES JOBS+LOGS+ARTIFACTS` | Nobody gets it back |
-| `RUNS ITS STOP JOBS`, `STOP JOBS DO NOT RUN`, `MAY DELETE CLUSTER RESOURCES` | What stopping an environment does; with `force` what the jobs would take down stays up |
-| `RUNS AS ITS OWNER` | While it is active, a pipeline schedule starts pipelines by itself, as whoever owns it |
+| `GONE FOR GOOD`, `GONE FOR GOOD WITH FILES`, `JOBS+LOGS+ARTIFACTS GONE FOR GOOD` | Nobody gets it back |
+| `INSTALLS FAIL OR GET A PUBLIC ONE OF THAT NAME` | What installs a deleted package finds none, or one of a public registry where GitLab passes such requests on |
+| `RUNS ITS STOP JOBS`, `NO STOP JOBS`, `THINGS STAY UP`, `MAY DELETE CLUSTER RESOURCES` | What stopping an environment does; with `force` what the jobs would take down stays up |
+| `RUNS ITSELF AS OWNER` | While it is active, a pipeline schedule starts pipelines by itself, as whoever owns it |
 | `NOT CONFIDENTIAL` | All who see the project read the issue |
 | `FOR EVERY BRANCH`, `PROTECTED BRANCHES ONLY` | Which branches' pipelines get a CI/CD variable |
 | `EXPANDS $`, `KEEPS $`, `SHOWN IN LOGS` | What becomes of a `$` in its value, and that job logs show it |
 | `REPLACES A VALUE FOR GOOD`, `ALL NEXT PIPELINES USE IT` | What setting it does to the old value and to everybody's pipelines |
+| `MAY REPLACE "workflow::" LABELS` | On a paid plan a label `workflow::done` takes the place of any other of that beginning |
+| `PAID PLANS KEEP ONE "workflow::" LABEL` | Of two such labels in one call a paid plan keeps one |
+| `FREE KEEPS FIRST` | Of several assignees, or several reviewers, GitLab Free keeps only the first |
+| `(NEW?)` | A label that does not exist yet is made |
+| `THEY CAN READ IT` | Who is assigned to a confidential issue can read it, member of the project or not |
+| `MAILS BEFORE DUE` | GitLab mails everybody who takes part in an open issue the day before it is due |
+| `NO DRAFT NOW`, `CAN MERGE`, `A DRAFT THEN`, `CANNOT MERGE`, `MAKES ITS MRS DRAFTS` | A draft cannot merge. A title makes one or ends it, and a commit whose message begins with `Draft:` or `fixup!` makes the merge requests from its branch drafts |
+| `ALL NEXT PIPELINES TAKE ANOTHER OF THAT NAME`, `OR NONE` | Without this variable a job gets one of the same name for all environments, the group's, the instance's or that of `.gitlab-ci.yml` |
 | `NO SQUASH` | Its commits stay as they are |
 | `MAY CLOSE ISSUES`, `MAY TELL PEOPLE`, `MAYBE OTHERS` | A text longer than is searched may close issues, or name people |
 | `SQUASH?`, `SQUASH ON?`, `SQUASH OFF?` | The project, the target branch or the merge request decides whether the commits become one; on or off unless a rule says otherwise |
-| `RETARGETS OTHER MRS`, `MOVES MRS` | Up to four open merge requests that were to go into the deleted branch get the merge's own target, and merges set to go into it are cancelled |
-| `ENDS ISSUES+ENVS` | The issues the merge request closes are closed, and the environments of its branch stop |
+| `RETARGETS+CANCELS OTHER MRS`, `MOVES+CANCELS MRS` | Up to four open merge requests that were to go into the deleted branch get the merge's own target, and merges set to go into it are cancelled |
+| `ENDS BRANCH+ISSUES+ENVS`, `ENDS ISSUES+ENVS` | The branch is deleted, the issues the merge request closes are closed, and the environments of its branch stop; without `BRANCH` it is kept |
 | `STOPS ENVS` | The environments of its branch stop |
 | `CANCELS SET MERGE` | A merge set to wait no longer happens by itself |
 | `UNDOES SET MERGE+APPROVALS` | The same, and approvals go where the project takes them back after a change |
-| `MAY MERGE/CANCEL`, `UNAPPROVE` | After a commit: a set merge into the branch may go. One from it is cancelled, and approvals go where the project takes them back |
-| `MAY MERGE OTHERS` | A merge pushes to its target, so other set merges into that branch may go too |
+| `MAY MERGE/CANCEL`, `UNAPPROVE`, `STOP CI`, `TELL MRS` | After a commit: a set merge into the branch may go. One from it is cancelled, approvals go where the project takes them back, older pipelines of the branch may stop, and GitLab tells who takes part in its merge requests |
+| `MAY MERGE/CANCEL OTHERS` | A merge pushes to its target, so other set merges into that branch may go too, or be cancelled where the project only fast-forwards |
+| `MAY ASK CODE OWNERS` | GitLab may make the Code Owners of what changes its reviewers: it is ready and has none |
 | `REMOVES APPROVALS` | Reopening takes back every approval |
 | `REWRITES BRANCH`, `MAY UNDO REVIEWS` | A rebase replaces the branch's commits, and reviews may have to be given again |
-| `LEAVES A MERGE TRAIN`, `ITS PIPELINE STOPS`, `THOSE BEHIND RESTART` | If it is in one: its pipeline there is cancelled, and those behind it start new ones |
+| `LEAVES ANY MERGE TRAIN`, `ITS PIPELINE STOPS`, `THOSE BEHIND RESTART` | If it is in one: its pipeline there is cancelled, and those behind it start new ones |
 | `MRS FROM IT CLOSE, MRS INTO IT LOSE TARGET` | What deleting a branch does to its merge requests |
-| `STOPS IT AND THOSE IT STARTED`, `A DEPLOY HALFWAY` | A pipeline that is deleted while it runs: it and the pipelines it started are cancelled |
+| `STOPS IT+THOSE IT STARTED` | A pipeline that is deleted while it runs: it and the pipelines it started are cancelled |
 | `ITS THREAD FREES THE MERGE` | An open thread the comment began no longer holds up the merge |
-| `ALL WHO SEE ITS PAGES LOAD ITS IMAGE` | A badge is on the project's page, a group's on every project in it |
+| `ALL WHO SEE ITS PAGES SEE IT`, `LOAD ITS IMAGE` | A badge is on the project's page, a group's on every project in it |
 | `DIFF @1a2b3c4` | The diff the comment's line is counted in, by the first seven characters of its head commit |
 | `LATEST DIFF` | The comment's line is counted in the newest diff when it is sent, later pushes too: neither `sha` nor `version` was given |
 | `AND LATER PUSHES`, `+LATER PUSHES` | Commits pushed after the approval are merged or approved too: no `sha` was given |
 | `after CI` | Once the pipeline passes |
-| `ADDS PROJECT'S TEMPLATE`, `MAY TELL PEOPLE`, `RUN COMMANDS` | The issue has no description, so GitLab takes the project's default template, if there is one |
-| `CLOSES #4`, `TELLS @ada` | Which issues the text closes once merged, and whom it mentions |
+| `ADDS ANY TEMPLATE`, `MAY TELL PEOPLE`, `RUN COMMANDS` | The issue has no description, so GitLab takes the project's default template, if there is one |
+| `TELLS FOLLOWERS`, `WATCHERS`, `LABEL'S`, `FORMER`, `MRS` | Whom GitLab tells: who follows the thing, who watches the project, who follows a label put on it, who was assigned or asked before, and, of a merge, who takes part in a merge request from its target. Who is assigned or asked now is told too |
+| `MAY CLOSE #4`, `TELLS @ada` | Which issues the text may close once merged, and whom it mentions. GitLab from 19.8 passes over "doesn't fix #4", an older one closes it |
 
-GitLab tells whoever follows a thing of every change of an issue or a merge request, and a push whoever takes part in a merge request from that branch. A merge pushes to its target, so those in a merge request from that target hear of it too, which its line does not say.
+GitLab tells whoever follows a thing of every change of an issue or a merge request, and a push whoever takes part in a merge request from that branch. A merge pushes to its target, so those in a merge request from that target hear of it too: `Tells followers, MRs`.
 
 An edit answers with `before`, the thing as it was just before the change, and so does a CI/CD variable set or deleted, without its value; a deleted branch answers with the commit it ended at.
 
-**Commands in a text.** GitLab carries out a line such as `/merge` in a comment or a description, through its API too, so a text with one is refused, naming the function that does it. A command is a slash in the first column, one word, then a blank or the line's end: `/usr/bin/env` passes, and so does one in a fenced block of code, after `> ` or after a blank. HTML, inline code over several lines and a quote's later lines are refused, though GitLab may skip them. A commit message is not a text GitLab runs commands from. `Closes #4` in one, or in a merge request's description, closes that issue once it is on the default branch, and the line says so.
+**Commands in a text.** GitLab carries out a line such as `/merge` in a comment or a description, through its API too, so a text with one is refused, naming the function that does it. A command is a slash in the first column, one word, then a blank or the line's end: `/usr/bin/env` passes, and so does one in a fenced block of code, after `> ` or after a blank. HTML, inline code over several lines and a quote's later lines are refused, though GitLab may skip them. A commit message is not a text GitLab runs commands from. `Closes #4` in one, or in a merge request's description, may close that issue once it is on the default branch, and the line says so.
+
+### A commit of many files
+
+A commit can hold more files than a line has room for. The person then reads how many of each there are, what is lost first, and that there is more to read:
+
+> 40 files changed. Commit "Tidy up" to "main" of team/engine. May merge, cancel set merges, undo approvals, deploy, use paid CI, stop old CI, tell its MRs. More: open the whole call. As default account
+
+- **Every commit, one of a single file too, runs only when the person was shown the whole call,** with every path and all that goes into the files. That takes an approval-gate that signs its answers and says so, a place that shows calls whole, such as Inbox's [decision page](https://github.com/JustYannicc/iii-workers/tree/main/workers/inbox#deciding-a-held-call), and the gate's [receipt key](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval#signed-receipts) in this worker. A commit allowed anywhere else, or in a worker without the key, is refused with `not_shown_in_full`. Without such a gate the reason is `no_gate` or `gate_without_receipts`, and `receipt_unsigned` for an answer it did not sign.
+- **A commit of more than 95,000 characters is refused, and nothing changes.** The gate may still ask, and the line then says that it will be refused, and why. Inbox shows at most 100,000 characters of a call and offers no way to allow a longer one. Paths and contents count, and the names of the fields, about 28 characters for each file. Split such a commit, or push it with git.
+- **What looks like a credential takes the way to allow it away too,** and ordinary code can look like one: `const token = createToken(user);` or `password: Schema.String,`. Push such a file with git.
+- **The numbers count files deleted, moved, moved and rewritten, changed, and new ones, in that order,** each file once in each: `20 files deleted, 20 changed, 3 new`. Names follow where there is room. What goes into a file is in the whole call alone, and the line never says that it named it.
+- **Everything the push may do, the project, the branch, the one it is made from, whom the message tells and what it may close stand in every line.** Where room is short only the message goes from it.
+- **A commit whose project and branch have no room beside the numbers is refused.** Both together may have about 115 characters when the commit does one thing to its files, 85 when it deletes, moves, changes and adds some, and 60 when it also rewrites files it moves. A new branch has 18 more, less the name of the one it starts from beyond four characters. Make fewer kinds of change in one commit, or give the branch a shorter name.
+- **A deleted file stays in the history of the branch,** so the line does not say that it is gone for good.
 
 ### Writes no function covers
 

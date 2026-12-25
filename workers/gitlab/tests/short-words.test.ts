@@ -7,7 +7,9 @@ import { test } from "vitest";
 const read = (path: string) =>
   readFileSync(new URL(path, import.meta.url), "utf-8");
 const SOURCES = [
-  ...["said.ts", "api-table.ts"].map((name) => `../src/${name}`),
+  ...["said.ts", "phrases.ts", "follows.ts", "api-table.ts"].map(
+    (name) => `../src/${name}`
+  ),
   ...readdirSync(new URL("../src/contracts", import.meta.url)).map(
     (name) => `../src/contracts/${name}`
   ),

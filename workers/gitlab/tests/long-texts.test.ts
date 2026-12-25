@@ -32,17 +32,18 @@ for (const [what, text] of Object.entries(REPEATED)) {
     const start = performance.now();
     const line = await openWith(text);
     assert.ok(performance.now() - start < SOON);
-    assert.match(line, /maybe others|may tell people/iu);
+    // So many dots are no name anybody could read: refused, and as soon.
+    assert.match(line, /maybe others|may tell people|will be refused/iu);
   });
 }
 
 test("names and issues within the length are found, and a line says there may be more", async () => {
   const text = `cc @ada, closes #4. ${"More words. ".repeat(2000)} cc @grace, closes #5`;
   const line = await openWith(text);
-  assert.match(line, /closes #4, maybe more\. /u);
+  assert.match(line, /may close #4, maybe more[.,] /iu);
   assert.match(
     line,
-    /Tells @ada(?:, watchers)?, maybe others its long text names\. /u
+    /Tells @ada(?:, watchers)?, maybe others(?: its long text names)?\. /iu
   );
 });
 
@@ -61,4 +62,9 @@ test("a text within the length is searched whole, and nothing more is said", asy
   const line = await openWith(`${"More words. ".repeat(800)}cc @grace`);
   assert.match(line, /Tells @grace/u);
   assert.doesNotMatch(line, /maybe/u);
+});
+
+test("a name with many dashes in a row is shown with all of them", async () => {
+  const line = await openWith("cc @ada---------x");
+  assert.match(line, /Tells @ada-{9}x/u);
 });

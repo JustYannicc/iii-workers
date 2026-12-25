@@ -1,4 +1,5 @@
-// At ordinary lengths a line is in plain words: the short ones the README explains are for long names.
+// At ordinary lengths a line is in small letters, which read more easily: the capitals the README
+// explains are for long names.
 import assert from "node:assert/strict";
 
 import { test } from "vitest";
@@ -100,6 +101,10 @@ const LINES = {
       ...merge,
       remove_source_branch: false,
     }),
+  "merge squashed": async (as: As) =>
+    await lineOf(contracts.describeMergeMr, { ...as, ...merge, squash: true }),
+  "merge unsquashed": async (as: As) =>
+    await lineOf(contracts.describeMergeMr, { ...as, ...merge, squash: false }),
   "merge unsquashed after CI": async (as: As) =>
     await lineOf(contracts.describeMergeMr, {
       ...as,
@@ -122,6 +127,30 @@ const LINES = {
       reviewers: ["ada"],
       source_branch: branch,
       title,
+    }),
+  "open an assigned issue": async (as: As) =>
+    await lineOf(contracts.describeCreateIssue, {
+      ...as,
+      assignees: ["ada"],
+      due_date: "2099-01-31",
+      labels: ["bug"],
+      project,
+      title,
+    }),
+  "change an issue's people, label and due date": async (as: As) =>
+    await lineOf(contracts.describeEditIssue, {
+      ...as,
+      ...onIssue,
+      add_labels: ["workflow::done"],
+      assignees: ["ada"],
+      due_date: "2099-01-31",
+    }),
+  "mark a draft ready": async (as: As) =>
+    await lineOf(contracts.describeEditMr, {
+      ...as,
+      ...onMr,
+      title,
+      title_now: `Draft: ${title}`,
     }),
   "open an issue": async (as: As) =>
     await lineOf(contracts.describeCreateIssue, { ...as, project, title }),
@@ -151,10 +180,31 @@ const IN_CAPITALS =
 
 for (const [what, lineFor] of Object.entries(LINES)) {
   for (const as of ACCOUNTS) {
-    test(`to ${what} is said in plain words, as ${as.account ?? "the default"}`, async () => {
+    test(`to ${what} is said in small letters, as ${as.account ?? "the default"}`, async () => {
       const line = await lineFor(as);
       assert.doesNotMatch(line, /^This will be refused/u);
       assert.doesNotMatch(line, IN_CAPITALS);
     });
   }
 }
+
+test("a merge, an approval, a retried and a started pipeline say all they set off", async () => {
+  const [approved, merged, retried, started] = await Promise.all([
+    LINES.approve({}),
+    LINES.merge({}),
+    LINES["retry a pipeline"]({}),
+    LINES["start a pipeline"]({}),
+  ]);
+  for (const line of [approved, merged, retried, started]) {
+    assert.match(line, /merge/iu);
+    assert.match(line, /deploy, (?:use )?paid CI/iu);
+  }
+  for (const line of [merged, started]) {
+    assert.match(line, /stop (?:older pipelines|old CI|CI)/iu);
+  }
+  assert.match(merged, /merge\/cancel others/u);
+  for (const line of [approved, merged]) {
+    assert.match(line, /tells followers/iu);
+  }
+  assert.match(merged, /Tells followers, MRs\. /u);
+});

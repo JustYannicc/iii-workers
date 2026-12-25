@@ -12,7 +12,7 @@ import * as Predicate from "effect/Predicate";
 
 import type { Json } from "./json.ts";
 import { isNamedProject, isPlainBranch, plainBranch } from "./paths.ts";
-import { FOLLOWS, MAY_RUN, MERGES, SECRETS } from "./said.ts";
+import { FOLLOWS, MAY_RUN, MAY_START, MERGES, SECRETS } from "./said.ts";
 import { quoted, whole } from "./words.ts";
 import type { Phrase } from "./words.ts";
 
@@ -243,7 +243,7 @@ const board = { hide_backlog_list: flag, hide_closed_list: flag, name };
 const badge = { image_url: address, link_url: address, name };
 
 const BADGE: Phrase = {
-  brief: "ALL WHO SEE ITS PAGES LOAD ITS IMAGE",
+  brief: "ALL WHO SEE ITS PAGES SEE IT, LOAD ITS IMAGE",
   full: "All who see its page see it, a group's on every project in it, and load its image",
 };
 
@@ -561,7 +561,7 @@ const environments = [
       fields: { force: flag },
       forced: {
         effect: {
-          brief: "STOP JOBS DO NOT RUN, MAY DELETE CLUSTER RESOURCES",
+          brief: "NO STOP JOBS, THINGS STAY UP, MAY DELETE CLUSTER RESOURCES",
           full: "Its stop jobs do NOT run, so what they would take down stays up. Cluster resources made for it may be deleted",
         },
         field: "force",
@@ -575,7 +575,12 @@ const packages = [
     "packages/",
     "/packages/{package_id}",
     "Delete the package {now:package} ({package_id}) of {place}",
-    "It is gone for good with its files; whatever installs it no longer finds it",
+    // https://docs.gitlab.com/user/packages/package_registry/supported_functionality/#deleting-packages
+    {
+      brief:
+        "GONE FOR GOOD WITH FILES, INSTALLS FAIL OR GET A PUBLIC ONE OF THAT NAME",
+      full: "It is gone for good with its files; whatever installs it no longer finds it, or gets a public one of that name",
+    },
     called("package", "/packages/{package_id}", "name", "version")
   ),
 ];
@@ -593,18 +598,18 @@ const schedule = {
 };
 const BY_ITSELF = [
   {
-    brief: "RUNS AS ITS OWNER",
+    brief: "RUNS ITSELF AS OWNER",
     full: "While active it starts pipelines by itself, as its owner",
   },
   FOLLOWS,
-  MAY_RUN,
+  MAY_START,
 ];
 const schedules = [
   entry(
     "POST",
     "pipeline_schedules/",
     "/pipeline_schedules",
-    "Add a pipeline schedule to {place}",
+    "Schedule pipelines in {place}",
     BY_ITSELF,
     {
       defaults: { active: true, cron_timezone: "UTC" },
@@ -633,7 +638,7 @@ const schedules = [
     "pipeline_schedules/",
     "/pipeline_schedules/{schedule_id}/play",
     "Run the pipeline schedule {now:schedule} ({schedule_id}) of {place} now, on {now:schedule's branch}",
-    [FOLLOWS, MAY_RUN],
+    [FOLLOWS, MAY_START],
     {
       named: [
         ...theSchedule.named,
@@ -670,7 +675,7 @@ const pipelines = [
     "Delete the pipeline {pipeline_id} on {now:pipeline} of {place}",
     {
       brief:
-        "STOPS IT AND THOSE IT STARTED, A DEPLOY HALFWAY, DELETES JOBS+LOGS+ARTIFACTS",
+        "STOPS IT+THOSE IT STARTED, HALTS A DEPLOY, JOBS+LOGS+ARTIFACTS GONE FOR GOOD",
       full: "If it runs, it and those it started are cancelled, a deploy halfway. It is gone for good with its jobs, logs and artifacts",
     },
     thePipeline
@@ -879,13 +884,17 @@ const theDraft: Named = {
   path: "/merge_requests/{iid}/draft_notes/{draft_id}",
   thing: "draft",
 };
-const TELLS: Phrase = { brief: "", full: "Tells followers" };
+const TELLS: Phrase = { brief: "TELLS FOLLOWERS", full: "Tells followers" };
 const REWRITES: Phrase = {
   brief: "REWRITES BRANCH, CANCELS SET MERGE, MAY UNDO REVIEWS",
   full: "Rewrites its branch, cancels a set merge, maybe reviews",
 };
+const NO_PIPELINE: Phrase = {
+  brief: "NO CI UNLESS FORCED",
+  full: "Runs no pipeline unless a policy forces one",
+};
 const TRAIN: Phrase = {
-  brief: "LEAVES A MERGE TRAIN: ITS PIPELINE STOPS, THOSE BEHIND RESTART",
+  brief: "LEAVES ANY MERGE TRAIN: ITS PIPELINE STOPS, THOSE BEHIND RESTART",
   full: "If in a merge train, it leaves: its pipeline there is cancelled, those behind it start new ones",
 };
 const MR = "MR !{iid} {now:merge request} of {place}";
@@ -979,17 +988,12 @@ const more = [
     "merge_requests/",
     "/merge_requests/{iid}/rebase",
     `Rebase ${MR}`,
-    [REWRITES, SECRETS, TELLS, FOLLOWS, MAY_RUN],
+    [REWRITES, SECRETS, TELLS, FOLLOWS, MAY_START],
     {
       before: "/merge_requests/{iid}",
       fields: { skip_ci: flag },
       forced: {
-        effect: [
-          REWRITES,
-          "Runs no pipeline unless a policy forces one",
-          FOLLOWS,
-          TELLS,
-        ],
+        effect: [REWRITES, NO_PIPELINE, FOLLOWS, TELLS],
         field: "skip_ci",
       },
       named: [theMr],
@@ -1008,7 +1012,7 @@ const more = [
     "merge_requests/",
     "/merge_requests/{iid}/pipelines",
     `Start a pipeline for ${MR}`,
-    [SECRETS, MERGES, MAY_RUN],
+    [SECRETS, MERGES, MAY_START],
     { named: [theMr] }
   ),
   entry(

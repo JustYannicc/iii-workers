@@ -3,11 +3,35 @@
 import { Schema } from "effect";
 
 import {
+  ASKS_OWNERS,
+  drafted,
+  isDraft,
+  keepsFirst,
+  keepsOneLabel,
+  replacesLabels,
+  TARGETS_MRS,
+  who,
+} from "../follows.ts";
+import {
+  DELETES,
+  DELETES_TIGHT,
+  KEEPS,
+  MAY_SQUASH,
+  NOT_SQUASHED,
+  NOT_TO_SQUASH,
+  RETARGETS,
+  SQUASHED,
+  STOPS,
+  THEN_DELETES,
+  THEN_KEEPS,
+  TO_SQUASH,
+  UNAPPROVES,
+} from "../phrases.ts";
+import {
   after,
   CANCELS,
   closes,
   ending,
-  FOLLOWERS,
   GITLAB,
   labels,
   MAY_RUN,
@@ -17,7 +41,6 @@ import {
   putOn,
   SECRETS,
   told,
-  WATCHERS,
 } from "../said.ts";
 import { quickActionIn } from "../texts.ts";
 import {
@@ -56,29 +79,21 @@ const mr = {
   project: NamedProject,
   title_now: nameNow("merge request's title"),
 };
-/** Which merge request a call is about, as the person reads it. */
-const mrOf = (
-  {
-    iid,
-    project,
-    title_now,
-  }: {
-    readonly iid: number;
-    readonly project: string;
-    readonly title_now: string;
-  },
-  most: number,
-  say: Say
-) =>
+interface Which {
+  readonly iid: number;
+  readonly project: string;
+  readonly title_now: string;
+}
+/** Which merge request a call is about as GitLab writes it, for a line that has much else to say. */
+const mrBy = ({ iid, project, title_now }: Which, most: number) =>
+  `${project}!${iid} ${quoted(title_now, most)}`;
+/** The same as the person reads it where there is room. */
+const mrOf = (which: Which, most: number, say: Say) =>
   say({
-    brief: `${project}!${iid} ${quoted(title_now, most)}`,
-    full: `${say(GITLAB)}MR !${iid} ${quoted(title_now, most)} of ${project}`,
+    brief: mrBy(which, most),
+    full: `${say(GITLAB)}MR !${which.iid} ${quoted(which.title_now, most)} of ${which.project}`,
+    small: mrBy(which, most),
   });
-/** The same as GitLab writes it elsewhere, for a line that has much else to say. */
-const mrBy = (
-  { iid, project, title_now }: Parameters<typeof mrOf>[0],
-  most: number
-) => `${project}!${iid} ${quoted(title_now, most)}`;
 
 /** Which commits a merge or an approval covers. */
 const asOf = (say: Say, sha: string | undefined, tight = false) =>
@@ -94,19 +109,6 @@ const asOf = (say: Say, sha: string | undefined, tight = false) =>
         spare: ` at ${sha.slice(0, 7)}`,
       });
 
-/** What happens to its commits. Left out, the project, the target branch or the merge request decides. */
-const MAY_SQUASH: Phrase = { brief: "SQUASH?", full: "may squash" };
-const NOT_SQUASHED: Phrase = {
-  brief: "NO SQUASH",
-  full: "not squashed",
-  spare: "no squash",
-};
-/** GitLab passes over it, and says nothing, where a rule of the target branch forbids it, which its API does not tell. */
-const SQUASHED: Phrase = {
-  brief: "SQUASH ON?",
-  full: "squashed unless a rule forbids it",
-  spare: "squashed if allowed",
-};
 /** Short of room, that it may squash is said with the rest that may follow (`pushesOn`). */
 const squashed = (squash: boolean | undefined): Phrase => {
   if (squash === undefined) {
@@ -114,28 +116,12 @@ const squashed = (squash: boolean | undefined): Phrase => {
   }
   return squash ? SQUASHED : NOT_SQUASHED;
 };
-/** The same for one that is only opened: a rule of its target branch, which GitLab does not tell, goes first. */
-const TO_SQUASH: Phrase = {
-  brief: "SQUASH ON?",
-  full: "to be squashed unless a rule forbids it",
-};
-const NOT_TO_SQUASH: Phrase = {
-  brief: "SQUASH OFF?",
-  full: "not to be squashed unless a rule says so",
-};
 const toSquash = (squash: boolean | undefined) => {
   if (squash === undefined) {
     return MAY_SQUASH;
   }
   return squash ? TO_SQUASH : NOT_TO_SQUASH;
 };
-/** What becomes of its branch once merged, for one that is only opened. */
-const branchAfter = (say: Say, remove: boolean) =>
-  say({
-    brief: remove ? "DELETES BRANCH" : "KEEPS BRANCH",
-    full: `once merged ${remove ? "deletes" : "keeps"} its branch`,
-  });
-
 const byName = {
   assignees: optional(
     Usernames,
@@ -196,17 +182,27 @@ export const { contract: createMr, describe: describeCreateMr } = asking({
     const follows = [
       closes("Merging", title, text),
       MAY_RUN,
-      told(WATCHERS, title, text),
+      keepsOneLabel(put),
+      keepsFirst(reviewers, whom),
+      !isDraft(title) && (reviewers ?? []).length === 0 && ASKS_OWNERS,
+      told(
+        who("watchers", {
+          labels: put,
+          people: [...(reviewers ?? []), ...(whom ?? [])],
+        }),
+        title,
+        text
+      ),
     ];
     return fitted(
       (most, say) =>
-        `Open ${say(GITLAB)}MR ${quoted(title, most)} in ${project}${say({ brief: ": ", full: " from " })}${refSaid(say, source_branch)}${say({ brief: " to ", full: " into " })}${target_branch === undefined ? "its default branch" : refSaid(say, target_branch)}${after(
+        `Open ${say(GITLAB)}MR ${quoted(title, most)} in ${project}${say({ brief: ": ", full: " from " })}${refSaid(say, source_branch)}${say({ brief: " to ", full: " into " })}${target_branch === undefined ? say({ brief: "default branch", full: "its default branch" }) : refSaid(say, target_branch)}${after(
           reviewers !== undefined && `reviewers ${people(reviewers)}`,
           whom !== undefined && `assignees ${people(whom)}`,
           text !== undefined && `description ${quoted(text, most)}`,
-          put !== undefined && `labels ${putOn(put)}`,
+          put !== undefined && `labels ${putOn(say, put)}`,
           say(toSquash(squash)),
-          branchAfter(say, remove_source_branch)
+          say(remove_source_branch ? THEN_DELETES : THEN_KEEPS)
         )}${ending(say, ...follows)}`,
       as
     );
@@ -215,40 +211,35 @@ export const { contract: createMr, describe: describeCreateMr } = asking({
   wrong: noCommandIn((input) => input.description),
 });
 
-const STOPS: Phrase = {
-  brief: "STOPS ENVS",
-  full: "Stops its environments",
-};
-const UNAPPROVES: Phrase = {
-  brief: "REMOVES APPROVALS",
-  full: "Removes its approvals",
-};
-const RETARGETS: Phrase = {
-  brief: "UNDOES SET MERGE+APPROVALS",
-  full: "Cancels a set merge. May undo approvals",
-};
-
 /** What follows a change of a merge request, by the fields it changes, as GitLab's source has it. */
 const followsEdit = ({
   description: text,
   state,
   target_branch,
   title,
+  title_now,
 }: {
   readonly description?: string;
   readonly state?: "close" | "reopen";
   readonly target_branch?: string;
   readonly title?: string;
+  readonly title_now: string;
 }): readonly (Phrase | false)[] => {
   const closed = state === "close";
   const moved = target_branch !== undefined;
   // GitLab looks again whether a set merge may go: no longer a draft, or titled as the project asks.
   const looked = title !== undefined || text !== undefined;
-  const merges = looked && !moved && !closed;
+  const merges = looked && !moved && !closed && !isDraft(title ?? title_now);
   return [
     moved ? RETARGETS : closed && CANCELS,
     closed && STOPS,
     state === "reopen" && UNAPPROVES,
+    !closed && drafted(title_now, title),
+    !closed &&
+      title !== undefined &&
+      isDraft(title_now) &&
+      !isDraft(title) &&
+      ASKS_OWNERS,
     moved && SECRETS,
     merges && MERGES,
     (merges || moved || state !== undefined) && MAY_RUN,
@@ -294,7 +285,18 @@ export const { contract: editMr, describe: describeEditMr } = asking({
     const follows = [
       closes("Merging", title, text),
       ...followsEdit(input),
-      told(FOLLOWERS, title, text),
+      replacesLabels(add_labels),
+      keepsOneLabel(add_labels),
+      keepsFirst(reviewers, whom),
+      told(
+        who("followers", {
+          changes: whom !== undefined || reviewers !== undefined,
+          labels: add_labels,
+          people: [...(whom ?? []), ...(reviewers ?? [])],
+        }),
+        title,
+        text
+      ),
     ];
     return fitted(
       (most, say) =>
@@ -306,7 +308,7 @@ export const { contract: editMr, describe: describeEditMr } = asking({
           whom !== undefined && `assignees now ${people(whom)}`,
           reviewers !== undefined && `reviewers now ${people(reviewers)}`,
           text !== undefined && `description ${quoted(text, most)}`,
-          add_labels !== undefined && `label ${putOn(add_labels)}`,
+          add_labels !== undefined && `label ${putOn(say, add_labels)}`,
           remove_labels !== undefined && `unlabel ${labels(remove_labels)}`
         )}${ending(say, ...follows)}`,
       as
@@ -318,23 +320,6 @@ export const { contract: editMr, describe: describeEditMr } = asking({
     changesNothing(Object.keys(input), Object.keys(mr)),
 });
 
-/** What becomes of the branch, and of the merge requests that were to go into it. */
-const DELETES: Phrase = {
-  brief: "DELETES BRANCH, RETARGETS OTHER MRS",
-  full: "deletes its branch, retargets up to 4 MRs into that, cancels set merges into it",
-  spare: "deletes branch, retargets MRs, cancels set merges",
-};
-/** The same where even that has no room. */
-const DELETES_TIGHT: Phrase = {
-  ...DELETES,
-  brief: "DELETES BRANCH, MOVES MRS",
-};
-const KEEPS: Phrase = { brief: "KEEPS BRANCH", full: "keeps its branch" };
-const ENDS: Phrase = {
-  brief: "ENDS ISSUES+ENVS",
-  full: "Closes issues, stops environments",
-};
-
 /** GitLab merges at once unless told to wait. */
 const mergesWhen = (say: Say, passes: boolean | undefined) =>
   passes === true
@@ -345,7 +330,9 @@ const pushesOn = (squash: boolean | undefined): Phrase =>
   squash === undefined
     ? {
         ...PUSHES_ON,
-        spare: "May squash, merge others, deploy, use paid CI",
+        small: "May squash, merge/cancel others, deploy, use paid CI, stop CI",
+        spare:
+          "May squash, merge/cancel others, deploy, use paid CI, stop old CI",
       }
     : PUSHES_ON;
 
@@ -391,16 +378,19 @@ export const { contract: mergeMr, describe: describeMergeMr } = asking({
     when_pipeline_succeeds,
     ...which
   }) => {
-    const follows = [
-      closes("It also", merge_commit_message),
-      ENDS,
+    const closing = closes("It", merge_commit_message);
+    const rest = [
       pushesOn(squash),
-      told(FOLLOWERS, merge_commit_message),
+      told([...who("followers"), TARGETS_MRS], merge_commit_message),
     ];
     return fitted((most, say, room) => {
       const deletes = isTight(room) ? DELETES_TIGHT : DELETES;
+      const follows = [
+        closing,
+        remove_source_branch ? deletes : KEEPS,
+        ...rest,
+      ];
       return `Merge ${say({ brief: `${mrOf(which, most, say)}${asOf(say, sha, isTight(room))}`, full: mrOf(which, most, say), spare: mrBy(which, most) })} into ${settledRef(say, into, room)}${mergesWhen(say, when_pipeline_succeeds)}${say({ brief: "", full: asOf(say, sha) })}${after(
-        say(remove_source_branch ? deletes : KEEPS),
         say(squashed(squash)),
         merge_commit_message !== undefined &&
           `with the message ${quoted(merge_commit_message, most)}`
@@ -441,8 +431,8 @@ export const { contract: approveMr, describe: describeApproveMr } = asking({
     fitted(
       (most, say) =>
         revoke === true
-          ? `Take back the approval of ${mrOf(which, most, say)}${ending(say, told(FOLLOWERS))}`
-          : `Approve ${mrOf(which, most, say)}${asOf(say, sha)}${ending(say, MERGES, MAY_RUN, told(FOLLOWERS))}`,
+          ? `Take back the approval of ${mrOf(which, most, say)}${ending(say, told(who("followers")))}`
+          : `Approve ${mrOf(which, most, say)}${asOf(say, sha)}${ending(say, MERGES, MAY_RUN, told(who("followers")))}`,
       as
     ),
   output: Schema.Struct({
@@ -516,7 +506,7 @@ export const { contract: commentMr, describe: describeCommentMr } = asking({
     version,
     ...which
   }) => {
-    const follows = [told(FOLLOWERS, body)];
+    const follows = [told(who("followers"), body)];
     return fitted(
       (most, say) =>
         `Comment ${quoted(body, most)} on ${mrOf(which, most, say)}${after(
@@ -606,7 +596,7 @@ export const { contract: replyMr, describe: describeReplyMr } = asking({
   }) => {
     const follows = [
       ...(resolve === true ? [MERGES, MAY_RUN] : []),
-      told(FOLLOWERS, body),
+      told(who("followers"), body),
     ];
     return fitted(
       (most, say) =>
