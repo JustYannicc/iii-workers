@@ -105,7 +105,7 @@ const labelBody = (input: Looks) => ({
 });
 
 /** A label with how it shows. */
-const LooksNow = Schema.Struct({
+export const LooksNow = Schema.Struct({
   color: Schema.optionalKey(
     Schema.Struct({
       backgroundColor: Schema.optionalKey(Schema.String),
@@ -115,6 +115,15 @@ const LooksNow = Schema.Struct({
   labelListVisibility: Schema.optionalKey(Schema.String),
   messageListVisibility: Schema.optionalKey(Schema.String),
   name: Schema.String,
+});
+
+/** How a label looks, in the words of a change. */
+export const looksOf = (now: typeof LooksNow.Type) => ({
+  background_color: now.color?.backgroundColor ?? null,
+  label_list_visibility: now.labelListVisibility ?? null,
+  message_list_visibility: now.messageListVisibility ?? null,
+  name: now.name,
+  text_color: now.color?.textColor ?? null,
 });
 
 const made = (label: typeof Label.Type) => ({
@@ -151,13 +160,7 @@ export const labelFunctions = [
     Label,
     (label, before) => ({
       ...made(label),
-      before: {
-        background_color: before.color?.backgroundColor ?? null,
-        label_list_visibility: before.labelListVisibility ?? null,
-        message_list_visibility: before.messageListVisibility ?? null,
-        name: before.name,
-        text_color: before.color?.textColor ?? null,
-      },
+      before: looksOf(before),
     })
   ),
 ] as const;

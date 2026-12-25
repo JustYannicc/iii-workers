@@ -23,12 +23,14 @@ import {
   DraftNotFound,
   emptySpam,
   emptyTrash,
+  getDraft,
+  listDrafts,
   NotOffered,
   NotWhatWasApproved,
   obliterateCseKeyPair,
   saveTemplate,
 } from "../src/contracts.ts";
-import { allowed, denied, lineOf, runs } from "./approvals.ts";
+import { allowed, denied, lineOf, linesOf, runs } from "./approvals.ts";
 import type { Route } from "./approvals.ts";
 import { draftOf } from "./drafts-there.ts";
 
@@ -54,11 +56,13 @@ const gmail: Route = ({ method, path }) =>
   method === "GET" ? THERE.get(path) : {};
 
 const DRAFT = {
+  bcc: [],
+  cc: [],
   id: "r1",
   message_id: "m9",
   snippet: "",
   subject: "Hi",
-  to: "Ada <ada@example.com>",
+  to: ["Ada <ada@example.com>"],
 };
 const LABEL = { id: "Label_7", name: "Receipts" };
 const CERTIFICATE = {
@@ -113,10 +117,12 @@ heldTo(
   DRAFT,
   ["DELETE", `${ME}/drafts/r1`],
   [
+    { bcc: ["cy@example.com"] },
+    { cc: ["cy@example.com"] },
     { message_id: "m8" },
     { snippet: "Bye" },
     { subject: null },
-    { to: "cy@example.com" },
+    { to: ["cy@example.com"] },
   ]
 );
 heldTo(
@@ -152,6 +158,166 @@ test("a draft that is gone already says so", async () => {
   assert.deepEqual(changes, []);
 });
 
+test("a draft that goes between the look and the deletion says so too", async () => {
+  const { changes, failure } = await allowed(deleteDraft, DRAFT, (sent) =>
+    sent.method === "GET" ? gmail(sent) : undefined
+  );
+  assert.ok(failure instanceof DraftNotFound, String(failure));
+  assert.equal(changes.length, 1);
+});
+
+test("a draft Gmail gives without its headers is not deleted", async () => {
+  const { changes, failure } = await allowed(
+    deleteDraft,
+    { ...DRAFT, subject: null, to: [] },
+    () => ({ id: "r1", message: { id: "m9", threadId: "t9" } })
+  );
+  assert.ok(failure instanceof NotWhatWasApproved, String(failure));
+  assert.deepEqual(changes, []);
+});
+
+test("a deleted label says how it looked", async () => {
+  const { result } = await allowed(deleteLabel, LABEL, ({ method }) =>
+    method === "GET"
+      ? {
+          color: { backgroundColor: "#000000", textColor: "#ffffff" },
+          labelListVisibility: "labelHide",
+          name: "Receipts",
+        }
+      : {}
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    before: {
+      background_color: "#000000",
+      label_list_visibility: "labelHide",
+      message_list_visibility: null,
+      name: "Receipts",
+      text_color: "#ffffff",
+    },
+    id: "Label_7",
+  });
+});
+
+test("whom a draft is to is said whole, copies too, or how many more there are", async () => {
+  const copied = {
+    ...DRAFT,
+    bcc: ["di@example.com"],
+    cc: ["Cy <cy@example.com>"],
+    to: [],
+  };
+  const { id: _, ...read } = copied;
+  const answer = {
+    ...draftOf(),
+    message: {
+      id: "m9",
+      payload: {
+        headers: [
+          { name: "Subject", value: "Hi" },
+          { name: "Cc", value: "Cy <cy@example.com>" },
+          { name: "Bcc", value: "di@example.com" },
+        ],
+      },
+      threadId: "t9",
+    },
+  };
+  const route: Route = ({ path }) =>
+    path.endsWith("/drafts") ? { drafts: [answer] } : answer;
+  const listed = await runs(listDrafts, {}, route);
+  assert.ok(listed.result._tag === "Success", JSON.stringify(listed.result));
+  assert.deepEqual(listed.result.success.drafts[0]?.deletable, read);
+  const got = await runs(getDraft, { id: "r1" }, route);
+  assert.ok(got.result._tag === "Success", JSON.stringify(got.result));
+  assert.deepEqual(got.result.success.deletable, read);
+  const many = Array.from(
+    { length: 40 },
+    (__, at) => `Person ${at} <person${at}@example.com>`
+  );
+  const [copies, nobody, two, short, forty, long, unusual, escaped] =
+    await linesOf(describeDeleteDraft, [
+      copied,
+      { ...DRAFT, to: [] },
+      {
+        ...DRAFT,
+        to: [
+          "Ada Lovelace <ada.lovelace@example.com>",
+          "Bo Example <bo.example@example.com>",
+        ],
+      },
+      {
+        ...DRAFT,
+        snippet: "Dear Ada, here is the contract we talked about. ".repeat(3),
+        subject: "Signed contract for the new office",
+        to: ["Ada Lovelace <ada.lovelace@example.com>"],
+      },
+      { ...DRAFT, to: many },
+      { ...DRAFT, to: [`${"a".repeat(250)}@example.com`] },
+      { ...DRAFT, to: ["\u0430da@example.com"] },
+      { ...DRAFT, snippet: "Don&#39;t &amp;lt; me" },
+    ]);
+  assert.match(
+    copies ?? "",
+    /scheduled.*: subject "Hi", no To, Cc "Cy <cy@example\.com>", BCC "di@example\.com", no text/u
+  );
+  assert.match(
+    nobody ?? "",
+    /bin, any files in it too: .*, to nobody, no text/u
+  );
+  assert.match(
+    two ?? "",
+    /to "Ada Lovelace <ada\.lovelace@example\.com>", "Bo Example <bo\.example@example\.com>"/u
+  );
+  assert.match(
+    short ?? "",
+    /^Delete a draft FOR GOOD, not to the bin, any files in it too, a scheduled send stops: subject/u
+  );
+  assert.match(
+    forty ?? "",
+    /to "person0@example\.com", (?:"person\d+@example\.com", )+and \d+ more, /u
+  );
+  assert.match(long ?? "", /to 1 who do not fit here/u);
+  assert.match(unusual ?? "", /ADDRESS WITH UNUSUAL LETTERS/u);
+  assert.match(escaped ?? "", /text "Don't &lt; me"/u);
+  for (const line of [copies, two, short, forty, long, unusual, escaped]) {
+    assert.ok((line ?? "").length <= 256, line);
+    assert.doesNotMatch(line ?? "", /refused/iu);
+  }
+  const { changes } = await allowed(
+    deleteDraft,
+    { ...DRAFT, to: many },
+    ({ method }) =>
+      method === "GET" ? draftOf({}, { To: many.join(", ") }) : {}
+  );
+  assert.equal(changes.length, 1);
+});
+
+test("what is too long to be shown whole is left to Gmail", async () => {
+  const name = "a long name ".repeat(20);
+  assert.match(
+    await lineOf(describeDeleteLabel, { ...LABEL, name }),
+    /REFUSED.*delete it in Gmail/u
+  );
+  const { failure } = await runs(deleteLabel, { ...LABEL, name }, gmail);
+  assert.match(String(failure), /delete it in Gmail/u);
+});
+
+test("only one address is blocked, never a search", async () => {
+  for (const address of [
+    "-friend@example.com",
+    "*@example.com",
+    "a@example.com|b@example.com",
+    "a@example.com,b@example.com",
+    "{a@example.com",
+    '"a"@example.com',
+    "(a)@example.com",
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one call after the other.
+    const { failure, sent } = await runs(blockSender, { address }, gmail);
+    assert.equal(failure?._tag, "CallFailed", address);
+    assert.deepEqual(sent, []);
+  }
+});
+
 test("a sender is blocked only once the person approved it", async () => {
   const input = { address: "spammer@example.com" };
   const { failure, sent } = await denied(blockSender, input, gmail);
@@ -172,7 +338,7 @@ test("the line says what goes, and that nothing brings it back", async () => {
   assert.deepEqual(
     lines.map((line) => line.replace(/\. As default account$/u, "")),
     [
-      'Delete a draft FOR GOOD, not to the bin, with any files in it; a send scheduled of it does not go out: subject "Hi", to "Ada <ada@example.com>", text "Happy holidays"',
+      'Delete a draft FOR GOOD, not to the bin, any files in it too, a send scheduled of it does not go out: subject "Hi", to "Ada <ada@example.com>", text "Happy holidays"',
       'Delete the label "Receipts" FOR GOOD and take it off every mail. The mails stay, but nothing says any more which of them had it',
       'Keep all later mail from "spammer@example.com" out of the inbox: it goes to SPAM, or to the BIN where Gmail takes no Spam in a filter, and is GONE after 30 days',
       'Delete an S/MIME certificate of "bo@example.com" and its key FOR GOOD: "k1", issued by "Example CA", valid until 2026-12-31, the one the address uses. Only somebody who has its file can add it again',

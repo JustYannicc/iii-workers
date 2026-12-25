@@ -6,6 +6,7 @@ import { requirePersonApproval } from "person-approval";
 
 import { heldTo } from "./asks.ts";
 import { CseKeyPair } from "./cse-shapes.ts";
+import { deletableOf } from "./deletable.ts";
 import {
   blockSender,
   deleteDraft,
@@ -26,8 +27,8 @@ import {
   labelLine,
 } from "./delete-lines.ts";
 import { GmailFilter } from "./filters.ts";
-import { Draft, Label, ME } from "./google.ts";
-import { summaryOf } from "./messages.ts";
+import { Draft, ME } from "./google.ts";
+import { LooksNow, looksOf } from "./labels.ts";
 import { alone, gone } from "./send-approved.ts";
 import { SmimeInfo } from "./send-as-contracts.ts";
 import { service } from "./service.ts";
@@ -37,20 +38,14 @@ const deleteDraftLive = implement(deleteDraft, (input) =>
   Effect.gen(function* remove() {
     yield* requirePersonApproval(deleteDraft);
     yield* takesAll(deleteDraft, input);
-    const { account, id, message_id, snippet, subject, to } = input;
+    const { account, id, ...read } = input;
     const one = { account, params: { id }, path: `${ME}/drafts/{id}` };
     yield* Effect.gen(function* removeIt() {
       const { message } = yield* service
         .send({ ...one, method: "GET", query: { format: "metadata" } })
         .pipe(service.as(Draft));
-      const now = summaryOf(message);
-      yield* heldTo(
-        "other_draft",
-        now.id === message_id &&
-          now.snippet === snippet &&
-          now.subject === subject &&
-          now.to === to
-      );
+      // Null, without its headers, is not what anybody read.
+      yield* heldTo("other_draft", Equal.equals(deletableOf(message), read));
       yield* service.send({ ...one, method: "DELETE" });
     }).pipe(alone, Effect.mapError(gone(id)));
     const log = yield* EvlogLogger;
@@ -67,10 +62,10 @@ const deleteLabelLive = implement(deleteLabel, (input) =>
     const one = { account, params: { id }, path: `${ME}/labels/{id}` };
     const now = yield* service
       .send({ ...one, method: "GET" })
-      .pipe(service.as(Label));
+      .pipe(service.as(LooksNow));
     yield* heldTo("other_label", now.name === name);
     yield* service.send({ ...one, method: "DELETE" });
-    return { id };
+    return { before: looksOf(now), id };
   })
 );
 

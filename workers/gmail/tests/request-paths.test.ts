@@ -216,11 +216,13 @@ const cases: readonly Case[] = [
     "deleting a draft",
     once(deleteDraft, {
       account: "work",
+      bcc: [],
+      cc: [],
       id: "r_1-a",
       message_id: GIVEN,
       snippet: "",
       subject: null,
-      to: null,
+      to: [],
     }),
     [
       "GET /gmail/v1/users/me/drafts/r_1-a?format=metadata",

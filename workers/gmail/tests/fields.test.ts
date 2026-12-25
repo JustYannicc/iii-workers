@@ -579,15 +579,25 @@ const cases: readonly Case[] = [
   fields(
     contracts.deleteDraft,
     contracts.describeDeleteDraft,
-    { id: "r1", message_id: "m9", snippet: "Hello", subject: "Hi", to: "ada" },
+    {
+      bcc: [],
+      cc: [],
+      id: "r1",
+      message_id: "m9",
+      snippet: "Hello",
+      subject: "Hi",
+      to: ["ada@example.com"],
+    },
     { snippet: TEXT, subject: TEXT },
     {
       account,
+      bcc: [{ bcc: ["cy@example.com"] }],
+      cc: [{ cc: ["cy@example.com"] }],
       id: KNOWN_BY_WHAT_IS_IN_IT,
       message_id: KNOWN_BY_WHAT_IS_IN_IT,
       snippet: [{ snippet: "Goodbye" }, { snippet: "" }],
       subject: [{ subject: "Bye" }, { subject: null }],
-      to: [{ to: "cy@example.com" }, { to: null }],
+      to: [{ to: ["cy@example.com"] }, { to: [] }],
     }
   ),
   fields(

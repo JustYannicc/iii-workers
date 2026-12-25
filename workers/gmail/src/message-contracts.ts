@@ -7,6 +7,7 @@ import { Missed, reads } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
 import { DraftNotFound } from "./compose-contracts.ts";
+import { Deletable } from "./deletable.ts";
 import { NotSendable, Sendable } from "./sendable.ts";
 import { service } from "./service.ts";
 
@@ -236,6 +237,11 @@ export const listLabels = defineFunction({
   }),
 });
 
+const deletable = Schema.NullOr(Deletable).annotate({
+  description:
+    "What gmail::drafts::delete takes beside the id; null when Gmail gives the draft without its headers.",
+});
+
 export const listDrafts = defineFunction({
   ...reads,
   description:
@@ -258,6 +264,7 @@ export const listDrafts = defineFunction({
         id: Schema.String.annotate({
           description: "The draft's id, for gmail::drafts::send and delete.",
         }),
+        deletable,
         message: Message,
       })
     ),
@@ -274,6 +281,7 @@ export const getDraft = defineFunction({
   input: Schema.Struct({ account, id: Id }),
   output: Schema.Struct({
     id: Schema.String,
+    deletable,
     message: ReadMessage,
     sendable: Schema.NullOr(Sendable).annotate({
       description:
