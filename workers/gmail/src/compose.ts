@@ -7,8 +7,8 @@ import { EvlogLogger } from "iii-effect";
 import { InvalidMessage, TooLarge } from "./compose-contracts.ts";
 import type { Compose } from "./compose-contracts.ts";
 import { forwardOf } from "./forward.ts";
-import { header, ME, Message, SendAsList } from "./google.ts";
-import type { SendAs } from "./google.ts";
+import { header, ME, Message, peopleHeader, SendAsList } from "./google.ts";
+import type { Header, SendAs } from "./google.ts";
 import { readHtml } from "./html-text.ts";
 import {
   compose,
@@ -56,6 +56,34 @@ const sendAsOf = (account: string | undefined) =>
     Effect.map((list) => list.sendAs ?? [])
   );
 
+/** A list that names nobody, such as `undisclosed-recipients:;`. */
+const NOBODY = /^[^:;<>@"]*:\s*;$/u;
+
+/**
+ * Everyone a header of another mail names, to answer them. An entry that is not surely one address
+ * is refused rather than dropped or answered in part; no failure says who it is.
+ */
+const everyoneIn = (
+  headers: readonly Header[],
+  name: string,
+  give: "cc" | "to"
+) =>
+  Effect.forEach(
+    splitAddresses(peopleHeader(headers, name) ?? "").filter(
+      (each) => !NOBODY.test(each)
+    ),
+    (each) => {
+      const address = surelyOne(each);
+      return address === null
+        ? Effect.fail(
+            invalid(
+              `${name} of the mail answered has an entry that cannot be read as one address, so the reply would leave somebody out: read that mail and give ${give}`
+            )
+          )
+        : Effect.succeed(address);
+    }
+  );
+
 /** Addresses of a header such as To or Cc, the ones that are not addresses dropped. */
 const listed = (value: string | null): Address[] =>
   splitAddresses(value ?? "").flatMap((each) => {
@@ -85,9 +113,8 @@ const addressOf = (alias: SendAs, name?: string | null): Address => {
 
 /** The reply's recipients, subject and threading, from the message replied to. */
 const replyTo = (
-  account: string | undefined,
+  { account, cc: givenCc, reply_all: all = false, to: givenTo }: Compose,
   id: string,
-  all: boolean,
   own: readonly SendAs[]
 ) =>
   Effect.gen(function* reply() {
@@ -104,23 +131,30 @@ const replyTo = (
     const mine = new Set(own.map((each) => lower(each.sendAsEmail)));
     const sender = listed(header(headers, "From"));
     const fromMe = sender.some((each) => mine.has(lower(each.email)));
-    const to = listed(header(headers, "To"));
+    // What the call gives itself is not worked out from the mail.
+    const everyone = (name: string, give: "cc" | "to") =>
+      (give === "to" ? givenTo : givenCc) === undefined
+        ? everyoneIn(headers, name, give)
+        : Effect.succeed([]);
     // A reply to one's own message goes to whom it was sent; any other to its Reply-To or sender.
-    const answer = fromMe
-      ? to
-      : listed(header(headers, "Reply-To") ?? header(headers, "From"));
-    const others = all ? [...answer, ...(fromMe ? [] : to)] : answer;
+    const answered =
+      peopleHeader(headers, "Reply-To") === null ? "From" : "Reply-To";
+    const answer = yield* everyone(fromMe ? "To" : answered, "to");
+    const others =
+      all && !fromMe ? [...answer, ...(yield* everyone("To", "to"))] : answer;
     const recipients = without(others, mine);
     const primary = recipients.length > 0 ? recipients : sender;
     const cc = all
       ? without(
-          listed(header(headers, "Cc")),
+          yield* everyone("Cc", "cc"),
           new Set([...mine, ...primary.map((each) => lower(each.email))])
         )
       : [];
     // Reply from the alias the message was sent to, as Gmail does; the default needs no From.
     const received = new Set(
-      [...to, ...listed(header(headers, "Cc"))].map((each) => lower(each.email))
+      ["To", "Cc"]
+        .flatMap((name) => listed(peopleHeader(headers, name)))
+        .map((each) => lower(each.email))
     );
     const alias = fromMe
       ? undefined
@@ -130,13 +164,14 @@ const replyTo = (
             each.isDefault !== true &&
             received.has(lower(each.sendAsEmail))
         );
-    const messageId = header(headers, "Message-ID");
+    // Some programs write it on a line of its own, folded.
+    const messageId = (header(headers, "Message-ID") ?? "").trim();
     const subject = header(headers, "Subject") ?? "";
     const references = [
       ...(header(headers, "References") ?? "")
         .split(/\s+/u)
         .filter((each) => each !== ""),
-      ...(messageId === null ? [] : [messageId]),
+      ...(messageId === "" ? [] : [messageId]),
     ];
     return {
       cc,
@@ -145,7 +180,7 @@ const replyTo = (
       thread_id: original.threadId,
       to: primary,
       ...(alias === undefined ? {} : { from: addressOf(alias) }),
-      ...(messageId === null ? {} : { in_reply_to: messageId }),
+      ...(messageId === "" ? {} : { in_reply_to: messageId }),
     };
   });
 
@@ -246,9 +281,7 @@ export const outgoingOf = (input: Compose) =>
         ? []
         : yield* sendAsOf(input.account);
     const threading =
-      reply === undefined
-        ? undefined
-        : yield* replyTo(input.account, reply, input.reply_all === true, own);
+      reply === undefined ? undefined : yield* replyTo(input, reply, own);
     const from =
       input.from === undefined
         ? threading?.from

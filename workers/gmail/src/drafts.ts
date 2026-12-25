@@ -23,7 +23,14 @@ import {
 import { deletableOf } from "./deletable.ts";
 import { sendLine } from "./draft-send-contracts.ts";
 import { formattingIn } from "./formatting.ts";
-import { AT_ONCE, Draft, DraftList, header, ME } from "./google.ts";
+import {
+  AT_ONCE,
+  Draft,
+  DraftList,
+  header,
+  ME,
+  peopleHeader,
+} from "./google.ts";
 import { hiddenIn, TOO_MUCH } from "./hidden-parts.ts";
 import { readHtml } from "./html-text.ts";
 import { readOf, summaryOf } from "./messages.ts";
@@ -165,9 +172,10 @@ const beforeOf = Effect.fnUntraced(function* beforeOf(
     return yield* new NotHandedBack({ id });
   }
   const written = (name: string) => header(payload?.headers ?? [], name);
+  const people = (name: string) => peopleHeader(payload?.headers ?? [], name);
   return {
-    bcc: written("Bcc"),
-    cc: written("Cc"),
+    bcc: people("Bcc"),
+    cc: people("Cc"),
     files: filesOf(payload),
     from: written("From"),
     headers: payload?.headers ?? [],
@@ -175,7 +183,7 @@ const beforeOf = Effect.fnUntraced(function* beforeOf(
     subject: written("Subject"),
     text: textAsWritten(payload),
     thread_id: message.threadId,
-    to: written("To"),
+    to: people("To"),
   };
 });
 
@@ -260,11 +268,14 @@ export const getDraftLive = implement(getDraft, ({ account, id }) =>
       .pipe(Effect.mapError(gone(id)), service.as(Draft));
     const said = sendableOf(draft.message);
     const html = htmlOf(draft.message.payload);
-    const isTooLong = html !== null && html.length > maxBodyChars;
+    // Gmail leaves a very long one out of its answer.
+    const isLeftOut =
+      html !== null &&
+      (html.length > maxBodyChars || !isReadWhole(draft.message.payload));
     return {
       deletable: deletableOf(draft.message),
-      html: isTooLong ? null : html,
-      html_left_out: isTooLong,
+      html: isLeftOut ? null : html,
+      html_left_out: isLeftOut,
       hidden_parts: "hidden" in said ? (said.hidden ?? []) : [],
       id: draft.id,
       message: readOf(draft.message, maxBodyChars),

@@ -45,6 +45,9 @@ const MIME_TYPE = /^[\w.+-]+\/[\w.+-]+$/u;
 const SHORT = 60;
 
 const isAscii = (text: string) => /^[\u0020-\u007E]*$/u.test(text);
+/** Whether a text may stand in a header as it is: not one that would be read as an encoded word. */
+const isPlain = (text: string) =>
+  isAscii(text) && !text.includes("=?") && text.length <= SHORT;
 
 const clean = (what: string, value: string): string => {
   if (/[\r\n\0]/u.test(value)) {
@@ -164,9 +167,7 @@ export const encodedWords = (text: string): string[] => {
 
 /** Free text in a header: as it is when short plain ASCII, else encoded words, folded. */
 const headerText = (text: string): string =>
-  isAscii(text) && text.length <= SHORT
-    ? text
-    : encodedWords(text).join(`${CRLF} `);
+  isPlain(text) ? text : encodedWords(text).join(`${CRLF} `);
 
 const formatAddress = ({ name, email }: Address): string => {
   if (name === null) {
@@ -174,7 +175,7 @@ const formatAddress = ({ name, email }: Address): string => {
   }
   clean("A name", name);
   // Encoded words fold; a long plain name would make one line too long.
-  if (!isAscii(name) || name.length > SHORT) {
+  if (!isPlain(name)) {
     return `${encodedWords(name).join(`${CRLF} `)} <${email}>`;
   }
   return /[()<>[\]:;@\\,."]/u.test(name)

@@ -203,7 +203,7 @@ test("whom a draft is to is said whole, copies too, or how many more there are",
   const copied = {
     ...DRAFT,
     bcc: ["di@example.com"],
-    cc: ["Cy <cy@example.com>"],
+    cc: ["Cy <cy@example.com>", "fay@example.com"],
     to: [],
   };
   const { id: _, ...read } = copied;
@@ -215,6 +215,7 @@ test("whom a draft is to is said whole, copies too, or how many more there are",
         headers: [
           { name: "Subject", value: "Hi" },
           { name: "Cc", value: "Cy <cy@example.com>" },
+          { name: "cc", value: "fay@example.com" },
           { name: "Bcc", value: "di@example.com" },
         ],
       },
@@ -257,7 +258,7 @@ test("whom a draft is to is said whole, copies too, or how many more there are",
     ]);
   assert.match(
     copies ?? "",
-    /scheduled.*: subject "Hi", no To, Cc "Cy <cy@example\.com>", BCC "di@example\.com", no text/u
+    /scheduled.*: subject "Hi", no To, Cc "Cy <cy@example\.com>", Cc "fay@example\.com", BCC "di@example\.com", no text/u
   );
   assert.match(
     nobody ?? "",

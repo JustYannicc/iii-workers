@@ -71,11 +71,22 @@ const filesIn = (tree: Node): Files => {
 const asPart = (node: Node, tree: Node) =>
   node === tree ? contentIn(node) : node.source;
 
+/** The parts of its mail an HTML shows, by their Content-ID as a link writes it. */
+const shownBy = (html: string) =>
+  [...html.matchAll(/\bcid:(?<id>[^\s"'<>)]+)/giu)].map(({ groups }) => {
+    const id = (groups?.id ?? "").replaceAll("&amp;", "&");
+    try {
+      return decodeURIComponent(id);
+    } catch {
+      return id;
+    }
+  });
+
 /** Whether an HTML shows a part of its mail, by the part's Content-ID. */
 const shows = (html: string | null | undefined, node: Node) => {
   const written = fieldOf(node, "content-id")?.replaceAll(/^<|>$/gu, "") ?? "";
   const id = Buffer.from(written, "latin1").toString("utf-8");
-  return id !== "" && html?.includes(`cid:${id}`) === true;
+  return id !== "" && shownBy(html ?? "").includes(id);
 };
 
 /** A message's content without its files, wherever they stand, but the pictures `html` shows. */
@@ -92,6 +103,10 @@ const withoutFiles = (
   );
   if (parts.length === 0) {
     return null;
+  }
+  // What only held the files beside one part is that part, so a draft does not grow with each change.
+  if (parts.length === 1 && node.type === "multipart/mixed") {
+    return parts[0] ?? null;
   }
   return parts.every((part, at) => part === node.parts?.[at]?.source) &&
     parts.length === node.parts.length
@@ -202,8 +217,11 @@ export const redrafted = (
     ? textContent(
         message,
         newBoundary,
-        // A picture the new HTML shows is part of it.
-        inside.flatMap((node) => (shows(input.html, node) ? [node.source] : []))
+        // A picture the new HTML shows is part of it, also one from among the files, where those
+        // given are all there are.
+        [...inside, ...(isFilesGiven ? beside : [])].flatMap((node) =>
+          shows(input.html, node) ? [asPart(node, tree)] : []
+        )
       )
     : (withoutFiles(tree, tree, html) ??
       textContent({ text: "" }, newBoundary));
