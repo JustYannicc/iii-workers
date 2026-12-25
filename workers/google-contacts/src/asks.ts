@@ -30,17 +30,34 @@ export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
 const NOT_SO = {
   other_group:
     "the group is called otherwise, or holds other contacts or another number of them, than this call says",
+  other_contacts:
+    "contacts are called or known otherwise than this call says, or Google does not give them under these resource names any more",
   other_name:
     "a contact is called otherwise than this call says, or Google gives another one for its resource_name",
 } as const;
 
+/** The most contacts a message names. */
+const MOST_NAMED = 5;
+
 /** An approved call names something other than what the person read. Nothing was changed. */
 export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()(
   "NotWhatWasApproved",
-  { reason: Schema.Literals(["other_group", "other_name"]) }
+  {
+    reason: Schema.Literals(["other_contacts", "other_group", "other_name"]),
+    resource_names: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({
+        description: "With other_contacts, each contact it is so of.",
+      })
+    ),
+  }
 ) {
   override get message() {
-    return `Nothing was changed: ${NOT_SO[this.reason]}. Read it again and ask with what it says now.`;
+    const { resource_names: those = [] } = this;
+    if (those.length === 0) {
+      return `Nothing was changed: ${NOT_SO[this.reason]}. Read it again and ask with what it says now.`;
+    }
+    const more = those.length - MOST_NAMED;
+    return `Nothing was changed: ${NOT_SO[this.reason]} (${those.slice(0, MOST_NAMED).join(", ")}${more > 0 ? ` and ${more} more, all in resource_names` : ""}). Read them again and ask with what they say now.`;
   }
 }
 

@@ -151,8 +151,7 @@ export const getGroupLive = implement(getGroup, (input) =>
   })
 );
 
-// contactGroups:batchGet takes the names as a repeated query parameter, which connect cannot send
-// yet, so each group is read on its own, a few at a time.
+// Each group is read on its own, a few at a time.
 export const getGroupsLive = implement(getGroups, (input) =>
   Effect.gen(function* getMany() {
     const log = yield* EvlogLogger;

@@ -8,7 +8,8 @@
 # person-approval), and refuses without it, since it cannot give back what goes:
 # google-contacts::people::delete, ::delete-many and ::merge, google-contacts::groups::delete,
 # google-contacts::photos::delete and ::replace. Keep them in approval-gate's always_ask, where no
-# mode or grant lifts it. The ::describe functions are what the person reads there; they change
+# mode or grant lifts it. ::delete-many runs only when the person was shown the whole call, since its line
+# may only count the contacts. The ::describe functions are what the person reads there; they change
 # nothing.
 #
 # The writes Google's API does not offer (the trash, changes::undo, other-contacts::delete,

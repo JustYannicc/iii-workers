@@ -3,7 +3,7 @@
 // caller's etag refuse a change made since they looked.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { requirePersonApproval } from "person-approval";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import { PartNotKept, PartsNotNamed } from "./asks.ts";
 import { bodyOf, Entry, heldBy } from "./body.ts";
@@ -22,8 +22,8 @@ import {
 import { ContactFields } from "./contracts/person.ts";
 import { letBackIn } from "./groups.ts";
 import { keeping, undoing } from "./keeps.ts";
-import { deletePeopleLine } from "./lines.ts";
-import { personAt, stillCalled } from "./people.ts";
+import { deletePersonLine } from "./lines.ts";
+import { personAt, stillCalled, stillKnown } from "./people.ts";
 import {
   DETAIL_FIELDS,
   detailsOf,
@@ -399,30 +399,25 @@ export const deletePersonLive = implement(deletePerson, (input) =>
 export const deletePeopleLive = implement(deletePeople, (input) =>
   Effect.gen(function* removeMany() {
     yield* requirePersonApproval(deletePeople);
-    yield* takesAll(deletePeople, input);
     const log = yield* EvlogLogger;
-    yield* stillCalled(input.account, input.resource_names, input.names);
+    const resourceNames = input.contacts.map((each) => each.resource_name);
+    yield* stillKnown(input.account, input.contacts);
     yield* service.send({
       account: input.account,
-      body: { resourceNames: input.resource_names },
+      body: { resourceNames },
       method: "POST",
       path: "/v1/people:batchDeleteContacts",
     });
-    log.set({ people: { deleted: input.resource_names.length } });
-    return { deleted: input.resource_names };
+    log.set({ people: { deleted: resourceNames.length } });
+    return { deleted: resourceNames };
   })
 );
 
 export const describeDeletePersonLive = describing(
   describeDeletePerson,
-  ({ name, resource_name, ...whose }) =>
-    deletePeopleLine({
-      ...whose,
-      names: [name],
-      resource_names: [resource_name],
-    })
+  deletePersonLine
 );
-export const describeDeletePeopleLive = describing(
+export const describeDeletePeopleLive = implementDescription(
   describeDeletePeople,
-  deletePeopleLine
+  describeDeletePeople.line
 );

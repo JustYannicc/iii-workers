@@ -6,6 +6,7 @@ import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
+import { askedWithTotals } from "person-approval/line";
 
 import {
   ASKS,
@@ -18,11 +19,13 @@ import { Called, HOW_CALLED } from "../called.ts";
 import {
   deleteGroupLine,
   deletePeopleLine,
+  deletePersonLine,
   deletePhotoLine,
   mergeLine,
-  MOST,
+  MOST_DELETED,
   unfit,
   unfitLabel,
+  unfitMany,
 } from "../lines.ts";
 import { PersonDetails } from "./person.ts";
 import { account, Changed, ContactName, GroupName } from "./shared.ts";
@@ -35,16 +38,6 @@ const BIN =
 const name = Called.annotate({
   description: `What the contact is called: ${HOW_CALLED}. ${HELD}`,
 });
-
-/** Contacts by their resource names, and in the same order what each is called. */
-const several = (least: number) =>
-  Schema.Struct({
-    account,
-    names: Schema.Array(Called).annotate({
-      description: `What each is called, in the order of resource_names: ${HOW_CALLED}. ${HELD}`,
-    }),
-    resource_names: Schema.Array(ContactName).check(Schema.isMinLength(least)),
-  });
 
 /** Refuses what no line could name, with the words the person would read. */
 const unless = <I>(why: (input: I) => string | undefined) =>
@@ -62,15 +55,7 @@ export const deletePerson = defineFunction({
   approvalDescribe: describeId(PERSON),
   description: `Deletes a saved contact from a Google account. Only the saved contact goes; what Google knows of the person elsewhere, such as their profile, stays. ${BIN} ${ASKS}`,
   error: SendFailure,
-  input: PersonInput.check(
-    showsWhole(({ name: called, resource_name, ...whose }) =>
-      deletePeopleLine({
-        ...whose,
-        names: [called],
-        resource_names: [resource_name],
-      })
-    )
-  ),
+  input: PersonInput.check(showsWhole(deletePersonLine)),
   onBehalf: "deletes_for_good",
   output: Schema.Struct({ deleted: ContactName }),
 });
@@ -80,37 +65,56 @@ export const describeDeletePerson = describeContract({
 });
 
 const PEOPLE = { id: "google-contacts::people::delete-many" };
-const PeopleInput = several(1);
+const PeopleInput = Schema.Struct({
+  account,
+  contacts: Schema.Array(
+    Schema.Struct({
+      known_by: Schema.NullOr(Schema.NonEmptyString).annotate({
+        description:
+          "What tells it from another contact of that name: an email address or a phone number of it, or a company where it has neither, as google-contacts::people::get gives it; null only when it has none of these.",
+      }),
+      name: Schema.NullOr(Schema.NonEmptyString).annotate({
+        description:
+          "Its name as google-contacts::people::get gives it; null for one without a name.",
+      }),
+      resource_name: ContactName,
+    })
+  ).annotate({
+    description: `The contacts to delete, each once, 1 to ${MOST_DELETED}. ${HELD}`,
+  }),
+});
+const many = askedWithTotals(PeopleInput, deletePeopleLine, unfitMany);
 export const deletePeople = defineFunction({
   ...writes,
   ...PEOPLE,
   approvalDescribe: describeId(PEOPLE),
-  description: `Deletes several saved contacts from a Google account in one request. The person reads every name in one line, which has room for about four, at most ${MOST.delete}; delete more in several calls. ${BIN} ${ASKS}`,
+  description: `Deletes up to ${MOST_DELETED} saved contacts from a Google account in one request. It runs only when the person was shown the whole call, with every contact in it, for a single one too: google-contacts::people::delete deletes one contact without that. Nothing is deleted when one of them is otherwise by then. After ServiceUnavailable, UnexpectedAnswer or a ServiceRefused with a 5xx status some or all of them may be gone: read them again before another call, which asks the person anew. ${BIN} ${ASKS}`,
   error: SendFailure,
-  input: PeopleInput.check(
-    unless((input) => unfit(input, MOST.delete)),
-    showsWhole(deletePeopleLine)
-  ),
+  input: many.input,
   onBehalf: "deletes_for_good",
   output: Schema.Struct({ deleted: Schema.Array(ContactName) }),
 });
-export const describeDeletePeople = describeContract({
-  ...deletePeople,
-  input: PeopleInput,
-});
+export const describeDeletePeople = Object.assign(
+  describeContract({ ...deletePeople, input: many.described }),
+  { line: many.line }
+);
 
 const MERGE = { id: "google-contacts::people::merge" };
-const MergeInput = several(2);
+/** Contacts by their resource names, and in the same order what each is called. */
+const MergeInput = Schema.Struct({
+  account,
+  names: Schema.Array(Called).annotate({
+    description: `What each is called, in the order of resource_names: ${HOW_CALLED}. ${HELD}`,
+  }),
+  resource_names: Schema.Array(ContactName).check(Schema.isMinLength(2)),
+});
 export const mergePeople = defineFunction({
   ...writes,
   ...MERGE,
   approvalDescribe: describeId(MERGE),
   description: `Merges saved contacts of one person into the first one named, as Google Contacts' Merge does: email addresses, phone numbers, addresses, websites, labels and the other lists are combined without repeats, notes are joined, and the other contacts are deleted. Their photos and "File as" are lost, and so are their name, birthday and gender where the first contact has one (another's fill in where it has none). The line has room for two, or for three with short names: merge more one after another into the same first contact. names and resource_names are as a group of google-contacts::people::duplicates has them. MergedNotDeleted means the first contact is changed already and the others may still be there. ${BIN} ${ASKS}`,
   error: Schema.Union([SendFailure, Changed, MergedNotDeleted]),
-  input: MergeInput.check(
-    unless((input) => unfit(input, MOST.merge)),
-    showsWhole(mergeLine)
-  ),
+  input: MergeInput.check(unless(unfit), showsWhole(mergeLine)),
   onBehalf: "deletes_for_good",
   output: Schema.Struct({
     deleted: Schema.Array(ContactName),

@@ -171,6 +171,20 @@ const updateMany = ({ book, body }: Asked): Answer => {
   return ok({ updateResult });
 };
 
+/** Google's answer for each name, found or not. */
+const getMany = ({ book, query }: Asked, names: readonly string[]): Answer =>
+  ok({
+    responses: names.map((name) => {
+      const found = book.saved.find((each) => each.resourceName === name);
+      return {
+        requestedResourceName: name,
+        ...(found === undefined
+          ? { status: { code: 5 } }
+          : { person: masked(found, query.personFields ?? "") }),
+      };
+    }),
+  });
+
 const deleteMany = ({ book, body }: Asked): Answer => {
   const names = Array.isArray(body.resourceNames) ? body.resourceNames : [];
   book.saved = book.saved.filter((each) => !names.includes(each.resourceName));
@@ -240,6 +254,11 @@ export const answerPeople = (
   { account, body, method, path, query = {} }: Sent & { account: string }
 ): Answer | undefined => {
   const asked = { account, body: objectOf(body), book, query };
+  // The names stand in the path's own query, repeated.
+  const [bare, own = ""] = path.split("?");
+  if (method === "GET" && bare === "/v1/people:batchGet") {
+    return getMany(asked, new URLSearchParams(own).getAll("resourceNames"));
+  }
   const route = ROUTES[`${method} ${path}`];
   if (route !== undefined) {
     return route(asked);

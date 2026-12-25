@@ -15,17 +15,30 @@ export type Called = typeof Called.Type;
 
 /** How to give it, for the functions that take it. */
 export const HOW_CALLED =
-  'the name google-contacts::people::get gives; for a contact without one { "known_by": … } with an email address, a phone number or a company of it, as written there; null only when it has none of these';
+  'the name google-contacts::people::get gives; for a contact without one { "known_by": … } with an email address or a phone number of it, or a company where it has neither, as written there; null only when it has none of these';
 
 type Known = Pick<Person, "emails" | "name" | "organizations" | "phones">;
 
-/** What a contact without a name is known by, the first ahead. */
-const knownBy = ({ emails, organizations, phones }: Known) =>
-  [
-    ...emails.map(({ value }) => value),
-    ...phones.map(({ value }) => value),
-    ...organizations.flatMap(({ name }) => name ?? []),
-  ].filter((each) => each.trim() !== "");
+/** Without what is only blanks. */
+const said = (all: readonly string[]) =>
+  all.filter((each) => each.trim() !== "");
+
+/**
+ * What a contact is known by beside its name, the first ahead. A company only where it has no email
+ * address and no phone number: two people of one name can work at the same one.
+ */
+const knownBy = ({ emails, organizations, phones }: Known) => {
+  const own = said([...emails, ...phones].map(({ value }) => value));
+  return own.length > 0
+    ? own
+    : said(organizations.flatMap(({ name }) => name ?? []));
+};
+
+/** Whether a contact has this among them; null is said of one that has none. */
+const isKnownBy = (person: Known, words: string | null) => {
+  const known = knownBy(person);
+  return words === null ? known.length === 0 : known.includes(words);
+};
 
 /** A contact as a call has to say it. */
 export const calledOf = (person: Known): Called => {
@@ -34,10 +47,19 @@ export const calledOf = (person: Known): Called => {
 };
 
 /** Whether Google says now what the call said. */
-export const isCalled = (person: Known, said: Called) => {
-  if (Predicate.isString(said) || person.name !== null) {
-    return person.name === said;
+export const isCalled = (person: Known, given: Called) => {
+  if (Predicate.isString(given) || person.name !== null) {
+    return person.name === given;
   }
-  const known = knownBy(person);
-  return said === null ? known.length === 0 : known.includes(said.known_by);
+  return isKnownBy(person, given?.known_by ?? null);
 };
+
+/** A contact as a call that names many says it: by its name and by what tells it from another of that name. */
+export interface KnownAs {
+  readonly known_by: string | null;
+  readonly name: string | null;
+}
+
+/** Whether Google says both now as the call said them. */
+export const isKnownAs = (person: Known, { known_by, name }: KnownAs) =>
+  person.name === name && isKnownBy(person, known_by);

@@ -42,6 +42,10 @@ A worker's writes are made with these instead of `defineFunction`, so that each 
 
 `google-suite/testing` holds all of a worker's functions that ask to one table, one row each: `casesOf(askingOf(gate, worker))(contract, describe, { input, line, body, elsewhere, samples, crowd, keeps })`. For each row it checks that nothing is sent without the person's approval, that an approved call sends exactly one change, that nothing changes when Google has something else than the call says (`elsewhere`), that every field of the input changes the line (`samples`, a field left out fails), and that the line fits what a person is shown when its texts are long (`crowd`). `thatAsk(handlers)` names the functions the table has to have. `workers/google-drive/tests/asks.test.ts` shows it.
 
+## `getMany(service, { account, path, name, values, query })`
+
+One GET that names many things, as Google's `batchGet` methods take them: the parameter `name` repeated for each of `values`. A request's `query` holds one value for each name, so they go into the path's own query, as placeholders that connect fills from `params`, and what connect records of the request holds none of them. `path` is the worker's own words. How many values a method takes at once is on its page: ask for more in several calls. Which answer belongs to which value is for the answer to say, not its place in the list.
+
 ## `reads`, `writes`
 
 Spread into a contract: `defineFunction({ ...writes, id: "gmail::messages::send", … })`.

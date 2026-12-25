@@ -74,7 +74,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-contacts::people::update` | Changes a saved contact; a list given is all of that field, and an entry keeps the parts it does not name |
 | `google-contacts::people::update-many` | Changes up to 200 saved contacts in one request |
 | `google-contacts::people::delete` | Deletes a saved contact, given its `name` (**asks**) |
-| `google-contacts::people::delete-many` | Deletes several saved contacts in one request, given their `names`: as many as the person can read in one line, about four and at most five (**asks**) |
+| `google-contacts::people::delete-many` | Deletes up to 500 saved contacts in one request, each given with its name and an email address or phone number, or a company, once the person was shown them all (**asks**) |
 | `google-contacts::photos::update` | Sets the photo of a saved contact that has none, from base64 image bytes |
 | `google-contacts::photos::replace` | Sets it where there is one already, which this worker cannot bring back (**asks**) |
 | `google-contacts::photos::delete` | Removes a saved contact's photo, given its `name` (**asks**) |
@@ -130,23 +130,47 @@ What this worker cannot give back runs only after the person approves exactly th
 | `google-contacts::groups::delete` | The label, and who was in it; with `delete_contacts` its contacts too |
 | `google-contacts::photos::delete`, `::replace` | The old photo, which nothing here brings back |
 
-The person reads one line that names what goes, so the call carries it: the `name` (or `names`, in the order of `resource_names`), and for a group its `member_count` too, as the reads give them. The worker compares them with Google after the approval and before the change, and fails with `NotWhatWasApproved` when something is otherwise, or when Google answers with another resource name than asked for. Characters nobody sees stand in the line by their number (`\u200d`).
+The person reads one line that names what goes, so the call carries it: the `name` (for a merge `names`, in the order of `resource_names`), and for a group its `member_count` too, as the reads give them. The worker compares them with Google after the approval and before the change, and fails with `NotWhatWasApproved` when something is otherwise, or when Google answers with another resource name than asked for. Characters nobody sees stand in the line by their number (`\u200d`).
 
-- **A contact without a name** is called by what else tells who it is: `{ "known_by": "ada@example.com" }` with an email address, a phone number or a company of it. The worker holds the call to that as to a name, and takes null only for a contact that has none of these.
+- **A contact without a name** is called by what else tells who it is: `{ "known_by": "ada@example.com" }` with an email address or a phone number of it, or a company where it has neither. The worker holds the call to that as to a name, and takes null only for a contact that has none of these.
 - **A label with its contacts** needs all its `members`, as `google-contacts::groups::get` gives them with `members_limit` 1000. Nothing is deleted when Google gives others, or does not say how many there are. A contact put into the label in the moment between that look and the deletion goes with it, since Google takes no condition with it. For a label with more than 1000 contacts, take contacts out of it first in several calls, or delete it in Google Contacts.
 - **A group of Google's own**, such as `contactGroups/myContacts`, is never deleted (`NotTheirLabel`).
-- **What does not fit in the line is refused**, so delete many contacts in several calls. With ids as long as Google's usually are, and the default account, each name may have about so many letters when all are equally long:
-
-| Contacts in the call | `people::delete-many` | `people::merge` |
-| -------------------- | --------------------- | --------------- |
-| 2                    | 67                    | 31              |
-| 3                    | 33                    | 9               |
-| 4                    | 16                    | refused         |
-| 5                    | 6                     | refused         |
+- **What does not fit in the line of a merge is refused.** With ids as long as Google's usually are, and the default account, each name may have about 31 letters for two contacts and 9 for three, when all are equally long. More than three are always refused: merge them one after another into the same first contact.
+- **Many contacts at once** go by [a line that counts them](#deleting-many-contacts).
 
 An image is longer than the 256 characters approval-gate's card shows, so replacing a photo needs an allow from where the whole call is shown (person-approval's README, "What the person sees"). `google-contacts::photos::update` looks first and fails with `AsksFirst` when there is a photo, or when Google does not say. In Google Contacts a person can [undo all changes](https://support.google.com/contacts/answer/7280886) to their contacts of up to 30 days, all at once; Google does not say whether that brings a photo back. Google takes no etag with a photo, so one that somebody sets between that look and the change, a moment later, is replaced all the same. A photo set after the person said yes is replaced or deleted too: the call says whose photo goes, not which.
 
 `google-contacts::delegates::add` and `::remove` are sends (`onBehalf: "sends"`), and `google-contacts::trash::empty`, `google-contacts::changes::undo` and `google-contacts::other-contacts::delete` deletions for good: they have the lines they will keep and refuse every call, as do `google-contacts::trash::restore`, `google-contacts::file-as::update` and `google-contacts::settings::update`, which are the person's own, since Google's API does not offer them. Every other write runs.
+
+### Deleting many contacts
+
+`google-contacts::people::delete-many` takes up to 500 `contacts`. A few stand whole in the line; of more the person reads how many there are and that there is more to read:
+
+> 40 contacts. Delete them from your contacts. Google Contacts may keep them in its bin for 30 days, or they are gone FOR GOOD. More: open the whole call. Some of it: contacts "Ada Lovelace", "Alan Turing", "Barbara Liskov". As account "work"
+
+```json
+{
+  "contacts": [
+    {
+      "name": "Ada Lovelace",
+      "known_by": "ada@example.com",
+      "resource_name": "people/c1"
+    },
+    {
+      "name": null,
+      "known_by": "+44 7700 900123",
+      "resource_name": "people/c2"
+    }
+  ]
+}
+```
+
+- **Every call runs only when the person was shown the whole call,** one for a single contact too. That takes an approval-gate that signs its answers and says so, a place that shows calls whole, such as Inbox's [decision page](https://github.com/JustYannicc/iii-workers/tree/main/workers/inbox#deciding-a-held-call), and the gate's [receipt key](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval#signed-receipts) in this worker. Otherwise it is refused with `not_shown_in_full`, `no_gate`, `gate_without_receipts` or `receipt_unsigned`. `google-contacts::people::delete` deletes one contact without that.
+- **Each entry says by itself who goes.** `known_by` tells two contacts of one name apart: an email address or a phone number of the contact, as `google-contacts::people::get` gives it. A company counts only for a contact that has neither, since two people of one name can work at the same one. It is null only for a contact that has none of these. Two contacts alike in both are told apart by their `resource_name` alone.
+- **All are compared before any is deleted.** The worker reads every contact after the approval, 200 in a request, as many as Google takes. When one has another name, no longer has what `known_by` says, is not given by Google, or is answered twice or under another resource name than asked for, nothing is deleted, and `NotWhatWasApproved` lists each such contact in `resource_names`. A contact that changes in the moment between that read and the deletion goes all the same, since Google takes no condition with it.
+- **All go in one request.** Google says nothing of one that deletes only some of them. When its answer is lost or an error of its own (`ServiceUnavailable`, `UnexpectedAnswer`, `ServiceRefused` with a 5xx status), some or all may be gone: read them again before another call, which asks the person anew.
+- **What Inbox's page cannot allow:** a call of more than 100,000 characters, and one with a value that looks like a credential, such as a contact named "Token: 12345678". The person can only deny it there. 500 contacts with names of ordinary length are about half of that. Delete fewer at once, and leave such a contact to `google-contacts::people::delete`.
+- More than 500 contacts, none, or one named twice is refused.
 
 ### How a change works
 
@@ -162,7 +186,7 @@ An image is longer than the 256 characters approval-gate's card shows, so replac
 - **Guarded by the etag.** `google-contacts::people::get` answers the contact's `etag`. Pass it to `update` or `update-many`, and the change is refused with `Changed` when the contact changed since, with nothing written. Without an etag the change is laid over the contact as it is when the worker reads it, just before writing. Groups work the same way with `google-contacts::groups::update`.
 - **One read before each update.** Google wants a change to carry the contact's sources and etag, so an update reads the contact first and sends it back with the change, as Google's own samples do. `update-many` reads each contact (eight at a time) and sends one request; a contact that does not change a field another one changes gets it back as read.
 - **One at a time.** Google asks that changes for one person be sent one after another, not at once. The worker sends each call's change in one request; callers should not run several changes for the same account in parallel.
-- **Reading many.** Google's `people:batchGet` and `contactGroups:batchGet` take the names as a repeated query parameter, which connect cannot send yet, so `get-many` reads each one on its own, eight at a time.
+- **Reading many.** `google-contacts::people::get-many` and `google-contacts::groups::get-many` read each one on its own, eight at a time.
 
 ### Merge & fix, export and import
 

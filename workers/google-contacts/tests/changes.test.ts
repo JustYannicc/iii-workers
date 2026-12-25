@@ -259,8 +259,14 @@ test("updating many sends one mask for all, each contact keeping what it does no
 
 test("deleting one or many contacts", async () => {
   const { run, sent } = asking(({ path }) => ({
-    // Each contact as itself.
-    body: { resourceName: path.replace(/^\/v1\//u, "") },
+    body: path.startsWith("/v1/people:batchGet")
+      ? {
+          responses: ["people/c1", "people/c2"].map((resourceName) => ({
+            person: { resourceName },
+            requestedResourceName: resourceName,
+          })),
+        }
+      : { resourceName: "people/c7" },
     status: 200,
   }));
   const one = await run(
@@ -268,8 +274,11 @@ test("deleting one or many contacts", async () => {
   );
   const many = await run(
     once(deletePeople, {
-      names: [null, null],
-      resource_names: ["people/c1", "people/c2"],
+      contacts: ["people/c1", "people/c2"].map((resource_name) => ({
+        known_by: null,
+        name: null,
+        resource_name,
+      })),
     })
   );
   assert.ok(one._tag === "Success" && many._tag === "Success");
