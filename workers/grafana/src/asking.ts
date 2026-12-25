@@ -13,9 +13,12 @@ import {
 import { grafana } from "./service.ts";
 import { fieldName, isShown } from "./words.ts";
 
+const AGAIN = "Read it again and ask with what it says now.";
 const WHY = {
-  not_found: "was not found, or Grafana did not say enough to tell",
-  reads_otherwise: "reads otherwise than this call says",
+  comes_from_a_file:
+    "comes from a file on Grafana's server, which Grafana would write over a change later. A person changes it in that file.",
+  not_found: `was not found, or Grafana did not say enough to tell. ${AGAIN}`,
+  reads_otherwise: `reads otherwise than this call says. ${AGAIN}`,
 } as const;
 
 /** What a call names, which is read again before anything changes. */
@@ -34,15 +37,19 @@ const What = Schema.Literals([
 export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()(
   "NotWhatWasApproved",
   {
-    reason: Schema.Literals(["not_found", "reads_otherwise"]).annotate({
+    reason: Schema.Literals([
+      "comes_from_a_file",
+      "not_found",
+      "reads_otherwise",
+    ]).annotate({
       description:
-        "reads_otherwise: its title, name or words are not the ones given. not_found: nothing by that id, or Grafana left out what would tell.",
+        "reads_otherwise: its title, name or words are not the ones given. not_found: nothing by that id, or Grafana left out what would tell. comes_from_a_file: a file on Grafana's server sets it up, and a person changes it there.",
     }),
     what: What,
   }
 ) {
   override get message() {
-    return `Nothing was changed: the ${this.what} ${WHY[this.reason]}. Read it again and ask with what it says now.`;
+    return `Nothing was changed: the ${this.what} ${WHY[this.reason]}`;
   }
 }
 

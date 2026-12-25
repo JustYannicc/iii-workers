@@ -52,6 +52,12 @@ test("what nobody marked stays unmarked, and what is marked is sent as marked", 
       isNew ? HEADER : "none",
       name
     );
+    // A file on Grafana's server is written over a change of what comes from it.
+    assert.deepEqual(
+      await sentWith(entry, "file"),
+      isNew ? HEADER : "comes_from_a_file",
+      name
+    );
     // What the mark is cannot be told.
     assert.deepEqual(
       await sentWith(entry, 1),

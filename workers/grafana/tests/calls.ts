@@ -28,7 +28,7 @@ const VALUES = new Map<string, typeof Schema.Json.Type>([
     "a list of time intervals as Grafana writes them",
     [{ weekdays: ["saturday"] }],
   ],
-  ["a time in epoch milliseconds", 1000],
+  ["a time in epoch milliseconds, above 0", 1000],
   ["a whole number above 0", 4],
   ["true or false", true],
 ]);

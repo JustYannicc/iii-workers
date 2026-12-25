@@ -22,6 +22,10 @@ export const exactly = (
 export const notFound = (what: What) =>
   Effect.fail(new NotWhatWasApproved({ reason: "not_found", what }));
 
+/** What a file on Grafana's server sets up is left alone: the file is written over a change of it. */
+export const fromAFile = (what: What) =>
+  Effect.fail(new NotWhatWasApproved({ reason: "comes_from_a_file", what }));
+
 /** Fails with NotWhatWasApproved unless `holds`. */
 export const heldTo = (what: What, holds: boolean) =>
   holds

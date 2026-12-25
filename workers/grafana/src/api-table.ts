@@ -74,12 +74,13 @@ const addresses: Kind = {
 /** The last moment a date can hold, in epoch milliseconds. */
 const LAST = 8_640_000_000_000_000;
 const moment: Kind = {
+  // Grafana takes 0 for none, and keeps the time there was.
   is: Schema.is(
-    Schema.Int.check(Schema.isBetween({ maximum: LAST, minimum: 0 }))
+    Schema.Int.check(Schema.isBetween({ maximum: LAST, minimum: 1 }))
   ),
   shown: (value) =>
     Predicate.isNumber(value) ? new Date(value).toISOString() : "",
-  takes: "a time in epoch milliseconds",
+  takes: "a time in epoch milliseconds, above 0",
 };
 const intervals: Kind = {
   is: Schema.is(
@@ -146,11 +147,16 @@ const NONE = "none";
 const Parented = Schema.Struct({
   parentUid: Schema.optionalKey(Schema.String),
   parents: Schema.optionalKey(
-    Schema.NullOr(Schema.Array(Schema.Struct({ title: Schema.String })))
+    Schema.NullOr(
+      Schema.Array(Schema.Struct({ title: Schema.String, uid: Schema.String }))
+    )
   ),
 });
 const isParented = Schema.is(Parented);
-/** The folder a folder is in: the last of its parents, which Grafana gives from the top down. */
+/**
+ * The folder a folder is in: the last of its parents, which Grafana gives from the top down. It leaves
+ * one out that it cannot read, so the last has to be the one the folder names.
+ */
 const PARENT: Named = {
   ...folder("folder_uid", "old parent"),
   by: "parents, the last one's title, or none",
@@ -158,11 +164,13 @@ const PARENT: Named = {
     if (!isParented(answer)) {
       return;
     }
-    const title = answer.parents?.at(-1)?.title;
-    if (title === undefined) {
-      return (answer.parentUid ?? "") === "" ? NONE : undefined;
+    const parent = answer.parents?.at(-1);
+    const uidOf = answer.parentUid ?? "";
+    if (uidOf !== (parent?.uid ?? "")) {
+      return;
     }
-    return title === NONE ? "none (a folder)" : title;
+    const title = parent?.title ?? NONE;
+    return parent !== undefined && title === NONE ? "none (a folder)" : title;
   },
   none: "no folder",
 };
