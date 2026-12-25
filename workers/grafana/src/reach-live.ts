@@ -10,11 +10,13 @@ import { datasourceIn } from "./api-reads.ts";
 import { plain } from "./api-table.ts";
 import type { Entry, Named } from "./api-table.ts";
 import { matched, namedIn } from "./api-writes.ts";
+import { asRead } from "./blanking.ts";
 import { handedOver } from "./handed-over.ts";
 import { exactly, fromAFile, heldTo, isDatasource, notFound } from "./held.ts";
 import { knownAt } from "./known-answers.ts";
 import type { Kept } from "./known-answers.ts";
 import { isListed } from "./lists.ts";
+import { KNOWN } from "./query-fields.ts";
 import {
   apiGet,
   apiGetThrough,
@@ -75,19 +77,19 @@ const answerOf = Effect.fnUntraced(function* answerOf(
     query,
   }: Pick<typeof apiGet.input.Type, "account" | "path" | "query">,
   mayGo: (to: RedirectedTo) => boolean,
-  keeps: Kept
+  known: { readonly keeps: Kept; readonly kind?: string }
 ) {
   const answer = yield* grafana
     .sendHeld(
       { account, method: "GET", redirects: "none", ...asRaw(path), query },
       (to) => (mayGo(to) ? asRaw(to.path) : undefined)
     )
-    .pipe(grafana.as(keeps));
-  return yield* handedOver(apiGet, { body: answer });
+    .pipe(grafana.as(known.keeps));
+  return yield* handedOver(apiGet, { body: answer }, known.kind);
 });
 
 export const apiGetLive = implement(apiGet, (input) =>
-  answerOf(input, mayRead, Schema.Json)
+  answerOf(input, mayRead, { keeps: Schema.Json })
 );
 
 export const apiGetThroughLive = implement(apiGetThrough, (input) =>
@@ -103,7 +105,10 @@ export const apiGetThroughLive = implement(apiGetThrough, (input) =>
       yield* isDatasource(account, through, datasourceName, known.kinds);
     }
     // The person approved this address: nobody can say that where a redirect leads is it.
-    return yield* answerOf(input, constFalse, known.keeps);
+    return yield* answerOf(input, constFalse, {
+      keeps: known.keeps,
+      kind: KNOWN,
+    });
   })
 );
 
@@ -149,7 +154,10 @@ const isCalled = (
   }
   return name === undefined || name === null
     ? notFound(what)
-    : heldTo(what, plain(name) === now[thing]);
+    : heldTo(
+        what,
+        [plain(name), asRead(plain(name))].includes(now[thing] ?? "")
+      );
 };
 
 const PROVISIONING = "/api/v1/provisioning/";

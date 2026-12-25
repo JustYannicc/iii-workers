@@ -294,10 +294,13 @@ export const expireSilenceLive = implement(expireSilence, (input) =>
         value,
       })),
     };
-    const isSame =
-      JSON.stringify(inOrder(before.matchers)) ===
-      JSON.stringify(inOrder(input.matchers_now));
-    yield* heldTo("silence", before.comment === input.comment_now && isSame);
+    // As it is, or as a read hands it back, with what may be a secret left out of both.
+    const isSame = (one: (typeof expireSilence.output.Type)["before"]) =>
+      one.comment === input.comment_now &&
+      JSON.stringify(inOrder(one.matchers)) ===
+        JSON.stringify(inOrder(input.matchers_now));
+    const answer = yield* handedOver(expireSilence, { before, id });
+    yield* heldTo("silence", isSame(before) || isSame(answer.before));
     yield* exactly({
       account,
       method: "DELETE",
@@ -305,6 +308,6 @@ export const expireSilenceLive = implement(expireSilence, (input) =>
       path: `${ALERTMANAGER}/silence/{id}`,
     });
     log.set({ grafana: { silence: id } });
-    return { before, id };
+    return answer;
   })
 );

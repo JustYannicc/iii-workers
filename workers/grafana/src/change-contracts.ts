@@ -5,7 +5,7 @@ import * as Predicate from "effect/Predicate";
 
 import { AskFailure, asking } from "./asking.ts";
 import { heldBy, heldByKeys, lineHolding } from "./query-words.ts";
-import { HOLDS_MARK, MARK } from "./secrets.ts";
+import { HOLDS_MARK, holdsMark } from "./secret-names.ts";
 import { grafana } from "./service.ts";
 import { QueryModel, QueryRange, QueryResult } from "./shapes.ts";
 import { rangeOf, wrongRange } from "./times.ts";
@@ -75,6 +75,9 @@ export const {
     }, input.account),
   output: Schema.Struct({ id: Schema.Int }),
   wrong: (input) => {
+    if (holdsMark(JSON.stringify([input.text, input.tags]))) {
+      return HOLDS_MARK;
+    }
     if (
       (input.dashboardUid === undefined) !==
       (input.dashboardTitle === undefined)
@@ -190,7 +193,7 @@ export const { contract: runQuery, describe: describeRunQuery } = asking({
     if (range !== undefined) {
       return range;
     }
-    if (JSON.stringify(input.model).includes(MARK)) {
+    if (holdsMark(JSON.stringify(input.model))) {
       return HOLDS_MARK;
     }
     const own = RANGES.find((name) => Object.hasOwn(input.model, name));

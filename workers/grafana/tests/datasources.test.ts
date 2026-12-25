@@ -167,7 +167,7 @@ test("a query Grafana refuses with a reason in its result returns that reason", 
   );
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
-    error: 'bad_data: 1:6: parse error: unexpected "]"',
+    error: '1:6: parse error: unexpected "]"',
     frameCount: 0,
     frames: [],
     refId: "A",
