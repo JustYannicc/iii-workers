@@ -1,5 +1,6 @@
 // An event as it is just before a write: whether anybody else is on it, and whether it is the one
 // the person read about.
+import type { ServiceCall } from "connect/service";
 import { Effect } from "effect";
 
 import { AsksFirst, heldTo, leftTo } from "./asks.ts";
@@ -72,7 +73,7 @@ const OTHER_VERSION = 412;
  */
 export const sendFor = Effect.fnUntraced(function* sendFor(
   { etag, id }: GoogleEvent,
-  request: Omit<Parameters<typeof service.send>[0], "headers">
+  request: Omit<ServiceCall, "headers">
 ) {
   if (etag === undefined) {
     return yield* new CannotTellVersion({ event_id: id });
