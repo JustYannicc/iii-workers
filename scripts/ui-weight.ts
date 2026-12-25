@@ -1,19 +1,21 @@
 // How much a worker may send iii's console, in kB (1000 bytes) as built and minified. The console
-// downloads every worker's page when it opens, whichever page a person is going to, and a settings
-// form from each worker that has settings, so each kB is paid on every visit.
+// loads every worker's page when it opens, whichever page a person is going to, so each kB counts for
+// every visit. One that does not know the asset kind `form` loads each worker's settings form then too.
 // scripts/ui-weight.json holds a limit for each page and one for the shared settings form. A page
 // that is not listed gets NEW_PAGE. `pnpm check:worker` builds each page and holds it to its
-// limit, and holds the limits to going down only: none rises above what the merge base had, and
-// one that is far above its page is lowered.
+// limit, and holds the limits to going down only: none rises above what the merge base had or
+// leaves the list while its page is there, and one that is far above its page is lowered.
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { text } from "node:stream/consumers";
 
+import type { Node } from "@babel/types";
 import { Option, Schema } from "effect";
 
 import { settingsAsset } from "./settings-asset.ts";
+import { bare, callsIn, nameOf, stringOf } from "./source-tree.ts";
 
 export const WEIGHT_FILE = "scripts/ui-weight.json";
 
@@ -45,7 +47,7 @@ export const weightProblems = (
 ): string[] => {
   if (size > limit) {
     return [
-      `${what} is ${size} kB, over its limit of ${limit} kB, and the console downloads it on every visit. Fix: take out what it does not need, or build what one view needs as a file of its own and load it there (consolePage's modules, host.importModule); ${WEIGHT_FILE} only goes down`,
+      `${what} is ${size} kB, over its limit of ${limit} kB, and the console loads it on every visit. Fix: take out what it does not need, or build what one view needs as a file of its own and load it there (consolePage's modules, written out in src/index.ts, and host.importModule); ${WEIGHT_FILE} only goes down`,
     ];
   }
   return listed && size < limit * TIGHT && lowered(size) < limit
@@ -62,11 +64,25 @@ const rose = (what: string, limit: number, was: number) =>
       ]
     : [];
 
-/** Limits that rose since `before`, or that let a page be heavier than a new one may be. */
-export const raisedWeights = (now: Weights, before: Weights): string[] => [
+/**
+ * Limits that rose since `before`, that let a page be heavier than a new one may be, or that left
+ * the list while their page is still there, which would give it the limit of a new one.
+ */
+export const raisedWeights = (
+  now: Weights,
+  before: Weights,
+  hasPage: (worker: string) => boolean
+): string[] => [
   ...rose("the settings form", now.form, before.form),
   ...Object.entries(now.pages).flatMap(([worker, limit]) =>
     rose(worker, limit, before.pages[worker] ?? NEW_PAGE)
+  ),
+  ...Object.entries(before.pages).flatMap(([worker, limit]) =>
+    now.pages[worker] === undefined && hasPage(worker)
+      ? [
+          `${WEIGHT_FILE} no longer lists ${worker}, which still has a page. Fix: put it back with ${limit} or less`,
+        ]
+      : []
   ),
 ];
 
@@ -88,35 +104,109 @@ export const weightsAt = (
   }
 };
 
+/** A build takes seconds; one that hangs would hold a heavy slot, or a CI job, until its end. */
+const BUILD_LIMIT_MS = 180_000;
+
 /** Runs a page's build and hands back what it said when it fails. */
 const buildPage = async (ui: string): Promise<string | undefined> => {
   const build = spawn(process.execPath, ["build.mjs"], {
     cwd: ui,
     stdio: ["ignore", "ignore", "pipe"],
+    timeout: BUILD_LIMIT_MS,
   });
   const [said] = await Promise.all([text(build.stderr), once(build, "close")]);
+  if (build.signalCode !== null) {
+    const ended = build.killed
+      ? `stopped after ${BUILD_LIMIT_MS / 1000} seconds`
+      : `ended by ${build.signalCode}, as when the machine runs out of memory`;
+    return `${said}\n${ended}`.trim();
+  }
   return build.exitCode === 0 ? undefined : said.trim();
 };
 
-/** The files src/index.ts gives consolePage as `modules`, which the console loads on demand. */
-export const modulesIn = (source: string): ReadonlySet<string> => {
-  const list =
-    /\bconsolePage\([^;]*?\bmodules:\s*\[(?<files>[^\]]*)\]/u.exec(source)
-      ?.groups?.files ?? "";
-  return new Set(
-    [...list.matchAll(/["'](?<file>[^"']+)["']/gu)].map(
-      (match) => match.groups?.file ?? ""
-    )
-  );
+// Never left out: what every console loads, and a settings form of the worker's own, which a console
+// that does not know the kind `form` still loads on every visit.
+const ALWAYS = new Set(["page.js", "settings.js", "styles.css"]);
+
+/** What an expression may be: either arm of a condition, either side of `&&`, `||` or `??`. */
+const armsOf = (node: Node): readonly Node[] => {
+  const plain = bare(node);
+  if (plain.type === "ConditionalExpression") {
+    return [...armsOf(plain.consequent), ...armsOf(plain.alternate)];
+  }
+  return plain.type === "LogicalExpression"
+    ? [...armsOf(plain.left), ...armsOf(plain.right)]
+    : [plain];
 };
 
-/** The files it offers in place of page.js to a console of another kind: each console gets one. */
-export const scriptsIn = (source: string): readonly string[] => [
-  "page.js",
-  ...[
-    ...source.matchAll(/\bconsolePage\([^;]*?\bscript:\s*"(?<file>[^"]+)"/gu),
-  ].map((match) => match.groups?.file ?? ""),
-];
+/**
+ * Every value `key` may have in an object written out in the source, through conditions and
+ * spreads; undefined where it may be missing, or where what is there cannot be read.
+ */
+const valuesOf = (
+  node: Node | undefined,
+  key: string
+): readonly (Node | undefined)[] =>
+  (node === undefined ? [] : armsOf(node)).flatMap((object) => {
+    let values: readonly (Node | undefined)[] = [undefined];
+    for (const property of object.type === "ObjectExpression"
+      ? object.properties
+      : []) {
+      if (property.type === "SpreadElement") {
+        const before = values;
+        values = valuesOf(property.argument, key).flatMap((value) =>
+          value === undefined ? before : [value]
+        );
+      } else if (
+        property.type === "ObjectProperty" &&
+        !property.computed &&
+        (nameOf(property.key) ?? stringOf(property.key)) === key
+      ) {
+        values = armsOf(property.value);
+      }
+    }
+    return values;
+  });
+
+/** The second argument of each consolePage call in src/index.ts: its options, if it has any. */
+const optionsIn = (source: string): readonly (Node | undefined)[] =>
+  callsIn(source, "src/index.ts")
+    .filter((call) => call.callee === "consolePage")
+    .map((call) => call.args[1]);
+
+/**
+ * The files src/index.ts gives consolePage as `modules`, which the console loads on demand, read
+ * from its syntax tree. A name not written out in the call is not read, so its file counts.
+ */
+export const modulesIn = (source: string): ReadonlySet<string> =>
+  new Set(
+    optionsIn(source)
+      .flatMap((options) => valuesOf(options, "modules"))
+      .flatMap((list) =>
+        list?.type === "ArrayExpression" ? list.elements : []
+      )
+      .flatMap((file) => (file === null ? [] : armsOf(file)))
+      .flatMap((file) => {
+        const name = stringOf(file);
+        return name === undefined || ALWAYS.has(name) ? [] : [name];
+      })
+  );
+
+/**
+ * The files a console may be offered as the page's script, each console one of them: page.js, or
+ * what the call names as `script` in its place. A name not written out in the call is not read, so
+ * its file counts on top, unless `modules` names it.
+ */
+export const scriptsIn = (source: string): readonly string[] => {
+  const named = optionsIn(source).flatMap((options) =>
+    options === undefined ? [undefined] : valuesOf(options, "script")
+  );
+  const scripts = named.map((value) => {
+    const name = stringOf(value);
+    return name === undefined || ALWAYS.has(name) ? "page.js" : name;
+  });
+  return scripts.length === 0 ? ["page.js"] : [...new Set(scripts)];
+};
 
 /** Builds a worker's page, as `pnpm pack-worker` does, and weighs what the console downloads. */
 export const pageWeightProblems = async (
@@ -127,6 +217,7 @@ export const pageWeightProblems = async (
   if (!existsSync(path.join(ui, "build.mjs"))) {
     return [];
   }
+  const started = Date.now();
   const failed = await buildPage(ui);
   if (failed !== undefined) {
     return [`its page does not build (node ui/build.mjs):\n${failed}`];
@@ -135,14 +226,32 @@ export const pageWeightProblems = async (
   const later = modulesIn(source);
   const scripts = scriptsIn(source);
   const dist = path.join(ui, "dist");
-  const sizeOf = (files: readonly string[]) =>
-    files.reduce((sum, file) => sum + statSync(path.join(dist, file)).size, 0);
-  const shared = readdirSync(dist).filter(
-    (file) => !later.has(file) && !scripts.includes(file)
+  const files = new Map(
+    (existsSync(dist)
+      ? readdirSync(dist, { recursive: true, withFileTypes: true })
+      : []
+    ).flatMap((entry) => {
+      const file = path.join(entry.parentPath, entry.name);
+      // Of what a link points to, which is what the worker serves.
+      const stat = statSync(file);
+      // What an earlier build left behind is not this page's; a second for coarse file times.
+      return stat.isFile() && stat.mtimeMs > started - 1000
+        ? [[path.relative(dist, file), stat.size] as const]
+        : [];
+    })
   );
+  const missing = scripts.filter((file) => !files.has(file));
+  if (missing.length > 0) {
+    return [
+      `its build (node ui/build.mjs) wrote no ui/dist/${missing.join(" or ui/dist/")}, so the page has no size to hold to a limit. Fix: let the build write it, write the name out in src/index.ts if consolePage offers another script, or run the check again if the clock was just set back`,
+    ];
+  }
+  const shared = [...files]
+    .filter(([file]) => !later.has(file) && !scripts.includes(file))
+    .reduce((sum, [, size]) => sum + size, 0);
   // The heaviest a console gets: what they share, and one of the scripts.
   const bytes =
-    sizeOf(shared) + Math.max(...scripts.map((file) => sizeOf([file])));
+    shared + Math.max(...scripts.map((file) => files.get(file) ?? 0));
   const worker = path.basename(dir);
   return weightProblems(
     "its page",
