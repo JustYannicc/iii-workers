@@ -107,6 +107,8 @@ Of iii's stock workers, `storage` is the layer Drive sits nearest: it keeps plai
 | `google-drive::revisions::download` | An earlier version of a file with bytes |
 | `google-drive::revisions::restore` | Make an earlier version current, by uploading it again as the newest. Asks first; a Google Doc, Sheet or Slides refuses with `NotOffered` and its route |
 
+Restoring a version and making a new one from another file upload bytes that were downloaded just before. Both refuse, with nothing done, where those did not come byte for byte as Drive has them. A person then downloads the version (under **Manage versions**) or the file in Drive and uploads it there as a new version.
+
 ### What asks first
 
 What stays the person's own, or can be taken back, runs. What reaches others, takes something from them or deletes for good is a function that runs only on the person's approval of exactly that call ([`person-approval`](https://github.com/JustYannicc/iii-workers/blob/main/packages/person-approval/README.md)): everything about sharing, approvals and comments, the labels, deleting, and these, for what the open functions refuse with `ServiceRefused` (403) before anything is changed.

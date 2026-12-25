@@ -138,7 +138,7 @@ The person opens `picker_link` signed in to the same Google account. It cannot b
 
 ### Downloading a photo or video
 
-Call `google-photos::media::download` with the item's `id`, `type` and the same `account` you used to list it. For `source: "picked"`, include `session_id` and download before ending the session. The worker pages through the selection until it finds the item. For `source: "library"`, omit `session_id`. The Library API can read only items the app created.
+Call `google-photos::media::download` with the item's `id`, `type` and the same `account` you used to list it. For `source: "picked"`, include `session_id` and download before ending the session. The worker pages through the selection until it finds the item. For `source: "library"`, omit `session_id`. The Library API can read only items the app created. An item that did not come byte for byte as Google has it (connect says `blanked`) is not stored, and the call fails: a person can download it in Google Photos.
 
 Connect fetches the [media bytes](https://developers.google.com/photos/overview/access-media-items) using that service's token. A photo uses `=d` by default. Give `width`, `height` or both for a smaller version. A video uses `=dv` and accepts no dimensions. Downloads must fit Connect's `most_answer_megabytes` limit. For larger originals use a Takeout archive.
 

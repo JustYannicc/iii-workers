@@ -85,7 +85,7 @@ const drive = (sent: Sent): Answer => {
   if (/\/drives\/[\w-]+$/u.test(sent.path)) {
     return { body: { id: ID, name: "Q3 plan/draft" }, status: 200 };
   }
-  if (sent.query?.fields === "id,mimeType") {
+  if (sent.query?.fields === "id,mimeType,size") {
     return { body: { id: ID, mimeType: "image/png" }, status: 200 };
   }
   const file = /^\/drive\/v3\/files\/(?<id>[\w-]+)$/u.exec(sent.path)?.groups
@@ -214,7 +214,7 @@ const cases: readonly Case[] = [
     call(downloadRevision, onFile),
     [
       `GET /drive/v3/files/1Fi_le-A?fields=${META}&supportsAllDrives=true`,
-      "GET /drive/v3/files/1Fi_le-A/revisions/Ab_1-z?fields=id%2CmimeType",
+      "GET /drive/v3/files/1Fi_le-A/revisions/Ab_1-z?fields=id%2CmimeType%2Csize",
       "GET /drive/v3/files/1Fi_le-A/revisions/Ab_1-z?alt=media",
     ],
   ],

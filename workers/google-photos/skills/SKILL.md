@@ -32,6 +32,7 @@ Each function acts in one Google account connected through `connect`; the worker
 - `google-photos::media::list` fails with a 400 `ServiceRefused`, code `FAILED_PRECONDITION`, while the person is still picking.
 - `google-photos::library-items::search` takes an album or filters, not both.
 - A session ends at `expires_at`, or when deleted; what was picked in it is then out of reach.
+- An item in which something was changed on the way (connect says `blanked`) is not stored, and `google-photos::media::download` fails: the person can download it in Google Photos.
 
 ## Functions
 

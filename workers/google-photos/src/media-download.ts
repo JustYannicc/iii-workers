@@ -162,6 +162,12 @@ export const downloadMediaLive = implement(downloadMedia, (input) =>
       path: picked ? "/ppa/{+item}" : "/lr/{+item}",
       params: { item: `${part}=${parameters(input)}` },
     });
+    yield* note({ file_changed: file.blanked === true });
+    if (file.blanked === true) {
+      return yield* unexpected(
+        "the item did not come byte for byte as Google has it, so nothing was stored: a person can download it in Google Photos"
+      );
+    }
     const { body, type } = yield* mediaBytes(file, mime, expected);
     const { exportBucket: bucket } = yield* settings.get;
     const key = `media/${randomUUID()}`;
