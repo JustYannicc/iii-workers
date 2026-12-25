@@ -104,12 +104,16 @@ export const canonicalJson = (value: Schema.Json): string => {
 const isJsonObject = (value: Schema.Json): value is Schema.JsonObject =>
   Predicate.isObject(value) && !Array.isArray(value);
 
-/** `sha256:` and the hex digest of the arguments' canonical JSON, without the engine's caller key. */
-export const argumentsDigest = (args: Schema.Json): string => {
-  const stripped = isJsonObject(args)
+/** A call's arguments without the key the engine adds at the top of them. */
+export const withoutEnginesOwn = (args: Schema.Json): Schema.Json =>
+  isJsonObject(args)
     ? Object.fromEntries(
         Object.entries(args).filter(([key]) => key !== ENGINE_CALLER_KEY)
       )
     : args;
-  return `sha256:${createHash("sha256").update(canonicalJson(stripped)).digest("hex")}`;
-};
+
+/** `sha256:` and the hex digest of the arguments' canonical JSON, without the engine's caller key. */
+export const argumentsDigest = (args: Schema.Json): string =>
+  `sha256:${createHash("sha256")
+    .update(canonicalJson(withoutEnginesOwn(args)))
+    .digest("hex")}`;

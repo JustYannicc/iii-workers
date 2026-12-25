@@ -45,6 +45,10 @@ import { infoOver, WORKERS_INFO } from "./support/engine-workers.ts";
 const VALUE = "s3cr3t-value-canary";
 const SERVICE_TOKEN = "ops_service-token-canary";
 const SECRETS = "conn-secrets";
+/** A call from the connection with that id, which the engine would write into its payload. */
+const from = (connection: string) => ({
+  metadata: { __test_connection: connection },
+});
 /** A port nothing listens on: reserved, and never handed out. */
 const NOWHERE = "http://127.0.0.1:1";
 /** The real times, with short pauses: only how long the tests take depends on them. */
@@ -548,7 +552,7 @@ test("a put whose caller took too long to look up is not sent", async () => {
   const passes = passingTime();
   const { answer } = await worker(
     { OP_CONNECT_HOST: server.host, OP_CONNECT_TOKEN: TOKEN },
-    call(put, { _caller_worker_id: SECRETS, name: "A", value: VALUE }),
+    call(put, { name: "A", value: VALUE }, from(SECRETS)),
     () => {
       passes(TIMES.create - TIMES.least + 1);
     }
@@ -568,7 +572,7 @@ test("a put whose vault lookup took too long is not sent", async () => {
   };
   const { answer } = await worker(
     { OP_CONNECT_HOST: server.host, OP_CONNECT_TOKEN: TOKEN },
-    call(put, { _caller_worker_id: SECRETS, name: "A", value: VALUE })
+    call(put, { name: "A", value: VALUE }, from(SECRETS))
   );
   assert.ok("error" in answer);
   assert.equal(answer.error.code, "ONEPASSWORD_UNAVAILABLE");
@@ -801,14 +805,14 @@ const worker = async <A, E>(
 };
 
 const everything = Effect.gen(function* callEach() {
-  const ask = { _caller_worker_id: SECRETS, name: "NAME_CANARY" };
+  const ask = { name: "NAME_CANARY" };
   const at = { ...ask, reference: `${VAULT}/item1` };
   return {
-    put: yield* call(put, { ...ask, value: VALUE }),
+    put: yield* call(put, { ...ask, value: VALUE }, from(SECRETS)),
     // oxlint-disable-next-line sort-keys -- in the order they are called
-    get: yield* call(get, at),
+    get: yield* call(get, at, from(SECRETS)),
     items: yield* call(items, {}),
-    remove: yield* call(remove, at),
+    remove: yield* call(remove, at, from(SECRETS)),
     status: yield* call(status, {}),
   };
 });

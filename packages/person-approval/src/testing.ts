@@ -16,7 +16,7 @@ import { Effect, Schema } from "effect";
 import { call, defineFunction, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
-import { argumentsDigest } from "./canonical.ts";
+import { argumentsDigest, withoutEnginesOwn } from "./canonical.ts";
 import {
   RECEIPT_KEY_ENV,
   RECEIPT_KEY_FILE,
@@ -69,6 +69,7 @@ export type Mode =
   | "full";
 
 export class GateStandIn {
+  /** The arguments of each consume, as the gate compares them: without the engine's own field. */
   readonly asked: unknown[] = [];
   /** The nonce of each consume, in order. */
   readonly nonces: (string | undefined)[] = [];
@@ -248,7 +249,7 @@ export class GateStandIn {
   /** `approval::receipt::consume`, as the gate serves it. */
   readonly consume = implement(consumeReceipt, (input) =>
     Effect.sync(() => {
-      this.asked.push(input.arguments);
+      this.asked.push(withoutEnginesOwn(input.arguments));
       this.nonces.push(input.nonce);
       const cannotSign =
         this.signing === undefined || input.nonce === undefined;

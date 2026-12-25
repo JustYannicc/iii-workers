@@ -25,6 +25,10 @@ const PASSWORD = "s3cr3t-password-canary";
 const SEED = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 const SHOP = "https://shop.example.com";
 const BROWSER = "conn-browser";
+/** A call from the connection with that id, which the engine would write into its payload. */
+const from = (connection: string) => ({
+  metadata: { __test_connection: connection },
+});
 
 interface Stored {
   readonly category?: string;
@@ -187,13 +191,13 @@ const run = async <A, E>(
 };
 
 const find = (origin: string, caller = BROWSER) =>
-  call(findLogins, { _caller_worker_id: caller, origin });
+  call(findLogins, { origin }, from(caller));
 const release = (
   id: string,
   parts: readonly ("code" | "password" | "username")[],
   origin = SHOP,
   caller = BROWSER
-) => call(releaseLogin, { _caller_worker_id: caller, id, origin, parts });
+) => call(releaseLogin, { id, origin, parts }, from(caller));
 
 type Answer = typeof findLogins.output.Type | typeof releaseLogin.output.Type;
 

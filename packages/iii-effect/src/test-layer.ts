@@ -1,5 +1,6 @@
 // A worker without an engine, for tests: functions served on it are called in memory, with the
-// same failure path, wide events, caller and trace as on a real engine.
+// same failure path, wide events, caller and trace as on a real engine, and with the field the engine
+// puts into a call's payload (test-caller-field.ts).
 import { Duration, Effect, Layer, Option, Schema, Stream } from "effect";
 import type { WideEvent } from "evlog";
 import { initLoggerLayer, loggerLayer } from "evlog/effect";
@@ -17,6 +18,7 @@ import type {
   Request,
 } from "./service.ts";
 import { memoryState } from "./state.ts";
+import { asDelivered } from "./test-caller-field.ts";
 import { noTraceHeadersOut } from "./trace-headers.ts";
 
 /**
@@ -168,6 +170,11 @@ const inMemory = (options: TestLayerOptions) =>
                 invocation: options.caller.invocation,
                 worker: options.caller.worker,
               };
+        const delivered = asDelivered(request, {
+          activation: observerOf(request.metadata) !== undefined,
+          from: caller?.functionId,
+          worker: caller === undefined ? options.caller?.worker : name,
+        });
         const incoming: IncomingCall = {
           invocation: {
             caller:
@@ -200,7 +207,7 @@ const inMemory = (options: TestLayerOptions) =>
         };
         const result = Effect.tryPromise({
           catch: (error) => fail("invocation_failed", messageOf(error)),
-          try: async () => await handler(request.payload, incoming),
+          try: async () => await handler(delivered, incoming),
         });
         if (request.timeout === undefined) {
           return yield* result;
@@ -261,7 +268,10 @@ const inMemory = (options: TestLayerOptions) =>
 /**
  * A worker for tests: serve implementations on it (your own, or stand-ins for the functions they
  * call) and `call` them, with no engine. Observers are accepted and never fire. Requests out carry
- * no trace headers, as on `layer()`.
+ * no trace headers, as on `layer()`. A payload that is an object arrives with `_caller_worker_id` in
+ * it, as it does on an engine: a made-up connection id, one per caller, or the one a call's metadata
+ * names as `__test_connection`. An activation (`__test_observer`) and a call of a worker's own
+ * function from inside it have none.
  */
 export const testLayer = (
   options: TestLayerOptions = {}
