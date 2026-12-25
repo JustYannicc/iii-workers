@@ -315,7 +315,7 @@ test("cells are emptied, and a rule replaced, only by a request that says so", a
   for (const field of ["setDataValidation.rule", "updateChartSpec.title"]) {
     // oxlint-disable-next-line no-await-in-loop -- as above
     const { failure } = await batch([{ mergeCells: {} }], { resets: [field] });
-    assert.match(String(failure), /names what no request takes away/u);
+    assert.match(String(failure), /that no request takes away/u);
   }
   const done = await batch(
     [
@@ -390,17 +390,23 @@ test("a chart keeps what the call does not say it loses", async () => {
   ];
   const refused = await to(less);
   assert.equal(statusOf(refused.failure), 409);
-  assert.match(String(refused.failure), new RegExp(lost.join(", "), "u"));
+  assert.match(
+    String(refused.failure),
+    new RegExp(lost.map((field) => `${field} \\(chart 3\\)`).join(", "), "u")
+  );
   assert.equal(batches(refused.sent), 0);
   const partly = await to(less, lost.slice(1));
   assert.match(
     String(partly.failure),
-    /lose updateChartSpec\.basicChart\.domains:/u
+    /take away updateChartSpec\.basicChart\.domains \(chart 3\):/u
   );
   const said = await to(less, lost);
   assert.equal(batches(said.changes), 1, String(said.failure));
   const wrong = await to(more, ["updateChartSpec.title"]);
-  assert.match(String(wrong.failure), /the chart does not lose/u);
+  assert.match(
+    String(wrong.failure),
+    /resets names updateChartSpec\.title that no chart or filter/u
+  );
   // One Google does not show, or shows without its form.
   for (const chartId of [9, 4]) {
     // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
@@ -447,7 +453,12 @@ test("what the version history may not keep comes back as it was", async () => {
       },
       // Google takes a number as text too.
       { deleteFilterView: { filterId: "1" } },
-      { updateFilterView: { fields: "title", filter: { filterViewId: 3 } } },
+      {
+        updateFilterView: {
+          fields: "title",
+          filter: { filterViewId: 3, title: "Done" },
+        },
+      },
       {
         updateDeveloperMetadata: {
           dataFilters,
@@ -627,7 +638,19 @@ const LESS = [
   ],
   [
     "a smaller grid, every field named",
-    { updateSheetProperties: { fields: "*", properties: { title: "Costs" } } },
+    {
+      updateSheetProperties: {
+        fields: "*",
+        properties: {
+          gridProperties: { rowCount: 4 },
+          hidden: false,
+          index: 0,
+          rightToLeft: false,
+          tabColorStyle: { themeColor: "ACCENT1" },
+          title: "Costs",
+        },
+      },
+    },
   ],
   ["cells deleted", { deleteRange: { range: {}, shiftDimension: "ROWS" } }],
 ] as const;

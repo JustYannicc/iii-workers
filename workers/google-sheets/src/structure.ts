@@ -8,7 +8,6 @@ import { requirePersonApproval } from "person-approval";
 
 import { fetchSpreadsheet, theSpreadsheetNow, theTabNow } from "./as-read.ts";
 import { beforeOf, lookBefore, withoutDatabase } from "./before.ts";
-import { keepsCharts } from "./charts.ts";
 import {
   addTab,
   batchUpdateSpreadsheet,
@@ -26,6 +25,7 @@ import {
 } from "./google-spreadsheet.ts";
 import { SPREADSHEET } from "./google.ts";
 import { protectedRanges } from "./protected-ranges.ts";
+import { keepsTheRest } from "./replaced.ts";
 import { service } from "./service.ts";
 
 /** Google's batchUpdate: the requests applied together or not at all, and one reply each. */
@@ -96,7 +96,7 @@ export const batchUpdateSpreadsheetLive = implement(
   (input) =>
     Effect.gen(function* batchUpdateHandler() {
       const { account, requests, spreadsheet_id } = input;
-      yield* keepsCharts(account, spreadsheet_id, requests, input.resets);
+      yield* keepsTheRest(account, spreadsheet_id, requests, input.resets);
       const look = yield* lookBefore(account, spreadsheet_id, requests);
       if (requests.some(movesAName)) {
         yield* withoutProtection(account, spreadsheet_id);

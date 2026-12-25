@@ -177,8 +177,12 @@ export const GoogleRequest = Schema.Record(Schema.String, Schema.Json)
         return "each request has one key, its kind, such as addSheet";
       }
       const body = request[kind];
+      // Google may read a list of one as that one, which nothing here looked into.
+      if (!isObject(body)) {
+        return `${kind} holds one object with Google's fields`;
+      }
       if (kind === "copyPaste") {
-        const type = isObject(body) ? body.pasteType : undefined;
+        const type = body.pasteType;
         if (!isText(type) || !PASTES.has(type)) {
           return "copyPaste takes pasteType PASTE_VALUES or PASTE_FORMAT: any other may copy a formula onto cells it was not written for";
         }
@@ -192,7 +196,7 @@ export const GoogleRequest = Schema.Record(Schema.String, Schema.Json)
       }
       return (
         whyNotTaken(FIELDS, "Request", request, whyNotHeld) ??
-        whyNotOver(kind, body ?? null) ??
+        whyNotOver(kind, body) ??
         true
       );
     })
