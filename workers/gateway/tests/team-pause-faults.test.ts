@@ -13,6 +13,10 @@ import { postgres } from "./team-postgres.ts";
 test.each([
   [0, "40001", "renewal_unconfirmed"],
   [10_000, "40001", "suspension"],
+  [0, "57P03", "renewal_unconfirmed"],
+  [10_000, "57P01", "suspension"],
+  [10_000, "57P03", "suspension"],
+  [10_000, "53300", "suspension"],
   [0, "42501", "writer_defect"],
   [10_000, "42501", "writer_defect"],
 ] as const)(
@@ -25,9 +29,7 @@ test.each([
           yield* start(pauseMs);
         yield* sql`CREATE FUNCTION fail_renewal() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN RAISE EXCEPTION 'renewal refused' USING ERRCODE = TG_ARGV[0]; END $$`;
-        yield* code === "40001"
-          ? sql`CREATE TRIGGER fail BEFORE UPDATE ON pool_leases FOR EACH ROW EXECUTE FUNCTION fail_renewal('40001')`
-          : sql`CREATE TRIGGER fail BEFORE UPDATE ON pool_leases FOR EACH ROW EXECUTE FUNCTION fail_renewal('42501')`;
+        yield* sql`CREATE TRIGGER fail BEFORE UPDATE ON pool_leases FOR EACH ROW EXECUTE FUNCTION ${sql.literal(`fail_renewal('${code}')`)}`;
         yield* scheduler.adjust(5000);
         if (reason === "suspension") {
           yield* waitFor(
@@ -86,3 +88,40 @@ test("a planned shutdown or an unresolved write does not invent a lease cause", 
     }).pipe(Effect.scoped, Effect.provide(postgres))
   );
 });
+
+// The lease lasts 30 seconds from a confirmed renewal. The writer may count on
+// 25 of them, whatever the database answers meanwhile.
+test.each(["57P03", "53300", "40001"])(
+  "a database that answers %s for longer than the lease ends the writer before the lease does",
+  async (code) => {
+    await Effect.runPromise(
+      Effect.gen(function* outage() {
+        const sql = yield* SqlClient.SqlClient;
+        const { scheduler, elapsed, runtime, faults, confirmations } =
+          yield* start(10_000);
+        yield* sql`CREATE FUNCTION restarting() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'the database system is starting up' USING ERRCODE = TG_ARGV[0]; END $$`;
+        yield* sql`CREATE TRIGGER restarting BEFORE UPDATE ON pool_leases FOR EACH ROW EXECUTE FUNCTION ${sql.literal(`restarting('${code}')`)}`;
+        const pass = (ms: number) =>
+          elapsed.adjust(ms).pipe(Effect.andThen(scheduler.adjust(ms)));
+        yield* pass(5000);
+        yield* waitFor(
+          "the first miss closes admission",
+          () => !runtime.fresh()
+        );
+        yield* pass(19_999);
+        assert.deepEqual(faults, []);
+        assert.equal(runtime.fresh(), false);
+        assert.ok(
+          yield* Effect.isFailure(runtime.run(Effect.die("admitted a request")))
+        );
+        yield* pass(1);
+        yield* scheduler.adjust(250);
+        yield* runtime.stopped;
+        yield* runtime.fault;
+        assert.deepEqual(faults, ["freshness_expired"]);
+        assert.deepEqual(confirmations, [25_000, -1]);
+      }).pipe(Effect.scoped, Effect.provide(postgres))
+    );
+  }
+);

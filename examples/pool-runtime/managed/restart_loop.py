@@ -25,7 +25,7 @@ def probe(driver, stopping, generation, timeout):
                                predecessor_file=owner)
             return raw.decode("ascii")
     except subprocess.CalledProcessError as error:
-        return "database_unavailable" if error.returncode == 75 else "lease_inconsistent"
+        return "database_unavailable" if error.returncode in (75, 76) else "lease_inconsistent"
     except (TimeoutError, subprocess.TimeoutExpired):
         return "lease_inconsistent"
 

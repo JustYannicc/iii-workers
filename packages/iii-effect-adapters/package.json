@@ -20,6 +20,7 @@
     "./nemo-transcription": "./src/nemo-transcription.ts",
     "./owner": "./src/owner.ts",
     "./one-time-code": "./src/one-time-code.ts",
+    "./pool-database-away": "./src/pool-database-away.ts",
     "./pool-egress": "./src/pool-egress.ts",
     "./pool-runtime": "./src/pool-runtime.ts",
     "./postgres-transport": "./src/postgres-transport.ts",

@@ -76,6 +76,8 @@ def command(*args, env=None, timeout=5, stopping=None):
 
 
 class DockerTask:
+    full_reported = False
+
     def __init__(self, base, inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *,
                  release_backend=None, trace_policy=None):
         self.supervised_front = self.console = self.provisioning = False
@@ -516,11 +518,17 @@ class DockerTask:
         except subprocess.CalledProcessError as error:
             if error.returncode == 3:
                 raise GenerationLost from None
-            if error.returncode in (74, 75):
-                raise GenerationUnavailable(error.returncode == 75) from None
+            if error.returncode == 76 and not self.full_reported:
+                self.full_reported = True
+                print("The database has no free connection for the pool's login. "
+                      "Check its connection limits and what holds the connections. The pool itself may hold too many.",
+                      file=sys.stderr, flush=True)
+            if error.returncode in (74, 75, 76):
+                raise GenerationUnavailable(error.returncode != 74) from None
             raise
         if not re.fullmatch(rb"[1-9][0-9]{0,15}", raw) or int(raw) > 2**53 - 1:
             raise ValueError
+        self.full_reported = False
         return int(raw)
 
     def grant(self, action):

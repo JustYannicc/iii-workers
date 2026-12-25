@@ -4,11 +4,15 @@ import { SqlClient, SqlError } from "effect/sql";
 
 import { check, LeaseLost, renew, withConfirmation } from "./generation.ts";
 import type { Generation } from "./generation.ts";
+import { databaseAway } from "./pool-database-away.ts";
 
 const nanos = 1_000_000n;
 const retryMs = 250;
+// Only the name of the fault depends on this. The deadline below ends a writer
+// that cannot renew, whatever the database answers.
 const transient = (error: LeaseLost | SqlError.SqlError) =>
-  SqlError.isSqlError(error) && error.isRetryable;
+  SqlError.isSqlError(error) &&
+  (error.isRetryable || databaseAway(error) !== undefined);
 
 export type LeaseFault =
   | "freshness_expired"
