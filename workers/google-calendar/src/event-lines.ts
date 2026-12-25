@@ -11,12 +11,13 @@ import {
   own,
   shorter,
 } from "person-approval/line";
+import type { Said } from "person-approval/line";
 
 import { fewer, sized, spreads } from "./event-parts.ts";
 import type { RightsNow } from "./event-parts.ts";
 import { mailed, mails, thenPublic, toPublic } from "./reached.ts";
 import type { SendUpdates } from "./reached.ts";
-import { moment, timesSaid } from "./span.ts";
+import { dayBeside, moment, timesSaid } from "./span.ts";
 import { calendarCalled, isMade } from "./whose.ts";
 
 export interface EventNow {
@@ -57,10 +58,20 @@ const guestsIn = (guests: number | null) => {
   return shorter(line`, with its ${many}`, line`, ${many}`);
 };
 
-/** Which event a call acts on; `guests` where the line says of them itself how many there are. */
-export const eventOf = (now: EventNow, guests = guestsIn(now.guests_now)) => {
+/**
+ * Which event a call acts on. `guests` is for a line that says of them itself how many there are, and
+ * `start` for one that says another start, beside which the hour it had may go.
+ */
+export const eventOf = (
+  now: EventNow,
+  {
+    guests = guestsIn(now.guests_now),
+    start: next,
+  }: { readonly guests?: Said; readonly start?: string | undefined } = {}
+) => {
   const title = line`${mayGo(2, titled(now.summary_now), own("an event"))}${organizedBy(now.organizer_now)}`;
-  const start = moment(now.start_now);
+  const at = moment(now.start_now);
+  const start = mayGo(2, at, dayBeside(now.start_now, next) ?? at);
   const which = now.repeats_now
     ? line`ALL dates of ${title}${fewer(own(", first"), own(" from"))} ${start}`
     : line`${shorter(own("the event "), nothing)}${title}, ${start}`;
@@ -119,7 +130,7 @@ export const deleteLine = (
   const event = isTheirs
     ? fewer(
         line`${eventOf(input)}${status}${goes}`,
-        line`${eventOf(input, nothing)}${status}${hasGuests ? line`${them} LOSE it too` : nothing}`
+        line`${eventOf(input, { guests: nothing })}${status}${hasGuests ? line`${them} LOSE it too` : nothing}`
       )
     : line`${eventOf(input)}${status}${declines}`;
   return approvalLine(
@@ -177,18 +188,15 @@ export const moveLine = (
 ) => {
   const { destination, destination_name } = input;
   const to = line`${shorter(own("the calendar "), own("calendar "), nothing)}${toPublic(input.public_destination)}${calendarCalled(destination_name, destination)}`;
-  const seen = shorter(
+  const then = shorter(
     own(
-      "Those who see only the first LOSE sight of it, those of the second then see it"
+      "which then organizes it. Those who see only the first LOSE sight of it, those of the second then see it"
     ),
-    own("Old viewers LOSE it, new see it"),
-    // Of a public calendar the line says so, and then whoever wants to sees it.
-    input.public_destination
-      ? own("Old viewers LOSE it")
-      : own("Old viewers LOSE it, new see it")
+    own("new organizer. Old viewers LOSE it, new see it"),
+    own("new organizer and viewers; old LOSE it")
   );
   return approvalLine(
-    line`Move ${eventOf(input)}, to ${to}, ${shorter(own("which then organizes it"), own("new organizer"))}. ${seen}${losesByMoving(input.repeats_now, input.has_label_now)}${mails(input.send_updates, input.guests_now !== 0 || input.organizer_now !== null)}${thenPublic(input.public_destination)}`,
+    line`Move ${eventOf(input)}, to ${to}, ${then}${losesByMoving(input.repeats_now, input.has_label_now)}${mails(input.send_updates, input.guests_now !== 0 || input.organizer_now !== null)}${thenPublic(input.public_destination)}`,
     { account: input.account }
   );
 };
@@ -210,31 +218,36 @@ export const duplicateLine = (
     }
 ) => {
   const { destination, destination_name } = input;
+  const target = line`${toPublic(input.public_destination)}${calendarCalled(destination_name ?? "", destination)}`;
   const where =
     destination_name === undefined
       ? line`${fewer(own("into the same "), own("same "))}${toPublic(input.public_destination)}calendar`
-      : line`${shorter(own("into the calendar "), own("into "), own("to "))}${toPublic(input.public_destination)}${calendarCalled(destination_name, destination)}, ${shorter(own("whose people see it"), own("seen there"))}`;
+      : shorter(
+          line`into the calendar ${target}, whose people see it`,
+          line`into ${target}, seen there`,
+          line`shown in ${target}`
+        );
   const times = timesSaid(input);
   const details = input.public_details
     ? line`, details ${shorter(own("for all who see the calendar"), own("PUBLIC"))}`
     : nothing;
   const hasGuests = input.guests_now !== 0;
+  // The copy has the clock the call gives it: which event it is of, the day says.
+  const isBeside = dayBeside(input.start_now, input.start) !== undefined;
   const copied = fewer(
     eventOf(input),
-    // The copy has the clock the call gives it: which one it is of, the day says.
     eventOf(
-      input.start === undefined
-        ? input
-        : { ...input, start_now: input.start_now.slice(0, 10) },
-      nothing
+      isBeside ? { ...input, start_now: input.start_now.slice(0, 10) } : input,
+      { guests: nothing }
     )
   );
+  const may = spreads(input);
   const inviting = fewer(
-    own(", INVITING them"),
-    line`${guestsIn(input.guests_now)} INVITED`
+    line`, INVITING them${whoMay(input)}`,
+    line`${guestsIn(input.guests_now)} INVITED${may === undefined ? nothing : line`, may ${may}`}`
   );
   return approvalLine(
-    line`Copy ${copied}, ${where}${times === undefined ? nothing : line`, ${times}`}${details}${hasGuests ? line`${inviting}${whoMay(input)}` : nothing}${mails(input.send_updates, hasGuests)}${thenPublic(input.public_destination)}`,
+    line`Copy ${copied}, ${where}${times === undefined ? nothing : line`, ${times}`}${details}${hasGuests ? inviting : nothing}${mails(input.send_updates, hasGuests)}${thenPublic(input.public_destination)}`,
     { account: input.account }
   );
 };

@@ -192,23 +192,32 @@ const givesLess = ({ role, role_now }: RuleChange) =>
 
 export const updateRuleLine = (input: RuleChange) => {
   const { type, who } = ruleOf(input.rule_id);
-  const frame = shorter(
-    line`Change sharing of ${calendar(input)} with ${who}: they may then`,
-    line`Change sharing of ${calendar(input)} with ${who}: may then`,
-    line`Change ${who} on ${calendarCalled(input.calendar_name, input.calendar_id)}: may`
-  );
   const until = line` (${shorter(
     line`until now ${may(input.role_now, input)}`,
     own(HAD[input.role_now])
   )})`;
-  const saying = (before: Said) =>
-    approvalLine(
-      line`${frame} ${may(input.role, input)}${before}${found(type, input.role)}${told(type, input.role, input.notify)}${givesLess(input) ? othersStay(type) : nothing}`,
+  const isLess = givesLess(input);
+  const saying = (saysOnly: boolean, before: Said) => {
+    const only = saysOnly && isLess && input.role !== "none";
+    const then = only ? own(" now only") : own(" then");
+    const frame = shorter(
+      line`Change sharing of ${calendar(input)} with ${who}: they may${then}`,
+      line`Change sharing of ${calendar(input)} with ${who}: may${then}`,
+      line`Change ${who} on ${calendarCalled(input.calendar_name, input.calendar_id)}: may${only ? then : nothing}`
+    );
+    return approvalLine(
+      line`${frame} ${may(input.role, input)}${before}${found(type, input.role)}${told(type, input.role, input.notify)}${isLess ? othersStay(type) : nothing}`,
       { account: input.account }
     );
-  // What they had until now is in the call, and is the first to go where there is no room.
-  const all = saying(until);
-  return shown(all) === undefined ? saying(nothing) : all;
+  };
+  // What they had until now is in the call, and is the first to go where there is no room; that it is
+  // less than before is still said where that fits.
+  const least = saying(false, nothing);
+  return (
+    [saying(true, until), saying(false, until), saying(true, nothing)].find(
+      (each) => shown(each) !== undefined
+    ) ?? least
+  );
 };
 
 /** Taking access away never waits for shorter names: ending the rule says less, so it has room. */
