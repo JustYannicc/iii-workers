@@ -100,7 +100,7 @@ const reads: readonly Read[] = [
         },
       ],
     },
-    figure: /3 healthy/u,
+    figure: /3 of 4 healthy/u,
   },
   {
     id: teamLiveLimits.id,
