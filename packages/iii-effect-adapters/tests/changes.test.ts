@@ -1076,6 +1076,19 @@ test("the loop polls once a tick while observed, and backs off as long as the se
   );
 });
 
+test("a service that asks for a wait of years is asked again after a day", async () => {
+  const { run, upstream } = setup();
+  upstream.refuse(
+    new PollFailed({ reason: "HTTP 429", retry_after_ms: 90_000_000_000 })
+  );
+  await run(
+    advanceUntil("a second look", () => upstream.polls >= 2, "10 minutes")
+  );
+  const [first = 0, second = 0] = upstream.at;
+  const waited = second - first;
+  assert.ok(waited >= 86_400 && waited <= 87_600, `${waited} seconds`);
+});
+
 test("a reset is over with one look: polls by hand after it leave the wait the service asked for", async () => {
   const { reset, run, spec, upstream } = setup();
   const polls = (n: number) =>

@@ -54,6 +54,9 @@ export type { Change, ChangesOptions, Poll } from "./changes-shapes.ts";
 
 const MIN_EVERY = Duration.seconds(10);
 const MAX_BACKOFF = Duration.minutes(30);
+// The longest wait a service is taken at its word for: an odd Retry-After would silence an account
+// for years. After it the service is asked once, and may say so again.
+const LONGEST_ASKED = Duration.days(1);
 const MORE_AFTER = Duration.seconds(1);
 const ATTEMPTS = 5;
 const atLeastOne = (n: number) => Math.max(1, Math.floor(n));
@@ -71,7 +74,7 @@ const LATER = "its turn is later";
 const POLLING = "already polling";
 const LEFT_OUT: ReadonlySet<string> = new Set([LATER, WAITING]);
 
-/** How long to wait after `failures` refusals in a row: doubling, never sooner than asked. */
+/** How long to wait after `failures` refusals in a row: doubling, never sooner than asked, up to a day. */
 const waitAfter = (
   every: Duration.Duration,
   failures: number,
@@ -82,7 +85,7 @@ const waitAfter = (
       Duration.times(every, 2 ** Math.min(failures, 8)),
       MAX_BACKOFF
     ),
-    Duration.millis(retry_after_ms ?? 0)
+    Duration.min(Duration.millis(retry_after_ms ?? 0), LONGEST_ASKED)
   );
 
 /**
