@@ -1,4 +1,5 @@
-// Who is calling: the connection the engine names for the invocation, never what a payload says.
+// Who is calling, by the connection the engine names for the invocation. Each handler reads it with
+// `callerConnection` itself, where `pnpm check:worker` sees that it acts on its caller.
 // A function here answers one worker by name, and `engine::workers::info` says which connection
 // holds that name in this worker's namespace. Only that worker is asked about, so no other
 // worker's entry can fail a read. The id is remembered, and asked for again when another id calls,
@@ -13,7 +14,7 @@ import {
   Ref,
   Schema,
 } from "effect";
-import { call, callerConnection, defineFunction } from "iii-effect";
+import { call, defineFunction } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
 
 /** The engine's own answer about one worker, with only the fields read here. */
@@ -46,11 +47,12 @@ const ASKED_AGAIN_AFTER = "50 millis";
 
 export interface CallerCheck {
   /**
-   * Whether the call came from the worker of that name in this worker's namespace (or from the one
+   * Whether connection `id` is the worker of that name in this worker's namespace (or the one
    * the engine names without a namespace). Fails only when the engine could not be asked.
    */
   readonly isWorker: (
-    name: string
+    name: string,
+    id: string | undefined
   ) => Effect.Effect<boolean, CallFailed, IIIWorker>;
 }
 
@@ -112,9 +114,8 @@ export const callersLayer = Layer.effect(
     });
 
     return {
-      isWorker: (name) =>
+      isWorker: (name, id) =>
         Effect.gen(function* isWorker() {
-          const id = yield* callerConnection;
           if (id === undefined) {
             return false;
           }
