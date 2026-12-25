@@ -183,12 +183,20 @@ for (const only of ['123', '4', '5', '6', '7', '8']) test(`coming back after a b
       const hit = rows.find(([, r]) => r.top <= box.top + box.height / 2 && r.bottom >= box.top + box.height / 2)
       return { top: Math.round(e.scrollTop), height: e.scrollHeight, view: e.clientHeight, row: hit?.[0].textContent?.slice(0, 40) ?? '', at: hit ? Math.round(hit[1].top - box.top) : -1 }
     }, mine)
-    await page.evaluate((id) => {
-      let e = document.querySelector(`[data-chat-session-id="${id}"] .chat-message-stack`) as HTMLElement | null
-      while (e && !(e.scrollHeight > e.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement
-      if (e) e.scrollTop = Math.round(e.scrollHeight / 3)
-    }, mine)
-    await page.waitForTimeout(700)
+    // Everything is drawn once the height stands still; then up a good part, with the wheel as a person does it.
+    for (let last = -1, still = 0, i = 0; still < 6 && i < 80; i++) {
+      const { height } = await place()
+      still = height === last ? still + 1 : 0
+      last = height
+      await page.waitForTimeout(250)
+    }
+    const chatBox = (await page.locator(`[data-chat-session-id="${mine}"] .chat-message-stack`).evaluate((e) => {
+      const pane = (e.closest('.conversation-transcript') ?? e).getBoundingClientRect()
+      return { x: pane.x + pane.width / 2, y: pane.y + pane.height / 2 }
+    }))
+    await page.mouse.move(chatBox.x, chatBox.y)
+    for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, -300); await page.waitForTimeout(120) }
+    await page.waitForTimeout(1_000)
     const before = await place()
     await page.keyboard.press('Control+k')
     await expect(page.getByRole('dialog').first()).toBeVisible({ timeout: 5_000 })
@@ -212,6 +220,7 @@ for (const only of ['123', '4', '5', '6', '7', '8']) test(`coming back after a b
     expect(file).toBeGreaterThan(0)
     expect(dialog).toBe(true)
     expect(before.top).toBeGreaterThan(0)
+    expect(before.top).toBeLessThan(before.height - before.view - 500)
     expect(after.row).toBe(before.row)
     expect(Math.abs(after.at - before.at)).toBeLessThan(40)
   })
@@ -219,14 +228,18 @@ for (const only of ['123', '4', '5', '6', '7', '8']) test(`coming back after a b
   await step('5 A worker page beside the chat reads again', async () => {
     const other = await page.context().newPage()
     await call('state::set', { scope: 'garden', key: 'before', value: { bed: 1 } })
-    await other.goto(`${stack.consoleUrl}/#/worker/state`)
-    await expect(other.getByText('garden').first()).toBeVisible({ timeout: 40_000 })
+    await openSession(other, stack)
+    await other.keyboard.press('Control+k')
+    await expect(other.getByRole('dialog').first()).toBeVisible({ timeout: 5_000 })
+    await other.keyboard.type('Open state')
+    await other.getByRole('dialog').getByText('Open state', { exact: true }).first().click({ timeout: 10_000 })
+    await expect(other.getByText('garden', { exact: true }).first()).toBeVisible({ timeout: 40_000 })
     await other.evaluate(() => { (window as { __before?: boolean }).__before = true })
     await leave()
     await call('state::set', { scope: 'orchard', key: 'meanwhile', value: { trees: 3 } })
     await other.waitForTimeout(2_500)
     back()
-    const seen = await other.getByText('orchard').first().waitFor({ timeout: 20_000 }).then(() => true, () => false)
+    const seen = await other.getByText('orchard', { exact: true }).first().waitFor({ timeout: 20_000 }).then(() => true, () => false)
     const stayed = await other.evaluate(() => (window as { __before?: boolean }).__before === true)
     await other.screenshot({ path: `${PICS}/5-state.png` })
     say('  new scope shown:', seen, 'page stayed:', stayed)
@@ -269,18 +282,21 @@ for (const only of ['123', '4', '5', '6', '7', '8']) test(`coming back after a b
     await page.keyboard.insertText(said)
     const mineOf = async () => ((await call('session::messages', { session_id: mine })).messages as { message?: { role?: string; content?: { text?: string }[] } }[]).filter((entry) => entry.message?.role === 'user' && entry.message.content?.some((part) => part.text?.includes(said))).length
     const before = await mineOf()
+    await mark()
     wire.loseAnswerTo = 'harness::send'
     await page.keyboard.press('Enter')
     await expect.poll(() => wire.lost, { timeout: 15_000 }).toBe(1)
     await page.waitForTimeout(2_500)
     back()
-    say(' ', await settle())
+    const how = await settle()
+    say(' ', how)
     await page.waitForTimeout(13_000)
     const after = await mineOf()
     const composer = (await box.innerText()).trim()
     say('  messages written:', after - before, 'left in the box:', composer)
     expect(after - before).toBe(1)
     expect(composer).not.toContain(said)
+    expect(how).toBe('the page stayed')
   })
 
   line.close()
