@@ -48,7 +48,6 @@ import { defaultRange, rangeKey } from "./pool/summary-range.ts";
 import type { RangeChoice } from "./pool/summary-range.ts";
 import { readUsage, UsageIncomplete, usageView } from "./pool/usage-reading.ts";
 import type { UsageView } from "./pool/usage-reading.ts";
-import { SHARED_LABS, SharesUnsent } from "./shares-words.ts";
 import type { SharedLab } from "./shares-words.ts";
 import { signInDriver } from "./sign-in-driver.ts";
 import { idle, nextCheckIn, signInStep } from "./sign-in-flow.ts";
@@ -326,31 +325,21 @@ export const accountWrite = Atom.family((index: string) => {
 });
 
 /**
- * Has a lab's shares used by the proxy, or no longer. The gateway takes the whole list of labs, so
- * what is in use is read right before: another tab may have changed the other lab meanwhile. Busy
- * until what is in use has been read again, however it went.
+ * Has a lab's shares used by the proxy, or no longer. The gateway changes nothing when others are in
+ * use than the person saw. Busy until what is in use has been read again, however it went.
  */
-export const applyShares = Atom.family((lab: SharedLab) => {
+export const applyShares = Atom.family((provider: SharedLab) => {
   const send = action(balanceApply, writeOptions);
-  const inUse = action(balanceExplain, callOptions);
-  return Atom.fn<{ instance: string; on: boolean }>()(({ instance, on }, get) =>
+  return Atom.fn<{
+    readonly instance: string;
+    readonly inUse: readonly SharedLab[];
+    readonly on: boolean;
+  }>()((asked, get) =>
     Effect.gen(function* applyLab() {
-      yield* requireConnected;
-      const current = yield* get
-        .setResult(inUse, {})
-        .pipe(Effect.mapError(() => new SharesUnsent({ why: "unread" })));
-      if (current.instance !== instance) {
-        return yield* new SharesUnsent({ why: "moved" });
-      }
-      const providers = SHARED_LABS.filter((each) =>
-        each === lab
-          ? on
-          : (current.applying?.providers.includes(each) ?? false)
-      );
       // A call made while the tab is away would go out once it is back, long after the yes.
       yield* requireConnected;
       const answered = yield* Effect.exit(
-        get.setResult(send, { instance, providers })
+        get.setResult(send, { ...asked, provider })
       );
       get.refresh(balance);
       get.refresh(accounts);

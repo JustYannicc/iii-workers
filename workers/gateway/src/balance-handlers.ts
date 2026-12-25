@@ -91,10 +91,14 @@ export const balanceExplainLive = implement(
     })
 );
 
+const sameProviders = (some: readonly string[], others: readonly string[]) =>
+  some.length === new Set(others).size &&
+  others.every((kind) => some.includes(kind));
+
 /** Only a person at the Models page switches this; a run never does. */
 export const balanceApplyLive = implement(
   balanceApply,
-  ({ instance: name, providers: named }) =>
+  ({ inUse, instance: name, on, provider }) =>
     Effect.gen(function* applyHandler() {
       const { connection, log } = yield* open(name).pipe(
         Effect.mapError((failure) =>
@@ -109,28 +113,42 @@ export const balanceApplyLive = implement(
         )
       );
       const instance = connection.instance.name;
-      const providers = [...new Set(named)].toSorted();
-      const notes = yield* balanceLock(connection.instance.url)
+      const { notes, providers } = yield* balanceLock(connection.instance.url)
         .withPermit(
           Effect.gen(function* switchLocked() {
             const store = yield* appliedStore(connection.instance);
             const applied = yield* store.read;
-            if (providers.length > 0) {
+            const now = applied?.state === "on" ? applied.providers : [];
+            if (!sameProviders(now, inUse)) {
+              return yield* new BalanceFailed({
+                instance,
+                reason: "changed_meanwhile",
+                step: "compare what is in use",
+              });
+            }
+            const rest = now.filter((kind) => kind !== provider);
+            if (on) {
               const at = new Date(yield* Clock.currentTimeMillis).toISOString();
               const { balance } = yield* settings.get;
-              yield* switchOn(
-                connection,
-                store,
-                applied,
-                providers,
-                balance,
-                at
-              );
-              return [];
+              const all = [...rest, provider].toSorted();
+              yield* switchOn(connection, store, applied, {
+                at,
+                provider,
+                providers: all,
+                settings: balance,
+              });
+              return { notes: [], providers: all };
             }
-            return applied === undefined || applied.state === "off"
-              ? yield* store.forget.pipe(Effect.as([]))
-              : yield* putBack(connection, store, applied);
+            // The strategy stays for the others, and the next run puts this one's weights back.
+            if (applied !== undefined && rest.length > 0) {
+              yield* store.save({ ...applied, providers: rest });
+              return { notes: [], providers: rest };
+            }
+            const left =
+              applied === undefined || applied.state === "off"
+                ? yield* store.forget.pipe(Effect.as([]))
+                : yield* putBack(connection, store, applied);
+            return { notes: left, providers: [] };
           })
         )
         .pipe(

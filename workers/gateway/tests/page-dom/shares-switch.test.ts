@@ -5,9 +5,15 @@
 import assert from "node:assert/strict";
 
 import { typedFailure } from "iii-effect-ui/testing";
+import { act } from "react";
 import { test } from "vitest";
 
-import { balanceApply, balanceExplain } from "../../src/balance-contract.ts";
+import {
+  balanceApply,
+  balanceExplain,
+  balanceRun,
+} from "../../src/balance-contract.ts";
+import { accountsList } from "../../src/contracts.ts";
 import { present } from "../../src/fields.ts";
 import { stamp } from "../../ui/fixtures/usage-rows.ts";
 import { code, engine, settle, waits } from "./returning.ts";
@@ -64,6 +70,15 @@ const explains = (
   }));
 };
 
+const refusedWith = (reason: string) => () => {
+  throw typedFailure(balanceApply.id, {
+    _tag: "BalanceFailed",
+    instance: "fixture",
+    reason,
+    step: "made up",
+  });
+};
+
 const question = (container: HTMLElement) => {
   const dialog = container.querySelector('[role="alertdialog"]');
   return `${dialog?.getAttribute("aria-label") ?? ""} ${dialog?.textContent ?? ""}`;
@@ -93,7 +108,9 @@ test("a lab's shares are used, a second lab's beside them, and stopped one by on
   await page.press(START);
   await page.sayYes();
   await settle();
-  assert.deepEqual(sent(tab), [{ instance: "fixture", providers: ["claude"] }]);
+  assert.deepEqual(sent(tab), [
+    { inUse: [], instance: "fixture", on: true, provider: "claude" },
+  ]);
   assert.match(page.text(), /In use/u);
   assert.equal(page.locked(STOP).length, 1);
 
@@ -101,13 +118,15 @@ test("a lab's shares are used, a second lab's beside them, and stopped one by on
   assert.match(question(page.container), /^Use these shares for OpenAI\?/u);
   assert.match(
     question(page.container),
-    /The shares for Anthropic stay in use, and running conversations stay/u
+    /The shares for Anthropic stay in use\..*Running conversations stay on their accounts, unless/u
   );
   await page.sayYes();
   await settle();
   assert.deepEqual(sent(tab).at(-1), {
+    inUse: ["claude"],
     instance: "fixture",
-    providers: ["claude", "codex"],
+    on: true,
+    provider: "codex",
   });
 
   await page.press(STOP);
@@ -115,42 +134,53 @@ test("a lab's shares are used, a second lab's beside them, and stopped one by on
   await page.sayYes();
   await settle();
   assert.deepEqual(sent(tab).at(-1), {
+    inUse: ["claude", "codex"],
     instance: "fixture",
-    providers: ["codex"],
+    on: false,
+    provider: "claude",
   });
+
+  // The last one gives the routing back, which every lab's conversations notice.
+  await page.press(STOP);
+  assert.match(
+    question(page.container),
+    /routing and the weights it had before, also a weight of 0.*every lab can move to another account once now\./u
+  );
 });
 
-test("what another tab switched on meanwhile stays on", async () => {
+test("the gateway is told what the question was about, whatever another tab did since", async () => {
   const tab = engine();
-  explains(tab, undefined);
+  explains(tab, ["codex"]);
   const page = await tab.visit();
   await page.press(START);
-  // Nobody told this page: the question is still open while codex is switched on elsewhere.
-  explains(tab, ["codex"]);
+  explains(tab, undefined);
+  tab.answers(balanceApply, refusedWith("changed_meanwhile"));
   await page.sayYes();
   await settle();
   assert.deepEqual(sent(tab), [
-    { instance: "fixture", providers: ["claude", "codex"] },
+    { inUse: ["codex"], instance: "fixture", on: true, provider: "claude" },
   ]);
+  assert.match(
+    page.text(),
+    /Nothing was changed: somebody switched the shares of a lab meanwhile/u
+  );
+  assert.deepEqual(page.locked(START), [false, false]);
 });
 
-test("nothing is sent once the settings name another proxy, or when what is in use is unknown", async () => {
+test("a yes while the page is not connected is not sent later", async () => {
   const tab = engine();
-  explains(tab, undefined);
   const page = await tab.visit();
   await page.press(START);
-  explains(tab, undefined, { instance: "another" });
+  act(() => {
+    tab.host.connection("disconnected");
+  });
   await page.sayYes();
   await settle();
-  assert.match(page.text(), /settings now name another proxy/u);
-
-  await settle();
-  tab.answers(balanceExplain, code("TIMEOUT"));
-  await page.press(START);
-  await page.sayYes();
-  await settle();
+  act(() => {
+    tab.host.connection("connected");
+  });
+  await settle(60_000);
   assert.deepEqual(sent(tab), []);
-  assert.match(page.text(), /could not say what is in use now/u);
 });
 
 for (const [reason, said] of [
@@ -166,18 +196,14 @@ for (const [reason, said] of [
     "unknown_strategy",
     /Nothing was changed: the proxy’s file names a routing strategy/u,
   ],
-  ["InstanceUnreachable", /did not go through\. The gateway puts back/u],
+  [
+    "InstanceUnreachable",
+    /did not go through\. These shares are not in use\./u,
+  ],
 ] as const) {
   test(`a switch that failed with ${reason} says what became of the proxy`, async () => {
     const tab = engine();
-    tab.answers(balanceApply, () => {
-      throw typedFailure(balanceApply.id, {
-        _tag: "BalanceFailed",
-        instance: "fixture",
-        reason,
-        step: "switch the shares on",
-      });
-    });
+    tab.answers(balanceApply, refusedWith(reason));
     const page = await tab.visit();
     await page.press(START);
     await page.sayYes();
@@ -187,6 +213,42 @@ for (const [reason, said] of [
   });
 }
 
+for (const [title, after, said] of [
+  [
+    "changed nothing says that the shares are still in use",
+    { notes: [], providers: ["claude"], unfinished: false },
+    /did not go through\. These shares are still in use\./u,
+  ],
+  [
+    "was cut says that the gateway goes on with it",
+    { notes: [], providers: [], unfinished: true },
+    /did not go through\. The gateway puts back by itself/u,
+  ],
+] as const) {
+  test(`a stop that ${title}`, async () => {
+    const tab = engine();
+    explains(tab, ["claude"]);
+    const page = await tab.visit();
+    await page.press(STOP);
+    explains(tab, undefined, { applying: after });
+    tab.answers(balanceApply, refusedWith("InstanceUnreachable"));
+    await page.sayYes();
+    await settle();
+    assert.match(page.text(), said);
+  });
+}
+
+test("a failure says so when what is in use could not be read after it", async () => {
+  const tab = engine();
+  const page = await tab.visit();
+  await page.press(START);
+  tab.answers(balanceExplain, code("TIMEOUT"));
+  tab.answers(balanceApply, refusedWith("InstanceUnreachable"));
+  await page.sayYes();
+  await settle();
+  assert.match(page.text(), /could not read what is in use now/u);
+});
+
 test("without an answer the page doesn't claim that nothing happened", async () => {
   const tab = engine();
   tab.answers(balanceApply, code("TIMEOUT"));
@@ -194,7 +256,10 @@ test("without an answer the page doesn't claim that nothing happened", async () 
   await page.press(START);
   await page.sayYes();
   await settle();
-  assert.match(page.text(), /did not answer, so this may have gone through/u);
+  assert.match(
+    page.text(),
+    /did not answer, so this may still go through\. These shares are not in use/u
+  );
 });
 
 test("while one lab is switched, neither button can be pressed", async () => {
@@ -217,9 +282,22 @@ test("the button waits for this visit's answer", async () => {
   assert.deepEqual(back.locked(START), [true, true]);
 });
 
-test("a lab whose mode is off offers no shares, but those in use can be stopped", async () => {
+test("the button waits while what is in use is read again", async () => {
   const tab = engine();
-  explains(tab, ["codex"], {
+  const page = await tab.visit();
+  tab.hold([balanceExplain]);
+  await act(async () => {
+    await tab.host.fire(balanceRun.id);
+  });
+  assert.deepEqual(
+    page.locked(START).filter((isLocked) => !isLocked),
+    []
+  );
+});
+
+test("labs switched on whose modes are off are not in use, and both can be stopped", async () => {
+  const tab = engine();
+  explains(tab, ["claude", "codex"], {
     vendors: [
       vendor("claude", { mode: "off" }),
       vendor("codex", { mode: "off" }),
@@ -227,7 +305,14 @@ test("a lab whose mode is off offers no shares, but those in use can be stopped"
   });
   const page = await tab.visit();
   assert.deepEqual(page.locked(START), []);
-  assert.deepEqual(page.locked(STOP), [false]);
+  assert.deepEqual(page.locked(STOP), [false, false]);
+  assert.doesNotMatch(page.text(), /In use/u);
+  assert.match(page.text(), /its mode is off\. It is still switched on/u);
+  await page.press(STOP);
+  assert.match(
+    question(page.container),
+    /OpenAI stays switched on, with its mode off/u
+  );
 });
 
 test("shares in use of a lab without accounts can be stopped", async () => {
@@ -235,6 +320,25 @@ test("shares in use of a lab without accounts can be stopped", async () => {
   explains(tab, ["codex"], { vendors: [vendor("claude")] });
   const page = await tab.visit();
   assert.match(page.text(), /No shares worked out/u);
+  assert.deepEqual(page.locked(STOP), [false]);
+});
+
+test("a lab whose mode is off offers no shares", async () => {
+  const tab = engine();
+  explains(tab, undefined, { vendors: [vendor("claude", { mode: "off" })] });
+  const page = await tab.visit();
+  assert.deepEqual([...page.locked(START), ...page.locked(STOP)], []);
+});
+
+test("shares in use can be stopped also when the proxy lists no account at all", async () => {
+  const tab = engine();
+  explains(tab, ["claude"], { vendors: [] });
+  tab.answers(accountsList, () => ({
+    accounts: [],
+    instance: "fixture",
+    observedAt: stamp(),
+  }));
+  const page = await tab.visit();
   assert.deepEqual(page.locked(STOP), [false]);
 });
 

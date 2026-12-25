@@ -11,7 +11,8 @@ import { Said } from "./resets-question.tsx";
 import type { Confirm } from "./resets-question.tsx";
 import {
   failedText,
-  SHARED_LABS,
+  isModeOff,
+  labsSwitchedOn,
   startQuestionText,
   stopQuestionText,
 } from "./shares-words.ts";
@@ -32,10 +33,6 @@ const useSharesBusy = () => {
   return claude.waiting || codex.waiting;
 };
 
-/** The labs whose shares are in use. */
-export const labsInUse = ({ applying }: BalanceExplain) =>
-  SHARED_LABS.filter((lab) => applying?.providers.includes(lab) ?? false);
-
 export const useSharesSwitch = ({
   controls: { announce, confirm, locked },
   explain,
@@ -49,15 +46,14 @@ export const useSharesSwitch = ({
 }) => {
   const [result, apply] = useAtom(State.applyShares(lab), { mode: "promise" });
   const busy = useSharesBusy();
-  const used = labsInUse(explain);
-  const inUse = used.includes(lab);
+  const inUse = labsSwitchedOn(explain);
+  const isOn = inUse.includes(lab);
   const name = labName(lab);
 
   const press = async () => {
-    const others = used.filter((each) => each !== lab);
-    const { lines, ...question } = inUse
-      ? stopQuestionText(lab, others)
-      : startQuestionText(lab, vendor, others);
+    const { lines, ...question } = isOn
+      ? stopQuestionText(lab, explain)
+      : startQuestionText(lab, explain);
     const sure = await confirm({
       ...question,
       description: <Said lines={lines} />,
@@ -66,9 +62,9 @@ export const useSharesSwitch = ({
       return;
     }
     try {
-      await apply({ instance: explain.instance, on: !inUse });
+      await apply({ inUse, instance: explain.instance, on: !isOn });
       announce(
-        inUse
+        isOn
           ? `${name}: these shares are no longer used.`
           : `${name}: these shares are in use.`
       );
@@ -82,16 +78,16 @@ export const useSharesSwitch = ({
   };
 
   const failure = result.waiting ? undefined : failureOf(result);
-  const word = inUse
+  const word = isOn
     ? { press: "Stop using them", wait: "Stopping…" }
     : { press: "Use these shares", wait: "Switching…" };
-  // Its mode is off: there are no shares to use, only some to stop using.
-  const offered = inUse || (vendor !== undefined && vendor.mode !== "off");
+  // With its mode off there are no shares to use, only some to stop using.
+  const offered = isOn || (vendor !== undefined && !isModeOff(vendor));
   return {
     button: offered && (
       <Button
         aria-label={
-          inUse
+          isOn
             ? `Stop using the shares for ${name}`
             : `Use these shares for ${name}`
         }
@@ -105,10 +101,12 @@ export const useSharesSwitch = ({
         {result.waiting ? word.wait : word.press}
       </Button>
     ),
-    inUse,
+    isOn,
     said: failure !== undefined && (
       <div className="gateway-ui-balance-note">
-        <InlineError message={failedText(failure)} />
+        <InlineError
+          message={failedText(failure, lab, locked ? undefined : explain)}
+        />
       </div>
     ),
   };

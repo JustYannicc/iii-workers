@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { call, memoryState } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { test } from "vitest";
@@ -132,10 +132,36 @@ const tagOf = async (answer: Promise<{ readonly _tag: string }>) => {
 };
 
 const run = () => call(balanceRun, { trigger: ["turn"] });
-const on = () => call(balanceApply, { providers: ["claude"] });
-const off = () => call(balanceApply, { providers: [] });
-const both = () => call(balanceApply, { providers: ["claude", "codex"] });
-const codex = () => call(balanceApply, { providers: ["codex"] });
+type Provider = (typeof balanceApply.input.Type)["provider"];
+const PROVIDERS: readonly Provider[] = ["claude", "codex"];
+const inUse = () =>
+  call(balanceExplain, {}).pipe(
+    Effect.map(({ applying }) =>
+      PROVIDERS.filter((each) => applying?.providers.includes(each) === true)
+    )
+  );
+/** Switches one provider, knowing what is in use, as the page does. */
+const switching = (provider: Provider, isOn: boolean) =>
+  Effect.gen(function* switchOne() {
+    return yield* call(balanceApply, {
+      inUse: yield* inUse(),
+      on: isOn,
+      provider,
+    });
+  });
+const on = () => switching("claude", true);
+const claudeOff = () => switching("claude", false);
+const both = () => on().pipe(Effect.andThen(switching("codex", true)));
+/** Stops one provider after the other; the last one puts everything back. */
+const off = () =>
+  Effect.gen(function* stopAll() {
+    const [first = "claude", ...rest] = yield* inUse();
+    let answer = yield* switching(first, false);
+    for (const provider of rest) {
+      answer = yield* switching(provider, false);
+    }
+    return answer;
+  });
 const later = (seconds: number) => ({
   now: () => FIXTURE_NOW + seconds * 1000,
 });
@@ -417,7 +443,7 @@ test("a provider taken off the switch is put back, also when that is cut the fir
   await gateway(stub, state, settings).run(run());
   assert.deepEqual(stub.weights(), [100, 100]);
   assert.equal(
-    await tagOf(gateway(stub, state, settings).run(codex())),
+    await tagOf(gateway(stub, state, settings).run(claudeOff())),
     "Success"
   );
   stub.fail.on = '"weight":null';
@@ -536,7 +562,9 @@ test("it does not switch on what it could not undo, or what would lock another p
   assert.ok(refused._tag === "Failure");
   assert.match(JSON.stringify(refused.failure), /weight_0_on_codex-bbbbbb/u);
   assert.deepEqual(asleep.writes, []);
-  assert.equal(await tagOf(ask(both())), "Success");
+  // Its own provider first, whose shares then give it a weight.
+  assert.equal(await tagOf(ask(switching("codex", true))), "Success");
+  assert.equal(await tagOf(ask(on())), "Success");
 });
 
 test("a switch-on that failed is off, and the next run puts back what it had done", async () => {
@@ -603,7 +631,7 @@ test("a 0 from before does nothing while other providers stay on, and is back at
   await gateway(stub, state).run(both());
   await gateway(stub, state).run(run());
   assert.deepEqual(stub.weights(), [100, 100]);
-  await gateway(stub, state).run(codex());
+  await gateway(stub, state).run(claudeOff());
   await gateway(stub, state).run(run());
   assert.deepEqual(stub.weights(), [1, 100]);
   // The same for a provider a person turns off in the settings.
@@ -611,7 +639,7 @@ test("a 0 from before does nothing while other providers stay on, and is back at
   await gateway(stub, state, { ...turnedOff, ...later(90) }).run(run());
   assert.deepEqual(stub.weights(), [1, undefined]);
   assert.equal(
-    await tagOf(gateway(stub, state, turnedOff).run(codex())),
+    await tagOf(gateway(stub, state, turnedOff).run(switching("codex", true))),
     "Failure"
   );
   await gateway(stub, state).run(off());
@@ -627,7 +655,9 @@ test("a skip's own 0 does not stand in the way of switching on another provider"
   await gateway(stub, state, pins).run(run());
   assert.deepEqual(stub.weights(), [0, undefined]);
   stub.has.strategy = "round-robin";
-  assert.equal(await tagOf(gateway(stub, state, pins).run(codex())), "Success");
+  const other = gateway(stub, state, pins);
+  assert.equal(await tagOf(other.run(switching("codex", true))), "Success");
+  assert.equal(await tagOf(other.run(claudeOff())), "Success");
   await gateway(stub, state, pins).run(run());
   assert.deepEqual(stub.weights(), [undefined, 100]);
 });
@@ -658,7 +688,7 @@ test("a changed weight is named when its provider is taken off, and stays named"
   await gateway(stub, state).run(both());
   await gateway(stub, state).run(run());
   stub.set(FIRST, 50);
-  await gateway(stub, state).run(codex());
+  await gateway(stub, state).run(claudeOff());
   await gateway(stub, state).run(run());
   const next = gateway(stub, state, later(90));
   await next.run(run());
@@ -698,7 +728,7 @@ test("whichever write fails or loses its answer, a run that went through leaves 
   const steps = [
     "both",
     "run",
-    "codex",
+    "claudeOff",
     "run",
     "both",
     "run",
@@ -706,7 +736,7 @@ test("whichever write fails or loses its answer, a run that went through leaves 
     "run",
     "run",
   ] as const;
-  const switchTo = { both, codex, off };
+  const switchTo = { both, claudeOff, off };
   const attempt = async (nth: number, lost: boolean) => {
     const stub = twoProviders(start);
     const state = memoryState();
@@ -754,7 +784,7 @@ test("a provider taken off is put back although the rule fails", async () => {
     balance: { pins, rule: "fixture::shares" },
     ruleFailure: { code: "invocation_failed", message: "broken" },
   });
-  await broken.run(codex());
+  await broken.run(claudeOff());
   await broken.run(run());
   assert.deepEqual(stub.weights(), [undefined, 100]);
 });
@@ -766,7 +796,7 @@ test("an account missing while its provider is taken off is put back once it is 
   await gateway(stub, state).run(run());
   const gone = stub.files.shift();
   assert.ok(gone !== undefined);
-  await gateway(stub, state).run(codex());
+  await gateway(stub, state).run(claudeOff());
   const missing = gateway(stub, state, later(90));
   await missing.run(run());
   assert.deepEqual(await notesOf(missing), [
@@ -791,4 +821,84 @@ test("undoing a cut switch-on writes the old values also where they still stand"
   assert.ok(stub.writes.includes('routing/strategy {"value":"round-robin"}'));
   assert.deepEqual(stub.weights(), [0, undefined]);
   assert.equal(stub.has.affinity, undefined);
+});
+
+test("one of two is stopped without a word to the proxy, whose routing the other still needs", async () => {
+  const stub = twoProviders([]);
+  const state = memoryState();
+  await gateway(stub, state).run(both());
+  await gateway(stub, state).run(run());
+  const before = stub.writes.length;
+  // Changed by hand since: stopping one provider is no reason to change it back.
+  stub.has.strategy = "fill-first";
+  const { run: ask, seen } = gateway(stub, state);
+  const answer = await ask(claudeOff());
+  assert.ok(answer._tag === "Success");
+  assert.deepEqual(answer.success.providers, ["codex"]);
+  assert.equal(stub.writes.length, before);
+  assert.deepEqual(seen, []);
+  assert.equal(stub.has.strategy, "fill-first");
+});
+
+test("providers whose modes are off can each be stopped, and stand in nobody's way", async () => {
+  const stub = twoProviders([]);
+  const state = memoryState();
+  await gateway(stub, state).run(both());
+  await gateway(stub, state).run(run());
+  const turnedOff = { mode: { claude: "off", codex: "off" } } as const;
+  const quiet = gateway(stub, state, { balance: turnedOff, ...later(90) });
+  await quiet.run(run());
+  assert.equal(await tagOf(quiet.run(claudeOff())), "Success");
+  // The other one's mode is off, and this one's is not.
+  const half = gateway(stub, state, { balance: { mode: { codex: "off" } } });
+  assert.equal(await tagOf(half.run(on())), "Success");
+  assert.equal(await tagOf(half.run(switching("codex", false))), "Success");
+  assert.equal(await tagOf(quiet.run(claudeOff())), "Success");
+  assert.equal(stub.has.strategy, "round-robin");
+  assert.deepEqual(stub.weights(), [undefined, undefined]);
+});
+
+test("nothing is changed when others are in use than the person saw", async () => {
+  const stub = twoProviders([]);
+  const state = memoryState();
+  const { run: ask } = gateway(stub, state);
+  await ask(both());
+  const before = stub.writes.length;
+  const asked = (
+    [
+      [[], "claude", false],
+      [["claude"], "claude", false],
+      [["codex"], "claude", true],
+      [["claude", "claude"], "codex", false],
+    ] as const
+  ).map(async ([seen, provider, isOn]) => {
+    const refused = await ask(
+      call(balanceApply, { inUse: seen, on: isOn, provider })
+    );
+    assert.ok(refused._tag === "Failure");
+    assert.match(JSON.stringify(refused.failure), /changed_meanwhile/u);
+  });
+  await Promise.all(asked);
+  assert.equal(stub.writes.length, before);
+  const still = await ask(inUse());
+  assert.ok(still._tag === "Success");
+  assert.deepEqual(still.success, PROVIDERS);
+});
+
+test("of two switches at once, one that did not know of the other changes nothing", async () => {
+  const stub = twoProviders([]);
+  const { run: ask } = gateway(stub, memoryState());
+  const answers = await ask(
+    Effect.all(
+      PROVIDERS.map((provider) =>
+        Effect.result(call(balanceApply, { inUse: [], on: true, provider }))
+      ),
+      { concurrency: "unbounded" }
+    )
+  );
+  assert.ok(answers._tag === "Success");
+  assert.deepEqual(answers.success.map((answer) => answer._tag).toSorted(), [
+    "Failure",
+    "Success",
+  ]);
 });

@@ -177,15 +177,22 @@ const Applying = Schema.Struct({
   }),
 });
 
+const Applied = Schema.Literals(["claude", "codex"]);
+
 export const balanceApply = defineFunction({
   callers: "app",
   description:
-    "Writes the shares of the named providers to the proxy from now on and makes conversations stay on their account. Without a provider it stops and puts back what the gateway changed. Only the Models page can call it.",
+    "Writes a provider's shares to the proxy from now on and makes conversations stay on their account, or stops that. Stopping the last one puts back what the gateway changed. Only the Models page can call it.",
   error: Schema.Union([UnknownInstance, BalanceFailed, DestinationNotAllowed]),
   id: "gateway::balance::apply",
   input: Schema.Struct({
+    inUse: Schema.Array(Applied).annotate({
+      description:
+        "The providers whose shares the person saw in use. Nothing is changed when others are by now.",
+    }),
     instance: Which,
-    providers: Schema.Array(Schema.Literals(["claude", "codex"])),
+    on: Schema.Boolean,
+    provider: Applied,
   }),
   // The operator's own proxy; taken back whole by the same function.
   onBehalf: "nobody_else",
