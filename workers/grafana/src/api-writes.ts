@@ -3,7 +3,7 @@
 import { ELSEWHERE, plain, TABLE } from "./api-table.ts";
 import type { Entry, Fields, Kind } from "./api-table.ts";
 import { itemsIn, replacing } from "./lists.ts";
-import { HOLDS_MARK, MARK } from "./secrets.ts";
+import { HOLDS_MARK, holdsMark, MARK } from "./secret-names.ts";
 import { fieldName, fitted, isShown, listing, whole } from "./words.ts";
 
 export interface ApiWrite {
@@ -145,6 +145,13 @@ const wrongNames = (
   if (unread !== undefined) {
     return `now["${unread.thing}"] takes the whole list as Grafana gives it, as a JSON text such as ["a","b"]`;
   }
+  const untold = named.find(
+    ({ replacedBy, thing }) =>
+      replacedBy !== undefined && holdsMark(now[thing] ?? "")
+  );
+  if (untold !== undefined) {
+    return `${untold.thing} hold ${MARK}, so what falls away cannot be told whole: a person does this in Grafana`;
+  }
   const things = named.map(({ thing }) => thing);
   return Object.keys(now).every((thing) => things.includes(thing))
     ? undefined
@@ -157,7 +164,7 @@ export const wrongWrite = (call: ApiWrite): string | undefined => {
   if (found === undefined) {
     return unknown(call.path);
   }
-  return JSON.stringify([call.fields, call.now]).includes(MARK)
+  return holdsMark(JSON.stringify([call.fields, call.path]))
     ? HOLDS_MARK
     : (wrongFields(found.entry, call.fields ?? {}) ??
         wrongNames(namedIn(found, call.fields), call.now ?? {}));
@@ -186,7 +193,11 @@ export const writeLine = (call: ApiWrite) => {
     }
     const id = idOf(thing);
     const first = entry.named.find((one) => idOf(one.thing) === id)?.thing;
-    return `${whole(said ?? "")}${first === thing ? ` (${id})` : ""}`;
+    const beside = [
+      first === thing ? id : "",
+      holdsMark(said ?? "") ? `${MARK} is a part left out here` : "",
+    ].filter((one) => one !== "");
+    return `${whole(said ?? "")}${beside.length === 0 ? "" : ` (${beside.join("; ")})`}`;
   };
   // In one go, so nothing in a name is filled in itself.
   const does = entry.says.replaceAll(FILLED, (_, thing?: string) =>

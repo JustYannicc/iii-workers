@@ -9,6 +9,7 @@ import { queryOf } from "./change-contracts.ts";
 import type { QueryRange } from "./contracts.ts";
 import { listDatasources, queryDatasource, runQuery } from "./contracts.ts";
 import { isDatasource } from "./held.ts";
+import { errorSaid } from "./secret-names.ts";
 import { grafana } from "./service.ts";
 import { settings } from "./settings.ts";
 
@@ -193,7 +194,7 @@ const runOne = Effect.fn("grafana.query")(function* runOne(
     },
   });
   return {
-    ...(result.error === undefined ? {} : { error: result.error }),
+    ...(result.error === undefined ? {} : { error: errorSaid(result.error) }),
     frameCount: all.length,
     frames,
     refId: REF,

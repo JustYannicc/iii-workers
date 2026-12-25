@@ -3,19 +3,21 @@
 import { Effect, Schema } from "effect";
 import type { JsonCodec } from "iii-effect/contract";
 
-import { withoutKeys } from "./secrets.ts";
+import { withoutKeys } from "./blanking.ts";
 
 const Fields = Schema.Record(Schema.String, Schema.Json);
 
 /** An answer without its secrets, `blanked` naming the place of each. */
 export const handedOver = <O>(
   { json }: { readonly json: { readonly output: JsonCodec<O> } },
-  answer: O
+  answer: O,
+  /** The kind of data source all of it is of, where that is known. */
+  kind?: string
 ): Effect.Effect<O> =>
   Schema.encodeEffect(json.output)(answer).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Fields)),
     Effect.map((fields) => {
-      const { blanked, clean } = withoutKeys(fields);
+      const { blanked, clean } = withoutKeys(fields, kind);
       return blanked.length === 0 ? clean : { ...clean, blanked };
     }),
     Effect.flatMap(Schema.decodeUnknownEffect(json.output)),

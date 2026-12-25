@@ -323,11 +323,11 @@ test("a dashboard comes without the keys typed into its queries and variables, a
   );
   assert.deepEqual(panels[0].queries[0]?.model, {
     headers: [
-      { key: "Accept", value: "text/csv" },
-      { key: "Authorization", value: "[blank]" },
+      { key: "[blank]", value: "[blank]" },
+      { key: "[blank]", value: "[blank]" },
     ],
     refId: "A",
-    url: "https://example.com/orders?api_key=[blank]&max=5",
+    url: "[blank]",
   });
   assert.deepEqual(variables, [
     {
@@ -340,6 +340,9 @@ test("a dashboard comes without the keys typed into its queries and variables, a
   ]);
   assert.deepEqual(blanked?.toSorted(), [
     "panels.0.description",
+    "panels.0.queries.0.model.headers.0.key",
+    "panels.0.queries.0.model.headers.0.value",
+    "panels.0.queries.0.model.headers.1.key",
     "panels.0.queries.0.model.headers.1.value",
     "panels.0.queries.0.model.url",
     "variables.0.current",

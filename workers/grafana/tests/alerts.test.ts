@@ -322,6 +322,19 @@ test("rules, alerts and annotations come without a key typed into them, and say 
                 query: "up",
                 type: "alerting",
               },
+              {
+                health: "ok",
+                name: "Orders",
+                // So Grafana says the queries of a rule none of which has an expr.
+                query: JSON.stringify([
+                  {
+                    datasourceUid: "web",
+                    model: { refId: "A", unexpected: "k4" },
+                    refId: "A",
+                  },
+                ]),
+                type: "alerting",
+              },
             ],
           },
         ],
@@ -355,7 +368,7 @@ test("rules, alerts and annotations come without a key typed into them, and say 
     ),
     [
       ["queries.0.model.headers.Authorization"],
-      ["rules.0.lastError"],
+      ["rules.0.lastError", "rules.1.query.0.model.unexpected"],
       ["alerts.0.annotations.runbook", "alerts.0.labels.password"],
       ["annotations.0.text"],
     ]

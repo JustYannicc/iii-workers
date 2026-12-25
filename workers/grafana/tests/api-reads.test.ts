@@ -7,14 +7,21 @@ import type { Answer } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
+import { API } from "../src/api-reads.ts";
 import {
   apiGet,
   apiGetThrough,
+  apiSend,
   describeApiGetThrough,
   describeApiSend,
+  describeCreateAnnotation,
+  describeCreateSilence,
+  describeExpireSilence,
   describeRunQuery,
+  expireSilence,
   runQuery,
 } from "../src/contracts.ts";
+import { LISTED } from "../src/known-answers.ts";
 import { allowed, lineOf, linesOf } from "./gate.ts";
 import type { Has } from "./gate.ts";
 import { answering, ok } from "./harness.ts";
@@ -55,7 +62,7 @@ test("what Grafana keeps is read without asking", async () => {
 
 /** What names the data source a path goes through, where it goes through one. */
 const named = (path: string) =>
-  /\/pg(?:\/|$)/u.test(path) && !path.includes("access-control")
+  /^\/api\/(?!access-control|plugins).*\/pg(?:\/|$)/u.test(path)
     ? { datasourceName: "Platform", path }
     : { path };
 
@@ -222,7 +229,7 @@ test("a record's secrets are blank, and nothing else is", async () => {
   );
   assert.deepEqual(
     await read("/api/search", [{ lastNotifyAttemptError: "Post k: timeout" }]),
-    [{ lastNotifyAttemptError: "[blank]" }]
+    [{ lastNotifyAttemptError: "It took too long." }]
   );
 });
 
@@ -426,7 +433,7 @@ test("a key is blank wherever its name says so, and a page's next token is not o
         { url: "https://example.com/?token=k3" },
       ],
       panels: [{ groupKey: "job", password: "k4", valueKey: "x" }],
-      targets: [
+      rows: [
         { key: "X-Api-Key", value: "k5" },
         { name: "team", value: "shop" },
       ],
@@ -438,7 +445,7 @@ test("a key is blank wherever its name says so, and a page's next token is not o
         { url: "https://example.com/?token=[blank]" },
       ],
       panels: [{ groupKey: "job", password: "[blank]", valueKey: "x" }],
-      targets: [
+      rows: [
         { key: "X-Api-Key", value: "[blank]" },
         { name: "team", value: "shop" },
       ],
@@ -525,23 +532,146 @@ test("a path longer than any of Grafana's is refused before it is read", async (
 test("what holds the mark of a secret left out is not sent back, approved or not", async () => {
   const lines = [
     await lineOf(describeApiSend, {
-      fields: { text: "See https://[blank]@example.com" },
+      fields: { text: "See https://%5BBlank%5D@example.com" },
       method: "PATCH",
       now: { annotation: "Deploy" },
-      path: "/api/annotations/7",
-    }),
-    await lineOf(describeApiSend, {
-      method: "DELETE",
-      now: { annotation: "See https://example.com/?key=[blank]" },
       path: "/api/annotations/7",
     }),
     await lineOf(describeRunQuery, {
       datasource: "pg",
       datasourceName: "Platform",
-      model: { headers: [{ key: "Authorization", value: "[blank]" }] },
+      model: { headers: [{ key: "Authorization", value: "[BLANK]" }] },
+    }),
+    await lineOf(describeCreateAnnotation, { text: "See [blank]" }),
+    await lineOf(describeCreateSilence, {
+      comment: "Upkeep",
+      matchers: [{ name: "secret", value: "[blank]" }],
+      minutes: 5,
     }),
   ];
   for (const line of lines) {
     assert.match(line, /^This will be refused: it holds \[blank\]/u);
+  }
+  assert.match(
+    await lineOf(describeApiSend, {
+      fields: { tags: ["deploy"] },
+      method: "PATCH",
+      now: { annotation: "Deploy", "its tags": '["?key=[blank]"]' },
+      path: "/api/annotations/7",
+    }),
+    /^This will be refused: its tags hold \[blank\]/u
+  );
+});
+
+const ANNOTATED: Has = (sent) =>
+  ok(
+    sent.method === "GET"
+      ? { id: 7, tags: ["old"], text: "See https://example.com/?key=k1" }
+      : {}
+  );
+
+test("an annotation whose text holds a key is changed and deleted by the text as it is read", async () => {
+  const now = { annotation: "See https://example.com/?key=[blank]" };
+  const path = "/api/annotations/7";
+  assert.match(
+    await lineOf(describeApiSend, { method: "DELETE", now, path }),
+    /^Grafana: Delete the annotation "See https:\/\/example\.com\/\?key=\[blank\]" \(7; \[blank\] is a part left out here\)\./u
+  );
+  const gone = await allowed(
+    apiSend,
+    { method: "DELETE", now, path },
+    ANNOTATED
+  );
+  assert.deepEqual([gone.failure, gone.changes.length], [undefined, 1]);
+  assert.doesNotMatch(JSON.stringify(gone.answer), /k1/u);
+  const other = await allowed(
+    apiSend,
+    { method: "DELETE", now: { annotation: "See [blank]" }, path },
+    ANNOTATED
+  );
+  assert.deepEqual([other.failure, other.changes], ["reads_otherwise", []]);
+});
+
+test("a silence on a label called secret ends by its id and all that is not left out", async () => {
+  const silence = {
+    comment: "See https://example.com/?token=k1",
+    endsAt: "2026-12-26T00:00:00Z",
+    id: "s1",
+    matchers: [
+      { isEqual: true, isRegex: false, name: "secret", value: "k2" },
+      { isEqual: true, isRegex: false, name: "team", value: "shop" },
+    ],
+  };
+  const has: Has = (sent) => ok(sent.method === "GET" ? silence : {});
+  const { run } = answering(() => ok(silence));
+  const seen = await run(
+    call(apiGet, { path: "/api/alertmanager/grafana/api/v2/silence/s1" })
+  );
+  assert.doesNotMatch(JSON.stringify(seen), /k\d/u);
+  const input = {
+    comment_now: "See https://example.com/?token=[blank]",
+    id: "s1",
+    matchers_now: [
+      { name: "secret", value: "[blank]" },
+      { name: "team", value: "shop" },
+    ],
+  };
+  assert.match(
+    await lineOf(describeExpireSilence, input),
+    /every alert whose "secret" is a value left out here and "team" is "shop"/u
+  );
+  const ended = await allowed(expireSilence, input, has);
+  assert.deepEqual([ended.failure, ended.changes.length], [undefined, 1]);
+  assert.doesNotMatch(JSON.stringify(ended.answer), /k\d/u);
+  const other = await allowed(
+    expireSilence,
+    {
+      ...input,
+      matchers_now: [
+        { name: "secret", value: "[blank]" },
+        { name: "team", value: "[blank]" },
+      ],
+    },
+    has
+  );
+  assert.deepEqual([other.failure, other.changes], ["reads_otherwise", []]);
+});
+
+/** A path of a template of the lists, each part filled in. */
+const filled = (template: string) => {
+  const parts = {
+    "{id}": "4",
+    "{label}": "job",
+    "{name}": "a",
+    "{n}": "4",
+    "{uid}": "pg",
+  };
+  let path = template;
+  for (const [part, value] of Object.entries(parts)) {
+    path = path.replaceAll(part, value);
+  }
+  return `/api/${path}`;
+};
+
+test("every path of the one list is read without asking, and every path of the other asks", async () => {
+  const { run } = answering(() => ok({}));
+  const own = API.map(filled);
+  const answers = await Promise.all(
+    own.map(
+      async (path) =>
+        await run(call(apiGet, { path, query: { format: "json" } }))
+    )
+  );
+  assert.deepEqual(
+    own.filter((_, at) => answers[at]?._tag !== "Success"),
+    []
+  );
+  const others = LISTED.map(({ path }) => filled(path));
+  const refused = await Promise.all(
+    others.map(async (path) => await run(call(apiGet, { path })))
+  );
+  assert.ok(refused.every(({ _tag }) => _tag === "Failure"));
+  for (const line of await linesOf(describeApiGetThrough, others.map(named))) {
+    assert.match(line, /^Fetch .*\. It only reads/u);
   }
 });

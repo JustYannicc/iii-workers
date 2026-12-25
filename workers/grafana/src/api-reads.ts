@@ -14,7 +14,7 @@ const PARTS = {
   "{uid}": "[A-Za-z0-9_-]{1,40}",
 } as const;
 
-const API = [
+export const API = [
   "access-control/roles",
   "access-control/roles/{uid}",
   "access-control/roles/{uid}/assignments",
@@ -63,7 +63,6 @@ const API = [
   "library-elements/{uid}/connections",
   "licensing/check",
   "licensing/custom-permissions",
-  "live/list",
   "org",
   "org/preferences",
   "org/quotas",

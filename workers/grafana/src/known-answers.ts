@@ -49,6 +49,10 @@ const Metric = Schema.Struct({
   prometheusMetric: Schema.String,
   type: optional(Schema.String),
 });
+const Threshold = Schema.Struct({
+  operator: Schema.String,
+  value: Schema.Finite,
+});
 /** An SLO without its alerts, and without the queries of other data sources, which hold anything. */
 const Slo = Schema.Struct({
   description: optional(Schema.String),
@@ -68,12 +72,33 @@ const Slo = Schema.Struct({
     Schema.Struct({ value: Schema.Finite, window: Schema.String })
   ),
   query: Schema.Struct({
+    failureRatio: optional(
+      Schema.Struct({
+        failureMetric: Metric,
+        groupByLabels: optional(Schema.NullOr(texts)),
+        totalMetric: Metric,
+      })
+    ),
+    failureThreshold: optional(
+      Schema.Struct({
+        failureThresholdExpression: Schema.String,
+        groupByLabels: optional(Schema.NullOr(texts)),
+        threshold: Threshold,
+      })
+    ),
     freeform: optional(Schema.Struct({ query: Schema.String })),
     ratio: optional(
       Schema.Struct({
         groupByLabels: optional(Schema.NullOr(texts)),
         successMetric: Metric,
         totalMetric: Metric,
+      })
+    ),
+    threshold: optional(
+      Schema.Struct({
+        groupByLabels: optional(Schema.NullOr(texts)),
+        threshold: Threshold,
+        thresholdExpression: Schema.String,
       })
     ),
     type: Schema.String,
@@ -116,7 +141,7 @@ const behind = (
 
 const SLO = "plugins/grafana-slo-app/resources/v1/slo";
 
-const KNOWN = [
+export const LISTED = [
   { path: "datasources/uid/{uid}/health", keeps: Health },
   behind(PROMETHEUS, "api/v1/labels", Names),
   behind(PROMETHEUS, "api/v1/label/{label}/values", Names),
@@ -146,4 +171,4 @@ const KNOWN = [
 
 /** What is known of the answer to a GET of this path; undefined for one that is not read. */
 export const knownAt = (path: string) =>
-  climbs(path) ? undefined : KNOWN.find(({ matches }) => matches(path));
+  climbs(path) ? undefined : LISTED.find(({ matches }) => matches(path));

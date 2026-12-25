@@ -5,9 +5,10 @@ import { Schema } from "effect";
 
 import { AskFailure, asking, closed } from "./asking.ts";
 import { patternOf } from "./patterns.ts";
+import { HOLDS_MARK, holdsMark, MARK } from "./secret-names.ts";
 import { grafana } from "./service.ts";
 import { between } from "./settings.ts";
-import { Matcher } from "./shapes.ts";
+import { blanked, Matcher } from "./shapes.ts";
 import { fitted, isShown, quoted, SHOWN, whole } from "./words.ts";
 
 const { account } = grafana;
@@ -51,7 +52,7 @@ const narrows = ({ equal = true, regex = false, value }: Match) => {
   if (!equal) {
     return false;
   }
-  if (!regex) {
+  if (!regex || value === MARK) {
     return value !== "";
   }
   const matches = patternOf(value);
@@ -72,7 +73,7 @@ export const covers = (matchers: readonly Match[]) => {
     .slice(0, SHOWN)
     .map(
       ({ equal = true, name, regex = false, value }) =>
-        `${whole(name)} ${SIGNS[`${equal} ${regex}` as const]} ${whole(value)}`
+        `${whole(name)} ${SIGNS[`${equal} ${regex}` as const]} ${value === MARK ? "a value left out here" : whole(value)}`
     )
     .join(" and ");
   // Nor is it asked what one that does not fit covers.
@@ -126,16 +127,19 @@ export const { contract: createSilence, describe: describeCreateSilence } =
         description: "The silence's id, for grafana::silences::expire.",
       }),
     }),
-    wrong: ({ matchers }) => unreadable(matchers),
+    wrong: ({ comment, createdBy, matchers }) =>
+      holdsMark(JSON.stringify([comment, createdBy, matchers]))
+        ? HOLDS_MARK
+        : unreadable(matchers),
   });
 
 const NOW =
-  "as Grafana has it now (grafana::api::get, /api/alertmanager/grafana/api/v2/silence/<id>). The person reads it when approving, and nothing changes when it is otherwise.";
+  "as Grafana has it now (grafana::api::get, /api/alertmanager/grafana/api/v2/silence/<id>). Give [blank] where that says it: the silence is then held to its id and to all that is not left out. The person reads it when approving, and nothing changes when it is otherwise.";
 
 export const { contract: expireSilence, describe: describeExpireSilence } =
   asking({
     description:
-      "Ends a silence now, so the alerts it covered notify again. What it was comes back in before, to make it again.",
+      "Ends a silence now, so the alerts it covered notify again. What it was comes back in before, to make it again, unless a value of it is left out there.",
     error: AskFailure,
     id: "grafana::silences::expire",
     input: Schema.Struct({
@@ -160,6 +164,7 @@ export const { contract: expireSilence, describe: describeExpireSilence } =
       );
     },
     output: Schema.Struct({
+      blanked,
       before: Schema.Struct({
         comment: Schema.String,
         endsAt: Schema.String,
