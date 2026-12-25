@@ -150,6 +150,7 @@ test("while the engine does not say who called, nothing is sent, and the answer 
     );
     assert.ok(refused._tag === "Failure");
     assert.ok(refused.failure instanceof NowhereToTell);
+    assert.equal(refused.failure.passing, true);
     assert.deepEqual(sent, []);
   } finally {
     vi.unstubAllEnvs();

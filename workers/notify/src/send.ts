@@ -38,6 +38,7 @@ export const notifyLive = implement(notify, (input) =>
       // Said as nothing sent, which it is: a caller that keeps its notices sends it again.
       if (recognition === "unanswered") {
         return yield* new NowhereToTell({
+          passing: true,
           reason: "the engine did not say who called; try again",
         });
       }

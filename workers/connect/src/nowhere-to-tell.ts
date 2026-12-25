@@ -4,10 +4,13 @@
 import { Schema } from "effect";
 import { CallFailed, neverLanded } from "iii-effect";
 
-/** There is no chat of the person's own to write to (notify/contracts). */
+/**
+ * There is no chat of the person's own to write to, or, when it is passing, the engine did not tell
+ * notify who called (notify/contracts).
+ */
 export class NowhereToTell extends Schema.TaggedError<NowhereToTell>()(
   "NowhereToTell",
-  {}
+  { passing: Schema.optionalKey(Schema.Boolean) }
 ) {}
 
 /**
@@ -63,6 +66,6 @@ export const isWithNotify = Schema.is(WithNotify);
 
 /** Whether the same would come of it at the next look: no chat to write to, or a wrong one. */
 export const nobodyToTell = (failure: typeof NotTold.Type): boolean =>
-  failure instanceof NowhereToTell ||
+  (failure instanceof NowhereToTell && failure.passing !== true) ||
   failure._tag === "BadId" ||
   failure._tag === "NoSuchBackend";

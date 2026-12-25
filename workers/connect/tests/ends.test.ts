@@ -200,6 +200,7 @@ interface Reach {
   answer:
     | "sent"
     | "nowhere"
+    | "not_yet"
     | "too_fast"
     | "no_messages"
     | "lost"
@@ -254,7 +255,10 @@ const told = () => {
     implement(notifyPerson, (notice) =>
       Effect.gen(function* telling() {
         if (reach.answer === "nowhere") {
-          return yield* new NowhereToTell();
+          return yield* new NowhereToTell({});
+        }
+        if (reach.answer === "not_yet") {
+          return yield* new NowhereToTell({ passing: true });
         }
         if (reach.answer === "too_fast") {
           return yield* Effect.fail({ _tag: "TooFast" } as const);
@@ -612,6 +616,25 @@ test("with nobody to tell it is tried again hours later, not every ten minutes",
       yield* TestClock.adjust("10 minutes");
       assert.equal(yield* look, 1);
       assert.equal(world.records("connect.told").length, 1);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("while notify is not told who called, the same notice goes at the next look", async () => {
+  const { look, reach, run, said } = told();
+  reach.answer = "not_yet";
+  const exit = await run(
+    Effect.gen(function* notYet() {
+      yield* signedOut;
+      yield* look;
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(yield* look, 0);
+      assert.equal(said.length, 0);
+      reach.answer = "sent";
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(yield* look, 1);
+      assert.equal(said.length, 1);
     }).pipe(Effect.provide(TestClock.layer()))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
