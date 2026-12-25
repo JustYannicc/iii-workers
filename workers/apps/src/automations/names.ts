@@ -8,6 +8,7 @@ export const seen = (text: string): string =>
   text
     .replaceAll(/\p{Cf}/gu, "")
     .replaceAll(/[\s\p{C}\p{Default_Ignorable_Code_Point}]{1,1000}/gu, " ")
+    .replaceAll(/ {2,}/gu, " ")
     .trim();
 
 /**
@@ -20,6 +21,7 @@ export const readable = (text: string): string =>
     // Runs of blanks in one go, a thousand at most: a stranger's text may be nothing but blanks, and
     // one run of millions is more than the regex engine's stack holds.
     .replaceAll(/(?:(?![\n\u200C\u200D])[\s\p{C}]){1,1000}/gu, " ")
+    .replaceAll(/ {2,}/gu, " ")
     .replaceAll(" \n", "\n")
     .trim();
 

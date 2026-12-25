@@ -12,7 +12,12 @@ import {
   serve,
   testLayer,
 } from "iii-effect";
-import type { IIIWorker, MemoryState, ObserveSource } from "iii-effect";
+import type {
+  IIIWorker,
+  MemoryState,
+  ObserveSource,
+  Recognition,
+} from "iii-effect";
 import { withJournalScopes } from "iii-effect-workflow/testing";
 import { notify } from "notify/contracts";
 import type { Failure } from "notify/contracts";
@@ -83,6 +88,8 @@ export interface World {
   providers: (typeof routerProviders.output.Type)["providers"];
   /** Who the engine says makes the calls of this world. */
   caller: string;
+  /** What the engine says of that caller's connection. */
+  callerIs: Recognition;
   /** How often the harness is away before it takes a conversation. */
   away: number;
   readonly state: MemoryState;
@@ -103,6 +110,7 @@ export interface World {
 export const makeWorld = (state = withJournalScopes(memoryState())): World => ({
   away: 0,
   caller: "llm-router",
+  callerIs: "recognised",
   guardSays: undefined,
   gone: [],
   modelSays: {},
@@ -322,7 +330,12 @@ export const onWorld = async <A, E>(
     Layer.provideMerge(standIns(world)),
     Layer.provideMerge(
       testLayer({
-        caller: { worker: world.caller },
+        caller: {
+          get recognised() {
+            return world.callerIs;
+          },
+          worker: world.caller,
+        },
         name: "apps",
         onObserve: ({ options, source }) => {
           world.observed.push({ id: options.id ?? "", source });
