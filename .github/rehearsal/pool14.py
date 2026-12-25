@@ -1,0 +1,430 @@
+"""An installed pool of fourteen made-up accounts whose records are kept by the real 1Password worker."""
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+import base64
+import hmac
+from http.client import HTTPConnection, HTTPException
+import json
+import os
+from pathlib import Path
+import secrets
+import ssl
+import subprocess
+import sys
+import threading
+import time
+import uuid
+
+import first_start
+import gateway_cases
+import gateway_wire
+import inside_calls
+import observe
+import trace_checks
+from cases import open_front, wait_ready
+
+HERE = Path(__file__).resolve().parent
+CLAUDE = ["claude-" + letter for letter in "abcdefghij"]
+CODEX = ["codex-" + letter for letter in "abcd"]
+SLOTS = CLAUDE + CODEX
+MODELS = {"claude": ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"], "codex": ["gpt-5"]}
+WINDOWS = ["five_hour", "seven_day", "seven_day_cowork", "seven_day_oauth_apps", "seven_day_opus", "seven_day_sonnet"]
+TEN_DAYS, VAULT = 864_000, "madeupvaultaaaaaaaaaaaaaaa"
+KEPT = "The credential clear is unconfirmed."
+
+
+def provider_of(slot):
+    return slot.split("-")[0]
+
+
+def item_of(slot):
+    return "madeup" + format(SLOTS.index(slot), "020d")
+
+
+def private(path, data, mode=0o600, uid=None):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = data if isinstance(data, bytes) else data.encode()
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), "wb") as output:
+        output.write(data)
+        os.fchmod(output.fileno(), mode)
+        if uid is not None:
+            os.fchown(output.fileno(), uid, uid)
+
+
+def shown(path, value):
+    """Replace a file the containers read, whole and at once."""
+    fresh = path.with_name(path.name + ".new")
+    fresh.write_text(json.dumps(value))
+    fresh.chmod(0o444)
+    fresh.replace(path)
+
+
+def seal(host, lifetimes):
+    output = host / ("sealed-" + secrets.token_hex(4))
+    subprocess.run(["node", HERE / "records14.mjs", host / "inputs/vault.key", output, json.dumps(lifetimes)],
+                   check=True, capture_output=True)
+    try:
+        return json.loads(output.read_bytes())
+    finally:
+        output.unlink()
+
+
+def prepare(host, ca, *, lifetimes=None, week_starts_on=1):
+    """Inputs and engine directory as the guide lists them, for fourteen accounts."""
+    inputs, engine = host / "inputs", host / "engine"
+    accounts = [{"provider": provider_of(slot), "account": slot, "bucket": "quota-" + slot, "shared": False,
+                 "maxStreams": 2, "models": [{"model": model, "aliases": [], "restriction": None}
+                                             for model in MODELS[provider_of(slot)]]} for slot in SLOTS]
+    egress = {"route": "proof", "port": 19080, "exits": {"exit-a": ["192.0.2.9"]},
+              "hosts": ["platform.claude.com", "api.anthropic.com", "auth.openai.com", "chatgpt.com"]}
+    watch = {"delivery": None, "policy": {
+        "zone": "UTC", "weekStartsOn": week_starts_on, "annualLimit": None, "otherMonthlyUsd": None,
+        "prices": [{"provider": name, "equivalentAccount": name + "-a", "priceAsOf": None,
+                    "monthlyUsdPerAccount": None, "fixedMonthlyUsd": None} for name in ("claude", "codex")]}}
+    for name, value in (("accounts", accounts), ("egress", egress), ("watch", watch)):
+        private(inputs / f"{name}.json", json.dumps(value))
+    private(inputs / "routing.key", secrets.token_hex(32))
+    private(inputs / "vault.key", secrets.token_hex(32))
+    # Everybody here is one made-up person, who fills the whole pool at once.
+    access = json.loads((inputs / "access.json").read_bytes())
+    access["policy"].update(maxConcurrent=64, staticPerMinute=600)
+    (inputs / "access.json").write_text(json.dumps(access))
+
+    engine.mkdir(mode=0o700)
+    for name in ("state", "vault", "config", "data", "state/store", "state/provider", "state/provider/end"):
+        (engine / name).mkdir(mode=0o700)
+        os.chown(engine / name, 10001, 10001)
+    values = seal(host, {slot: (lifetimes or {}).get(slot, TEN_DAYS) for slot in SLOTS})
+    now, key = int(time.time() * 1000), secrets.token_bytes(32)
+
+    def fingerprint(value):
+        return hmac.new(key, value, "sha256").hexdigest()[:16]
+
+    created = "2026-01-01T00:00:00Z"
+    private(engine / "state/store/items.json", json.dumps(
+        {item_of(slot): {"title": "pool." + slot, "tags": ["iii-secret"], "value": values[slot], "at": now}
+         for slot in SLOTS}), uid=10001)
+    records = {f"pool.{slot}": {
+        "name": f"pool.{slot}", "description": None, "consumers": ["pools"], "created_at": created,
+        "updated_at": created, "last_resolved_at": None, "last_resolved_by": None, "hint": "fixture",
+        "fingerprint": fingerprint(values[slot].encode()), "nonce": "", "ciphertext": "",
+        "backend": {"worker": "onepassword", "reference": f"{VAULT}/{item_of(slot)}"}} for slot in SLOTS}
+    private(engine / "vault/vault.json", json.dumps({
+        "version": 2, "vault_id": str(uuid.uuid4()), "cipher": "xchacha20poly1305",
+        "key_check": fingerprint(b"iii-secrets/key-check/v1"), "secrets": records}), uid=10001)
+    private(engine / "secrets.key", base64.b64encode(key) + b"\n", uid=10001)
+    private(engine / "bootstrap", "made-up-token-1\n", uid=10001)
+    private(engine / "tailscale.yaml", "proof: made-up local route\n", uid=10001)
+    ext = ca / "provider.ext"
+    ext.write_text("subjectAltName=" + ",".join("DNS:" + name for name in egress["hosts"])
+                   + "\nextendedKeyUsage=serverAuth\n")
+    subprocess.run(["openssl", "req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+                    "-subj", "/CN=MadeUpProvider", "-keyout", engine / "state/usage.key", "-out", ca / "provider.csr"],
+                   capture_output=True, check=True)
+    subprocess.run(["openssl", "x509", "-req", "-in", ca / "provider.csr", "-CA", ca / "ca.crt", "-CAkey",
+                    ca / "ca.key", "-CAcreateserial", "-days", "1", "-extfile", ext, "-out", engine / "state/usage.crt"],
+                   capture_output=True, check=True)
+    for name in ("usage.key", "usage.crt"):
+        (engine / "state" / name).chmod(0o600)
+        os.chown(engine / "state" / name, 10001, 10001)
+
+
+class Store:
+    """The made-up 1Password behind the real worker."""
+
+    def __init__(self, host):
+        self.folder = host / "engine/state/store"
+
+    def behave(self, **words):
+        shown(self.folder / "behaviour.json", words)
+        print("Store behaves", json.dumps(words, sort_keys=True))
+
+    def asked(self, since=0.0, until=float("inf")):
+        """What reached 1Password: seconds since the epoch, what, and how it answered."""
+        path = self.folder / "requests"
+        rows = [line.split() for line in path.read_text().splitlines()] if path.exists() else []
+        return [(int(at) / 1000, kind, word) for at, kind, word in rows if since <= int(at) / 1000 < until]
+
+    def count(self, since=0.0, until=float("inf")):
+        # A sign-in of 1Password's client is no request for a record. It is shown apart.
+        return Counter(kind for _, kind, _ in self.asked(since, until))
+
+
+def total(count):
+    return sum(number for kind, number in count.items() if kind != "sign-in")
+
+
+class Provider:
+    def __init__(self, host):
+        self.folder = host / "engine/state/provider"
+
+    def settings(self, **values):
+        shown(self.folder / "settings.json", values)
+
+    def events(self, what=None, slot=None, since=0.0):
+        path = self.folder / "events"
+        rows = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+        return [row for row in rows if row["at"] / 1000 >= since and what in (None, row["what"])
+                and slot in (None, row["slot"])]
+
+    def end(self, name):
+        (self.folder / "end" / name).touch()
+
+
+def command(host, *args):
+    """A command of the members' CLI against the installed Gateway. How it ended, and what it said."""
+    config = json.loads((host / "issuer-config.json").read_bytes())
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(config["cert"], config["tlsKey"])
+    keys = []
+
+    def forward(path, data, headers):
+        reply = inside_calls.request(path, data, headers)
+        if path == inside_calls.ISSUE and reply[0] == 200:
+            keys.append(json.loads(reply[2])["key"])
+        return reply
+
+    with gateway_wire.LocalServer(("127.0.0.1", 0), gateway_wire.Front) as server:
+        server.error, server.forward = None, forward
+        server.socket = tls.wrap_socket(server.socket, server_side=True)
+        worker = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
+        worker.start()
+        try:
+            asked = {"home": str(host), "issuer": config["origin"],
+                     "origin": f"https://127.0.0.1:{server.server_port}", "args": args}
+            result = subprocess.run(["node", HERE / "commands14.mjs"], input=json.dumps(asked).encode(),
+                                    capture_output=True, timeout=200)
+        finally:
+            server.shutdown()
+            worker.join(timeout=5)
+    if result.returncode:
+        return "failed", "", keys
+    reply = json.loads(result.stdout)
+    return reply["ended"], " ".join(reply["told"]), keys
+
+
+def said(text):
+    """The CLI's own fixed words, short enough for a log."""
+    return text.replace("--url <same-origin>", "").strip()[:150] or "nothing"
+
+
+def key(host):
+    ended, _, keys = command(host, "login")
+    assert ended == "ok" and len(keys) == 1, "A member could not sign in"
+    return keys[0]
+
+
+class Answer(threading.Thread):
+    """One streamed answer. It stays open until the provider is told to end it."""
+
+    def __init__(self, provider, bearer, name=None, model=None):
+        super().__init__(daemon=True)
+        self.status, self.complete, self.ended = None, False, None
+        self.started = threading.Event()
+        words = f"stay-{name}" if name else "hello"
+        body = {"model": model or MODELS[provider][0], "stream": True}
+        self.path = "/v1/messages" if provider == "claude" else inside_calls.MODEL
+        if provider == "claude":
+            body.update(max_tokens=32, messages=[{"role": "user", "content": words}])
+        else:
+            body.update(input=words)
+        self.body = json.dumps(body).encode()
+        self.headers = {**gateway_cases.headers(bearer), "anthropic-version": "2023-06-01"}
+        self.asked = time.time()
+        self.start()
+
+    def run(self):
+        connection = HTTPConnection(inside_calls.HOST, inside_calls.PORT, timeout=170)
+        seen = b""
+        try:
+            connection.request("POST", self.path, self.body, self.headers)
+            reply = connection.getresponse()
+            self.status = reply.status
+            while part := reply.read1(65536):
+                seen = (seen + part)[-4096:]
+                self.started.set()
+        except (OSError, HTTPException):
+            pass
+        finally:
+            connection.close()
+            self.ended = time.time()
+            self.complete = self.status == 200 and (b"message_stop" in seen or b"response.completed" in seen)
+            self.started.set()
+
+
+def once(provider, bearer):
+    answer = Answer(provider, bearer)
+    answer.join(timeout=175)
+    return answer.status if answer.status != 200 or answer.complete else "cut"
+
+
+class Pool:
+    """A started pool, and what a watcher sees of it every second."""
+
+    def __init__(self, host, release, task, child, log):
+        self.host, self.release, self.task, self.child, self.log = host, release, task, child, log
+        self.store, self.provider = Store(host), Provider(host)
+        self.changes, self.stop, self.last = [], threading.Event(), {}
+        self.project = self.token = None
+        self.began = time.time()
+
+    def ready(self):
+        self.project, self.token = wait_ready(self.child, self.task, self.log)
+        return (self.task / "ready").stat().st_mtime - self.began
+
+    def front(self):
+        open_front(self.project, self.child, self.token)
+
+    @property
+    def engine(self):
+        return observe.processes(self.project)["engine"]["Id"]
+
+    def call(self, function, **data):
+        return trace_checks.call(self.engine, function, data)
+
+    def report(self):
+        """The operator's report, by the packaged command."""
+        result = subprocess.run([sys.executable, "-IBS", "managed/signals.py", "--writer-health",
+                                 self.task / "pools-health"], cwd=self.release, capture_output=True, timeout=10)
+        try:
+            return json.loads(result.stdout)
+        except ValueError:
+            return {}
+
+    def readyz(self):
+        connection = HTTPConnection(inside_calls.HOST, inside_calls.PORT, timeout=8)
+        try:
+            connection.request("GET", "/readyz")
+            return connection.getresponse().status
+        except (OSError, HTTPException):
+            return "none"
+        finally:
+            connection.close()
+
+    def control(self):
+        return json.loads(first_start.CONTROL.read_bytes())["state"]
+
+    def watch(self):
+        while not self.stop.is_set():
+            now = {"front": self.readyz(), "store": self.report().get("secretStore", {}).get("state", "none"),
+                   "admitted": (self.task / "ready").exists(), "supervisor": self.child.poll() is None}
+            for name, value in now.items():
+                if self.last.get(name) != value:
+                    self.changes.append((time.time(), name, value))
+                    print("  seen at second", round(time.time() - self.began), name, value, flush=True)
+            self.last = now
+            self.stop.wait(1)
+
+    def seen(self, name, value, since):
+        return next((at for at, what, word in self.changes if what == name and word == value and at >= since), None)
+
+    def lost(self, since):
+        """When the front last stopped being ready, once that has lasted. A pause of 15 seconds is allowed."""
+        rows = [(at, value) for at, name, value in self.changes if name == "front" and at >= since]
+        if self.child.poll() is not None:
+            return next((at for at, value in rows if value != 200), time.time())
+        if not rows or self.last.get("front") == 200:
+            return None
+        good = [i for i, (_, value) in enumerate(rows) if value == 200]
+        at = rows[good[-1] + 1 if good else 0][0]
+        return at if time.time() - at > 18 else None
+
+    def until(self, name, value, since, seconds):
+        """Wait until the watcher sees it. The seconds it took, or nothing."""
+        end = time.time() + seconds
+        while time.time() < end:
+            if self.last.get(name) == value:
+                return max(0, round((self.seen(name, value, since) or since) - since))
+            time.sleep(0.5)
+        return None
+
+
+@contextmanager
+def started(host, release, task, mode="--snapshot-only"):
+    """Start the installed pool as the guide does. Whatever happens, no supervisor is left behind."""
+    log = host / f"{task.name}.log"
+    line = [sys.executable, "-IBSu", "managed/installed.py", "start", "--engine", host / "engine", "--limits",
+            host / "limits.json", "--inputs", host / "inputs", "--task", task, "--pool", "proof",
+            "--origin", "https://console.example.org", "--profile", "supervised-front", mode]
+    with log.open("xb") as output:
+        child = subprocess.Popen(line, cwd=release, stdout=output, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    pool = Pool(host, release, task, child, log)
+    watcher = threading.Thread(target=pool.watch, daemon=True)
+    try:
+        watcher.start()
+        yield pool
+    finally:
+        pool.provider.end("all")
+        if child.poll() is None:
+            child.terminate()
+        result = child.wait(timeout=300)
+        pool.stop.set()
+        watcher.join(timeout=30)
+        (pool.provider.folder / "end/all").unlink(missing_ok=True)
+        print("Supervisor ended with", result, "control", pool.control())
+
+
+def lines(pool):
+    """What terminal A showed, without the project's name."""
+    return [line for line in pool.log.read_text().splitlines() if not line.startswith("Managed task project")]
+
+
+def fill(pool, bearer, *, name="fill"):
+    """Two long answers on every account at once. Returns each account's answers."""
+    since = time.time()
+    names = [f"{name}{number}" for number in range(2 * len(SLOTS))]
+    kinds = ["claude"] * (2 * len(CLAUDE)) + ["codex"] * (2 * len(CODEX))
+    with ThreadPoolExecutor(max_workers=8) as starting:
+        answers = dict(zip(names, starting.map(lambda row: Answer(row[1], bearer, row[0]), zip(names, kinds))))
+    for answer in answers.values():
+        answer.started.wait(60)
+    held = {}
+    for row in pool.provider.events("turn", since=since):
+        if row.get("stay") in answers:
+            held.setdefault(row["slot"], []).append((row["stay"], answers[row["stay"]]))
+    return held
+
+
+def end_answers(pool, held, keep=()):
+    """End every answer but one on each account named in `keep`. Returns those, and how many completed."""
+    kept, ending = {}, []
+    for slot, rows in held.items():
+        for name, answer in rows:
+            if slot in keep and slot not in kept:
+                kept[slot] = (name, answer)
+            else:
+                pool.provider.end(name)
+                ending.append(answer)
+    for answer in ending:
+        answer.join(timeout=30)
+    return kept, sum(answer.complete for answer in ending), len(ending)
+
+
+def every_account(pool, bearer, *, without=()):
+    """A request on each account, all at the same time."""
+    held = fill(pool, bearer, name="all" + secrets.token_hex(2))
+    counts = {slot: len(rows) for slot, rows in held.items()}
+    _, complete, ending = end_answers(pool, held)
+    print("Accounts that served at once", len(counts), "answers", ending, "complete", complete)
+    wanted = {slot: 2 for slot in SLOTS if slot not in without}
+    if counts != wanted:
+        print("Not as expected:", {slot: counts.get(slot, 0) for slot in SLOTS if counts.get(slot) != wanted.get(slot)})
+    assert counts == wanted and complete == ending
+
+
+def replace_record(pool, slot):
+    """What another writer does: store a different, valid record for the account through the secrets worker."""
+    value = seal(pool.host, {slot: TEN_DAYS})[slot]
+    pool.call("secrets::set", name="pool." + slot, value=value, consumers=["pools"])
+
+
+def install(work, host, installer, node_trust):
+    ca = work / "ca"
+    node_trust(host, ca)
+    approval = json.loads((work / "approved.json").read_bytes())[1]
+    candidate = installer(work, host, approval, 2, 1)
+    (host / "limits.json").write_text(json.dumps({name: {"cpus": 2, "memoryMiB": 2048} for name in candidate.images}))
+    return ca, candidate
+
+

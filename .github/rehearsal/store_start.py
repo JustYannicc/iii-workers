@@ -1,0 +1,122 @@
+"""A start while the secret store is slow, over its limit or refuses the pool, and a renewed store token."""
+import json
+import subprocess
+import time
+
+import database
+import first_start
+import observe
+import outside
+import pool14
+import routes
+from cases import answers_ready, case, clean, finish
+from pool14 import command, every_account, key, said
+from store_states import MINUTE, Table, host_report
+
+
+def watch_start(pool, table, name, seconds):
+    """What an administrator sees who follows the guide while a start waits."""
+    seen, ready = [], None
+    end = time.time() + seconds
+    while time.time() < end and pool.child.poll() is None:
+        try:
+            project = json.loads(first_start.CONTROL.read_bytes())["project"]
+            engine = observe.processes(project).get("engine")
+            words = "no engine yet"
+            if engine:
+                pool.project = project
+                words = pool.call("onepassword::status").get("reason", "no answer")
+                if answers_ready(engine["Id"]):
+                    words, ready = words + ", pool ready", round(time.time() - pool.began)
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+            words = "no answer"
+        if not seen or seen[-1][1] != words:
+            seen.append((round(time.time() - pool.began), words))
+        if ready is not None:
+            break
+        time.sleep(2)
+    table.note(f"{name}: onepassword::status by second", seen)
+    table.note(f"{name}: terminal A", pool14.lines(pool)[-8:])
+    return ready
+
+
+def refused_start(host, release, tasks, table, name, seconds=8 * MINUTE):
+    """The start has to end by itself, with words that lead to the cause. Then the guide's manual steps."""
+    with pool14.started(host, release, tasks / name) as pool:
+        ready = watch_start(pool, table, name, seconds)
+        table.cell(f"{name}: the pool does not get ready", ready is None, ready)
+        ended = pool.child.poll()
+        table.cell(f"{name}: the start gives up by itself", ended is not None,
+                   f"exit {ended} after {round(time.time() - pool.began)} s")
+        table.note(f"{name}: control record and host report", (pool.control(), host_report(pool)))
+        table.note(f"{name}: requests at the store", dict(pool.store.count(pool.began)))
+        project = pool.project
+    if pool.control() != "stopped":
+        outside.restart_by_hand(release, project)
+
+
+def exercise(work, host, tasks, installer, node_trust):
+    ca, candidate = pool14.install(work, host, installer, node_trust)
+    release, failures = candidate.directory, []
+    table = Table("start", failures)
+    store = pool14.Store(host)
+    with database.provision(host, release, ca) as (dsn, _), routes.issuer(host, ca, dsn) as check:
+        pool14.prepare(host, ca, lifetimes={"codex-d": 100 * MINUTE})
+        # Everything below needs this one: it fills the directory and gives Gateway its listener.
+        with pool14.started(host, release, tasks / "first") as pool:
+            table.note("store well: seconds to ready", round(pool.ready(), 1))
+            check(pool.project, candidate.images, directory_only=True)
+            pool.front()
+            every_account(pool, key(host))
+            table.note("store well: requests of one start", dict(store.count(pool.began, pool.began + MINUTE)))
+
+        for ms in (2000, 5000):
+            with case(failures, f"store answers after {ms} ms", release=release):
+                store.behave(ms=ms)
+                since = time.time()
+                with pool14.started(host, release, tasks / f"slow-{ms}") as pool:
+                    ready = watch_start(pool, table, f"slow {ms} ms", 8 * MINUTE)
+                    table.cell(f"slow {ms} ms: the pool gets ready", ready is not None, f"{ready} s")
+                    if ready is not None:
+                        pool.ready()
+                        pool.front()
+                        every_account(pool, key(host))
+                        for args in (("admin", "disconnect", "codex-b"), ("sign-in", "codex-b")):
+                            began = time.time()
+                            ended, words, _ = command(host, *args)
+                            table.cell(f"slow {ms} ms: {' '.join(args[:-1])}", ended == "ok",
+                                       f"{round(time.time() - began)} s, {said(words)}")
+                            if ended != "ok":
+                                table.note(f"slow {ms} ms: status", said(command(host, "admin", "status", "codex-b")[1]))
+                        table.note(f"slow {ms} ms: report", pool.report().get("secretStore"))
+                    table.note(f"slow {ms} ms: requests at the store", dict(store.count(since)))
+                store.behave()
+
+        with case(failures, "start while the store is over its limit", release=release):
+            store.behave(read="limited", write="limited", token="ok", retry="59 minutes")
+            refused_start(host, release, tasks, table, "limited")
+            store.behave()
+
+        with case(failures, "the limit ends while a start waits", release=release):
+            store.behave(read="limited", write="limited", token="ok", retry="1 minute")
+            with pool14.started(host, release, tasks / "limit-ends") as pool:
+                pool14.threading.Timer(45, store.behave).start()
+                ready = watch_start(pool, table, "limit ends", 8 * MINUTE)
+                table.note("limit ends after 45 s: seconds to ready", ready)
+                if ready is not None:
+                    pool.ready()
+                    every_account(pool, key(host))
+            store.behave()
+            if pool.control() != "stopped":
+                clean(release)
+
+        with case(failures, "start with a revoked token, then a new one", release=release):
+            store.behave(read="refused", write="refused", token="refused")
+            refused_start(host, release, tasks, table, "revoked")
+            store.behave()
+            token = host / "engine/bootstrap"
+            token.write_text("made-up-token-2\n")
+            with pool14.started(host, release, tasks / "new-token") as pool:
+                table.note("new token: seconds to ready", round(pool.ready(), 1))
+                every_account(pool, key(host))
+    finish(failures)
