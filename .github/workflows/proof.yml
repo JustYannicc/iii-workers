@@ -11,6 +11,7 @@ jobs:
       max-parallel: 2
       matrix:
         run:
+          - cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check && cargo test --locked --all-features --no-fail-fast
           - |
             cargo build --locked --bin session-manager
             mkdir -p $RUNNER_TEMP/try && cd $RUNNER_TEMP/try && npm init -y >/dev/null && npm install --silent iii-sdk@0.27.0
@@ -20,7 +21,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: ae49a5fcef27046b450ed804e525fed612bd27c2
+      COMMIT: ce87bb94ed68d8d27c3aca826878439f3e4e83dc
       FOLDER: session-manager
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
