@@ -285,12 +285,44 @@ test.each(["limited", "no_writes", "auth_failed"] as const)(
   }
 );
 
+// The store's own worker pauses after each refusal, ever longer, and refuses
+// by itself meanwhile. The tries have to outlast that too.
+test.each(
+  (["limited", "no_writes"] as const).flatMap((trouble) =>
+    [30, 44, 50, 60].map((minutes) => ({ minutes, trouble }))
+  )
+)(
+  "a commit lands after a limit ($trouble) of $minutes minutes",
+  async ({ minutes, trouble }) => {
+    await drill(({ store, pool }) =>
+      Effect.gen(function* outlast() {
+        assert.equal((yield* pool.claim("account-1")).status, 200);
+        const value = sealed();
+        store.trouble(trouble);
+        const commit = yield* Effect.forkScoped(
+          pool.commit("account-1", value)
+        );
+        for (let step = 0; step < 100 && pool.outcomes.length < 2; step += 1) {
+          if (step === minutes) {
+            store.trouble(undefined);
+          }
+          yield* pool.ready;
+          yield* pass(minute);
+        }
+        assert.equal((yield* Fiber.join(commit)).status, 200);
+        assert.equal(store.valueNow("account-1"), value);
+      })
+    );
+  }
+);
+
 // Each write a hanging store finishes late leaves an item nobody uses.
 test.each([
   { hangs: 4, tries: 2, lands: true },
-  // After 5, 15 and 35 minutes, and once more when the hour is over.
+  // After 5, 15, 35 and 75 minutes, and once more at the end.
   { hangs: 60, tries: 5, lands: true },
-  { hangs: 70, tries: 5, lands: false },
+  { hangs: 80, tries: 6, lands: true },
+  { hangs: 95, tries: 6, lands: false },
 ])(
   "a commit is sent rarely to a store that hangs for $hangs minutes",
   async ({ hangs, tries, lands }) => {
@@ -303,7 +335,7 @@ test.each([
         const commit = yield* Effect.forkScoped(
           pool.commit("account-1", value)
         );
-        for (let step = 0; step < 80 && pool.outcomes.length < 2; step += 1) {
+        for (let step = 0; step < 110 && pool.outcomes.length < 2; step += 1) {
           yield* pool.ready;
           if (step === hangs) {
             store.trouble(undefined);
