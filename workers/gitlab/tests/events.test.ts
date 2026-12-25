@@ -16,6 +16,7 @@ import { mergeRequestEvents } from "../src/events.ts";
 import { eventsWorld } from "./events-world.ts";
 import type { WorldOptions } from "./events-world.ts";
 import { person, WORDS } from "./fake-gitlab.ts";
+import type { Thing } from "./fake-gitlab.ts";
 
 const world = (options?: WorldOptions) => {
   const made = eventsWorld(options);
@@ -363,6 +364,60 @@ test("a merge GitLab has not dated yet comes with the next look, as a merge and 
       { by_account: false, iid: known.iid, kind: "merged" },
       { by_account: false, iid: quick.iid, kind: "merged" },
     ]
+  );
+});
+
+test("an undated merge at the end of a long catch-up is not left behind", async () => {
+  const { add, look, lookOn, take } = world();
+  const gitlab = add("work");
+  gitlab.later(HOUR);
+  await look("mergeRequests");
+  gitlab.later(HOUR);
+  // More than two pages of the account's own; the other lists are read to their end at once.
+  for (let made = 0; made < 60; made += 1) {
+    gitlab.mergeRequest();
+    gitlab.later(1);
+  }
+  await look("mergeRequests");
+  gitlab.later(5);
+  const last = gitlab.mergeRequest({ state: "merged" });
+  gitlab.later(200);
+  await lookOn("mergeRequests");
+  gitlab.later(MINUTE);
+  await lookOn("mergeRequests");
+  const told = take().map((event) => mrIn(event));
+  assert.equal(told.length, 61);
+  assert.equal(told.filter(({ iid }) => iid === last.iid).length, 1);
+});
+
+test("an undated merge in two lists, changed between them, is one merge at the next look", async () => {
+  let both: Thing | undefined;
+  const { add, look, take } = world({
+    // Changed again between the first list and the second.
+    instead: ({ query }) => {
+      if (query?.scope !== "assigned_to_me" || both === undefined) {
+        return;
+      }
+      gitlab.later(1);
+      gitlab.touch(both);
+      return gitlab.answer(7, "/api/v4/merge_requests", query);
+    },
+  });
+  const gitlab = add("work");
+  gitlab.later(HOUR);
+  await look("mergeRequests");
+  gitlab.later(MINUTE);
+  const merging = gitlab.mergeRequest({ assignees: [me], state: "merged" });
+  both = merging;
+  await look("mergeRequests");
+  assert.deepEqual(take(), []);
+  both = undefined;
+  Object.assign(merging, { merge_user: other, merged_at: gitlab.at() });
+  gitlab.later(MINUTE);
+  await look("mergeRequests");
+  assert.deepEqual(
+    take().map((event) => mrIn(event).kind),
+    ["merged"]
   );
 });
 
