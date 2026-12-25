@@ -1,8 +1,8 @@
 // The lines about who a calendar is shared with, as the person approving reads them. What the calendar
 // is called and whom it is shared with are never shortened, so the words between have three lengths.
 import {
+  address,
   approvalLine,
-  exact,
   line,
   nothing,
   own,
@@ -27,7 +27,7 @@ const sharedWith = (type: string, value: string) => {
     ["domain", own("everyone at ")],
     ["group", own("the group ")],
   ]);
-  return line`${kinds.get(type) ?? nothing}${exact(value)}`;
+  return line`${kinds.get(type) ?? nothing}${address(value)}`;
 };
 
 /** A rule's id, such as user:ada@example.com, as whom it is for. */

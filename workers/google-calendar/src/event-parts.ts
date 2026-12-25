@@ -1,6 +1,7 @@
 // What an event is given beyond its time and guests, in the words of a line: each says what is sent,
 // and undefined for what a call leaves out.
 import {
+  address,
   count,
   cutSized,
   exact,
@@ -54,8 +55,8 @@ export const filesSaid = (attachments: readonly File[] | undefined) => {
   }
   const names = attachments.map(({ file_url, title }) =>
     title === undefined
-      ? exact(file_url)
-      : line`${sized(title)} ${exact(file_url)}`
+      ? address(file_url)
+      : line`${sized(title)} ${address(file_url)}`
   );
   return names.length === 0
     ? own("NO files")

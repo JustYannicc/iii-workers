@@ -2,6 +2,7 @@
 // which calendar, what happens to it and whom that reaches. Guests who stay as they are come by
 // their number; event-change-lines.ts names those a call adds or takes off.
 import {
+  address,
   approvalLine,
   count,
   exact,
@@ -41,7 +42,7 @@ const organizedBy = (organizer: string | null) => {
   }
   return isMade(organizer)
     ? own(" of another calendar")
-    : line` by ${exact(organizer)}`;
+    : line` by ${address(organizer)}`;
 };
 
 const guestsIn = (guests: number | null) => {
