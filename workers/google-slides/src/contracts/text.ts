@@ -35,7 +35,7 @@ export const insertText = change({
 });
 
 export const deleteText = change({
-  description: `Deletes text from a shape or a table cell of a Google Slides presentation: all of it, or the range given. ${HISTORY}`,
+  description: `Deletes text from a shape or a table cell of a Google Slides presentation: all of it, or the range given. Across the end of a paragraph the two become one, which can change its style and its list. ${HISTORY}`,
   error: Failure,
   id: "google-slides::text::delete",
   input: Schema.Struct({
@@ -77,7 +77,7 @@ export const replaceText = change({
 
 export const styleText = change({
   description:
-    "Styles text in a shape or a table cell of a Google Slides presentation: all of it, or the range given. Only the style fields given change.",
+    "Styles text in a shape or a table cell of a Google Slides presentation: all of it, or the range given. Only the style fields given change, except that Google gives a new link its own colour and an underline unless the call sets them, moves a link the range overlaps to the new address, and styles the bullet of a list paragraph the range covers whole like its text.",
   error: Failure,
   id: "google-slides::text::style",
   input: Schema.Struct({

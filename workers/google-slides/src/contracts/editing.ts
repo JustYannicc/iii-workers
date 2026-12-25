@@ -44,7 +44,7 @@ export const createPresentation = change({
 
 export const batchUpdate = change({
   description:
-    "Sends Google Slides' own batchUpdate requests, for a change no other function makes, such as {\"updateShapeProperties\": …}. Each request is one object named after its kind, as in Google's reference (developers.google.com/workspace/slides/api/reference/rest/v1/presentations/request), with the fields Google documents; all are applied, or none. Comments, charts from Google Sheets and videos from Drive are refused. A person can bring back an earlier version under File > Version history. A presentation published to the web shows the change there by itself.",
+    "Sends Google Slides' own batchUpdate requests, for a change no other function makes, such as {\"updateShapeProperties\": …}. Each request is one object named after its kind, as in Google's reference (developers.google.com/workspace/slides/api/reference/rest/v1/presentations/request), with the fields Google documents; all are applied, or none. A change of style or properties changes what it names in fields, where * is everything, and resets what is named there and not given. replaceImage takes some effects of the old image off. Comments, charts from Google Sheets and videos from Drive are refused. A person can bring back an earlier version under File > Version history. A presentation published to the web shows the change there by itself.",
   error: Failure,
   id: "google-slides::presentations::batch-update",
   input: Schema.Struct({
