@@ -30,7 +30,7 @@ jobs:
       - name: Get the commit, and what lies between it and the release tag
         run: |
           git init -q ../proof && git -C ../proof fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git -C ../proof checkout -q FETCH_HEAD
-          git init -q . && git fetch -q --depth 3 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 20 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
           test "$(git ls-remote https://github.com/iii-hq/workers.git 'refs/tags/voice/v0.3.15^{}' 'refs/tags/voice/v0.3.15' | tail -1 | cut -f1)" = "$TAG"
           git merge-base --is-ancestor "$TAG" HEAD
           git log --format='%H %an | %s' "$TAG..HEAD"
