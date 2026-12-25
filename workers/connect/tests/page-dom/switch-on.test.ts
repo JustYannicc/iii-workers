@@ -50,6 +50,8 @@ const mount = async () => {
   /** The accounts whose check fails at connect. */
   const failing = new Set<string>();
   let asked: string[] = [];
+  /** The account list answers only once this has. */
+  let listAfter: Promise<unknown> | undefined;
   const accountOf = (name: string) => {
     const { key_unchecked: _unchecked, ...account } = keyAccount("exa", name);
     return {
@@ -64,11 +66,12 @@ const mount = async () => {
     };
   };
   const reply = answers([{ needs: ["account"], worker: "exa" }]);
-  const client = fakeConsole((id, payload) => {
+  const client = fakeConsole(async (id, payload) => {
     if (id === "connect::services::list") {
       return { services: [service("exa", "Exa", "key")] };
     }
     if (id === "connect::accounts::list") {
+      await listAfter;
       return { accounts: names.map(accountOf) };
     }
     if (id === linkNewKey.id) {
@@ -91,7 +94,7 @@ const mount = async () => {
       }
       return accountOf(name);
     }
-    return reply(id, payload);
+    return await reply(id, payload);
   });
   const { container, press: pressButton } = await mountConnections(client);
   const line = (name: string) =>
@@ -121,14 +124,38 @@ const mount = async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
   };
+  /** Holds the account list's next answers back, until what it returns is called. */
+  const holdList = () => {
+    const held = Promise.withResolvers<undefined>();
+    listAfter = held.promise;
+    return async () => {
+      listAfter = undefined;
+      await act(async () => {
+        held.resolve(undefined);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+    };
+  };
+  /** Gives a new account's key in the dialog, which then says how that ended. */
+  const addLater = async () => {
+    await pressButton("Add account for Exa");
+    const field = dialog().querySelector<HTMLInputElement>("[type=password]");
+    assert.ok(field);
+    type(field, "pasted-key");
+    await send("Connect");
+    await vi.waitFor(() => {
+      assert.ok(findButton(dialog(), "Done"), dialog().textContent);
+    });
+  };
   return {
+    addLater,
     askedNow,
     failing,
+    holdList,
     line,
     needsYou,
     off,
     press,
-    pressButton,
     redrawn,
   };
 };
@@ -212,15 +239,8 @@ test("the list at the top has the same link, and pressing it there is followed b
 });
 
 test("a new account is said to be saved with what is missing, and its dialog turns to Connected once that is switched on", async () => {
-  const { askedNow, off, pressButton } = await mount();
-  await pressButton("Add account for Exa");
-  const field = dialog().querySelector<HTMLInputElement>("[type=password]");
-  assert.ok(field);
-  type(field, "pasted-key");
-  await send("Connect");
-  await vi.waitFor(() => {
-    assert.ok(findButton(dialog(), "Done"), dialog().textContent);
-  });
+  const { addLater, askedNow, off } = await mount();
+  await addLater();
   assert.match(
     dialog().textContent,
     /Key saved.*Exa can't work yet: its API is switched off/u
@@ -232,4 +252,24 @@ test("a new account is said to be saved with what is missing, and its dialog tur
   assert.deepEqual(askedNow(), ["later", "main", "work"]);
   assert.match(dialog().textContent, /Connected/u);
   assert.doesNotMatch(dialog().textContent, /Key saved|switched off/u);
+});
+
+test("while the accounts are read again, a dialog that says an account is saved stays as it is, the focus in it too", async () => {
+  const { addLater, askedNow, holdList, off } = await mount();
+  await addLater();
+  await follow(dialog());
+  const done = findButton(dialog(), "Done");
+  assert.ok(done);
+  done.focus();
+  const answer = holdList();
+  off.delete("later");
+  await goesBy(20);
+  assert.deepEqual(askedNow(), ["later", "main", "work"]);
+  assert.match(dialog().textContent, /Key saved/u);
+  assert.equal(dialog().querySelector("a")?.textContent, "Switch on");
+  assert.equal(document.activeElement === done, true);
+  // The list's answer is another one: that is what changes it.
+  await answer();
+  assert.match(dialog().textContent, /Connected/u);
+  assert.equal(document.activeElement === done, true);
 });

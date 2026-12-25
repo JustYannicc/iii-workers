@@ -31,6 +31,7 @@ import {
   givenNow,
   openFor,
   savingFrom,
+  withKept,
 } from "./opening.ts";
 import { asReviewed, useReview } from "./review.tsx";
 import type { Reviewed } from "./review.tsx";
@@ -147,6 +148,18 @@ const stepNow = (
   };
 };
 
+/** Remembers that the dialog says the account is saved, so that reading the lists takes nothing back. */
+const useKept = (
+  open: Open | undefined,
+  flow: Flow | undefined,
+  onChange: (open: Open | undefined) => void
+) => {
+  const next = withKept(open, flow);
+  if (next !== open) {
+    onChange(next);
+  }
+};
+
 /** The way on once the account the dialog is for is gone: another one. */
 const afterGone = (isGone: boolean, onPress: () => void): Retry | undefined =>
   isGone ? { onPress, words: "Add account" } : undefined;
@@ -186,6 +199,7 @@ export const SuiteFlow = ({
   const service = serviceFor(entrance, suites, own, open?.adds);
   const at = { apps, open, service };
   const { flow, isGone, isInert } = stepNow(give, entrance, apps, open);
+  useKept(open, flow, setOpen);
   /** Whether the dialog started a sign-in: only that one is its own to show and to stop. */
   const started = open?.before !== undefined;
   const beside = waitsBeside(entrance, flow);

@@ -221,6 +221,8 @@ export const appInputFrom = (
 export interface Standing {
   /** The accounts when it started, by id, and which of them worked. */
   readonly before: ReadonlyMap<string, boolean>;
+  /** Whether the dialog says already that it is saved: reading the lists again takes nothing back. */
+  readonly kept?: boolean;
   readonly opening: boolean;
   readonly own: string | undefined;
   readonly problem: string | null;
@@ -286,6 +288,7 @@ export const endedAs = (name: string, mine: Account | undefined): Happened => {
  */
 export const standingOf = ({
   before,
+  kept = false,
   opening,
   own,
   problem,
@@ -323,7 +326,7 @@ export const standingOf = ({
     own === undefined ? !before.has(id) : id === own
   );
   // Until the lists are read again an account stands as it did before.
-  return reading && mine?.status.state !== "connected"
+  return reading && !kept && mine?.status.state !== "connected"
     ? { type: "checking" }
     : endedAs(suite.name, mine);
 };
@@ -339,6 +342,8 @@ export interface Open {
   readonly adds?: true;
   /** The accounts when the sign-in started; none until it did. */
   readonly before?: ReadonlyMap<string, boolean>;
+  /** It says now that the account is saved, though it cannot be used yet. */
+  readonly kept?: boolean;
   /** The app being saved: the one edited, or the apps there were before a new one. */
   readonly saving?:
     | { readonly editing: string }
@@ -410,6 +415,7 @@ export const flowNow = ({
     }
     const stands = standingOf({
       before,
+      kept: open.kept ?? false,
       opening: sending,
       own,
       problem,
