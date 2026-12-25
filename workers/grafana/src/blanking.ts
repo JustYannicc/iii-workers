@@ -27,6 +27,7 @@ import {
   headerWithout,
   isHarmless,
   isHeaders,
+  isOneAddress,
   isParameters,
   isSecretName,
   isText,
@@ -314,7 +315,10 @@ export const withoutKeys = (answer: Row, kind = "") => {
     around: Around
   ): string => {
     if (TEXTS.has(key)) {
-      return queryText(text, path, around);
+      // Outside a query a field called so can hold an address, and an address is no query.
+      return isOneAddress(text) && !around.isKnown
+        ? cleanText(text, path, around)
+        : queryText(text, path, around);
     }
     if (/error$/iu.test(key)) {
       const rest = errorSaid(text);

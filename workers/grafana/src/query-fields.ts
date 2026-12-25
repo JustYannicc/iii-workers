@@ -65,6 +65,7 @@ export const KEPT: ReadonlySet<string> = new Set([
 ]);
 /** Where a query keeps its text, which is handed on exactly as it is stored. */
 export const TEXTS: ReadonlySet<string> = new Set([
+  "__legacyStringValue",
   "definition",
   "expr",
   "expression",
@@ -73,6 +74,7 @@ export const TEXTS: ReadonlySet<string> = new Set([
   "query",
   "rawQuery",
   "rawSql",
+  "stream",
   "target",
   "thresholdExpression",
   "whereString",
@@ -152,12 +154,14 @@ export const besideName = (row: Row): readonly string[] => {
   return isVariable ? OF_VARIABLE : ["text", "value"];
 };
 
+/** What an old dashboard calls Grafana's own data source; a person can call another `grafana`. */
+const BY_NAME = "-- Grafana --";
 /** Grafana's own two, by the uids it gives them: https://github.com/grafana/grafana/blob/v12.0.0/pkg/expr/service.go */
 const OWN: ReadonlyMap<Json | undefined, string> = new Map([
   ["-100", EXPRESSIONS],
   [EXPRESSIONS, EXPRESSIONS],
   ["grafana", GRAFANA],
-  ["-- Grafana --", GRAFANA],
+  [BY_NAME, GRAFANA],
 ]);
 /** Which kind of data source a row says it is of; undefined where it says nothing. */
 export const kindOf = ({ datasource, datasourceUID, datasourceUid }: Row) => {
@@ -165,7 +169,7 @@ export const kindOf = ({ datasource, datasourceUID, datasourceUid }: Row) => {
     return OWN.get(datasourceUid) ?? OWN.get(datasourceUID);
   }
   if (!isRow(datasource)) {
-    return OWN.get(datasource) ?? "";
+    return datasource === BY_NAME ? GRAFANA : "";
   }
   const { type, uid } = datasource;
   return OWN.get(uid) ?? (isText(type) ? type : "");
