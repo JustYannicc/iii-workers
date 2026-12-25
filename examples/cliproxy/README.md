@@ -191,7 +191,7 @@ Accounts of one provider learn from each other until one of them gets a new sign
 
 - **Two or more got no decision:** one account at a time tries, ever more rarely. One that has failed at most twice in a row waits 5 to 7 minutes after the last try of another, because they may be the trouble and not the provider. One that has not failed yet and has 9 minutes or less left does not wait for them. One that failed three times in a row waits its full turn, and beside others that always fail its access can run out before it gets one.
 - **An answer was lost:** each try can cost an account, so the next one comes after 2 minutes, then 4, 8, 16 and at last 30 after each further loss.
-- **A second account was refused** with none renewed between: the same, because something else may be answering for the provider.
+- **A second account was refused** with none renewed between: the same, because something else may be answering for the provider. From the third one on, the next account waits an hour.
 
 A new sign-in ends these waits. An account that failed before still keeps its own. Fourteen accounts make about 15 tries in the first hour of an outage and 80 in a day. After a restart in an outage it can be about 25 in the first hour, since each account whose access has run out goes once without waiting. Meanwhile `POST /capabilities` reports the account as `not_rotated`, and standard error names the slot and one of `route_closed`, `provider_busy`, `provider_blocks` or `client_refused`. `client_refused` is about this program, not the account: expect it on every account of the provider. A refusal whose body can't be read, or names a code not listed above, shows as `provider_blocks` and is tried again.
 

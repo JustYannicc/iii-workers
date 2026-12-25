@@ -120,7 +120,7 @@ const summary = (
       }
       const who = slot === undefined ? "Slot" : `Slot ${slot}`;
       if (notice.guidance === "reconcile_first") {
-        return `${who} disconnected. Credential renewal was interrupted. Reconcile the account first, then sign in again at ${config.signInUrl}`;
+        return `${who} disconnected. Credential renewal was interrupted. Disconnect it with pools admin disconnect, then sign in again at ${config.signInUrl}`;
       }
       return `${who} disconnected. Sign in: ${config.signInUrl}`;
     }

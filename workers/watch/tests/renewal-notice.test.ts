@@ -216,7 +216,10 @@ test("an open disconnect gets new reconciliation guidance without affecting a se
       yield* sample(1, held(first));
       yield* send;
       assert.equal(messages.length, 2);
-      assert.match(messages[1] ?? "", /Reconcile the account first/u);
+      assert.match(
+        messages[1] ?? "",
+        /Disconnect it with pools admin disconnect/u
+      );
       assert.equal((yield* openIncidents).length, 1);
       yield* sample(2, { status: "connected" }, true);
       const page = pageStatus(yield* timed(time(2), readPageStatus()));
@@ -277,7 +280,7 @@ test("one renewal notice survives repeated ticks, receipts and takeover, then cl
       for (const text of messages) {
         assert.match(
           text,
-          /Reconcile the account first, then sign in again at https:\/\/example.org\/sign-in/u
+          /Disconnect it with pools admin disconnect, then sign in again at https:\/\/example.org\/sign-in/u
         );
         assert.doesNotMatch(text, /private-slot|peer|occurrence|[a-f0-9]{64}/u);
       }

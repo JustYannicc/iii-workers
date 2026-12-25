@@ -185,8 +185,8 @@ it.each([
     /Status can't tell which provider account is connected\. .*account owner or start a new sign-in on the same gateway .*provider's consent page/u,
   ],
   ["disconnected", /pools sign-in <account> --url <same-origin>/u],
-  ["pending", /check status again on the same gateway/u],
-  ["uncertain", /Do not start another sign-in/u],
+  ["pending", /Check status again on the same gateway in five minutes/u],
+  ["uncertain", /pools admin disconnect <account>.*then pools sign-in/u],
 ])(
   "reads only current slot state %s, never starts sign-in",
   async (state, guidance) => {
@@ -203,6 +203,15 @@ it.each([
     expect(f.output).toEqual([]);
   }
 );
+
+it("says to leave an account alone whose sign-in waits for the store", async () => {
+  const f = adminFixture();
+  await f.signed();
+  f.replies.push(Response.json({ state: "pending", reason: "secret_store" }));
+  await run(f.rt, slot);
+  expect(f.notes[0]).toMatch(/waiting for the secret store\. Do nothing/u);
+  expect(f.notes[0]).toMatch(/Do not disconnect/u);
+});
 
 it("never starts sign-in for a missing status target or malformed reply", async () => {
   const f = adminFixture();

@@ -441,13 +441,26 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
           return yield* blocked;
         }
       });
+    // A claim whose proxy will not finish it is as uncertain now as the next
+    // writer would find it. Saying so at once raises the alarm at once. The
+    // digest names the claim, so a sign-out or a later one is left alone.
+    const forsake = (account: string, digest: string) =>
+      transaction(
+        Effect.gen(function* closeClaim() {
+          const { table } = yield* journalTable(mode);
+          yield* sql`UPDATE ${table} SET outcome='uncertain',resolved_at=clock_timestamp()
+          WHERE pool=${token.pool} AND generation=${token.generation} AND account=${account}
+          AND operation='refresh' AND phase='claimed' AND claim_digest=${digest}
+          AND outcome IS NULL`;
+        })
+      );
     const disconnect = disconnectJournal(
       token,
       drain,
       transaction,
       checkProducer
     );
-    return { available, isAvailable, perform, disconnect };
+    return { available, isAvailable, perform, forsake, disconnect };
   });
 
 export type AccountAudit = Pick<
@@ -457,5 +470,9 @@ export type AccountAudit = Pick<
   readonly available: (
     account: string
   ) => Effect.Effect<undefined | "disconnected", unknown>;
+  readonly forsake?: (
+    account: string,
+    digest: string
+  ) => Effect.Effect<void, unknown>;
   readonly disconnect?: ReturnType<typeof disconnectJournal>;
 };

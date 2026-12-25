@@ -95,8 +95,8 @@ If sign-in is blocked or the result is unconfirmed, run `pools admin status <acc
 
 If no link came back, Proxy may already have started sign-in. Each new command uses a fresh administrator session and cannot finish the previous session's sign-in. Wait up to five minutes for the pending sign-in to expire before starting again.
 
-- `pending` — Wait for completion or expiry and check again.
-- `uncertain` — Stop and reconcile the journal with the private audit log.
+- `pending` — A sign-in or renewal is under way. Check again after five minutes. If the command says that the sign-in is waiting for the secret store, do nothing for up to 90 minutes. Disconnecting the account then would throw the sign-in away.
+- `uncertain` — The pool can't tell whether the last sign-in or renewal still holds. Disconnect the account, then sign it in again. The pool keeps running.
 - `connected` — Status can't tell which provider account is connected. An older credential may still be active. If you tried to switch accounts, confirm with the account owner or start a new sign-in on the same gateway and check the identity on the provider's consent page.
 - `disconnected` — Start a fresh sign-in on the same gateway.
 - `disconnecting` — Routing stopped. Follow [the disconnect checks](#disconnect-one-account) before signing in.

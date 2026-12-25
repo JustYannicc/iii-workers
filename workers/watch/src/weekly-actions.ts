@@ -177,7 +177,7 @@ export const actionLines = (
   for (const row of rows.slice(0, limit)) {
     const who = row.slot === undefined ? "Slot" : `Slot ${row.slot}`;
     const guidance = row.reconcile
-      ? "Credential renewal was interrupted. Reconcile the account first, then sign in again."
+      ? "Credential renewal was interrupted. Disconnect it with pools admin disconnect, then sign in again."
       : "Sign in again.";
     lines.push(
       `${row.provider} · ${who} disconnected · open ${age(now - row.opened)}. ${guidance}`

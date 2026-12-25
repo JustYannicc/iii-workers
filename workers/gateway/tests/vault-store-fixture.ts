@@ -72,6 +72,9 @@ export const countingStore = (accounts: readonly string[]) => {
   let missed: string | undefined;
   let slowMs = 0;
   let landsRefused = false;
+  // A swap whose caller ran out of time, and when it is carried out after all.
+  let lateMs: number | undefined;
+  let late: { at: number; run: () => void } | undefined;
   let statusGone = false;
   let statusMs = 0;
   let looks = 0;
@@ -149,27 +152,56 @@ export const countingStore = (accounts: readonly string[]) => {
       const value = record && items.get(record.item);
       return value ?? (yield* fail(functionId, "BACKEND_ERROR"));
     });
+  /** What the secrets worker shows of a record, never its value. */
+  const shown = (name: string) => {
+    const record = records.get(name);
+    return record
+      ? {
+          name,
+          ref: `secret://${name}`,
+          store: "vault",
+          backend: "counted",
+          consumers: record.consumers,
+          fingerprint: record.fingerprint,
+          created_at: "2026-01-01T00:00:00.000Z",
+          updated_at: new Date(record.updated).toISOString(),
+        }
+      : null;
+  };
+  const carryOutLate = Effect.gen(function* carryOut() {
+    const due = late;
+    if (due && (yield* Clock.currentTimeMillis) >= due.at) {
+      late = undefined;
+      due.run();
+    }
+  });
+  const putOff = (name: string, expected: string, value: string) =>
+    Effect.gen(function* delay() {
+      if (lateMs === undefined) {
+        return false;
+      }
+      const at = (yield* Clock.currentTimeMillis) + lateMs;
+      lateMs = undefined;
+      late = {
+        at,
+        run: () => {
+          // It still compares, whenever it is carried out.
+          if (items.get(records.get(name)?.item ?? "") === expected) {
+            keep(name, value, at);
+          }
+        },
+      };
+      return true;
+    });
   const answer = ({ functionId, payload }: Asked) =>
     Effect.gen(function* serve() {
+      yield* carryOutLate;
       switch (functionId) {
         case "secrets::status": {
           return { key: { ok: true } };
         }
         case "secrets::get": {
-          const { name } = named(payload);
-          const record = records.get(name);
-          return record
-            ? {
-                name,
-                ref: `secret://${name}`,
-                store: "vault",
-                backend: "counted",
-                consumers: record.consumers,
-                fingerprint: record.fingerprint,
-                created_at: "2026-01-01T00:00:00.000Z",
-                updated_at: new Date(record.updated).toISOString(),
-              }
-            : null;
+          return shown(named(payload).name);
         }
         case "secrets::resolve": {
           const name = referenced(payload).ref.slice("secret://".length);
@@ -177,6 +209,9 @@ export const countingStore = (accounts: readonly string[]) => {
         }
         case "secrets::compare-and-set": {
           const { name, expected, value } = swapInput(payload);
+          if (yield* putOff(name, expected, value)) {
+            return yield* fail(functionId, "TIMEOUT");
+          }
           if ((yield* valueOf(name, functionId)) !== expected) {
             return { swapped: false };
           }
@@ -268,6 +303,10 @@ export const countingStore = (accounts: readonly string[]) => {
     /** A swap is saved, and answered like one refused before saving. */
     refuseLanded: () => {
       landsRefused = true;
+    },
+    /** The next swap runs out of time and is carried out this much later. */
+    delaySwap: (ms: number) => {
+      lateMs = ms;
     },
     loseStatus: (gone = true) => {
       statusGone = gone;
@@ -457,6 +496,7 @@ export const openWriter = (
     const socket = `${yield* directory}/vault`;
     const key = randomBytes(32).toString("hex");
     const outcomes: string[] = [];
+    const forsaken: string[] = [];
     const blocked = new Set<string>();
     const signedOut = new Set<string>();
     const busy = new Set<string>();
@@ -476,6 +516,10 @@ export const openWriter = (
       },
       isAvailable: (account) =>
         Effect.succeed(!(blocked.has(account) || busy.has(account))),
+      forsake: (account) =>
+        Effect.sync(() => {
+          forsaken.push(account);
+        }),
       perform: (account, operation, swap) =>
         Effect.gen(function* journal() {
           if (streaming.has(account)) {
@@ -560,6 +604,8 @@ export const openWriter = (
       held: proxy.held,
       inventory,
       outcomes,
+      /** Accounts whose claim the writer gave up on. */
+      forsaken,
       ready,
       renew: (account: string) =>
         wait(async () => {
