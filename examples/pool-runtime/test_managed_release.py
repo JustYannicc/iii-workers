@@ -58,7 +58,7 @@ class Release(unittest.TestCase):
         engine_files(self.engine)
         self.args = argparse.Namespace(output=self.stage, runtime=RUNTIME, backend="onepassword",
                                        vault="test", iii=None, tailscale=None, tailscale_sha256=None,
-                                       archives=None, receipts=None, slack=None, proxy=None)
+                                       archives=None, receipts=None, slack=None, proxy=None, console=None)
         with patch.object(release, "stage_engine", context), patch.object(release, "stage_proxy", context), \
                 patch.object(release, "stage_worker", context), patch.object(release, "stage_commands", commands):
             self.checksum = release.stage(self.args)

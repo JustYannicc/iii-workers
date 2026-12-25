@@ -15,7 +15,7 @@ MANAGED = HERE.parents[1]
 sys.path.insert(0, str(MANAGED.parent))
 import fixtures
 import offline_stock
-from managed import engine_release, release, slack_alarms
+from managed import console_release, engine_release, release, slack_alarms
 from managed.failure_modes import child_modes
 
 REGISTRY = "127.0.0.1:5057"
@@ -85,6 +85,7 @@ def stock(work, backend, source):
         directory = home / ".iii/compose/packages" / f"{name}-{version}-{target}-{digest}"
         (receipts / name).mkdir(parents=True)
         shutil.copyfile(directory / offline_stock.RECEIPT, receipts / name / offline_stock.RECEIPT)
+    download(console_release.URL, archives / "ade.tar.gz", console_release.PIN["sha256"])
     print("Frozen installation supplied all three original receipts")
     package = work / "slack.tar.gz"
     download(slack_alarms.URL, package, slack_alarms.ARCHIVE_SHA256)
@@ -172,13 +173,16 @@ def runtime(work, number):
 def assemble(work, number, backend, base, source, proxy_dir):
     builder = [sys.executable, "-IBS", source / "examples/pool-runtime/managed/release.py"]
     stage = work / f"stage-{number}"
+    # A release from before the console has no place for it.
+    beside = (["--console", work / "archives/ade.tar.gz"]
+              if (source / "examples/pool-runtime/managed/console_release.py").exists() else [])
     archive = work / f"release-{number}.tar.gz"
     response = run(*builder, "stage", "--output", stage, "--runtime", base,
                    "--iii", work / "iii", "--tailscale", work / "tailscale",
                    "--tailscale-sha256", release.digest(work / "tailscale"),
                    "--archives", work / "archives", "--receipts", work / "receipts",
                    *(["--slack", work / "slack"] if (builder[-1].parent / "slack_alarms.py").exists() else []),
-                   "--proxy", proxy_dir, "--backend", backend, cwd=source)
+                   "--proxy", proxy_dir, "--backend", backend, *beside, cwd=source)
     assert re.fullmatch(r"Stage SHA256 [0-9a-f]{64}", response)
     fingerprint = response.split()[-1]
     print(response)
@@ -200,7 +204,7 @@ def assemble(work, number, backend, base, source, proxy_dir):
     assert refused.returncode == 1 and b"Release failed" in refused.stderr and not archive.exists()
     marker.unlink()
     assert release.fingerprint(stage) == fingerprint
-    print("Changed stage refused. Building seven images for release", number)
+    print("Changed stage refused. Building", 8 if beside else 7, "images for release", number)
     response = run(*publish, cwd=source)
     assert re.fullmatch(r"Release SHA256 [0-9a-f]{64}", response)
     print(response)

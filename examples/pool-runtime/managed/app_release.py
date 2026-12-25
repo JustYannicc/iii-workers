@@ -55,6 +55,8 @@ SURFACES = {
     "gateway": (),
 }
 
+# The Models page, and the one for a console on the restricted port.
+PAGES = ("page.js", "pool.js")
 APP_DOCKERFILE = """# The caller supplies an immutable, Linux ARM64 GNU runtime image.
 ARG RUNTIME
 FROM ${RUNTIME}
@@ -172,8 +174,9 @@ def validate_worker(build, name):
     if name == "gateway":
         directory(build / "ui")
         directory(build / "ui/dist")
-        page = read_regular(build / "ui/dist/page.js", 16 * 1024 * 1024)
-        require(b'data-gateway-team":"tools"' in page and b"Weekly tool usage" in page)
+        for leaf in PAGES:
+            page = read_regular(build / "ui/dist" / leaf, 16 * 1024 * 1024)
+            require(b'data-gateway-team":"tools"' in page and b"Weekly tool usage" in page)
         read_regular(build / "ui/dist/styles.css", 16 * 1024 * 1024)
     return bundle
 
@@ -187,7 +190,7 @@ def stage_worker(context: Path, workers: Path, name: str) -> Path:
     copy_regular(build / "iii.worker.yaml", context / "iii.worker.yaml", 256 * 1024)
     copy_regular(build / "dist/index.js", context / "dist/index.js", 128 * 1024 * 1024)
     if name == "gateway":
-        for leaf in ("page.js", "styles.css"):
+        for leaf in (*PAGES, "styles.css"):
             copy_regular(build / "ui/dist" / leaf, context / "ui/dist" / leaf, 16 * 1024 * 1024)
     socket_copy = ""
     if name == "pools":
@@ -203,7 +206,8 @@ COPY --chmod=0555 supervise.py /opt/supervise.py
 """
     ui_copy = ""
     if name == "gateway":
-        ui_copy = "COPY --chown=10001:10001 --chmod=0444 ui/dist/page.js ./ui/dist/page.js\nCOPY --chown=10001:10001 --chmod=0444 ui/dist/styles.css ./ui/dist/styles.css\n"
+        ui_copy = "".join(f"COPY --chown=10001:10001 --chmod=0444 ui/dist/{leaf} ./ui/dist/{leaf}\n"
+                          for leaf in (*PAGES, "styles.css"))
     dockerfile = APP_DOCKERFILE.replace("@UI_COPY@", ui_copy).replace("@SOCKET_COPY@", socket_copy)
     write_text(context / "Dockerfile", dockerfile)
     # Keep a useful assertion close to the copy operation. The bundle bytes in

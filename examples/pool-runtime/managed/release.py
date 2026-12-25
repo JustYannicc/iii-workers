@@ -15,6 +15,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from managed.app_release import stage_proxy, stage_worker
+from managed.console_release import stage_console
 from managed.engine_release import stage_engine
 from managed.installed import PIN, REPOSITORY, SERVICES, read_json
 from managed.pack_commands import stage_commands
@@ -26,6 +27,7 @@ HOST_FILES = ("restart.py", "restart_files.py", "restart_loop.py", "restart_stop
               "launch.py", "installed.py", "docker_task.py", "task_files.py", "failure_modes.py",
               "trace_policy.py", "trace_admission.py",
               "console_port.py",
+              "console_host.py",
               "slack_alarms.py",
               "front_control.py",
               "front_dispatch.py",
@@ -152,6 +154,8 @@ def stage(args):
         stage_proxy(root / "proxy", args.proxy)
         for name in (*WORKERS, "gateway"):
             stage_worker(root / name, workers, name)
+        if args.console:
+            stage_console(root / "console", args.console)
         stage_host(root / "host")
         (root / "inputs.json").write_text(json.dumps({
             "runtime": args.runtime, "backend": args.backend,
@@ -191,10 +195,13 @@ def publish(args):
         temporary = Path(directory)
         images = {name: build(root, name, inputs["runtime"], args.repository, temporary / name)
                   for name in SERVICES}
+        # Beside the pool's seven, whose exact set an upgrade compares.
+        extra = {"consoleImage": build(root, "console", inputs["runtime"], args.repository, temporary / "console")
+                 } if (root / "console").is_dir() else {}
         if fingerprint(root) != args.sha256:
             raise ValueError("Staged release changed while building")
         manifest = temporary / "release.json"
-        manifest.write_text(json.dumps(dict(inputs, images=images, stage=args.sha256), indent=2) + "\n")
+        manifest.write_text(json.dumps(dict(inputs, images=images, stage=args.sha256, **extra), indent=2) + "\n")
         archive = temporary / "release.tar.gz"
         with tarfile.open(archive, "w:gz") as output:
             output.add(manifest, arcname="release.json")
@@ -215,6 +222,7 @@ def main():
     for key in ("tailscale-sha256", "backend", "runtime"):
         prepare.add_argument("--" + key, required=True)
     prepare.add_argument("--vault")
+    prepare.add_argument("--console", type=Path, help="the console archive pinned in console-release.json")
     publish_images = actions.add_parser("publish")
     publish_images.add_argument("--stage", type=Path, required=True)
     publish_images.add_argument("--sha256", required=True)

@@ -52,7 +52,8 @@ class EngineEntry(unittest.TestCase):
         contract = (HERE.parents[1] / "workers/gateway/src/managed/console-contract.ts").read_text()
         for name in ("gateway::console::admit", "gateway::console::register", "gateway::console::observe"):
             self.assertIn(f'id: "{name}"', contract)
-        self.assertIn(f'CONSOLE_NAMESPACE = "{console_port.NAMESPACE}"', contract)
+        names = (HERE.parents[1] / "workers/gateway/src/managed/namespaces.ts").read_text()
+        self.assertIn(f'CONSOLE_NAMESPACE = "{console_port.NAMESPACE}"', names)
 
     def test_the_list_names_the_panels_and_the_shell_and_nothing_else(self):
         rules = re.findall(r'^          - \{ match: "([^"]+)"(?:, namespace: ([a-z]+))? \}$', self.entry, re.M)
