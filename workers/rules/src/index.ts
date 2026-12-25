@@ -4,8 +4,10 @@ import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { checkLive, readOnlyMarks } from "./check.ts";
+import { checkLive } from "./check.ts";
+import { conversations } from "./conversations.ts";
 import { decideLive, listLive, rulesLive } from "./decide.ts";
+import { readOnlyMarks } from "./marks.ts";
 import { settings } from "./settings.ts";
 
 // The worker's name is the package name; the engine address comes from III_URL, else the local default.
@@ -20,7 +22,7 @@ const worker = layer({
 
 runMain(
   serve(decideLive, checkLive, listLive, ...rulesLive).pipe(
-    Layer.provide(Layer.mergeAll(settings.layer, readOnlyMarks)),
+    Layer.provide(Layer.mergeAll(settings.layer, readOnlyMarks, conversations)),
     Layer.provide(worker)
   )
 );

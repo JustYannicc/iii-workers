@@ -5,6 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
+    "./addresses": "./src/openers.ts",
     "./contracts": "./src/contracts.ts"
   },
   "scripts": {
@@ -15,6 +16,7 @@
   "dependencies": {
     "effect": "4.2.1",
     "evlog": "2.39.0",
+    "google-drive": "workspace:*",
     "iii-effect": "workspace:*"
   },
   "devDependencies": {

@@ -58,7 +58,12 @@ import {
   modifyLabelsLive,
   updateFileLive,
 } from "./file-changes.ts";
-import { getFileLive, listFilesLive, readFileLive } from "./files.ts";
+import {
+  fileReadersLive,
+  getFileLive,
+  listFilesLive,
+  readFileLive,
+} from "./files.ts";
 import {
   createPermissionLive,
   deletePermissionLive,
@@ -82,6 +87,7 @@ export const functions = serve(
   listFilesLive,
   searchFilesLive,
   getFileLive,
+  fileReadersLive,
   readFileLive,
   getAboutLive,
   listAppsLive,

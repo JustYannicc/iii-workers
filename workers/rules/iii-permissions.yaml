@@ -16,3 +16,5 @@ rules:
   - rules::never-run
   - rules::held-account-writes
   - rules::reads-go-ahead
+  - rules::made-up-addresses
+  - rules::outside-documents

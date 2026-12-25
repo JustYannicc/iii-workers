@@ -36,6 +36,7 @@ It needs `connect` on the same engine and a Google account with Drive turned on.
 ## Functions
 
 - `google-drive::files::search`, `google-drive::files::list`, `google-drive::files::get`, `google-drive::files::read` — find files, and read one's details or text.
+- `google-drive::files::readers` — whether strangers can read a file, whose it is, and whether the account edited it before.
 - `google-drive::files::create`, `google-drive::files::update`, `google-drive::files::copy`, `google-drive::files::copy-any`, `google-drive::files::delete`, `google-drive::files::empty-trash` — make and change files and folders without their bytes.
 - `google-drive::files::generate-ids`, `google-drive::files::cse-key-service` — ids for later creates; which key service holds a file's client-side encryption keys (never its token).
 - `google-drive::labels::list`, `google-drive::labels::modify` — Workspace labels on a file.

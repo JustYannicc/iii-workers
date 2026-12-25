@@ -8,7 +8,9 @@ import { Answer, defineSettings, RulesNotReady } from "iii-effect";
 import { CallerKindSchema, HARNESS, RuleMode } from "./rule.ts";
 import {
   heldAccountWrites,
+  madeUpAddresses,
   neverRun,
+  outsideDocuments,
   playsFromOwnStorage,
   readsGoAhead,
 } from "./rules/index.ts";
@@ -73,6 +75,15 @@ const Settings = Schema.Struct({
         Effect.succeed(DEFAULT_CALLER_KINDS.map((line) => ({ ...line })))
       )
     ),
+  lookupMilliseconds: Schema.Int.check(
+    Schema.isBetween({ maximum: 3500, minimum: 100 })
+  )
+    .annotate({
+      description:
+        "How long everything looked up about one call may take together before you are asked instead.",
+      title: "Longest lookup (milliseconds)",
+    })
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed(1200))),
   mode: RuleMode.annotate({
     title: "Rules mode",
     description:
@@ -82,7 +93,13 @@ const Settings = Schema.Struct({
     "held-account-writes": heldAccountWrites.params.pipe(
       Schema.withDecodingDefaultKey(Effect.succeed({}))
     ),
+    "made-up-addresses": madeUpAddresses.params.pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed({}))
+    ),
     "never-run": neverRun.params.pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed({}))
+    ),
+    "outside-documents": outsideDocuments.params.pipe(
       Schema.withDecodingDefaultKey(Effect.succeed({}))
     ),
     "plays-from-own-storage": playsFromOwnStorage.params.pipe(

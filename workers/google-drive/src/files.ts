@@ -1,8 +1,14 @@
 // One account's files: a page of them, what is known about one, and one read as text.
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { getFile, listFiles, NotText, readFile } from "./contracts.ts";
+import {
+  fileReaders,
+  getFile,
+  listFiles,
+  NotText,
+  readFile,
+} from "./contracts.ts";
 import {
   ask,
   below,
@@ -13,6 +19,7 @@ import {
   FILE_FIELDS,
   fileAt,
   listPage,
+  note,
   ORDERS,
   shaped,
   SHORTCUT,
@@ -102,6 +109,111 @@ const metadata = (account: string | undefined, id: string) =>
       query: { fields: FILE_FIELDS, supportsAllDrives: true },
     })
     .pipe(service.as(DriveFile));
+
+const Readable = Schema.Struct({
+  capabilities: Schema.optionalKey(
+    Schema.Struct({ canReadDrive: Schema.optionalKey(Schema.Boolean) })
+  ),
+  driveId: Schema.optionalKey(Schema.String),
+  modifiedByMe: Schema.optionalKey(Schema.Boolean),
+  name: Schema.String,
+  ownedByMe: Schema.optionalKey(Schema.Boolean),
+  permissionIds: Schema.optionalKey(Schema.Array(Schema.String)),
+  permissions: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ type: Schema.String }))
+  ),
+});
+
+/** The ids Drive gives the permission of anyone with the link, and of anyone at all. */
+const ANYONE: ReadonlySet<string> = new Set(["anyone", "anyoneWithLink"]);
+
+/**
+ * Whether strangers read it. Drive lists `permissions` in full, but only for someone who may share
+ * the file and never in a shared drive; there `permissionIds` names every reader. Outside a shared
+ * drive Drive does not promise that an editor who may not share sees all ids, so without the full
+ * list only a yes counts.
+ * https://developers.google.com/workspace/drive/api/reference/rest/v3/files#File
+ */
+const openToAnyone = (file: typeof Readable.Type) => {
+  if (
+    file.permissions?.some((each) => each.type === "anyone") === true ||
+    file.permissionIds?.some((id) => ANYONE.has(id)) === true
+  ) {
+    return true;
+  }
+  const complete =
+    file.driveId === undefined ? file.permissions : file.permissionIds;
+  return complete === undefined ? null : false;
+};
+
+const Published = Schema.Struct({
+  nextPageToken: Schema.optionalKey(Schema.String),
+  revisions: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ published: Schema.optionalKey(Schema.Boolean) })
+    )
+  ),
+});
+
+/**
+ * Whether a Google file is published to the web, which no permission shows: any of its versions may
+ * be. Null when Drive lists more versions than a page, or does not list them.
+ * https://developers.google.com/workspace/drive/api/reference/rest/v3/revisions/list
+ */
+const publishedToWeb = (account: string | undefined, id: string) =>
+  ask(Published, {
+    account,
+    method: "GET",
+    ...below(fileAt(id), "/revisions"),
+    query: { fields: "nextPageToken,revisions(published)", pageSize: 1000 },
+  }).pipe(
+    Effect.map(({ nextPageToken, revisions }) => {
+      if (revisions?.some((each) => each.published === true) === true) {
+        return true;
+      }
+      return nextPageToken === undefined ? false : null;
+    }),
+    Effect.orElseSucceed(() => null)
+  );
+
+/** Yes from either is yes; without one, a no needs both to know. */
+const either = (one: boolean | null, other: boolean | null) => {
+  if (one === true || other === true) {
+    return true;
+  }
+  return one === null || other === null ? null : false;
+};
+
+export const fileReadersLive = implement(fileReaders, ({ account, id }) =>
+  Effect.all(
+    [
+      ask(Readable, {
+        account,
+        method: "GET",
+        ...fileAt(id),
+        query: {
+          fields:
+            "name,driveId,ownedByMe,modifiedByMe,permissionIds,permissions(type),capabilities(canReadDrive)",
+          supportsAllDrives: true,
+        },
+      }),
+      publishedToWeb(account, id),
+    ],
+    { concurrency: 2 }
+  ).pipe(
+    Effect.map(([file, published]) => ({
+      anyone: either(openToAnyone(file), published),
+      drive_member:
+        file.driveId !== undefined && file.capabilities?.canReadDrive === true,
+      edited_by_me: file.modifiedByMe === true,
+      name: file.name,
+      owned_by_me: file.ownedByMe === true,
+    })),
+    Effect.tap(({ name: _name, ...said }) =>
+      note({ file: { id, readers: said } })
+    )
+  )
+);
 
 export const getFileLive = implement(getFile, ({ account, id }) =>
   ask(DriveFileDetails, {
