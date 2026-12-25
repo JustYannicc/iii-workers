@@ -1,0 +1,78 @@
+name: Proof of harness commits of the workers fork
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  harness:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - name: "resume: tests"
+            commit: acfe26f3fd908db4d6e0e142c65a09f61e1a977f
+            dir: harness
+            run: "cargo test --locked --all-features --no-fail-fast"
+          - name: "resume: clippy"
+            commit: acfe26f3fd908db4d6e0e142c65a09f61e1a977f
+            dir: harness
+            run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
+          - name: goldens
+            commit: acfe26f3fd908db4d6e0e142c65a09f61e1a977f
+            dir: harness
+            run: "UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; echo ---GOLDENS; git --no-pager diff -- tests/golden"
+          - name: "web: types and design lint"
+            commit: acfe26f3fd908db4d6e0e142c65a09f61e1a977f
+            dir: ade/web
+            run: "pnpm exec tsc -b --noEmit && pnpm lint:design"
+          - name: "web: tests 1 of 3"
+            commit: acfe26f3fd908db4d6e0e142c65a09f61e1a977f
+            dir: ade/web
+            run: "pnpm exec vitest run --shard=1/3 --maxWorkers=4"
+          - name: "web: tests 2 of 3"
+            commit: acfe26f3fd908db4d6e0e142c65a09f61e1a977f
+            dir: ade/web
+            run: "pnpm exec vitest run --shard=2/3 --maxWorkers=4"
+          - name: "web: tests 3 of 3"
+            commit: acfe26f3fd908db4d6e0e142c65a09f61e1a977f
+            dir: ade/web
+            run: "pnpm exec vitest run --shard=3/3 --maxWorkers=4"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for d in harness ${{ matrix.dir }}; do if [ -f $d/ui/package.json ]; then pnpm --dir $d/ui build; fi; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Run it
+        working-directory: ${{ matrix.dir }}
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+          ${{ matrix.run }}
+      - name: Keep the program
+        if: matrix.name == 'binary'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: harness-${{ matrix.commit }}
+          path: ${{ runner.temp }}/harness
+          retention-days: 3
