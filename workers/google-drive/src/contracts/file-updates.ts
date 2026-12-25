@@ -78,8 +78,11 @@ const Changed = Schema.Struct({
 });
 
 export const updateFile = change({
+  callerBound: {
+    no: "google-forms alone may put a form in the bin here; everyone else is told its function, which looks who answers it.",
+  },
   description:
-    "Changes a file of a Google Drive account in ways that can be taken back, and answers how it was in before: renames, describes or stars it, colors a folder, moves it between folders nobody else has, or puts it in the bin and out of it. The bin takes a file, a shared drive's too, only where the account may take it out again. Locking it, and who may share, download, print or copy it, only while nobody else has the file, and no limit on its editors or owner's lock would be lost. The rest is refused: google-drive::files::update-any asks the person. Its content is not touched.",
+    "Changes a file of a Google Drive account in ways that can be taken back, and answers how it was in before: renames, describes or stars it, colors a folder, moves it between folders nobody else has, or puts it in the bin and out of it. The bin takes a file only while nobody else has it, it is not published, and the account may take it out again; a folder only while that holds for all in it and no folder or Google file is in it, of which Drive does not say; a form through google-forms::forms::trash. Locking it, and who may share, download, print or copy it, only while nobody else has the file, and no limit on its editors or owner's lock would be lost. The rest is refused: google-drive::files::update-any asks the person. Its content is not touched.",
   error: Failure,
   id: "google-drive::files::update",
   input: Schema.Struct({
@@ -206,7 +209,7 @@ const flagged = (
 export const { contract: updateAnyFile, describe: describeUpdateAnyFile } =
   asking({
     description:
-      "Changes a file of a Google Drive account where google-drive::files::update refuses, since it changes what others may do or takes something from them: moves it out of or into a shared folder or shared drive, or somebody else's file; locks or unlocks a file others have; sets whether its editors may share it and its viewers may download, print and copy it; puts a file in the bin that the account may not take out again. A file that is locked already is not locked again where Drive does not say whose lock it has: the person does that in Google Drive.",
+      "Changes a file of a Google Drive account where google-drive::files::update refuses, since it changes what others may do or takes something from them: moves it out of or into a shared folder or shared drive, or somebody else's file; locks or unlocks a file others have; sets whether its editors may share it and its viewers may download, print and copy it; puts a file in the bin that others have too, that may be published, or that the account may not take out again. A file that is locked already is not locked again where Drive does not say whose lock it has: the person does that in Google Drive.",
     error: Failure,
     id: "google-drive::files::update-any",
     input: Schema.Struct({
@@ -223,7 +226,7 @@ export const { contract: updateAnyFile, describe: describeUpdateAnyFile } =
       restorable: Schema.optionalKey(
         Schema.Boolean.annotate({
           description:
-            "With trashed: whether this account may take it out of the bin again. google-drive::files::update puts it there without asking where it may. Said otherwise than Drive has it, the call is refused.",
+            "With trashed: whether this account may take it out of the bin again. google-drive::files::update puts it there without asking where it may and nobody else has the file; its refusal says which to give. Said otherwise than Drive has it, the call is refused.",
         })
       ),
       to_folder: Schema.optionalKey(

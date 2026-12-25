@@ -60,6 +60,11 @@
     "why": "google-forms alone may copy a form here; everyone else is told the function that asks the person."
   },
   {
+    "worker": "google-drive",
+    "id": "google-drive::files::update",
+    "why": "google-forms alone may put a form in the bin here; everyone else is told its function, which looks who answers it."
+  },
+  {
     "worker": "messages",
     "id": "messages::attachments::get",
     "why": "Only a console page is shown a network closed to agents; the gate's call gets none of it, and every other answer is the same as any other worker's."

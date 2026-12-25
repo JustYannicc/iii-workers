@@ -160,7 +160,7 @@ const Published = Schema.Struct({
  * be. Null when Drive lists more versions than a page, or does not list them.
  * https://developers.google.com/workspace/drive/api/reference/rest/v3/revisions/list
  */
-const publishedToWeb = (account: string | undefined, id: string) =>
+export const publishedToWeb = (account: string | undefined, id: string) =>
   ask(Published, {
     account,
     method: "GET",

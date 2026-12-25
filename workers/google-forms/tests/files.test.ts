@@ -134,29 +134,32 @@ test("a published form without a title is not renamed; a draft without one is", 
   assert.equal(done.success?.name, "Party");
 });
 
-test("the person's own draft goes to the bin and back, shared or not", async () => {
-  const [mine, shared] = await Promise.all(
-    [false, true].map(async (isShared) => {
-      const there = { file: { shared: isShared } };
-      const back = { ...draft("p5"), restore: true };
-      const both = [
-        await runs(trashForm, draft("p5"), there),
-        await runs(trashForm, back, there),
-      ];
-      return both.map(({ drove, success }) => [success, drove[0]?.input]);
-    })
-  );
+test("the person's own draft goes to the bin and back; one others have asks before the bin", async () => {
+  const back = { ...draft("p5"), restore: true };
+  const mine = [
+    await runs(trashForm, draft("p5")),
+    await runs(trashForm, back),
+    await runs(trashForm, back, { file: { shared: true } }),
+  ].map(({ drove, success }) => [success, drove[0]?.input]);
+  const out = [
+    { id: "p5-draft", trashed: false },
+    { ...draft("p5"), trashed: false },
+  ];
   assert.deepEqual(mine, [
     [
       { id: "p5-draft", trashed: true },
       { ...draft("p5"), trashed: true },
     ],
-    [
-      { id: "p5-draft", trashed: false },
-      { ...draft("p5"), trashed: false },
-    ],
+    out,
+    out,
   ]);
-  assert.deepEqual(shared, mine);
+  const { drove, failure } = await runs(trashForm, draft("p5"), {
+    file: { shared: true },
+  });
+  assert.ok(failure instanceof AsksFirst);
+  assert.equal(failure.reason, "shared");
+  assert.equal(failure.function_id, trashAny.id);
+  assert.deepEqual(drove, []);
 });
 
 test("a form that is published, legacy, unreadable or not the person's own is not binned", async () => {
