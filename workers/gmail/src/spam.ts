@@ -22,7 +22,7 @@ const FROM = { format: "metadata", metadataHeaders: "From" } as const;
 
 /**
  * The address a mail is from, in one case, since addresses are the same in any; all its From says
- * when that is not one address, so that none of several is left out.
+ * when that is not surely one address, so that none of several is left out.
  */
 const senderOf = (message: Message) => {
   const from = header(message.payload?.headers ?? [], "From")?.trim() ?? "";

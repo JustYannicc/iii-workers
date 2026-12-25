@@ -58,7 +58,8 @@ export const unblockSender = defineFunction({
 const Unsubscribing = {
   body: Schema.String,
   from: Schema.NullOr(Schema.String).annotate({
-    description: "The address the message is from; null when it names none.",
+    description:
+      "The address the message is from, or all its From says where that is not surely one address; null when it names none.",
   }),
   subject: Schema.String,
   to: Schema.Array(Schema.String).annotate({

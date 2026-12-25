@@ -33,7 +33,7 @@ const ReportInput = Schema.Struct({
   ),
   senders: some(
     Schema.NonEmptyString,
-    `For up to ${FEW} messages and conversations together, and only then: every address the mail is from, each once, without the name, as from in gmail::messages::get or gmail::threads::read gives it; the whole of from where it is not one address, and ${UNKNOWN} where it is null. A conversation counts with all its messages, the account's own answers too, drafts aside. The person reads them when approving, and nothing changes when they are others.`
+    `For up to ${FEW} messages and conversations together, and only then: every address the mail is from, each once, without the name, as from in gmail::messages::get or gmail::threads::read gives it; the whole of from where it is not surely one address, such as a name with another address in it, and ${UNKNOWN} where it is null. A conversation counts with all its messages, the account's own answers too, drafts aside. The person reads them when approving, and nothing changes when they are others.`
   ),
   thread_ids: some(
     Id,
