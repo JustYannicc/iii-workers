@@ -1,6 +1,7 @@
 // The lines about calendars themselves, as the person approving reads them. What a calendar is called
 // and which labels it loses are never shortened. Who it is shared with: sharing-lines.ts.
 import {
+  address,
   approvalLine,
   bare,
   exact,
@@ -188,7 +189,7 @@ export const clearLine = (
   input: OnCalendar & { readonly address_now: string }
 ) =>
   approvalLine(
-    line`Delete EVERY event of the account's primary calendar, ${exact(input.calendar_name)} of ${exact(input.address_now)}, FOR GOOD, those with guests too`,
+    line`Delete EVERY event of the account's primary calendar, ${exact(input.calendar_name)} of ${address(input.address_now)}, FOR GOOD, those with guests too`,
     { account: input.account }
   );
 
@@ -200,6 +201,6 @@ export const transferLine = (
   input: OneOfMany & { readonly new_owner: string; readonly owner_now: string }
 ) =>
   approvalLine(
-    line`Give ${oneOf(input)}, owned by ${exact(input.owner_now)}, to ${exact(input.new_owner)}, who then owns it and alone can delete it`,
+    line`Give ${oneOf(input)}, owned by ${address(input.owner_now)}, to ${address(input.new_owner)}, who then owns it and alone can delete it`,
     { account: input.account }
   );

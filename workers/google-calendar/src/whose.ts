@@ -1,5 +1,5 @@
 // Whose a calendar is, as far as its address says, and how a line names it.
-import { exact, line, plainId } from "person-approval/line";
+import { address, exact, line, plainId } from "person-approval/line";
 
 /** Google's word for the account's own calendar. */
 export const PRIMARY = "primary";
@@ -32,7 +32,7 @@ export const calendarCalled = (name: string, id: string = PRIMARY) => {
     return exact(name);
   }
   if (!isMade(id)) {
-    return line`${exact(name)} of ${exact(id)}`;
+    return line`${exact(name)} of ${address(id)}`;
   }
   const its = id.slice(0, -MADE.length);
   return its.length > TELLING

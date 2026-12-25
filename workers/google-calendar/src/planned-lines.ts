@@ -1,5 +1,6 @@
 // The lines of what will ask the person once its route is built; each refuses every call today.
 import {
+  address,
   approvalLine,
   bare,
   exact,
@@ -45,7 +46,7 @@ export const changeOwnerLine = (
   input: OneEvent & { readonly new_owner: string }
 ) =>
   approvalLine(
-    line`Ask ${exact(input.new_owner)} to take over ${eventCalled(input)}: Google emails them, and it is theirs once they accept, within 60 days`,
+    line`Ask ${address(input.new_owner)} to take over ${eventCalled(input)}: Google emails them, and it is theirs once they accept, within 60 days`,
     { account: input.account }
   );
 
@@ -107,7 +108,7 @@ export const subscribeLine = (input: {
 }) => {
   const { color, summary_override } = input;
   const subscribed = together([
-    line`Have Google fetch the calendar at ${exact(input.url)} from now on`,
+    line`Have Google fetch the calendar at ${address(input.url)} from now on`,
     summary_override === undefined
       ? undefined
       : line`called ${sized(summary_override)}`,

@@ -2,11 +2,13 @@
 // how many there are of each kind, at which domains most of them are, and everything else the call
 // does; the call runs only once they were shown all of it.
 import {
+  addressList,
   approvalLine,
-  bare,
+  asAddresses,
+  bareAddress,
   count,
   elseTotals,
-  exactList,
+  isOddAddress,
   joined,
   line,
   mayGo,
@@ -104,7 +106,7 @@ const whereSaid = (everyone: Everyone) => {
   if (home === undefined) {
     return nothing;
   }
-  const at = bare(home.domain);
+  const at = bareAddress(home.domain);
   const isElsewhere = isElsewhereOf(everyone);
   const elsewhere = kinds.flatMap(({ emails, kind }) => {
     const many = emails.filter(isElsewhere).length;
@@ -121,7 +123,7 @@ const whereSaid = (everyone: Everyone) => {
       return many;
     }
     const split = line`${joined(
-      most.map((each) => line`${each.many} at ${bare(each.domain)}`)
+      most.map((each) => line`${each.many} at ${bareAddress(each.domain)}`)
     )}${others === 0 ? nothing : line`, ${others} elsewhere`}. `;
     // Where no domain has most of them, that there are several says it in the end.
     return home.many * 2 > all.length ? split : mayGo(2, split, many);
@@ -129,6 +131,38 @@ const whereSaid = (everyone: Everyone) => {
   return line`NOT at ${at}: ${joined(
     elsewhere.map(({ kind, many }) => line`${many} ${kind}`)
   )}. `;
+};
+
+type Done =
+  | "TAKEN OFF"
+  | "invited"
+  | "invited as optional"
+  | "made optional"
+  | "made required"
+  | "more optional";
+/** People by what is done to them, the same words for one and for many. */
+const those = (
+  emails: readonly string[],
+  done: Done,
+  isFirst: (email: string) => boolean
+) => asAddresses(named(emails, done, done, isFirst));
+
+/**
+ * The same, in few words where an address with something odd about it takes the room: somebody to look at
+ * comes before where all the others are.
+ */
+const whereOf = (everyone: Everyone) => {
+  const people = kindsOf(everyone).flatMap(({ emails }) => emails);
+  const where = whereSaid(everyone);
+  if (!people.some(isOddAddress)) {
+    return where;
+  }
+  // An odd one is named beside this, or counted.
+  const isElsewhere = isElsewhereOf(everyone);
+  const others = people.filter(
+    (email) => isElsewhere(email) && !isOddAddress(email)
+  ).length;
+  return mayGo(2, where, others === 0 ? nothing : line`${others} elsewhere. `);
 };
 
 /** How many there are of each kind; those from elsewhere are the first to be named. */
@@ -143,31 +177,16 @@ const partsOf = (everyone: Everyone) => {
   const isElsewhere = isElsewhereOf(everyone);
   const optional = invitedAsOptional.filter(isPerson);
   return [
-    named(takenOff.filter(isPerson), "TAKEN OFF", "TAKEN OFF", isElsewhere),
+    those(takenOff.filter(isPerson), "TAKEN OFF", isElsewhere),
     named(takenOff.filter(isRoom), "room TAKEN OFF", "rooms TAKEN OFF"),
-    named(invited.filter(isPerson), "invited", "invited", isElsewhere),
+    those(invited.filter(isPerson), "invited", isElsewhere),
     // Said beside the others, so that nobody takes them for some of those: `40 invited, 1 more optional`.
     invited.some(isPerson)
-      ? named(optional, "more optional", "more optional", isElsewhere)
-      : named(
-          optional,
-          "invited as optional",
-          "invited as optional",
-          isElsewhere
-        ),
+      ? those(optional, "more optional", isElsewhere)
+      : those(optional, "invited as optional", isElsewhere),
     named([...invited, ...invitedAsOptional].filter(isRoom), "room"),
-    named(
-      madeOptional.filter(isPerson),
-      "made optional",
-      "made optional",
-      isElsewhere
-    ),
-    named(
-      madeRequired.filter(isPerson),
-      "made required",
-      "made required",
-      isElsewhere
-    ),
+    those(madeOptional.filter(isPerson), "made optional", isElsewhere),
+    those(madeRequired.filter(isPerson), "made required", isElsewhere),
     named(
       [...madeOptional, ...madeRequired].filter(isRoom),
       "room made optional or required",
@@ -178,7 +197,7 @@ const partsOf = (everyone: Everyone) => {
 
 /** People with what is done to them before the first: `invite "a@example.com", "b@example.com"`. */
 export const group = (what: Said, emails: readonly string[]) =>
-  emails.length === 0 ? undefined : line`${what}${exactList(emails)}`;
+  emails.length === 0 ? undefined : line`${what}${addressList(emails)}`;
 
 export const orCounted = (
   /** The line with these people in it, or without any where they are counted beside it. */
@@ -195,6 +214,6 @@ export const orCounted = (
 ): ElseTotals =>
   elseTotals(approvalLine(says(people), { account }), {
     actsFor: { account },
-    always: line`${whereSaid(everyone)}${says(undefined)}`,
+    always: line`${whereOf(everyone)}${says(undefined)}`,
     parts: partsOf(everyone),
   });

@@ -5,6 +5,7 @@ import {
   exact,
   line,
   mayGo,
+  oddCount,
   nothing,
   own,
   shorter,
@@ -84,7 +85,7 @@ const givenSaid = (input: {
   readonly recurrence?: readonly string[];
 }) => ({
   files: orMentioned(
-    own("files"),
+    line`files${oddCount((input.attachments ?? []).map(({ file_url }) => file_url))}`,
     input.attachments,
     filesSaid(input.attachments)
   ),
