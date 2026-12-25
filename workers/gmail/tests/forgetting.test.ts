@@ -532,7 +532,7 @@ test("connect not knowing Gmail yet when they are due, as after its restart, is 
 /** A world whose person turns Gmail off and on for "work", as on Connections: the account stays. */
 const switchable = () => {
   let off = false;
-  const w = world({ isOff: () => off });
+  const w = world({ isSignedOut: () => off });
   return {
     ...w,
     turn: (to: "off" | "on") => {
@@ -566,6 +566,7 @@ test("a mail and a snooze that come due while Gmail is off fail at once, and tur
   );
   assert.equal(w.sends(), 0);
   assert.equal(w.putBacks(), 0);
+  assert.equal(w.notices().length, 1, "the person is told of the mail");
   // The person can still have the conversation back by hand.
   const cancelled = await w.run(call(cancelSnoozed, { id: snooze }));
   assert.ok(cancelled._tag === "Success");
