@@ -8,7 +8,9 @@ import type { Login, Site } from "./contracts.ts";
 import { loginAllowed, releaseUnused } from "./logins.ts";
 import { looksLeft } from "./looks-again.ts";
 import {
+  backOf,
   findAccount,
+  rememberBack,
   saveAccount,
   stillCurrent,
   stillConnected,
@@ -18,13 +20,13 @@ import type { Account } from "./records.ts";
 import { noteAccount } from "./registry.ts";
 import { withSessionLock } from "./session-lock.ts";
 import { FIX } from "./session.ts";
-import { backOf, retireWait } from "./sign-in-ready.ts";
+import { retireWait } from "./sign-in-ready.ts";
 import { Sessions } from "./store.ts";
 
 /**
  * What an account is again when its new sign-in is ended before it connects: as it was, its session
  * untouched. One that signs in again and again goes back to before the first of them, which the
- * wait it retires remembers; after a restart nothing does, and undefined says so.
+ * attempt it replaces remembers from its start; after a restart nothing does, and undefined says so.
  */
 const backTo = (
   site: string,
@@ -88,8 +90,7 @@ export const beginSignIn = (
         ? { ...stillConnected(previous), state: "connected", attempt }
         : { ...withoutReason(previous), state: "signing_in", attempt };
     const rec = login === undefined ? pending : { ...pending, login };
-    // Read before the swap below retires the wait that may remember it.
-    const back = yield* backTo(id, account, before);
+    rememberBack(attempt, yield* backTo(id, account, before));
     // Once the swap succeeds, finish the retired tab before observers read the new state.
     const replaced = Option.getOrUndefined(before)?.attempt;
     yield* saveAccount(
@@ -97,7 +98,7 @@ export const beginSignIn = (
       before,
       replaced === undefined ? undefined : () => retireWait(before, "replaced")
     );
-    return { back, before, rec };
+    return { before, rec };
   }).pipe(withSessionLock(site.id, account));
 
 /**

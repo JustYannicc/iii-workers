@@ -37,7 +37,6 @@ interface Phase {
 // Look up Continue by the persisted attempt, never by tab opening order.
 interface Wait {
   readonly open?: OpenTab | undefined;
-  readonly back?: Account | undefined;
   readonly phase: Phase;
   readonly onReplace: Effect.Effect<void>;
   readonly confirm: Effect.Effect<boolean, BrowserFailed>;
@@ -106,10 +105,6 @@ export const retireWait = (
     }
   });
 
-/** What an account is again once its open sign-in is ended, where that is known. */
-export const backOf = ({ attempt }: Account) =>
-  attempt === undefined ? undefined : waiting.get(attempt)?.back;
-
 const phaseOf = ({ attempt }: Account) =>
   attempt === undefined ? undefined : waiting.get(attempt)?.phase;
 
@@ -119,11 +114,12 @@ const phaseOf = ({ attempt }: Account) =>
  */
 const goesOn = (rec: Account) =>
   Effect.gen(function* going() {
-    const ending = phaseOf(rec);
-    if (ending?.now === "ending" && ending.decided !== undefined) {
-      yield* Deferred.await(ending.decided);
+    let phase = phaseOf(rec);
+    // One that failed can be followed by another before this goes on.
+    while (phase?.now === "ending" && phase.decided !== undefined) {
+      yield* Deferred.await(phase.decided);
+      phase = phaseOf(rec);
     }
-    const phase = phaseOf(rec);
     if (phase === undefined) {
       return false;
     }
@@ -175,8 +171,7 @@ export const waitsForPerson = (
   rec: Account,
   confirm: Effect.Effect<boolean, BrowserFailed>,
   onReplace: Effect.Effect<void> = Effect.void,
-  open?: OpenTab,
-  back?: Account
+  open?: OpenTab
 ) =>
   Effect.acquireRelease(
     Effect.gen(function* register() {
@@ -185,7 +180,6 @@ export const waitsForPerson = (
       }
       const replaced = yield* Deferred.make<"replaced">();
       waiting.set(rec.attempt, {
-        back,
         confirm,
         onReplace,
         open,

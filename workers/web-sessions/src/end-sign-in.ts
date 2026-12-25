@@ -11,7 +11,11 @@ import { releaseUnused } from "./logins.ts";
 import { looksLeft } from "./looks-again.ts";
 import { isManager } from "./owners.ts";
 import {
+  announce,
+  backOf,
   findAccount,
+  publicState,
+  sameAccount,
   saveAccount,
   stillConnected,
   withoutReason,
@@ -19,7 +23,7 @@ import {
 import type { Account } from "./records.ts";
 import { withSessionLock } from "./session-lock.ts";
 import { FIX } from "./session.ts";
-import { backOf, endWait, retireWait } from "./sign-in-ready.ts";
+import { endWait, retireWait } from "./sign-in-ready.ts";
 
 /** The account without the sign-in that is open now. */
 const before = (rec: Account) =>
@@ -41,18 +45,31 @@ const before = (rec: Account) =>
     );
   });
 
+/** Whether the account is kept as `was`, though saving it failed: only the answer was lost then. */
+const hasLanded = (was: Account) =>
+  findAccount(was.site, was.account).pipe(
+    Effect.map(Option.exists((kept) => sameAccount(kept, was))),
+    Effect.orElseSucceed(() => false)
+  );
+
 const putBack = (rec: Account) =>
   Effect.gen(function* back() {
-    const next = yield* before(rec);
+    const was = yield* before(rec);
+    const looks = yield* looksLeft(was);
+    const retired = retireWait(Option.some(rec), "ended");
     // No outcome is recorded for the attempt: it did not fail.
-    yield* saveAccount(
-      next,
-      Option.some(rec),
-      () => retireWait(Option.some(rec), "ended"),
-      yield* looksLeft(next)
+    const saved = yield* Effect.result(
+      saveAccount(was, Option.some(rec), () => retired, looks)
     );
+    if (saved._tag === "Failure") {
+      if (!(yield* hasLanded(was))) {
+        return yield* Effect.fail(saved.failure);
+      }
+      yield* retired;
+      yield* announce({ ...publicState(was), ...looks });
+    }
     // A login only this sign-in brought is the account's no longer.
-    yield* releaseUnused(rec.site, rec.account, rec.login, [next.login]);
+    return yield* releaseUnused(rec.site, rec.account, rec.login, [was.login]);
   });
 
 export const endSignInLive = implement(

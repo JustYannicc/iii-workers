@@ -38,6 +38,12 @@ const signedOut: Account = {
   why: "signed_out",
 };
 
+const login = {
+  password: "secret://SHOP_PW",
+  username: "secret://SHOP_USER",
+};
+const working: Account = { ...who, checked_at: at, state: "connected" };
+
 const listed = call(listAccounts, { include_active: true }).pipe(
   Effect.map(({ accounts }) => accounts[0])
 );
@@ -73,11 +79,10 @@ test("a connected account whose Reconnect is ended stays connected, its session 
     storage: {},
   };
   h.kept.set("stand-in/personal", session);
-  const connected: Account = { ...who, checked_at: at, state: "connected" };
   const result = await h.run(
     Effect.gen(function* reconnect() {
       yield* call(register, described);
-      yield* saveAccount(connected);
+      yield* saveAccount(working);
       const id = yield* started(true);
       assert.equal((yield* listed)?.active_sign_in, id);
       const answer = yield* call(endSignIn, { ...who, sign_in: id });
@@ -93,7 +98,7 @@ test("a connected account whose Reconnect is ended stays connected, its session 
   assert.ok(result._tag === "Success", JSON.stringify(result));
   const { after, again, answer, later } = result.success;
   assert.deepEqual(answer, { ended: true });
-  assert.deepEqual(after, { ...connected, active_sign_in: null });
+  assert.deepEqual(after, { ...working, active_sign_in: null });
   assert.deepEqual(later, after, "neither open again nor an outcome");
   assert.deepEqual(again, { ended: false });
   assert.deepEqual(h.kept.get("stand-in/personal"), session);
@@ -192,10 +197,6 @@ test("a sign-in the site is being asked about is not ended, and connects the acc
 
 test("a login only the ended sign-in brought may sign in another account", async () => {
   const { closed, h } = waiting();
-  const login = {
-    password: "secret://SHOP_PW",
-    username: "secret://SHOP_USER",
-  };
   const result = await h.run(
     Effect.gen(function* withLogin() {
       yield* call(register, described);
@@ -216,6 +217,84 @@ test("a login only the ended sign-in brought may sign in another account", async
   assert.deepEqual(result.success.after, {
     ...signedOut,
     active_sign_in: null,
+  });
+});
+
+const overtaken: readonly {
+  readonly earlier: Account;
+  readonly first: typeof signIn.input.Type;
+  readonly was: string;
+}[] = [
+  { earlier: signedOut, first: who, was: "that needed its person" },
+  {
+    earlier: working,
+    first: { ...who, again: true, login },
+    was: "that works, whose first try is still at the vault",
+  },
+];
+
+test.each(overtaken)(
+  "a second sign-in, started before the first one's tab is open and then ended, leaves an account $was as it was",
+  async ({ earlier, first }) => {
+    const opening = Deferred.makeUnsafe<true>();
+    const release = Deferred.makeUnsafe<true>();
+    const browser = fakeBrowser({
+      beforeOpen: () =>
+        Effect.gen(function* firstOpen() {
+          if (yield* Deferred.succeed(opening, true)) {
+            yield* Deferred.await(release);
+          }
+        }),
+    });
+    const { closed, h } = waiting({ browser });
+    const result = await h.run(
+      Effect.gen(function* twoStarts() {
+        yield* call(register, described);
+        yield* saveAccount(earlier);
+        const old = yield* Effect.forkChild(Effect.result(call(signIn, first)));
+        yield* Deferred.await(opening);
+        const id = yield* started();
+        const answer = yield* call(endSignIn, { ...who, sign_in: id });
+        const after = yield* listed;
+        // Nothing the first brought is held for the account any more.
+        yield* loginAllowed(described, "other", login, true);
+        yield* Deferred.succeed(release, true);
+        const late = yield* Fiber.join(old);
+        yield* closed;
+        return { after, answer, late, later: yield* listed };
+      })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    const { after, answer, late, later } = result.success;
+    assert.deepEqual(answer, { ended: true });
+    assert.deepEqual(after, { ...earlier, active_sign_in: null });
+    assert.equal(late._tag, "Failure", "the first does not come back");
+    assert.deepEqual(later, after);
+  }
+);
+
+test("a save that lands while its answer is lost ends the sign-in all the same", async () => {
+  let isLost = false;
+  const { closed, h } = waiting({
+    answerLost: ({ functionId }) =>
+      isLost && functionId === "state::compare-and-set",
+  });
+  const result = await h.run(
+    Effect.gen(function* lost() {
+      yield* call(register, described);
+      yield* saveAccount(signedOut);
+      const id = yield* started();
+      isLost = true;
+      const answer = yield* call(endSignIn, { ...who, sign_in: id });
+      isLost = false;
+      yield* closed;
+      return { after: yield* listed, answer };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    after: { ...signedOut, active_sign_in: null },
+    answer: { ended: true },
   });
 });
 

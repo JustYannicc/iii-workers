@@ -316,6 +316,7 @@ export const continueSignIn = defineFunction({
 });
 
 export const endSignIn = defineFunction({
+  callerBound: true,
   // Ends the person's own open sign-in; nothing saved is lost, and nobody else is reached.
   onBehalf: "nobody_else",
   description:

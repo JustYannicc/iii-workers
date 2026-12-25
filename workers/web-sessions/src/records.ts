@@ -29,19 +29,31 @@ export type Account = typeof Account.Type;
 export type SignInFinished = (saved: Account) => Effect.Effect<void>;
 
 // Only live calls own a pending record. After a restart a check can recover it.
-const activeAttempts = new Set<string>();
+// Each with what its account is again when a manager ends it, where that is known.
+const activeAttempts = new Map<string, Account | undefined>();
 
 export const activeSignIn = (rec: Account) =>
   rec.attempt !== undefined && activeAttempts.has(rec.attempt);
 
 export const newAttempt = () => {
   const attempt = randomUUID();
-  activeAttempts.add(attempt);
+  activeAttempts.set(attempt, undefined);
   const finished = Effect.sync(() => {
     activeAttempts.delete(attempt);
   });
   return { attempt, finished };
 };
+
+/** Remembers what the account of a live attempt was before it. */
+export const rememberBack = (attempt: string, back: Account | undefined) => {
+  if (activeAttempts.has(attempt)) {
+    activeAttempts.set(attempt, back);
+  }
+};
+
+/** What an account is again once its open sign-in is ended, where that is known. */
+export const backOf = ({ attempt }: Account) =>
+  attempt === undefined ? undefined : activeAttempts.get(attempt);
 
 // The previous decoder drops extra properties. Even one would leave its compare-and-set
 // unable to match the stored record. Keep a readable reference in its existing fix field.
