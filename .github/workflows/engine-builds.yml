@@ -1,0 +1,47 @@
+# Compares iii's two released Linux builds of a version (musl, the installer's default, and glibc)
+# under the same load, in turns: processor time, thread switches, page faults and memory of the engine.
+name: Engine builds compared
+on:
+  push:
+    branches: [proof/engine-builds]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [0.27.1, 0.28.1]
+    env:
+      VERSION: ${{ matrix.version }}
+    defaults:
+      run:
+        working-directory: proof/engine-builds
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: npm install --no-save --ignore-scripts "iii-sdk@$VERSION"
+      - name: Fetch both builds and check their sums
+        run: |
+          for libc in musl gnu; do
+            base="https://github.com/iii-hq/iii/releases/download/iii%2Fv$VERSION/iii-x86_64-unknown-linux-$libc"
+            curl -fsSL -o "$libc.tar.gz" "$base.tar.gz"; want=$(curl -fsSL "$base.sha256" | cut -d' ' -f1)
+            echo "$want  $libc.tar.gz" | sha256sum -c -; mkdir -p "$libc"; tar -xzf "$libc.tar.gz" -C "$libc"; file "$libc/iii"
+          done; nproc; free -m | sed -n 2p
+      - name: The same load on each, three times in turns
+        env:
+          III_TELEMETRY_ENABLED: "false"
+          OTEL_ENABLED: "false"
+          TOKIO_WORKER_THREADS: "16"
+        run: |
+          for run in 1 2 3; do for libc in musl gnu; do
+            dir=$(mktemp -d); cp engine.yaml "$dir/config.yaml"
+            (cd "$dir" && exec "$OLDPWD/$libc/iii" -c config.yaml > engine.log 2>&1) & pid=$!
+            for _ in $(seq 50); do (exec 3<>/dev/tcp/127.0.0.1/49134) 2>/dev/null && break; sleep 0.2; done
+            timeout 420 node load.mjs "$pid" "$VERSION $libc $run" || tail -20 "$dir/engine.log"
+            du -sm "$dir/traces" || true; kill "$pid"; wait "$pid" || true; rm -rf "$dir"
+          done; done
