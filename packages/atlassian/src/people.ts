@@ -4,7 +4,7 @@
 import { Predicate } from "effect";
 import type { Schema } from "effect";
 
-import { textsAt, valueAt } from "./given.ts";
+import { textAt, textsAt } from "./given.ts";
 import type { Given } from "./given.ts";
 
 /** In a name's `of`: wherever an account id stands in the call. */
@@ -15,7 +15,10 @@ const MENTION = /\[~accountid:(?<id>[^\]\s]+)\]/gu;
 const isRecord = (value: Schema.Json): value is Schema.JsonObject =>
   Predicate.isObject(value);
 
-/** Every account id in `value`, at any depth, in the order it stands there. */
+/**
+ * Every account id in `value`, at any depth, in the order it stands there. One written as a number
+ * counts as its text, which is how a line reads it too.
+ */
 export const peopleWithin = (value: Schema.Json): readonly string[] => {
   if (Predicate.isString(value)) {
     return Array.from(
@@ -29,16 +32,13 @@ export const peopleWithin = (value: Schema.Json): readonly string[] => {
   if (!isRecord(value)) {
     return [];
   }
-  const { accountId, attrs, type, ...rest } = value;
-  const mentioned =
-    type === "mention" && attrs !== undefined && isRecord(attrs)
-      ? attrs.id
-      : undefined;
+  const { attrs, type, ...rest } = value;
   return [
-    ...[accountId, mentioned].filter((id) => Predicate.isString(id)),
-    ...(mentioned === undefined && attrs !== undefined
-      ? peopleWithin(attrs)
-      : []),
+    ...[
+      textAt(value, "accountId"),
+      type === "mention" ? textAt(attrs, "id") : undefined,
+    ].filter((id) => id !== undefined),
+    ...(attrs === undefined ? [] : peopleWithin(attrs)),
     ...Object.values(rest).flatMap(peopleWithin),
   ];
 };
@@ -47,19 +47,23 @@ export const peopleWithin = (value: Schema.Json): readonly string[] => {
  * Everyone a call names, each once, by account id: those in the fields of `paths`, whatever they
  * are called, then everyone else in the order they stand in the call, then those `mentions` finds
  * in it: in a text whose format only the worker reads, such as Confluence's storage format.
+ * Undefined when `mentions` cannot tell, which is not the same as nobody.
  */
 export const peopleIn = (
   given: Given,
   paths: readonly string[],
-  mentions: (call: Given) => readonly string[] = () => []
-): readonly string[] => {
+  mentions: (call: Given) => readonly string[] | undefined = () => []
+): readonly string[] | undefined => {
   const { names: _names, account: _account, site: _site, ...call } = given;
   const named = paths.flatMap((path) => {
     const steps = path.split(".");
-    const one = valueAt(call, ...steps);
-    return Predicate.isString(one) ? [one] : textsAt(call, ...steps);
+    const one = textAt(call, ...steps);
+    return one === undefined ? textsAt(call, ...steps) : [one];
   });
-  return [
-    ...new Set([...named, ...peopleWithin(call), ...mentions(call)]),
-  ].filter((id) => id !== "");
+  const mentioned = mentions(call);
+  return mentioned === undefined
+    ? undefined
+    : [...new Set([...named, ...peopleWithin(call), ...mentioned])].filter(
+        (id) => id !== ""
+      );
 };
