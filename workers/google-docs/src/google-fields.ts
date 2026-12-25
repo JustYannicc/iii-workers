@@ -2,7 +2,12 @@
 // document of 17 December 2026 without what only its answers have.
 // https://docs.googleapis.com/$discovery/rest?version=v1
 import { Schema } from "effect";
-import { fieldTable, resetsSaid, whyNotTaken } from "google-suite/fields";
+import {
+  fieldTable,
+  resetIn,
+  resetsSaid,
+  whyNotTaken,
+} from "google-suite/fields";
 
 const FIELDS = fieldTable(`
     Request: addDocumentTab=AddDocumentTabRequest
@@ -156,6 +161,9 @@ export const whyNotRequest = (request: Json) =>
 
 /** Holds a call of Google's requests to what it says it resets. */
 export const saysResets = resetsSaid(FIELDS);
+/** Each field that requests reset, with how many of them do. */
+export const resetBy = (requests: Parameters<typeof resetIn>[1]) =>
+  resetIn(FIELDS, requests);
 
 /** One of Google's objects as the function's input, such as a style, its fields held to Google's. */
 export const googleObject = (type: string) =>
