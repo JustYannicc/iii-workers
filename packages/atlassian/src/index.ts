@@ -27,7 +27,13 @@ export { bodyOver, laidOver } from "./laid.ts";
 export { markedFunctions } from "./marked.ts";
 export { asking } from "./marks.ts";
 export type { Asks, LineOf, Mark, Marks } from "./marks.ts";
-export { NotWhatWasApproved, one, readable, several } from "./names.ts";
+export {
+  namesGiven,
+  NotWhatWasApproved,
+  one,
+  readable,
+  several,
+} from "./names.ts";
 export { NothingChanged } from "./nothing-changed.ts";
 export { peopleWithin } from "./people.ts";
 export { shownText } from "./shown-adf.ts";

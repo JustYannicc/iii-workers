@@ -12,7 +12,7 @@ import {
 } from "person-approval";
 
 import type { Given } from "./given.ts";
-import { problemOf, refusedBecause, shownFor } from "./lines.ts";
+import { problemOf, refusedBecause, shownFor, shownWhole } from "./lines.ts";
 import type { Asks } from "./marks.ts";
 import { heldToNames, NotWhatWasApproved } from "./names.ts";
 
@@ -68,7 +68,10 @@ export const askedByHand = <I, O, E, S, F, R>(
     error: Schema.Union([spec.error, NotWhatWasApproved, NeedsPersonApproval]),
     id: spec.id,
     input: spec.input.check(
-      Schema.makeFilter((call: I) => problemOf(mark, given(call)) ?? true)
+      Schema.makeFilter(
+        (call: I) => problemOf(mark, given(call)) ?? true,
+        shownWhole(mark)
+      )
     ),
     onBehalf: mark.mark,
     output: spec.output,
