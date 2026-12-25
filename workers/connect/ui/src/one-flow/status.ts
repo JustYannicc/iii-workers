@@ -51,6 +51,8 @@ export interface Status {
   readonly stopped?: true;
   /** Its key or sign-in was taken: what is wrong is something else, which `said` says. */
   readonly saved?: true;
+  /** What is wrong is that APIs of its services are switched off at the provider. */
+  readonly apis?: true;
   /** What its service says against it, where `said` names something else to do first. */
   readonly refused?: string;
   /** What is wrong, or why nothing is known, in one sentence. */

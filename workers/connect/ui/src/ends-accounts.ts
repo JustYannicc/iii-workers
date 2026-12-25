@@ -2,7 +2,7 @@
 // in, each with the row it came from, so that a press there does what that row does. Plain data: it
 // reads nothing, and names no service.
 import { namesIn } from "./choices.ts";
-import { cantCheck, waitsForApis } from "./declared.ts";
+import { cantCheck } from "./declared.ts";
 import { endsLines } from "./ends-words.ts";
 import type { EndsAccount, Wants } from "./ends-words.ts";
 import { accountTitle, secretPlace } from "./look.ts";
@@ -92,7 +92,8 @@ const wantsOf = (suite: SuiteRow, row: AccountRow): Wants | undefined => {
     if (row.proof === "unpaid" && !row.needsPerson && !isStuck(suite, row)) {
       return { what: "payment" };
     }
-    return row.apisOff !== undefined && waitsForApis(suite, row)
+    // Where its row says something else first, that is what to do, not this.
+    return row.apisOff !== undefined && statusFrom(suite, row).apis === true
       ? apisWanted(row.apisOff)
       : undefined;
   }

@@ -279,8 +279,8 @@ const works = (suite: SuiteRow): boolean =>
   vouched(suite) && accountsInUse(suite).some(proven);
 
 /**
- * Whether an account waits for its app's client secret, or for its APIs to be switched on: those the
- * list at the top names too.
+ * Whether an account waits for its app's client secret, or for its APIs to be switched on. The list
+ * at the top names it too, for the APIs only where its row says nothing else first.
  */
 const waitsAtProvider = (suite: SuiteRow): boolean =>
   suite.accounts.some(
