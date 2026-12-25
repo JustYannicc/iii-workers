@@ -151,88 +151,114 @@ export const getBookLive = implement(
     })
 );
 
+/** One page of a marketplace's wishlist, the newest first, counted from 1. */
+export const wishlistPage = (
+  account: string | undefined,
+  marketplace: Marketplace | undefined,
+  size: number,
+  page: number
+) =>
+  service
+    .send({
+      account,
+      method: "GET",
+      path: "/1.0/wishlist",
+      // The wishlist counts pages from 0, unlike the library and the catalogue.
+      query: {
+        image_sizes: "500",
+        num_results: size,
+        page: page - 1,
+        response_groups: PRODUCT_GROUPS,
+        sort_by: "-DateAdded",
+      },
+      ...at(marketplace),
+    })
+    .pipe(
+      service.as(Products),
+      Effect.map(({ products, total_results: total }) => {
+        const items = products.map(productIn(marketplace));
+        return { items, total: Math.round(total ?? items.length) };
+      })
+    );
+
 export const listWishlistLive = implement(
   listWishlist,
   ({ account, limit, marketplace, page }) =>
     Effect.gen(function* listing() {
       const size = limit ?? (yield* settings.get).pageSize;
       yield* note({ marketplace, page: page ?? 1 });
-      const answer = yield* service
-        .send({
-          account,
-          method: "GET",
-          path: "/1.0/wishlist",
-          // The wishlist counts pages from 0, unlike the library and the catalogue.
-          query: {
-            image_sizes: "500",
-            num_results: size,
-            page: (page ?? 1) - 1,
-            response_groups: PRODUCT_GROUPS,
-            sort_by: "-DateAdded",
-          },
-          ...at(marketplace),
-        })
-        .pipe(service.as(Products));
-      const items = answer.products.map(productIn(marketplace));
-      yield* note({ count: items.length });
-      return { items, total: Math.round(answer.total_results ?? items.length) };
+      const found = yield* wishlistPage(account, marketplace, size, page ?? 1);
+      yield* note({ count: found.items.length });
+      return found;
     })
 );
+
+/** Puts a title on the wishlist; one that is there already is as asked. */
+export const putOnWishlist = (
+  account: string | undefined,
+  marketplace: Marketplace | undefined,
+  asin: string
+) =>
+  service
+    .send({
+      account,
+      body: { asin },
+      method: "POST",
+      path: "/1.0/wishlist",
+      ...at(marketplace),
+    })
+    .pipe(
+      // Already there: Audible refuses the add with a 4xx and says why only in words, which
+      // connect does not pass on, so the wishlist is read: with the title on it, it is as
+      // asked. A read that fails leaves Audible's refusal as it was.
+      Effect.catchTag("ServiceRefused", (refused) =>
+        refused.status >= 400 && refused.status < 500 && refused.status !== 429
+          ? wishlist(account, marketplace).pipe(
+              Effect.map((items) => items.some((item) => item.asin === asin)),
+              Effect.orElseSucceed(() => false),
+              Effect.flatMap((there) =>
+                there ? Effect.void : Effect.fail(refused)
+              )
+            )
+          : Effect.fail(refused)
+      )
+    );
 
 export const addToWishlistLive = implement(
   addToWishlist,
   ({ account, asin, marketplace }) =>
     Effect.gen(function* adding() {
       yield* note({ asin, marketplace });
-      yield* service
-        .send({
-          account,
-          body: { asin },
-          method: "POST",
-          path: "/1.0/wishlist",
-          ...at(marketplace),
-        })
-        .pipe(
-          // Already there: Audible refuses the add with a 4xx and says why only in words, which
-          // connect does not pass on, so the wishlist is read: with the title on it, it is as
-          // asked. A read that fails leaves Audible's refusal as it was.
-          Effect.catchTag("ServiceRefused", (refused) =>
-            refused.status >= 400 &&
-            refused.status < 500 &&
-            refused.status !== 429
-              ? wishlist(account, marketplace).pipe(
-                  Effect.map((items) =>
-                    items.some((item) => item.asin === asin)
-                  ),
-                  Effect.orElseSucceed(() => false),
-                  Effect.flatMap((there) =>
-                    there ? Effect.void : Effect.fail(refused)
-                  )
-                )
-              : Effect.fail(refused)
-          )
-        );
+      yield* putOnWishlist(account, marketplace, asin);
       return { asin, wishlisted: true as const };
     })
 );
+
+/** Takes a title off the wishlist; one that is not there is as asked. */
+export const takeOffWishlist = (
+  account: string | undefined,
+  marketplace: Marketplace | undefined,
+  asin: string
+) =>
+  service
+    .send({
+      account,
+      method: "DELETE",
+      path: `/1.0/wishlist/${encodeURIComponent(asin)}`,
+      ...at(marketplace),
+    })
+    .pipe(
+      Effect.catchTag("ServiceRefused", (refused) =>
+        refused.status === 404 ? Effect.void : Effect.fail(refused)
+      )
+    );
 
 export const removeFromWishlistLive = implement(
   removeFromWishlist,
   ({ account, asin, marketplace }) =>
     Effect.gen(function* removing() {
       yield* note({ asin, marketplace });
-      yield* service
-        .send({
-          account,
-          method: "DELETE",
-          path: `/1.0/wishlist/${encodeURIComponent(asin)}`,
-          ...at(marketplace),
-        })
-        .pipe(
-          Effect.catchTag("ServiceRefused", (refused) =>
-            refused.status === 404 ? Effect.void : Effect.fail(refused)
-          )
-        );
+      yield* takeOffWishlist(account, marketplace, asin);
       return { asin, wishlisted: false as const };
     })
 );

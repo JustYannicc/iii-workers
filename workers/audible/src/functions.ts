@@ -41,6 +41,7 @@ import {
   onPurchaseLive,
   onWishlistSaleLive,
 } from "./watch.ts";
+import { watchingLive } from "./watching.ts";
 
 export const functions = serve(
   listLibraryLive,
@@ -71,7 +72,9 @@ export const functions = serve(
   describeRatingLive,
   onPurchaseLive,
   onPreorderArrivedLive,
-  onWishlistSaleLive
+  onWishlistSaleLive,
+  // Its place behind the watching layer.
+  ...watchingLive
 );
 
 /**

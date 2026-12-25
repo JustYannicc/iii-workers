@@ -1063,6 +1063,9 @@ importers:
       person-approval:
         specifier: workspace:*
         version: link:../../packages/person-approval
+      watching:
+        specifier: workspace:*
+        version: link:../watching
       web-sessions:
         specifier: workspace:*
         version: link:../web-sessions

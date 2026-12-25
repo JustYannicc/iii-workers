@@ -21,6 +21,7 @@
     "iii-effect": "workspace:*",
     "iii-effect-adapters": "workspace:*",
     "person-approval": "workspace:*",
+    "watching": "workspace:*",
     "web-sessions": "workspace:*"
   },
   "devDependencies": {

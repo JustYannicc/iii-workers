@@ -95,3 +95,16 @@ export {
   removeFromWishlist,
   searchCatalog,
 } from "./contracts/store.ts";
+export {
+  watchingAddToList,
+  watchingHistory,
+  watchingListItems,
+  watchingLists,
+  watchingProgress,
+  watchingReleases,
+  watchingRemoveFromList,
+  watchingSetProgress,
+  watchingSetWatched,
+  watchingSubscriptions,
+  watchingVersion,
+} from "./contracts/watching.ts";

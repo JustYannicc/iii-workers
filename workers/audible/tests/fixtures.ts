@@ -38,7 +38,7 @@ export const standIn = (
   answer: Parameters<typeof withConnect>[1],
   extra: Layer.Layer<never, never, IIIWorker> = Layer.empty,
   options: Partial<typeof defaults> = {},
-  connect: Pick<StandInOptions, "account" | "intercept"> = {}
+  connect: Pick<StandInOptions, "account" | "intercept" | "onEvent"> = {}
 ) =>
   withConnect(
     Layer.mergeAll(functions, serve(gate.consume), extra).pipe(
