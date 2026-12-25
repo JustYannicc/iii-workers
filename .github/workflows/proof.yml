@@ -13,7 +13,7 @@ jobs:
         run:
           - cd web && pnpm exec tsc -b --noEmit && pnpm exec biome check e2e/stress/cold-start.spec.ts eslint-suppressions.json src/App.tsx src/Standalone.tsx src/components/onboarding/OnboardingWizard.tsx src/components/shadcn/dialog.tsx src/components/workspace/MobileWorkspaceMenu.tsx src/components/workspace/PaneSplitMenu.tsx src/components/workspace/WorkspaceHeader.tsx src/components/workspace/late-screens.test.tsx src/components/workspace/late-screens.tsx src/lib/late-code.ts src/lib/reload-on-stale-chunk.test.ts src/lib/reload-on-stale-chunk.ts src/lib/screen-code.ts src/lib/telemetry.test.ts src/lib/telemetry.ts src/main.test.ts src/main.tsx src/pages/Configuration/Overlay.tsx src/pages/Configuration/index.tsx src/pages/Configuration/lib/reveal-general-row.test.ts src/pages/Configuration/lib/reveal-general-row.ts src/pages/Workers/components/kit.tsx src/pages/Workers/index.tsx src/pages/Workers/workers.css src/startup-code.test.ts src/types/injectable-ui.ts vite.config.ts
           - cd web && pnpm exec vitest run --maxWorkers=4
-          - cargo build --locked --bin ade && cd web && pnpm exec playwright install --with-deps chromium && COLD_START_ADE_BIN=$(find $GITHUB_WORKSPACE -name ade -type f -path '*/debug/ade') pnpm test:cold-start
+          - cargo build --locked --bin ade && cd web && ( { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium ) && COLD_START_ADE_BIN=$(find $GITHUB_WORKSPACE -name ade -type f -path '*/debug/ade') pnpm test:cold-start
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
