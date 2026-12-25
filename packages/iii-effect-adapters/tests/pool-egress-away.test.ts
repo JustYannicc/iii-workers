@@ -93,7 +93,7 @@ test("only the route worker's own word names something outside", async () => {
       answer.verify = Effect.succeed(seen);
       yield* pass(4);
       assert.equal(yield* ready, true);
-      assert.equal(told.at(-1), undefined);
+      assert.equal(told.at(-1), "passed");
     })
   );
 });

@@ -53,7 +53,7 @@ test("fetches that hang or bring nothing cost no request, two in a row included"
         assert.equal(yield* ready, true, `after fetch ${count.verify}`);
         yield* pass(1);
       }
-      assert.ok(told.every((what) => what === undefined));
+      assert.ok(told.every((what) => what === "passed"));
     })
   );
 });

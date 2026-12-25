@@ -40,7 +40,7 @@ export const matchesInventory = (
   return seen.size === expected.size;
 };
 
-export const vaultProbe = <E, R>(
+export const vaultProbe = <E, R, V>(
   slots: Slots,
   proxy: Pick<ReturnType<typeof proxyClient>, "accounting">,
   router: {
@@ -48,7 +48,7 @@ export const vaultProbe = <E, R>(
       routes: readonly Route[]
     ) => Effect.Effect<void, E, R>;
   },
-  verify: Effect.Effect<void, unknown>
+  verify: Effect.Effect<void, unknown, V>
 ) =>
   Effect.gen(function* checkRestoration() {
     yield* verify;

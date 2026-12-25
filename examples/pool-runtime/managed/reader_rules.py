@@ -5,7 +5,7 @@ import time
 from managed import host_schema
 
 GUIDE = "Follow \"Restart by hand after a crash\" in the supervisor guide."
-WAIT = "If all of that is in order, see \"Wait for the office route\" in the supervisor guide."
+WAIT = "If all of that is in order, see \"Wait for something outside the pool\" in the supervisor guide."
 SENTENCES = {
     # The pool as a whole. Only one of these can be open.
     "blocked": "The pool is down and waits for a person. " + GUIDE,
@@ -22,6 +22,9 @@ SENTENCES = {
                       "serves again by itself. Leave it running: a new start needs the answer too. Check the office "
                       "line, then this host's own connection, then the check page, then that the route's Tailscale "
                       "node is signed in. " + WAIT),
+    "secret_store": ("The pool waits for its secret store and refuses requests. It serves again by itself, usually "
+                     "within five minutes of the store's return. Leave it running: a new start needs the store too. "
+                     "Check the store's own status, then the pool's token and its access to the vault. " + WAIT),
     # A serving pool that needs attention.
     "watch_silent": "Watch has not reported for 120 seconds. Capacity alarms may be missing.",
     "unhealthy": "Watch reports that the pool needs attention. Check capacity and quota readings.",

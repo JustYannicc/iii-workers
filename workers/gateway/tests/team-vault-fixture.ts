@@ -124,7 +124,12 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
   let silent = false;
   let metadataUntilPause = 0;
   /** The office route, and what happens while its page is fetched. */
-  const route = { up: true, fetching: Effect.void };
+  const route = {
+    up: true,
+    daemon: true,
+    seen: "192.0.2.1",
+    fetching: Effect.void,
+  };
   const calls: string[] = [];
   const events: unknown[] = [];
   const backend = testLayer({
@@ -140,7 +145,7 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
             route: "test",
             since: 1,
             up: route.up,
-            daemon: true,
+            daemon: route.daemon,
             listening: { socks: true, http: null },
             proxy: "socks5h://127.0.0.1:9878",
             exit_node: { name: "test", online: true, in_use: true },
@@ -152,7 +157,7 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
             ok: true,
             exit_node: "test",
             expected_by: "list",
-            address_seen: "192.0.2.1",
+            address_seen: route.seen,
             direct_address: "192.0.2.2",
           });
         }

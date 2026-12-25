@@ -393,7 +393,7 @@ def _renewals(directory, uid, snapshot, report, now):
     return sorted(rows, key=lambda row: row["until"])
 
 
-OUTSIDE_STATES = frozenset("office_route address_check checking".split())
+OUTSIDE_STATES = frozenset("office_route address_check secret_store checking".split())
 # The writer publishes every five seconds. Two missed ones prove nothing about now.
 OUTSIDE_MAX_AGE_MS = 12_000
 

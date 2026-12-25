@@ -382,7 +382,7 @@ export const runTeam = (
           )
       );
       const reason = found ?? (serving() ? undefined : "starting");
-      state.route.finished(reason);
+      state.report.finished(reason);
       return reason;
     };
     yield* Effect.addFinalizer(() =>

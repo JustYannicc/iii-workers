@@ -1,0 +1,157 @@
+import assert from "node:assert/strict";
+
+import { Effect } from "effect";
+import type { Duration } from "effect";
+import { SqlClient } from "effect/sql";
+import { test } from "vitest";
+
+import { WriterSignals } from "../src/team/writer-signals.ts";
+import type { WriterRecorder } from "../src/team/writer-signals.ts";
+import { owner } from "./team-managed-owner.ts";
+import { postgres } from "./team-postgres.ts";
+import { proxySocket } from "./team-takeover.ts";
+import { configFor, directory, vaultFixture } from "./team-vault-fixture.ts";
+import { collectSignals } from "./writer-signals.ts";
+
+const started = Effect.gen(function* start() {
+  const told: Parameters<NonNullable<WriterRecorder["outside"]>>[0][] = [];
+  const recorder: WriterRecorder = {
+    ...collectSignals().signals,
+    outside: (what) => {
+      told.push(what);
+    },
+  };
+  const config = configFor(yield* directory);
+  const proxy = yield* proxySocket(config);
+  const vault = yield* vaultFixture;
+  const writer = yield* owner(config, vault, 1).pipe(
+    Effect.provideService(WriterSignals, recorder)
+  );
+  const { status, elapsed } = writer;
+  const probe = Effect.promise(async () => await status.probe());
+  // A line that comes back needs a new proof. Its next look is a second away.
+  const comeBack = Effect.gen(function* comeBack() {
+    vault.route.up = false;
+    assert.equal(yield* probe, "starting");
+    assert.equal(told.at(-1), "office_route");
+    vault.route.up = true;
+    yield* elapsed.adjust("3 seconds");
+  });
+  return { ...writer, told, proxy, vault, probe, comeBack };
+});
+
+test("a running writer reports what its route check found, and a slow page only when all else passed", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* exercise() {
+      const {
+        told,
+        vault,
+        status,
+        elapsed,
+        scheduler,
+        pauseAccess,
+        probe,
+        comeBack,
+      } = yield* started;
+      yield* comeBack;
+      yield* scheduler.adjust("1 second");
+      assert.equal(yield* probe, undefined);
+      assert.equal(told.at(-1), undefined);
+      yield* comeBack;
+      vault.route.fetching = elapsed.adjust("1200 millis");
+      const late = status.probe();
+      yield* scheduler.adjust("1 second");
+      assert.equal(yield* Effect.promise(async () => await late), undefined);
+      assert.equal(told.at(-1), "address_check");
+      // The page is still slow. Now Access does not answer either.
+      yield* comeBack;
+      const access = pauseAccess();
+      const answer = status.probe();
+      yield* scheduler.adjust("1 second");
+      yield* Effect.promise(async () => await access);
+      assert.equal(
+        yield* Effect.promise(async () => await answer),
+        "access_unavailable"
+      );
+      assert.equal(told.at(-1), undefined);
+    }).pipe(Effect.scoped, Effect.provide(postgres))
+  );
+});
+
+test("a running writer names the store only while nothing of the pool's own is wrong", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* exercise() {
+      const {
+        told,
+        proxy,
+        vault,
+        status,
+        elapsed,
+        scheduler,
+        probe,
+        comeBack,
+      } = yield* started;
+      // Later, and after the route's next look, which is a second away.
+      const later = (by: Duration.Input) =>
+        Effect.andThen(elapsed.adjust(by), scheduler.adjust("1 second"));
+      // The store turns the pool down, and later takes it back.
+      yield* later(0);
+      proxy.readRecords();
+      assert.equal(yield* probe, undefined);
+      vault.limit(true, "permission_denied");
+      yield* later("61 minutes");
+      yield* probe;
+      yield* later("15 seconds");
+      assert.equal(yield* probe, "starting");
+      assert.equal(told.at(-1), "secret_store");
+      // Neither is a wrong address the store's, nor a route daemon that ended.
+      yield* comeBack;
+      vault.route.seen = "192.0.2.2";
+      yield* scheduler.adjust("1 second");
+      assert.equal(yield* probe, "starting");
+      assert.equal(told.at(-1), undefined);
+      vault.route.seen = "192.0.2.1";
+      yield* comeBack;
+      yield* scheduler.adjust("1 second");
+      assert.equal(yield* probe, "starting");
+      assert.equal(told.at(-1), "secret_store");
+      vault.route.daemon = false;
+      vault.route.up = false;
+      assert.equal(yield* probe, "starting");
+      assert.equal(told.at(-1), undefined);
+      vault.route.daemon = true;
+      yield* comeBack;
+      yield* scheduler.adjust("1 second");
+      assert.equal(yield* probe, "starting");
+      assert.equal(told.at(-1), "secret_store");
+      // The grant store is read before the vault, and one that appears while the
+      // pool runs is a fault.
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE TABLE watch_grant_feed(pool text)`;
+      assert.equal(yield* probe, "starting");
+      assert.equal(told.at(-1), undefined);
+      yield* sql`DROP TABLE watch_grant_feed`;
+      assert.equal(yield* probe, "starting");
+      assert.equal(told.at(-1), "secret_store");
+      // A proxy that hangs is no fault of the store's.
+      const stalled = proxy.stall();
+      const cut = status.probe();
+      yield* Effect.promise(async () => {
+        await stalled;
+      });
+      yield* scheduler.adjust("4500 millis");
+      assert.equal(yield* Effect.promise(async () => await cut), "starting");
+      assert.equal(told.at(-1), undefined);
+      proxy.resumeReady();
+      vault.limit(false);
+      yield* later("5 minutes");
+      // After such a jump the writer first has to renew its lease.
+      yield* scheduler.adjust("15 seconds");
+      yield* probe.pipe(
+        Effect.repeat({ until: (reason) => reason === undefined, times: 200 })
+      );
+      assert.equal(yield* probe, undefined);
+      assert.equal(told.at(-1), undefined);
+    }).pipe(Effect.scoped, Effect.provide(postgres))
+  );
+});

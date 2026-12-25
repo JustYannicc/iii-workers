@@ -21,11 +21,11 @@ export interface EgressOptions<R = never> {
   readonly exits: Readonly<Record<string, readonly string[]>>;
   readonly check: Effect.Effect<void, unknown, R>;
   readonly fresh?: () => boolean;
-  /** Told after each finished check what is away, `slow` where the check passed
-   * late, or `undefined` where the route worker named nothing outside.
+  /** Told after each finished check what is away, `passed`, `slow` where it
+   * passed late, or `undefined` where it failed and nothing outside was named.
    * `checking`: readiness was cut and the worker's answer is still to come. */
   readonly onAway?:
-    | ((what: RouteAway | "slow" | "checking" | undefined) => void)
+    | ((what: RouteAway | "passed" | "slow" | "checking" | undefined) => void)
     | undefined;
 }
 
@@ -226,7 +226,10 @@ export const serveEgress = <R>(o: EgressOptions<R>) =>
       checks += 1;
       const order = checks;
       // Checks overlap. An older one never replaces what a newer one found.
-      const settle = (what: RouteAway | "slow" | undefined, from = order) => {
+      const settle = (
+        what: RouteAway | "passed" | "slow" | undefined,
+        from = order
+      ) => {
         if (from > settled) {
           settled = from;
           o.onAway?.(what);
@@ -253,7 +256,7 @@ export const serveEgress = <R>(o: EgressOptions<R>) =>
         if (waited) {
           yield* unchanged;
         }
-        settle(slow ? "slow" : undefined);
+        settle(slow ? "slow" : "passed");
         return server.listening;
       }).pipe(
         Effect.tapError((failure) =>

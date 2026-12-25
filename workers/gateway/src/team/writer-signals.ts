@@ -81,6 +81,9 @@ export interface TeamAvailability {
   readonly until: number;
 }
 
+/** What is away outside the pool. `checking`: nobody has answered yet. */
+export type OutsideWord = RouteAway | "secret_store" | "checking";
+
 export interface WriterRecorder {
   readonly availabilityEntry?: URL;
   readonly invalidateAvailability?: () => void;
@@ -96,9 +99,8 @@ export interface WriterRecorder {
   readonly secretStore?: (state: StoreState) => void;
   /** Accounts that serve but could not be renewed, by the last inventory. */
   readonly renewals?: (accounts: readonly RenewalTrouble[] | undefined) => void;
-  /** What outside the pool the last route check missed, if anything.
-   * `checking`: the route worker has not answered yet. */
-  readonly outside?: (what: RouteAway | "checking" | undefined) => void;
+  /** What outside the pool the last readiness check missed, if anything. */
+  readonly outside?: (what: OutsideWord | undefined) => void;
 }
 
 export type OpenSignals = (

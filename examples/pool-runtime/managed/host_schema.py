@@ -97,6 +97,7 @@ VOLUME_CLEANUP = {
 OUTSIDE = {
     "office_route": ("stage", "checking", "serving", "proxy"),
     "address_check": ("stage", "checking", "serving", "engine"),
+    "secret_store": ("stage", "checking", "serving", "pools"),
 }
 MIGRATION_INTENT = ("stage", "checking", "engine", "engine")
 MIGRATION_DONE = ("stage", "checking", "inspect", "engine")

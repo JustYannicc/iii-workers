@@ -283,6 +283,13 @@ class ServingGrace(unittest.TestCase):
         driver, _ = self.exercise([page] * 8 + [AWAY, page] * 50 + [{}], 0)
         self.assertEqual(self.stages(driver)[1:], [("checking", "engine"), ("task_ready", None)])
 
+    def test_the_secret_store_is_waited_for_like_the_route(self):
+        store = {**AWAY, "outside": "secret_store"}
+        driver, errors = self.exercise([store] * 1000 + [AWAY] * 50 + [store] * 50 + [{}], 0)
+        self.assertEqual(self.stages(driver)[1:], [("checking", "pools"), ("checking", "proxy"), ("checking", "pools"),
+                                                  ("task_ready", None)])
+        self.assertIn("Waiting for something outside the pool: secret_store.", errors)
+
     def test_a_clock_that_is_set_back_loses_neither_end_of_the_wait(self):
         for step in (500, 5_000, 60_000, 3_600_000):
             with self.subTest(step=step):

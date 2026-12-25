@@ -5,11 +5,14 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer, request } from "node:http";
+import type { IncomingMessage } from "node:http";
+import { text as bodyText } from "node:stream/consumers";
 
-import { Deferred, Effect, Fiber } from "effect";
+import { Deferred, Effect, Fiber, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { acquire, check, fenced } from "iii-effect-adapters/generation";
 
+import { markWith } from "../src/proxy/vault-marks.ts";
 import { liveHolds } from "../src/routing/drain.ts";
 import type { TeamConfig } from "../src/team/config.ts";
 import type { DoorOptions } from "../src/team/transport.ts";
@@ -34,14 +37,61 @@ export const proxySocket = (config: TeamConfig) =>
     let resume: (() => void) | undefined;
     let available = true;
     let declared = true;
+    // Reads each record as the real proxy does, naming the one it has.
+    let reads = false;
+    let stalled: (() => void) | undefined;
+    const found = new Map<string, string>();
+    const mark = markWith(Redacted.value(config.credentials));
+    const readable = async (account: string, ticket: string) => {
+      const known = found.get(account);
+      const reply = Promise.withResolvers<IncomingMessage>();
+      const asked = request(
+        {
+          socketPath: config.vaultSocket,
+          path: "/vault",
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${Redacted.value(config.credentials)}`,
+            "x-pool-probe": ticket,
+            ...(known !== undefined && { "x-pool-known": known }),
+          },
+        },
+        reply.resolve
+      );
+      asked.on("error", reply.reject);
+      asked.end(JSON.stringify({ account, expected: "", value: "" }));
+      const response = await reply.promise;
+      const body = await bodyText(response);
+      if (response.statusCode === 200) {
+        found.set(account, mark(body));
+      }
+      return [200, 204, 429].includes(response.statusCode ?? 0);
+    };
+    const recordsReadable = async (ticket: string | string[] | undefined) => {
+      if (!(reads && Schema.is(Schema.String)(ticket))) {
+        return available;
+      }
+      const slots = await Promise.all(
+        config.accounts.map(async (account) => await readable(account, ticket))
+      );
+      return slots.every(Boolean);
+    };
     const server = createServer((req, res) => {
       req.resume();
       if (req.url === "/slots") {
         res.end(JSON.stringify(declared ? config.slots : []));
         return;
       }
+      if (req.url === "/vault-ready" && stalled) {
+        stalled();
+        return;
+      }
       if (req.url === "/vault-ready") {
-        res.end(JSON.stringify(available ? config.slots : []));
+        const answer = async () => {
+          const ok = await recordsReadable(req.headers["x-pool-probe"]);
+          res.end(JSON.stringify(ok ? config.slots : []));
+        };
+        void answer();
         return;
       }
       if (req.url === "/accounting") {
@@ -91,6 +141,20 @@ export const proxySocket = (config: TeamConfig) =>
     });
     return {
       attempts,
+      readRecords: () => {
+        reads = true;
+      },
+      /** It takes the next readiness questions and never answers them. */
+      stall: async () => {
+        const asked = Promise.withResolvers<undefined>();
+        stalled = () => {
+          asked.resolve(undefined);
+        };
+        await asked.promise;
+      },
+      resumeReady: () => {
+        stalled = undefined;
+      },
       mismatch: () => {
         declared = false;
       },

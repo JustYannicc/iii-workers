@@ -4,7 +4,14 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Effect, Schema } from "effect";
 
 import { denied } from "./vault-records.ts";
-import type { VaultPolicy } from "./vault-records.ts";
+import type { VaultPolicy, VaultRefused } from "./vault-records.ts";
+
+/** A readiness check that found nothing wrong but records only the store could
+ * vouch for, and no other slot that can serve. */
+export class StoreAway extends Schema.TaggedError<StoreAway>()(
+  "StoreAway",
+  {}
+) {}
 
 interface ProbeOptions extends VaultPolicy {
   readonly readiness: (signal: AbortSignal, ticket: string) => Promise<boolean>;
@@ -39,12 +46,15 @@ export const probeReads = (options: ProbeOptions) => {
         try: async (signal) => await options.readiness(signal, ticket),
         catch: denied,
       }).pipe(
-        Effect.flatMap((ok) => {
+        Effect.flatMap((ok): Effect.Effect<void, StoreAway | VaultRefused> => {
           const { doubted, serving } = live.get(ticket) ?? {};
+          if (!ok) {
+            return Effect.fail(denied());
+          }
           // A slot in doubt is out alone, as long as another one can serve.
-          return ok && (!doubted || serving)
-            ? Effect.void
-            : Effect.fail(denied());
+          return doubted && !serving
+            ? Effect.fail(new StoreAway())
+            : Effect.void;
         })
       ),
     (ticket) =>

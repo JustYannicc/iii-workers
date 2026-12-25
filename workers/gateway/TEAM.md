@@ -136,7 +136,7 @@ The managed worker journals every account change before sending it to the vault.
 
 At startup the writer adds the nullable `disconnect_actor` column and widens the phase constraint to include `disconnecting`, `disconnected` and `superseded`. Both are additive: the unique index for open changes is unchanged, so a slot still has at most one unresolved row, and the previous release's writer starts, reads and writes on a journal this one has used. The journal keeps the initiating Access caller in `disconnect_actor` so a retry can attribute the clear. Restrict read access to this table. Upgrade the writer and proxy together.
 
-A writer of the release before this one reads and writes this journal unchanged, and treats an interrupted disconnect as an `uncertain` row it excludes. Its proxy cannot read the vault's empty marker, but no such release was ever installed; from this one on, [release.md](../../examples/pool-runtime/managed/release.md#5-rehearse-replacement-and-rollback) keeps a rollback serving every slot but the one it cannot read.
+The release at commit `54fcdc7c47` reads these phases and the vault's empty marker, so a rollback to it understands an interrupted or finished disconnect. A rollback serves every slot but one whose record it cannot read, see [release.md](../../examples/pool-runtime/managed/release.md#5-rehearse-replacement-and-rollback).
 
 The first grant or credential change to reserve a slot holds it across all providers. A vault operation, including either step of a refresh, returns `GrantBlocked` with reason `grant_open` while a grant is active. Check the [grant phases](#grants) before retrying. An `uncertain` or `quarantined` grant blocks swaps indefinitely, even after restart, until an operator reconciles it. If the writer cannot read a configured grant store, or a store appears under a writer started without one, the reason is `store_unavailable`. Check the schema and permissions, then restart with the correct store. A writer started without grants checks only for the presence of a store. These reasons are internal to the operator path. The vault socket still returns an empty HTTP 403.
 
@@ -206,7 +206,7 @@ If the store still does not take it, or the writer is killed or replaced, the cr
 
 A renewal the provider did not decide costs the same 10 requests as one that succeeds, because the old credential goes back into the store. Fourteen accounts of a provider that gives no decision cost about 150 requests in the first hour and 800 in a day.
 
-The operator report shows the state as `secretStore`.
+The operator report shows the state as `secretStore`. While the pool is not ready for the store alone, a managed pool waits for it instead of being stopped. That takes the word of the store's own worker (`auth_failed`, `permission_denied`, `vault_not_found`, `rate_limited`, `unreachable` or `connect_server_unreachable`), and nothing may have failed but reads that only the store could have answered. After an outage the worker's `ok` alone does not end the wait: 1Password's says so for ten minutes from the vault it remembers. The store has to answer a read first, or eleven minutes have to pass. `tests/vault-store-away.test.ts` holds it.
 
 Known limits:
 

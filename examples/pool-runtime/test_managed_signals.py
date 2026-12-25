@@ -170,7 +170,7 @@ class ManagedSignals(unittest.TestCase):
 
         self.assertEqual(report(), {"state": "office_route", "since": NOW - 5_000})
         self.assertEqual(report(age=12_000)["state"], "office_route")
-        for state in ("address_check", "checking"):
+        for state in ("address_check", "secret_store", "checking"):
             self.assertEqual(report(state=state)["state"], state)
         for change in ({"generation": 8}, {"runSequence": 1}, {"launchOrdinal": 9}, {"version": 2}, {"state": "ok"},
                        {"state": "clear"}, {"state": None}, {"since": 0}, {"since": True}, {"at": True},
