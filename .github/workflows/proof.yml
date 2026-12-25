@@ -16,16 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "harness tests", commit: aa290bd673ef3c7bd76d440b9130b2f702e801ba, folder: harness, red: false, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness clippy", commit: aa290bd673ef3c7bd76d440b9130b2f702e801ba, folder: harness, red: false, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "new tests without the fix", commit: aa290bd673ef3c7bd76d440b9130b2f702e801ba, folder: harness, red: true, run: "cargo test --locked --all-features --lib ask_store -- a_dismissal_under_way answered_by_a_message_takes_no_other" }
-          - { name: "scenario crate", commit: aa290bd673ef3c7bd76d440b9130b2f702e801ba, folder: harness, red: false, run: "cargo test --locked -p harness-integration && make integration-validate" }
-          - { name: "2746 harness tests", commit: f927c6c1add5f79ef7d65840083583c83f18de30, folder: harness, red: false, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "2753 harness tests", commit: f64c663808b4ce1bd0e2afd96846be61584f1bd1, folder: harness, red: false, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "2754 harness tests", commit: ef500290dcddc22c8b649deb58ebe7f6a248d4eb, folder: harness, red: false, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "2754 harness clippy", commit: ef500290dcddc22c8b649deb58ebe7f6a248d4eb, folder: harness, red: false, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "2754 scenario crate", commit: ef500290dcddc22c8b649deb58ebe7f6a248d4eb, folder: harness, red: false, run: "cargo test --locked -p harness-integration && make integration-validate" }
-          - { name: "2754 provider-claude-code", commit: ef500290dcddc22c8b649deb58ebe7f6a248d4eb, folder: provider-claude-code, red: false, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "2708 scenario crate", commit: 703f569974668025eeb41ea16e0370fa6dfe7229, folder: harness, run: "cargo fmt --all -- --check && cargo test --locked -p harness-integration && make integration-validate" }
+          - { name: "2746 scenario crate", commit: 681ea792bcc32c29c3b4b2adc6de215a13abab83, folder: harness, run: "cargo fmt --all -- --check && cargo test --locked -p harness-integration && make integration-validate" }
+          - { name: "2753 scenario crate", commit: ebb9d3d4fdc9701ef29f579c6f839cc698788f1e, folder: harness, run: "cargo fmt --all -- --check && cargo test --locked -p harness-integration && make integration-validate" }
+          - { name: "2754 scenario crate", commit: 77c3359dc6e38a91342a32bff07c94c83c53b536, folder: harness, run: "cargo fmt --all -- --check && cargo test --locked -p harness-integration && make integration-validate" }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -50,80 +44,7 @@ jobs:
           tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
           echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
       - name: Run it
-        if: ${{ !matrix.red }}
         working-directory: ${{ matrix.folder }}
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
-      - name: Both must fail with the code from before
-        if: ${{ matrix.red }}
-        working-directory: ${{ matrix.folder }}
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 063849562c224f6af3a3a650fa0ca147b6bcc270
-          git show FETCH_HEAD:harness/src/ask_store.rs > src/ask_store.rs
-          ${{ matrix.run }} > log 2>&1 && { cat log; echo "they pass without the fix"; exit 1; }
-          tail -60 log
-          grep -q "^test .*a_dismissal_under_way_is_seen_by_the_first_answer .*FAILED" log
-          grep -q "^test .*a_question_without_an_entry_answered_by_a_message_takes_no_other .*FAILED" log
-
-  scenarios:
-    name: question scenarios on a real engine
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" aa290bd673ef3c7bd76d440b9130b2f702e801ba && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Engine
-        run: |
-          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh -s -- --rc
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"; echo "$HOME/.iii/bin" >> "$GITHUB_PATH"
-      - name: Build the stack
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          npm install -g pnpm@11.13.1
-          .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$PWD/target/harness-stack-bin" queue iii-directory session-manager context-manager cron state database harness harness-integration
-      - name: Scenarios
-        run: |
-          for s in INT-037 INT-038 INT-047 INT-065; do
-            echo "== $s"; make -C harness integration-run III_BIN="$(command -v iii)" INTEGRATION_BIN_DIR="$PWD/target/harness-stack-bin" INTEGRATION_SCENARIO=$s || bad=1
-          done
-          [ -z "${bad:-}" ]
-      - name: The new one must fail with main's behaviour
-        run: |
-          python3 - <<'PY'
-          p = "harness/src/ask_store.rs"; s = open(p).read(); a = "None => match recorded(deps, &req).await? {"
-          assert s.count(a) == 1
-          s = s.replace(a, 'None => match Err::<Recorded, _>(invalid("ask entry not found"))? {')
-          open(p, "w").write("#![allow(dead_code)]\n" + s if not s.startswith("//!") else s.replace("async fn recorded(", "#[allow(dead_code)]\nasync fn recorded(", 1))
-          PY
-          .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$PWD/target/harness-stack-bin" harness
-          if make -C harness integration-run III_BIN="$(command -v iii)" INTEGRATION_BIN_DIR="$PWD/target/harness-stack-bin" INTEGRATION_SCENARIO=INT-065 > log 2>&1; then cat log; echo "it passes without the change"; exit 1; fi
-          tail -40 log; grep -q "concurrent answers must have one winner" log
-
-  scenarios-top:
-    name: question scenarios of the whole stack
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" ef500290dcddc22c8b649deb58ebe7f6a248d4eb && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Engine
-        run: |
-          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh -s -- --rc
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"; echo "$HOME/.iii/bin" >> "$GITHUB_PATH"
-      - name: Build the stack
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          npm install -g pnpm@11.13.1
-          .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$PWD/target/harness-stack-bin" queue iii-directory session-manager context-manager cron state database harness harness-integration
-      - name: Scenarios
-        run: |
-          for s in INT-037 INT-038 INT-047 INT-063 INT-065; do
-            echo "== $s"; make -C harness integration-run III_BIN="$(command -v iii)" INTEGRATION_BIN_DIR="$PWD/target/harness-stack-bin" INTEGRATION_SCENARIO=$s || bad=1
-          done
-          [ -z "${bad:-}" ]
