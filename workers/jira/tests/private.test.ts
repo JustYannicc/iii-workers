@@ -552,6 +552,31 @@ test("a field for somebody else, or for sharing, is refused by its name and noth
   }
 });
 
+test("the field the engine puts beside a call changes nothing, and one named nearly so is refused", async () => {
+  const made = await make(
+    RUNS.flatMap((each) =>
+      ["_caller_worker_id", "_caller_worker"].map((field) =>
+        calling({ ...each, call: joined(each.call, { [field]: "c-1" }) })
+      )
+    )
+  );
+  for (const [at, { answer, change }] of RUNS.entries()) {
+    const engines = made[at * 2] ?? assert.fail(change);
+    assert.ok(
+      engines.result._tag === "Success",
+      `${change}: ${JSON.stringify(engines.result)}`
+    );
+    assert.deepEqual(engines.result.success, answer);
+    assert.deepEqual(changesOf(engines.sent), [change]);
+    const other = made[at * 2 + 1] ?? assert.fail(change);
+    assert.match(
+      JSON.stringify(other.result),
+      /_caller_worker: not taken here/u
+    );
+    assert.deepEqual(other.sent, []);
+  }
+});
+
 test("a call that changes nothing, or a gadget of two kinds or none, is refused unsent", async () => {
   const wrong = [
     { contract: taking(updateOwnFilter), input: { id: "10001" } },
