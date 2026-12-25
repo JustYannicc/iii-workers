@@ -68,6 +68,7 @@ const LEASE_MARGIN = Duration.seconds(30);
 // Why the clock leaves out one of several keys.
 const WAITING = "waiting after a refusal";
 const LATER = "its turn is later";
+const POLLING = "already polling";
 const LEFT_OUT: ReadonlySet<string> = new Set([LATER, WAITING]);
 
 /** How long to wait after `failures` refusals in a row: doubling, never sooner than asked. */
@@ -126,7 +127,7 @@ export const changes = <C extends Change, R = never, RE = never>(
       due_only: Schema.optionalKey(
         Schema.Boolean.annotate({
           description:
-            "Leave out the accounts still waiting after a refusal, as the worker's own clock does. Without it every account is asked now.",
+            "Leave out the accounts still waiting after a refusal, and while one has more to read those whose own time has not come, as the worker's own clock does. Without it every account is asked now.",
         })
       ),
     }),
@@ -186,6 +187,8 @@ export const changes = <C extends Change, R = never, RE = never>(
           now - last.ended >= Duration.toMillis(every)
         );
       };
+      // The keys started afresh since the clock's tick began: what that tick saw of them is over.
+      const restartedKeys = new Set<string>();
       // Wakes the clock from its wait: a reset, or a removed account whose wait it was, asks for a
       // look now, however long it had to wait.
       const wake = yield* Queue.sliding<true>(1);
@@ -193,6 +196,7 @@ export const changes = <C extends Change, R = never, RE = never>(
         Effect.suspend(() => {
           refusals.delete(at);
           turns.delete(at);
+          restartedKeys.add(at);
           return Effect.asVoid(Queue.offer(wake, true));
         });
       yield* Effect.acquireRelease(
@@ -333,8 +337,10 @@ export const changes = <C extends Change, R = never, RE = never>(
           for (const [index, at] of keys.entries()) {
             const look = looks[index];
             const one = look?._tag === "Success" ? look.success : undefined;
+            const isLeftOut =
+              one?.skipped !== undefined && LEFT_OUT.has(one.skipped);
             // One that was left out keeps the time it was last looked at.
-            if (one?.skipped === undefined || !LEFT_OUT.has(one.skipped)) {
+            if (!isLeftOut && !restartedKeys.has(at)) {
               turns.set(at, { ended, more: one?.more === true });
             }
           }
@@ -346,9 +352,11 @@ export const changes = <C extends Change, R = never, RE = never>(
           const now = yield* Clock.currentTimeMillis;
           let wait = Duration.toMillis(every);
           for (const [at, { ended }] of turns) {
-            const until = refusals.get(at)?.until ?? 0;
-            const next = Math.max(ended + Duration.toMillis(every), until);
-            wait = Math.min(wait, next - now);
+            // One that waits after a refusal is looked at in the tick after its wait: a tick of its
+            // own would look at the others early.
+            if ((refusals.get(at)?.until ?? 0) <= now) {
+              wait = Math.min(wait, ended + Duration.toMillis(every) - now);
+            }
           }
           return Duration.max(Duration.millis(wait), MORE_AFTER);
         });
@@ -357,6 +365,9 @@ export const changes = <C extends Change, R = never, RE = never>(
       // poll fails only when every key failed.
       const lookAtEach = (keys: readonly string[], dueOnly: boolean) =>
         Effect.gen(function* everyKey() {
+          if (dueOnly) {
+            restartedKeys.clear();
+          }
           const looks = yield* Effect.all(
             keys.map((at) =>
               lookUnlessWaiting(at, dueOnly).pipe(
@@ -423,7 +434,7 @@ export const changes = <C extends Change, R = never, RE = never>(
           if (ran._tag === "Some") {
             return ran.value;
           }
-          return yield* skipWith("already polling");
+          return yield* skipWith(POLLING);
         });
 
       // The clock: waits a tick, polls when observed, waits longer after a refusal. It starts with
@@ -459,6 +470,10 @@ export const changes = <C extends Change, R = never, RE = never>(
           if (result._tag === "Success") {
             failures = 0;
             yield* sayOnChange(`${event.id}: a poll`, undefined);
+            // A poll by hand is running: it asks every key, so none is due before the next tick.
+            if (result.success.skipped === POLLING) {
+              continue;
+            }
             // The service has more right now: read on, a second apart.
             wait = result.success.more
               ? MORE_AFTER

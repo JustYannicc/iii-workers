@@ -3,7 +3,7 @@
 // failure holding no other, each change raised on the event its route names, the poll's own codes.
 import assert from "node:assert/strict";
 
-import { Clock, Effect, Layer, Schema } from "effect";
+import { Clock, Deferred, Effect, Fiber, Layer, Schema } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 import { call, defineFunction, memoryState } from "iii-effect";
@@ -47,6 +47,10 @@ const accounts = () => {
   // How long a refusal asks to wait, in seconds, per account, as connect's ServiceRefused carries it.
   const asks = new Map<string, number>();
   const asked: string[] = [];
+  // When each was asked, by the test's clock, in milliseconds.
+  const askedAt: { readonly account: string; readonly at: number }[] = [];
+  // The accounts whose answer waits for the test, by what lets it go.
+  const held = new Map<string, Deferred.Deferred<boolean>>();
   // The accounts that say each time that there is more to read.
   const readingOn = new Set<string>();
   return {
@@ -56,12 +60,19 @@ const accounts = () => {
       videos.set(account, list);
     },
     asked,
+    askedAt,
     asks,
+    held,
     poll: (cursor: string | undefined, account: string) =>
-      Effect.suspend(() => {
+      Effect.gen(function* answer() {
         asked.push(account);
+        askedAt.push({ account, at: yield* Clock.currentTimeMillis });
+        const letGo = held.get(account);
+        if (letGo !== undefined) {
+          yield* Deferred.await(letGo);
+        }
         if (refusing.has(account)) {
-          return Effect.fail(
+          return yield* Effect.fail(
             refusedPoll({
               message: `${account} is signed out`,
               retry_after: asks.get(account),
@@ -70,12 +81,12 @@ const accounts = () => {
         }
         const list = videos.get(account) ?? [];
         const from = cursor === undefined ? list.length : Number(cursor);
-        return Effect.succeed({
+        return {
           changes: list.slice(from),
           cursor: String(list.length),
           more: readingOn.has(account),
           said: from > 0 && from === list.length ? [] : ["beyond_newest"],
-        });
+        };
       }),
     readingOn,
     refusing,
@@ -99,6 +110,7 @@ const setup = (observed: Set<string>) => {
   // The accounts there are; a test adds one that is connected later.
   const keys = ["work", "home"];
   const raised: { readonly event: string; readonly id: string }[] = [];
+  let polls = 0;
   const { layer, reset, spec } = changes({
     also: [onLive],
     event: onUpload,
@@ -108,8 +120,9 @@ const setup = (observed: Set<string>) => {
     route: (video) => (video.kind === "live" ? onLive : onUpload),
   });
   const worker = testWorker({
-    intercept: (made, proceed) =>
-      made.functionId === onUpload.id || made.functionId === onLive.id
+    intercept: (made, proceed) => {
+      polls += made.functionId === spec.id ? 1 : 0;
+      return made.functionId === onUpload.id || made.functionId === onLive.id
         ? Effect.tap(proceed, () =>
             Effect.sync(() => {
               raised.push({
@@ -118,7 +131,8 @@ const setup = (observed: Set<string>) => {
               });
             })
           )
-        : proceed,
+        : proceed;
+    },
     observed: (id) => observed.has(id),
     state,
   });
@@ -133,7 +147,7 @@ const setup = (observed: Set<string>) => {
         )
       )
     );
-  return { keys, raised, reset, run, service, spec };
+  return { keys, polls: () => polls, raised, reset, run, service, spec };
 };
 
 test("each key keeps its own record, and one key failing holds no other", async () => {
@@ -336,6 +350,130 @@ test("a key with more to read is read on by itself, and the others keep their ow
   assert.ok(counts.waited <= 32_000, `${counts.waited} ms`);
   // Back to one look at a time for both.
   assert.ok(counts.work <= 4, `${counts.work}`);
+});
+
+/** The time between each two looks at an account, in seconds. */
+const gapsOf = (
+  { askedAt }: ReturnType<typeof accounts>,
+  account: string
+): readonly number[] => {
+  const times = askedAt.filter((each) => each.account === account);
+  return times
+    .slice(1)
+    .map(({ at }, index) => (at - (times[index]?.at ?? 0)) / 1000);
+};
+
+test("a key whose reading on ends leaves the others' next look where it was", async () => {
+  const { run, service } = setup(new Set([onUpload.id]));
+  const looks = (key: string) =>
+    service.asked.filter((each) => each === key).length;
+  await run(
+    Effect.gen(function* stopsBetween() {
+      service.readingOn.add("work");
+      yield* advanceUntil("two looks", () => looks("home") >= 2, "1 second");
+      const from = looks("work");
+      yield* advanceUntil(
+        "half of home's wait",
+        () => looks("work") >= from + 15,
+        "1 second"
+      );
+      service.readingOn.clear();
+      yield* advanceUntil("a third look", () => looks("home") >= 3, "1 second");
+    })
+  );
+  const [, third = 0] = gapsOf(service, "home");
+  assert.ok(third >= 30 && third <= 33, `${third} seconds`);
+});
+
+test("the end of one key's wait does not have the others asked early", async () => {
+  const { run, service } = setup(new Set([onUpload.id]));
+  service.refusing.add("home");
+  service.asks.set("home", 67);
+  await run(
+    advanceUntil(
+      "twenty looks",
+      () => service.asked.filter((key) => key === "work").length >= 20,
+      "1 second"
+    )
+  );
+  const gaps = gapsOf(service, "work");
+  assert.ok(Math.min(...gaps) >= 30, gaps.join(" "));
+  assert.ok(service.asked.filter((key) => key === "home").length >= 4);
+});
+
+test("a long poll by hand has the clock tick no more often", async () => {
+  const { polls, run, service, spec } = setup(new Set([onUpload.id]));
+  const ticks = await run(
+    Effect.gen(function* byHand() {
+      yield* advanceUntil(
+        "a first look",
+        () => service.asked.length >= 2,
+        "1 second"
+      );
+      const letGo = yield* Deferred.make<boolean>();
+      service.held.set("work", letGo);
+      const hand = yield* Effect.forkChild(call(spec, {}));
+      const from = polls();
+      for (let second = 0; second < 120; second += 1) {
+        yield* TestClock.adjust("1 second");
+        yield* Effect.yieldNow;
+      }
+      const meanwhile = polls() - from;
+      yield* Deferred.succeed(letGo, true);
+      yield* Fiber.join(hand);
+      return meanwhile;
+    })
+  );
+  // The one by hand among them.
+  assert.ok(ticks >= 3 && ticks <= 6, `${ticks} polls in two minutes`);
+});
+
+test("a key that is reset, or back, while another reads on is looked at at once", async () => {
+  const { keys, reset, run, service } = setup(new Set([onUpload.id]));
+  const looks = (key: string) =>
+    service.asked.filter((each) => each === key).length;
+  /** How long until work's next look, in seconds. */
+  const untilWork = Effect.gen(function* next() {
+    const from = yield* Clock.currentTimeMillis;
+    const before = looks("work");
+    yield* advanceUntil(
+      "work's next look",
+      () => looks("work") > before,
+      "1 second"
+    );
+    return ((yield* Clock.currentTimeMillis) - from) / 1000;
+  });
+  const waited = await run(
+    Effect.gen(function* afresh() {
+      service.readingOn.add("home");
+      const letGo = yield* Deferred.make<boolean>();
+      service.held.set("home", letGo);
+      // Work was looked at, and home's look in the same tick goes on.
+      for (let second = 0; looks("home") < 1 && second < 60; second += 1) {
+        yield* TestClock.adjust("1 second");
+        yield* Effect.yieldNow;
+      }
+      yield* call(reset, { key: "work" });
+      service.held.clear();
+      yield* Deferred.succeed(letGo, true);
+      const afterReset = yield* untilWork;
+      // Again, between two ticks.
+      yield* call(reset, { key: "work" });
+      const between = yield* untilWork;
+      keys.splice(keys.indexOf("work"), 1);
+      const from = looks("home");
+      yield* advanceUntil(
+        "without it",
+        () => looks("home") >= from + 3,
+        "1 second"
+      );
+      keys.push("work");
+      return { afterReset, back: yield* untilWork, between };
+    })
+  );
+  assert.ok(waited.afterReset <= 3, `${waited.afterReset} seconds`);
+  assert.ok(waited.between <= 3, `${waited.between} seconds`);
+  assert.ok(waited.back <= 3, `${waited.back} seconds`);
 });
 
 test("a failed poll by hand does not shorten the wait, and a reset ends it", async () => {
