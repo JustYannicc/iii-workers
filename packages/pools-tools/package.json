@@ -21,6 +21,6 @@
     "@types/node": "^24.10.0",
     "iii-effect": "workspace:*",
     "iii-effect-adapters": "workspace:*",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }
