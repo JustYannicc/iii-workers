@@ -1,0 +1,102 @@
+name: Proof of harness commits of the workers fork
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  harness:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - name: "commands: tests"
+            commit: 62c8a56fabdca4c7df5f7c46dc95cb903c8539e7
+            dir: harness
+            run: "cargo test --locked --all-features --no-fail-fast"
+          - name: "commands: clippy"
+            commit: 62c8a56fabdca4c7df5f7c46dc95cb903c8539e7
+            dir: harness
+            run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
+          - name: "commands ide: tests"
+            commit: 62c8a56fabdca4c7df5f7c46dc95cb903c8539e7
+            dir: ide
+            run: "cargo test --locked --all-features --no-fail-fast"
+          - name: "commands ide: clippy"
+            commit: 62c8a56fabdca4c7df5f7c46dc95cb903c8539e7
+            dir: ide
+            run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
+          - name: "commands provider-claude-code: tests"
+            commit: 62c8a56fabdca4c7df5f7c46dc95cb903c8539e7
+            dir: provider-claude-code
+            run: "cargo test --locked --all-features --no-fail-fast"
+          - name: "commands provider-claude-code: clippy"
+            commit: 62c8a56fabdca4c7df5f7c46dc95cb903c8539e7
+            dir: provider-claude-code
+            run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
+          - name: "commands fp: tests"
+            commit: 62c8a56fabdca4c7df5f7c46dc95cb903c8539e7
+            dir: fp
+            run: "cargo test --locked --all-features --no-fail-fast"
+          - name: "commands fp: clippy"
+            commit: 62c8a56fabdca4c7df5f7c46dc95cb903c8539e7
+            dir: fp
+            run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
+          - name: "commands approval-gate: tests"
+            commit: 62c8a56fabdca4c7df5f7c46dc95cb903c8539e7
+            dir: approval-gate
+            run: "cargo test --locked --all-features --no-fail-fast"
+          - name: "commands approval-gate: clippy"
+            commit: 62c8a56fabdca4c7df5f7c46dc95cb903c8539e7
+            dir: approval-gate
+            run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
+          - name: "commands code-runner: tests"
+            commit: 62c8a56fabdca4c7df5f7c46dc95cb903c8539e7
+            dir: code-runner
+            run: "cargo test --locked --all-features --no-fail-fast"
+          - name: "commands code-runner: clippy"
+            commit: 62c8a56fabdca4c7df5f7c46dc95cb903c8539e7
+            dir: code-runner
+            run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
+          - name: goldens
+            commit: 62c8a56fabdca4c7df5f7c46dc95cb903c8539e7
+            dir: provider-claude-code
+            run: "UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; echo ---GOLDENS; git --no-pager diff -- tests/golden"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          if [ -f ${{ matrix.dir }}/ui/package.json ]; then pnpm --dir ${{ matrix.dir }}/ui build; fi
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Run it
+        working-directory: ${{ matrix.dir }}
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+          ${{ matrix.run }}
+      - name: Keep the program
+        if: matrix.name == 'binary'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: harness-${{ matrix.commit }}
+          path: ${{ runner.temp }}/harness
+          retention-days: 3
