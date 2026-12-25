@@ -14,6 +14,7 @@ import {
 import type { Asks, Given, LineOf } from "atlassian";
 
 import { changesNothing } from "../lacks.ts";
+import { oneByOne, unsaidValues, valuesDropped } from "../names/dropped.ts";
 import {
   commentAuthor,
   commentReadBy,
@@ -30,7 +31,7 @@ import type { Fails, Needs, Site } from "../names/reads.ts";
 import { customFieldsAt, issueFields } from "../shows/fields.ts";
 import { isId, isSaid } from "../transition.ts";
 import { theComment, toCustomer, wrongReaders } from "../visibility.ts";
-import { commentWithin, taking, timeLeft } from "./issues.ts";
+import { commentWithin, taking, takingAway, timeLeft } from "./issues.ts";
 
 type JiraAsks = Asks<Site, Fails, Needs>;
 
@@ -125,14 +126,16 @@ export const updateIssueMark: JiraAsks = {
       fields,
       issue: issueTitle("key"),
       parent: issueTitle("fields.parent.key"),
+      dropped: valuesDropped,
     },
     people: ["assignee_id"],
     said: ["assignee_id", "key"],
     says: (call) => {
       const parent = call.name("parent");
-      return `Change ${theIssue(call)}, mailing its watchers${newAssignee(call)}${parent === "" ? "" : `, putting it under ${quoted(parent, call.most)}`}`;
+      return `Change ${theIssue(call)}, mailing its watchers${newAssignee(call)}${parent === "" ? "" : `, putting it under ${quoted(parent, call.most)}`}${takingAway(call)}`;
     },
   }),
+  inSteps: oneByOne,
   mark: "sends",
   refusedFor: (given) =>
     changesNothing(VALUES)(given) !== undefined &&
@@ -140,7 +143,9 @@ export const updateIssueMark: JiraAsks = {
       (field) => valueAt(given, field) === undefined
     )
       ? "it names nothing to change"
-      : (ownInput(OWN)(given) ?? commentWithin(given, "fields")),
+      : (ownInput(OWN)(given) ??
+        commentWithin(given, "fields") ??
+        unsaidValues(given)),
   why: "Its watchers are mailed.",
 };
 
@@ -172,18 +177,21 @@ export const transitionIssueMark: JiraAsks = {
       issue: issueTitle("key"),
       ...transitionNames((given) => textAt(given, "to") ?? ""),
       seenBy: commentReadBy(issueOf, has("comment")),
+      dropped: valuesDropped,
     },
     said: ["key", "to"],
     says: (call) => {
       const to = call.text("to");
-      return `${toCustomer(call.given, "THE COMMENT")}Move ${theIssue(call)} ${taking(call.name("status"), call.name("transition"), isId(to) ? to : "")}, mailing its watchers`;
+      return `${toCustomer(call.given, "THE COMMENT")}Move ${theIssue(call)} ${taking(call.name("status"), call.name("transition"), isId(to) ? to : "")}, mailing its watchers${takingAway(call)}`;
     },
   }),
+  inSteps: oneByOne,
   mark: "sends",
   refusedFor: (given) =>
     ownInput({ comment: "comment", status: "to" })(given) ??
     commentWithin(given, "fields") ??
     wrongReaders(given) ??
+    unsaidValues(given) ??
     (isSaid(textAt(given, "to") ?? "", {
       status: textAt(given, "names", "status") ?? "",
       transition: textAt(given, "names", "transition") ?? "",

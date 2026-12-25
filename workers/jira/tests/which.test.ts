@@ -507,7 +507,7 @@ test("a thing two can share the name of has its id in the line, also where the n
     lineOf("api::edit-issue", {
       body: { fields: { customfield_10023: 1, customfield_10024: 2 } },
       issueIdOrKey: "PROJ-1",
-      names: { ...issue, fields: ["Points", "Points"] },
+      names: { dropped: [], ...issue, fields: ["Points", "Points"] },
     }),
     /"Points" \(id 10023\) 1, "Points" \(id 10024\) 2/u
   );
@@ -592,7 +592,7 @@ test("a custom field's long name is cut where it can be seen, its id never", () 
     lineOf("api::set-columns", {
       body: { columns: ["customfield_10023"] },
       id: 10_001,
-      names: { fields: change.names.fields, filter: "Ours" },
+      names: { dropped: [], fields: change.names.fields, filter: "Ours" },
     }),
     /"Colour of the tiles [^"]*…" \(customfield_10023\)/u
   );

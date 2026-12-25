@@ -194,7 +194,7 @@ test("an update sends only the fields given, and null unassigns", async () => {
   const { approved, sent, jira } = worker();
   ok(
     await approved(updateIssue, {
-      names: { issue: "Fix the roof" },
+      names: { dropped: [], issue: "Fix the roof" },
       assignee_id: null,
       key: "PROJ-1",
       labels: ["urgent"],
