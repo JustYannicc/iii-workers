@@ -317,7 +317,8 @@ test("one that Vercel always fails on keeps no other's end from being told", asy
   later(HOUR);
   await look();
   take();
-  bad = many[0]?.uid ?? "";
+  // The newest is in the first request.
+  bad = many.at(-1)?.uid ?? "";
   for (const one of many) {
     vercel.fail(one);
   }
@@ -350,11 +351,13 @@ test("of many staged ones the newest are asked for at every look, the others in 
   await lookNext();
   take();
   const [oldest] = many;
-  const newest = many.at(-1);
-  assert.ok(oldest !== undefined && newest !== undefined);
-  vercel.promote(newest);
-  await lookNext();
-  assert.deepEqual(kindsOf(take()), [`${newest.uid} promoted`]);
+  assert.ok(oldest !== undefined);
+  for (const newest of many.slice(-3)) {
+    vercel.promote(newest);
+    // oxlint-disable-next-line no-await-in-loop -- one look after another.
+    await lookNext();
+    assert.deepEqual(kindsOf(take()), [`${newest.uid} promoted`]);
+  }
   vercel.promote(oldest);
   for (const _ of range(6)) {
     // oxlint-disable-next-line no-await-in-loop -- one look after another.
