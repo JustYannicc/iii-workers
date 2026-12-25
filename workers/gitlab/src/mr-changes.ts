@@ -38,7 +38,7 @@ import {
   squashesAs,
 } from "./held.ts";
 import { branchAt, startsNothing } from "./no-pipeline.ts";
-import { alone, oneByOne } from "./one-at-a-time.ts";
+import { alone, asOneMerge } from "./one-at-a-time.ts";
 import { mergesAlone } from "./own-merge.ts";
 import {
   comesFromHere,
@@ -300,14 +300,13 @@ const merging = ({
 export const mergeMrLive = implement(mergeMr, (input) =>
   inOwn(mergeMrAny, input, ...mergesAlone(input)).pipe(
     Effect.flatMap(merging),
-    alone(input),
-    oneByOne
+    asOneMerge(input)
   )
 );
 export const mergeMrAnyLive = implement(mergeMrAny, (input) =>
   Effect.gen(function* any() {
     yield* requirePersonApproval(mergeMrAny);
-    return yield* merging(input).pipe(alone(input), oneByOne);
+    return yield* merging(input).pipe(asOneMerge(input));
   })
 );
 

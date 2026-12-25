@@ -94,6 +94,15 @@ const Approvals = Schema.Struct({
   approved_by: Schema.Array(Schema.Struct({ user: User })),
 });
 
+/** What a merge would do besides, as the project stands. */
+const mergeDoes = (
+  project: typeof Merges.Type,
+  up: Effect.Success<ReturnType<typeof environmentsUp>>
+) => ({
+  may_rebase: mayRebase(project),
+  ...given(startsBy(project, up)),
+});
+
 export const viewMrLive = implement(viewMr, ({ account, iid, project }) =>
   Effect.gen(function* view() {
     yield* note({ iid, project });
@@ -132,12 +141,7 @@ export const viewMrLive = implement(viewMr, ({ account, iid, project }) =>
         ? {}
         : { approvals_left: approvals.approvals_left }),
       head_pipeline: found.head_pipeline ?? null,
-      ...(there._tag === "Some"
-        ? {
-            may_rebase: mayRebase(there.value),
-            ...given(startsBy(there.value, up)),
-          }
-        : {}),
+      ...(there._tag === "Some" && mergeDoes(there.value, up)),
     };
     return changes_count === null || changes_count === undefined
       ? result

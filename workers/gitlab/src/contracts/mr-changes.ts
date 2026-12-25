@@ -343,7 +343,7 @@ export const {
   describe: describeMergeMrAny,
   own: mergeMr,
 } = split({
-  when: `sha is given and still the head, neither when_pipeline_succeeds nor remove_source_branch is true and the merge request itself keeps its branch, its checks passed or it has none, the person opened it from a branch of the project, ${STARTS_NOTHING}, no environment is up, GitLab never rebases it first, no other open merge request is set to merge by itself or has its head among these commits, the person opened every issue it closes, the project has no template for the message, and neither it nor its commits name anybody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)`,
+  when: `sha is given and still the head, neither when_pipeline_succeeds nor remove_source_branch is true and the merge request itself is not set to delete its branch, its checks passed or it has none, the person opened it from a branch of the project, ${STARTS_NOTHING}, with CI/CD on no environment is up, GitLab never rebases it first, no other open merge request is set to merge by itself or has its head among these commits, the person opened every issue it closes, the project has no template for the message, and neither it nor its commits name anybody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)`,
   description:
     "Merges a GitLab merge request now, or once its pipeline succeeds with when_pipeline_succeeds. In a project with other people, merging asks. Always give sha, the head that was read. It is merged only when the answer's merged is true, otherwise why_not says what GitLab tells of why not; a refusal says why.",
   id: "gitlab::mr::merge",

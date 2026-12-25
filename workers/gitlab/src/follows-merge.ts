@@ -1,8 +1,9 @@
 // What follows a merge, in words of each length. It ends its branch or keeps it, closes issues, stops
 // environments, and pushes to its target. Every length says all of it, but for what cannot be: with
-// CI/CD off no pipeline runs, though another service may still deploy what is pushed, and where no
-// environment is up none stops. Of one set for later nobody knows what is true by then, so its line says
-// both. A short line says once what the deleted branch and the push do to other merge requests.
+// CI/CD off no pipeline runs and no environment stops, though another service may still deploy what is
+// pushed, and where no environment is up none stops. Of one set for later nobody knows what is true by
+// then, so its line says both. A short line says once what the deleted branch and the push do to other
+// merge requests.
 import { BRIEF, FULL, quoted, SMALL, SPARE } from "./words.ts";
 import type { Phrase, Room, Say } from "./words.ts";
 
@@ -62,7 +63,7 @@ export const followsMerge = (merges: Merges, most: number, room: Room) => {
           spare: `, ${deploys}, use paid CI, stop old CI`,
         });
   const stops = (say: Say) =>
-    merges.deploys_to?.length === 0 && !is_later
+    !is_later && (merges.ci_off === true || merges.deploys_to?.length === 0)
       ? ""
       : say({
           brief: "+ENVS",

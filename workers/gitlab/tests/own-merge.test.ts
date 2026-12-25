@@ -75,6 +75,23 @@ test("a merge sends the commit that was read, and that the branch stays", async 
   assert.equal(worker.sent.length, 28);
 });
 
+test.each([null, undefined])(
+  "a merge tells GitLab to keep the branch where nobody chose: %s",
+  async (force_remove_source_branch) => {
+    const world = answering(withMr({ force_remove_source_branch }), {
+      ...there,
+      state: "merged",
+    });
+    const worker = gitlab(world);
+    const result = await worker.run(call(contracts.mergeMr, INPUT));
+    assert.equal(result._tag, "Success", JSON.stringify(result));
+    assert.deepEqual(worker.sent.at(-1)?.body, {
+      sha: HEAD,
+      should_remove_source_branch: false,
+    });
+  }
+);
+
 describe("a merge asks", () => {
   test.each<[string, Fields]>([
     ["later, by itself", { when_pipeline_succeeds: true }],
@@ -101,10 +118,6 @@ describe("a merge asks", () => {
     ["somebody else opened", { author: somebody }],
     ["nobody is said to have opened", { author: null }],
     ["set to delete its branch", { force_remove_source_branch: true }],
-    [
-      "that does not say what becomes of its branch",
-      { force_remove_source_branch: null },
-    ],
     ["whose title names somebody", { title: "Fix, thanks @grace" }],
     ["whose description names somebody", { description: "cc @grace" }],
     ["set to merge by itself", { merge_when_pipeline_succeeds: true }],
