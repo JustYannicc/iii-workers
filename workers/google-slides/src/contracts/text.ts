@@ -119,7 +119,7 @@ export const styleText = change({
 });
 
 export const updateNotes = change({
-  description: `Replaces the speaker notes of a slide of a Google Slides presentation, which whoever can open it can read. An empty text clears them. text is all of the notes as they shall be. What stands between the first and the last word that differs from the notes there is put in anew: it loses its bold and links, and Google gives it the look of the text beside it. The rest keeps them, but where paragraphs go, their lists can change too. ${HISTORY}`,
+  description: `Replaces the speaker notes of a slide of a Google Slides presentation, which whoever can open it can read. An empty text clears them. text is all of the notes as they shall be. What stands between the first and the last word that differs from the notes there is put in anew: it loses its bold and links, and Google gives it the look of the text beside it. The rest keeps them, but where paragraphs go, their lists can change too. Notes with a slide number Google fills in are put in anew whole, and the number is plain text then. ${HISTORY}`,
   error: Schema.Union([Failure, ObjectNotFound]),
   id: "google-slides::notes::update",
   input: Schema.Struct({

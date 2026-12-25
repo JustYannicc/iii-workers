@@ -220,6 +220,29 @@ test("what differs is counted as Google counts it, and never splits a letter or 
   assert.equal(read.slides[0]?.notes, text);
 });
 
+test("a separator changed between two halves of a letter takes the word before it along", async () => {
+  const { run, sent } = slides();
+  const account = "notes-joined";
+  const first = "\u092D\u0917\u0935\u0928\u094D";
+  const second = "\u0915\u0925\u092E\u094D";
+  const update = async (text: string) =>
+    success(
+      await run(
+        call(updateNotes, {
+          account,
+          presentation_id: `deck-${account}`,
+          slide_id: "p",
+          text,
+        })
+      )
+    );
+  await update(`${first} ${second}`);
+  await update(`${first}\n${second}`);
+  assert.deepEqual(batches(sent)[1], {
+    ...batchAt("rev2", deletedNotes(0, 6), insertedNotes(0, `${first}\n`)),
+  });
+});
+
 test("notes with a slide number Google fills in are replaced whole", async () => {
   const { run, sent } = slides(({ method }) => ({
     body:

@@ -159,6 +159,13 @@ const words = new Intl.Segmenter("en", { granularity: "word" });
 const wordsOf = (text: string) =>
   [...words.segment(text)].map(({ segment }) => segment);
 
+const letters = new Intl.Segmenter("en", { granularity: "grapheme" });
+/** Whether the end of one text and the start of another make one letter together. */
+const isJoined = (one: string, other: string) =>
+  one !== "" &&
+  other !== "" &&
+  letters.segment(one + other).containing(one.length)?.index !== one.length;
+
 /** From where to where a text differs from the one that is there, in whole words, and what goes there. */
 const differing = (was: string, text: string) => {
   const [old, now] = [wordsOf(was), wordsOf(text)];
@@ -170,6 +177,12 @@ const differing = (was: string, text: string) => {
   let after = 0;
   while (after < least - before && old.at(-1 - after) === now.at(-1 - after)) {
     after += 1;
+  }
+  // Between the deletion and the insertion both sides stand together. Where they make one letter, Google
+  // puts what is inserted behind it, so one word more is put in anew.
+  const rest = old.slice(old.length - after).join("");
+  while (isJoined(old.slice(0, before).join(""), rest)) {
+    before -= 1;
   }
   const from = old.slice(0, before).join("").length;
   return {
