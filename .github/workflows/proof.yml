@@ -1,0 +1,42 @@
+name: Proof of a commit of the workers fork
+on:
+  push:
+    branches: ["proof/github-read-only-marks"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: lint, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: tests, run: "cargo test --locked --no-fail-fast" }
+          - { name: a2ui, dir: a2ui, run: "cargo fmt --all -- --check && cargo test --locked --no-fail-fast" }
+    name: ${{ matrix.part.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: JustYannicc/workers
+          ref: 3bea6a5874ac9ff1030da8b63429e1d95c88f69f
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ${{ matrix.part.dir || 'github' }}
+      - name: ${{ matrix.part.name }}
+        working-directory: ${{ matrix.part.dir || 'github' }}
+        shell: bash
+        env:
+          GH_TOKEN: ""
+        run: ${{ matrix.part.run }}
