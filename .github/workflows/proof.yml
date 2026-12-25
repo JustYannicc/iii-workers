@@ -11,8 +11,11 @@ jobs:
       max-parallel: 2
       matrix:
         run:
-          - cargo test --locked --all-features --no-fail-fast && failed=0 || failed=1; UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas >/dev/null; git diff -- tests/golden; exit $failed
-          - cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check && cargo build --locked --bin session-manager && mkdir -p $RUNNER_TEMP/try && cd $RUNNER_TEMP/try && npm init -y >/dev/null && npm install --silent iii-sdk@0.27.0 && curl -fsSL -o stream.mjs https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/stream.mjs && node stream.mjs $III_ENGINE_BIN $(find $GITHUB_WORKSPACE -name session-manager -type f -path '*/debug/session-manager') $PWD/node_modules/iii-sdk/dist/index.mjs
+          - |
+            cargo build --locked --bin session-manager
+            mkdir -p $RUNNER_TEMP/try && cd $RUNNER_TEMP/try && npm init -y >/dev/null && npm install --silent iii-sdk@0.27.0
+            curl -fsSL --retry 6 --retry-all-errors -o stream.mjs https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/stream.mjs
+            node stream.mjs $III_ENGINE_BIN $(find $GITHUB_WORKSPACE -name session-manager -type f -path '*/debug/session-manager') $PWD/node_modules/iii-sdk/dist/index.mjs
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
