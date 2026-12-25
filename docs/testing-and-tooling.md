@@ -67,7 +67,7 @@ So `testLayer` should ignore it: there is nothing to sit on or beside. `testLaye
 
 `scripts/pack-worker.ts` bundles each worker into one ES module for Node 24 with [Rolldown](https://rolldown.rs) 1.4.0, the version Vite brings for the tests, so the repository holds one. `scripts/settings-asset.ts`, the checks that bundle a page to look inside it (`scripts/worker-ui.ts`), `packages/pools-cli/build.ts` and `workers/obsidian/plugin/build.ts` use it too. `scripts/bundle.ts` has what they share.
 
-It was chosen so that the repository, and iii after it, builds with the same family of tools that tests, lints and formats it. What changed against esbuild 0.27.7, on the same sources:
+It was chosen so that the repository, and iii after it, builds with the same family of tools that tests, lints and formats it. What changed against esbuild 0.27.7, on the same sources, measured on 24 December 2026:
 
 |  | esbuild | Rolldown |
 | --- | --- | --- |
