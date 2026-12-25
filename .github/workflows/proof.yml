@@ -1,4 +1,4 @@
-name: Proof of a public commit
+name: Proof of public commits of acp-client
 on:
   push:
     branches: ["proof/**"]
@@ -6,18 +6,26 @@ permissions:
   contents: read
 jobs:
   test:
+    name: ${{ matrix.what }}, ${{ matrix.check }}
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 3
       matrix:
-        run:
-          - cargo test --locked --all-features --no-fail-fast && bash ../without-the-fix.sh
-          - cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+        what: [session and connection, app server, who ended the turn]
+        check: [tests, clippy]
+        include:
+          - what: session and connection
+            commit: 2c7949d96ce041b51497be6abecaa1abfeda4fd1
+            base: 5054c34891b2a96e8a134643de76df3b890b3836
+          - what: app server
+            commit: a8cad6dfb1080f311879f3a430bff4f8db8614d8
+            base: 6ae5c7fe9d4d8d9478bf97b0c737ceaa42548c71
+          - what: who ended the turn
+            commit: b191abd3ff936c76ababbfe7ee17b95b9d666dba
+            base: 6ae5c7fe9d4d8d9478bf97b0c737ceaa42548c71
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      REPOSITORY: JustYannicc/workers
-      COMMIT: 2c7949d96ce041b51497be6abecaa1abfeda4fd1
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -26,22 +34,32 @@ jobs:
       - name: Get the commit
         run: |
           git init -q .
-          for c in 5054c34891b2a96e8a134643de76df3b890b3836 "$COMMIT"; do git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$c"; done
+          for c in ${{ matrix.base }} ${{ matrix.commit }}; do git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$c"; done
           git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Build the worker's pages
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           pnpm --dir acp-client/ui build
-          cat > without-the-fix.sh <<'EOF'
-          # The chat must lose its session without the fix, for no other reason.
-          t=an_agent_that_finds_its_sessions_keeps_them_when_its_command_changes
-          git checkout -q 5054c34891b2a96e8a134643de76df3b890b3836 -- src/turn.rs
-          cargo test --locked --all-features --test recheck -- --exact "$t" > ../out.log 2>&1; code=$?
-          tail -40 ../out.log
-          [ "$code" -ne 0 ] && grep -q "$t ... FAILED" ../out.log && grep -A3 'panicked at' ../out.log | grep -q 'left: 0' && echo "RED WITHOUT THE FIX, AS IT SHOULD"
-          EOF
-      - name: Run it
+      - name: Tests
+        if: matrix.check == 'tests'
         working-directory: acp-client
         run: |
           rustup show active-toolchain || rustup toolchain install
-          ${{ matrix.run }}
+          cargo test --locked --all-features --no-fail-fast
+      - name: The chat loses its session without the fix, and for no other reason
+        if: matrix.check == 'tests' && matrix.what == 'session and connection'
+        working-directory: acp-client
+        run: |
+          t=an_agent_that_finds_its_sessions_keeps_them_when_its_command_changes
+          git checkout -q ${{ matrix.base }} -- src/turn.rs
+          code=0; cargo test --locked --all-features --test recheck -- --exact "$t" > ../out.log 2>&1 || code=$?
+          tail -40 ../out.log
+          [ "$code" -ne 0 ] && grep -q "$t ... FAILED" ../out.log && grep -A3 'panicked at' ../out.log | grep -q 'left: 0' && echo "RED WITHOUT THE FIX, AS IT SHOULD"
+      - name: Format and Clippy
+        if: matrix.check == 'clippy'
+        working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          f=0; cargo fmt --check || f=1
+          c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
+          echo "fmt $f clippy $c"; [ "$f$c" = 00 ]
