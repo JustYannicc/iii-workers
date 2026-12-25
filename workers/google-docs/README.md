@@ -88,7 +88,7 @@ Writing and formatting:
 | `google-docs::dropdowns::define`, `google-docs::dropdowns::update-definition`, `google-docs::dropdowns::delete-definition`, `google-docs::dropdowns::insert`, `google-docs::dropdowns::select` | Dropdown chips: their list of options, placing one, picking an option |
 | `google-docs::named-ranges::create`, `google-docs::named-ranges::delete`, `google-docs::named-ranges::replace` | A name on a range that survives edits, removing it, and replacing the text it covers |
 | `google-docs::tabs::create`, `google-docs::tabs::update`, `google-docs::tabs::delete` | Tabs: added, renamed, given an icon, moved or nested, deleted |
-| `google-docs::documents::batch-update` | Several edits at once, as Google's own requests, all or none, of the kinds that change content or formatting; answers every reply |
+| `google-docs::documents::batch-update` | Several edits at once, as Google's own requests, all or none, of the kinds that change content or formatting; answers every reply. A field its `fields` names without a value goes back to the default, which the call says in `resets`; `*` names every field |
 
 Comments and suggestions:
 

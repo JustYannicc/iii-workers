@@ -2,7 +2,7 @@
 // document of 17 December 2026 without what only its answers have.
 // https://docs.googleapis.com/$discovery/rest?version=v1
 import { Schema } from "effect";
-import { fieldTable, whyNotTaken } from "google-suite/fields";
+import { fieldTable, resetsSaid, whyNotTaken } from "google-suite/fields";
 
 const FIELDS = fieldTable(`
     Request: addDocumentTab=AddDocumentTabRequest
@@ -153,6 +153,9 @@ const whyNotHeld = (type: string, field: string, held: Json) =>
 /** Why a request is not taken; undefined when it is. */
 export const whyNotRequest = (request: Json) =>
   whyNotTaken(FIELDS, "Request", request, whyNotHeld);
+
+/** Holds a call of Google's requests to what it says it resets. */
+export const saysResets = resetsSaid(FIELDS);
 
 /** One of Google's objects as the function's input, such as a style, its fields held to Google's. */
 export const googleObject = (type: string) =>

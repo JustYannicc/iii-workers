@@ -226,6 +226,28 @@ test("a field Google does not document is refused by name, at any depth", async 
   assert.equal(styled.sent.length, 0);
 });
 
+test("a batch resets only what it says", async () => {
+  const request = {
+    updateTextStyle: {
+      fields: "bold,link",
+      range: { endIndex: 6, startIndex: 1 },
+      textStyle: { bold: true },
+    },
+  };
+  const on = { document_id: "doc1", requests: [request] };
+  const refused = await asked(untyped(batchUpdate), on);
+  assert.match(
+    String(refused.failure),
+    /updateTextStyle\.link would go back to Google's default/u
+  );
+  assert.equal(refused.sent.length, 0);
+  const { changes } = await asked(batchUpdate, {
+    ...on,
+    resets: ["updateTextStyle.link"],
+  });
+  assert.deepEqual(changes[0]?.body, { requests: [request] });
+});
+
 test("a batch takes only the kinds of edit that run, one to a request", async () => {
   const requests = EDITS.map((kind) => ({ [kind]: {} }));
   const taken = await asked(batchUpdate, { document_id: "doc1", requests });
