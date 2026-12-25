@@ -6,6 +6,7 @@ import { bodyOf } from "./body.ts";
 import { header, ME, Message } from "./google.ts";
 import { attachmentBytes } from "./messages.ts";
 import type { OutgoingFile } from "./mime.ts";
+import { answeredText } from "./raw-head.ts";
 import { service } from "./service.ts";
 
 export interface Forwarded {
@@ -44,9 +45,9 @@ export const forwardOf = (account: string | undefined, id: string) =>
     );
     const line = (name: string) => {
       const value = header(headers, name);
-      return value === null ? [] : [`${name}: ${value}`];
+      return value === null ? [] : [`${name}: ${answeredText(value)}`];
     };
-    const subject = header(headers, "Subject") ?? "";
+    const subject = answeredText(header(headers, "Subject") ?? "");
     return {
       files,
       subject: /^(?:fwd?|fw):/iu.test(subject.trim())

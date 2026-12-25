@@ -119,16 +119,17 @@ export const DraftList = Schema.Struct({
   nextPageToken: Schema.optionalKey(Schema.String),
 });
 
-/** All a mail says under a header of people, which one that breaks the rules has more than once. */
+/** Every value of a header, which a mail that breaks the rules has more than once. */
+export const everyHeader = (headers: readonly Header[], name: string) =>
+  headers.flatMap((each) =>
+    each.name.toLowerCase() === name.toLowerCase() ? [each.value] : []
+  );
+
+/** All a mail says under a header of people, as one text. */
 export const peopleHeader = (
   headers: readonly Header[],
   name: string
-): string | null =>
-  headers
-    .flatMap((each) =>
-      each.name.toLowerCase() === name.toLowerCase() ? [each.value] : []
-    )
-    .join(", ") || null;
+): string | null => everyHeader(headers, name).join(", ") || null;
 
 /** The value of a header by name, as Gmail spells names in any case. */
 export const header = (

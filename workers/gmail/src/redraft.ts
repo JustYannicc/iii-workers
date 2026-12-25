@@ -71,22 +71,66 @@ const filesIn = (tree: Node): Files => {
 const asPart = (node: Node, tree: Node) =>
   node === tree ? contentIn(node) : node.source;
 
-/** The parts of its mail an HTML shows, by their Content-ID as a link writes it. */
-const shownBy = (html: string) =>
-  [...html.matchAll(/\bcid:(?<id>[^\s"'<>)]+)/giu)].map(({ groups }) => {
-    const id = (groups?.id ?? "").replaceAll("&amp;", "&");
-    try {
-      return decodeURIComponent(id);
-    } catch {
-      return id;
+/** Signs an HTML may write by name; any may be written by its number. */
+const NAMED = new Map([
+  ["amp", "&"],
+  ["apos", "'"],
+  ["commat", "@"],
+  ["gt", ">"],
+  ["lpar", "("],
+  ["lt", "<"],
+  ["percnt", "%"],
+  ["quot", '"'],
+  ["rpar", ")"],
+]);
+const signOf = (code: number) =>
+  code > 0 && code <= 0x10_ff_ff ? String.fromCodePoint(code) : undefined;
+/** An HTML with such signs as themselves. */
+const withSigns = (html: string) =>
+  html
+    .replaceAll(
+      /&#(?<code>\d{1,7});/gu,
+      (written, code: string) => signOf(Number(code)) ?? written
+    )
+    .replaceAll(
+      /&#x(?<code>[0-9a-f]{1,6});/giu,
+      (written, code: string) => signOf(Number.parseInt(code, 16)) ?? written
+    )
+    .replaceAll(
+      /&(?<name>[a-z]+);/giu,
+      (written, name: string) => NAMED.get(name.toLowerCase()) ?? written
+    );
+
+/** The end of an id where it stands at `from` in `html`, any sign of it percent-encoded or not. */
+const endOf = (id: string, html: string, from: number) => {
+  let at = from;
+  for (const sign of id) {
+    const encoded = Buffer.from(sign).toString("hex").replaceAll(/../gu, "%$&");
+    const isEncoded =
+      html.slice(at, at + encoded.length).toLowerCase() === encoded;
+    if (!isEncoded && !html.startsWith(sign, at)) {
+      return null;
     }
+    at += isEncoded ? encoded.length : sign.length;
+  }
+  return at;
+};
+
+/** Whether an HTML shows the part of its mail with this Content-ID, and not one that goes on. */
+const showsId = (html: string, id: string) => {
+  const signs = withSigns(html);
+  return [...signs.matchAll(/cid:/giu)].some(({ index }) => {
+    const end = endOf(id, signs, index + "cid:".length);
+    return end !== null && !/^[\w.@%+$~-]/u.test(signs.slice(end, end + 1));
   });
+};
 
 /** Whether an HTML shows a part of its mail, by the part's Content-ID. */
 const shows = (html: string | null | undefined, node: Node) => {
-  const written = fieldOf(node, "content-id")?.replaceAll(/^<|>$/gu, "") ?? "";
+  const written =
+    fieldOf(node, "content-id")?.trim().replaceAll(/^<|>$/gu, "") ?? "";
   const id = Buffer.from(written, "latin1").toString("utf-8");
-  return id !== "" && shownBy(html ?? "").includes(id);
+  return id !== "" && showsId(html ?? "", id);
 };
 
 /** A message's content without its files, wherever they stand, but the pictures `html` shows. */

@@ -15,7 +15,7 @@ const { account } = service;
 /** The most a message travels to Gmail inside a JSON request, encoded; larger ones are uploaded. */
 export const MOST_RAW_BYTES = 5 * 1024 * 1024;
 
-/** The message could not be built from what was given: an address, a file, a From. */
+/** The message could not be built from what was given, or not from the mail it answers. */
 export class InvalidMessage extends Schema.TaggedError<InvalidMessage>()(
   "InvalidMessage",
   {
@@ -25,7 +25,8 @@ export class InvalidMessage extends Schema.TaggedError<InvalidMessage>()(
       })
     ),
     reason: Schema.String.annotate({
-      description: "Which field, never what it holds.",
+      description:
+        "Which field, or which header of the mail answered, and what to give; never what it holds.",
     }),
   }
 ) {
@@ -162,7 +163,7 @@ export const Compose = Schema.Struct({
   reply_all: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        "With reply_to_message_id: reply to the sender and everyone else on the message, except the account's own addresses.",
+        "With reply_to_message_id: reply to the sender and everyone else on the message, except the account's own addresses. Fails with InvalidMessage where one of them cannot be read for sure; give to or cc then.",
     })
   ),
   forward_message_id: Schema.optionalKey(

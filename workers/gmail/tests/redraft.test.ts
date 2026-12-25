@@ -603,6 +603,72 @@ test("a picture beside the text goes into the new HTML that shows it, when files
   assert.deepEqual(typesOf(other.tree), ["text/plain", "text/html"]);
 });
 
+/** Ways to show the picture of a Content-ID, as browsers and mail programs write them. */
+const SHOWING = [
+  ["pic1", '<img src="cid:pic1">'],
+  ["pic1", "<img src=cid:pic1/>"],
+  ["pic1", '<img src="CID:pic1">'],
+  ["pic1", '<td style="background:url(&quot;cid:pic1&quot;)">'],
+  ["pic1", '<td style="background:url(&#39;cid:pic1&#39;)">'],
+  ["pic1", '<td style="background:url(&#x27;cid:pic1&#x27;)">'],
+  ["pic1", '<td style="background:url(cid:pic1)">'],
+  ["pic1", '<img srcset="cid:pic1, cid:pic2 2x">'],
+  ["pic1@x.y", '<img src="cid:pic1&#64;x.y">'],
+  ["pic1@x.y", '<img src="cid:pic1%40x.y">'],
+  ["a&b", '<img src="cid:a&amp;b">'],
+  ["logo(1)@x.y", '<img src="cid:logo(1)@x.y">'],
+  ["logo(1)@x.y", '<img src="cid:logo%281%29@x.y">'],
+  ["my logo", '<img src="cid:my logo">'],
+  ["my logo", '<img src="cid:my%20logo">'],
+  ["my%20logo@x.y", '<img src="cid:my%20logo@x.y">'],
+] as const;
+const HIDING = [
+  ["pic1", '<img src="cid:pic10">'],
+  ["pic1", '<img src="cid:pic1.png">'],
+  ["pic1", '<img src="cid:pic1@x.y">'],
+  ["pic1", "<p>pic1</p>"],
+] as const;
+const pictured = (id: string, markup: string) => {
+  const formatted = lines(
+    "Content-Type: text/html; charset=UTF-8",
+    "",
+    `<p>Hi</p>${markup}`
+  );
+  return multi(
+    "alternative",
+    "alt",
+    PLAIN,
+    multi("related", "rel", formatted, PICTURE.replace("pic1", id))
+  );
+};
+test.each(SHOWING)(
+  "a picture %s stays with new HTML or new files however it is shown: %s",
+  async (id, markup) => {
+    const content = pictured(id, markup);
+    const formatted = `<p>New</p>${markup}`;
+    for (const input of [
+      { html: formatted },
+      { attachments: [] },
+      { attachments: [], html: formatted },
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one change after the other.
+      const { tree } = await changed(content, input);
+      assert.deepEqual(
+        typesOf(tree),
+        ["text/plain", "text/html", "image/png"],
+        JSON.stringify(input)
+      );
+    }
+  }
+);
+test.each(HIDING)(
+  "a picture %s is not shown by what only begins the same: %s",
+  async (id, markup) => {
+    const { tree } = await changed(pictured(id, markup), { attachments: [] });
+    assert.deepEqual(typesOf(tree), ["text/plain", "text/html"]);
+  }
+);
+
 const depthOf = (node: Node): number =>
   1 + Math.max(0, ...(node.parts ?? []).map(depthOf));
 test("a draft does not grow deeper with each change of its files", async () => {
