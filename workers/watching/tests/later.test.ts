@@ -1016,3 +1016,32 @@ test("what to play next says what is known and leaves out what cannot be played,
   assert.deepEqual([seen.short.suggestions.length, seen.short.total], [1, 2]);
   assert.equal(seen.shorter.left_out.too_long, 1);
 });
+
+const volume = (id: string, number?: number): Item =>
+  thing("audible", id, {
+    external_ids: { asin: "B1" },
+    kind: "audiobook",
+    show:
+      number === undefined
+        ? { title: "Harbour Nine" }
+        : { episode: number, title: "Harbour Nine" },
+  });
+
+test("a series of books is not the show filmed of it, and a book is one whatever number its store gives it", async () => {
+  const seen = await answer(
+    withWatching(),
+    Effect.gen(function* reading() {
+      yield* call(record, played(episode("e4", 1, 4), { at: BEFORE }));
+      yield* call(
+        record,
+        played(volume("us/B1", 1), { at: "2002-01-01T20:00:00Z" })
+      );
+      yield* save(episode("e5", 1, 5));
+      const { suggestions } = yield* call(playNext, {});
+      yield* save(volume("de/B1"));
+      const { change } = yield* save(volume("us/B1", 2));
+      return { change, follows: suggestions[0]?.show_so_far?.follows };
+    })
+  );
+  assert.deepEqual(seen, { change: "changed", follows: true });
+});

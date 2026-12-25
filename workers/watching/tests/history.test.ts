@@ -408,6 +408,31 @@ test("a forgotten play stays forgotten when its history entry arrives after it e
   assert.equal(result.success.listed.events.length, 0);
 });
 
+/** The film, seen that evening by one session at one place in it. */
+const seenAt = (time: string, key: string, position: number) =>
+  call(record, {
+    at: `2026-12-11T${time}:00Z`,
+    item: film,
+    key,
+    position_seconds: position,
+  });
+
+test("a forgotten film stays forgotten when it ran near its end and goes on earlier elsewhere", async () => {
+  const { run } = withWatching();
+  const result = await run(
+    Effect.gen(function* goesOnElsewhere() {
+      const { event } = yield* seenAt("20:10", "session:s", 600);
+      yield* call(forget, { id: event.id });
+      yield* seenAt("21:32", "session:s", 5520);
+      // Nobody said that it ended, so another device a little earlier in it is the same viewing.
+      yield* seenAt("21:35", "session:t", 4800);
+      return yield* call(listHistory, {});
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.events, []);
+});
+
 test("restarting a film after finishing it is a new play, not progress on the old one", async () => {
   const { run } = withWatching();
   const result = await run(
@@ -811,4 +836,117 @@ test("the same correction twice at once is raised once; a correction that change
     raised.map(({ change }) => change),
     ["started", "corrected"]
   );
+});
+
+test("a thing with one key for good is a new play once its service says it is not finished any more", async () => {
+  const { run } = withWatching();
+  const key = "last-position:1";
+  const heard = (at: string, finished: boolean, position_seconds: number) =>
+    call(record, { at, finished, item: film, key, position_seconds });
+  const result = await run(
+    Effect.gen(function* hearing() {
+      yield* heard("2026-01-01T00:00:00Z", false, 5600);
+      const ended = yield* heard("2026-01-02T00:00:00Z", true, 6000);
+      const still = yield* heard("2026-01-02T00:00:00Z", false, 6000);
+      const again = yield* heard("2026-03-01T00:00:00Z", false, 300);
+      const moved = yield* heard("2026-03-02T00:00:00Z", false, 900);
+      const { events } = yield* call(listHistory, {});
+      // Finished by the person's own word, it goes on being the same play.
+      yield* call(correct, { finished: true, id: moved.event.id });
+      const own = yield* heard("2026-03-03T00:00:00Z", false, 1200);
+      return { again, ended, events, moved, own, still };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { again, ended, events, moved, own, still } = result.success;
+  assert.equal(still.event.id, ended.event.id);
+  assert.notEqual(again.event.id, ended.event.id);
+  assert.deepEqual(
+    [moved.event.id, own.event.id],
+    [again.event.id, again.event.id]
+  );
+  assert.deepEqual(
+    events.map(({ at, finished, position_seconds }) => [
+      at,
+      finished,
+      position_seconds,
+    ]),
+    [
+      ["2026-03-02T00:00:00Z", false, 900],
+      ["2026-01-02T00:00:00Z", true, 6000],
+    ]
+  );
+});
+
+/** A service's report of a book that has one key for good, and who hears it. */
+const heard = (
+  at: string,
+  finished: boolean,
+  hours: number,
+  viewer?: string
+) => {
+  const play = {
+    at,
+    finished,
+    item: { ...film, duration_seconds: 36_000, kind: "audiobook" as const },
+    key: "last-position:1",
+    position_seconds: hours * 3600,
+  };
+  return call(record, viewer === undefined ? play : { ...play, viewer });
+};
+const kept = Effect.map(call(listHistory, {}), ({ events }) =>
+  events.map(({ at, finished, position_seconds: at_seconds = 0, viewer }) => [
+    viewer,
+    at,
+    finished,
+    at_seconds / 3600,
+  ])
+);
+
+test("two people who hear one book at the same time have a play each, whoever is brought in first", async () => {
+  const rounds = [
+    [
+      heard("2026-01-01T20:00:00Z", false, 5, "a"),
+      heard("2026-01-01T22:00:00Z", true, 10, "b"),
+    ],
+    [
+      heard("2026-01-02T20:00:00Z", false, 6, "a"),
+      heard("2026-01-01T22:00:00Z", true, 10, "b"),
+    ],
+  ];
+  const expected = [
+    ["a", "2026-01-02T20:00:00Z", false, 6],
+    ["b", "2026-01-01T22:00:00Z", true, 10],
+  ];
+  for (const isMineFirst of [true, false]) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one order after the other
+    const result = await withWatching().run(
+      Effect.gen(function* hearing() {
+        for (const reports of rounds) {
+          yield* Effect.all(isMineFirst ? reports : reports.toReversed());
+        }
+        return yield* kept;
+      })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.deepEqual(result.success, expected);
+  }
+});
+
+test("a book forgotten half way shows again once it was finished and begun anew", async () => {
+  const result = await withWatching().run(
+    Effect.gen(function* hearing() {
+      const { event } = yield* heard("2026-01-01T00:00:00Z", false, 5);
+      yield* call(forget, { id: event.id });
+      yield* heard("2026-01-02T00:00:00Z", true, 10);
+      const hidden = yield* kept;
+      yield* heard("2026-03-01T00:00:00Z", false, 1);
+      return [hidden, yield* kept];
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, [
+    [],
+    [[undefined, "2026-03-01T00:00:00Z", false, 1]],
+  ]);
 });

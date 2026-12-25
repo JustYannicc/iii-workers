@@ -48,6 +48,10 @@ export interface Since {
   readonly at: string | undefined;
 }
 
+/** A show by its title: a series of books is not the series filmed of it. */
+const showOf = (kind: Item["kind"], title: string) =>
+  JSON.stringify([kind === "audiobook", title.trim().toLowerCase()]);
+
 /** What the plays say of a thing, which is given by all of its keys. */
 export class Plays {
   /** Services with a finished play of a thing asked about, when nobody can say whose it is. */
@@ -63,8 +67,8 @@ export class Plays {
       this.#things.add(keysOf(itemOf(play)), play);
       const show = play.item.show?.title;
       if (play.finished === 1 && show !== undefined && whose(play) === "mine") {
-        const name = show.trim().toLowerCase();
-        if (name !== "" && !this.#shows.has(name)) {
+        const name = showOf(play.item.kind, show);
+        if (!this.#shows.has(name)) {
           this.#shows.set(name, play);
         }
       }
@@ -101,10 +105,10 @@ export class Plays {
   }
 
   /** The episode of its show that was finished last. */
-  lastOfShow({ show }: Item): Play | undefined {
+  lastOfShow({ kind, show }: Item): Play | undefined {
     return show === undefined
       ? undefined
-      : this.#shows.get(show.title.trim().toLowerCase());
+      : this.#shows.get(showOf(kind, show.title));
   }
 }
 
