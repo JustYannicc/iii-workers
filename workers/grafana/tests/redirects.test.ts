@@ -107,8 +107,8 @@ const cases = REDIRECTS.flatMap((status) =>
   [
     "/api/teams/search",
     "/api/folders/f2",
-    "/api/datasources/proxy/uid/pg/x",
-    "/api/datasources/proxy/uid/pg/x/",
+    "/api/datasources/uid/pg/health",
+    "/api/datasources/uid/pg/health/",
     "/api/org/invites",
   ].map((to) => [status, to] as const)
 );
@@ -125,7 +125,7 @@ test("neither a GET the person approved nor its data source's name is followed, 
           apiGetThrough,
           {
             datasourceName: "Platform",
-            path: "/api/datasources/proxy/uid/pg/x",
+            path: "/api/datasources/uid/pg/health",
           },
           has
         );

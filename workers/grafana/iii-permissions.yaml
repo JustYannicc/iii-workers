@@ -7,7 +7,7 @@
 # Everything else is left out, and the worker itself holds it to the person's approval of exactly
 # that call (package person-approval), refusing without it: a silence keeps an alarm from everybody,
 # an annotation is read by all who see the graphs, grafana::datasources::run can change data, and
-# what a GET does beyond Grafana's proxies (grafana::api::get-through) is another system's to say.
+# another system has a part in what grafana::api::get-through reads, though only known answers are.
 #
 # The ::describe functions are what the person reads there; they change nothing.
 #

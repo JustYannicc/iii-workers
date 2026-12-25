@@ -15,6 +15,8 @@ import { fieldName, isShown } from "./words.ts";
 
 const AGAIN = "Read it again and ask with what it says now.";
 const WHY = {
+  another_kind:
+    "is of a kind whose answer at this path is not known, so nothing was read.",
   comes_from_a_file:
     "comes from a file on Grafana's server, which Grafana would write over a change later. A person changes it in that file.",
   not_found: `was not found, or Grafana did not say enough to tell. ${AGAIN}`,
@@ -38,12 +40,13 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
   "NotWhatWasApproved",
   {
     reason: Schema.Literals([
+      "another_kind",
       "comes_from_a_file",
       "not_found",
       "reads_otherwise",
     ]).annotate({
       description:
-        "reads_otherwise: its title, name or words are not the ones given. not_found: nothing by that id, or Grafana left out what would tell. comes_from_a_file: a file on Grafana's server sets it up, and a person changes it there.",
+        "reads_otherwise: its title, name or words are not the ones given. not_found: nothing by that id, or Grafana left out what would tell. comes_from_a_file: a file on Grafana's server sets it up, and a person changes it there. another_kind: a data source whose kind answers something not known at that path.",
     }),
     what: What,
   }

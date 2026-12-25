@@ -302,19 +302,22 @@ export const changes: readonly Change[] = [
     describe: contracts.describeApiGetThrough,
     expected: {
       body: undefined,
-      line: 'Fetch "api/v1/labels?limit=5" through Grafana\'s "Platform" (pg). What it does there is not known. As account "ops"',
-      paths: [PG, "GET /api/datasources/proxy/uid/pg/api/v1/labels?limit=5"],
+      line: 'Fetch "resources/api/v1/labels?limit=5" through Grafana\'s "Platform" (pg). It only reads. As account "ops"',
+      paths: [
+        PG,
+        "GET /api/datasources/uid/pg/resources/api/v1/labels?limit=5",
+      ],
     },
     fields: {
       account,
       datasourceName: [{ datasourceName: "Else" }],
-      path: [{ path: "/api/datasources/proxy/uid/pg/api/v1/series" }],
+      path: [{ path: "/api/datasources/uid/pg/resources/api/v1/series" }],
       query: [{ query: { limit: "6" } }, { query: { most: "5" } }],
     },
     input: {
       account: "ops",
       datasourceName: "Platform",
-      path: "/api/datasources/proxy/uid/pg/api/v1/labels",
+      path: "/api/datasources/uid/pg/resources/api/v1/labels",
       query: { limit: "5" },
     },
     names: true,

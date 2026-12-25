@@ -225,11 +225,7 @@ export const runQueryLive = implement(
   ({ datasourceName, model, ...input }) =>
     Effect.gen(function* runQueryHandler() {
       yield* requirePersonApproval(runQuery);
-      yield* isDatasource(
-        input.account,
-        { by: "uid", id: input.datasource },
-        datasourceName
-      );
+      yield* isDatasource(input.account, input.datasource, datasourceName);
       return yield* runOne(input, queryOf(model), "exactly");
     })
 );

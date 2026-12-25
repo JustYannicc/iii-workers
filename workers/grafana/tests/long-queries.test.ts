@@ -21,10 +21,14 @@ import { READS, WRITES } from "./queries.ts";
 import { world } from "./there.ts";
 
 /** Grafana with an empty answer to every query. */
-const has: Has = (sent) =>
-  sent.path.endsWith("/query")
+const has: Has = (sent) => {
+  if (sent.path.endsWith("/series")) {
+    return ok({ data: [] });
+  }
+  return sent.path.endsWith("/query")
     ? ok({ results: { A: { frames: [] } } })
     : world()(sent);
+};
 
 const callOf = (model: typeof runQuery.input.Type.model) => ({
   datasource: "pg",
@@ -180,63 +184,64 @@ test("more words than fit are counted, and refuse nothing", async () => {
   assert.match(tight ?? "", /^Query .* may change data\. (?:Holds .*)?As /u);
   assert.match(
     await lineOf(describeApiGetThrough, {
-      path: "/api/something-new",
+      path: "/api/v1/ngalert",
       query: { q: rawSql },
     }),
-    /not known\. Holds DELETE, DROP, .* and \d more\. As /u
+    /only reads\. Holds DELETE, DROP, .* and \d more\. As /u
   );
 });
 
 test("ordinary calls through a data source fit, with where they go and what the path says", async () => {
-  const at = `/api/datasources/proxy/uid/${ORDINARY.datasource}`;
+  const at = `/api/datasources/uid/${ORDINARY.datasource}/resources`;
   const { account, datasourceName } = ORDINARY;
-  const [range, gone] = await linesOf(describeApiGetThrough, [
+  const [series, gone] = await linesOf(describeApiGetThrough, [
     {
       account,
       datasourceName,
-      path: `${at}/api/v1/query_range`,
+      path: `${at}/api/v1/series`,
       query: {
         end: "1796724000",
-        query: 'sum by (job) (rate(http_requests_total{job="api"}[5m]))',
+        "match[]": 'http_requests_total{job="api",code=~"5.."}',
         start: "1796720400",
-        step: "15",
       },
     },
     {
       account,
       datasourceName,
-      path: `${at}/jobs/5/delete`,
-      query: { confirm: "1" },
+      path: `${at}/api/v1/label/delete/values`,
+      query: { limit: "1" },
     },
   ]);
   assert.match(
-    range ?? "",
-    /^Fetch "api\/v1\/query_range\?end=1796724000&query=sum by .*&start=1796720400&step=15" through .*\. What it does there is not known\. As /u
+    series ?? "",
+    /^Fetch "resources\/api\/v1\/series\?end=1796724000&match\[\]=http_requests_total.*&start=1796720400" through .*\. It only reads\. As /u
   );
   assert.match(
     gone ?? "",
-    /^Fetch "jobs\/5\/delete\?confirm=1" through .* not known\. Holds DELETE\. As /u
+    /^Fetch "resources\/api\/v1\/label\/delete\/values\?limit=1" through .* only reads\. Holds DELETE\. As /u
   );
 });
 
 test("the longer ordinary calls fit too, and the id gives way before the query", async () => {
-  const at = `/api/datasources/proxy/uid/${ORDINARY.datasource}`;
+  const at = `/api/datasources/uid/${ORDINARY.datasource}/resources`;
   const { account, datasourceName } = ORDINARY;
   const [logs] = await linesOf(describeApiGetThrough, [
     {
       account,
       datasourceName,
-      path: `${at}/loki/api/v1/query_range`,
+      path: `${at}/series`,
       query: {
-        direction: "backward",
         end: "2026-12-24T14:30:00Z",
         limit: "1000",
-        query: '{app="checkout", namespace="production"} |= "error" | json',
+        match: '{app="checkout", namespace="production", level="error"}',
         start: "2026-12-24T08:00:00Z",
       },
     },
   ]);
-  assert.match(logs ?? "", /^Fetch "loki.*direction=backward.*limit=1000/u);
+  assert.match(
+    logs ?? "",
+    /^Fetch "resources\/series\?end=.*limit=1000.*level=\\"error\\"\}&start=/u
+  );
   const most = {
     ...ORDINARY,
     frames: 5,
@@ -292,7 +297,7 @@ test("a line over a megabyte of anything is there at once", async () => {
     describeApiGetThrough,
     parameters.map((query) => ({
       datasourceName: "Platform",
-      path: "/api/datasources/proxy/uid/pg/x",
+      path: "/api/datasources/uid/pg/health",
       query,
     }))
   );
@@ -302,7 +307,7 @@ test("a line over a megabyte of anything is there at once", async () => {
   );
   assert.match(
     fetched[1] ?? "",
-    /^Fetch "x\?q=.* READ ALL 1000\d{3} CHARACTERS/u
+    /^Fetch "health\?q=.* READ ALL 1000\d{3} CHARACTERS/u
   );
   assert.match(
     fetched[2] ?? "",
@@ -365,7 +370,7 @@ test("a long query runs only where the person was shown the whole call", async (
 test("a long query in a path handed on is told the same way, and one of 256 characters needs no more", async () => {
   const through = {
     datasourceName: "Platform",
-    path: "/api/datasources/proxy/uid/pg/api/v1/query",
+    path: "/api/datasources/uid/pg/resources/api/v1/series",
   };
   const line = await lineOf(describeApiGetThrough, {
     ...through,
@@ -374,7 +379,7 @@ test("a long query in a path handed on is told the same way, and one of 256 char
   assert.ok(line.length <= 256, line);
   assert.match(
     line,
-    /" READ ALL 5\d{3} CHARACTERS BELOW through Grafana's "Platform" \(pg\)\. What it does there is not known\. Holds DROP\. As /u
+    /" READ ALL 5\d{3} CHARACTERS BELOW through Grafana's "Platform" \(pg\)\. It only reads\. Holds DROP\. As /u
   );
   const ran = await allowed(
     apiGetThrough,

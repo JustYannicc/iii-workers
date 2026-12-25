@@ -6,11 +6,13 @@ import { EvlogLogger, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { refusing, requirePersonApproval } from "person-approval";
 
-import { datasourceIn, decoded } from "./api-reads.ts";
+import { datasourceIn } from "./api-reads.ts";
 import { plain } from "./api-table.ts";
 import type { Entry, Named } from "./api-table.ts";
 import { matched, namedIn } from "./api-writes.ts";
 import { exactly, fromAFile, heldTo, isDatasource, notFound } from "./held.ts";
+import { knownAt } from "./known-answers.ts";
+import type { Kept } from "./known-answers.ts";
 import { isListed } from "./lists.ts";
 import {
   apiGet,
@@ -63,7 +65,7 @@ const asRaw = (path: string) => {
 
 /**
  * What a GET of the caller's own path answers, without its secrets. A redirect is followed only
- * within Grafana and only where `mayGo` lets it, and its answer is blanked as that of the path it leads to.
+ * within Grafana and only where `mayGo` lets it.
  */
 const answerOf = Effect.fnUntraced(function* answerOf(
   {
@@ -71,38 +73,36 @@ const answerOf = Effect.fnUntraced(function* answerOf(
     path,
     query,
   }: Pick<typeof apiGet.input.Type, "account" | "path" | "query">,
-  mayGo: (to: RedirectedTo) => boolean
+  mayGo: (to: RedirectedTo) => boolean,
+  keeps: Kept
 ) {
-  let reached = path;
   const answer = yield* grafana
     .sendHeld(
       { account, method: "GET", redirects: "none", ...asRaw(path), query },
-      (to) => {
-        if (!mayGo(to)) {
-          return;
-        }
-        reached = to.path;
-        return asRaw(to.path);
-      }
+      (to) => (mayGo(to) ? asRaw(to.path) : undefined)
     )
-    .pipe(grafana.as(Schema.Json));
-  return { body: withoutKeys(decoded(reached), answer) };
+    .pipe(grafana.as(keeps));
+  return { body: withoutKeys(answer) };
 });
 
 export const apiGetLive = implement(apiGet, (input) =>
-  answerOf(input, mayRead)
+  answerOf(input, mayRead, Schema.Json)
 );
 
 export const apiGetThroughLive = implement(apiGetThrough, (input) =>
   Effect.gen(function* apiGetThroughHandler() {
     yield* requirePersonApproval(apiGetThrough);
     const { account, datasourceName, path } = input;
+    const known = knownAt(path);
+    if (known === undefined) {
+      return yield* notFound("thing its path names");
+    }
     const through = datasourceIn(path);
     if (through !== undefined && datasourceName !== undefined) {
-      yield* isDatasource(account, through, datasourceName);
+      yield* isDatasource(account, through, datasourceName, known.kinds);
     }
     // The person approved this address: nobody can say that where a redirect leads is it.
-    return yield* answerOf(input, constFalse);
+    return yield* answerOf(input, constFalse, known.keeps);
   })
 );
 
@@ -243,7 +243,7 @@ export const apiSendLive = implement(apiSend, (input) =>
     return before === undefined
       ? { body }
       : {
-          before: contactPointWithout(withoutKeys(entry.before ?? "", before)),
+          before: contactPointWithout(withoutKeys(before)),
           body,
         };
   })

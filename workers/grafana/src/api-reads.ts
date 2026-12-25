@@ -1,14 +1,15 @@
 // Which GETs of Grafana's HTTP API only read what Grafana itself keeps. Many others Grafana passes on
 // to a data source, a plugin or grafana.com, which decide what a GET does there; some write, hand out
 // a credential or reach another server; and a Grafana may have paths this worker does not know. So
-// this lists each path known to read, from Grafana's own routes
+// this lists each path known to read and to answer nothing secret, from Grafana's own routes
 // (https://github.com/grafana/grafana/blob/main/pkg/api/api.go) and its description of its API
-// (https://github.com/grafana/grafana/blob/main/public/api-merged.json); any other asks the person
-// first. Data, and pure.
+// (https://github.com/grafana/grafana/blob/main/public/api-merged.json); known-answers.ts has the
+// few others whose answer is known. Data, and pure.
 
 /** What stands for a part of a path: a number, an id of either kind, a uid, or any name. */
 const PARTS = {
   "{id}": String.raw`(?:\d+|[A-Za-z0-9_-]{1,40})`,
+  "{label}": "[A-Za-z_][A-Za-z0-9_]{0,199}",
   "{n}": String.raw`\d+`,
   "{uid}": "[A-Za-z0-9_-]{1,40}",
 } as const;
@@ -146,15 +147,19 @@ const GROUPS = {
 } as const;
 
 const escaped = (text: string) => text.replaceAll(/[.]/gu, String.raw`\.`);
-/** A listed path as a pattern; a name is one part of the path as written, and may hold a / decoded. */
+const patternOf = (path: string, name: string) => {
+  let pattern = path.replaceAll("{name}", name);
+  for (const [part, holds] of Object.entries(PARTS)) {
+    pattern = pattern.replaceAll(part, holds);
+  }
+  return new RegExp(`^/api/${pattern}$`, "u");
+};
+/** A name is one part of a path as it is written, and may hold a / decoded. */
+const WRITTEN = "[^/]+";
+const DECODED = ".+";
+/** The listed paths as patterns. */
 const patternsOf = (name: string) => [
-  ...API.map((path) => {
-    let pattern = path.replaceAll("{name}", name);
-    for (const [part, holds] of Object.entries(PARTS)) {
-      pattern = pattern.replaceAll(part, holds);
-    }
-    return new RegExp(`^/api/${pattern}$`, "u");
-  }),
+  ...API.map((path) => patternOf(path, name)),
   /^\/apis$/u,
   ...Object.entries(GROUPS).map(
     ([group, kinds]) =>
@@ -164,8 +169,8 @@ const patternsOf = (name: string) => [
       )
   ),
 ];
-const AS_WRITTEN = patternsOf("[^/]+");
-const AS_DECODED = patternsOf(".+");
+const AS_WRITTEN = patternsOf(WRITTEN);
+const AS_DECODED = patternsOf(DECODED);
 
 /** A path as Grafana's router may read it: decoded, in lowercase; empty for a broken `%`. */
 export const decoded = (path: string) => {
@@ -183,6 +188,13 @@ const isIn = (patterns: readonly RegExp[], path: string) => {
   return patterns.some((pattern) => pattern.test(plain));
 };
 
+/** Whether a path is the one a template says, however Grafana's router reads it. */
+export const matcherOf = (template: string) => {
+  const written = [patternOf(template, WRITTEN)];
+  const plain = [patternOf(template, DECODED)];
+  return (path: string) => isIn(written, path) && isIn(plain, decoded(path));
+};
+
 /**
  * Whether a path climbs or skips once it is decoded: an encoded slash hides `..` from a look at the
  * path as it is written, and a router may follow it out of what was looked at.
@@ -198,32 +210,18 @@ export const climbs = (path: string) =>
 export const isOwnRead = (path: string) =>
   !climbs(path) && isIn(AS_WRITTEN, path) && isIn(AS_DECODED, decoded(path));
 
-/** A data source as a path names it: by its uid, or by the number older paths use. */
-export interface DatasourceIn {
-  readonly by: "number" | "uid";
-  readonly id: string;
-}
-
 const DATASOURCE = [
-  { by: "uid", pattern: /^\/api\/datasources\/(?<id>[^/]+)\/cache(?:\/|$)/u },
-  { by: "uid", pattern: /^\/api\/datasources\/(?:proxy\/)?uid\/(?<id>[^/]+)/u },
-  {
-    by: "number",
-    pattern: /^\/api\/datasources\/(?:proxy\/)?(?<id>\d+)(?:\/|$)/u,
-  },
-  {
-    by: "uid",
-    pattern:
-      /^\/api\/(?:alertmanager|prometheus|ruler)\/(?!grafana(?:\/|$))(?<id>[^/]+)/u,
-  },
+  /^\/api\/datasources\/uid\/(?<uid>[^/]+)/u,
+  /^\/api\/datasources\/(?<uid>[^/]+)\/cache(?:\/|$)/u,
+  /^\/api\/(?:alertmanager|prometheus|ruler)\/(?!grafana(?:\/|$))(?<uid>[^/]+)/u,
 ] as const;
 
-/** The data source a path goes through; undefined for none. */
-export const datasourceIn = (path: string): DatasourceIn | undefined => {
-  for (const { by, pattern } of DATASOURCE) {
-    const id = pattern.exec(path)?.groups?.id;
-    if (id !== undefined) {
-      return { by, id };
+/** The uid of the data source a path goes through; undefined for none. */
+export const datasourceIn = (path: string): string | undefined => {
+  for (const pattern of DATASOURCE) {
+    const uid = pattern.exec(path)?.groups?.uid;
+    if (uid !== undefined) {
+      return uid;
     }
   }
   return undefined;
@@ -235,16 +233,5 @@ export const datasourceIn = (path: string): DatasourceIn | undefined => {
  */
 export const isEitherWay = (path: string) =>
   /^\/api\/(?:(?:alertmanager|prometheus|ruler)\/\d+(?:\/|$)|datasources\/\d+\/cache(?:\/|$))/u.test(
-    path
-  );
-
-/**
- * Whether a path goes to a data source it does not name plainly: Grafana reads `+12` as number 12, and
- * its newer API has a group of its own for each kind of data source.
- */
-export const isUnnamed = (path: string) =>
-  /^\/apis\/(?:[^/]+\.)?datasource\.grafana\.app(?:\/|$)/u.test(path) ||
-  /^\/api\/datasources\/proxy\/(?!uid\/|\d+(?:\/|$))/u.test(path) ||
-  /^\/api\/datasources\/(?!proxy\/|correlations(?:\/|$)|(?:id|name|uid)\/|\d+(?:\/|$)|[^/]+\/cache(?:\/|$))./su.test(
     path
   );
