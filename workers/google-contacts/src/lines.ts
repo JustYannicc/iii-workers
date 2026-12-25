@@ -9,6 +9,7 @@ import {
   line,
   named,
   own,
+  addressed,
 } from "person-approval/line";
 import type { ElseTotals } from "person-approval/line";
 
@@ -71,7 +72,7 @@ export const addDelegateLine = (
 ): Line => ({
   account: input.account,
   says: () =>
-    `Let ${whole(input.email)} see, change and delete ALL contacts of the account, its Other contacts too, and see personal details of its profile, hidden ones too`,
+    `Let ${addressed(input.email)} see, change and delete ALL contacts of the account, its Other contacts too, and see personal details of its profile, hidden ones too`,
 });
 
 export const removeDelegateLine = (
@@ -79,7 +80,7 @@ export const removeDelegateLine = (
 ): Line => ({
   account: input.account,
   says: () =>
-    `Take away from ${whole(input.email)} the right to see, change and delete the account's contacts`,
+    `Take away from ${addressed(input.email)} the right to see, change and delete the account's contacts`,
 });
 
 interface Several extends Whose {

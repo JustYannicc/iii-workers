@@ -10,6 +10,7 @@ import {
   addDelegate,
   AsksFirst,
   describeAddDelegate,
+  describeRemoveDelegate,
   describeReplacePhoto,
   FieldNotTaken,
   modifyMembers,
@@ -131,6 +132,19 @@ test("a delegate is refused before anybody is asked", async () => {
   assert.ok(failure instanceof NotOffered);
   assert.deepEqual(sent, []);
 });
+
+test.each([
+  ["added", describeAddDelegate],
+  ["taken away", describeRemoveDelegate],
+])(
+  "a delegate who is %s is said with what is odd about their address",
+  async (_, describe) => {
+    assert.match(
+      await lineOf(describe, { email: "bo@ex\u0430mple.com" }),
+      /"bo@ex\u0430mple\.com" \(CYRILLIC \u0430\)/u
+    );
+  }
+);
 
 test("what cannot be read cannot be handed back, so it is not replaced", async () => {
   const id = { resource_name: "people/c7" };
