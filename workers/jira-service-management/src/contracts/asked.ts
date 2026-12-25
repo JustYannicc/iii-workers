@@ -3,13 +3,17 @@
 import { askedByHand, namesField, openInput } from "atlassian";
 import { Schema } from "effect";
 
+import { EMAIL } from "../lacks.ts";
 import {
   addAttachmentsMark,
+  addCustomersMark,
   answerApprovalMark,
   createCommentMark,
+  createCustomerMark,
   createRequestMark,
   transitionRequestMark,
 } from "../marks/by-hand.ts";
+import { SOME_ADDED } from "../marks/requests.ts";
 import { Approval, Comment, CustomerRequest } from "./requests.ts";
 import {
   account,
@@ -163,3 +167,43 @@ export const addAttachmentsAsked = askedByHand(
 );
 export const addAttachments = addAttachmentsAsked.contract;
 export const describeAddAttachments = addAttachmentsAsked.line;
+
+export const createCustomerAsked = askedByHand(
+  {
+    description:
+      "Makes a customer account on the site for an email address, for no desk in particular; the account signed in has to be a Jira administrator. They may be mailed: Atlassian's reference does not say. jira-service-management::api::invite-customer invites somebody to one desk by email instead, and mails them.",
+    error: Failure,
+    id: "jira-service-management::customers::create",
+    input: openInput({
+      account,
+      display_name: Schema.String.check(Schema.isMinLength(1)),
+      email: Schema.String.check(Schema.isPattern(EMAIL)),
+      site,
+    }),
+    output: Schema.Struct({ account_id: Schema.String }),
+  },
+  createCustomerMark
+);
+export const createCustomer = createCustomerAsked.contract;
+export const describeCreateCustomer = createCustomerAsked.line;
+
+export const addCustomersAsked = askedByHand(
+  {
+    description: `Lets people who have an account on the site into a service desk as its customers, by account id, so they can raise requests in it; the account signed in has to administer the desk. They may be mailed: Atlassian's reference does not say. Whoever is a customer of it already stays one. ${SOME_ADDED}`,
+    error: Failure,
+    id: "jira-service-management::customers::add",
+    input: openInput({
+      account,
+      account_ids: Schema.Array(
+        Schema.String.check(Schema.isPattern(/\S/u))
+      ).check(Schema.isMinLength(1)),
+      names: namesField(addCustomersMark),
+      service_desk_id: NumericId,
+      site,
+    }),
+    output: Schema.Struct({ done: Schema.Boolean }),
+  },
+  addCustomersMark
+);
+export const addCustomers = addCustomersAsked.contract;
+export const describeAddCustomers = addCustomersAsked.line;

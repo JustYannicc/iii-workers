@@ -7,9 +7,7 @@ import type { FunctionSpec } from "iii-effect/contract";
 import { refusing } from "person-approval";
 
 import {
-  addCustomers,
   createCannedResponse,
-  createCustomer,
   createQueue,
   getReport,
   listAutomationRules,
@@ -151,33 +149,6 @@ export const routes = [
       () =>
         Effect.succeed({
           [LOG]: { not_offered: "turn an automation rule on or off" },
-        })
-    )
-  ),
-  implement(
-    createCustomer,
-    refusing(
-      createCustomer,
-      notOffered(
-        "create a customer",
-        "Atlassian offers creating a customer (POST /rest/servicedeskapi/customer/skip-permission-check) to basic authentication only, so an OAuth sign-in cannot.",
-        `${TOKEN}.`
-      ),
-      () => Effect.succeed({ [LOG]: { not_offered: "create a customer" } })
-    )
-  ),
-  implement(
-    addCustomers,
-    refusing(
-      addCustomers,
-      notOffered(
-        "add customers to a service desk",
-        "Atlassian offers adding existing customers (POST /rest/servicedeskapi/servicedesk/{serviceDeskId}/customer/skip-permission-check) to basic authentication only, so an OAuth sign-in cannot. api::invite-customer invites by email now.",
-        `${TOKEN}.`
-      ),
-      () =>
-        Effect.succeed({
-          [LOG]: { not_offered: "add customers to a service desk" },
         })
     )
   ),

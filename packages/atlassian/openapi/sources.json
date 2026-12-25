@@ -392,7 +392,7 @@
       "segment": "api",
       "title": "Jira Service Management REST API",
       "url": "https://developer.atlassian.com/cloud/jira/service-desk/swagger.v3.json",
-      "sha256": "44e74145d9c3e473b4afaee48a33183d58ac5bc3048ef96a12f80e031d2826fd",
+      "sha256": "bc09241a3f95f08e12b3535a63f328a0d899881dc521dabf58951a18666eba94",
       "base": "",
       "queries": [
         "validateCustomerRequest",
@@ -403,13 +403,13 @@
           "operationId": "createCustomer",
           "method": "POST",
           "path": "/rest/servicedeskapi/customer/skip-permission-check",
-          "reason": "The official operation has no OAuth 2.0 authorization alternative."
+          "reason": "Atlassian keeps this address for a service of its own; the public one beside it has the same operation id and is not left out."
         },
         {
           "operationId": "addCustomers",
           "method": "POST",
           "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/customer/skip-permission-check",
-          "reason": "The official operation has no OAuth 2.0 authorization alternative."
+          "reason": "Atlassian keeps this address for a service of its own; the public one beside it has the same operation id and is not left out."
         }
       ],
       "files": [

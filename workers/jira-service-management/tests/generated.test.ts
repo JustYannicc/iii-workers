@@ -20,6 +20,7 @@ import { functions } from "../src/api.ts";
 import * as contracts from "../src/contracts.ts";
 import { implementations } from "../src/functions.ts";
 import { marks } from "../src/marks.ts";
+import { TABLES } from "../src/service.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const read = (file: string) => readFileSync(path.join(root, file), "utf-8");
@@ -87,7 +88,7 @@ test("every write is marked: it runs, asks or always refuses, and only a read ha
       refuses: count((mark) => "refuses" in mark),
       runs: count((mark) => !("asks" in mark || "refuses" in mark)),
     },
-    { administers: 28, asks: 99, refuses: 99, runs: 3 }
+    { administers: 28, asks: 101, refuses: 99, runs: 3 }
   );
   for (const { spec } of implementations) {
     assert.ok(
@@ -101,4 +102,17 @@ test("skills/SKILL.md names every generated function in its catalog", () => {
   const skill = read("skills/SKILL.md");
   assert.equal(skill, skillText(skill), FIX);
   assert.ok(skill.split("\n").length <= 120);
+});
+
+test("an address Atlassian keeps for itself is left out, the public one of the same operation id is not", () => {
+  const addresses = TABLES.flatMap(({ operations }) =>
+    operations.map((each) => `${each.method} ${each.path}`)
+  );
+  assert.deepEqual(
+    addresses.filter((each) => each.includes("skip-permission-check")),
+    []
+  );
+  for (const each of ["customer", "servicedesk/{serviceDeskId}/customer"]) {
+    assert.ok(addresses.includes(`POST /rest/servicedeskapi/${each}`), each);
+  }
 });

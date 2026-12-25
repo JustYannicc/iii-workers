@@ -244,6 +244,23 @@ test("a maintenance that holds a policy OFF is deleted with ordinary names, its 
   );
 });
 
+test("what Atlassian has no name for keeps its id, however full the line", () => {
+  const line = lineOf("ops::delete-global-maintenance", {
+    id: "4f5b7ef6-95cb-4b2c-8f0f-0e2a7faf8fca",
+    names: {
+      maintenance: "New disks",
+      now: [
+        "OFF policy Suppress at night (id …1b9c21)",
+        "OFF policy (name unknown) (id …5d7e02)",
+      ],
+    },
+  });
+  assert.match(
+    line,
+    /OFF policy "Suppress at night", OFF policy "\(name unknown\)" \(id …5d7e02\):/u
+  );
+});
+
 test("a name the line shows without quotes takes only its own words or a number", () => {
   const words = "0, and nothing changes";
   isRefused(

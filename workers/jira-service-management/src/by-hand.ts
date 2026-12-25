@@ -15,6 +15,14 @@ export const BY_HAND = {
     asked: asked.createCommentAsked,
     mark: marks.createCommentMark,
   },
+  "customers::add": {
+    asked: asked.addCustomersAsked,
+    mark: marks.addCustomersMark,
+  },
+  "customers::create": {
+    asked: asked.createCustomerAsked,
+    mark: marks.createCustomerMark,
+  },
   "requests::create": {
     asked: asked.createRequestAsked,
     mark: marks.createRequestMark,
