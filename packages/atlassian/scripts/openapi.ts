@@ -11,9 +11,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { JsonSchema, SchemaRepresentation } from "effect";
 
 import held from "../openapi/deprecated.json" with { type: "json" };
+import replaces from "../openapi/replaces.json" with { type: "json" };
 import { tables } from "../src/tables.ts";
 import { deprecationOf, knownIn, toTheEnd } from "./deprecated.ts";
 import type { Notice, Said } from "./deprecated.ts";
+import { heldByHand, replacesOf } from "./replaces.ts";
+import type { Aside, Ours } from "./replaces.ts";
 
 interface Source {
   readonly document: string;
@@ -34,6 +37,10 @@ interface Source {
   readonly scopes?: Readonly<Record<string, readonly (readonly string[])[]>>;
   /** What only a notice of Atlassian's says of a deprecated operation, by `GET /path`. */
   readonly notices?: Readonly<Record<string, Notice>>;
+  /** What a write replaces, in our words, where Atlassian does not say it, by `PUT /path`. */
+  readonly ours?: Readonly<Record<string, Ours>>;
+  /** Writes whose words of replacing are about something else, by `PUT /path`, each with what and in which sentences. */
+  readonly aside?: Readonly<Record<string, Aside>>;
   /** Fields that may be null by Atlassian's own words though not by their type, as `<schema>.<field>`. */
   readonly nullable?: readonly string[];
   readonly excluded: readonly {
@@ -852,49 +859,93 @@ const known = knownIn(
 );
 const today = new Date().toISOString();
 
-/** What the document of `source` says of each operation of its table that goes, by its address. */
-const goingIn = (source: Source, paths: Node) => {
-  const { document } = source;
-  const inTable = new Set(
+/** The addresses of the table of `source`: every operation's, or the writes' alone. */
+const addressesOf = ({ document }: Source, isWrite?: true) =>
+  new Set(
     known
-      .filter((each) => each.document === document)
+      .filter(
+        (each) =>
+          each.document === document &&
+          (isWrite === undefined || each.effect === "write")
+      )
       .map(({ address }) => address)
   );
-  return Object.fromEntries(
+/** What `read` finds of each operation at `addresses`, by its address. */
+const ofEach = <Found>(
+  { base }: Source,
+  paths: Node,
+  addresses: ReadonlySet<string>,
+  read: (op: Node, address: string, method: string) => Found | undefined
+): Record<string, Found> =>
+  Object.fromEntries(
     Object.entries(paths).flatMap(([path, item]) =>
-      METHODS.flatMap((each) => {
+      METHODS.flatMap((each): (readonly [string, Found])[] => {
         const op = isNode(item) ? item[each] : undefined;
         const method = each.toUpperCase();
-        const address = `${method} ${source.base}${path}`;
-        if (!isNode(op) || !inTable.has(address)) {
-          return [];
-        }
-        const deprecation = deprecationOf(
-          op,
-          { address, document, method },
-          known,
-          today,
-          source.notices?.[address]
-        );
-        return deprecation === undefined ? [] : [[address, deprecation]];
+        const address = `${method} ${base}${path}`;
+        const found =
+          isNode(op) && addresses.has(address)
+            ? read(op, address, method)
+            : undefined;
+        return found === undefined ? [] : [[address, found]];
       })
     )
   );
+
+/** What the document says of each operation that goes. */
+const goingIn = (source: Source, paths: Node) =>
+  ofEach(source, paths, addressesOf(source), (op, address, method) =>
+    deprecationOf(
+      op,
+      { address, document: source.document, method },
+      known,
+      today,
+      source.notices?.[address]
+    )
+  );
+/** What is said of what each write replaces; a read replaces nothing. */
+const replacedIn = (source: Source, paths: Node) => {
+  const { aside = {}, document, ours = {} } = source;
+  const writes = new Set<string>();
+  const replacing = ofEach(
+    source,
+    paths,
+    addressesOf(source, true),
+    (op, address) => {
+      writes.add(address);
+      const said = replacesOf(op, address, {
+        aside: aside[address],
+        ours: ours[address],
+      });
+      return said.length === 0 ? undefined : said;
+    }
+  );
+  heldByHand(document, [...Object.keys(aside), ...Object.keys(ours)], writes);
+  return replacing;
 };
 
 const deprecatedFile = new URL("deprecated.json", here);
 /** A document that was not read keeps what it said before. */
 const said: Said = { ...held };
+const replaced = new Map<string, Record<string, readonly string[]>>(
+  Object.entries(replaces)
+);
 for (const source of sources) {
   const paths = documents.get(source.document);
   if (paths !== undefined) {
+    const replacing = replacedIn(source, paths);
     said[source.document] = goingIn(source, paths);
+    replaced.set(source.document, replacing);
     console.log(
-      `${source.document}: ${Object.keys(said[source.document] ?? {}).length} operations go`
+      `${source.document}: ${Object.keys(said[source.document] ?? {}).length} operations go, ${Object.keys(replacing).length} say what they replace`
     );
   }
 }
 writeFileSync(
   deprecatedFile,
   `${JSON.stringify(toTheEnd(said, known), null, 2)}\n`
+);
+writeFileSync(
+  new URL("replaces.json", here),
+  `${JSON.stringify(Object.fromEntries(replaced), null, 2)}\n`
 );

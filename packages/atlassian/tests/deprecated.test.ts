@@ -90,7 +90,7 @@ test("a description says first until when it works and what to use instead", () 
   );
   assert.equal(
     starts("jira::api::set-default-values"),
-    "Deprecated: by Atlassian's announcement it stops working in July 2027. Use jira::api::set-context-default-values instead. It always refuses here, as this one does. Set custom field contexts default values"
+    "Deprecated: by Atlassian's announcement it stops working in July 2027. Use jira::api::set-context-default-values instead. It always refuses here, as this one does. Set custom field contexts default values. To remove a default for a context, set the default parameter to `null`."
   );
   assert.equal(
     starts("jira::api::get-default-values"),
@@ -115,6 +115,7 @@ test("a description says first until when it works and what to use instead", () 
 });
 
 const operation = (method: string, name: string, path: string) => ({
+  effect: "read" as const,
   method,
   name,
   path,

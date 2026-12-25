@@ -1,0 +1,412 @@
+{
+  "jira": {
+    "PUT /rest/api/3/component/{id}": [
+      "Any fields included in the request are overwritten.",
+      "If `leadAccountId` is an empty string (\"\") the component lead is removed."
+    ],
+    "DELETE /rest/api/3/component/{id}": [
+      "In our words: Without `moveIssuesTo` its issues lose it."
+    ],
+    "PUT /rest/api/3/config/fieldschemes/fields": [
+      "In our words: `restrictedToWorkTypes` takes the place of the work types the field has there. Without it the field is there for every work type."
+    ],
+    "PUT /rest/api/3/dashboard/bulk/edit": [
+      "In our words: With the `action` changePermission, `sharePermissions` and `editPermissions` each take the place of the whole list there is; addPermission adds those named, removePermission takes them away."
+    ],
+    "DELETE /rest/api/3/dashboard/{dashboardId}/gadget/{gadgetId}": [
+      "When a gadget is removed from a dashboard, other gadgets in the same column are moved up to fill the emptied position."
+    ],
+    "PUT /rest/api/3/dashboard/{id}": [
+      "Updates a dashboard, replacing all the dashboard details with those provided."
+    ],
+    "POST /rest/api/3/dashboard/{id}/copy": [
+      "Any values provided in the `dashboard` parameter replace those in the copied dashboard."
+    ],
+    "DELETE /rest/api/3/field/association": [
+      "This means that while the field will be unassociated with the provided project and issue types, it will also be unassociated with any other projects and issue types that share the same field configuration."
+    ],
+    "PUT /rest/api/3/field/{fieldId}/context/defaultValue": [
+      "To remove a default for a context, set the default parameter to `null`."
+    ],
+    "PUT /rest/api/3/field/{fieldId}/context/defaultValues": [
+      "Null clears the base default.",
+      "The value may omit `versionOrder` and `userFilter` or supply null.",
+      "In merge mode (the default), omitted defaults are preserved.",
+      "In replace mode, omitted defaults are cleared and removeOverride is invalid."
+    ],
+    "PUT /rest/api/3/field/{fieldId}/context/{contextId}/issuetype": [
+      "Adding issue types replaces the any-issue-type mapping unless `isAnyIssueType` is true."
+    ],
+    "DELETE /rest/api/3/field/{fieldId}/context/{contextId}/option/{optionId}/issue": [
+      "In our words: It takes the option off every issue that has it, or off those `jql` finds, and puts the one `replaceWith` names there instead."
+    ],
+    "POST /rest/api/3/field/{fieldId}/context/{contextId}/project/remove": [
+      "Removing all projects from a custom field context would result in it applying to all projects."
+    ],
+    "DELETE /rest/api/3/field/{fieldKey}/option/{optionId}/issue": [
+      "Deselects an issue-field select-list option from all issues where it is selected.",
+      "A different option can be selected to replace the deselected option."
+    ],
+    "PUT /rest/api/3/fieldconfiguration/{id}": [
+      "The name and the description provided in the request override the existing values."
+    ],
+    "PUT /rest/api/3/fieldconfiguration/{id}/fields": [
+      "The properties of the field configuration fields provided override the existing values.",
+      "Hiding a field deletes it from the field configuration - deleting the required, description and renderer type values as well.",
+      "As a result, hiding and unhiding will not restore the other values but use their default values."
+    ],
+    "PUT /rest/api/3/fieldconfigurationscheme/project": [
+      "If the field configuration scheme ID is `null`, the operation assigns the default field configuration scheme."
+    ],
+    "PUT /rest/api/3/filter/{id}": [
+      "In our words: `sharePermissions` and `editPermissions` each take the place of the whole list there is. Atlassian does not say what becomes of anything the call leaves out."
+    ],
+    "PUT /rest/api/3/filter/{id}/columns": [
+      "In our words: `columns` takes the place of all the filter has; an empty list leaves it none."
+    ],
+    "DELETE /rest/api/3/filter/{id}/columns": [
+      "Reset the user's column configuration for the filter to the default."
+    ],
+    "POST /rest/api/3/filter/{id}/permission": [
+      "If you add a global share permission (one for all logged-in users or the public) it will overwrite all share permissions for the filter."
+    ],
+    "DELETE /rest/api/3/group": [
+      "In our words: Comments and logged work that only this group may read are read by nobody any more, unless `swapGroupId` or `swapGroup` names the group they go to."
+    ],
+    "PUT /rest/api/3/issue/{issueIdOrKey}": [
+      "In our words: A list under `fields` takes the place of the one there is and loses what the call leaves out, and null empties a field. `update` adds and removes single values; its `set` replaces too."
+    ],
+    "PUT /rest/api/3/issue/{issueIdOrKey}/comment/{id}": [
+      "In our words: Atlassian does not say what becomes of `visibility`, who may read it, when the call leaves it out."
+    ],
+    "POST /rest/api/3/issue/{issueIdOrKey}/remotelink": [
+      "If a `globalId` is provided and a remote issue link with that global ID is found it is updated.",
+      "Any fields without values in the request are set to null."
+    ],
+    "PUT /rest/api/3/issue/{issueIdOrKey}/remotelink/{linkId}": [
+      "Fields without values in the request are set to null."
+    ],
+    "POST /rest/api/3/issue/{issueIdOrKey}/transitions": [
+      "In our words: A list under `fields` takes the place of the one there is and loses what the call leaves out, and null empties a field. `update` adds and removes single values; its `set` replaces too."
+    ],
+    "PUT /rest/api/3/issue/{issueIdOrKey}/worklog/{id}": [
+      "In our words: Atlassian does not say what becomes of `visibility`, who may read it, when the call leaves it out."
+    ],
+    "PUT /rest/api/3/issuesecurityschemes/level/default": [
+      "In our words: A `defaultLevelId` of null takes the default level away from the scheme."
+    ],
+    "PUT /rest/api/3/issuesecurityschemes/project": [
+      "In our words: A `schemeId` of null takes the scheme off the project, and a `newLevelId` of null takes the level off the issues that have the old one: whoever sees the project then sees them. An `oldLevelId` of null gives the new level to the issues that have none."
+    ],
+    "PUT /rest/api/3/issuetypescreenscheme/{issueTypeScreenSchemeId}/mapping/default": [
+      "The default screen scheme is used for all unmapped issue types."
+    ],
+    "PUT /rest/api/3/permissionscheme/{schemeId}": [
+      "If a permissions list is present in the request, then it is set in the permission scheme, overwriting all existing grants.",
+      "Sending an empty list will remove all permission grants from the permission scheme.",
+      "If you want to add or delete a permission grant instead of updating the whole list, see Create permission grant or Delete permission scheme entity."
+    ],
+    "PUT /rest/api/3/policies/project/{projectIdOrKey}/policies": [
+      "Sets the complete set of policies on a project (full replacement)."
+    ],
+    "PUT /rest/api/3/priority/default": [
+      "In our words: An `id` of null leaves the site without a default priority."
+    ],
+    "PUT /rest/api/3/project/{projectIdOrKey}": [
+      "Schemes will only be updated if they are included in the request, any omitted schemes will be left unchanged."
+    ],
+    "POST /rest/api/3/project/{projectIdOrKey}/role/{id}": [
+      "To replace all actors for the project, use Set actors for project role."
+    ],
+    "PUT /rest/api/3/project/{projectIdOrKey}/role/{id}": [
+      "Sets the actors for a project role for a project, replacing all existing actors.",
+      "To add actors to the project without overwriting the existing list, use Add actors to project role."
+    ],
+    "PUT /rest/api/3/project/{projectId}/email": [
+      "If `emailAddress` is an empty string, the default email address is restored."
+    ],
+    "PUT /rest/api/3/resolution/default": [
+      "In our words: An `id` of null leaves the site without a default resolution."
+    ],
+    "PUT /rest/api/3/settings/columns": [
+      "If no column details are sent, then all default columns are removed."
+    ],
+    "DELETE /rest/api/3/user": [
+      "If the operation completes successfully then the user is removed from Jira's user base."
+    ],
+    "PUT /rest/api/3/user/columns": [
+      "If an account ID is not passed, the calling user's default columns are set.",
+      "If no column details are sent, then all default columns are removed."
+    ],
+    "DELETE /rest/api/3/user/columns": [
+      "Resets the default issue table columns for the user to the system default.",
+      "If `accountId` is not passed, the calling user's default columns are reset."
+    ],
+    "DELETE /rest/api/3/version/{id}": [
+      "If alternatives are not provided, occurrences of `fixVersion` and `affectedVersion` that contain the deleted version are cleared."
+    ],
+    "PUT /rest/api/3/version/{id}/mergeto/{moveIssuesTo}": [
+      "The merge is completed by deleting the version specified in `id` and replacing any occurrences of its ID in `fixVersion` with the version ID specified in `moveIssuesTo`."
+    ],
+    "POST /rest/api/3/version/{id}/removeAndSwap": [
+      "If alternatives are not provided, occurrences of `fixVersion`, `affectedVersion`, and any version picker custom field, that contain the deleted version, are cleared."
+    ],
+    "POST /rest/api/3/workflows/update": [
+      "In our words: Each workflow is given with all its `statuses` and `transitions`: count one the call leaves out as gone."
+    ],
+    "DELETE /rest/api/3/workflowscheme/{id}/default": [
+      "Resets the default workflow for a workflow scheme."
+    ],
+    "DELETE /rest/api/3/workflowscheme/{id}/draft/default": [
+      "Resets the default workflow for a workflow scheme's draft."
+    ],
+    "PUT /rest/api/3/workflowscheme/{id}/draft/workflow": [
+      "Unmapped issues types are mapped to the default workflow."
+    ],
+    "PUT /rest/api/3/workflowscheme/{id}/workflow": [
+      "Unmapped issues types are mapped to the default workflow."
+    ]
+  },
+  "jira-software": {
+    "POST /rest/agile/1.0/backlog/issue": [
+      "This operation is equivalent to remove future and active sprints from a given set of issues."
+    ],
+    "POST /rest/agile/1.0/backlog/{boardId}/issue": [
+      "This operation is equivalent to remove future and active sprints from a given set of issues if the board has sprints If the board does not have sprints this will put the issues back into the backlog from the board."
+    ],
+    "POST /rest/agile/1.0/epic/{epicIdOrKey}": [
+      "A partial update means that fields not present in the request JSON will not be updated."
+    ],
+    "POST /rest/agile/1.0/epic/{epicIdOrKey}/issue": [
+      "That means that already assigned issues to an epic, will not be assigned to the previous epic anymore."
+    ],
+    "POST /rest/agile/1.0/sprint/{sprintId}": [
+      "A partial update means that fields not present in the request JSON will not be updated."
+    ],
+    "PUT /rest/agile/1.0/sprint/{sprintId}": [
+      "Performs a full update of a sprint.",
+      "A full update means that the result will be exactly the same as the request body.",
+      "Any fields not present in the request JSON will be set to null."
+    ],
+    "POST /rest/devinfo/0.10/bulk": [
+      "Existing repository and entity data for the same ID will be replaced if the updateSequenceId of existing data is less than the incoming data."
+    ],
+    "POST /rest/featureflags/0.1/bulk": [
+      "Feature Flags are identified by their ID, and existing Feature Flag data for the same ID will be replaced if it exists and the updateSequenceId of existing data is less than the incoming data."
+    ],
+    "POST /rest/deployments/0.1/bulk": [
+      "Deployments are identified by the combination of `pipelineId`, `environmentId` and `deploymentSequenceNumber`, and existing deployment data for the same deployment will be replaced if it exists and the `updateSequenceNumber` of existing data is less than the incoming data."
+    ],
+    "POST /rest/builds/0.1/bulk": [
+      "Builds are identified by the combination of `pipelineId` and `buildNumber`, and existing build data for the same build will be replaced if it exists and the `updateSequenceNumber` of the existing data is less than the incoming data."
+    ],
+    "POST /rest/remotelinks/1.0/bulk": [
+      "Remote Links are identified by their ID, existing Remote Link data for the same ID will be replaced if it exists and the updateSequenceId of existing data is less than the incoming data."
+    ],
+    "POST /rest/security/1.0/bulk": [
+      "Vulnerabilities are identified by their ID, any existing Vulnerability data with the same ID will be replaced if it exists and the updateSequenceNumber of the existing data is less than the incoming data."
+    ],
+    "POST /rest/operations/1.0/bulk": [
+      "Incidents and reviews are identified by their ID, and existing Incident and Review data for the same ID will be replaced if it exists and the updateSequenceNumber of existing data is less than the incoming data."
+    ],
+    "POST /rest/devopscomponents/1.0/bulk": [
+      "Components are identified by their ID, and existing Component data for the same ID will be replaced if it exists and the updateSequenceNumber of existing data is less than the incoming data."
+    ]
+  },
+  "confluence-v2": {
+    "PUT /wiki/api/v2/pages/{id}/restriction-state": [
+      "In our words: `OPEN` takes away every restriction set on it directly: whoever may see or edit what it stands in can then see or edit it. Atlassian does not say what becomes of who was allowed."
+    ],
+    "PUT /wiki/api/v2/blogposts/{id}/restriction-state": [
+      "In our words: `OPEN` takes away every restriction set on it directly: whoever may see or edit what it stands in can then see or edit it. Atlassian does not say what becomes of who was allowed."
+    ],
+    "PUT /wiki/api/v2/databases/{id}/restriction-state": [
+      "In our words: `OPEN` takes away every restriction set on it directly: whoever may see or edit what it stands in can then see or edit it. Atlassian does not say what becomes of who was allowed."
+    ],
+    "PUT /wiki/api/v2/whiteboards/{id}/restriction-state": [
+      "In our words: `OPEN` takes away every restriction set on it directly: whoever may see or edit what it stands in can then see or edit it. Atlassian does not say what becomes of who was allowed."
+    ],
+    "PUT /wiki/api/v2/folders/{id}/restriction-state": [
+      "In our words: `OPEN` takes away every restriction set on it directly: whoever may see or edit what it stands in can then see or edit it. Atlassian does not say what becomes of who was allowed."
+    ],
+    "POST /wiki/api/v2/pages/{id}/permissions": [
+      "Adds or replaces direct content permissions for the specified principals on a page.",
+      "Permissions for other principals are preserved; use `PUT` to replace all permissions at once.",
+      "Adding `read` for a principal that currently has `update` downgrades that principal to `read`; adding `update` upgrades them."
+    ],
+    "PUT /wiki/api/v2/pages/{id}/permissions": [
+      "Replaces all direct content permissions on a page with the provided set.",
+      "Any permissions not included in the request body are removed."
+    ],
+    "DELETE /wiki/api/v2/pages/{id}/permissions": [
+      "Filters narrow the deletion scope; omitting all filters deletes all direct permissions."
+    ],
+    "POST /wiki/api/v2/blogposts/{id}/permissions": [
+      "Adds or replaces direct content permissions for the specified principals on a blog post.",
+      "Permissions for other principals are preserved; use `PUT` to replace all permissions at once.",
+      "Adding `read` for a principal that currently has `update` downgrades that principal to `read`; adding `update` upgrades them."
+    ],
+    "PUT /wiki/api/v2/blogposts/{id}/permissions": [
+      "Replaces all direct content permissions on a blog post with the provided set.",
+      "Any permissions not included in the request body are removed."
+    ],
+    "DELETE /wiki/api/v2/blogposts/{id}/permissions": [
+      "In our words: Without a filter every permission given on it directly goes."
+    ],
+    "POST /wiki/api/v2/databases/{id}/permissions": [
+      "Adds or replaces direct content permissions for the specified principals on a database.",
+      "Permissions for other principals are preserved; use `PUT` to replace all permissions at once.",
+      "Adding `read` for a principal that currently has `update` downgrades that principal to `read`; adding `update` upgrades them."
+    ],
+    "PUT /wiki/api/v2/databases/{id}/permissions": [
+      "Replaces all direct content permissions on a database with the provided set."
+    ],
+    "DELETE /wiki/api/v2/databases/{id}/permissions": [
+      "In our words: Without a filter every permission given on it directly goes."
+    ],
+    "POST /wiki/api/v2/whiteboards/{id}/permissions": [
+      "Adds or replaces direct content permissions for the specified principals on a whiteboard.",
+      "Permissions for other principals are preserved; use `PUT` to replace all permissions at once.",
+      "Adding `read` for a principal that currently has `update` downgrades that principal to `read`; adding `update` upgrades them."
+    ],
+    "PUT /wiki/api/v2/whiteboards/{id}/permissions": [
+      "Replaces all direct content permissions on a whiteboard with the provided set."
+    ],
+    "DELETE /wiki/api/v2/whiteboards/{id}/permissions": [
+      "In our words: Without a filter every permission given on it directly goes."
+    ],
+    "POST /wiki/api/v2/folders/{id}/permissions": [
+      "Adds or replaces direct content permissions for the specified principals on a folder.",
+      "Permissions for other principals are preserved; use `PUT` to replace all permissions at once.",
+      "Adding `read` for a principal that currently has `update` downgrades that principal to `read`; adding `update` upgrades them."
+    ],
+    "PUT /wiki/api/v2/folders/{id}/permissions": [
+      "Replaces all direct content permissions on a folder with the provided set."
+    ],
+    "DELETE /wiki/api/v2/folders/{id}/permissions": [
+      "In our words: Without a filter every permission given on it directly goes."
+    ],
+    "PUT /wiki/api/v2/blogposts/{id}": [
+      "In our words: A `status` of draft on a published one deletes the draft it has. A `status` of current on one in the trash brings it back, and changes nothing else of it."
+    ],
+    "DELETE /wiki/api/v2/blogposts/{id}": [
+      "Discarded drafts are not sent to the trash and are permanently deleted."
+    ],
+    "PUT /wiki/api/v2/pages/{id}": [
+      "When the \"current\" version is updated, the provided body content is considered as the latest version.",
+      "This latest body content will be attempted to be merged into the draft version through a content reconciliation algorithm.",
+      "If two versions are significantly diverged, the latest provided content may entirely override what was previously in the draft.",
+      "In our words: A `status` of draft on a published one deletes the draft it has. A `status` of current on one in the trash brings it back, and changes nothing else of it."
+    ],
+    "DELETE /wiki/api/v2/pages/{id}": [
+      "Discarded drafts are not sent to the trash and are permanently deleted."
+    ],
+    "POST /wiki/api/v2/pages/{id}/redact": [
+      "Redacts sensitive content in a Confluence page by replacing specified text ranges with redaction markers."
+    ],
+    "POST /wiki/api/v2/blogposts/{id}/redact": [
+      "Redacts sensitive content in a Confluence blog post by replacing specified text ranges with redaction markers."
+    ],
+    "POST /wiki/api/v2/space-permissions/transition/access-removals": [
+      "This removes all space permissions for the specified combinations across the targeted spaces."
+    ],
+    "POST /wiki/api/v2/spaces/{id}/role-assignments": [
+      "If `roleId` is omitted, the role assignment for that principal is removed, if it exists."
+    ],
+    "POST /wiki/api/v2/pages/{id}/classification-level/reset": [
+      "Resets the classification level for a specific page for the space default classification level."
+    ],
+    "POST /wiki/api/v2/blogposts/{id}/classification-level/reset": [
+      "Resets the classification level for a specific blog post for the space default classification level."
+    ],
+    "POST /wiki/api/v2/whiteboards/{id}/classification-level/reset": [
+      "Resets the classification level for a specific whiteboard for the space default classification level."
+    ],
+    "POST /wiki/api/v2/databases/{id}/classification-level/reset": [
+      "Resets the classification level for a specific database for the space default classification level."
+    ]
+  },
+  "confluence-v1": {
+    "POST /wiki/rest/api/content/{id}/label": [
+      "Does not modify the existing labels."
+    ],
+    "POST /wiki/rest/api/content/{id}/copy": [
+      "In our words: With a `destination` of the type `existing_page` the copy takes the place of the page it names."
+    ],
+    "POST /wiki/rest/api/content/{id}/restriction": [
+      "Omitted or empty user and group lists add no restrictions."
+    ],
+    "PUT /wiki/rest/api/content/{id}/restriction": [
+      "For each operation in the request, the supplied `user` and `group` lists replace the corresponding existing lists.",
+      "Omitted operations and omitted user or group lists are preserved.",
+      "An explicitly empty list (`{\"results\": []}` or `[]`) clears that list."
+    ],
+    "DELETE /wiki/rest/api/content/{id}/restriction": [
+      "Removes all restrictions (read and update) on a piece of content."
+    ],
+    "DELETE /wiki/rest/api/settings/lookandfeel/custom": [
+      "Resets the custom look and feel settings for the site or a single space."
+    ],
+    "DELETE /wiki/rest/api/space/{spaceKey}/permission/{id}": [
+      "Note that removing Read Space permission for a user or group will remove all the space permissions for that user or group."
+    ],
+    "DELETE /wiki/rest/api/space/{spaceKey}/theme": [
+      "Resets the space theme."
+    ],
+    "POST /wiki/rest/api/space/{spaceKey}/label": [
+      "Does not modify the existing labels."
+    ]
+  },
+  "jira-service-management": {
+    "DELETE /rest/servicedeskapi/servicedesk/{serviceDeskId}/requesttype/{requestTypeId}": [
+      "This method deletes a customer request type from a service desk, and removes it from all customer requests."
+    ]
+  },
+  "assets": {
+    "PUT /jsm/assets/workspace/{workspaceId}/v1/importsource/{importSourceId}/mapping": [
+      "In our words: Only for an import that has no mapping yet: Atlassian answers 409 where there is one."
+    ],
+    "PATCH /jsm/assets/workspace/{workspaceId}/v1/importsource/{importSourceId}/mapping": [
+      "In our words: Atlassian does not say what becomes of a part of `schema` or `mapping` the call leaves out: count it as gone."
+    ],
+    "PUT /jsm/assets/workspace/{workspaceId}/v1/object/{id}": [
+      "In our words: The values given for an attribute take the place of all it has. Atlassian does not say what becomes of an attribute the call leaves out."
+    ]
+  },
+  "jira-service-management-ops": {
+    "PATCH /jsm/ops/api/{cloudId}/v1/schedules/{id}": [
+      "In our words: An empty `teamId` takes it from its team and makes it global."
+    ],
+    "PATCH /jsm/ops/api/{cloudId}/v1/schedules/{scheduleId}/rotations/{id}": [
+      "In our words: `participants` takes the place of everybody whose turn it is in the rotation, and `timeRestriction` of all its hours."
+    ],
+    "PUT /jsm/ops/api/{cloudId}/v1/schedules/{scheduleId}/overrides/{alias}": [
+      "In our words: Without `rotationIds` it is for every rotation of the schedule."
+    ],
+    "PATCH /jsm/ops/api/{cloudId}/v1/teams/{teamId}/escalations/{id}": [
+      "In our words: `rules` takes the place of all the steps there are."
+    ],
+    "PUT /jsm/ops/api/{cloudId}/v1/roles/{identifier}": [
+      "In our words: Atlassian does not say whether `grantedRights` and `disallowedRights` take the place of the rights there are or add to them: count a right the call leaves out as gone."
+    ],
+    "PUT /jsm/ops/api/{cloudId}/v1/forwarding-rules/{id}": [
+      "In our words: It is the whole rule: both people and both times."
+    ],
+    "PATCH /jsm/ops/api/{cloudId}/v1/notification-rules/{id}": [
+      "Omitting `criteria` keeps the current condition, advanced or basic, unchanged.",
+      "Sending a basic `criteria` replaces an advanced condition and clears its query."
+    ],
+    "PATCH /jsm/ops/api/{cloudId}/v1/teams/{teamId}/routing-rules/{id}": [
+      "Omitting `criteria` keeps the current condition, advanced or basic, unchanged.",
+      "Sending a basic `criteria` replaces an advanced condition and clears its query."
+    ],
+    "PUT /jsm/ops/api/{cloudId}/v1/alerts/policies/{policyId}": [
+      "A PUT replaces the whole policy.",
+      "Sending a basic filter replaces the advanced condition and clears `query`."
+    ],
+    "PUT /jsm/ops/api/{cloudId}/v1/teams/{teamId}/policies/{policyId}": [
+      "A PUT replaces the whole policy.",
+      "Sending a basic filter replaces the advanced condition and clears `query`."
+    ]
+  }
+}
