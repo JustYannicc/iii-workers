@@ -15,7 +15,7 @@ import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { call, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
-import { test } from "vitest";
+import { afterAll, test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import {
@@ -55,7 +55,7 @@ const files: Record<string, string> = {
 
 const root = await mkdtemp(nodePath.join(tmpdir(), "notes-vault-"));
 const outside = await mkdtemp(nodePath.join(tmpdir(), "notes-outside-"));
-process.once("exit", () => {
+afterAll(() => {
   rmSync(root, { force: true, recursive: true });
   rmSync(outside, { force: true, recursive: true });
 });

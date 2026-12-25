@@ -8,7 +8,7 @@ import nodePath from "node:path";
 import { Effect, Layer } from "effect";
 import { call, serve, testLayer } from "iii-effect";
 import type { FunctionSpec, IIIWorker } from "iii-effect";
-import { test } from "vitest";
+import { afterAll, test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import { blobId, utf8 } from "../plugin/src/bytes.ts";
@@ -43,7 +43,7 @@ import { all } from "./vault-fixture.ts";
 // The plugin's sync core against the real worker on a test engine, with a throwaway repository
 // per test and devices whose files live in memory: no real vault, no real device.
 const made: string[] = [];
-process.once("exit", () => {
+afterAll(() => {
   for (const dir of made) {
     rmSync(dir, { force: true, recursive: true });
   }
