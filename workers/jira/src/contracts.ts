@@ -35,6 +35,11 @@ export {
 } from "./contracts/shared.ts";
 export { downloadAttachment } from "./contracts/attachments.ts";
 export {
+  IssueChanged,
+  issueChanged,
+  onAccountRemoved,
+} from "./contracts/events.ts";
+export {
   exportIssues,
   getReport,
   listNotifications,

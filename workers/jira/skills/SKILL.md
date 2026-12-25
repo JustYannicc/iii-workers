@@ -51,14 +51,13 @@ It needs `connect` running on the same engine and an Atlassian account with Jira
 - `jira::issue-types::list`, `jira::create-fields::list` — what a project can create, and the fields each type needs.
 - `jira::users::search` — people by name or email, for their account id.
 - `jira::api::<operation>` — each of the 595 operations of Jira's platform REST API v3, and `jira::agile::<operation>` each of the 105 of Jira Software, listed below by area.
+- `jira::on-issue-changed` — event: an issue the account reported, is assigned or watches changed.
 - `jira::attachments::download` — an attachment's file, with its name, type and size.
-- `jira::issues::export` — the issues of a JQL query as a CSV, Word, XML or printable file; not offered yet.
-- `jira::issues::redact` — redact a passage of an issue for good; not offered yet.
+- `jira::issues::export`, `jira::issues::redact` — the issues of a JQL query as a CSV, Word, XML or printable file; redact a passage of an issue for good; not offered yet.
 - `jira::reports::get` — a board's sprint, burndown, velocity or flow report; not offered yet.
 - `jira::boards::set-columns` — a board's columns and their statuses; not offered yet.
 - `jira::filters::subscribe` — email a filter's issues on a schedule; not offered yet.
-- `jira::notifications::list` — the person's notification inbox; not offered yet.
-- `jira::preferences::set-language` — the language Jira shows the person; not offered yet.
+- `jira::notifications::list`, `jira::preferences::set-language` — the person's notification inbox; the language Jira shows them; not offered yet.
 - `jira::automation::rules::list`, `jira::automation::rules::run`, `jira::automation::rules::set-enabled` — automation rules: list, run a manual one on issues, turn one on or off; not offered yet.
 
 Every generated function, by the area Atlassian files it under; its contract gives the arguments:
@@ -114,3 +113,7 @@ Every generated function, by the area Atlassian files it under; its contract giv
 - agile Sprint: `jira::agile::create-sprint`, `jira::agile::delete-property`, `jira::agile::delete-sprint`, `jira::agile::get-issues-for-sprint-jsis`, `jira::agile::get-issues-for-sprint`, `jira::agile::get-properties-keys`, `jira::agile::get-property`, `jira::agile::get-sprint`, `jira::agile::move-issues-to-sprint-and-rank`, `jira::agile::partially-update-sprint`, `jira::agile::set-property`, `jira::agile::swap-sprint`, `jira::agile::update-sprint`
 
 <!-- end generated -->
+
+## Observing events
+
+When something should happen as an issue of the person's changes, observe `jira::on-issue-changed` rather than polling a search: `worker.observe({ function_id: "jira::on-issue-changed", filters: { "input.kind": { $eq: "done" } }, capture: ["input"] }, "triage::on-done")`. It is called once per change of an issue the account reported, is assigned or watches, on any of its sites, a minute or more after it, with `account`, `site`, `issue_id`, `at`, `event_id` and `kind`: `created`, `done`, `status_changed`, `commented` (with `comment_id`) or `changed`. `by_account` is true when the account did it itself, and missing when Jira does not say. It never holds a summary, a text or a person: read the issue with `jira::issues::get` (`issue_id` as `key`, with `site` and `account`), a comment with `jira::comments::list`. One can come twice: act once per `event_id`. A subscriber that was away while others observed misses what they got.
