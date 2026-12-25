@@ -164,6 +164,8 @@ export const madeUpAddresses = defineRule({
         "nebula::*",
         "obsidian::*",
         "patreon::*",
+        "podcasts::episodes::*",
+        "podcasts::search",
         "reader::read",
         "slack::*",
         "swiss-open-data::*",
@@ -210,6 +212,7 @@ export const madeUpAddresses = defineRule({
         "firecrawl::crawl::items",
         "firecrawl::map",
         "firecrawl::search",
+        "podcasts::search",
         "reader::read",
         "web::fetch",
       ]

@@ -427,3 +427,36 @@ test("a page that is watched is judged as one that is fetched", async () => {
     ["needs_approval", "allow"]
   );
 });
+
+test("a podcast's feed is looked at, and one the directory names is followed unasked", async () => {
+  const FEED = "https://feeds.example.com/show-4815162342/rss?format=mp3";
+  const reads = ["podcasts::search"];
+  const decisions = async (entries: ReturnType<typeof gave>) => {
+    const { value } = await withRules(
+      { chats: { s1: { entries: [person("follow it"), ...entries] } }, reads },
+      (ask) =>
+        Effect.all([
+          ask("podcasts::feeds::follow", { address: FEED }),
+          ask("podcasts::feeds::follow", { address: PACKED }),
+          ask("podcasts::feeds::follow", { secret: "paid-show" }),
+        ])
+    );
+    return value.map(({ decision }) => decision);
+  };
+  assert.deepEqual(await decisions([]), [
+    "needs_approval",
+    "needs_approval",
+    "allow",
+  ]);
+  assert.deepEqual(
+    await decisions(
+      gave(
+        "c1",
+        "podcasts::search",
+        { query: "a show" },
+        `{"address":"${FEED}"}`
+      )
+    ),
+    ["allow", "needs_approval", "allow"]
+  );
+});
