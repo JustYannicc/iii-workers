@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: b1aba29725bcb06e440bbdaa2a7d9bc8609f5347
+      COMMIT: 26a1e3ceb9cedbf84cfec9fb8122039f143da069
       FOLDER: harness
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
