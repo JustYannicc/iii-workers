@@ -66,7 +66,8 @@ export const marks: Marks<Site, typeof Failure.Type, SiteServices> = {
 
 Beside the first two:
 
-- **`before`** reads what the call replaces, just before it is sent. The function then answers `{ answer, before }`. An old value goes nowhere else: failures end up in traces.
+- **`before`** reads what the call replaces, just before it is sent. The names are held to what the person approved after that, so what goes back is no newer than what they read. The function then answers `{ answer, before }`. An old value goes nowhere else: failures end up in traces.
+- **`filled`** puts back what Atlassian would empty, for an operation that takes everything there is: the call to send, `given` laid over what `before` read. When that cannot be told, nothing is changed. The line says that the rest stays.
 - **`note`** is one sentence for the contract's description: what a caller has to know beyond Atlassian's summary, such as what a failed call may have done.
 - **`without`** names fields left out on purpose, each with why. The contract's description says it, and so does the refusal.
 - **`keeps`** says in one sentence why nothing is lost for good, for a `nobody_else` write whose name sounds like a deletion (`remove-preference`). It goes into the contract, and `pnpm check:worker` asks for it.
