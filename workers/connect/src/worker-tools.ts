@@ -15,6 +15,7 @@ export type { Tool } from "./tool-shapes.ts";
 /** The one function of such a worker that connect calls: `<worker>::tools::in-use`. */
 export const workerTools = (worker: string) =>
   defineFunction({
+    callerBound: true,
     description:
       "The command-line tools that use a connected account, for connect alone, asked when its page reads the list: each tool once per account, and whether it last answered as that account. It answers from what is known already, since connect waits 3 seconds, and lists no tool that has not run as the account yet.",
     error: NotConnect,
