@@ -15,6 +15,7 @@ import capture from "../../../workers/capture/ui/page.tsx";
 import dictionary from "../../../workers/dictionary/ui/page.tsx";
 import githubRunner from "../../../workers/github-runner/ui/page.tsx";
 import greeter from "../../../workers/greeter/ui/page.tsx";
+import * as inboxBody from "../../../workers/inbox/ui/page-body.tsx";
 import inbox from "../../../workers/inbox/ui/page.tsx";
 import * as packageUpdatesBody from "../../../workers/package-updates/ui/page-body.tsx";
 import packageUpdates from "../../../workers/package-updates/ui/page.tsx";
@@ -247,6 +248,7 @@ const examples: readonly Example[] = [
 /** What the pages load once they are open, by the path the console serves each at. */
 const bodies = new Map<string, object>([
   ["aws/page-body.js", awsBody],
+  ["inbox/page-body.js", inboxBody],
   ["package-updates/page-body.js", packageUpdatesBody],
 ]);
 

@@ -18,7 +18,9 @@ const worker = layer({
   name: manifest.name,
   version: manifest.version,
 });
-const page = consolePage(new URL("../ui/dist/", import.meta.url));
+const page = consolePage(new URL("../ui/dist/", import.meta.url), {
+  modules: ["page-body.js"],
+});
 // The page where held calls are decided is off until the environment says whom it answers.
 const decisions = Layer.unwrap(
   pagePlace(process.env).pipe(
