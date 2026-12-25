@@ -121,7 +121,7 @@ export const isTight = ({ names }: Room) => Number.isFinite(names);
 const SHOWN = 256;
 
 /** The shortest a text that is said at all gets. */
-const LEAST = 8;
+export const LEAST = 8;
 
 /** How long each text of a line may be, the longest that fits first. */
 const LENGTHS = [60, 45, 36, 30, 24, 20, 16, 12, LEAST] as const;

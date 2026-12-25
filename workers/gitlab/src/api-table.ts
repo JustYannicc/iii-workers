@@ -9,11 +9,12 @@
 // webhooks and integrations hear of a change is true of all of them. Data, and pure.
 import { Schema } from "effect";
 import * as Predicate from "effect/Predicate";
+import { addressed, addressedInFew } from "person-approval/line";
 
 import type { Json } from "./json.ts";
 import { isNamedProject, isPlainBranch, plainBranch } from "./paths.ts";
 import { FOLLOWS, MAY_RUN, MAY_START, MERGES, SECRETS } from "./said.ts";
-import { quoted, whole } from "./words.ts";
+import { LEAST, quoted, whole } from "./words.ts";
 import type { Phrase } from "./words.ts";
 
 /** What a field holds: whether a value is one, and how the person reads it. */
@@ -72,7 +73,9 @@ const address: Kind = {
       url.password === ""
     );
   },
-  shown: name.shown,
+  // Short of all room the small note behind it goes, that a plain letter has a sign to it.
+  shown: (value, most) =>
+    (most > LEAST ? addressed : addressedInFew)(asText(value)),
   takes: "a web address without a login in it",
 };
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
