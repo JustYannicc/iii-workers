@@ -148,7 +148,7 @@ test('the pull requests page with the real worker', async ({ page, stack }) => {
     })
     await step('A ready one is merged with the second click, with the commit that was seen', async () => {
       const ready = (list.items ?? []).find((i: Json) => i.merge?.state === 'ready' && i.key !== '482'); say('ready', ready?.label, ready?.scope); expect(ready).toBeTruthy()
-      await open('#/pull-requests'); await row(ready.title).click(); const main = page.getByRole('button', { name: /^(Squash and merge|Merge|Rebase and merge)$/ }).first(); await main.click(); await page.getByRole('button', { name: /^Merge [0-9a-f]{7} into .*\?$/ }).click()
+      await open('#/pull-requests'); await row(ready.title).click(); const main = page.getByRole('button', { name: /^(Squash and merge|Merge|Rebase and merge)$/ }).first(); await main.click(); await page.waitForTimeout(700); await page.getByRole('button', { name: /^Merge [0-9a-f]{7} into .*\?$/ }).click()
       const repo = ready.scope.split('/')[1]; await expect.poll(() => theOne(state(), Number(ready.key), repo).state, { timeout: 30_000 }).toBe('MERGED'); await page.getByText('It is merged.').first().waitFor({ timeout: 30_000 })
     })
     await step('A chat about it: quotes, nothing sent', async () => {
