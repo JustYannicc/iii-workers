@@ -628,14 +628,116 @@ test("a board with much to read takes a list and a page a look, and no quiet boa
   const { first: busy } = add("work", ADA, 5);
   await look();
   clock.later(HOUR);
+  // Each board had its first turn.
+  await look();
   const done = many(120, () => {
     clock.later(1);
     return busy.act("createCard", newId());
   });
-  sent.splice(0);
-  await lookOn();
+  for (const check of ["the first", "the one after"]) {
+    sent.splice(0);
+    // oxlint-disable-next-line no-await-in-loop -- one check after the other.
+    await lookOn();
+    assert.equal(sent.length, 13, check);
+  }
   toldOnce(take(), done);
-  assert.equal(sent.length, 16);
+});
+
+test("boards somebody works on all the time are read once a round, and a quiet one has its turn", async () => {
+  const { add, clock, look, lookOn, take } = world();
+  const { boards } = add("work", ADA, 6);
+  const [quiet, , ...busy] = boards;
+  assert.ok(quiet !== undefined);
+  quiet.still(null);
+  await look();
+  // So many actions in five minutes on each: more than a page every time, and never as many looks.
+  const paces = [60, 120, 170, 220];
+  let second = 0;
+  const work = () => {
+    clock.later(1);
+    second += 1;
+    for (const [index, board] of busy.entries()) {
+      const each = Math.floor((5 * MINUTE) / (paces[index] ?? MINUTE));
+      if (second % each === 0) {
+        board.act("createCard", newId());
+      }
+    }
+  };
+  for (let passed = 0; passed < 10 * MINUTE; passed += 1) {
+    work();
+  }
+  await lookOn(work);
+  const told = quiet.act("createCard", newId());
+  for (const _ of boards) {
+    for (let passed = 0; passed < MINUTE; passed += 1) {
+      work();
+    }
+    // oxlint-disable-next-line no-await-in-loop -- one check after another.
+    assert.ok((await lookOn(work)) <= 20);
+  }
+  assert.ok(take().some(({ event_id }) => event_id.endsWith(told.id)));
+});
+
+test("a wait Trello does not name is a minute, and none holds the account for longer than an hour", async () => {
+  let ahead = 0;
+  let left = Number.POSITIVE_INFINITY;
+  let retryAfter = "";
+  const { add, clock, look, sent } = world({
+    ahead: () => ahead,
+    instead: ({ path }) => {
+      left -= path === BOARDS ? 0 : 1;
+      return left < 0
+        ? {
+            body: null,
+            headers: retryAfter === "" ? {} : { "retry-after": retryAfter },
+            status: 429,
+          }
+        : undefined;
+    },
+  });
+  const { boards } = add("work", ADA, 2);
+  /** Whether Trello is asked anything so many milliseconds after it refused the second board. */
+  const isAskedAfter = async (ms: number) => {
+    clock.later(HOUR);
+    for (const board of boards) {
+      board.act("createCard", newId());
+    }
+    left = 1;
+    const { looks } = await look();
+    assert.deepEqual(looks?.[0]?.said, ["limit_reached"]);
+    left = Number.POSITIVE_INFINITY;
+    sent.splice(0);
+    ahead += ms;
+    await look();
+    const isAsked = sent.length > 0;
+    ahead += 2 * HOUR * 1000;
+    await look();
+    return isAsked;
+  };
+  await look();
+  assert.equal(await isAskedAfter(59_000), false);
+  assert.equal(await isAskedAfter(61_000), true);
+  retryAfter = "999999999";
+  assert.equal(await isAskedAfter((HOUR - 1) * 1000), false);
+  assert.equal(await isAskedAfter((HOUR + 1) * 1000), true);
+  // The clock is set back: what is left of the wait makes no sense any more.
+  assert.equal(await isAskedAfter(-30 * 24 * HOUR * 1000), true);
+});
+
+test("the wait one board's failure names does not hold the others", async () => {
+  const { add, clock, look, sent } = world({
+    instead: ({ path }) =>
+      isActionsOf(first, path)
+        ? { body: null, headers: { "retry-after": "600" }, status: 503 }
+        : undefined,
+  });
+  const { first } = add("work", ADA, 2);
+  await look();
+  clock.later(MINUTE);
+  await look();
+  sent.splice(0);
+  await look();
+  assert.ok(sent.length > 0);
 });
 
 test("a board that fails while it has more to read keeps no quiet board from its turn", async () => {
