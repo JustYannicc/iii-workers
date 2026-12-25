@@ -1,9 +1,19 @@
 import { useAtomSet, useAtomValue } from "iii-effect-ui/react";
 
 import type { teamPool } from "../../../src/team/panels-contract.ts";
-import { Freshness } from "../freshness.tsx";
+import { Again } from "./again.tsx";
 import type { Panel } from "./fresh-read.ts";
-import { pool } from "./panels-state.ts";
+import { limitsRetry } from "./live-limit-state.ts";
+import {
+  claudeWeeks,
+  gauges,
+  health,
+  pool,
+  poolAgain,
+  tools,
+  usageRead,
+} from "./panels-state.ts";
+import { planning } from "./planning-state.ts";
 
 type Status = typeof teamPool.output.Type;
 
@@ -25,39 +35,61 @@ const words = ({ ready, reason }: Status) => {
     : `Pool not ready · ${reasons[reason]}`;
 };
 
-export const PoolStatusLine = ({
-  panel,
-  onRetry,
-}: {
-  panel: Panel<Status>;
-  onRetry: () => void;
-}) => {
+export const PoolStatusLine = ({ panel }: { panel: Panel<Status> }) => {
   if (panel.kind === "unavailable" || panel.kind === "reading") {
     return null;
   }
   const status = panel.kind === "shown" ? words(panel.value) : undefined;
   return (
-    <Freshness
-      status={status}
-      failed={status === undefined}
-      error="Pool status unavailable"
-      now={0}
-      observedAt={null}
-      updating={false}
-      onRetry={onRetry}
-    />
+    <p className="gateway-ui-freshness">
+      {status === undefined ? (
+        <span className="gateway-ui-freshness-failed">
+          Pool status unavailable
+        </span>
+      ) : (
+        <span>{status}</span>
+      )}
+    </p>
+  );
+};
+
+// Reads every panel again but the forecast: it replays the same history as the dials, and the
+// planner takes one replay at a time. A replay that is still running goes on.
+const Refresh = () => {
+  const replaying = useAtomValue(gauges.panel).kind === "reading";
+  const replay = useAtomSet(gauges.retry);
+  const reads = [
+    useAtomSet(pool.retry),
+    useAtomSet(limitsRetry),
+    useAtomSet(health.retry),
+    useAtomSet(claudeWeeks.retry),
+    useAtomSet(useAtomValue(usageRead).retry),
+    useAtomSet(tools.retry),
+    useAtomSet(planning.retry),
+  ];
+  return (
+    <Again
+      onClick={() => {
+        for (const read of replaying ? reads : [replay, ...reads]) {
+          read(undefined);
+        }
+      }}
+    >
+      Refresh
+    </Again>
   );
 };
 
 export const PoolStatus = () => {
   const panel = useAtomValue(pool.panel);
-  const retry = useAtomSet(pool.retry);
+  const again = useAtomValue(poolAgain);
+  if (panel.kind === "unavailable" || (panel.kind === "reading" && !again)) {
+    return null;
+  }
   return (
-    <PoolStatusLine
-      panel={panel}
-      onRetry={() => {
-        retry(undefined);
-      }}
-    />
+    <div className="gateway-ui-team-line">
+      <PoolStatusLine panel={panel} />
+      <Refresh />
+    </div>
   );
 };

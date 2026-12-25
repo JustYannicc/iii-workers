@@ -1,11 +1,14 @@
+import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
 import { currentLimits } from "health-contract/live-limits";
+import type { LiveReport } from "health-contract/live-limits";
 
 import {
   teamLiveLimits,
   TeamNotConfigured,
 } from "../../../src/team/panels-contract.ts";
 import { freshRead } from "./fresh-read.ts";
+import type { Panel } from "./fresh-read.ts";
 
 const source = freshRead(
   teamLiveLimits,
@@ -13,6 +16,8 @@ const source = freshRead(
   (failure) => failure instanceof TeamNotConfigured,
   "manual"
 );
+
+export const limitsRetry = source.retry;
 
 // A page with only snapshots needs no reads between quarter boundaries.
 // Expiring a row on screen must never delay the next scheduled read.
@@ -43,13 +48,27 @@ const polling = Atom.make((get) => {
   return panel;
 });
 
-export const teamLimitSnapshot = Atom.make((get) => {
+interface Snapshot {
+  readonly now: number;
+  readonly state: Panel<LiveReport>["kind"];
+  /** The balances that still hold, and the answer they are from. */
+  readonly report?: LiveReport;
+  readonly answer?: LiveReport;
+}
+
+// What the panel said stays while the next read is on its way, a balance until it runs out.
+export const teamLimitSnapshot = Atom.make((get): Snapshot => {
   const panel = get(polling);
   const now = Date.now();
-  if (panel.kind !== "shown") {
-    return { now, state: panel.kind };
+  const prior =
+    panel.kind === "reading"
+      ? Option.getOrUndefined(get.self<Snapshot>())
+      : undefined;
+  const answer = panel.kind === "shown" ? panel.value : prior?.answer;
+  if (answer === undefined) {
+    return { now, state: prior?.state ?? panel.kind };
   }
-  const report = currentLimits(panel.value, now);
+  const report = currentLimits(answer, now);
   if (!report) {
     return { now, state: "failed" };
   }
@@ -72,5 +91,5 @@ export const teamLimitSnapshot = Atom.make((get) => {
     window.removeEventListener("focus", check);
     document.removeEventListener("visibilitychange", check);
   });
-  return { now, state: "shown", report };
+  return { answer, now, report, state: "shown" };
 });

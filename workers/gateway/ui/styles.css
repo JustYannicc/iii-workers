@@ -10,6 +10,7 @@
 @import "./src/pool/overview.css";
 @import "./src/management-shared.css";
 @import "./src/management.css";
+@import "./src/team/team.css";
 
 /* Keep the native meter in the accessibility tree while the existing track draws it. */
 [data-iii-ui="gateway"] .gateway-meter {
@@ -119,11 +120,6 @@
   max-width: 80rem;
   margin-inline: auto;
   padding: 0 32px 64px;
-}
-
-[data-iii-ui="gateway"] [data-gateway-team="gauges"],
-[data-iii-ui="gateway"] [data-gateway-team="forecast"] {
-  margin-block-end: 24px;
 }
 
 [data-iii-ui="gateway"] .gateway-ui-content :where(h1, h2, h3, p, ul, li) {

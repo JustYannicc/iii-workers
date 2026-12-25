@@ -18,8 +18,8 @@ import { chromium } from "playwright";
 const [address, folder] = process.argv.slice(2);
 const { origin, host } = new URL(address);
 const PANELS = [
-  // A young pool has no closed quarter-hour yet and says so.
-  '[aria-label="Left right now"], .pool-caption:text-is("No current subscription balances.")',
+  // A young pool has no closed quarter-hour yet and says so under the same heading.
+  '[aria-label="Left right now"]',
   '[data-gateway-team="gauges"]',
   '[data-gateway-team="health"]',
   '[data-gateway-team="weeks"]',

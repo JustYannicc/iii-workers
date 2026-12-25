@@ -1,0 +1,62 @@
+/* The team page: one distance between its sections, and chips that can be read on their tint. */
+[data-iii-ui="gateway"] .gateway-ui-team {
+  --pool-warning: var(--pool-dial-warning);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 36px;
+}
+[data-iii-ui="gateway"]:is([data-theme="dark"] *) .gateway-ui-team {
+  --pool-warning: var(--pool-warning-dark);
+}
+[data-iii-ui="gateway"] .gateway-ui-team > * {
+  margin-block: 0;
+}
+[data-iii-ui="gateway"] .gateway-ui-team > .pool-capacity,
+[data-iii-ui="gateway"] .gateway-ui-team .pool-summary-header {
+  padding-block: 0;
+}
+
+[data-iii-ui="gateway"] .gateway-ui-team-line {
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 12px;
+  margin-block-end: -12px;
+  padding-top: 12px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--pool-quiet);
+}
+[data-iii-ui="gateway"] .gateway-ui-team-line .gateway-ui-freshness {
+  padding-top: 0;
+}
+
+[data-iii-ui="gateway"] .gateway-ui-team-provider {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+
+[data-iii-ui="gateway"] .gateway-ui-team [data-gateway-team="usage"] {
+  display: grid;
+  gap: 12px;
+}
+[data-iii-ui="gateway"] .gateway-ui-team [data-gateway-team="usage"] > * {
+  margin-block: 0;
+}
+[data-iii-ui="gateway"] .gateway-ui-team .pool-section-title {
+  margin-top: 8px;
+}
+/* These tiles have no sparkline, so they keep no room for one. */
+[data-iii-ui="gateway"] .gateway-ui-team .pool-kpi-footnote-dim {
+  display: none;
+}
+
+[data-iii-ui="gateway"] .gateway-ui-team .pool-capacity > .pool-button {
+  justify-self: start;
+}
+/* The planning advice is about the forecast right above it. */
+[data-iii-ui="gateway"] .gateway-ui-team > [data-gateway-team="planning"] {
+  margin-block-start: -24px;
+}

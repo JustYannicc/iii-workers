@@ -265,9 +265,8 @@ test("Health separates an unmeasured slot from paid and healthy accounts", async
     {
       key: "google-ultra",
       name: "Google Ultra",
-      accounts: "1 slot",
       level: { label: "Not measured", tone: "muted" },
-      nextReset: null,
+      line: "1 slot",
     },
   ]);
 });

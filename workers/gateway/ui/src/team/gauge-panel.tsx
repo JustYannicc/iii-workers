@@ -8,6 +8,7 @@ import { GaugeCard } from "../pool/gauge.tsx";
 import type { Dial, GaugeDetail } from "../pool/gauge.tsx";
 import { formatMoment } from "../pool/moments.ts";
 import { plural } from "../pool/summary-format.ts";
+import { Again } from "./again.tsx";
 import {
   enrollmentMessage,
   learningMessage,
@@ -15,7 +16,7 @@ import {
 } from "./forecast-words.ts";
 import { gaugeSnapshot, expires } from "./gauge-state.ts";
 import { gauges, gaugeRetryText } from "./panels-state.ts";
-import type { PageGauge as Row } from "./panels-state.ts";
+import type { PageGauge as Row, PageGauges } from "./panels-state.ts";
 
 const knownReason = Schema.is(GaugeReason);
 type Estimate = Extract<Row, { sparePercent: number }>;
@@ -286,6 +287,16 @@ export const ProviderGauge = ({
   );
 };
 
+// Without a date the pool is simply new: say what its first dial waits for.
+const learningNote = ({ learningSince, providers }: PageGauges) => {
+  if (learningSince !== undefined) {
+    return learningMessage(learningSince);
+  }
+  return providers.some((row) => row.state === "learning")
+    ? "A dial needs two complete weeks."
+    : null;
+};
+
 export const GaugePanel = () => {
   const { panel, now } = useAtomValue(gaugeSnapshot);
   const retry = useAtomSet(gauges.retry);
@@ -293,6 +304,7 @@ export const GaugePanel = () => {
   if (panel.kind === "unavailable") {
     return null;
   }
+  const learning = panel.kind === "shown" ? learningNote(panel.value) : null;
   return (
     <section
       aria-label="Projected spare quota"
@@ -301,22 +313,19 @@ export const GaugePanel = () => {
     >
       <div className="gateway-ui-section-head">
         <h2>Projected spare quota</h2>
-        <button
-          className="gateway-ui-link"
-          type="button"
-          disabled={panel.kind === "reading"}
-          onClick={() => {
-            retry(undefined);
-          }}
-        >
-          {panel.kind === "failed" ? "Try again" : "Refresh"}
-        </button>
+        {panel.kind === "failed" && (
+          <Again
+            onClick={() => {
+              retry(undefined);
+            }}
+          />
+        )}
+        {learning !== null && (
+          <span className="pool-caption-pretty">{learning}</span>
+        )}
       </div>
       {panel.kind === "reading" && <output>Replaying recent usage…</output>}
       {panel.kind === "failed" && <p role="alert">{gaugeRetryText(panel)}</p>}
-      {panel.kind === "shown" && panel.value.learningSince !== undefined && (
-        <p>{learningMessage(panel.value.learningSince)}</p>
-      )}
       {panel.kind === "shown" &&
         (rows.length === 0 ? (
           <p>

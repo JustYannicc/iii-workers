@@ -9,6 +9,7 @@ import { useState } from "react";
 
 import { InlineError } from "../bits.tsx";
 import { Button } from "../pool/controls.tsx";
+import { Again } from "./again.tsx";
 import { ForecastShown } from "./forecast-table.tsx";
 import { addedPeople, forecastModel } from "./forecast-words.ts";
 import { forecastAdded, forecastFor, gauges } from "./panels-state.ts";
@@ -101,14 +102,13 @@ const ForecastResults = () => {
     return (
       <>
         <p>{model.enrollmentNotice}</p>
-        <Button
+        <Again
           onClick={() => {
             retry(undefined);
           }}
-          variant="outline"
         >
           Refresh
-        </Button>
+        </Again>
       </>
     );
   }
@@ -126,14 +126,11 @@ const ForecastResults = () => {
                 : "Couldn't read the forecast. It may be busy with another read."
             }
           />
-          <Button
+          <Again
             onClick={() => {
               retry(undefined);
             }}
-            variant="outline"
-          >
-            Try again
-          </Button>
+          />
         </div>
       )}
       {model && <ForecastShown model={model} />}
@@ -159,9 +156,9 @@ export const ForecastPanel = () => {
         <h2 className="pool-capacity-title" id="forecast-heading" tabIndex={-1}>
           Do we have enough accounts?
         </h2>
-        <span className="pool-caption-pretty">
-          The forecast is calculated on request and takes several seconds.
-        </span>
+        {!shown && (
+          <span className="pool-caption-pretty">Takes several seconds.</span>
+        )}
       </div>
       {shown ? (
         <ForecastResults />

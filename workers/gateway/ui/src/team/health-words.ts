@@ -35,9 +35,10 @@ const LEVELS: Readonly<Record<ProviderView["level"], LevelWords>> = {
   ok: { label: "Available", tone: "ok" },
   tight: { label: "Tight", tone: "warn" },
   unknown: {
-    label: "Unknown",
+    label: "Not known yet",
     tone: "muted",
-    detail: "There is no confirmed capacity reading yet.",
+    detail:
+      "There is no confirmed capacity reading yet. That takes two quarter hours in a row.",
   },
 };
 
@@ -61,35 +62,36 @@ export type ShownProvider = Pick<
   | "provider"
 >;
 
-// A deliberate removal is said once per provider, never which account or how many.
-export const accountsText = ({
-  adminDisconnected,
-  healthy,
-  paid,
-}: ShownProvider) =>
-  adminDisconnected === true
-    ? `${healthy} healthy · ${paid} paid · Disconnected by an administrator`
-    : `${healthy} healthy · ${paid} paid`;
+const accountsLine = (
+  { adminDisconnected, healthy, nextResetAt, paid }: ShownProvider,
+  display: DisplayFormat
+) => {
+  const accounts = `${healthy} of ${paid} healthy`;
+  const line =
+    nextResetAt === null
+      ? accounts
+      : `${accounts}, next reset ${whenText(nextResetAt, display)}`;
+  // A deliberate removal is said once per provider, never which account or how many.
+  return adminDisconnected === true
+    ? `${line} · Disconnected by an administrator`
+    : line;
+};
 
 export interface ProviderLines {
   readonly name: string;
   readonly level: LevelWords;
-  readonly accounts: string;
-  /** Null when the source publishes no reset: windows that start on first use have none. */
-  readonly nextReset: string | null;
+  /** Its accounts, and its next reset when the source publishes one: windows that start on first
+   * use have none. */
+  readonly line: string;
 }
 
 export const providerLines = (
   provider: ShownProvider,
   display: DisplayFormat = readerFormat
 ): ProviderLines => ({
-  accounts: accountsText(provider),
   level: levelOf(provider.level),
+  line: accountsLine(provider, display),
   name: providerName(provider.provider),
-  nextReset:
-    provider.nextResetAt === null
-      ? null
-      : whenText(provider.nextResetAt, display),
 });
 
 /** An incident without its times: what and where, and how bad. */
@@ -133,9 +135,8 @@ export const healthModel = (
       key: provider,
       name:
         provider === "google-ultra" ? "Google Ultra" : providerName(provider),
-      accounts: plural(slots, "slot", "slots"),
+      line: plural(slots, "slot", "slots"),
       level: { label: "Not measured", tone: "muted" as const },
-      nextReset: null,
     })),
   ],
 });

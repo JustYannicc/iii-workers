@@ -1,5 +1,6 @@
 // The team panels' state: what a managed team pool's dashboard reads, through the gateway alone.
 // A gateway not configured for a team pool answers so, and no team panel is drawn.
+import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { ForecastAdditionLimit } from "health-contract/forecast-view";
@@ -145,6 +146,29 @@ export const usageRead = Atom.make((get) =>
     { days: get(usageDays) },
     (failure) => failure instanceof TeamNotConfigured
   )
+);
+
+/**
+ * Whether a panel is reading again after it was on the page. It keeps its heading then, so the
+ * page below stays where it is. A first read draws nothing: the gateway may serve no team pool.
+ */
+const readingAgain = (kind: Atom.Atom<Panel<unknown>["kind"]>) => {
+  const seen = Atom.make((get): boolean =>
+    get(kind) === "reading"
+      ? Option.getOrElse(get.self<boolean>(), () => false)
+      : get(kind) !== "unavailable"
+  );
+  return Atom.make((get) => get(seen) && get(kind) === "reading");
+};
+export const poolAgain = readingAgain(Atom.make((get) => get(pool.panel).kind));
+export const healthAgain = readingAgain(
+  Atom.make((get) => get(health.panel).kind)
+);
+export const toolsAgain = readingAgain(
+  Atom.make((get) => get(tools.panel).kind)
+);
+export const usageAgain = readingAgain(
+  Atom.make((get) => get(get(usageRead).panel).kind)
 );
 
 // The forecast for current enrolment, and for one addition of people the administrator asks for

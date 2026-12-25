@@ -69,7 +69,7 @@ test.each([1, 7, 30, 90] as const)(
   (days) => {
     const html = render(String(days), shown(period), days);
     assert.match(html, /1 day.*7 days.*30 days.*90 days/u);
-    assert.match(html, /3,456 counted/u);
+    assert.match(html, /Total tokens.*>3\.46k</u);
     assert.match(html, /Tokens per person per day.*12\.5/u);
     assert.match(html, /By team.*blue.*1,234/u);
     assert.match(
@@ -97,7 +97,7 @@ test("missing, zero, unavailable and an absent average are distinct", () => {
     "no-average",
     shown({ ...period, tokensPerPersonPerDay: null, teams: [] })
   );
-  assert.match(absent, /3,456 counted.*Unavailable/u);
+  assert.match(absent, />3\.46k<.*Unavailable/u);
   assert.doesNotMatch(absent, /By team/u);
   const failed = render("failed", { kind: "failed", timedOut: false });
   const late = render("late", { kind: "failed", timedOut: true });
@@ -122,7 +122,7 @@ test("a report stays labeled with its own full local day across a clock change",
     { kind: "shown", value: { ...panel.value, zone: "Europe/Paris" } },
     1
   );
-  assert.match(html, /Mar 29, 2026 · Europe\/Paris.*Refresh/u);
+  assert.match(html, /Mar 29, 2026 · Europe\/Paris/u);
   assert.doesNotMatch(html, /yesterday|Mar 28|Mar 30/iu);
   const invalid = render(
     "unknown zone",
@@ -145,7 +145,10 @@ test("a young pool explains the missing days without implying zero usage", () =>
       tokensPerPersonPerDay: null,
     })
   );
-  assert.match(young, /No enrollment data for this period yet/u);
+  assert.match(
+    young,
+    /No enrollment data for this period yet\. The first figures come about an hour after the first full day/u
+  );
   assert.doesNotMatch(young, /Try again|By team|pool-kpi-amount/u);
   const partial = render(
     "partial",
@@ -153,6 +156,6 @@ test("a young pool explains the missing days without implying zero usage", () =>
   );
   assert.match(
     partial,
-    /No data for days before enrollment tracking began.*3,456 counted.*Unavailable/u
+    /No data for days before enrollment tracking began.*>3\.46k<.*Unavailable/u
   );
 });

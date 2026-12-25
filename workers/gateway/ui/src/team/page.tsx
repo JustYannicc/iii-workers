@@ -13,7 +13,6 @@ import { UsagePanel } from "./usage-panel.tsx";
 
 const panels = {
   pool: PoolStatus,
-  planning: PlanningPanel,
   limits: TeamLimits,
   gauges: GaugePanel,
   health: HealthPanel,
@@ -21,10 +20,14 @@ const panels = {
   usage: UsagePanel,
   tools: ToolsPanel,
   forecast: ForecastPanel,
+  planning: PlanningPanel,
 };
 
-export const TeamPanels = ({ page }: { readonly page: Mounted }) =>
-  teamPanelsFor(page).map((name) => {
-    const Panel = panels[name];
-    return <Panel key={name} />;
-  });
+export const TeamPanels = ({ page }: { readonly page: Mounted }) => (
+  <div className="gateway-ui-team">
+    {teamPanelsFor(page).map((name) => {
+      const Panel = panels[name];
+      return <Panel key={name} />;
+    })}
+  </div>
+);

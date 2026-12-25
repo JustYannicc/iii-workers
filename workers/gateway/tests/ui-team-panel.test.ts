@@ -86,18 +86,17 @@ const view: StatusView = {
 test("a provider shows its level, its account counts and its next reset, and nothing else", () => {
   const [lines] = healthModel(view, UTC).providers;
   assert.deepEqual(lines, {
-    accounts: "2 healthy · 3 paid",
     key: "claude",
     level: { label: "Tight", tone: "warn" },
+    line: "2 of 3 healthy, next reset Mon 12:00",
     name: "Claude",
-    nextReset: "Mon 12:00",
   });
   const unknown = providerLines(
     { healthy: 0, level: "unknown", nextResetAt: null, paid: 0, provider: "x" },
     UTC
   );
   // Windows that start on first use publish no reset: nothing is drawn in its place.
-  assert.equal(unknown.nextReset, null);
+  assert.equal(unknown.line, "0 of 0 healthy");
   const drawn = healthModel(
     {
       incidents: [],
@@ -114,7 +113,7 @@ test("a provider shows its level, its account counts and its next reset, and not
     UTC
   );
   const [only] = drawn.providers;
-  assert.equal(only?.nextReset, null);
+  assert.equal(only?.line, "0 of 0 healthy");
   // Every word the model holds, as JSON: no placeholder stands where the reset would be.
   const text = JSON.stringify(drawn);
   for (const placeholder of ["", "Unavailable", "—", "–", "-", "n/a"]) {
@@ -142,11 +141,10 @@ test("no capacity figure reaches what the panel draws, even from a view that car
   assert.deepEqual(drawn, healthModel(view, UTC));
   const [lines] = drawn.providers;
   assert.deepEqual(Object.keys(lines ?? {}).toSorted(), [
-    "accounts",
     "key",
     "level",
+    "line",
     "name",
-    "nextReset",
   ]);
   const text = JSON.stringify(drawn);
   for (const figure of ["987", "654", "04:29", "03:17", "tokens"]) {
@@ -185,7 +183,6 @@ test("only a gateway reporting team mode mounts a team panel", () => {
   assert.deepEqual(teamPanelsFor(personal), []);
   assert.deepEqual(teamPanelsFor(team), [
     "pool",
-    "planning",
     "limits",
     "gauges",
     "health",
@@ -193,6 +190,7 @@ test("only a gateway reporting team mode mounts a team panel", () => {
     "usage",
     "tools",
     "forecast",
+    "planning",
   ]);
   assert.deepEqual(teamPanelsFor(pageFor(AsyncResult.initial(true))), []);
   assert.deepEqual(
@@ -235,17 +233,14 @@ test("the personal page's own source names no team panel", () => {
   assert.deepEqual(teamPanelsProblems(page), []);
 });
 
-test("the Health panel's component draws only its model: two labels and no capacity slot", () => {
-  // Rendered text comes from `healthModel`, which carries no capacity figure; the component may
-  // add only these labels, so no slot can tell a viewer that a number exists.
+test("the Health panel's component draws only its model: no label and no capacity slot", () => {
+  // Rendered text comes from `healthModel`, which carries no capacity figure; the component adds
+  // no label of its own, so no slot can tell a viewer that a number exists.
   const panel = readFileSync(
     new URL("../ui/src/team/health-panel.tsx", import.meta.url),
     "utf-8"
   );
-  const labels = [...panel.matchAll(/<dt>(?<label>[^<]*)<\/dt>/gu)].map(
-    (match) => match.groups?.label
-  );
-  assert.deepEqual(labels, ["Accounts", "Next reset"]);
+  assert.doesNotMatch(panel, /<dt|<th|<label/u);
   assert.equal(panel.split("panel.value").length - 1, 1);
   // With no fresh capture the source answers no providers: the panel says so in fixed words
   // instead of drawing an empty section.
@@ -284,7 +279,7 @@ test("a provider that lost an account on purpose says so, without naming or coun
     UTC
   ).providers;
   assert.equal(
-    lines?.accounts,
-    "2 healthy · 3 paid · Disconnected by an administrator"
+    lines?.line,
+    "2 of 3 healthy, next reset Mon 12:00 · Disconnected by an administrator"
   );
 });
