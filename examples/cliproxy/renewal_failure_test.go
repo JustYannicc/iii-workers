@@ -640,7 +640,9 @@ func TestRefusalsInARowHoldTheOthersBack(t *testing.T) {
 // Accounts that never get a decision, some told to wait an hour, beside healthy
 // ones that meet a passing fault now and then, or lose one answer a day, and
 // are then signed in anew. Or the route closes for 15 minutes, or the proxy
-// restarts, every seven hours. No healthy access may run out behind the others.
+// restarts, every seven hours. No healthy access may
+// run out behind the others. With other seeds one still can, after three faults
+// of its own in a row.
 func TestBrokenAccountsDoNotHoldUpHealthyOnes(t *testing.T) {
 	for _, tc := range []struct {
 		healthy, broken int

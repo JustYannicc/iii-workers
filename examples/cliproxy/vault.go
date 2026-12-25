@@ -282,7 +282,7 @@ func (a *slot) swap(ctx context.Context, expected string, c credential, operatio
 		a.quota.fence(a.quota.begin(), operation == signIn)
 	}
 	if operation == signIn {
-		a.claimAfter, a.tries = time.Time{}, 0
+		a.claimAfter, a.tries, a.looks = time.Time{}, 0, 0
 		a.renewals.forget(a.Account)
 	}
 	a.unconfirmedReplacement.Store(nil)

@@ -186,15 +186,15 @@ What the pool does depends on the state of its store alone. `answers` in `vault-
 
 A writer that starts while the store does not answer has read nothing yet and is not ready until it does: do not restart one to get past a limit. After the store answers again, allow up to 5 minutes, and with 1Password up to an hour, which is the longest its worker waits between tries. At a limit, an account whose record changed is out alone.
 
-A renewal has two writes. If the store does not take the second one, the writer keeps the sealed credential in memory and tries again for up to 65 minutes. The account is out meanwhile.
+A renewal has two writes. If the store does not take the second one, the writer keeps the sealed credential in memory and tries again for up to 90 minutes. The account is out meanwhile.
 
-- **The store refuses the write,** at its limit for example: the next try comes after a second, then four times as long each time, at most 10 minutes apart. The last one comes after 65 minutes, so past an hourly limit.
-- **The store does not answer:** the next try comes after 5 minutes, then after 10 and 20, and a last one after 65 minutes in all.
+- **The store refuses the write,** at its limit for example: the next try comes after a second, then four times as long each time, at most 10 minutes apart. That outlasts an hourly limit, also with the pause of up to 32 minutes that the 1Password worker then still makes. It does not outlast a daily one.
+- **The store does not answer:** the next try comes after 5 minutes, then after 10, 20 and 40, and a last one after 90 minutes in all.
 - **A sign-out** wins over a waiting write.
-- **A pause of the lease** during the wait is waited out. A write whose first try falls into a pause is refused, and the account is `uncertain`.
+- **A pause of the lease** during the wait is waited out. A write whose first or last try falls into a pause is refused, and the account is `uncertain`.
 - **A planned stop** gives the write one last try. It is not sent if the lease is paused just then.
 
-A store that hangs may finish a write after the writer gave up on it. That changes nothing, also after a sign-out: `secrets` keeps its own pointer to the item that counts and never moves it for a write it gave up on. The late item stays behind in the store, holds a sealed sign-in, and nothing deletes it. Expect up to six for an account in an hour, or a dozen behind a 1Password Connect server, which reports a write it could not confirm as refused. `iii call onepassword::items` [lists such items](../onepassword/README.md#items-left-behind).
+A store that hangs may finish a write after the writer gave up on it. That changes nothing, also after a sign-out: `secrets` keeps its own pointer to the item that counts and never moves it for a write it gave up on. The late item stays behind in the store, holds a sealed sign-in, and nothing deletes it. Expect up to six for each such write, or fifteen behind a 1Password Connect server, which reports a write it could not confirm as refused. `iii call onepassword::items` [lists such items](../onepassword/README.md#items-left-behind).
 
 If the store still does not take it, or the writer is killed or replaced, the credential is lost. The account is `uncertain` and stays out until it is [signed out and in again](#reconciling-a-held-slot).
 

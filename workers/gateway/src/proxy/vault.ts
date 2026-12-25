@@ -312,13 +312,14 @@ const checkedSwap = (
 // or the old one on its way back. A store that refused it before saving, at
 // its limit for example, may take it later, so it waits with the slot closed.
 // Every try checks the lease and the record again, and still replaces only its
-// own claim: a sign-out meanwhile wins. An hourly limit ends within the hour.
-// A refusal can also be a write the store's worker could not confirm, which
-// leaves an item too, so these tries grow rare quickly: a dozen at most.
-const commitPatienceMs = 65 * 60_000;
+// own claim: a sign-out meanwhile wins. A refusal can also be a write the
+// store's worker could not confirm, which leaves an item too, so these tries
+// grow rare quickly: fifteen at most. After an hourly limit the 1Password
+// worker can go on refusing by itself until minute 78, so this outlasts that.
+const commitPatienceMs = 90 * 60_000;
 // A store that did not answer may still be busy with the write, and finishes
 // it into an item nobody uses. So the next one comes late, then ever later:
-// at most four such items however long it hangs.
+// at most six such items however long it hangs.
 const unansweredWaitMs = 5 * 60_000;
 const patientCommit = <E, R>(
   options: Options,
@@ -353,7 +354,7 @@ const patientCommit = <E, R>(
         until += refusedMs;
         refusedMs = Math.min(refusedMs * 4, 10 * 60_000);
       }
-      // The last try comes at the deadline itself, after an hourly limit.
+      // The last try comes at the deadline itself.
       until = Math.min(until, deadline);
       // In short steps. A pause of the lease is waited out. A planned stop is
       // not: it gets one last try.
