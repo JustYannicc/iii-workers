@@ -1,8 +1,8 @@
 // The layer's handlers: route the call, ask the library's backend, and answer in the layer's ids
 // and cursors. The wide event names the library and the backend, and counts; never titles, file
 // names or descriptions.
-import { Effect, Option, Record } from "effect";
-import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import { Clock, Effect, Record } from "effect";
+import { CurrentInvocation, EvlogLogger, implement, raise } from "iii-effect";
 
 import {
   add,
@@ -18,8 +18,7 @@ import {
   removeFromAlbum,
   search,
 } from "./contracts.ts";
-import { announceAdd } from "./due.ts";
-import type { AddCode } from "./due.ts";
+import type { Added } from "./contracts.ts";
 import {
   albumIn,
   cursorOf,
@@ -76,6 +75,24 @@ const where = (
     return { album: album?.own, next: undefined, route };
   });
 
+/**
+ * Tells observers, once. A raise that fails is said on the add's wide event with the engine's code,
+ * and logged, never the caller's failure: the photo is in the library, and a caller told otherwise
+ * would add it again. Within 3 seconds, so the add answers before its caller gives up.
+ */
+const announce = (event: typeof Added.Type) =>
+  raise(onAdded, event, { timeout: "3 seconds" }).pipe(
+    Effect.asVoid,
+    Effect.catchTag("CallFailed", ({ code, message }) =>
+      Effect.gen(function* notRaised() {
+        (yield* EvlogLogger).set({ not_raised: { [onAdded.id]: code } });
+        yield* Effect.logWarning(
+          `${onAdded.id} was not raised (${code}): ${message}`
+        );
+      })
+    )
+  );
+
 export const addLive = implement(add, (input) =>
   Effect.gen(function* added() {
     const album =
@@ -103,38 +120,20 @@ export const addLive = implement(add, (input) =>
     const log = yield* EvlogLogger;
     log.set({ photos: { photo: photo.id } });
     // Who added it is the engine's word for this call's caller, never a field the caller fills.
-    const caller = (yield* CurrentInvocation)?.caller?.worker ?? null;
-    // Put on the due list, raised, then recorded (due.ts): one that does not land stays due for
-    // the watcher. Within 3 seconds: the photo is in the library already, and a caller that gave
-    // up would add it again.
-    const limits = yield* settings.get;
-    const event: AddCode = yield* announceAdd(
-      route,
-      photo.id,
-      caller,
-      limits
-    ).pipe(
-      Effect.timeoutOption("3 seconds"),
-      Effect.map(Option.getOrElse((): AddCode => "timed_out")),
-      Effect.catch(() => Effect.succeed<AddCode>("record_failed"))
-    );
-    log.set({ photos: { event } });
-    if (event === "record_failed" || event === "timed_out") {
-      yield* Effect.logWarning(
-        `photos: the photos::on-added event of ${photo.id} ended ${event}: it may not be raised`
-      );
-    }
-    if (event === "due_full") {
-      yield* Effect.logWarning(
-        `photos: the photos::on-added events due for ${route.name} are at maxDue; the event of ${photo.id} did not land and waits for the first look after they drain`
-      );
-    }
+    yield* announce({
+      added_by: (yield* CurrentInvocation)?.caller?.worker ?? null,
+      at: new Date(yield* Clock.currentTimeMillis).toISOString(),
+      event_id: photo.id,
+      library: route.name,
+      photo_id: photo.id,
+      source: "add",
+    });
     return photo;
   })
 );
 
 // The engine lets only this worker call a private function, so what it carries is the layer's.
-export const onAddedLive = implement(onAdded, () => Effect.succeed({}));
+export const onAddedLive = implement(onAdded, Effect.succeed);
 
 export const getLive = implement(get, ({ id }) =>
   Effect.gen(function* got() {

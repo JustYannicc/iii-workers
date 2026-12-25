@@ -4,8 +4,5 @@
   "workers/connect/src/self-fetch.ts": 1,
   "workers/messages/src/sweep.ts": 1,
   "workers/patreon/src/follow.ts": 1,
-  "workers/photos/src/versions.ts": 1,
-  "workers/photos/src/watch-record.ts": 1,
-  "workers/photos/src/watch.ts": 1,
   "workers/youtube/src/watch.ts": 1
 }

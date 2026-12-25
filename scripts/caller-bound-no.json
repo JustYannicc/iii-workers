@@ -72,6 +72,6 @@
   {
     "worker": "photos",
     "id": "photos::add",
-    "why": "The photo's record and photos::on-added keep who added it, so the gate's name stands in added_by. That does no harm: nothing here decides by it, and the photo goes to the same library whoever adds it."
+    "why": "photos::on-added says who added it, so the gate's name stands in added_by. That does no harm: nothing here decides by it, and the photo goes to the same library whoever adds it."
   }
 ]

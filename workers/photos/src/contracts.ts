@@ -77,7 +77,7 @@ export {
 
 export const add = defineFunction({
   callerBound: {
-    no: "The photo's record and photos::on-added keep who added it, so the gate's name stands in added_by. That does no harm: nothing here decides by it, and the photo goes to the same library whoever adds it.",
+    no: "photos::on-added says who added it, so the gate's name stands in added_by. That does no harm: nothing here decides by it, and the photo goes to the same library whoever adds it.",
   },
   ...writes,
   description:
@@ -231,65 +231,27 @@ export const listLibraries = defineFunction({
 /** What photos::on-added carries: ids only, never what the photo shows or is called. */
 export const Added = Schema.Struct({
   at: Moment.annotate({
-    description: "When the layer learned of it, RFC 3339.",
+    description: "When the library had it, RFC 3339.",
   }),
   library: LibraryName,
   added_by: Schema.NullOr(Schema.String).annotate({
     description:
-      "The worker that called photos::add, as the engine named the call's caller; null when the photo was found in the library, or the engine named no caller.",
+      "The worker that called photos::add, as the engine named the call's caller; null when the engine named no caller.",
   }),
   event_id: LayerId.annotate({
-    description:
-      "The same for every raise of this event, in every copy of the worker: the photo's id, as a photo is added once. Deduplicate on it.",
+    description: "The photo's id, as a photo is added once. Deduplicate on it.",
   }),
   photo_id: LayerId.annotate({ description: "Read it with photos::get." }),
-  source: Schema.Literals(["add", "library"]).annotate({
-    description:
-      "add: through photos::add; library: seen in the library, added there some other way.",
+  source: Schema.Literal("add").annotate({
+    description: "Always add: the photo came through photos::add.",
   }),
 });
 
 export const onAdded = defineFunction({
   description:
-    "Raised when a photo is added: through photos::add at once, and for photos added in the library some other way within watchSeconds while something observes this; not every one (the README names examples), so an observer that must not miss a photo also reads photos::list. Raised until it lands, at most raiseAttempts times when raises may have landed; deduplicate on event_id. Carries ids; read the photo with photos::get.",
+    "Raised once when photos::add has added a photo. Never for a photo added in the library some other way, and a raise that fails is not tried again, so an observer that must not miss a photo also reads photos::list. Carries ids; read the photo with photos::get.",
   id: "photos::on-added",
   input: Added,
-  output: Schema.Struct({}),
+  output: Added,
   private: true,
-});
-
-/** Why a look did not end with everything raised and recorded, or that it was a first look. */
-export const LookCode = Schema.Literals([
-  "starting_point",
-  "due_full",
-  "raise_failed",
-  "gave_up",
-  "record_failed",
-]).annotate({
-  description:
-    "starting_point: the look recorded what is there and raised nothing for it: the library's first look, or one that found none of the photos it listed last time among the newest (that many added, or the rest deleted). due_full: the events waiting for the library reached maxDue, so the look took in only the oldest new photos there was room for and held its place above the rest, which a look finds once the list drains. raise_failed: a raise did not land (refused by the engine: it stays due, not counted; or it timed out and may have landed: counted toward raiseAttempts) and is raised again next look. gave_up: events raised raiseAttempts times that may have landed, none of those raises still out, were taken off the due list for good, their photos recorded as seen; each is in given_up. record_failed: the record could not be read or written (the state worker away or slow, or lost races); what this look raised stays due and is raised again, and a look that could not read it failed.",
-});
-
-export const look = defineFunction({
-  ...writes,
-  description:
-    "Looks at one library now for photos added there some other way, and raises photos::on-added for each, with what is due. The watcher runs it every watchSeconds while something observes photos::on-added; the first look at a library records what is there and raises nothing.",
-  error: Failure,
-  id: "photos::libraries::look",
-  // Writes only this worker's own record; the events it raises carry ids to observers.
-  onBehalf: "nobody_else",
-  input: Schema.Struct({ library }),
-  output: Schema.Struct({
-    code: Schema.optionalKey(LookCode),
-    due: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
-      description: "Events still waiting to be raised after this look.",
-    }),
-    given_up: Schema.Array(LayerId).annotate({
-      description:
-        "The event_id of each event this look gave up on: raised raiseAttempts times, each time possibly landing, and taken off the due list for good.",
-    }),
-    raised: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
-      description: "Events this look raised that the engine took.",
-    }),
-  }),
 });

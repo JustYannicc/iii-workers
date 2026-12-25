@@ -35,10 +35,7 @@ Entry `default-photos` in the default Compose namespace (`photos` when started d
 | --- | --- | --- |
 | `libraries` | `{"google-photos": {"backend": "google-photos"}}` | Each library by name: the worker behind it (`backend`) and, optionally, its `account` |
 | `default` | `google-photos` | The library a call goes to when it names none |
-| `callSeconds` | 18 | How long a call waits for a library; with the version check and the few seconds `photos::add` then takes to announce and record a photo, keep it under 20 so an add answers within the 30 seconds a caller waits by default; adding a large video takes longest |
-| `watchSeconds` | 300 | How often libraries are looked at for photos added elsewhere, while something observes `photos::on-added`, rounded up to whole minutes; 0 turns it off |
-| `raiseAttempts` | 5 | How many times one `photos::on-added` event is raised when each raise may have landed, before it is given up and reported (`gave_up`); a raise the engine refused is not counted |
-| `maxDue` | 1000 | The most events that wait to be raised for one library: a look takes in what there is room for, oldest first, and holds its place above the rest (`due_full`); `photos::add` raises once without waiting there |
+| `callSeconds` | 18 | How long a call waits for a library; with the version check and the up to 3 seconds `photos::add` then takes to raise its event, keep it under 20 so an add answers within the 30 seconds a caller waits by default; adding a large video takes longest |
 
 Two Google accounts are two entries with the same backend:
 
@@ -57,7 +54,7 @@ Two Google accounts are two entries with the same backend:
 
 ## Functions
 
-| Through the layer (10) | Through another route (16) | Not possible (0) |
+| Through the layer (9) | Through another route (16) | Not possible (0) |
 | --- | --- | --- |
 | `photos::add`: adds a photo or video (base64, or an object in iii's `storage`), optionally into an album, with when and where it was taken and a description; raises `photos::on-added` |  |  |
 | `photos::get`: one photo: kind, file name, when taken, size, description, link |  |  |
@@ -68,7 +65,6 @@ Two Google accounts are two entries with the same backend:
 | `photos::albums::add`: puts photos into an album |  |  |
 | `photos::albums::remove`: takes photos out of an album |  |  |
 | `photos::libraries::list`: the libraries the settings route to, and the default |  |  |
-| `photos::libraries::look`: looks at one library now for photos added elsewhere, and raises their events |  |  |
 |  | `photos::originals::get`: a photo's original file; refuses, naming a library's own (`google-photos::media::download`) |  |
 |  | `photos::favourites::list`: favourites as a read; refuses, naming a library's own pages |  |
 |  | `photos::places::search`: photos by the place they were taken; refuses, naming a library's own pages |  |
@@ -86,7 +82,7 @@ Two Google accounts are two entries with the same backend:
 |  | `photos::share`: share photos or an album with people, on the person's approval; refuses, naming a library's own (`google-photos::sharing::share`) |  |
 |  | `photos::partner-sharing::update`: invite a partner, or stop, on the person's approval; refuses, naming a library's own (`google-photos::settings::update`) |  |
 
-The layer offers what every library has. What the backend contract does not carry has a layer function with the contract it will keep, which refuses with `NotOffered` (`not_in_contract`) naming a library's own function or pages, so a caller's code does not change the day it is carried. **Events:** `photos::on-added`, raised when a photo is added, through `photos::add` or in the library some other way.
+The layer offers what every library has. What the backend contract does not carry has a layer function with the contract it will keep, which refuses with `NotOffered` (`not_in_contract`) naming a library's own function or pages, so a caller's code does not change the day it is carried. **Events:** `photos::on-added`, raised when `photos::add` has added a photo (see [Events](#events)).
 
 **Ids** are `<library>:<backend>:<account>:<the backend's own id>`, the account `-` for the backend's default, such as `google-photos:google-photos:-:AF1Qip…`. Pass them back to any `photos::*` function and the call goes to the library they came from. Two libraries, two accounts or two backends never give the same id, and an id is refused with `ForeignId` once its library has another backend or account than the one that gave it out: give a library a new name rather than change its backend or account under the same one. A call that takes no id goes to the library it names (`library`), else the default.
 
@@ -94,47 +90,23 @@ The layer offers what every library has. What the backend contract does not carr
 
 `partial` on a list, a search or the albums says when a library shows only part of itself, and how the rest will be reached. Google's Library API, for one, sees only what the same app added (see [`google-photos`](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-photos)).
 
-## Observing events
+## Events
 
-`photos::on-added` carries ids, never what a photo shows or is called: `{ event_id, library, photo_id, source, added_by, at }`. Read the photo with `photos::get`.
+`photos::on-added` is raised once, by `photos::add`, as soon as the library has the photo. It carries ids, never what a photo shows or is called: `{ event_id, library, photo_id, source, added_by, at }`. Read the photo with `photos::get`.
 
-- **`event_id`** is the same for every raise of one event, in every copy of the worker: the photo's id, as a photo is added once. Deduplicate on it.
-- **`source`** is `add` for a photo added through `photos::add`, raised as soon as the library has it, and `library` for one added in the library some other way (a phone backing up, the library's own app).
-- **`added_by`** is the worker that called `photos::add`, as the engine names the call's caller, never a field a caller fills in; null for a photo found in the library, or when the engine named no caller.
+- **`event_id`** is the photo's id, as a photo is added once. Deduplicate on it.
+- **`source`** is always `add`: the photo came through `photos::add`.
+- **`added_by`** is the worker that called `photos::add`, as the engine names the call's caller, never a field a caller fills in; null when the engine named no caller.
 
 Only this worker can raise the event: the engine refuses a private function's call from any other.
 
-**How photos added elsewhere are found.** Every `watchSeconds` (300 by default; 0 turns it off, rounded up to whole minutes), and only while something observes `photos::on-added` (the engine's `engine::functions::info` counts observers), the watcher runs `photos::libraries::look` on each library:
+**What gets no event:**
 
-- **Reading.** It reads the library's most recently added photos, page after page, until it has reached one of the five newest on its last look and a page ends in one it listed (it keeps the last 2,000 it listed). It reads whole pages until it has 1,000 photos, or 30 pages when a library's pages come shorter than the 100 asked for: its reach.
-- **What is new.** It puts on the due list the photos it never listed above the last one it did, that `photos::add` has not raised. Photos below it were added earlier and only came up because newer ones were deleted. Photos it listed that come up higher were restored from the trash.
-- **First look.** The first look at a library records what is there and raises nothing for it (`starting_point`).
-- **Unsure looks.** A look that reaches none it listed within its reach cannot tell a burst from everything it knew being deleted: it takes what it read as its new starting point and says so (`starting_point`), with a warning. A look that stops at its reach with more to read warns that it may have taken some as seen.
-- **Emptied libraries.** A full read that finds the library empty notes it, so the next photo is new while one it listed that comes back from the trash is not.
+- **A raise that fails is not tried again.** When the engine does not take the event within 3 seconds, the add still answers the photo, and its wide event says `not_raised` with the engine's code. After a `TIMEOUT` the event may still have reached observers.
+- **An add that did not answer with the photo** (`OutcomeUnknown`, or the worker stopped while it ran). The photo may be in the library all the same; `photos::list` shows it if it is.
+- **A photo added in the library some other way**, such as by a phone backing up. The layer does not look for those; the one library behind it today, Google's, would not show them.
 
-**How an event is raised.** Each event waits on the library's due list in iii's `state` (scope `photos`, a key per library, backend and account) until a raise lands. The record is shared by every copy of the worker, and written by compare-and-set.
-
-- **Counted before it is sent.** Due events are raised in batches of 25: a compare-and-set counts a raise of each and marks it out, they are sent together, then another records how each ended. A restart, or a second copy, sees the same count, and two copies raising at once both count. When the state worker cannot be reached, the look says `record_failed` and what it raised stays due.
-- **Refused raises.** A raise the engine refused (`function_not_found`, `FORBIDDEN`) never landed: its count is given back, and it stays due without bound.
-- **Raises that may have landed.** One that timed out (after 20 seconds), was interrupted, or landed and could not be recorded keeps its count. At `raiseAttempts` (5) the event is given up by the next look: off the due list for good, its photo recorded as seen, its `event_id` in the look's `given_up` (`gave_up`). Never while one of its raises is out, since a refusal would still give that count back, unless the copy that sent it stopped: its last raise was counted 10 minutes ago or more.
-- **A full due list.** The due list never passes `maxDue` (1,000). A look takes in as many new photos as there is room for, oldest first, and holds its place above the newer ones (`due_full`): it leaves them out of what it lists, so a look finds them once the list drains. It never takes a new starting point while the list is full. `photos::add` never puts an event on a full list: it raises it once (`due_full` on its wide event), and if that did not land, the first look after the list drains finds the photo, since the looks held their place, and raises it as any due event: that one raise of the add's is not counted (unless its reach or more came meanwhile).
-- **Through the engine.** Every raise goes through the engine (`dispatch: "remote"`), so an answer means the engine took it and tells observers itself.
-- **`photos::add`.** It puts its event on the due list and raises it as any due event, within 3 seconds. One that did not land stays due, and the watcher's next look raises it, even before its first look at the library. One a look put on the list first keeps the raises counted for it.
-- **Codes.** Every look says how it ended in `code`, on its answer and its wide event: `starting_point`, `due_full`, `raise_failed`, `gave_up` or `record_failed`. `photos::add` says what became of its event on its wide event: `raised`, `due`, `due_full`, `timed_out` or `record_failed`.
-
-**What can be missed.** Looking finds most photos, not all. Some are taken as seen without an event:
-
-- those a library's first look finds;
-- those added before a new starting point (a look's reach or more between looks, or while the due list was full);
-- events still due when a library's backend or account changes in the settings: the library starts afresh with a record of its own;
-- those below a photo among the five newest that was restored from the trash, read past;
-- one added and deleted between two looks;
-- what a library that shows only part of itself never shows (Google's API sees only what this app added);
-- an event given up, which is reported by its `event_id`.
-
-A restored photo older than any look reached (or forgotten past the last 2,000) cannot be told from a new one, and is raised. The first look after a pause (no observer, or `watchSeconds` 0) raises what was added meanwhile, within its reach. Two entries in `libraries` with the same backend and account are one library seen twice: each raises its photos under its own name.
-
-The engine tells each observer of each raise once and does not retry one that fails or is away. An observer that must not miss a photo also reads `photos::list` from time to time.
+The engine tells each observer once and does not retry one that fails or is away. An observer that must not miss a photo also reads `photos::list` from time to time.
 
 ```ts
 worker.registerFunction("myapp::on-photo", async ({ input }) => {
@@ -182,7 +154,7 @@ A library is a worker that serves nine functions under `<worker>::photos::`, bui
 
 - **A photo** is `{ id, filename, mime_type, type (PHOTO, VIDEO, UNKNOWN), taken_at, width, height, description, link }`, every field but `id` and `type` nullable; **an album** is `{ id, title, item_count, link }`. Ids are the backend's own, letters, digits, `-` and `_`, up to 512; the layer adds the library, backend and account.
 - **`account`** is the one the library's entry in the settings names (lowercase letters, digits and `-`, up to 32); left out, the backend's default.
-- **Lists** are the most recently added first, up to `limit` (1 to 100; the layer always sends it), paged by `cursor`: the backend's own `next_cursor` of the page before (up to 2048 printable ASCII characters with no space, quote or backslash; null on the last page), which the layer keeps inside its own and never shows. A cursor must keep its place, so a photo added or deleted while the pages are read neither repeats nor drops one: the layer's watcher reads lists to find new photos.
+- **Lists** are the most recently added first, up to `limit` (1 to 100; the layer always sends it), paged by `cursor`: the backend's own `next_cursor` of the page before (up to 2048 printable ASCII characters with no space, quote or backslash; null on the last page), which the layer keeps inside its own and never shows. A cursor must keep its place, so a photo added or deleted while the pages are read neither repeats nor drops one.
 - **`taken_at`** is RFC 3339 with its offset; **`from` and `to`** are days in the library's own time zone; a search with nothing given answers like a list.
 - **Failures** a backend answers with: `NotOffered`, `NeedsPerson`, `NotFound`, `LibraryRefused`, `LibraryUnavailable`, `OutcomeUnknown`, and for anything else `BackendFailed` with a `code` of its own (`^[a-z][a-z0-9_]{0,63}$`, such as `quota_exceeded`; a code outside that pattern makes the failure unreadable), which the layer passes on as it came. What a library cannot do yet is `NotOffered` with its route, never an empty answer; an answer that covers part of the library says so in `partial`; a change its service may have made is `OutcomeUnknown`.
 - **The engine's codes** become these too: a backend that is not running is `LibraryUnavailable`; one refusing the layer's input (`invalid_input`, most likely another version) or a rule saying no is `LibraryRefused`; rules the engine could not read, or a read that timed out, `LibraryUnavailable`; for a change, every code but those that stop a call before it runs (not running, refused input, not allowed, rules unreadable) is `OutcomeUnknown`; any other code on a read is `BackendFailed` with that code.
@@ -207,7 +179,7 @@ The request and response formats `src/backend.ts` declares say the same as JSON 
 
 ## Permissions
 
-Reading a person's photos shows their content, so `photos::get`, `::list`, `::search` and `::albums::list` need approval, as do the adds and album changes. `photos::libraries::list` reads only settings and is open. `photos::on-added` is private: the engine lets only this worker call it, and the permissions deny it besides. `photos::libraries::look` raises events others act on, so it needs approval like a change. `photos::share`, `photos::partner-sharing::update` and `photos::shared-albums::join` and `::leave` reach other people as the person: they are marked `onBehalf: "sends"` and go in the deployment's approval-gate `always_ask`; today they refuse before asking, and their `::describe` functions, which change nothing, are open. Every other write changes only the person's own library or this worker's record (`onBehalf: "nobody_else"`). The settings hook is denied to agents.
+Reading a person's photos shows their content, so `photos::get`, `::list`, `::search` and `::albums::list` need approval, as do the adds and album changes. `photos::libraries::list` reads only settings and is open. `photos::on-added` is private: the engine lets only this worker call it, and the permissions deny it besides. `photos::share`, `photos::partner-sharing::update` and `photos::shared-albums::join` and `::leave` reach other people as the person: they are marked `onBehalf: "sends"` and go in the deployment's approval-gate `always_ask`; today they refuse before asking, and their `::describe` functions, which change nothing, are open. Every other write changes only the person's own library (`onBehalf: "nobody_else"`). The settings hook is denied to agents.
 
 ## Run
 
@@ -225,6 +197,4 @@ pnpm --filter photos test
 | `src/route.ts`, `src/handlers.ts`, `src/settings.ts` | Routing, the handlers, the settings |
 | `src/ids.ts`, `src/versions.ts` | The ids and cursors the layer gives out; which version of the contract a backend speaks |
 | `src/parts.ts`, `src/planned-contracts.ts`, `src/planned.ts` | What the contracts share; what the backend contract does not carry, and its refusals |
-| `src/watch.ts`, `src/look.ts` | When to look for photos added elsewhere; one look at a library |
-| `src/due.ts`, `src/watch-record.ts` | How an event is raised: the due list and its counts; what is kept of each library in iii's `state` |
 | `tests/` | The layer against an in-memory library served under the backend contract |

@@ -35,31 +35,6 @@ export const settings = defineSettings({
           "How long to wait for a photo library before giving up on a request.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(18))),
-    watchSeconds: Schema.Int.check(
-      Schema.isBetween({ maximum: 86_400, minimum: 0 })
-    )
-      .annotate({
-        title: "Check interval (seconds)",
-        description:
-          "How often to check your photo libraries for photos added elsewhere, rounded up to whole minutes, with 0 stopping the checks.",
-      })
-      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(300))),
-    raiseAttempts: Schema.Int.check(
-      Schema.isBetween({ maximum: 50, minimum: 1 })
-    )
-      .annotate({
-        title: "Delivery attempts",
-        description:
-          "Stop retrying a change after this many attempts with an uncertain result.",
-      })
-      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(5))),
-    maxDue: Schema.Int.check(Schema.isBetween({ maximum: 100_000, minimum: 1 }))
-      .annotate({
-        title: "Waiting changes",
-        description:
-          "Hold back new changes while this many are waiting for delivery.",
-      })
-      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(1000))),
     default: LibraryName.annotate({
       title: "Default library",
       description:

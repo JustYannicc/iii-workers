@@ -3,7 +3,7 @@
 // failures passed on, and the event an add raises. No engine, no Google.
 import assert from "node:assert/strict";
 
-import { Clock, Deferred, Effect, Fiber, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import {
   call,
@@ -11,13 +11,11 @@ import {
   defineFunction,
   implement,
   serve,
-  memoryState,
   testLayer,
   waitFor,
 } from "iii-effect";
-import type { IIIWorker, MemoryState, TestLayerOptions } from "iii-effect";
+import type { IIIWorker, TestLayerOptions } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
-import { stateGet, stateSet, stateSwap } from "iii-effect/state";
 import { test } from "vitest";
 
 import { backend } from "../src/backend.ts";
@@ -29,7 +27,6 @@ import {
   list,
   listAlbums,
   listLibraries,
-  look,
   search,
 } from "../src/contracts.ts";
 import {
@@ -45,7 +42,6 @@ import {
   searchLive,
 } from "../src/handlers.ts";
 import { cursorOf } from "../src/ids.ts";
-import { lookLive } from "../src/look.ts";
 import {
   deleteAlbum,
   deleteForGood,
@@ -69,8 +65,6 @@ import { settings } from "../src/settings.ts";
 import { BackendFailed, NotFound, NotOffered } from "../src/shapes.ts";
 import type { BackendPhoto } from "../src/shapes.ts";
 import { forgetVersions, functionsInfo } from "../src/versions.ts";
-import { Seen } from "../src/watch-record.ts";
-import { poll } from "../src/watch.ts";
 
 const memory = backend("test-library");
 
@@ -103,14 +97,10 @@ const photo = (id: string): BackendPhoto => ({
 
 // The photos of the in-memory library of the test running now, to change it from outside.
 let current = new Map<string, BackendPhoto>();
-// The most the in-memory library answers a page, whatever was asked.
-let shortPages = Number.POSITIVE_INFINITY;
 
-// An in-memory library under the contract: what it was asked, and what it holds.
-/** The photos of a fresh in-memory library: one, p1. */
-const freshPhotos = () => new Map<string, BackendPhoto>([["p1", photo("p1")]]);
-
-const library = (photos = freshPhotos()) => {
+// An in-memory library under the contract: what it was asked, and what it holds (one photo, p1).
+const library = () => {
+  const photos = new Map<string, BackendPhoto>([["p1", photo("p1")]]);
   const asked: { id: string; input: Partial<Asked> }[] = [];
   current = photos;
   const albums = new Map<string, string[]>([["a1", ["p1"]]]);
@@ -162,8 +152,7 @@ const library = (photos = freshPhotos()) => {
             : (albums.get(input.album_id) ?? [])
         ).toReversed();
         const from = Number(input.cursor ?? "0");
-        // A library may answer fewer than asked, as Google's may.
-        const to = from + Math.min(input.limit ?? 25, shortPages);
+        const to = from + (input.limit ?? 25);
         return {
           next_cursor: to < ids.length ? String(to) : null,
           partial: {
@@ -225,48 +214,25 @@ const library = (photos = freshPhotos()) => {
 
 type Settings = Layer.Success<typeof configured>;
 
-const settingsWith = (maxDue: number) =>
-  settings.of({
-    callSeconds: 10,
-    default: "home",
-    libraries: {
-      away: { backend: "absent-library" },
-      home: { account: "personal", backend: "test-library" },
-      later: { backend: "next-library" },
-      odd: { backend: "odd-library" },
-    },
-    maxDue,
-    raiseAttempts: 3,
-    watchSeconds: 0,
-  });
-const configured = settingsWith(1000);
-
-/** What a run shares with another: the library's photos and iii's state, for a restart or a second copy. */
-interface Shared {
-  readonly photos?: Map<string, BackendPhoto>;
-  readonly state?: MemoryState;
-  readonly maxDue?: number;
-  /** Around every call that does not fail as `failCall` says: hold it, or change state first. */
-  readonly intercept?: TestLayerOptions["intercept"];
-}
+const configured = settings.of({
+  callSeconds: 10,
+  default: "home",
+  libraries: {
+    away: { backend: "absent-library" },
+    home: { account: "personal", backend: "test-library" },
+    later: { backend: "next-library" },
+    odd: { backend: "odd-library" },
+  },
+});
 
 const run = async <A, E>(
   effect: Effect.Effect<A, E, IIIWorker | Settings>,
-  observers = 0,
-  failCall?: {
-    readonly functionId: string;
-    readonly code: string;
-    /** Fail only this many calls, then let them through. Every call unless given. */
-    readonly times?: number;
-  },
-  shared: Shared = {}
+  /** Every call of this function ends in the engine with this code. */
+  failCall?: { readonly functionId: string; readonly code: string }
 ) => {
-  let failed = 0;
   forgetVersions();
   const announced: unknown[] = [];
-  const { asked, served } = library(shared.photos);
-  const settled =
-    shared.maxDue === undefined ? configured : settingsWith(shared.maxDue);
+  const { asked, served } = library();
   const events: WideEvent[] = [];
   const options: TestLayerOptions = {
     // One call made to end in the engine with a code, as a stopped or slow backend would.
@@ -274,14 +240,9 @@ const run = async <A, E>(
       if (made.functionId === "photos::on-added") {
         announced.push(made.payload);
       }
-      if (
-        failCall === undefined ||
-        failCall.functionId !== made.functionId ||
-        failed >= (failCall.times ?? Number.POSITIVE_INFINITY)
-      ) {
-        return shared.intercept?.(made, proceed) ?? proceed;
+      if (failCall?.functionId !== made.functionId) {
+        return proceed;
       }
-      failed += 1;
       return Effect.fail(
         new CallFailed({
           code: failCall.code,
@@ -315,14 +276,14 @@ const run = async <A, E>(
       )
     ),
     // The engine's description of functions, as it answers: one it does not know is an entry
-    // with `error: "not_found"`; and who observes the event.
+    // with `error: "not_found"`.
     serve(
       implement(functionsInfo, ({ function_ids }) =>
         Effect.succeed({
           functions: function_ids.map((function_id) =>
             function_id.startsWith("absent-library")
               ? { error: "not_found", function_id }
-              : { function_id, observer_count: observers }
+              : { function_id }
           ),
         })
       )
@@ -337,22 +298,13 @@ const run = async <A, E>(
       addToAlbumLive,
       removeFromAlbumLive,
       listLibrariesLive,
-      lookLive,
       onAddedLive,
       ...plannedLive
-    ).pipe(Layer.provide(settled))
-  ).pipe(
-    Layer.provideMerge(
-      testLayer(
-        shared.state === undefined
-          ? options
-          : { ...options, state: shared.state }
-      )
-    )
-  );
+    ).pipe(Layer.provide(configured))
+  ).pipe(Layer.provideMerge(testLayer(options)));
   const result = await Effect.runPromise(
     Effect.result(effect).pipe(
-      Effect.provide(settled.pipe(Layer.provideMerge(layer)))
+      Effect.provide(configured.pipe(Layer.provideMerge(layer)))
     )
   );
   return { announced, asked, events, result };
@@ -492,109 +444,6 @@ test("an id that is not an id never reaches a library", async () => {
   assert.deepEqual(asked, []);
 });
 
-const raised = (events: WideEvent[]) =>
-  events.filter((each) => each.action === "photos::on-added");
-
-test("nobody observing photos::on-added, the watcher asks no library", async () => {
-  const { asked, result } = await run(poll, 0);
-  assert.ok(result._tag === "Success");
-  assert.equal(result.success, 0);
-  assert.deepEqual(asked, []);
-});
-
-test("while observed, the watcher raises photos added elsewhere once each, with ids only", async () => {
-  const { asked, events, result } = await run(
-    Effect.gen(function* watched() {
-      const first = yield* poll;
-      // Added in the library some other way: not through photos::add.
-      yield* call(memory.add, {
-        file: { base64: "AAAA", content_type: "image/jpeg" },
-        filename: "IMG_0002.jpg",
-      });
-      const second = yield* poll;
-      const third = yield* poll;
-      return [first, second, third];
-    }),
-    1
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, [0, 1, 0]);
-  assert.equal(
-    asked.filter((each) => each.id === "test-library::photos::list").length,
-    3
-  );
-  await Effect.runPromise(
-    waitFor("the raised event", () => raised(events).length === 1)
-  );
-});
-
-test("a photo added through photos::add is not raised again by the watcher", async () => {
-  const { events, result } = await run(
-    Effect.gen(function* added() {
-      yield* poll;
-      yield* call(add, {
-        file: { base64: "AAAA", content_type: "image/jpeg" },
-        filename: "IMG_0003.jpg",
-      });
-      return yield* poll;
-    }),
-    1
-  );
-  assert.ok(result._tag === "Success");
-  assert.equal(result.success, 0);
-  await Effect.runPromise(
-    waitFor("the add's event", () => raised(events).length === 1)
-  );
-});
-
-test("a burst of photos added elsewhere is read page after page, and each raised once", async () => {
-  const { events, result } = await run(
-    Effect.gen(function* burst() {
-      yield* poll;
-      yield* Effect.forEach(
-        Array.from({ length: 150 }, (_, n) => n),
-        (n) =>
-          call(memory.add, {
-            file: { base64: "AAAA", content_type: "image/jpeg" },
-            filename: `IMG_${n}.jpg`,
-          })
-      );
-      return [yield* poll, yield* poll];
-    }),
-    1
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, [150, 0]);
-  await Effect.runPromise(
-    waitFor("150 events", () => raised(events).length === 150)
-  );
-});
-
-test("an add before the first poll leaves that poll a first look, which reads one page", async () => {
-  const { asked, result } = await run(
-    Effect.gen(function* early() {
-      yield* Effect.forEach(
-        Array.from({ length: 150 }, (_, n) => n),
-        (n) =>
-          call(memory.add, {
-            file: { base64: "AAAA", content_type: "image/jpeg" },
-            filename: `IMG_${n}.jpg`,
-          })
-      );
-      yield* call(add, {
-        file: { base64: "AAAA", content_type: "image/jpeg" },
-        filename: "IMG_0004.jpg",
-      });
-      return yield* poll;
-    }),
-    1
-  );
-  assert.ok(result._tag === "Success");
-  assert.equal(result.success, 0);
-  // A look with a record would read on past a page of photos it never listed.
-  assert.equal(asked.filter(({ id }) => id === memory.list.id).length, 1);
-});
-
 test("an album of one library and another library named is MixedLibraries, for add and list", async () => {
   const { asked, result } = await run(
     Effect.gen(function* mixed() {
@@ -631,45 +480,21 @@ test("a backend on another version of the contract, or on none, is never called"
   assert.deepEqual(none.asked, []);
 });
 
-test("a photo added through photos::add after a burst from elsewhere does not hide the burst", async () => {
-  const { result } = await run(
-    Effect.gen(function* hidden() {
-      yield* poll;
-      yield* Effect.forEach(
-        Array.from({ length: 150 }, (_, n) => n),
-        (n) =>
-          call(memory.add, {
-            file: { base64: "AAAA", content_type: "image/jpeg" },
-            filename: `IMG_${n}.jpg`,
-          })
-      );
-      yield* call(add, {
-        file: { base64: "AAAA", content_type: "image/jpeg" },
-        filename: "mine.jpg",
-      });
-      return yield* poll;
-    }),
-    1
-  );
-  assert.ok(result._tag === "Success");
-  assert.equal(result.success, 150);
-});
-
 const addOne = call(add, {
   file: { base64: "AAAA", content_type: "image/jpeg" },
   filename: "IMG_0005.jpg",
 });
 
 test("a change that ended in the engine with no answer is OutcomeUnknown, a read is LibraryUnavailable", async () => {
-  const timedOut = await run(addOne, 0, {
+  const timedOut = await run(addOne, {
     code: "TIMEOUT",
     functionId: "test-library::photos::add",
   });
-  const crashed = await run(addOne, 0, {
+  const crashed = await run(addOne, {
     code: "something_new",
     functionId: "test-library::photos::add",
   });
-  const read = await run(call(list, {}), 0, {
+  const read = await run(call(list, {}), {
     code: "TIMEOUT",
     functionId: "test-library::photos::list",
   });
@@ -681,6 +506,9 @@ test("a change that ended in the engine with no answer is OutcomeUnknown, a read
     "OutcomeUnknown",
     "LibraryUnavailable",
   ]);
+  // An add that may not have landed raises nothing.
+  assert.deepEqual(timedOut.announced, []);
+  assert.deepEqual(crashed.announced, []);
 });
 
 test("settings with a name that is not a library name are refused, not dropped", () => {
@@ -697,31 +525,6 @@ test("settings with a name that is not a library name are refused, not dropped",
   assert.equal(good._tag, "Success");
 });
 
-test("deleting the newest photos does not make older ones look new", async () => {
-  const { result } = await run(
-    Effect.gen(function* deleted() {
-      yield* Effect.forEach(
-        Array.from({ length: 149 }, (_, n) => n),
-        (n) =>
-          call(memory.add, {
-            file: { base64: "AAAA", content_type: "image/jpeg" },
-            filename: `IMG_${n}.jpg`,
-          })
-      );
-      yield* poll;
-      // The person deletes the two newest in the library's own app.
-      yield* Effect.sync(() => {
-        current.delete("p150");
-        current.delete("p149");
-      });
-      return yield* poll;
-    }),
-    1
-  );
-  assert.ok(result._tag === "Success");
-  assert.equal(result.success, 0);
-});
-
 test("NotFound names the layer's id, as the caller sent it", async () => {
   const { result } = await run(call(get, { id: home("gone") }));
   assert.ok(result._tag === "Failure" && result.failure._tag === "NotFound");
@@ -736,174 +539,12 @@ test("settings whose default is not one of the libraries are refused", () => {
   assert.equal(missing._tag, "Failure");
 });
 
-test("a library empty on its first look still has its first photo from elsewhere raised", async () => {
-  const { result } = await run(
-    Effect.gen(function* empty() {
-      yield* Effect.sync(() => {
-        current.clear();
-      });
-      const first = yield* poll;
-      yield* call(memory.add, {
-        file: { base64: "AAAA", content_type: "image/jpeg" },
-        filename: "IMG_0001.jpg",
-      });
-      const second = yield* poll;
-      const third = yield* poll;
-      return [first, second, third];
-    }),
-    1
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, [0, 1, 0]);
-});
-
 test("a library name that is a property of every object is still unknown", async () => {
   const { asked, result } = await run(call(list, { library: "constructor" }));
   assert.ok(
     result._tag === "Failure" && result.failure._tag === "UnknownLibrary"
   );
   assert.deepEqual(asked, []);
-});
-
-test("a library that empties after its first look still has its next photo raised", async () => {
-  const { result } = await run(
-    Effect.gen(function* emptied() {
-      const first = yield* poll;
-      yield* Effect.sync(() => {
-        current.clear();
-      });
-      const second = yield* poll;
-      // A new photo has an id the library never had.
-      yield* Effect.sync(() => current.set("q9", photo("q9")));
-      const third = yield* poll;
-      return [first, second, third];
-    }),
-    1
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, [0, 0, 1]);
-});
-
-test("a library emptied and restored does not raise its old photos as new", async () => {
-  const { result } = await run(
-    Effect.gen(function* restored() {
-      const kept = new Map(current);
-      const first = yield* poll;
-      yield* Effect.sync(() => {
-        current.clear();
-      });
-      const second = yield* poll;
-      yield* Effect.sync(() => {
-        for (const [id, each] of kept) {
-          current.set(id, each);
-        }
-      });
-      const third = yield* poll;
-      return [first, second, third];
-    }),
-    1
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, [0, 0, 0]);
-});
-
-test("a photo whose event could not be raised is raised on the next look", async () => {
-  const { events, result } = await run(
-    Effect.gen(function* failing() {
-      yield* poll;
-      yield* call(memory.add, {
-        file: { base64: "AAAA", content_type: "image/jpeg" },
-        filename: "IMG_0010.jpg",
-      });
-      return [yield* poll, yield* poll, yield* poll];
-    }),
-    1,
-    // The first raise does not go through.
-    { code: "TIMEOUT", functionId: "photos::on-added", times: 1 }
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, [0, 1, 0]);
-  await Effect.runPromise(
-    waitFor("the raised event", () => raised(events).length === 1)
-  );
-});
-
-test("a photo whose event photos::add could not raise is raised on the watcher's next look", async () => {
-  const { events, result } = await run(
-    Effect.gen(function* addFails() {
-      yield* poll;
-      yield* call(add, {
-        file: { base64: "AAAA", content_type: "image/jpeg" },
-        filename: "IMG_0011.jpg",
-      });
-      return [yield* poll, yield* poll];
-    }),
-    1,
-    // The add's raise does not go through.
-    { code: "TIMEOUT", functionId: "photos::on-added", times: 1 }
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, [1, 0]);
-  await Effect.runPromise(
-    waitFor("the watcher's event", () => raised(events).length === 1)
-  );
-});
-
-test("photos added while one was in the trash are raised when it is restored to the top", async () => {
-  const { events, result } = await run(
-    Effect.gen(function* restoredOnTop() {
-      yield* poll;
-      yield* call(memory.add, {
-        file: { base64: "AAAA", content_type: "image/jpeg" },
-        filename: "IMG_0020.jpg",
-      });
-      const known = yield* poll;
-      // p1 goes to the trash, two photos arrive, and p1 comes back newest.
-      yield* Effect.sync(() => {
-        const trashed = current.get("p1");
-        current.delete("p1");
-        current.set("n1", photo("n1"));
-        current.set("n2", photo("n2"));
-        if (trashed !== undefined) {
-          current.set("p1", trashed);
-        }
-      });
-      return [known, yield* poll, yield* poll];
-    }),
-    1
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, [1, 2, 0]);
-  await Effect.runPromise(
-    waitFor("three events", () => raised(events).length === 3)
-  );
-});
-
-test("a burst behind a photo restored to the top is read past the first page", async () => {
-  const { result } = await run(
-    Effect.gen(function* burstBehind() {
-      yield* poll;
-      yield* call(memory.add, {
-        file: { base64: "AAAA", content_type: "image/jpeg" },
-        filename: "IMG_0021.jpg",
-      });
-      yield* poll;
-      yield* Effect.sync(() => {
-        const trashed = current.get("p1");
-        current.delete("p1");
-        for (let n = 0; n < 150; n += 1) {
-          current.set(`b${n}`, photo(`b${n}`));
-        }
-        if (trashed !== undefined) {
-          current.set("p1", trashed);
-        }
-      });
-      return yield* poll;
-    }),
-    1
-  );
-  assert.ok(result._tag === "Success");
-  assert.equal(result.success, 150);
 });
 
 test("what the engine's codes mean: an unreadable answer, a call too large, unreadable rules", async () => {
@@ -922,8 +563,8 @@ test("what the engine's codes mean: an unreadable answer, a call too large, unre
       const failCall = { code, functionId: `test-library::photos::${verb}` };
       const { result } =
         verb === "add"
-          ? await run(addOne, 0, failCall)
-          : await run(call(list, {}), 0, failCall);
+          ? await run(addOne, failCall)
+          : await run(call(list, {}), failCall);
       return result._tag === "Failure" ? result.failure._tag : "Success";
     })
   );
@@ -948,55 +589,6 @@ const addMany = (count: number, prefix: string) =>
       current.set(`${prefix}${n}`, photo(`${prefix}${n}`));
     }
   });
-
-test("a photo restored to the top and pushed to a page's end does not stop the read early", async () => {
-  const { result } = await run(
-    Effect.gen(function* restoredAtEnd() {
-      yield* addMany(120, "k");
-      yield* poll;
-      yield* poll;
-      // 30 arrive, k50 is trashed and restored to the top, then 99 more push it to page 1's end.
-      yield* addMany(30, "a");
-      yield* Effect.sync(() => {
-        const trashed = current.get("k50");
-        current.delete("k50");
-        if (trashed !== undefined) {
-          current.set("k50", trashed);
-        }
-      });
-      yield* addMany(99, "b");
-      return yield* poll;
-    }),
-    1
-  );
-  assert.ok(result._tag === "Success");
-  assert.equal(result.success, 129);
-});
-
-test("two photos restored together, in their old order, do not stop the read either", async () => {
-  const { result } = await run(
-    Effect.gen(function* restoredPair() {
-      yield* addMany(120, "k");
-      yield* poll;
-      yield* poll;
-      yield* addMany(1, "a");
-      yield* Effect.sync(() => {
-        for (const id of ["k59", "k60"]) {
-          const trashed = current.get(id);
-          current.delete(id);
-          if (trashed !== undefined) {
-            current.set(id, trashed);
-          }
-        }
-      });
-      yield* addMany(98, "b");
-      return [yield* poll, yield* poll];
-    }),
-    1
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, [99, 0]);
-});
 
 test("an id goes only to the library, backend and account that gave it out", async () => {
   const otherAccount = await run(
@@ -1122,6 +714,18 @@ test("the event names who added the photo from the engine, and carries ids only"
   assert.equal(event.event_id, event.photo_id);
 });
 
+test("an add whose event the engine does not take still answers the photo, says so, and raises it once", async () => {
+  const { announced, events, result } = await run(addOne, {
+    code: "TIMEOUT",
+    functionId: "photos::on-added",
+  });
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.id, home("p2"));
+  assert.equal(announced.length, 1);
+  const added = events.find((each) => each.action === "photos::add");
+  assert.deepEqual(added?.not_raised, { "photos::on-added": "TIMEOUT" });
+});
+
 test("the longest cursor the layer can give out is one it takes back", () => {
   const longest = cursorOf(
     "photos",
@@ -1152,682 +756,6 @@ test("a cursor carrying something no backend gave is BadCursor, and nothing is a
   const { asked, result } = await run(call(list, { cursor: forged }));
   assert.ok(result._tag === "Failure" && result.failure._tag === "BadCursor");
   assert.deepEqual(asked, []);
-});
-
-test("a library answering short pages is read past ten of them", async () => {
-  shortPages = 40;
-  const { result } = await run(
-    Effect.gen(function* short() {
-      yield* addMany(120, "k");
-      yield* poll;
-      yield* addMany(500, "s");
-      return yield* poll;
-    }),
-    1
-  ).finally(() => {
-    shortPages = Number.POSITIVE_INFINITY;
-  });
-  assert.ok(result._tag === "Success");
-  assert.equal(result.success, 500);
-});
-
-// ── photos::on-added under the rule for events ──────────────────────────────────────────────
-
-const lookHome = call(look, { library: "home" });
-const timesOut = { code: "TIMEOUT", functionId: "photos::on-added" };
-const refuses = (times: number) => ({
-  code: "function_not_found",
-  functionId: "photos::on-added",
-  times,
-});
-
-/** What a look ended with, and how many it raised. */
-const ended = (looked: {
-  readonly code?: string;
-  readonly raised: number;
-}): [string, number] => [looked.code ?? "ok", looked.raised];
-
-// What a test writes into iii's state as the record of the library `home`.
-const homeKey = { key: "seen:home:test-library:personal", scope: "photos" };
-const dueOf = (
-  id: string,
-  attempts: number,
-  out: { readonly raised_at: string | null; readonly raising: number }
-) => ({
-  added_by: null,
-  at: "2026-07-14T18:00:00.000Z",
-  attempts,
-  event_id: id,
-  source: "library" as const,
-  ...out,
-});
-const raisesOf = (announced: readonly unknown[], id: string) =>
-  announced.filter(
-    (each) =>
-      Schema.decodeUnknownSync(Added)(each, { onExcessProperty: "error" })
-        .event_id === id
-  ).length;
-const stoodIn = (code: string) =>
-  Effect.fail(
-    new CallFailed({
-      code,
-      functionId: "photos::on-added",
-      message: `stand-in ${code}`,
-    })
-  );
-
-test("a raise the engine refuses never landed: it stays due past raiseAttempts until the engine takes it", async () => {
-  const { announced, result } = await run(
-    Effect.gen(function* refused() {
-      yield* lookHome;
-      yield* addMany(1, "n");
-      const looks: [string, number][] = [];
-      for (let n = 0; n < 6; n += 1) {
-        looks.push(ended(yield* lookHome));
-      }
-      return looks;
-    }),
-    1,
-    refuses(5)
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, [
-    ["raise_failed", 0],
-    ["raise_failed", 0],
-    ["raise_failed", 0],
-    ["raise_failed", 0],
-    ["raise_failed", 0],
-    ["ok", 1],
-  ]);
-  assert.equal(announced.length, 6);
-});
-
-test("a raise that times out counts: at raiseAttempts the event is given up once, by its event_id, for good", async () => {
-  const { announced, result } = await run(
-    Effect.gen(function* timedOut() {
-      yield* lookHome;
-      yield* addMany(1, "n");
-      const looks: { code: string; given_up: readonly string[] }[] = [];
-      for (let n = 0; n < 5; n += 1) {
-        const looked = yield* lookHome;
-        looks.push({ code: looked.code ?? "ok", given_up: looked.given_up });
-      }
-      return looks;
-    }),
-    1,
-    timesOut
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, [
-    { code: "raise_failed", given_up: [] },
-    { code: "raise_failed", given_up: [] },
-    { code: "raise_failed", given_up: [] },
-    { code: "gave_up", given_up: [home("n0")] },
-    { code: "ok", given_up: [] },
-  ]);
-  // raiseAttempts is 3 in these tests.
-  assert.equal(announced.length, 3);
-});
-
-test("a look takes in only what maxDue has room for, oldest first; the newer wait above and are raised once it drains", async () => {
-  const { announced, result } = await run(
-    Effect.gen(function* full() {
-      yield* lookHome;
-      yield* addMany(3, "a");
-      const looks = [yield* lookHome];
-      yield* addMany(1, "b");
-      for (let n = 0; n < 4; n += 1) {
-        looks.push(yield* lookHome);
-      }
-      return looks;
-    }),
-    1,
-    refuses(6),
-    { maxDue: 2 }
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success.map(ended), [
-    // a0 and a1 taken in; a2, then b0, wait above them while the list is full.
-    ["due_full", 0],
-    ["due_full", 0],
-    ["due_full", 0],
-    ["due_full", 2],
-    ["ok", 2],
-  ]);
-  assert.ok(result.success.every((looked) => looked.due <= 2));
-  assert.equal(raisesOf(announced, home("a2")), 1);
-  assert.equal(raisesOf(announced, home("b0")), 1);
-});
-
-test("a look that finds none of the photos it knew says it took a new starting point", async () => {
-  const { result } = await run(
-    Effect.gen(function* replaced() {
-      const looks = [ended(yield* lookHome)];
-      // Everything it knew is deleted and others are added: it cannot tell which are new.
-      yield* Effect.sync(() => current.delete("p1"));
-      yield* addMany(3, "r");
-      looks.push(ended(yield* lookHome));
-      yield* addMany(1, "s");
-      looks.push(ended(yield* lookHome));
-      return looks;
-    }),
-    1
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, [
-    ["starting_point", 0],
-    ["starting_point", 0],
-    ["ok", 1],
-  ]);
-});
-
-test("a restart on the same state gives up once, at raiseAttempts raises in all", async () => {
-  const state = memoryState();
-  const photos = freshPhotos();
-  const before = await run(
-    Effect.gen(function* beforeRestart() {
-      yield* lookHome;
-      photos.set("r0", photo("r0"));
-      return [ended(yield* lookHome), ended(yield* lookHome)];
-    }),
-    1,
-    timesOut,
-    { photos, state }
-  );
-  const after = await run(
-    Effect.gen(function* afterRestart() {
-      const looks: { code: string; given_up: readonly string[] }[] = [];
-      for (let n = 0; n < 3; n += 1) {
-        const looked = yield* lookHome;
-        looks.push({ code: looked.code ?? "ok", given_up: looked.given_up });
-      }
-      return looks;
-    }),
-    1,
-    timesOut,
-    { photos, state }
-  );
-  assert.ok(after.result._tag === "Success");
-  assert.deepEqual(after.result.success, [
-    { code: "raise_failed", given_up: [] },
-    { code: "gave_up", given_up: [home("r0")] },
-    { code: "ok", given_up: [] },
-  ]);
-  assert.equal(before.announced.length + after.announced.length, 3);
-});
-
-test("two copies on one state, looking at once, never raise one event past raiseAttempts", async () => {
-  const state = memoryState();
-  const photos = freshPhotos();
-  await run(lookHome, 1, undefined, { photos, state });
-  photos.set("c0", photo("c0"));
-  const copies = await Promise.all(
-    [0, 1].map(
-      async () =>
-        await run(
-          Effect.gen(function* copy() {
-            const givenUp: string[] = [];
-            for (let n = 0; n < 4; n += 1) {
-              givenUp.push(...(yield* lookHome).given_up);
-            }
-            return givenUp;
-          }),
-          1,
-          timesOut,
-          { photos, state }
-        )
-    )
-  );
-  const raises = copies.reduce((sum, each) => sum + each.announced.length, 0);
-  assert.equal(raises, 3);
-  const givenUp = copies.flatMap(({ result }) =>
-    result._tag === "Success" ? result.success : []
-  );
-  assert.deepEqual(givenUp, [home("c0")]);
-});
-
-test("a look never gives up an event while its last raise is out, which a refusal then gives back", async () => {
-  const started = Deferred.makeUnsafe<true>();
-  const release = Deferred.makeUnsafe<true>();
-  let raises = 0;
-  const { announced, result } = await run(
-    Effect.gen(function* inFlight() {
-      yield* lookHome;
-      yield* addMany(1, "f");
-      yield* lookHome;
-      yield* lookHome;
-      // The third raise, which reaches raiseAttempts, is out while another look runs.
-      const third = yield* Effect.forkChild(lookHome);
-      yield* Deferred.await(started);
-      const during = yield* lookHome;
-      yield* Deferred.succeed(release, true);
-      yield* Fiber.join(third);
-      const again = yield* lookHome;
-      const last = yield* lookHome;
-      return [during.given_up, again.given_up, last.given_up];
-    }),
-    1,
-    undefined,
-    {
-      intercept: (made, proceed) => {
-        if (made.functionId !== "photos::on-added") {
-          return proceed;
-        }
-        raises += 1;
-        return raises === 3
-          ? Deferred.succeed(started, true).pipe(
-              Effect.andThen(Deferred.await(release)),
-              Effect.andThen(stoodIn("function_not_found"))
-            )
-          : stoodIn("TIMEOUT");
-      },
-    }
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, [[], [], [home("f0")]]);
-  // Two timed out, one was refused and gave its count back, one more timed out.
-  assert.equal(announced.length, 4);
-});
-
-test("a raise another copy counts between a read and the compare-and-set is kept, so the bound holds", async () => {
-  const state = memoryState();
-  let competed = false;
-  const { announced, result } = await run(
-    Effect.gen(function* competing() {
-      yield* lookHome;
-      yield* addMany(1, "w");
-      const givenUp: (readonly string[])[] = [];
-      for (let n = 0; n < 3; n += 1) {
-        givenUp.push((yield* lookHome).given_up);
-      }
-      return givenUp;
-    }),
-    1,
-    timesOut,
-    {
-      intercept: (made, proceed) =>
-        Effect.suspend(() => {
-          const stored = Option.getOrUndefined(
-            Schema.decodeUnknownOption(Seen)(state(stateGet.id, homeKey)?.value)
-          );
-          const entry = stored?.due.find(
-            (each) => each.event_id === home("w0")
-          );
-          if (
-            !competed &&
-            made.functionId === stateSwap.id &&
-            stored !== undefined &&
-            entry !== undefined
-          ) {
-            competed = true;
-            // Another copy counts a raise of w0 first, which then times out.
-            state(stateSet.id, {
-              ...homeKey,
-              value: Schema.encodeSync(Seen)({
-                ...stored,
-                due: stored.due.map((each) =>
-                  each === entry
-                    ? { ...each, attempts: each.attempts + 1 }
-                    : each
-                ),
-              }),
-            });
-          }
-          return proceed;
-        }),
-      state,
-    }
-  );
-  assert.ok(result._tag === "Success");
-  assert.ok(competed);
-  // raiseAttempts is 3: the other copy's raise and two of this one's.
-  assert.deepEqual(result.success, [[], [], [home("w0")]]);
-  assert.equal(announced.length, 2);
-});
-
-test("an add when the due list is full raises once without waiting there, and a look finds the photo once it drains", async () => {
-  const { announced, events, result } = await run(
-    Effect.gen(function* full() {
-      yield* lookHome;
-      yield* addMany(1, "a");
-      const looks = [ended(yield* lookHome)];
-      const added = yield* addOne;
-      looks.push(ended(yield* lookHome), ended(yield* lookHome));
-      return { id: added.id, looks };
-    }),
-    1,
-    refuses(2),
-    { maxDue: 1 }
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success.looks, [
-    ["raise_failed", 0],
-    ["due_full", 1],
-    ["ok", 1],
-  ]);
-  assert.ok(
-    events.some(
-      (each) =>
-        each.action === "photos::add" &&
-        JSON.stringify(each).includes('"event":"due_full"')
-    )
-  );
-  assert.equal(raisesOf(announced, result.success.id), 2);
-});
-
-test("an add of a photo a look put on the due list first keeps the raises counted for it", async () => {
-  const { announced, events, result } = await run(
-    Effect.gen(function* listedFirst() {
-      // A look listed p2, the photo the add is about to make, and raised it twice.
-      yield* call(stateSet, {
-        ...homeKey,
-        value: {
-          added: [],
-          due: [dueOf(home("p2"), 2, { raised_at: null, raising: 0 })],
-          empty: false,
-          polled: [home("p1")],
-        },
-      });
-      yield* addOne;
-      return yield* lookHome;
-    }),
-    1,
-    timesOut
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success.given_up, [home("p2")]);
-  assert.equal(announced.length, 1);
-  assert.ok(
-    events.some(
-      (each) =>
-        each.action === "photos::add" &&
-        JSON.stringify(each).includes('"event":"due"')
-    )
-  );
-});
-
-test("a raise still out is waited for, unless the copy that sent it stopped long ago", async () => {
-  const { announced, result } = await run(
-    Effect.gen(function* stopped() {
-      const now = new Date(yield* Clock.currentTimeMillis).toISOString();
-      yield* call(stateSet, {
-        ...homeKey,
-        value: {
-          added: [],
-          due: [
-            dueOf(home("s0"), 3, {
-              raised_at: "2026-01-01T00:00:00.000Z",
-              raising: 1,
-            }),
-            dueOf(home("s1"), 3, { raised_at: now, raising: 1 }),
-          ],
-          empty: false,
-          polled: [home("p1")],
-        },
-      });
-      return yield* lookHome;
-    }),
-    1
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, {
-    code: "gave_up",
-    due: 1,
-    given_up: [home("s0")],
-    raised: 0,
-  });
-  assert.equal(announced.length, 0);
-});
-
-/**
- * From the `nth` compare-and-set a run sends (from 1) on, each times out without writing, as a
- * state worker that stopped taking writes; 0 fails none. Counts every one sent.
- */
-const swapsStopAt = (nth: number) => {
-  let swaps = 0;
-  return {
-    count: () => swaps,
-    intercept: (
-      made: { readonly functionId: string },
-      proceed: Effect.Effect<unknown, CallFailed>
-    ) => {
-      if (made.functionId !== stateSwap.id) {
-        return proceed;
-      }
-      swaps += 1;
-      return nth > 0 && swaps >= nth
-        ? Effect.fail(
-            new CallFailed({
-              code: "TIMEOUT",
-              functionId: made.functionId,
-              message: "stand-in TIMEOUT",
-            })
-          )
-        : proceed;
-    },
-  };
-};
-
-test("a look whose record cannot be written says record_failed, and what it raised stays due", async () => {
-  // The look's compare-and-sets: its own (1), the batch's count (2), the batch's end (3).
-  const state = memoryState();
-  const photos = freshPhotos();
-  await run(lookHome, 1, undefined, { photos, state });
-  photos.set("x0", photo("x0"));
-  photos.set("x1", photo("x1"));
-  const failing = swapsStopAt(3);
-  const { result } = await run(lookHome, 1, undefined, {
-    intercept: failing.intercept,
-    photos,
-    state,
-  });
-  const after = await run(lookHome, 1, undefined, { photos, state });
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(ended(result.success), ["record_failed", 0]);
-  assert.ok(after.result._tag === "Success");
-  // Raised again, as they may not have landed: an observer deduplicates on event_id.
-  assert.deepEqual(ended(after.result.success), ["ok", 2]);
-});
-
-test("a batch whose count was written but whose answer was lost still sends what it counted", async () => {
-  // The look's compare-and-sets: its own (1), the batch's count (2), which lands, its answer lost.
-  let swaps = 0;
-  const state = memoryState();
-  const photos = freshPhotos();
-  await run(lookHome, 1, undefined, { photos, state });
-  photos.set("k0", photo("k0"));
-  const { announced, result } = await run(lookHome, 1, undefined, {
-    intercept: (made, proceed) => {
-      if (made.functionId !== stateSwap.id) {
-        return proceed;
-      }
-      swaps += 1;
-      return swaps === 2
-        ? proceed.pipe(
-            Effect.andThen(
-              Effect.fail(
-                new CallFailed({
-                  code: "TIMEOUT",
-                  functionId: made.functionId,
-                  message: "stand-in TIMEOUT after the write",
-                })
-              )
-            )
-          )
-        : proceed;
-    },
-    photos,
-    state,
-  });
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(ended(result.success), ["ok", 1]);
-  assert.equal(raisesOf(announced, home("k0")), 1);
-});
-
-test("a look whose state stops answering reads says record_failed instead of failing, and its events stay due", async () => {
-  // The look's reads of its record: its own (1), its compare-and-set's (2), the batch count's (3),
-  // from which on the state worker answers none.
-  let reads = 0;
-  const state = memoryState();
-  const photos = freshPhotos();
-  await run(lookHome, 1, undefined, { photos, state });
-  photos.set("g0", photo("g0"));
-  const { result } = await run(lookHome, 1, undefined, {
-    intercept: (made, proceed) => {
-      if (made.functionId !== stateGet.id) {
-        return proceed;
-      }
-      reads += 1;
-      return reads >= 3
-        ? Effect.fail(
-            new CallFailed({
-              code: "TIMEOUT",
-              functionId: made.functionId,
-              message: "stand-in TIMEOUT",
-            })
-          )
-        : proceed;
-    },
-    photos,
-    state,
-  });
-  const after = await run(lookHome, 1, undefined, { photos, state });
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(ended(result.success), ["record_failed", 0]);
-  assert.ok(after.result._tag === "Success");
-  assert.deepEqual(ended(after.result.success), ["ok", 1]);
-});
-
-test("due events go out in batches: a look raising 30 writes its record five times", async () => {
-  const swaps = swapsStopAt(0);
-  const { announced, result } = await run(
-    Effect.gen(function* many() {
-      yield* lookHome;
-      yield* addMany(30, "m");
-      return yield* lookHome;
-    }),
-    1,
-    undefined,
-    { intercept: swaps.intercept }
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(ended(result.success), ["ok", 30]);
-  assert.equal(announced.length, 30);
-  // The first look's (1), then this look's own (1) and two batches' count and end (4).
-  assert.equal(swaps.count(), 6);
-});
-
-test("an add whose raise could not be counted is due, as it is on the list, and a look raises it", async () => {
-  // The add's compare-and-sets: putting it on the list (1), counting its raise (2), from which on
-  // the state worker takes no writes; the look runs once it does again.
-  const state = memoryState();
-  const photos = freshPhotos();
-  const added = await run(addOne, 1, undefined, {
-    intercept: swapsStopAt(2).intercept,
-    photos,
-    state,
-  });
-  const looked = await run(lookHome, 1, undefined, { photos, state });
-  assert.ok(added.result._tag === "Success");
-  assert.ok(
-    added.events.some(
-      (each) =>
-        each.action === "photos::add" &&
-        JSON.stringify(each).includes('"event":"due"')
-    )
-  );
-  assert.equal(raisesOf(added.announced, added.result.success.id), 0);
-  assert.equal(raisesOf(looked.announced, added.result.success.id), 1);
-});
-
-/** Around a run's calls: its first compare-and-set lands and its answer is lost. */
-const landsThenLost = () => {
-  let swaps = 0;
-  return (
-    made: { readonly functionId: string },
-    proceed: Effect.Effect<unknown, CallFailed>
-  ) => {
-    if (made.functionId !== stateSwap.id) {
-      return proceed;
-    }
-    swaps += 1;
-    return swaps === 1
-      ? proceed.pipe(
-          Effect.andThen(
-            Effect.fail(
-              new CallFailed({
-                code: "TIMEOUT",
-                functionId: made.functionId,
-                message: "stand-in TIMEOUT after the write",
-              })
-            )
-          )
-        )
-      : proceed;
-  };
-};
-
-test("a write whose answer was lost but which landed counts as written: a give-up is reported, an add's put is counted", async () => {
-  const state = memoryState();
-  const photos = freshPhotos();
-  const given = await run(
-    Effect.gen(function* spent() {
-      yield* call(stateSet, {
-        ...homeKey,
-        value: {
-          added: [],
-          due: [dueOf(home("s0"), 3, { raised_at: null, raising: 0 })],
-          empty: false,
-          polled: [home("p1")],
-        },
-      });
-      return yield* lookHome;
-    }),
-    1,
-    undefined,
-    { intercept: landsThenLost(), photos, state }
-  );
-  assert.ok(given.result._tag === "Success");
-  assert.deepEqual(given.result.success.given_up, [home("s0")]);
-  const added = await run(addOne, 1, timesOut, {
-    intercept: landsThenLost(),
-    photos,
-    state,
-  });
-  assert.ok(added.result._tag === "Success");
-  // Put on the list and raised as a due event, so counted: due, not record_failed.
-  assert.ok(
-    added.events.some(
-      (each) =>
-        each.action === "photos::add" &&
-        JSON.stringify(each).includes('"event":"due"')
-    )
-  );
-});
-
-test("an add whose raise fails before any look ends up due, and the first look raises it", async () => {
-  const { announced, result } = await run(
-    Effect.gen(function* addFirst() {
-      const added = yield* addOne;
-      const looked = yield* lookHome;
-      return { id: added.id, looked: ended(looked) };
-    }),
-    1,
-    { ...timesOut, times: 1 }
-  );
-  assert.ok(result._tag === "Success");
-  // The first look records what is there, and raises what was due.
-  assert.deepEqual(result.success.looked, ["starting_point", 1]);
-  const raisedOf = announced.map((each) =>
-    Schema.decodeUnknownSync(Added)(each, { onExcessProperty: "error" })
-  );
-  assert.deepEqual(
-    raisedOf.map((each) => [each.event_id, each.source]),
-    [
-      [result.success.id, "add"],
-      [result.success.id, "add"],
-    ]
-  );
 });
 
 test("what the backend contract does not carry refuses with its route, asking no library and no approval", async () => {

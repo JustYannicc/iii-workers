@@ -59,11 +59,8 @@ export const routeTo = (name: string | undefined) =>
         library: chosen,
       });
     }
-    // Within an invocation, its wide event names where the call went; the watcher has none.
-    const log = yield* Effect.serviceOption(EvlogLogger);
-    if (log._tag === "Some") {
-      log.value.set({ photos: { backend: entry.backend, library: chosen } });
-    }
+    const log = yield* EvlogLogger;
+    log.set({ photos: { backend: entry.backend, library: chosen } });
     return {
       account: entry.account,
       functions: functionsOf(entry.backend),
