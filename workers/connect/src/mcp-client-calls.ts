@@ -1,7 +1,7 @@
 // The calls connect makes for an MCP server's accounts, each turned into what connect decides on:
 // mcp-client's servers and the entries it keeps for connect, a check of one entry, approving it,
-// its sign-in and sign-out, and whether agent-guard denies agents its tools. Nothing here calls an
-// mcp::* tool, a secrets::* function or configuration::*; mcp-client keeps every credential.
+// its sign-in and sign-out, and whether agent-guard holds agents back from its tools. Nothing here
+// calls an mcp::* tool, a secrets::* function or configuration::*; mcp-client keeps every credential.
 import { status as guardStatus } from "agent-guard/contracts";
 import { Effect, Option } from "effect";
 import { call } from "iii-effect";

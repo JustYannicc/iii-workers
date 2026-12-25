@@ -99,6 +99,17 @@ test("without the guard's deny entry nothing is put or approved, and the refusal
   assertNothingElse(mcp);
 });
 
+test("without the deny entry an account is added only on a guard that refuses what nobody named and holds MCP tools to their mark", async () => {
+  const { mcp, run } = mcpWorld({ deny: [] });
+  mcp.readOnlyOnly = ["mcp::*"];
+  assert.equal(refusalOf(await run(add("work"))).code, "guard_missing");
+  assert.deepEqual(mcp.approvals, []);
+  mcp.guardMode = "default_deny";
+  const added = await run(add("work"));
+  assert.ok(Exit.isSuccess(added), String(added));
+  assert.equal(mcp.approvals.length, 1);
+});
+
 test("a label is lowercase letters, digits and dashes, and fits mcp-client's 24 characters", async () => {
   const { mcp, run } = mcpWorld();
   const labels = ["Work", "-work", "work_two", "", "a-label-much-too-long"];

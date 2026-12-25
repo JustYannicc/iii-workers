@@ -12,6 +12,7 @@ import {
   alwaysDenied,
   classOf,
   decideRegistered,
+  decideUnlisted,
   keyOf,
   releaseOf,
   SEVERAL_VERSIONS,
@@ -25,8 +26,9 @@ import {
   surelyHeld,
 } from "./gate.ts";
 import { inventoryMatcher } from "./globs.ts";
-import { knownNow } from "./guard.ts";
+import { knownNow, markRule } from "./guard.ts";
 import type { RegistryRef } from "./registry.ts";
+import { settings } from "./settings.ts";
 
 type Standing =
   | "denied_by_list"
@@ -71,6 +73,21 @@ const standingOf = (
     return { decidedBy: "mark", standing: "reviewed_unmarked" };
   }
   return { decidedBy: "nobody", standing: "unclassified" };
+};
+
+/** Whether a call the guard would let on still needs a read-only mark, by the hook's own rule. */
+const needsMark = (
+  known: Known,
+  fn: Registered,
+  { standing }: Placed,
+  readOnlyOnly: readonly string[]
+): boolean => {
+  const verdict = decideUnlisted(known, fn);
+  return (
+    standing !== "denied_by_list" &&
+    verdict.decision === "continue" &&
+    markRule(verdict, readOnlyOnly, fn.function_id, fn.namespace) !== undefined
+  );
 };
 
 type Row = typeof FunctionRow.Type;
@@ -126,9 +143,14 @@ const rowOf = (
         gate_holds: yield* heldByGate(fn, gate),
       };
     }
-    // A choice made for another worker or version no longer holds; the page shows it beside.
+    // A choice made for another worker or version no longer holds; the page shows it beside. A
+    // `never` still does, and is the row's standing.
     const earlier = known.classes.get(keyOf(fn.namespace, fn.function_id));
-    if (earlier !== undefined && releaseOf(earlier) !== releaseOf(fn)) {
+    if (
+      earlier !== undefined &&
+      earlier.cls !== "never" &&
+      releaseOf(earlier) !== releaseOf(fn)
+    ) {
       const was = { class: earlier.cls, worker: earlier.worker };
       shown = {
         ...shown,
@@ -148,6 +170,7 @@ export const functionsLive = (registry: RegistryRef, classes: ClassesRef) =>
       const known = yield* knownNow(registry, classes);
       const want = only ?? "unclassified";
       const match = inventoryMatcher(known.deny);
+      const { readOnlyOnly } = yield* settings.get;
       const wanted = [...(known.registry?.values() ?? [])].flatMap((fn) => {
         const placed = standingOf(known, fn, match);
         const open = placed.standing === "unclassified";
@@ -161,7 +184,12 @@ export const functionsLive = (registry: RegistryRef, classes: ClassesRef) =>
       };
       const rows: Row[] = [];
       for (const { fn, placed } of wanted) {
-        rows.push(yield* rowOf(known, fn, placed, gate));
+        const row = yield* rowOf(known, fn, placed, gate);
+        rows.push(
+          needsMark(known, fn, placed, readOnlyOnly)
+            ? { ...row, needs_read_only_mark: true }
+            : row
+        );
       }
       rows.sort(
         (a, b) =>
@@ -209,8 +237,9 @@ export const classifyLive = (
         } else if (release === undefined) {
           // A choice binds to the worker and version that registered the function.
           missing.push(key);
-        } else if (release.version === SEVERAL_VERSIONS) {
-          // Two versions connected at once: which one the person judged is unknown.
+        } else if (release.version === SEVERAL_VERSIONS && cls !== "never") {
+          // Two versions connected at once: which one the person judged is unknown. A `never` holds
+          // for both, so it is kept, with SEVERAL_VERSIONS as its version.
           unbound.push(key);
         } else {
           yield* setClass(classes, key, {

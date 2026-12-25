@@ -86,7 +86,7 @@ export const FunctionRow = Schema.Struct({
   function_id: Schema.String,
   namespace: Schema.String,
   worker: Schema.String,
-  /** The version its worker reports, when it reports one. A person's choice holds for this version only. */
+  /** The version its worker reports, when it reports one. A person's reads or asks holds for this version only. */
   version: Schema.optionalKey(Schema.String),
   /** The function's own description, as it registered it. */
   description: Schema.String,
@@ -103,7 +103,13 @@ export const FunctionRow = Schema.Struct({
   says_it_reads: Schema.Boolean,
   /** For `asks`: whether approval-gate holds it now. An `asks` the gate does not hold is denied. */
   gate_holds: Schema.optionalKey(Schema.Boolean),
-  /** A choice the person made for another worker or version of it, which no longer holds. */
+  /**
+   * True: in the mode that is set, a call the guard would let on still needs a read-only mark. The
+   * guard asks for it at each call, a server's tool needing it from a server trustedMcpServers names,
+   * and refuses the call without it.
+   */
+  needs_read_only_mark: Schema.optionalKey(Schema.Boolean),
+  /** A reads or asks the person chose for another worker or version of it, which no longer holds. */
   earlier_choice: Schema.optionalKey(
     Schema.Struct({
       class: Class,
@@ -142,7 +148,7 @@ export class GateUnavailable extends Schema.TaggedError<GateUnavailable>()(
 
 export const classify = defineFunction({
   description:
-    "A person's choice for functions agents call: reads (agents may use them), asks (each call waits for the person's approval in approval-gate) or never; clear forgets the choice. A choice holds for the worker and version registered now. Not for agents.",
+    "A person's choice for functions agents call: reads (agents may use them), asks (each call waits for the person's approval in approval-gate) or never; clear forgets the choice. reads and asks hold for the worker and version registered now; a never holds whichever worker or version registers the function. Not for agents.",
   id: "agent-guard::classify",
   input: Schema.Struct({
     functions: Schema.Array(
@@ -154,7 +160,7 @@ export const classify = defineFunction({
     classified: Schema.Int,
     /** Functions not registered now: a choice binds to the worker and version that registered it. */
     not_registered: Schema.Array(Schema.String),
-    /** Functions of a worker connected on two versions at once: no choice is recorded for them. */
+    /** Functions of a worker connected on two versions at once: no reads or asks is recorded for them. */
     several_versions: Schema.Array(Schema.String),
     /** For `asks`: the ids added to approval-gate's always_ask, which holds each call for the person. */
     held_by_gate: Schema.Array(Schema.String),

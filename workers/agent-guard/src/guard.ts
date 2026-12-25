@@ -129,6 +129,26 @@ const reasonOf = (functionId: string, verdict: Verdict): string =>
         verdict.matched ?? "list"
       );
 
+/**
+ * What makes a call that would go on need a read-only mark, if anything: the `reads` entry for every
+ * account of a service that opened it, or the `readOnlyOnly` glob that names it. What the person or
+ * the definition said `asks` of needs none: it gets this far only while the gate holds the call for
+ * the person, or by their "Approve always" for it in this chat.
+ */
+export const markRule = (
+  verdict: Extract<Verdict, { readonly decision: "continue" }>,
+  readOnlyOnly: readonly string[],
+  functionId: string,
+  namespace: string | undefined
+): string | undefined => {
+  if (verdict.onlyMarked !== undefined) {
+    return verdict.onlyMarked;
+  }
+  return verdict.asksByName === true
+    ? undefined
+    : firstMatch(readOnlyOnly, functionId, namespace);
+};
+
 export const preCallLive = (registry: RegistryRef, classes: ClassesRef) =>
   implement(preCall, ({ call: request, session_id }) =>
     Effect.gen(function* guard() {
@@ -236,14 +256,20 @@ export const preCallLive = (registry: RegistryRef, classes: ClassesRef) =>
         log.set({ guard: { decision: "deny", rate_limited: true } });
         return { decision: "deny" as const, reason: why };
       });
-      const byMark = firstMatch(readOnlyOnly, request.function_id, namespace);
+      const byMark = markRule(
+        verdict,
+        readOnlyOnly,
+        request.function_id,
+        namespace
+      );
       if (byMark === undefined) {
         return yield* admitted;
       }
       const mark = yield* markOfFunction(
         request.function_id,
         namespace,
-        trustedMcpServers
+        trustedMcpServers,
+        verdict.onlyMarked !== undefined
       );
       log.set({ guard: { mark: mark.kind, matched: byMark } });
       if (mark.kind === "read-only") {

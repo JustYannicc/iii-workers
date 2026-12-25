@@ -422,7 +422,7 @@ What works today, and what waits:
 
 The Connections page reads `mcp-client::servers::list` even when Connect has no MCP declarations. Each configured name identifies one account. Two names can use the same service. OAuth challenges appear alongside explicit OAuth, bearer, secret header and client credentials entries. Public servers without a challenge and local processes stay out of this list. A fixed `mcp` service keeps its own sign-in flow.
 
-Approve the entry in the MCP client after checking its settings. For sign-in and retry, agent-guard must be hooked and deny all the entry's tools. For example, `mcp::notes-work::*` covers one entry and `mcp::notes-*::*` covers a group. Sign-out remains available when the guard is offline.
+Approve the entry in the MCP client after checking its settings. For sign-in and retry, agent-guard must be hooked and deny all the entry's tools. For example, `mcp::notes-work::*` covers one entry and `mcp::notes-*::*` covers a group. For these entries only the deny list counts. Sign-out remains available when the guard is offline.
 
 - **Sign in** or **Sign in again** opens the authorization address returned by mcp-client. A private or loopback sign-in must use the approved server’s own origin. Other sign-in addresses must use public HTTPS. The browser returns to mcp-client's own `/mcp-client/oauth/callback`. Set `III_MCP_CLIENT_PUBLIC_URL` there for browsers on another machine. Refresh the list to check the result.
 - **Try again**, and **Sign in again** for a server with a saved key, retry the existing connection. Change a vault credential in its secret store. Connect never reads or replaces it.
@@ -443,7 +443,9 @@ Whoever runs the engine enables this for Cloudflare as follows.
    III_MCP_CLIENT_MANAGERS='{"connect":{"cloudflare-":"https://mcp.cloudflare.com/mcp"}}'
    ```
 
-2. Include the literal `mcp::cloudflare-*::*` in agent-guard's deny list. Connect checks `agent-guard::status` before putting an entry and before signing in again. Both actions require `hooked: true` and the exact deny entry. Sign-out and removal remain available if the guard stops.
+2. Have agent-guard hold agents back from the accounts' tools, in one of two ways. Connect checks `agent-guard::status` before putting an entry and before signing in again. Both actions require `hooked: true` and one of the two. Sign-out and removal remain available if the guard stops.
+   - **No tool at all:** the literal `mcp::cloudflare-*::*` in its deny list.
+   - **Only the tools somebody opened:** `mode` is `default_deny` and `readOnlyOnly` holds the literal `mcp::*`. Then a new account opens to agents only the tools that agent-guard's `reads` or the person's choice names, each only while its server is trusted and marks it read-only, and those in `asks` or that the person set to ask, once the person approves the call. "Approve always" at the gate approves every later call of that tool in that chat, whatever its arguments ([agent-guard's README](https://github.com/JustYannicc/iii-workers/blob/main/workers/agent-guard/README.md#mcp-tools-by-their-mark)).
 3. Put this entry in the `services` array of the file named by Connect's `CONNECT_DESCRIPTIONS_FILE`. Restart Connect to read it.
 
 ```json
