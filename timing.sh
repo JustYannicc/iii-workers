@@ -58,13 +58,14 @@ done <<'N'
 same-machine 0 0 9
 fast-network 20 0 9
 50-mbit 40 50 7
+10-mbit 80 10 5
 N
 python3 - "$OUT" <<'P'
 import json, os, sys
 f = lambda v: f"{v['median']} ({v['min']}-{v['max']})"
 print(f"{'network':14}{'visit':7}{'build':8}{'kB sent':>9}{'first text ms':>20}{'all pages ready ms':>24}")
 missing = 0
-for n in ("same-machine", "fast-network", "50-mbit"):
+for n in ("same-machine", "fast-network", "50-mbit", "10-mbit"):
     if not os.path.exists(f"{sys.argv[1]}/{n}.json"):
         missing += 1
         continue
