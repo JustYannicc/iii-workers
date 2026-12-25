@@ -1516,25 +1516,33 @@ test("starting one service's sign-in does not stop another's", async () => {
   assert.equal(await cloudflare, `${authorize}?for=cloudflare`);
 });
 
+const CANT_SAY = "Can't check what agents can do here right now.";
+
 test.each([
   [
     "opened",
+    "ready",
     "Agents can read what your settings open here. They ask before they change anything.",
-    true,
   ],
-  ["nothing", "Agents can't use this account.", false],
+  ["nothing", "ready", "Agents can't use this account."],
   [
     "depends",
+    "ready",
     "What agents can do here depends on your settings for agents.",
-    true,
   ],
-  // The answer says nothing of agents where agent-guard or mcp-client did not answer.
-  [undefined, "Can't check that right now.", false],
+  [undefined, "ready", CANT_SAY],
+  // What a row still holds from before is not said of now.
+  ["nothing", "cant_check", CANT_SAY],
 ] as const)(
-  "what agents can do with an account, and where a tool is blocked: %s",
-  async (agents, says, links) => {
+  "what agents can do with an account, and where that is changed: %s, mcp-client %s",
+  async (agents, client, says) => {
+    const account = own("connected", "work");
     const page = draw(
-      agents === undefined ? ROW : { ...ROW, agents },
+      {
+        ...ROW,
+        accounts: [agents === undefined ? account : { ...account, agents }],
+        mcp_client: client,
+      },
       () => ({})
     );
     await page.choose(WORK, "What it may do");
@@ -1546,9 +1554,14 @@ test.each([
         link.textContent,
         link.getAttribute("href"),
       ]),
-      links
-        ? [["Block a tool", "#/configuration/workers/agent-guard/deny"]]
-        : []
+      says === CANT_SAY
+        ? []
+        : [
+            [
+              "Change what is blocked",
+              "#/configuration/workers/agent-guard/deny",
+            ],
+          ]
     );
   }
 );

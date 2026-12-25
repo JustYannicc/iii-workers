@@ -113,6 +113,7 @@ test("a record with a grant is read without it, and the next write drops the gra
   assert.ok(Exit.isSuccess(listed), String(listed));
   assert.deepEqual(listed.value.services[0]?.accounts, [
     {
+      agents: "nothing",
       by: "connect",
       label: "work",
       removal_incomplete: "remove",

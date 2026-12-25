@@ -508,18 +508,18 @@ The page calls `connect::mcp-accounts::*` with `service` and `label` for writes.
 
 ### What agents can do with an account
 
-Signing in opens nothing to agents by itself: which of the account's tools they can use is up to agent-guard (step 2 above). **What it may do** in an account's menu says which of four it is, from the same `agent-guard::status` the list reads, as `agents` on the service's row of `connect::mcp-accounts::list`:
+Signing in opens nothing to agents by itself: which of the account's tools they can use is up to agent-guard (step 2 above). **What it may do** in an account's menu says which of four it is, from the same `agent-guard::status` the list reads, as `agents` on the account in `connect::mcp-accounts::list`:
 
 | `agents` | agent-guard | The page |
 | --- | --- | --- |
-| `nothing` | its deny list holds `mcp::<service>-*::*` or a wider entry | Agents can't use this account. |
+| `nothing` | its deny list takes in every tool of the account: `mcp::<service>-<label>::*`, `mcp::<service>-*::*` or a wider entry | Agents can't use this account. |
 | `opened` | the second way of step 2: mode `default_deny`, with `mcp::*` in `readOnlyOnly` | Agents can read what your settings open here. They ask before they change anything. |
-| `depends` | neither, or its hook is not in place | What agents can do here depends on your settings for agents. |
-| absent | it or mcp-client did not answer | Can't check that right now. |
+| `depends` | neither, or its deny list closes the account for one namespace only (`default/mcp::…`), and connect does not know which one mcp-client is in | What agents can do here depends on your settings for agents. |
+| absent | it or mcp-client did not answer, or its hook is not in place | Can't check what agents can do here right now. |
 
-For `opened` and `depends`, **Block a tool** opens agent-guard's settings at **Always block** (`deny`). To keep agents from one tool of one account, add its id there, such as `mcp::cloudflare-work::execute`, and for all of one account `mcp::cloudflare-work::*`. Its `reads` and `asks` open a tool by its id on one account, or on every account of the service ([agent-guard's README](https://github.com/JustYannicc/iii-workers/blob/main/workers/agent-guard/README.md#one-tool-on-every-account)).
+In the first three, **Change what is blocked** opens agent-guard's settings at **Always block** (`deny`). To keep agents from one tool of one account, add its id there, such as `mcp::cloudflare-work::execute`, and for all of one account `mcp::cloudflare-work::*`. Its `reads` and `asks` open a tool by its id on one account, or on every account of the service ([agent-guard's README](https://github.com/JustYannicc/iii-workers/blob/main/workers/agent-guard/README.md#one-tool-on-every-account)).
 
-Earlier versions let the person allow agents to read one Cloudflare account, and kept that as `grant` on the account's record. It is no longer read, and goes from a record the next time it is written.
+Earlier versions let the person allow agents to read one Cloudflare account, and kept that as `grant` on the account's record. It is no longer read, and goes from a record the next time it is written. A record nobody has written since still holds it, so going back to such a version with the same sign-in makes that grant count again.
 
 Managed functions return errors as `{ error: { code } }`. Connect reports `McpAccountRefused` with `set_up_by_hand` for `MANUAL_CONFLICT`, `changed` for `FINGERPRINT_MISMATCH`, `not_managing` for `NOT_OWNER`, `refused` for `INVALID_ENTRY` and `cant_check` for `UNAVAILABLE`.
 
@@ -935,7 +935,7 @@ The account becomes `needs_sign_in` with a reason, `connect::accounts::on-change
 | Services whose worker signs them in, and their accounts | iii's `state` worker, scopes `connect.step-services` (id, name, the worker) and `connect.step-accounts` (the account's name, the identity the network gave, its state and connect's reason). No secret: the session stays where the worker keeps it |
 | What the person was told of each account that ends or needs them | iii's `state` worker, scope `connect.told`: what, and when |
 | Their sign-ins in progress | Memory, as ids only, for 30 minutes from their start at most. A restart forgets them, and the page says to start again |
-| MCP accounts connect added (`mcp_client`) | iii's `state` worker, scope `connect.mcp-accounts`, by the entry's name: the service, the label, the name the person gave it, the entry's address, public OAuth settings and fingerprint, any pending replacement fingerprint, when it was added, the step a removal stopped at and any agent grant with its decision revision. No credential: mcp-client keeps the session |
+| MCP accounts connect added (`mcp_client`) | iii's `state` worker, scope `connect.mcp-accounts`, by the entry's name: the service, the label, the name the person gave it, the entry's address, public OAuth settings and fingerprint, any pending replacement fingerprint, when it was added, and the step a removal stopped at. No credential: mcp-client keeps the session |
 | Checks of MCP accounts | iii's `state` worker, scope `connect.mcp-checks`, by the entry's name: when its server last listed its tools for this sign-in, when it was last asked, when it is asked again, what refuses the account, and mcp-client's time of its last change. Forgotten on sign-out and removal |
 
 Connect keeps everything secret in iii's own `secrets` worker, through these of its functions; [`src/token-store.ts`](src/token-store.ts) is that and nothing more (its interface exists so tests can stand in for the worker):

@@ -75,35 +75,41 @@ test("the deny entry covers its service in either mode, but only on a hooked gua
   }
 });
 
-test("what the page says of agents: closed by any deny of the whole service, opened by name in default_deny, else up to the settings", () => {
+const at = (status: Parameters<typeof agentsMay>[0]) =>
+  agentsMay(status, "cloudflare", "cloudflare-work");
+
+test("what the page says of agents on an account: closed by any deny of all its tools, opened by name in default_deny, else up to the settings", () => {
   const named = { ...LIST, deny: [], mode: "default_deny" } as const;
-  for (const deny of ["mcp::cloudflare-*::*", "mcp::*::*", "mcp::*", "*"]) {
-    for (const status of [LIST, named]) {
-      assert.equal(
-        agentsMay({ ...status, deny: [deny] }, "cloudflare"),
-        "nothing"
-      );
-    }
-  }
-  // One account or one tool closed leaves the rest to what is opened by name.
   for (const deny of [
-    [],
-    ["mcp::cloudflare-work::*"],
-    ["mcp::cloudflare-*::execute"],
-    ["mcp::linear-*::*"],
+    "mcp::cloudflare-work::*",
+    "mcp::cloudflare-*::*",
+    "mcp::*::*",
+    "mcp::*",
+    "*",
   ]) {
-    assert.equal(agentsMay({ ...named, deny }, "cloudflare"), "opened");
-    assert.equal(agentsMay({ ...LIST, deny }, "cloudflare"), "depends");
+    assert.equal(at({ ...LIST, deny: [deny] }), "nothing", deny);
+    assert.equal(at({ ...named, deny: [deny] }), "nothing", deny);
   }
-  assert.equal(
-    agentsMay({ ...named, readOnlyOnly: [] }, "cloudflare"),
-    "depends"
-  );
-  // A guard no call goes through holds nobody back, whatever its list says.
+  // Another account, another service or one tool closed leaves this one to what is opened by name.
+  for (const deny of [
+    "mcp::cloudflare-home::*",
+    "mcp::linear-*::*",
+    "mcp::cloudflare-work::execute",
+    "mcp::cloudflare-*::execute",
+  ]) {
+    assert.equal(at({ ...LIST, deny: [deny] }), "depends", deny);
+    assert.equal(at({ ...named, deny: [deny] }), "opened", deny);
+  }
+  assert.equal(at({ ...named, readOnlyOnly: [] }), "depends");
+  // Whether an entry for one namespace holds for the account is not known here.
+  for (const [entry, may] of [
+    ["default/mcp::cloudflare-*::*", "depends"],
+    ["default/mcp::cloudflare-home::*", "opened"],
+  ] as const) {
+    assert.equal(at({ ...named, deny: [entry] }), may, entry);
+  }
+  // No call goes through a guard that is not hooked: its settings say nothing of agents.
   for (const deny of [[], ["mcp::cloudflare-*::*"]]) {
-    assert.equal(
-      agentsMay({ ...named, deny, hooked: false }, "cloudflare"),
-      "depends"
-    );
+    assert.equal(at({ ...named, deny, hooked: false }), undefined);
   }
 });
