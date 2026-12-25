@@ -28,7 +28,7 @@ import { b64 } from "./harness.ts";
 
 const mail = { ...SENDABLE, account: "work", id: "r1" };
 const REFUSED =
-  "This will be REFUSED, whatever is answered: it holds a recipient that cannot be read as one address: send this draft in Gmail";
+  "it holds a recipient that cannot be read as one address: send this draft in Gmail";
 const AT = "2026-12-26T08:00:00+01:00";
 
 const decodedDraft = Schema.decodeUnknownSync(
@@ -65,7 +65,10 @@ test.each(Object.entries(MERGED))(
     ];
     assert.deepEqual(
       lines,
-      lines.map(() => REFUSED)
+      [
+        "This will be refused",
+        "This will be REFUSED, whatever is answered",
+      ].flatMap((begins) => calls.map(() => `${begins}: ${REFUSED}`))
     );
     const { failure, sent } = await runs(sendDraft, { ...mail, to }, () =>
       draftOf({}, { To: header })

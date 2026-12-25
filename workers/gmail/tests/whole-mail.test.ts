@@ -367,7 +367,7 @@ test("an address with letters that look like others is said in usual ones too", 
     /ADDRESS WITH UNUSUAL LETTERS: ada@xn--exmple-4nf\.com\)/u
   );
   const local = await saidOf(header("To", "\u0430da@example.com"));
-  assert.match(local.line, /UNUSUAL LETTERS: \\u0430da@example\.com\)/u);
+  assert.match(local.line, /UNUSUAL LETTERS: "\[U\+0430\]da@example\.com"\)/u);
   const name = await saidOf(header("To", "Zo\u00EB <ada@example.com>"));
   assert.doesNotMatch(name.line, /UNUSUAL/u);
   const dotted = await saidOf(header("To", "J.M\u00FCller <j@example.com>"));

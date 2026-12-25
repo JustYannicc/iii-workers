@@ -117,7 +117,7 @@ const byAddress = (words: string) => unquoted(addressOf(words));
 const person = (words: string, tight: number) =>
   tight >= 2 ? byAddress(words) : addressed(words);
 
-const MOST_PLACES = 3;
+export const MOST_PLACES = 3;
 
 /** How the places that are not named are said; a formatted mail is one to open already. */
 const moreSaid = (count: number, isFormatted: boolean, tight: number) => {
@@ -142,7 +142,7 @@ const linksSaid = (
 };
 
 /** Said in every line of such a mail, before anything else. */
-const FORMATTED = {
+export const FORMATTED = {
   ample: "FORMATTED: open the draft in Gmail before you say yes. ",
   short: "FORMATTED: open the draft first. ",
 } as const;
@@ -159,7 +159,7 @@ const picturesSaid = ({ formatted, pictures }: Sendable, tight: number) =>
     ? undefined
     : `${pictures} ${pictures === 1 ? "PICTURE" : "PICTURES"}`;
 
-const OTHER = {
+export const OTHER = {
   ample: "OTHER WORDS where a program shows no HTML",
   short: "OTHER plain text",
 } as const;

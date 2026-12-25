@@ -61,3 +61,53 @@ interface Recipients {
 /** Whether every entry is surely one person, so that they can be counted. */
 export const isCountable = ({ bcc, cc, to }: Recipients) =>
   [...to, ...cc, ...bcc].every((entry) => onePerson(entry) !== undefined);
+
+/** A domain of letters, digits, `-` and `.`, which alone has another form to be written in. */
+const PLAIN_DOMAIN = /^[\p{L}\p{M}\p{N}.-]+$/u;
+/** A domain as it is compared: `münchen.example` and `xn--mnchen-3ya.example` are one. */
+export const sameForm = (domain: string) => {
+  const address = `https://${domain}`;
+  return PLAIN_DOMAIN.test(domain) && URL.canParse(address)
+    ? new URL(address).hostname
+    : lower(domain);
+};
+/** The domain of somebody's address, as it is compared. */
+export const domainOf = ({ address }: Person) =>
+  sameForm(address.slice(address.lastIndexOf("@") + 1));
+
+/** Everybody a mail goes to, each once however often they are named: first in To, then Cc, then Bcc. */
+export const everybody = ({ bcc, cc, to }: Recipients) => {
+  const seen = new Set<string>();
+  const once = (entries: readonly string[]) => {
+    const those: Person[] = [];
+    for (const entry of entries) {
+      const one = onePerson(entry);
+      if (one === undefined) {
+        continue;
+      }
+      // The same for every way to write this address.
+      const key = `${lower(one.address.slice(0, one.address.lastIndexOf("@")))}@${domainOf(one)}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        those.push(one);
+      }
+    }
+    return those;
+  };
+  const inTo = once(to);
+  const inCc = once(cc);
+  const inBcc = once(bcc);
+  return { all: [...inTo, ...inCc, ...inBcc], inBcc, inCc, inTo };
+};
+
+/** Whether an address may look like another one: it has a letter that not every keyboard has. */
+export const isUnusual = ({ address }: Person) =>
+  /[^\u0021-\u007E]/u.test(address);
+
+/** An address with every such letter by its number: `ad[U+0430]m@example.com`. */
+export const byNumber = ({ address }: Person) =>
+  address.replaceAll(
+    /[^\u0021-\u007E]/gu,
+    (letter) =>
+      `[U+${(letter.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}]`
+  );

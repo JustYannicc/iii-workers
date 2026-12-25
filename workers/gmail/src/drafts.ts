@@ -2,7 +2,7 @@
 // compose.ts; a 404 on a draft is DraftNotFound, so a caller can tell "gone" from a refusal.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { requirePersonApproval } from "person-approval";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import { filesOf, htmlOf, isReadWhole, textAsWritten } from "./body.ts";
 import type { Compose } from "./compose-contracts.ts";
@@ -21,7 +21,6 @@ import {
   updateDraft,
 } from "./contracts.ts";
 import { deletableOf } from "./deletable.ts";
-import { sendLine } from "./draft-send-contracts.ts";
 import { formattingIn } from "./formatting.ts";
 import {
   AT_ONCE,
@@ -39,7 +38,7 @@ import { alone, gone, sendApproved } from "./send-approved.ts";
 import { sendableOf } from "./sendable-now.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
-import { describing, takesAll } from "./takes.ts";
+import { takesAll } from "./takes.ts";
 import { messageRequest } from "./upload.ts";
 
 const DRAFT = `${ME}/drafts/{id}`;
@@ -136,7 +135,6 @@ export const createDraftLive = implement(createDraft, (input) =>
 export const sendDraftLive = implement(sendDraft, (input) =>
   Effect.gen(function* send() {
     yield* requirePersonApproval(sendDraft);
-    yield* takesAll(sendDraft, input);
     const { account, id } = input;
     const answer = yield* sendApproved({
       account,
@@ -151,7 +149,10 @@ export const sendDraftLive = implement(sendDraft, (input) =>
     );
   })
 );
-export const describeSendDraftLive = describing(describeSendDraft, sendLine);
+export const describeSendDraftLive = implementDescription(
+  describeSendDraft,
+  describeSendDraft.line
+);
 
 /** The message a change is about to destroy, or a refusal when Gmail does not give all of it. */
 const beforeOf = Effect.fnUntraced(function* beforeOf(

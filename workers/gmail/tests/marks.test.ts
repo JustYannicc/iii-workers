@@ -751,7 +751,7 @@ test("a line says so when the call is refused whatever is answered", async () =>
   }
   assert.match(
     await lineOf(describeSendDraft, { ...SENDABLE, id: "r1", to: [] }),
-    /REFUSED.*nobody/u
+    /^This will be refused: the mail goes to nobody$/u
   );
 });
 
