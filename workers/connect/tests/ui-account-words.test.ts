@@ -487,9 +487,12 @@ const NOT_READY = { connecting: { not_yet: "Exa is not ready." } };
 test.each<{
   readonly kind: string;
   readonly entry?: Partial<ServiceEntry>;
-  /** What the list says of it; nothing where its row asks for nothing the person can do. */
+  /** What the list says of it; nothing where its row says something else first. */
   readonly line: RegExp | undefined;
+  readonly more?: readonly ServiceEntry[];
   readonly over?: Partial<Account>;
+  /** The tab counts it for what its row says first, which the list does not name. */
+  readonly tabAlone?: true;
 }>([
   { kind: "a working one", line: /API is switched off/u },
   {
@@ -504,8 +507,44 @@ test.each<{
   },
   {
     kind: "one its service refuses as well",
-    line: /API is switched off/u,
+    line: undefined,
     over: { proof: "refused" },
+    tabAlone: true,
+  },
+  {
+    kind: "one to be paid for while what it has on takes no new sign-in",
+    line: undefined,
+    more: [{ ...signedIn, ...NOT_READY, id: "exa-later", name: "Exa later" }],
+    over: { proof: "unpaid", services: ["exa-later"] },
+    tabAlone: true,
+  },
+  {
+    entry: NOT_READY,
+    kind: "one to be paid for of a service that takes no new sign-ins",
+    line: undefined,
+    over: { proof: "unpaid" },
+  },
+  {
+    entry: {
+      inputs: [
+        {
+          kind: "text",
+          label: "Password",
+          name: "password",
+          purpose: "Only for one thing.",
+        },
+      ],
+    },
+    kind: "one that waits for something the person gives",
+    line: undefined,
+    over: { inputs_asked: [{ input: "exa:password" }] },
+    tabAlone: true,
+  },
+  {
+    entry: { declared: { ...declared, review_accounts: [{ account: "exa" }] } },
+    kind: "one nothing may use until the person allows it",
+    line: undefined,
+    tabAlone: true,
   },
   {
     kind: "one that has to sign in first",
@@ -539,25 +578,32 @@ test.each<{
     line: undefined,
   },
 ])(
-  "the tab and the list name the same accounts whose APIs are off: $kind",
-  ({ entry = {}, line, over = {} }) => {
+  "the list names an account for its APIs where its row says that first: $kind",
+  ({ entry = {}, line, more = [], over = {}, tabAlone = false }) => {
     const account: Account = {
       ...ACCEPTED,
       ...OFF,
       proof: "proved",
       ...over,
     };
-    const suites = [...suitesOf([{ ...signedIn, ...entry }], [account], [app])];
+    const suites = [
+      ...suitesOf([{ ...signedIn, ...entry }, ...more], [account], [app]),
+    ];
     const [suite] = suites;
     assert.ok(suite);
+    const [listed] = accountsFrom(suite);
     const lines = endsLines(
       listedEnds(
         [{ apps: [], mcp: [], name: "Exa", steps: [], suites, unserved: [] }],
         { accounts: [account], phases: {}, waiting: [] }
       ).map(({ shown: ends }) => ends)
     );
-    assert.equal(needsAttention(suite), line !== undefined);
+    assert.equal(needsAttention(suite), tabAlone || line !== undefined);
     assert.equal(lines.length, line === undefined ? 0 : 1);
+    assert.equal(
+      lines[0]?.text.includes("API is switched off") === true,
+      listed?.status.apis === true
+    );
     assert.match(lines[0]?.text ?? "", line ?? /^$/u);
   }
 );

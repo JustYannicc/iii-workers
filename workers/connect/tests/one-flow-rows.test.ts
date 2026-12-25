@@ -175,6 +175,7 @@ test("an account with a service whose API is switched off is no working one, and
       ...more,
     });
   assert.deepEqual(statusOf(["Gmail"]), {
+    apis: true,
     fix: { does: "switch-on", url },
     said: "Gmail can't work yet: its API is switched off in the project of the app iii signs in with. Switch it on with the account that owns that project. It can take a few minutes.",
     saved: true,
