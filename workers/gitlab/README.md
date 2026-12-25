@@ -31,6 +31,10 @@ Compose uses `default-gitlab` in its `default` namespace, or `<namespace>-gitlab
 | --- | --- | --- |
 | `perPage` | `20` | How many items a page of a list holds when the caller does not say |
 | `logLines` | `200` | How many of the last lines of a job's log `gitlab::job::log` returns when the caller does not say |
+| `pollSeconds` | `60` | Seconds between two looks at an account while something observes its [events](#events) (30 to 3600) |
+| `eventAccounts` | empty | The accounts that are looked at, by their names on the Connections page; empty for every connected GitLab account |
+| `dueLimit` | `1000` | Changes that may wait to go out before a look is held |
+| `eventAttempts` | `5` | Tries at a change whose delivery may have landed, before it is passed over |
 
 ```json
 { "id": "default-gitlab", "value": { "logLines": 500 } }
@@ -98,7 +102,6 @@ Merge request and commit diffs keep the Git file modes before and after the chan
 
 | Function | Why not yet | Planned route |
 | --- | --- | --- |
-| `gitlab::project::watch` | GitLab sends events by webhook, and the engine has no address on the internet | iii's `tunnel` worker publishing one route for GitLab's webhooks; `gitlab::todo::list` and `gitlab::event::list` meanwhile |
 | `gitlab::job::terminal` | A job's terminal is a WebSocket session; connect carries one request and its answer | iii's `browser` worker on the job's terminal page |
 | `gitlab::token::create` | GitLab shows a new token once, and connect blanks it rather than keeping it | connect writing that field to the secret store and answering with its `secret://` name |
 | `gitlab::variable::set` with `masked` | A secret never passes through a function | connect filling a body field from a `secret://` name as it sends |
@@ -111,6 +114,55 @@ Merge request and commit diffs keep the Git file modes before and after the chan
 | `gitlab::user::password` | Changes the password |
 | `gitlab::user::two-factor` | Turns two-factor sign-in on or off, shows recovery codes |
 | `gitlab::user::sign-in` | Signs in, links or unlinks a single sign-on identity; connecting the account here is done on connect's page |
+
+## Events
+
+| Event | Reports |
+| --- | --- |
+| `gitlab::on-merge-request-changed` | A merge request the account opened, is assigned or was asked to review, in any project: `kind` `created`, `merged`, `closed`, or `changed` for anything else that moves GitLab's change time (a push, a comment, an approval, a label, a reviewer, reopening) |
+| `gitlab::on-issue-changed` | An issue the account opened or is assigned, in any project: `kind` `created`, `closed`, `reopened` or `changed`, and `confidential` |
+| `gitlab::on-pipeline-finished` | A pipeline the account started, in any project, once it is over: `kind` `succeeded`, `failed` or `canceled`, `pipeline_id`, and `merge_request_iid` where GitLab names one. GitLab 19.3 or later |
+
+Each carries `account`, `project` (its numeric id), `iid` for the first two, `at` (GitLab's time, in UTC) and `event_id`. `by_account` says whether the account itself opened, merged, closed or reopened it, and is left out where GitLab does not say who did, as for `changed`. None carries a title, a text, a label, a branch or a person: read those with `gitlab::mr::view`, `gitlab::issue::view` or `gitlab::pipeline::view`, which take the event's own fields.
+
+```ts
+worker.registerFunction("triage::on-failed", async ({ input }) => {
+  await triage(input.account, input.project, input.pipeline_id);
+  return null;
+});
+worker.observe(
+  {
+    function_id: "gitlab::on-pipeline-finished",
+    filters: { "input.kind": { $eq: "failed" } },
+    capture: ["input"],
+  },
+  "triage::on-failed"
+);
+```
+
+GitLab's webhooks belong to one project or group, and need an address GitLab can reach, so the worker asks GitLab's lists across projects every `pollSeconds`, for each event only while something observes it. `<event>::poll` is that look; call one to look now.
+
+| Event | Requests a look, per account | An hour at 60 seconds |
+| --- | --- | --- |
+| Merge requests | 3: opened, assigned, to review | 180 |
+| Issues | 2: opened, assigned; and 1 for each open issue that changed, for whether it was reopened | 120 and those |
+| Pipelines | 1; up to 3 after an absence | 60 |
+
+gitlab.com's lowest limit is [5,000 requests an hour and 100 a minute](https://docs.gitlab.com/user/gitlab_com/rate_limits/) for a user on Free, so all three take about 7 % of the hour. A GitLab of a company's own has [the limits its administrator set](https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/), off unless turned on. When GitLab refuses (429, 5xx), that account waits, for each event by itself, as long as GitLab's `Retry-After` asks, and longer after each refusal in a row, up to 30 minutes; the others go on. After an absence the merge requests and issues are read on page by page, one request a look.
+
+What a subscriber may rely on:
+
+- **At least once.** The cursor in `state` moves only after every change behind it was sent: act once per `event_id`. It is the account, the record and GitLab's own time of the change, the same in every copy of the worker.
+- **One event for what happened between two looks.** `kind` is the most of it: a merge request opened and merged within the minute comes once, as `merged`. While a long absence is caught up, one that changes again meanwhile can say `merged` or `closed` twice, under two ids.
+- **What moves no change time is not reported.** GitLab does not touch a record twice [within a minute](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/models/concerns/throttled_touch.rb) for a comment, so one right after another change can come without an event of its own. A pipeline's progress and whether a merge request can be merged move none either.
+- **What is not reported.** A first look starts from now. Something the account lost access to, that was deleted, or that it is no longer assigned to or asked to review leaves GitLab's lists without a word. Mentions, and merge requests of a group or an approval rule that do not name the account, are in `gitlab::todo::list`. Issues of archived projects are left out by GitLab.
+- **Pipelines are the 100 newest the account started.** One that ends after 100 newer were started, or beyond 300 after an absence (`beyond_newest` on the look's wide event), is not reported. Nor are [child pipelines](https://docs.gitlab.com/api/pipelines/#list-pipelines), those somebody else started on the account's merge request, skipped ones, and ones that wait for a manual job. GitLab 19.3 gives no finish time, so its last change stands in for it. An older GitLab has no such list: the look fails, says so, and is tried again every half hour.
+- **While nothing observes, nothing is lost** for merge requests and issues: the first subscriber back gets each one's last change since. While others observe, one that is away misses what they got.
+- **An account is a person at one GitLab.** When its name is given to another, the events start from now there (`account_changed`). Renamed, it starts from now under its new name. One that needs a person to sign in is left out until they did, then goes on from where it stood.
+- **Gone with the account.** The cursor and what is due behind it are deleted from `state` when the person removes the account on Connections, through [`removed-accounts`](https://github.com/JustYannicc/iii-workers/tree/main/packages/removed-accounts). The cursor holds ids, times and states, never a title or a name.
+- **Bounded.** A change the engine refused stays due until it goes out; one that may have been sent is tried `eventAttempts` times, then passed over with `gave_up`. While `dueLimit` changes wait, the look is held and says `due_full`. A record that cannot be read is named under `unreadable` and passed over.
+
+`live/events.ts` proves it on a scratch engine against a GitLab in memory: changes in two accounts, and around a restart of the worker, each once, with no word of theirs in an event, the engine's logs or what is kept. How the lists behave is from GitLab's documentation, its source and public projects; no connected account was used.
 
 ## What never comes back
 
@@ -151,7 +203,7 @@ GraphQL can rename any field, so no field list holds there. `gitlab::api` parses
 
 ## Permissions
 
-Reads may be called by agents without approval. Everything that changes GitLab acts in the person's name where their colleagues see it and needs approval, as does `gitlab::api`, which can send anything, and the functions that refuse today. `gitlab::on-config-change` re-reads the settings; agents may not call it. See `iii-permissions.yaml`.
+Reads may be called by agents without approval. Everything that changes GitLab acts in the person's name where their colleagues see it and needs approval, as does `gitlab::api`, which can send anything, and the functions that refuse today. `gitlab::on-config-change` re-reads the settings, `gitlab::on-account-removed` deletes what is kept about a removed account, and the events' polls ask GitLab on the worker's own clock; agents may call none of them. See `iii-permissions.yaml`.
 
 ## Observability
 
@@ -168,5 +220,7 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | `src/files.ts`, `src/inbox.ts` | Attachments, commits, branches and archives; to-dos, activity and variables |
 | `src/planned.ts`, `src/contracts/planned.ts` | What cannot be done yet: functions that refuse with the planned route |
 | `src/requests.ts` | Paths, pages, text or bytes, a job log made readable |
+| `src/events.ts`, `src/pipeline-events.ts`, `src/event-poll.ts` | The events: what each reports, and whose a cursor is |
+| `src/changed-since.ts`, `src/service-time.ts` | What changed in any GitLab list since the last look: paging, equal change times, GitLab's clock |
 | `src/settings.ts` | The settings |
 | `tests/` | The handlers against a stand-in for connect, at two GitLab addresses |

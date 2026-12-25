@@ -13,6 +13,7 @@ It needs `connect` running on the same engine, with at least one connected accou
 ## When to Use
 
 - A person asks what needs their attention: `gitlab::todo::list` first, then `gitlab::mr::list` (`reviewer` with their username for reviews) and `gitlab::issue::list`.
+- Something should happen when a merge request or an issue of theirs changes, or their pipeline finishes: observe the event ([Observing events](#observing-events)).
 - For the newest issue comments, use `gitlab::issue::notes` with `activity_filter: only_comments` and `sort: desc`. Use `only_activity` for system notes. By default both kinds appear oldest first.
 - For recent activity on merge requests or issues, use `order_by: updated_at` and `sort: desc`. The default puts newly created items first.
 - A person wants a file shown in an issue or comment: `gitlab::upload::create`, then put its `markdown` in the text.
@@ -29,7 +30,7 @@ It needs `connect` running on the same engine, with at least one connected accou
 ## Boundaries
 
 - It does not run `git`: no clone or local checkout. Read files with `gitlab::repo::read` or `gitlab::repo::archive`; change them with `gitlab::repo::commit`.
-- It does not hear events as they happen yet (`gitlab::project::watch` refuses); read `gitlab::todo::list` and `gitlab::event::list` when asked.
+- Its events cover what is the account's own (opened, assigned, to review, started by it), not all that happens in a project; read `gitlab::todo::list` for mentions and `gitlab::event::list` for a project's activity.
 - Credentials (runner, trigger, deploy and access tokens, OAuth application secrets) and every CI/CD variable's value come back as `[withheld]`, even through `gitlab::api::get`; everything else, files included, comes back as it is. `gitlab::api::get` takes no GraphQL; neither function reads secure files or Terraform state.
 - A request through `gitlab::api` that would send a credential (a variable's `value` to `/variables`, a `password`, a GraphQL argument or variable with a credential's name) fails with `NotOffered`: a person sets secrets in GitLab.
 - The `path` of `gitlab::api` and `gitlab::api::get` takes no query string (`?` or `#`): put a query in `query`. It goes as it was given; a path that ends in `/`, holds `//`, a `.` or `..` segment, a space, `[`, `]` or a bare `%` is refused: encode them (`%20`, `%5B`, `%5D`, `%25`).
@@ -76,9 +77,35 @@ It needs `connect` running on the same engine, with at least one connected accou
 - `gitlab::todo::list`, `gitlab::todo::done` — the account's to-dos; mark them done.
 - `gitlab::event::list` — the account's or a project's activity.
 - `gitlab::variable::list`, `gitlab::variable::set`, `gitlab::variable::delete` — CI/CD variables, never their values; set only one that is not a secret.
-- `gitlab::project::watch`, `gitlab::job::terminal`, `gitlab::token::create` — refuse with `NotOffered` and their planned route.
+- `gitlab::on-merge-request-changed`, `gitlab::on-issue-changed`, `gitlab::on-pipeline-finished` — events: a merge request or an issue of the account's that changed, a pipeline of its that finished.
+- `gitlab::job::terminal`, `gitlab::token::create` — refuse with `NotOffered` and their planned route.
 - `gitlab::user::password`, `gitlab::user::two-factor`, `gitlab::user::sign-in` — always refuse with `NotPossible`: only the person changes the account itself.
 - `gitlab::api::get` — any REST read no other function covers, but secrets.
 - `gitlab::api` — any REST or GraphQL request.
 
 Do not call `gitlab::on-config-change`: the engine calls it when the settings change.
+
+## Observing events
+
+Observe these rather than polling a list. Each is called once per change, up to `pollSeconds` (60) after it, in any project, and carries ids, never a title or text:
+
+- `gitlab::on-merge-request-changed`: a merge request the account opened, is assigned or reviews; `kind` is `created`, `changed`, `merged` or `closed`. Read it with `gitlab::mr::view`.
+- `gitlab::on-issue-changed`: an issue it opened or is assigned; `created`, `changed`, `closed` or `reopened`. Read it with `gitlab::issue::view`, and keep what is `confidential` private.
+- `gitlab::on-pipeline-finished`: a pipeline it started; `succeeded`, `failed` or `canceled`. Read it with `gitlab::pipeline::view`. Needs GitLab 19.3.
+
+One can come twice: act once per `event_id`. `by_account` is true when the account did it itself, and missing when GitLab does not say. A subscriber that was away while others observed misses what they got.
+
+```ts
+worker.registerFunction("triage::on-failed", async ({ input }) => {
+  await triage(input.account, input.project, input.pipeline_id);
+  return null;
+});
+worker.observe(
+  {
+    function_id: "gitlab::on-pipeline-finished",
+    filters: { "input.kind": { $eq: "failed" } },
+    capture: ["input"],
+  },
+  "triage::on-failed"
+);
+```

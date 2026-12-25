@@ -19,6 +19,15 @@ export {
   viewPipeline,
 } from "./contracts/ci.ts";
 export {
+  IssueChanged,
+  MergeRequestChanged,
+  PipelineFinished,
+  issueChanged,
+  mergeRequestChanged,
+  onAccountRemoved,
+  pipelineFinished,
+} from "./contracts/events.ts";
+export {
   Archive,
   commitFiles,
   createBranch,
@@ -77,7 +86,6 @@ export {
   TOO_LARGE,
   createToken,
   jobTerminal,
-  watchProject,
   type Plan,
 } from "./contracts/planned.ts";
 export {

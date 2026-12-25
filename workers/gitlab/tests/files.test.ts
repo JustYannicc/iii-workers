@@ -20,7 +20,6 @@ import {
   setVariable,
   signIn,
   twoFactor,
-  watchProject,
 } from "../src/contracts.ts";
 import { gitlab, ok, user } from "./fixtures.ts";
 
@@ -208,7 +207,6 @@ test("what needs a secret or a route refuses with NotOffered before anything is 
         secret: "secret://CI_READ_TOKEN",
       })
     ),
-    await run(call(watchProject, { project: "42" })),
     await run(
       call(jobTerminal, { command: "ls", job_id: 5001, project: "42" })
     ),
