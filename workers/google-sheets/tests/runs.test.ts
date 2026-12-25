@@ -54,7 +54,7 @@ const batches = (sent: readonly { readonly path: string }[]) =>
 /** What a kind needs to be taken, where nothing is not enough. */
 const BODIES: ReadonlyMap<string, Request> = new Map([
   ["copyPaste", { pasteType: "PASTE_VALUES" }],
-  ["setDataValidation", { rule: {} }],
+  ["setDataValidation", { rule: { condition: { type: "NOT_BLANK" } } }],
   ["updateChartSpec", { spec: {} }],
 ]);
 
@@ -130,7 +130,12 @@ const WHERE = [
   }),
   (formula: Json) => ({
     setDataValidation: {
-      rule: { condition: { values: [{ userEnteredValue: formula }] } },
+      rule: {
+        condition: {
+          type: "CUSTOM_FORMULA",
+          values: [{ userEnteredValue: formula }],
+        },
+      },
     },
   }),
   (formula: Json) => ({
@@ -289,6 +294,17 @@ test("cells are emptied, and a rule replaced, only by a request that says so", a
       String(rule.failure)
     );
     assert.equal(rule.sent.length, 0);
+  }
+  for (const body of [
+    { rule: {} },
+    { rule: null },
+    { rule: { condition: null, strict: true } },
+    { rule: { condition: {} } },
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
+    const { failure, sent } = await batch([{ setDataValidation: body }]);
+    assert.match(String(failure), /takes the rule off its cells/u);
+    assert.equal(sent.length, 0);
   }
   const unsaid = await batch([{ setDataValidation: { range: at } }]);
   assert.match(

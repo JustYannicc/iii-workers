@@ -58,6 +58,15 @@ export const whyNotOver = (kind: string, body: Json): string | undefined => {
   return `updateConditionalFormatRule with a rule replaces the whole rule in that place. Send two requests in its stead, in this order: { deleteConditionalFormatRule: { index: ${index}, sheetId: ${sheetId} } }, then { addConditionalFormatRule: { index: ${index}, rule } } with the new rule`;
 };
 
+/** A rule holds cells to a condition; to Google an empty one is none. */
+const isRuling = Schema.is(
+  Schema.Struct({
+    rule: Schema.Struct({
+      condition: Schema.Struct({ type: Schema.NonEmptyString }),
+    }),
+  })
+);
+
 /** What the call says of a dropdown or another rule it takes off cells. */
 const NO_RULE = "setDataValidation.rule";
 /** How each field that a chart loses begins in what the call says. */
@@ -66,7 +75,7 @@ export const OF_CHART = "updateChartSpec.";
 /** What a batch takes away without naming it in Google's own form. */
 export const resets = Schema.optionalKey(
   Schema.Array(Schema.String).annotate({
-    description: `What the requests take away: ${NO_RULE} for a setDataValidation without a rule, and each field a chart has now that its new spec leaves out, such as ${OF_CHART}title. A call that takes away anything else, or names what it does not, is refused.`,
+    description: `What the requests take away: ${NO_RULE} for a setDataValidation without a rule, and each field a chart has now that its new spec leaves out, such as ${OF_CHART}title. Nothing else belongs in it, and what these two kinds take away unsaid is refused. What a mask (fields) resets is not looked at.`,
   })
 );
 
@@ -78,12 +87,8 @@ export const resetsSaid = Schema.makeFilter(
   }) => {
     const said = input.resets ?? [];
     const takesRule = input.requests.some(
-      (request) =>
-        request.setDataValidation !== undefined &&
-        !(
-          isRuled(request.setDataValidation) &&
-          request.setDataValidation.rule !== null
-        )
+      ({ setDataValidation }) =>
+        setDataValidation !== undefined && !isRuling(setDataValidation)
     );
     if (takesRule && !said.includes(NO_RULE)) {
       return `setDataValidation without a rule takes the rule off its cells: give one, or say ${NO_RULE} in resets`;
