@@ -2,6 +2,7 @@
   "form": 26,
   "opened": {
     "aws": 520,
+    "capture": 310,
     "dictionary": 400,
     "inbox": 430,
     "package-updates": 470
@@ -9,7 +10,7 @@
   "pages": {
     "apps": 570,
     "aws": 80,
-    "capture": 310,
+    "capture": 30,
     "connect": 1260,
     "dictionary": 90,
     "gateway": 510,

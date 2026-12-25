@@ -4,13 +4,14 @@ import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
+import * as captureBody from "../../../workers/capture/ui/page-body.tsx";
 import capture from "../../../workers/capture/ui/page.tsx";
 
 import "../../../workers/capture/ui/styles.css";
 import sample from "../../../workers/sample-service/ui/page.tsx";
 import { PageScroll } from "../src/react.tsx";
-import { fakeConsole } from "../src/testing.ts";
-import { PageMain, PageShell } from "./console.tsx";
+import { fakeConsole, fakeImports } from "../src/testing.ts";
+import { EmptyState, PageHeader, PageMain, PageShell } from "./console.tsx";
 
 const rows = Array.from({ length: 48 }, (_, index) => ({
   id: String(index),
@@ -40,6 +41,9 @@ const answer = (id: string) => {
   }
 };
 
+/** What the pages load once they are open, by the path the console serves each at. */
+const bodies = new Map<string, object>([["capture/page-body.js", captureBody]]);
+
 const unregister = () => {
   // The host belongs to one render and is discarded with it.
 };
@@ -47,10 +51,13 @@ const unregister = () => {
 const workerPage = (setup: (host: Host) => void) => {
   const pages: PageRegistration[] = [];
   setup({
-    components: {},
+    components: { EmptyState, PageHeader, PageShell },
     configForms: { register: () => unregister },
     functionCalls: { register: () => unregister },
     iii: fakeConsole(answer).iii,
+    importModule: fakeImports(
+      async (path) => await Promise.resolve(bodies.get(path) ?? {})
+    ),
     pages: {
       register: (entry) => {
         pages.push(entry);
