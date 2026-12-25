@@ -6,6 +6,8 @@ export const vaultKeysPhrases = {
     "The password vault did not answer just now. Try again in a minute.",
   "vault-keys.needs-setup":
     "This server cannot open the password vault: its token or its vault setting needs the person. The 1Password row on iii's Connections page says what is wrong.",
+  "vault-keys.not-known":
+    "The password vault's worker did not know who is asking. Just after a restart this passes: try again in a minute. If it stays, whoever runs this server has to run the two workers in one namespace.",
   "vault-keys.off":
     "Finding keys in the vault by name is off. The person turns it on in iii, in the settings of the onepassword worker, or pastes the key on the Connections page.",
   "vault-keys.not-found":

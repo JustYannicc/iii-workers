@@ -80,6 +80,7 @@ rules:
   - "!connect::accounts::sign-in-tab"
   - "!connect::accounts::code-sign-in"
   - "!connect::accounts::attempt"
+  - "!connect::accounts::from-vault"
   - "!connect::accounts::link"
   - "!connect::accounts::link-new-key"
   # A consent to replace a key kept where a declared copy goes: the page's alone, after the

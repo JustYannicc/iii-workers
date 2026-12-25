@@ -248,6 +248,11 @@ const RecordFields = {
   // account's credential becomes a declared copy. An older connect ignores it, and drops it when
   // it writes the record back: the account then needs one sign-in from the page.
   begun_on_page: Schema.optionalKey(Schema.Literal(true)),
+  // The item of the person's password vault an agent connected it with, by the name it had then
+  // (vault-keys.ts): connect's own page alone is told. A key the person gives or a new sign-in
+  // leaves it out; a rename keeps it, and so does a key the service renewed by itself. An older
+  // connect ignores it, and drops it when it writes the record back.
+  from_vault: Schema.optionalKey(Schema.Struct({ item: Schema.String })),
   // A fresh id on every link, even when the same reference is picked again. Older records
   // have none until their owner reads the key. Older versions ignore it.
   key_revision: Schema.optionalKey(Schema.String),
@@ -390,6 +395,12 @@ export const pageMarkOf = (
   onPage: boolean
 ): Pick<AccountRecord, "begun_on_page"> =>
   onPage ? { begun_on_page: true } : {};
+
+/** The vault item a record's key was taken from, by its name; nothing for any other key. */
+export const vaultItemOf = (
+  item: string | undefined
+): Pick<AccountRecord, "from_vault"> =>
+  item === undefined ? {} : { from_vault: { item } };
 
 /** The suite a service signs in with: the one it names, or itself. */
 export const suiteOf = (service: Service): string =>
@@ -1287,6 +1298,7 @@ export const renewalInto = (
     client_ref: _clientRef,
     expires_at: _expires,
     first_no: _firstNo,
+    from_vault: _fromVault,
     overruled_at: _overruled,
     paid_checks: _paid,
     grant_generation: _generation,
@@ -2202,6 +2214,8 @@ const shown = (
       "web_start",
       "client_id",
       "client_ref",
+      // Told to connect's own page alone (functions.ts, accountsFromVaultLive).
+      "from_vault",
       "grant_generation",
       "identity_hashed",
       "identity_origin",

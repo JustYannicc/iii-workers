@@ -1,10 +1,10 @@
 // The keys a person put in the vault, over a stand-in Connect server: who may ask, what is listed,
-// what is released, and that no name or value reaches a wide event.
+// what is released, and that no name or value reaches a wide event or a trace.
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
 
-import { ConfigProvider, Effect, Layer, Schema } from "effect";
+import { ConfigProvider, Effect, Layer, Schema, Tracer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -134,6 +134,8 @@ const run = async <A, E>(
   options: {
     readonly offered?: boolean;
     readonly token?: string;
+    /** Records what the calls and the functions behind them trace. */
+    readonly tracer?: Tracer.Tracer;
     readonly vault?: string;
   } = {}
 ) => {
@@ -172,7 +174,12 @@ const run = async <A, E>(
       )
     )
   );
-  const answer = await Effect.runPromise(effect.pipe(Effect.provide(layer)));
+  const served = effect.pipe(Effect.provide(layer));
+  const answer = await Effect.runPromise(
+    options.tracer === undefined
+      ? served
+      : served.pipe(Effect.withTracer(options.tracer))
+  );
   return { answer, asked: server.asked, line: JSON.stringify(events) };
 };
 
@@ -205,6 +212,39 @@ test("the keys a person put in the vault are listed by name, without opening one
   );
   for (const text of ["Notes", "Tasks", "example.com", TOKEN]) {
     assert.equal(line.includes(text), false, text);
+  }
+});
+
+/** An Effect tracer that keeps every span's name and attributes. */
+const recording = () => {
+  const traced: string[] = [];
+  const tracer = Tracer.make({
+    span: (options) => {
+      traced.push(`span ${options.name} (${options.kind})`);
+      const span = new Tracer.NativeSpan(options);
+      const set = span.attribute.bind(span);
+      span.attribute = (key, value) => {
+        traced.push(`${key}=${String(value)}`);
+        set(key, value);
+      };
+      return span;
+    },
+  });
+  return { traced, tracer };
+};
+
+test("no trace holds a key, the vault's token or what an item says", async () => {
+  const { traced, tracer } = recording();
+  const { answer } = await run(list().pipe(Effect.andThen(release("api"))), {
+    tracer,
+  });
+  assert.ok("value" in answer);
+  assert.equal(answer.value, VALUE);
+  const all = traced.join("\n");
+  // The functions' own spans are there; their requests to the server are not traced at all.
+  assert.ok(all.includes("span onepassword::keys::release (internal)"), all);
+  for (const hidden of [VALUE, TOKEN, "username-canary", "Notes", "Tasks"]) {
+    assert.equal(all.includes(hidden), false, hidden);
   }
 });
 

@@ -637,10 +637,12 @@ test.each(UNCLEAR)(
     const server = await started();
     server.state.instead = ({ method }) =>
       method === "POST" ? instead : undefined;
+    // Only the answer that never comes needs a short wait. In a short one, a busy machine may not
+    // even have sent the others.
     const result = await using(
       server.host,
       (store) => store.create(secret("A")),
-      { times: SHORT }
+      instead === "hang" ? { times: SHORT } : {}
     );
     assert.equal(kindOf(result), "create_unconfirmed");
     assert.equal(server.arrived.length, 1);
