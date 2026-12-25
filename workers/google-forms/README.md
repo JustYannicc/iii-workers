@@ -65,8 +65,8 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-forms::forms::set-publish-settings` | **Asks.** Publishes or unpublishes a form, and opens or closes it for answers |
 | `google-forms::forms::copy` | Copies the form, without its responses, as a draft (through `google-drive`) |
 | `google-forms::forms::rename` | Its name in Drive (through `google-drive`) |
-| `google-forms::forms::trash` | Moves a form of the account's own that is not published to the bin, or out (through `google-drive`) |
-| `google-forms::forms::trash-any` | **Asks.** The same for a published form, or one that is not the account's own |
+| `google-forms::forms::trash` | Moves a form of the account's own that is neither published nor shared to the bin, or out (through `google-drive`) |
+| `google-forms::forms::trash-any` | **Asks.** The same for a published or shared form, or one that is not the account's own |
 | `google-forms::forms::share` | Refuses with `NeedsAnotherRoute`: `google-drive::permissions::create` adds an editor, and asks the person; letting people respond waits until it can set `view: published` |
 | `google-forms::forms::prefilled-link` | A link that opens the form with some answers filled in |
 | `google-forms::forms::update` | Changes the title or description people see, on a draft |
@@ -111,7 +111,7 @@ Whatever people who answer a form see, whoever loses it, and whatever is lost fo
 | `forms::set-settings`, `::batch-update` | `forms::batch-update-any` | Google has something there that `before` could not put back, such as a video at an address the worker does not send, or does not say what a setting is |
 | `forms::batch-update` | `items::delete` | It deletes an item |
 | `forms::create` | `forms::set-publish-settings` | The form should be published |
-| `forms::trash` | `forms::trash-any` | The form is published, cannot be read, or is not the account's own |
+| `forms::trash` | `forms::trash-any` | The form is published, cannot be read, is not the account's own, or goes to the bin while others have it |
 | `forms::rename` | `forms::batch-update-any` | A published form has no title: people may see its name in Drive, so it gets a title first |
 | `forms::copy` | `google-drive::files::copy-any` | A legacy form: its copy could take answers, and nothing here could stop it |
 

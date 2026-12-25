@@ -36,6 +36,7 @@ const WHY = {
   publishes: "a published form can be opened and answered by others",
   quiz_off:
     "turning a quiz off deletes the points, right answers and feedback of every question for good",
+  shared: "others have the form too, and after 30 days in the bin it is gone",
   untitled:
     "the form is published and has no title, so people who answer it may see its name in Drive",
 } as const;
@@ -57,6 +58,7 @@ export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
     "published",
     "publishes",
     "quiz_off",
+    "shared",
     "untitled",
   ]),
 }) {
