@@ -33,7 +33,7 @@ import type { AccountEvent, Service } from "./contracts.ts";
 import { rereadPages } from "./pages-reread.ts";
 import { fromSaying, say, sayingOf } from "./said.ts";
 import type { Said } from "./said.ts";
-import { besideCancel, isAboutEarlier } from "./web-cancelling.ts";
+import { besideCancel, keepsReason } from "./web-cancelling.ts";
 import { keepOpen } from "./web-open.ts";
 import type { OpenBeforeRead } from "./web-open.ts";
 import {
@@ -273,7 +273,7 @@ const checkedBy = (record: AccountRecord, state: WebState): AccountRecord =>
 
 /** Whether the account needs its person already, and the state gives no new reason for it. */
 const sameReason = (state: WebState, stored: AccountRecord, reason: Said) =>
-  isAboutEarlier(state, stored) ||
+  keepsReason(state, stored) ||
   (stored.status === "needs_sign_in" &&
     stored.reason !== undefined &&
     fromSaying(stored.reason).text === reason.text);
@@ -413,7 +413,7 @@ const accountOf = Effect.fnUntraced(function* accountOf(state: WebState) {
   });
   return Option.isNone(found)
     ? undefined
-    : { first, found: found.value, members, suite };
+    : { first, stored: found.value, members, suite };
 });
 
 /**
@@ -427,23 +427,21 @@ const accountOf = Effect.fnUntraced(function* accountOf(state: WebState) {
  */
 export const applyWebState = Effect.fn("connect.applyWebState")(
   function* applyWebState(
-    read: WebState,
+    answer: WebState,
     pending?: PendingBeforeRead,
     open?: OpenBeforeRead
   ) {
     const log = yield* EvlogLogger;
-    log.set({ connect: { site: read.site, state: read.state } });
-    const about = yield* accountOf(read);
+    log.set({ connect: { site: answer.site, state: answer.state } });
+    const about = yield* accountOf(answer);
     if (about === undefined) {
       return;
     }
-    const { first, found, members, suite } = about;
-    yield* keepOpen(found, read, open);
-    const told = yield* besideCancel(read, found);
-    if (Option.isNone(told)) {
+    const { first, members, stored, suite } = about;
+    yield* keepOpen(stored, answer, open);
+    if (yield* besideCancel(answer, stored)) {
       return;
     }
-    const { answer, stored } = told.value;
     const state = recoverWait(answer, stored, pending);
     if (state === undefined || older(state, stored)) {
       // A stale read can carry real tab results, but cannot imply a lost tab.

@@ -3,13 +3,13 @@
 // before it answers.
 import assert from "node:assert/strict";
 
-import { Deferred, Effect, Exit, Fiber } from "effect";
+import { Deferred, Effect, Exit, Fiber, Schema } from "effect";
 import type { Layer, Types } from "effect";
 import { CurrentInvocation, implement, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
-import { services } from "../src/accounts.ts";
+import { AccountRecord, services } from "../src/accounts.ts";
 import { accountAttemptLive } from "../src/attempts.ts";
 import {
   functionsList,
@@ -67,6 +67,11 @@ class Keeper {
   results: NonNullable<WebState["sign_ins"]> = [];
   ends: Answer = "ended";
   hasEnd = true;
+  /** Whether it had the account before the sign-in: one it makes then was never checked. */
+  hasRecord = true;
+  /** How often its list still answers, and what it does after that. */
+  listFor = Number.POSITIVE_INFINITY;
+  noList: Effect.Effect<never> = Effect.die(new Error("no answer"));
   readonly asked: string[] = [];
   readonly forgotten: string[] = [];
   /** Runs once the sign-in is over there, before that is answered. */
@@ -77,7 +82,11 @@ class Keeper {
     this.now = now;
   }
 
+  /** Opens one, in the place of the one that is open. */
   open() {
+    if (this.active !== null) {
+      this.over("needs_person");
+    }
     this.tries += 1;
     this.active = `try-${this.tries}`;
     return this.active;
@@ -104,6 +113,9 @@ class Keeper {
     }
     if (active !== null) {
       delete listed.why;
+      if (!this.hasRecord) {
+        delete listed.checked_at;
+      }
       listed.active_tab = `tab-${active}`;
       listed.state = "signing_in";
     }
@@ -139,7 +151,12 @@ class Keeper {
         })
       ),
       implement(webAccountsList, () =>
-        Effect.sync(() => ({ accounts: [this.listed()] }))
+        Effect.suspend(() => {
+          this.listFor -= 1;
+          return this.listFor < 0
+            ? this.noList
+            : Effect.succeed({ accounts: [this.listed()] });
+        })
       ),
       implement(webSignIn, () =>
         Effect.sync(() => {
@@ -240,7 +257,11 @@ const beside = async <A, E>(
   return exit.value;
 };
 
-for (const [what, now, { after = now, hasSession = true }] of [
+for (const [
+  what,
+  now,
+  { after = now, hasRecord = true, hasSession = true },
+] of [
   ["that is connected", works, {}],
   ["that needs its person", needs("signed_out"), {}],
   [
@@ -259,13 +280,22 @@ for (const [what, now, { after = now, hasSession = true }] of [
     needs("signed_out"),
     { after: { ...needs("sign_in_incomplete"), checked_at: SECOND } },
   ],
+  [
+    "web-sessions has no record of",
+    needs("signed_out"),
+    {
+      after: { ...needs("never_signed_in"), checked_at: SECOND },
+      hasRecord: false,
+    },
+  ],
 ] satisfies readonly (readonly [
   string,
   WebState,
-  { after?: WebState; hasSession?: boolean },
+  { after?: WebState; hasRecord?: boolean; hasSession?: boolean },
 ])[]) {
   test(`Cancel keeps an account ${what} as it was, and nothing ever says that the sign-in did not finish`, async () => {
     const keeper = new Keeper(now);
+    keeper.hasRecord = hasRecord;
     await beside(keeper, (world) =>
       Effect.gen(function* cancels() {
         const { attempt, before, signIn } = yield* signsInAgain(
@@ -308,8 +338,8 @@ for (const [what, now, { after = now, hasSession = true }] of [
           service: "",
           state: "gone",
         });
-        // Its next check finds the same: nobody waited for that one.
-        keeper.now = { ...after, checked_at: THIRD };
+        // A later check finds what the one before did: nobody waited for that.
+        keeper.now = { ...now, checked_at: THIRD };
         yield* read;
         assert.equal((yield* row)?.reason, before?.reason);
         assert.deepEqual(world.events.slice(told), []);
@@ -319,6 +349,49 @@ for (const [what, now, { after = now, hasSession = true }] of [
     );
   });
 }
+
+test("Cancel on the second try after a sign-in that a restart cut off gives no new reason, with the first try's own result listed", async () => {
+  const keeper = new Keeper(needs("signed_out"));
+  await beside(keeper, (world) =>
+    Effect.gen(function* triesTwice() {
+      const { before, signIn: first } = yield* signsInAgain(keeper);
+      const { attempt } = yield* webSignInLive.handler({ ...at, again: true });
+      yield* read;
+      const second = yield* openId;
+      assert.ok(second !== undefined && second !== first);
+      const told = world.events.length;
+      keeper.now = { ...needs("sign_in_incomplete"), checked_at: SECOND };
+      assert.deepEqual(yield* cancel(second), { cancelled: true });
+      assert.deepEqual(
+        keeper.listed().sign_ins?.map(({ id, state }) => [id, state]),
+        [[first, "needs_person"]]
+      );
+      yield* read;
+      assert.equal((yield* row)?.reason, before?.reason);
+      assert.equal(yield* openId, undefined);
+      assert.equal((yield* howIs(attempt)).state, "gone");
+      assert.deepEqual(world.events.slice(told), []);
+    })
+  );
+});
+
+test("a sign-in that fails after a cancelled one is told, also once its own result is no longer listed", async () => {
+  const keeper = new Keeper(needs("signed_out"));
+  await beside(keeper, (world) =>
+    Effect.gen(function* failsLater() {
+      const { before, signIn } = yield* signsInAgain(keeper);
+      yield* cancel(signIn);
+      const told = world.events.length;
+      keeper.now = { ...needs("sign_in_incomplete"), checked_at: THIRD };
+      yield* read;
+      assert.notEqual((yield* row)?.reason, before?.reason);
+      assert.deepEqual(
+        world.events.slice(told).map(({ status }) => status),
+        ["needs_sign_in"]
+      );
+    })
+  );
+});
 
 test("a connect that starts again still says why the account needed its person before", async () => {
   const keeper = new Keeper(needs("signed_out"));
@@ -433,6 +506,82 @@ for (const now of [works, needs("signed_out")]) {
   }
 }
 
+for (const now of [works, needs("signed_out")]) {
+  test(`a sign-in that went through after a Cancel nobody answered connects an account that is ${now.state}, though its result is no longer listed`, async () => {
+    const keeper = new Keeper(now);
+    keeper.ends = "fails";
+    await beside(keeper, (world) =>
+      Effect.gen(function* wentThrough() {
+        const { attempt, signIn } = yield* signsInAgain(keeper);
+        const told = world.events.length;
+        assert.deepEqual(yield* cancel(signIn), { cancelled: false });
+        keeper.active = null;
+        keeper.now = { ...works, checked_at: SECOND };
+        yield* read;
+        yield* read;
+        assert.equal((yield* row)?.status, "connected");
+        assert.equal(yield* openId, undefined);
+        assert.deepEqual(
+          world.events.slice(told).map(({ status }) => status),
+          ["connected"]
+        );
+        assert.notDeepEqual(yield* howIs(attempt), {
+          cancelled: true,
+          service: "",
+          state: "gone",
+        });
+      })
+    );
+  });
+}
+
+test("a Cancel that is cut short leaves nothing unread", async () => {
+  const keeper = new Keeper(needs("signed_out"));
+  await beside(keeper, (world) =>
+    Effect.gen(function* cutShort() {
+      const { attempt, before, signIn } = yield* signsInAgain(keeper);
+      const told = world.events.length;
+      const isAsked = yield* Deferred.make<true>();
+      keeper.beforeAnswer = Effect.andThen(
+        Deferred.succeed(isAsked, true),
+        Effect.never
+      );
+      const pressed = yield* Effect.forkChild(cancel(signIn));
+      yield* Deferred.await(isAsked);
+      yield* Fiber.interrupt(pressed);
+      yield* read;
+      assert.deepEqual(yield* row, before);
+      assert.equal((yield* howIs(attempt)).state, "gone");
+      assert.deepEqual(world.events.slice(told), []);
+    })
+  );
+});
+
+test("a sign-in started after a Cancel nobody answered is still waited for once that one is seen to be over", async () => {
+  const keeper = new Keeper(works);
+  keeper.ends = "fails";
+  await beside(keeper, (world) =>
+    Effect.gen(function* startsAnother() {
+      const { signIn } = yield* signsInAgain(keeper);
+      yield* cancel(signIn);
+      keeper.active = null;
+      yield* webSignInLive.handler({ ...at, again: true });
+      yield* read;
+      const waited = world
+        .records("connect.accounts")
+        .map((record) => Schema.decodeUnknownSync(AccountRecord)(record));
+      assert.deepEqual(
+        waited.map(({ web_open: shown, web_pending: pending }) => [
+          shown?.id,
+          pending,
+        ]),
+        [[keeper.active, keeper.active]]
+      );
+      assert.notEqual(keeper.active, signIn);
+    })
+  );
+});
+
 test("a sign-in that went through as Cancel was pressed connects the account, which says so", async () => {
   const keeper = new Keeper(needs("signed_out"));
   await beside(keeper, (world) =>
@@ -471,10 +620,9 @@ for (const replaced of [true, false]) {
         const answers = yield* Deferred.make<true>();
         keeper.ends = replaced ? "left" : "ended";
         keeper.beforeAnswer = Effect.gen(function* held() {
-          if (replaced) {
-            keeper.over("needs_person");
-          }
           keeper.open();
+          // Only what connect keeps itself says which is open from here on.
+          keeper.listFor = 1;
           yield* Deferred.succeed(isOver, true);
           yield* Deferred.await(answers);
         });
@@ -485,6 +633,8 @@ for (const replaced of [true, false]) {
         assert.equal(yield* openId, newer, "read as ever");
         yield* Deferred.succeed(answers, true);
         assert.deepEqual(yield* Fiber.join(pressed), { cancelled: !replaced });
+        assert.equal(yield* openId, newer);
+        keeper.listFor = Number.POSITIVE_INFINITY;
         yield* read;
         assert.equal(yield* openId, newer);
         assert.equal((yield* row)?.status, "connected");
