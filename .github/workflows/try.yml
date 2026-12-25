@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - commit: a0ab1e62b4cc39fa8a342f9b0b507bd0ce6de700
+          - commit: 1cf1c727e464dcc22544ee0a5cf61348784028ba
             stack: "51724960513"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -55,7 +55,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a0ab1e62b4cc39fa8a342f9b0b507bd0ce6de700 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1cf1c727e464dcc22544ee0a5cf61348784028ba && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Tests
         run: |
