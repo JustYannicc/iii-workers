@@ -285,6 +285,38 @@ test.each(["limited", "no_writes", "auth_failed"] as const)(
   }
 );
 
+// Each write a hanging store finishes late leaves an item nobody uses.
+test.each([
+  { hangs: 4, tries: 2, lands: true },
+  { hangs: 70, tries: 4, lands: false },
+])(
+  "a commit is sent rarely to a store that hangs for $hangs minutes",
+  async ({ hangs, tries, lands }) => {
+    await drill(({ store, pool }) =>
+      Effect.gen(function* hanging() {
+        assert.equal((yield* pool.claim("account-1")).status, 200);
+        const value = sealed();
+        const { writes } = store.count;
+        store.trouble("no_answer");
+        const commit = yield* Effect.forkScoped(
+          pool.commit("account-1", value)
+        );
+        for (let step = 0; step < 80 && pool.outcomes.length < 2; step += 1) {
+          yield* pool.ready;
+          if (step === hangs) {
+            store.trouble(undefined);
+          }
+          yield* pass(minute);
+        }
+        assert.equal((yield* Fiber.join(commit)).status, lands ? 200 : 403);
+        // One that lands is two writes: the new item, and the old one's end.
+        assert.equal(store.count.writes - writes, tries + (lands ? 1 : 0));
+        assert.equal(store.valueNow("account-1") === value, lands);
+      })
+    );
+  }
+);
+
 test("a commit that landed although the store refused it is not sent again", async () => {
   await drill(({ store, pool }) =>
     Effect.gen(function* landed() {

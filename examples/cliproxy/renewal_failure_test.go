@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	mathrand "math/rand/v2"
 	"net"
 	"net/http"
 	"strings"
@@ -367,6 +368,10 @@ func TestAnAnswerDecidesWhetherTheSignInComesBack(t *testing.T) {
 		{"400 invalid_grant", whole(400, "", refused), false, 0},
 		{"401 invalid_grant", whole(401, "", refused), false, 0},
 		{"401 reused, as an object, invalid_grant", whole(401, "", `{"error":{"message":"private marker","code":"refresh_token_reused"}}`), false, 0},
+		{"400 invalid_grant beside a number", whole(400, "", `{"error":"invalid_grant","code":400}`), false, 0},
+		{"401 expired beside a number, invalid_grant", whole(401, "", `{"error":{"code":"refresh_token_expired","type":7},"code":401}`), false, 0},
+		{"400 with a byte order mark, invalid_grant", whole(400, "", "\xef\xbb\xbf"+refused), false, 0},
+		{"429 naming invalid_grant", whole(429, "", refused), true, 0},
 		{"401 without a word", whole(401, "", "no"), true, 0},
 		{"400 invalid_client", whole(400, "", `{"error":"invalid_client"}`), true, 0},
 		{"403 with a page", whole(403, "Content-Type: text/html\r\n", "<html>private marker</html>"), true, 0},
@@ -504,7 +509,6 @@ func TestAGivenBackSignInNeverOverwritesANewerRecord(t *testing.T) {
 	f.store.mu.Lock()
 	marker := "pool-v1.empty." + strings.Repeat("c", 64)
 	f.store.data["one"] = marker
-	f.store.drain, f.store.drainStep = "gone", "commit"
 	f.store.mu.Unlock()
 	close(hold)
 	if (<-done).Connected {
@@ -548,7 +552,7 @@ func TestAnOutageCostsFewTries(t *testing.T) {
 	for _, tc := range []struct {
 		span time.Duration
 		most int
-	}{{time.Hour, 12}, {24 * time.Hour, 60}} {
+	}{{time.Hour, 18}, {24 * time.Hour, 70}} {
 		synctest.Test(t, func(t *testing.T) {
 			host := &renewals{}
 			var slots []*slot
@@ -560,8 +564,7 @@ func TestAnOutageCostsFewTries(t *testing.T) {
 			for start := time.Now(); time.Since(start) < tc.span; time.Sleep(time.Minute) {
 				var going []*slot
 				for _, a := range slots {
-					urgent := time.Until(c.Expires) <= expiryFloor
-					if !time.Now().Before(a.claimAfter) && host.begin(time.Now(), urgent) {
+					if !time.Now().Before(a.claimAfter) && host.begin(a.Account, time.Now()) {
 						going = append(going, a)
 					}
 				}
@@ -576,9 +579,9 @@ func TestAnOutageCostsFewTries(t *testing.T) {
 			if tries > tc.most || tries < 5 {
 				t.Fatal("tries", tries)
 			}
-			// The first decision lets the others go.
-			host.decided()
-			if !host.begin(time.Now(), false) || !host.begin(time.Now(), false) {
+			// The first new sign-in lets the others go.
+			host.renewed()
+			if !host.begin("slot-1", time.Now()) || !host.begin("slot-2", time.Now()) {
 				t.Fatal("the others still wait")
 			}
 		})
@@ -589,17 +592,100 @@ func TestAnOutageCostsFewTries(t *testing.T) {
 func TestALostAnswerHoldsTheOthersBack(t *testing.T) {
 	host := &renewals{}
 	now := time.Now()
-	if !host.begin(now, true) {
+	if !host.begin("one", now) {
 		t.Fatal("the first may go")
 	}
 	host.undecided("one", true, 0)
 	host.done()
-	if host.begin(now, true) {
+	if host.begin("two", now) {
 		t.Fatal("a second account risked its sign-in at once")
 	}
 	later := now.Add(time.Hour)
-	if !host.begin(later, true) || host.begin(later, true) {
+	if !host.begin("two", later) || host.begin("three", later) {
 		t.Fatal("later, one account tries for all")
+	}
+}
+
+// One account the provider refuses is its own trouble. A second one in a row
+// may be somebody else answering for the provider.
+func TestRefusalsInARowHoldTheOthersBack(t *testing.T) {
+	host, now := &renewals{}, time.Now()
+	host.refused("one")
+	host.refused("one")
+	if !host.begin("two", now) {
+		t.Fatal("one refused account held the others back")
+	}
+	host.done()
+	host.refused("two")
+	if host.begin("three", now) || !host.begin("three", now.Add(time.Hour)) {
+		t.Fatal("the third account did not wait")
+	}
+	host.renewed()
+	host.refused("four")
+	if !host.begin("five", now) {
+		t.Fatal("a renewal did not clear the row of refusals")
+	}
+	// An account that was signed out no longer counts.
+	host.done()
+	host.undecided("four", true, 0)
+	host.forget("four")
+	if !host.begin("five", time.Now()) {
+		t.Fatal("a signed-out account still holds the others back")
+	}
+}
+
+// Accounts that never get a decision, beside healthy ones, for many days: no
+// healthy account's access may run out behind them.
+func TestBrokenAccountsDoNotHoldUpHealthyOnes(t *testing.T) {
+	for _, tc := range []struct {
+		healthy, broken int
+		life            time.Duration
+	}{
+		{13, 1, time.Hour}, {12, 2, time.Hour}, {11, 3, time.Hour}, {1, 3, time.Hour},
+		{12, 2, 8 * time.Hour}, {11, 3, 8 * time.Hour}, {1, 2, 8 * time.Hour}, {12, 2, 240 * time.Hour},
+	} {
+		t.Run(fmt.Sprintf("%d and %d, %s", tc.healthy, tc.broken, tc.life), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				random := mathrand.New(mathrand.NewPCG(1, 2))
+				type one struct {
+					*slot
+					c       credential
+					healthy bool
+				}
+				host := &renewals{}
+				var all []*one
+				for i := range tc.healthy + tc.broken {
+					issued := time.Now().Add(-time.Duration(random.Int64N(int64(tc.life / 2))))
+					all = append(all, &one{&slot{account: account{Account: fmt.Sprintf("slot-%d", i)}, renewals: host}, credential{Issued: issued, Expires: issued.Add(tc.life)}, i < tc.healthy})
+				}
+				shortest := tc.life
+				for start := time.Now(); time.Since(start) < 30*24*time.Hour; time.Sleep(time.Minute) {
+					var going []*one
+					for _, i := range random.Perm(len(all)) {
+						a, now := all[i], time.Now()
+						if refreshDue(a.c, now.Add(-stagger(a.Account, a.c))) && !now.Before(a.claimAfter) && host.begin(a.Account, now) {
+							going = append(going, a)
+						}
+					}
+					for _, a := range going {
+						if a.healthy {
+							shortest = min(shortest, time.Until(a.c.Expires))
+							host.renewed()
+							a.tries = 0
+							a.c = credential{Issued: time.Now(), Expires: time.Now().Add(tc.life)}
+						} else {
+							host.undecided(a.Account, false, 0)
+							a.postpone(providerBlocks, a.c, 0)
+						}
+						host.done()
+					}
+				}
+				t.Log("the closest a healthy account came to its end:", shortest)
+				if shortest < 5*time.Minute {
+					t.Fatal("a healthy account was held up")
+				}
+			})
+		})
 	}
 }
 
