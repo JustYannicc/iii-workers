@@ -53,15 +53,20 @@ Entry `default-podcasts` in the default Compose namespace (`podcasts` when start
 | Function | Does | Fails with |
 | --- | --- | --- |
 | `podcasts::search` | Finds shows by name in Apple's public directory; the words go to Apple, so what looks like an address is not sent | `DirectoryUnavailable` |
-| `podcasts::feeds::follow` | Follows a public address, or a private one by the name of the secret holding it | `FeedRefused`, `AlreadyFollowed`, `PrivateAddress`, `StoreUnavailable` |
+| `podcasts::feeds::follow` | Follows a public address, or a private one by the name of the secret holding it; with `once` it is only read now, see [One episode](#one-episode) | `FeedRefused`, `AlreadyFollowed`, `PrivateAddress`, `StoreUnavailable` |
 | `podcasts::feeds::list`, `podcasts::feeds::get` | The feeds, and why one could not be read lately | `NoSuchFeed`, `StoreUnavailable` |
 | `podcasts::feeds::refresh` | Reads one feed now | `FeedRefused`, `NoSuchFeed`, `StoreUnavailable` |
 | `podcasts::feeds::unfollow`, `podcasts::feeds::resume` | Stops reading a feed, and takes it up again | `NoSuchFeed`, `StoreUnavailable` |
 | `podcasts::episodes::list`, `podcasts::episodes::get` | Episodes newest first, by feed, time or words; one with its recording, chapters and transcripts | `NoSuchEpisode`, `StoreUnavailable` |
+| `podcasts::episodes::item` | One episode as the item `watching::later::save` and `watching::history::record` take | `NoSuchEpisode`, `StoreUnavailable` |
 | `podcasts::feeds::add`, `podcasts::feeds::move`, `podcasts::feeds::open`, `podcasts::feeds::import` | The console page's own: a typed address, a feed's new address, a private feed that is free after all, another app's exported list (OPML) | `FeedRefused`, `AlreadyFollowed`, `NoSuchFeed`, `PrivateAddress`, `StoreUnavailable` |
 | `podcasts::feeds::remove` | The console page's own too: deletes a feed, its episodes and positions, and the address kept for it, when the title given is the feed's | `FeedRefused`, `NoSuchFeed`, `NotThatFeed`, `StoreUnavailable` |
 
 `FeedRefused` carries a `reason` and the feed's host, never its address.
+
+### One episode
+
+For one episode of a show nobody wants to follow, `podcasts::feeds::follow` takes `once: true`: the feed is read now and kept as an unfollowed one is, with its episodes. It is not read again by itself, reports nothing and is no subscription. `podcasts::episodes::item` then gives the episode as an item, and `watching::later::save` keeps it for later. Asked again, the feed is read again; without `once` it is followed from then on, and what came out before is not reported as new.
 
 ### Behind the watching layer
 

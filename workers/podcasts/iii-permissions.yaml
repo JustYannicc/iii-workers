@@ -31,5 +31,6 @@ rules:
   - podcasts::feeds::resume
   - podcasts::episodes::list
   - podcasts::episodes::get
+  - podcasts::episodes::item
   # Hands iii's console the worker's page; it holds nothing private.
   - podcasts::ui-content

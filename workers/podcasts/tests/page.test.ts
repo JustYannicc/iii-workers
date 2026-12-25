@@ -365,7 +365,12 @@ test("a podcast moves to the typed address, which is forgotten after", async () 
 });
 
 test("an import says how many were added, already there and unusable", async () => {
-  const console = fakeConsole(() => ({ added: 12, already: 3, unusable: 1 }));
+  const console = fakeConsole(() => ({
+    added: 12,
+    already: 3,
+    stopped: 2,
+    unusable: 1,
+  }));
   const registry = console.registry();
   registry.mount(importFile);
   const opml = `<opml><body><outline xmlUrl="${ADDRESS}"/></body></opml>`;
@@ -382,6 +387,7 @@ test("an import says how many were added, already there and unusable", async () 
   assert.deepEqual(importWords(counts), [
     "12 added. Their episodes appear within minutes.",
     "3 already in your list.",
+    "2 kept and not followed, under Show unfollowed.",
     "1 could not be used.",
   ]);
   assert.equal(holdsKey(registry), false);

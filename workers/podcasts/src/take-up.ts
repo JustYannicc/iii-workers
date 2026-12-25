@@ -2,7 +2,7 @@
 // writing it with the episodes it has, none of them new.
 import { randomUUID } from "node:crypto";
 
-import { Clock, Effect, Option, Redacted } from "effect";
+import { Clock, Data, Effect, Option, Redacted } from "effect";
 import type { Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
 
@@ -32,7 +32,8 @@ import { alikesOf, knownMarks } from "./marks.ts";
 import type { Mark } from "./marks.ts";
 import { afresh, readFrom } from "./move.ts";
 import { announcesMove, placeOf } from "./place.ts";
-import { claimOf, writingFor } from "./read.ts";
+import type { ReadFeed } from "./read-feed.ts";
+import { claimOf, refreshed, refreshedOnce, writingFor } from "./read.ts";
 import { settings } from "./settings.ts";
 import { together } from "./tables.ts";
 
@@ -131,26 +132,102 @@ export const takeUpAgain = (id: string) =>
     return yield* answered(id).pipe(Effect.catchTag("NoSuchFeed", Effect.die));
   });
 
-/** Reads a feed for the first time and keeps it with the episodes it has. */
-export const takeUp = (
-  address: Redacted.Redacted<Address>,
-  {
-    anyway = false,
-    isPrivate: asPrivate,
-    secret,
-  }: {
-    readonly anyway?: boolean | undefined;
-    readonly isPrivate: boolean;
-    readonly secret?: string;
-  }
+/** What came of a feed that is kept and not followed. What goes wrong is on the feed. */
+const looked = (row: FeedRow, reading: typeof refreshed) =>
+  Effect.gen(function* looking() {
+    yield* note({ feed: row.id });
+    yield* Effect.result(reading(row));
+    return yield* answered(row.id).pipe(
+      Effect.catchTag("NoSuchFeed", Effect.die)
+    );
+  });
+
+/** Kept by another call while this one read the feed. */
+class KeptMeanwhile extends Data.TaggedError("KeptMeanwhile") {}
+
+interface TakingUp {
+  readonly anyway?: boolean | undefined;
+  readonly isPrivate: boolean;
+  readonly once?: boolean | undefined;
+  readonly secret?: string;
+}
+
+/** Whether a call says more of a kept feed than is known: that it is private, or its secret. */
+const saysMore = (row: FeedRow, { isPrivate, secret }: TakingUp) =>
+  (secret !== undefined && secret !== row.secret) ||
+  (isPrivate && row.private === 0);
+
+/** What was found at an address that a kept feed, which nobody follows, is read from. */
+interface Found {
+  readonly feed: ReadFeed;
+  readonly isPrivate: boolean;
+  readonly plain: Address;
+  readonly through: readonly string[];
+}
+
+/** Follows a feed that is kept, or with `once` only reads it, from where it was found now. */
+const takeKept = (
+  there: FeedRow,
+  asking: TakingUp,
+  { feed, isPrivate, plain, through }: Found
 ) =>
+  Effect.gen(function* takingKept() {
+    const { anyway, once, secret } = asking;
+    if (once === true && !saysMore(there, { ...asking, isPrivate })) {
+      return yield* looked(there, refreshedOnce);
+    }
+    const readHere = readFrom(there, plain, isPrivate, {
+      secret,
+      through,
+    }).pipe(
+      Effect.andThen(feedById(there.id)),
+      // Removed at this very moment: following it once more starts it anew.
+      Effect.catchTag("NoSuchFeed", () =>
+        Effect.fail(new FeedRefused({ reason: "not_kept" }))
+      )
+    );
+    if (once === true) {
+      return yield* looked(yield* readHere, refreshed);
+    }
+    // Private after all, it is hidden whatever is answered then. Else a refusal leaves it as it was.
+    const hides = isPrivate && there.private === 0;
+    if (hides) {
+      yield* readHere;
+    }
+    // It may never have been followed, so it is asked of it too whether it doubles a show.
+    if (anyway !== true && there.apart === 0) {
+      const { marks, writing } = yield* writingFor(
+        there.id,
+        isPrivate || there.private === 1
+      );
+      const alike = yield* feedClaimed(claimOf(writing, marks, feed), there.id);
+      if (alike !== undefined) {
+        return yield* alreadyFollowed(alike, false);
+      }
+    }
+    if (!hides) {
+      yield* readHere;
+    }
+    return yield* takeUpAgain(there.id);
+  });
+
+const attempt = (address: Redacted.Redacted<Address>, asking: TakingUp) =>
   Effect.gen(function* takingUp() {
+    const {
+      anyway = false,
+      isPrivate: asPrivate,
+      once = false,
+      secret,
+    } = asking;
     const plain = Redacted.value(address);
     // Its own id, made before anything is known of it.
     const id = randomUUID();
     const before = yield* feedAt(alikesOf(yield* knownMarks, [plain.url]));
     if (before?.followed === 1) {
       return yield* alreadyFollowed(before, true);
+    }
+    if (once && before !== undefined && !saysMore(before, asking)) {
+      return yield* looked(before, refreshedOnce);
     }
     const { answer, isPrivate } = yield* askFirst(address, asPrivate);
     if (Option.isNone(answer)) {
@@ -169,16 +246,8 @@ export const takeUp = (
     );
     const there = yield* feedAt(addresses);
     if (there?.followed === 0) {
-      yield* readFrom(there, plain, isPrivate, {
-        secret,
-        through: asked,
-      }).pipe(
-        // Removed at this very moment: following it once more starts it anew.
-        Effect.catchTag("NoSuchFeed", () =>
-          Effect.fail(new FeedRefused({ reason: "not_kept" }))
-        )
-      );
-      return yield* takeUpAgain(there.id);
+      const found = { feed, isPrivate, plain, through: asked };
+      return yield* takeKept(there, asking, found);
     }
     const nowMs = yield* Clock.currentTimeMillis;
     const { refresh_minutes } = yield* settings.get;
@@ -192,6 +261,7 @@ export const takeUp = (
       apart: anyway ? 1 : 0,
       checked_ms: nowMs,
       digest: waiting ? null : writing.mark(text),
+      followed: once ? 0 : 1,
       next_ms: nowMs + refresh_minutes * MINUTE_MS,
       secret: secret ?? start.secret,
     };
@@ -206,11 +276,15 @@ export const takeUp = (
           // Asked where it is written, so two calls at once follow one feed.
           const same = yield* feedAt(addresses);
           if (same !== undefined) {
-            return yield* alreadyFollowed(same, true);
+            return yield* same.followed === 1
+              ? alreadyFollowed(same, true)
+              : new KeptMeanwhile();
           }
-          const alike = anyway
-            ? undefined
-            : yield* feedClaimed(claimOf(writing, marks, feed));
+          // Only looked at, it stands beside a show it may be without doubling it.
+          const alike =
+            anyway || once
+              ? undefined
+              : yield* feedClaimed(claimOf(writing, marks, feed));
           if (alike !== undefined) {
             return yield* alreadyFollowed(alike, false);
           }
@@ -228,3 +302,19 @@ export const takeUp = (
     // Written a moment ago: its absence is a broken database.
     return yield* answered(id).pipe(Effect.catchTag("NoSuchFeed", Effect.die));
   });
+
+/**
+ * Reads a feed for the first time and keeps it with the episodes it has: followed, or with `once`
+ * only looked at, as an unfollowed one is kept. One kept by another call meanwhile is taken as it
+ * then is.
+ */
+export const takeUp = (address: Redacted.Redacted<Address>, asking: TakingUp) =>
+  attempt(address, asking).pipe(
+    Effect.retry({
+      times: 2,
+      while: (failure) => failure._tag === "KeptMeanwhile",
+    }),
+    Effect.catchTag("KeptMeanwhile", () =>
+      Effect.fail(new FeedRefused({ reason: "not_kept" }))
+    )
+  );

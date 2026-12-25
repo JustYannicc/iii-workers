@@ -24,7 +24,7 @@ import * as store from "./feed-store.ts";
 import { alikesOf, knownMarks } from "./marks.ts";
 import { openUp, readFrom } from "./move.ts";
 import type { FeedsChange } from "./own.contracts.ts";
-import { refreshed } from "./read.ts";
+import { refreshed, refreshedOnce } from "./read.ts";
 import { together } from "./tables.ts";
 import {
   alreadyFollowed,
@@ -36,8 +36,6 @@ import {
   usable,
 } from "./take-up.ts";
 
-/** A feed asked again within this is not asked: a person pressing twice, an agent in a loop. */
-const JUST_READ_MS = 60_000;
 /** Feeds read at one tick, a minute apart; the rest have their turn at the next. */
 const PER_TICK = 20;
 const AT_ONCE = 4;
@@ -57,19 +55,24 @@ export const said = (change: FeedsChange["change"]) =>
 
 export const followLive = implement(
   follow,
-  ({ address: text, anyway, public: open, secret }) =>
+  ({ address: text, anyway, once, public: open, secret }) =>
     Effect.gen(function* followHandler() {
       if (secret !== undefined) {
         const name = secret.replace(/^secret:\/\//u, "");
         const kept = yield* keptAddress(name);
-        return yield* takeUp(kept, { anyway, isPrivate: true, secret: name });
+        return yield* takeUp(kept, {
+          anyway,
+          isPrivate: true,
+          once,
+          secret: name,
+        });
       }
       const address = yield* usable(text ?? "");
       if (isPrivateFeed(address, true)) {
         return yield* new PrivateAddress({ host: siteOf(address.url) });
       }
       const isPrivate = isPrivateFeed(address, open);
-      return yield* takeUp(Redacted.make(address), { anyway, isPrivate });
+      return yield* takeUp(Redacted.make(address), { anyway, isPrivate, once });
     })
 );
 
@@ -150,13 +153,7 @@ export const refreshLive = implement(refresh, ({ id }) =>
   Effect.gen(function* refreshHandler() {
     yield* note({ feed: id });
     const row = yield* store.feedById(id);
-    const nowMs = yield* Clock.currentTimeMillis;
-    // A host that asked to be left alone said for how long.
-    const leftAlone =
-      row.problem === "busy"
-        ? nowMs < row.next_ms
-        : row.problem === null && nowMs - (row.checked_ms ?? 0) < JUST_READ_MS;
-    const counts = leftAlone ? { changed: 0, new: 0 } : yield* refreshed(row);
+    const counts = yield* refreshedOnce(row);
     return { ...counts, feed: yield* answered(id) };
   })
 );

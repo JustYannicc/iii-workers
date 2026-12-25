@@ -91,6 +91,10 @@ export const follow = defineFunction({
   input: Schema.Struct({
     address: optional(Schema.NonEmptyString, "The feed's public address."),
     anyway,
+    once: optional(
+      Schema.Boolean,
+      "True to read it only now and keep its episodes without following it, as for one episode the person wants: it is not read again and reports nothing. podcasts::feeds::resume follows it later."
+    ),
     public: optional(
       Schema.Boolean,
       "True when anybody can have the address, as when it came from podcasts::search. Without it, or when the address leads to one that plainly holds a key, the feed is private: its address is kept secret, no link in it is shown, and its titles stay out of events."
@@ -198,6 +202,10 @@ export const importFeeds = defineFunction({
   output: Schema.Struct({
     added: Schema.Int,
     already: Schema.Int.annotate({ description: "Followed before." }),
+    stopped: Schema.Int.annotate({
+      description:
+        "Kept and left as they are, not followed: unfollowed, stopped as another feed of a followed show, or only read once. podcasts::feeds::resume follows one.",
+    }),
     unusable: Schema.Int.annotate({
       description: "Entries without an address a feed can be read from.",
     }),
@@ -213,7 +221,7 @@ export const listFeeds = defineFunction({
   input: Schema.Struct({
     unfollowed: optional(
       Schema.Boolean,
-      "True for those no longer followed too."
+      "True for those kept without being followed too: unfollowed, or only read once."
     ),
   }),
   output: Schema.Struct({ feeds: Schema.Array(Feed) }),
