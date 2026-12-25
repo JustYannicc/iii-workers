@@ -137,7 +137,9 @@ export const nameAccounts = (
       kind: "current" as const,
       label: labelOf(instance, account),
     };
-    return email === undefined ? identity : { ...identity, email };
+    return email === undefined
+      ? identity
+      : { ...identity, email, index: account.auth_index };
   };
   return {
     ...page,

@@ -62,6 +62,7 @@ test("usage by account gives email only to the app caller", async (context) => {
     assert.ok(display);
     assert.equal(display.label, "claude-bbbbbb");
     assert.equal("email" in display, seesEmail);
+    assert.equal("index" in display, seesEmail);
     if (seesEmail) {
       assert.equal(display.email, "active@example.com");
     } else {
@@ -188,10 +189,9 @@ test("serves exact bounds, comparable daily groups, models, incidents, costs and
   const accounts = await stub.run(call(usageAccounts, range));
   assert.ok(accounts._tag === "Success", JSON.stringify(accounts));
   assert.deepEqual(accounts.success.groups[0]?.key, { account, provider: lab });
-  assert.equal(
-    accounts.success.groups[0]?.accountDisplay?.email,
-    "active@example.com"
-  );
+  const named = accounts.success.groups[0]?.accountDisplay;
+  assert.equal(named?.email, "active@example.com");
+  assert.equal(named.index, account);
 
   const forecast = await stub.run(call(usageForecast, range));
   assert.ok(forecast._tag === "Success");

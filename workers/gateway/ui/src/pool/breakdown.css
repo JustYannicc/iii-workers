@@ -38,6 +38,7 @@
 }
 
 [data-iii-ui="gateway"] .pool-drill-name {
+  min-width: 0;
   font-weight: 500;
   word-break: break-all;
 }

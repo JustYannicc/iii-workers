@@ -1,6 +1,6 @@
 import { Button } from "@iii-dev/console-ui";
 import { failureOf } from "iii-effect-ui";
-import { useAtom, useAtomValue } from "iii-effect-ui/react";
+import { confirmPrivate, useAtom, useAtomValue } from "iii-effect-ui/react";
 import { useState } from "react";
 
 // Using a lab's proposed shares, and stopping: the button on its card, the question before it, and
@@ -55,12 +55,11 @@ export const useSharesSwitch = ({
   const name = labName(lab);
 
   const press = async () => {
-    const { lines, ...question } = isOn
-      ? stopQuestionText(lab, explain)
-      : startQuestionText(lab, explain);
-    const sure = await confirm({
-      ...question,
-      description: <Said lines={lines} />,
+    const sure = await confirmPrivate(confirm, (live) => {
+      const { lines, ...question } = isOn
+        ? stopQuestionText(lab, explain)
+        : startQuestionText(lab, explain, live);
+      return { ...question, description: <Said lines={lines} /> };
     });
     if (!sure) {
       return;

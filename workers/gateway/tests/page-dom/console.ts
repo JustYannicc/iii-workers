@@ -4,7 +4,7 @@ import type {
   SegmentedControlProps,
   StatusPanelProps,
 } from "@iii-dev/console-ui";
-import { createElement, useState } from "react";
+import { createElement, useRef, useState } from "react";
 
 // Controls supplied by the console import map in a real tab.
 export {
@@ -58,15 +58,14 @@ export const LiveRegion = () => null;
 export const Skeleton = "div";
 /** The console's one confirmation: its words and its two buttons, without its look. */
 export const useConfirm = () => {
-  const [open, setOpen] = useState<
-    ConfirmOptions & { readonly settle: (sure: boolean) => void }
-  >();
+  const [open, setOpen] = useState<ConfirmOptions>();
+  const asked = useRef<(sure: boolean) => void>(undefined);
   const button = (sure: boolean, label: string) =>
     createElement(
       "button",
       {
         onClick: () => {
-          open?.settle(sure);
+          asked.current?.(sure);
           setOpen(undefined);
         },
         type: "button",
@@ -76,7 +75,10 @@ export const useConfirm = () => {
   return {
     confirm: async (question: ConfirmOptions) => {
       const answer = Promise.withResolvers<boolean>();
-      setOpen({ ...question, settle: answer.resolve });
+      // As in the console: a new question answers the one before it with no, and a button the newest.
+      asked.current?.(false);
+      asked.current = answer.resolve;
+      setOpen(question);
       return await answer.promise;
     },
     dialog:

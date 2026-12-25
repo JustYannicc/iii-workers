@@ -30,7 +30,7 @@ const models = [
 
 const seats = [
   ["claude", "amber", "max", 58, 73],
-  ["claude", "casey", "max", 21, 38],
+  ["claude", "casey.with.a.long.family.name", "max", 21, 38],
   ["claude", "elias", "max", 49, 60],
   ["codex", "indigo", "pro", 61, 84],
   ["codex", "jules", "pro", 86, 95],

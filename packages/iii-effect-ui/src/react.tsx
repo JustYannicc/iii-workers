@@ -22,7 +22,7 @@ export {
 } from "@effect/atom-react";
 export { bring } from "./bring.ts";
 
-export { Private } from "./private.tsx";
+export { confirmPrivate, Private } from "./private.tsx";
 export type { PrivateProps } from "./private.tsx";
 
 /**

@@ -9,7 +9,7 @@ import type {
 } from "../../src/balance-contract.ts";
 import type { DestinationNotAllowed } from "../../src/destination-error.ts";
 import type { UnknownInstance } from "../../src/failures.ts";
-import { accountName } from "./account-name.ts";
+import { nameInQuestion } from "./account-name.ts";
 import { labName } from "./format.ts";
 import type { BalanceExplain, BalanceVendor } from "./types.ts";
 
@@ -53,7 +53,9 @@ const stays = (explain: BalanceExplain, other: SharedLab) =>
 /** The question before `lab`'s shares are used. */
 export const startQuestionText = (
   lab: SharedLab,
-  explain: BalanceExplain
+  explain: BalanceExplain,
+  /** On a stream or a shared screen: an account goes by its tag. */
+  live = false
 ): Question => {
   const name = labName(lab);
   const others = labsSwitchedOn(explain).filter((each) => each !== lab);
@@ -72,7 +74,7 @@ export const startQuestionText = (
           ]),
       ...skipped.map(
         (account) =>
-          `${accountName(account)} is set to skip: its running conversations go to another account with their next request and don’t come back.`
+          `${nameInQuestion(account, live)} is set to skip: its running conversations go to another account with their next request and don’t come back.`
       ),
     ],
     title: `Use these shares for ${name}?`,

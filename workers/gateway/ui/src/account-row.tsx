@@ -4,9 +4,10 @@ import type { ReactNode } from "react";
 
 // One account: its name, plan and state, each limit window as a thin meter, its pauses and the
 // vendor's last refusal, and what can be done with it.
-import { accountName, accountTag } from "./account-name.ts";
+import { accountTag, nameWithoutEmail } from "./account-name.ts";
 import { accountState, modelCooldowns } from "./account-state.ts";
 import type { AccountState, Tone } from "./account-state.ts";
+import { AccountTitle } from "./account-title.tsx";
 import { InlineError, Meter, ToneChip } from "./bits.tsx";
 import { leftText, planName } from "./format.ts";
 import {
@@ -79,7 +80,10 @@ const WindowLine = ({
     <div className="gateway-ui-window">
       <span className="gateway-ui-window-name">{label}</span>
       {held && share !== null ? (
-        <Meter label={`${accountName(account)} ${label} left`} share={share} />
+        <Meter
+          label={`${nameWithoutEmail(account)} ${label} left`}
+          share={share}
+        />
       ) : (
         <span aria-hidden="true" className="gateway-ui-meter" />
       )}
@@ -175,7 +179,7 @@ export const AccountRow = ({
   resets,
 }: {
   account: Account;
-  /** Another account of the lab has the same name: its tag tells them apart. */
+  /** Another account of the lab has the same name. */
   alike?: boolean;
   now: number;
   when: When;
@@ -193,22 +197,17 @@ export const AccountRow = ({
       : readAgeText(Date.parse(observedAt), now);
   return (
     <li
-      aria-label={
-        alike
-          ? `${accountName(account)} ${accountTag(account)}`
-          : accountName(account)
-      }
+      aria-label={alike ? accountTag(account) : nameWithoutEmail(account)}
       className="gateway-ui-account"
       data-state={state.kind}
     >
       <div className="gateway-ui-account-head">
         <div className="gateway-ui-cell">
-          <span className="gateway-ui-account-name">
-            {accountName(account)}
-          </span>
-          {alike && (
-            <span className="gateway-ui-quiet">{accountTag(account)}</span>
-          )}
+          <AccountTitle
+            account={account}
+            alike={alike}
+            className="gateway-ui-account-name"
+          />
           {account.plan !== undefined && (
             <span className="gateway-ui-quiet">{planName(account.plan)}</span>
           )}

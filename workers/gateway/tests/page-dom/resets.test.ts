@@ -144,7 +144,7 @@ test("nothing is sent without a yes to the question", async () => {
   const question = dialog();
   assert.equal(
     question?.getAttribute("aria-label"),
-    "Use a limit reset on claude-work?"
+    "Use a limit reset on claude-work (aaaaaa)?"
   );
   assert.match(
     question.textContent,
@@ -293,7 +293,7 @@ test("two accounts with one address show their tags, and the question names the 
     item.getAttribute("aria-label")
   );
   assert.equal(new Set(labels).size, labels.length);
-  const pressed = `${same} claude-work (aaaaaa)`;
+  const pressed = "claude-work (aaaaaa)";
   assert.ok(labels.includes(pressed), labels.join(", "));
   await ask(pressed);
   assert.match(

@@ -4,7 +4,8 @@ import type { ReactNode } from "react";
 // "Where new conversations go": per lab, how it is run, each account's share with the weight the
 // proxy has and the reason in plain words, and when it was worked out. The mode is a setting; the
 // one control has the proxy use the shares, or no longer.
-import { accountName } from "./account-name.ts";
+import { nameWithoutEmail } from "./account-name.ts";
+import { AccountTitle } from "./account-title.tsx";
 import {
   MODE_LABELS,
   proxyWeightText,
@@ -90,16 +91,21 @@ const Vendor = ({
             const current = accounts.find(
               (entry) => entry.index === account.index
             );
-            const displayName = accountName(current ?? account);
+            const named = current ?? account;
             return (
               <li className="gateway-ui-balance-row" key={account.index}>
-                <span className="gateway-ui-account-name">{displayName}</span>
+                <div className="gateway-ui-cell">
+                  <AccountTitle
+                    account={named}
+                    className="gateway-ui-account-name"
+                  />
+                </div>
                 <div className="gateway-ui-balance-share">
                   <span className="gateway-ui-big">
                     {percentText(account.share)}
                   </span>
                   <ShareBar
-                    label={`${displayName} share`}
+                    label={`${nameWithoutEmail(named)} share`}
                     share={account.share}
                   />
                 </div>
