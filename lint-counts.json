@@ -493,7 +493,7 @@
     "packages/iii-effect/live/across-call.ts": 1,
     "packages/iii-effect/src/call.ts": 2,
     "packages/iii-effect/src/contract.ts": 1,
-    "packages/iii-effect/src/errors.ts": 7,
+    "packages/iii-effect/src/errors.ts": 6,
     "packages/iii-effect/src/event-record.ts": 5,
     "packages/iii-effect/src/event-safe.ts": 7,
     "packages/iii-effect/src/guard-view.ts": 5,

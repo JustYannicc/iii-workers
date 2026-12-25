@@ -107,6 +107,22 @@ test("a typed failure is told in its own words, not as it travelled", () => {
   assert.equal(travelled({ _tag: "ServiceDown" }), "ServiceDown");
 });
 
+test("a crash or a refused input is told in words, not as it travelled", () => {
+  const { results } = readRun([
+    answered(
+      "x",
+      {
+        error: {
+          code: "invocation_failed",
+          message: `a::b: remote error (invocation_failed): ${JSON.stringify({ error: { code: "invalid_input", message: "Expected a date" }, "iii-effect": 1, origin: "a::b", trace: "0123456789abcdef0123456789abcdef" })}`,
+        },
+      },
+      { is_error: true }
+    ),
+  ]);
+  assert.equal(results.get("x")?.message, "Expected a date");
+});
+
 test("a plain error is told without the way it came", () => {
   const { results } = readRun([
     answered(

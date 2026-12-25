@@ -9,6 +9,7 @@ import {
   reportedError,
   reporterAnnotationsOf,
 } from "./errors.ts";
+import { isRecordedCallCode } from "./failure-identifiers.ts";
 import { CallFailed } from "./failures.ts";
 import { payloadsOffTraces } from "./payloads-off.ts";
 import { defectOf, Denied, Held, InvalidInput } from "./wire.ts";
@@ -29,22 +30,6 @@ const withheldSchemaError = (functionId: string): Error => {
   return error;
 };
 
-// A defect may imitate a tagged failure. Keep only codes the framework itself uses.
-const knownCallCodes = new Set([
-  "denied",
-  "held",
-  "interrupted",
-  "invalid_input",
-  "invalid_output",
-  "invocation_failed",
-  "redacted_failure",
-  "rules_unavailable",
-  "undecodable_failure",
-  "FORBIDDEN",
-  "TIMEOUT",
-  "function_not_found",
-]);
-
 const privateDefects = new WeakMap<object, Error>();
 
 const privateDefect = (
@@ -62,9 +47,9 @@ const privateDefect = (
   let error = defectOf(defect);
   try {
     if (defect instanceof CallFailed) {
-      const { code } = defect;
-      if (knownCallCodes.has(code)) {
-        error = reportedError({ _tag: "CallFailed", code });
+      // A defect may imitate a failed call. Keep only a code records name.
+      if (isRecordedCallCode(defect.code)) {
+        error = reportedError(defect);
       }
     } else if (
       Schema.isSchemaError(defect) ||

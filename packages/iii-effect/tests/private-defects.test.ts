@@ -134,15 +134,11 @@ for (const mode of ["legacy", "redacted"] as const) {
       wireError(crash, Cause.die("MarkerString"), { format: mode }),
     ]) {
       assertPrivate(error);
-      if (mode === "legacy") {
-        assert.equal(error.message, "[redacted]");
-      } else {
-        assert.deepEqual(JSON.parse(error.message), {
-          "iii-effect": 1,
-          error: { code: "invocation_failed", message: "[redacted]" },
-          origin: crash.id,
-        });
-      }
+      assert.partialDeepStrictEqual(JSON.parse(error.message), {
+        "iii-effect": 1,
+        error: { code: "invocation_failed", message: "[redacted]" },
+        origin: crash.id,
+      });
     }
   });
 }

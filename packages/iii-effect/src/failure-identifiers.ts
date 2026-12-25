@@ -66,3 +66,81 @@ export const isSafeFailureId = (value: unknown): value is string =>
 /** Whether a stable code is safe to include in an envelope or observability record. */
 export const isSafeFailureCode = (value: unknown): value is string =>
   isString(value) && SAFE_FAILURE_CODE.test(value);
+
+/**
+ * The codes a record may name beside `CallFailed`: this package's own, the engine's, the SDK's and
+ * those iii's stock workers and the workers here fail a call with. A code is an open string in the contract, so
+ * any other one stays off records; the caller still gets it.
+ */
+const RECORDED_CALL_CODES = new Set([
+  "ADAPTER_ERROR",
+  "BACKEND_AUTH_FAILED",
+  "BUCKET_UNAVAILABLE",
+  "ClaudeWeeksUnavailable",
+  "DECRYPT_FAILED",
+  "DESERIALIZATION_ERROR",
+  "DRIVER_ERROR",
+  "FORBIDDEN",
+  "GaugeFailure",
+  "INVALID_ARGUMENTS",
+  "INVALID_HISTORY",
+  "INVALID_REFERENCE",
+  "INVALID_REQUEST",
+  "JSON_ERROR",
+  "KEY_MISMATCH",
+  "KEY_UNAVAILABLE",
+  "LOCAL_DEPTH_EXCEEDED",
+  "LiveLimitsUnavailable",
+  "NOT_FOUND",
+  "NOT_OBSERVABLE",
+  "OUTCOME_UNKNOWN",
+  "OVERLOADED",
+  "PlanningStatusUnavailable",
+  "RESOURCE_NOT_FOUND",
+  "SCHEDULE_NOT_FOUND",
+  "SECRET_BACKEND_UNAVAILABLE",
+  "SECRET_FORBIDDEN",
+  "SECRET_NOT_FOUND",
+  "SOURCE_CHANGED",
+  "SOURCE_NOT_FOUND",
+  "STREAM_ABORTED",
+  "STREAM_CLOSED",
+  "TARGET_ERROR",
+  "TARGET_UNAVAILABLE",
+  "TIMEOUT",
+  "TRANSACTION_NOT_FOUND",
+  "ToolsUnavailable",
+  "UNAUTHENTICATED",
+  "UNKNOWN",
+  "VAULT_ERROR",
+  "blocked_host",
+  "delete_conflict",
+  "denied",
+  "enqueue_error",
+  "failure_detail_unavailable",
+  "flow",
+  "function_not_found",
+  "function_not_invokable",
+  "held",
+  "http_error",
+  "interrupted",
+  "invalid_input",
+  "invalid_output",
+  "invocation_error",
+  "invocation_failed",
+  "invocation_stopped",
+  "not_found",
+  "payload_too_large",
+  "rate_limited",
+  "redacted_failure",
+  "result_not_saved",
+  "row_exists",
+  "rules_unavailable",
+  "serialization_error",
+  "timeout",
+  "undecodable_failure",
+]);
+
+/** Whether a failed call's code may be named on a span or in a log. */
+export const isRecordedCallCode = (value: unknown): value is string =>
+  isString(value) && RECORDED_CALL_CODES.has(value);
