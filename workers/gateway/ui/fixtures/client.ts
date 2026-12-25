@@ -2,8 +2,9 @@ import * as Schema from "effect/Schema";
 import { fakeConsole } from "iii-effect-ui/testing";
 
 import { removeAccount, setEnabled } from "../../src/accounts-contract.ts";
-import { balanceExplain } from "../../src/balance-contract.ts";
+import { balanceApply, balanceExplain } from "../../src/balance-contract.ts";
 import { accountsList, poolMode } from "../../src/contracts.ts";
+import { present } from "../../src/fields.ts";
 import {
   historyStatus,
   usageAccounts,
@@ -45,6 +46,7 @@ export const fixtureApi = ({
 }: FixtureOptions = {}) => {
   const scenario = empty || historyOff ? "empty" : "recorded";
   let accounts: readonly Account[] = empty ? [] : listed;
+  let applied: readonly string[] | undefined;
   let failNext = fail;
 
   const respond = async <T>(answer: () => T) => {
@@ -85,6 +87,12 @@ export const fixtureApi = ({
       await respond(() => accountsFixture(range, scenario)),
     explain: async () =>
       await respond(() => ({
+        ...present({
+          applying:
+            applied === undefined
+              ? undefined
+              : { notes: [], providers: applied, unfinished: false },
+        }),
         instance: "fixture",
         vendors: labs.flatMap((kind) => {
           const members = accounts.filter((account) => account.kind === kind);
@@ -111,6 +119,11 @@ export const fixtureApi = ({
           ];
         }),
       })),
+    apply: async (providers: readonly string[]) =>
+      await respond(() => {
+        applied = providers.length === 0 ? undefined : providers;
+        return { notes: [], providers, unfinished: false };
+      }),
     setEnabled: async (index: string, enabled: boolean) =>
       await respond(() => {
         accounts = accounts.map((account) =>
@@ -149,6 +162,11 @@ export const fixtureConsole = (options?: FixtureOptions) => {
       }
       case balanceExplain.id: {
         return await fixture.explain();
+      }
+      case balanceApply.id: {
+        return await fixture.apply(
+          Schema.decodeUnknownSync(balanceApply.input)(payload).providers
+        );
       }
       case historyStatus.id: {
         return await fixture.historyStatus();

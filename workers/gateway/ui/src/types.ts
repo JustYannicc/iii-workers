@@ -171,8 +171,16 @@ export interface BalanceVendor {
   readonly workedOutAt: string;
 }
 
+/** Whose shares are written to the proxy, and what was left as somebody else changed it. */
+export interface BalanceApplying {
+  readonly notes: readonly string[];
+  readonly providers: readonly string[];
+  readonly unfinished: boolean;
+}
+
 /** `gateway::balance::explain` */
 export interface BalanceExplain {
+  readonly applying?: BalanceApplying;
   readonly issue?: string;
   readonly instance: string;
   readonly vendors: readonly BalanceVendor[];

@@ -56,7 +56,12 @@ const Body = ({
 }: {
   data: AccountList | null;
   error: string | null;
-  balance: { data: BalanceExplain | null; error: string | null };
+  balance: {
+    data: BalanceExplain | null;
+    error: string | null;
+    /** Not what this visit read last, so nothing may act on it. */
+    locked: boolean;
+  };
   now: number;
   announce: Announce;
   /** The accounts are from an earlier visit, so nothing may act on them yet. */
@@ -82,8 +87,10 @@ const Body = ({
         <BalanceSection
           accounts={accounts}
           accountsOld={locked}
+          announce={announce}
           error={balance.error}
           explain={balance.data}
+          locked={balance.locked}
           now={now}
           when={dateText}
         />
@@ -110,7 +117,8 @@ const historyHasRows = (
 const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
   const list = useAtomValue(visibleAccounts);
   const data = AsyncResult.getOrElse(list, () => null);
-  const old = fromBefore(list, useAtomValue(visit));
+  const visited = useAtomValue(visit);
+  const old = fromBefore(list, visited);
   const handleRefresh = useAtomRefresh(State.accounts);
   const error = readError(list);
   const balance = useAtomValue(State.balance);
@@ -255,6 +263,10 @@ const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
               balance={{
                 data: AsyncResult.getOrElse(balance, () => null),
                 error: readError(balance),
+                locked:
+                  !AsyncResult.isSuccess(balance) ||
+                  balance.waiting ||
+                  fromBefore(balance, visited),
               }}
               data={data}
               error={error}

@@ -17,7 +17,7 @@ const QUESTION_MS = 2 * 60_000;
 // The console draws the dialog outside the page's own styles, so each line brings its spacing.
 const LINE = { display: "block", marginBottom: 6 };
 
-const Said = ({ lines }: { lines: readonly string[] }) =>
+export const Said = ({ lines }: { lines: readonly string[] }) =>
   lines.map((line) => (
     <span key={line} style={LINE}>
       {line}
