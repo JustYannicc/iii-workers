@@ -20,7 +20,7 @@ const AGENTS: Readonly<Record<AgentsShown, string>> = {
   nothing: "Agents can't use this account.",
   opened:
     "Agents can read what your settings open here. They ask before they change anything.",
-  unknown: "Can't check that right now.",
+  unknown: "Can't check what agents can do here right now.",
 };
 
 /** agent-guard's field "Always block", in the console's settings. */
@@ -33,7 +33,7 @@ export const AccountUses = ({
   onClose,
   service,
 }: {
-  /** None for an account agents have no tools of. */
+  /** None for an account this page does not say it of: a server set up by hand, or no MCP service's. */
   readonly agents?: AgentsShown;
   readonly logo: ReactNode;
   readonly name: string;
@@ -55,9 +55,9 @@ export const AccountUses = ({
       {agents !== undefined && (
         <div className="flex flex-col items-start gap-2 border-t pt-4">
           <p className="text-pretty">{AGENTS[agents]}</p>
-          {(agents === "opened" || agents === "depends") && (
+          {agents !== "unknown" && (
             <a className="underline" href={ALWAYS_BLOCK} onClick={onClose}>
-              Block a tool
+              Change what is blocked
             </a>
           )}
         </div>

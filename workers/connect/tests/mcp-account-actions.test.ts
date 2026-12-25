@@ -156,6 +156,7 @@ test.each([
     assert.ok(Exit.isSuccess(listed));
     assert.deepEqual(listed.value.services[0]?.accounts, [
       {
+        agents: "nothing",
         by: "connect",
         label: "work",
         removal_incomplete: where,

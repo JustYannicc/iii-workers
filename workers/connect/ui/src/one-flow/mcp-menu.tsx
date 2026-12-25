@@ -38,7 +38,7 @@ export const McpMenu = ({
     return null;
   }
   const { name } = picked;
-  const { label } = row;
+  const { agents = "unknown", label } = row;
   const account = { label, service: service.id };
   return (
     <AccountMenu
@@ -74,7 +74,8 @@ export const McpMenu = ({
       }}
       uses={
         <AccountUses
-          agents={shown.row?.agents ?? "unknown"}
+          // A list read without mcp-client says nothing of now, whatever its row still holds.
+          agents={shown.row?.mcp_client === "cant_check" ? "unknown" : agents}
           logo={logo}
           name={name}
           onClose={onClose}

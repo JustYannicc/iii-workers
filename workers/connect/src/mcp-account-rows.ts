@@ -3,7 +3,12 @@ import { Effect, Option, Struct } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { mcpAccountsList } from "./contracts.ts";
-import type { McpAccountState, McpProof, McpRemovalStep } from "./contracts.ts";
+import type {
+  McpAccountState,
+  McpAgents,
+  McpProof,
+  McpRemovalStep,
+} from "./contracts.ts";
 import {
   entryOf,
   findManaged,
@@ -24,6 +29,7 @@ import { templateProblem } from "./mcp-oauth.ts";
 
 /** One account as the page draws it. */
 interface Shown extends Partial<typeof McpProof.Type> {
+  readonly agents?: McpAgents;
   readonly label: string;
   readonly title?: string;
   readonly server: string;
@@ -152,33 +158,37 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
         local,
         listed,
         snapshot?.servers
-      ).map((row): Shown =>
-        conflicts.has(row.server)
-          ? { ...row, by: "conflict", state: "unknown" }
-          : {
-              ...row,
-              ...(row.by === "connect" &&
-                proofFields(
-                  checks.get(row.server),
-                  seen(row.server, row.state),
-                  whyAt(service)
-                )),
-            }
-      );
+      ).map((row): Shown => {
+        if (conflicts.has(row.server)) {
+          return { ...row, by: "conflict", state: "unknown" };
+        }
+        if (row.by !== "connect") {
+          return row;
+        }
+        const agents =
+          reach === "cant_check" || Option.isNone(guard)
+            ? undefined
+            : agentsMay(guard.value, service.id, row.server);
+        return {
+          ...row,
+          ...(agents !== undefined && { agents }),
+          ...proofFields(
+            checks.get(row.server),
+            seen(row.server, row.state),
+            whyAt(service)
+          ),
+        };
+      });
       const row = {
         accounts,
         guard: guardOf(guard, service.id),
         guard_glob: guardGlob(service.id),
         mcp_client: reach === "ready" ? (issue ?? reach) : reach,
         service: service.id,
-        ...(reach !== "cant_check" &&
-          Option.isSome(guard) && {
-            agents: agentsMay(guard.value, service.id),
-          }),
       };
       rows.push(row);
       if (row.guard !== "ready" || row.mcp_client !== "ready") {
-        blocked.push(Struct.omit(row, ["accounts", "agents"]));
+        blocked.push(Struct.omit(row, ["accounts"]));
       }
     }
     const held = [...manual.values()].flatMap(({ row }) =>

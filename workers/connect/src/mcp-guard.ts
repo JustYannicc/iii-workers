@@ -47,14 +47,20 @@ export const guardCovers = (
 };
 
 /**
- * What the page says agents can do with a service's accounts. Any deny entry that takes in the whole
- * service closes it, also one wider than the entry an account is approved by.
+ * What the page says agents can do with one account of a service, or none while no call goes through
+ * the guard. Any deny entry that takes in all of the account's tools closes it, also a wider one.
+ * One written for a namespace (`default/mcp::…`) is not counted: which one mcp-client is in is not
+ * known here.
  */
-export const agentsMay = (answer: Guard, service: string): McpAgents => {
-  if (
-    answer.hooked &&
-    firstMatch(answer.deny, guardGlob(service), undefined) !== undefined
-  ) {
+export const agentsMay = (
+  answer: Guard,
+  service: string,
+  server: string
+): McpAgents | undefined => {
+  if (!answer.hooked) {
+    return undefined;
+  }
+  if (firstMatch(answer.deny, `mcp::${server}::*`, undefined) !== undefined) {
     return "nothing";
   }
   return Option.isNone(guardCovers(answer, service)) ? "opened" : "depends";
