@@ -313,7 +313,7 @@ const late: Late<ServiceUnavailable> = (waitedFor) =>
   });
 
 const OTHER_HOST: Why = {
-  message: "No GitLab account on this host is connected.",
+  message: "No GitLab account on this host is connected: connect one.",
   reason: "other_host",
 };
 
