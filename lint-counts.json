@@ -691,7 +691,7 @@
     "workers/google-slides/src/editing.ts": 5,
     "workers/google-slides/src/functions.ts": 3,
     "workers/google-slides/src/google.ts": 6,
-    "workers/google-slides/tests/editing.test.ts": 8,
+    "workers/google-slides/tests/editing.test.ts": 7,
     "workers/google-slides/tests/layout.test.ts": 6,
     "workers/google-slides/tests/reading.test.ts": 7,
     "workers/migros/src/route.ts": 2,

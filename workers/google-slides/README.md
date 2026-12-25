@@ -72,7 +72,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-slides::text::delete` | Deletes all or part of a shape's or cell's text |
 | `google-slides::text::replace` | Replaces some text everywhere, or on some slides |
 | `google-slides::text::style` | Bold, italic, underline, strikethrough, font, size, colour or link on text |
-| `google-slides::notes::update` | Replaces a slide's speaker notes |
+| `google-slides::notes::update` | Replaces a slide's speaker notes: what stands from the first to the last word that differs is put in anew and loses its bold and links; the old text comes back in `before` |
 | `google-slides::slides::skip` | Skips a slide when presenting, or stops skipping it |
 | `google-slides::slides::background` | Fills a slide's background with a colour |
 | `google-slides::objects::group`, `google-slides::objects::ungroup` | Groups elements, or ungroups them |
