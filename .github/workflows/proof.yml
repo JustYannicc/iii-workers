@@ -12,7 +12,7 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: "console asks for the project: types, design rules, all tests", os: ubuntu-24.04, commit: "ccf1c0da24eb5182d779dea664df96b57d662eac", folder: ade/web, run: "console_checks" }
+          - { name: "console asks for the project: types, design rules, all tests", os: ubuntu-24.04, commit: "2b1eb976cb2f9bec8d17ba1b170adec3b9c74eb6", folder: ade/web, run: "console_checks" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
