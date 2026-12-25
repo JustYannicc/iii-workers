@@ -873,6 +873,9 @@ const weightsBefore = (): Weights => {
       () => weights
     );
   } catch {
+    console.log(
+      `No merge base with origin/main here, so ${WEIGHT_FILE} is not compared with it.`
+    );
     return weights;
   }
 };
@@ -886,6 +889,10 @@ const keepsPendingBefore = (): KeepsPending | undefined => {
   }
   return before;
 };
+
+const hasPage = (worker: string) =>
+  existsSync(path.join(root, "workers", worker, "ui/build.mjs"));
+
 // Across the repository, not one worker: lint directives a formatter may have pushed down, and
 // baseline entries for workers that are gone, and names on the list of layers without a backend
 // that are no layer.
@@ -930,9 +937,9 @@ const everyProblem = [
         ...staleAllowed(allowed, credentialLike),
         ...grownAllowed(allowed, allowedBefore()),
         ...(await formWeightProblems(weights)),
-        ...raisedWeights(weights, weightsBefore()),
+        ...raisedWeights(weights, weightsBefore(), hasPage),
         ...Object.keys(weights.pages).flatMap((worker) =>
-          existsSync(path.join(root, "workers", worker, "ui/build.mjs"))
+          hasPage(worker)
             ? []
             : [
                 `${WEIGHT_FILE} lists ${worker}, which has no page. Fix: take it off the list`,
