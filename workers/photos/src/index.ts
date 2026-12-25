@@ -8,6 +8,7 @@ import {
   addToAlbumLive,
   createAlbumLive,
   getLive,
+  getOriginalLive,
   listAlbumsLive,
   listLibrariesLive,
   listLive,
@@ -15,7 +16,6 @@ import {
   removeFromAlbumLive,
   searchLive,
 } from "./handlers.ts";
-import { plannedLive } from "./planned.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
@@ -29,6 +29,7 @@ const worker = layer({
 export const functions = serve(
   addLive,
   getLive,
+  getOriginalLive,
   listLive,
   searchLive,
   listAlbumsLive,
@@ -36,8 +37,7 @@ export const functions = serve(
   addToAlbumLive,
   removeFromAlbumLive,
   listLibrariesLive,
-  onAddedLive,
-  ...plannedLive
+  onAddedLive
 );
 
 runMain(functions.pipe(Layer.provide(settings.layer), Layer.provide(worker)));

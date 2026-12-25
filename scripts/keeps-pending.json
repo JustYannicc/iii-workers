@@ -36,12 +36,7 @@
   "nebula": ["nebula::watching::list-items::remove"],
   "onepassword": ["onepassword::secrets::delete"],
   "patreon": ["patreon::watching::list-items::remove"],
-  "photos": [
-    "photos::albums::remove",
-    "photos::delete",
-    "photos::trash",
-    "photos::trash::empty"
-  ],
+  "photos": ["photos::albums::remove"],
   "plex": [
     "plex::collection-items::remove",
     "plex::playlists::delete",

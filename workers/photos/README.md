@@ -54,7 +54,7 @@ Two Google accounts are two entries with the same backend:
 
 ## Functions
 
-| Through the layer (9) | Through another route (16) | Not possible (0) |
+| Through the layer (9) | Through another route (1) | Not possible (0) |
 | --- | --- | --- |
 | `photos::add`: adds a photo or video (base64, or an object in iii's `storage`), optionally into an album, with when and where it was taken and a description; raises `photos::on-added` |  |  |
 | `photos::get`: one photo: kind, file name, when taken, size, description, link |  |  |
@@ -66,23 +66,8 @@ Two Google accounts are two entries with the same backend:
 | `photos::albums::remove`: takes photos out of an album |  |  |
 | `photos::libraries::list`: the libraries the settings route to, and the default |  |  |
 |  | `photos::originals::get`: a photo's original file; refuses, naming a library's own (`google-photos::media::download`) |  |
-|  | `photos::favourites::list`: favourites as a read; refuses, naming a library's own pages |  |
-|  | `photos::places::search`: photos by the place they were taken; refuses, naming a library's own pages |  |
-|  | `photos::people::list`: the faces, people and pets a library recognises; refuses, naming a library's own (`google-photos::people::list`) |  |
-|  | `photos::memories::list`: memories; refuses, naming a library's own (`google-photos::memories::list`) |  |
-|  | `photos::trash`: move photos to the trash, or restore them; refuses, naming a library's own (`google-photos::library::trash`) |  |
-|  | `photos::delete`: delete photos for good; refuses, naming a library's own pages |  |
-|  | `photos::trash::empty`: empty the trash; refuses, naming a library's own pages |  |
-|  | `photos::update`: a photo's date, place, description or favourite; refuses, naming a library's own (`google-photos::library::update`) |  |
-|  | `photos::edit`: rotate or crop a photo; refuses, naming a library's own (`google-photos::library::edit`) |  |
-|  | `photos::albums::rename`: rename an album; refuses, naming a library's own (`google-photos::my-albums::update`) |  |
-|  | `photos::albums::delete`: delete an album; refuses, naming a library's own (`google-photos::albums::delete`) |  |
-|  | `photos::shared-albums::join`: join an album shared with the person, on the person's approval; refuses, naming a library's own (`google-photos::shared-albums::join`) |  |
-|  | `photos::shared-albums::leave`: leave a shared album, on the person's approval; refuses, naming a library's own (`google-photos::shared-albums::leave`) |  |
-|  | `photos::share`: share photos or an album with people, on the person's approval; refuses, naming a library's own (`google-photos::sharing::share`) |  |
-|  | `photos::partner-sharing::update`: invite a partner, or stop, on the person's approval; refuses, naming a library's own (`google-photos::settings::update`) |  |
 
-The layer offers what every library has. What the backend contract does not carry has a layer function with the contract it will keep, which refuses with `NotOffered` (`not_in_contract`) naming a library's own function or pages, so a caller's code does not change the day it is carried. **Events:** `photos::on-added`, raised when `photos::add` has added a photo (see [Events](#events)).
+The layer offers what its backend contract carries. For the rest (the trash, deleting, editing, favourites, places, people, memories, renaming or sharing an album) use the library's own worker: `google-photos::albums::update` renames an album and `google-photos::library-items::update` describes a photo, each taking the last part of the layer's id as `id` and its third part as `account`, unless that is `-` (without `account` the call goes to the default account), and [its README](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-photos#functions) says what else Google allows. `photos::originals::get` refuses with `NotOffered` (`not_in_contract`), naming the library's function that does it. **Events:** `photos::on-added`, raised when `photos::add` has added a photo (see [Events](#events)).
 
 **Ids** are `<library>:<backend>:<account>:<the backend's own id>`, the account `-` for the backend's default, such as `google-photos:google-photos:-:AF1Qip…`. Pass them back to any `photos::*` function and the call goes to the library they came from. Two libraries, two accounts or two backends never give the same id, and an id is refused with `ForeignId` once its library has another backend or account than the one that gave it out: give a library a new name rather than change its backend or account under the same one. A call that takes no id goes to the library it names (`library`), else the default.
 
@@ -179,7 +164,7 @@ The request and response formats `src/backend.ts` declares say the same as JSON 
 
 ## Permissions
 
-Reading a person's photos shows their content, so `photos::get`, `::list`, `::search` and `::albums::list` need approval, as do the adds and album changes. `photos::libraries::list` reads only settings and is open. `photos::on-added` is private: the engine lets only this worker call it, and the permissions deny it besides. `photos::share`, `photos::partner-sharing::update` and `photos::shared-albums::join` and `::leave` reach other people as the person: they are marked `onBehalf: "sends"` and go in the deployment's approval-gate `always_ask`; today they refuse before asking, and their `::describe` functions, which change nothing, are open. Every other write changes only the person's own library (`onBehalf: "nobody_else"`). The settings hook is denied to agents.
+Reading a person's photos shows their content, so `photos::get`, `::list`, `::search` and `::albums::list` need approval, as do the adds and album changes. `photos::libraries::list` reads only settings and is open. `photos::on-added` is private: the engine lets only this worker call it, and the permissions deny it besides. Every write changes only the person's own library (`onBehalf: "nobody_else"`). The settings hook is denied to agents.
 
 ## Run
 
@@ -196,5 +181,5 @@ pnpm --filter photos test
 | `src/backend.ts`, `src/shapes.ts` | The backend contract and the shapes and failures layer and libraries share |
 | `src/route.ts`, `src/handlers.ts`, `src/settings.ts` | Routing, the handlers, the settings |
 | `src/ids.ts`, `src/versions.ts` | The ids and cursors the layer gives out; which version of the contract a backend speaks |
-| `src/parts.ts`, `src/planned-contracts.ts`, `src/planned.ts` | What the contracts share; what the backend contract does not carry, and its refusals |
+| `src/parts.ts` | What the contracts share |
 | `tests/` | The layer against an in-memory library served under the backend contract |

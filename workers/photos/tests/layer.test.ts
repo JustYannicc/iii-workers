@@ -24,6 +24,7 @@ import {
   Added,
   addToAlbum,
   get,
+  getOriginal,
   list,
   listAlbums,
   listLibraries,
@@ -34,6 +35,7 @@ import {
   addToAlbumLive,
   createAlbumLive,
   getLive,
+  getOriginalLive,
   listAlbumsLive,
   listLibrariesLive,
   listLive,
@@ -42,25 +44,6 @@ import {
   searchLive,
 } from "../src/handlers.ts";
 import { cursorOf } from "../src/ids.ts";
-import {
-  deleteAlbum,
-  deleteForGood,
-  edit,
-  emptyTrash,
-  getOriginal,
-  joinSharedAlbum,
-  leaveSharedAlbum,
-  listFavourites,
-  listMemories,
-  listPeople,
-  renameAlbum,
-  searchPlaces,
-  setPartnerSharing,
-  share,
-  trash,
-  update,
-} from "../src/planned-contracts.ts";
-import { plannedLive } from "../src/planned.ts";
 import { settings } from "../src/settings.ts";
 import { BackendFailed, NotFound, NotOffered } from "../src/shapes.ts";
 import type { BackendPhoto } from "../src/shapes.ts";
@@ -291,6 +274,7 @@ const run = async <A, E>(
     serve(
       addLive,
       getLive,
+      getOriginalLive,
       listLive,
       searchLive,
       listAlbumsLive,
@@ -298,8 +282,7 @@ const run = async <A, E>(
       addToAlbumLive,
       removeFromAlbumLive,
       listLibrariesLive,
-      onAddedLive,
-      ...plannedLive
+      onAddedLive
     ).pipe(Layer.provide(configured))
   ).pipe(Layer.provideMerge(testLayer(options)));
   const result = await Effect.runPromise(
@@ -758,43 +741,10 @@ test("a cursor carrying something no backend gave is BadCursor, and nothing is a
   assert.deepEqual(asked, []);
 });
 
-test("what the backend contract does not carry refuses with its route, asking no library and no approval", async () => {
-  const photoId = home("p1");
-  const albumId = home("a1");
-  const { asked, result } = await run(
-    Effect.all(
-      [
-        call(getOriginal, { id: photoId }),
-        call(listFavourites, {}),
-        call(searchPlaces, { place: "a harbour" }),
-        call(listPeople, {}),
-        call(listMemories, {}),
-        call(trash, { photo_ids: [photoId] }),
-        call(deleteForGood, { photo_ids: [photoId] }),
-        call(emptyTrash, {}),
-        call(update, { favourite: true, id: photoId }),
-        call(edit, { id: photoId, rotate: 90 }),
-        call(renameAlbum, { album_id: albumId, title: "Harbour" }),
-        call(deleteAlbum, { album_id: albumId }),
-        call(joinSharedAlbum, { link: "https://photos.example.com/share/1" }),
-        call(leaveSharedAlbum, { album_id: albumId }),
-        call(share, { album_id: albumId, with: ["someone@example.com"] }),
-        call(setPartnerSharing, { partner: "someone@example.com" }),
-      ].map((each) =>
-        Effect.flip(each).pipe(
-          Effect.map((failure) =>
-            failure._tag === "NotOffered" ? failure.why : failure._tag
-          )
-        )
-      )
-    )
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(
-    result.success,
-    Array.from({ length: 16 }, () => "not_in_contract")
-  );
-  // Nothing reached a library. approval-gate is not served here, so a call asking it would have
-  // failed otherwise than NotOffered: sharing refused before it asked.
+test("an original refuses with the library's own function, asking no library", async () => {
+  const { asked, result } = await run(call(getOriginal, { id: home("p1") }));
+  assert.ok(result._tag === "Failure" && result.failure._tag === "NotOffered");
+  assert.equal(result.failure.why, "not_in_contract");
+  assert.match(result.failure.route, /google-photos::media::download/u);
   assert.deepEqual(asked, []);
 });

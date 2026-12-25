@@ -50,31 +50,6 @@ export {
   Photo,
   UnknownLibrary,
 } from "./parts.ts";
-export {
-  deleteAlbum,
-  deleteForGood,
-  describeDeleteAlbum,
-  describeJoinSharedAlbum,
-  describeLeaveSharedAlbum,
-  describePartnerSharing,
-  describeRenameAlbum,
-  describeShare,
-  edit,
-  emptyTrash,
-  getOriginal,
-  joinSharedAlbum,
-  leaveSharedAlbum,
-  listFavourites,
-  listMemories,
-  listPeople,
-  renameAlbum,
-  searchPlaces,
-  setPartnerSharing,
-  share,
-  trash,
-  update,
-} from "./planned-contracts.ts";
-
 export const add = defineFunction({
   callerBound: {
     no: "photos::on-added says who added it, so the gate's name stands in added_by. That does no harm: nothing here decides by it, and the photo goes to the same library whoever adds it.",
@@ -115,6 +90,19 @@ export const get = defineFunction({
   id: "photos::get",
   input: Schema.Struct({ id: PhotoId }),
   output: Photo,
+});
+
+/** The one thing the layer names though its backend contract does not carry it: a library's own function does it. */
+export const getOriginal = defineFunction({
+  ...reads,
+  description:
+    "Puts a photo's or video's original file into iii's storage worker, and answers where. Not in the photos backend contract: fails with NotOffered (not_in_contract), naming a library's own function that does it.",
+  error: Failure,
+  id: "photos::originals::get",
+  input: Schema.Struct({ id: PhotoId }),
+  output: Schema.Struct({
+    file: Schema.Struct({ bucket: Schema.String, key: Schema.String }),
+  }),
 });
 
 export const list = defineFunction({
@@ -188,7 +176,7 @@ export const addToAlbum = defineFunction({
   description: "Puts photos into an album.",
   error: Failure,
   id: "photos::albums::add",
-  // An album of the person's own library; the photos layer shares nothing (photos::share refuses).
+  // An album of the person's own library; the photos layer shares nothing.
   onBehalf: "nobody_else",
   input: Members,
   output: Schema.Struct({

@@ -17,8 +17,7 @@
   "dependencies": {
     "effect": "4.2.1",
     "evlog": "2.39.0",
-    "iii-effect": "workspace:*",
-    "person-approval": "workspace:*"
+    "iii-effect": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
