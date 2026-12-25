@@ -2,14 +2,12 @@
 import { Clock, Effect, Option, Redacted, Result } from "effect";
 import { implement, raise } from "iii-effect";
 import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
-import { implementDescription } from "person-approval";
 
 import { dropAddress, keptAddress, ownName, siteOf } from "./addresses.ts";
 import { feedOf } from "./answers.ts";
 import { addressOf, askFirst } from "./ask-host.ts";
 import {
   add,
-  describeRemove,
   follow,
   getFeed,
   listFeeds,
@@ -210,12 +208,6 @@ export const removeLive = implement(remove, ({ id, title }) =>
   })
 );
 
-export const describeRemoveLive = implementDescription(
-  describeRemove,
-  ({ id, title }: typeof remove.input.Type) =>
-    `Delete the podcast ${JSON.stringify(title)} (${id}) for good: its episodes, where you are in them and its kept address`
-);
-
 /** Reads the feeds whose turn it is, some at once; one that fails holds no other back. */
 export const readDue = schedule(
   {
@@ -263,6 +255,5 @@ export const feedsLive = [
   unfollowLive,
   resumeLive,
   removeLive,
-  describeRemoveLive,
   onFeedsChangeLive,
 ] as const;

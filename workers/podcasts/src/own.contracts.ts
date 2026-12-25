@@ -3,7 +3,6 @@
 // nothing of the `watching` layer's (backend.contracts.ts).
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
-import { describeContract, describeId } from "person-approval/contract";
 
 import {
   AlreadyFollowed,
@@ -266,28 +265,27 @@ export const resume = defineFunction({
   output: Feed,
 });
 
-const REMOVE = { id: "podcasts::feeds::remove" };
-
 export const remove = defineFunction({
-  ...REMOVE,
-  approvalDescribe: describeId(REMOVE),
+  calledBy:
+    "The person, with the button on the Podcasts page, which asks once more. An agent stops a feed with podcasts::feeds::unfollow, which keeps everything.",
+  callers: "app",
   description:
-    "Deletes a feed for good: its episodes, where the person is in them, and the private address kept for it. podcasts::feeds::unfollow only stops it. Ask the person first.",
+    "Deletes a feed for good: its episodes, where the person is in them, and the private address kept for it. podcasts::feeds::unfollow only stops it.",
   error: Schema.Union([FeedRefused, NoSuchFeed, NotThatFeed, StoreUnavailable]),
+  id: "podcasts::feeds::remove",
   input: Schema.Struct({
     id: FeedId,
     title: Schema.String.annotate({
       description:
-        "The show's title as podcasts::feeds::list has it. The person reads it when asked, and nothing is deleted when the feed is called otherwise.",
+        "The show's title as podcasts::feeds::list has it. The person read it when they were asked, and nothing is deleted when the feed is called otherwise.",
     }),
   }),
-  onBehalf: "nobody_else",
+  onBehalf: "deletes_for_good",
   output: Schema.Struct({ id: FeedId }),
+  visibility: ["app"],
 });
 
 /** What the person reads where the deployment asks before a removal; it changes nothing. */
-export const describeRemove = describeContract(remove);
-
 export const listEpisodes = defineFunction({
   description:
     "Podcast episodes, newest first: of one feed or of all, since a time, or with words in their title, show or description.",

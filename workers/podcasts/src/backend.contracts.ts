@@ -26,6 +26,7 @@ export const addToList = {
 };
 export const removeFromList = {
   ...watching.removeFromList,
+  keeps: "It always refuses, so nothing is taken off anything.",
   description: `Always refuses with NotPossible. ${NO_LISTS}`,
   refuses: NO_LISTS,
 };

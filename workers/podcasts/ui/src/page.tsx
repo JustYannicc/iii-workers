@@ -13,11 +13,13 @@ import { blockState } from "console-blocks/state";
 import { Button } from "console-blocks/ui/button";
 import { Card, CardContent } from "console-blocks/ui/card";
 import {
+  LastUpdate,
   PageScroll,
   useAtom,
   useAtomRefresh,
   useAtomSet,
   useAtomValue,
+  useStanding,
 } from "iii-effect-ui/react";
 import { Plus, Podcast, Upload } from "lucide-react";
 
@@ -35,17 +37,19 @@ import { UNREAD } from "./words.ts";
 type Feeds = readonly (typeof Feed.Type)[];
 
 const FeedList = ({
+  current,
   label,
   now,
   rows,
 }: {
+  readonly current: boolean;
   readonly label: string;
   readonly now: Date;
   readonly rows: Feeds;
 }) => (
   <ul aria-label={label} className="flex flex-col">
     {rows.map((feed) => (
-      <FeedRow feed={feed} key={feed.id} now={now} />
+      <FeedRow current={current} feed={feed} key={feed.id} now={now} />
     ))}
   </ul>
 );
@@ -59,34 +63,38 @@ const Toolbar = () => {
     <div className="flex flex-wrap items-center justify-end gap-2">
       {/* Always there, so a screen reader announces a change when it is made. */}
       <output className="mr-auto min-w-0 text-sm text-pretty">{done}</output>
-      <Button
-        onClick={() => {
-          importOpen(true);
-        }}
-        type="button"
-        variant="outline"
-      >
-        <Upload aria-hidden />
-        Import
-      </Button>
-      <Button
-        onClick={() => {
-          add(true);
-        }}
-        type="button"
-      >
-        <Plus aria-hidden />
-        Add podcast
-      </Button>
+      <div className="flex gap-2">
+        <Button
+          onClick={() => {
+            importOpen(true);
+          }}
+          type="button"
+          variant="outline"
+        >
+          <Upload aria-hidden />
+          Import
+        </Button>
+        <Button
+          onClick={() => {
+            add(true);
+          }}
+          type="button"
+        >
+          <Plus aria-hidden />
+          Add podcast
+        </Button>
+      </div>
     </div>
   );
 };
 
 /** The podcasts no longer followed, shown when the person asks for them. */
 const Stopped = ({
+  current,
   now,
   rows,
 }: {
+  readonly current: boolean;
   readonly now: Date;
   readonly rows: Feeds;
 }) => {
@@ -111,7 +119,12 @@ const Stopped = ({
       {shown ? (
         <Card className="py-0">
           <CardContent className="px-0">
-            <FeedList label="Unfollowed podcasts" now={now} rows={rows} />
+            <FeedList
+              current={current}
+              label="Unfollowed podcasts"
+              now={now}
+              rows={rows}
+            />
           </CardContent>
         </Card>
       ) : null}
@@ -122,6 +135,7 @@ const Stopped = ({
 const Podcasts = () => {
   const result = useAtomValue(feeds);
   const again = useAtomRefresh(feeds);
+  const current = useStanding(result).kind === "fresh";
   const last = lastOf(result);
   const all = last?.value.feeds ?? [];
   const followed = all.filter((feed) => feed.followed);
@@ -150,6 +164,7 @@ const Podcasts = () => {
           ) : null}
           {last === undefined || followed.length === 0 ? null : (
             <FeedList
+              current={current}
               label="Podcasts you follow"
               now={last.at}
               rows={followed}
@@ -158,15 +173,26 @@ const Podcasts = () => {
         </CardContent>
       </Card>
       {last === undefined ? null : (
-        <Stopped now={last.at} rows={all.filter((feed) => !feed.followed)} />
+        <>
+          <Stopped
+            current={current}
+            now={last.at}
+            rows={all.filter((feed) => !feed.followed)}
+          />
+          <EpisodesSheet current={current} feeds={all} now={last.at} />
+        </>
       )}
       <AddSheet feeds={all} />
       <ImportDialog />
       <AskedDialog />
-      <EpisodesSheet feeds={all} />
     </>
   );
 };
+
+/** Says when the list is from an earlier visit, or could not be read again. */
+const Age = () => (
+  <LastUpdate onRetry={useAtomRefresh(feeds)} result={useAtomValue(feeds)} />
+);
 
 export const Page = ({ onRequestClose }: PageRenderProps) => (
   <PageShell>
@@ -178,6 +204,7 @@ export const Page = ({ onRequestClose }: PageRenderProps) => (
     />
     <PageMain>
       <PageScroll label="Podcasts">
+        <Age />
         <Blocks>
           <div className="@container mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
             <Podcasts />

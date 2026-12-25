@@ -114,7 +114,7 @@ const DeleteDialog = ({ feed }: AboutFeed) => {
   );
 };
 
-/** The dialog the person asked for from a podcast's menu. */
+/** The dialog the person asked for from a podcast's sheet. */
 export const AskedDialog = () => {
   const what = useAtomValue(asked);
   if (what === undefined) {

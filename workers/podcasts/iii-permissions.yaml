@@ -1,8 +1,8 @@
 # Agent permissions for the podcasts worker. First match wins.
 #
 # Agents find, follow, read and unfollow shows as the person can: none of it costs anything or
-# reaches anybody. Removing a feed deletes for good, so it is left out and needs approval. The
-# functions that take a typed address are the console page's alone: a private feed's address is the
+# reaches anybody. Deleting a feed is for good, so only the person does it, on the console page. The
+# functions that take a typed address are that page's alone too: a private feed's address is the
 # person's key.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
@@ -14,12 +14,14 @@ rules:
   - "!podcasts::on-config-change"
   # The events: observed, never called; only podcasts raises them.
   - "!podcasts::on-episode"
+  - "!podcasts::on-episode::poll"
   - "!podcasts::on-feeds-change"
   # The page's own: it refuses every other caller too.
   - "!podcasts::feeds::add"
   - "!podcasts::feeds::move"
   - "!podcasts::feeds::import"
   - "!podcasts::feeds::open"
+  - "!podcasts::feeds::remove"
   - podcasts::search
   - podcasts::feeds::list
   - podcasts::feeds::get

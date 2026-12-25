@@ -1,130 +1,21 @@
-// One podcast in the list: its picture, what it is, what is wrong with it if anything, and its menu.
-// The whole row opens its episodes.
-import { DataTableRowTrigger } from "console-blocks/blocks/table";
+// One podcast in the list: its picture, what it is, and what is wrong with it if anything. The whole
+// row opens the podcast, where its episodes are and what can be done with it.
 import { Badge } from "console-blocks/ui/badge";
 import { Button } from "console-blocks/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "console-blocks/ui/dropdown-menu";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { failureOf } from "iii-effect-ui";
 import { useAtom, useAtomSet } from "iii-effect-ui/react";
-import { Ellipsis } from "lucide-react";
 
 import type { Feed } from "../../src/own.contracts.ts";
-import { Picture, Problem } from "./bits.tsx";
-import { asked, changeFeed, opened } from "./state.ts";
-import { failureWords, feedWords, problemWords } from "./words.ts";
-
-/** How long the row says what a check found; the list is read again each minute. */
-const SAID_FOR_MS = 60_000;
-
-type Changed = AsyncResult.AsyncResult<string, { readonly _tag: string }>;
-
-/** What the last thing asked of the menu came to. */
-const ChangeNote = ({
-  now,
-  result,
-}: {
-  readonly now: Date;
-  readonly result: Changed;
-}) => {
-  if (AsyncResult.isFailure(result) && !result.waiting) {
-    return <Problem words={failureWords(failureOf(result))} />;
-  }
-  const fresh =
-    AsyncResult.isSuccess(result) &&
-    now.getTime() - result.timestamp < SAID_FOR_MS;
-  const words = fresh ? result.value : "";
-  return (
-    <output className="text-sm empty:hidden">
-      {result.waiting ? "One moment…" : words}
-    </output>
-  );
-};
-
-const FeedMenu = ({
-  busy,
-  change,
-  feed,
-}: {
-  readonly busy: boolean;
-  readonly change: (what: "check" | "open" | "unfollow") => void;
-  readonly feed: typeof Feed.Type;
-}) => {
-  const ask = useAtomSet(asked);
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            aria-label={`More for ${feed.title}`}
-            disabled={busy}
-            size="icon-sm"
-            type="button"
-            variant="ghost"
-          />
-        }
-      >
-        <Ellipsis aria-hidden />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-52">
-        {feed.followed ? (
-          <>
-            <DropdownMenuItem
-              onClick={() => {
-                change("check");
-              }}
-            >
-              Check now
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => {
-                ask({ feed, what: "move" });
-              }}
-            >
-              Change address…
-            </DropdownMenuItem>
-            {feed.private ? (
-              <DropdownMenuItem
-                onClick={() => {
-                  change("open");
-                }}
-              >
-                It is free, not private
-              </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuItem
-              onClick={() => {
-                change("unfollow");
-              }}
-            >
-              Unfollow
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-          </>
-        ) : null}
-        <DropdownMenuItem
-          onClick={() => {
-            ask({ feed, what: "delete" });
-          }}
-          variant="destructive"
-        >
-          Delete…
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-};
+import { ChangeNote, Picture } from "./bits.tsx";
+import { changeFeed, opened } from "./state.ts";
+import { feedWords, problemWords } from "./words.ts";
 
 export const FeedRow = ({
+  current,
   feed,
   now,
 }: {
+  /** Whether the list was read on this visit: only then is anything changed on its word. */
+  readonly current: boolean;
   readonly feed: typeof Feed.Type;
   /** When the list was read, which its times are told from. */
   readonly now: Date;
@@ -137,15 +28,17 @@ export const FeedRow = ({
       <Picture image={feed.image} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <DataTableRowTrigger
-            className="break-words"
+          {/* Its press area is the whole row. */}
+          <Button
+            className="text-foreground h-auto max-w-full min-w-0 shrink justify-start p-0 text-left break-words whitespace-normal after:absolute after:inset-0"
             onClick={() => {
               open(feed.id);
             }}
-            truncate={false}
+            type="button"
+            variant="link"
           >
             {feed.title}
-          </DataTableRowTrigger>
+          </Button>
           {feed.private ? <Badge variant="secondary">Private</Badge> : null}
         </div>
         <span className="text-muted-foreground text-sm break-words">
@@ -160,24 +53,22 @@ export const FeedRow = ({
         )}
         <ChangeNote now={now} result={changed} />
       </div>
-      {/* Above the button that covers the row. */}
-      <div className="relative z-10 flex shrink-0 items-center gap-1">
-        {feed.followed ? null : (
-          <Button
-            aria-label={`Follow ${feed.title} again`}
-            disabled={changed.waiting}
-            onClick={() => {
-              change("follow");
-            }}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            Follow again
-          </Button>
-        )}
-        <FeedMenu busy={changed.waiting} change={change} feed={feed} />
-      </div>
+      {feed.followed ? null : (
+        // Above the button that covers the row.
+        <Button
+          aria-label={`Follow ${feed.title} again`}
+          className="relative z-10 shrink-0"
+          disabled={changed.waiting || !current}
+          onClick={() => {
+            change("follow");
+          }}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          Follow again
+        </Button>
+      )}
     </li>
   );
 };

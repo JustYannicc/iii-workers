@@ -77,7 +77,7 @@ export const typed = Atom.make(BLANK);
 
 /** What is said when the person called an address open and it was kept as private all the same. */
 const KEPT_PRIVATE =
-  " It is kept private. If it is free after all, choose that in its menu.";
+  " It is kept private. If it is free after all, open it in the list and say so.";
 
 /** Sends what is typed. It stays in the form when that fails, and is gone once it worked. */
 const sendTyped = <E, R>(
@@ -129,6 +129,9 @@ export const searchWords = Atom.make("");
 /** Looks a name up, when the person asks for it. */
 export const findPodcasts = action(search);
 
+/** Whether the person asked to add a podcast by its address. */
+export const addressAsked = Atom.make(false);
+
 /** Whether the sheet for adding a podcast is open. Closing it forgets what was typed in it. */
 export const adding = Atom.writable(
   (get) => get(addShown),
@@ -136,6 +139,7 @@ export const adding = Atom.writable(
     Atom.batch(() => {
       ctx.set(typed, BLANK);
       ctx.set(searchWords, "");
+      ctx.set(addressAsked, false);
       ctx.set(addTyped, Atom.Reset);
       ctx.set(findPodcasts, Atom.Reset);
       ctx.set(said, "");
@@ -201,12 +205,14 @@ export const asked = Atom.writable(
       ctx.set(moveTyped, Atom.Reset);
       ctx.set(deleteFeed, Atom.Reset);
       ctx.set(said, "");
+      // The dialog takes the place of the podcast's sheet, which it is asked from.
+      ctx.set(opened, undefined);
       ctx.set(askedFor, next);
     });
   }
 );
 
-/** What a podcast's menu does at once. Its row says what a check found, or what failed. */
+/** What is done with a podcast at once. It says itself what a check found, or what failed. */
 export const changeFeed = Atom.family((id: string) =>
   consoleRuntime.fn<"check" | "follow" | "open" | "unfollow">()((what, get) =>
     Effect.gen(function* changing() {
@@ -225,7 +231,8 @@ export const changeFeed = Atom.family((id: string) =>
       if (following && !feed.followed) {
         return problemWords(feed) ?? `${title} could not be followed again.`;
       }
-      // The row moves to the other list, so this is said above both.
+      // The row moves to the other list, so this is said above both, where its sheet hid it.
+      get.set(opened, undefined);
       get.set(
         said,
         following

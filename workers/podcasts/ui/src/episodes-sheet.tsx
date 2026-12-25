@@ -1,4 +1,5 @@
-// A podcast's episodes in a sheet, the newest first. It lists them; it does not play them.
+// One podcast in a sheet: what can be done with it, and its episodes, the newest first. It lists
+// them; it does not play them.
 import {
   BlockStateProvider,
   BlockStateRows,
@@ -21,9 +22,9 @@ import {
 } from "iii-effect-ui/react";
 
 import type { EpisodeCard, Feed } from "../../src/own.contracts.ts";
-import { TryAgain } from "./bits.tsx";
+import { ChangeNote, TryAgain } from "./bits.tsx";
 import { lastOf } from "./last.ts";
-import { episodes, moreEpisodes, opened } from "./state.ts";
+import { asked, changeFeed, episodes, moreEpisodes, opened } from "./state.ts";
 import { episodeWords, UNREAD } from "./words.ts";
 
 const EpisodeRow = ({
@@ -96,10 +97,88 @@ const Episodes = ({ id }: { readonly id: string }) => {
   );
 };
 
-export const EpisodesSheet = ({
-  feeds,
+/** What the person can do with a podcast. Only on what was read on this visit. */
+const Actions = ({
+  current,
+  feed,
+  now,
 }: {
+  readonly current: boolean;
+  readonly feed: typeof Feed.Type;
+  readonly now: Date;
+}) => {
+  const [changed, change] = useAtom(changeFeed(feed.id));
+  const ask = useAtomSet(asked);
+  const shared = {
+    disabled: changed.waiting || !current,
+    size: "sm",
+    type: "button",
+    variant: "outline",
+  } as const;
+  return (
+    <div className="flex flex-col gap-2 border-b pb-4">
+      <div className="flex flex-wrap gap-2">
+        {feed.followed ? (
+          <>
+            <Button
+              {...shared}
+              onClick={() => {
+                change("check");
+              }}
+            >
+              Check now
+            </Button>
+            <Button
+              {...shared}
+              onClick={() => {
+                ask({ feed, what: "move" });
+              }}
+            >
+              Change address…
+            </Button>
+            {feed.private ? (
+              <Button
+                {...shared}
+                onClick={() => {
+                  change("open");
+                }}
+              >
+                It is free, not private
+              </Button>
+            ) : null}
+            <Button
+              {...shared}
+              onClick={() => {
+                change("unfollow");
+              }}
+            >
+              Unfollow
+            </Button>
+          </>
+        ) : null}
+        <Button
+          {...shared}
+          onClick={() => {
+            ask({ feed, what: "delete" });
+          }}
+          variant="destructive"
+        >
+          Delete…
+        </Button>
+      </div>
+      <ChangeNote now={now} result={changed} />
+    </div>
+  );
+};
+
+export const EpisodesSheet = ({
+  current,
+  feeds,
+  now,
+}: {
+  readonly current: boolean;
   readonly feeds: readonly (typeof Feed.Type)[];
+  readonly now: Date;
 }) => {
   const [id, open] = useAtom(opened);
   const feed = feeds.find((each) => each.id === id);
@@ -119,6 +198,7 @@ export const EpisodesSheet = ({
           <SheetDescription>Newest episodes first</SheetDescription>
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-4 pb-4">
+          <Actions current={current} feed={feed} now={now} />
           <Episodes id={feed.id} />
         </div>
       </SheetContent>

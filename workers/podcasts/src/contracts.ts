@@ -2,7 +2,6 @@
 export {
   add,
   AlreadyFollowed,
-  describeRemove,
   DirectoryUnavailable,
   Episode,
   EpisodeCard,
