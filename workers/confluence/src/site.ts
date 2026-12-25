@@ -41,7 +41,7 @@ export const preferredSite = settings.get.pipe(
 );
 
 /**
- * The site a call means, and its requests: `send` as the call's account, `download` the same for
+ * The site a call means, and its requests: `send` as `account`, the one it was chosen for, `download` the same for
  * an answer that is a file, `root` the site's prefix
  * `/ex/confluence/<cloud id>` Atlassian's documents put their paths under, `v2` the REST prefix
  * `/ex/confluence/<cloud id>/wiki/api/v2`, `v1` the older one search lives under, `web(path)`
@@ -64,6 +64,7 @@ export const siteOf = Effect.fn("confluence.siteOf")(function* siteOf(
   const root = "/ex/confluence/{cloudId}";
   const wiki = `${root}/wiki`;
   return {
+    account,
     download: (request: Omit<ServiceCall, "account">) =>
       service.download({ ...onSite(request, chosen.id), account }),
     root,

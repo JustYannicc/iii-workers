@@ -41,7 +41,7 @@ import * as exported from "../src/contracts/generated.ts";
 import { apiV1GetAndConvertMacroBodyByMacroId } from "../src/contracts/generated.ts";
 import { marks } from "../src/marks.ts";
 import { routes } from "../src/routes.ts";
-import { SCOPES, service } from "../src/service.ts";
+import { MORE_SCOPES, SCOPES, service } from "../src/service.ts";
 import { ok, worker } from "./harness.ts";
 
 const spec = (id: string) => {
@@ -61,14 +61,19 @@ test("every operation of both documents is a function, and every one sent is cov
   ];
   assert.equal(functions.contracts.length, operations.length);
   assert.equal(new Set(functions.contracts.map(({ id }) => id)).size, 378);
-  // 56 need a scope left out: app data, site administration, slides and four lookups.
+  // 50 need a scope left out: app data, site administration and four lookups.
   const refused = operations.filter(
-    (operation) => scopeRefusal(operation, SCOPES, "confluence") !== undefined
+    (operation) =>
+      scopeRefusal(operation, [...SCOPES, ...MORE_SCOPES], "confluence") !==
+      undefined
   );
-  assert.equal(refused.length, 56);
-  // What a person consents to, the suite's own two included, stays under Atlassian's 50.
+  assert.equal(refused.length, 50);
+  // What a person consents to, the suite's own two included, stays under the 50 Atlassian recommends, for Confluence alone.
   const { auth } = service.service;
-  assert.ok(auth.type === "oauth2" && auth.scopes.length < 50);
+  assert.ok(
+    auth.type === "oauth2" &&
+      [...auth.scopes, ...(auth.more_scopes ?? [])].length < 50
+  );
   assert.deepEqual(service.service.api.headers, {
     "X-Atlassian-Token": "no-check",
   });

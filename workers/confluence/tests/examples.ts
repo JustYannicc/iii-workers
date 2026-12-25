@@ -68,6 +68,7 @@ const KINDS = {
   database: 401,
   folder: 501,
   page: 101,
+  slide: 1101,
   whiteboard: 301,
 } as const;
 
@@ -539,7 +540,7 @@ const redacted = (id: number) => ({
 
 export const examples = {
   ...ofKinds(accessTo),
-  ...ofKinds(levelOf, "folder"),
+  ...ofKinds(levelOf, "folder", "slide"),
   "api-v1::add-content-watcher": {
     call: { ...watch, contentId: "101", names: joined(page, watched) },
   },
