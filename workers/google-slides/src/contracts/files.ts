@@ -1,6 +1,7 @@
 // A presentation as a file in Drive: renaming, copying, the bin, sharing and downloading. Google's
 // Slides API has none of these, Google Drive's has them, so each calls the google-drive worker's
 // function after checking the file is a Google Slides presentation.
+import { blankedOnly } from "connect/service-contract";
 import { Schema } from "effect";
 import { reads } from "google-suite";
 import { change, refused, IN_TRASH } from "google-suite/asking";
@@ -125,6 +126,7 @@ export const exportPresentation = defineFunction({
   input: on({ format: Schema.Literals(["pptx", "pdf", "odp", "txt"]) }),
   output: Schema.Struct({
     base64: Schema.String,
+    blanked: blankedOnly("pptx and pdf"),
     content_type: Schema.String,
     file_name: Schema.String,
   }),

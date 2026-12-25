@@ -1,4 +1,4 @@
-// A file in which connect changed something is never uploaded again: Drive would
+// A file in which connect changed something is handed on saying so, and never uploaded again: Drive would
 // then have the changed one.
 import assert from "node:assert/strict";
 
@@ -10,7 +10,12 @@ import { call, serve, waitFor } from "iii-effect";
 import { GateStandIn } from "person-approval/testing";
 import { test } from "vitest";
 
-import { replaceFile, restoreRevision } from "../src/contracts.ts";
+import {
+  downloadFile,
+  downloadRevision,
+  replaceFile,
+  restoreRevision,
+} from "../src/contracts.ts";
 import { service } from "../src/service.ts";
 import { served } from "./harness.ts";
 
@@ -144,4 +149,39 @@ test("content in which something was changed makes no new version", async () => 
   assert.match(String(refused.failure), /byte for byte.*nothing was done/u);
   assert.deepEqual(written(sent), []);
   await said(true);
+});
+
+test("a file and an earlier version say that something in them was changed, and only then", async () => {
+  for (const blanked of [true, undefined] as const) {
+    for (const download of [
+      call(downloadFile, { id: "a_file" }),
+      call(downloadRevision, { file_id: "a_file", id: "r1" }),
+    ]) {
+      const { run, said } = drive(given({ blanked }));
+      // oxlint-disable-next-line no-await-in-loop -- one Drive at a time
+      const result = await run(download);
+      assert.ok(result._tag === "Success", String(result));
+      assert.equal(result.success.blanked, blanked);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await said(blanked === true);
+    }
+  }
+});
+
+test("a part in which something was changed fails saying so, whatever is left of its length", async () => {
+  // Drive sent bytes 1 to 3; two of the three came back.
+  const headers = { "content-range": `bytes 1-3/${TEXT.length}` };
+  const range = { length: 3, offset: 1 };
+  const changed = drive({ blanked: true, headers, part: "b\n" });
+  const refused = await changed.run(
+    call(downloadFile, { id: "a_file", range })
+  );
+  assert.ok(refused._tag === "Failure");
+  assert.match(String(refused.failure), /something in the part was changed/u);
+  await changed.said(true);
+  const whole = drive({ headers, part: TEXT.slice(1) });
+  const done = await whole.run(call(downloadFile, { id: "a_file", range }));
+  assert.ok(done._tag === "Success", String(done));
+  assert.equal(done.success.base64, base64(TEXT.slice(1)));
+  await whole.said(false);
 });

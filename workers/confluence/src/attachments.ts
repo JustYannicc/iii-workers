@@ -1,9 +1,10 @@
+import { multipart } from "atlassian";
 // A file on a page or blog post. Uploading is v1's multipart form, with minorEdit, which Confluence
 // requires, and the comment as text parts. Downloading reads the attachment's details from v2, at
 // the version asked for, then its bytes through connect's download at v1's download address,
 // which sends on to Atlassian's media store; connect follows that without the credential. Names
 // go on the answer, never on the wide event; ids, types and sizes do.
-import { multipart } from "atlassian";
+import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
@@ -115,8 +116,15 @@ export const downloadAttachmentLive = implement(downloadAttachment, (input) =>
     });
     const size = Buffer.byteLength(file.base64, "base64");
     const contentType = file.content_type ?? details.mediaType ?? null;
-    log.set({ confluence: { content_type: contentType, size } });
+    log.set({
+      confluence: {
+        content_type: contentType,
+        file_changed: file.blanked === true,
+        size,
+      },
+    });
     return {
+      ...given({ blanked: file.blanked }),
       base64: file.base64,
       content_type: contentType,
       name: details.title,

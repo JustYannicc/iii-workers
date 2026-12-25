@@ -1,4 +1,4 @@
-import { ServiceRefused, UnexpectedAnswer } from "connect/service";
+import { given, ServiceRefused, UnexpectedAnswer } from "connect/service";
 // Downloading a spreadsheet as a file and making one from a file: each through the google-drive
 // worker, which holds Drive's origin and scopes. What google-drive cannot do yet fails with
 // NotOffered, naming the route.
@@ -103,7 +103,11 @@ export const exportSpreadsheetLive = implement(exportSpreadsheet, (input) =>
         )
       )
     );
+    log.set({
+      "google-sheets": { file_changed: downloaded.blanked === true },
+    });
     return {
+      ...given({ blanked: downloaded.blanked }),
       base64: downloaded.base64,
       content_type: downloaded.mime_type,
       file_name: fileName(downloaded.name, `.${input.format}`),

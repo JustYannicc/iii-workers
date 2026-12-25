@@ -142,7 +142,10 @@ export const downloadFileLive = implement(downloadFile, (asked) =>
         route: "take all of its artifacts with gitlab::job::artifacts.",
       });
     }
-    yield* note({ bytes: Math.floor((base64.length * 3) / 4) });
+    yield* note({
+      bytes: Math.floor((base64.length * 3) / 4),
+      file_changed: blanked === true,
+    });
     return {
       ...given({ blanked }),
       ...textOrBase64(base64),

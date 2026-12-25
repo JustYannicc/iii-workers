@@ -39,6 +39,7 @@ It needs `connect` running on the same engine and at least one connected Grafana
 - A query returns at most `frames` series of at most `rows` rows each (`frameCount` and `truncated` say what was cut). Aggregate (`sum by (job)`) or narrow the range rather than raising them.
 - `grafana::datasources::query` takes PromQL or LogQL only. For SQL, InfluxQL, Graphite or a panel query that has no `expr`, `grafana::datasources::run` takes the query model as given and asks the person, because a SQL data source may let a query change data. They read its range, its beginning, that it may change data, and the words in it that do. A text over 256 characters fails with `not_shown_in_full` where the deployment does not show calls whole.
 - The engine's own traces, logs and alerts are `engine::*` (iii-observability), and the machine's figures are the `system` worker; this worker reads Grafana only.
+- `blanked: true` on a dashboard's picture: something in it was changed on the way, so it is not byte for byte Grafana's. Tell the person.
 
 ## Functions
 

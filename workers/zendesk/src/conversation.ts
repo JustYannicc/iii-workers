@@ -1,4 +1,4 @@
-import { UnexpectedAnswer } from "connect/service";
+import { given, UnexpectedAnswer } from "connect/service";
 // A ticket's conversation: reading it, replying or adding a note, and the files on it.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
@@ -173,6 +173,12 @@ export const downloadAttachmentLive = implement(
         });
       }
       // The type Zendesk recorded at upload: the file store may answer with a generic one.
-      return { ...attachmentOf(attachment), base64: file.base64 };
+      const about = attachmentOf(attachment);
+      log.set({ zendesk: { file_changed: file.blanked === true } });
+      return {
+        ...about,
+        ...given({ blanked: file.blanked }),
+        base64: file.base64,
+      };
     })
 );

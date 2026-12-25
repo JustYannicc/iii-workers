@@ -3,7 +3,7 @@
 // what it was asked. Google's own API is never asked.
 import assert from "node:assert/strict";
 
-import { AnswerTooLarge, ServiceRefused } from "connect/service";
+import { AnswerTooLarge, given, ServiceRefused } from "connect/service";
 import { withConnect } from "connect/testing";
 import { Effect, Layer } from "effect";
 import {
@@ -52,7 +52,7 @@ const DETAILS = {
 };
 
 /** The google-drive functions these call, standing in, with what each was asked. */
-const drive = (mimeType = DETAILS.mime_type) => {
+const drive = (mimeType = DETAILS.mime_type, blanked?: true) => {
   const asked: { id: string; input: unknown }[] = [];
   const stands = serve(
     implement(getFile, (input) =>
@@ -84,6 +84,7 @@ const drive = (mimeType = DETAILS.mime_type) => {
       Effect.sync(() => {
         asked.push({ id: downloadFile.id, input });
         return {
+          ...given({ blanked }),
           base64: "UEsDBA==",
           id: "deck1",
           mime_type:
@@ -179,6 +180,20 @@ test("sharing is left to google-drive's function, which asks the person, and not
   assert.match(refused.failure.route, /^google-drive::permissions::create/u);
   assert.deepEqual(changes(), []);
   assert.equal(sent.length, 0);
+});
+
+test("a PowerPoint or PDF file in which something was changed on the way is handed on saying so", async () => {
+  for (const blanked of [true, undefined] as const) {
+    for (const format of ["pptx", "pdf"] as const) {
+      const { run } = drive(DETAILS.mime_type, blanked);
+      // oxlint-disable-next-line no-await-in-loop -- one Drive at a time
+      const result = await run(
+        call(exportPresentation, { format, presentation_id: "deck1" })
+      );
+      assert.ok(result._tag === "Success", String(result));
+      assert.equal(result.success.blanked, blanked);
+    }
+  }
 });
 
 test("export downloads PowerPoint or PDF, reads text, and refuses ODP with its route", async () => {

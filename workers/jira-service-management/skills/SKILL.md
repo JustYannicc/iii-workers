@@ -35,6 +35,7 @@ It needs `connect` on the same engine and an Atlassian account with Jira Service
 - People are named by account id, never by email: `on_behalf_of`, `accountIds`. Find ids from a request's reporter, participants or a desk's customers.
 - Hand-written lists come in pages: pass `next_start` back as `start` until it is null. Generated ones take Atlassian's `start` and `limit`.
 - Status pages, their readers, Assets icons and imports, and changing Assets schemas, types and statuses, are only for an account signed in since those rights were asked for; an older one fails with `SignInRequired`: give the person its `sign_in_url`. Everything else goes on working for it.
+- `blanked: true` on a downloaded file: something in it was changed on the way, so it is not byte for byte Atlassian's. Tell the person, and never upload it in place of the original.
 - Files go as base64: `jira-service-management::attachments::add` attaches by the request's key, `jira-service-management::attachments::download` reads one back.
 - Canned responses, reports, SLA goals, portal settings, editing request types and queues, automation rules, Assets attributes and running imports, making roles and policies, deleting a team's on-call configuration or alerts, changing status pages, and connecting other systems always refuse with `NotOffered`: tell the person the route it names. A credential in an answer (an integration's `typeSpecificProperties`, an alert attachment's `url`, media tokens, status-page webhooks) reads as `[withheld]`; do not ask the person for it, and never send one.
 

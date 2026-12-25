@@ -2,7 +2,7 @@
 // through the google-drive worker's functions, which stand in here and record what they were asked.
 import assert from "node:assert/strict";
 
-import { AnswerTooLarge, ServiceRefused } from "connect/service";
+import { given, AnswerTooLarge, ServiceRefused } from "connect/service";
 import { withConnect } from "connect/testing";
 import { Effect, Layer } from "effect";
 import {
@@ -49,7 +49,9 @@ const DETAILS = {
   web_link: `https://docs.google.com/spreadsheets/d/${ID}/edit`,
 };
 
-const drive = (options: { mimeType?: string; tooLarge?: boolean } = {}) => {
+const drive = (
+  options: { blanked?: true; mimeType?: string; tooLarge?: boolean } = {}
+) => {
   const asked: { id: string; input: unknown }[] = [];
   const stands = serve(
     implement(getFile, (input) =>
@@ -69,6 +71,7 @@ const drive = (options: { mimeType?: string; tooLarge?: boolean } = {}) => {
             })
           )
         : Effect.succeed({
+            ...given({ blanked: options.blanked }),
             base64: "UEsDBA==",
             id: ID,
             mime_type: input.as === "office" ? XLSX : "application/pdf",
@@ -113,6 +116,18 @@ const drive = (options: { mimeType?: string; tooLarge?: boolean } = {}) => {
   const changes = () => asked.filter((each) => each.id !== getFile.id);
   return { asked, changes, run, sent };
 };
+
+test("a spreadsheet in which something was changed on the way is handed on saying so", async () => {
+  for (const blanked of [true, undefined] as const) {
+    const { run } = drive(given({ blanked }));
+    // oxlint-disable-next-line no-await-in-loop -- one Drive at a time
+    const result = await run(
+      call(exportSpreadsheet, { format: "pdf", spreadsheet_id: ID })
+    );
+    assert.ok(result._tag === "Success", String(result));
+    assert.equal(result.success.blanked, blanked);
+  }
+});
 
 test("xlsx and pdf come from Drive's download, csv of the first tab from Drive's read", async () => {
   const { changes, run, sent } = drive();

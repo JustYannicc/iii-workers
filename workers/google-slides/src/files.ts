@@ -1,4 +1,4 @@
-import { ServiceRefused } from "connect/service";
+import { given, ServiceRefused } from "connect/service";
 // The handlers of a presentation as a file in Drive: each checks the file is a Google Slides
 // presentation, then calls the google-drive worker's function and answers in this worker's words.
 import { Effect } from "effect";
@@ -8,7 +8,7 @@ import {
   readFile,
   updateFile,
 } from "google-drive/contracts";
-import { implement } from "iii-effect";
+import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription, refusing } from "person-approval";
 
 import {
@@ -152,7 +152,12 @@ export const exportPresentationLive = implement(exportPresentation, (input) =>
       )
     );
     const extension = input.format === "pptx" ? ".pptx" : ".pdf";
+    const log = yield* EvlogLogger;
+    log.set({
+      "google-slides": { file_changed: downloaded.blanked === true },
+    });
     return {
+      ...given({ blanked: downloaded.blanked }),
       base64: downloaded.base64,
       content_type: downloaded.mime_type,
       // Drive names an exported Google file as the file, without the format's extension.

@@ -61,12 +61,6 @@ export const GroupId = Schema.String.check(
   description: "The group: its full path such as group/subgroup, or its id.",
 });
 
-/** What a file's answer says when connect blanked something in it. */
-export const blanked = optional(
-  Schema.Literal(true),
-  "The account's own token stood in the file and was blanked, so it is not quite as GitLab has it."
-);
-
 /** A file's path in a repository, such as src/index.ts. */
 export const FilePath = Schema.NonEmptyString.check(
   Schema.isPattern(/^[^\p{Cc}\p{Cs}\\]+$/u),

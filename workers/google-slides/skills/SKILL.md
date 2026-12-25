@@ -30,6 +30,7 @@ Every change is one Google batchUpdate, applied whole or not at all, and answers
 - A function fails with `NeedsAnotherRoute`: that cannot be done yet; its reason names the route planned for it. Tell the person, and that they can do it in Google Slides for now.
 - An element inside a group moves with its group: `google-slides::objects::transform` on it fails with `GroupedElement`; transform the group instead.
 - While people are asked to approve the file (`google-drive::approvals::list`), an edit takes back the approvals already given, unless the request was started otherwise. Tell the person before editing such a presentation.
+- `blanked: true` on a PowerPoint or PDF export: something in it was changed on the way, so it is not byte for byte Google's. Tell the person, and never upload it in place of the original.
 
 ## Functions
 

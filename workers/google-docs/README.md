@@ -148,6 +148,8 @@ Not offered yet, and needing another worker than Drive's:
 | `google-docs::documents::email` | Email collaborators; email as attachment | The gmail worker's drafts, with the link or the Drive worker's export |
 | `google-docs::extensions::run` | Run an Apps Script function bound to the document | Apps Script `scripts.run`, in a worker of its own |
 
+A PDF or Word export says `blanked: true` when something in it was changed on the way, so it is not byte for byte what Google sent.
+
 ## Long documents
 
 `google-docs::documents::text` and `google-docs::documents::get` answer at most a setting's worth (`getMaxChars`, `textMaxChars`; see Configuration) and say where to go on: `next_index` is null at the end of the body, and otherwise goes back in as `from_index`. A paragraph the limit cuts is given in two parts that meet. An element of `google-docs::documents::get` that is larger than an answer may be on its own, such as a long table, is replaced by `{ startIndex, endIndex, omitted }`; read its text with `google-docs::documents::text`. The tab's style, named ranges and header, footer and footnote ids come with the first part only; the two lists get at most a quarter of an answer each, and `lists_cut` says when they were cut.

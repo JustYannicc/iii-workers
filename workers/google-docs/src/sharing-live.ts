@@ -1,8 +1,9 @@
 // The handlers of a Google Doc's versions, sharing, approvals and downloads: each calls the
 // google-drive worker's function and answers in this worker's words.
+import { given } from "connect/service";
 import { Effect } from "effect";
 import { downloadFile, listRevisions, readFile } from "google-drive/contracts";
-import { implement } from "iii-effect";
+import { EvlogLogger, implement } from "iii-effect";
 import { refusing } from "person-approval";
 
 import { drive, notADoc, theDocument } from "./drive.ts";
@@ -104,7 +105,10 @@ export const exportDocumentLive = implement(exportDocument, (input) =>
           Effect.fail(notADoc(mime_type))
         )
       );
+      const log = yield* EvlogLogger;
+      log.set({ drive: { file_changed: got.blanked === true } });
       return {
+        ...given({ blanked: got.blanked }),
         base64: got.base64,
         content_type: got.mime_type || CONTENT_TYPES[input.format],
         text: null,

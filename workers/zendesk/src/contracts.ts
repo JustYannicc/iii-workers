@@ -1,6 +1,7 @@
 // What the worker offers: ids, typed input and output, typed failures. Every function takes
 // `account`, the name of a connected Zendesk account; without it the default account is used.
 // Functions marked readOnly change nothing in Zendesk; every other one acts in the person's name.
+import { blanked } from "connect/service-contract";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -296,6 +297,7 @@ export const downloadAttachment = defineFunction({
   output: Schema.Struct({
     ...Attachment.fields,
     base64: Schema.String.annotate({ description: "The file's bytes." }),
+    blanked,
   }),
   readOnly: true,
 });

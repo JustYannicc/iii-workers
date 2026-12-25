@@ -1,5 +1,6 @@
 // An attachment's file: its details, then its bytes through connect's download. The name goes on
 // the answer, never on the wide event; the id, the type and the size do.
+import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
@@ -34,8 +35,15 @@ export const downloadAttachmentLive = implement(downloadAttachment, (input) =>
     });
     const size = Buffer.byteLength(file.base64, "base64");
     const contentType = file.content_type ?? details.mimeType ?? null;
-    log.set({ jira: { content_type: contentType, size } });
+    log.set({
+      jira: {
+        content_type: contentType,
+        file_changed: file.blanked === true,
+        size,
+      },
+    });
     return {
+      ...given({ blanked: file.blanked }),
       base64: file.base64,
       content_type: contentType,
       name: details.filename,

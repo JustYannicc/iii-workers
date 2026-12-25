@@ -137,7 +137,7 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `job_report` | `project`, `job_id`, `file_type` | One report of a job, such as `junit` or `sast`, from GitLab 19.4 on. Some come packed with gzip, as GitLab keeps them. `dotenv`, `sarif` and `secret_detection` can hold secrets in clear (a job's variables, what a scanner found) and fail with `NotOffered`: a person opens them in GitLab, among the job's artifacts |
 | `job_artifacts` | `project`, `ref`, `job`, `path` | The artifacts of the job called `job` in the latest pipeline of the branch or tag that passed: all as one zip, or the file at `path` |
 
-Every file comes as it is, JSON and pages too. Only the account's own token is blanked in one, and the answer then says `blanked: true`.
+Every file comes as it is, JSON and pages too. An answer says `blanked: true` when something in the file was changed on the way, such as the account's own token blanked in it, so it is not byte for byte what GitLab sent.
 
 GitLab leaves CI/CD variables, webhooks, integrations and encrypted tokens out of a project's export, and runner and SAML tokens out of a group's. What people wrote into the repository, the issues and the comments is in it as it stands, and so are names, public email addresses, the addresses of people invited to the project and of those who committed, and custom attributes.
 

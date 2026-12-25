@@ -2,6 +2,7 @@
 // here and records what it was asked. No engine, no Drive.
 import assert from "node:assert/strict";
 
+import { given } from "connect/service";
 import { withConnect } from "connect/testing";
 import { Effect, Layer } from "effect";
 import {
@@ -68,7 +69,7 @@ const revision = (id: string, published = false) => ({
 const CHANGED = { before: {}, restorable_until: null };
 
 /** Every google-drive function these call, standing in, with what each was asked. */
-const drive = () => {
+const drive = ({ blanked }: { readonly blanked?: true } = {}) => {
   const asked: { id: string; input: unknown }[] = [];
   const answer = <A>(id: string, input: unknown, value: A) => {
     asked.push({ id, input });
@@ -122,6 +123,7 @@ const drive = () => {
       Effect.sync(() => {
         answer(downloadFile.id, input, undefined);
         return {
+          ...given({ blanked }),
           base64: "JVBERi0=",
           id: "doc1",
           mime_type: "application/pdf",
@@ -295,6 +297,20 @@ test("export gives Markdown as text, PDF and Word as bytes, and names what Drive
     call(exportDocument, { document_id: "doc1", format: "epub" })
   );
   assert.ok(epub._tag === "Failure" && epub.failure instanceof NotOffered);
+});
+
+test("a PDF or Word file in which something was changed on the way is handed on saying so", async () => {
+  for (const blanked of [true, undefined] as const) {
+    for (const format of ["pdf", "docx"] as const) {
+      const { run } = drive(given({ blanked }));
+      // oxlint-disable-next-line no-await-in-loop -- one Drive at a time
+      const result = await run(
+        call(exportDocument, { document_id: "doc1", format })
+      );
+      assert.ok(result._tag === "Success", String(result));
+      assert.equal(result.success.blanked, blanked);
+    }
+  }
 });
 
 test("with the google-drive worker away, a file function says Drive is not answering", async () => {

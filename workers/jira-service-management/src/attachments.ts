@@ -1,8 +1,9 @@
+import { multipart } from "atlassian";
 // A request's files. Attaching is Atlassian's two steps in one: the files are uploaded to the
 // request's service desk as temporary files, then attached to the request, with the comment.
 // Downloading follows Atlassian's redirect to the file; connect sends the credential only to
 // Atlassian. File names and comments never go on the wide event.
-import { multipart } from "atlassian";
+import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
@@ -86,7 +87,16 @@ export const downloadAttachmentLive = implement(downloadAttachment, (input) =>
         { attachment_id: input.attachment_id }
       ),
     });
-    log.set({ [LOG]: { bytes: Math.floor((file.base64.length * 3) / 4) } });
-    return { base64: file.base64, content_type: file.content_type };
+    log.set({
+      [LOG]: {
+        bytes: Math.floor((file.base64.length * 3) / 4),
+        file_changed: file.blanked === true,
+      },
+    });
+    return {
+      ...given({ blanked: file.blanked }),
+      base64: file.base64,
+      content_type: file.content_type,
+    };
   })
 );

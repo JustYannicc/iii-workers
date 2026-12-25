@@ -21,16 +21,23 @@ const unreadable = (reason: string) =>
 
 /**
  * The part an answer holds, checked against what was asked: it starts at the offset asked for,
- * and is no longer than asked. An answer without Content-Range is the whole file, cut here.
+ * and is no longer than asked. An answer without Content-Range is the whole file, cut here. One in
+ * which something was changed is refused: its bytes may stand elsewhere than in the file.
  */
 export const partOf = (
   asked: Range,
   answer: {
     readonly base64: string;
+    readonly blanked?: true;
     readonly headers: Readonly<Record<string, string>>;
   }
 ) =>
   Effect.gen(function* part() {
+    if (answer.blanked === true) {
+      return yield* unreadable(
+        "something in the part was changed, so it is not byte for byte what Drive has (without range, the file is handed on and says so in blanked)"
+      );
+    }
     const bytes = Buffer.from(answer.base64, "base64");
     const said = answer.headers["content-range"];
     if (said === undefined) {

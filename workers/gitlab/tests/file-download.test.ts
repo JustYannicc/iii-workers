@@ -6,7 +6,7 @@ import { request } from "connect/contracts";
 import { AnswerTooLarge } from "connect/service";
 import { Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { call, serve } from "iii-effect";
+import { call, serve, waitFor } from "iii-effect";
 import { test } from "vitest";
 
 import { services } from "../../connect/src/accounts.ts";
@@ -87,7 +87,13 @@ const throughConnect = async <A, E>(
   const went: { readonly token: boolean; readonly url: URL }[] = [];
   const { service: described } = service;
   // connect sends for a service's own worker only.
-  const world = makeWorld({ caller: { worker: described.id } });
+  const events: unknown[] = [];
+  const world = makeWorld({
+    caller: { worker: described.id },
+    onEvent: (event) => {
+      events.push(event);
+    },
+  });
   const defaults = Schema.decodeUnknownSync(settings.schema)({});
   const result = await Effect.runPromise(
     Effect.gen(function* download() {
@@ -120,7 +126,7 @@ const throughConnect = async <A, E>(
       })
     )
   );
-  return { result, went };
+  return { events, result, went };
 };
 /** GitLab's own address sends on to the store, which has these bytes. */
 const kept = (bytes: Body, type: string) => (url: URL) =>
@@ -275,22 +281,33 @@ test("a report that can hold secrets is not asked for, and the refusal says who 
   }
 });
 
-const holding = () => file(`<p>${TOKEN}</p>`, "text/html");
-
-test("a file that held the account's token says that it was blanked", async () => {
-  const [one, artifact, whole] = await Promise.all([
-    throughConnect(call(downloadFile, { kind: "avatar", project }), holding),
-    throughConnect(
-      call(jobArtifact, { job_id: 5001, path: "a.html", project }),
-      holding
-    ),
-    throughConnect(call(downloadRepo, { project }), holding),
-  ]);
-  for (const { result } of [one, artifact, whole]) {
+/** A download of a file that held the account's token, and of one that did not: each says which. */
+const saysWhenChanged = async <A extends { readonly blanked?: true }, E>(
+  asked: Effect.Effect<A, E, Effect.Services<ReturnType<typeof call>>>
+) => {
+  for (const held of [true, false]) {
+    // oxlint-disable-next-line no-await-in-loop -- every worker of a process writes its events to one place
+    const { events, result } = await throughConnect(asked, () =>
+      file(held ? `<p>${TOKEN}</p>` : PAGE, "text/html")
+    );
     assert.ok(result._tag === "Success", String(result));
-    assert.equal(result.success.blanked, true);
+    assert.equal(result.success.blanked, held ? true : undefined);
     assert.doesNotMatch(JSON.stringify(result.success), new RegExp(TOKEN, "u"));
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await Effect.runPromise(
+      waitFor("what the wide event says of the file", () =>
+        JSON.stringify(events).includes(`"file_changed":${held}`)
+      )
+    );
   }
+};
+test("a file that held the account's token says that something in it was changed, and only then", async () => {
+  await saysWhenChanged(call(downloadFile, { kind: "avatar", project }));
+  await saysWhenChanged(
+    call(jobArtifact, { job_id: 5001, path: "a.html", project })
+  );
+  await saysWhenChanged(call(downloadRepo, { project }));
+  await saysWhenChanged(call(downloadArtifacts, { job_id: 5001, project }));
 });
 
 test("a store without HTTPS is not asked, and the refusal says so", async () => {

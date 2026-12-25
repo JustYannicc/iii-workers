@@ -95,6 +95,8 @@ pnpm call google-slides::presentations::read '{"presentation_id":"<id from the d
 pnpm call google-slides::notes::update '{"presentation_id":"<id>","slide_id":"<object id>","text":"Open with the numbers."}'
 ```
 
+A PowerPoint or PDF export says `blanked: true` when something in it was changed on the way, so it is not byte for byte what Google sent.
+
 `google-slides::objects::transform` and `google-slides::notes::update` read the deck first and change it only at the revision they read: a deck someone changed in between is refused with `ServiceRefused` (400), and trying again reads it afresh. A transform is always sent as an absolute one worked out from the element as it is, because Google's own relative mode scales an element's position along with its size. An element inside a group is placed relative to its group: descriptions give its place on the slide, and moving it alone fails with `GroupedElement` (move the group). Notes are found through the slide's notes page; deleting text from empty notes is refused by Google, so the worker deletes only what is there, and when the insert makes the notes shape it reads back the shape's id, which Google may change.
 
 ### What runs
