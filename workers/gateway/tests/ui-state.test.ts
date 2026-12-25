@@ -20,6 +20,7 @@ import { accountsList } from "../src/contracts.ts";
 import {
   historyStatus,
   historySync,
+  usageAccounts,
   usageOverview,
   usageSeries,
 } from "../src/history-contract.ts";
@@ -183,11 +184,20 @@ test("a failed usage read can be retried and paginated accounts are merged", asy
   registry.set(State.retryUsage, undefined);
   const state = await summary(registry);
   assert.ok(state.summary.ok);
-  const { result } = State.accountUsage(State.rangeInput(state.bounds));
+  const { result, retry } = registry.get(
+    State.accountUsage(State.rangeInput(state.bounds))
+  );
   registry.mount(result);
   const page = await read(registry, result);
   assert.equal(page.groups.length, 8);
   assert.equal(page.truncated, false);
+  const pagesRead = () =>
+    console.calls.filter(({ functionId }) => functionId === usageAccounts.id)
+      .length;
+  assert.equal(pagesRead(), 2);
+  registry.set(retry, 1);
+  await read(registry, result);
+  assert.equal(pagesRead(), 4);
 });
 
 test("empty history gives no usage in the model breakdown", async (context) => {

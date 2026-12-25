@@ -174,21 +174,25 @@ export const usageAgain = readingAgain(
 // The forecast for current enrolment, and for one addition of people the administrator asks for
 // (0: none). Each addition is its own read, so an answer shown is always for the size asked.
 export const forecastAdded = Atom.make(0);
+// An atom holds each read: a family keeps a member only while something else does, and a page on
+// screen holds its atoms, never a plain object around them.
 export const forecastFor = Atom.family((added: number) =>
-  freshRead(
-    teamForecast,
-    {
-      minimumAccounts: true,
-      singleAddition: true,
-      teamSizes: added === 0 ? [] : [added],
-    },
-    (failure) => failure instanceof TeamNotConfigured,
-    [],
-    (failure) => {
-      if (failure instanceof ForecastAdditionLimit) {
-        return { maxAdded: failure.maxAdded };
+  Atom.make(
+    freshRead(
+      teamForecast,
+      {
+        minimumAccounts: true,
+        singleAddition: true,
+        teamSizes: added === 0 ? [] : [added],
+      },
+      (failure) => failure instanceof TeamNotConfigured,
+      [],
+      (failure) => {
+        if (failure instanceof ForecastAdditionLimit) {
+          return { maxAdded: failure.maxAdded };
+        }
+        return failure instanceof ForecastRetry ? failure.reason : undefined;
       }
-      return failure instanceof ForecastRetry ? failure.reason : undefined;
-    }
+    )
   )
 );

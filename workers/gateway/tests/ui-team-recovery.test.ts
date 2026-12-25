@@ -170,7 +170,7 @@ test("a panel that reads only when asked also reads after a reconnect", async ()
 });
 
 test("a refusal of what was asked is not asked again", async () => {
-  const tab = await open(forecastFor(1000));
+  const tab = await open(AtomRegistry.make().get(forecastFor(1000)));
   assert.equal(tab.kind(), "failed");
   await tab.replace();
   tab.start();

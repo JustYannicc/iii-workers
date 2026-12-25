@@ -321,7 +321,7 @@ const AccountsDrilldown = ({
 }: Omit<Parameters<typeof Drilldown>[0], "read" | "onRetry"> & {
   summary: PoolUsageSummaryResult;
 }) => {
-  const { result, retry } = accountUsage(rangeInput(summary));
+  const { result, retry } = useAtomValue(accountUsage(rangeInput(summary)));
   const read = resultOf(useAtomValue(result));
   const [, setRetry] = useAtom(retry);
   return (

@@ -277,7 +277,7 @@ const tab = (added: number) => {
   onTestFinished(() => {
     registry.dispose();
   });
-  const read = forecastFor(added);
+  const read = registry.get(forecastFor(added));
   registry.mount(read.panel);
   return {
     host,
