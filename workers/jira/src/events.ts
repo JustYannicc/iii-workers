@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 
 import { SiteLookup, sitesLayer } from "atlassian";
+import { given } from "connect/service";
 import { Clock, Effect, Layer, Result, Schema } from "effect";
 import { constUndefined } from "effect/Function";
 import { EvlogLogger } from "iii-effect";
@@ -13,7 +14,7 @@ import { changes, PollFailed, refusedPoll } from "iii-effect-adapters/changes";
 import type { Poll, RestartReason } from "iii-effect-adapters/changes";
 import { forgetsRemoved, ownerOf } from "removed-accounts";
 
-import { changedSince, Place } from "./changed-issues.ts";
+import { changedSince, PAGE, Place } from "./changed-issues.ts";
 import type { At } from "./changed-issues.ts";
 import { issueChanged, onAccountRemoved } from "./contracts/events.ts";
 import type { IssueChanged } from "./contracts/events.ts";
@@ -22,9 +23,12 @@ import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { preferredSite } from "./site.ts";
 
-// How long a look goes on asking. Another site is not begun after it and a comment not asked for,
-// since a look that ran out of its two minutes would ask the same again for ever.
-const ASKING_MS = 60_000;
+// How long a look goes on asking. Another site is not begun after it and no moves or comments asked
+// for, since a look that ran out of its two minutes would ask the same again for ever: what begins
+// just before can still take two searches of half a minute each.
+const ASKING_MS = 45_000;
+// What one look raises: what is over would hold the cursor, and all of it be asked for again.
+const MOST_FOUND = 100;
 
 const Cursor = Schema.fromJsonString(
   Schema.Struct({
@@ -80,9 +84,16 @@ const lookAtSite = (
 const sitesOf = (account: string, sites: Sites) =>
   Effect.gen(function* listSites() {
     const lookup = yield* SiteLookup;
-    const listed = yield* lookup
-      .list(account, yield* preferredSite)
-      .pipe(Effect.mapError(refusedPoll));
+    const listed = yield* lookup.list(account, yield* preferredSite).pipe(
+      // Not its own words: they can name the site.
+      Effect.mapError((failure) => {
+        const { retry_after_ms } = refusedPoll(failure);
+        return new PollFailed({
+          reason: `the account's Jira sites could not be listed (${failure._tag})`,
+          ...given({ retry_after_ms }),
+        });
+      })
+    );
     if (listed.length === 0) {
       return yield* new PollFailed({
         reason:
@@ -125,7 +136,7 @@ const lookAtSites = (account: string, user: string, kept: Sites) =>
     for (const cloudId of chosen) {
       const asked = yield* Clock.currentTimeMillis;
       if (read + failures.length > 0) {
-        if (asked >= until) {
+        if (asked >= until || found.length + PAGE > MOST_FOUND) {
           said.add("sites_left");
           break;
         }
@@ -163,8 +174,8 @@ const lookAtSites = (account: string, user: string, kept: Sites) =>
       sites.set(cloudId, { asked, place: look.place });
     }
     const [first] = failures;
-    // The others have not been asked: they are, at the next tick.
-    if (read === 0 && first !== undefined && chosen.length === listed.length) {
+    // Any that was not asked is at the next tick, before these.
+    if (first !== undefined && failures.length === listed.length) {
       return yield* first;
     }
     return {
@@ -238,6 +249,7 @@ export const issueEvents = changes({
   ),
   keys: watched,
   poll: pollIssues,
+  raisesPerLook: Effect.succeed(MOST_FOUND),
 });
 
 /** What is kept about an account goes when the person removes it on Connections. */

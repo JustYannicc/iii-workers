@@ -18,8 +18,9 @@ import { service } from "./service.ts";
 const TOO_MANY = 429;
 const STATUS = "status";
 const DONE = "done";
-// Status moves a request gives, and how many requests a page of issues may take.
-const MOVES = 1000;
+const SERVER_ERROR = 500;
+// Status moves a request gives (Jira's most), and how many requests a page of issues may take.
+const MOVES = 10_000;
 const MOVE_PAGES = 3;
 // Enough to see whether somebody else is among those who commented since the last look.
 const COMMENTS = 5;
@@ -44,27 +45,27 @@ export interface Asking {
 }
 
 const Author = ifReadable(Schema.Struct({ accountId: Schema.String }));
-const moveIn = Schema.decodeUnknownOption(
+const Entry = Schema.Struct({
+  author: Author,
+  created: UtcTime,
+  id: Schema.String,
+  items: Schema.Array(
+    Schema.Struct({
+      field: ifReadable(Schema.String),
+      fieldId: ifReadable(Schema.String),
+      to: ifReadable(Schema.String),
+    })
+  ),
+});
+const entryIn = Schema.decodeUnknownOption(Entry);
+const historyIn = Schema.decodeUnknownOption(
   Schema.Struct({
-    author: Author,
-    created: UtcTime,
-    id: Schema.String,
-    items: Schema.Array(
-      Schema.Struct({
-        field: ifReadable(Schema.String),
-        fieldId: ifReadable(Schema.String),
-        to: ifReadable(Schema.String),
-      })
-    ),
+    changeHistories: Schema.Array(Schema.Unknown),
+    issueId: Schema.String,
   })
 );
 const Moves = Schema.Struct({
-  issueChangeLogs: Schema.Array(
-    Schema.Struct({
-      changeHistories: Schema.Array(Schema.Unknown),
-      issueId: Schema.String,
-    })
-  ),
+  issueChangeLogs: Schema.Array(Schema.Unknown),
   nextPageToken: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 const commentIn = Schema.decodeUnknownOption(
@@ -93,6 +94,14 @@ export const isLimit = (failure: {
   readonly status?: number;
 }) => failure._tag === "ServiceRefused" && failure.status === TOO_MANY;
 
+/** Whether Jira could not answer just now, rather than would not. */
+const isPassing = (failure: {
+  readonly _tag: string;
+  readonly status?: number;
+}) =>
+  failure._tag === "ServiceUnavailable" ||
+  (failure._tag === "ServiceRefused" && (failure.status ?? 0) >= SERVER_ERROR);
+
 /** An answer, or undefined where Jira would not give it; its limit alone ends the look. */
 const orUnknown = <
   A,
@@ -113,30 +122,34 @@ const orUnknown = <
     )
   );
 
-/** A history entry as the status move it holds, or undefined for any other. */
-const moveOf = (
-  raw: (typeof Moves.Type.issueChangeLogs)[number]["changeHistories"][number]
-) => {
-  const entry = Option.getOrUndefined(moveIn(raw));
-  const item = entry?.items.find(
-    ({ field, fieldId }) => (fieldId ?? field) === STATUS
-  );
-  return entry === undefined || item === undefined
-    ? undefined
-    : ({
-        at: entry.created,
-        by: entry.author?.accountId,
-        id: entry.id,
-        to: item.to,
-      } satisfies Act);
-};
+/** The status move a history entry holds, or nothing for any other. */
+const moveOf = (entry: typeof Entry.Type): readonly Act[] =>
+  entry.items
+    .filter(({ field, fieldId }) => (fieldId ?? field) === STATUS)
+    .slice(0, 1)
+    .map(({ to }) => ({
+      at: entry.created,
+      by: entry.author?.accountId,
+      id: entry.id,
+      to,
+    }));
 
-/** The newest status move of each issue, by issue id; undefined when Jira would not say. */
-const movesOf = ({ account, cloudId }: At, ids: readonly string[]) =>
+/**
+ * The status moves of each issue, by issue id; undefined when Jira would not say. One answer tells
+ * of a whole page of issues, so it is asked for again once when Jira could not give it.
+ */
+const movesOf = (
+  { account, cloudId }: At,
+  ids: readonly string[],
+  until: number
+) =>
   Effect.gen(function* readMoves() {
-    const newest = new Map<string, Act>();
+    const moves = new Map<string, Act[]>();
     let token: string | undefined;
     for (let page = 0; page < MOVE_PAGES; page += 1) {
+      if ((yield* Clock.currentTimeMillis) >= until) {
+        break;
+      }
       yield* Effect.sleep(PAUSE);
       const { issueChangeLogs, nextPageToken } = yield* service
         .send({
@@ -152,25 +165,44 @@ const movesOf = ({ account, cloudId }: At, ids: readonly string[]) =>
           path: `${API}/changelog/bulkfetch`,
         })
         .pipe(service.as(Moves));
-      for (const { changeHistories, issueId } of issueChangeLogs) {
-        for (const raw of changeHistories) {
-          const move = moveOf(raw);
-          // Jira documents the oldest first; the newest is found by its time all the same.
-          if (
-            move !== undefined &&
-            move.at >= (newest.get(issueId)?.at ?? "")
-          ) {
-            newest.set(issueId, move);
-          }
-        }
+      for (const { changeHistories, issueId } of issueChangeLogs.flatMap(
+        (raw) => Option.toArray(historyIn(raw))
+      )) {
+        const known = moves.get(issueId) ?? [];
+        known.push(
+          ...changeHistories
+            .flatMap((raw) => Option.toArray(entryIn(raw)))
+            .flatMap(moveOf)
+        );
+        moves.set(issueId, known);
       }
       token = nextPageToken ?? undefined;
       if (token === undefined) {
         break;
       }
     }
-    return newest;
-  }).pipe(orUnknown);
+    return moves;
+  }).pipe(Effect.retry({ times: 1, while: isPassing }), orUnknown);
+
+/**
+ * The newest move into the status the search shows. The search can be a move behind Jira's record:
+ * the later move is left untold, for the look that finds the issue as it was after it.
+ */
+const shownMove = (
+  { fields: { status } }: Changed,
+  moves: readonly Act[] = []
+) => {
+  let newest: Act | undefined;
+  for (const move of moves) {
+    const isShown =
+      move.to === undefined || status === undefined || move.to === status.id;
+    // Jira documents the oldest first; the newest is found by its time all the same.
+    if (isShown && move.at >= (newest?.at ?? "")) {
+      newest = move;
+    }
+  }
+  return newest;
+};
 
 /** The newest comments of an issue the account may see, newest first. */
 const commentsOf = ({ account, cloudId }: At, issue: string) =>
@@ -209,6 +241,13 @@ const didIt = (did: boolean | undefined) =>
 const isUser = (person: string | undefined, user: string) =>
   person === undefined ? undefined : person === user;
 
+/** Whether it is what was told last, or a comment from before that one: their ids only grow. */
+const wasTold = (act: Act, what: "comment" | "move", told: string) =>
+  told === `${what}-${act.id}` ||
+  (what === "comment" &&
+    told.startsWith("comment-") &&
+    Number(act.id) <= Number(told.slice("comment-".length)));
+
 /** Whether something was done since the issue was last seen, or the site last read, and not told. */
 const isNew = (
   act: Act | undefined,
@@ -219,7 +258,7 @@ const isNew = (
   act !== undefined &&
   (before === undefined
     ? act.at >= since
-    : act.at > before.at && before.told !== `${what}-${act.id}`);
+    : act.at > before.at && !wasTold(act, what, before.told ?? ""));
 
 const isCreated = ({ before, fields }: Changed, since: string) =>
   before === undefined && (fields.created ?? "") >= since;
@@ -233,17 +272,15 @@ const createdOrMoved = (
   const { creator, status } = issue.fields;
   const moved = isNew(move, "move", issue, since) ? move : undefined;
   const act = moved === undefined ? undefined : `move-${moved.id}`;
-  // The search can be a move behind Jira's record: done only where both say the same status.
-  if (
-    moved !== undefined &&
-    status?.statusCategory.key === DONE &&
-    (moved.to ?? status.id) === status.id
-  ) {
+  if (moved !== undefined && status?.statusCategory.key === DONE) {
     return { act, told: { ...didIt(isUser(moved.by, user)), kind: "done" } };
   }
   if (isCreated(issue, since)) {
     const did = isUser(creator?.accountId, user);
-    return { act, told: { ...didIt(did), kind: "created" } };
+    return {
+      act: act ?? "created",
+      told: { ...didIt(did), kind: "created" },
+    };
   }
   return moved === undefined
     ? undefined
@@ -294,17 +331,15 @@ export const happenedTo = (
     if (issues.length === 0) {
       return [];
     }
-    const moves =
-      (yield* Clock.currentTimeMillis) < asking.until
-        ? yield* movesOf(
-            at,
-            issues.map(({ id }) => id)
-          )
-        : undefined;
+    const moves = yield* movesOf(
+      at,
+      issues.map(({ id }) => id),
+      asking.until
+    );
     const happened: (Happened & { readonly issue: Changed })[] = [];
     for (const issue of issues) {
       const one =
-        createdOrMoved(issue, moves?.get(issue.id), asking) ??
+        createdOrMoved(issue, shownMove(issue, moves?.get(issue.id)), asking) ??
         (yield* commentedOrChanged(at, issue, asking));
       happened.push({ ...one, issue });
     }
