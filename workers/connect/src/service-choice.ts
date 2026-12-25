@@ -107,6 +107,27 @@ export const notWithheld = (
   return still.length === 0 ? record : { ...record, withheld: still };
 };
 
+/** An account that no longer says the person left out any of these services. */
+export const notLeftOut = (
+  {
+    left_out: leftOut = [],
+    left_out_marks: marks = {},
+    ...rest
+  }: AccountRecord,
+  ids: readonly string[]
+): AccountRecord => {
+  const record: Types.Mutable<AccountRecord> = rest;
+  const still = leftOut.filter((id) => !ids.includes(id));
+  const marked = Object.entries(marks).filter(([id]) => !ids.includes(id));
+  if (still.length > 0) {
+    record.left_out = still;
+  }
+  if (marked.length > 0) {
+    record.left_out_marks = Object.fromEntries(marked);
+  }
+  return record;
+};
+
 /**
  * What the person leaves out now, with what they left out before that nobody registers at the
  * moment: they were not shown it, so they did not change their mind about it.
