@@ -2,7 +2,7 @@
 
 Trello's boards, lists, cards and what is on them as functions on the engine, for any Trello account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
-The worker holds no token and has no settings. It tells connect how Trello signs people in and where its API is, and sends every request through `connect::request`, which adds the account's token.
+The worker holds no token. It tells connect how Trello signs people in and where its API is, and sends every request through `connect::request`, which adds the account's token.
 
 ## Install
 
@@ -24,7 +24,14 @@ iii call trello::cards::list board_id=…
 
 ## Configuration
 
-No settings: Trello accounts are connected through `connect`, with an OAuth app set up once.
+Trello accounts are connected through `connect`, with an OAuth app set up once. The settings are about the [event](#events); every one can be changed in iii's console while the worker runs:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `pollSeconds` | `60` | Seconds between two looks at an account while something observes its event (30 to 3600) |
+| `eventAccounts` | empty | The accounts that are looked at, by their names on the Connections page; empty for every connected Trello account |
+| `dueLimit` | `1000` | Changes that may wait to go out before a look is held |
+| `eventAttempts` | `5` | Tries at a change whose delivery may have landed, before it is passed over |
 
 ### Set up the OAuth app, once
 
@@ -118,6 +125,70 @@ pnpm call trello::boards::list
 pnpm call trello::cards::list '{"board_id":"…"}'
 ```
 
+## Events
+
+| Event | Reports |
+| --- | --- |
+| `trello::on-card-changed` | One thing somebody did to a card on an open board the account is a member of, by `kind` |
+
+| `kind` | Told when |
+| --- | --- |
+| `created` | A card is new, copied, sent in by email, or made from a checklist item |
+| `moved` | It went to another list, or came to this board from another |
+| `left` | It was taken from this board to another |
+| `commented` | A new comment, with its `comment_id` |
+| `done` | It was marked complete |
+| `archived`, `restored` | It was archived, or sent back to the board |
+| `deleted` | It is gone for good, and `trello::cards::get` no longer finds it |
+| `changed` | Its title, description, dates, cover or anything else of the card's own was changed, a member, a checklist or an attachment was added or removed, or an item was ticked or unticked |
+
+It carries `account`, `board_id`, `card_id`, `kind`, `at` (Trello's time, in UTC) and `event_id`. `list_id` is the list the card was in right after, or was taken from with `left` and `deleted`, and `from_list_id` the one it was in before a move within a board: each only where Trello says. `by_account` says whether it was done as this account, by the person, an app of theirs or this worker, and is missing when Trello does not say who did it. No event carries a name, a text, a person or a short link: read the card with `trello::cards::get`, a comment with `trello::comments::list`.
+
+```ts
+worker.registerFunction("desk::on-ready", async ({ input }) => {
+  await prepare(input.account, input.card_id);
+  return null;
+});
+worker.observe(
+  {
+    function_id: "trello::on-card-changed",
+    filters: {
+      "input.kind": { $eq: "moved" },
+      "input.list_id": { $eq: "<the list's id>" },
+    },
+    capture: ["input"],
+  },
+  "desk::on-ready"
+);
+```
+
+Trello's [webhooks](https://developer.atlassian.com/cloud/trello/guides/rest-api/webhooks/) need an address Trello can reach, so the worker asks every `pollSeconds`, only while something observes the event. `trello::on-card-changed::poll` is that look; call it to look now.
+
+| Requests a look | When |
+| --- | --- |
+| 1 for the account's open boards, with when each was last active | always |
+| 1 for the card actions of a board that was not active lately, each in its turn | the account has such a board |
+| 1 for the card actions of each board active since it was last read, or in the last five minutes before that | such a board |
+
+A quiet account takes 2 requests a minute, 120 an hour, and a board somebody works on about 60 more an hour. Trello's [limits](https://developer.atlassian.com/cloud/trello/guides/rest-api/rate-limits/) are 100 requests in 10 seconds for each token and 300 for the app's key, all its accounts together. A board with more than 50 card actions to read, or in its last five minutes, takes one more request for each 50. The worker pauses half a second between two boards and reads one account after another, so it takes at most about 20 in 10 seconds, also while it reads on after an absence. The limit of 100 in 15 minutes on `/1/members/` does not count these: Trello leaves `/1/members/me/boards` out of it. When Trello refuses with 429 at the start of a look, that account waits as long as a `Retry-After` asks, and longer after each refusal in a row, up to 30 minutes. In the middle of one, nothing more is asked, what was read is kept, and the next look goes on (`limit_reached`).
+
+Why it reads board by board: Trello documents [actions](https://developer.atlassian.com/cloud/trello/guides/rest-api/api-introduction/) "at the Board or at the Card level", and of `/members/{id}/actions` only that it lists "the actions for a member", which leaves open whether other people's are among them. Its boards can also bring their actions along in one answer, but then one board that fails takes every other with it.
+
+What a subscriber may rely on:
+
+- **At least once.** The place in `state` moves only after every change behind it was sent: act once per `event_id`. It is the account, the card and Trello's own id of the action, the same in every copy of the worker.
+- **One event for each thing done,** also when several happen to a card between two looks. An update that changes several things at once is told as the first that fits of `archived` or `restored`, `done`, `moved`, `changed`. A card taken between two boards of the account comes twice, `left` at one and `moved` at the other.
+- **The order is not promised.** Within a look it is oldest first; after an absence each board is read from the newest back, 50 actions at a time.
+- **What is not reported.** Trello [leaves out](https://developer.atlassian.com/cloud/trello/guides/rest-api/action-types/) of a board's actions: labels put on or taken off, a comment reworded or deleted, a checklist item added, reworded or deleted, and votes. The worker leaves out a card dragged up or down its own list. Archiving or moving a whole list is done to the list, so its cards say nothing. Trello does not say what stays of the actions of a card that is deleted: what happened to it before may be missing when it was not read yet.
+- **Which boards.** Those the account is a member of and that are open. A board it only can see, through its Workspace or because it is public, is not read. What is done just before a board is archived is told if the board is brought back within a day. A board new to the account is read from the last look on. An account whose sign-in Trello limits to one Workspace reports that Workspace's boards.
+- **When.** A first look starts from now, to the second. Each look reads the last five minutes of a board again and leaves out what it told, since Trello does not say whether an action can show up late; one that takes longer is missed. A board whose last activity Trello does not move is still read in its turn, one board a look.
+- **While nothing observes, nothing is lost** that Trello still has: the first subscriber back gets everything done since. Trello documents no end to how long it keeps actions. While others observe, one that is away misses what they got.
+- **An account is a person at Trello.** When its name is given to another, the event starts from now there (`account_changed`). Renamed, it starts from now under its new name. One that needs a person to sign in is left out until they did, then goes on from where it stood.
+- **Gone with the account.** The places and what is due behind them are deleted from `state` when the person removes the account on Connections, through [`removed-accounts`](https://github.com/JustYannicc/iii-workers/tree/main/packages/removed-accounts). They hold ids and times.
+- **Bounded.** A look asks for 45 seconds and tells about 100 changes; the boards it did not get to come first next time (`boards_left`). A board that fails holds up no other and goes on from where it stood (`board_failed`). An action that cannot be read is named under `unreadable` and passed over. Of more than 1,000 card actions on one board within one second, those Trello does not give are passed over (`crowded_second`). A change the engine refused stays due until it goes out; one that may have been sent is tried `eventAttempts` times, then passed over with `gave_up`. While `dueLimit` changes wait, the look is held and says `due_full`.
+
+`live/events.ts` proves it on a scratch engine against Trello boards in memory: changes in two accounts, 70 cards copied at once, and around a restart of the worker, each once, with no word of theirs in an event, the engine's logs or what is kept. How Trello behaves is from its documentation; no connected account was used. What it says an update replaced (`old`) is documented by one example, a due date, and the fields for a move, archiving and marking complete are read the same way.
+
 ## Failures
 
 | Failure | Means | What helps |
@@ -136,7 +207,7 @@ pnpm call trello::cards::list '{"board_id":"…"}'
 
 ## Permissions
 
-The reads change nothing, so agents may call them without approval, and they say so to MCP hosts (`readOnly`). The writes marked **asks** refuse without the person's approval of exactly that call. The others do not ask by themselves, so whether an agent's call of one waits is the deployment's gate to say ([`iii-permissions.yaml`](iii-permissions.yaml)).
+The reads change nothing, so agents may call them without approval, and they say so to MCP hosts (`readOnly`). The writes marked **asks** refuse without the person's approval of exactly that call. The others do not ask by themselves, so whether an agent's call of one waits is the deployment's gate to say ([`iii-permissions.yaml`](iii-permissions.yaml)). Agents are denied the event with its poll, the settings hook, and `trello::on-account-removed`, which deletes what is kept about a removed account.
 
 ## Files
 
@@ -152,4 +223,8 @@ The reads change nothing, so agents may call them without approval, and they say
 | `src/approved.ts` | Checking that an approved call's id names what the person read |
 | `src/lines.ts`, `src/mentions.ts` | The lines that name people, whole, and whom a text mentions |
 | `src/words.ts`, `src/visibility.ts` | The line a person approves, shortened to what the gate shows of it; who sees a board |
+| `src/events.ts`, `src/event-contracts.ts`, `src/settings.ts` | The event: whose a place is, which boards are read, and its settings |
+| `src/board-actions.ts`, `src/trello-time.ts` | What was done on a board since the last look: the request, its paging, Trello's clock |
+| `src/card-actions.ts` | What an action says happened to a card |
 | `tests/` | The handlers against a stand-in for connect |
+| `tests/fake-boards.ts`, `tests/events-world.ts`, `live/` | Trello boards in memory for the event, its test worker, and its proof on an engine |

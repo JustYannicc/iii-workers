@@ -1,0 +1,288 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// What happens to cards on the person's boards, as the event `trello::on-card-changed`. Trello's
+// webhooks need an address Trello can reach, so the worker asks instead, while something observes.
+//
+// Trello documents no request for what everybody did on all of a person's boards, so a look asks for
+// the boards with when each was last active, one request, then for the actions of those active since
+// they were last read (board-actions.ts). That every action moves a board's last activity is not
+// documented, so each look also reads one quiet board, the one that waited longest.
+import { createHash } from "node:crypto";
+
+import { Clock, Effect, Layer, Option, Result, Schema } from "effect";
+import { constUndefined } from "effect/Function";
+import { EvlogLogger } from "iii-effect";
+import { changes, refusedPoll } from "iii-effect-adapters/changes";
+import type { Poll, RestartReason } from "iii-effect-adapters/changes";
+import { forgetsRemoved, ownerOf } from "removed-accounts";
+
+import {
+  isBehind,
+  OVERLAP_MS,
+  PAGE,
+  Place,
+  readBoard,
+  readList,
+} from "./board-actions.ts";
+import { eventOf, ifReadable, TrelloId } from "./card-actions.ts";
+import type { Who } from "./card-actions.ts";
+import { cardChanged, onAccountRemoved } from "./event-contracts.ts";
+import type { CardChanged } from "./event-contracts.ts";
+import { service } from "./service.ts";
+import { settings } from "./settings.ts";
+import { earlierBy, later, UtcTime } from "./trello-time.ts";
+
+// Between two requests: 20 in ten seconds at most, a fifth of the 100 Trello gives a person's token
+// (https://developer.atlassian.com/cloud/trello/guides/rest-api/rate-limits/).
+const PAUSE = "500 millis";
+// How long a look goes on asking, since one that ran out of its two minutes would ask the same again
+// for ever: what begins just before can still take half a minute.
+const ASKING_MS = 45_000;
+// What one look raises: what is over would hold the cursor, and all of it be asked for again.
+const MOST_FOUND = 100;
+// A board gone from the list, archived or out of reach, is read on where it stood if back within this.
+const KEPT_MS = 86_400_000;
+const LIMIT = 429;
+
+const Cursor = Schema.fromJsonString(
+  Schema.Struct({
+    boards: Schema.Record(Schema.String, Place),
+    // When the boards were last listed, by Trello's clock and less the overlap: where a board that
+    // is new to the list is read from.
+    since: Schema.String,
+    // Whose it is, as a hash of Trello's id of the person: a name given to somebody else's account
+    // starts afresh.
+    whose: Schema.String,
+  })
+);
+type Cursor = typeof Cursor.Type;
+
+const whoseOf = (identity: string) =>
+  createHash("sha256").update(identity).digest("hex").slice(0, 16);
+
+const boardIn = Schema.decodeUnknownOption(
+  Schema.Struct({ dateLastActivity: ifReadable(UtcTime), id: TrelloId })
+);
+type Board = Option.Option.Value<ReturnType<typeof boardIn>>;
+
+/** The account's open boards, and when Trello answered. */
+const listBoards = (account: string) =>
+  readList({
+    account,
+    method: "GET",
+    path: "/1/members/me/boards",
+    query: { fields: "dateLastActivity", filter: "open" },
+  }).pipe(
+    Effect.map(({ answered, items }) => {
+      const boards = items.flatMap((raw) => Option.toArray(boardIn(raw)));
+      return { answered, boards, odd: items.length - boards.length };
+    }),
+    Effect.mapError(refusedPoll)
+  );
+
+interface Failed {
+  readonly _tag: string;
+  readonly status?: number;
+}
+const isLimit = ({ status }: Failed) => status === LIMIT;
+
+/** Whether a failure is one board's alone. Trello's limit and a sign-in that ended are not. */
+const isOfOneBoard = (failure: Failed) =>
+  !isLimit(failure) &&
+  [
+    "AnswerTooLarge",
+    "ServiceRefused",
+    "ServiceUnavailable",
+    "UnexpectedAnswer",
+  ].includes(failure._tag);
+
+/** The boards to read, who waited longest first: the active ones, and one quiet one. */
+const chosenOf = (
+  boards: readonly Board[],
+  places: ReadonlyMap<string, Place>
+) => {
+  const waiting = boards
+    .flatMap(({ dateLastActivity = "", id }) => {
+      const place = places.get(id);
+      return place === undefined
+        ? []
+        : [
+            {
+              id,
+              isDue: isBehind(place) || dateLastActivity >= place.from,
+              place,
+            },
+          ];
+    })
+    .toSorted((a, b) => a.place.asked - b.place.asked);
+  const quiet = waiting.find(({ isDue }) => !isDue);
+  return waiting.filter((board) => board.isDue || board === quiet);
+};
+
+/** One page of each chosen board, as far as the look's time and room go. */
+const lookAtBoards = (who: Who, at: Cursor) =>
+  Effect.gen(function* readBoards() {
+    const { account } = who;
+    const until = (yield* Clock.currentTimeMillis) + ASKING_MS;
+    const { answered, boards, odd } = yield* listBoards(account);
+    const places = new Map(Object.entries(at.boards));
+    for (const { id } of boards) {
+      if (!places.has(id)) {
+        places.set(id, { asked: 0, from: at.since, seen: {} });
+      }
+    }
+    // By id: a card taken from one board to another may be told of by both with one action.
+    const found = new Map<string, CardChanged>();
+    const said = new Set<string>();
+    const unreadable = Array.from({ length: odd }, () => "a board");
+    let more = false;
+    let read = 0;
+    for (const { id, place } of chosenOf(boards, places)) {
+      if (found.size + PAGE > MOST_FOUND) {
+        said.add("boards_left");
+        more = true;
+        break;
+      }
+      yield* Effect.sleep(PAUSE);
+      const asked = yield* Clock.currentTimeMillis;
+      if (asked >= until) {
+        said.add("boards_left");
+        break;
+      }
+      // Kept also when it fails, so a board that hangs lets the others go first next time.
+      places.set(id, { ...place, asked });
+      const answer = yield* readBoard(
+        account,
+        id,
+        { ...place, asked },
+        MOST_FOUND - found.size
+      ).pipe(Effect.result);
+      if (Result.isFailure(answer)) {
+        if (isOfOneBoard(answer.failure)) {
+          said.add("board_failed");
+          continue;
+        }
+        if (isLimit(answer.failure) && read > 0) {
+          // What was read is kept, or an account with much to read would begin again each time. The
+          // next look is a tick away, three of Trello's ten seconds at least, and fails at its first
+          // request should the limit still hold.
+          places.set(id, place);
+          said.add("limit_reached");
+          more = false;
+          break;
+        }
+        return yield* refusedPoll(answer.failure);
+      }
+      const look = answer.success;
+      if (look === undefined) {
+        said.add("board_failed");
+        continue;
+      }
+      read += 1;
+      places.set(id, look.place);
+      more ||= isBehind(look.place);
+      unreadable.push(...look.unreadable.map((action) => `${id}/${action}`));
+      for (const code of look.said) {
+        said.add(code);
+      }
+      for (const event of look.actions.flatMap((action) =>
+        eventOf(action, id, who)
+      )) {
+        found.set(event.event_id, event);
+      }
+    }
+    const listed = new Set(boards.map(({ id }) => id));
+    const now = yield* Clock.currentTimeMillis;
+    return {
+      boards: Object.fromEntries(
+        [...places].filter(
+          ([id, { asked }]) => listed.has(id) || asked > now - KEPT_MS
+        )
+      ),
+      found: [...found.values()].toSorted((a, b) => (a.at < b.at ? -1 : 1)),
+      listed: listed.size,
+      more,
+      said: [...said],
+      since: later(at.since, earlierBy(answered, OVERLAP_MS)),
+      unreadable,
+    };
+  });
+
+const encode = (cursor: Cursor) =>
+  Schema.encodeEffect(Cursor)(cursor).pipe(Effect.orDie);
+
+const pollCards = (stored: string | undefined, account: string) =>
+  Effect.gen(function* lookFromCursor() {
+    const connected = yield* service
+      .find(account)
+      .pipe(Effect.mapError(refusedPoll));
+    const user = connected.identity.id;
+    const whose = whoseOf(user);
+    const owner = ownerOf(connected);
+    const at =
+      stored === undefined
+        ? undefined
+        : yield* Schema.decodeEffect(Cursor)(stored).pipe(
+            Effect.orElseSucceed(constUndefined)
+          );
+    if (at === undefined || at.whose !== whose) {
+      // Where now is: every board is read from when Trello answered this.
+      const { answered } = yield* listBoards(account);
+      let restarted: RestartReason | undefined;
+      if (stored !== undefined) {
+        restarted = at === undefined ? "token_dropped" : "account_changed";
+      }
+      return {
+        changes: [],
+        cursor: yield* encode({ boards: {}, since: answered, whose }),
+        owner,
+        restarted,
+      } satisfies Poll<CardChanged>;
+    }
+    const look = yield* lookAtBoards({ account, user }, at);
+    (yield* EvlogLogger).set({
+      trello: { account, boards: look.listed, changed: look.found.length },
+    });
+    return {
+      changes: look.found,
+      cursor: yield* encode({ boards: look.boards, since: look.since, whose }),
+      more: look.more,
+      owner,
+      said: look.said,
+      unreadable: look.unreadable,
+    } satisfies Poll<CardChanged>;
+  });
+
+// Every connected Trello account, unless the person named some.
+const watched = settings.get.pipe(
+  Effect.flatMap(({ eventAccounts }) =>
+    service.connected.pipe(
+      Effect.map((accounts) =>
+        eventAccounts.length === 0
+          ? accounts
+          : accounts.filter((account) => eventAccounts.includes(account))
+      )
+    )
+  )
+);
+
+export const cardEvents = changes({
+  attempts: settings.get.pipe(Effect.map(({ eventAttempts }) => eventAttempts)),
+  dueLimit: settings.get.pipe(Effect.map(({ dueLimit }) => dueLimit)),
+  event: cardChanged,
+  every: settings.get.pipe(
+    Effect.map(({ pollSeconds }) => `${pollSeconds} seconds` as const)
+  ),
+  keys: watched,
+  poll: pollCards,
+  raisesPerLook: Effect.succeed(MOST_FOUND),
+});
+
+/** What is kept about an account goes when the person removes it on Connections. */
+const forgetting = forgetsRemoved({
+  contract: onAccountRemoved,
+  kept: [cardEvents.kept],
+  service: service.service,
+});
+
+/** The event, its poll and what clears up behind it. */
+export const events = Layer.mergeAll(cardEvents.layer, forgetting);
