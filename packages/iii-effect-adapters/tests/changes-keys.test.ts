@@ -47,6 +47,8 @@ const accounts = () => {
   // How long a refusal asks to wait, in seconds, per account, as connect's ServiceRefused carries it.
   const asks = new Map<string, number>();
   const asked: string[] = [];
+  // The accounts that say each time that there is more to read.
+  const readingOn = new Set<string>();
   return {
     add: (account: string, kind: Video["kind"]) => {
       const list = videos.get(account) ?? [];
@@ -71,9 +73,11 @@ const accounts = () => {
         return Effect.succeed({
           changes: list.slice(from),
           cursor: String(list.length),
+          more: readingOn.has(account),
           said: from > 0 && from === list.length ? [] : ["beyond_newest"],
         });
       }),
+    readingOn,
     refusing,
   };
 };
@@ -284,6 +288,54 @@ test("the worker's own clock leaves a refused key alone and goes on with the oth
     })
   );
   assert.deepEqual(home, { held: 2, later: 3 });
+});
+
+test("a key with more to read is read on by itself, and the others keep their own time", async () => {
+  const { run, service, spec } = setup(new Set([onUpload.id]));
+  const asked = (key: string) =>
+    service.asked.filter((each) => each === key).length;
+  const counts = await run(
+    Effect.gen(function* readingOn() {
+      yield* advanceUntil("a first look", () => asked("home") >= 1, "1 second");
+      service.readingOn.add("work");
+      const from = asked("home");
+      const began = asked("work");
+      yield* advanceUntil(
+        "a hundred pages",
+        () => asked("work") >= began + 100,
+        "1 second"
+      );
+      const meanwhile = asked("home") - from;
+      // By hand every key is asked, whoever's turn it is.
+      yield* call(spec, {});
+      const byHand = asked("home") - from - meanwhile;
+      service.readingOn.clear();
+      const start = yield* Clock.currentTimeMillis;
+      const before = asked("home");
+      yield* advanceUntil(
+        "the next look at home",
+        () => asked("home") > before,
+        "1 second"
+      );
+      const waited = (yield* Clock.currentTimeMillis) - start;
+      const work = asked("work");
+      yield* advanceUntil(
+        "three more at home",
+        () => asked("home") >= before + 4,
+        "1 second"
+      );
+      return { byHand, meanwhile, waited, work: asked("work") - work };
+    })
+  );
+  // A hundred seconds, one look every thirty.
+  assert.ok(
+    counts.meanwhile >= 3 && counts.meanwhile <= 4,
+    `${counts.meanwhile}`
+  );
+  assert.equal(counts.byHand, 1);
+  assert.ok(counts.waited <= 32_000, `${counts.waited} ms`);
+  // Back to one look at a time for both.
+  assert.ok(counts.work <= 4, `${counts.work}`);
 });
 
 test("a failed poll by hand does not shorten the wait, and a reset ends it", async () => {

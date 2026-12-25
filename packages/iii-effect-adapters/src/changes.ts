@@ -3,6 +3,7 @@
 // `<worker>::on-<thing>` function that only its worker calls and anyone observes. Behind it, for a
 // service whose webhooks cannot reach the engine, a poll: one upstream call per tick, from a
 // cursor kept in iii's `state`, and only while something observes the event.
+import type { Result } from "effect";
 import {
   Clock,
   Duration,
@@ -63,6 +64,11 @@ const RAISES_PER_LOOK = 25;
 // one, gives up, and lets the next tick look. A setting per use (`lookLimit`), this unless given.
 const LOOK_LIMIT: Duration.Input = "2 minutes";
 const LEASE_MARGIN = Duration.seconds(30);
+
+// Why the clock leaves out one of several keys.
+const WAITING = "waiting after a refusal";
+const LATER = "its turn is later";
+const LEFT_OUT: ReadonlySet<string> = new Set([LATER, WAITING]);
 
 /** How long to wait after `failures` refusals in a row: doubling, never sooner than asked. */
 const waitAfter = (
@@ -160,12 +166,33 @@ export const changes = <C extends Change, R = never, RE = never>(
         string,
         { readonly failures: number; readonly until: number }
       >();
+      // When the clock last looked at each key, and whether it had more to read. While one has, the
+      // clock looks a second apart, and only at that one and at those whose own time has come: were
+      // all looked at each time, two accounts with much to read would keep each other going, and a
+      // quiet one would be asked for every second.
+      const turns = new Map<
+        string,
+        { readonly ended: number; readonly more: boolean }
+      >();
+      const isItsTurn = (at: string, now: number, every: Duration.Duration) => {
+        const last = turns.get(at);
+        const isReadingOn = [...turns.values()].some(({ more }) => more);
+        // A clock that was set back says nothing of how long ago it was.
+        return (
+          !isReadingOn ||
+          last === undefined ||
+          last.more ||
+          now < last.ended ||
+          now - last.ended >= Duration.toMillis(every)
+        );
+      };
       // Wakes the clock from its wait: a reset, or a removed account whose wait it was, asks for a
       // look now, however long it had to wait.
       const wake = yield* Queue.sliding<true>(1);
       const startAfresh = (at: string) =>
         Effect.suspend(() => {
           refusals.delete(at);
+          turns.delete(at);
           return Effect.asVoid(Queue.offer(wake, true));
         });
       yield* Effect.acquireRelease(
@@ -257,7 +284,17 @@ export const changes = <C extends Change, R = never, RE = never>(
             return {
               emitted: 0,
               more: false,
-              skipped: "waiting after a refusal",
+              skipped: WAITING,
+            } satisfies LookOutput;
+          }
+          if (
+            dueOnly &&
+            !isItsTurn(at, yield* Clock.currentTimeMillis, yield* interval)
+          ) {
+            return {
+              emitted: 0,
+              more: false,
+              skipped: LATER,
             } satisfies LookOutput;
           }
           return yield* guarded(at).pipe(
@@ -280,6 +317,42 @@ export const changes = <C extends Change, R = never, RE = never>(
           );
         });
 
+      // What the clock's tick means for each key's next one. All from the end of the tick, so keys
+      // looked at together stay together.
+      const noteTurns = (
+        keys: readonly string[],
+        looks: readonly Result.Result<KeyLook, PollFailed>[]
+      ) =>
+        Effect.gen(function* note() {
+          const ended = yield* Clock.currentTimeMillis;
+          for (const at of turns.keys()) {
+            if (!keys.includes(at)) {
+              turns.delete(at);
+            }
+          }
+          for (const [index, at] of keys.entries()) {
+            const look = looks[index];
+            const one = look?._tag === "Success" ? look.success : undefined;
+            // One that was left out keeps the time it was last looked at.
+            if (one?.skipped === undefined || !LEFT_OUT.has(one.skipped)) {
+              turns.set(at, { ended, more: one?.more === true });
+            }
+          }
+        });
+
+      /** How long until some key's turn: `every`, or less for one last looked at while another read on. */
+      const untilNextTurn = (every: Duration.Duration) =>
+        Effect.gen(function* soonest() {
+          const now = yield* Clock.currentTimeMillis;
+          let wait = Duration.toMillis(every);
+          for (const [at, { ended }] of turns) {
+            const until = refusals.get(at)?.until ?? 0;
+            const next = Math.max(ended + Duration.toMillis(every), until);
+            wait = Math.min(wait, next - now);
+          }
+          return Duration.max(Duration.millis(wait), MORE_AFTER);
+        });
+
       // Every key's look, one after the other; one key failing does not hold the others, and the
       // poll fails only when every key failed.
       const lookAtEach = (keys: readonly string[], dueOnly: boolean) =>
@@ -292,6 +365,9 @@ export const changes = <C extends Change, R = never, RE = never>(
               )
             )
           );
+          if (dueOnly) {
+            yield* noteTurns(keys, looks);
+          }
           const failures = looks.flatMap((one) =>
             one._tag === "Failure" ? [one.failure] : []
           );
@@ -384,7 +460,9 @@ export const changes = <C extends Change, R = never, RE = never>(
             failures = 0;
             yield* sayOnChange(`${event.id}: a poll`, undefined);
             // The service has more right now: read on, a second apart.
-            wait = result.success.more ? MORE_AFTER : every;
+            wait = result.success.more
+              ? MORE_AFTER
+              : yield* untilNextTurn(every);
             continue;
           }
           const error = result.failure;
