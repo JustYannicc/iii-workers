@@ -1,0 +1,60 @@
+name: Try a public commit in a running console
+on:
+  push:
+    branches: ["proof/n4-try-row"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  program:
+    name: build ${{ matrix.worker }}
+    strategy:
+      matrix: { worker: [harness, ade, ide] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SKIP_UI_BUILD: "1"
+      SKIP_WEB_BUILD: "1"
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a0aed09b402cfa832ba2a6a89e9b7bbf444653a4 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build its pages
+        run: |
+          W=${{ matrix.worker }}
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          if [ $W = ade ]; then (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build && ls dist/index.html dist/NOTICE.txt); fi
+          for p in $W/ui $W/native-ui; do [ ! -f $p/package.json ] || pnpm --dir $p build; done
+      - name: Build it
+        run: |
+          W=${{ matrix.worker }}
+          rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
+          cd $W && cargo build --release --locked --bin $W && cp target/release/$W "$RUNNER_TEMP/$W" && ls -la "$RUNNER_TEMP/$W"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: { name: "own-${{ matrix.worker }}", path: "${{ runner.temp }}/${{ matrix.worker }}", retention-days: 3 }
+  try:
+    needs: program
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Get the script
+        run: git init -q . && git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git checkout -q FETCH_HEAD
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { pattern: "own-*", merge-multiple: true, path: own }
+      - name: Get the engine and a browser
+        run: |
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"
+          cd "$GITHUB_WORKSPACE" && npm init -y >/dev/null && npm install --no-fund --no-audit iii-sdk@0.27.0 @playwright/test@1.61.1 >/dev/null
+          npx playwright install --with-deps chromium >/dev/null
+      - name: Try it
+        run: ls own && ./try.sh try-row.mjs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with: { name: pictures, path: pictures/, retention-days: 3, if-no-files-found: ignore }
