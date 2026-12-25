@@ -1,10 +1,16 @@
 """Bound transient readiness failures after the managed task has started."""
 import subprocess
+import sys
 import time
 
+from managed import host_schema
 from managed.docker_task import GenerationLost, GenerationUnavailable
 
 SERVING_GRACE = 20
+WAITING_SECONDS = 5
+# Between two looks that both found something outside away, a quarter of the time
+# is given back to the grace. All other time is spent from it.
+REFILL = 4
 
 
 class Failed(Exception):
@@ -27,6 +33,9 @@ class Serving:
         self.stopping = stopping
         self.token = token
         self.paused = False
+        self.paused_at = None
+        self.waiting = None
+        self.starting = self.only_pools = False
 
     def pause(self):
         if not self.paused:
@@ -34,6 +43,7 @@ class Serving:
                 self.driver.health.interrupted()
             self.driver.suspend_admission()
             self.paused = True
+            self.paused_at = time.monotonic()
             if self.decisions:
                 self.decisions.pause()
 
@@ -56,19 +66,23 @@ class Serving:
                 require(set(value) == {"protocol", "ready", "reason"} and
                         value["reason"] in ("starting", "access_unavailable", "ledger_unavailable"),
                         "Pools stopped or invalid status")
+                self.starting = value["reason"] == "starting"
         return value["ready"]
 
     def observe(self):
+        self.starting = False
+        self.only_pools = False
         require(self.driver.live(), "a managed service exited", "service_state_unverified")
         try:
             registered = self.driver.serving_registered()
         except (TimeoutError, subprocess.TimeoutExpired):
             return False, False
         require(registered, "lost worker registration", "registration_missing")
-        healthy = True
+        healthy = others = True
         for role in ("pools", "ledger", "access"):
             if not self.status(role):
                 healthy = False
+                others = others and role == "pools"
                 self.pause()
         # Only a positive connection failure on this final check can identify
         # database unavailability. No evidence carries across attempts.
@@ -81,13 +95,45 @@ class Serving:
         except (TimeoutError, subprocess.TimeoutExpired):
             return False, False
         require(type(generation) is int and generation == self.token, "lost the task generation", "generation_changed")
+        self.only_pools = others
         return healthy, False
 
+    def outside(self):
+        """Name what is away, once this look has found everything else in order."""
+        return self.driver.outside() if self.only_pools and self.starting else None
+
+    def wait_outside(self, away):
+        """Say once that the pool waits, as soon as the ordinary grace would have ended."""
+        if self.waiting or time.monotonic() - self.paused_at < SERVING_GRACE:
+            return
+        self.waiting = away
+        self.record(*host_schema.OUTSIDE[away])
+        print("Waiting for something outside the pool:", away + ". Admission stays closed.", file=sys.stderr, flush=True)
+
+    def resumed(self):
+        if self.waiting:
+            self.waiting = None
+            self.record("stage", "task_ready", "serving", generation=self.token)
+
+    def record(self, *event, **details):
+        observer = getattr(self.driver, "observer", None)
+        if observer:
+            observer.record(*event, **details)
+
+    def expired(self, unavailable):
+        if unavailable:
+            self.driver.serving_failure = "database_grace_expired"
+            raise Failed("database_grace_expired")
+        raise Failed("readiness grace expired", "readiness_grace_expired")
+
     def check(self):
-        deadline = time.monotonic() + SERVING_GRACE
-        self.driver.probe_deadline = deadline
+        left, start, known = SERVING_GRACE, time.monotonic(), False
         try:
             while not self.stopping.is_set():
+                # Time after a look that found something away is settled by the
+                # next one. Until then only the length of one look is bounded.
+                deadline = start + (SERVING_GRACE if known else left)
+                self.driver.probe_deadline = deadline
                 healthy, unavailable = self.observe()
                 if self.stopping.is_set():
                     return
@@ -100,23 +146,27 @@ class Serving:
                     require(self.driver.live(), "a managed service exited", "service_state_unverified")
                     if self.stopping.is_set():
                         return
-                left = deadline - time.monotonic()
-                if left <= 0:
-                    raise Failed("readiness grace expired", "readiness_grace_expired")
-                if healthy:
+                away = None if healthy or unavailable else self.outside()
+                now = time.monotonic()
+                if healthy and now < deadline:
                     if self.paused:
                         self.driver.admission(self.token)
                         self.paused = False
+                        self.resumed()
                         if self.decisions and not self.stopping.is_set():
                             self.decisions.resume(self.token)
                     return
-                self.stopping.wait(min(1, left))
+                spent = now - start
+                left = min(SERVING_GRACE, left + spent / REFILL) if known and away else left - spent
+                start, known = now, away is not None
+                if left <= 0:
+                    self.expired(unavailable and now < deadline)
+                if away:
+                    self.wait_outside(away)
+                self.stopping.wait(WAITING_SECONDS if away else min(1, left))
                 if self.stopping.is_set():
                     return
-                if time.monotonic() >= deadline:
-                    if unavailable:
-                        self.driver.serving_failure = "database_grace_expired"
-                        raise Failed("database_grace_expired")
-                    raise Failed("readiness grace expired", "readiness_grace_expired")
+                if not away and time.monotonic() - start >= left:
+                    self.expired(unavailable)
         finally:
             self.driver.probe_deadline = None

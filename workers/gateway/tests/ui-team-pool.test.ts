@@ -67,7 +67,10 @@ test("only unambiguous readiness says ready, and each reason has plain words", (
   for (const [value, label] of [
     [ready, "Pool ready"],
     [{ protocol: 1, ready: false }, "Pool not ready"],
-    [{ ...stopped, reason: "starting" }, "Pool not ready · Starting up"],
+    [
+      { ...stopped, reason: "starting" },
+      "Pool not ready · Starting up or waiting for a connection",
+    ],
     [
       { ...stopped, reason: "access_unavailable" },
       "Pool not ready · Can’t check access",

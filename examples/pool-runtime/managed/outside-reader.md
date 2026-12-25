@@ -51,6 +51,8 @@ Start it before the pool and leave it running across planned stops, replacements
 | The pool's host records cannot be read | The control record is missing, damaged or untrusted for 30 seconds. |
 | The host restarted and the pool is not running | Two minutes after a reboot that ended a run, unless that run was already reported as down. |
 | The pool has not been serving for several minutes | Six minutes into a replacement or drain, or 20 minutes into a first start. |
+| The pool waits for the office route | The route has been away for a minute. Sent again after an hour, then once a day. |
+| The pool waits for its address check | The page that confirms the office address has given no answer in time for a minute. Sent again like the one above. A line that has just gone often looks like this first. |
 | Watch has not reported for 120 seconds | Counted from the last valid reading, or from readiness if there is none. Damaged and future readings count as none. |
 | Watch reports that the pool needs attention | `healthy` is false. Ignored for readings from the first two minutes after a start. |
 | Watch could not deliver a notice | `deliveryFailed` stays true for 45 seconds. |
@@ -63,12 +65,13 @@ Start it before the pool and leave it running across planned stops, replacements
 | The pool replaced itself after a fault | A verified automatic replacement is serving. |
 | The pool is serving and the reported problems have cleared | Three minutes of service without any problem after a report. After a start also one Watch reading that is at least two minutes younger than the start. |
 
-Each message is sent once per problem. One that comes back within three minutes belongs to the same report. After three minutes without it, or once the pool has replaced itself, the next one is reported again, whatever else is still open. A clean planned stop is silent. A pool that is down gives one message about that, not one for each reading that stops with it.
+Each message is sent once per problem, except the reminders above. One that comes back within three minutes belongs to the same report. After three minutes without it, or once the pool has replaced itself, the next one is reported again, whatever else is still open. A clean planned stop is silent. A pool that is down gives one message about that, not one for each reading that stops with it.
 
 ## What it cannot do
 
 - It reads files. It does not send a request through the pool, so it cannot confirm that a model answers.
 - After it reported a silent supervisor it cannot see whether the unsupervised containers die later. Treat that message as an outage.
+- While the pool waits for the office route or its address check, Watch has no new readings and may report that in its own channel.
 - Watch names the provider and the incident in its own notices. The reader only says that something needs attention.
 - Messages wait in order while the webhook is unreachable, also across a restart of the reader, at most the last 100. The time in a message is when the reader saw the change. If a reply is lost, a message can arrive twice. A destination that posts a message but takes longer than ten seconds to answer gets it again about every minute until it answers in time. The reader never gives up on a message, because it cannot tell a slow destination from a lost one.
 - After ten minutes without an accepted message the reader stops calling the heartbeat address, so that the other host raises the alarm. A revoked webhook therefore shows up there.

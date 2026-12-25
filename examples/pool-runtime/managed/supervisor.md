@@ -71,6 +71,18 @@ A longer pause can end the writer. It stops after 15 seconds on an unresolved ad
 
 A paused stream can stall until confirmation. While suspended the writer refuses new inference requests as unavailable and private vault requests as denied. It tracks at most 1,024 calls including vault work. Excess calls get the same refusal. This does not extend client deadlines. Check the outcome of an interrupted credential change before doing anything else.
 
+### Wait for the office route
+
+When the office route or its address check is away, the pool refuses requests, stays up and serves again by itself within seconds of the return. It needs no restart, no replacement and no new sign-in, however long that takes. After 20 seconds the launcher prints `Waiting for something outside the pool` and the host history records `checking` at stage `serving`, with an explanation in the checker’s output.
+
+The pool waits only while everything else is in order. Every look, about five seconds apart, checks the containers, the registrations, the lease and its generation, Access, Ledger and the writer’s own fault report as before. A failure there acts at once or after the ordinary 20 seconds. The writer’s answer counts only when it comes from its current, fault-free report. Time without that answer uses up the 20 seconds. Only time between two answers in a row gives a quarter of itself back, so an answer that comes and goes cannot keep a broken pool waiting. A stop works at any moment.
+
+- **The writer fails during the wait** (exit 81 or 82), or the database is away for about 20 seconds: the pool is [replaced](#automatic-replacement-after-a-serving-fault) as usual. The new writer cannot become ready without the route. If the route does not return within the three minutes a start has, the launcher records `restart_exhausted` with `startup_timeout` and stops. Restore the route, then [restart by hand](#restart-by-hand-after-a-crash).
+- **Name lookups fail on the host:** the address check gets no answer, which the pool would wait for, but the lease check cannot find the database by its name either, and that wins. The task ends at the first such look, without the 20 seconds, and waits for a [restart by hand](#restart-by-hand-after-a-crash). A resolver on the host that keeps answers bridges short failures.
+- **A start without the route** fails after three minutes, as before.
+- **With `POOL_DB_PAUSE_MS=0`** the pool does not wait. It stops at the first failed check.
+- **A route daemon that hangs without ending** looks like a route that is down. If the office line works and the message stays, stop the pool and start it again.
+
 ### Optional sampler inputs
 
 For the [packaged sampling procedure](release.md#turn-on-minute-sampling), start the first generation with `--snapshot-only`. Only the proxy receives `POOL_PROXY_SNAPSHOT=1`. The writer performs the normal active inventory probes. The supervisor applies `grant-sampling` after startup. Sampling stays off. The launcher sets `POOLS_SAMPLING_MODE` on Pools alone. It selects `snapshot_only` for this step, `expected` with sampling inputs and `off` with neither switch. After the writer confirms either inactive mode for the current lease, Watch reports `sampling: "not_configured"` and the mode in its own heartbeat. Keep checking the heartbeat age and delivery status. The packaged draft command uses the running Pools container and writes a private file for review. Use the project name printed by that supervisor. A source checkout alone does not supply the installed command.
@@ -213,6 +225,15 @@ Read `secretStore` in the same private report. `state` is what the writer last l
 | `unknown` | The writer is older, has not asked yet, or `operator.json.secret-store` does not match this report. | Read again. |
 
 This state never causes a restart. The pool is not ready while it is `refused`, and once accounts were last read more than 60 minutes ago while it is `unreachable`. [Requests to the secret store](../../../workers/gateway/TEAM.md#requests-to-the-secret-store) has the numbers.
+
+Read `outside` in the same private report. It names what the last route check found away outside the pool, and since when. `unknown` also means that nothing is.
+
+| State | Meaning | What to do |
+| --- | --- | --- |
+| `office_route` | The Tailscale worker says that the route is down. | Check the exit node and the line at the office. |
+| `address_check` | The route is up, but the page at `check_url` gives no answer through it, or takes longer than a second, or gives none directly. A line that has just gone often looks like this first. | Check the line, then that page. |
+
+The pool [waits for these two](#wait-for-the-office-route) instead of stopping. A wrong address, the host’s own address, a daemon that has ended or a Tailscale worker that does not answer is never named here.
 
 Read `usageShape` in the same private report. `checked` lists each provider whose inventory included a parsed usage response for every active subscription with an account. Empty or retired slots do not count. Require the provider in `checked` and no relevant warning in `codes` before relying on a clean check. Missing evidence, an older proxy or an unmatched `operator.json.usage-shape` file leaves the check unconfirmed. `counts` increases once per code until a complete check clears it. A writer restart resets the counts. The Gateway adds the `invalid_usage` code, and takes the provider out of `checked`, when the scheduled read brings a reading that the proxy accepted and the Gateway cannot use. These signals never control readiness or admission.
 

@@ -12,7 +12,7 @@ const reasons: Record<NonNullable<Status["reason"]>, string> = {
   access_unavailable: "Can’t check access",
   draining: "Shutting down",
   ledger_unavailable: "Can’t record usage",
-  starting: "Starting up",
+  starting: "Starting up or waiting for a connection",
   stopped: "Stopped",
 };
 

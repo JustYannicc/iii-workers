@@ -70,6 +70,9 @@ class ServingDriver(Driver):
                     "ledger": {"state": "ready"}}
         return self.current.get(name, defaults[name])
 
+    def outside(self):
+        return self.current.get("outside")
+
     def setup(self, script, timeout):
         if not self.admitted:
             return b"7"
@@ -90,6 +93,12 @@ class ServingDriver(Driver):
                 raise AssertionError("suspension dropped the stop signal or left readiness open")
             self.stopping.begin()
         self.now += seconds
+
+
+STARTING = {"pools": {"protocol": 1, "ready": False, "reason": "starting"}}
+AWAY = {**STARTING, "outside": "office_route"}
+# What the lease check answers when the database's name is not found: the same as for a wrong address.
+NAME_NOT_FOUND = {"generation": 1}
 
 
 class ServingGrace(unittest.TestCase):
@@ -240,3 +249,116 @@ class ServingGrace(unittest.TestCase):
         self.assertEqual(errors, "")
         self.assertEqual(driver.trace.count("ready"), 1)
         self.assertIsNone(driver.serving_failure)
+
+    def stages(self, driver):
+        return [(row["cause"], row["service"]) for row in driver.observer.events
+                if row["state"] == "stage" and row["stage"] == "serving"]
+
+    def test_a_night_without_the_route_ends_in_the_same_generation(self):
+        driver, errors = self.exercise([AWAY] * 8640 + [{}], 0)
+        self.assertGreater(driver.now, 12 * 3600)
+        self.assertEqual(driver.markers, [True] + [False] * 8640)
+        self.assertEqual(driver.trace.count("ready"), 2)
+        self.assertEqual(errors.count("Waiting for something outside the pool: office_route."), 1)
+        self.assertEqual(self.stages(driver), [("task_ready", None), ("checking", "proxy"), ("task_ready", None)])
+
+    def test_a_short_outage_is_not_recorded(self):
+        driver, errors = self.exercise([STARTING] * 5 + [AWAY] * 2 + [{}], 0)
+        self.assertEqual((errors, self.stages(driver)), ("", [("task_ready", None)]))
+
+    def test_an_answer_that_flickers_never_extends_the_grace(self):
+        # One good answer in every 19 seconds earns nothing, wherever it falls.
+        for lead in (0, 1, 10, 18):
+            with self.subTest(lead=lead):
+                driver, errors = self.exercise([STARTING] * lead + ([AWAY] + [STARTING] * 14) * 9, 1)
+                self.assertIn("readiness grace expired", errors)
+                # The first look comes after 2 s, and a look after an answer waits up to 5 s.
+                self.assertLessEqual(driver.now, 2 + 20 + 5)
+                self.assertEqual(driver.trace.count("ready"), 1)
+
+    def test_answers_that_come_in_pairs_only_delay_the_end(self):
+        driver, errors = self.exercise(([AWAY] * 2 + [STARTING] * 14) * 9, 1)
+        self.assertIn("readiness grace expired", errors)
+        self.assertLessEqual(driver.now, 60)
+
+    def test_time_around_a_single_answer_is_spent_however_long_the_look_took(self):
+        driver, _ = self.exercise([{**AWAY, "elapsed": 8}, STARTING] * 20, 1)
+        self.assertLessEqual(driver.now, 30)
+
+    def test_a_missed_answer_now_and_then_does_not_end_a_long_wait(self):
+        driver, _ = self.exercise(([AWAY] * 11 + [STARTING]) * 200 + [{}], 0)
+        self.assertGreater(driver.now, 3 * 3600)
+
+    def test_the_first_seconds_after_the_return_have_the_whole_grace(self):
+        # The route is back, and records and leases still have to be read again.
+        driver, _ = self.exercise([AWAY] * 30 + [STARTING] * 13 + [{}], 0)
+        self.assertEqual(driver.trace.count("ready"), 2)
+        driver, errors = self.exercise([AWAY] * 30 + [STARTING] * 40, 1)
+        self.assertIn("readiness grace expired", errors)
+
+    def test_a_crowd_at_the_return_starts_a_new_grace(self):
+        with tempfile.TemporaryDirectory() as folder:
+            driver = ServingDriver(Path(folder), [AWAY] * 30 + [{}] + [STARTING] * 18 + [{}])
+            driver.observer = Mock(failed=False)
+            admission = docker_task.DockerTask.admission
+
+            def admitted(generation):
+                admission(driver, generation)
+                driver.admitted = True
+                driver.trace.append("ready")
+                if driver.trace.count("ready") == 3:
+                    driver.stopping.begin()
+
+            with patch.object(driver, "admission", admitted), patch.object(driver.stopping, "wait", driver.wait), \
+                    patch("time.monotonic", lambda: driver.now), \
+                    redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                self.assertEqual(launch.supervise(driver, driver.stopping), 0)
+
+    def test_only_a_pool_whose_other_parts_are_in_order_may_wait(self):
+        for change in [
+            {"access": {"ready": False}}, {"ledger": {"state": "unavailable"}},
+            {"generation": "timeout"}, {"generation": 74}, {"registration_timeout": True},
+            {"pools": {"protocol": 1, "ready": False, "reason": "access_unavailable"}},
+            {"pools": {"protocol": 1, "ready": False, "reason": "ledger_unavailable"}},
+        ]:
+            with self.subTest(change=change):
+                driver, errors = self.exercise([AWAY] * 30 + [{**AWAY, **change}] * 40, 1)
+                self.assertIn("readiness grace expired", errors)
+                # Thirty looks 5 s apart, then the ordinary grace.
+                self.assertLessEqual(driver.now, 2 + 30 * 5 + 20 + 7)
+                self.assertEqual(driver.trace.count("ready"), 1)
+
+    def test_a_fault_during_the_wait_acts_at_once(self):
+        for change in [
+            {"live": False}, {"registered": False}, {"generation": 3}, {"generation": b"8"},
+            {"pools": {"protocol": 1, "ready": False, "reason": "stopped"}},
+        ]:
+            with self.subTest(change=change):
+                driver, _ = self.exercise([AWAY] * 30 + [{**AWAY, **change}], 1)
+                self.assertEqual(driver.now, 2 + 30 * 5)
+
+    def test_the_database_keeps_its_own_verdict_during_the_wait(self):
+        for lead in (0, 17):
+            with self.subTest(lead=lead):
+                driver, errors = self.exercise(
+                    [STARTING] * lead + [AWAY] * 2 + [{**AWAY, "generation": 75}] * 40, 1)
+                self.assertEqual(driver.serving_failure, "database_grace_expired")
+                self.assertIn("database_grace_expired", errors)
+
+    def test_a_failed_name_lookup_for_the_database_wins_over_the_wait(self):
+        for lead in (0, 30):
+            with self.subTest(lead=lead):
+                driver, errors = self.exercise([AWAY] * lead + [{**AWAY, **NAME_NOT_FOUND}], 1)
+                self.assertEqual(driver.now, 2 + lead * 5)
+                self.assertIsNone(driver.serving_failure)
+                self.assertEqual(driver.trace.count("ready"), 1)
+
+    def test_a_person_can_stop_the_waiting_pool(self):
+        driver, errors = self.exercise([AWAY] * 30 + [{**AWAY, "stop": True}], 0)
+        self.assertEqual(driver.now, 2 + 30 * 5 + 5)
+        self.assertEqual(driver.trace.count("ready"), 1)
+        self.assertNotIn("failed", errors)
+
+    def test_without_database_pauses_nothing_waits(self):
+        driver, _ = self.exercise([AWAY], 1, strict=True)
+        self.assertEqual(driver.now, 2)

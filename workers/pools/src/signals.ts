@@ -6,6 +6,7 @@ import type {
   WriterCondition,
   WriterFault,
 } from "gateway/managed";
+import type { RouteAway } from "iii-effect-adapters/pool-egress";
 
 import { signalPublisher } from "./signal-publisher.ts";
 import { usageHistory } from "./usage-shape.ts";
@@ -94,6 +95,9 @@ const validSupervision = (
 const increment = (value: number) =>
   value < Number.MAX_SAFE_INTEGER ? value + 1 : value;
 
+// Without a newer check nobody knows whether it is still away.
+const outsideMs = 15_000;
+
 // Wall time can step independently of the watchdog. An inconsistent
 // projection stays unknown until a new confirmation.
 const clocksAgree = (at: number) =>
@@ -164,6 +168,13 @@ export const writerSignals = (
   };
 
   let store: { readonly state: StoreState; readonly since: number } | undefined;
+  let outside:
+    | {
+        readonly state: RouteAway;
+        readonly since: number;
+        readonly told: number;
+      }
+    | undefined;
   const usage = usageHistory();
   let observation = 0;
   let sample:
@@ -196,6 +207,14 @@ export const writerSignals = (
       ...(store && {
         secretStore: JSON.stringify({ ...publicationId, ...store }),
       }),
+      ...(outside &&
+        writer.checkedAt - outside.told <= outsideMs && {
+          outside: JSON.stringify({
+            ...publicationId,
+            state: outside.state,
+            since: outside.since,
+          }),
+        }),
       ...(check &&
         row?.current === true && {
           usageCheck: JSON.stringify({ ...binding, ...check }),
@@ -315,6 +334,20 @@ export const writerSignals = (
       }
       store = { state, since: time() };
       changed();
+    },
+    outside(state: RouteAway | undefined) {
+      if (closePromise || (state === undefined && outside === undefined)) {
+        return;
+      }
+      const before = outside;
+      const told = time();
+      outside =
+        state === undefined
+          ? undefined
+          : { state, since: before?.since ?? told, told };
+      if (before?.state !== state) {
+        changed();
+      }
     },
     record(code: WriterCondition, check?: UsageCheck) {
       const row = rows.get(code);

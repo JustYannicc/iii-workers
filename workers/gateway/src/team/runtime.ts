@@ -347,7 +347,7 @@ export const runTeam = (
     // This runs outside the iii invocation, with the private client and
     // tracing disabled. The caller gets only the fixed status reason.
     status.probe = async () => {
-      const reason = await admissionStatus(
+      const found = await admissionStatus(
         status,
         runtime,
         state.ledger,
@@ -365,7 +365,9 @@ export const runTeam = (
             )
           )
       );
-      return reason ?? (serving() ? undefined : "starting");
+      const reason = found ?? (serving() ? undefined : "starting");
+      state.route.finished(reason);
+      return reason;
     };
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
