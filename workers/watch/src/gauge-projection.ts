@@ -1,6 +1,5 @@
 import type { Gauge, Gauges } from "health-contract/gauges";
 
-import { cycleStart } from "./calendar.ts";
 import { compactCapture } from "./capture-format.ts";
 import { currentCapacity } from "./projection.ts";
 import type {
@@ -13,6 +12,7 @@ import type {
 import { DEFAULT_MAX_SAMPLE_GAP_MS, observedInTime } from "./readings.ts";
 import type { Reading, RouteReading } from "./readings.ts";
 import { refusedShare } from "./refused-share.ts";
+import { knownCycle } from "./subscription-cycle.ts";
 
 interface Snapshot {
   readonly request: ProjectionInput;
@@ -95,9 +95,7 @@ const missingAccounts = (
           ) &&
           r.windows.every(
             (w) =>
-              cycleStart(w) !== undefined &&
-              w.limit !== null &&
-              w.remaining <= w.limit
+              knownCycle(r, w) && w.limit !== null && w.remaining <= w.limit
           )
       )
     ) {
@@ -156,7 +154,10 @@ export const observation = (
   const observedAt = Math.min(...times);
   const expiresAt = Math.min(
     observedAt + DEFAULT_MAX_SAMPLE_GAP_MS,
-    ...windows.flatMap((row) => row.resetAt ?? [])
+    // A Claude limit that refills in between has its whole allowance then.
+    ...(provider === "claude"
+      ? []
+      : windows.flatMap((row) => row.resetAt ?? []))
   );
   const unavailable = { provider, state: "unavailable", observedAt } as const;
   if (inventoryNow.at > now || times.some((time) => time > inventoryNow.at)) {
@@ -168,9 +169,14 @@ export const observation = (
   // A recent poll can still report an impossible reset or balance.
   // Such a route cannot supply the inventory used for the projection.
   if (
-    windows.some(
-      (w) =>
-        cycleStart(w) === undefined || w.limit === null || w.remaining > w.limit
+    routes.some((r) =>
+      r.windows.some(
+        (w) =>
+          !knownCycle(r, w) ||
+          (w.resetAt !== null && w.resetAt <= inventoryNow.at) ||
+          w.limit === null ||
+          w.remaining > w.limit
+      )
     )
   ) {
     return unavailable;

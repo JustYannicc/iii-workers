@@ -63,7 +63,8 @@ export const observedInTime = (
   route: RouteReading,
   at: number,
   through: number,
-  gap: number
+  gap: number,
+  resetAfter = through
 ) => {
   const current = (timestamp: number) =>
     timestamp <= at && through - timestamp < gap;
@@ -72,10 +73,16 @@ export const observedInTime = (
     current(route.observedAt) &&
     route.windows.every(
       (w) =>
-        current(w.observedAt) && (w.resetAt === null || w.resetAt > through)
+        current(w.observedAt) && (w.resetAt === null || w.resetAt > resetAfter)
     )
   );
 };
+
+/** Planning needs an account and its terms, not its last balance. A Claude
+ * limit that refills before the next reading has its whole allowance then,
+ * so only its own reading has to precede the reset. */
+export const planResetAfter = (provider: string, at: number, through: number) =>
+  provider === "claude" ? Math.min(at, through) : through;
 
 const week = 604_800_000;
 /** Every limit on this subscription lasts at least a week. Its readings

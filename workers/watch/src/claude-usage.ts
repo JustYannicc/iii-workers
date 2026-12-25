@@ -10,6 +10,7 @@ import type { Counter, Frame, Refusal, Slot } from "./claude-inventory.ts";
 import type { EpochRange } from "./history.ts";
 import type { ProjectionPeak } from "./projection.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
+import { renewed } from "./subscription-cycle.ts";
 
 // Allow one poll plus jitter at a known refill or the end of training.
 // Never estimate across a missed collection.
@@ -104,17 +105,13 @@ const counterValue = (frame: Frame, i: number, j: number, k: number) => {
   return valueAt(frame.values, meter.offset + k);
 };
 
-const followsReset = (
-  last: number,
-  end: number,
-  period: number,
-  crossed: boolean
-) => {
-  if (last === noReset) {
-    return true;
-  }
-  return crossed ? end === noReset || end === last + period : end === last;
-};
+const refills = (last: number, end: number, period: number, observed: number) =>
+  last !== noReset &&
+  renewed(last, {
+    observedAt: observed,
+    periodMs: period,
+    resetAt: end === noReset ? null : end,
+  });
 
 // The opening sample can already include spend. Its first published
 // clock tells us whether that spend belongs to the training period.
@@ -159,8 +156,8 @@ const changes = (
         if (observed < counterValue(previous, i, j, 0)) {
           return refusal.reset;
         }
-        const crossed = last !== noReset && last <= observed;
-        if (!followsReset(last, end, w.period, crossed)) {
+        const crossed = refills(last, end, w.period, observed);
+        if (!crossed && last !== noReset && end !== last) {
           return refusal.reset;
         }
         opening = crossed ? limit : counterValue(previous, i, j, 1);

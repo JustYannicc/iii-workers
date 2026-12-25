@@ -24,6 +24,7 @@ import {
   consistentScopes,
   DEFAULT_MAX_SAMPLE_GAP_MS,
   observedInTime,
+  planResetAfter,
   weeklyOnly,
 } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
@@ -1175,7 +1176,13 @@ const latestRoutes = (
           route.connected &&
           route.healthy &&
           route.windows.length > 0 &&
-          observedInTime(route, latest.at, now, maxSampleGapMs)
+          observedInTime(
+            route,
+            latest.at,
+            now,
+            maxSampleGapMs,
+            planResetAfter(provider, latest.at, now)
+          )
       ),
     routes,
   }));
@@ -1371,7 +1378,14 @@ const sampleFresh = (
   if (reading.at > referenceAt || referenceAt - reading.at >= maxSampleGapMs) {
     return false;
   }
-  const fresh = compactFresh(reading, provider, referenceAt, maxSampleGapMs);
+  const resetAfter = planResetAfter(provider, reading.at, referenceAt);
+  const fresh = compactFresh(
+    reading,
+    provider,
+    referenceAt,
+    maxSampleGapMs,
+    resetAfter
+  );
   if (fresh !== undefined) {
     return fresh;
   }
@@ -1386,7 +1400,13 @@ const sampleFresh = (
         route.unavailable !== true &&
         route.connected &&
         route.windows.length > 0 &&
-        observedInTime(route, reading.at, referenceAt, maxSampleGapMs)
+        observedInTime(
+          route,
+          reading.at,
+          referenceAt,
+          maxSampleGapMs,
+          resetAfter
+        )
     )
   );
 };

@@ -1,11 +1,13 @@
-import { nextBoundary } from "./calendar.ts";
+import { cycleStart, nextBoundary } from "./calendar.ts";
 import {
   DEFAULT_MAX_SAMPLE_GAP_MS,
   consistentScopes,
   observedInTime,
+  planResetAfter,
 } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 import { routeKey } from "./replay.ts";
+import { renewed } from "./subscription-cycle.ts";
 
 // A reset at the opening belongs to the next week. Test the last
 // millisecond before it without extending the age limit by a millisecond.
@@ -14,7 +16,13 @@ export const freshAtClose = (provider: string, end: Reading, cutoff: number) =>
   end.routes.every(
     (route) =>
       route.provider !== provider ||
-      observedInTime(route, end.at, cutoff - 1, DEFAULT_MAX_SAMPLE_GAP_MS - 1)
+      observedInTime(
+        route,
+        end.at,
+        cutoff - 1,
+        DEFAULT_MAX_SAMPLE_GAP_MS - 1,
+        planResetAfter(provider, end.at, cutoff - 1)
+      )
   );
 
 // Account-local bucket names can differ on an equivalent subscription.
@@ -81,6 +89,21 @@ const resetAtOpening = (window: WindowReading, at: number) => {
   return nextBoundary(resetAt, cadence, timeZone);
 };
 
+// Claude runs no clock while a limit is unused, and its next cycle starts
+// with the next use, not where the last one ended.
+const followsUse = (
+  route: RouteReading,
+  last: WindowReading,
+  window: WindowReading
+) =>
+  route.provider === "claude" &&
+  route.billing === "quota" &&
+  last.cadence === "fixed" &&
+  (window.resetAt === null || cycleStart(window) !== undefined) &&
+  window.periodMs !== null &&
+  (last.resetAt === null ||
+    renewed(last.resetAt, { ...window, periodMs: window.periodMs }));
+
 // A new account can supply a historical slot only when the configured
 // template was present at the close and carries the same plan today.
 export const compatibleInventory = (
@@ -138,8 +161,9 @@ export const compatibleInventory = (
         const last = before.windows.find((w) => w.bucket === window.bucket);
         return (
           last !== undefined &&
-          window.resetAt !== null &&
-          resetAtOpening(last, opening.at) === window.resetAt
+          ((window.resetAt !== null &&
+            resetAtOpening(last, opening.at) === window.resetAt) ||
+            followsUse(route, last, window))
         );
       })
     );
