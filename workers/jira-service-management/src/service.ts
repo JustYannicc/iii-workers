@@ -70,7 +70,7 @@ const suite = atlassian({
 /**
  * The credentials Service Management's answers carry. A name only credentials have is withheld
  * from every answer; a common one (`url`, `webhook`) only on the endpoints whose answers carry a
- * credential under it, since connect also withholds inside a downloaded JSON file.
+ * credential under it.
  */
 export const WITHHELD = [
   // A JEC channel's API key, answered when a channel is created or read.
@@ -87,10 +87,26 @@ export const WITHHELD = [
   { fields: ["webhook"], path: "/jsm/ops/stakeholder-comms" },
 ] as const;
 
+/**
+ * The downloads, by the templates their requests use: a request's attachment and its thumbnail, each as
+ * attachments.ts and as the generated functions name them, and the calendars of who is on call.
+ */
+const FILES = [
+  ...[
+    "{key}/attachment/{attachment_id}",
+    "{issueIdOrKey}/attachment/{attachmentId}",
+  ]
+    .flatMap((file) => [file, `${file}/thumbnail`])
+    .map((file) => `/ex/jira/{cloudId}/rest/servicedeskapi/request/${file}`),
+  "/jsm/ops/api/{cloudId}/v1/schedules/{scheduleId}.ics",
+  "/jsm/ops/api/{cloudId}/v1/schedules/on-calls/{userIdentifier}.ics",
+].map((path) => ({ method: "GET" as const, path }));
+
 export const service = defineService({
   ...suite,
   api: {
     ...suite.api,
+    files: FILES,
     // Sent with every request; neither is a credential. Service Management's experimental calls
     // (customers, feedback, request types) answer only with X-ExperimentalApi: opt-in, and
     // Atlassian refuses an upload without X-Atlassian-Token: no-check. Both are ignored elsewhere.
