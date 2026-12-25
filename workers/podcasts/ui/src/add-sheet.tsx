@@ -1,5 +1,5 @@
-// Adding a podcast, in a sheet: found by its name, or by the address of its feed. Both tabs keep
-// what was typed while the sheet is open, and closing it forgets everything.
+// Adding a podcast, in a sheet: found by its name, or by the address of its feed when the person asks
+// for that. What was typed is kept while the sheet is open, and closing it forgets everything.
 import { Button } from "console-blocks/ui/button";
 import { Field, FieldDescription, FieldLabel } from "console-blocks/ui/field";
 import { Input } from "console-blocks/ui/input";
@@ -10,12 +10,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from "console-blocks/ui/sheet";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "console-blocks/ui/tabs";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { failureOf } from "iii-effect-ui";
 import { useAtom, useAtomMount, useAtomValue } from "iii-effect-ui/react";
@@ -24,6 +18,7 @@ import { Check } from "lucide-react";
 import type { Feed, search } from "../../src/own.contracts.ts";
 import { AddressFields, Picture, Problem } from "./bits.tsx";
 import {
+  addressAsked,
   adding,
   addTyped,
   findPodcasts,
@@ -223,7 +218,8 @@ const AddressForm = ({ feeds }: { readonly feeds: Feeds }) => {
 
 export const AddSheet = ({ feeds }: { readonly feeds: Feeds }) => {
   const [open, setOpen] = useAtom(adding);
-  // Kept while the other tab is shown.
+  const [byAddress, setByAddress] = useAtom(addressAsked);
+  // Kept while the address is put away.
   useAtomMount(typed);
   useAtomMount(searchWords);
   useAtomMount(addTyped);
@@ -237,21 +233,22 @@ export const AddSheet = ({ feeds }: { readonly feeds: Feeds }) => {
             Search for it by name, or paste the address of its feed.
           </SheetDescription>
         </SheetHeader>
-        <Tabs
-          className="min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4"
-          defaultValue="search"
-        >
-          <TabsList className="h-8 shrink-0">
-            <TabsTrigger value="search">Search</TabsTrigger>
-            <TabsTrigger value="address">Address</TabsTrigger>
-          </TabsList>
-          <TabsContent className="pt-2" value="search">
-            <SearchForm feeds={feeds} />
-          </TabsContent>
-          <TabsContent className="pt-2" value="address">
-            <AddressForm feeds={feeds} />
-          </TabsContent>
-        </Tabs>
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
+          <SearchForm feeds={feeds} />
+          <Button
+            aria-expanded={byAddress}
+            className="self-start"
+            onClick={() => {
+              setByAddress(!byAddress);
+            }}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            Add it by its address
+          </Button>
+          {byAddress ? <AddressForm feeds={feeds} /> : null}
+        </div>
       </SheetContent>
     </Sheet>
   );

@@ -407,6 +407,13 @@ test("a typed address is private unless the person says it is not", async () => 
   );
 });
 
+test("only the page deletes a feed for good or takes a typed address", () => {
+  assert.deepEqual(
+    [add, importFeeds, move, openFeed, remove].map(({ callers }) => callers),
+    ["app", "app", "app", "app", "app"]
+  );
+});
+
 test("nobody can observe a function that takes a typed address", () => {
   assert.deepEqual(
     [add, importFeeds, move].map(({ observable }) => observable),

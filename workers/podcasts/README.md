@@ -57,9 +57,9 @@ Entry `default-podcasts` in the default Compose namespace (`podcasts` when start
 | `podcasts::feeds::list`, `podcasts::feeds::get` | The feeds, and why one could not be read lately | `NoSuchFeed`, `StoreUnavailable` |
 | `podcasts::feeds::refresh` | Reads one feed now | `FeedRefused`, `NoSuchFeed`, `StoreUnavailable` |
 | `podcasts::feeds::unfollow`, `podcasts::feeds::resume` | Stops reading a feed, and takes it up again | `NoSuchFeed`, `StoreUnavailable` |
-| `podcasts::feeds::remove` | Deletes a feed, its episodes and positions, and the address kept for it, when the title given is the feed's | `FeedRefused`, `NoSuchFeed`, `NotThatFeed`, `StoreUnavailable` |
 | `podcasts::episodes::list`, `podcasts::episodes::get` | Episodes newest first, by feed, time or words; one with its recording, chapters and transcripts | `NoSuchEpisode`, `StoreUnavailable` |
 | `podcasts::feeds::add`, `podcasts::feeds::move`, `podcasts::feeds::open`, `podcasts::feeds::import` | The console page's own: a typed address, a feed's new address, a private feed that is free after all, another app's exported list (OPML) | `FeedRefused`, `AlreadyFollowed`, `NoSuchFeed`, `PrivateAddress`, `StoreUnavailable` |
+| `podcasts::feeds::remove` | The console page's own too: deletes a feed, its episodes and positions, and the address kept for it, when the title given is the feed's | `FeedRefused`, `NoSuchFeed`, `NotThatFeed`, `StoreUnavailable` |
 
 `FeedRefused` carries a `reason` and the feed's host, never its address.
 
@@ -110,7 +110,7 @@ The worker asks podcast hosts itself, not through `web::fetch`: a call's payload
 
 ## Permissions
 
-Agents may search, follow, read and unfollow. `podcasts::feeds::remove` deletes for good: put it in the deployment's `always_ask`. The page's four functions and the events are denied.
+Agents may search, follow, read and unfollow. Nothing they can call deletes anything: `podcasts::feeds::remove` is for good, so only the person's button on the page reaches it. The page's five functions, the events and their poll are denied.
 
 ## Observability
 

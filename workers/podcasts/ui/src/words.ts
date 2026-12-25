@@ -73,7 +73,7 @@ export const problemWords = ({
   }
   const { reason } = problem;
   if (NEEDS_ADDRESS.has(reason)) {
-    return `${REASONS[reason]} If you have a new address, choose Change address.`;
+    return `${REASONS[reason]} If you have a new address, open the podcast and choose Change address.`;
   }
   return SETTLED.has(reason)
     ? REASONS[reason]

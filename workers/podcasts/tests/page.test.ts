@@ -24,6 +24,7 @@ import {
   followFound,
   moreEpisodes,
   moveTyped,
+  opened,
   said,
   searchWords,
   typed,
@@ -236,7 +237,7 @@ test("an address called open that holds a key is said to be kept private", async
   );
   assert.equal(
     registry.get(said),
-    "You now follow Show a. It is kept private. If it is free after all, choose that in its menu."
+    "You now follow Show a. It is kept private. If it is free after all, open it in the list and say so."
   );
 });
 
@@ -405,6 +406,24 @@ test("checking a podcast says what it found, and unfollowing says its episodes s
     console.calls.map(({ functionId }) => functionId),
     ["podcasts::feeds::refresh", "podcasts::feeds::unfollow"]
   );
+});
+
+test("a podcast's sheet gives way to the dialog asked from it, and closes once it is unfollowed", async () => {
+  const console = fakeConsole(() => feed("a", { followed: false }));
+  const registry = console.registry();
+  const change = changeFeed("a");
+  for (const atom of [opened, asked, change]) {
+    registry.mount<unknown>(atom);
+  }
+  registry.set(opened, "a");
+  registry.set(asked, { feed: feed("a"), what: "delete" });
+  assert.equal(registry.get(opened), undefined);
+  registry.set(opened, "a");
+  registry.set(change, "unfollow");
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, change, { suspendOnWaiting: true })
+  );
+  assert.equal(registry.get(opened), undefined);
 });
 
 test("a podcast that could not be followed again is not said to be", async () => {

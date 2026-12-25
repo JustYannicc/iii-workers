@@ -161,10 +161,22 @@ try {
     console.log(`no key in ${place} (${text.length} characters read)`);
   }
 } finally {
+  // Deleting for good is the page's alone: another worker is refused, and nothing is gone.
+  await assert.rejects(
+    ask(Schema.Unknown, "podcasts::feeds::remove", {
+      id: open.id,
+      title: open.title,
+    })
+  );
   await Promise.all(
     [open, paid].map(
       async ({ id, title }) =>
-        await ask(Schema.Unknown, "podcasts::feeds::remove", { id, title })
+        await ask(
+          Schema.Unknown,
+          "podcasts::feeds::remove",
+          { id, title },
+          page
+        )
     )
   );
   host.closeAllConnections();

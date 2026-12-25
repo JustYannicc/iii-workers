@@ -9,17 +9,14 @@ import {
   FieldLabel,
 } from "console-blocks/ui/field";
 import { Input } from "console-blocks/ui/input";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from "console-blocks/ui/input-group";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { failureOf } from "iii-effect-ui";
 import { useAtom } from "iii-effect-ui/react";
 import { Podcast } from "lucide-react";
 import { useId, useState } from "react";
 
 import { typed } from "./state.ts";
+import { failureWords } from "./words.ts";
 
 /** A podcast's own picture, or a plain one: a private podcast's is not known to the page. */
 export const Picture = ({ image }: { readonly image?: string | undefined }) => (
@@ -44,6 +41,31 @@ export const Problem = ({ words }: { readonly words: string }) => (
     {words}
   </p>
 );
+
+/** How long a podcast says what a check found; the list is read again each minute. */
+const SAID_FOR_MS = 60_000;
+
+/** What the last thing asked of a podcast came to. */
+export const ChangeNote = ({
+  now,
+  result,
+}: {
+  readonly now: Date;
+  readonly result: AsyncResult.AsyncResult<string, { readonly _tag: string }>;
+}) => {
+  if (AsyncResult.isFailure(result) && !result.waiting) {
+    return <Problem words={failureWords(failureOf(result))} />;
+  }
+  const recent =
+    AsyncResult.isSuccess(result) &&
+    now.getTime() - result.timestamp < SAID_FOR_MS;
+  const words = recent ? result.value : "";
+  return (
+    <output className="text-sm empty:hidden">
+      {result.waiting ? "One moment…" : words}
+    </output>
+  );
+};
 
 /** Reads again what could not be read. */
 export const TryAgain = ({
@@ -160,8 +182,8 @@ export const AddressFields = ({
     <div className="flex flex-col gap-4">
       <Field data-invalid={failed}>
         <FieldLabel htmlFor={id}>Address</FieldLabel>
-        <InputGroup>
-          <InputGroupInput
+        <div className="flex gap-2">
+          <Input
             aria-describedby={`${id}-help${failed ? ` ${id}-problem` : ""}`}
             aria-invalid={failed}
             autoCapitalize="none"
@@ -175,17 +197,17 @@ export const AddressFields = ({
             type={shown ? "text" : "password"}
             value={given.address}
           />
-          <InputGroupAddon align="inline-end">
-            <InputGroupButton
-              aria-label={shown ? "Hide address" : "Show address"}
-              onClick={() => {
-                setShown(!shown);
-              }}
-            >
-              {shown ? "Hide" : "Show"}
-            </InputGroupButton>
-          </InputGroupAddon>
-        </InputGroup>
+          <Button
+            aria-label={shown ? "Hide address" : "Show address"}
+            onClick={() => {
+              setShown(!shown);
+            }}
+            type="button"
+            variant="outline"
+          >
+            {shown ? "Hide" : "Show"}
+          </Button>
+        </div>
         <FieldDescription id={`${id}-help`}>
           A private address is kept in iii&apos;s secrets and never shown again.
         </FieldDescription>
