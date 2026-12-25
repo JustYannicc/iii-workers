@@ -2,7 +2,7 @@
 // decodes would be gone from the person's list. Add a new shape beside these; never change one.
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import type { Schema } from "effect";
 import { call, memoryState } from "iii-effect";
 import { withJournalScopes } from "iii-effect-workflow/testing";
@@ -104,7 +104,7 @@ test("automations and runs stored by the first version are still there and watch
     Effect.gen(function* upgrading() {
       const { automations } = yield* call(listAutomations, {});
       assert.equal(automations[0]?.lastRun?.why, FIRST_END.why);
-      const [shown] = yield* ownAutomations;
+      const [shown] = Option.getOrThrow(yield* ownAutomations);
       assert.ok(shown !== undefined);
       assert.equal(summaryOf(shown).lastRun?.why, FIRST_END.why);
       const { automation, runs } = yield* call(getAutomation, { id: FIRST.id });

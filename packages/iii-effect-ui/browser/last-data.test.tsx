@@ -251,22 +251,23 @@ const tab = ({ before, setup }: Example) => {
   let failure: Error | undefined;
   let held: Deferred.Deferred<undefined> | undefined;
   const pages: PageRegistration[] = [];
+  const engine = fakeConsole(async (id) => {
+    if (held !== undefined) {
+      await Effect.runPromise(Deferred.await(held));
+    }
+    if (failure !== undefined) {
+      throw failure;
+    }
+    if (!(id in answers)) {
+      throw new Error(`Unexpected page call: ${id}`);
+    }
+    return answers[id];
+  });
   setup({
     components: {},
     configForms: { register: () => unregister },
     functionCalls: { register: () => unregister },
-    iii: fakeConsole(async (id) => {
-      if (held !== undefined) {
-        await Effect.runPromise(Deferred.await(held));
-      }
-      if (failure !== undefined) {
-        throw failure;
-      }
-      if (!(id in answers)) {
-        throw new Error(`Unexpected page call: ${id}`);
-      }
-      return answers[id];
-    }).iii,
+    iii: engine.iii,
     pages: {
       register: (entry) => {
         pages.push(entry);
@@ -282,6 +283,10 @@ const tab = ({ before, setup }: Example) => {
     throw new Error("Expected a registered worker page");
   }
   return {
+    /** Something ran on the engine that a page may follow. */
+    changed: async (id: string) => {
+      await engine.fire(id);
+    },
     /** From now on every call fails like this. */
     fail: (like: Error) => {
       failure = like;
@@ -318,12 +323,43 @@ const tab = ({ before, setup }: Example) => {
               )?.disabled
           ),
         leave,
+        focus: (name: string) => {
+          const button = [...pane.querySelectorAll("button")].find(
+            ({ textContent }) => textContent === name
+          );
+          button?.focus();
+          return button;
+        },
+        /** Focuses the button of the message with this title. */
+        focusIn: (title: string) => {
+          const button = [...pane.querySelectorAll("output")]
+            .find(({ textContent }) => textContent.includes(title))
+            ?.querySelector("button");
+          button?.focus();
+          return button ?? undefined;
+        },
         press: (name: string) => {
           [...pane.querySelectorAll("button")]
             .find(({ textContent }) => textContent === name)
             ?.click();
         },
         text: () => pane.textContent,
+        /** Every text the page shows from now on. */
+        watch: () => {
+          const seen = [pane.textContent];
+          const observer = new MutationObserver(() => {
+            seen.push(pane.textContent);
+          });
+          observer.observe(pane, {
+            characterData: true,
+            childList: true,
+            subtree: true,
+          });
+          onTestFinished(() => {
+            observer.disconnect();
+          });
+          return seen;
+        },
       };
     },
     release: (next: Answers) => {
@@ -432,6 +468,130 @@ test("an automation opened from the last list is run or removed only once it is 
   console.release(automations.before);
   await expect.poll(() => fourth.locked(CONTROLS)).toEqual([false, false]);
   expect(fourth.text()).not.toContain("Updating…");
+});
+
+test("an automation says why its controls are missing while the automations cannot be read", async () => {
+  const { "apps::automations::list": _refused, ...others } = automations.before;
+  const console = tab({ ...automations, before: others });
+  const page = console.open();
+  const UNREAD = "Your automations could not be read";
+  await expect.poll(page.text).toContain("Goldcrest");
+  await expect.poll(page.text).toContain(UNREAD);
+  page.press(ROW);
+  await expect.poll(page.text).toContain("All apps");
+  await expect.poll(page.text).toContain(UNREAD);
+  expect(page.locked(CONTROLS)).toEqual([undefined, undefined]);
+  console.release(automations.before);
+  page.press("Try again");
+  await expect.poll(() => page.locked(CONTROLS)).toEqual([false, false]);
+  expect(page.text()).not.toContain(UNREAD);
+});
+
+const OTHER_APP = {
+  app: "todoist",
+  counts: {
+    events: 0,
+    reactions: 0,
+    schedules: 0,
+    tools: 1,
+    web_addresses: 0,
+  },
+  description: "",
+  kind: "app",
+  part_of_iii: false,
+  title: "Todoist",
+};
+/** apps::list while the store of the automations does not answer. */
+const WITHOUT_THEM = { apps: [OTHER_APP], automations_unread: true };
+const NOT_SHOWN = "any you saved are not shown";
+
+test("automations left out of the list for an outage are not said to be none", async () => {
+  const { "apps::automations::list": _refused, ...others } = automations.before;
+  const outage = { ...others, "apps::list": WITHOUT_THEM };
+  const console = tab({ ...automations, before: outage });
+  const page = console.open();
+  await expect.poll(page.text).toContain(NOT_SHOWN);
+  expect(page.text()).toContain("Todoist");
+  expect(page.text()).not.toContain("None yet.");
+  console.release(automations.before);
+  page.press("Try again");
+  await expect.poll(page.text).toContain("Goldcrest");
+  expect(page.text()).not.toContain("could not be read");
+});
+
+test("an outage while the page is open is never told as there being no automations", async () => {
+  const { "apps::automations::list": _refused, ...others } = automations.before;
+  const console = tab(automations);
+  const page = console.open();
+  await expect.poll(page.text).toContain("Goldcrest");
+  console.release({ ...others, "apps::list": WITHOUT_THEM });
+  await console.changed("apps::on-changed");
+  await expect.poll(page.text).toContain(NOT_SHOWN);
+  const button = page.focus("Try again");
+  const seen = page.watch();
+  console.hold();
+  page.press("Try again");
+  await expect.poll(page.text).toContain(NOT_SHOWN);
+  expect(button).toBeDefined();
+  expect(document.activeElement).toBe(button);
+  console.release(automations.before);
+  await expect.poll(page.text).toContain("Goldcrest");
+  expect(page.text()).not.toContain(NOT_SHOWN);
+  expect(seen.filter((text) => text.includes("None yet."))).toEqual([]);
+});
+
+test("coming back during an outage is not told as there being no automations", async () => {
+  const { "apps::automations::list": _refused, ...others } = automations.before;
+  const outage = { ...others, "apps::list": WITHOUT_THEM };
+  const console = tab({ ...automations, before: outage });
+  const first = console.open();
+  await expect.poll(first.text).toContain(NOT_SHOWN);
+  first.leave();
+  console.hold();
+  const second = console.open();
+  await expect.poll(second.text).toContain("Todoist");
+  expect(second.text()).not.toContain("None yet.");
+  const seen = second.watch();
+  console.release(outage);
+  await expect.poll(second.text).toContain(NOT_SHOWN);
+  expect(seen.filter((text) => text.includes("None yet."))).toEqual([]);
+});
+
+test("coming back once an outage is over says nothing of it", async () => {
+  const { "apps::automations::list": _refused, ...others } = automations.before;
+  const outage = { ...others, "apps::list": WITHOUT_THEM };
+  const console = tab({ ...automations, before: outage });
+  const first = console.open();
+  await expect.poll(first.text).toContain(NOT_SHOWN);
+  first.leave();
+  console.hold();
+  const second = console.open();
+  await expect.poll(second.text).toContain("Todoist");
+  const seen = second.watch();
+  console.release(automations.before);
+  await expect.poll(second.text).toContain("Goldcrest");
+  for (const said of [NOT_SHOWN, "None yet."]) {
+    expect(seen.filter((text) => text.includes(said))).toEqual([]);
+  }
+});
+
+test("a list refused on coming back keeps the message and its button while it is tried again", async () => {
+  const { "apps::automations::list": _refused, ...others } = automations.before;
+  const outage = { ...others, "apps::list": WITHOUT_THEM };
+  const console = tab({ ...automations, before: outage });
+  const first = console.open();
+  await expect.poll(first.text).toContain(NOT_SHOWN);
+  first.leave();
+  console.fail(coded("TIMEOUT"));
+  const second = console.open();
+  await expect.poll(second.text).toContain(NOT_SHOWN);
+  const button = second.focusIn("Your automations could not be read");
+  expect(button).toBeDefined();
+  console.hold();
+  button?.click();
+  await expect.poll(second.text).toContain("Updating…");
+  expect(second.text()).toContain(NOT_SHOWN);
+  expect(document.activeElement).toBe(button);
 });
 
 test("an automation run right before leaving does not come back as it was", async () => {

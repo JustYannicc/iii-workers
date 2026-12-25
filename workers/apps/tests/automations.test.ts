@@ -692,7 +692,7 @@ test("a last run that cannot be read hides only itself", async () => {
       });
       const { automations } = yield* call(listAutomations, {});
       assert.equal(automations.length, 2);
-      assert.equal((yield* ownAutomations).length, 2);
+      assert.equal(Option.getOrThrow(yield* ownAutomations).length, 2);
       // Nor does it keep a run from ending, and the next end is the last run again.
       const { chat } = yield* call(runAutomation, { event: arrived, id });
       yield* call(switchAutomation, { id, to: "off" });

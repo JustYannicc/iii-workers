@@ -2,12 +2,12 @@
 import assert from "node:assert/strict";
 
 import { Effect, Layer } from "effect";
-import { call, memoryState, serve, testLayer } from "iii-effect";
+import { call, CallFailed, memoryState, serve, testLayer } from "iii-effect";
 import type { TestLayerOptions } from "iii-effect";
 import { withJournalScopes } from "iii-effect-workflow/testing";
 import { test } from "vitest";
 
-import { storeLayer } from "../src/automations/store.ts";
+import { Store, storeLayer } from "../src/automations/store.ts";
 import { get, list } from "../src/contracts.ts";
 import { getLive, listLive } from "../src/read.ts";
 import { engine, fails } from "./snapshot.ts";
@@ -96,4 +96,55 @@ test("an app that is not there fails with its name, and an engine that does not 
     )
   );
   assert.equal(failed._tag, "CallFailed");
+});
+
+/** The engine as it is, and a store of automations that does not answer. */
+const withoutStore = () =>
+  serve(listLive, getLive).pipe(
+    Layer.provide(
+      Layer.effect(
+        Store,
+        Store.pipe(
+          Effect.map((store) => ({
+            ...store,
+            automation: () => Effect.fail(away),
+            automations: Effect.fail(away),
+          }))
+        )
+      ).pipe(Layer.provide(storeLayer))
+    ),
+    Layer.provideMerge(
+      testLayer({
+        intercept: engine(),
+        name: "apps",
+        state: withJournalScopes(memoryState()),
+      })
+    )
+  );
+const away = new CallFailed({
+  code: "timeout",
+  functionId: "state::get",
+  message: "the store did not answer",
+});
+
+test("a list says when the automations kept here could not be read, and only then", async () => {
+  const whole = await Effect.runPromise(
+    call(list, {}).pipe(Effect.provide(worker(engine())))
+  );
+  assert.equal("automations_unread" in whole, false);
+  const lacking = await Effect.runPromise(
+    call(list, {}).pipe(Effect.provide(withoutStore()))
+  );
+  assert.deepEqual(lacking, { ...whole, automations_unread: true });
+});
+
+test("an app is said not to be there only once the automations could be read", async () => {
+  const [unknown, known] = await Effect.runPromise(
+    Effect.all([
+      call(get, { app: "bills-1a2b3c" }).pipe(Effect.flip),
+      call(get, { app: "guestbook" }),
+    ]).pipe(Effect.provide(withoutStore()))
+  );
+  assert.equal(unknown._tag, "CallFailed");
+  assert.equal(known.app, "guestbook");
 });
