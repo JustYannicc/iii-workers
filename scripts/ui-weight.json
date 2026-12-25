@@ -6,6 +6,7 @@
     "capture": 310,
     "dictionary": 400,
     "github-runner": 300,
+    "greeter": 450,
     "inbox": 430,
     "package-updates": 470
   },
@@ -17,7 +18,7 @@
     "dictionary": 90,
     "gateway": 510,
     "github-runner": 40,
-    "greeter": 450,
+    "greeter": 90,
     "inbox": 50,
     "package-updates": 260,
     "sample-service": 430
