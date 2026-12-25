@@ -10,7 +10,7 @@ import {
 import { Effect, Schema } from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
 import { inOrder, readInTurn, titleLine } from "linked-items";
-import type { Group } from "linked-items";
+import type { Group, Why } from "linked-items";
 
 import { readLinkedItems } from "./contracts/linked.ts";
 import type { LinkedAnswer, LinkedItem } from "./contracts/linked.ts";
@@ -159,16 +159,32 @@ const readAs = (
     return true;
   });
 
+const OTHER_HOST: Why = {
+  message: "No connected account reaches this site.",
+  reason: "other_host",
+};
+
+/** Why Jira can't be asked about an item. Of the item it says nothing: that is outside text. */
+const whyNot = ({ key, kind }: LinkedItem): Why | undefined => {
+  if (kind !== "issue") {
+    return { message: "`kind` is issue.", reason: "invalid_kind" };
+  }
+  return /^[a-z][a-z0-9_]*-[1-9]\d*$/iu.test(key)
+    ? undefined
+    : { message: "`key` is the ticket's key, SHOP-7.", reason: "invalid_key" };
+};
+
 export const readLinkedItemsLive = implement(readLinkedItems, ({ items }) =>
   Effect.gen(function* readAll() {
     const hosts = new Map<string, LinkedItem[]>();
+    const refused = new Map<string, Why>();
     for (const item of items) {
-      if (
-        item.kind === "issue" &&
-        /^[a-z][a-z0-9_]*-[1-9]\d*$/iu.test(item.key)
-      ) {
+      const why = whyNot(item);
+      if (why === undefined) {
         const host = item.host.toLowerCase();
         hosts.set(host, [...(hosts.get(host) ?? []), item]);
+      } else {
+        refused.set(item.id, why);
       }
     }
     const read = yield* readInTurn({
@@ -181,12 +197,16 @@ export const readLinkedItemsLive = implement(readLinkedItems, ({ items }) =>
           service: service.id,
         }),
     });
-    const answer = inOrder(items, read);
+    for (const id of read.unreached) {
+      refused.set(id, OTHER_HOST);
+    }
+    const answer = inOrder(items, read, refused);
     const log = yield* EvlogLogger;
     log.set({
       jira: {
         asked: items.length,
         found: answer.items.length,
+        refused: answer.refused.length,
         unread: answer.unread.length,
       },
     });

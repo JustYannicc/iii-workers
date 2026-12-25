@@ -101,6 +101,15 @@ test("items of one project take one query, and what GitLab doesn't show is left 
   ]);
   // GitLab answered, and showed nothing of the others.
   assert.deepEqual(result.success.unread, []);
+  // One that is gone is in no list, one nobody can be asked about says why.
+  assert.deepEqual(
+    result.success.refused.map(({ id, reason }) => [id, reason]),
+    [
+      ["epic:3", "invalid_kind"],
+      ["issue:0", "invalid_key"],
+      ["x", "invalid_scope"],
+    ]
+  );
   assert.equal(sent.length, 1);
   assert.equal(sent[0]?.path, "/api/graphql");
   assert.deepEqual(variablesOf(sent[0]), {
@@ -129,6 +138,10 @@ test("an item is asked of the account on its host, and of nobody without one", a
   assert.deepEqual(
     result.success.items.map(({ id }) => id),
     ["pull_request:12"]
+  );
+  assert.deepEqual(
+    result.success.refused.map(({ id, reason }) => [id, reason]),
+    [["y", "other_host"]]
   );
   assert.deepEqual(
     sent.map((each) => each.account),

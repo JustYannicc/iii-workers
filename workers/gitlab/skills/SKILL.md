@@ -68,7 +68,7 @@ It needs `connect` running on the same engine, with at least one connected accou
 - `gitlab::mr::comment`, `gitlab::mr::reply` — comment, on a line or in general; answer or resolve a thread.
 - `gitlab::issue::list`, `gitlab::issue::view`, `gitlab::issue::notes` — issues, one issue, its comments.
 - `gitlab::issue::create`, `gitlab::issue::edit`, `gitlab::issue::close`, `gitlab::issue::comment` — open, change, close and comment.
-- `gitlab::linked-items::read` — How many merge requests and issues stand at once, by host, project path and number. One in `unread` could not be read this time: ask again later. One in neither list is gone, or no account may see it.
+- `gitlab::linked-items::read` — How many merge requests and issues stand at once, by host, project path and number. One in `unread` could not be read this time: ask again later. One in `refused` was never asked about, and its `message` says what to change. One in no list is gone, or no account may see it.
 - `gitlab::linked-items::find` — The merge requests of a branch, each with its newest commit.
 - `gitlab::pipeline::list`, `gitlab::pipeline::view` — a project's or merge request's pipelines, and one with its jobs.
 - `gitlab::pipeline::run`, `gitlab::pipeline::retry`, `gitlab::pipeline::cancel` — start, retry or cancel one.

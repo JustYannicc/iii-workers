@@ -48,6 +48,7 @@ test("an account is asked for what the ones before it didn't know", async () => 
   assert.ok(read._tag === "Success");
   assert.deepEqual(read.success, {
     found: [item("1"), item("2")],
+    unreached: [],
     unread: [],
   });
   assert.deepEqual(asked, ["one: 1 2", "two: 2"]);
@@ -97,6 +98,7 @@ test("an account that hangs leaves the next one its turn, and what is known stay
   assert.ok(read._tag === "Success");
   assert.deepEqual(read.success, {
     found: [item("1"), item("2")],
+    unreached: [],
     unread: [],
   });
   // The last one hangs: the first one's answer is kept.
@@ -110,7 +112,11 @@ test("an account that hangs leaves the next one its turn, and what is known stay
     })
   );
   assert.ok(kept._tag === "Success");
-  assert.deepEqual(kept.success, { found: [item("1")], unread: ["2"] });
+  assert.deepEqual(kept.success, {
+    found: [item("1")],
+    unreached: [],
+    unread: ["2"],
+  });
   const found = await passing(
     firstAnswer({
       accounts: Effect.succeed(["one", "two"]),
@@ -144,10 +150,14 @@ test("it fails only when nobody answered, with the first refusal", async () => {
   // That one doesn't show it is an answer, but the refused one may.
   const gone = await read({ one: "no", two: "gone" });
   assert.ok(gone._tag === "Success");
-  assert.deepEqual(gone.success, { found: [], unread: ["1"] });
+  assert.deepEqual(gone.success, { found: [], unreached: [], unread: ["1"] });
   const nowhere = await read({ one: "gone", two: "gone" });
   assert.ok(nowhere._tag === "Success");
-  assert.deepEqual(nowhere.success, { found: [], unread: [] });
+  assert.deepEqual(nowhere.success, {
+    found: [],
+    unreached: [],
+    unread: [],
+  });
   // An account that doesn't reach the host is none.
   const refused = await read({ one: "away", three: "no", two: "no" });
   assert.ok(refused._tag === "Failure");
@@ -187,7 +197,11 @@ test("what an account told stays when it hangs or is refused after it", async ()
       })
     );
     assert.ok(read._tag === "Success");
-    assert.deepEqual(read.success, { found: [item("1")], unread: ["2"] });
+    assert.deepEqual(read.success, {
+      found: [item("1")],
+      unreached: [],
+      unread: ["2"],
+    });
   }
 });
 
@@ -206,7 +220,11 @@ test("a slow list of accounts takes its time from the same 20 seconds", async ()
     })
   );
   assert.ok(read._tag === "Success");
-  assert.deepEqual(read.success, { found: [item("1")], unread: ["2"] });
+  assert.deepEqual(read.success, {
+    found: [item("1")],
+    unreached: [],
+    unread: ["2"],
+  });
   // It gets half: what it leaves would be too little to ask anybody.
   const slower = await passing(
     firstAnswer({
@@ -222,10 +240,19 @@ test("a slow list of accounts takes its time from the same 20 seconds", async ()
 test("an answer has the order of the call, and each id once", () => {
   const items = ["3", "1", "2", "3", "4"].map(item);
   const read = { found: [item("1"), item("3")], unread: ["2", "3"] };
-  assert.deepEqual(inOrder(items, read), {
+  const why = { message: "a number", reason: "invalid_key" } as const;
+  // What was answered, or may be there, was asked about.
+  const refused = new Map([
+    ["4", why],
+    ["1", why],
+    ["2", why],
+  ]);
+  assert.deepEqual(inOrder(items, read, refused), {
     items: [item("3"), item("1")],
+    refused: [{ id: "4", ...why }],
     unread: ["2"],
   });
+  assert.deepEqual(inOrder(items, read).refused, []);
 });
 
 test("a title is one line of at most 300 characters, cut between two of them", () => {

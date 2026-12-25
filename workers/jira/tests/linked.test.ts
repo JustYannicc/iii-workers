@@ -169,9 +169,21 @@ test("a site no account reaches is never asked", async () => {
   const elsewhere = ticket("PROJ-1", { host: "other.atlassian.net" });
   const made = withTickets([{ key: "PROJ-1" }]);
   const signedIn = ok(
-    await made.run(call(readLinkedItems, { items: [elsewhere] }))
+    await made.run(
+      call(readLinkedItems, {
+        items: [
+          elsewhere,
+          { ...ticket("PROJ-2"), kind: "pull_request" },
+          ticket("PROJ"),
+        ],
+      })
+    )
   );
   assert.deepEqual(signedIn.items, []);
+  assert.deepEqual(
+    signedIn.refused.map(({ reason }) => reason),
+    ["other_host", "invalid_kind", "invalid_key"]
+  );
   assert.deepEqual(bulk(made.sent), []);
   // A token names no sites: only the one the setting names is known to be its own.
   const token = withTickets([{ key: "PROJ-1" }], {
