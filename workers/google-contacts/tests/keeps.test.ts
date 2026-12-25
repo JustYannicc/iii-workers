@@ -7,11 +7,13 @@ import { withConnect } from "connect/testing";
 import type { Sent } from "connect/testing";
 import { Schema } from "effect";
 import { call } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 import { test } from "vitest";
 
 import { bodyOf, heldBy } from "../src/body.ts";
 import {
   ContactFields,
+  FieldNotTaken,
   getPerson,
   PartsNotNamed,
   updatePeople,
@@ -166,6 +168,15 @@ const inStreet = (city: string, more: Fields = {}) => ({
   city,
   streetAddress: "Main St 1",
   ...more,
+});
+
+/** The change as a caller without its types makes it, such as an agent. */
+const untyped = defineFunction({
+  description: updatePerson.description,
+  error: updatePerson.error,
+  id: updatePerson.id,
+  input: Schema.Record(Schema.String, Schema.Json),
+  output: updatePerson.output,
 });
 
 const withMain = (main: boolean) => ({
@@ -881,6 +892,73 @@ test("a whole text given back as it was read is not given, once a part it says c
     ),
     [{ date: { day: 11, month: 12 } }]
   );
+});
+
+test("two addresses under one text are each given back with it", async () => {
+  const text = "Main St 1, A";
+  const [one, two] = [
+    inStreet("A", { formattedValue: text, postalCode: "1000" }),
+    inStreet("A", { formattedValue: text, postalCode: "2000", type: "work" }),
+  ];
+  const after = await changed(
+    "addresses",
+    {
+      addresses: [
+        {
+          city: "A",
+          formatted: null,
+          postal_code: "1001",
+          street: "Main St 1",
+          type: null,
+        },
+        {
+          city: "A",
+          formatted: text,
+          postal_code: "2000",
+          street: "Main St 1",
+          type: "work",
+        },
+      ],
+    },
+    { ...ADA, addresses: [one, two] }
+  );
+  assert.deepEqual(after, [inStreet("A", { postalCode: "1001" }), two]);
+});
+
+test("a refusal names at once what its own answer may ask for next", async () => {
+  const { entries } = await refused(
+    { addresses: [{ formatted: "New Street 2, B" }] },
+    {
+      ...ADA,
+      addresses: [
+        {
+          city: "A",
+          country: "Exampleland",
+          formattedValue: "Somewhere",
+          type: "home",
+        },
+      ],
+    }
+  );
+  assert.deepEqual(entries, [
+    open("addresses", "formatted", ["city", "country", "type"]),
+  ]);
+});
+
+test("an entry of a linked profile is no part of a change, and the refusal says to leave all of it out", async () => {
+  const { run, sent } = book(ADA);
+  const result = await run(
+    call(untyped, {
+      phones: [{ from_profile: true, value: "+1 555 0102" }],
+      resource_name: "people/c7",
+    })
+  );
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof FieldNotTaken,
+    JSON.stringify(result)
+  );
+  assert.match(result.failure.message, /leave that whole entry out/u);
+  assert.deepEqual(sent, []);
 });
 
 test("the mark of the main one stays with one for one, and is asked for among several", async () => {
