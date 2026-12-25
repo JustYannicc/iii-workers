@@ -61,7 +61,7 @@ export const ChangeNote = ({
     now.getTime() - result.timestamp < SAID_FOR_MS;
   const words = recent ? result.value : "";
   return (
-    <output className="text-sm empty:hidden">
+    <output className="text-sm empty:sr-only">
       {result.waiting ? "One moment…" : words}
     </output>
   );
