@@ -516,7 +516,7 @@
     "scripts/worker-shape.ts": 5,
     "workers/anki/src/bridge.ts": 1,
     "workers/anki/src/bridged.ts": 3,
-    "workers/anki/tests/suites/collection.ts": 2,
+    "workers/anki/tests/suites/collection.ts": 1,
     "workers/asvz/src/raw.ts": 2,
     "workers/asvz/tests/member.test.ts": 1,
     "workers/audible/src/answers.ts": 7,

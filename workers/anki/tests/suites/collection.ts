@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -72,15 +71,10 @@ import { pidfileOf } from "../../src/held.ts";
 import { syncServerLive } from "../../src/server.ts";
 import { settings } from "../../src/settings.ts";
 import { device, fullUploadFromComputer } from "../device.ts";
+import { serverPort } from "../server-port.ts";
 
 const PASSWORD = "correct horse 50%";
-// A port the system says is free right now, so the sync server never meets another program's.
-const probe = createServer().listen(0, "127.0.0.1");
-await once(probe, "listening");
-const probed = probe.address();
-const port = typeof probed === "object" && probed !== null ? probed.port : 0;
-probe.close();
-await once(probe, "close");
+const port = await serverPort();
 const endpoint = `http://127.0.0.1:${port}/`;
 const root = mkdtempSync(path.join(tmpdir(), "anki-test-"));
 const workerFolder = path.join(root, "worker");
@@ -264,15 +258,18 @@ test("before its first sync the worker writes nothing", async () => {
 test("a new worker and a new server: the first sync makes the worker the server's", async () => {
   // The tick starts the sync server. Both sides are empty, so Anki would sync nothing and mark
   // nothing; the worker takes the server's empty copy, which loses nothing and lets it write.
-  await ok(call(tick, {}));
+  const ticked = await ok(call(tick, {}));
+  assert.equal(ticked.server, null);
+  let last: unknown;
   await Effect.runPromise(
     waitFor(
       "the worker's first sync",
       Effect.promise(async () => {
-        await run(call(sync, {}));
+        last = await run(call(sync, {}));
         const status = await ok(call(syncStatus, {}));
         return status.last_sync !== null;
-      }).pipe(Effect.delay("100 millis"))
+      }).pipe(Effect.delay("100 millis")),
+      { seen: () => last, within: "20 seconds" }
     )
   );
   const empty = await ok(call(notesFind, { query: "deck:*" }));
@@ -283,6 +280,7 @@ test("the sync server says it listens on loopback at the account's port, nowhere
   // From the server's own startup line, so a server bound to every interface fails here even
   // though syncing through 127.0.0.1 would still work.
   let ticked = await ok(call(tick, {}));
+  assert.equal(ticked.server, null);
   await Effect.runPromise(
     waitFor(
       "the sync server's startup line",
@@ -290,7 +288,7 @@ test("the sync server says it listens on loopback at the account's port, nowhere
         ticked = await ok(call(tick, {}));
         return ticked.listening !== null;
       }).pipe(Effect.delay("100 millis")),
-      { seen: () => ticked }
+      { seen: () => ticked, within: "20 seconds" }
     )
   );
   assert.equal(ticked.listening, `127.0.0.1:${port}`);
