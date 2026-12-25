@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  WEB: c678d024035d9a1b99362263b7a9aa6f0959ea61
+  WEB: b42b04348e4c4b6de502738e13f6e36e18d60216
   # our own files: the whole console is red on iii's main
   FILES: e2e/skill-phrases.fixture.tsx e2e/skill-phrases.spec.ts e2e/slash-menu.spec.ts src/components/chat/ChatView.tsx src/components/chat/Composer.tsx src/components/chat/composer/host.ts src/components/chat/composer/tiptap/ComposerMenu.tsx src/components/chat/composer/tiptap/DraftEditor.tsx src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/composer/tiptap/SkillPhraseCard.tsx src/components/chat/composer/tiptap/draft-editor.css src/components/chat/composer/tiptap/extensions.ts src/components/chat/composer/tiptap/keys.ts src/components/chat/composer/tiptap/skill-phrases.test.tsx src/components/chat/composer/tiptap/skill-phrases.ts src/components/chat/composer/tiptap/use-draft-state.ts src/components/chat/composer/tiptap/whose-words.test.ts src/components/chat/composer/tiptap/whose-words.ts src/components/chat/lexical/SlashCommandsPlugin.tsx src/components/chat/queue-history.ts src/components/chat/use-chat-commands.test.tsx src/components/chat/use-chat-commands.ts src/components/chat/use-queued-edits.test.tsx src/components/chat/use-queued-edits.ts src/lib/backend/directory-prompts.ts src/lib/phrase-words.ts src/lib/quoted-ranges.test.ts src/lib/quoted-ranges.ts src/lib/skill-phrase-source.ts src/lib/skill-phrases.test.ts src/lib/skill-phrases.ts src/lib/slash-commands.test.ts src/lib/slash-commands.ts src/lib/slash-lists.ts src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/types/chat.ts
   III_TELEMETRY_ENABLED: "false"
