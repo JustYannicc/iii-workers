@@ -219,6 +219,7 @@ rules:
   - jira::users::search
   - jira::worklogs::list
   - jira::attachments::download
+  - jira::linked-items::read
   - jira::issues::export
   - jira::reports::get
   - jira::notifications::list

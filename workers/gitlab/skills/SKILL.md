@@ -6,7 +6,7 @@ description: >-
 
 # gitlab
 
-This worker turns GitLab into functions, as iii's `github` worker does for GitHub, with the same shape of names: `gitlab::mr::*` where `github` has `pr`, `gitlab::pipeline::*` and `gitlab::job::*` where it has `run`. Each function acts as one GitLab account that a person connected through `connect`; the worker itself holds no token. Every GitLab instance is its own address, so one person may have an account on gitlab.com and another on their employer's GitLab, each with its own name, such as `personal` and `work`. Every function takes that name as `account`, and uses the default account when it is left out.
+This worker turns GitLab into functions, as iii's `github` worker does for GitHub, with the same shape of names: `gitlab::mr::*` where `github` has `pr`, `gitlab::pipeline::*` and `gitlab::job::*` where it has `run`. Each function acts as one GitLab account that a person connected through `connect`; the worker itself holds no token. Every GitLab instance is its own address, so one person may have an account on gitlab.com and another on their employer's GitLab, each with its own name, such as `personal` and `work`. Every function takes that name as `account`, and uses the default account when it is left out; `gitlab::linked-items::read` and `gitlab::linked-items::find` take a `host` instead.
 
 It needs `connect` running on the same engine, with at least one connected account.
 
@@ -20,6 +20,7 @@ It needs `connect` running on the same engine, with at least one connected accou
 - A person wants a file changed without a checkout: `gitlab::repo::commit` on a new branch (`start_branch`), then `gitlab::mr::create`.
 - A function fails with `NotOffered`: tell the person what its `route` says; do not retry.
 - A person asks about one merge request: `gitlab::mr::view` for its state, whether it can merge, its pipeline and approvals; `gitlab::mr::diff` for the change; `gitlab::mr::commits` for its commits; `gitlab::mr::discussions` for review threads.
+- You need how many merge requests or issues stand at once: `gitlab::linked-items::read` with each one's `host`, `scope` (project path) and `key` (number).
 - A person wants a review left: `gitlab::mr::comment` with `path` and `line` (added), `old_line` (removed) or both (unchanged) for a comment on the diff, always with the `sha` and `version` that `gitlab::mr::diff` gave; `gitlab::mr::reply` to answer or resolve a thread, `gitlab::mr::approve`.
 - A comment on a line fails with `LineNotPlaced`: nothing was posted. Read `gitlab::mr::diff` again, find the line there and send it with the new `sha` and `version`; do not leave them out to get it through. In an answer, another `sha` than you gave means GitLab moved the comment to the newest diff, where `note.position` has its line; `outdated: true` means it stayed on the diff you read; `placed: false` means it is posted, but not on that line: say so. After an error of GitLab's own, or none at all, the reason says whether a comment with this text is there: look whether it is yours before sending it again.
 - A person wants a merge request merged or approved: always give `gitlab::mr::merge` and `gitlab::mr::approve` the `sha` that was read (`gitlab::mr::diff` or `gitlab::mr::view` gives it). Without it, whatever was pushed last goes in. If either refuses because the head moved, read what came since and ask the person again; do not send the new `sha` by yourself. Say it is merged only when the answer's `merged` is true: otherwise `why_not` says whether it is set to merge by itself. An approval refused although the head is the same means the diff changed under it: read `gitlab::mr::diff`, ask the person, then approve without `sha`.
@@ -67,6 +68,8 @@ It needs `connect` running on the same engine, with at least one connected accou
 - `gitlab::mr::comment`, `gitlab::mr::reply` — comment, on a line or in general; answer or resolve a thread.
 - `gitlab::issue::list`, `gitlab::issue::view`, `gitlab::issue::notes` — issues, one issue, its comments.
 - `gitlab::issue::create`, `gitlab::issue::edit`, `gitlab::issue::close`, `gitlab::issue::comment` — open, change, close and comment.
+- `gitlab::linked-items::read` — How many merge requests and issues stand at once, by host, project path and number. One in `unread` could not be read this time: ask again later. One in neither list is gone, or no account may see it.
+- `gitlab::linked-items::find` — The merge requests of a branch, each with its newest commit.
 - `gitlab::pipeline::list`, `gitlab::pipeline::view` — a project's or merge request's pipelines, and one with its jobs.
 - `gitlab::pipeline::run`, `gitlab::pipeline::retry`, `gitlab::pipeline::cancel` — start, retry or cancel one.
 - `gitlab::job::view`, `gitlab::job::log`, `gitlab::job::artifact` — a job, the end of its log, a file from its artifacts.

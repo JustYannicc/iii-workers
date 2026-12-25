@@ -47,13 +47,15 @@ Jira is a service of the Atlassian suite. One Atlassian sign-in serves Jira, Con
 
 ## Sites
 
-One Atlassian account can reach several sites (`example.atlassian.net`). Every Jira address is `https://api.atlassian.com/ex/jira/<cloud id>/…`, so the site is part of each call, not of the account: every function takes `site`, a site's name, address or cloud id, and without it uses
+One Atlassian account can reach several sites (`example.atlassian.net`). Every Jira address is `https://api.atlassian.com/ex/jira/<cloud id>/…`, so the site is part of each call, not of the account: every function but `jira::linked-items::read` takes `site`, a site's name, address or cloud id, and without it uses
 
 1. the `default_site` setting, when the account reaches that site;
 2. else the account's only site;
 3. else fails with `SiteNotFound`, which lists the sites to choose from.
 
 `jira::sites::list` answers the sites an account reaches.
+
+`jira::linked-items::read` has the name and shape that iii's harness asks every such worker for, so issues linked to a chat show how they stand. It takes neither `account` nor `site`: the issue's `host` picks both, asking the accounts in turn from the default one on, and a site none of the connected accounts reaches is not asked. An issue that was moved still answers to the key it was linked by. An account linked by API token names no sites, so only `default_site` is known to be its own. Statuses in Jira's Done category are `closed`, all others `open`, with the site's own word as `name`; one resolved as won't do, won't fix, declined, cannot reproduce or known error is called `Not planned`, a duplicate `Duplicate`. An issue no account is shown is left out; `unread` names what nobody knew while an account could not be asked or Jira failed on it, so ask again later. When no account got an answer, the call fails. It ends after 20 seconds with what it has, since the harness waits 25.
 
 ## Connect an account
 
@@ -108,7 +110,7 @@ The worker is written for an account that is a scoped Atlassian API token as wel
 
 ## Functions
 
-Every function takes `account`, the name of a connected Atlassian account (the default without it), and `site` (above). Functions that change nothing are marked `readOnly`.
+Every function but `jira::linked-items::read` takes `account`, the name of a connected Atlassian account (the default without it), and `site` (above). Functions that change nothing are marked `readOnly`.
 
 ### What asks, what runs, what refuses
 
@@ -198,6 +200,7 @@ A mention stays one when the new text has it as `[~accountid:<account id>]`; wri
 | Function | Does | Asks |
 | --- | --- | --- |
 | `jira::sites::list` | The Jira sites the account reaches |  |
+| `jira::linked-items::read` | How up to 50 issues stand at once: summary and status |  |
 | `jira::issues::search` | Issues by JQL, a page at a time |  |
 | `jira::issues::get` | One issue, its description as text |  |
 | `jira::issues::create` | Create an issue | yes |

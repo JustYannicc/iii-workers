@@ -23,6 +23,7 @@
     "evlog": "2.39.0",
     "iii-effect": "workspace:*",
     "iii-effect-adapters": "workspace:*",
+    "linked-items": "workspace:*",
     "person-approval": "workspace:*",
     "removed-accounts": "workspace:*"
   },

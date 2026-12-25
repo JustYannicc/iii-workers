@@ -109,6 +109,14 @@ export {
 } from "./contracts/issues.ts";
 export { LineNotPlaced } from "./contracts/line-not-placed.ts";
 export {
+  findLinkedItems,
+  readLinkedItems,
+  type FoundItem,
+  type LinkedAnswer,
+  type LinkedChecks,
+  type LinkedItem,
+} from "./contracts/linked.ts";
+export {
   Discussion,
   MergeRequest,
   diffMr,
