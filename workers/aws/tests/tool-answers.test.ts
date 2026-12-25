@@ -79,6 +79,13 @@ test("a tool call the engine or connect gave up on says it may have run; one ref
     { fails: { toolCallFails: "TIMEOUT" }, mayHaveRun: true },
     { fails: { toolCallFails: "invocation_failed" }, mayHaveRun: true },
     { fails: { unavailableAt: "tools/call" }, mayHaveRun: true },
+    {
+      fails: {
+        unavailableAt: "tools/call",
+        unavailableSaid: "owner-only.caller-unknown",
+      },
+      mayHaveRun: false,
+    },
     { fails: { unavailableAt: "initialize" }, mayHaveRun: false },
   ];
   for (const { fails, mayHaveRun } of cases) {
