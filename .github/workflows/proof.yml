@@ -15,6 +15,7 @@ jobs:
           - { what: kinds-complete, folder: writing, commit: 28d97d9281765afbb52598331a37c507bdca1f69 }
           - { what: regenerate, folder: harness, commit: cae9b8d87850ecb87ccd7cb5f4e19b966624665d }
           - { what: commit-box, folder: writing, commit: 43ca088f493a9b4fb11aecdcbed65702d48eea85 }
+          - { what: skill-origin, folder: iii-directory, commit: 524d17bc4702938486deefa8c2f0eadf847f5ead }
           - { what: settings-page, folder: writing, commit: 7b796a7e44d2f6c6038e5b39d1259815042932f2 }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
