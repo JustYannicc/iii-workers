@@ -50,6 +50,8 @@ export interface HistoryQuotaResult {
   readonly bytesBefore: number;
   readonly bytesAfter: number;
   readonly rowsPruned: number;
+  /** Why the file is still too large. What was pruned before that is counted all the same. */
+  readonly unfinished?: string;
 }
 
 const optionalTime = Schema.NullOr(Schema.Int);
@@ -253,7 +255,45 @@ const deleteOldestEvents = (db: DatabaseSync, limit: number) =>
     )
   );
 
-/** Shrink the history file by dropping its oldest events until it fits the configured quota. */
+const emptyJournal = (db: DatabaseSync) =>
+  db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get()?.busy === 0;
+
+/** SQLite's own code for a disk without room. */
+const isFull = Schema.is(Schema.Struct({ errcode: Schema.Literal(13) }));
+/** And for a file another program has locked. */
+const isLocked = Schema.is(Schema.Struct({ errcode: Schema.Literal(5) }));
+
+const HELD =
+  "The gateway history file could not be made smaller while another program uses it. The next sync tries again.";
+const FULL =
+  "The gateway history file could not be made smaller: that needs about twice its size in free disk space. The next sync tries again.";
+
+/** Give back the space of deleted rows, or say why that could not be done. */
+const compact = (db: DatabaseSync): string | undefined => {
+  try {
+    db.exec("VACUUM");
+  } catch (error) {
+    if (isFull(error)) {
+      return FULL;
+    }
+    if (isLocked(error)) {
+      return HELD;
+    }
+    throw error;
+  }
+  return emptyJournal(db) ? undefined : HELD;
+};
+
+/**
+ * New rows split packed pages, so a file just under its target is over it again within hours. This
+ * much room lasts for about sixty syncs that each add a thousandth of the history.
+ */
+const ROOM = 0.15;
+
+/**
+ * Shrink the history file by dropping its oldest events until it fits the configured quota. It is
+ * compacted before the first of them goes: where that fails, as on a full disk, no try drops more.
+ */
 export const pruneToSize = (
   db: DatabaseSync,
   path: string,
@@ -263,45 +303,60 @@ export const pruneToSize = (
   if (path === ":memory:") {
     return { bytesBefore: 0, bytesAfter: 0, rowsPruned: 0 };
   }
-  db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  const isHeld = !emptyJournal(db);
   const bytesBefore = fileBytes(path);
-  let bytesAfter = bytesBefore;
   let rowsPruned = 0;
-  let eventCount = Number(
-    db.prepare("SELECT count(*) AS count FROM events").get()?.count ?? 0
-  );
-  while (bytesAfter > targetBytes) {
-    if (eventCount === 0) {
-      throw new HistoryReadFailure({
-        message:
-          "The gateway history database cannot fit the configured byte limit, even after pruning its events.",
-      });
-    }
-    const proportion = Math.min(
-      0.9,
-      Math.max(0.05, ((bytesAfter - targetBytes) / bytesAfter) * 1.5)
+  if (bytesBefore > targetBytes) {
+    const goal = targetBytes * (1 - ROOM);
+    // Held by a reader, each try would leave another whole copy in the journal.
+    let unfinished = isHeld ? HELD : compact(db);
+    let eventCount = Number(
+      db.prepare("SELECT count(*) AS count FROM events").get()?.count ?? 0
     );
-    const limit = Math.max(1, Math.ceil(eventCount * proportion));
-    const removed = deleteOldestEvents(db, limit);
-    if (removed === 0) {
-      throw new HistoryReadFailure({
-        message:
-          "The gateway history database could not prune enough old events to fit the configured byte limit.",
-      });
+    while (unfinished === undefined && fileBytes(path) > goal) {
+      const bytes = fileBytes(path);
+      if (eventCount === 0) {
+        if (bytes <= targetBytes) {
+          break;
+        }
+        throw new HistoryReadFailure({
+          message:
+            "The gateway history database cannot fit the configured byte limit, even after pruning its events.",
+        });
+      }
+      const proportion = Math.min(
+        0.9,
+        Math.max(0.05, ((bytes - goal) / bytes) * 1.1)
+      );
+      const removed = deleteOldestEvents(
+        db,
+        Math.max(1, Math.ceil(eventCount * proportion))
+      );
+      if (removed === 0) {
+        throw new HistoryReadFailure({
+          message:
+            "The gateway history database could not prune enough old events to fit the configured byte limit.",
+        });
+      }
+      rowsPruned += removed;
+      eventCount -= removed;
+      unfinished = compact(db);
     }
-    rowsPruned += removed;
-    eventCount -= removed;
-    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-    db.exec("VACUUM");
-    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-    bytesAfter = fileBytes(path);
+    if (unfinished !== undefined) {
+      return {
+        bytesAfter: fileBytes(path),
+        bytesBefore,
+        rowsPruned,
+        unfinished,
+      };
+    }
   }
   const pageSize = Number(
     db.prepare("PRAGMA page_size").get()?.page_size ?? 4096
   );
   const maxPages = Math.max(1, Math.floor(maxBytes / pageSize));
   db.exec(`PRAGMA max_page_count = ${maxPages}`);
-  return { bytesBefore, bytesAfter, rowsPruned };
+  return { bytesAfter: fileBytes(path), bytesBefore, rowsPruned };
 };
 
 export const claimPriceRefresh = (

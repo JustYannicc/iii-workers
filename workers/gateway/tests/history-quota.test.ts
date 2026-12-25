@@ -5,64 +5,156 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { Redacted } from "effect";
+import { Effect, Redacted } from "effect";
+import { call } from "iii-effect";
 import { test } from "vitest";
+import type { TestContext } from "vitest";
 
+import { historyStatus, historySync } from "../src/history-contract.ts";
 import { openHistory, pruneToSize, savePage } from "../src/usage/history-db.ts";
 import type { HistoryEvent } from "../src/usage/history-db.ts";
+import {
+  newHistoryQuotaSummary,
+  pruneHistoryToSize,
+} from "../src/usage/history-quota.ts";
+import { openReader } from "../src/usage/history-schema.ts";
+import { FIXTURE_NOW } from "./fixtures.ts";
+import { event, historyHarness } from "./history-fixtures.ts";
 
-test("the history file quota prunes and compacts the oldest event rows", (context) => {
+/** A history file of its own with that many rows of about 4 kB each. */
+const filled = (context: TestContext, count: number) => {
   const directory = mkdtempSync(path.join(tmpdir(), "gateway-history-quota-"));
-  context.onTestFinished(() => {
-    rmSync(directory, { force: true, recursive: true });
-  });
   const file = path.join(directory, "history.sqlite");
   const db = openHistory(
     DatabaseSync,
     file,
     Redacted.make(Buffer.alloc(32, 1))
   );
-  try {
-    const source = "fixture-source";
-    const at = Date.parse("2025-03-01T12:00:00.000Z");
-    db.prepare("INSERT INTO progress(source) VALUES (?)").run(source);
-    db.prepare("INSERT INTO history_zone(source, time_zone) VALUES (?, ?)").run(
-      source,
-      "UTC"
-    );
-    const rows: HistoryEvent[] = Array.from({ length: 120 }, (_, index) => {
-      const timestamp = at + index;
-      return {
-        id: `event:${index}`,
-        at: timestamp,
-        hour: Math.floor(timestamp / 3_600_000) * 3_600_000,
-        lab: "fixture-provider",
-        model: `${index.toString().padStart(4, "0")}-${"m".repeat(4000)}`,
-        account: "fixture-account",
-        status: null,
-        failed: false,
-        tokens: [1, 2, 3, 4, 5, 15],
-        known: 1,
-      };
-    });
-    savePage(
-      db,
-      source,
-      { from: at - 1, to: at + rows.length + 1, position: null },
-      rows,
-      null,
-      at + rows.length
-    );
-
-    const limited = pruneToSize(db, file, 300 * 1024, 1024 * 1024);
-    const stored = Number(
-      db.prepare("SELECT count(*) AS count FROM events").get()?.count
-    );
-    assert.ok(limited.rowsPruned > 0);
-    assert.ok(limited.bytesBefore > limited.bytesAfter);
-    assert.ok(limited.bytesAfter <= 300 * 1024);
-    assert.ok(stored < rows.length);
-  } finally {
+  context.onTestFinished(() => {
     db.close();
-  }
+    rmSync(directory, { force: true, recursive: true });
+  });
+  const source = "fixture-source";
+  const at = Date.parse("2025-03-01T12:00:00.000Z");
+  db.prepare("INSERT INTO progress(source) VALUES (?)").run(source);
+  db.prepare("INSERT INTO history_zone(source, time_zone) VALUES (?, ?)").run(
+    source,
+    "UTC"
+  );
+  const rows: HistoryEvent[] = Array.from({ length: count }, (_, index) => {
+    const timestamp = at + index;
+    return {
+      id: `event:${index}`,
+      at: timestamp,
+      hour: Math.floor(timestamp / 3_600_000) * 3_600_000,
+      lab: "fixture-provider",
+      model: `${index.toString().padStart(4, "0")}-${"m".repeat(4000)}`,
+      account: "fixture-account",
+      status: null,
+      failed: false,
+      tokens: [1, 2, 3, 4, 5, 15],
+      known: 1,
+    };
+  });
+  savePage(
+    db,
+    source,
+    { from: at - 1, to: at + rows.length + 1, position: null },
+    rows,
+    null,
+    at + rows.length
+  );
+  const stored = () =>
+    Number(db.prepare("SELECT count(*) AS count FROM events").get()?.count);
+  return { db, file, stored };
+};
+
+const TARGET = 300 * 1024;
+const MAX = 1024 * 1024;
+
+test("the history file quota prunes and compacts the oldest event rows", (context) => {
+  const { db, file, stored } = filled(context, 120);
+  const limited = pruneToSize(db, file, TARGET, MAX);
+  assert.ok(limited.rowsPruned > 0);
+  assert.ok(limited.bytesBefore > limited.bytesAfter);
+  // With room to spare: the next rows do not push it over again at once.
+  assert.ok(limited.bytesAfter <= TARGET * 0.85);
+  assert.equal(stored(), 120 - limited.rowsPruned);
+});
+
+test("the space of rows already deleted is given back before another row goes", (context) => {
+  const { db, file, stored } = filled(context, 120);
+  db.exec("DELETE FROM events WHERE CAST(substr(id, 7) AS INTEGER) >= 10");
+  assert.equal(stored(), 10);
+  const limited = pruneToSize(db, file, TARGET, MAX);
+  assert.equal(limited.rowsPruned, 0);
+  assert.ok(limited.bytesAfter <= TARGET);
+  assert.equal(stored(), 10);
+});
+
+test("a file that cannot be compacted loses no row, however often it is tried", (context) => {
+  const { db, file, stored } = filled(context, 120);
+  db.exec("PRAGMA busy_timeout = 1");
+  const reader = openReader(DatabaseSync, file);
+  reader.exec("BEGIN");
+  reader.prepare("SELECT count(*) FROM events").get();
+  const sizes = [1, 2, 3].map(() => {
+    const held = pruneToSize(db, file, TARGET, MAX);
+    assert.match(held.unfinished ?? "", /while another program uses it/u);
+    assert.equal(held.rowsPruned, 0);
+    assert.equal(stored(), 120);
+    return held.bytesAfter;
+  });
+  // Nor does each try leave another copy of the file behind.
+  assert.equal(sizes.at(-1), sizes[1]);
+  reader.close();
+  assert.ok(pruneToSize(db, file, TARGET, MAX).bytesAfter <= TARGET);
+});
+
+test("a file another program has locked loses no row either, and says so", (context) => {
+  const { db, file, stored } = filled(context, 120);
+  db.exec("PRAGMA busy_timeout = 1");
+  const writer = new DatabaseSync(file);
+  writer.exec("BEGIN IMMEDIATE");
+  const locked = pruneToSize(db, file, TARGET, MAX);
+  assert.match(locked.unfinished ?? "", /while another program uses it/u);
+  assert.equal(stored(), 120);
+  writer.close();
+});
+
+test("a sync that stops before its first import, for want of room, says so in the status", async (context) => {
+  // Far less than an empty history takes.
+  const { run } = historyHarness(context, {
+    maxFileBytes: 1024,
+    rows: [event(1, FIXTURE_NOW - 60_000)],
+  });
+  const refused = await run(call(historySync, {}));
+  assert.equal(refused._tag, "Failure");
+  const status = await run(call(historyStatus, {}));
+  assert.ok(status._tag === "Success");
+  assert.match(status.success.lastError ?? "", /cannot fit/u);
+});
+
+test("rows pruned before a run is cut off are counted for the warning", async () => {
+  const summary = newHistoryQuotaSummary();
+  const db = await Effect.runPromise(
+    pruneHistoryToSize(
+      () =>
+        Effect.succeed({
+          bytesAfter: 90,
+          bytesBefore: 100,
+          rowsPruned: 7,
+          unfinished: "held",
+        }),
+      50,
+      60,
+      summary
+    ).pipe(Effect.flip)
+  );
+  assert.equal(db.message, "held");
+  assert.deepEqual(summary, {
+    bytesAfter: 90,
+    bytesBefore: 100,
+    rowsPruned: 7,
+  });
 });
