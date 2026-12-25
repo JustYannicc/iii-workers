@@ -6,7 +6,7 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 
 import { APP, UNREADABLE } from "./links.ts";
-import { onePerson } from "./people.ts";
+import { addressOf } from "./people.ts";
 import { service } from "./service.ts";
 import { addressed, beginning, whole } from "./words.ts";
 import type { Line } from "./words.ts";
@@ -107,10 +107,10 @@ const unquoted = (words: string): string => {
   return BARE.test(words) || words === UNREADABLE ? words : addressed(words);
 };
 
-/** The address alone of somebody named with it; all of an entry that is not surely one person. */
-const addressOf = (words: string) => onePerson(words)?.address ?? words;
-
-/** Somebody by their address alone: it decides who gets the mail, and a name beside it does not. */
+/**
+ * Somebody by their address alone: it decides who gets the mail, and a name beside it does not. An
+ * entry that is not surely one person stands whole.
+ */
 const byAddress = (words: string) => unquoted(addressOf(words));
 
 /** Somebody by name and address, or by their address where there is no room for more. */

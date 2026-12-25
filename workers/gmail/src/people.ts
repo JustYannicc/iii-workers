@@ -4,28 +4,33 @@
 
 /** One address: two parts at one `@`, with nothing in them that could end it or begin another. */
 const ADDRESS =
-  /^[^\s\p{C}\p{Z}\p{Default_Ignorable_Code_Point}<>()[\]\\,;:"@\uFE6B\uFF20]+@[^\s\p{C}\p{Z}\p{Default_Ignorable_Code_Point}<>()[\]\\,;:"@\uFE6B\uFF20]+$/u;
+  /^(?!.*=\?)[^\s\p{C}\p{Z}\p{Default_Ignorable_Code_Point}<>()[\]\\,;:"@\uFE6B\uFF20]+@[^\s\p{C}\p{Z}\p{Default_Ignorable_Code_Point}<>()[\]\\,;:"@\uFE6B\uFF20]+$/u;
 /** A name and what stands in the last angle brackets. */
 const NAMED = /^(?<name>.*)<(?<address>[^<>]*)>$/su;
 /** An at sign, as any program may read one. */
 const AT = /[@\uFE6B\uFF20]/u;
 
-/** A domain of letters, digits, `-` and `.`, which alone has another form to be written in. */
-const PLAIN_DOMAIN = /^[\p{L}\p{M}\p{N}.-]+$/u;
-/** A domain as it is compared: `münchen.example` and `xn--mnchen-3ya.example` are one. */
-export const sameForm = (domain: string) => {
-  const address = `https://${domain}`;
-  return PLAIN_DOMAIN.test(domain) && URL.canParse(address)
-    ? new URL(address).hostname
-    : domain.toLowerCase();
-};
+/** What parts people in a header without an `@`: a semicolon, or a comma a quote or bracket kept. */
+const PARTS = /^[^"<]*["<].*,|;/su;
 
 export interface Person {
   readonly address: string;
-  readonly domain: string;
-  /** The same for every way to write this address. */
-  readonly key: string;
 }
+
+/** A to Z alone in small letters: `toLowerCase` makes a k of the Kelvin sign too. */
+const lower = (words: string) =>
+  words.replaceAll(/[A-Z]+/gu, (letters) => letters.toLowerCase());
+
+/** Whether a name says its own address again, as `'ada@example.com'` or `Ada (ada@example.com)`. */
+const saysAgain = (name: string, address: string) => {
+  const words = lower(name.trim().replace(/^'(?<words>.*)'$/su, "$<words>"));
+  const same = lower(address);
+  const inBrackets = `(${same})`;
+  return (
+    words === same ||
+    (words.endsWith(inBrackets) && !AT.test(words.slice(0, -inBrackets.length)))
+  );
+};
 
 /**
  * The one person an entry names, by an address alone or as `name <address>`; undefined for one that
@@ -33,18 +38,15 @@ export interface Person {
  */
 export const onePerson = (entry: string): Person | undefined => {
   const { address = entry, name = "" } = NAMED.exec(entry)?.groups ?? {};
-  const isNamedSo = name.trim().toLowerCase() === address.toLowerCase();
-  if (!ADDRESS.test(address) || (AT.test(name) && !isNamedSo)) {
-    return undefined;
-  }
-  const at = address.lastIndexOf("@");
-  const domain = sameForm(address.slice(at + 1));
-  return {
-    address,
-    domain,
-    key: `${address.slice(0, at).toLowerCase()}@${domain}`,
-  };
+  return !ADDRESS.test(address) ||
+    PARTS.test(name) ||
+    (AT.test(name) && !saysAgain(name, address))
+    ? undefined
+    : { address };
 };
+
+/** The address alone of somebody named with it; all of an entry that is not surely one person. */
+export const addressOf = (entry: string) => onePerson(entry)?.address ?? entry;
 
 interface Recipients {
   readonly bcc: readonly string[];
@@ -56,6 +58,19 @@ interface Recipients {
 export const isCountable = ({ bcc, cc, to }: Recipients) =>
   [...to, ...cc, ...bcc].every((entry) => onePerson(entry) !== undefined);
 
+/** A domain of letters, digits, `-` and `.`, which alone has another form to be written in. */
+const PLAIN_DOMAIN = /^[\p{L}\p{M}\p{N}.-]+$/u;
+/** A domain as it is compared: `münchen.example` and `xn--mnchen-3ya.example` are one. */
+export const sameForm = (domain: string) => {
+  const address = `https://${domain}`;
+  return PLAIN_DOMAIN.test(domain) && URL.canParse(address)
+    ? new URL(address).hostname
+    : lower(domain);
+};
+/** The domain of somebody's address, as it is compared. */
+export const domainOf = ({ address }: Person) =>
+  sameForm(address.slice(address.lastIndexOf("@") + 1));
+
 /** Everybody a mail goes to, each once however often they are named: first in To, then Cc, then Bcc. */
 export const everybody = ({ bcc, cc, to }: Recipients) => {
   const seen = new Set<string>();
@@ -63,8 +78,13 @@ export const everybody = ({ bcc, cc, to }: Recipients) => {
     const those: Person[] = [];
     for (const entry of entries) {
       const one = onePerson(entry);
-      if (one !== undefined && !seen.has(one.key)) {
-        seen.add(one.key);
+      if (one === undefined) {
+        continue;
+      }
+      // The same for every way to write this address.
+      const key = `${lower(one.address.slice(0, one.address.lastIndexOf("@")))}@${domainOf(one)}`;
+      if (!seen.has(key)) {
+        seen.add(key);
         those.push(one);
       }
     }

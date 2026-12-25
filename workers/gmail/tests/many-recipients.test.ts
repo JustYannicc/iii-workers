@@ -35,6 +35,18 @@ const busy = {
   subject: "What we talked about on Thursday",
 };
 
+/** Long senders, so that every length of the line comes up: the name alone, then the address. */
+const SENDERS = [
+  ...Array.from(
+    { length: 40 },
+    (_, at) => `${"B".repeat(at * 6 + 1)} <bo@example.com>`
+  ),
+  ...Array.from(
+    { length: 45 },
+    (_, at) => `Bo <bo@${"b".repeat(at * 5 + 1)}.example.com>`
+  ),
+];
+
 /** Gmail, with the draft as the call says it. */
 const there =
   (to: readonly string[]): Route =>
@@ -48,7 +60,7 @@ const reasonOf = (failure: Error | undefined) =>
 test("a mail to 40 people says how many, and goes out once the person was shown them all", async () => {
   assert.equal(
     await lineOf(describeSendDraft, toForty),
-    '40 people. All at example.com. Send "Happy holidays" to them, subject "Hi", from "Bo <bo@example.com>", no reply-to set in the draft. More: open the whole call. Some of it: people "firstname.lastname0@example.com". As account "work"'
+    '40 people. Everybody at example.com. Send "Happy holidays" to them, subject "Hi", from "Bo <bo@example.com>", no reply-to set in the draft. More: open the whole call. Some of it: people "firstname.lastname0@example.com". As account "work"'
   );
   const route = there(toForty.to);
   const unseen = await allowedUnseen(sendDraft, toForty, route);
@@ -123,6 +135,31 @@ test("an address that may look like another is counted, and the first name to re
   );
 });
 
+test("an address that may look like another is named before who is elsewhere, without any link too", async () => {
+  const line = await lineOf(describeSendDraft, {
+    ...mail,
+    to: [...people(12), "a1@example.org", "zed@ex\u0430mple.com"],
+  });
+  assert.match(
+    line,
+    /^14 people\. .*2 elsewhere\. 1 WITH UNUSUAL LETTERS\. .* Some of it: people "zed@ex\[U\+0430\]mple\.com"/u
+  );
+});
+
+test("a reply to many whose names are their addresses again counts each as one", async () => {
+  const to = Array.from({ length: 14 }, (_, at) => {
+    const address = `firstname.lastname${at}@example.com`;
+    return at % 2 === 0
+      ? `'${address}' <${address}>`
+      : `Ada (${address}) <${address}>`;
+  });
+  assert.deepEqual(writtenIn(to.join(", ")), to);
+  assert.match(
+    await lineOf(describeSendDraft, { ...mail, to }),
+    /^14 people\. Everybody at example\.com\. /u
+  );
+});
+
 const others = (many: number) =>
   Array.from({ length: many }, (_, at) => `person${at}@example.org`);
 /** Headers that hold many people, of which a comma alone makes one entry. */
@@ -130,6 +167,7 @@ const MERGED = {
   "a quote in a comment": `eve@example.org (6" pipe), ${others(20).join(", ")}, bob@example.com`,
   "a quote in a comment, a name last": `eve@example.org (6" pipe), ${others(20).join(", ")}, Bob <bob@example.com>`,
   "an angle bracket in a comment": `eve@example.org (<), ${others(20).join(", ")}, bob@example.com`,
+  "people without a domain": `eve ("), ${Array.from({ length: 20 }, (_, at) => `colleague${at}`).join(", ")}, Bob <bob@example.com>`,
   semicolons: `eve@example.org; ${others(20).join("; ")}; bob@example.com`,
   "semicolons, a name last": `eve@example.org; ${others(20).join("; ")}; Bob <bob@example.com>`,
 };
@@ -159,6 +197,27 @@ test.each(Object.entries(MERGED))(
   }
 );
 
+test("a mail at a time says such an entry whole in its shortest line too", async () => {
+  const entry = "eve@example.org; person0@example.org; Bob <bob@example.com>";
+  const lines = await linesOf(
+    describeCreateScheduled,
+    SENDERS.map((from) => ({
+      ...mail,
+      files: [`${"m".repeat(36)}.pdf (48213 bytes)`],
+      from,
+      send_at: "2026-12-26T08:00:00+01:00",
+      to: [entry],
+    }))
+  );
+  const running = lines.filter((line) => !/refused/iu.test(line));
+  // In the shortest one the sender is their address alone.
+  assert.ok(running.some((line) => line.includes("from bo@")));
+  assert.ok(running.length < lines.length);
+  for (const line of running) {
+    assert.ok(line.includes(entry), line);
+  }
+});
+
 test("an entry of several people that fits stands whole, however little room there is, now or at a time", async () => {
   const header = "eve@example.org; person0@example.org; Bob <bob@example.com>";
   const calls = Array.from({ length: 30 }, (_, at) => ({
@@ -182,12 +241,35 @@ test("an entry of several people that fits stands whole, however little room the
   }
 });
 
+const ADA = "ada@example.com";
+/** Another address, which begins as hers does. */
+const LONGER = `${ADA}.example.org`;
 test.each([
   ["ada@example.com", "ada@example.com"],
   ["Ada <ada@example.com>", "ada@example.com"],
   ["Lovelace, Ada <ada@example.com>", "ada@example.com"],
   ["P0 <x> <ada@example.com>", "ada@example.com"],
   ["ada@example.com <ada@example.com>", "ada@example.com"],
+  ["'Ada@example.com' <ada@example.com>", "ada@example.com"],
+  ["Ada (ada@example.com) <ada@example.com>", "ada@example.com"],
+  ["O'Brien <ada@example.com>", "ada@example.com"],
+  // One pair of quotes, and the whole address, not the start of another one.
+  ["''ada@example.com'' <ada@example.com>", undefined],
+  ["'eve@example.org' <ada@example.com>", undefined],
+  [`${LONGER}; <ada@example.com>`, undefined],
+  [`${LONGER} <ada@example.com>`, undefined],
+  [`(${LONGER}) <ada@example.com>`, undefined],
+  ["eve@example.org (ada@example.com) <ada@example.com>", undefined],
+  ["(ada@example.com) eve@example.org <ada@example.com>", undefined],
+  // People without a domain.
+  ["eve; Ada <ada@example.com>", undefined],
+  ['eve ("), bob, Ada <ada@example.com>', undefined],
+  ["eve (<), bob, Ada <ada@example.com>", undefined],
+  // What some programs decode to two people.
+  ["=?utf-8?q?eve=40example.org=2C?=ada@example.com", undefined],
+  ["Ada <=?utf-8?q?eve=40example.org=2C?=ada@example.com>", undefined],
+  // The Kelvin sign is no k.
+  ["\u212Aim@example.com <kim@example.com>", undefined],
   ["nobody we know", undefined],
   ["Team: ada@example.com", undefined],
   ["ada@example.com;", undefined],
@@ -217,6 +299,16 @@ test("somebody named several times counts once, in the first header that names t
   );
 });
 
+test("two addresses that differ in the Kelvin sign are two people", async () => {
+  assert.match(
+    await lineOf(describeSendDraft, {
+      ...mail,
+      to: [...people(12), "kim@example.com", "\u212Aim@example.com"],
+    }),
+    /^14 people\. .*1 WITH UNUSUAL LETTERS\. .* Some of it: people "\[U\+212A\]im@/u
+  );
+});
+
 /** The written form of a domain with an ü in it. */
 const WRITTEN = "xn--mnchen-3ya.example.com";
 test("a domain is one however it is written, and a name in brackets makes nobody an outsider", async () => {
@@ -239,7 +331,7 @@ test("a domain is one however it is written, and a name in brackets makes nobody
       from: "bo@example.net",
       to: [...people(20, "example.net"), "eve@ex%61mple.net"],
     }),
-    /^21 people\. 20 at example\.net, 1 elsewhere\. /u
+    /^21 people\. 20 people at example\.net, 1 elsewhere\. /u
   );
 });
 
@@ -259,15 +351,21 @@ test("a mail to nobody at the sender's own domain says so", async () => {
       ...mail,
       to: people(12, "example.org"),
     }),
-    /^12 people\. None at example\.com, 12 elsewhere\. /u
+    /^12 people\. Nobody at example\.com, 12 elsewhere\. /u
   );
 });
 
-test("a draft without a sender leaves out who is outside, since it does not tell", async () => {
-  assert.match(
-    await lineOf(describeSendDraft, { ...toForty, from: null }),
-    /^40 people\. Send "Happy holidays" to them/u
+test("a draft without a sender, or with two, leaves out who is outside, since it does not tell", async () => {
+  const lines = await linesOf(
+    describeSendDraft,
+    [null, "eve@example.org, Bo <bo@example.com>"].map((from) => ({
+      ...toForty,
+      from,
+    }))
   );
+  for (const line of lines) {
+    assert.match(line, /^40 people\. Send "Happy holidays" to them/u);
+  }
 });
 
 test("many files go by their number, and the one who gets them is named", async () => {
@@ -296,7 +394,7 @@ test("what has no room beside the numbers is refused, and nothing is sent", asyn
     "This will be refused: it holds too much for one line beside whom it goes to: send this draft in Gmail"
   );
   const { failure, sent } = await runs(sendDraft, input, there(input.to));
-  // The engine's code for a call its contract refuses, before anybody is asked.
+  // The engine's code for a call its contract refuses.
   assert.ok(failure !== undefined && "code" in failure, String(failure));
   assert.equal(failure.code, "invalid_input");
   assert.deepEqual(sent, []);
@@ -327,17 +425,6 @@ const HOLDING = [
     /1 WITH UNUSUAL LETTERS|ADDRESS WITH UNUSUAL LETTERS: ada@xn--/u,
   ],
 ] as const;
-/** Long senders, so that every length of the line comes up: the name alone, then the address. */
-const SENDERS = [
-  ...Array.from(
-    { length: 40 },
-    (_, at) => `${"B".repeat(at * 6 + 1)} <bo@example.com>`
-  ),
-  ...Array.from(
-    { length: 45 },
-    (_, at) => `Bo <bo@${"b".repeat(at * 5 + 1)}.example.com>`
-  ),
-];
 test.each(
   HOLDING.flatMap(([given, fact]) =>
     [1, 40].map((many) => [many, given, fact] as const)

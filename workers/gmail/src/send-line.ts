@@ -24,6 +24,7 @@ import type { ElseTotals, Said } from "person-approval/line";
 import { APP, UNREADABLE } from "./links.ts";
 import {
   byNumber,
+  domainOf,
   everybody,
   isCountable,
   isUnusual,
@@ -75,11 +76,13 @@ const placeSaid = (place: string): Said => {
     : marked(place, bare(place));
 };
 /** The domain a mail is sent from, which only the draft's own sender tells. */
-const sentFrom = ({ from }: Mail) =>
-  from === null ? undefined : onePerson(from)?.domain;
+const sentFrom = ({ from }: Mail) => {
+  const one = from === null ? undefined : onePerson(from);
+  return one === undefined ? undefined : domainOf(one);
+};
 /**
  * Whether a link leads outside the domain the mail is sent from, a host below it counted as inside. One
- * that opens an app or that nobody can read is outside, and so is every one of a draft without a sender.
+ * that opens an app or that nobody can read is outside, and so is every one of a draft without one sender.
  */
 const leadsOutside = (mail: Mail) => {
   const domain = sentFrom(mail);
@@ -195,12 +198,13 @@ const aboutThem = (domain: string | undefined, people: readonly Person[]) => {
   if (domain === undefined) {
     return looksLike;
   }
-  const inside = people.filter((each) => each.domain === domain).length;
+  const inside = people.filter((each) => domainOf(each) === domain).length;
   const outside = people.length - inside;
+  // Where there is room, that it is about the people: the places links lead to may stand before it.
   // That there is nobody from outside may go, before the text does: the call holds every address.
   return outside === 0
-    ? line`${mayGo(1, line`All at ${bare(domain)}. `)}${looksLike}`
-    : line`${inside === 0 ? own("None") : line`${inside}`} at ${bare(domain)}, ${outside} elsewhere. ${looksLike}`;
+    ? line`${mayGo(1, line`${shorter(own("Everybody"), own("All"))} at ${bare(domain)}. `)}${looksLike}`
+    : line`${inside === 0 ? shorter(own("Nobody"), own("None")) : shorter(count(inside, "person", "people"), line`${inside}`)} at ${bare(domain)}, ${outside} elsewhere. ${looksLike}`;
 };
 
 export const sendLine = (mail: Mail): ElseTotals => {
@@ -219,12 +223,15 @@ export const sendLine = (mail: Mail): ElseTotals => {
   const domain = sentFrom(mail);
   const { all, inBcc, inCc, inTo } = everybody(mail);
   // To be read before any other name: an address that may look like another, then where a link leads
-  // outside or, when none does, who is outside.
+  // outside. Without either, who is outside.
   const isPlaceOutside = leadsOutside(mail);
-  const isPersonNext = domain !== undefined && !links_to.some(isPlaceOutside);
+  const isPersonNext =
+    domain !== undefined &&
+    !links_to.some(isPlaceOutside) &&
+    !all.some(isUnusual);
   const first = new Set(
     all.flatMap((each) =>
-      isUnusual(each) || (isPersonNext && each.domain !== domain)
+      isUnusual(each) || (isPersonNext && domainOf(each) !== domain)
         ? [byNumber(each)]
         : []
     )
