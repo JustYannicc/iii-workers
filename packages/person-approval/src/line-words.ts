@@ -29,12 +29,12 @@ const whole = (words: string) =>
   JSON.stringify(words).replaceAll(UNSEEN, numbered);
 
 /**
- * The start of a text in quotes, at most `most` characters as shown, cut between characters and never
- * inside the host of a link.
+ * The start of a text that takes more than `most` characters as shown, cut between characters and
+ * never inside the host of a link; undefined for one that has room whole.
  */
-export const started = (words: string, most: number) => {
+const startOf = (words: string, most: number) => {
   if (words.length <= most && whole(words).length <= most) {
-    return whole(words);
+    return;
   }
   let start = "";
   // One more than fits, so a long text is not taken apart to its end.
@@ -45,10 +45,15 @@ export const started = (words: string, most: number) => {
     start += segment;
   }
   // A link is cut after its host or before it: the start of a host can read as another one.
-  if (/^[^\s/?#]/u.test(words.slice(start.length))) {
-    start = start.replace(/https?:\/\/[^\s/?#]*$/iu, "");
-  }
-  return whole(`${start}…`);
+  return /^[^\s/?#]/u.test(words.slice(start.length))
+    ? start.replace(/https?:\/\/[^\s/?#]*$/iu, "")
+    : start;
+};
+
+/** A text in quotes, or its start where it takes more than `most` characters as shown. */
+export const started = (words: string, most: number) => {
+  const start = startOf(words, most);
+  return whole(start === undefined ? words : `${start}…`);
 };
 
 const SAYS: unique symbol = Symbol("a piece of the line a person approves");
@@ -105,9 +110,34 @@ export const cutSized = (
 const BLANKS = /(?! )[\p{Z}\u2800]/gu;
 /** A name in quotes, or one that was cut, with those blanks by their number too. */
 const asName = (quoted: string) => quoted.replaceAll(BLANKS, numbered);
-/** The start of a name, for a line that says there is more to read. */
-export const startedName = (name: string, most: number) =>
-  asName(started(name, most));
+/**
+ * What is left of the start of a name when it ends inside a host: what stands before that, without the
+ * `@`. A host is what follows an `@` or `://`, and anything else with a dot in it but a part of a path.
+ */
+const beforeHost = (name: string, start: string) => {
+  const goesOn = /^[^\s/?#@]+/u.exec(name.slice(start.length))?.[0];
+  if (goesOn === undefined) {
+    return start;
+  }
+  const before = start.replace(/[^\s/?#@]*$/u, "");
+  const last = `${start.slice(before.length)}${goesOn}`;
+  const isHost =
+    /(?:@|:\/\/)$/u.test(before) ||
+    (last.includes(".") && !before.endsWith("/"));
+  return isHost ? before.replace(/@$/u, "") : start;
+};
+/**
+ * A name, or its start where it is long, for a line that says there is more to read. It is never cut
+ * inside a host, bare ones and those of addresses too: undefined when nothing else is left of it.
+ */
+export const startedName = (name: string, most: number) => {
+  const start = startOf(name, most);
+  if (start === undefined) {
+    return asName(whole(name));
+  }
+  const left = beforeHost(name, start);
+  return left === "" ? undefined : asName(whole(`${left}…`));
+};
 
 /** What is never shortened, in quotes: an address, a file's name, a person, an account, a tag. */
 export const exact = (words: string): Said =>
