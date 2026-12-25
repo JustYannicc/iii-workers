@@ -607,13 +607,13 @@ test("only a tool the description names is sent, and a service without tools has
       made.provided(made.ask(tool, SENT))
     );
     const failure = failureOf(exit);
-    assert.equal(failure._tag, "RequestRefused");
+    assert.equal(failure._tag, "ToolNotListed");
     assert.ok(!failure.message.includes(tool));
   };
   await Promise.all(["erase", "__proto__", "constructor"].map(refusedAs));
   const { tools: _, ...api } = notes.api;
   const none = await sending({ service: { ...notes, api } });
-  assert.equal(failureOf(none.exit)._tag, "RequestRefused");
+  assert.equal(failureOf(none.exit)._tag, "ToolNotListed");
   assert.deepEqual([...made.server.seen, ...none.server.seen], []);
 });
 

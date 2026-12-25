@@ -3,10 +3,6 @@
 import type { Phrases } from "../said-spec.ts";
 
 export const toolsPhrases = {
-  "tools.none":
-    "{{service}} declares no tools (api.tools): send it a request instead",
-  "tools.not-listed":
-    "{{service}}'s api.tools does not name the tool it was asked for",
   "tools.no-sign-in":
     "it has no sign-in for agents, and connect cannot make one yet, so nothing was sent.",
   "tools.sign-in-ended":
