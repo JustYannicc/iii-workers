@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 
-import { Deferred, Effect, Exit, Fiber, Option, Schema } from "effect";
-import { CurrentInvocation } from "iii-effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
+import { CurrentInvocation, implement, serve } from "iii-effect";
 import { stateList } from "iii-effect/state";
 import { afterEach, onTestFinished, test } from "vitest";
 
@@ -35,7 +35,10 @@ import {
   removeClientLive,
 } from "../src/oauth-client-functions.ts";
 import { listClientsLive } from "../src/oauth-client-list.ts";
+import { accountRemovalCostsLive } from "../src/removal-asked.ts";
+import { removalCosts } from "../src/removal-costs.ts";
 import { say } from "../src/said.ts";
+import { PinnedOwners } from "../src/service-owners.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { signInTabLive } from "../src/sign-in-tab.ts";
 import { SignIns } from "../src/sign-in.ts";
@@ -1066,6 +1069,103 @@ test("a grant kept apart goes once nothing of it is left on, and another person'
       yield* adaLeavesOut("projects", "apis");
       assert.deepEqual(yield* onApart, [["bob", ["projects"]]]);
       assert.deepEqual(yield* onIn("google", "ada"), ["mail"]);
+    })
+  );
+});
+
+/** A service of these with something planned, and whether it has words for being off. */
+const planning = (suite: string, id: string, off: boolean) => {
+  const kind = {
+    id: "jobs",
+    one: `This also cancels 1 job of ${id}.`,
+    several: `This also cancels {count} jobs of ${id}.`,
+  };
+  return member(suite, id, {
+    removal_costs: [
+      off
+        ? {
+            ...kind,
+            off: {
+              one: `1 job of ${id} won't run.`,
+              several: `{count} jobs of ${id} won't run.`,
+            },
+          }
+        : kind,
+    ],
+  });
+};
+
+/** What connect says ends when Ada turns these off. */
+const endingForAda = (...ids: string[]) =>
+  accountRemovalCostsLive.handler({
+    account: "ada",
+    service: "google",
+    turning_off: ids,
+  });
+
+test("what is planned in a grant kept apart is asked of that grant's account, and as at a removal once nothing of it stays on", async () => {
+  const askedFor: string[] = [];
+  const worker = serve(
+    implement(removalCosts("cloud"), ({ account_id: id }) =>
+      Effect.sync(() => {
+        askedFor.push(id);
+        return { counts: { jobs: 2 } };
+      })
+    )
+  );
+  await world()(
+    Effect.gen(function* apart() {
+      const projects = planning("google-cloud", "projects", true);
+      yield* services.set("projects", projects);
+      yield* pressAs("u-bob", "bob", ["projects"]);
+      yield* pressAs("u-ada", "ada", ["files", "projects", "apis"]);
+      const cloud = yield* findAccount("google-cloud", "ada");
+      assert.ok(cloud.account_id !== undefined);
+      assert.deepEqual(yield* endingForAda("files", "projects"), {
+        complete: true,
+        says: ["2 jobs of projects won't run."],
+      });
+      // Its sign-in goes with the last one, and what was planned with it for good.
+      assert.deepEqual(yield* endingForAda("projects", "apis"), {
+        complete: true,
+        says: ["This also cancels 2 jobs of projects."],
+      });
+      assert.deepEqual(askedFor, [cloud.account_id, cloud.account_id]);
+      assert.deepEqual(yield* endingForAda("files", "apis"), {
+        complete: true,
+        says: [],
+      });
+      assert.equal(askedFor.length, 2, "nothing of theirs goes off");
+      assert.deepEqual(yield* onIn("google-cloud", "ada"), [
+        "apis",
+        "projects",
+      ]);
+    }).pipe(
+      Effect.provide(Layer.fresh(worker)),
+      Effect.provideService(PinnedOwners, { projects: "cloud" })
+    )
+  );
+});
+
+test("the page is told which services to ask about before they are turned off", async () => {
+  await world()(
+    Effect.gen(function* flagged() {
+      for (const service of [
+        planning("google", "mail", true),
+        // Only a removal ends what it has planned.
+        planning("google", "files", false),
+        planning("google-cloud", "projects", false),
+      ]) {
+        yield* services.set(service.id, service);
+      }
+      const { services: listed } = yield* listServicesLive.handler({});
+      assert.deepEqual(
+        listed.flatMap(({ asks_before_off: asks, id }) =>
+          asks === true ? [id] : []
+        ),
+        // Turning off the last of a grant kept apart removes it, whichever one that is.
+        ["apis", "mail", "projects"]
+      );
     })
   );
 });

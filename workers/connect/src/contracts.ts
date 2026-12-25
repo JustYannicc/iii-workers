@@ -1459,6 +1459,15 @@ export const Service = Schema.Struct({
           description:
             "The sentence for more, with {count} once where the number goes, such as This also cancels {count} planned mails. The same plain words as about.",
         }),
+        off: Schema.optionalKey(
+          Schema.Struct({
+            one: Schema.String,
+            several: Schema.String,
+          }).annotate({
+            description:
+              "The same two sentences for when the person turns this service off and the account stays, such as {count} planned mails won't be sent if Gmail is off when they are due. Left out for a kind that being off changes nothing for: it is not mentioned then.",
+          })
+        ),
       })
     )
       .check(Schema.isMinLength(1), Schema.isMaxLength(5))
@@ -2510,6 +2519,12 @@ export const listServices = defineFunction({
         known_limit: Service.fields.known_limit,
         unticked_because: Service.fields.unticked_because,
         not_for: Service.fields.not_for,
+        asks_before_off: Schema.optionalKey(
+          Schema.Literal(true).annotate({
+            description:
+              "Something may be planned with it that turning it off ends: the page asks connect::accounts::removal-costs with turning_off before it is turned off.",
+          })
+        ),
         apart: Schema.optionalKey(
           Schema.Struct({
             because: Schema.String,
@@ -3163,11 +3178,22 @@ export const removeAccount = defineFunction({
 
 export const accountRemovalCosts = defineFunction({
   description:
-    "What ends with an account when the person removes it: the numbers the workers of its suite's services give, on for it or not, in the words of the services' descriptions (removal_costs), never what the things are. For the Remove dialog of the Connections page; it removes nothing.",
+    "What ends with an account when the person removes it: the numbers the workers of its suite's services give, on for it or not, in the words of the services' descriptions (removal_costs), never what the things are. With turning_off, what ends when only those services go off and the account stays. For the dialogs of the Connections page; it removes nothing and turns nothing off.",
   error: Schema.Union([UnknownService, AccountNotFound]),
   id: "connect::accounts::removal-costs",
   callers: "app",
-  input: Schema.Struct({ account: AccountLabel, service: ServiceId }),
+  input: Schema.Struct({
+    account: AccountLabel,
+    service: ServiceId,
+    turning_off: Schema.optionalKey(
+      Schema.Array(ServiceId)
+        .check(Schema.isMinLength(1), Schema.isMaxLength(64))
+        .annotate({
+          description:
+            "The services the person is about to turn off, those of the suites kept apart from this one too. Only the ones that are on are asked. A sign-in kept apart that has nothing left on then is removed, so it is asked as for a removal.",
+        })
+    ),
+  }),
   internal: true,
   observable: false,
   output: Schema.Struct({
