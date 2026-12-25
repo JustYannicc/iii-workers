@@ -142,7 +142,7 @@ export const SummaryOverview = function SummaryOverview({
         </div>
       )}
       {notSetUp ? (
-        <HistorySetup />
+        <HistorySetup readAgo={readAgo} updating={updating} />
       ) : (
         <UsageHead
           bounds={state?.bounds}

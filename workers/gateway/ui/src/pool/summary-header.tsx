@@ -100,9 +100,19 @@ export const UsageTitle = ({
 };
 
 /** No history source is set up, so there is nothing to choose a range of. */
-export const HistorySetup = () => (
+export const HistorySetup = ({
+  readAgo,
+  updating,
+}: {
+  /** Set while an earlier visit's answer is shown: only then does the title say anything. */
+  readAgo: string | undefined;
+  updating: boolean;
+}) => (
   <section className="pool-summary-header">
-    <UsageTitle updating={false} />
+    <UsageTitle
+      readAgo={readAgo}
+      updating={updating && readAgo !== undefined}
+    />
     <p className="pool-caption-pretty">
       No usage history is set up.{" "}
       <a

@@ -16,6 +16,7 @@ import {
   usageOverview,
   usageSeries,
 } from "../../src/history-contract.ts";
+import { historyReads } from "../../src/usage/history-read.ts";
 import { statusFixture } from "../../ui/fixtures/usage.ts";
 import { code, engine, settle, waits } from "./returning.ts";
 
@@ -77,6 +78,26 @@ test("another range's figures do not come back under the first range", async () 
   hold();
   const back = await visit();
   assert.equal(back.usage(), ninety);
+});
+
+test("a history source that is gone brings no old figures back, and is said with its age", async () => {
+  const { answers, hold, visit } = await usageSeen();
+  const input = { pricesUrl: "", source: "", timeZone: "UTC" };
+  const window = { from: 0, to: 1 };
+  answers(historyStatus, () => historyReads.status(null, input));
+  answers(usageOverview, () => historyReads.overview(null, input, window));
+  answers(usageForecast, () => historyReads.forecast(null, input, window));
+  const gone = await visit();
+  assert.match(gone.text(), /No usage history is set up/u);
+  assert.equal(gone.usage(), "");
+  assert.doesNotMatch(gone.text(), /Read .* ago|Read just now/u);
+  gone.leave();
+  await settle(5 * 60_000);
+  hold();
+  const back = await visit();
+  assert.match(back.text(), /No usage history is set up/u);
+  assert.match(back.text(), /Read 5 min ago · Updating…/u);
+  assert.equal(back.usage(), "");
 });
 
 test("the usage of single accounts is read again on every visit", async () => {

@@ -28,7 +28,7 @@ import { code, engine, settle, waits } from "./returning.ts";
 const AMBER = "amber@example.com";
 const index = "fixture-1";
 /** The count of resets the fixture's first account has. */
-const COUNT = /2 · refills week/u;
+const COUNT = /2 resets · each refills the weekly limit/u;
 
 const RESET = { outcome: "reset", provider: "claude" } as const;
 
@@ -93,7 +93,7 @@ for (const [name, write] of [
     first.leave();
     const back = await visit();
     assert.equal(back.row(AMBER), "");
-    assert.doesNotMatch(back.text(), /Worked out|refills week/u);
+    assert.doesNotMatch(back.text(), /Worked out|refills the weekly limit/u);
     assert.match(back.usage(), /By lab/u);
   });
 }
@@ -115,7 +115,7 @@ for (const write of [
     first.leave();
     const back = await visit();
     assert.equal(back.row(AMBER), "");
-    assert.doesNotMatch(back.text(), /Worked out|refills week/u);
+    assert.doesNotMatch(back.text(), /Worked out|refills the weekly limit/u);
   });
 }
 
@@ -391,9 +391,11 @@ test("a use that ends under changed settings says nothing on another place's acc
           state: "read",
         },
       ],
+      instance: "main",
       readAt: stamp(0),
     }));
   });
+  assert.match(page.row(AMBER), /Limit resetsNone/u);
   assert.doesNotMatch(page.row(AMBER), /Using one…|Reset used/u);
 });
 
