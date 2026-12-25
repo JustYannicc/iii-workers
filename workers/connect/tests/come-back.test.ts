@@ -13,12 +13,8 @@ import { connectionsAt } from "../src/consoles.ts";
 import { accountChanged } from "../src/contracts.ts";
 import type { accountAttempt } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
-import {
-  backIn,
-  openWhenBack,
-  takeReturn,
-  waitForAttempt,
-} from "../ui/src/come-back.ts";
+import { takeReturn, waitForAttempt } from "../ui/src/come-back.ts";
+import { backIn, openWhenBack } from "../ui/src/open-when-back.ts";
 import { consoleOf } from "../ui/src/sign-in-tab.ts";
 import type { Panels } from "../ui/src/sign-in-tab.ts";
 import { problems, snapshot, waitState } from "../ui/src/state.ts";

@@ -3,8 +3,8 @@ import { Blocks } from "console-blocks/react";
 import { PageScroll, useAtomValue } from "iii-effect-ui/react";
 import { Bot } from "lucide-react";
 
+import type { ConsoleUi } from "./connect-page.tsx";
 import { McpClientsView } from "./mcp-clients-view.tsx";
-import type { ConsoleUi } from "./register.tsx";
 import { useRowDialogs } from "./row-dialogs.ts";
 import { announcement } from "./state.ts";
 

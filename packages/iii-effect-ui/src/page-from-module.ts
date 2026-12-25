@@ -78,12 +78,15 @@ const reloadTab = async () => {
  * on (iii-hq/workers#2437) the console waits for one, and gives the keys to the body's column when
  * it mounts. An older console looks only once, so the first time the page is opened, PageDown and
  * the like work after a click in it.
+ *
+ * `Own` is what the body needs besides `PageBodyProps`, handed over in `render`: which of a
+ * script's pages it is, where two share one body.
  */
-export const pageFromModule = (
+export const pageFromModule = <Own = unknown>(
   host: Host,
   path: string,
   { className, description, icon, title }: PageFromModuleOptions
-): ComponentType<PageRenderProps> => {
+): ComponentType<PageRenderProps & Own> => {
   const { EmptyState, PageHeader, PageShell } = host.components;
   if (!EmptyState || !PageHeader || !PageShell) {
     throw new Error("this console lacks a component the page's frame needs");

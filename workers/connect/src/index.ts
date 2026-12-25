@@ -7,6 +7,7 @@ import { FetchHttpClient } from "effect/http";
 import { withLogger } from "evlog/effect";
 import {
   call,
+  consolePage,
   defineFunction,
   implement,
   layer,
@@ -35,7 +36,6 @@ import {
 import { recover, recoverKeys } from "./check.ts";
 import { codeSignInLive } from "./code-sign-in.ts";
 import { listConnectionsLive } from "./connections-list.ts";
-import { consoleUiLayer, uiContentLive } from "./console-ui.ts";
 import { consolesChecked } from "./consoles.ts";
 import {
   accountChanged,
@@ -342,7 +342,6 @@ const functions = serve(
   startPageLive,
   callbackPageLive,
   linkPageLive,
-  uiContentLive,
   webAccountChangedLive,
   webClaimLive,
   webSessionLive,
@@ -559,7 +558,10 @@ runMain(
   Layer.mergeAll(
     observers,
     recovery,
-    consoleUiLayer,
+    // Its pages in iii's console: ui/build.mjs writes ui/dist, which pnpm pack-worker ships too.
+    consolePage(new URL("../ui/dist/", import.meta.url), {
+      modules: ["page-body.js"],
+    }),
     pinsChecked,
     sendersChecked,
     // On a fiber of its own: it goes on for as long as connect runs, and holds nothing else up.
