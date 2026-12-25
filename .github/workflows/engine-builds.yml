@@ -13,6 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
+      fail-fast: false
       matrix:
         allocator: [plain, mimalloc]
     steps:
@@ -26,8 +27,9 @@ jobs:
       - name: Give the musl build an allocator of its own
         if: matrix.allocator == 'mimalloc'
         run: |
-          printf '\n[target.\'cfg(all(target_os = "linux", target_env = "musl"))\'.dependencies]\nmimalloc = { version = "0.1", default-features = false }\n' >> engine/Cargo.toml
           python3 - <<'PY'
+          with open("engine/Cargo.toml", "a") as f:
+              f.write('\n[target.\'cfg(all(target_os = "linux", target_env = "musl"))\'.dependencies]\nmimalloc = { version = "0.1", default-features = false }\n')
           p = "engine/src/main.rs"; s = open(p).read(); a = "use clap::{CommandFactory, Parser, Subcommand};\n"; assert s.count(a) == 1
           b = "/// musl's allocator takes one lock for every request, which all runtime threads then wait for.\n#[cfg(all(target_os = \"linux\", target_env = \"musl\"))]\n#[global_allocator]\nstatic ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;\n\n"
           i = s.index("/// Walk the clap Command tree"); open(p, "w").write(s[:i] + b + s[i:])
