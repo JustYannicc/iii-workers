@@ -2004,6 +2004,9 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
+      iii-effect-adapters:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect-adapters
       person-approval:
         specifier: workspace:*
         version: link:../../packages/person-approval
@@ -2017,6 +2020,9 @@ importers:
       fflate:
         specifier: 0.8.4
         version: 0.8.4
+      iii-sdk:
+        specifier: 0.28.0
+        version: 0.28.0
       typescript:
         specifier: 7.0.2
         version: 7.0.2

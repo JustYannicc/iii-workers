@@ -25,7 +25,8 @@ export const service = defineService({
   api: {
     ...google.api,
     // Part of a file: a request may ask for a byte range, and the answer says which bytes it is.
-    pass_headers: ["content-range"],
+    // date: Google's own time, from which the file event tells new files from old ones.
+    pass_headers: ["content-range", "date"],
     send_headers: ["range"],
   },
 });

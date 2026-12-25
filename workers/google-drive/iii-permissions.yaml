@@ -11,3 +11,6 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!google-drive::on-config-change"
+  # The event: observed, never called. Its poll asks Drive on the worker's own clock.
+  - "!google-drive::on-file-changed"
+  - "!google-drive::on-file-changed::poll"
