@@ -138,6 +138,8 @@ export const SkipReason = Schema.Literals([
   "first poll: starting from now",
   // One of several keys whose last look failed: not asked again before its wait is over.
   "waiting after a refusal",
+  // One of several keys that was looked at less than `every` ago, while another reads on.
+  "its turn is later",
 ]);
 
 /** What a look says on its wide event when something did not go as planned. */
