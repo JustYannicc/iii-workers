@@ -12,6 +12,7 @@ import path from "node:path";
 
 import { afterAll, beforeAll, test } from "vitest";
 
+import { PINS } from "./land-decision.ts";
 import { SPLIT_TRAIN } from "./lander-decision.ts";
 
 // Run pick against a local origin. Only GitHub's API is simulated. The second read
@@ -144,9 +145,9 @@ const setup = () => {
     remote("init", "-q", "-b", "main");
     remote("commit", "-qm", "base", "--allow-empty");
     const base = remote("rev-parse", "HEAD");
-    const commit = (name: string, file = name) => {
+    const commit = (name: string, file = name, content = name) => {
       remote("switch", "-qc", name, base);
-      writeFileSync(path.join(origin, file), name);
+      writeFileSync(path.join(origin, file), content);
       remote("add", file);
       remote("commit", "-qm", name);
       return remote("rev-parse", "HEAD");
@@ -157,6 +158,12 @@ const setup = () => {
     const missing = "f".repeat(40);
     mkdirSync(path.join(origin, ".github/workflows"), { recursive: true });
     const workflow = commit("workflow", ".github/workflows/ci.yml");
+    mkdirSync(path.join(origin, "scripts"), { recursive: true });
+    const pins = commit(
+      "pins",
+      PINS,
+      JSON.stringify({ "a.ts": { sha256: "aa", skips: [] } })
+    );
     const heads = {
       1: missing,
       2: head,
@@ -293,6 +300,7 @@ const setup = () => {
       run,
       stale,
       tree: remote("rev-parse", `${head}^{tree}`),
+      pins,
       workflow,
     };
   } catch (error) {
@@ -307,6 +315,7 @@ let fixture: Fixture;
 let ordinary: PickResult;
 let limited: PickResult;
 let blocked: PickResult;
+let pinned: PickResult;
 let movedLate: PickResult;
 let recovered: PickResult;
 let stacked: PickResult;
@@ -338,6 +347,7 @@ beforeAll(() => {
 
 beforeAll(() => {
   blocked = fixture.run({ 9: fixture.workflow });
+  pinned = fixture.run({ 9: fixture.pins });
   movedLate = fixture.run({ 11: fixture.head, 12: fixture.normal });
 });
 
@@ -546,6 +556,17 @@ test("a workflow change behind a stale ref still needs a manual merge", () => {
   );
   assert.equal(blocked.tree, "");
   assert.equal(blocked.output, "");
+});
+
+test("a pin is refused by the lander itself, whatever the head's own checks say", () => {
+  assert.ok(
+    pinned.calls.includes(
+      `body=Not landed at ${fixture.pins}: it adds or changes a pin in \`${PINS}\` (\`a.ts\`), which`
+    ),
+    pinned.log
+  );
+  assert.equal(pinned.tree, "");
+  assert.equal(pinned.output, "");
 });
 
 test("a rate limit during fallback pauses before cleanup or staging any ready head", () => {

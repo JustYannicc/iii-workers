@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { short } from "./land-decision.ts";
+import { PINS, pinsAddedOrChanged, short } from "./land-decision.ts";
 import {
   attempt,
   firstLine,
@@ -27,7 +27,9 @@ export type Rebased =
       readonly merges: boolean;
     }
   | { readonly kind: "empty" }
-  | { readonly kind: "workflows"; readonly files: readonly string[] };
+  | { readonly kind: "workflows"; readonly files: readonly string[] }
+  /** The files it pins, or pins anew; none when its pins file is gone or cannot be read. */
+  | { readonly kind: "pins"; readonly files: readonly string[] };
 
 /** What does not go onto main as it is: its author has to do something, or those ahead have to land. */
 export type Refused = Extract<
@@ -39,7 +41,7 @@ export const isRefused = (rebased: Rebased): rebased is Refused =>
   rebased.kind === "conflict" || rebased.kind === "differs";
 
 /** Some of the files, for a comment that has to stay short; a conflict may name none. */
-const named = (files: readonly string[]): string => {
+export const named = (files: readonly string[]): string => {
   const shown = files.slice(0, 10).map(quoted).join(", ");
   const rest = files.length > 10 ? ` and ${files.length - 10} more` : "";
   return files.length === 0 ? "" : ` (${shown}${rest})`;
@@ -91,6 +93,31 @@ const merge = (head: string, onto: string, folder: string): Merged => {
     );
   }
   return status === 0 ? { kind: "merged", tree } : { files, kind: "conflict" };
+};
+
+/**
+ * The files whose pin `commit` adds or changes against `onto`; `undefined` when it changes none, an
+ * empty list when its pins file is gone or is not one that can be read. CI's by-hand job asks the same; the
+ * lander asks too, as it does for workflows, so the answer comes from the code on main.
+ */
+const pinned = (
+  onto: string,
+  commit: string,
+  there: (args: readonly string[]) => string
+): readonly string[] | undefined => {
+  if (there(["diff", "--name-only", onto, commit, "--", PINS]) === "") {
+    return undefined;
+  }
+  const at = (tree: string): string | undefined =>
+    there(["ls-tree", "--name-only", tree, "--", PINS]) === ""
+      ? undefined
+      : there(["show", `${tree}:${PINS}`]);
+  try {
+    const files = pinsAddedOrChanged(at(onto), at(commit));
+    return files.length === 0 ? undefined : files;
+  } catch {
+    return [];
+  }
 };
 
 /** The head rebased onto `onto` (main's tip, or the train so far) in a throwaway worktree, hooks off. */
@@ -148,6 +175,10 @@ export const rebase = (head: string, onto: string): Rebased => {
       return { files: workflows, kind: "workflows" };
     }
     const commit = there(["rev-parse", "HEAD"]);
+    const pins = pinned(onto, commit, there);
+    if (pins !== undefined) {
+      return { files: pins, kind: "pins" };
+    }
     const tree = there(["rev-parse", "HEAD^{tree}"]);
     const adds = tree !== there(["rev-parse", `${onto}^{tree}`]);
     const merges = there(["rev-list", "--merges", `${onto}..${head}`]) !== "";

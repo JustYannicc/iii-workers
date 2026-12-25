@@ -384,7 +384,8 @@ test("a pin the head adds or changes is named; one only kept or removed is not",
     pinsAddedOrChanged(mainPins, JSON.stringify({ "kept.ts": PIN })),
     []
   );
-  assert.deepEqual(pinsAddedOrChanged(mainPins, undefined), []);
+  assert.throws(() => pinsAddedOrChanged(mainPins, undefined), /is gone/u);
+  assert.deepEqual(pinsAddedOrChanged("{}", undefined), []);
 });
 
 test("only a confirmed 404 means a ref has no pin file", () => {

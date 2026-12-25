@@ -23,6 +23,7 @@ import {
   decodePullRequest,
   isByHandCheck,
   MOST_LISTED_FILES,
+  PINS,
   pinsAddedOrChanged,
   pinsAtResult,
   short,
@@ -56,7 +57,6 @@ const system: LandIo = {
 };
 
 const USAGE = "Usage: pnpm land <pull request number> [--cancel]";
-const PINS = "scripts/pinned-files.json";
 
 const CommandOutput = Schema.Union([Schema.String, Schema.instanceOf(Buffer)]);
 const CommandError = Schema.Struct({

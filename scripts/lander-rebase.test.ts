@@ -6,6 +6,7 @@ import path from "node:path";
 
 import { afterAll, beforeAll, test } from "vitest";
 
+import { PINS } from "./land-decision.ts";
 import { isRefused, rebase, refusedReason } from "./lander-rebase.ts";
 import type { Rebased } from "./lander-rebase.ts";
 
@@ -14,11 +15,20 @@ interface Commit {
   readonly merge?: string;
   /** What it changes against `from`: a merge has to name what it takes from the other side. */
   readonly files: Readonly<Record<string, string>>;
+  /** A file it takes away. */
+  readonly gone?: string;
 }
 
 const MAIN = { "one.txt": "one, by main\n" };
 const TWO = { "two.txt": "two, changed\n" };
 const GUARD = { "guard.txt": "only in the merge\n" };
+const pins = (of: Readonly<Record<string, string>>): Commit["files"] => ({
+  [PINS]: JSON.stringify(
+    Object.fromEntries(
+      Object.entries(of).map(([file, sha256]) => [file, { sha256, skips: [] }])
+    )
+  ),
+});
 const LOWER = { "two.txt": "two, by the lower one\n" };
 
 // Each case's commits, by name, a parent before its children.
@@ -52,6 +62,24 @@ const COMMITS = {
   sameLine: { files: { "two.txt": "two, by the upper\n" }, from: "lower" },
   landedLower: { files: LOWER, from: "main" },
   conflict: { files: { "one.txt": "one, by the branch\n" }, from: "start" },
+  // Main with two pins, and what a branch may do to them.
+  pins: { files: pins({ "a.ts": "aa", "b.ts": "bb" }), from: "main" },
+  pinAdded: {
+    files: pins({ "a.ts": "aa", "b.ts": "bb", "c.ts": "cc" }),
+    from: "pins",
+  },
+  pinChanged: { files: pins({ "a.ts": "aa", "b.ts": "b2" }), from: "pins" },
+  pinRemoved: { files: pins({ "a.ts": "aa" }), from: "pins" },
+  pinsBroken: { files: { [PINS]: "not json" }, from: "pins" },
+  // The pins file moved, with one pin more in it, and simply taken away.
+  pinsMoved: {
+    files: { "elsewhere.json": '{"a.ts":{"sha256":"aa","skips":[]}}' },
+    from: "pins",
+    gone: PINS,
+  },
+  // More than git's answer may hold: no reading of it, and no silence about it either.
+  pinsHuge: { files: { [PINS]: " ".repeat(1_100_000) }, from: "pins" },
+  firstPin: { files: pins({ "a.ts": "aa" }), from: "main" },
 } as const satisfies Readonly<Record<string, Commit>>;
 type Name = keyof typeof COMMITS;
 
@@ -69,6 +97,7 @@ const written = ([name, commit]: readonly [string, Commit]): string =>
     ...Object.entries(commit.files).map(
       ([file, content]) => `M 100644 inline ${file}\n${data(content)}`
     ),
+    commit.gone === undefined ? "" : `D ${commit.gone}\n`,
   ].join("");
 
 // The lander works in its checkout, so the tests do too: one repository, a branch for each commit.
@@ -90,6 +119,15 @@ interface CarriesLanded {
   readonly elsewhere: Rebased;
   readonly sameLine: Rebased;
 }
+interface PinCases {
+  readonly added: Rebased;
+  readonly broken: Rebased;
+  readonly changed: Rebased;
+  readonly first: Rebased;
+  readonly huge: Rebased;
+  readonly moved: Rebased;
+  readonly removed: Rebased;
+}
 /** Each case: what the lander made of it, and what the assertions compare it with. */
 let plain: Plain;
 let ownChange: Rebased;
@@ -99,6 +137,7 @@ let together: Rebased;
 let carriesLanded: CarriesLanded;
 let conflict: Rebased;
 let nothingNew: Rebased;
+let pinCases: PinCases;
 let worktrees = 0;
 
 let shas: readonly string[] = [];
@@ -141,6 +180,18 @@ beforeAll(() => {
   conflict = on("conflict", "main");
   nothingNew = on("landedLower", "landedLower");
   worktrees = git(["worktree", "list"]).split("\n").length;
+});
+
+beforeAll(() => {
+  pinCases = {
+    added: on("pinAdded", "pins"),
+    broken: on("pinsBroken", "pins"),
+    changed: on("pinChanged", "pins"),
+    first: on("firstPin", "main"),
+    huge: on("pinsHuge", "pins"),
+    moved: on("pinsMoved", "pins"),
+    removed: on("pinRemoved", "pins"),
+  };
 });
 
 afterAll(() => {
@@ -204,4 +255,14 @@ test("a branch that conflicts with main names the files, one already there is em
   assert.deepEqual(conflict, { files: ["one.txt"], kind: "conflict" });
   assert.equal(nothingNew.kind, "empty");
   assert.equal(worktrees, 1);
+});
+
+test("a pin added or changed is refused with the files it names, one taken off is not, and a pins file that is gone or cannot be read is", () => {
+  assert.deepEqual(pinCases.added, { files: ["c.ts"], kind: "pins" });
+  assert.deepEqual(pinCases.changed, { files: ["b.ts"], kind: "pins" });
+  assert.deepEqual(pinCases.first, { files: ["a.ts"], kind: "pins" });
+  assert.deepEqual(pinCases.broken, { files: [], kind: "pins" });
+  assert.deepEqual(pinCases.huge, { files: [], kind: "pins" });
+  assert.deepEqual(pinCases.moved, { files: [], kind: "pins" });
+  assert.equal(pinCases.removed.kind, "rebased");
 });

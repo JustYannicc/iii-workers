@@ -188,6 +188,9 @@ const PinsSchema = Schema.Record(
 const decodePins = Schema.decodeUnknownSync(Schema.fromJsonString(PinsSchema));
 type Pin = (typeof PinsSchema.Type)[string];
 
+/** The files `pnpm check:public` leaves out while their bytes are exactly the pinned ones. */
+export const PINS = "scripts/pinned-files.json";
+
 /** What a pin says, whatever order its skips are in. */
 const said = (pin: Pin): string =>
   `${pin.sha256}\0${pin.skips.toSorted().join("\0")}`;
@@ -195,13 +198,17 @@ const said = (pin: Pin): string =>
 /**
  * The files whose pin in scripts/pinned-files.json the head adds or changes against main's
  * (`undefined`: no such file there). A pull request with any is merged by hand after an
- * independent read (AGENTS.md); one that only removes pins is not.
+ * independent read (AGENTS.md); one that only removes pins is not. A head without the file while
+ * main has pins throws: the pins may be somewhere else now, which nothing here can tell.
  */
 export const pinsAddedOrChanged = (
   main: string | undefined,
   head: string | undefined
 ): readonly string[] => {
   const before = main === undefined ? {} : decodePins(main);
+  if (head === undefined && Object.keys(before).length > 0) {
+    throw new Error(`${PINS} is gone from the head, and main has pins in it`);
+  }
   const after = head === undefined ? {} : decodePins(head);
   return Object.entries(after)
     .filter(([file, pin]) => {
