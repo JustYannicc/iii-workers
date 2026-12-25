@@ -31,6 +31,7 @@ import {
   apps,
   canBuild,
   groups,
+  isLacking,
   left,
   opened,
   saved,
@@ -127,6 +128,20 @@ const Group = ({
   </Card>
 );
 
+/** How to get a first automation. */
+const NoneYet = () => (
+  <Card>
+    <CardHeader>
+      <CardTitle>
+        <h2>Automations</h2>
+      </CardTitle>
+    </CardHeader>
+    <CardContent className="text-muted-foreground text-sm text-pretty">
+      {noneYet(useAtomValue(canBuild))}
+    </CardContent>
+  </Card>
+);
+
 /** The automations, or how to get a first one; a search that finds none says nothing here. */
 const Automations = ({
   isSearching,
@@ -135,22 +150,11 @@ const Automations = ({
   readonly isSearching: boolean;
   readonly list: readonly AppSummary[];
 }) => {
-  const mayBuild = useAtomValue(canBuild);
+  const lacks = useAtomValue(isLacking);
   if (list.length > 0) {
     return <Group list={list} title="Automations" />;
   }
-  return isSearching ? null : (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <h2>Automations</h2>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="text-muted-foreground text-sm text-pretty">
-        {noneYet(mayBuild)}
-      </CardContent>
-    </Card>
-  );
+  return lacks || isSearching ? null : <NoneYet />;
 };
 
 /** The parts of iii: folded until asked for, or until a search finds one. */

@@ -1,7 +1,7 @@
 // The automations this worker keeps, as apps: they are no worker of their own, so the engine does
 // not know them. Each is shown from its definition, which is all it does.
 import { Clock, Effect, Option } from "effect";
-import { saidOnce } from "iii-effect";
+import { saidOnce, sayingChanges } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import type { Automation as Saved } from "./automations/contracts.ts";
@@ -81,11 +81,11 @@ export const ownAutomation = (id: string) =>
     return Option.isSome(found) && !found.value.removed
       ? Option.some(yield* shown(found.value))
       : Option.none<App>();
-  }).pipe(saidOnce("reading a saved automation"), Effect.map(Option.flatten));
+  }).pipe(sayingChanges("reading a saved automation"));
 
-/** Every automation kept here, as an app. `apps::list` shows them beside the rest. */
+/** Every automation kept here, as an app; none when they could not be read, which is not that there are none. */
 export const ownAutomations: Effect.Effect<
-  readonly App[],
+  Option.Option<readonly App[]>,
   never,
   IIIWorker | Store
 > = Effect.gen(function* readOwn() {
@@ -95,8 +95,4 @@ export const ownAutomations: Effect.Effect<
     shown,
     { concurrency: 50 }
   );
-}).pipe(
-  // The engine's apps are still shown when these cannot be read.
-  saidOnce("reading the saved automations"),
-  Effect.map(Option.getOrElse((): readonly App[] => []))
-);
+}).pipe(saidOnce("reading the saved automations"));

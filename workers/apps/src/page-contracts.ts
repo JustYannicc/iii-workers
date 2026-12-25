@@ -32,7 +32,15 @@ export const list = defineFunction({
   error: CallFailed,
   id: "apps::list",
   input: Schema.Struct({}),
-  output: Schema.Struct({ apps: Schema.Array(AppSummarySchema) }),
+  output: Schema.Struct({
+    apps: Schema.Array(AppSummarySchema),
+    automations_unread: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          "There only when the automations saved here could not be read: they are missing from the list, however many there are.",
+      })
+    ),
+  }),
   readOnly: true,
 });
 

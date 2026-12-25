@@ -5,9 +5,9 @@ import { Effect, Schema } from "effect";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { waitFor } from "iii-effect";
 import { typedFailure, fakeConsole } from "iii-effect-ui/testing";
-import { test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
-import { switchAutomation } from "../src/contracts.ts";
+import { get, switchAutomation } from "../src/contracts.ts";
 import { describe, summarise } from "../src/describe.ts";
 import { diagramsOf } from "../src/diagram.ts";
 import { indexOf } from "../src/lookup.ts";
@@ -16,12 +16,18 @@ import { actsOf, countsOf, lastRunOf, noneYet } from "../ui/src/say.ts";
 import {
   apps,
   appView,
+  behind,
+  canBuild,
   groups,
   groupsOf,
+  isLacking,
   names,
+  notShown,
   opened,
   removing,
   saved,
+  savedRows,
+  savedUnread,
   savedView,
   search,
   starting,
@@ -182,6 +188,147 @@ test("a saved automation is switched off from the page, and its row says so once
   await Effect.runPromise(AtomRegistry.getResult(registry, turn));
   await console.fire("apps::on-changed");
   await until("off", () => registry.get(saved).get(row.id)?.on === false);
+});
+
+test("automations that could not be read are told from ones that are not there, until they are", async () => {
+  const answers = { isRefusing: true };
+  const registry = fakeConsole((id) => {
+    assert.equal(id, "apps::automations::list");
+    if (answers.isRefusing) {
+      throw new Error("the engine did not answer");
+    }
+    return { automations: [], canSave: false };
+  }).registry();
+  registry.mount(savedUnread);
+  assert.equal(registry.get(savedUnread), false);
+  await until("the refusal", () => registry.get(savedUnread));
+  answers.isRefusing = false;
+  registry.refresh(savedRows);
+  await until("the answer", () => !registry.get(savedUnread));
+  await until("no automation", () => registry.get(canBuild) === false);
+});
+
+const own: AppSummary = {
+  app: row.id,
+  counts: { events: 0, reactions: 0, schedules: 0, tools: 0, web_addresses: 0 },
+  description: "",
+  kind: "automation",
+  on: true,
+  part_of_iii: false,
+  title: row.name,
+};
+
+test("a list without the automations says so until one that has them, which is asked for by itself", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const answers = { isAway: true };
+  const registry = fakeConsole((id) => {
+    if (id === "apps::list") {
+      return answers.isAway
+        ? { apps: [], automations_unread: true }
+        : { apps: [own] };
+    }
+    if (answers.isAway) {
+      throw new Error("the store did not answer");
+    }
+    return { automations: [row], canSave: false };
+  }).registry();
+  registry.mount(notShown);
+  registry.mount(isLacking);
+  await vi.advanceTimersByTimeAsync(0);
+  assert.equal(registry.get(isLacking), true);
+  assert.equal(registry.get(notShown), "any you saved are not shown");
+  answers.isAway = false;
+  // Nobody asks: no event tells that the store is back.
+  await vi.advanceTimersByTimeAsync(5000);
+  assert.equal(registry.get(isLacking), false);
+  assert.equal(registry.get(notShown), undefined);
+  assert.equal(registry.get(names).has(row.id), true);
+});
+
+test("a list that was read is believed, whatever an older answer about the automations says", async () => {
+  const registry = fakeConsole((id) =>
+    id === "apps::list" ? { apps: [] } : { automations: [row], canSave: true }
+  ).registry();
+  registry.mount(notShown);
+  registry.mount(savedRows);
+  await until("the automations", () => registry.get(saved).has(row.id));
+  await until("the list", () => AsyncResult.isSuccess(registry.get(apps)));
+  assert.equal(registry.get(isLacking), false);
+  assert.equal(registry.get(notShown), undefined);
+});
+
+test("with only the automations' own list refused, the page says what is missing for it", async () => {
+  const described = describe(index, "guestbook");
+  assert.ok(described);
+  const registry = fakeConsole((id, payload) => {
+    if (id === "apps::list") {
+      return { apps: [own] };
+    }
+    if (id === "apps::get") {
+      const { app } = Schema.decodeUnknownSync(get.input)(payload);
+      return app === row.id
+        ? { ...described, app, diagrams: [], on: true }
+        : { ...described, diagrams: [] };
+    }
+    throw new Error("the store did not answer");
+  }).registry();
+  registry.mount(notShown);
+  await until(
+    "the list's",
+    () => registry.get(notShown) === "one that was paused would show as off"
+  );
+  registry.set(opened, row.id);
+  await until(
+    "the automation's",
+    () =>
+      registry.get(notShown) === "its switch and its latest runs are not shown"
+  );
+  registry.set(opened, "guestbook");
+  registry.mount(appView("guestbook"));
+  await until("another app", () =>
+    AsyncResult.isSuccess(registry.get(appView("guestbook")))
+  );
+  assert.equal(registry.get(notShown), undefined);
+});
+
+test("automations that could not be read again make no other app's view an old one", async () => {
+  const described = describe(index, "guestbook");
+  assert.ok(described);
+  const answers = { isAway: false };
+  const registry = fakeConsole((id, payload) => {
+    if (id === "apps::list") {
+      return { apps: [own] };
+    }
+    if (id === "apps::get") {
+      const { app } = Schema.decodeUnknownSync(get.input)(payload);
+      const view = { ...described, app, diagrams: [] };
+      return app === row.id ? { ...view, on: true } : view;
+    }
+    if (answers.isAway) {
+      throw new Error("the store did not answer");
+    }
+    return { automations: [row], canSave: true };
+  }).registry();
+  registry.mount(behind);
+  registry.mount(savedRows);
+  await until("the automations", () => registry.get(saved).has(row.id));
+  answers.isAway = true;
+  registry.refresh(savedRows);
+  await until("the list's", () => registry.get(behind) !== undefined);
+  const opening = async (name: string) => {
+    registry.mount(appView(name));
+    registry.set(opened, name);
+    assert.equal(registry.get(behind), undefined);
+    await until(name, () => AsyncResult.isSuccess(registry.get(appView(name))));
+  };
+  await opening("guestbook");
+  assert.equal(registry.get(behind), undefined);
+  // Its switch is from the older answer.
+  await opening(row.id);
+  assert.notEqual(registry.get(behind), undefined);
 });
 
 test("a run started now shows among the runs", async () => {

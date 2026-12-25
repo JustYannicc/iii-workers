@@ -1,6 +1,6 @@
 // apps::list and apps::get: the engine read once, put in words, with this worker's own
 // automations beside the engine's apps.
-import { Effect, Option } from "effect";
+import { Effect, Option, Result } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { AppNotFound, get, list } from "./contracts.ts";
@@ -25,20 +25,25 @@ const inOrder = (apps: readonly AppSummary[]) =>
     (a, b) => rank(a) - rank(b) || a.title.localeCompare(b.title, "en")
   );
 
-/** Every app as the list shows it. */
+/** Every app as the list shows it: the engine's still when the automations kept here cannot be read. */
 export const readList = Effect.gen(function* readListNow() {
   const [snapshot, own] = yield* Effect.all([readEngine, ownAutomations], {
     concurrency: "unbounded",
   });
-  return inOrder([...own.map(summaryOf), ...summarise(indexOf(snapshot))]);
+  const engines = summarise(indexOf(snapshot));
+  return Option.match(own, {
+    onNone: () =>
+      ({ apps: inOrder(engines), automations_unread: true }) as const,
+    onSome: (kept) => ({ apps: inOrder([...kept.map(summaryOf), ...engines]) }),
+  });
 });
 
 export const listLive = implement(list, () =>
   Effect.gen(function* listHandler() {
     const log = yield* EvlogLogger;
-    const apps = yield* readList;
-    log.set({ apps: { count: apps.length } });
-    return { apps };
+    const answer = yield* readList;
+    log.set({ apps: { count: answer.apps.length } });
+    return answer;
   })
 );
 
@@ -46,14 +51,17 @@ export const getLive = implement(get, ({ app }) =>
   Effect.gen(function* getHandler() {
     const log = yield* EvlogLogger;
     log.set({ apps: { app } });
-    const own = yield* ownAutomation(app);
-    if (Option.isSome(own)) {
-      return own.value;
+    const own = yield* Effect.result(ownAutomation(app));
+    if (Result.isSuccess(own) && Option.isSome(own.success)) {
+      return own.success.value;
     }
     const snapshot = yield* readEngine;
     const described = describe(indexOf(snapshot), app);
     if (described === undefined) {
-      return yield* new AppNotFound({ app });
+      // It may be one kept here that could not be read: only a store that answered says it is not.
+      return yield* Result.isFailure(own)
+        ? own.failure
+        : new AppNotFound({ app });
     }
     const instructions = yield* readInstructions(snapshot, app);
     const whole = { ...described, diagrams: diagramsOf(described) };

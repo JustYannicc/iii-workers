@@ -37,7 +37,7 @@ To build one: find the event and the functions (`directory::search_functions`, o
 
 ## Functions
 
-- `apps::list` — every app and automation, with what starts it and how much it offers.
+- `apps::list` — every app and automation, with what starts it and how much it offers. With `automations_unread` the saved automations are missing from it: say that, not that there are none.
 - `apps::get` — one app whole: what it can do, what starts it, what reacts to it, and its diagram.
 - `apps::automations::save` — store a new automation, or change one by its `id`. Fails with `NotSaved` and every problem found.
 - `apps::automations::list` — the automations, whether each is on, and why one was stopped.

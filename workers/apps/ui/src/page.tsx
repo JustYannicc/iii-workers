@@ -25,6 +25,7 @@ import {
   search,
   unfolded,
 } from "./state.ts";
+import { Unread } from "./unread.tsx";
 
 export interface PageProps extends PageRenderProps {
   /** Opens a conversation beside the page, where the console can. */
@@ -65,6 +66,7 @@ export const Page = ({ onRequestClose, openChat }: PageProps) => {
           <Behind />
           <Blocks>
             <div className="@container mx-auto flex w-full max-w-5xl flex-col gap-4 p-4">
+              <Unread />
               {name === undefined ? (
                 <AppList />
               ) : (
