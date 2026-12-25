@@ -12,13 +12,15 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: "ide fast checkout: clippy and all tests", os: ubuntu-24.04, commit: "dff31825e131fc216a2027389c8af5f81f8e1619", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast" }
-          - { name: "ide clean-up: clippy and all tests", os: ubuntu-24.04, commit: "28d11aedc702f1bef215d30e1b929afd857bfa89", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast" }
-          - { name: "ide disk room: all tests", os: ubuntu-24.04, commit: "0a893154e67284a25e8d679abe284900bd060458", folder: ide, run: "cargo test --locked --no-fail-fast" }
-          - { name: "ide disk room: clippy", os: ubuntu-24.04, commit: "0a893154e67284a25e8d679abe284900bd060458", folder: ide, run: "lint && cargo fmt --all -- --check" }
-          - { name: "ide worktrees on Btrfs", os: ubuntu-24.04, commit: "0a893154e67284a25e8d679abe284900bd060458", folder: ide, run: "on_btrfs cargo test --locked --no-fail-fast --lib --test worktree_fast_checkout -- worktree --nocapture" }
-          - { name: "ide worktrees on a Mac", os: macos-15, commit: "0a893154e67284a25e8d679abe284900bd060458", folder: ide, run: "cargo test --locked --no-fail-fast --lib --test worktree_fast_checkout -- --nocapture --skip pty::" }
-          - { name: "ide top (clone): clippy and all tests", os: ubuntu-24.04, commit: "db6d1e802b2921e0c99e01dffa918dd24b6f46c9", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast" }
+          - { name: "ide #2695: clippy and all tests", os: ubuntu-24.04, commit: "344861726bd55946e710094b031ad15a5e34261d", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast" }
+          - { name: "ide #2695: end to end, real engine", os: ubuntu-24.04, commit: "344861726bd55946e710094b031ad15a5e34261d", folder: ide, run: "e2e" }
+          - { name: "ide fast checkout: clippy and all tests", os: ubuntu-24.04, commit: "4258d7200ab1179cd37d78a08d8b0e8cb9e11a5e", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast" }
+          - { name: "ide clean-up: clippy and all tests", os: ubuntu-24.04, commit: "bb84fb0587547838110c61665e8be97b2a8264d9", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast" }
+          - { name: "ide disk room: all tests", os: ubuntu-24.04, commit: "7157eccbcf284b8215041841e46e1817a32c7518", folder: ide, run: "cargo test --locked --no-fail-fast" }
+          - { name: "ide disk room: clippy", os: ubuntu-24.04, commit: "7157eccbcf284b8215041841e46e1817a32c7518", folder: ide, run: "lint && cargo fmt --all -- --check" }
+          - { name: "ide worktrees on Btrfs", os: ubuntu-24.04, commit: "7157eccbcf284b8215041841e46e1817a32c7518", folder: ide, run: "on_btrfs cargo test --locked --no-fail-fast --lib --test worktree_fast_checkout -- worktree --nocapture" }
+          - { name: "ide worktrees on a Mac", os: macos-15, commit: "7157eccbcf284b8215041841e46e1817a32c7518", folder: ide, run: "cargo test --locked --no-fail-fast --lib --test worktree_fast_checkout -- --nocapture --skip pty::" }
+          - { name: "ide top (clone): clippy and all tests", os: ubuntu-24.04, commit: "0cb0a954b7fe9594fe0549a12961e3b1c411bc60", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast" }
           - { name: "console asks for the project", os: ubuntu-24.04, commit: "b405047233ffbad7182d577a4d3d79cf1455116a", folder: ade/web, run: "console_checks" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
@@ -57,6 +59,14 @@ jobs:
         run: |
           # All there is first, then the check: "-D warnings" ends at the first crate that has one.
           lint() { cargo clippy --locked --all-targets --all-features --keep-going || true; cargo clippy --locked --all-targets --all-features -- -D warnings; }
+          # As iii's own "ide E2E" does it.
+          e2e() {
+            export III_RELEASE_TAG=iii/v0.27.0; curl -fsSL --retry 3 --retry-connrefused https://install.iii.dev/iii/main/install.sh | sh
+            export PATH="$HOME/.local/bin:$PATH"; iii --version; sudo sysctl -w net.ipv4.ip_local_reserved_ports=49134 >/dev/null
+            red=0; (cd tests/e2e && ./run-tests.sh) || red=1
+            grep -B1 -A3 worktree_create tests/e2e/reports/report.json || red=1
+            return $red
+          }
           on_btrfs() {
             sudo apt-get install -y -qq btrfs-progs >/dev/null
             truncate -s 3G "$RUNNER_TEMP/disk" && mkfs.btrfs -q "$RUNNER_TEMP/disk"
