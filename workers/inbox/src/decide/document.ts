@@ -40,6 +40,9 @@ button:only-of-type{grid-column:1/-1}
 a,button:focus-visible{color:var(--ink)}
 :focus-visible{outline:3px solid var(--muted);outline-offset:2px}
 li{margin:0 0 .75rem}ul{padding-left:1.25rem}
+.text{list-style:none;counter-reset:line;margin:0;padding:0}
+.text li{counter-increment:line;margin:0;padding-left:3.25rem;position:relative;min-height:1.5em;border-top:1px solid var(--line)}
+.text li::before{content:counter(line);position:absolute;left:0;width:2.5rem;text-align:right;color:var(--muted);font-size:.875rem}
 `;
 
 export const escape = (text: string) =>

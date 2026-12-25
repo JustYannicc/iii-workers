@@ -14,7 +14,7 @@ import { isOutside } from "./gate.ts";
 import type { Answer, HeldCall, Told } from "./gate.ts";
 import { DECIDE_PATH, heldId } from "./place.ts";
 import { nameGiven, said, visible } from "./shown.ts";
-import type { Blocked, Shown } from "./shown.ts";
+import type { Blocked, Notable, Shown } from "./shown.ts";
 import { asking } from "./sign-in-page.ts";
 import type { Asked } from "./sign-in-page.ts";
 
@@ -74,6 +74,19 @@ const WHY: Record<Blocked, string> = {
   started: "",
 };
 
+/** Said before the text, since in a long one its marks are easily read past. */
+const LOOK: Record<Notable, string> = {
+  break:
+    "It has a character that starts a new line in some programs, though not here. It is written out, such as [U+000D].",
+  gap: "A line has so many spaces that what follows them would be out of sight. They are counted where they stand.",
+  letters:
+    "It has letters or signs that look like others. Each has its number beside it, such as [U+0430], so a name with one is not the name it looks like.",
+  right_to_left:
+    "It has letters that are written from right to left. Around them the order on this page can differ from the order that is sent.",
+  unseen:
+    "It has characters nobody sees. Each is written out, such as [U+200B].",
+};
+
 const place = ({ implicit_namespace: usual, namespace }: HeldCall) =>
   namespace !== undefined && namespace !== usual
     ? visible(namespace)
@@ -94,11 +107,25 @@ const lineOf = (held: HeldCall) =>
     ? `${titleOf(held)} (asked with a key, not by iii's own agent)`
     : titleOf(held);
 
+const NUMBER = new Intl.NumberFormat("en");
+const counted = (count: number, one: string) =>
+  `${NUMBER.format(count)} ${one}${count === 1 ? "" : "s"}`;
+
+/** A value, each line of a longer one with its number: one that wraps is not taken for two. */
+const valueOf = ({ name, size, text }: Shown["lines"][number]) => {
+  const lines = text.split("\n");
+  return `<dt>${escape(name)}${size === undefined ? "" : ` <span>(${counted(size.lines, "line")}, ${counted(size.characters, "character")})</span>`}</dt><dd>${
+    lines.length === 1
+      ? escape(text)
+      : `<ol class="text">${lines.map((line) => `<li>${escape(line)}</li>`).join("")}</ol>`
+  }</dd>`;
+};
+
 const entries = (lines: Shown["lines"]) =>
-  `<dl>${lines.map(({ name, text }) => entry(name, text)).join("")}</dl>`;
+  `<dl>${lines.map(valueOf).join("")}</dl>`;
 
 /** What the call holds, or that the gate can't say. */
-const contents = (held: HeldCall, { lines }: Shown) => {
+const contents = (held: HeldCall, { lines, notable }: Shown) => {
   const folder = held.access_request;
   if (held.kind === "filesystem_access" && folder !== undefined) {
     return `<h2>The folder it asks for</h2><dl>${entry("Folder", visible(folder.requested_root))}${entry("Tried to open", folder.attempted_path === undefined ? undefined : visible(folder.attempted_path))}</dl>`;
@@ -106,7 +133,11 @@ const contents = (held: HeldCall, { lines }: Shown) => {
   if (held.arguments === undefined) {
     return `<h2>What it would send</h2>${paragraph("Not known: the approval gate can't say any more.")}`;
   }
-  return `<h2>Exactly what it would send</h2>${lines.length === 0 ? paragraph("Nothing: it takes no values.") : entries(lines)}`;
+  const look =
+    notable.length === 0
+      ? ""
+      : `<div class="note">${notable.map((each) => paragraph(LOOK[each])).join("")}</div>`;
+  return `<h2>Exactly what it would send</h2>${look}${lines.length === 0 ? paragraph("Nothing: it takes no values.") : entries(lines)}`;
 };
 
 const MINUTE = 60_000;
