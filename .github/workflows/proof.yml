@@ -1,0 +1,41 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  web:
+    name: ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: chat rows, commit: 072d7fb1467de83125f5828c227ac1d29fce28b6 }
+          - { what: row editor, commit: b3fd046f0ceaca37de3e8a19106af3761c52ac20 }
+          - { what: chat address, commit: 0b83e4bb99fc8501385cbc06cc3cdd75b1a6166a }
+          - { what: chat window, commit: f5f8b462e39c74562d79309065b71c8cb9bd224b }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Types
+        if: ${{ !cancelled() }}
+        working-directory: ade/web
+        run: pnpm exec tsc -b --noEmit
+      - name: Lint
+        if: ${{ !cancelled() }}
+        working-directory: ade/web
+        run: node --run lint:design
+      - name: Tests
+        if: ${{ !cancelled() }}
+        working-directory: ade/web
+        run: pnpm exec vitest run
+      - name: Build
+        if: ${{ !cancelled() }}
+        working-directory: ade/web
+        run: node scripts/generate-vendor-shims.mjs && pnpm exec vite build | tail -5
