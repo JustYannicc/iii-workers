@@ -32,6 +32,11 @@ import {
   sitesOf,
 } from "./web-session-custody.ts";
 
+// Connections waits a minute, and a second window's Cancel waits for the first one's: both fit,
+// also when web-sessions answers nothing. What was not read by then is, with the next event or check.
+const END_WITHIN = "15 seconds";
+const READ_WITHIN = "10 seconds";
+
 /** Ends a first sign-in with the account it made. */
 const endWithAccount = (
   record: AccountRecord,
@@ -58,19 +63,18 @@ const endWithAccount = (
     return true;
   });
 
-/** Has web-sessions end the sign-in, and what it said. */
+/** Has web-sessions end the sign-in, and what became of the cancel. */
 const askToEnd = (site: string, account: string, signIn: string) =>
   call(
     webEndSignIn,
     { account, sign_in: signIn, site },
-    // Connections waits a minute for this and the read after it.
-    { timeout: "20 seconds" }
+    { timeout: END_WITHIN }
   ).pipe(
-    Effect.map(({ ended }) => (ended ? "ended" : "left")),
+    Effect.map(({ ended }) => (ended ? "ended" : undefined)),
     Effect.tapCause((cause) =>
       Effect.logWarning("web-sessions did not end a sign-in", cause)
     ),
-    Effect.orElseSucceed(() => "unanswered")
+    Effect.orElseSucceed(() => "unanswered" as const)
   );
 
 /**
@@ -80,26 +84,21 @@ const askToEnd = (site: string, account: string, signIn: string) =>
  */
 const endAlone = (record: AccountRecord, signIn: string) =>
   Effect.gen(function* ending() {
-    // One from before it could end a sign-in: nothing changes.
-    if (!(yield* servedByKeeper(webEndSignIn.id))) {
+    const { account, service: suite } = record;
+    // A website's suite is its site, and the only one there: whyNot in services.ts holds that.
+    const [site] = yield* sitesOf(suite);
+    // One from before web-sessions could end a sign-in: nothing changes.
+    if (site === undefined || !(yield* servedByKeeper(webEndSignIn.id))) {
       return false;
     }
-    const { account, service: suite } = record;
     const accountId = yield* accountIdOf(record);
-    const sites = yield* sitesOf(suite);
-    noteCancel(accountId, signIn, "asking");
     yield* Effect.gen(function* asking() {
-      // The sign-in is on one of the suite's sites; the others know nothing of its id.
-      const answers = yield* Effect.forEach(
-        sites,
-        (site) => askToEnd(site, account, signIn),
-        { concurrency: "unbounded" }
-      );
-      if (answers.includes("ended")) {
+      noteCancel(accountId, signIn, "asking");
+      const step = yield* askToEnd(site, account, signIn);
+      if (step === "ended") {
         yield* endedByPerson(record, accountId, signIn);
       } else {
-        const isUnknown = answers.includes("unanswered");
-        noteCancel(accountId, signIn, isUnknown ? "unanswered" : undefined);
+        noteCancel(accountId, signIn, step);
       }
     }).pipe(
       Effect.onError(() =>
@@ -109,7 +108,7 @@ const endAlone = (record: AccountRecord, signIn: string) =>
       )
     );
     // What reads left alone meanwhile, and what became of a sign-in web-sessions said nothing of.
-    yield* Effect.forEach(sites, readNow, { discard: true });
+    yield* readNow(site, { timeout: READ_WITHIN });
     return wasEnded(accountId, signIn);
   });
 
