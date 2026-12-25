@@ -1,0 +1,167 @@
+import { execFileSync, spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { expect, openSession, test } from './harness-stack'
+
+// The pull requests and issues pages against the real `github` worker, with a made-up GitHub behind it.
+test.use({ scenario: 'streamed-text', viewport: { width: 1920, height: 1080 } })
+test.setTimeout(900_000)
+const REPO = process.env.TRY_REPO as string
+const BIN = process.env.TRY_BIN as string
+const PICS = process.env.TRY_PICS as string
+type Json = Record<string, any>
+
+test('the pull requests page with the real worker', async ({ page, stack }) => {
+  mkdirSync(PICS, { recursive: true })
+  const dir = mkdtempSync('/tmp/n36-')
+  const log = openSync(path.join(PICS, 'github.log'), 'a')
+  const say = (...words: unknown[]) => console.log('TRY', ...words.map((w) => (typeof w === 'string' ? w : JSON.stringify(w))))
+  const gh = path.join(REPO, 'github/tests/fixtures/demo-gh.py')
+  const day = path.join(dir, 'day.json')
+  writeFileSync(day, '{}')
+  execFileSync('python3', [gh, 'auth', 'token'], { env: { ...process.env, GH_TOKEN: day } })
+  const state = (): Json => JSON.parse(readFileSync(day, 'utf8'))
+  const theOne = (from: Json, number: number, repo = 'shop') => from.items.find((i: Json) => i.number === number && i.repo === repo)
+  const change = (number: number, more: Json) => { const now = state(); Object.assign(theOne(now, number), more); writeFileSync(day, JSON.stringify(now)) }
+  const times = (words: string) => JSON.stringify(state()).split(words).length - 1
+  writeFileSync(path.join(dir, 'github.yaml'), JSON.stringify({ gh_executable: gh, token: day, media: { path: path.join(dir, 'media') } }))
+  const worker = spawn(path.join(BIN, 'github'), ['--config', path.join(dir, 'github.yaml'), '--url', stack.ready.engine_url], { cwd: dir, stdio: ['ignore', log, log] })
+  const outside = new Set<string>()
+  const pageErrors: string[] = []
+  page.on('pageerror', (error) => pageErrors.push(error.message.slice(0, 300)))
+  await page.route(/^https?:\/\/(?!localhost|127\.0\.0\.1)/, (route) => { outside.add(new URL(route.request().url()).host); return route.abort() })
+  try {
+    const call = async (id: string, payload: Json): Promise<Json> => {
+      try { return (await stack.invoke(id, payload)) as Json } catch (error) { return { error: String((error as Error).message ?? JSON.stringify(error)) } }
+    }
+    const keep = async (name: string, id: string, payload: Json) => {
+      const at = Date.now(); const got = await call(id, payload)
+      writeFileSync(path.join(PICS, `answer-${name}.json`), JSON.stringify(got, null, 1))
+      say(name, `${Date.now() - at} ms`, got.error ?? `${JSON.stringify(got).length} bytes`)
+      return got
+    }
+    const failed: string[] = []
+    let number = 0
+    const step = async (name: string, run: () => Promise<void>) => {
+      number += 1
+      const file = `${String(number).padStart(2, '0')}-${name.replace(/\W+/g, '-').slice(0, 50)}`
+      try { await run(); say('OK', name); await page.screenshot({ path: `${PICS}/${file}.png` }) } catch (error) {
+        failed.push(name); say('FAILED', name, String((error as Error).message).slice(0, 700))
+        await page.screenshot({ path: `${PICS}/${file}-FAILED.png` }).catch(() => undefined)
+        await page.keyboard.press('Escape').catch(() => undefined)
+      }
+    }
+    const open = async (hash: string) => { await page.goto(new URL(hash, stack.consoleUrl).href); await page.reload() }
+    const row = (text: string) => page.locator('[data-item-id]').filter({ hasText: text }).first()
+    const search = page.getByPlaceholder('Search, or paste an address')
+    const box = () => page.getByPlaceholder(/comment/i).last()
+    page.setDefaultTimeout(20_000)
+
+    await expect.poll(async () => (await call('github::items::sources', {})).sources?.length ?? 0, { timeout: 90_000 }).toBeGreaterThan(0)
+    await keep('sources', 'github::items::sources', {})
+    const list = await keep('list-pulls', 'github::items::list', { kind: 'pull_request', state: 'open', mine: 'any' })
+    await keep('list-issues', 'github::items::list', { kind: 'issue', state: 'open', mine: 'any' })
+    const id = (list.items ?? []).find((i: Json) => i.key === '482')?.id ?? 'pull_request:github.com/acme/shop#482'
+    const one = await keep('read-482', 'github::items::read', { id })
+    await keep('files-482', 'github::items::files', { id, patches: true })
+    say('can', (one.can ?? []).map((a: Json) => [a.id ?? a.name, a.function_id, a.blocked?.why]))
+    await page.waitForTimeout(6_000)
+    await openSession(page, stack)
+    const completed = stack.waitForTurnCompleted()
+    await stack.send()
+    say('turn', await completed)
+
+    await step('The list has the rows of the worker', async () => {
+      await open('#/pull-requests')
+      await row('Retry warehouse-api with backoff').waitFor({ timeout: 60_000 })
+      say('rows', await page.locator('[data-item-id]').count(), 'of', (list.items ?? []).length)
+    })
+    await step('A search the service carries out', async () => {
+      await search.fill('repo:acme/billing'); await page.waitForTimeout(2_500)
+      await row('Invoice footer for 2027').waitFor(); await expect(row('Retry warehouse-api')).toHaveCount(0)
+    })
+    await step('Everything, once a place is chosen', async () => {
+      await search.fill(''); await page.waitForTimeout(1_500)
+      await page.getByRole('button', { name: /Filters/ }).click(); await page.waitForTimeout(800)
+    })
+    await page.keyboard.press('Escape')
+    await step('A view is saved on the server and there after a reload', async () => {
+      await search.fill('Postgres'); await page.waitForTimeout(1_500)
+      await page.getByRole('button', { name: /^Saved views/ }).click()
+      await page.getByRole('menuitem', { name: 'Save this view…' }).click()
+      await page.getByRole('dialog').getByRole('textbox').fill('The database'); await page.keyboard.press('Enter')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      const kept = await call('ade::saved-views::list', { kind: 'pull_request' }); say('kept', kept)
+      expect(kept.views[0].view.query).toBe('Postgres')
+      await search.fill(''); await page.evaluate(() => localStorage.clear()); await open('#/pull-requests')
+      await row('Retry warehouse-api').waitFor()
+      await page.getByRole('button', { name: /^Saved views/ }).click(); await page.getByRole('menuitem', { name: 'The database' }).click()
+      await expect(search).toHaveValue('Postgres'); await row('Move to Postgres 17').waitFor()
+    })
+    await step('The view is deleted', async () => {
+      await page.getByRole('button', { name: /^Saved views/ }).click(); await page.getByRole('menuitem', { name: /^Delete/ }).click()
+      await expect.poll(async () => (await call('ade::saved-views::list', { kind: 'pull_request' })).views?.length).toBe(0)
+      await search.fill('')
+    })
+    await step('One pull request, whole', async () => {
+      await row('Retry warehouse-api').click(); await page.getByText('What changes').first().waitFor(); await page.waitForTimeout(1_500)
+    })
+    await step('The talk, further down', async () => {
+      const area = page.locator('[data-item-scroll]').last(); await area.evaluate((e) => { e.scrollTop = e.scrollHeight }); await page.waitForTimeout(800)
+      await page.getByText('2.4 waits for this, #481 and #470.').first().waitFor()
+    })
+    await step('A comment goes out once', async () => {
+      await page.getByRole('button', { name: /comment or review/i }).click(); await box().fill('Tried by hand, it holds.'); await page.keyboard.press('ControlOrMeta+Enter')
+      await expect.poll(() => times('Tried by hand, it holds.'), { timeout: 30_000 }).toBeGreaterThan(0); await page.waitForTimeout(4_000)
+      expect(times('Tried by hand, it holds.')).toBe(1); expect(await page.getByText('Tried by hand, it holds.').count()).toBe(1)
+    })
+    await step('No merge button anywhere', async () => { expect(await page.getByRole('button', { name: /^(Merge|Merge now|Enable auto-merge|Revert)/ }).count()).toBe(0) })
+    await step('The menu', async () => { await page.getByRole('button', { name: 'More' }).last().click(); await page.waitForTimeout(500); const all = await page.getByRole('menuitem').allTextContents(); say('menu', all); expect(all.some((t) => /^(Merge|Revert|Enable auto)/.test(t))).toBe(false) })
+    await step('Closing asks first', async () => {
+      await page.getByRole('menuitem', { name: /^Close/ }).click(); const dialog = page.getByRole('dialog').or(page.getByRole('alertdialog')).last()
+      await expect(dialog).toContainText('#482'); await page.waitForTimeout(500); say('asks', (await dialog.innerText()).slice(0, 400))
+    })
+    await page.keyboard.press('Escape'); expect(theOne(state(), 482).state).toBe('OPEN')
+    await step('The code', async () => { await page.getByRole('tab', { name: /Code/ }).click(); await page.getByText('inventory/src/sync.ts').first().waitFor(); await page.waitForTimeout(2_000) })
+    await step('A tick is kept at the service', async () => {
+      const before = theOne(state(), 482).viewed.length; await page.getByRole('checkbox', { name: /viewed/i }).first().click()
+      await expect.poll(() => theOne(state(), 482).viewed.length, { timeout: 20_000 }).not.toBe(before); say('viewed', theOne(state(), 482).viewed)
+    })
+    await step('A comment on a line goes out once, with the review', async () => {
+      await page.getByRole('button', { name: 'Comment on a line' }).first().click(); await page.waitForTimeout(600); await page.keyboard.press('Enter')
+      await page.getByPlaceholder('Write a comment…').fill('Say it shorter.'); await page.screenshot({ path: `${PICS}/line-comment.png` }); await page.keyboard.press('ControlOrMeta+Enter'); await page.waitForTimeout(600)
+      await page.getByRole('button', { name: /Finish review/ }).last().click(); await page.waitForTimeout(500); await page.screenshot({ path: `${PICS}/finish-review.png` }); await page.getByRole('button', { name: /^Send/ }).last().click()
+      await expect.poll(() => times('Say it shorter.'), { timeout: 30_000 }).toBeGreaterThan(0); await page.waitForTimeout(4_000)
+      expect(times('Say it shorter.')).toBe(1); say('threads', theOne(state(), 482).threads.map((t: Json) => [t.path, t.line, t.comments?.length]))
+    })
+    await step('New commits wait until they are loaded, and nothing goes to the wrong one', async () => {
+      change(482, { sha: 'abcdef1' }); await page.waitForTimeout(500)
+      await page.getByRole('button', { name: 'Look again' }).first().click(); await page.getByText(/New commits were pushed/).first().waitFor({ timeout: 30_000 })
+    })
+    await step('It goes in at GitHub, and the page says so', async () => {
+      const now = new Date().toISOString().replace(/\.\d+/, ''); change(482, { state: 'MERGED', mergedAt: now, closedAt: now, mergedBy: 'leo' })
+      await page.getByRole('button', { name: 'Look again' }).first().click(); await page.getByText('Merged', { exact: true }).first().waitFor({ timeout: 30_000 })
+    })
+    await step('A chat about it: quotes, nothing sent', async () => {
+      await open('#/pull-requests'); await search.fill('footer'); await row('Invoice footer for 2027').click(); await page.getByText('The footer had the year typed in.').first().waitFor()
+      await page.getByRole('button', { name: 'Start or link a chat' }).click(); await page.waitForTimeout(500); await page.screenshot({ path: `${PICS}/chat-menu.png` })
+      say('chat menu', await page.getByRole('menuitem').allTextContents())
+      await page.getByRole('menuitem', { name: /Start a chat/ }).click(); await page.locator('[aria-label="message composer"]').first().getByText(/Invoice footer for 2027/).first().waitFor()
+    })
+    await step('The issues', async () => { await open('#/issues'); await row('Checkout shows an error page').click(); await page.getByText('How to see it').first().waitFor(); await page.waitForTimeout(1_500) })
+    await step('On a phone', async () => {
+      await page.setViewportSize({ width: 390, height: 844 }); await open('#/pull-requests'); await page.waitForTimeout(3_000)
+      const second = page.getByRole('button', { name: 'show panel 2' }); if (await second.count()) await second.click()
+      await page.locator('[data-item-id]').first().waitFor()
+    })
+    await step('The worker goes away: the rows stay and it is said', async () => {
+      await page.setViewportSize({ width: 1920, height: 1080 }); await open('#/pull-requests'); await page.locator('[data-item-id]').first().waitFor()
+      worker.kill('SIGTERM'); await page.waitForTimeout(8_000); say('rows without the worker', await page.locator('[data-item-id]').count())
+    })
+    writeFileSync(path.join(PICS, 'day-after.json'), JSON.stringify(state(), null, 1))
+    say('outside', [...outside], 'page errors', pageErrors)
+    say('failed steps', failed)
+    expect(failed).toEqual([])
+    say('ALL STEPS DONE')
+  } finally { worker.kill('SIGTERM') }
+})
