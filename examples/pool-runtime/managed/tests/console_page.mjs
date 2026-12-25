@@ -193,7 +193,7 @@ try {
   };
   await ask();
   await ask("panels");
-  await ask("figure 3 healthy");
+  await ask("figure 3 of 4 healthy");
   await ask("strangers");
   await ask("pictures models");
 
@@ -209,7 +209,7 @@ try {
   await replace();
   replace = await pool(4);
   await ask("fresh");
-  await ask("figure 4 healthy");
+  await ask("figure 4 of 4 healthy");
   await ask("panels");
   tab.stdin.end();
   await ask();

@@ -4,11 +4,18 @@
 // pool that is minutes old says instead of figures.
 import assert from "node:assert/strict";
 
+import * as Schema from "effect/Schema";
+import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { act } from "react";
 import { test, vi } from "vitest";
 
-import { poolMode, teamForecast } from "../../src/contracts.ts";
-import { teamConsole } from "../../ui/fixtures/team.ts";
+import {
+  poolMode,
+  teamForecast,
+  teamGauges,
+  TeamNotConfigured,
+} from "../../src/contracts.ts";
+import { teamAnswers } from "../../ui/fixtures/team.ts";
 import type { TeamScene } from "../../ui/fixtures/team.ts";
 import { renderModels } from "./models.ts";
 
@@ -20,10 +27,10 @@ const settle = async () => {
   });
 };
 
-const open = async (scene: TeamScene) => {
+const open = async (scene: TeamScene, answer = teamAnswers(scene)) => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   vi.setSystemTime(now);
-  const host = teamConsole(scene);
+  const host = fakeConsole(answer);
   const container = await renderModels(host);
   await settle();
   const headings = () =>
@@ -95,7 +102,7 @@ test("a pool that is minutes old keeps its headings and says when figures come",
   );
   assert.match(
     text('[aria-label="Left right now"]'),
-    /No balances right now\. The next are due after .*45/u
+    /No current balances\. A new pool’s first ones come when a quarter hour/u
   );
   assert.match(
     text('[data-gateway-team="gauges"]'),
@@ -103,11 +110,66 @@ test("a pool that is minutes old keeps its headings and says when figures come",
   );
   assert.match(
     text('[data-gateway-team="health"]'),
-    /2 of 2 healthyNot known yet.*two quarter hours in a row/u
+    /2 of 2 healthyUnknown.*two quarter hours in a row/u
   );
   assert.match(
     text('[data-gateway-team="usage"]'),
-    /first figures come about an hour after the first full day/u
+    /first figures come about an hour after its first full day, once three people/u
   );
   assert.match(text('[data-gateway-team="tools"]'), /can come on Tuesdays/u);
+});
+
+test("a Refresh asks no panel twice, and leaves a dial replay that is still running alone", async () => {
+  const answer = teamAnswers("figures");
+  const never = Promise.withResolvers<undefined>();
+  let held = false;
+  const { controls, host } = await open("figures", async (id, payload) => {
+    if (held && id === teamGauges.id) {
+      await never.promise;
+    }
+    return answer(id, payload);
+  });
+  const reads = (id: string) =>
+    host.calls.filter(({ functionId }) => functionId === id).length;
+  const refresh = () => {
+    act(() => {
+      controls("Refresh")[0]?.click();
+    });
+  };
+  held = true;
+  refresh();
+  refresh();
+  refresh();
+  await settle();
+  assert.equal(host.calls.length, 17);
+  refresh();
+  await settle();
+  // The other seven were read again, the running replay was not.
+  assert.equal(host.calls.length, 24);
+  assert.equal(reads(teamGauges.id), 2);
+});
+
+test("a gateway without a team pool draws nothing, also when a pool goes away", async () => {
+  const gone = Schema.encodeSync(Schema.toCodecJson(TeamNotConfigured))(
+    new TeamNotConfigured()
+  );
+  const answer = teamAnswers("figures");
+  let configured = false;
+  const respond: typeof answer = (id, payload) => {
+    if (configured || id === poolMode.id) {
+      return answer(id, payload);
+    }
+    throw typedFailure(id, gone);
+  };
+  const never = await open("figures", respond);
+  assert.equal(never.container.textContent, "");
+  configured = true;
+  const { container, controls } = await open("figures", respond);
+  assert.match(container.textContent, /Health/u);
+  configured = false;
+  act(() => {
+    controls("Refresh")[0]?.click();
+  });
+  await settle();
+  assert.equal(container.textContent, "");
 });

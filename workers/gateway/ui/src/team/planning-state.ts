@@ -32,6 +32,8 @@ const polling = Atom.make((get) => {
 });
 
 export const planning = {
+  /** The read itself, without what an earlier one said. */
+  read: source,
   retry: source.retry,
   panel: Atom.make((get): Panel<PlanningReport> => {
     const read = get(polling);

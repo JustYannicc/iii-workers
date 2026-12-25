@@ -17,7 +17,7 @@ const source = freshRead(
   "manual"
 );
 
-export const limitsRetry = source.retry;
+export const limitsRead = source;
 
 // A page with only snapshots needs no reads between quarter boundaries.
 // Expiring a row on screen must never delay the next scheduled read.
