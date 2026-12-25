@@ -45,6 +45,7 @@ jobs:
             for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done
           done
       - name: Get the engine some tests start
+        if: runner.os != 'Windows'
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
           t=x86_64-unknown-linux-gnu; [ "$RUNNER_OS" = Linux ] || t=aarch64-apple-darwin
