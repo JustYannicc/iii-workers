@@ -81,6 +81,7 @@ const Body = ({
       {accounts.length > 0 && (
         <BalanceSection
           accounts={accounts}
+          accountsOld={locked}
           error={balance.error}
           explain={balance.data}
           now={now}

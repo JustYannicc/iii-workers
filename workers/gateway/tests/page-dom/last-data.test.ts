@@ -12,6 +12,7 @@ import { balanceExplain } from "../../src/balance-contract.ts";
 import { accountsList, poolMode } from "../../src/contracts.ts";
 import { usageOverview } from "../../src/history-contract.ts";
 import { resetsList } from "../../src/resets-contract.ts";
+import { fixtureApi } from "../../ui/fixtures/client.ts";
 import { code, engine, settle } from "./returning.ts";
 
 const AMBER = "amber@example.com";
@@ -103,6 +104,25 @@ for (const [name, read, figure] of [
     assert.doesNotMatch(later.text(), figure);
   });
 }
+
+test("a weight from the last visit's accounts is not shown among shares read just now", async () => {
+  const { answers, hold, visit } = await visited();
+  const { instance, vendors } = await fixtureApi().explain();
+  answers(balanceExplain, () => ({
+    instance,
+    vendors: vendors.map((vendor) => ({
+      ...vendor,
+      accounts: vendor.accounts.map((account) => ({
+        ...account,
+        proxyWeight: 7,
+      })),
+    })),
+  }));
+  hold([accountsList]);
+  const back = await visit();
+  assert.match(back.text(), /weight 7/u);
+  assert.doesNotMatch(back.text(), /weight 1/u);
+});
 
 test("a failed read of the accounts keeps one age line and every button locked", async () => {
   const { answers, visit } = await visited();

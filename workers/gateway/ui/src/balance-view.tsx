@@ -32,11 +32,13 @@ const ShareBar = ({ share, label }: { share: number; label: string }) => {
 const Vendor = ({
   vendor,
   accounts,
+  accountsOld,
   now,
   when,
 }: {
   vendor: BalanceVendor;
   accounts: readonly Account[];
+  accountsOld: boolean;
   now: number;
   when: When;
 }) => {
@@ -77,7 +79,7 @@ const Vendor = ({
                   />
                 </div>
                 <span className="gateway-ui-quiet">
-                  {proxyWeightText(account, current)}
+                  {proxyWeightText(account, accountsOld ? undefined : current)}
                 </span>
                 <span className="gateway-ui-balance-why">
                   {reasonText(
@@ -102,12 +104,15 @@ const SUBTITLE = "Proposed shares and current proxy weights";
 export const BalanceSection = ({
   explain,
   accounts,
+  accountsOld,
   error,
   now,
   when,
 }: {
   explain: BalanceExplain | null;
   accounts: readonly Account[];
+  /** The accounts are from an earlier visit: the weights are the ones read with the shares. */
+  accountsOld: boolean;
   error: string | null;
   now: number;
   when: When;
@@ -137,6 +142,7 @@ export const BalanceSection = ({
       .map((vendor) => (
         <Vendor
           accounts={accounts}
+          accountsOld={accountsOld}
           key={vendor.kind}
           now={now}
           vendor={vendor}
