@@ -4,6 +4,7 @@
 import type { Mutable } from "../suites.ts";
 import { AUTOMATIC, ITS_OWN, signsInWithApp } from "./service.ts";
 import type { App, Code, Service } from "./service.ts";
+import type { PageFix } from "./status.ts";
 
 export type Step =
   /** What this kind asks before it starts: the app, the key, an address. */
@@ -21,8 +22,8 @@ export type Step =
       readonly account?: string;
       /** For one that is only saved: what is known of it, in one sentence. */
       readonly said?: string;
-      /** For one nothing may use yet: the page where the person allows it. */
-      readonly allow?: string;
+      /** For one that cannot be used yet: the page where the person changes that. */
+      readonly page?: PageFix;
       /** What it is not used for though it was asked for, in one sentence. */
       readonly off?: string;
     };
@@ -51,7 +52,7 @@ export type Happened =
   | { readonly type: "left-out"; readonly ids: readonly string[] }
   | {
       readonly type: "kept";
-      readonly allow?: string | undefined;
+      readonly page?: PageFix | undefined;
       readonly said?: string | undefined;
     }
   | { readonly type: "pick-app"; readonly app: string }
@@ -223,13 +224,13 @@ export const nextFlow = (flow: Flow, happened: Happened): Flow => {
       return { ...flow, step: { at: "checking" } };
     }
     case "kept": {
-      const { allow, said } = happened;
+      const { page, said } = happened;
       const step: Mutable<Extract<Step, { at: "done" }>> = { at: "done" };
       if (said !== undefined) {
         step.said = said;
       }
-      if (allow !== undefined) {
-        step.allow = allow;
+      if (page !== undefined) {
+        step.page = page;
       }
       return { ...flow, step };
     }

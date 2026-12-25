@@ -165,7 +165,7 @@ const provenStatus = (suite: SuiteRow, row: AccountRow): Status => {
     if (row.trouble === "app_secret_missing") {
       return { ...status, state: "error" };
     }
-    return { ...switchedOff(row.apisOff), state: "error" };
+    return { ...switchedOff(row.apisOff), saved: true, state: "error" };
   }
   if (proven(row)) {
     status.state = "connected";

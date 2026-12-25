@@ -5,6 +5,7 @@ import type { Flow, Happened } from "./flow.ts";
 import { useLate } from "./late.ts";
 import type { Service } from "./service.ts";
 import { FIX_WORDS } from "./status.ts";
+import type { PageFix } from "./status.ts";
 
 /** The way on from a sign-in that stopped, where it is not the form it started from. */
 export interface Retry {
@@ -57,6 +58,7 @@ export const Footer = ({
   onClose,
   onHappen,
   onOpenAgain,
+  onPage,
   replaces,
   retry,
   saving,
@@ -73,6 +75,8 @@ export const Footer = ({
   readonly onClose: () => void;
   readonly onHappen: (happened: Happened) => void;
   readonly onOpenAgain: (() => void) | undefined;
+  /** The person opened the page that changes what keeps the account from being used. */
+  readonly onPage: ((page: PageFix) => void) | undefined;
   readonly replaces: boolean;
   readonly retry: Retry | undefined;
   readonly saving: boolean;
@@ -133,21 +137,28 @@ export const Footer = ({
       );
     }
     case "done": {
-      const { allow } = flow.step;
+      const { page } = flow.step;
       return (
         <>
           <Button
             onClick={onClose}
-            variant={allow === undefined ? "default" : "ghost"}
+            variant={page === undefined ? "default" : "ghost"}
           >
             Done
           </Button>
-          {allow !== undefined && (
+          {page !== undefined && (
             <Button
               nativeButton={false}
               render={
-                <a href={allow} rel="noopener noreferrer" target="_blank">
-                  {FIX_WORDS.allow}
+                <a
+                  href={page.url}
+                  onClick={() => {
+                    onPage?.(page);
+                  }}
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  {FIX_WORDS[page.does]}
                 </a>
               }
             />

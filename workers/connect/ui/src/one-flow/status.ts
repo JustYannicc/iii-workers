@@ -26,6 +26,9 @@ export type Fix =
   /** Opens the provider's page that switches on the APIs the account's services need. */
   | { readonly does: "switch-on"; readonly url: string };
 
+/** One that is a page to open. */
+export type PageFix = Extract<Fix, { readonly url: string }>;
+
 export const FIX_WORDS: Readonly<Record<Fix["does"], string>> = {
   allow: "Allow",
   app: "Give the secret",

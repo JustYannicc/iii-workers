@@ -15,6 +15,7 @@ import { appNow } from "./flow.ts";
 import type { Flow, Happened, Step } from "./flow.ts";
 import { signsInWithApp } from "./service.ts";
 import type { App, AppGiven, Given, Service } from "./service.ts";
+import type { PageFix } from "./status.ts";
 import { Busy, Checking, WaitingStep } from "./waiting-step.tsx";
 import { WayChoice } from "./way-choice.tsx";
 
@@ -122,6 +123,7 @@ export const AccountDialog = ({
   onConnect,
   onHappen,
   onOpenAgain,
+  onPage,
   onSaveApp,
   onWay,
   openTab,
@@ -150,6 +152,8 @@ export const AccountDialog = ({
   readonly onHappen: (happened: Happened) => void;
   /** Opens the sign-in's tab again, for one that was closed; none where it has no tab. */
   readonly onOpenAgain?: (() => void) | undefined;
+  /** The person opened the page that changes what keeps a saved account from being used. */
+  readonly onPage?: (page: PageFix) => void;
   /** None where the service takes no app of the person's: its form is never shown then. */
   readonly onSaveApp?: (given: AppGiven, editing: string | undefined) => void;
   /** The person picked another of the service's ways in; none where it has one. */
@@ -198,6 +202,7 @@ export const AccountDialog = ({
           onClose={onClose}
           onHappen={onHappen}
           onOpenAgain={onOpenAgain}
+          onPage={onPage}
           replaces={replaces}
           retry={retry}
           saving={saving}
