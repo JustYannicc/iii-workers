@@ -11,13 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: chat rows, commit: 64714d0e8941801a8727c9aecd1f6c698b80dfac }
-          - { what: row editor, commit: a2e5e6fac5e50829ea10159af08ba88b2c8d18b4 }
-          - { what: row badges, commit: dfdf023cfa1b0fc275d5ef30b8ad6662e09b0109 }
-          - { what: archive, commit: f2519a5591c3d31c567d6ce0c06381316bce57c1 }
-          - { what: chat address, commit: 0b83e4bb99fc8501385cbc06cc3cdd75b1a6166a }
-          - { what: chat window, commit: f5f8b462e39c74562d79309065b71c8cb9bd224b }
-          - { what: chat notices, commit: b5cbde64f1c697c92f8377917ecf7929618908d3 }
+          - { what: chat rows, commit: 5ed08ed5f3ed6b2e4ba6c989ae6912fed5f662c7 }
           - { what: sound in every tab, commit: be5a1e3bf996910bab0e5d6e2d6d6c804d54a723 }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
