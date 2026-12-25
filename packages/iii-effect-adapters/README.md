@@ -717,7 +717,7 @@ export const describe = Effect.gen(function* () {
 **What it does not**
 
 - **No forced tool on a stock router.** `toolChoice: "required"` or `{ tool }` fails with `InvalidRequestError`; `"none"` leaves the tools out; `oneOf` narrows them. A router whose `router::complete` request schema has `tool_choice` gets the choice sent, read once per layer.
-- Usage is as the router reports it: `inputTokens.total` is its `input`, cache reads and writes beside it, `uncached` unset.
+- Usage is the final attempt's alone: tokens of attempts the router retried (`retried_usage`) are not in it. The router's `input` leaves cached tokens out, so it is `inputTokens.uncached`, and `inputTokens.total` adds the cache reads and writes to it.
 - Images only, as bytes: a URL or another file type fails with `InvalidUserInputError`. No incremental prompts (`previousResponseId`): each turn sends the whole prompt.
 - Capabilities (structured output, `tool_choice`) are read once per layer and kept: a catalog change reaches the next layer.
 - No request priority: the router has no field to carry one.

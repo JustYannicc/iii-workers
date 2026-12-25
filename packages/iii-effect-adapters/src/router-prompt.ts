@@ -248,14 +248,24 @@ export const toolChoiceFor = (
   );
 };
 
+/** Every input token of a turn: the router counts the ones that missed the cache apart from the cached. */
+const totalInputOf = (usage: typeof RouterUsage.Type | null | undefined) => {
+  const counts = [usage?.input, usage?.cache_read, usage?.cache_write].filter(
+    Predicate.isNotUndefined
+  );
+  return counts.length === 0
+    ? undefined
+    : counts.reduce((total, count) => total + count, 0);
+};
+
 export const usageOf = (
   usage: typeof RouterUsage.Type | null | undefined
 ): typeof Response.Usage.Encoded => ({
   inputTokens: {
     cacheRead: usage?.cache_read,
     cacheWrite: usage?.cache_write,
-    total: usage?.input,
-    uncached: undefined,
+    total: totalInputOf(usage),
+    uncached: usage?.input,
   },
   outputTokens: {
     reasoning: usage?.reasoning,
