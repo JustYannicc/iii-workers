@@ -6,7 +6,7 @@ import type { IIIWorker } from "iii-effect";
 import { resolveSecret } from "iii-effect-adapters/secrets";
 import { payloadsOffTraces } from "iii-effect/private";
 
-import { lookNanos, RecordUnread, stampOf } from "./vault-marks.ts";
+import { RecordUnread, stampOf } from "./vault-marks.ts";
 import type { RecordKind, RecordMarks } from "./vault-marks.ts";
 
 export class VaultRefused extends Schema.TaggedError<VaultRefused>()(
@@ -313,12 +313,7 @@ export const readUnlessKnown = (
       const replaced = last !== undefined && marks.replaced(name, known, last);
       // Only the store's own word that it is over its limit counts for more. A
       // live answer on a replaced record has to end, whatever that word is.
-      // Overlapping readiness checks wait for each other here. One look serves
-      // them all, or a store slow to say how it is would cut them all.
-      yield* marks.lookFor(
-        probe ? since - lookNanos : since,
-        replaced && !probe ? 0 : lookMs
-      );
+      yield* marks.lookFor(since, replaced && !probe ? 0 : lookMs, probe);
       const limited = marks.limited();
       const kept = limited
         ? vouched(yield* marks.held(name, last), known)

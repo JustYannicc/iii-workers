@@ -19,8 +19,7 @@ export const heldNanos = 60n * minute;
 // A daily limit lasts up to 24 hours, and the round before it up to one more.
 /** The same, only while the store itself says it is over its limit. */
 export const limitedNanos = 25n * 60n * minute;
-/** How long the store's word is taken as it was. */
-export const lookNanos = 15n * second;
+const lookNanos = 15n * second;
 const longestLookNanos = 5n * minute;
 const steadyNanos = 10n * minute;
 const firstWaitNanos = 5n * second;
@@ -197,6 +196,8 @@ export const recordMarks = (
   const retries = retryBudget(2 * records);
   const asking = Semaphore.makeUnsafe(1);
   let store: Store | undefined;
+  // When its worker last said nothing at all, until it answers again.
+  let unheard: bigint | undefined;
   // When the store last refused a write, until it takes one.
   let writesRefused: bigint | undefined;
   // When the store last said that the pool has no access. Silence or another
@@ -293,6 +294,7 @@ export const recordMarks = (
         Effect.map((answer) => answer.reason),
         Effect.orElseSucceed(constUndefined)
       );
+      unheard = reason === undefined ? at : undefined;
       if (reason !== undefined) {
         const word = wordOf(reason);
         settle(word, true, at);
@@ -364,9 +366,14 @@ export const recordMarks = (
     begin,
     lookSince,
     /** The same beside the caller, who waits for it no longer than `ms`. The
-     * look goes on without them, so a slow answer still counts for the next. */
-    lookFor: (since: bigint, ms: number) =>
+     * look goes on without them, so a slow answer still counts for the next.
+     * `shared`: not again right after a look that got no answer. Overlapping
+     * checks wait for each other, and would all be cut if each waited for it. */
+    lookFor: (since: bigint, ms: number, shared = false) =>
       Effect.gen(function* lookBeside() {
+        if (shared && unheard !== undefined && since - unheard < lookNanos) {
+          return;
+        }
         const looking = yield* Effect.forkDetach(lookSince(since), {
           startImmediately: true,
         });
