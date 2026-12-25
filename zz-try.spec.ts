@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, mkdtempSync } from 'node:fs'
 import type { WebSocketRoute } from '@playwright/test'
 import { expect, openSession, test } from './harness-stack'
 
@@ -12,16 +12,25 @@ const PICS = process.env.TRY_PICS as string
 test('a running answer, and coming back after a break', async ({ page, stack }) => {
   mkdirSync(PICS, { recursive: true })
   const say = (...words: unknown[]) => console.log('TRY', ...words.map((w) => (typeof w === 'string' ? w : JSON.stringify(w))))
-  const wire = { bytes: 0, away: false, sockets: new Set<WebSocketRoute>() }
+  // What arrives, by the function it belongs to: the traces beside the chat are far more than the chat.
+  const wire = { by: new Map<string, number>(), away: false, sockets: new Set<WebSocketRoute>() }
+  const count = (data: string | Buffer) => {
+    const id = /"function_id":"([^"]+)"/.exec(String(data).slice(0, 4_000))?.[1] ?? 'other'
+    const name = id.replace(/^(?:user::|iii::)?/, '').replace(/_live_\d+.*|::[0-9a-f-]{8,}.*$/, '')
+    wire.by.set(name, (wire.by.get(name) ?? 0) + Buffer.byteLength(data))
+  }
+  /** Bytes that carry chats: reads of the session manager and its events. */
+  const chats = () => [...wire.by].filter(([id]) => id.includes('session')).reduce((sum, [, n]) => sum + n, 0)
+  const most = () => [...wire.by].filter(([id]) => id.includes('session')).sort((a, b) => b[1] - a[1]).slice(0, 8)
   await page.routeWebSocket(/\/ws(\?|$)/, (socket) => {
     if (wire.away) return void socket.close({ code: 1011, reason: 'away' })
     const server = socket.connectToServer()
-    wire.sockets.add(socket)
-    server.onMessage((data) => { wire.bytes += Buffer.byteLength(data); if (!wire.away) socket.send(data) })
+    wire.sockets.add(socket).add(server)
+    server.onMessage((data) => { count(data); if (!wire.away) socket.send(data) })
     socket.onMessage((data) => { if (!wire.away) server.send(data) })
   })
   const leave = async () => { wire.away = true; for (const s of wire.sockets) await s.close({ code: 1011, reason: 'away' }).catch(() => undefined); wire.sockets.clear(); await page.waitForTimeout(500) }
-  const back = () => { wire.away = false; wire.bytes = 0 }
+  const back = () => { wire.away = false; wire.by.clear() }
 
   const call = async (id: string, payload: Record<string, unknown>) => (await stack.invoke(id, payload)) as Record<string, any>
   const failed: string[] = []
@@ -41,6 +50,10 @@ test('a running answer, and coming back after a break', async ({ page, stack }) 
     return session_id as string
   }
   const row = (id: string) => page.locator(`[data-conversation-id="${id}"]`).first()
+  /** The list draws only the rows on show, and scrolls to the open chat. */
+  const top = () => page.evaluate(() => {
+    for (let e = document.querySelector('[data-conversation-id]')?.parentElement; e; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 4) e.scrollTop = 0
+  })
   /** The heading a chat stands under in the list. */
   const under = (id: string) => page.evaluate((id) => {
     let heading = 'none'
@@ -50,12 +63,13 @@ test('a running answer, and coming back after a break', async ({ page, stack }) 
     }
     return 'not in the list'
   }, id)
-  const project = async (name: string, color: string) => (await call('harness::projects::create', { name, color, folders: [] })).project.id as string
+  const project = async (name: string, color: string) => (await call('harness::projects::create', { name, color, folders: [mkdtempSync('/tmp/garden-')] })).project.id as string
 
-  await Promise.all(Array.from({ length: 60 }, (_, i) => chat(`Garden plan ${i + 1}`)))
+  await Promise.all(Array.from({ length: 12 }, (_, i) => chat(`Garden plan ${i + 1}`)))
   const moved = await chat('Tomatoes')
   const renamed = await chat('Beans')
   const gone = await chat('Weeds')
+  await page.addInitScript(() => { localStorage.setItem('iii-chat-grouping-chosen', '1'); localStorage.setItem('iii-chat-list-view', JSON.stringify({ kinds: ['user'], grouping: 'project', sort: 'activity' })) })
   await openSession(page, stack)
   const mine = stack.ready.session.id
 
@@ -63,13 +77,13 @@ test('a running answer, and coming back after a break', async ({ page, stack }) 
     const first = await project('Kitchen', 'blue')
     const second = await project('Orchard', 'green')
     await call('harness::projects::assign', { session_ids: [moved], project: first })
-    await expect.poll(() => under(moved), { timeout: 20_000 }).toBe('Kitchen')
+    await expect.poll(async () => { await top(); return under(moved) }, { timeout: 20_000 }).toBe('Kitchen')
     await leave()
     await call('harness::projects::assign', { session_ids: [moved], project: second })
     await page.waitForTimeout(500)
     back()
     const end = Date.now() + 15_000
-    while (Date.now() < end && (await under(moved)) !== 'Orchard') await page.waitForTimeout(250)
+    while (Date.now() < end && (await under(moved)) !== 'Orchard') { await top(); await page.waitForTimeout(250) }
     say('  after the break it stands under:', await under(moved))
     expect(await under(moved)).toBe('Orchard')
   })
@@ -80,6 +94,7 @@ test('a running answer, and coming back after a break', async ({ page, stack }) 
     await call('session::delete', { session_id: gone })
     const made = await chat('Made meanwhile')
     back()
+    await top()
     await expect(row(renamed)).toContainText('Renamed meanwhile', { timeout: 15_000 })
     await expect(row(made)).toContainText('Made meanwhile', { timeout: 15_000 })
     await expect(page.locator(`[data-conversation-id="${gone}"]`)).toHaveCount(0, { timeout: 15_000 })
@@ -90,7 +105,8 @@ test('a running answer, and coming back after a break', async ({ page, stack }) 
     await leave()
     back()
     await page.waitForTimeout(6_000)
-    say('  bytes to the browser in the 6 s after it:', wire.bytes)
+    say('  bytes of chats in the 6 s after it:', chats(), most())
+    await top()
     await expect(row(renamed)).toContainText('Renamed meanwhile')
   })
 
@@ -116,11 +132,11 @@ test('a running answer, and coming back after a break', async ({ page, stack }) 
   await step('4 A running answer: right while it runs and at the end, and what it costs', async () => {
     const full = text(8_000)
     await page.waitForTimeout(1_500)
-    wire.bytes = 0
+    wire.by.clear()
     let halfway = false
     const steps = await write(full, { 50: async () => { const half = [...full].slice(0, 3_600).join(''); for (let i = 0; i < 40 && !halfway; i++) { halfway = await onScreen(half); if (!halfway) await page.waitForTimeout(100) } } })
     await expect.poll(() => onScreen(full), { timeout: 15_000 }).toBe(true)
-    say(`  8,000 characters in ${steps} writes, bytes to the browser:`, wire.bytes, 'right halfway:', halfway)
+    say(`  8,000 characters in ${steps} writes, bytes of chats:`, chats(), most(), 'right halfway:', halfway)
     expect(halfway).toBe(true)
   })
 
