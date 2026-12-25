@@ -8,7 +8,7 @@
 //
 // Not the to-do list: it holds what asks for the person, once, and nothing when a thing is merged
 // or closed. Not the activity list (GET /events): its filter knows days, not times.
-import { Effect, Option, Schema } from "effect";
+import { Clock, Effect, Option, Schema } from "effect";
 import { changes, refusedPoll } from "iii-effect-adapters/changes";
 import { forgetsRemoved } from "removed-accounts";
 
@@ -24,16 +24,24 @@ import { pollFrom, shared } from "./event-poll.ts";
 import type { Who } from "./event-poll.ts";
 import { pipelinesKept } from "./pipeline-events.ts";
 import { below, fixedAt, get, projectAt } from "./requests.ts";
-import { BEFORE_ASKING, ifReadable, UtcTime } from "./service-time.ts";
+import {
+  BEFORE_ASKING,
+  earlierBy,
+  ifReadable,
+  OVERLAP_MS,
+  UtcTime,
+} from "./service-time.ts";
 import { API, service } from "./service.ts";
 
 const MERGE_REQUESTS = 25;
 // Fewer, since an issue can take a request of its own (recorded): two lists of these are what one
 // look can raise, and are read well inside its two minutes when GitLab is slow.
 const ISSUES = 12;
-// Merge requests that take a request of their own in one look. More are `changed`: a look that ran
-// out of its time would read the same ones again for ever.
-const MOST_ASKED = 12;
+// How long a look asks about single things. What is left then is `changed`: a look that ran out of
+// its two minutes would ask the same again for ever.
+const ASKING_MS = 60_000;
+// How long GitLab may take to write down when it merged or closed a merge request.
+const DATING_MS = 10_000;
 
 // What both lists say of a thing. The rest is read where it can be, so an odd field costs only
 // itself.
@@ -55,29 +63,39 @@ type Item = typeof Item.Type;
 const isUser = (person: typeof Person.Type | undefined, user: string) =>
   person === undefined ? undefined : String(person.id) === user;
 
+/** What happened to a thing, and whether the account did it where GitLab says who. */
+interface Told {
+  readonly did: boolean | undefined;
+  readonly kind: MergeRequestChanged["kind"];
+}
+
+const createdOrChanged = (
+  { before, item }: Changed<Item>,
+  since: string,
+  user: string
+): Told =>
+  before === undefined && (item.created_at ?? "") >= since
+    ? { did: isUser(item.author, user), kind: "created" }
+    : { did: undefined, kind: "changed" };
+
 /**
  * What happened to a thing, and whether the account did it, as far as its own fields say. A time
  * GitLab left out does not say no: a merge request is merged a moment before GitLab writes down when
  * (isUndated).
  */
-const happened = (
-  { before, item, state }: Changed<Item>,
-  since: string,
-  user: string
-) => {
+const happened = (change: Changed<Item>, since: string, user: string): Told => {
+  const { before, item, state } = change;
   // Seen in that state already: this is a change after it.
   const newly = (wanted: string, time = since) =>
     state === wanted &&
     (before === undefined ? time >= since : before !== state);
   if (newly("merged", item.merged_at)) {
-    return { did: isUser(item.merge_user, user), kind: "merged" } as const;
+    return { did: isUser(item.merge_user, user), kind: "merged" };
   }
   if (newly("closed", item.closed_at)) {
-    return { did: isUser(item.closed_by, user), kind: "closed" } as const;
+    return { did: isUser(item.closed_by, user), kind: "closed" };
   }
-  return before === undefined && (item.created_at ?? "") >= since
-    ? ({ did: isUser(item.author, user), kind: "created" } as const)
-    : ({ did: undefined, kind: "changed" } as const);
+  return createdOrChanged(change, since, user);
 };
 
 const didIt = (did: boolean | undefined) =>
@@ -114,35 +132,36 @@ const TOO_MANY = 429;
  * When and by whom a thing last came into `state` since the last look, from GitLab's own record of
  * its openings, closings and merges; undefined when it did not. An answer that cannot be had says
  * nothing either, so the thing is `changed`: one GitLab always fails on must not hold up the others.
- * Only GitLab's limit ends the look, since it holds for every request.
+ * Only GitLab's limit ends the look, since it holds for every request. Not asked after `until`.
  */
 const recorded = (
   account: string,
   what: "issues" | "merge_requests",
   item: Item,
   state: string,
-  since: string
+  { since, until }: { readonly since: string; readonly until: number }
 ) =>
-  Effect.sleep(BEFORE_ASKING).pipe(
-    Effect.andThen(
-      get(
-        account,
-        below(
-          projectAt(String(item.project_id)),
-          what === "issues"
-            ? "/issues/{iid}/resource_state_events"
-            : "/merge_requests/{iid}/resource_state_events",
-          { iid: item.iid }
-        ),
-        Schema.Array(Schema.Unknown),
-        { per_page: 100 }
-      )
-    ),
-    Effect.map((events) =>
-      events
-        .flatMap((event) => Option.toArray(stateEventIn(event)))
-        .findLast((event) => event.state === state && event.created_at >= since)
-    ),
+  Effect.gen(function* readRecord() {
+    if ((yield* Clock.currentTimeMillis) >= until) {
+      return;
+    }
+    yield* Effect.sleep(BEFORE_ASKING);
+    const events = yield* get(
+      account,
+      below(
+        projectAt(String(item.project_id)),
+        what === "issues"
+          ? "/issues/{iid}/resource_state_events"
+          : "/merge_requests/{iid}/resource_state_events",
+        { iid: item.iid }
+      ),
+      Schema.Array(Schema.Unknown),
+      { per_page: 100 }
+    );
+    return events
+      .flatMap((event) => Option.toArray(stateEventIn(event)))
+      .findLast((event) => event.state === state && event.created_at >= since);
+  }).pipe(
     Effect.catchIf(
       (refusal) =>
         refusal._tag !== "ServiceRefused" || refusal.status !== TOO_MANY,
@@ -153,6 +172,10 @@ const recorded = (
     ),
     Effect.mapError(refusedPoll)
   );
+
+const askingUntil = Clock.currentTimeMillis.pipe(
+  Effect.map((now) => now + ASKING_MS)
+);
 
 /** Whether GitLab says a merge request is merged or closed, and not when. */
 const isUndated = (
@@ -168,6 +191,7 @@ const lookAtMergeRequests = (
   place: Place | undefined
 ) =>
   Effect.gen(function* readMergeRequests() {
+    const until = yield* askingUntil;
     const look = yield* changedSince(
       {
         account,
@@ -183,42 +207,53 @@ const lookAtMergeRequests = (
       place
     ).pipe(Effect.mapError(refusedPoll));
     const since = place?.since ?? "";
+    // By GitLab's clock, a moment before it answered.
+    const justNow = earlierBy(look.place.since, DATING_MS - OVERLAP_MS);
     const found: MergeRequestChanged[] = [];
-    let asked = 0;
+    const undated = new Set<string>();
     for (const change of look.changed) {
-      let { did, kind } = happened(change, since, user);
-      // Merged a moment ago, before GitLab wrote down when, or years ago, before it kept that.
-      if (isUndated(change, kind)) {
-        const record =
-          asked < MOST_ASKED
-            ? yield* recorded(
-                account,
-                "merge_requests",
-                change.item,
-                kind,
-                since
-              )
-            : undefined;
-        asked += 1;
-        did = isUser(record?.user, user);
-        kind = record === undefined ? "changed" : kind;
+      let told = happened(change, since, user);
+      if (isUndated(change, told.kind)) {
+        if (!look.more && change.at >= justNow) {
+          // Merged this moment, and GitLab writes down when a moment later. The next look reads the
+          // last two minutes again, and finds it as if for the first time.
+          undated.add(change.id);
+          continue;
+        }
+        // From before GitLab kept when: its record says whether it was merged since the last look.
+        const { kind } = told;
+        const record = yield* recorded(
+          account,
+          "merge_requests",
+          change.item,
+          kind,
+          { since, until }
+        );
+        told =
+          record === undefined
+            ? createdOrChanged(change, since, user)
+            : { did: isUser(record.user, user), kind };
       }
       found.push({
         ...common("merge-request", account, change),
-        ...didIt(did),
-        kind,
+        ...didIt(told.did),
+        kind: told.kind,
       });
     }
-    return answering(look, found);
+    const seen = Object.fromEntries(
+      Object.entries(look.place.seen).filter(([id]) => !undated.has(id))
+    );
+    return answering({ ...look, place: { ...look.place, seen } }, found);
   });
 
 /** What happened to an issue, asking GitLab about one that may have been reopened. */
 const happenedToIssue = (
   { account, user }: Who,
   change: Changed<Item>,
-  since: string
+  times: { readonly since: string; readonly until: number }
 ) =>
   Effect.gen(function* tellReopened() {
+    const { since } = times;
     const { did, kind } = happened(change, since, user);
     const { before, item, state } = change;
     // Issues are not merged. One closed without a time was closed before GitLab kept it.
@@ -241,7 +276,7 @@ const happenedToIssue = (
       "issues",
       item,
       "reopened",
-      since
+      times
     );
     if (reopened === undefined && before !== "closed") {
       return { did, kind };
@@ -255,6 +290,7 @@ const happenedToIssue = (
 const lookAtIssues = (who: Who, place: Place | undefined) =>
   Effect.gen(function* readIssues() {
     const { account } = who;
+    const until = yield* askingUntil;
     const look = yield* changedSince(
       {
         account,
@@ -269,11 +305,10 @@ const lookAtIssues = (who: Who, place: Place | undefined) =>
     ).pipe(Effect.mapError(refusedPoll));
     const found: IssueChanged[] = [];
     for (const change of look.changed) {
-      const { did, kind } = yield* happenedToIssue(
-        who,
-        change,
-        place?.since ?? ""
-      );
+      const { did, kind } = yield* happenedToIssue(who, change, {
+        since: place?.since ?? "",
+        until,
+      });
       const { confidential } = change.item;
       const event = {
         ...common("issue", account, change),

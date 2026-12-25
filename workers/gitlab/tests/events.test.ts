@@ -164,10 +164,13 @@ test("closed and merged between two looks come once each, whoever did it, and on
   gitlab.close(closing, me);
   const quick = gitlab.mergeRequest();
   gitlab.merge(quick, me);
-  // Merged a moment before GitLab wrote down when and by whom.
+  // Merged, and GitLab never wrote down when: its own record says.
   const bare = gitlab.mergeRequest();
   gitlab.touch(bare, { state: "merged" });
   gitlab.record(bare, "merged", other);
+  // One GitLab has no record of either is new at least.
+  const silent = gitlab.mergeRequest({ state: "merged" });
+  gitlab.later(20);
   await look("mergeRequests");
   assert.deepEqual(
     take()
@@ -179,6 +182,7 @@ test("closed and merged between two looks come once each, whoever did it, and on
       { by_account: true, iid: closing.iid, kind: "closed" },
       { by_account: true, iid: quick.iid, kind: "merged" },
       { by_account: false, iid: bare.iid, kind: "merged" },
+      { by_account: true, iid: silent.iid, kind: "created" },
     ]
   );
 });
@@ -306,7 +310,7 @@ test("an issue GitLab always fails on is changed, and holds up no other", async 
   );
 });
 
-test("merge requests merged before GitLab kept when are changed by a comment, and only some are asked about", async () => {
+test("merge requests merged before GitLab kept when are changed by a comment, and asked about once", async () => {
   const { add, look, sent, take } = world();
   const gitlab = add("work");
   const old = Array.from({ length: 15 }, () =>
@@ -319,6 +323,7 @@ test("merge requests merged before GitLab kept when are changed by a comment, an
     for (const each of old) {
       gitlab.touch(each);
     }
+    gitlab.later(20);
     // oxlint-disable-next-line no-await-in-loop -- one look after each comment.
     await look("mergeRequests");
     const kinds = take().map((event) => mrIn(event).kind);
@@ -328,8 +333,72 @@ test("merge requests merged before GitLab kept when are changed by a comment, an
   // At the first comment alone: at the second they are known to be merged.
   assert.equal(
     sent.filter(({ path }) => path.endsWith("/resource_state_events")).length,
-    12
+    15
   );
+});
+
+test("a merge GitLab has not dated yet comes with the next look, as a merge and once", async () => {
+  const { add, look, take } = world();
+  const gitlab = add("work");
+  const known = gitlab.mergeRequest();
+  gitlab.later(HOUR);
+  await look("mergeRequests");
+  gitlab.later(MINUTE);
+  gitlab.touch(known, { state: "merged" });
+  const quick = gitlab.mergeRequest({ state: "merged" });
+  await look("mergeRequests");
+  assert.deepEqual(take(), []);
+  for (const each of [known, quick]) {
+    Object.assign(each, { merge_user: other, merged_at: gitlab.at() });
+  }
+  gitlab.later(MINUTE);
+  await look("mergeRequests");
+  await look("mergeRequests");
+  assert.deepEqual(
+    take()
+      .map((event) => mrIn(event))
+      .map(({ by_account, iid, kind }) => ({ by_account, iid, kind }))
+      .toSorted((a, b) => a.iid - b.iid),
+    [
+      { by_account: false, iid: known.iid, kind: "merged" },
+      { by_account: false, iid: quick.iid, kind: "merged" },
+    ]
+  );
+});
+
+test("a slow GitLab is asked about single things for a minute, and the rest is changed", async () => {
+  let ahead = 0;
+  const { add, look, sent, take } = world({
+    ahead: () => ahead,
+    instead: ({ path }) => {
+      if (!path.endsWith("/resource_state_events")) {
+        return;
+      }
+      ahead += 25_000;
+      return { body: [], status: 200 };
+    },
+  });
+  const gitlab = add("work");
+  const issues = Array.from({ length: 6 }, () => gitlab.issue());
+  const merged = issues.map(() => gitlab.mergeRequest({ state: "merged" }));
+  gitlab.later(HOUR);
+  await look("issues");
+  await look("mergeRequests");
+  gitlab.later(MINUTE);
+  for (const each of [...issues, ...merged]) {
+    gitlab.touch(each);
+  }
+  gitlab.later(20);
+  for (const event of ["issues", "mergeRequests"] as const) {
+    sent.splice(0);
+    // oxlint-disable-next-line no-await-in-loop -- one look at a time.
+    await look(event);
+    assert.equal(take().length, 6);
+    assert.equal(
+      sent.filter(({ path }) => path.endsWith("/resource_state_events")).length,
+      3
+    );
+  }
 });
 
 test("an odd record is said and passed over, and an odd field costs only itself", async () => {

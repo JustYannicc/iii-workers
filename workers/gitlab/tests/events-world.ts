@@ -40,26 +40,31 @@ const LONGEST_PAUSE = 900;
 
 // The pauses between requests pass at once; the worker's own clocks, which wait longer, never ring,
 // so only the test looks.
-const clock = Layer.effect(
-  Clock.Clock,
-  Effect.gen(function* quickPauses() {
-    const real = yield* Clock.Clock;
-    return {
-      currentTimeMillis: real.currentTimeMillis,
-      currentTimeMillisUnsafe: () => real.currentTimeMillisUnsafe(),
-      currentTimeNanos: real.currentTimeNanos,
-      currentTimeNanosUnsafe: () => real.currentTimeNanosUnsafe(),
-      monotonicTimeNanos: real.monotonicTimeNanos,
-      monotonicTimeNanosUnsafe: () => real.monotonicTimeNanosUnsafe(),
-      sleep: (duration: Parameters<Clock.Clock["sleep"]>[0]) =>
-        Duration.toMillis(duration) <= LONGEST_PAUSE
-          ? Effect.yieldNow
-          : Effect.never,
-    };
-  })
-);
+const clockAhead = (ahead: () => number) =>
+  Layer.effect(
+    Clock.Clock,
+    Effect.gen(function* quickPauses() {
+      const real = yield* Clock.Clock;
+      return {
+        currentTimeMillis: real.currentTimeMillis.pipe(
+          Effect.map((now) => now + ahead())
+        ),
+        currentTimeMillisUnsafe: () => real.currentTimeMillisUnsafe(),
+        currentTimeNanos: real.currentTimeNanos,
+        currentTimeNanosUnsafe: () => real.currentTimeNanosUnsafe(),
+        monotonicTimeNanos: real.monotonicTimeNanos,
+        monotonicTimeNanosUnsafe: () => real.monotonicTimeNanosUnsafe(),
+        sleep: (duration: Parameters<Clock.Clock["sleep"]>[0]) =>
+          Duration.toMillis(duration) <= LONGEST_PAUSE
+            ? Effect.yieldNow
+            : Effect.never,
+      };
+    })
+  );
 
 export interface WorldOptions {
+  /** How far the worker's clock has moved on, in milliseconds: GitLab taking its time. */
+  readonly ahead?: () => number;
   readonly eventAccounts?: readonly string[];
   /** In place of GitLab's own answer; undefined for that one. */
   readonly instead?: (sent: Sent) => Answer | undefined;
@@ -133,7 +138,7 @@ export const eventsWorld = (options: WorldOptions = {}) => {
         state,
       })
     ),
-    Layer.provideMerge(clock)
+    Layer.provideMerge(clockAhead(options.ahead ?? (() => 0)))
   );
   const runtime = ManagedRuntime.make(layer);
   const run = async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
