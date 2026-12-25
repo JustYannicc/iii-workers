@@ -26,7 +26,7 @@ import { Sessions } from "./store.ts";
 /**
  * What an account is again when its new sign-in is ended before it connects: as it was, its session
  * untouched. One that signs in again and again goes back to before the first of them, which the
- * attempt it replaces remembers from its start; after a restart nothing does, and undefined says so.
+ * attempt it replaces is remembered with; after a restart nothing is, and undefined says so.
  */
 const backTo = (
   site: string,
@@ -90,7 +90,7 @@ export const beginSignIn = (
         ? { ...stillConnected(previous), state: "connected", attempt }
         : { ...withoutReason(previous), state: "signing_in", attempt };
     const rec = login === undefined ? pending : { ...pending, login };
-    rememberBack(attempt, yield* backTo(id, account, before));
+    rememberBack(rec, before, yield* backTo(id, account, before));
     // Once the swap succeeds, finish the retired tab before observers read the new state.
     const replaced = Option.getOrUndefined(before)?.attempt;
     yield* saveAccount(

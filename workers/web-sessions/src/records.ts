@@ -29,31 +29,19 @@ export type Account = typeof Account.Type;
 export type SignInFinished = (saved: Account) => Effect.Effect<void>;
 
 // Only live calls own a pending record. After a restart a check can recover it.
-// Each with what its account is again when a manager ends it, where that is known.
-const activeAttempts = new Map<string, Account | undefined>();
+const activeAttempts = new Set<string>();
 
 export const activeSignIn = (rec: Account) =>
   rec.attempt !== undefined && activeAttempts.has(rec.attempt);
 
 export const newAttempt = () => {
   const attempt = randomUUID();
-  activeAttempts.set(attempt, undefined);
+  activeAttempts.add(attempt);
   const finished = Effect.sync(() => {
     activeAttempts.delete(attempt);
   });
   return { attempt, finished };
 };
-
-/** Remembers what the account of a live attempt was before it. */
-export const rememberBack = (attempt: string, back: Account | undefined) => {
-  if (activeAttempts.has(attempt)) {
-    activeAttempts.set(attempt, back);
-  }
-};
-
-/** What an account is again once its open sign-in is ended, where that is known. */
-export const backOf = ({ attempt }: Account) =>
-  attempt === undefined ? undefined : activeAttempts.get(attempt);
 
 // The previous decoder drops extra properties. Even one would leave its compare-and-set
 // unable to match the stored record. Keep a readable reference in its existing fix field.
@@ -151,6 +139,37 @@ export const findSite = (id: string) =>
 export const accountKey = (site: string, account: string) =>
   `${site}/${account}`;
 
+// What each account was before the sign-ins its record names, by attempt. Kept while the record can
+// name one, not while it runs: one that ended may not have reached the record, and the next start
+// goes back to before it.
+const earlier = new Map<string, ReadonlyMap<string, Account>>();
+
+/** Remembers what `next`'s account was before that attempt, beside what `stored`'s remembers. */
+export const rememberBack = (
+  next: Account,
+  stored: Option.Option<Account>,
+  back: Account | undefined
+) => {
+  const key = accountKey(next.site, next.account);
+  const states = new Map<string, Account>();
+  const last = Option.getOrUndefined(stored);
+  for (const [rec, state] of [
+    [last, last === undefined ? undefined : backOf(last)],
+    [next, back],
+  ] as const) {
+    if (rec?.attempt !== undefined && state !== undefined) {
+      states.set(rec.attempt, state);
+    }
+  }
+  earlier.set(key, states);
+};
+
+/** What an account is again once its open sign-in is ended, where that is known. */
+export const backOf = ({ account, attempt, site }: Account) =>
+  attempt === undefined
+    ? undefined
+    : earlier.get(accountKey(site, account))?.get(attempt);
+
 export const findAccount = (site: string, account: string) =>
   call(stateGet, { key: accountKey(site, account), scope: ACCOUNTS }).pipe(
     Effect.map((value) =>
@@ -238,6 +257,11 @@ export const announce = (state: typeof changed.input.Type) =>
     })
   );
 
+const CHANGED = "The account changed. Check its sign-in before trying again.";
+
+/** Whether saving an account was refused since another wrote it first: then nothing was saved. */
+export const wasRefused = ({ reason }: SiteUnavailable) => reason === CHANGED;
+
 /**
  * Store an account's new state, and tell observers when its state or reason changed, with `also`
  * what the event says beside the account's own state. The event is best effort: an account is
@@ -272,7 +296,7 @@ export const saveAccount = (
       if (!swapped) {
         return yield* new SiteUnavailable({
           site: next.site,
-          reason: "The account changed. Check its sign-in before trying again.",
+          reason: CHANGED,
         });
       }
     }

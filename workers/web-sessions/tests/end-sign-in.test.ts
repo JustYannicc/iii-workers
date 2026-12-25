@@ -273,6 +273,38 @@ test.each(overtaken)(
   }
 );
 
+test("a sign-in that began while the answer was lost does not hide what the account was before it", async () => {
+  let isLost = false;
+  const { closed, h } = waiting({
+    answerLost: ({ functionId, payload }) =>
+      isLost &&
+      functionId === "state::compare-and-set" &&
+      JSON.stringify(payload).includes("Sign-in in progress"),
+  });
+  const result = await h.run(
+    Effect.gen(function* lost() {
+      yield* call(register, described);
+      yield* saveAccount(working);
+      isLost = true;
+      const first = yield* Effect.result(
+        call(signIn, { ...who, again: true, login })
+      );
+      isLost = false;
+      const during = yield* listed;
+      const id = yield* started();
+      const answer = yield* call(endSignIn, { ...who, sign_in: id });
+      yield* closed;
+      return { after: yield* listed, answer, during, first };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { after, answer, during, first } = result.success;
+  assert.equal(first._tag, "Failure");
+  assert.equal(during?.state, "signing_in", "the first start was stored");
+  assert.deepEqual(answer, { ended: true });
+  assert.deepEqual(after, { ...working, active_sign_in: null });
+});
+
 test("a save that lands while its answer is lost ends the sign-in all the same", async () => {
   let isLost = false;
   const { closed, h } = waiting({

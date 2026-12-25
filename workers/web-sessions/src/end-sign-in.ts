@@ -18,6 +18,7 @@ import {
   sameAccount,
   saveAccount,
   stillConnected,
+  wasRefused,
   withoutReason,
 } from "./records.ts";
 import type { Account } from "./records.ts";
@@ -45,7 +46,7 @@ const before = (rec: Account) =>
     );
   });
 
-/** Whether the account is kept as `was`, though saving it failed: only the answer was lost then. */
+/** Whether the account is kept as `was`, though its save got no answer. */
 const hasLanded = (was: Account) =>
   findAccount(was.site, was.account).pipe(
     Effect.map(Option.exists((kept) => sameAccount(kept, was))),
@@ -62,7 +63,7 @@ const putBack = (rec: Account) =>
       saveAccount(was, Option.some(rec), () => retired, looks)
     );
     if (saved._tag === "Failure") {
-      if (!(yield* hasLanded(was))) {
+      if (wasRefused(saved.failure) || !(yield* hasLanded(was))) {
         return yield* Effect.fail(saved.failure);
       }
       yield* retired;
