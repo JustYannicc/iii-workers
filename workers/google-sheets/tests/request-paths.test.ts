@@ -47,6 +47,8 @@ const NAMED = "a.b+c@example.com";
 const NAMED_SENT = "a.b%2Bc%40example.com";
 
 const BASE = `/v4/spreadsheets/${ID}`;
+// What a change of the tabs looks at first.
+const LOOK = `GET ${BASE}?includeGridData=false`;
 const FILTERS = [{ a1_range: DRAFT }];
 
 // Google, answering a spreadsheet's values for a values path and the spreadsheet otherwise, so a
@@ -110,7 +112,7 @@ const cases: readonly Case[] = [
       requests: [{ deleteSheet: { sheetId: 1 } }],
       spreadsheet_id: ID,
     }),
-    [`POST ${BASE}:batchUpdate`],
+    [LOOK, `POST ${BASE}:batchUpdate`],
   ],
   [
     "adding a tab",
@@ -129,32 +131,30 @@ const cases: readonly Case[] = [
       spreadsheet_id: ID,
       title: "Q3 plan/draft",
     }),
-    [`POST ${BASE}:batchUpdate`],
+    [LOOK, `POST ${BASE}:batchUpdate`],
   ],
   [
     "deleting a tab",
     call(deleteTab, { account: "work", sheet_id: 7, spreadsheet_id: ID }),
-    [`POST ${BASE}:batchUpdate`],
+    [LOOK, `POST ${BASE}:batchUpdate`],
   ],
   [
     "copying the first tab",
     call(copyTab, {
       account: "work",
-      destination_spreadsheet_id: "2xyz",
       sheet_id: 0,
       spreadsheet_id: ID,
     }),
-    [`POST ${BASE}/sheets/0:copyTo`],
+    [LOOK, `POST ${BASE}/sheets/0:copyTo`],
   ],
   [
     "copying the tab with the largest id",
     call(copyTab, {
       account: "work",
-      destination_spreadsheet_id: "2xyz",
       sheet_id: 2_147_483_647,
       spreadsheet_id: ID,
     }),
-    [`POST ${BASE}/sheets/2147483647:copyTo`],
+    [LOOK, `POST ${BASE}/sheets/2147483647:copyTo`],
   ],
   [
     "getting the values of a range of a tab with a slash",

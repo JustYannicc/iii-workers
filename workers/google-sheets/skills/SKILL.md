@@ -17,11 +17,11 @@ A spreadsheet is named by its id, the part after `/d/` in its address. Ranges ar
 - A person wants cells changed: `google-sheets::values::update` for one range, `google-sheets::values::batch-update` for several at once.
 - A person wants numbers as numbers, or the formulas themselves: `google-sheets::values::get` with `value_render_option`.
 - A person wants a new spreadsheet for something: `google-sheets::spreadsheets::create`, then write its first rows.
-- A person wants a tab added, renamed, copied elsewhere or removed: `google-sheets::tabs::*`, naming the tab by its sheet id from `google-sheets::spreadsheets::get`.
-- A person wants a header bold, columns resized, cells merged, a dropdown, a protected range or a chart: `google-sheets::spreadsheets::batch-update` with Google's Request objects.
+- A person wants a tab added, renamed, copied or removed: `google-sheets::tabs::*`, naming the tab by its sheet id from `google-sheets::spreadsheets::get`; into another spreadsheet `google-sheets::tabs::copy-any`, which asks the person.
+- A person wants a header bold, columns resized, cells merged, a dropdown or a chart: `google-sheets::spreadsheets::batch-update` with Google's Request objects. Who may edit some cells: `google-sheets::protected-ranges::change`, which asks the person.
 - An automation tags rows it wrote so it can find them again after people sort or insert rows: `createDeveloperMetadata` through batch-update, then the `*-by-data-filter` functions and `google-sheets::developer-metadata::search` with a `developer_metadata_lookup`.
 - A person asks what a cell's formula, note or link is, how it is formatted, or which dropdown it has: `google-sheets::cells::get`. What is frozen, protected, merged, filtered or charted: `google-sheets::spreadsheets::structure`.
-- A function fails with `NotOffered`: the worker cannot do it yet; tell the person, with the route the failure names, and offer what works now (an image in a cell with `=IMAGE(...)`, a download as xlsx, pdf or csv with `google-sheets::spreadsheets::export`).
+- A function fails with `NotOffered`: the worker cannot do it yet; tell the person, with the route the failure names, and offer what works now (an image in a cell with `=IMAGE(...)` through `google-sheets::values::update-any-formula`, a download as xlsx, pdf or csv with `google-sheets::spreadsheets::export`).
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries. If the reason says Sheets is not turned on, the link turns it on.
 
 ## Boundaries
@@ -29,9 +29,11 @@ A spreadsheet is named by its id, the part after `/d/` in its address. Ranges ar
 - A read returns at most the worker's `maxCells` cells. A cut range says `truncated` and names the rest in `rest_range`: read that next, or a narrower range. On a big tab, ask for a bounded range rather than the whole tab: the cap trims the answer, not what Google sends.
 - Writes store values as given unless `value_input_option` is `USER_ENTERED`; only use that when the person wants formulas to run or text read as dates and numbers. A formula with `IMAGE`, an `IMPORT` function, `AI`, a script's function or a name that is not English is refused there; `google-sheets::values::update-any-formula` types it once the person approved the call.
 - In rows to write, `null` leaves a cell as it is and `""` empties it. `google-sheets::values::clear` empties values and keeps formatting.
-- `google-sheets::spreadsheets::batch-update` passes Google's requests through in Google's camelCase; the worker checks only that each is one kind with its body. All apply or none do. Prefer the named tab functions for tab changes.
+- `google-sheets::spreadsheets::batch-update` takes Google's requests in Google's camelCase, all or none. It refuses by name what is not a format or a structure: protected ranges, comments, chips, connected databases, pasted or filled data, and a formula that may reach outside. Prefer the named tab functions for tab changes. Before one that changes or deletes named ranges, filter views or developer metadata, read them with `google-sheets::spreadsheets::structure`: Google does not say that the version history keeps them.
+- What asks (`google-sheets::values::update-any-formula`, `google-sheets::tabs::copy-any`, `google-sheets::protected-ranges::change`) waits for the person's approval of exactly that call: give titles and who may edit as `google-sheets::spreadsheets::get` and `google-sheets::spreadsheets::structure` answer them. `NotWhatWasApproved` means Google has something else by now: read again, then ask again.
+- A spreadsheet published to the web shows an edit there by itself, unless whoever published it turned that off.
 - Deleting a tab, or a `deleteSheet` request, takes its cells away; only Google Sheets' version history brings them back. Confirm with the person first.
-- It does not find spreadsheets by name: that is Drive's search. Sharing, copying, moving, trashing, emailing, versions and comments have functions here that fail with `NotOffered` until their route through google-drive is built; importing into an existing spreadsheet too.
+- It does not find spreadsheets by name: that is Drive's search. Sharing, copying, moving, trashing, publishing, versions and comments are google-drive's; the functions here fail with `NotOffered`, naming the one to call. An xls or ods file, or an xlsx that `google-sheets::spreadsheets::import` refuses, becomes a Google Sheet with `google-drive::files::upload`, then `google-drive::files::copy-any` with `convert_to`, which asks the person.
 - Restoring or naming a version, a cell's edit history, named functions, images over cells, drawings, Apps Script, linking a form, notification settings, spelling, Gemini, data extraction, downloading one tab or as ods, tsv or zipped HTML, publish, the activity dashboard, timelines and add-ons have functions that fail with `NotOffered` until their route is built.
 - A 404 means the account cannot open the spreadsheet: try another account, or read without `account`.
 - While people are asked to approve the file (`google-drive::approvals::list`), an edit takes back the approvals already given, unless the request was started otherwise. Tell the person before editing such a spreadsheet.
@@ -41,8 +43,10 @@ A spreadsheet is named by its id, the part after `/d/` in its address. Ranges ar
 - `google-sheets::spreadsheets::read` — a spreadsheet's tabs and, given a range, its values, from whichever account can open it.
 - `google-sheets::spreadsheets::get` and `google-sheets::spreadsheets::get-by-data-filter` — title, locale, time zone, tabs with their sizes, and named ranges; the second also the cells data filters select.
 - `google-sheets::spreadsheets::create` — make a spreadsheet with named tabs, which only the account can open (needs google-drive running).
-- `google-sheets::spreadsheets::batch-update` — Google's batchUpdate requests: formatting, rows and columns, rules, protection, charts, named ranges, developer metadata.
-- `google-sheets::tabs::add`, `google-sheets::tabs::rename`, `google-sheets::tabs::delete` and `google-sheets::tabs::copy` — add, rename, delete a tab, or copy it into another spreadsheet.
+- `google-sheets::spreadsheets::batch-update` — Google's batchUpdate requests: formatting, rows and columns, rules, charts, named ranges, developer metadata.
+- `google-sheets::protected-ranges::change` — who may edit some cells: protect them, change who may, or stop protecting them; asks the person.
+- `google-sheets::tabs::add`, `google-sheets::tabs::rename`, `google-sheets::tabs::delete` and `google-sheets::tabs::copy` — add, rename, delete a tab, or copy it within its spreadsheet.
+- `google-sheets::tabs::copy-any` — copy a tab into another spreadsheet, once the person approves the call.
 - `google-sheets::values::get`, `google-sheets::values::batch-get` and `google-sheets::values::batch-get-by-data-filter` — the values of one range, several, or what data filters select.
 - `google-sheets::values::update`, `google-sheets::values::batch-update` and `google-sheets::values::batch-update-by-data-filter` — overwrite one range, several, or what data filters select.
 - `google-sheets::values::update-any-formula` — overwrite one range with formulas that may reach outside the spreadsheet, once the person approves the call.
@@ -66,7 +70,7 @@ A spreadsheet is named by its id, the part after `/d/` in its address. Ranges ar
 - `google-sheets::timelines::create` — a timeline view; not offered yet.
 - `google-sheets::add-ons::install` — install an add-on; not offered yet.
 - `google-sheets::spreadsheets::copy`, `google-sheets::spreadsheets::share`, `google-sheets::spreadsheets::move` and `google-sheets::spreadsheets::trash` — the spreadsheet as a Drive file; not offered yet.
-- `google-sheets::spreadsheets::import` — make a new sheet from an xlsx, xls, ods, csv or tsv file, through google-drive; into an existing one not offered yet.
+- `google-sheets::spreadsheets::import` — make a new sheet from a csv or tsv file without a function in it, or an xlsx whose formulas reach no address, through google-drive; into an existing one not offered yet.
 - `google-sheets::spreadsheets::email` — email it as a file; not offered yet.
 - `google-sheets::versions::list` — the list of versions; not offered yet.
 - `google-sheets::comments::list` and `google-sheets::comments::add` — read, add, reply to and resolve comments; not offered yet.

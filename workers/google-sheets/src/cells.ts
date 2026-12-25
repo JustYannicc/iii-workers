@@ -96,3 +96,38 @@ export const restOf = (
     ? null
     : `${sheet}${columnLetters(next)}${fromRow}:${toColumn}${toRow}`;
 };
+
+/** Rows and columns of a tab by number, from 0, the end left out, as a person reads them: A1:B5. */
+export const cellsOf = (range: {
+  readonly end_column_index?: number;
+  readonly end_row_index?: number;
+  readonly start_column_index?: number;
+  readonly start_row_index?: number;
+}): string => {
+  const {
+    end_column_index: right,
+    end_row_index: bottom,
+    start_column_index: left = 0,
+    start_row_index: top = 0,
+  } = range;
+  if (right === undefined && bottom === undefined && left + top === 0) {
+    return "all";
+  }
+  const rows =
+    top === 0 && bottom === undefined
+      ? "every row"
+      : `rows ${top + 1} to ${bottom ?? "the last"}`;
+  if (right === undefined) {
+    return left === 0
+      ? rows
+      : `${rows} from column ${columnLetters(left + 1)} on`;
+  }
+  const first = columnLetters(left + 1);
+  const last = columnLetters(right);
+  if (bottom === undefined) {
+    return top === 0
+      ? `columns ${first}:${last}`
+      : `columns ${first}:${last} from row ${top + 1} on`;
+  }
+  return `${first}${top + 1}:${last}${bottom}`;
+};

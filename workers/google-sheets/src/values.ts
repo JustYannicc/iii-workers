@@ -4,21 +4,20 @@ import { given } from "connect/service";
 // under the maxCells setting; the wide event gets the spreadsheet's id and counts.
 import { Effect } from "effect";
 import { implement } from "iii-effect";
-import { implementDescription, requirePersonApproval } from "person-approval";
+import { requirePersonApproval } from "person-approval";
 
 import { cappedAll, noteWrite, updated, updatedAll } from "./answers.ts";
+import { theSpreadsheetNow } from "./as-read.ts";
 import {
   batchClearValues,
   appendValues,
   batchGetValues,
   batchUpdateValues,
   clearValues,
-  describeAnyFormula,
   getValues,
   updateAnyFormula,
   updateValues,
 } from "./contracts.ts";
-import { reachingFormulas } from "./contracts/shared.ts";
 import {
   AppendValuesResponse,
   BatchClearValuesResponse,
@@ -131,47 +130,13 @@ export const updateValuesLive = implement(updateValues, update);
 export const updateAnyFormulaLive = implement(updateAnyFormula, (input) =>
   Effect.gen(function* anyFormula() {
     yield* requirePersonApproval(updateAnyFormula);
+    yield* theSpreadsheetNow(
+      input.account,
+      input.spreadsheet_id,
+      input.spreadsheet_title
+    );
     return yield* update({ ...input, value_input_option: "USER_ENTERED" });
   })
-);
-
-/** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
-const UNSEEN =
-  /[\u0085\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/gu;
-const quoted = (words: string, most = words.length) =>
-  JSON.stringify(
-    words.length > most ? `${words.slice(0, most)}…` : words
-  ).replaceAll(
-    UNSEEN,
-    (unseen) => `\\u${unseen.codePointAt(0)?.toString(16).padStart(4, "0")}`
-  );
-
-/** A range as the line shows it: a long tab name is cut, the cells after it stay in sight. */
-const shownRange = (range: string) => {
-  const cells = range.lastIndexOf("!") + 1;
-  const tab = range.slice(0, Math.max(0, cells - 1));
-  return quoted(
-    `${tab.length > 24 ? `${tab.slice(0, 24)}…` : tab}${cells === 0 ? "" : "!"}${range.length - cells > 40 ? `${range.slice(cells, cells + 40)}…` : range.slice(cells)}`
-  );
-};
-const counted = (many: number, what: string) =>
-  `${many} ${what}${many === 1 ? "" : "s"}`;
-
-// Where it is typed comes first and is kept short: the gate cuts a long line at its end, and the
-// card beside it has the whole call.
-export const describeAnyFormulaLive = implementDescription(
-  describeAnyFormula,
-  (input: typeof updateAnyFormula.input.Type) => {
-    const reaching = reachingFormulas(input.rows);
-    const others =
-      input.rows.flat().filter((cell) => cell !== null).length -
-      reaching.length;
-    const account =
-      input.account === undefined
-        ? "default account"
-        : `account ${quoted(input.account, 24)}`;
-    return `Type into Google Sheets, ${shownRange(input.range)} of ${input.spreadsheet_id}, ${account}, over what is there: ${counted(others, "other cell")} and ${counted(reaching.length, "formula")} that may send cells elsewhere${reaching.length === 0 ? "" : `: ${reaching.map((formula) => quoted(formula)).join(", ")}`}`;
-  }
 );
 
 export const batchUpdateValuesLive = implement(batchUpdateValues, (input) =>

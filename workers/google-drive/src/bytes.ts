@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 
 import { given } from "connect/service";
 import { Effect, Schema } from "effect";
-import { callerIs, implement } from "iii-effect";
+import { implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
 import { theFileNow } from "./as-read.ts";
@@ -176,9 +176,6 @@ const multipart = (
   };
 };
 
-/** google-sheets' own import has its place in a deployment's lists, as this function has. */
-const isSheets = (worker: string) => worker === "google-sheets";
-
 type Bytes = Pick<typeof uploadFile.input.Type, "base64" | "content_type">;
 
 /**
@@ -226,7 +223,7 @@ const onlyNewAndOwn = (input: typeof uploadFile.input.Type) =>
     }
     const plain =
       input.convert_to === "spreadsheet" ? yield* plainSheet(input) : input;
-    if (plain === undefined && !(yield* callerIs(isSheets))) {
+    if (plain === undefined) {
       return yield* refuse(
         403,
         "something in the file may fetch an address once it is a Google Sheet, such as a formula with IMAGE, or it could not be read through: upload the file as it is, without convert_to, then make it a Sheet with google-drive::files::copy-any, which needs the person's approval"
@@ -235,7 +232,7 @@ const onlyNewAndOwn = (input: typeof uploadFile.input.Type) =>
     if (input.parent_id !== undefined) {
       yield* notShared(input.account, input.parent_id, COPY_THERE);
     }
-    return plain ?? input;
+    return plain;
   });
 
 // https://developers.google.com/workspace/drive/api/guides/manage-uploads#multipart
