@@ -107,9 +107,19 @@ const has = (kind: FileChanged["kind"], id: string, account = "work") =>
     (event) =>
       event.kind === kind && event.file_id === id && event.account === account
   );
+/** Has the worker look now; again while its own clock is at it, whose look may have begun before. */
+const lookNow = async () => {
+  let answer = JSON.stringify(await askOnceUp(POLL, {}));
+  for (let tries = 0; answer.includes('"skipped"') && tries < 80; tries += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one look after another until one is ours.
+    await sleep(100);
+    // oxlint-disable-next-line no-await-in-loop -- one look after another until one is ours.
+    answer = JSON.stringify(await ask(POLL, {}));
+  }
+};
 /** Has the worker look now, then waits for what must arrive. */
 const arrives = async (what: string, done: () => boolean) => {
-  await ask(POLL, {});
+  await lookNow();
   await waitFor(what, done);
 };
 
@@ -124,8 +134,11 @@ try {
     value: { pollSeconds: 10 },
   });
   await askOnceUp("google-drive::about::get", { account: "work" });
+  // This engine may remember an earlier run, and the stand-in gives the same file ids each time.
+  await askOnceUp(`${POLL}::reset`, { key: "work" });
+  await askOnceUp(`${POLL}::reset`, { key: "personal" });
   // Where now is, in both Drives: what was there before is no event.
-  await askOnceUp(POLL, {});
+  await lookNow();
 
   const doc = await make("work", "document");
   const folder = await make("personal", "folder");

@@ -520,6 +520,15 @@ test("a shared file whose time of sharing goes away is not new again", async () 
   assert.deepEqual(kinds(raised), ["a shared", "a changed"]);
 });
 
+test("a file that says nothing of the trash is not in it", async () => {
+  const { trashed: _unsaid, ...file } = entry("a", 20).file;
+  const { looks, raised } = watch(
+    pages([entry("a", 10, { trashed: true })], [{ ...entry("a", 20), file }])
+  );
+  await looks(3);
+  assert.deepEqual(kinds(raised), ["a trashed", "a restored"]);
+});
+
 test("a trashed file the log says nothing of is not brought back", async () => {
   const { looks, raised } = watch(
     pages(

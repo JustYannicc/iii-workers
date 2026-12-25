@@ -14,7 +14,8 @@ export const Memory = Schema.Struct({
   // A file made or shared after this time (milliseconds) is new, unless it was told already. It
   // starts as Google's time when the watch began and rises only when `told` is full.
   since: Schema.optionalKey(Schema.Int),
-  // The files that are not new any more: a short hash of each id, and when it was made or shared.
+  // The files that are not new any more: a short hash of each id, and when it was made or shared,
+  // or for one with a made-up time when it changed.
   told: Schema.Array(Schema.Tuple([Schema.String, Schema.Int])),
   // The files told as trashed, by the same hash, the latest last.
   trash: Schema.Array(Schema.String),
@@ -30,7 +31,7 @@ export interface Seen {
   readonly sharedWithMeTime: string | undefined;
   /** When the change was, in milliseconds. */
   readonly time: number;
-  /** Undefined when the log did not say. */
+  /** Undefined when the log came without the file. */
   readonly trashed: boolean | undefined;
 }
 

@@ -226,7 +226,8 @@ const changesIn = (
       gone: entry.removed === true && file === undefined,
       sharedWithMeTime: file?.sharedWithMeTime,
       time,
-      trashed: file?.trashed,
+      // A file that is there and says nothing of the trash is not in it.
+      trashed: file && file.trashed === true,
     });
     ({ memory } = seen);
     found.push({
