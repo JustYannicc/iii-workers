@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 import { Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { call, memoryState } from "iii-effect";
+import { call, defineFunction, memoryState } from "iii-effect";
 import { test } from "vitest";
 
 import { ErrorReply, launch, LaunchReply, status } from "../src/contracts.ts";
@@ -111,6 +111,31 @@ test("only the browser worker is answered, and secrets is not even asked otherwi
   assert.equal(errorOf(down.result).code, "unavailable");
   assert.deepEqual(down.resolved, []);
   assert.deepEqual(r.asked, []);
+});
+
+test("the browser's id in the payload lets no other caller in, nor does a call through an observer", async () => {
+  const r = releases();
+  const claiming = defineFunction({
+    ...launch,
+    input: Schema.Struct({
+      _caller_worker_id: Schema.String,
+      arch: Schema.String,
+      headless: Schema.Boolean,
+      os: Schema.String,
+    }),
+  });
+  const claimed = await run(
+    { recognised: "elsewhere", releases: r },
+    call(claiming, { ...LINUX, _caller_worker_id: "conn-browser" })
+  );
+  const observed = await run(
+    { releases: r },
+    call(launch, LINUX, { metadata: { __test_observer: "obs-1" } })
+  );
+  for (const { result, resolved } of [claimed, observed]) {
+    assert.equal(errorOf(result).code, "refused");
+    assert.deepEqual(resolved, []);
+  }
 });
 
 test("a platform CloakHQ has no build for is refused before anything is read", async () => {

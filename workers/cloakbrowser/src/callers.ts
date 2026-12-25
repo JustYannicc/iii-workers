@@ -2,7 +2,7 @@
 // does it. Its name is `browser`, or CLOAKBROWSER_BROWSER_WORKER for a deployment that runs it under
 // another one. When the engine cannot say who is calling, the key is not handed out.
 import { Config, Context, Effect, Layer } from "effect";
-import { knownCaller } from "iii-effect";
+import { CurrentInvocation, knownCaller } from "iii-effect";
 
 export interface BrowserCheck {
   /** The browser worker's name, as the engine knows it. */
@@ -29,7 +29,9 @@ export const browserLayer = Layer.effect(
     return Browser.of({
       isBrowser: Effect.gen(function* check() {
         const caller = yield* knownCaller;
-        if (caller.name !== name) {
+        // Through an observer the engine names the host, not whoever placed the observer.
+        const observer = (yield* CurrentInvocation)?.observer;
+        if (caller.name !== name || observer !== undefined) {
           return "other" as const;
         }
         if (caller.recognition === "unanswered") {

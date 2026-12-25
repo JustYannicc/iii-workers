@@ -15,17 +15,6 @@ const Failed = Schema.Struct({
   }),
 });
 
-// The engine writes the calling connection's id into every object payload, over whatever the
-// caller sent; the worker compares it with the one engine::workers::info names.
-const stamped = {
-  _caller_worker_id: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Stamped by the engine: the calling connection's id. Whatever a caller sends here is overwritten.",
-    })
-  ),
-};
-
 const origin = Schema.String.annotate({
   description:
     "The origin of the page the form is in, as the browser itself reports it, such as https://shop.example.com",
@@ -90,7 +79,6 @@ export const findLogins = defineFunction({
           "The person asked to see their logins: 1Password asks them to unlock it on this computer, and the call waits up to 70 seconds.",
       })
     ),
-    ...stamped,
   }),
   output: Schema.Union([
     Failed,
@@ -118,7 +106,6 @@ export const releaseLogin = defineFunction({
     id: loginId,
     origin,
     parts: AskedParts,
-    ...stamped,
   }),
   output: Schema.Union([
     // First: every part of the other is optional, so it would take a refusal for an answer.

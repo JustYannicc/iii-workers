@@ -107,6 +107,7 @@ const recognising = async (
   );
   const [invocation] = seen;
   assert.ok(invocation?.recognised !== undefined);
+  assert.equal(invocation.connection, outside.worker_id);
   assert.deepEqual(
     asked,
     [],

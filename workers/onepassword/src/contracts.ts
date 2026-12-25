@@ -20,17 +20,6 @@ export const ErrorReply = Schema.Struct({
   }),
 });
 
-// The engine writes the calling connection's id into every object payload, over whatever the
-// caller sent; the worker compares it with the one engine::workers::info names.
-const stamped = {
-  _caller_worker_id: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Stamped by the engine: the calling connection's id. Whatever a caller sends here is overwritten.",
-    })
-  ),
-};
-
 const name = Schema.String.annotate({
   description: "The secret's name in the secrets worker; the item's title.",
 });
@@ -57,7 +46,6 @@ export const put = defineFunction({
   input: Schema.Struct({
     name,
     value: Schema.String.annotate({ description: "The value to store." }),
-    ...stamped,
   }),
   output: Schema.Union([Schema.Struct({ reference }), ErrorReply]),
 });
@@ -71,7 +59,7 @@ export const get = defineFunction({
   readOnly: true,
   returnsCredential:
     "the secrets worker, which hands a value only to that secret's readers; never an agent, and this function answers no caller but secrets",
-  input: Schema.Struct({ name, reference, ...stamped }),
+  input: Schema.Struct({ name, reference }),
   output: Schema.Union([
     Schema.Struct({
       value: Schema.String.annotate({ description: "The stored value." }),
@@ -90,7 +78,7 @@ export const remove = defineFunction({
   calledBy:
     "The secrets worker, for a secret it was told to delete; it answers no other caller, and agents are denied it",
   onBehalf: "deletes_for_good",
-  input: Schema.Struct({ name, reference, ...stamped }),
+  input: Schema.Struct({ name, reference }),
   output: Schema.Union([
     Schema.Struct({
       deleted: Schema.Boolean.annotate({
@@ -277,7 +265,7 @@ export const findLogins = defineFunction({
   description:
     "The browser worker's login provider: the logins in the person's logins vault whose item names the site at `origin`, for the person to pick one. Names and usernames, never a password or a code. Answers only the browser worker.",
   id: "onepassword::logins::find",
-  input: Schema.Struct({ origin, ...stamped }),
+  input: Schema.Struct({ origin }),
   output: Schema.Union([
     Schema.Struct({
       logins: Schema.Array(
@@ -316,7 +304,6 @@ export const releaseLogin = defineFunction({
     parts: Schema.Array(LoginPart).annotate({
       description: "Only what the form on the page asks for.",
     }),
-    ...stamped,
   }),
   output: Schema.Union([
     // First: every part of the other is optional, so it would take a refusal for an answer.
@@ -349,7 +336,7 @@ export const listKeys = defineFunction({
   description:
     "The keys a person put in the vault themselves (API Credential and Password items this worker did not make), by title and website. Never a value, a website login or a secret iii keeps. Answers only the connect worker.",
   id: "onepassword::keys::list",
-  input: Schema.Struct({ ...stamped }),
+  input: Schema.Struct({}),
   internal: true,
   // An observer would receive the titles of the person's items.
   observable: false,
@@ -367,7 +354,7 @@ export const releaseKey = defineFunction({
   description:
     "The value of one key a person put in the vault, with the title and websites the item has now, for connect to check against the service it is for before it keeps the key. Answers only the connect worker.",
   id: "onepassword::keys::release",
-  input: Schema.Struct({ id: keyId, ...stamped }),
+  input: Schema.Struct({ id: keyId }),
   internal: true,
   // An observer would receive the value.
   observable: false,

@@ -15,14 +15,11 @@ import { settings } from "./settings.ts";
 const BROWSER_WORKER = "browser";
 
 /** Why this call gets nothing, whatever it asks; undefined when it may go on. */
-const refusal = (input: {
-  readonly _caller_worker_id?: string | undefined;
-  readonly origin: string;
-}) =>
+const refusal = (origin: string) =>
   Effect.gen(function* checkCaller() {
     const callers = yield* Callers;
     const isBrowser = yield* callers
-      .isWorker(BROWSER_WORKER, input._caller_worker_id)
+      .isWorker(BROWSER_WORKER)
       .pipe(Effect.option);
     if (Option.isNone(isBrowser)) {
       return "caller_unknown" as const;
@@ -30,7 +27,7 @@ const refusal = (input: {
     if (!isBrowser.value) {
       return "logins_forbidden" as const;
     }
-    return pageAt(input.origin) === undefined
+    return pageAt(origin) === undefined
       ? ("page_not_safe" as const)
       : undefined;
   });
@@ -48,7 +45,7 @@ export const findLoginsLive = implement(findLogins, (input) =>
     const log = yield* EvlogLogger;
     const desk = yield* Desk;
     log.set({ logins: { op: "find", unlock: input.unlock === true } });
-    const refused = yield* refusal(input);
+    const refused = yield* refusal(input.origin);
     if (refused !== undefined) {
       return yield* refuse(refused);
     }
@@ -88,7 +85,7 @@ export const releaseLoginLive = implement(releaseLogin, (input) =>
     const log = yield* EvlogLogger;
     const desk = yield* Desk;
     log.set({ logins: { op: "release" } });
-    const refused = yield* refusal(input);
+    const refused = yield* refusal(input.origin);
     if (refused !== undefined) {
       return yield* refuse(refused);
     }

@@ -18,7 +18,6 @@ export const CONNECT_WORKER = "connect";
 /** One call: admit only the connect worker, find the vault, and answer refusals as replies. */
 const answer = <A, R>(
   op: "list" | "release",
-  callerId: string | undefined,
   body: (vaultId: string) => Effect.Effect<A, Refused, R>
 ) =>
   Effect.gen(function* keysCall() {
@@ -26,7 +25,7 @@ const answer = <A, R>(
     log.set({ keys: { op } });
     const callers = yield* Callers;
     const isConnect = yield* callers
-      .isWorker(CONNECT_WORKER, callerId)
+      .isWorker(CONNECT_WORKER)
       .pipe(Effect.mapError(() => new Refused({ problem: "caller_unknown" })));
     if (!isConnect) {
       return yield* new Refused({ problem: "keys_forbidden" });
@@ -48,8 +47,8 @@ const answer = <A, R>(
     )
   );
 
-export const listKeysLive = implement(listKeys, (input) =>
-  answer("list", input._caller_worker_id, (vaultId) =>
+export const listKeysLive = implement(listKeys, () =>
+  answer("list", (vaultId) =>
     Effect.gen(function* list() {
       const store = yield* OnePassword;
       const listed = yield* store
@@ -66,7 +65,7 @@ export const listKeysLive = implement(listKeys, (input) =>
 );
 
 export const releaseKeyLive = implement(releaseKey, (input) =>
-  answer("release", input._caller_worker_id, (vaultId) =>
+  answer("release", (vaultId) =>
     Effect.gen(function* release() {
       const store = yield* OnePassword;
       const item = yield* store
