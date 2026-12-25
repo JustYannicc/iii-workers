@@ -86,7 +86,7 @@ pnpm call vercel::deployments::list '{"project":"shop","limit":5}'
 | `ready` | It is built. That [does not say that production serves it](https://vercel.com/docs/rest-api/deployments/list-deployments) | when it got ready |
 | `failed` | It ended in an error | left out: Vercel's list gives no time |
 | `canceled` | Somebody stopped it, or Vercel skipped the build ([Ignored Build Step](https://vercel.com/docs/project-configuration/project-settings#ignored-build-step)) | left out |
-| `promoted` | It began to serve production: by itself after its build, or once somebody promoted a staged one | left out |
+| `promoted` | Production is served by it: by itself after its build, once somebody promoted a staged one, or at the end of a [rolling release](https://vercel.com/docs/rolling-releases) | left out |
 
 Each carries `account`, `team` (its id), `project_id`, `deployment_id`, `target` (`production`, `preview`, or `custom` for an environment of the project's own) and `event_id`. `by_account` says whether the account's own user created the deployment; it is left out for `promoted`, since Vercel does not say who did that. No address, project name, branch, commit or person: read those with `vercel::deployments::get`, which takes the event's own fields.
 
@@ -105,22 +105,22 @@ worker.observe(
 );
 ```
 
-Vercel's webhooks need an address Vercel can reach, so the worker asks every `pollSeconds`, only while something observes. `vercel::on-deployment-changed::poll` is that look; call it to look now.
+Vercel's webhooks need an address Vercel can reach, so the worker asks every `pollSeconds`, only while something observes. `vercel::on-deployment-changed::poll` is that look; call it to look now, unless Vercel asked for a wait.
 
 | Request | How many |
 | --- | --- |
 | A team's list, 50 at a time | 1 for each team at each look |
-| Those not over yet that the list no longer shows, 10 at a time by id | none when there are none, at most 5 for each team at each look |
+| Those not over yet, or staged, that the list no longer shows, 10 at a time by id | none when there are none, at most 6 for each team at each look, and 5 more for those whose request failed |
 | The teams, and which is the default one | 2 every ten minutes |
 
-With three teams and nothing under way that is about 190 requests an hour, 3 a minute. Vercel allows a user [1,000 lists of deployments a minute](https://vercel.com/docs/limits#rate-limits). Requests of one look go one after another with a pause. When Vercel refuses for its limit (429), the account waits as long as `Retry-After` asks, and longer after each refusal in a row, up to 30 minutes.
+With three teams and nothing under way that is about 190 requests an hour, 3 a minute. Vercel allows a user [1,000 lists of deployments a minute](https://vercel.com/docs/limits#rate-limits). Requests of one look go one after another with a pause. When Vercel refuses for its limit (429), the account waits as long as `Retry-After` asks, and longer after each refusal in a row, up to 30 minutes. In the middle of a look, what was read is kept (`stopped_early`), and the account is asked nothing (`still_waiting`) until the wait is over, a minute where Vercel names none and an hour at most.
 
 What a subscriber may rely on:
 
 - **At least once.** The cursor in `state` moves only after every change behind it was sent: act once per `event_id`. It is the account, the deployment and how far it had come (1 created, 2 over, 3 promoted), the same in every copy of the worker.
 - **Every step has an event of its own,** also when several happened between two looks. A deployment's end is told once: should one that is over ever end again in another way, that is not reported. A redeploy, and a preview that is [promoted to production](https://vercel.com/docs/deployments/promoting-a-deployment), is a new deployment with an id of its own.
-- **A long build is followed.** Vercel lists deployments by when they were created, so one that is not over is asked for by its id until it is, and a production build that is ready but staged until it is promoted. That lasts 30 days, as long as Vercel [keeps deployments by default](https://vercel.com/docs/deployment-retention), for the newest 500 of a team. At one look up to 40 builds and 10 staged ones of a team are asked for, the others in turn, so with more than that under way an end comes some looks later.
-- **What is not reported.** A first look starts from now, and follows what is under way among a team's newest 100. A rollback, and a second promotion of the same deployment: Vercel leaves [`PROMOTED` on it](https://vercel.com/docs/rest-api/deployments/list-deployments) when another takes over. Aliases, domains and checks. A deployment that was deleted before it was over. One that turns up in Vercel's list more than two minutes after it was created.
+- **A long build is followed.** Vercel lists deployments by when they were created, so one that is not over is asked for by its id until it is, and a production build that is ready but staged until it is promoted. That lasts 30 days, as long as Vercel [keeps deployments by default](https://vercel.com/docs/deployment-retention) on Hobby and Pro, for the newest 500 of a team. At one look up to 40 builds of a team are asked for, the newest 10 staged ones, and 10 other staged ones in turn: with 200 staged, the promotion of an old one is told up to 19 looks later. A request that fails costs only those in it (`follow_failed`): each is then asked for by itself.
+- **What is not reported.** A first look starts from now, and follows what is under way among a team's newest 100. A rollback, and a second promotion of the same deployment: Vercel leaves [`PROMOTED` on it](https://vercel.com/docs/rest-api/deployments/list-deployments) when another takes over. Aliases, domains and checks. A deployment that was deleted before it was over, or that Vercel leaves out of its answers for a day. One Vercel blocks, such as for a commit author without a seat, is `created` and then nothing, never `failed`. A rolling release says nothing while it sends production only a part of its visitors, and nothing at all when it is aborted. One that turns up in Vercel's list more than two minutes after it was created.
 - **Every team gets its turn.** The one asked longest ago is first, and one that hangs or fails is asked ever less often, up to every 30 minutes, and goes on from where it stood; `team_failed` is on the look's wide event. A team the account joins is noticed within ten minutes and starts from now then.
 - **While nothing observes, nothing is lost** that Vercel still lists: the first subscriber back gets what happened since, 50 deployments a request. While others observe, one that is away misses what they got.
 - **An account is a person at Vercel.** When its name is given to another, the event starts from now there (`account_changed`). Renamed, it starts from now under its new name. Two accounts that reach one team each report its deployments.

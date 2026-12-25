@@ -76,23 +76,6 @@ const readTeams = (account: string, until: number) =>
     return { all: next === null, ids };
   });
 
-/** Whether a request that names no team is about something none of the teams is. */
-const hasMore = (
-  account: string,
-  ids: readonly string[],
-  kept: Teams | undefined
-) =>
-  vercel.send({ account, method: "GET", path: "/v2/user" }).pipe(
-    vercel.as(Whose),
-    Effect.map(
-      ({ user }) =>
-        user.defaultTeamId === null || !ids.includes(user.defaultTeamId)
-    ),
-    // Not known now: as it was, and at first only where there is no team at all, since it would be
-    // the default team's list a second time.
-    Effect.orElseSucceed(() => kept?.ids.includes(UNNAMED) ?? ids.length === 0)
-  );
-
 const failed = (failure: {
   readonly _tag: string;
   readonly message: string;
@@ -102,6 +85,48 @@ const failed = (failure: {
     reason: `the account's teams could not be listed (${failure._tag})`,
     ...given({ retry_after_ms: refusedPoll(failure).retry_after_ms }),
   });
+
+/**
+ * Whether a request that names no team is about something none of the teams is; undefined when
+ * Vercel would not say. Its limit alone is a failure.
+ */
+const hasMore = (account: string, ids: readonly string[]) =>
+  vercel.send({ account, method: "GET", path: "/v2/user" }).pipe(
+    vercel.as(Whose),
+    Effect.map(
+      ({ user }) =>
+        user.defaultTeamId === null || !ids.includes(user.defaultTeamId)
+    ),
+    Effect.catchIf(
+      (failure) => !isLimit(failure),
+      () => Effect.undefined
+    ),
+    Effect.mapError(failed)
+  );
+
+/** The teams of a listing, with the request that names none where it is about something else. */
+const listed = (
+  { all, at, ids }: Teams & { readonly all: boolean },
+  more: boolean | undefined,
+  kept: Teams | undefined
+) => {
+  // Not known now: as it was, and at first only where there is no team at all, since it would be the
+  // default team's list a second time.
+  const isMore = more ?? kept?.ids.includes(UNNAMED) ?? ids.length === 0;
+  const now = isMore ? [...ids, UNNAMED] : ids;
+  return {
+    said: [
+      ...(all ? [] : ["teams_beyond"]),
+      ...(more === undefined ? ["default_team_unknown"] : []),
+    ],
+    teams: {
+      // Asked again at the next look, or a personal account would start late.
+      at: more === undefined && kept === undefined ? 0 : at,
+      // Not read to its end: what was there before stays.
+      ids: all ? now : [...new Set([...now, ...(kept?.ids ?? [])])],
+    },
+  };
+};
 
 /** The account's teams, listed again when it is time. A listing that fails keeps the last one. */
 export const teamsOf = (
@@ -134,14 +159,5 @@ export const teamsOf = (
     }
     const { all, ids } = answer.success;
     yield* Effect.sleep(PAUSE);
-    const listed = (yield* hasMore(account, ids, kept))
-      ? [...ids, UNNAMED]
-      : ids;
-    // Not read to its end: what was there before stays.
-    return all
-      ? { said: [], teams: { at, ids: listed } }
-      : {
-          said: ["teams_beyond"],
-          teams: { at, ids: [...new Set([...listed, ...(kept?.ids ?? [])])] },
-        };
+    return listed({ all, at, ids }, yield* hasMore(account, ids), kept);
   });
