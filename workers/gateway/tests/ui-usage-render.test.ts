@@ -147,9 +147,21 @@ test("a young pool explains the missing days without implying zero usage", () =>
   );
   assert.match(
     young,
-    /No enrollment data for this period yet\. The first figures come about an hour after the first full day/u
+    /No enrollment data for this period yet\. A new pool’s first figures come about an hour after its first full day/u
   );
   assert.doesNotMatch(young, /Try again|By team|pool-kpi-amount/u);
+  const second = render(
+    "the day after",
+    shown({
+      ...period,
+      enrollment: "partial",
+      state: "missing",
+      pool: null,
+      teams: [],
+      tokensPerPersonPerDay: null,
+    })
+  );
+  assert.match(second, /Missing data for this period\. A new pool’s first/u);
   const partial = render(
     "partial",
     shown({ ...period, enrollment: "partial", tokensPerPersonPerDay: null })

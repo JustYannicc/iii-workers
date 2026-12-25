@@ -132,8 +132,10 @@ const commands = {
         });
     await page.getByText("Pool ready").waitFor({ timeout: WAIT });
     const models = page.locator('[data-iii-ui="gateway"]');
-    // The gauges and the forecast are drawn before their figures are there.
-    const reading = models.getByText(/Replaying recent usage|Reading the/u);
+    // Some panels are drawn before their figures are there, and keep their heading for the next read.
+    const reading = models.getByText(
+      /Replaying recent usage|Reading the|Reading…|Updating…/u
+    );
     // Failed panels say so in an alert, planning in its text. Balances only say that there are none,
     // which a young pool may: the host's own reads tell those apart.
     const failed = models

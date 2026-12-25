@@ -61,11 +61,11 @@ const mount = async (answer: () => LiveReport | Promise<LiveReport>) => {
   return { block, calls: () => calls };
 };
 
-/** The heading stays and says when the next balances come, without a figure. */
+/** The heading stays without a figure, and promises no time the page cannot know. */
 const noBalances = (panel: Element | null) => {
   const text = panel?.textContent ?? "";
-  assert.match(text, /^Left right nowNo balances right now\. .* after /u);
-  assert.doesNotMatch(text, /%/u);
+  assert.match(text, /^Left right nowNo current balances\./u);
+  assert.doesNotMatch(text, /\d/u);
 };
 
 const advance = async (ms: number) => {

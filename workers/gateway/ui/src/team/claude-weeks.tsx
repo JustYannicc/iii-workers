@@ -69,7 +69,7 @@ export const WeeksSummary = ({
         {!report && <Again onClick={onRetry} />}
         {report && report.groups.length === 0 && !report.incomplete && (
           <span className="pool-caption">
-            No exhausted Claude family weeks in the latest reading.
+            No Opus, Sonnet or Fable week is used up.
           </span>
         )}
       </div>

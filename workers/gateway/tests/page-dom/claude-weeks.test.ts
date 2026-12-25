@@ -58,7 +58,7 @@ const open = async (captures: { at: number }) => {
   return { calls: () => calls, host, panel };
 };
 
-const shown = /No exhausted Claude family weeks/u;
+const shown = /No Opus, Sonnet or Fable week is used up/u;
 const dead = /limits are unavailable/u;
 
 test("a page left open follows the captures without going blank or dead", async () => {

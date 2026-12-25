@@ -35,10 +35,10 @@ const LEVELS: Readonly<Record<ProviderView["level"], LevelWords>> = {
   ok: { label: "Available", tone: "ok" },
   tight: { label: "Tight", tone: "warn" },
   unknown: {
-    label: "Not known yet",
+    label: "Unknown",
     tone: "muted",
     detail:
-      "There is no confirmed capacity reading yet. That takes two quarter hours in a row.",
+      "There is no confirmed capacity reading. A new pool needs two quarter hours in a row.",
   },
 };
 

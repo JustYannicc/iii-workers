@@ -33,8 +33,10 @@ const Figures = ({ current }: { current: UsageReport["current"] }) => {
     return (
       <output className="pool-caption pool-status">
         {current.enrollment === "unobserved"
-          ? "No enrollment data for this period yet. The first figures come about an hour after the first full day."
+          ? "No enrollment data for this period yet."
           : "Missing data for this period."}
+        {current.enrollment !== undefined &&
+          " A new pool’s first figures come about an hour after its first full day, once three people used it together."}
       </output>
     );
   }

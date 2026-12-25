@@ -4,7 +4,7 @@ Keep the pool writer’s clock within one second of PostgreSQL. The writer is Po
 
 ## Reading the team page
 
-The page opens with **Left right now** and the dials. **Refresh** beside the pool's status reads every panel again except the capacity forecast, which replays the same history as the dials. A panel whose own read failed offers **Try again**. Headings stay in place during a refresh.
+The page opens with **Left right now** and the dials. **Refresh** beside the pool's status reads every panel again except the capacity forecast, which replays the same history as the dials. A panel still being read is not asked twice. A panel whose own read failed offers **Try again**. Balances and the pool's status leave that to **Refresh**, and balances are also read again within a minute. Headings stay in place during a refresh.
 
 A pool that is minutes old has few figures. Balances come when a quarter hour closes, a dial after two complete weeks, and a Health level once two quarter hours in a row agree. Usage figures come 65 minutes after the first full local day, and tool counts on Tuesdays. Each panel says so.
 
@@ -14,7 +14,7 @@ A pool that is minutes old has few figures. Balances come when a quarter hour cl
 
 In **Left right now**, the sections show the number of subscriptions and the fill shows the pooled balance. Above 24 subscriptions the bar groups sections and shows the count. Hover, focus or tap a live row for its first reset. The amount restored appears only when all measured subscriptions reset together. The lighter end of a snapshot bar shows the whole ten-point band. Its colour uses the lower edge, so a band that crosses the reserve warns early.
 
-The visible page reads stored balances every minute while it has live rows. A page with only bands waits for the next quarter hour. A reading stays during the next read until it expires, then disappears until a fresh one arrives. Without any, the section says when the next quarter hour closes.
+The visible page reads stored balances every minute while it has live rows. A page with only bands waits for the next quarter hour. A reading stays during the next read until it expires, then disappears until a fresh one arrives. Without any, the section says so.
 
 Restrict the console, engine and logs to administrators and disable trace payloads. The read carries no account identifiers, individual segments or paired reset times. Watch decides whether to show live percentages from the number of people enrolled. A live percentage can reveal a single measured subscription’s balance. If two subscriptions are measured and an administrator knows one is empty, twice the live average gives the other balance to within rounding.
 

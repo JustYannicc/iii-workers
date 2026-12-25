@@ -24,6 +24,7 @@ import type {
 } from "../../src/team/panels-contract.ts";
 import type { PageGauge, PageGauges } from "../src/team/panels-state.ts";
 
+type Answer = Parameters<typeof fakeConsole>[0];
 export type TeamScene = "figures" | "young" | "warning" | "failed";
 
 const MINUTE = 60_000;
@@ -310,9 +311,10 @@ const forecast = (now: number, scene: TeamScene): ForecastView => {
   };
 };
 
-/** The console of a team pool in `scene`. A read that fails there throws as the engine would. */
-export const teamConsole = (scene: TeamScene) =>
-  fakeConsole((id, payload) => {
+/** What a team pool in `scene` answers. A read that fails there throws as the engine would. */
+export const teamAnswers =
+  (scene: TeamScene): Answer =>
+  (id, payload) => {
     const now = Date.now();
     if (id === poolMode.id) {
       return { mode: "team" };
@@ -361,4 +363,7 @@ export const teamConsole = (scene: TeamScene) =>
         throw new Error(`No fixture for ${id}`);
       }
     }
-  });
+  };
+
+export const teamConsole = (scene: TeamScene) =>
+  fakeConsole(teamAnswers(scene));
