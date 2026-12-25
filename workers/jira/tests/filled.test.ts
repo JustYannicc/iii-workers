@@ -2,6 +2,7 @@
 // person approved. Nothing is sent when Jira does not say it.
 import assert from "node:assert/strict";
 
+import { NotWhatWasApproved } from "atlassian";
 import type { Given } from "atlassian";
 import type { Schema } from "effect";
 import { test } from "vitest";
@@ -100,6 +101,137 @@ const dashboard = (more: Schema.JsonObject = {}) => ({
   ),
   id: "10000",
   names: { dashboard: "Roof", editedBy: [], seenBy: [] },
+});
+
+const FILTER_AT = `${API}/filter/10001`;
+const SEARCH_AT = `${API}/filter/search`;
+const FILTER = {
+  description: "What is open",
+  id: "10001",
+  jql: "project = WEB",
+  name: "Bugs",
+  sharePermissions: [
+    { id: 1, project: { id: "10000", key: "WEB" }, type: "project" },
+    { group: { groupId: "g-1", name: "roofers" }, id: 2, type: "group" },
+    { id: 3, type: "loggedin" },
+  ],
+};
+const EDITORS = [
+  { id: 4, type: "user", user: { accountId: "u-2", displayName: "Bentley" } },
+];
+const renamed = {
+  body: { name: "Open bugs" },
+  id: 10_001,
+  names: { filter: "Bugs" },
+};
+const filterTried = async (
+  more: Schema.JsonObject,
+  values: Schema.Json = [{ editPermissions: EDITORS, id: "10001" }]
+) => {
+  const [made] = await make([
+    {
+      allowed: true,
+      contract: contractOf("api::update-filter"),
+      input: renamed,
+      there: {
+        ...THERE,
+        [FILTER_AT]: joined(FILTER, more),
+        [SEARCH_AT]: { isLast: true, values },
+      },
+    },
+  ]);
+  return made ?? assert.fail();
+};
+
+test("a filter that gets another name keeps its query and whoever has it", async () => {
+  assert.match(
+    lineOf("api::update-filter", renamed),
+    /named "Open bugs", keeping the rest/u
+  );
+  const { bodies, result } = await filterTried({});
+  assert.equal(result._tag, "Success", JSON.stringify(result));
+  assert.deepEqual(bodies, [
+    {
+      description: "What is open",
+      editPermissions: [{ type: "user", user: { accountId: "u-2" } }],
+      jql: "project = WEB",
+      name: "Open bugs",
+      sharePermissions: [
+        { project: { id: "10000" }, type: "project" },
+        { group: { groupId: "g-1" }, type: "group" },
+        { type: "authenticated" },
+      ],
+    },
+  ]);
+});
+
+test("a filter whose shares cannot be sent back is not changed", async () => {
+  const project = { id: "10000", key: "WEB" };
+  for (const share of [
+    // Sent without its role, all of the project would see it.
+    { id: 1, project, role: { id: 10_002 }, type: "project" },
+    { id: 1, type: "project-unknown" },
+    { id: 1, type: "team" },
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other keeps the failure readable
+    const { result, sent } = await filterTried({ sharePermissions: [share] });
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NotWhatWasApproved
+    );
+    assert.equal(result.failure.what, "sharePermissions of the filter");
+    assert.ok(sent.every((each) => each.startsWith("GET ")));
+  }
+});
+
+test("a filter Jira's search says nothing of is not changed, and the failure says where it can be", async () => {
+  for (const values of [[], [{ id: "10001" }]]) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other keeps the failure readable
+    const { result, sent } = await filterTried({}, values);
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NotWhatWasApproved
+    );
+    assert.equal(
+      result.failure.message,
+      "Nothing was changed: editPermissions of the filter cannot be sent back as it is now, and Atlassian may empty what a change leaves out. Instead: change the filter in Jira."
+    );
+    assert.ok(sent.every((each) => each.startsWith("GET ")));
+  }
+});
+
+test("a project whose count moves between two looks does not stop a filter's new name", async () => {
+  let looks = 0;
+  /** As Jira answers it: with how many issues the project has by then. */
+  const shares = () => {
+    looks += 1;
+    const project = { id: "10000", insight: { totalIssueCount: looks } };
+    return [{ id: 1, project, type: "project" }];
+  };
+  // A new answer for every look, so nothing here may be copied.
+  const there = Object.defineProperties(
+    { ...THERE },
+    {
+      [FILTER_AT]: {
+        get: () => joined(FILTER, { sharePermissions: shares() }),
+      },
+      [SEARCH_AT]: {
+        get: () => ({
+          isLast: true,
+          values: [{ editPermissions: shares(), id: "10001" }],
+        }),
+      },
+    }
+  );
+  const [made] = await make([
+    {
+      allowed: true,
+      contract: contractOf("api::update-filter"),
+      input: renamed,
+      there,
+    },
+  ]);
+  assert.equal(made?.result._tag, "Success", JSON.stringify(made?.result));
+  // The name, then what is there twice, each a filter and its editors.
+  assert.equal(looks, 5);
 });
 
 /** Each call, what Jira has, and the whole body that goes out. */

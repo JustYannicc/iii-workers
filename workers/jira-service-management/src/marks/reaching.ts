@@ -1,27 +1,26 @@
 // How the account itself is told of an alarm: its own addresses and rules. A team relies on
 // reaching whoever is on call, so these ask too: what silences an alarm is never only one's own.
-import {
-  either,
-  exact,
-  exactList,
-  shownId,
-  textAt,
-  textsAt,
-  valueAt,
-  whole,
-} from "atlassian";
-import type { Given, LineOf, Show } from "atlassian";
+import { either, exact, exactList, shownId, textsAt, whole } from "atlassian";
+import type { LineOf, Show } from "atlassian";
 
 import { idOf, kept } from "../before.ts";
 import { changesNothing, lacks } from "../lacks.ts";
 import { unsaid } from "../names/dropped.ts";
-import { contactNow, ownRuleName, scheduleNames } from "../names/ops.ts";
+import {
+  alertsUnsaid,
+  contactNow,
+  OF_SCHEDULES,
+  ownRuleName,
+  ruleTellsOf,
+  scheduleNames,
+} from "../names/ops.ts";
 import { asks } from "../names/reads.ts";
 import { rulePartsDropped } from "../names/rules-dropped.ts";
 import {
   ROOM,
   eachNamed,
   insteadOf,
+  besideQuery,
   noLonger,
   withId,
 } from "../shows/named.ts";
@@ -78,12 +77,12 @@ const theRule = (
 ) => `this account's own alarm rule ${withId(call, "rule", field)}`;
 
 const RELIED_ON = "A team relies on reaching whoever is on call.";
-/** Of whom is on call, not of alerts: such a rule has schedules, and no criteria. */
-const OF_SCHEDULES = new Set(["schedule-end", "schedule-start"]);
-/** Atlassian takes a new rule without criteria for every alert, and the person has to read that. */
-const everyAlert = (given: Given) =>
-  valueAt(given, "body", "criteria") === undefined &&
-  !OF_SCHEDULES.has(textAt(given, "body", "actionType") ?? "");
+/** Atlassian does not say which alerts a rule is for that told of schedules until now. */
+const toldOf = ({ name }: Pick<LineOf<"tellsOf">, "name">) => {
+  const now = name("tellsOf");
+  const every = OF_SCHEDULES.has(now) ? ": maybe for EVERY alert now" : "";
+  return now === "" ? "" : `, until now on ${whole(now)}${every}`;
+};
 const ONLY_FIRST = "The first that fits counts";
 /** The same where a line that changes a rule has no more room. */
 const onlyFirst = ({ most }: Pick<LineOf<string>, "most">) =>
@@ -116,7 +115,7 @@ export const reaching: DeskMarks = {
       names: { schedules: scheduleNames },
       said: ["body.name"],
       says: ({ given, text }) =>
-        `Add this account's own alarm rule ${whole(text("body.name"))}${everyAlert(given) ? ", for EVERY alert" : ""}. ${ONLY_FIRST}: it can SILENCE another`,
+        `Add this account's own alarm rule ${whole(text("body.name"))}${alertsUnsaid(given) ? ", for EVERY alert" : ""}. ${ONLY_FIRST}: it can SILENCE another`,
     }),
     mark: "sends",
     why: RELIED_ON,
@@ -160,12 +159,13 @@ export const reaching: DeskMarks = {
       names: {
         rule: ownRuleName(),
         schedules: scheduleNames,
+        tellsOf: ruleTellsOf,
         // Last, so that what the call is about is held first.
         dropped: rulePartsDropped,
       },
       said: ["id"],
       says: (call) =>
-        `Change ${theRule(call, "id")}${insteadOf(call, { "body.criteria": "conditions", "body.timeRestriction": "hours" }, "it may stay silent for others")}${noLonger(call, "with", "schedules")}. ${onlyFirst(call)}`,
+        `Change ${theRule(call, "id")}${toldOf(call)}${insteadOf(call, { "body.criteria": "conditions", "body.timeRestriction": "hours" }, "it may stay silent for others")}${noLonger(besideQuery(call), "with", "schedules")}. ${onlyFirst(call)}`,
     }),
     before: kept(
       (at, given) =>

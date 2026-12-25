@@ -57,8 +57,7 @@ export const noLonger = <K extends string>(
   what: string,
   ...beside: readonly K[]
 ) => {
-  // `insteadOf` says that one, beside what takes its place.
-  const dropped = names("dropped").filter((each) => each !== ADVANCED);
+  const dropped = names("dropped");
   const others = beside.flatMap((key) => names(key));
   const said = dropped.map((each, place) => {
     const bare = withoutId(each);
@@ -76,6 +75,15 @@ export const noLonger = <K extends string>(
     ? ""
     : `, no longer ${what} ${said.map((each) => (each === EVERY_OTHER ? each : whole(each))).join(", ")}`;
 };
+
+/** The call of a rule without the query it drops, which `insteadOf` says beside what takes its place. */
+export const besideQuery = <K extends string>({
+  most,
+  names,
+}: Pick<LineOf<K>, "most" | "names">) => ({
+  most,
+  names: (key: K) => names(key).filter((each) => each !== ADVANCED),
+});
 
 const CRITERIA = "body.criteria";
 const EVERY = "match-all";
@@ -107,7 +115,7 @@ export const insteadOf = (
   const places = replaced.join(" and ");
   const plain = isShort
     ? `, new ${places}`
-    : `, in place of its ${places} of now`;
+    : `, in place of any ${places} of now`;
   const isNarrower = Object.keys(fields).some((field) =>
     isNarrow(valueAt(given, ...field.split(".")))
   );

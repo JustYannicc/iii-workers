@@ -60,6 +60,7 @@ import {
   eachNamed,
   insteadOf,
   named,
+  besideQuery,
   noLonger,
   withId,
 } from "../shows/named.ts";
@@ -673,7 +674,7 @@ export const onCall: DeskMarks = {
       },
       said: ["id", "teamId"],
       says: (call) =>
-        `Change routing rule ${theRule(call)} of team ${withId(call, "team", "teamId")}${insteadOf(call, { "body.criteria": "conditions", "body.timeRestriction": "hours" }, "other alerts may CALL nobody")}${noLonger(call, "CALLING", "team", "whom")}`,
+        `Change routing rule ${theRule(call)} of team ${withId(call, "team", "teamId")}${insteadOf(call, { "body.criteria": "conditions", "body.timeRestriction": "hours" }, "other alerts may CALL nobody")}${noLonger(besideQuery(call), "CALLING", "team", "whom")}`,
     }),
     before: now(
       "/teams/{team}/routing-rules/{rule}",

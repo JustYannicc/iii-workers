@@ -152,6 +152,7 @@ export const THERE = {
     ],
   },
   [`${API}/filter/10001`]: {
+    jql: "project = WEB",
     ...SHARED,
     id: "10001",
     name: "All of it",

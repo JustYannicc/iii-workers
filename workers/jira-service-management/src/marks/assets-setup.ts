@@ -94,10 +94,17 @@ const renamed = <K extends string>(
   key: K
 ) => {
   const next = valueAt(given, "body", "name");
-  return next === undefined || next === name(key)
-    ? ""
-    : ". Searches and rules by the old name may stop working";
+  if (next === undefined || next === name(key)) {
+    return "";
+  }
+  const shown =
+    valueAt(given, "body", "displayName") === undefined
+      ? ". Shown by it too where the old name was shown"
+      : "";
+  return `${shown}. Searches and rules by the old name may stop working`;
 };
+const SHOWN_TOO =
+  "A new name is sent as the shown one (displayName) too, where that is the old name now and the call gives none.";
 
 const theImport = (call: Pick<LineOf<"source">, "most" | "name" | "text">) =>
   `the import ${withId(call, "source", "importSourceId")}`;
@@ -189,6 +196,7 @@ export const assetsSetup: DeskMarks = {
     ]),
     filled: sameType,
     mark: "sends",
+    note: SHOWN_TOO,
     refusedFor: changesNothing(TYPE_CHANGES),
     why: SEEN,
     without: WITHOUT,
@@ -234,6 +242,7 @@ export const assetsSetup: DeskMarks = {
     ]),
     filled: sameSchema,
     mark: "sends",
+    note: SHOWN_TOO,
     refusedFor: changesNothing(SCHEMA_CHANGES),
     why: SEEN,
   },
@@ -265,6 +274,7 @@ export const assetsSetup: DeskMarks = {
     ]),
     filled: sameStatus,
     mark: "sends",
+    note: SHOWN_TOO,
     refusedFor: (given) =>
       ofNone(given) === (valueAt(given, "names", "now") === EVERY_SCHEMA)
         ? undefined

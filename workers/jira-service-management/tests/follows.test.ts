@@ -103,11 +103,12 @@ test("a new maintenance SILENCES what alarms come through, not what holds them b
   );
 });
 
-const changedRule = (body: Schema.JsonObject) =>
+const changedRule = (body: Schema.JsonObject, tellsOf?: string) =>
   lineOf("ops::update-notification-rule", {
     body,
     id: "nr-1",
     names: {
+      ...(tellsOf !== undefined && { tellsOf }),
       ...(body.criteria !== undefined && { dropped: [] }),
       rule: "Quiet",
     },
@@ -128,10 +129,17 @@ test("the person's own rule without criteria is for EVERY alert, and says so", (
     /EVERY alert/u
   );
   // A changed one keeps the conditions it has, by Atlassian's own words.
+  const onAlerts = { actionType: "create-alert", enabled: true, name: "Quiet" };
   assert.doesNotMatch(
-    changedRule({ actionType: "create-alert", enabled: true, name: "Quiet" }),
+    changedRule(onAlerts, "closed-alert"),
     /EVERY alert|refused/u
   );
+  // One that told of schedules has none to keep.
+  assert.match(
+    changedRule(onAlerts, "schedule-start"),
+    /"Quiet" \(id nr-1\), until now on "schedule-start": maybe for EVERY alert now\. /u
+  );
+  isRefused(changedRule(onAlerts), /names\.tellsOf needs one name/u);
   assert.match(
     changedRule({
       actionType: "create-alert",
@@ -175,6 +183,10 @@ const renaming = (name: string) =>
 test("a new name in Assets says what may stop, the same name does not", () => {
   const stops = /Searches and rules by the old name may stop working/u;
   assert.match(renaming("Hardware"), stops);
+  assert.match(
+    renaming("Hardware"),
+    /\. Shown by it too where the old name was shown\. Searches/u
+  );
   assert.doesNotMatch(renaming("Assets"), stops);
 });
 

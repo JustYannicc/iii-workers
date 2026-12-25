@@ -1,3 +1,4 @@
+import { readable } from "atlassian";
 import { given } from "connect/service";
 // Customer requests: list, read, raise, and move along by a transition. Summaries and
 // descriptions never go on the wide event; keys, ids, counts and the site do. None of these is
@@ -164,7 +165,7 @@ export const transitionRequestLive = implement(transitionRequest, (input) =>
     yield* transitionRequestAsked.heldTo(input, at);
     const { currentStatus } = yield* at
       .send({ method: "GET", ...at.request(input.key) })
-      .pipe(service.as(RawRequest));
+      .pipe(service.as(RawRequest), readable);
     yield* at.send({
       body: given({
         additionalComment:

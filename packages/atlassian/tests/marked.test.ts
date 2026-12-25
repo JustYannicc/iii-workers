@@ -23,6 +23,7 @@ import { markedFunctions } from "../src/marked.ts";
 import { asking } from "../src/marks.ts";
 import type { Marks } from "../src/marks.ts";
 import { NotWhatWasApproved, one, several } from "../src/names.ts";
+import { NothingChanged } from "../src/nothing-changed.ts";
 import { exact, richText, someone, words } from "../src/shows.ts";
 import { tables } from "../src/tables.ts";
 import { unshownFields } from "../src/testing.ts";
@@ -1023,7 +1024,8 @@ const { "api::add-comment": comments } = marks;
 /** The approved comment, sent by a function that puts back what `before` reads. */
 const keeping = async (
   before: () => Schema.Json,
-  unread?: UnexpectedAnswer
+  unread?: UnexpectedAnswer,
+  fills = filled
 ) => {
   assert.ok(comments && "asks" in comments);
   const kept = build({
@@ -1036,7 +1038,7 @@ const keeping = async (
             unread === undefined ? Effect.succeed(there) : Effect.fail(unread)
           )
         ),
-      filled,
+      filled: fills,
     },
   });
   const contract =
@@ -1102,6 +1104,49 @@ test("what goes back is read before the names are held, so it is no newer than w
   assert.deepEqual(sent, []);
 });
 
+test("what is there is read again after the names, and one change there and back stops the call", async () => {
+  fresh();
+  let read = 0;
+  const result = await keeping(() => {
+    read += 1;
+    // Open to everyone for the first look alone.
+    return read === 1 ? { type: "role", value: "Everyone" } : DEVELOPERS;
+  });
+  assert.equal(read, 2);
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof NotWhatWasApproved
+  );
+  assert.deepEqual(
+    [result.failure.reason, result.failure.what],
+    ["reads_otherwise", "before"]
+  );
+  assert.match(
+    result.failure.message,
+    /^Nothing was changed: what is there was/u
+  );
+  assert.deepEqual(sent, []);
+});
+
+test("what moves beside what goes back does not stop the call", async () => {
+  fresh();
+  let count = 0;
+  const result = await keeping(
+    () => {
+      count += 1;
+      return { ...DEVELOPERS, count };
+    },
+    undefined,
+    (given, there) =>
+      filled(given, { type: "role", value: textAt(there, "value") ?? "" })
+  );
+  assert.equal(count, 2);
+  assert.equal(result._tag, "Success", JSON.stringify(result));
+  assert.deepEqual(
+    sent.map((each) => ("body" in each ? each.body : undefined)),
+    [{ ...COMMENT.body, visibility: DEVELOPERS }]
+  );
+});
+
 test("a look that cannot be read says that nothing was changed, and a name that differs comes first", async () => {
   const unread = new UnexpectedAnswer({ reason: "no JSON", service: "Jira" });
   const said = async (before: () => Schema.Json) => {
@@ -1128,6 +1173,34 @@ test("a look that cannot be read says that nothing was changed, and a name that 
     }),
     /names\.issue is not what it is called now/u
   );
+});
+
+test("what runs says too that nothing was changed when it cannot read what it replaces", async () => {
+  fresh();
+  const { "api::remove-preference": runs } = marks;
+  assert.ok(runs && !("asks" in runs) && !("refuses" in runs));
+  const { contracts, served } = build({
+    ...marks,
+    "api::remove-preference": {
+      ...runs,
+      before: () =>
+        Effect.fail(
+          new UnexpectedAnswer({ reason: "no JSON", service: "Jira" })
+        ),
+    },
+  });
+  const contract =
+    contracts.find(({ id }) => id === "jira::api::remove-preference") ??
+    assert.fail();
+  const result = await Effect.runPromise(
+    Effect.result(call(contract, { key: "own.setting" })).pipe(
+      Effect.provide(serve(...served).pipe(Layer.provideMerge(testLayer())))
+    )
+  );
+  assert.ok(result._tag === "Failure");
+  assert.ok(result.failure instanceof NothingChanged);
+  assert.match(result.failure.message, /^Nothing was changed: /u);
+  assert.deepEqual(sent, []);
 });
 
 test("what always refuses answers why, asks nobody and sends nothing", async () => {

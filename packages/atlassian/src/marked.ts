@@ -40,8 +40,11 @@ import {
   looked,
   namesSchema,
   NotWhatWasApproved,
+  readable,
+  unchanged,
 } from "./names.ts";
 import { narrowed, openDefinitions } from "./narrow.ts";
+import { NothingChanged } from "./nothing-changed.ts";
 import { dotSegment } from "./request.ts";
 import { leftOut, refusedLine, withBefore } from "./said-in-contracts.ts";
 import { schemasOf } from "./schemas.ts";
@@ -109,7 +112,7 @@ export const markedFunctions = <
       `workers/${worker}/src/marks.ts does not say what every write does:\n${wrong.join("\n")}`
     );
   }
-  type Failures = F | NeedsPersonApproval | NotWhatWasApproved;
+  type Failures = F | NeedsPersonApproval | NothingChanged | NotWhatWasApproved;
   type Contract = FunctionSpec<Given, unknown, Failures>;
   /** What each function was built of, by its id. */
   const built = new Map<
@@ -129,7 +132,7 @@ export const markedFunctions = <
    * call to send in its place; its failure stops the call. The answer has `before` where the mark
    * reads it.
    */
-  const acting = <F2 = never, R2 = never>(
+  const acting = <F2, R2>(
     table: OperationTable,
     operation: Operation,
     { before }: Pick<Acts<S, F, R>, "before">,
@@ -137,8 +140,7 @@ export const markedFunctions = <
     held: (
       at: S,
       look: Effect.Effect<Schema.Json, F, R>
-    ) => Effect.Effect<Looked, F | F2, R | R2> = (_, look) =>
-      look.pipe(Effect.map((now) => ({ call: undefined, now })))
+    ) => Effect.Effect<Looked, F | F2, R | R2>
   ) =>
     Effect.gen(function* acts() {
       const replaced = yield* Ref.make<Schema.Json>(null);
@@ -232,12 +234,25 @@ export const markedFunctions = <
       const contract: Contract = defineFunction({
         ...plain,
         description: `${about}${leftOut(mark)}`,
+        ...(mark.before !== undefined && {
+          error: Schema.Union([options.failure, NothingChanged]),
+        }),
         input: checked,
         keeps: mark.keeps,
         onBehalf: mark.mark,
       });
       const live = implement(contract, (given) =>
-        acting(table, operation, mark, given)
+        acting(table, operation, mark, given, (_, look) =>
+          looked(look).pipe(
+            Effect.flatMap(
+              Option.match({
+                onNone: () =>
+                  Effect.fail(new NothingChanged({ reason: "unreadable" })),
+                onSome: (now) => Effect.succeed({ call: undefined, now }),
+              })
+            )
+          )
+        )
       );
       return { contract, live, says: undefined };
     }
@@ -301,8 +316,8 @@ export const markedFunctions = <
           proven.value.arguments
         ).pipe(Effect.orDie);
         const { mark, operation, table } = found;
-        // What is there is read before the names are held to what the person approved: what goes
-        // back is no newer than that.
+        // What is there is read before the names are held to what the person approved, and once
+        // more after where it goes back: that is what they approved, and still there.
         return yield* acting(table, operation, mark, given, (at, look) =>
           Effect.gen(function* heldToApproval() {
             const there = yield* looked(look);
@@ -314,7 +329,13 @@ export const markedFunctions = <
               });
             }
             const now = there.value;
-            return { call: yield* keeping(mark, given, now), now };
+            const call = yield* keeping(mark, given, now);
+            if (call !== undefined) {
+              // Only what goes back counts: a count or a time beside it moves by itself.
+              const again = yield* keeping(mark, given, yield* readable(look));
+              yield* unchanged(call, again);
+            }
+            return { call, now };
           })
         );
       }),

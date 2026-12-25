@@ -223,7 +223,8 @@ const openedTo =
     from: (at: Site, id: string) => Effect.Effect<unknown, Fails, Needs> = (
       at,
       id
-    ) => thingAt(at, kind, id)
+    ) => thingAt(at, kind, id),
+    instead?: string
   ) =>
   (
     when: (given: Given) => boolean = () => true,
@@ -231,6 +232,7 @@ const openedTo =
   ): Reads => {
     const needs = several<Site, Fails, Needs>({
       description: `Whom ${field} of jira::api::get-${kind} names now, each as in: ${EACH}; left out when the call leaves the list alone.`,
+      instead,
       of: [],
       read: (given, at) =>
         from(at, idIn(given)).pipe(
@@ -254,7 +256,8 @@ export const filterSharedWith = openedTo("filter", "sharePermissions");
 export const filterEditedBy = openedTo(
   "filter",
   "editPermissions",
-  listedWithEditors
+  listedWithEditors,
+  "change the filter in Jira"
 );
 
 export const dashboardSharedWith = openedTo("dashboard", "sharePermissions");

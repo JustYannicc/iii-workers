@@ -169,7 +169,7 @@ export const assets: DeskMarks = {
     before: attributesNow,
     filled: sameObject,
     mark: "sends",
-    note: "Atlassian does not say whether the object's own picture stays.",
+    note: "The object's own picture may go: Atlassian does not say.",
     refusedFor: (given) =>
       lacks("body.attributes", "has to hold what changes")(given) ??
       unsaid(valuesDropped)(given),

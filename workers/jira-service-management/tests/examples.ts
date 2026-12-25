@@ -1047,6 +1047,14 @@ export const examples = {
   "ops::update-notification-rule": [
     {
       call: {
+        body: { actionType: "create-alert", enabled: true, name: "By day" },
+        id: "nr-1",
+        names: { rule: "By day", tellsOf: "create-alert" },
+      },
+      others: { "body.actionType": "closed-alert" },
+    },
+    {
+      call: {
         body: OWN_SCHEDULES,
         id: "nr-1",
         names: { dropped: [], rule: "By day", schedules: ["Nights"] },

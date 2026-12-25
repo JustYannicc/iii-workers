@@ -1,7 +1,7 @@
 // Issues: search, read, create, change, move along the workflow, delete. Each is one or two
 // requests through connect under the site's REST prefix. Summaries, descriptions and comments
 // never go on the wide event; keys, counts and the site do.
-import { fromAdf, textsAt } from "atlassian";
+import { fromAdf, readable, textsAt } from "atlassian";
 import { given } from "connect/service";
 import { Effect, Predicate, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
@@ -348,7 +348,10 @@ export const transitionIssueLive = implement(transitionIssue, (input) =>
     yield* requirePersonApproval(transitionIssue);
     const log = yield* EvlogLogger;
     const at = yield* siteOf(input, { issue: input.key });
-    const offered = yield* transitionsOf(at, input.key);
+    const offered = yield* readable(
+      transitionsOf(at, input.key),
+      "names.transition"
+    );
     const [transition, ...more] = transitionsCalled(offered, input.to);
     if (transition === undefined || more.length > 0) {
       const available =
@@ -363,10 +366,12 @@ export const transitionIssueLive = implement(transitionIssue, (input) =>
     }
     yield* transitionIssueAsked.heldTo(input, at);
     log.set({ jira: { transition: transition.id } });
-    const before = yield* fieldsBefore(at, input.key, [
-      "status",
-      ...Object.keys(input.fields ?? {}),
-    ]);
+    const before = yield* readable(
+      fieldsBefore(at, input.key, [
+        "status",
+        ...Object.keys(input.fields ?? {}),
+      ])
+    );
     yield* at.send({
       body: given({
         fields: input.fields,
