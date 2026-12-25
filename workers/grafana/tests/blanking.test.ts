@@ -96,6 +96,104 @@ test("a query says for itself what kind it is of, not its panel, and one that do
   assert.match(JSON.stringify(read), /"scenario":"kept"/u);
 });
 
+const QUERIES = [
+  '{app="shop"} |~ "(?i)level=error"',
+  '{app="nginx"} |= "/search?q=shoes"',
+  '{app="nginx"} |~ "/search\\\\?q=.*" | regexp ".*?code=(?P<c>\\\\d+)"',
+  "select * from visits where url like '%?utm_source=google%'",
+  "select * from users where token = 'a' and page = '/x?token=b'",
+  'sum(rate(http_requests_total{code=~"5.."}[5m]))',
+];
+
+test("a query's own text comes back exactly as it is stored, wherever a read shows it", () => {
+  for (const query of QUERIES) {
+    for (const datasource of [
+      { type: "loki", uid: "l" },
+      STRANGE.datasource,
+      null,
+    ]) {
+      const stored = {
+        list: [{ datasource, definition: query, name: "job", query }],
+        rules: [{ name: "Slow", query, type: "alerting" }],
+        targets: [
+          { datasource, expr: query, refId: "A" },
+          { datasource, rawSql: query, refId: "B" },
+          { datasource, query, refId: "C" },
+        ],
+      };
+      assert.deepEqual(withoutKeys(stored), { blanked: [], clean: stored });
+    }
+  }
+});
+
+test("a plugin's query written as JSON in a variable or a panel is read as that query", () => {
+  const text = JSON.stringify({ favourite: "VVV", query: "select 1" });
+  const read = JSON.stringify({ favourite: B, query: "select 1" });
+  const { datasource } = STRANGE;
+  assert.deepEqual(
+    cleanOf({
+      list: [{ datasource, definition: text, name: "job", query: text }],
+      spec: { definition: text, name: "job" },
+      targets: [{ datasource, query: text, refId: "A" }],
+    }),
+    {
+      list: [{ datasource, definition: read, name: "job", query: read }],
+      spec: { definition: read, name: "job" },
+      targets: [{ datasource, query: read, refId: "A" }],
+    }
+  );
+  const known = { type: "loki", uid: "l" };
+  const kept = { targets: [{ datasource: known, expr: text, refId: "A" }] };
+  assert.deepEqual(cleanOf(kept), kept);
+});
+
+test("Grafana's own expressions and annotations are known by their uid too", () => {
+  const conditions = [{ evaluator: { params: [5], type: "gt" } }];
+  const stored = {
+    annotations: {
+      list: [
+        {
+          datasource: { type: "datasource", uid: "grafana" },
+          enable: true,
+          iconColor: "red",
+          name: "Deploys",
+          target: { limit: 100, matchAny: false, tags: ["deploy"] },
+        },
+      ],
+    },
+    data: [
+      { datasourceUid: "-100", model: { conditions, refId: "A" }, refId: "A" },
+      { model: { conditions, datasource: { uid: "-100" }, refId: "B" } },
+      { model: { conditions, datasource: { uid: "__expr__" }, refId: "C" } },
+    ],
+  };
+  assert.deepEqual(withoutKeys(stored), { blanked: [], clean: stored });
+});
+
+test("a label called error is a label, and what Grafana writes under Error is said again", () => {
+  const read = cleanOf({
+    alerts: [
+      {
+        annotations: { Error: "request with VVV failed", summary: "Slow" },
+        labels: { error: "E42", token: "VVV" },
+      },
+    ],
+  });
+  isGone(read);
+  assert.match(JSON.stringify(read), /"error":"E42"/u);
+  assert.match(JSON.stringify(read), /"summary":"Slow"/u);
+});
+
+test("a text too deep to be looked through is left out, and a name of any length is read at once", () => {
+  const started = performance.now();
+  const deep = "[".repeat(5000) + "]".repeat(5000);
+  assert.deepEqual(cleanOf({ text: deep }), { text: B });
+  const name = `${"1".repeat(100_000)}a`;
+  const pairs = [[name, "x"]];
+  assert.deepEqual(cleanOf({ pairs }), { pairs });
+  assert.ok(performance.now() - started < 2000);
+});
+
 test("a newer dashboard's queries, annotations and variables are read the same way", () => {
   const read = cleanOf({
     spec: {
@@ -283,6 +381,19 @@ const SECRET_NAMES = [
   "accessToken",
   "client_secret",
   "Authorization",
+  "accessTokens",
+  "apiTokens",
+  "tokenValue",
+  "secretValue",
+  "passwordHash",
+  "privateKeyPem",
+  "privateKeyData",
+  "credentialsJson",
+  "serviceAccountJson",
+  "dbpass",
+  "userpass",
+  "connStr",
+  "apikey_v2",
 ];
 
 test("under a secret's name nothing is left but its form", () => {
@@ -306,8 +417,33 @@ test("under a secret's name nothing is left but its form", () => {
   });
 });
 
+test("a header kept as one text has its value only where its name is harmless", () => {
+  assert.deepEqual(
+    cleanOf({
+      header: "Accept: text/csv",
+      jsonData: { customHeader: "Authorization: Bearer VVV" },
+      table: { header: "Last seen" },
+    }),
+    {
+      header: "Accept: text/csv",
+      jsonData: { customHeader: `Authorization: ${B}` },
+      table: { header: "Last seen" },
+    }
+  );
+});
+
 test("what is no secret stays", () => {
   const harmless = {
+    accessKeyId: "AKIA",
+    bypass: "never",
+    completionTokens: "3",
+    mappings: [
+      { options: { pass: { color: "green", text: "Passed" } }, type: "value" },
+    ],
+    secretName: "shop-tls",
+    tokenCount: "7",
+    tokenType: "Bearer",
+    tokenUrl: "https://example.com/oauth/token",
     filters: [{ key: "token", operator: "=", value: "checkout" }],
     groupKey: "job",
     groupNextToken: "page2",

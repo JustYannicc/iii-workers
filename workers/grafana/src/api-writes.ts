@@ -3,7 +3,7 @@
 import { ELSEWHERE, plain, TABLE } from "./api-table.ts";
 import type { Entry, Fields, Kind } from "./api-table.ts";
 import { itemsIn, replacing } from "./lists.ts";
-import { HOLDS_MARK, holdsMark, MARK } from "./secret-names.ts";
+import { HOLDS_MARK, holdsMark, leftOut, MARK } from "./secret-names.ts";
 import { fieldName, fitted, isShown, listing, whole } from "./words.ts";
 
 export interface ApiWrite {
@@ -193,11 +193,7 @@ export const writeLine = (call: ApiWrite) => {
     }
     const id = idOf(thing);
     const first = entry.named.find((one) => idOf(one.thing) === id)?.thing;
-    const beside = [
-      first === thing ? id : "",
-      holdsMark(said ?? "") ? `${MARK} is a part left out here` : "",
-    ].filter((one) => one !== "");
-    return `${whole(said ?? "")}${beside.length === 0 ? "" : ` (${beside.join("; ")})`}`;
+    return `${whole(said ?? "")}${first === thing ? ` (${id})` : ""}${leftOut(said ?? "")}`;
   };
   // In one go, so nothing in a name is filled in itself.
   const does = entry.says.replaceAll(FILLED, (_, thing?: string) =>

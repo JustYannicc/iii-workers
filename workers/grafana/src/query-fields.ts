@@ -16,10 +16,11 @@ export const isRow = (value: Json | undefined): value is Row =>
 
 /** Grafana's own expressions, which it keeps as queries of a data source by this name. */
 const EXPRESSIONS = "__expr__";
+const GRAFANA = "grafana";
 /** Kinds of data source whose queries are known field for field, none of which is a secret. */
 export const KNOWN_KINDS: ReadonlySet<string> = new Set([
   EXPRESSIONS,
-  "grafana",
+  GRAFANA,
   "grafana-amazonprometheus-datasource",
   "grafana-azureprometheus-datasource",
   "grafana-postgresql-datasource",
@@ -61,6 +62,20 @@ export const KEPT: ReadonlySet<string> = new Set([
   "table",
   "target",
   "type",
+]);
+/** Where a query keeps its text, which is handed on exactly as it is stored. */
+export const TEXTS: ReadonlySet<string> = new Set([
+  "definition",
+  "expr",
+  "expression",
+  "failureThresholdExpression",
+  "prometheusMetric",
+  "query",
+  "rawQuery",
+  "rawSql",
+  "target",
+  "thresholdExpression",
+  "whereString",
 ]);
 /** Of an annotation on a dashboard, beside those. */
 export const OF_ANNOTATION: ReadonlySet<string> = new Set([
@@ -137,15 +152,27 @@ export const besideName = (row: Row): readonly string[] => {
   return isVariable ? OF_VARIABLE : ["text", "value"];
 };
 
+/** Grafana's own two, by the uids it gives them: https://github.com/grafana/grafana/blob/v12.0.0/pkg/expr/service.go */
+const OWN: ReadonlyMap<Json | undefined, string> = new Map([
+  ["-100", EXPRESSIONS],
+  [EXPRESSIONS, EXPRESSIONS],
+  ["grafana", GRAFANA],
+  ["-- Grafana --", GRAFANA],
+]);
 /** Which kind of data source a row says it is of; undefined where it says nothing. */
 export const kindOf = ({ datasource, datasourceUID, datasourceUid }: Row) => {
-  if (datasource !== undefined && datasource !== null) {
-    return isRow(datasource) && isText(datasource.type) ? datasource.type : "";
+  if (datasource === undefined || datasource === null) {
+    return OWN.get(datasourceUid) ?? OWN.get(datasourceUID);
   }
-  return [datasourceUid, datasourceUID].includes(EXPRESSIONS)
-    ? EXPRESSIONS
-    : undefined;
+  if (!isRow(datasource)) {
+    return OWN.get(datasource) ?? "";
+  }
+  const { type, uid } = datasource;
+  return OWN.get(uid) ?? (isText(type) ? type : "");
 };
+/** Whether the names in a field are what a person's data holds, and say nothing of what stands beside. */
+export const holdsNames = ({ type }: Row, key: string) =>
+  key.endsWith("ByName") || (key === "options" && type === "value");
 /** A name beside its value in a list of such pairs. */
 export const isSecretPair = (value: Json): value is readonly [string, Json] =>
   isList(value) &&

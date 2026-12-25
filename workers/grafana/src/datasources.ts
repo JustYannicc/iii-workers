@@ -9,7 +9,8 @@ import { queryOf } from "./change-contracts.ts";
 import type { QueryRange } from "./contracts.ts";
 import { listDatasources, queryDatasource, runQuery } from "./contracts.ts";
 import { isDatasource } from "./held.ts";
-import { errorSaid } from "./secret-names.ts";
+import { KNOWN_KINDS } from "./query-fields.ts";
+import { errorSaid, textWithout } from "./secret-names.ts";
 import { grafana } from "./service.ts";
 import { settings } from "./settings.ts";
 
@@ -153,6 +154,31 @@ const send = Effect.fn("grafana.query.send")(function* send(
   return response.body;
 });
 
+const Kind = Schema.Struct({ type: Schema.String });
+/**
+ * Why a query failed: in its own words where the data source is of a known kind, for those are what helps
+ * to mend it, and otherwise said again from what is known of them.
+ */
+const errorOf = (
+  { account, datasource }: typeof QueryRange.Type,
+  error: string
+) =>
+  grafana
+    .send({
+      account,
+      method: "GET",
+      params: { uid: datasource },
+      path: "/api/datasources/uid/{uid}",
+    })
+    .pipe(
+      grafana.as(Kind),
+      Effect.match({
+        onFailure: () => errorSaid(error),
+        onSuccess: ({ type }) =>
+          KNOWN_KINDS.has(type) ? textWithout(error) : errorSaid(error),
+      })
+    );
+
 const REF = "A";
 
 /** Run one query and return its result, at most `frames` frames of at most `rows` rows. */
@@ -194,7 +220,9 @@ const runOne = Effect.fn("grafana.query")(function* runOne(
     },
   });
   return {
-    ...(result.error === undefined ? {} : { error: errorSaid(result.error) }),
+    ...(result.error === undefined
+      ? {}
+      : { error: yield* errorOf(input, result.error) }),
     frameCount: all.length,
     frames,
     refId: REF,

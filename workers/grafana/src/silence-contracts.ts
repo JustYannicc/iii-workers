@@ -5,7 +5,7 @@ import { Schema } from "effect";
 
 import { AskFailure, asking, closed } from "./asking.ts";
 import { patternOf } from "./patterns.ts";
-import { HOLDS_MARK, holdsMark, MARK } from "./secret-names.ts";
+import { HOLDS_MARK, holdsMark, leftOut, MARK } from "./secret-names.ts";
 import { grafana } from "./service.ts";
 import { between } from "./settings.ts";
 import { blanked, Matcher } from "./shapes.ts";
@@ -52,7 +52,7 @@ const narrows = ({ equal = true, regex = false, value }: Match) => {
   if (!equal) {
     return false;
   }
-  if (!regex || value === MARK) {
+  if (!regex) {
     return value !== "";
   }
   const matches = patternOf(value);
@@ -66,6 +66,17 @@ const SIGNS = {
   "true true": "matches",
 } as const;
 
+/** A pattern a read left a part out of: whether it asks for a value nobody can tell from here. */
+const isHidden = ({ regex = false, value }: Match) => regex && holdsMark(value);
+const isOf = (matchers: readonly Match[]) => {
+  if (matchers.some((one) => !isHidden(one) && narrows(one))) {
+    return "every alert";
+  }
+  return matchers.some(isHidden)
+    ? "what may be ALL ALERTS, those"
+    : "ALL ALERTS";
+};
+
 /** The alerts a silence covers, every condition whole. */
 export const covers = (matchers: readonly Match[]) => {
   // Each is a character at least: with more of them no line fits.
@@ -73,12 +84,11 @@ export const covers = (matchers: readonly Match[]) => {
     .slice(0, SHOWN)
     .map(
       ({ equal = true, name, regex = false, value }) =>
-        `${whole(name)} ${SIGNS[`${equal} ${regex}` as const]} ${value === MARK ? "a value left out here" : whole(value)}`
+        `${whole(name)} ${SIGNS[`${equal} ${regex}` as const]} ${value === MARK ? "a value left out here" : `${whole(value)}${leftOut(value)}`}`
     )
     .join(" and ");
   // Nor is it asked what one that does not fit covers.
-  const isSome = !isShown(conditions) || matchers.some(narrows);
-  return `${isSome ? "every alert" : "ALL ALERTS"} whose ${conditions}`;
+  return `${isShown(conditions) ? isOf(matchers) : "every alert"} whose ${conditions}`;
 };
 
 const unreadable = (matchers: readonly Match[]) =>
@@ -159,7 +169,7 @@ export const { contract: expireSilence, describe: describeExpireSilence } =
       const covered = covers(input.matchers_now);
       return fitted(
         (most) =>
-          `End the Grafana silence ${quoted(input.comment_now, most)} (${input.id}) now: people are told again of ${covered}`,
+          `End the Grafana silence ${quoted(input.comment_now, most)} (${input.id})${leftOut(input.comment_now)} now: people are told again of ${covered}`,
         input.account
       );
     },

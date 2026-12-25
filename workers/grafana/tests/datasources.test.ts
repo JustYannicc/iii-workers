@@ -147,31 +147,67 @@ test("an answer with more series than asked for returns the first ones and count
   assert.equal(result.success.frames[0]?.truncated, false);
 });
 
-test("a query Grafana refuses with a reason in its result returns that reason", async () => {
-  const { run } = grafana({
+/** A Grafana whose data source is of this kind, and whose query fails so. */
+const failing = (type: string, error: string) =>
+  grafana({
+    "GET /api/datasources/uid/prom": ok({ name: "Prom", type, uid: "prom" }),
     "POST /api/ds/query": {
-      body: {
-        results: {
-          A: {
-            error: 'bad_data: 1:6: parse error: unexpected "]"',
-            frames: [],
-            status: 400,
-          },
-        },
-      },
+      body: { results: { A: { error, frames: [], status: 400 } } },
       status: 400,
     },
   });
+
+test("a query that fails says why in the data source's own words where its kind is known", async () => {
+  const errors = [
+    'bad_data: 1:6: parse error: unexpected "]"',
+    'execution: found duplicate series for the match group {job="a"}',
+    "maximum of series (500) reached for a single query",
+    "You have an error in your SQL syntax near 'form t'",
+  ];
+  const read = await Promise.all(
+    errors.map(async (error) => {
+      const { run } = failing("prometheus", error);
+      return await run(
+        call(queryDatasource, { datasource: "prom", expr: "up" })
+      );
+    })
+  );
+  assert.deepEqual(
+    read.map((one) =>
+      one._tag === "Success" ? one.success.error : one.failure
+    ),
+    errors
+  );
+  const { run } = failing(
+    "loki",
+    'Get "https://ada:VVV@example.com/a?token=VVV": connection refused'
+  );
+  const reached = await run(
+    call(queryDatasource, { datasource: "prom", expr: "up" })
+  );
+  assert.ok(reached._tag === "Success");
+  assert.equal(
+    reached.success.error,
+    'Get "https://[blank]@example.com/a?token=[blank]": connection refused'
+  );
+});
+
+test("an unknown kind's error is said again from what is known of it", async () => {
+  const { run } = failing("some-plugin", "request with VVV failed");
   const result = await run(
-    call(queryDatasource, { datasource: "prom", expr: "rate(]", rows: 10 })
+    call(queryDatasource, { datasource: "prom", expr: "up", rows: 10 })
   );
   assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, {
-    error: '1:6: parse error: unexpected "]"',
-    frameCount: 0,
-    frames: [],
-    refId: "A",
-  });
+  assert.match(result.success.error ?? "", /a person reads it in Grafana/u);
+});
+
+test("a query that holds the mark of a read is not sent", async () => {
+  const { run, sent } = grafana({});
+  const result = await run(
+    call(queryDatasource, { datasource: "prom", expr: '{a="[blank]"}' })
+  );
+  assert.equal(result._tag, "Failure");
+  assert.deepEqual(sent, []);
 });
 
 test("any other refusal is ServiceRefused with its status, not Grafana's message", async () => {

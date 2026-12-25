@@ -575,7 +575,7 @@ test("an annotation whose text holds a key is changed and deleted by the text as
   const path = "/api/annotations/7";
   assert.match(
     await lineOf(describeApiSend, { method: "DELETE", now, path }),
-    /^Grafana: Delete the annotation "See https:\/\/example\.com\/\?key=\[blank\]" \(7; \[blank\] is a part left out here\)\./u
+    /^Grafana: Delete the annotation "See https:\/\/example\.com\/\?key=\[blank\]" \(7\) \(\[blank\] is a part left out here\)\./u
   );
   const gone = await allowed(
     apiSend,
@@ -590,6 +590,16 @@ test("an annotation whose text holds a key is changed and deleted by the text as
     ANNOTATED
   );
   assert.deepEqual([other.failure, other.changes], ["reads_otherwise", []]);
+});
+
+test("what a data source holds comes as it is, a label called secret too", async () => {
+  const data = [{ __name__: "up", secret: "shop-tls" }];
+  const ran = await allowed(
+    apiGetThrough,
+    named("/api/datasources/uid/pg/resources/api/v1/series"),
+    behind("prometheus", { data, status: "success" })
+  );
+  assert.deepEqual(ran.answer, { body: { data, status: "success" } });
 });
 
 test("a silence on a label called secret ends by its id and all that is not left out", async () => {
@@ -618,7 +628,14 @@ test("a silence on a label called secret ends by its id and all that is not left
   };
   assert.match(
     await lineOf(describeExpireSilence, input),
-    /every alert whose "secret" is a value left out here and "team" is "shop"/u
+    /\(s1\) \(\[blank\] is a part left out here\) now: .*every alert whose "secret" is a value left out here and "team" is "shop"/u
+  );
+  assert.match(
+    await lineOf(describeExpireSilence, {
+      ...input,
+      matchers_now: [{ name: "secret", regex: true, value: "[blank]" }],
+    }),
+    /what may be ALL ALERTS, those whose "secret" matches a value left out here/u
   );
   const ended = await allowed(expireSilence, input, has);
   assert.deepEqual([ended.failure, ended.changes.length], [undefined, 1]);

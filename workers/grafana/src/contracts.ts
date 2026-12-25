@@ -5,6 +5,7 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
+import { HOLDS_MARK, holdsMark } from "./secret-names.ts";
 import { grafana } from "./service.ts";
 import { between } from "./settings.ts";
 import {
@@ -135,7 +136,11 @@ export const queryDatasource = defineFunction({
       Schema.Boolean,
       "One value per series at `to` instead of a range."
     ),
-  }).check(Schema.makeFilter(wrongRange)),
+  }).check(
+    Schema.makeFilter((input) =>
+      holdsMark(input.expr) ? HOLDS_MARK : wrongRange(input)
+    )
+  ),
   output: QueryResult,
   readOnly: true,
 });
