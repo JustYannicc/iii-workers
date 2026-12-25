@@ -387,6 +387,9 @@ class OutsideReader(unittest.TestCase):
         self.pass_time(2520)
         self.assertTrue(self.sent[0].endswith(since))
         self.assertEqual(self.said(), ["office_route"])
+        self.wait_for("secret_store")
+        self.pass_time(600)
+        self.expect()
         # A line that comes and goes within the settling time is the same outage.
         for name in ("address_check", "office_route") * 5:
             self.ready()
@@ -884,8 +887,8 @@ class Guide(unittest.TestCase):
                 self.assertTrue(any(sentence.startswith(row) for row in rows))
         self.assertIn("\n### Restart by hand after a crash\n", (release.HERE / "supervisor.md").read_text())
         self.assertIn('"Restart by hand after a crash"', rules.GUIDE)
-        self.assertIn("\n### Wait for the office route\n", (release.HERE / "supervisor.md").read_text())
-        self.assertIn('"Wait for the office route"', rules.WAIT)
+        self.assertIn("\n### Wait for something outside the pool\n", (release.HERE / "supervisor.md").read_text())
+        self.assertIn('"Wait for something outside the pool"', rules.WAIT)
 
     def test_restart_steps_stop_when_docker_cannot_list_what_is_left(self):
         text = (release.HERE / "supervisor.md").read_text().split("### Restart by hand after a crash", 1)[1]

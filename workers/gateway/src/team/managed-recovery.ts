@@ -29,6 +29,7 @@ import {
 import { refreshCommits } from "../proxy/refresh-recovery.ts";
 import { renewalTroubles } from "../proxy/renewal-trouble.ts";
 import { usageCheck } from "../proxy/usage-shape.ts";
+import { StoreAway } from "../proxy/vault-probes.ts";
 import { serveVault } from "../proxy/vault.ts";
 import { liveHolds } from "../routing/drain.ts";
 import { anyExclusion } from "../routing/exclusions.ts";
@@ -46,8 +47,8 @@ import { usageReporter } from "./health-file.ts";
 import { inventorySkipped, ScheduledProbe } from "./idle-probe.ts";
 import { adminJournal } from "./managed-admin-audit.ts";
 import { openOutbox } from "./outbox.ts";
+import { outsideReport } from "./outside-report.ts";
 import { matchesInventory, serviceProbe, vaultProbe } from "./readiness.ts";
-import { routeReport } from "./route-report.ts";
 import { UsageStorageMismatch } from "./usage-storage.ts";
 import { WriterSignals } from "./writer-signals.ts";
 import type { WriterCondition } from "./writer-signals.ts";
@@ -341,13 +342,13 @@ export const recover = (
     yield* grants.recover;
     yield* router.recover;
     yield* commits.recover;
-    const route = routeReport(signals?.outside);
+    const report = outsideReport(signals?.outside);
     const egress = yield* serveEgress({
       ...config.egress,
       check: local,
       ...(fresh && { fresh }),
       onAway: (what) => {
-        route.checked(what);
+        report.route(what);
       },
       socket: config.socksSocket,
     }).pipe(
@@ -437,10 +438,26 @@ export const recover = (
           run: runtime.run,
           stopping,
         });
+        const records = grants.restored.pipe(
+          Effect.timeout(1000),
+          Effect.andThen(verify),
+          // Shorter than the whole check's five seconds. A grant store that fails
+          // or a proxy that hangs is no fault of the secret store's, and takes
+          // its name back.
+          Effect.timeout(4500),
+          Effect.tap(() =>
+            Effect.sync(() => {
+              report.vault(false);
+            })
+          ),
+          Effect.tapError((failure) =>
+            Effect.sync(() => {
+              report.vault(failure instanceof StoreAway);
+            })
+          )
+        );
         const checked = shareRead(
-          grants.restored.pipe(
-            Effect.timeout(1000),
-            Effect.andThen(vaultProbe(config.slots, proxy, router, verify)),
+          vaultProbe(config.slots, proxy, router, records).pipe(
             Effect.filterOrFail((ok) => ok, unavailable)
           ),
           { keepMs: sharedMs, changes: count, joins: false }
@@ -492,7 +509,7 @@ export const recover = (
         lastSuccessAt: inventory.lastSuccessAt,
       },
       router,
-      route,
+      report,
       outbox,
       activate,
       access,

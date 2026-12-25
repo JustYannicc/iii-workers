@@ -191,6 +191,7 @@ export const readRecord = (
           })
         )
       );
+      marks?.answered(at);
       const after = yield* verifySlot(policy, account);
       // The adapter labels a redacted value with its reference, which here
       // includes the private slot name. Drop the label before returning it.
@@ -273,6 +274,7 @@ export const readUnlessKnown = (
     if (sure) {
       return sure;
     }
+    const joined = yield* Clock.monotonicTimeNanos;
     return yield* Effect.gen(function* takeTurn() {
       const stamp = yield* stampNow;
       const made = yield* vouch(stamp);
@@ -313,7 +315,12 @@ export const readUnlessKnown = (
       const replaced = last !== undefined && marks.replaced(name, known, last);
       // Only the store's own word that it is over its limit counts for more. A
       // live answer on a replaced record has to end, whatever that word is.
-      yield* marks.lookFor(since, replaced && !probe ? 0 : lookMs, probe);
+      // Overlapping readiness checks wait for each other here. A look that began
+      // since this one joined them serves it too, or a slow store cuts them all.
+      yield* marks.lookFor(
+        probe ? joined : since,
+        replaced && !probe ? 0 : lookMs
+      );
       const limited = marks.limited();
       const kept = limited
         ? vouched(yield* marks.held(name, last), known)

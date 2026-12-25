@@ -305,46 +305,52 @@ test("overlapping checks keep what they found to themselves", async () => {
   ]);
 });
 
-test("many checks at once pass although the store is slow to say how it is", async () => {
-  await exercise(
-    (pool, store) =>
-      Effect.gen(function* crowd() {
-        store.rotate(doubtful, sealed(), 1);
-        // One record alone fails, so nobody knows yet that it is the store.
-        store.miss(doubtful);
-        // Its worker says nothing for two seconds, then fails.
-        store.loseStatus();
-        store.slow(0, 2000);
-        yield* pass(6 * minute);
-        const before = store.looks();
-        const checks = yield* Effect.all(
-          Array.from({ length: 12 }, () => pool.ready),
-          { concurrency: 12 }
-        ).pipe(Effect.timeoutOption(5000), Effect.forkChild);
-        yield* Effect.yieldNow.pipe(
-          Effect.repeat({
-            until: () =>
-              checks.pollUnsafe() !== undefined || store.looks() > before,
-          })
-        );
-        for (let second = 0; second < 5; second += 1) {
-          yield* pass(1000);
+test.each([
+  ["says nothing for two seconds, then fails", true, 2000],
+  ["answers after 0.8 seconds each time", false, 800],
+  ["answers after 1.5 seconds each time", false, 1500],
+] as const)(
+  "many checks at once pass although the store's worker %s",
+  async (_name, gone, ms) => {
+    await exercise(
+      (pool, store) =>
+        Effect.gen(function* crowd() {
+          store.rotate(doubtful, sealed(), 1);
+          // One record alone fails, so nobody knows yet that it is the store.
+          store.miss(doubtful);
+          store.loseStatus(gone);
+          store.slow(0, ms);
+          yield* pass(6 * minute);
+          const before = store.looks();
+          const checks = yield* Effect.all(
+            Array.from({ length: 12 }, () => pool.ready),
+            { concurrency: 12 }
+          ).pipe(Effect.timeoutOption(5000), Effect.forkChild);
           yield* Effect.yieldNow.pipe(
             Effect.repeat({
-              times: 2000,
-              until: () => checks.pollUnsafe() !== undefined,
+              until: () =>
+                checks.pollUnsafe() !== undefined || store.looks() > before,
             })
           );
-        }
-        assert.deepEqual(
-          yield* Fiber.join(checks),
-          Option.some(Array.from({ length: 12 }, () => true))
-        );
-        // Few enough accounts for one socket's queue of connections.
-      }),
-    everyone.slice(0, 4)
-  );
-});
+          for (let second = 0; second < 5; second += 1) {
+            yield* pass(1000);
+            yield* Effect.yieldNow.pipe(
+              Effect.repeat({
+                times: 2000,
+                until: () => checks.pollUnsafe() !== undefined,
+              })
+            );
+          }
+          assert.deepEqual(
+            yield* Fiber.join(checks),
+            Option.some(Array.from({ length: 12 }, () => true))
+          );
+          // Few enough accounts for one socket's queue of connections.
+        }),
+      everyone.slice(0, 4)
+    );
+  }
+);
 
 test("a store that refuses the pool closes it for every account", async () => {
   await exercise((pool, store) =>

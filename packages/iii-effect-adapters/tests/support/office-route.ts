@@ -80,7 +80,7 @@ export interface Office {
   readonly ready: Effect.Effect<boolean>;
   /** Whether a new connection reached the other side of the gate. */
   readonly connect: Effect.Effect<boolean>;
-  readonly told: (RouteAway | "slow" | "checking" | undefined)[];
+  readonly told: (RouteAway | "passed" | "slow" | "checking" | undefined)[];
 }
 
 export const withOffice = async (

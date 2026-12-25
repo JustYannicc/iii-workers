@@ -17,8 +17,9 @@ import type { AccountAudit } from "../src/proxy/account-audit.ts";
 import { AccountBlocked } from "../src/proxy/account-blocked.ts";
 import { AccountBusy } from "../src/proxy/account-busy.ts";
 import { DrainTimeout } from "../src/proxy/account-drain.ts";
-import { markWith } from "../src/proxy/vault-marks.ts";
+import { answerMs, markWith } from "../src/proxy/vault-marks.ts";
 import type { StoreState } from "../src/proxy/vault-marks.ts";
+import { StoreAway } from "../src/proxy/vault-probes.ts";
 import { serveVault } from "../src/proxy/vault.ts";
 
 export const sealed = () => randomBytes(48).toString("base64url");
@@ -53,7 +54,11 @@ type Trouble =
   | "no_writes"
   | "no_answer"
   | "unreachable"
-  | "auth_failed";
+  | "auth_failed"
+  | "permission_denied"
+  | "vault_not_found"
+  | "token_missing"
+  | "vault_not_set";
 interface Cooldown {
   readonly until: number;
   readonly wait: number;
@@ -77,10 +82,13 @@ export const countingStore = (accounts: readonly string[]) => {
   let lateMs: number | undefined;
   let late: { at: number; run: () => void } | undefined;
   let statusGone = false;
+  let readsGone = false;
   let lookFailures = 0;
   let statusMs = 0;
   let looks = 0;
   let said: { reason: string; at: number } | undefined;
+  // The real call gives up by itself, which the test layer does not do.
+  const unanswered = () => statusGone || statusMs > answerMs;
   // After a refusal for its limit, 1Password's worker answers by itself for a
   // minute, then doubling up to an hour, for reads and writes apart.
   const cooling: Record<"read" | "write", Cooldown | undefined> = {
@@ -147,7 +155,7 @@ export const countingStore = (accounts: readonly string[]) => {
       const record = records.get(name);
       yield* spend("reads", functionId);
       yield* Effect.sleep(slowMs);
-      if (missed !== undefined && name === `pool.${missed}`) {
+      if (readsGone || (missed !== undefined && name === `pool.${missed}`)) {
         return yield* fail(functionId, "BACKEND_ERROR");
       }
       yield* lookUp(functionId);
@@ -238,8 +246,8 @@ export const countingStore = (accounts: readonly string[]) => {
         }
         case "counted::status": {
           looks += 1;
-          yield* Effect.sleep(statusMs);
-          if (statusGone) {
+          yield* Effect.sleep(Math.min(statusMs, answerMs));
+          if (unanswered()) {
             return yield* fail(functionId, "function_not_found");
           }
           const now = yield* Clock.currentTimeMillis;
@@ -324,6 +332,10 @@ export const countingStore = (accounts: readonly string[]) => {
     },
     loseStatus: (gone = true) => {
       statusGone = gone;
+    },
+    /** No item can be read, whatever its worker says of the vault. */
+    loseReads: (gone = true) => {
+      readsGone = gone;
     },
   };
 };
@@ -639,6 +651,14 @@ export const openWriter = (
       /** Accounts whose renewal the writer gave up on. */
       forsaken,
       ready,
+      /** What a readiness check fails for: its store alone, or anything else. */
+      cause: vault.verify.pipe(
+        Effect.match({
+          onFailure: (failure) =>
+            failure instanceof StoreAway ? "store" : "other",
+          onSuccess: () => "none",
+        })
+      ),
       renew: (account: string) =>
         wait(async () => {
           const claimed = await proxy.claim(account, sealed());

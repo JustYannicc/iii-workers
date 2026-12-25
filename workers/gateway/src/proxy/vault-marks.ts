@@ -5,7 +5,7 @@
 // the grant and the record's metadata.
 import { createHmac } from "node:crypto";
 
-import { Clock, Effect, Fiber, Schema, Semaphore } from "effect";
+import { Clock, Effect, Fiber, Option, Schema, Semaphore } from "effect";
 import { constUndefined } from "effect/Function";
 import { call, defineFunction } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -20,10 +20,20 @@ export const heldNanos = 60n * minute;
 /** The same, only while the store itself says it is over its limit. */
 export const limitedNanos = 25n * 60n * minute;
 const lookNanos = 15n * second;
+/** How long the store's worker has to say how the store is. 1Password's gives
+ * up on an address that swallows everything after ten and a half seconds. */
+export const answerMs = 15_000;
+// How long a change waits for that. Then what is known already has to do.
+const patienceMs = 2000;
+// How long an ok after an outage proves little while no read is answered:
+// 1Password's worker says so for ten minutes from the vault it remembers.
+const returnNanos = 11n * minute;
 const longestLookNanos = 5n * minute;
 const steadyNanos = 10n * minute;
 const firstWaitNanos = 5n * second;
 const longestWaitNanos = 15n * minute;
+// The same while an ok after an outage waits for a read to prove it.
+const returnWaitNanos = minute;
 // Retries of all records together: at most 960 a day once the first are used.
 const retryNanos = 90n * second;
 
@@ -59,6 +69,16 @@ const backendStatus = (backend: string) =>
   });
 
 type Word = Exclude<StoreState, "read_only">;
+/** What the store's worker says when the store is away or turns the pool down.
+ * Its other words mean that the worker itself is not set up. */
+const outages = new Set([
+  "auth_failed",
+  "connect_server_unreachable",
+  "permission_denied",
+  "rate_limited",
+  "unreachable",
+  "vault_not_found",
+]);
 const wordOf = (reason: string): Word => {
   switch (reason) {
     case "ok": {
@@ -196,8 +216,13 @@ export const recordMarks = (
   const retries = retryBudget(2 * records);
   const asking = Semaphore.makeUnsafe(1);
   let store: Store | undefined;
-  // When its worker last said nothing at all, until it answers again.
-  let unheard: bigint | undefined;
+  // The outage its worker spoke of last, until a read begun since is answered.
+  // One missed answer keeps it. `back`: when the worker first said ok again.
+  let outage:
+    | { readonly at: bigint; readonly missed: boolean; readonly back?: bigint }
+    | undefined;
+  // Since when its worker is being asked.
+  let asked: bigint | undefined;
   // When the store last refused a write, until it takes one.
   let writesRefused: bigint | undefined;
   // When the store last said that the pool has no access. Silence or another
@@ -290,16 +315,31 @@ export const recordMarks = (
       ) {
         return store.word;
       }
-      const reason = yield* call(status, {}, { timeout: "2 seconds" }).pipe(
+      asked = at;
+      const reason = yield* call(status, {}, { timeout: answerMs }).pipe(
         Effect.map((answer) => answer.reason),
-        Effect.orElseSucceed(constUndefined)
+        Effect.orElseSucceed(constUndefined),
+        Effect.ensuring(
+          Effect.sync(() => {
+            asked = undefined;
+          })
+        )
       );
-      unheard = reason === undefined ? at : undefined;
       if (reason !== undefined) {
         const word = wordOf(reason);
+        if (outages.has(reason)) {
+          outage = { at, missed: false };
+        } else {
+          outage =
+            word === "ok" && outage
+              ? { at: outage.at, missed: false, back: outage.back ?? at }
+              : undefined;
+        }
         settle(word, true, at);
         return word;
       }
+      outage =
+        outage?.missed === false ? { ...outage, missed: true } : undefined;
       // Nothing was said. That neither closes the store nor earns a limit's
       // longer bound: reads go on at their own pace and tell the rest.
       const word =
@@ -307,6 +347,24 @@ export const recordMarks = (
       settle(word, false, at);
       return word;
     }).pipe(asking.withPermits(1));
+
+  /** The same beside the caller, who waits for it no longer than `ms`. The look
+   * goes on without them, so a slow answer still counts for the next. Answers
+   * whether it ended in time. */
+  const lookFor = (since: bigint, ms: number) =>
+    Effect.gen(function* lookBeside() {
+      // Nobody else waits for one that has taken that long already.
+      const now = yield* Clock.monotonicTimeNanos;
+      if (asked !== undefined && now - asked >= BigInt(ms) * 1_000_000n) {
+        return false;
+      }
+      const looking = yield* Effect.forkDetach(lookSince(since), {
+        startImmediately: true,
+      });
+      return Option.isSome(
+        yield* Fiber.join(looking).pipe(Effect.timeoutOption(ms))
+      );
+    });
 
   /** Leave to ask the store for one thing, `subject`, as `stamp` shows it now.
    * None while the store says no, or while the last try's pause runs. The
@@ -334,8 +392,10 @@ export const recordMarks = (
             return;
           }
           const end = yield* Clock.monotonicTimeNanos;
+          const longest =
+            outage?.back === undefined ? longestWaitNanos : returnWaitNanos;
           const wait = again
-            ? shorter(last.wait * 2n, longestWaitNanos)
+            ? shorter(last.wait * 2n, longest)
             : firstWaitNanos;
           pauses.set(subject, { at: end, stamp, until: end + wait, wait });
         });
@@ -364,27 +424,34 @@ export const recordMarks = (
   return {
     digest,
     begin,
-    lookSince,
-    /** The same beside the caller, who waits for it no longer than `ms`. The
-     * look goes on without them, so a slow answer still counts for the next.
-     * `shared`: not again right after a look that got no answer. Overlapping
-     * checks wait for each other, and would all be cut if each waited for it. */
-    lookFor: (since: bigint, ms: number, shared = false) =>
-      Effect.gen(function* lookBeside() {
-        if (shared && unheard !== undefined && since - unheard < lookNanos) {
-          return;
-        }
-        const looking = yield* Effect.forkDetach(lookSince(since), {
-          startImmediately: true,
-        });
-        yield* Fiber.join(looking).pipe(Effect.timeoutOption(ms));
+    lookFor,
+    /** Whether the store is well after `since`, as far as anybody can say. */
+    wellSince: (since: bigint) =>
+      Effect.gen(function* askWhy() {
+        const heard = yield* lookFor(since, patienceMs);
+        const now = yield* Clock.monotonicTimeNanos;
+        return (store?.word ?? "ok") === "ok" && (heard || !failing(now));
       }),
     /** Whether the store itself says it is over its limit, by the last look.
      * A pool whose access was taken away is not merely limited. */
     limited: () => caseNow() === "limited",
-    /** The store's own word, at most 15 seconds old while it is ok. */
-    look: Clock.monotonicTimeNanos.pipe(
-      Effect.flatMap((now) => lookSince(now - lookNanos))
+    /** Whether the store is away or turns the pool down, by its worker's word. */
+    away: Clock.monotonicTimeNanos.pipe(
+      Effect.map(
+        (now) =>
+          outage !== undefined &&
+          (outage.back === undefined || now - outage.back < returnNanos)
+      )
+    ),
+    /** Asks for the store's own word once the last one is 15 seconds old.
+     * Nobody waits for it: until it is here, the last one counts. */
+    refresh: Clock.monotonicTimeNanos.pipe(
+      Effect.flatMap((now) =>
+        Effect.forkDetach(lookSince(now - lookNanos), {
+          startImmediately: true,
+        })
+      ),
+      Effect.asVoid
     ),
     /** Whether a change may be started: not while the store says no, and for
      * a renewal not while its last refused try, on the record as `stampNow`
@@ -396,7 +463,7 @@ export const recordMarks = (
       Effect.gen(function* checkChange() {
         if (!rules().changes) {
           const at = yield* Clock.monotonicTimeNanos;
-          yield* lookSince(at - lookNanos);
+          yield* lookFor(at - lookNanos, patienceMs);
         }
         if (!rules().changes) {
           return false;
@@ -433,10 +500,10 @@ export const recordMarks = (
     takesNoWrites: (subject: string) =>
       Effect.gen(function* checkWrites() {
         const now = yield* Clock.monotonicTimeNanos;
-        yield* lookSince(now - lookNanos);
+        const heard = yield* lookFor(now - lookNanos, patienceMs);
         return (
           !rules().changes ||
-          (store?.sure !== true &&
+          ((!heard || store?.sure !== true) &&
             (failing(now) || failedLately(pauses.get(subject), now))) ||
           (writesRefused !== undefined &&
             now - writesRefused < longestWaitNanos)
@@ -468,6 +535,13 @@ export const recordMarks = (
       marks.set(name, { digest: digest(value), kind, stamp, at, wall });
       if (store === undefined || (store.word !== "ok" && store.at < at)) {
         settle("ok", false, at);
+      }
+    },
+    /** A read begun at `at` brought something, whatever it holds: the store is
+     * back, and what is wrong now is not its outage. */
+    answered(at: bigint) {
+      if (outage !== undefined && outage.at <= at) {
+        outage = undefined;
       }
     },
     /** Before a write is sent, and whenever a read proves nothing. The answer

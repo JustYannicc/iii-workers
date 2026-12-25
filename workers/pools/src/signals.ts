@@ -1,5 +1,6 @@
 import { writerConditions, writerFaults } from "gateway/managed";
 import type {
+  OutsideWord,
   RenewalTrouble,
   StoreState,
   TeamAvailability,
@@ -7,7 +8,6 @@ import type {
   WriterCondition,
   WriterFault,
 } from "gateway/managed";
-import type { RouteAway } from "iii-effect-adapters/pool-egress";
 
 import { signalPublisher } from "./signal-publisher.ts";
 import { usageHistory } from "./usage-shape.ts";
@@ -186,7 +186,7 @@ export const writerSignals = (
   let store: { readonly state: StoreState; readonly since: number } | undefined;
   let outside:
     | {
-        readonly state: RouteAway | "checking" | "clear";
+        readonly state: OutsideWord | "clear";
         readonly since: number;
         readonly told: number;
       }
@@ -377,7 +377,7 @@ export const writerSignals = (
     renewals(accounts: readonly RenewalTrouble[] | undefined) {
       renewals = accounts;
     },
-    outside(what: RouteAway | "checking" | undefined) {
+    outside(what: OutsideWord | undefined) {
       if (closePromise || (what === undefined && outside === undefined)) {
         return;
       }

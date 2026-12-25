@@ -187,7 +187,7 @@ test("a quick page is not called slow because the line has just come back", asyn
       yield* pass(1);
       restart();
       assert.equal(yield* during(3, ready), true);
-      assert.deepEqual(told, [undefined]);
+      assert.deepEqual(told, ["passed"]);
     })
   );
 });

@@ -39,7 +39,7 @@ import { refreshContinuations } from "./refresh-continuation.ts";
 import { disconnectAccount } from "./vault-disconnect.ts";
 import { recordMarks, RecordUnread } from "./vault-marks.ts";
 import type { StoreState } from "./vault-marks.ts";
-import { probeReads } from "./vault-probes.ts";
+import { probeReads, StoreAway } from "./vault-probes.ts";
 import {
   denied,
   emptyMarker,
@@ -247,7 +247,7 @@ const sendReplacement = (
             if (before !== undefined && now.envelope === before) {
               restoreMark?.();
               // Learn why, so nothing else is started at a limit.
-              if ((yield* marks.lookSince(asked)) === "ok") {
+              if (yield* marks.wellSince(asked)) {
                 yield* marks.wrote(false);
               }
               onUntouched?.(code === unanswered ? "unanswered" : "refused");
@@ -997,8 +997,8 @@ export const serveVault = (supplied: Options) =>
     // Whether this writer has ever proven every record.
     let proven = false;
     const context = yield* Effect.context<IIIWorker>();
-    const storeWord = Effect.provide(
-      options.marks?.look ?? Effect.void,
+    const refreshWord = Effect.provide(
+      options.marks?.refresh ?? Effect.void,
       context
     );
     const probes = probeReads(options);
@@ -1245,21 +1245,24 @@ export const serveVault = (supplied: Options) =>
     return {
       disconnect,
       verify: policy.pipe(
-        // Beside the probes: a store whose status hangs must not use up the
-        // time a check has.
-        Effect.andThen(
-          Effect.all([probes.verify, storeWord], {
-            concurrency: 2,
-            discard: true,
-          })
-        ),
+        // A store that is slow to say how it is must not use up a check's time.
+        Effect.andThen(refreshWord),
+        Effect.andThen(probes.verify),
         Effect.andThen(options.check),
         Effect.tap(() =>
           Effect.sync(() => {
             proven = true;
           })
         ),
-        Effect.mapError(denied)
+        Effect.mapError((failure) =>
+          failure instanceof StoreAway ? failure : denied()
+        ),
+        // Only the store's own worker can say that it is the store.
+        Effect.catchTag("StoreAway", (failure) =>
+          (options.marks?.away ?? Effect.succeed(false)).pipe(
+            Effect.flatMap((away) => Effect.fail(away ? failure : denied()))
+          )
+        )
       ),
     };
   });
