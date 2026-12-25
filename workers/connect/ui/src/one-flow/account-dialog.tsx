@@ -252,7 +252,7 @@ export const AccountDialog = ({
             code={step.code}
             key={attempt}
             openTab={openTab}
-            ownApp={isOwnApp(appNow(service, apps, flow))}
+            ownApp={isOwnApp(service, appNow(service, apps, flow))}
             service={service}
           >
             {shows}

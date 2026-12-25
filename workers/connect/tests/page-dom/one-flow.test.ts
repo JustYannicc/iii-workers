@@ -96,10 +96,14 @@ const endedWith = (row: SuiteRow, problem: string) => {
 const APP_HINT = /said something about permissions \("scopes"\) or the app/u;
 
 const APPS = "https://example.com/apps";
+const APP_PAGE = {
+  from: { url: APPS },
+  redirect: "https://example.com/callback",
+};
 /** A service whose description says where its app is registered. */
 const withAppPage = (id: string): SuiteRow => ({
   ...suite(id),
-  givenApp: { from: { url: APPS }, redirect: "https://example.com/callback" },
+  newApp: APP_PAGE,
 });
 
 /** Until the page says what to do about a sign-in nobody came back from. */
@@ -159,6 +163,34 @@ test("a sign-in refused for a right leads to the app, and its sentence is not sa
     assert.doesNotMatch(shown.textContent, APP_HINT);
     press(shown, "Cancel");
   }
+});
+
+test("an app the page can't name is hinted at only where the service makes none by itself, and led to once refused", async () => {
+  const todoist = withAppPage("todoist");
+  const [ada] = todoist.accounts;
+  assert.ok(ada);
+  const clients = ["one", "two"].map((ref) => ({
+    accounts: [ada.account],
+    clientId: `${ref}-id`,
+    isDefault: ref === "one",
+    name: ref,
+    redirects: APP_PAGE,
+    ref,
+    secretSet: true,
+    usable: true,
+  }));
+  const { container, render, starts } = draw({ ...todoist, clients });
+  await choose(container, ada.who, "Sign in again");
+  assert.match(dialog().textContent, /The app it has now/u);
+  submit();
+  assert.equal(starts.length, 1);
+  render({ problem: attemptWords("sign-in.expired", "Todoist") });
+  assert.match(dialog().textContent, /expired before it was finished/u);
+  assert.doesNotMatch(dialog().textContent, APP_HINT);
+  assert.deepEqual(linksOf(dialog()), []);
+  // connect says this only of an app somebody registered.
+  render({ problem: attemptWords(APP_LACKS_RIGHTS, "Todoist") });
+  assert.deepEqual(linksOf(dialog()), [["Where to get the app", APPS]]);
 });
 
 test("a sign-in through the person's own app that ran out says to look at the app first, with its page", () => {

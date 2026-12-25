@@ -790,24 +790,27 @@ test("the choice of one account leaves another's waiting sign-in alone", async (
   assert.match(page.container.textContent, /likely reason/u);
 });
 
-test("a refusal is offered with less when the page learns of it before the panel's ending", async () => {
-  const page = await mount();
-  await page.press("Add account for Google");
-  await page.settled(callback);
-  await page.submit();
-  await page.shows(/in the tab that opened/u);
-  // Connect says the attempt ended first; its row then waits for nothing any more.
-  await page.cameBack("sign-in.not-completed");
-  await vi.waitFor(async () => {
-    await act(async () => {
-      await Promise.resolve();
+test.for(["sign-in.not-completed", "sign-in.app-lacks-rights"])(
+  "a refusal (%s) is offered with less when the page learns of it before the panel's ending",
+  async (reason) => {
+    const page = await mount();
+    await page.press("Add account for Google");
+    await page.settled(callback);
+    await page.submit();
+    await page.shows(/in the tab that opened/u);
+    // Connect says the attempt ended first; its row then waits for nothing any more.
+    await page.cameBack(reason);
+    await vi.waitFor(async () => {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      assert.doesNotMatch(document.body.textContent, /in the tab that opened/u);
     });
-    assert.doesNotMatch(document.body.textContent, /in the tab that opened/u);
-  });
-  assert.match(sheet().textContent, /likely reason is Google Admin/u);
-  await page.ended("failed", true);
-  assert.match(sheet().textContent, /likely reason is Google Admin/u);
-});
+    assert.match(sheet().textContent, /likely reason is Google Admin/u);
+    await page.ended("failed", true);
+    assert.match(sheet().textContent, /likely reason is Google Admin/u);
+  }
+);
 
 test("an ending of connect's own is no refusal in that order either", async () => {
   const page = await mount();

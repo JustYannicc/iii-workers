@@ -11,7 +11,12 @@ import { accountAttempt } from "../src/contracts.ts";
 import { signInLive } from "../src/functions.ts";
 import { operatorClients } from "../src/oauth-clients.ts";
 import { callbackPageLive, startPageLive } from "../src/routes.ts";
-import { expectEnded, posted, expectWaiting } from "./attempt-checks.ts";
+import {
+  expectEnded,
+  landed,
+  posted,
+  expectWaiting,
+} from "./attempt-checks.ts";
 import { makeWorld, open, POSTED } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -111,7 +116,7 @@ test.for([true, false])(
         }
         const { attempt, page } = yield* posted({ account: "work", service });
         const { state = "" } = provider.consent(page.headers?.location ?? "");
-        const back = yield* callbackPageLive.handler({
+        const answered = yield* callbackPageLive.handler({
           headers: {},
           query_params: {
             error: "invalid_scope",
@@ -119,6 +124,7 @@ test.for([true, false])(
             state,
           },
         });
+        const back = yield* landed(answered);
         assert.equal(back.status_code, 400);
         assert.equal(back.body.includes(`href="${APPS}"`), registered);
         assert.equal(back.body.includes("may lack some of them"), registered);
@@ -127,7 +133,9 @@ test.for([true, false])(
             ? "sign-in.app-lacks-rights"
             : "sign-in.not-completed",
         });
-        assert.ok(!JSON.stringify([back, answer]).includes("vendor-words"));
+        assert.ok(
+          !JSON.stringify([answered, back, answer]).includes("vendor-words")
+        );
         assert.ok(
           Exit.isFailure(yield* Effect.exit(findAccount(service, "work")))
         );
