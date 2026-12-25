@@ -7,6 +7,7 @@ import type { TestLayerOptions } from "iii-effect";
 import { withJournalScopes } from "iii-effect-workflow/testing";
 import { test } from "vitest";
 
+import type { Automation } from "../src/automations/contracts.ts";
 import { Store, storeLayer } from "../src/automations/store.ts";
 import { get, list } from "../src/contracts.ts";
 import { getLive, listLive } from "../src/read.ts";
@@ -98,8 +99,8 @@ test("an app that is not there fails with its name, and an engine that does not 
   assert.equal(failed._tag, "CallFailed");
 });
 
-/** The engine as it is, and a store of automations that does not answer. */
-const withoutStore = () =>
+/** The engine as it is, and a store of automations that is otherwise in this. */
+const withStore = (other: Partial<Store["Service"]>, intercept = engine()) =>
   serve(listLive, getLive).pipe(
     Layer.provide(
       Layer.effect(
@@ -107,15 +108,14 @@ const withoutStore = () =>
         Store.pipe(
           Effect.map((store) => ({
             ...store,
-            automation: () => Effect.fail(away),
-            automations: Effect.fail(away),
+            ...other,
           }))
         )
       ).pipe(Layer.provide(storeLayer))
     ),
     Layer.provideMerge(
       testLayer({
-        intercept: engine(),
+        intercept,
         name: "apps",
         state: withJournalScopes(memoryState()),
       })
@@ -126,6 +126,12 @@ const away = new CallFailed({
   functionId: "state::get",
   message: "the store did not answer",
 });
+
+const withoutStore = () =>
+  withStore({
+    automation: () => Effect.fail(away),
+    automations: Effect.fail(away),
+  });
 
 test("a list says when the automations kept here could not be read, and only then", async () => {
   const whole = await Effect.runPromise(
@@ -147,4 +153,50 @@ test("an app is said not to be there only once the automations could be read", a
   );
   assert.equal(unknown._tag, "CallFailed");
   assert.equal(known.app, "guestbook");
+});
+
+test("an app the engine knows does not wait for the store of the automations", async () => {
+  const known = await Effect.runPromise(
+    call(get, { app: "guestbook" }).pipe(
+      Effect.provide(withStore({ automation: () => Effect.never }))
+    )
+  );
+  assert.equal(known.app, "guestbook");
+});
+
+test("an automation kept here does not wait for an engine that does not answer", async () => {
+  const kept: Automation = {
+    changedAt: 0,
+    createdAt: 0,
+    description: "",
+    id: "bills-1a2b3c",
+    name: "Bills",
+    on: true,
+    removed: false,
+    revision: 1,
+    steps: [{ id: "end", kind: "stop", title: "Stop" }],
+    trigger: { kind: "byHand" },
+  };
+  const own = await Effect.runPromise(
+    call(get, { app: kept.id }).pipe(
+      Effect.provide(
+        withStore(
+          { automation: () => Effect.succeedSome(kept) },
+          engine({ "engine::workers::list": Effect.never })
+        )
+      )
+    )
+  );
+  assert.equal(own.title, "Bills");
+});
+
+test("an engine that fails is told as that, also where no automation has the name", async () => {
+  const id = "engine::workers::list";
+  const failed = await Effect.runPromise(
+    call(get, { app: "nope" }).pipe(
+      Effect.flip,
+      Effect.provide(worker(engine({ [id]: fails(id) })))
+    )
+  );
+  assert.equal(failed._tag, "CallFailed");
 });

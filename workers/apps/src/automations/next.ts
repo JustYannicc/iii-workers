@@ -57,7 +57,7 @@ export const ASK = "harness::ask";
 export const MOST_ITEMS = 100;
 
 /** What an `ask` step's card is headed with: the harness hands the answer back as `<header>: …`. */
-export const headerOf = (step: AskStep): string =>
+export const headerOf = (step: Pick<Step, "title">): string =>
   step.title.replaceAll(/\s+/gu, " ").trim();
 
 type Walked =

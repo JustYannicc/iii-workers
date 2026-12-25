@@ -2,7 +2,7 @@
 // what the engine knows of the functions it names; `functions.ts` asks the engine's rules which of them the person is asked about.
 import type * as Schema from "effect/Schema";
 
-import { everyStep } from "./definition.ts";
+import { everyStep, MOST_STEPS } from "./definition.ts";
 import type { Condition, Definition, Step } from "./definition.ts";
 import { follow, itemOf, placeOf } from "./fields.ts";
 import type { Place } from "./fields.ts";
@@ -597,11 +597,24 @@ export const namedFunctions = (definition: Definition): readonly string[] => [
   ]),
 ];
 
+/** Asked before anything else: the rest looks at every step. */
+export const lengthProblems = ({
+  steps,
+}: Pick<Definition, "steps">): readonly string[] => {
+  const count = everyStep(steps).length;
+  return count > MOST_STEPS
+    ? [
+        `It has ${count} steps, those inside others included, and may have ${MOST_STEPS}. Take fewer, or make several automations.`,
+      ]
+    : [];
+};
+
 /** Everything wrong with it, or an empty list. */
 export const problemsOf = (
   definition: Definition,
   facts: Facts
 ): readonly string[] => [
+  ...lengthProblems(definition),
   ...eventProblems(definition.trigger, facts),
   ...nameProblems(definition.steps),
   ...pathProblems(

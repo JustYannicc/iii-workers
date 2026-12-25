@@ -901,3 +901,19 @@ test("a model's answer carries no link, and loses nothing else", () => {
   }
   assert.ok(performance.now() - started < 1500);
 });
+
+test("one with more steps than a person can judge is refused with the number", () => {
+  const steps = Array.from({ length: 201 }, (_, index) => ({
+    id: `s${index}`,
+    kind: "stop" as const,
+    title: "Stop",
+  }));
+  assert.match(
+    problemsOf(definition(steps), facts).join("\n"),
+    /It has 201 steps.*may have 200/u
+  );
+  assert.doesNotMatch(
+    problemsOf(definition(steps.slice(1)), facts).join("\n"),
+    /may have 200/u
+  );
+});

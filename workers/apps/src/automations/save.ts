@@ -12,7 +12,12 @@ import { runPreCallChain } from "iii-effect-adapters/tool-gate";
 
 import { settings } from "../settings.ts";
 import { change, existing, follow } from "./changing.ts";
-import { mayBeOlder, namedFunctions, problemsOf } from "./check.ts";
+import {
+  lengthProblems,
+  mayBeOlder,
+  namedFunctions,
+  problemsOf,
+} from "./check.ts";
 import {
   ChangedMeanwhile,
   describeSave,
@@ -135,6 +140,10 @@ const misspelled = Effect.gen(function* findMisspelled() {
 /** What only the engine can say of a definition: its functions, its rules, its models. */
 const inspect = (definition: Definition) =>
   Effect.gen(function* inspectOne() {
+    const tooLong = lengthProblems(definition);
+    if (tooLong.length > 0) {
+      return { asks: [], older: false, problems: tooLong };
+    }
     const facts = yield* readFacts(namedFunctions(definition));
     const gate = yield* askGate(definition);
     const { trigger } = definition;
@@ -282,7 +291,7 @@ export const describeSaveLive = implement(
   ({ arguments: input }) =>
     Effect.gen(function* describeOne() {
       const { id, revision } = input;
-      if (id === undefined) {
+      if (id === undefined || lengthProblems(input).length > 0) {
         return { summary: describeSaving(input) };
       }
       const was = yield* existing(id).pipe(

@@ -305,21 +305,21 @@ test("whatever a change makes different is named, what is gone first", () => {
     [{ ...was, mostRunsPerHour: 1000 }, ["limit 5 to 1000"]],
     [
       { ...was, trigger: { ...trigger, where: { from: "bob" } } },
-      ["filter place gone", "filter from"],
+      ['filter "place" gone', 'filter "from"'],
     ],
     [
       { ...was, steps: [unguarded, ...was.steps.slice(1)] },
-      ["condition of lines gone"],
+      ['condition of "lines" gone'],
     ],
-    [inIf([]), ["step ok gone"]],
-    [inIf([step("ok", "a::b", {})]), ["step ok is now call"]],
+    [inIf([]), ['step "ok" gone']],
+    [inIf([step("ok", "a::b", {})]), ['step "ok" is now call']],
     [
       { ...was, steps: [lines, asks, inIf([]).steps[1], send] },
-      ["place of ok", "order of steps"],
+      ['place of "ok"', "order of steps"],
     ],
     [
       { ...was, steps: [lines, { ...choice, when: { any: [] } }, send] },
-      ["condition of choice"],
+      ['condition of "choice"'],
     ],
     [
       {
@@ -331,11 +331,11 @@ test("whatever a change makes different is named, what is gone first", () => {
         ],
       },
       [
-        "query of send gone",
-        "to of send",
-        "way to fail of send new",
-        "cc of send new",
-        "step more new",
+        '"query" of "send" gone',
+        '"to" of "send"',
+        'way to fail of "send" new',
+        '"cc" of "send" new',
+        'step "more" new',
       ],
     ],
   ] as const) {
@@ -438,12 +438,8 @@ test("to stop when a step fails is the same said or not", () => {
   const stops = having({ ...send, ifItFails: "stop" });
   assert.deepEqual(differences(having(send), stops), []);
   assert.deepEqual(differences(stops, having({ ...send, ifItFails: "goOn" })), [
-    "way to fail of send new",
+    'way to fail of "send" new',
   ]);
-  assert.deepEqual(
-    differences(having(send), having({ ...send, title: "Other" })),
-    []
-  );
 });
 
 const nested = (outer: string, inner: string) =>
@@ -467,8 +463,8 @@ const nested = (outer: string, inner: string) =>
 
 test("two loops that swap the names of their items are a change", () => {
   assert.deepEqual(differences(nested("a", "b"), nested("b", "a")), [
-    "item name of mine",
-    "item name of theirs",
+    'item name of "mine"',
+    'item name of "theirs"',
   ]);
 });
 
@@ -504,7 +500,7 @@ test("a change is told whole or counted, never cut", () => {
         timezone: "Europe/Berlin",
       },
     },
-    ["condition of onlyUnpaidInvoices gone", "text of mail"]
+    ["condition of onlyUnpaidInvoices gone", 'text of "mail"']
   );
   assert.doesNotMatch(said, /Changes:/u);
   assert.match(said, /Not shown: .*2 changes\.$/u);
@@ -519,8 +515,8 @@ test("a question's title counts, and its text whatever it says", () => {
     title: "Ask",
   } as const;
   for (const [now, said] of [
-    [{ ...question, title: "Pay" }, "title of ok"],
-    [{ ...question, question: "stop" }, "question of ok"],
+    [{ ...question, title: "Pay" }, 'title of "ok"'],
+    [{ ...question, question: "stop" }, 'question of "ok"'],
   ] as const) {
     assert.deepEqual(differences(having(question), having(now)), [said]);
     assert.deepEqual(differences(having(now), having(question)), [said]);
@@ -542,4 +538,62 @@ test("a filter's name cannot pass for the line's own words", () => {
   assert.deepEqual(differences(by('a\u{202E}b\u{2028}c"d'), none), [
     'filter "a b c d" gone',
   ]);
+});
+
+const whereIs = (name: string, value: string) => ({
+  steps: [],
+  trigger: { ...trigger, where: { [name]: value } },
+});
+const placedAt = (value: string) =>
+  having(step("mail", "m::s", { place: value }));
+
+test("a name that is a word of the line's own stands in quotes", () => {
+  assert.deepEqual(differences(whereIs("gone", "a"), whereIs("gone", "b")), [
+    'filter "gone"',
+  ]);
+  assert.deepEqual(differences(placedAt("a"), placedAt("b")), [
+    '"place" of "mail"',
+  ]);
+});
+
+test("a cut goes through no character", () => {
+  for (const [name, to] of [
+    ["n".repeat(28), "a".repeat(29)],
+    ["n".repeat(27), "a".repeat(28)],
+  ] as const) {
+    const said = say(
+      [step("a", "m::send", { to: `${to}${"😀".repeat(40)}` })],
+      `${name}${"😀".repeat(20)}`
+    );
+    assert.ok(said.isWellFormed(), said);
+  }
+});
+
+const askTitled = (title: string) => having({ ...asks, title });
+const callTitled = (title: string) =>
+  having({ function: "m::send", id: "send", kind: "call", title });
+
+test("a title counts where the person decides by it, as they see it", () => {
+  assert.deepEqual(
+    differences(askTitled("Send  it"), askTitled("Send it")),
+    []
+  );
+  assert.deepEqual(
+    differences(callTitled("Send to Ann"), callTitled("Read it")),
+    ['title of "send"']
+  );
+});
+
+test("one with more steps than it may have is told as refused, at once", () => {
+  const many = Array.from({ length: 2500 }, (_, index) =>
+    step(`s${index}`, "web::fetch", { url: `https://example.com/${index}` })
+  );
+  const started = performance.now();
+  assert.match(say(many), /^Save .*2500 steps: more than the 200 .* refused/u);
+  assert.match(
+    describeSaving({ id: "a-1", name: "A", steps: many, trigger }),
+    /^Change automation "A" with 2500 steps/u
+  );
+  assert.ok(performance.now() - started < 200);
+  assert.doesNotMatch(say(many.slice(0, 200)), /refused/u);
 });
