@@ -12,13 +12,13 @@ export const describeApproveMrAnyLive = implementDescription(
   contracts.describeApproveMrAny,
   contracts.describeApproveMrAny.line
 );
-export const describeCancelJobAnyLive = implementDescription(
-  contracts.describeCancelJobAny,
-  contracts.describeCancelJobAny.line
+export const describeCancelJobLive = implementDescription(
+  contracts.describeCancelJob,
+  contracts.describeCancelJob.line
 );
-export const describeCancelPipelineAnyLive = implementDescription(
-  contracts.describeCancelPipelineAny,
-  contracts.describeCancelPipelineAny.line
+export const describeCancelPipelineLive = implementDescription(
+  contracts.describeCancelPipeline,
+  contracts.describeCancelPipeline.line
 );
 export const describeChangePasswordLive = implementDescription(
   contracts.describeChangePassword,
@@ -92,13 +92,13 @@ export const describeReplyMrAnyLive = implementDescription(
   contracts.describeReplyMrAny,
   contracts.describeReplyMrAny.line
 );
-export const describeRetryJobAnyLive = implementDescription(
-  contracts.describeRetryJobAny,
-  contracts.describeRetryJobAny.line
+export const describeRetryJobLive = implementDescription(
+  contracts.describeRetryJob,
+  contracts.describeRetryJob.line
 );
-export const describeRetryPipelineAnyLive = implementDescription(
-  contracts.describeRetryPipelineAny,
-  contracts.describeRetryPipelineAny.line
+export const describeRetryPipelineLive = implementDescription(
+  contracts.describeRetryPipeline,
+  contracts.describeRetryPipeline.line
 );
 export const describeRunPipelineLive = implementDescription(
   contracts.describeRunPipeline,

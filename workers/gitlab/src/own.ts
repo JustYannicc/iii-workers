@@ -7,11 +7,10 @@ import { Effect, Schema } from "effect";
 
 import { maybe, ServiceRefused, UnexpectedAnswer } from "./contracts.ts";
 import { issueAt } from "./held.ts";
-import { inGit, plainBranch } from "./paths.ts";
+import { beginningsOf, inGit } from "./paths.ts";
 import { below, everyPage, fixedAt, get, mrAt, projectAt } from "./requests.ts";
 import type { At } from "./requests.ts";
 import { API, service } from "./service.ts";
-import { settings } from "./settings.ts";
 import { mayName } from "./texts.ts";
 
 type Unknown = AnswerTooLarge | ServiceRefused | UnexpectedAnswer;
@@ -24,8 +23,11 @@ const Me = Schema.Struct({ id: Schema.Int, username: Schema.String });
  * has the two about one, and the second stays when GitLab withholds which project it is a fork of.
  */
 const Place = Schema.Struct({
+  auto_devops_enabled: maybe(Schema.Boolean),
+  builds_access_level: maybe(Schema.String),
   ci_config_path: maybe(Schema.String),
   default_branch: maybe(Schema.String),
+  forks_count: maybe(Schema.Int),
   forked_from_project: Schema.optionalKey(Schema.Unknown),
   id: Schema.Int,
   mr_default_target_self: Schema.optionalKey(Schema.Unknown),
@@ -43,8 +45,6 @@ export interface Own {
   readonly id: string;
   readonly me: typeof Me.Type;
   readonly place: typeof Place.Type;
-  /** The address of the account's GitLab. */
-  readonly site: string | undefined;
 }
 
 /** What GitLab says, or undefined when it refuses, says something else or more than fits. */
@@ -60,7 +60,7 @@ export const orUnknown = <A, E, R>(self: Effect.Effect<A, E | Unknown, R>) =>
   );
 
 /** The whole list, or undefined when GitLab does not give all of it. */
-const wholeList = <A>(
+export const wholeList = <A>(
   { account, id }: Own,
   list: string,
   item: Schema.Codec<A, unknown>,
@@ -78,7 +78,7 @@ export type Condition = (
 ) => Effect.Effect<
   string | undefined,
   Effect.Error<Asked>,
-  Effect.Services<Asked> | Effect.Services<typeof settings.get>
+  Effect.Services<Asked>
 >;
 
 /**
@@ -100,10 +100,14 @@ const noMember: Condition = (own) =>
   );
 
 /** A list of the project's that has to be empty: `why` says what it may hold. */
-const empty =
-  (list: string, why: string): Condition =>
+export const empty =
+  (
+    list: string,
+    why: string,
+    query?: Parameters<typeof everyPage>[3]
+  ): Condition =>
   (own) =>
-    wholeList(own, list, Schema.Unknown).pipe(
+    wholeList(own, list, Schema.Unknown, query).pipe(
       Effect.map((items) => (items?.length === 0 ? undefined : why))
     );
 
@@ -126,62 +130,6 @@ const THEIRS_ALONE: readonly Condition[] = [
     "this project may have a push mirror, which copies it elsewhere"
   ),
 ];
-
-/**
- * The project has no CI/CD variables: a pipeline runs the project's own files with them, so whoever
- * changes a file gets at them. A project in a personal namespace has no group to inherit any from;
- * those of a whole GitLab only its administrator can list.
- * https://docs.gitlab.com/api/project_level_variables/#list-project-variables
- */
-export const noVariables: Condition = (own) =>
-  wholeList(own, "/variables", Schema.Struct({ key: Schema.String })).pipe(
-    Effect.map((variables) =>
-      variables?.length === 0
-        ? undefined
-        : "this project may have CI/CD variables, which a pipeline of the change could read"
-    )
-  );
-
-/**
- * Whoever runs the worker says that this GitLab has no CI/CD variables of its own: every project's
- * pipelines read those too, and only an administrator can list them. So whatever starts a pipeline,
- * or lets one go on, needs their word, given for the very address of the account.
- * https://docs.gitlab.com/ci/variables/#for-an-instance
- */
-export const instanceChecked: Condition = ({ site }) =>
-  settings.get.pipe(
-    Effect.map(({ gitlabsWithoutInstanceVariables }) =>
-      site !== undefined && gitlabsWithoutInstanceVariables.includes(site)
-        ? undefined
-        : "a pipeline this starts or lets go on may read CI/CD variables of the whole GitLab, which only its administrator can see, and the setting gitlabsWithoutInstanceVariables does not name this GitLab as one without any"
-    )
-  );
-
-/**
- * No schedule runs on the branch: its next pipeline would run what is there then, with variables of
- * the schedule's own. One that is off counts too, since it can be turned on.
- * https://docs.gitlab.com/api/pipeline_schedules/#list-all-pipeline-schedules
- */
-export const noSchedule =
-  (branch: string): Condition =>
-  (own) =>
-    wholeList(
-      own,
-      "/pipeline_schedules",
-      Schema.Struct({ ref: Schema.String })
-    ).pipe(
-      Effect.map((schedules) =>
-        schedules?.every(({ ref }) => plainBranch(ref) !== branch) === true
-          ? undefined
-          : "a pipeline schedule may run on this branch, with variables of its own"
-      )
-    );
-
-/** A path as Git has it, and every folder above it: `a`, `a/b` and `a/b/c`. */
-const beginningsOf = (path: string) => {
-  const parts = inGit(path).split("/");
-  return parts.map((_, at) => parts.slice(0, at + 1).join("/"));
-};
 
 /**
  * No file says what a pipeline runs: neither the project's CI/CD configuration nor any YAML file.
@@ -311,7 +259,7 @@ export const leavesOut =
   () =>
     Effect.succeed(asked ? why : undefined);
 
-const Mr = Schema.Struct({
+export const Mr = Schema.Struct({
   merge_when_pipeline_succeeds: maybe(Schema.Boolean),
   source_project_id: maybe(Schema.Int),
 });
@@ -326,23 +274,29 @@ export const noneMerges = (mrs: readonly (typeof Mr.Type)[] | undefined) =>
     ? undefined
     : "a merge request may be set to merge by itself, which this could set off";
 
-export const mrThere = ({ account, id }: Own, iid: number) =>
+const mrThere = ({ account, id }: Own, iid: number) =>
   get(account, mrAt(id, iid), Mr);
+
+/**
+ * The merge request comes from a branch of this project. Another target starts a pipeline of a fork's code,
+ * there or here, whatever this project's own branch of that name holds, and also with CI/CD off here.
+ */
+export const comesFromHere =
+  (iid: number): Condition =>
+  (own) =>
+    mrThere(own, iid).pipe(
+      Effect.map(({ source_project_id }) =>
+        String(source_project_id) === own.id
+          ? undefined
+          : "it may come from another project, such as a fork, whose pipeline this could start"
+      )
+    );
 
 /** The merge request does not merge by itself. */
 export const mergesNothing =
   (iid: number): Condition =>
   (own) =>
     mrThere(own, iid).pipe(Effect.map((mr) => noneMerges([mr])));
-
-/**
- * No open one of the project does. A push has GitLab look again at every one from or into its branch,
- * and a pipeline does not say which of them wait for it.
- */
-export const nothingMerges: Condition = (own) =>
-  wholeList(own, "/merge_requests", Mr, { state: "opened" }).pipe(
-    Effect.map(noneMerges)
-  );
 
 /** Nothing was done, and why; `instead` is the function that asks first. */
 const refuse = (instead: { readonly id: string }, why: string) =>
@@ -375,7 +329,7 @@ export const inOwn = <
   ...conditions: readonly Condition[]
 ) =>
   Effect.gen(function* look() {
-    const { account, site } = yield* service.find(input.account);
+    const { account } = yield* service.find(input.account);
     const [place, me] = yield* Effect.all(
       [
         get(account, projectAt(input.project), Place),
@@ -402,7 +356,7 @@ export const inOwn = <
         "this project is a fork, so it may reach the one it was forked from"
       );
     }
-    const own: Own = { account, id: String(place.id), me, place, site };
+    const own: Own = { account, id: String(place.id), me, place };
     // Side by side, and judged in their order: a refusal comes before a later one's failure.
     const answers = yield* Effect.all(
       [...THEIRS_ALONE, ...conditions].map((condition) =>

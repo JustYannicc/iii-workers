@@ -441,8 +441,8 @@ export const changes: readonly Change[] = [
   }),
   change({
     answers: pipeline,
-    contract: contracts.retryPipelineAny,
-    describe: contracts.describeRetryPipelineAny,
+    contract: contracts.retryPipeline,
+    describe: contracts.describeRetryPipeline,
     expected: {
       bodies: [undefined],
       line: 'Run the failed and cancelled jobs of GitLab pipeline 900 of team/engine on "fix/thing" again. A set merge may follow. May deploy, use paid CI. As account "work"',
@@ -454,8 +454,8 @@ export const changes: readonly Change[] = [
   }),
   change({
     answers: pipeline,
-    contract: contracts.cancelPipelineAny,
-    describe: contracts.describeCancelPipelineAny,
+    contract: contracts.cancelPipeline,
+    describe: contracts.describeCancelPipeline,
     expected: {
       bodies: [undefined],
       line: 'Cancel GitLab pipeline 900 of team/engine on "fix/thing", and those it started. A deploy it is doing stops halfway. A set merge may follow. May deploy, use paid CI. As account "work"',
@@ -467,8 +467,8 @@ export const changes: readonly Change[] = [
   }),
   change({
     answers: job,
-    contract: contracts.retryJobAny,
-    describe: contracts.describeRetryJobAny,
+    contract: contracts.retryJob,
+    describe: contracts.describeRetryJob,
     expected: {
       bodies: [undefined],
       line: 'Run GitLab job "test" (5001) of team/engine on "fix/thing" again. A set merge may follow. May deploy, use paid CI. As account "work"',
@@ -480,8 +480,8 @@ export const changes: readonly Change[] = [
   }),
   change({
     answers: job,
-    contract: contracts.cancelJobAny,
-    describe: contracts.describeCancelJobAny,
+    contract: contracts.cancelJob,
+    describe: contracts.describeCancelJob,
     expected: {
       bodies: [undefined],
       line: 'Cancel GitLab job "test" (5001) of team/engine on "fix/thing". A deploy it is doing stops halfway. A set merge may follow. May deploy, use paid CI. As account "work"',

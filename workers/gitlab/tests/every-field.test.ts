@@ -231,19 +231,19 @@ const HELD: readonly Held[] = [
     }
   ),
   held(
-    contracts.retryPipelineAny,
-    contracts.describeRetryPipelineAny,
+    contracts.retryPipeline,
+    contracts.describeRetryPipeline,
     onPipeline,
     toPipeline
   ),
   held(
-    contracts.cancelPipelineAny,
-    contracts.describeCancelPipelineAny,
+    contracts.cancelPipeline,
+    contracts.describeCancelPipeline,
     onPipeline,
     toPipeline
   ),
-  held(contracts.retryJobAny, contracts.describeRetryJobAny, onJob, toJob),
-  held(contracts.cancelJobAny, contracts.describeCancelJobAny, onJob, toJob),
+  held(contracts.retryJob, contracts.describeRetryJob, onJob, toJob),
+  held(contracts.cancelJob, contracts.describeCancelJob, onJob, toJob),
   held(contracts.playJob, contracts.describePlayJob, onJob, {
     ...toJob,
     variables: [{ variables: { A: "1" } }],

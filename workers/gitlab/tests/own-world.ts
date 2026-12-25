@@ -16,20 +16,20 @@ import {
   discussion,
   gitlab,
   issue,
-  job,
   mergeRequest,
   note,
   ok,
-  pipeline,
   project,
   user,
 } from "./fixtures.ts";
 
-export const SITE = "gitlab.example.com";
 export const NAMED = "/api/v4/projects/ada%2Fengine";
 export const P = "/api/v4/projects/42";
 export const mine = {
   ...project,
+  forks_count: 0,
+  auto_devops_enabled: false,
+  builds_access_level: "enabled",
   ci_config_path: null,
   namespace: { id: 70, kind: "user", path: "ada" },
   owner: { id: user.id, name: user.name, username: user.username },
@@ -42,9 +42,6 @@ export const there = {
   reviewers: [user],
   source_project_id: 42,
 };
-export const schedule = { active: true, description: "Nightly", id: 13 };
-/** A pipeline as GitLab names a merge request's. */
-export const ofMr = { ...pipeline, ref: "refs/merge-requests/12/head" };
 export const refusal = (status: number): Answer => ({ body: {}, status });
 export const somebody = { id: 8, name: "Grace", username: "grace" };
 
@@ -53,63 +50,40 @@ export type Fields = Readonly<Record<string, Schema.Json>>;
 export type Partly = Readonly<Record<string, Schema.Json | undefined>>;
 /** An answer that leaves out the fields undefined here. */
 export const says = (fields: Partly) => ok(given(fields));
-/** A job as GraphQL has it, with whether it is started by hand and has an environment on record. */
-export interface InGraph {
-  readonly expandedEnvironmentName: string | null;
-  readonly id: string;
-  readonly kind: string;
-  readonly name: string;
-  readonly status: string;
-}
-export const inGraph = (
-  id: number,
-  name: string,
-  status: string,
-  more: Partial<InGraph> = {}
-): InGraph => ({
-  expandedEnvironmentName: null,
-  id: `gid://gitlab/Ci::Build/${id}`,
-  kind: "BUILD",
-  name,
-  status,
-  ...more,
-});
-export const TEST = inGraph(5001, "test", "FAILED");
-const gids = (numbers: readonly number[]) =>
-  numbers.map((id) => ({ id: `gid://gitlab/Ci::Build/${id}` }));
-/** The pipeline's jobs; those started by hand or after a delay are named by number. */
-export const graph = (
-  jobs: readonly InGraph[] = [TEST],
-  more: {
-    readonly byHand?: readonly number[];
-    readonly delayed?: readonly number[];
-    readonly errors?: readonly string[];
-    readonly hasNextPage?: boolean;
-  } = {}
-) => {
-  const { byHand = [], delayed = [], errors, hasNextPage = false } = more;
-  const nodes = jobs.map((one) => ({ ...one }));
-  const pipelineThere = {
-    byHand: { nodes: gids(byHand) },
-    delayed: { nodes: gids(delayed) },
-    jobs: { nodes, pageInfo: { hasNextPage } },
-  };
-  return says({
-    data: { projects: { nodes: [{ pipeline: pipelineThere }] } },
-    errors: errors === undefined ? undefined : [...errors],
-  });
-};
+/** Where `answering` has the files at the top of a branch, a tag or a commit, which it is asked for whole. */
+export const topOf = (ref: string) => `${P}/repository/tree at ${ref}`;
+/** These files, as GitLab lists them. */
+export const files = (...names: readonly string[]) =>
+  ok(names.map((name) => ({ name })));
 /** Where `answering` has the folders in a folder of a branch: all its names, or the page after a cursor. */
 export const inFolder = (path: string, on = "fix/thing", after = "") =>
   `folders of ${on} in ${path} after ${after}`;
-/** These folders, as GraphQL has them; `next` begins another page. */
-export const holds = (names: readonly string[], next?: string | null) =>
+/** What GitLab's `blobs` says of a path beside it: a folder is named there too, and a submodule. */
+export const MODES = {
+  file: "100644",
+  folder: "40000",
+  submodule: "160000",
+  unsaid: null,
+} as const;
+type Above = readonly (readonly [string, keyof typeof MODES])[];
+/** These folders, as GraphQL has them; `next` begins another page, and `above` is what it lies below. */
+export const holds = (
+  names: readonly string[],
+  next?: string | null,
+  above: Above = []
+) =>
   ok({
     data: {
       projects: {
         nodes: [
           {
             repository: {
+              blobs: {
+                nodes: above.map(([path, what]) => ({
+                  mode: MODES[what],
+                  path,
+                })),
+              },
               tree: {
                 trees: {
                   nodes: names.map((name) => ({ name })),
@@ -126,58 +100,21 @@ export const holds = (names: readonly string[], next?: string | null) =>
     },
   });
 const FOLDERS =
-  "query ($project: ID!, $ref: String!, $path: String!, $after: String) { projects(ids: [$project]) { nodes { repository { tree(ref: $ref, path: $path) { trees(first: 100, after: $after) { nodes { name } pageInfo { endCursor hasNextPage } } } } } } }";
+  "query ($project: ID!, $branch: String!, $path: String!, $above: [String!]!, $after: String) { projects(ids: [$project]) { nodes { repository { tree(ref: $branch, refType: HEADS, path: $path) { trees(first: 100, after: $after) { nodes { name } pageInfo { endCursor hasNextPage } } } blobs(ref: $branch, refType: HEADS, paths: $above) { nodes { path mode } } } } } }";
 export const asksFolders = Schema.is(
   Schema.Struct({
     query: Schema.String,
     variables: Schema.Struct({
+      above: Schema.Array(Schema.String),
       after: Schema.NullOr(Schema.String),
+      branch: Schema.String,
       path: Schema.String,
       project: Schema.Literal("gid://gitlab/Project/42"),
-      ref: Schema.String,
     }),
   })
 );
 const inWords = (query: string) => query.replaceAll(/\s+/gu, " ");
 
-/** The query the worker sends for them, word for word but for blanks. */
-const QUERY =
-  'query ($project: ID!, $pipeline: CiPipelineID!) { projects(ids: [$project]) { nodes { pipeline(id: $pipeline) { jobs(retried: false, first: 100) { pageInfo { hasNextPage } nodes { id name status kind expandedEnvironmentName } } byHand: jobs(retried: false, whenExecuted: ["manual"], first: 100) { nodes { id } } delayed: jobs(retried: false, whenExecuted: ["delayed"], first: 100) { nodes { id } } } } } }';
-const isQuery = Schema.is(
-  Schema.Struct({
-    query: Schema.String,
-    variables: Schema.Struct({
-      pipeline: Schema.Literal("gid://gitlab/Ci::Pipeline/900"),
-      project: Schema.Literal("gid://gitlab/Project/42"),
-    }),
-  })
-);
-
-/**
- * The configuration at the pipeline's commit: each job with its environment, and what else it says
- * of one, written out as GitLab does.
- */
-export const lint = (
-  jobs: Fields = {},
-  {
-    keywords = {},
-    valid = true,
-  }: {
-    readonly keywords?: Readonly<Record<string, string>>;
-    readonly valid?: boolean;
-  } = {}
-) => {
-  const all = Object.entries({ deploy: null, test: null, ...jobs });
-  const written = all.map(
-    ([name]) =>
-      `${name}:\n  stage: test\n  script:\n  - |\n    release: none\n${keywords[name] ?? ""}`
-  );
-  return ok({
-    jobs: all.map(([name, environment]) => ({ environment, name })),
-    merged_yaml: `---\nstages:\n- test\n${written.join("")}`,
-    valid,
-  });
-};
 /** A list whose every page is full, so there may always be more. */
 export const endless = (item: Schema.Json): Answer =>
   ok(Array.from({ length: 100 }, () => item));
@@ -189,7 +126,6 @@ export const THEIRS = {
   [NAMED]: ok(mine),
   [P]: ok(mine),
   [`${P}/issues/3`]: ok({ ...issue, assignees: [user], author: user }),
-  [`${P}/jobs/5001`]: ok(job),
   [`${P}/hooks`]: ok([]),
   [`${P}/integrations`]: ok([]),
   [`${P}/invitations`]: ok([]),
@@ -197,24 +133,17 @@ export const THEIRS = {
   [`${P}/remote_mirrors`]: ok([]),
   [`${P}/merge_requests/12`]: ok(there),
   [`${P}/merge_requests/12/discussions/6a9c`]: ok(discussion),
-  [`${P}/pipelines/900`]: ok(ofMr),
+  [`${P}/pipelines`]: ok([]),
+  [`${P}/deploy_keys`]: ok([]),
+  [`${P}/deploy_tokens`]: ok([]),
+  [`${P}/cluster_agents`]: ok([]),
   [`${P}/merge_requests`]: ok([there]),
-  [`${P}/pipeline_schedules`]: ok([{ ...schedule, ref: "refs/heads/main" }]),
-  [`${P}/ci/lint`]: lint(),
-  [`${P}/variables`]: ok([]),
-  "/api/graphql": graph(),
 } satisfies Answers;
 
 /** What it was not asked for as it has to be, it does not say. */
-const rightly = ({ body, path, query }: Sent) => {
-  if (path === "/api/graphql") {
-    return isQuery(body) && inWords(body.query) === QUERY;
-  }
-  if (path === `${P}/ci/lint`) {
-    return query?.content_ref === ofMr.sha && query.include_jobs === "true";
-  }
-  return path !== `${P}/merge_requests` || query?.state === "opened";
-};
+const rightly = ({ path, query }: Sent) =>
+  (path !== `${P}/merge_requests` || query?.state === "opened") &&
+  (path !== `${P}/deploy_tokens` || query?.active === "true");
 
 /** GitLab with these answers in place of its own, and `answer` to every write but the refused. */
 export const answering = (
@@ -228,10 +157,18 @@ export const answering = (
   return (sent: Sent): Answer => {
     if (isLook(sent)) {
       if (asksFolders(sent.body) && inWords(sent.body.query) === FOLDERS) {
-        const { after, path, ref } = sent.body.variables;
-        const on = ref.replace(/^refs\/heads\//u, "");
-        const key = inFolder(path, on, after ?? "");
-        return said.get(key) ?? holds([]);
+        const { above, after, branch: on, path } = sent.body.variables;
+        return (
+          said.get(inFolder(path, on, after ?? "")) ??
+          holds(
+            [],
+            undefined,
+            above.map((folder) => [folder, "folder"])
+          )
+        );
+      }
+      if (sent.path === `${P}/repository/tree`) {
+        return said.get(topOf(sent.query?.ref ?? "")) ?? files("README.md");
       }
       return (rightly(sent) ? said.get(sent.path) : undefined) ?? refusal(404);
     }
@@ -257,9 +194,7 @@ export interface Open {
   readonly run: (
     answers?: Answers,
     other?: Fields,
-    refuses?: string,
-    /** The setting: the GitLabs somebody checked. */
-    checked?: readonly string[]
+    refuses?: string
   ) => Promise<Ran>;
   /** Whether a call with these as they are fails, and how many requests it sent. */
   readonly wrong: (
@@ -284,10 +219,8 @@ export const open = <I extends object, O, E>(
   answer: Schema.Json
 ): Open => ({
   id: contract.id,
-  run: async (answers = {}, other = {}, refuses = "none", checked = [SITE]) => {
-    const worker = gitlab(answering(answers, answer, refuses), {
-      gitlabsWithoutInstanceVariables: checked,
-    });
+  run: async (answers = {}, other = {}, refuses = "none") => {
+    const worker = gitlab(answering(answers, answer, refuses));
     const result = await worker.run(call(contract, { ...input, ...other }));
     if (result._tag === "Failure") {
       assert.ok(isRefused(result.failure), JSON.stringify(result.failure));
@@ -327,8 +260,6 @@ export const open = <I extends object, O, E>(
 export const at = { project: "ada/engine" };
 export const onIssue = { ...at, iid: 3, title_now: issue.title };
 export const onMr = { ...at, iid: 12, title_now: mergeRequest.title };
-export const onJob = { ...at, job_id: 5001, name: job.name, ref: job.ref };
-export const onPipeline = { ...at, pipeline_id: 900, ref: ofMr.ref };
 
 export const createIssue = open(
   contracts.createIssue,
@@ -418,31 +349,6 @@ export const createBranch = open(
   `POST ${P}/repository/branches`,
   branch
 );
-export const retryJob = open(
-  contracts.retryJob,
-  onJob,
-  `POST ${P}/jobs/5001/retry`,
-  job
-);
-export const cancelJob = open(
-  contracts.cancelJob,
-  onJob,
-  `POST ${P}/jobs/5001/cancel`,
-  job
-);
-export const retryPipeline = open(
-  contracts.retryPipeline,
-  onPipeline,
-  `POST ${P}/pipelines/900/retry`,
-  pipeline
-);
-export const cancelPipeline = open(
-  contracts.cancelPipeline,
-  onPipeline,
-  `POST ${P}/pipelines/900/cancel`,
-  pipeline
-);
-
 export const all = [
   createIssue,
   editIssue,
@@ -455,10 +361,6 @@ export const all = [
   replyMr,
   commitFiles,
   createBranch,
-  retryJob,
-  cancelJob,
-  retryPipeline,
-  cancelPipeline,
 ];
 
 /** It wrote nothing, and said which function asks. */

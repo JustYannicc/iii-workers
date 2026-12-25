@@ -190,6 +190,10 @@ export const asking = <I extends Given, O, E>({
   };
 };
 
+/** What src/no-pipeline.ts looks for, in the words of a contract. */
+export const STARTS_NOTHING =
+  "no pipeline can start (CI/CD is off in the project, or there is no configuration, no Auto DevOps and no pipeline ever ran), and the project has no fork, no deploy key, no active deploy token and no agent for Kubernetes";
+
 /** The id of the function that asks, for the one that runs in the person's own project alone. */
 export const anyOf = (id: string) => `${id}-any`;
 /** What the one that asks says of itself beside what both do. */

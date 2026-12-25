@@ -23,9 +23,17 @@ import {
 import type { Said } from "person-approval/line";
 
 import { MAKES_DRAFTS, makesDrafts } from "../follows.ts";
+import { beginningsOf, inGit } from "../paths.ts";
 import { PUSHES, PUSHES_NEW, searched } from "../said.ts";
 import { closesIn, mentionsIn } from "../texts.ts";
-import { anyOf, anywhere, AskFailure, ASKS, inTheirOwn } from "./asking.ts";
+import {
+  anyOf,
+  anywhere,
+  AskFailure,
+  ASKS,
+  inTheirOwn,
+  STARTS_NOTHING,
+} from "./asking.ts";
 import {
   Action,
   allSaid,
@@ -160,12 +168,32 @@ const accountSaid = ({ account: as }: Call) =>
     ? shorter(own("default account"), own("default"))
     : shorter(line`account ${exact(as)}`, exact(as));
 
+/**
+ * Whether a path lies below another that the same commit writes a file to, whatever comes first: Gitaly
+ * writes such a file without its content, and beside another one Git takes it (MODE in commit-files.ts).
+ */
+const isBelowItsOwn = (actions: Call["actions"]) => {
+  const written = new Set(
+    actions
+      .filter(({ action }) => action !== "delete")
+      .map(({ file_path }) => inGit(file_path))
+  );
+  return actions.some(({ file_path }) =>
+    beginningsOf(file_path)
+      .slice(0, -1)
+      .some((folder) => written.has(folder))
+  );
+};
+
 /** What neither function takes. */
 const wrongly = ({ actions, branch, start_branch }: Call) =>
   // GitLab makes no branch then: the commit goes to the one that is there.
   branch === start_branch
     ? "start_branch is the branch itself: leave it out to commit to the branch as it is"
-    : actions.map(wrongAction).find((why) => why !== undefined);
+    : (actions.map(wrongAction).find((why) => why !== undefined) ??
+      (isBelowItsOwn(actions)
+        ? "one of its paths lies below another that it writes a file to, and a name is a file or a folder, not both: leave one out, or make two commits"
+        : undefined));
 
 const commit = askedWithTotals(
   Committing,
@@ -189,7 +217,7 @@ const commit = askedWithTotals(
 
 const id = "gitlab::repo::commit";
 const DOES =
-  "Commits changes to files of a GitLab repository without a clone, as the Web IDE does: create, update, delete, move or chmod, in one commit on a branch, which it can start from another. Each path names one file: a folder there is refused, unless GitLab does not say that it is one.";
+  "Commits changes to files of a GitLab repository without a clone, as the Web IDE does: create, update, delete, move or chmod, in one commit on a branch, which it can start from another. Each path names one file: one that is a folder there, or below a file, is refused, unless GitLab does not say so.";
 
 /** Nobody has to read this one, so it holds as many files as a message of iii's does (64 MiB). */
 export const commitFiles = inTheirOwn({
@@ -199,7 +227,7 @@ export const commitFiles = inTheirOwn({
     Schema.makeFilter((call: Call) => wrongly(call) ?? true)
   ),
   output: Commit,
-  when: "the setting gitlabsWithoutInstanceVariables names this GitLab, the branch is not the default one, the project has no CI/CD variables, no pipeline schedule runs on the branch, no open merge request is set to merge by itself, no path has the name of a YAML file in it, none may be a folder there, and the message names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)",
+  when: `${STARTS_NOTHING}, the branch is not the default one, no open merge request is set to merge by itself, no path has the name of a YAML file in it, none is a folder or below a file there, and the message names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)`,
 });
 
 export const commitFilesAny = defineFunction({

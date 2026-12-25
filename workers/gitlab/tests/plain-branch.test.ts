@@ -56,18 +56,14 @@ const TAKES: readonly (readonly [
   ],
   ["into", contracts.mergeMr, (into) => ({ ...merge, into })],
   ["ref", contracts.runPipeline, (ref) => ({ project, ref })],
+  ["ref", contracts.retryPipeline, (ref) => ({ pipeline_id: 9, project, ref })],
   [
     "ref",
-    contracts.retryPipelineAny,
+    contracts.cancelPipeline,
     (ref) => ({ pipeline_id: 9, project, ref }),
   ],
-  [
-    "ref",
-    contracts.cancelPipelineAny,
-    (ref) => ({ pipeline_id: 9, project, ref }),
-  ],
-  ["ref", contracts.retryJobAny, (ref) => ({ ...onJob, ref })],
-  ["ref", contracts.cancelJobAny, (ref) => ({ ...onJob, ref })],
+  ["ref", contracts.retryJob, (ref) => ({ ...onJob, ref })],
+  ["ref", contracts.cancelJob, (ref) => ({ ...onJob, ref })],
   ["ref", contracts.playJob, (ref) => ({ ...onJob, ref })],
 ];
 

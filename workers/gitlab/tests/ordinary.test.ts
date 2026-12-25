@@ -43,9 +43,9 @@ const LINES = {
   approve: async (as: As) =>
     await lineOf(contracts.describeApproveMrAny, { ...as, ...onMr }),
   "cancel a job": async (as: As) =>
-    await lineOf(contracts.describeCancelJobAny, { ...as, ...onJob }),
+    await lineOf(contracts.describeCancelJob, { ...as, ...onJob }),
   "cancel a pipeline": async (as: As) =>
-    await lineOf(contracts.describeCancelPipelineAny, { ...as, ...onPipeline }),
+    await lineOf(contracts.describeCancelPipeline, { ...as, ...onPipeline }),
   "change an issue": async (as: As) =>
     await lineOf(contracts.describeEditIssueAny, {
       ...as,
@@ -161,7 +161,7 @@ const LINES = {
   "play a job": async (as: As) =>
     await lineOf(contracts.describePlayJob, { ...as, ...onJob }),
   "retry a pipeline": async (as: As) =>
-    await lineOf(contracts.describeRetryPipelineAny, { ...as, ...onPipeline }),
+    await lineOf(contracts.describeRetryPipeline, { ...as, ...onPipeline }),
   "set a variable": async (as: As) =>
     await lineOf(contracts.describeSetVariable, {
       ...as,

@@ -33,13 +33,13 @@ import {
   isThread,
   squashesAs,
 } from "./held.ts";
+import { branchAt, startsNothing } from "./no-pipeline.ts";
 import {
+  comesFromHere,
   inOwn,
-  instanceChecked,
   leavesOut,
   mergesNothing,
   namesNobody,
-  noVariables,
   takesNobodyOff,
 } from "./own.ts";
 import { NewThread, placeOf, sayingWhatIsThere } from "./posted.ts";
@@ -102,8 +102,12 @@ export const createMrLive = implement(createMr, (input) =>
   inOwn(
     createMrAny,
     input,
-    instanceChecked,
-    noVariables,
+    ...startsNothing(({ place }) =>
+      Effect.succeed([
+        branchAt(input.source_branch),
+        branchAt(input.target_branch ?? place.default_branch ?? ""),
+      ])
+    ),
     leavesOut(
       input.remove_source_branch === true,
       "it deletes a branch once merged"
@@ -169,7 +173,17 @@ export const editMrLive = implement(editMr, (input) =>
     ...([input.state, input.target_branch, input.title].some(
       (one) => one !== undefined
     )
-      ? [instanceChecked, noVariables]
+      ? [
+          comesFromHere(input.iid),
+          ...startsNothing(({ account, id }) =>
+            get(account, mrAt(id, input.iid), MergeRequest).pipe(
+              Effect.map(({ source_branch, target_branch }) => [
+                branchAt(source_branch),
+                branchAt(input.target_branch ?? target_branch),
+              ])
+            )
+          ),
+        ]
       : []),
     takesNobodyOff((project) => mrAt(project, input.iid), input),
     mergesNothing(input.iid),

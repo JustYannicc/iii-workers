@@ -85,7 +85,3 @@ rules:
   - gitlab::issue::comment
   - gitlab::repo::commit
   - gitlab::branch::create
-  - gitlab::job::retry
-  - gitlab::job::cancel
-  - gitlab::pipeline::retry
-  - gitlab::pipeline::cancel

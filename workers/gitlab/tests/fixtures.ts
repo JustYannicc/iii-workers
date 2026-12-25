@@ -62,7 +62,6 @@ export const gitlab = (
     stored,
     ...options
   }: {
-    readonly gitlabsWithoutInstanceVariables?: readonly string[];
     readonly intercept?: TestLayerOptions["intercept"];
     readonly logLines?: number;
     readonly onEvent?: (event: WideEvent) => void;
