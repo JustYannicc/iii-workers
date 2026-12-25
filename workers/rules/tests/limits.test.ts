@@ -69,6 +69,28 @@ test("an address that ran without being asked about is no yes, nor is one before
   );
 });
 
+test("podcasts followed at made-up addresses count together, however they were called", async () => {
+  const follow = "podcasts::feeds::follow";
+  const spent = Array.from({ length: 16 }, (_, n) =>
+    n % 2 === 0
+      ? gave(`c${n}`, follow, { address: piece(n) }, "followed")
+      : gave(
+          `c${n}`,
+          "agent_call",
+          { function: follow, payload: { address: piece(n) } },
+          "followed"
+        )
+  ).flat();
+  const asked = async (entries: typeof spent) => {
+    const { value } = await withRules({ chats: { s1: { entries } } }, (ask) =>
+      ask(follow, { address: piece(20) })
+    );
+    return value.decision;
+  };
+  assert.equal(await asked([person("go")]), "allow");
+  assert.equal(await asked([person("go"), ...spent]), "needs_approval");
+});
+
 test("a yes goes on past an address longer than what a yes adds", async () => {
   const entries = [person("see https://example.com/")];
   const long = `https://example.com/${"word-".repeat(430)}`;
