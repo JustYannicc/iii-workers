@@ -1,0 +1,9 @@
+id: iii-observability
+name: Observability
+description: Traces kept in memory and on disk, as an engine with its console has them.
+value:
+  enabled: true
+  exporter: memory
+  sampling_ratio: 1.0
+  memory_max_spans: 1000000
+  trace_storage: { enabled: true, directory: ./traces, max_disk_bytes: 1073741824, memory_max_bytes: 268435456 }

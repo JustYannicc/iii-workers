@@ -35,13 +35,14 @@ jobs:
       - name: The same load on each, three times in turns
         env:
           III_TELEMETRY_ENABLED: "false"
-          OTEL_ENABLED: "false"
+          III_DISABLE_TRACE_PAYLOADS: "1"
           TOKIO_WORKER_THREADS: "16"
         run: |
           for run in 1 2 3; do for libc in musl gnu; do
-            dir=$(mktemp -d); cp engine.yaml "$dir/config.yaml"
+            dir=$(mktemp -d); cp config.yaml "$dir/"; cp -r config "$dir/"
             (cd "$dir" && exec "$OLDPWD/$libc/iii" -c config.yaml > engine.log 2>&1) & pid=$!
-            for _ in $(seq 50); do (exec 3<>/dev/tcp/127.0.0.1/49134) 2>/dev/null && break; sleep 0.2; done
-            timeout 420 node load.mjs "$pid" "$VERSION $libc $run" || tail -20 "$dir/engine.log"
+            up=; for _ in $(seq 50); do (exec 3<>/dev/tcp/127.0.0.1/49777) 2>/dev/null && up=yes && break; sleep 0.2; done
+            [ -n "$up" ] || { cat "$dir/engine.log"; exit 1; }
+            timeout 240 node load.mjs "$pid" "$VERSION $libc $run" 2>&1 | grep -v "^\[" || true; [ "${PIPESTATUS[0]}" = 0 ] || tail -20 "$dir/engine.log"
             du -sm "$dir/traces" || true; kill "$pid"; wait "$pid" || true; rm -rf "$dir"
           done; done
