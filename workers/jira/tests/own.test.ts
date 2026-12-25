@@ -27,7 +27,7 @@ const CALLS = {
     sends: "PUT /rest/api/3/issues/archive/export",
   },
   "api::remove-preference": {
-    call: { key: "own.setting" },
+    call: { key: "user.autowatch.disabled" },
     sends: "DELETE /rest/api/3/mypreferences",
   },
   "api::reset-user-columns": {
@@ -39,7 +39,7 @@ const CALLS = {
     sends: "PUT /rest/api/3/filter/10001/favourite",
   },
   "api::set-preference": {
-    call: { body: "false", key: "own.setting" },
+    call: { body: "false", key: "user.autowatch.disabled" },
     sends: "PUT /rest/api/3/mypreferences",
   },
   "api::set-user-columns": {
@@ -114,8 +114,40 @@ test("the preference that decides who sees new filters is refused, unsent", asyn
   }
 });
 
+test("only the preferences Atlassian's document names go out, in its own spelling", async () => {
+  const strange = [
+    "User.default.share.private",
+    "USER.DEFAULT.SHARE.PRIVATE",
+    "user.default.share.private ",
+    " user.default.share.private",
+    "user.default.share.private\n",
+    "user.default.share\u200B.private",
+    "user.default.share.private\uFEFF",
+    "user.default.sh\u0430re.private",
+    "User.autowatch.disabled",
+    "user.autowatch.disabled ",
+    "own.setting",
+    "",
+  ];
+  const made = await make(
+    strange.flatMap((key) => [
+      calling("api::set-preference", { body: "false", key }),
+      calling("api::remove-preference", { key }),
+    ])
+  );
+  assert.equal(made.length, strange.length * 2);
+  for (const { result, sent } of made) {
+    assert.equal(result._tag, "Failure");
+    assert.match(
+      JSON.stringify(result),
+      /is no preference Atlassian's document names.*user\.autowatch\.disabled/u
+    );
+    assert.deepEqual(sent, []);
+  }
+});
+
 test("a changed preference comes back as it was, null when there was none", async () => {
-  const input = { body: "false", key: "own.setting" };
+  const input = { body: "false", key: "user.autowatch.disabled" };
   const answers = await make([
     calling("api::set-preference", input),
     calling("api::set-preference", input, {}),

@@ -244,9 +244,16 @@ const tellsSomebody = (given: Given) => {
 
 const NOT_HERE = "nobody asked would see what it does";
 
+/**
+ * `field` as `record` has it, in whatever case; undefined when it has none. A name with anything
+ * but plain letters in it has no line (../shows/fields.ts), so the call is refused for that.
+ */
+export const spelt = (record: Schema.Json | undefined, field: string) =>
+  Predicate.isObject(record)
+    ? Object.keys(record).find((each) => each.toLowerCase() === field)
+    : undefined;
 const hasComment = (record: Schema.Json | undefined) =>
-  Predicate.isObject(record) &&
-  Object.keys(record).some((field) => field.toLowerCase() === "comment");
+  spelt(record, "comment") !== undefined;
 
 /**
  * Why a comment among an issue's fields or changes at `paths` is refused, in whatever form: a

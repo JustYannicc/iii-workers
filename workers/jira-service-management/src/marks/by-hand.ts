@@ -10,6 +10,7 @@ import {
   quoted,
 } from "atlassian";
 import type { Asks, Given, LineOf } from "atlassian";
+import { Predicate } from "effect";
 
 import {
   approvalName,
@@ -43,14 +44,15 @@ const isPublic = ({ given }: Pick<LineOf<string>, "given">) =>
   valueAt(given, "public") === true;
 
 /** The fields that have an input of their own here: standing in both, one would go out unseen. */
-const OWN = ["description", "summary"];
+const OWN = new Set(["description", "summary"]);
 const twice = (given: Given) => {
-  const field = OWN.find(
-    (each) => valueAt(given, "fields", each) !== undefined
+  const fields = valueAt(given, "fields");
+  const name = Object.keys(Predicate.isObject(fields) ? fields : {}).find(
+    (each) => OWN.has(each.toLowerCase())
   );
-  return field === undefined
+  return name === undefined
     ? undefined
-    : `fields.${field} is not taken: ${field} is the input for it`;
+    : `fields.${name} is not taken: ${name.toLowerCase()} is the input for it`;
 };
 
 export const createRequestMark: DeskAsks = {

@@ -11,6 +11,9 @@ const CUSTOM = /^customfield_\d+$/u;
 /** Two custom fields can have one name, by Atlassian's own words: the line has the id too. */
 const CUSTOM_ID = "customfield_";
 const FIELD = /^[A-Za-z][\w-]*$/u;
+/** Whether `field` can be one of Jira's own: a custom field written in another way is none. */
+const isOwn = (field: string) =>
+  FIELD.test(field) && !field.toLowerCase().startsWith(CUSTOM_ID);
 const isCustom = (field: string) => CUSTOM.test(field);
 
 /** The custom fields in the records of `fields` at each of `paths`, in the order they stand. */
@@ -93,7 +96,7 @@ const fieldsOf = (
             );
       }
       // Jira has no field with a space or a comma in its id: such words would read as the line's.
-      return FIELD.test(field) ? after(`${field} `, say(held)) : undefined;
+      return isOwn(field) ? after(`${field} `, say(held)) : undefined;
     })
   )?.join(", ");
 };
