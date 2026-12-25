@@ -13,8 +13,8 @@ jobs:
         include:
           - { what: chat rows, commit: 5ed08ed5f3ed6b2e4ba6c989ae6912fed5f662c7 }
           - { what: sound in every tab, commit: be5a1e3bf996910bab0e5d6e2d6d6c804d54a723 }
-          - { what: a chat's address, commit: 473c406def0cca0101a56a462826232d9ab62d9c }
-          - { what: a chat in its own window, commit: 0b8f3fd5b0d6a6b0f3f98315b362d1f345e274f0 }
+          - { what: a chat's address, commit: f166cbd466f17be8d362e0ab28ff3bfda89f11e5 }
+          - { what: a chat in its own window, commit: 10dbfe8382903ea28c5832ddbb6e68d481461538 }
           - { what: rows arranged in settings, commit: 80cd84973b1c9a005611fc859a0af9f37ef8d32e }
           - { what: linked items on rows, commit: bab8c9228bafcff19dfc6713ab653b034d00530a }
           - { what: archive in the list, commit: b01f774158d1531ceec57b69ae29e04c77adb742 }
