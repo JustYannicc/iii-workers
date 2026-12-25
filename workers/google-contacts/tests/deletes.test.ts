@@ -26,6 +26,7 @@ import {
   NotOffered,
   NotTheirLabel,
   NotWhatWasApproved,
+  replacePhoto,
   undoChanges,
 } from "../src/contracts.ts";
 import { allowed, denied, linesOf, runs } from "./approvals.ts";
@@ -145,6 +146,40 @@ heldTo(deleteGroup, WITH_CONTACTS, "/v1/contactGroups/a1", [
   { member_count: 1, members: ["people/c1"] },
   { member_count: 3, members: ["people/c1", "people/c2", "people/c3"] },
 ]);
+
+/** Google answering for people/c1 as another contact of the same name. */
+const renamed: Route = (sent) => {
+  const answer = google(sent);
+  return sent.method === "GET" && sent.path === "/v1/people/c1"
+    ? { names: [{ displayName: "Ada Lovelace" }], resourceName: "people/c9" }
+    : answer;
+};
+const OTHER_WAY = {
+  names: BOTH.names.toReversed(),
+  resource_names: BOTH.resource_names.toReversed(),
+};
+test.each([
+  ["a deletion", async () => await allowed(deletePerson, ADA, renamed)],
+  ["a merge into it", async () => await allowed(mergePeople, BOTH, renamed)],
+  [
+    "a merge that deletes it",
+    async () => await allowed(mergePeople, OTHER_WAY, renamed),
+  ],
+  ["a photo deleted", async () => await allowed(deletePhoto, ADA, renamed)],
+  [
+    "a photo replaced",
+    async () =>
+      await allowed(replacePhoto, { ...ADA, photo: "iVBORw0KGgo=" }, renamed),
+  ],
+] as const)(
+  "a contact that Google answers under another resource name is not the one the person read: %s",
+  async (_, asked) => {
+    const { changes, failure } = await asked();
+    assert.ok(failure instanceof NotWhatWasApproved, String(failure));
+    assert.equal(failure.reason, "other_name");
+    assert.deepEqual(changes, []);
+  }
+);
 
 test.each([
   "boss@example.com",

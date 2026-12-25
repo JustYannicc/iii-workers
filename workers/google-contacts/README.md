@@ -130,7 +130,7 @@ What this worker cannot give back runs only after the person approves exactly th
 | `google-contacts::groups::delete` | The label, and who was in it; with `delete_contacts` its contacts too |
 | `google-contacts::photos::delete`, `::replace` | The old photo, which nothing here brings back |
 
-The person reads one line that names what goes, so the call carries it: the `name` (or `names`, in the order of `resource_names`), and for a group its `member_count` too, as the reads give them. The worker compares them with Google after the approval and before the change, and fails with `NotWhatWasApproved` when something is otherwise. Characters nobody sees stand in the line by their number (`\u200d`).
+The person reads one line that names what goes, so the call carries it: the `name` (or `names`, in the order of `resource_names`), and for a group its `member_count` too, as the reads give them. The worker compares them with Google after the approval and before the change, and fails with `NotWhatWasApproved` when something is otherwise, or when Google answers with another resource name than asked for. Characters nobody sees stand in the line by their number (`\u200d`).
 
 - **A contact without a name** is called by what else tells who it is: `{ "known_by": "ada@example.com" }` with an email address, a phone number or a company of it. The worker holds the call to that as to a name, and takes null only for a contact that has none of these.
 - **A label with its contacts** needs all its `members`, as `google-contacts::groups::get` gives them with `members_limit` 1000. Nothing is deleted when Google gives others, or does not say how many there are. A contact put into the label in the moment between that look and the deletion goes with it, since Google takes no condition with it. For a label with more than 1000 contacts, take contacts out of it first in several calls, or delete it in Google Contacts.
@@ -197,7 +197,7 @@ A search asks both of Google's searches for each account: `people:searchContacts
 | `PartsNotNamed` | The call does not say what becomes of parts the contact has (`entries`: the field, which entry, the parts); nothing was changed | Read the contact and give each part: as it is, changed, or null to take it away |
 | `PartNotKept` | A field to be replaced holds something this worker could not write back (`parts`); nothing was changed | Leave that field out, or the person changes it in Google Contacts |
 | `NeedsPersonApproval` | A function that asks was called without the person's approval of exactly that call; nothing was done | Ask again in a way the person can approve |
-| `NotWhatWasApproved` | A contact is called otherwise than the call says, or a group is, or it has another number of contacts; nothing was changed | Read it again and ask with what it says now |
+| `NotWhatWasApproved` | A contact is called otherwise than the call says, or Google gives another one for its resource name, or a group is called otherwise, or it has another number of contacts; nothing was changed | Read it again and ask with what it says now |
 | `FieldNotTaken` | A write was given a field it does not take, by name in `fields`; nothing was changed | Leave it out |
 | `NotOffered` | Google's API does not offer this yet; the failure names the planned route | Do it in Google Contacts for now |
 
