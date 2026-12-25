@@ -16,6 +16,7 @@ import { GaugeInput, GaugeView } from "health-contract/gauges";
 import { LiveLimitsView } from "health-contract/live-limits";
 import { PlanningStatusView } from "health-contract/planning-status";
 import { ToolsView } from "health-contract/tools";
+import { UsageView, UsageWindow } from "health-contract/usage";
 import { StatusView as healthView } from "health-contract/view";
 import { CallFailed, defineFunction } from "iii-effect/contract";
 
@@ -159,6 +160,18 @@ export const teamTools = defineFunction({
   input: EmptyDashboardInput,
   internal: true,
   output: ToolsView,
+  readOnly: true,
+});
+
+export const teamUsage = defineFunction({
+  callers: "app",
+  description:
+    "Read published pool tokens, tokens per person per day and available team totals for full local days.",
+  error: Schema.Union([TeamNotConfigured, UnexpectedTeamAnswer, CallFailed]),
+  id: "gateway::team::usage",
+  input: UsageWindow,
+  internal: true,
+  output: UsageView,
   readOnly: true,
 });
 

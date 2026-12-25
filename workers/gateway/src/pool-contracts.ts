@@ -27,13 +27,3 @@ export const Challenge = Schema.Struct({
   userCode: Schema.NonEmptyString,
   verificationUri: httpsUrl,
 });
-export const Session = Schema.Struct({
-  admin: Schema.Boolean,
-  expiresAt: positive,
-});
-export const Poll = Schema.Union([
-  Session,
-  Schema.Struct({
-    pending: Schema.Literals(["authorization_pending", "slow_down"]),
-  }),
-]);

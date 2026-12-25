@@ -22,12 +22,6 @@ export class UiAssetMissing extends Schema.TaggedError<UiAssetMissing>()(
   }
 }
 
-/** The files buildWorkerUi writes, as the console asks for them. */
-const FILES = [
-  { contentType: "text/javascript", file: "page.js", kind: "script" },
-  { contentType: "text/css", file: "styles.css", kind: "style" },
-] as const;
-
 /** The contract of `<worker>::ui-content`. */
 const contentContract = (worker: string, id: string) =>
   defineFunction({
@@ -113,10 +107,22 @@ export const settingsForm = (worker: string, form?: URL) => {
  * further files of `dist` it only downloads when the page asks for one: code a single view needs,
  * built by an entry point of its own and loaded there with
  * `host.importModule("<worker>/<file>")`.
+ *
+ * `namespace` is where the console is, when it is not in the worker's own namespace. The page's
+ * calls then have to name the worker's. `script` is another entry point of `dist` to offer in
+ * place of `page.js`, for a page that does.
  */
 export const consolePage = (
   dist: URL,
-  { modules = [] }: { readonly modules?: readonly `${string}.js`[] } = {}
+  {
+    modules = [],
+    namespace,
+    script = "page.js",
+  }: {
+    readonly modules?: readonly `${string}.js`[];
+    readonly namespace?: string;
+    readonly script?: `${string}.js`;
+  } = {}
 ) =>
   Layer.unwrap(
     Effect.gen(function* consolePageLayer() {
@@ -129,7 +135,8 @@ export const consolePage = (
           file,
           kind: "module",
         })),
-        ...FILES,
+        { contentType: "text/javascript", file: script, kind: "script" },
+        { contentType: "text/css", file: "styles.css", kind: "style" },
       ].map((file) => ({
         ...file,
         path: `${worker.name}/${file.file}`,
@@ -156,12 +163,13 @@ export const consolePage = (
       const offered = Layer.effectDiscard(
         Effect.forEach(
           assets,
-          (asset) =>
-            observe(
-              {
-                args: { kind: asset.kind, path: asset.path },
-                function_id: "ade::ui::asset",
-              },
+          (asset) => {
+            const source = {
+              args: { kind: asset.kind, path: asset.path },
+              function_id: "ade::ui::asset",
+            };
+            return observe(
+              namespace === undefined ? source : { ...source, namespace },
               contract
             ).pipe(
               Effect.catchCause((cause) =>
@@ -170,7 +178,8 @@ export const consolePage = (
                   cause
                 )
               )
-            ),
+            );
+          },
           { discard: true }
         )
       );

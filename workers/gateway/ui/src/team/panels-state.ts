@@ -6,7 +6,6 @@ import { ForecastAdditionLimit } from "health-contract/forecast-view";
 import { GaugeRow, gaugeViewSchema } from "health-contract/gauges";
 import { ReceivedStatusView } from "health-contract/view";
 
-import { teamUsage } from "../../../src/contracts.ts";
 import {
   ForecastRetry,
   GaugeRetry,
@@ -17,6 +16,7 @@ import {
   teamHealth,
   teamPool,
   teamTools,
+  teamUsage,
 } from "../../../src/team/panels-contract.ts";
 import { freshRead } from "./fresh-read.ts";
 import type { Panel } from "./fresh-read.ts";
@@ -66,11 +66,15 @@ export const health = freshRead(
   (failure) => failure instanceof TeamNotConfigured
 );
 
-const weeklyLimits = freshRead(
+export const weeklyLimits = freshRead(
   teamClaudeWeeks,
   {},
   (failure) => failure instanceof TeamNotConfigured
 );
+
+/** How long a reading holds, and how far the browser's clock may be behind the pool's. */
+const WEEKS_HOLD_MS = 120_000;
+const CLOCKS_APART_MS = 10_000;
 
 export const claudeWeeks = {
   retry: weeklyLimits.retry,
@@ -80,7 +84,7 @@ export const claudeWeeks = {
       return panel;
     }
     const delay = panel.value.expiresAt - Date.now();
-    if (delay <= 0 || delay > 120_000) {
+    if (delay <= 0 || delay > WEEKS_HOLD_MS + CLOCKS_APART_MS) {
       return { kind: "failed", timedOut: false };
     }
     const timer = setTimeout(() => {

@@ -9,6 +9,7 @@ import { plural, whenText } from "../format.ts";
 import { Button } from "../pool/controls.tsx";
 import { readerFormat } from "../pool/moments.ts";
 import type { DisplayFormat } from "../pool/moments.ts";
+import { weeks } from "./claude-weeks-state.ts";
 import type { Panel } from "./fresh-read.ts";
 import { claudeWeeks } from "./panels-state.ts";
 
@@ -112,7 +113,7 @@ export const WeeksSummary = ({
 };
 
 export const WeeksPanel = () => {
-  const panel = useAtomValue(claudeWeeks.panel);
+  const panel = useAtomValue(weeks);
   const retry = useAtomSet(claudeWeeks.retry);
   return (
     <WeeksSummary

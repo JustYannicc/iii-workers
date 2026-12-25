@@ -11,3 +11,19 @@ export const pollVisible = (page: Document, update: () => void) => {
     clearTimeout(timer);
   };
 };
+
+/** Runs `update` once after `ms`, unless `page` is hidden then. Returns what calls it off. */
+export const laterIfVisible = (
+  page: Document,
+  ms: number,
+  update: () => void
+) => {
+  const timer = setTimeout(() => {
+    if (!page.hidden) {
+      update();
+    }
+  }, ms);
+  return () => {
+    clearTimeout(timer);
+  };
+};

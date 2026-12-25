@@ -51,3 +51,38 @@ test("a page's modules are offered before its script and served like it, other f
     { kind: "style", path: "test-worker/styles.css" },
   ]);
 });
+
+test("a console in another namespace is offered the script made for it, and page.js is not served", async () => {
+  const dist = mkdtempSync(path.join(tmpdir(), "console-page-"));
+  onTestFinished(() => {
+    rmSync(dist, { recursive: true });
+  });
+  for (const file of ["page.js", "pool.js", "styles.css"]) {
+    writeFileSync(path.join(dist, file), file);
+  }
+  const offered: unknown[] = [];
+  const page = consolePage(pathToFileURL(`${dist}/`), {
+    namespace: "console",
+    script: "pool.js",
+  });
+  const other = await Effect.runPromise(
+    Effect.result(read("page.js")).pipe(
+      Effect.provide(
+        page.pipe(
+          Layer.provideMerge(
+            testLayer({
+              onObserve: ({ source }) => {
+                offered.push([source.namespace, source.args?.path]);
+              },
+            })
+          )
+        )
+      )
+    )
+  );
+  assert.equal(other._tag, "Failure");
+  assert.deepEqual(offered, [
+    ["console", "test-worker/pool.js"],
+    ["console", "test-worker/styles.css"],
+  ]);
+});

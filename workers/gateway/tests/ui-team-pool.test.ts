@@ -46,11 +46,8 @@ test("personal mode keeps its original freshness line byte for byte and mounts n
     new URL("../ui/src/page.tsx", import.meta.url),
     "utf-8"
   );
-  assert.equal(page.split("<PoolStatus").length, 2);
-  assert.match(
-    page,
-    /page === "team" \? \(\s*<>\s*\{teamPanelsFor\(page\).includes\("pool"\) && <PoolStatus \/>\}/u
-  );
+  // ui-team-panel.test.ts holds TeamPanels itself to the team branch.
+  assert.doesNotMatch(page, /PoolStatus/u);
   const observedAt = "2026-12-01T00:00:00Z";
   const html = renderToStaticMarkup(
     createElement(Freshness, {

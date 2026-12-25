@@ -5,8 +5,7 @@
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 
-/** Where console sessions live. The pool's workers and functions are in the engine's default one. */
-export const CONSOLE_NAMESPACE = "console";
+import { CONSOLE_NAMESPACE } from "./namespaces.ts";
 
 export class ConsoleRefused extends Schema.TaggedError<ConsoleRefused>()(
   "ConsoleRefused",

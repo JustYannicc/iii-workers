@@ -11,6 +11,7 @@ import {
   NEW_PAGE,
   raisedWeights,
   readWeights,
+  scriptsIn,
   WEIGHT_FILE,
   weightProblems,
 } from "./ui-weight.ts";
@@ -67,6 +68,16 @@ test("only files given to consolePage as modules are left out of a page's weight
       ),
     ],
     []
+  );
+});
+
+test("a script offered to another kind of console is weighed in place of page.js, not on top", () => {
+  assert.deepEqual(scriptsIn("consolePage(dist)"), ["page.js"]);
+  assert.deepEqual(
+    scriptsIn(
+      'consolePage(dist, restricted ? { namespace: CONSOLE, script: "pool.js" } : {});'
+    ),
+    ["page.js", "pool.js"]
   );
 });
 
