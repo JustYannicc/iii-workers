@@ -28,7 +28,10 @@ const isOneOf = (name: string, fields: readonly string[]) =>
 const isLink = (name: string, value: Schema.Json) =>
   plain(name) === "link" && isFields(value);
 
-/** Every string under one of `fields`, however deep. */
+/** An argument that says what an answer should look like: a field it names holds no value. */
+const DESCRIBES = "schema";
+
+/** Every string under one of `fields`, however deep, but for what only describes an answer. */
 export const valuesAt = (
   value: Schema.Json | undefined,
   fields: readonly string[]
@@ -37,11 +40,12 @@ export const valuesAt = (
     return value.flatMap((each) => valuesAt(each, fields));
   }
   return isFields(value)
-    ? Object.entries(value).flatMap(([key, each]) =>
-        isOneOf(key, fields) && !isLink(key, each)
-          ? stringsIn(each)
-          : valuesAt(each, fields)
-      )
+    ? Object.entries(value).flatMap(([key, each]) => {
+        if (isOneOf(key, fields) && !isLink(key, each)) {
+          return stringsIn(each);
+        }
+        return key === DESCRIBES ? [] : valuesAt(each, fields);
+      })
     : [];
 };
 
