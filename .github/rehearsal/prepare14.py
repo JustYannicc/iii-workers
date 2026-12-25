@@ -1,0 +1,48 @@
+"""Assemble the disposable driver for the pool of fourteen. The release's own sources come from git archive, unchanged."""
+import shutil
+from pathlib import Path
+
+fixtures = Path(__file__).resolve().parent
+tests = Path("examples/pool-runtime/managed/tests")
+target = tests / "build"
+JOBS = ("size", "hour", "start", "limited", "unreachable", "silent", "refused", "commit")
+
+
+def edit(name, anchor, replacement):
+    path = target / name
+    text = path.read_text()
+    assert text.count(anchor) == 1, (name, "unexpected fixture version")
+    path.write_text(text.replace(anchor, replacement))
+
+
+shutil.copytree(tests / "release_linux", target)
+for name in ("cases.py", "pool14.py", "store_states.py", "store_start.py", "store_size.py", "store_commit.py", "made_up_store.py"):
+    shutil.copyfile(fixtures / name, target / name)
+# Their imports count from the assembled driver, so here they are only templates.
+for name in ("made_up_sdk.js", "records14.mjs", "commands14.mjs", "panels14.mjs", "seed14.mjs", "pool14.mjs",
+             "age14.mjs"):
+    shutil.copyfile(fixtures / (name + ".in"), target / name)
+shutil.copyfile(fixtures / "provider.mjs.in", target / "usage.mjs")
+edit("build.py", "import offline_stock\n", "import made_up_store\nimport offline_stock\n")
+edit("build.py", "backend = fixtures.build(work)", "backend = made_up_store.build(work)")
+edit("build.py", '            shutil.copytree(Path.cwd() / "workers" / backend, source / "workers" / backend)\n',
+     "            made_up_store.pack(source, run)\n")
+edit("build.py", "engine_release._compose(backend, None)", "engine_release._compose(backend, made_up_store.VAULT)")
+edit("build.py", '"--backend", backend, *beside,', '"--backend", backend, "--vault", made_up_store.VAULT, *beside,')
+edit("check.py", "HOST_MODES = {", "HOST_MODES = {\n" + "".join(
+    f'    "--build-store-{job}": "--host-store-{job}",\n' for job in JOBS))
+edit("check.py", '    if mode == "--grace":', '''    if mode.startswith("--host-store-"):
+        job = mode.rsplit("-", 1)[1]
+        if job in ("size", "hour"):
+            import store_size
+            getattr(store_size, job)(work, host, tasks, install, node_trust)
+        elif job == "commit":
+            import store_commit
+            store_commit.exercise(work, host, tasks, install, node_trust)
+        elif job == "start":
+            import store_start
+            store_start.exercise(work, host, tasks, install, node_trust)
+        else:
+            import store_states
+            store_states.exercise(work, host, tasks, install, node_trust, job)
+    elif mode == "--grace":''')
