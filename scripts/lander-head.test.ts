@@ -49,6 +49,14 @@ if (args.includes("graphql")) {
   }
 } else if (/\/pulls\/\d+ --jq \.stack/.test(call)) {
   console.log(call.includes("/pulls/17 ") ? "54" : "");
+} else if (/\/pulls\/\d+ --jq "/.test(call)) {
+  const n = Number(call.match(/pulls\/(\d+)/)[1]);
+  if (n === 22) {
+    console.error("gh: Bad Gateway (HTTP 502)");
+    process.exitCode = 1;
+  } else {
+    console.log(heads[n] + " " + ({ 21: "false", 23: "null", 25: "false" }[n] || "true"));
+  }
 } else if (call.includes("/unstack")) {
   const status = { 51: 200, 52: 422, 53: 409, 54: 200, 55: 404 }[call.match(/stacks\/(\d+)/)[1]];
   if (status !== 200) {
@@ -167,7 +175,8 @@ const setup = () => {
     remote("update-ref", "refs/pull/11/head", head);
     remote("update-ref", "refs/pull/12/head", normal);
     remote("update-ref", "refs/pull/19/head", head);
-    for (const number of [13, 14, 15, 17, 18, 20]) {
+    remote("update-ref", "refs/pull/23/head", head);
+    for (const number of [13, 14, 15, 17, 18, 20, 21, 22]) {
       remote("update-ref", `refs/pull/${number}/head`, normal);
     }
     git(checkout, "init", "-q", "-b", "main");
@@ -248,8 +257,33 @@ const setup = () => {
         remote("update-ref", "refs/heads/main", main);
       }
     };
+    // Main changed a line that 24 puts back, and 25 was made before: it fits only behind 24.
+    const fitsBehindRun = () => {
+      const main = remote("rev-parse", "main");
+      const write = (value: string) => {
+        writeFileSync(path.join(origin, "shared"), value);
+        remote("add", "shared");
+        remote("commit", "-qm", `shared ${value}`);
+        return remote("rev-parse", "HEAD");
+      };
+      remote("switch", "-q", "--detach", base);
+      const before = write("before");
+      const later = write("changed by main");
+      const back = write("before");
+      remote("switch", "-q", "--detach", before);
+      const behind = write("changed by 25");
+      remote("update-ref", "refs/pull/24/head", back);
+      remote("update-ref", "refs/pull/25/head", behind);
+      remote("update-ref", "refs/heads/main", later);
+      try {
+        return run({ 24: back, 25: behind }, {}, "Anything else");
+      } finally {
+        remote("update-ref", "refs/heads/main", main);
+      }
+    };
     return {
       cleanup,
+      fitsBehindRun,
       overtakenRun,
       head,
       heads,
@@ -283,6 +317,10 @@ let upper: string;
 let batch: PickResult;
 let split: PickResult;
 let overtaken: PickResult;
+let notRebaseable: PickResult;
+let noWord: PickResult;
+let fitsBehind: PickResult;
+let refusedBehind: PickResult;
 
 // Five picks together can exceed Vitest's hook timeout. Keep their order on
 // one origin: the rate-limited pick must leave the ordinary pick's tree intact.
@@ -333,6 +371,34 @@ beforeAll(() => {
   overtaken = fixture.overtakenRun();
 });
 
+beforeAll(() => {
+  notRebaseable = fixture.run(
+    { 21: fixture.normal, 23: fixture.head },
+    {},
+    "Anything else"
+  );
+});
+
+beforeAll(() => {
+  refusedBehind = fixture.run(
+    { 19: fixture.head, 21: fixture.normal },
+    {},
+    "Anything else"
+  );
+});
+
+beforeAll(() => {
+  fitsBehind = fixture.fitsBehindRun();
+});
+
+beforeAll(() => {
+  noWord = fixture.run(
+    { 22: fixture.normal, 23: fixture.head },
+    {},
+    "Anything else"
+  );
+});
+
 /** The prefixes a pick has CI run on. */
 const prefixesOf = (run: PickResult): readonly string[] =>
   [...run.output.matchAll(/"prefix":(?<prefix>\d)/gu)].map(
@@ -373,6 +439,40 @@ test("a workflow merged while pick reads the queue leaves the train to a run tha
   assert.equal(overtaken.output, "");
   assert.equal(overtaken.tree, "");
   assert.match(overtaken.calls, /land\.yml\/dispatches/u);
+});
+
+test("one GitHub cannot rebase is turned away before CI, and the others go on", () => {
+  assert.ok(
+    notRebaseable.calls.includes(
+      `body=Not landed at ${fixture.normal}: GitHub cannot rebase it onto main, though git can`
+    )
+  );
+  assert.ok(!notRebaseable.output.includes('"number":21'));
+  assert.ok(
+    notRebaseable.output.includes(`"head":"${fixture.head}","number":23`)
+  );
+});
+
+test("one GitHub cannot rebase is turned away behind others too, when git can put it on main", () => {
+  assert.ok(
+    refusedBehind.calls.includes(
+      `body=Not landed at ${fixture.normal}: GitHub cannot rebase it onto main`
+    )
+  );
+  assert.ok(refusedBehind.output.includes('"number":19'));
+  assert.ok(!refusedBehind.output.includes('"number":21'));
+});
+
+test("one that fits only behind another of its train is not turned away for GitHub's word on main", () => {
+  assert.ok(!fitsBehind.calls.includes("body=Not landed"));
+  assert.ok(fitsBehind.output.includes('"number":24'));
+  assert.ok(fitsBehind.output.includes('"number":25'));
+});
+
+test("no answer about rebasing, or one GitHub still works out, turns nobody away", () => {
+  assert.ok(!noWord.calls.includes("body=Not landed"));
+  assert.ok(noWord.output.includes('"number":22'));
+  assert.ok(noWord.output.includes('"number":23'));
 });
 
 test("a stack GitHub will not dissolve costs no proof", () => {
