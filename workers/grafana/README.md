@@ -68,7 +68,7 @@ Every function takes `account`, the name of a connected Grafana, and uses the de
 | `grafana::silences::create` | Silence matching alerts for some minutes (a write) | `alert.instances:create` |
 | `grafana::silences::expire` | End a silence, handing back what it was (a write) | `alert.instances:write` |
 | `grafana::invites::list` | Pending invitations, without their codes or links | `org.users:add` |
-| `grafana::invites::create` | Invite someone by email with a role (a write); Grafana must be able to send email | `org.users:add` |
+| `grafana::invites::create` | Invite someone by email with a role (a write); Grafana must be able to send email. It adds somebody who has a user, or keeps the invitation, before it sends one: a failure with 412 or 500 says in its `reason` what may be left and where to look | `org.users:add` |
 | `grafana::contact-points::list` | Contact points with their settings, secrets blanked and named | `alert.notifications:read` |
 | `grafana::api::get` | What a Grafana itself keeps, by a path of its HTTP API | what that endpoint needs |
 | `grafana::api::get-through` | One of the [few answers](#the-answers-grafanaapiget-through-reads) another system has a part in and whose fields are known (asks the person) | what that endpoint needs |
