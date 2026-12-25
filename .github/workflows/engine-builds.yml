@@ -1,48 +1,89 @@
-# Compares iii's two released Linux builds of a version (musl, the installer's default, and glibc)
-# under the same load, in turns: processor time, thread switches, page faults and memory of the engine.
+# Why iii's musl build costs more than its glibc one: the same source built for musl as it is and with
+# an allocator of its own, beside the released builds, under the same load; then memory over a longer time.
 name: Engine builds compared
 on:
   push:
     branches: [proof/engine-builds]
 permissions:
   contents: read
+env:
+  VERSION: 0.28.1
 jobs:
-  compare:
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 90
     strategy:
-      fail-fast: false
       matrix:
-        version: [0.27.1, 0.28.1]
-    env:
-      VERSION: ${{ matrix.version }}
+        allocator: [plain, mimalloc]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: iii-hq/iii
+          ref: refs/tags/iii/v0.28.1
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl && rustup default stable && rustc --version
+      - name: Give the musl build an allocator of its own
+        if: matrix.allocator == 'mimalloc'
+        run: |
+          printf '\n[target.\'cfg(all(target_os = "linux", target_env = "musl"))\'.dependencies]\nmimalloc = { version = "0.1", default-features = false }\n' >> engine/Cargo.toml
+          python3 - <<'PY'
+          p = "engine/src/main.rs"; s = open(p).read(); a = "use clap::{CommandFactory, Parser, Subcommand};\n"; assert s.count(a) == 1
+          b = "/// musl's allocator takes one lock for every request, which all runtime threads then wait for.\n#[cfg(all(target_os = \"linux\", target_env = \"musl\"))]\n#[global_allocator]\nstatic ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;\n\n"
+          i = s.index("/// Walk the clap Command tree"); open(p, "w").write(s[:i] + b + s[i:])
+          PY
+          git diff
+      - run: cargo build --release --target x86_64-unknown-linux-musl --manifest-path engine/Cargo.toml --bin iii
+      - run: git diff --stat; find . -path '*x86_64-unknown-linux-musl/release/iii' -type f -exec cp {} iii \; && ls -l iii && ./iii --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iii-${{ matrix.allocator }}
+          path: iii
+          retention-days: 3
+  compare:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: proof/engine-builds
+    env:
+      III_TELEMETRY_ENABLED: "false"
+      III_DISABLE_TRACE_PAYLOADS: "1"
+      TOKIO_WORKER_THREADS: "16"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 26
       - run: npm install --no-save --ignore-scripts "iii-sdk@$VERSION"
-      - name: Fetch both builds and check their sums
+      - uses: actions/download-artifact@v4
+        with:
+          path: proof/engine-builds/ours
+      - name: Fetch the released builds and check their sums
         run: |
           for libc in musl gnu; do
             base="https://github.com/iii-hq/iii/releases/download/iii%2Fv$VERSION/iii-x86_64-unknown-linux-$libc"
             curl -fsSL -o "$libc.tar.gz" "$base.tar.gz"; want=$(curl -fsSL "$base.sha256" | cut -d' ' -f1)
-            echo "$want  $libc.tar.gz" | sha256sum -c -; mkdir -p "$libc"; tar -xzf "$libc.tar.gz" -C "$libc"; file "$libc/iii"
-          done; nproc; free -m | sed -n 2p
+            echo "$want  $libc.tar.gz" | sha256sum -c -; mkdir -p "bin/$libc"; tar -xzf "$libc.tar.gz" -C "bin/$libc"
+          done
+          for ours in plain mimalloc; do mkdir -p "bin/musl-$ours"; cp "ours/iii-$ours/iii" "bin/musl-$ours/iii"; chmod +x "bin/musl-$ours/iii"; done
+          mkdir -p bin/gnu-arena2 && cp bin/gnu/iii bin/gnu-arena2/; ls -l bin/*/iii
+          cat > one.sh <<'SH'
+          # one.sh BUILD ROUND: starts that build on a fresh folder, runs the load, stops it.
+          dir=$(mktemp -d); cp config.yaml "$dir/"; cp -r config "$dir/"; bin="$PWD/bin/$1/iii"
+          [ "$1" = gnu-arena2 ] && export MALLOC_ARENA_MAX=2
+          (cd "$dir" && exec "$bin" -c config.yaml > engine.log 2>&1) & pid=$!
+          unset MALLOC_ARENA_MAX; up=
+          for _ in $(seq 50); do (exec 3<>/dev/tcp/127.0.0.1/49777) 2>/dev/null && up=yes && break; sleep 0.2; done
+          [ -n "$up" ] || { cat "$dir/engine.log"; exit 1; }
+          timeout 600 node load.mjs "$pid" "$VERSION $1 $2" 2>&1 | grep '^{'; said=${PIPESTATUS[0]}
+          [ "$said" = 0 ] || tail -20 "$dir/engine.log"
+          kill "$pid"; wait "$pid"; rm -rf "$dir"; exit "$said"
+          SH
       - name: The same load on each, three times in turns
+        run: for round in 1 2 3; do for build in musl musl-plain musl-mimalloc gnu gnu-arena2; do bash one.sh "$build" "$round"; done; done
+      - name: Memory over many pages
         env:
-          III_TELEMETRY_ENABLED: "false"
-          III_DISABLE_TRACE_PAYLOADS: "1"
-          TOKIO_WORKER_THREADS: "16"
-        run: |
-          for run in 1 2 3; do for libc in musl gnu; do
-            dir=$(mktemp -d); cp config.yaml "$dir/"; cp -r config "$dir/"
-            (cd "$dir" && exec "$OLDPWD/$libc/iii" -c config.yaml > engine.log 2>&1) & pid=$!
-            up=; for _ in $(seq 50); do (exec 3<>/dev/tcp/127.0.0.1/49777) 2>/dev/null && up=yes && break; sleep 0.2; done
-            [ -n "$up" ] || { cat "$dir/engine.log"; exit 1; }
-            timeout 240 node load.mjs "$pid" "$VERSION $libc $run" 2>&1 | grep -v "^\[" || true; [ "${PIPESTATUS[0]}" = 0 ] || tail -20 "$dir/engine.log"
-            du -sm "$dir/traces" || true; kill "$pid"; wait "$pid" || true; rm -rf "$dir"
-          done; done
+          SOAK: "60"
+        run: for build in musl musl-mimalloc gnu gnu-arena2; do bash one.sh "$build" soak; done

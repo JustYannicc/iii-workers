@@ -42,7 +42,7 @@ const list = (client) => client.trigger({ function_id: "engine::functions::list"
 await wait(5000); const listed = await list(clients[0]);
 console.log(JSON.stringify({ label, functions: listed.functions.length, list_mb: +(JSON.stringify(listed).length / 1e6).toFixed(2) }));
 
-await measure("pages open: 3 pages, 5 waves of 8 functions and 4 lists each", async () => {
+const openPages = async () => {
   heard = 0;
   await Promise.all([0, 1, 2].map(async (n) => {
     const page = registerWorker(url, { workerName: `page-${n}` });
@@ -54,7 +54,15 @@ await measure("pages open: 3 pages, 5 waves of 8 functions and 4 lists each", as
     await page.shutdown();
   }));
   return { heard };
-});
+};
+if (process.env.SOAK) { // the same pages again and again: does memory level off, and does it come back?
+  const memory = []; const start = now();
+  for (let round = 1; round <= Number(process.env.SOAK); round += 1) { await openPages(); if (round % 10 === 0) memory.push(now().memory.VmRSS); }
+  const busy = now(); await wait(130_000); const rest = now().memory;
+  console.log(JSON.stringify({ label, soak: Number(process.env.SOAK), cpu: +(busy.program + busy.kernel - start.program - start.kernel).toFixed(1), rss_every_10_mb: memory, rss_after_two_minutes_mb: rest.VmRSS, peak_mb: rest.VmHWM }));
+  process.exit(0);
+}
+await measure("pages open: 3 pages, 5 waves of 8 functions and 4 lists each", openPages);
 await measure("many small calls", async () => {
   let next = 0;
   await Promise.all(Array.from({ length: 200 }, async () => { while (next < CALLS) { const i = next % FUNCTIONS; next += 1; await clients[(i + 7) % WORKERS].trigger({ function_id: `garden-${i % WORKERS}::action-${i}`, payload: { shop: "a" }, timeoutMs: 60_000 }); } }));
