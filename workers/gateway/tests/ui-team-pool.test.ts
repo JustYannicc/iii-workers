@@ -22,15 +22,13 @@ const stopped = { protocol: 1, ready: false, reason: "stopped" } as const;
 
 // The worker's test project has no JSX compiler. Load the page components through Vitest.
 const { PoolStatusLine } = await vi.importActual<{
-  PoolStatusLine: ComponentType<{ panel: Read; onRetry: () => void }>;
+  PoolStatusLine: ComponentType<{ panel: Read }>;
 }>("../ui/src/team/pool-status.tsx");
 const unexpectedRetry = () => {
   assert.fail("unexpected retry during render");
 };
 const draw = (panel: Read) =>
-  renderToStaticMarkup(
-    createElement(PoolStatusLine, { panel, onRetry: unexpectedRetry })
-  );
+  renderToStaticMarkup(createElement(PoolStatusLine, { panel }));
 
 test("personal mode keeps its original freshness line byte for byte and mounts no pool read", async () => {
   const { Freshness } = await vi.importActual<{
@@ -87,7 +85,7 @@ test("only unambiguous readiness says ready, and each reason has plain words", (
     );
   }
   const failed = draw({ kind: "failed", timedOut: false });
-  assert.match(failed, /Pool status unavailable.*Try again/u);
+  assert.match(failed, /Pool status unavailable/u);
   assert.doesNotMatch(failed, /Pool ready/u);
   assert.equal(draw({ kind: "failed", timedOut: true }), failed);
   assert.equal(

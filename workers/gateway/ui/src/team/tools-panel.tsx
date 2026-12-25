@@ -2,8 +2,9 @@ import { useAtomSet, useAtomValue } from "iii-effect-ui/react";
 
 import type { teamTools } from "../../../src/team/panels-contract.ts";
 import { formatCount } from "../pool/summary-format.ts";
+import { Again } from "./again.tsx";
 import type { Panel } from "./fresh-read.ts";
-import { tools } from "./panels-state.ts";
+import { tools, toolsAgain } from "./panels-state.ts";
 
 type Report = typeof teamTools.output.Type;
 const shown = (value: number | null) =>
@@ -52,14 +53,36 @@ const Week = ({ row }: { row: Report["weeks"][number] }) => {
   );
 };
 
+const Weeks = ({ clients, weeks }: Report) => (
+  <>
+    {weeks.every((row) => row.count === null) ? (
+      <output className="pool-caption">
+        No weekly tool counts released for these weeks. New ones can come on
+        Tuesdays.
+      </output>
+    ) : (
+      weeks.map((row) => <Week key={row.week} row={row} />)
+    )}
+    <details className="pool-caption-pretty">
+      <summary>Which calls count?</summary>
+      Weeks run Monday through Sunday in UTC. Counts appear no earlier than the
+      next Tuesday at 00:00 UTC. Only released actions count. Reported failures
+      may be incomplete. {clients.join(" · ")}
+    </details>
+  </>
+);
+
 export const ToolsSummary = ({
   panel,
+  again = false,
   onRetry,
 }: {
   panel: Panel<Report>;
+  /** It is reading another time, so its heading stays. */
+  again?: boolean;
   onRetry: () => void;
 }) => {
-  if (panel.kind === "unavailable" || panel.kind === "reading") {
+  if (panel.kind === "unavailable" || (panel.kind === "reading" && !again)) {
     return null;
   }
   return (
@@ -70,37 +93,26 @@ export const ToolsSummary = ({
     >
       <div className="gateway-ui-section-head">
         <h2>Weekly tool usage</h2>
-        <button type="button" className="gateway-ui-link" onClick={onRetry}>
-          {panel.kind === "failed" ? "Try again" : "Refresh"}
-        </button>
+        {panel.kind === "failed" && <Again onClick={onRetry} />}
+        {panel.kind === "reading" && (
+          <span className="pool-caption">Reading…</span>
+        )}
       </div>
-      {panel.kind === "failed" ? (
+      {panel.kind === "failed" && (
         <div role="alert">Weekly tool usage unavailable.</div>
-      ) : (
-        <>
-          <p className="pool-caption-pretty">
-            Weeks run Monday through Sunday in UTC. Counts appear no earlier
-            than the next Tuesday at 00:00 UTC. Only released actions count.
-            Reported failures may be incomplete.
-          </p>
-          <p className="pool-caption">{panel.value.clients.join(" · ")}</p>
-          {panel.value.weeks.every((row) => row.count === null) && (
-            <output>No weekly tool counts released for these weeks.</output>
-          )}
-          {panel.value.weeks.map((row) => (
-            <Week key={row.week} row={row} />
-          ))}
-        </>
       )}
+      {panel.kind === "shown" && <Weeks {...panel.value} />}
     </section>
   );
 };
 
 export const ToolsPanel = () => {
   const panel = useAtomValue(tools.panel);
+  const again = useAtomValue(toolsAgain);
   const retry = useAtomSet(tools.retry);
   return (
     <ToolsSummary
+      again={again}
       panel={panel}
       onRetry={() => {
         retry(undefined);

@@ -20,6 +20,13 @@ interface Props {
 
 const noReset = "No reset time yet";
 
+// Balances are published when a quarter hour closes, the first ones of a new pool too.
+const QUARTER_MS = 15 * 60_000;
+const nextClose = (now: number) =>
+  formatMoment((Math.floor(now / QUARTER_MS) + 1) * QUARTER_MS, undefined, {
+    timeStyle: "short",
+  });
+
 // The gaps describe the size of the pool. They never mark individual balances.
 const PoolTrack = ({ row, reserve }: Pick<Props, "row" | "reserve">) => {
   const band = row.cadence === "quarter";
@@ -110,7 +117,16 @@ export const TeamLimits = () => {
     return null;
   }
   if (!report || report.rows.length === 0) {
-    return <p className="pool-caption">No current subscription balances.</p>;
+    return (
+      <section aria-label="Left right now" className="gateway-ui-section">
+        <div className="gateway-ui-section-head">
+          <h2>Left right now</h2>
+          <span className="pool-caption">
+            No balances right now. The next are due after {nextClose(now)}.
+          </span>
+        </div>
+      </section>
+    );
   }
   const groups = Map.groupBy(report.rows, (row) => row.provider);
   const snapshot = report.rows.some((r) => r.cadence === "quarter");

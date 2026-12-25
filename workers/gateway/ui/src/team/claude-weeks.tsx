@@ -6,9 +6,9 @@ import type {
 import { useAtomSet, useAtomValue } from "iii-effect-ui/react";
 
 import { plural, whenText } from "../format.ts";
-import { Button } from "../pool/controls.tsx";
 import { readerFormat } from "../pool/moments.ts";
 import type { DisplayFormat } from "../pool/moments.ts";
+import { Again } from "./again.tsx";
 import { weeks } from "./claude-weeks-state.ts";
 import type { Panel } from "./fresh-read.ts";
 import { claudeWeeks } from "./panels-state.ts";
@@ -66,9 +66,12 @@ export const WeeksSummary = ({
     >
       <div className="gateway-ui-section-head">
         <h2>Latest Claude limits</h2>
-        <Button variant="outline" onClick={onRetry}>
-          {report ? "Refresh" : "Try again"}
-        </Button>
+        {!report && <Again onClick={onRetry} />}
+        {report && report.groups.length === 0 && !report.incomplete && (
+          <span className="pool-caption">
+            No exhausted Claude family weeks in the latest reading.
+          </span>
+        )}
       </div>
       {!report && (
         <p role="alert">
@@ -80,15 +83,8 @@ export const WeeksSummary = ({
           Some accounts lack a current reading. Their reset times are unknown.
         </p>
       )}
-      {report && report.groups.length === 0 && !report.incomplete && (
-        <p>No exhausted Claude family weeks in the latest reading.</p>
-      )}
       {report && report.groups.length > 0 && (
         <>
-          <p>
-            These balances include settled charges. The provider may still
-            refuse a last resort.
-          </p>
           <ul className="gateway-ui-account-list">
             {report.groups.map((group) => (
               <li
@@ -102,10 +98,15 @@ export const WeeksSummary = ({
             ))}
           </ul>
           {report.resets.map((reset) => (
-            <p key={`${reset.family}-${reset.at}`}>
+            <p className="pool-caption" key={`${reset.family}-${reset.at}`}>
               {resetText(reset, display)}
             </p>
           ))}
+          <details className="pool-caption-pretty">
+            <summary>How sure is this?</summary>
+            These balances include settled charges. The provider may still
+            refuse a last resort.
+          </details>
         </>
       )}
     </section>

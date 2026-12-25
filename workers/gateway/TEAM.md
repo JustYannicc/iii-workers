@@ -2,13 +2,19 @@
 
 Keep the pool writer’s clock within one second of PostgreSQL. The writer is Pools in the managed layout and Gateway in the legacy task. If they read different quarters and their samples are more than one second apart, admission fails and the writer stops. Check both clocks before restarting.
 
+## Reading the team page
+
+The page opens with **Left right now** and the dials. **Refresh** beside the pool's status reads every panel again except the capacity forecast, which replays the same history as the dials. A panel whose own read failed offers **Try again**. Headings stay in place during a refresh.
+
+A pool that is minutes old has few figures. Balances come when a quarter hour closes, a dial after two complete weeks, and a Health level once two quarter hours in a row agree. Usage figures come 65 minutes after the first full local day, and tool counts on Tuesdays. Each panel says so.
+
 ## Subscription balances
 
 `gateway::team::live-limits {}` reads [pooled subscription balances](../watch/README.md#administrator-view-of-subscription-balances) from Watch for the administrator console. A balance measures a single limit. Another limit, a hold or a busy route can still prevent a request. A partial reading covers only the stated number of subscriptions. A row also says how many subscriptions do not have that limit.
 
 In **Left right now**, the sections show the number of subscriptions and the fill shows the pooled balance. Above 24 subscriptions the bar groups sections and shows the count. Hover, focus or tap a live row for its first reset. The amount restored appears only when all measured subscriptions reset together. The lighter end of a snapshot bar shows the whole ten-point band. Its colour uses the lower edge, so a band that crosses the reserve warns early.
 
-The visible page reads stored balances every minute while it has live rows. A page with only bands waits for the next quarter hour. An expired reading disappears until a fresh one arrives.
+The visible page reads stored balances every minute while it has live rows. A page with only bands waits for the next quarter hour. A reading stays during the next read until it expires, then disappears until a fresh one arrives. Without any, the section says when the next quarter hour closes.
 
 Restrict the console, engine and logs to administrators and disable trace payloads. The read carries no account identifiers, individual segments or paired reset times. Watch decides whether to show live percentages from the number of people enrolled. A live percentage can reveal a single measured subscription’s balance. If two subscriptions are measured and an administrator knows one is empty, twice the live average gives the other balance to within rounding.
 
@@ -22,7 +28,7 @@ Health uses the balance after settled charges. If those charges bring a week to 
 
 On the team Models page, **Latest Claude limits** groups accounts by the family that ran out and the models that might still work. “Out for the week” refers to the spendable balance after settled charges. It does not mean the provider has confirmed a zero. This panel reads the latest scheduled sample, so Health can take longer to change.
 
-Read each family's reset times separately. A time applies only to the number of accounts shown beside it. The page uses your local time, rounded up to the next whole minute if necessary. A missing reset says the time is unknown. A missing or stale reading gives no estimate. **Refresh** checks again. The page clears old results on a failed read, at the first reset or when an observation reaches two minutes of age.
+Read each family's reset times separately. A time applies only to the number of accounts shown beside it. The page uses your local time, rounded up to the next whole minute if necessary. A missing reset says the time is unknown. A missing or stale reading gives no estimate. The page reads again about once a minute, and **Refresh** checks at once. The page clears old results on a failed read, at the first reset or when an observation reaches two minutes of age.
 
 Restrict iii, its logs and the console to administrators. A reset time can suggest when someone started using a subscription. In a small pool, an administrator with outside knowledge may recognise an account. The page sends no account label, request or member information. The model endpoint has no access to this read. Both `gateway::team::claude-weeks` and `watch::claude-weeks` deny agents.
 
@@ -30,7 +36,7 @@ To check whether a request actually used a last resort, look for `pools.claudeFa
 
 ## Planning on this machine
 
-On a configured team Models page, planning warnings appear above the gauges, even if the gauges or forecast cannot finish. [Watch’s timing check](../watch/README.md#sizing-watch-on-linux) explains how to check the machine after setup or restart. A slow plan can call for more CPU or fewer accounts. A history warning calls for fewer accounts or quota windows. The warning never changes Health or triggers an alarm.
+On a configured team Models page, planning warnings appear below the capacity forecast, even if the gauges or forecast cannot finish. [Watch’s timing check](../watch/README.md#sizing-watch-on-linux) explains how to check the machine after setup or restart. A slow plan can call for more CPU or fewer accounts. A history warning calls for fewer accounts or quota windows. The warning never changes Health or triggers an alarm.
 
 The page reads `gateway::team::planning-status {}` independently on opening and every 30 seconds after an answer or failure. A refresh keeps existing advice only until expiry. A failed read removes the old result and offers **Try again**. If Watch is older and lacks the read, check its private health file. A clear result, disabled sampling or an unconfigured Gateway hides the panel. Personal mode never requests it.
 

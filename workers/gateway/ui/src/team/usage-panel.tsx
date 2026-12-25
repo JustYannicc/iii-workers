@@ -1,12 +1,12 @@
 import { useAtom, useAtomSet, useAtomValue } from "iii-effect-ui/react";
 
-import { Button } from "../pool/controls.tsx";
 import { readerFormat } from "../pool/moments.ts";
 import { formatCount, formatShort } from "../pool/summary-format.ts";
 import { Choice, UsageTitle } from "../pool/summary-header.tsx";
 import { Kpi } from "../pool/summary-kpis.tsx";
+import { Again } from "./again.tsx";
 import type { Panel } from "./fresh-read.ts";
-import { usageDays, usageRead } from "./panels-state.ts";
+import { usageAgain, usageDays, usageRead } from "./panels-state.ts";
 import type { UsageDays, UsageReport } from "./panels-state.ts";
 
 const ranges = ([1, 7, 30, 90] as const).map((id) => ({
@@ -33,7 +33,7 @@ const Figures = ({ current }: { current: UsageReport["current"] }) => {
     return (
       <output className="pool-caption pool-status">
         {current.enrollment === "unobserved"
-          ? "No enrollment data for this period yet."
+          ? "No enrollment data for this period yet. The first figures come about an hour after the first full day."
           : "Missing data for this period."}
       </output>
     );
@@ -52,11 +52,7 @@ const Figures = ({ current }: { current: UsageReport["current"] }) => {
           label="Tokens"
           period="total"
           value={formatShort("tokens", current.pool.tokens)}
-          line={
-            current.pool.tokens === 0
-              ? "No tokens counted"
-              : `${formatCount(current.pool.tokens)} counted`
-          }
+          line={current.pool.tokens === 0 ? "No tokens counted" : null}
         />
         <Kpi
           name="Tokens per person per day"
@@ -103,16 +99,19 @@ const Figures = ({ current }: { current: UsageReport["current"] }) => {
 
 export const UsageSummary = ({
   panel,
+  again = false,
   days,
   onDays,
   onRetry,
 }: {
   panel: Panel<UsageReport>;
+  /** It is reading another time, so its heading and its choice of days stay. */
+  again?: boolean;
   days: UsageDays;
   onDays: (days: UsageDays) => void;
   onRetry: () => void;
 }) => {
-  if (panel.kind === "unavailable" || panel.kind === "reading") {
+  if (panel.kind === "unavailable" || (panel.kind === "reading" && !again)) {
     return null;
   }
   const dates = panel.kind === "shown" ? reportDates(panel.value) : null;
@@ -120,7 +119,7 @@ export const UsageSummary = ({
     <section data-gateway-team="usage" aria-label="Pool usage">
       <div className="pool-summary-header">
         <div className="pool-summary-header-line">
-          <UsageTitle updating={false} />
+          <UsageTitle updating={panel.kind === "reading"} />
           <div className="pool-summary-choices">
             <Choice
               fill
@@ -132,25 +131,20 @@ export const UsageSummary = ({
           </div>
         </div>
       </div>
-      {panel.kind === "failed" || dates === null ? (
+      {(panel.kind === "failed" ||
+        (panel.kind === "shown" && dates === null)) && (
         <div role="alert" className="pool-read-error">
           <span className="pool-danger">
             {panel.kind === "failed" && panel.timedOut
               ? "Usage unavailable. The read took too long."
               : "Usage unavailable."}
           </span>
-          <Button size="sm" variant="outline" onClick={onRetry}>
-            Try again
-          </Button>
+          <Again onClick={onRetry} />
         </div>
-      ) : (
+      )}
+      {panel.kind === "shown" && dates !== null && (
         <>
-          <div className="pool-provenance">
-            <span className="pool-caption">{dates}</span>
-            <Button size="xs" variant="link" onClick={onRetry}>
-              Refresh
-            </Button>
-          </div>
+          <p className="pool-caption">{dates}</p>
           {panel.value.current.enrollment === "partial" && (
             <p className="pool-caption">
               No data for days before enrollment tracking began.
@@ -176,9 +170,11 @@ export const UsagePanel = () => {
   const [days, setDays] = useAtom(usageDays);
   const read = useAtomValue(usageRead);
   const panel = useAtomValue(read.panel);
+  const again = useAtomValue(usageAgain);
   const retry = useAtomSet(read.retry);
   return (
     <UsageSummary
+      again={again}
       days={days}
       onDays={setDays}
       panel={panel}

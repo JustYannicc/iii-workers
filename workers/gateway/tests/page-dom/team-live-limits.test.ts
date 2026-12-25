@@ -61,6 +61,13 @@ const mount = async (answer: () => LiveReport | Promise<LiveReport>) => {
   return { block, calls: () => calls };
 };
 
+/** The heading stays and says when the next balances come, without a figure. */
+const noBalances = (panel: Element | null) => {
+  const text = panel?.textContent ?? "";
+  assert.match(text, /^Left right nowNo balances right now\. .* after /u);
+  assert.doesNotMatch(text, /%/u);
+};
+
 const advance = async (ms: number) => {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
@@ -89,7 +96,7 @@ test("a singleton band across the reserve has no finer label, hover, reset or ac
   assert.equal(calls(), 1);
   await advance(1);
   assert.equal(calls(), 2);
-  assert.equal(block(), null);
+  noBalances(block());
 });
 
 test("a pooled live row restores points only for a common reset and hides stale rows independently", async () => {
@@ -150,16 +157,41 @@ test("visible rereads do not overlap or retain a failed balance, and resume afte
     await Promise.resolve();
   });
   assert.equal(calls(), 2);
-  assert.equal(block(), null);
+  noBalances(block());
   await advance(20_000);
   assert.equal(calls(), 2);
   await act(async () => {
     next.reject(new Error("Offline"));
     await Promise.resolve();
   });
-  assert.equal(block(), null);
+  noBalances(block());
   await advance(minute);
   assert.equal(calls(), 3);
+});
+
+test("a balance stays on screen while the next read is on its way, and only until it runs out", async () => {
+  const next = Promise.withResolvers<LiveReport>();
+  let first = true;
+  const { calls, block } = await mount(async () => {
+    if (first) {
+      first = false;
+      return snapshot(session, {
+        ...session,
+        name: "Weekly",
+        validUntil: at + minute + 10_000,
+      });
+    }
+    return await next.promise;
+  });
+  await advance(minute);
+  assert.equal(calls(), 2);
+  assert.match(block()?.textContent ?? "", /Session62% left.*Weekly62% left/u);
+  await advance(10_000);
+  assert.match(block()?.textContent ?? "", /Session62% left/u);
+  assert.doesNotMatch(block()?.textContent ?? "", /Weekly/u);
+  // The page's read gives up after 25 seconds, and a failed one keeps nothing.
+  await advance(15_000);
+  noBalances(block());
 });
 
 test("Fable shows its own next reset only in a live row", async () => {
