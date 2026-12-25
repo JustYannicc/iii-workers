@@ -332,6 +332,32 @@ class OutsideReader(unittest.TestCase):
                     host_control.acknowledge(PROJECT)
                 self.pass_time(60)
 
+    def test_a_wait_that_goes_on_after_a_silent_supervisor_is_said_again(self):
+        self.start()
+        self.ready()
+        self.pass_time(300)
+        self.wait_for("office_route")
+        self.pass_time(60)
+        self.pass_time(90, writing=("health",))
+        self.pass_time(60)
+        self.assertEqual(self.said(), ["office_route", "silent", "office_route"])
+        self.pass_time(3600)
+        self.assertEqual(self.said(), ["office_route"])
+
+    def test_the_previous_reader_can_use_the_record_unless_a_wait_is_open(self):
+        path = outside_reader.ROOT / "state.json"
+        keys = {"version", "recovered", "down", "open", "reported", "boot", "queue"}
+        self.start()
+        self.ready()
+        self.pass_time(300)
+        self.assertEqual(json.loads(path.read_text()).keys(), keys)
+        self.wait_for("office_route")
+        self.pass_time(60)
+        self.assertEqual(json.loads(path.read_text()).keys(), keys | {"remind"})
+        self.ready()
+        self.pass_time(600)
+        self.assertEqual(json.loads(path.read_text()).keys(), keys)
+
     def test_a_record_from_before_the_reminders_is_kept(self):
         self.pass_time(5)
         path = outside_reader.ROOT / "state.json"

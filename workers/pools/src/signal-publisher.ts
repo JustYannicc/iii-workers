@@ -10,7 +10,7 @@ export const signalPublisher = (
   file: string | undefined,
   snapshot: () =>
     | {
-        writer: Snapshot;
+        writer?: Snapshot;
         availability?: string;
         secretStore?: string;
         outside?: string;
@@ -36,11 +36,10 @@ export const signalPublisher = (
       if (current === undefined) {
         return;
       }
-      const written = await writeSignalFile(
-        file,
-        JSON.stringify(current.writer),
-        signal
-      );
+      const { writer } = current;
+      const written =
+        writer !== undefined &&
+        (await writeSignalFile(file, JSON.stringify(writer), signal));
       // The legacy reader accepts only its exact schema. An incomplete
       // pair is unknown to the new reader and harmless to the old one.
       if (written && current.availability !== undefined && !signal.aborted) {
@@ -57,7 +56,7 @@ export const signalPublisher = (
           signal
         );
       }
-      if (written && current.outside !== undefined && !signal.aborted) {
+      if (current.outside !== undefined && !signal.aborted) {
         await writeSignalFile(`${file}.outside`, current.outside, signal);
       }
       if (written && current.usageCheck !== undefined && !signal.aborted) {
@@ -67,7 +66,7 @@ export const signalPublisher = (
           signal
         );
       }
-      dirty = !written || sequence() !== current.writer.sequence;
+      dirty = !written || sequence() !== writer.sequence;
     } catch {
       // The last complete snapshot ages out if publication keeps failing.
       dirty = true;

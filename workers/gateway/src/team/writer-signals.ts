@@ -93,8 +93,9 @@ export interface WriterRecorder {
   readonly record: (code: WriterCondition, usage?: UsageCheck) => void;
   /** What the vault last learned of its records' store. */
   readonly secretStore?: (state: StoreState) => void;
-  /** What outside the pool the last route check missed, if anything. */
-  readonly outside?: (what: RouteAway | undefined) => void;
+  /** What outside the pool the last route check missed, if anything.
+   * `checking`: the route worker has not answered yet. */
+  readonly outside?: (what: RouteAway | "checking" | undefined) => void;
 }
 
 export type OpenSignals = (

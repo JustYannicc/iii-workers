@@ -350,14 +350,14 @@ def _observation(directory, uid, snapshot, report, now, suffix, fields):
 
 
 SECRET_STORE_STATES = frozenset("ok limited read_only unreachable refused".split())
-OUTSIDE_STATES = frozenset("office_route address_check".split())
 
 
-def dated_state(directory, suffix, states, snapshot, *, expected_uid=WRITER_UID):
-    """What the writer published beside exactly this snapshot. The caller judges the snapshot's age."""
+def _secret_store(directory, uid, snapshot, report):
     unknown = {"state": "unknown", "since": None}
+    if report["status"] != "fresh_snapshot":
+        return unknown
     try:
-        data = _read_private(directory, "operator.json." + suffix, expected_uid)
+        data = _read_private(directory, "operator.json.secret-store", uid)
         item = json.loads(data.decode("ascii"), object_pairs_hook=_unique_object,
                           parse_constant=_reject_constant)
     except (OSError, ValueError, RecursionError):
@@ -367,9 +367,37 @@ def dated_state(directory, suffix, states, snapshot, *, expected_uid=WRITER_UID)
     # A reader between renames must never join different publications.
     if (type(item) is not dict or item.keys() != {*binding, "state", "since"}
             or any(type(item[k]) is not type(snapshot[k]) or item[k] != snapshot[k] for k in binding)
-            or type(item["state"]) is not str or item["state"] not in states
+            or type(item["state"]) is not str or item["state"] not in SECRET_STORE_STATES
             or not _safe_integer(item["since"])
             or not snapshot["startedAt"] <= item["since"] <= snapshot["checkedAt"]):
+        return unknown
+    return {"state": item["state"], "since": item["since"]}
+
+
+OUTSIDE_STATES = frozenset("office_route address_check checking".split())
+# The writer publishes every five seconds. Two missed ones prove nothing about now.
+OUTSIDE_MAX_AGE_MS = 12_000
+
+
+def outside(directory, launch, *, expected_uid=WRITER_UID):
+    """What the writer of exactly this launch says is away outside the pool.
+
+    Its age is read from the kernel's monotonic clock, which every container on
+    the host shares and no time service sets."""
+    unknown = {"state": "unknown", "since": None}
+    try:
+        data = _read_private(directory, "operator.json.outside", expected_uid)
+        item = json.loads(data.decode("ascii"), object_pairs_hook=_unique_object,
+                          parse_constant=_reject_constant)
+    except (OSError, ValueError, RecursionError):
+        return unknown
+    binding = ("runSequence", "launchOrdinal", "generation")
+    if (type(item) is not dict or item.keys() != {"version", *binding, "state", "since", "at"}
+            or any(type(item[k]) is not int for k in item.keys() - {"state"})
+            or item["version"] != 1 or any(item[k] != launch[k] for k in binding)
+            or type(item["state"]) is not str or item["state"] not in OUTSIDE_STATES
+            or not _safe_integer(item["since"])
+            or not 0 <= time.monotonic_ns() // 1_000_000 - item["at"] <= OUTSIDE_MAX_AGE_MS):
         return unknown
     return {"state": item["state"], "since": item["since"]}
 
@@ -434,10 +462,8 @@ def check_writer(
         snapshot["runSequence"] is None or marker["runSequence"] >= snapshot["runSequence"]
     )
     result["usageShape"] = _usage_shape(health_directory, expected_uid, snapshot, result, now_ms)
-    for name, suffix, states in (("secretStore", "secret-store", SECRET_STORE_STATES),
-                                 ("outside", "outside", OUTSIDE_STATES)):
-        result[name] = (dated_state(health_directory, suffix, states, snapshot, expected_uid=expected_uid)
-                        if result["status"] == "fresh_snapshot" else {"state": "unknown", "since": None})
+    result["secretStore"] = _secret_store(health_directory, expected_uid, snapshot, result)
+    result["outside"] = outside(health_directory, snapshot, expected_uid=expected_uid)
     result["teamAvailability"] = _team_availability(
         health_directory, expected_uid, snapshot, result, now_ms)
     return result, (0 if result["status"] == "fresh_snapshot" else 1)

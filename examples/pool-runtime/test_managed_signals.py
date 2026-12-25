@@ -6,6 +6,7 @@ import re
 import tempfile
 from typing import Any
 import unittest
+from unittest.mock import patch
 
 from managed import signals
 from managed import release
@@ -128,28 +129,34 @@ class ManagedSignals(unittest.TestCase):
             self.assertEqual(report(**change)[0]["secretStore"], unknown)
         self.assertEqual(report(now_ms=NOW + 30_001)[0]["secretStore"], unknown)
 
-    def test_what_is_away_is_closed_and_joins_only_its_own_snapshot(self):
+    def test_what_is_away_is_closed_and_belongs_to_one_launch(self):
         value = sample()
         self.write(value)
         unknown = {"state": "unknown", "since": None}
         self.assertEqual(self.check()[0]["outside"], unknown)
         companion = self.health / "operator.json.outside"
-        binding = {key: value[key] for key in (
-            "version", "runSequence", "launchOrdinal", "generation", "startedAt", "sequence", "checkedAt")}
+        binding = {key: value[key] for key in ("runSequence", "launchOrdinal", "generation")}
+        at = 50_000
 
-        def report(now_ms=NOW, **changes):
-            companion.write_text(json.dumps({**binding, "state": "office_route", "since": NOW - 5_000, **changes}))
+        def report(age=0, **changes):
+            companion.write_text(json.dumps({"version": 1, **binding, "state": "office_route", "since": NOW - 5_000,
+                                             "at": at, **changes}))
             companion.chmod(0o600)
-            return self.check(now_ms=now_ms)[0]["outside"]
+            with patch.object(signals.time, "monotonic_ns", return_value=(at + age) * 1_000_000):
+                return self.check()[0]["outside"]
 
         self.assertEqual(report(), {"state": "office_route", "since": NOW - 5_000})
-        self.assertEqual(report(state="address_check")["state"], "address_check")
-        for change in ({"sequence": 18}, {"generation": 8}, {"runSequence": 1}, {"state": "ok"}, {"state": None},
-                       {"since": NOW + 1}, {"account": "one"}, {"now_ms": NOW + 30_001}):
+        self.assertEqual(report(age=12_000)["state"], "office_route")
+        for state in ("address_check", "checking"):
+            self.assertEqual(report(state=state)["state"], state)
+        for change in ({"generation": 8}, {"runSequence": 1}, {"launchOrdinal": 9}, {"version": 2}, {"state": "ok"},
+                       {"state": "clear"}, {"state": None}, {"since": 0}, {"since": True}, {"at": True},
+                       {"account": "one"}, {"age": 12_001}, {"age": -1}):
             self.assertEqual(report(**change), unknown, change)
         report()
         companion.chmod(0o644)
-        self.assertEqual(self.check()[0]["outside"], unknown)
+        with patch.object(signals.time, "monotonic_ns", return_value=at * 1_000_000):
+            self.assertEqual(self.check()[0]["outside"], unknown)
 
     def test_availability_joins_only_the_same_live_observation(self):
         writer = sample(freshnessDeadlineAt=NOW + 25_000)

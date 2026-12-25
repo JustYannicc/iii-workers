@@ -111,7 +111,7 @@ def save(name, value):
 def remembered():
     """What was already said. Without it the reader repeats an open problem once."""
     try:
-        # A record from before the reminders has none due.
+        # `remind` is stored only while a wait is open. An earlier reader refuses the key.
         state = {"remind": None, **load("state.json")}
         fresh = rules.Rules().state
         down, queue, names = state["down"], state["queue"], state["open"]
@@ -224,10 +224,11 @@ class Reader:
         self.remember()
 
     def remember(self):
-        data = json.dumps(self.rules.state)
+        kept = {key: value for key, value in self.rules.state.items() if key != "remind" or value is not None}
+        data = json.dumps(kept)
         if data != self.saved:
             try:
-                save("state.json", self.rules.state)
+                save("state.json", kept)
                 self.saved = data
             except OSError:
                 pass

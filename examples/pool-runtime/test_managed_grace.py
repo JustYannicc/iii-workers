@@ -281,6 +281,19 @@ class ServingGrace(unittest.TestCase):
         self.assertIn("readiness grace expired", errors)
         self.assertLessEqual(driver.now, 60)
 
+    def test_an_answer_that_is_still_to_come_is_waited_for_once(self):
+        checking = {**STARTING, "outside": "checking"}
+        # A line that swallows everything is named only after 15 seconds and more.
+        driver, _ = self.exercise([STARTING] * 4 + [checking] * 15 + [STARTING] * 14 + [AWAY] * 30 + [{}], 0)
+        self.assertEqual(driver.trace.count("ready"), 2)
+        for looks in ([checking] * 99, [{**checking, "elapsed": 4}] * 99, ([checking] * 5 + [STARTING] * 2) * 20,
+                      ([checking] * 14 + [AWAY] + [STARTING]) * 20):
+            driver, errors = self.exercise(looks, 1)
+            self.assertIn("readiness grace expired", errors)
+            self.assertLessEqual(driver.now, 2 + 20 + 15 + 10)
+            if AWAY not in looks:
+                self.assertEqual(self.stages(driver)[1:], [])
+
     def test_time_around_a_single_answer_is_spent_however_long_the_look_took(self):
         driver, _ = self.exercise([{**AWAY, "elapsed": 8}, STARTING] * 20, 1)
         self.assertLessEqual(driver.now, 30)

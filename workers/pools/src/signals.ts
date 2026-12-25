@@ -95,8 +95,9 @@ const validSupervision = (
 const increment = (value: number) =>
   value < Number.MAX_SAFE_INTEGER ? value + 1 : value;
 
-// Without a newer check nobody knows whether it is still away.
-const outsideMs = 15_000;
+// Without a newer answer nobody knows whether it is still away. The route
+// worker can take thirty seconds for one.
+const outsideMs = 40_000;
 
 // Wall time can step independently of the watchdog. An inconsistent
 // projection stays unknown until a new confirmation.
@@ -170,7 +171,7 @@ export const writerSignals = (
   let store: { readonly state: StoreState; readonly since: number } | undefined;
   let outside:
     | {
-        readonly state: RouteAway;
+        readonly state: RouteAway | "checking" | "clear";
         readonly since: number;
         readonly told: number;
       }
@@ -184,10 +185,32 @@ export const writerSignals = (
         confirmation: BigInt64Array<SharedArrayBuffer> | undefined;
       }
     | undefined;
+  // Bound to this launch and to the kernel's monotonic clock instead of the
+  // snapshot, which ends for good when the wall clock is set back.
+  const publishedOutside = () => {
+    if (!outside) {
+      return;
+    }
+    const known =
+      !firstFault &&
+      !stopRequested &&
+      performance.now() - outside.told <= outsideMs;
+    return JSON.stringify({
+      version: 1,
+      runSequence,
+      launchOrdinal,
+      generation,
+      state: known ? outside.state : "clear",
+      since: outside.since,
+      at: Number(process.hrtime.bigint() / 1_000_000n),
+    });
+  };
   const publication = () => {
+    const away = publishedOutside();
+    const named = away === undefined ? undefined : { outside: away };
     const writer = snapshot();
     if (!writer) {
-      return;
+      return named;
     }
     const row = rows.get("scheduled_inventory_available");
     const binding = {
@@ -207,14 +230,7 @@ export const writerSignals = (
       ...(store && {
         secretStore: JSON.stringify({ ...publicationId, ...store }),
       }),
-      ...(outside &&
-        writer.checkedAt - outside.told <= outsideMs && {
-          outside: JSON.stringify({
-            ...publicationId,
-            state: outside.state,
-            since: outside.since,
-          }),
-        }),
+      ...named,
       ...(check &&
         row?.current === true && {
           usageCheck: JSON.stringify({ ...binding, ...check }),
@@ -335,17 +351,25 @@ export const writerSignals = (
       store = { state, since: time() };
       changed();
     },
-    outside(state: RouteAway | undefined) {
-      if (closePromise || (state === undefined && outside === undefined)) {
+    outside(what: RouteAway | "checking" | undefined) {
+      if (closePromise || (what === undefined && outside === undefined)) {
         return;
       }
-      const before = outside;
-      const told = time();
-      outside =
-        state === undefined
-          ? undefined
-          : { state, since: before?.since ?? told, told };
-      if (before?.state !== state) {
+      const state = what ?? "clear";
+      const before = outside?.state === "clear" ? undefined : outside;
+      const told = performance.now();
+      // An open question does not take back the last answer.
+      if (
+        state === "checking" &&
+        before !== undefined &&
+        before.state !== "checking" &&
+        told - before.told <= outsideMs
+      ) {
+        return;
+      }
+      const same = outside?.state === state;
+      outside = { state, since: before?.since ?? Date.now(), told };
+      if (!same) {
         changed();
       }
     },
