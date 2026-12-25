@@ -11,6 +11,7 @@ import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { afterAll } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import { onHead } from "../src/contracts.ts";
@@ -19,7 +20,7 @@ import { all } from "./vault-fixture.ts";
 
 // A throwaway vault per test: a fresh folder the worker turns into its repository.
 const made: string[] = [];
-process.once("exit", () => {
+afterAll(() => {
   for (const dir of made) {
     rmSync(dir, { force: true, recursive: true });
   }

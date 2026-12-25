@@ -67,6 +67,7 @@ import {
 } from "./credentials.ts";
 import type { Allowed } from "./credentials.ts";
 import { doorOfferProblems } from "./door-offer.ts";
+import { exitCleanUpProblems } from "./exit-clean-up.ts";
 import { forgetsRemovedProblems } from "./forgets-removed.ts";
 import {
   keepsPendingAt,
@@ -907,6 +908,7 @@ const everyProblem = [
     ? []
     : [
         ...lintDirectiveProblems(root),
+        ...exitCleanUpProblems(root),
         ...malformedModes(KEY_GUARD_MODES),
         ...malformedUnbound(UNBOUND, folders),
         ...goneWorkers(baseline, folders),
