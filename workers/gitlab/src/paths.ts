@@ -61,3 +61,10 @@ const HEADS = "refs/heads/";
 export const plainBranch = (ref: string) =>
   ref.startsWith(HEADS) ? ref.slice(HEADS.length) : ref;
 export const isPlainBranch = (ref: string) => plainBranch(ref) === ref;
+
+/** A path as Git has it: without a / at its start, its end or beside another, and without `./`. */
+export const inGit = (path: string) =>
+  path
+    .split("/")
+    .filter((part) => part !== "" && part !== ".")
+    .join("/");

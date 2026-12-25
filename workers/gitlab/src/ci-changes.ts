@@ -1,20 +1,32 @@
-// Pipelines and jobs started and stopped: once the person approved exactly this call, and the
-// pipeline or job is the one they read about.
+// Pipelines and jobs started and stopped. A start asks the person first. A retry and a cancel are two
+// functions each: one looks first and runs only in the person's own project (own.ts), the other
+// asks. Either way the pipeline or job has to be the one the call names.
 import { Effect } from "effect";
 import { implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
 import {
   cancelJob,
+  cancelJobAny,
   cancelPipeline,
+  cancelPipelineAny,
   Job,
   Pipeline,
   playJob,
   retryJob,
+  retryJobAny,
   retryPipeline,
+  retryPipelineAny,
   runPipeline,
 } from "./contracts.ts";
 import { isJob, isPipeline, jobAt, pipelineAt } from "./held.ts";
+import {
+  jobCancels,
+  jobRetries,
+  pipelineCancels,
+  pipelineRetries,
+} from "./own-jobs.ts";
+import { inOwn, instanceChecked, nothingMerges, noVariables } from "./own.ts";
 import { below, projectAt, variablesOf, write } from "./requests.ts";
 import { note } from "./service.ts";
 
@@ -52,17 +64,35 @@ const tellPipeline = Effect.fnUntraced(function* tellPipeline(
   );
 });
 
-export const retryPipelineLive = implement(retryPipeline, (which) =>
-  Effect.gen(function* retry() {
-    yield* requirePersonApproval(retryPipeline);
-    return yield* tellPipeline("retry", which);
+export const retryPipelineLive = implement(retryPipeline, (input) =>
+  inOwn(
+    retryPipelineAny,
+    input,
+    instanceChecked,
+    noVariables,
+    pipelineRetries(input.pipeline_id)
+  ).pipe(Effect.flatMap((own) => tellPipeline("retry", own)))
+);
+export const retryPipelineAnyLive = implement(retryPipelineAny, (input) =>
+  Effect.gen(function* any() {
+    yield* requirePersonApproval(retryPipelineAny);
+    return yield* tellPipeline("retry", input);
   })
 );
 
-export const cancelPipelineLive = implement(cancelPipeline, (which) =>
-  Effect.gen(function* cancel() {
-    yield* requirePersonApproval(cancelPipeline);
-    return yield* tellPipeline("cancel", which);
+export const cancelPipelineLive = implement(cancelPipeline, (input) =>
+  inOwn(
+    cancelPipelineAny,
+    input,
+    instanceChecked,
+    nothingMerges,
+    pipelineCancels(input.pipeline_id)
+  ).pipe(Effect.flatMap((own) => tellPipeline("cancel", own)))
+);
+export const cancelPipelineAnyLive = implement(cancelPipelineAny, (input) =>
+  Effect.gen(function* any() {
+    yield* requirePersonApproval(cancelPipelineAny);
+    return yield* tellPipeline("cancel", input);
   })
 );
 
@@ -84,19 +114,40 @@ const tellJob = Effect.fnUntraced(function* tellJob(
   );
 });
 
-export const retryJobLive = implement(retryJob, (which) =>
-  Effect.gen(function* retry() {
-    yield* requirePersonApproval(retryJob);
-    const started = yield* tellJob("retry", which);
-    yield* note({ new_job_id: started.id });
-    return started;
+const retrying = (which: typeof retryJob.input.Type) =>
+  tellJob("retry", which).pipe(
+    Effect.tap(({ id }) => note({ new_job_id: id }))
+  );
+
+export const retryJobLive = implement(retryJob, (input) =>
+  inOwn(
+    retryJobAny,
+    input,
+    instanceChecked,
+    noVariables,
+    jobRetries(input.job_id)
+  ).pipe(Effect.flatMap(retrying))
+);
+export const retryJobAnyLive = implement(retryJobAny, (input) =>
+  Effect.gen(function* any() {
+    yield* requirePersonApproval(retryJobAny);
+    return yield* retrying(input);
   })
 );
 
-export const cancelJobLive = implement(cancelJob, (which) =>
-  Effect.gen(function* cancel() {
-    yield* requirePersonApproval(cancelJob);
-    return yield* tellJob("cancel", which);
+export const cancelJobLive = implement(cancelJob, (input) =>
+  inOwn(
+    cancelJobAny,
+    input,
+    instanceChecked,
+    nothingMerges,
+    jobCancels(input.job_id)
+  ).pipe(Effect.flatMap((own) => tellJob("cancel", own)))
+);
+export const cancelJobAnyLive = implement(cancelJobAny, (input) =>
+  Effect.gen(function* any() {
+    yield* requirePersonApproval(cancelJobAny);
+    return yield* tellJob("cancel", input);
   })
 );
 

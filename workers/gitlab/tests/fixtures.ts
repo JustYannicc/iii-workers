@@ -12,6 +12,7 @@ import type { Answer, ConnectFailure, Sent } from "connect/testing";
 import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { implement, serve } from "iii-effect";
+import type { TestLayerOptions } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { GateStandIn } from "person-approval/testing";
 import { onTestFinished } from "vitest";
@@ -56,24 +57,36 @@ export const allowShownWhole = <I>(
 export const gitlab = (
   answer: Answer | ConnectFailure | ((sent: Sent) => Answer | ConnectFailure),
   {
+    intercept,
     onEvent,
+    stored,
     ...options
   }: {
+    readonly gitlabsWithoutInstanceVariables?: readonly string[];
+    readonly intercept?: TestLayerOptions["intercept"];
     readonly logLines?: number;
     readonly onEvent?: (event: WideEvent) => void;
     readonly site?: string;
+    /** The settings as they are stored, which `intercept` answers, instead of fixed ones. */
+    readonly stored?: true;
   } = {}
 ) =>
   withConnect(
     Layer.mergeAll(
-      functions.pipe(Layer.provide(settings.of({ ...defaults, ...options }))),
+      functions.pipe(
+        Layer.provide(
+          stored === true
+            ? settings.layer
+            : settings.of({ ...defaults, ...options })
+        )
+      ),
       serve(gate.consume)
     ),
     answer,
     {
       account: { site: options.site ?? "gitlab.example.com" },
       caller: { worker: "harness" },
-      ...given({ onEvent }),
+      ...given({ intercept, onEvent }),
       service: service.service,
     }
   );

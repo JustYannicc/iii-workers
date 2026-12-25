@@ -1,9 +1,11 @@
 // What every change goes through once the person approved it: that the number in the call still
 // names what they read. A number says nothing to a person, so a call carries the names too, and
 // nothing is changed when GitLab has it otherwise.
+import { ServiceUnavailable } from "connect/service";
 import { Effect, Schema } from "effect";
 import { isString } from "effect/Predicate";
 
+import type { Failure, Project } from "./contracts.ts";
 import {
   Discussion,
   Issue,
@@ -12,9 +14,10 @@ import {
   MergeRequest,
   NotWhatWasApproved,
   Pipeline,
+  ServiceRefused,
+  UnexpectedAnswer,
 } from "./contracts.ts";
-import type { Project } from "./contracts.ts";
-import { below, fixedAt, get, mrAt, projectAt } from "./requests.ts";
+import { below, fixedAt, get, mrAt, projectAt, reworded } from "./requests.ts";
 import { API } from "./service.ts";
 
 type What = NotWhatWasApproved["what"];
@@ -221,3 +224,27 @@ export const milestoneOf = Effect.fnUntraced(function* milestoneOf(
   }
   return milestone.id;
 });
+
+const SENT =
+  "the comment was sent, so leave it out when you try again; what came after it failed: ";
+/** What follows a comment in the same call: when it fails, the failure says the comment is there. */
+export const afterComment = <A, R>(
+  self: Effect.Effect<A, typeof Failure.Type, R>
+) =>
+  self.pipe(
+    Effect.mapError((failure): typeof Failure.Type => {
+      if (failure instanceof ServiceRefused) {
+        return reworded(failure, `${SENT}${failure.reason}`);
+      }
+      const { service } = failure;
+      if (failure instanceof ServiceUnavailable) {
+        return new ServiceUnavailable({
+          reason: `${SENT}${failure.reason}`,
+          service,
+        });
+      }
+      return failure instanceof UnexpectedAnswer
+        ? new UnexpectedAnswer({ reason: `${SENT}${failure.reason}`, service })
+        : failure;
+    })
+  );

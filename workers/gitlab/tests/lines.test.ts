@@ -9,29 +9,29 @@ import { defineFunction } from "iii-effect/contract";
 import { test } from "vitest";
 
 import {
-  approveMr,
-  commentIssue,
-  commitFiles,
-  createIssue,
+  approveMrAny,
+  commentIssueAny,
+  commitFilesAny,
+  createIssueAny,
   describeApi,
-  describeCreateBranch,
-  describeCancelJob,
-  describeCancelPipeline,
+  describeCreateBranchAny,
+  describeCancelJobAny,
+  describeCancelPipelineAny,
   describeDeleteBranch,
   describePlayJob,
-  describeRetryJob,
-  describeRetryPipeline,
+  describeRetryJobAny,
+  describeRetryPipelineAny,
   describeRunPipeline,
-  describeApproveMr,
-  describeCommentIssue,
-  describeCommitFiles,
-  describeCreateIssue,
-  describeCreateMr,
-  describeEditIssue,
-  describeEditMr,
+  describeApproveMrAny,
+  describeCommentIssueAny,
+  describeCommitFilesAny,
+  describeCreateIssueAny,
+  describeCreateMrAny,
+  describeEditIssueAny,
+  describeEditMrAny,
   describeMergeMr,
   describeSetVariable,
-  editIssue,
+  editIssueAny,
   mergeMr,
   NotWhatWasApproved,
   setVariable,
@@ -78,12 +78,12 @@ test("whom a call names is never shortened: more than can be shown is refused, a
   const body = Array.from({ length: 30 }, (_, at) => `@person-${at}`).join(" ");
   const input = { ...onIssue, body };
   assert.match(
-    await lineOf(describeCommentIssue, input),
+    await lineOf(describeCommentIssueAny, input),
     /^This will be refused: the person could not read all/u
   );
-  gate.decide("person_allows", SESSION, commentIssue.id, input);
+  gate.decide("person_allows", SESSION, commentIssueAny.id, input);
   const { run, sent } = gitlab(ok({}));
-  const result = await run(call(commentIssue, input, fromSession));
+  const result = await run(call(commentIssueAny, input, fromSession));
   assert.equal(result._tag, "Failure");
   assert.equal(sent.length, 0);
 });
@@ -91,8 +91,8 @@ test("whom a call names is never shortened: more than can be shown is refused, a
 test("a call that changes nothing, or names a project by number, is refused before anything is sent", async () => {
   const { run, sent } = gitlab(ok({}));
   const results = [
-    await run(call(editIssue, onIssue, fromSession)),
-    await run(call(approveMr, { ...onMr, project: "42" }, fromSession)),
+    await run(call(editIssueAny, onIssue, fromSession)),
+    await run(call(approveMrAny, { ...onMr, project: "42" }, fromSession)),
   ];
   for (const { _tag } of results) {
     assert.equal(_tag, "Failure");
@@ -103,12 +103,12 @@ test("a call that changes nothing, or names a project by number, is refused befo
 test("a command in a text is refused with the function that does it, approved or not", async () => {
   const input = { ...onIssue, body: "Looks good\n/merge" };
   assert.match(
-    await lineOf(describeCommentIssue, input),
+    await lineOf(describeCommentIssueAny, input),
     /^This will be refused: .*use gitlab::mr::merge/u
   );
-  gate.decide("person_allows", SESSION, commentIssue.id, input);
+  gate.decide("person_allows", SESSION, commentIssueAny.id, input);
   const { run, sent } = gitlab(ok({}));
-  const result = await run(call(commentIssue, input, fromSession));
+  const result = await run(call(commentIssueAny, input, fromSession));
   assert.match(String(result), /gitlab::mr::merge|Failure/u);
   assert.equal(result._tag, "Failure");
   assert.equal(sent.length, 0);
@@ -122,21 +122,21 @@ test("a commit message is no place GitLab runs commands from, so one there passe
     project: "team/engine",
   };
   assert.equal(
-    await lineOf(describeCommitFiles, input),
+    await lineOf(describeCommitFilesAny, input),
     'Commit "Release\\n\\n/tag v1" to "main" of GitLab team/engine: delete "src/a.ts". A set merge into it may go or stop, one from it stops, approvals may go. May deploy, use paid CI, stop older pipelines. Tells who is in its MRs. As default account'
   );
-  allowShownWhole(commitFiles, input);
+  allowShownWhole(commitFilesAny, input);
   const { run, sent } = gitlab(
     ok({ author_name: "Ada", id: "c2", short_id: "c2", title: "Release" })
   );
-  const result = await run(call(commitFiles, input, fromSession));
+  const result = await run(call(commitFilesAny, input, fromSession));
   assert.equal(result._tag, "Success");
-  assert.equal(sent.length, 1);
+  assert.equal(sent.filter(({ method }) => method === "POST").length, 1);
 });
 
 const commitOf = (
-  ...actions: (typeof commitFiles.input.Type)["actions"]
-): typeof commitFiles.input.Type => ({
+  ...actions: (typeof commitFilesAny.input.Type)["actions"]
+): typeof commitFilesAny.input.Type => ({
   actions,
   branch: "main",
   message: "Tidy",
@@ -144,7 +144,7 @@ const commitOf = (
 });
 
 const FILES: readonly (readonly [
-  (typeof commitFiles.input.Type)["actions"][number],
+  (typeof commitFilesAny.input.Type)["actions"][number],
   string,
 ])[] = [
   [
@@ -172,7 +172,7 @@ const FILES: readonly (readonly [
 for (const [action, said] of FILES) {
   test(`a commit says what becomes of each file: ${said}`, async () => {
     assert.equal(
-      await lineOf(describeCommitFiles, commitOf(action)),
+      await lineOf(describeCommitFilesAny, commitOf(action)),
       `Commit "Tidy" to "main" of GitLab team/engine: ${said}. A set merge into it may go or stop, one from it stops, approvals may go. May deploy, use paid CI, stop older pipelines. Tells who is in its MRs. As default account`
     );
   });
@@ -189,20 +189,20 @@ const NO_FILES = [
 ] as const;
 for (const [action, why] of NO_FILES) {
   test(`a file in a commit is refused when what it says would do nothing: ${why.source}`, async () => {
-    assert.match(await lineOf(describeCommitFiles, commitOf(action)), why);
+    assert.match(await lineOf(describeCommitFilesAny, commitOf(action)), why);
   });
 }
 
 test("a field a function does not take is refused by its name, never dropped", async () => {
   const input = { ...onIssue, assignee_ids: [7], state: "close" as const };
   assert.match(
-    await lineOf(describeEditIssue, input),
+    await lineOf(describeEditIssueAny, input),
     /^This will be refused: it takes no field assignee_ids, only /u
   );
   // As an agent sends it: whatever JSON it wrote, which no contract of its own encoded.
   const asAgent = defineFunction({
     description: "Any call of the function.",
-    id: editIssue.id,
+    id: editIssueAny.id,
     input: Schema.Json,
     output: Schema.Json,
   });
@@ -216,11 +216,11 @@ test("a field a function does not take is refused by its name, never dropped", a
 test("whom an issue's title mentions is said, new or changed", async () => {
   const title = "Ask @ada";
   assert.match(
-    await lineOf(describeCreateIssue, { project: "team/engine", title }),
+    await lineOf(describeCreateIssueAny, { project: "team/engine", title }),
     /Tells @ada, watchers/u
   );
   assert.match(
-    await lineOf(describeEditIssue, { ...onIssue, title }),
+    await lineOf(describeEditIssueAny, { ...onIssue, title }),
     /Tells @ada, followers/u
   );
 });
@@ -230,7 +230,7 @@ test("a merge request's title closes and tells as its description does, cut or n
   const title = "Fix, closes #4, ask @ada";
   const both = /may close #4, #5[.,] .*tells @ada, @grace\.hopper[.,] /iu;
   assert.match(
-    await lineOf(describeCreateMr, {
+    await lineOf(describeCreateMrAny, {
       description: text,
       project: "team/engine",
       source_branch: "fix",
@@ -239,7 +239,7 @@ test("a merge request's title closes and tells as its description does, cut or n
     both
   );
   assert.match(
-    await lineOf(describeEditMr, { ...onMr, description: text, title }),
+    await lineOf(describeEditMrAny, { ...onMr, description: text, title }),
     both
   );
 });
@@ -288,11 +288,11 @@ test("a variable's protection taken away is said in words, and how it was comes 
 
 test("an edit hands back what it replaced", async () => {
   const input = { ...onIssue, title: "Still broken" };
-  gate.allow(editIssue, input, SESSION);
+  gate.allow(editIssueAny, input, SESSION);
   const { run } = gitlab(({ method }) =>
     ok(method === "GET" ? issue : { ...issue, title: "Still broken" })
   );
-  const result = await run(call(editIssue, input, fromSession));
+  const result = await run(call(editIssueAny, input, fromSession));
   assert.ok(result._tag === "Success");
   assert.deepEqual(
     [result.success.title, result.success.before.title],
@@ -316,7 +316,7 @@ test("a project is GitLab's full path on one line, never a number", async () => 
   const results = await Promise.all(
     NO_PROJECTS.map(
       async (project) =>
-        await run(call(approveMr, { ...onMr, project }, fromSession))
+        await run(call(approveMrAny, { ...onMr, project }, fromSession))
     )
   );
   for (const { _tag } of results) {
@@ -334,7 +334,10 @@ test("a merge or an approval without a commit says it covers what is pushed late
     }),
     /into "main" now, later pushes\. Deletes branch, retargets MRs, cancels set merges\. .* May squash, /u
   );
-  assert.match(await lineOf(describeApproveMr, onMr), /, later pushes too\. /u);
+  assert.match(
+    await lineOf(describeApproveMrAny, onMr),
+    /, later pushes too\. /u
+  );
 });
 
 test("a secret variable's line says it is refused, and not its value", async () => {
@@ -359,11 +362,11 @@ test("a line without room cuts only texts, and refuses what still does not fit",
     title: "Make the engine start faster than it did",
   };
   assert.equal(
-    await lineOf(describeCreateMr, input),
+    await lineOf(describeCreateMrAny, input),
     'Open MR "Make the …" in a-company/team-platform/engine-service: feature/PLAT-1234-faster to default branch, reviewers @ada, @grace.hopper, description "Because B…", SQUASH?, KEEPS BRANCH. MAY DEPLOY, PAID CI, FREE KEEPS FIRST, TELLS WATCHERS. As company'
   );
   assert.match(
-    await lineOf(describeCreateMr, {
+    await lineOf(describeCreateMrAny, {
       ...input,
       labels: ["a label with a name of its own", "and another one of those"],
       target_branch: "release/2027-01-the-first-of-the-year",
@@ -374,14 +377,14 @@ test("a line without room cuts only texts, and refuses what still does not fit",
 
 test("a milestone title that more than one has is refused, and nothing is opened", async () => {
   const input = { milestone: "Q3", project: "team/engine", title: "Broken" };
-  gate.allow(createIssue, input, SESSION);
+  gate.allow(createIssueAny, input, SESSION);
   const { run, sent } = gitlab(
     ok([
       { id: 1, title: "Q3" },
       { id: 2, title: "Q3" },
     ])
   );
-  const result = await run(call(createIssue, input, fromSession));
+  const result = await run(call(createIssueAny, input, fromSession));
   assert.ok(
     result._tag === "Failure" && result.failure instanceof NotWhatWasApproved
   );
@@ -395,14 +398,14 @@ test("a milestone title that more than one has is refused, and nothing is opened
 test("a comma in a label is refused, since GitLab would read two", async () => {
   const input = { ...onIssue, add_labels: ["a,b"] };
   const { run, sent } = gitlab(ok({}));
-  const result = await run(call(editIssue, input, fromSession));
+  const result = await run(call(editIssueAny, input, fromSession));
   assert.ok(result._tag === "Failure");
   assert.match(String(result.failure), /holds no comma/u);
   assert.equal(sent.length, 0);
 });
 
 test("a label put on something is said to be made when there is none, one taken off is not", async () => {
-  const line = await lineOf(describeEditMr, {
+  const line = await lineOf(describeEditMrAny, {
     ...onMr,
     add_labels: ["bug"],
     remove_labels: ["p1"],
@@ -432,13 +435,13 @@ const FOLLOWS = [
 ] as const;
 for (const [edit, follows] of FOLLOWS) {
   test(`changing a merge request's ${Object.keys(edit).join(" and ")} says what goes along: ${follows}`, async () => {
-    const line = await lineOf(describeEditMr, { ...onMr, ...edit });
+    const line = await lineOf(describeEditMrAny, { ...onMr, ...edit });
     assert.ok(line.includes(follows), line);
   });
 }
 
 test("changing only a merge request's people or labels says nothing of a merge or a deploy", async () => {
-  const line = await lineOf(describeEditMr, {
+  const line = await lineOf(describeEditMrAny, {
     ...onMr,
     assignees: ["ada"],
     remove_labels: ["bug"],
@@ -466,21 +469,21 @@ const ofApi = (path: string, now: Readonly<Record<string, string>>) => ({
 const ofMr = { "merge request": TITLE };
 /** What starts, moves or ends something. */
 const longOnes = (as: { readonly account?: string }) => [
-  lineOf(describeEditMr, { ...as, ...onLongMr, state: "close" }),
-  lineOf(describeEditMr, {
+  lineOf(describeEditMrAny, { ...as, ...onLongMr, state: "close" }),
+  lineOf(describeEditMrAny, {
     ...as,
     ...onLongMr,
     target_branch: LONG_BRANCH.slice(0, 46),
   }),
-  lineOf(describeEditMr, { ...as, ...onLongMr, title: TITLE }),
-  lineOf(describeApproveMr, { ...as, ...onLongMr, sha: "a".repeat(40) }),
+  lineOf(describeEditMrAny, { ...as, ...onLongMr, title: TITLE }),
+  lineOf(describeApproveMrAny, { ...as, ...onLongMr, sha: "a".repeat(40) }),
   lineOf(describeRunPipeline, { ...as, ...onLongRun }),
-  lineOf(describeRetryPipeline, {
+  lineOf(describeRetryPipelineAny, {
     ...as,
     ...onLongRun,
     pipeline_id: 1_234_567_890,
   }),
-  lineOf(describeRetryJob, {
+  lineOf(describeRetryJobAny, {
     ...as,
     ...onLongRun,
     job_id: 12_345_678_901,
@@ -498,7 +501,7 @@ const longOnes = (as: { readonly account?: string }) => [
     name: LONG_BRANCH,
     project: LONG.project,
   }),
-  lineOf(describeCommitFiles, {
+  lineOf(describeCommitFilesAny, {
     ...as,
     ...LONG,
     actions: [
@@ -531,7 +534,7 @@ const longOnes = (as: { readonly account?: string }) => [
     }),
     method: "POST",
   }),
-  lineOf(describeEditIssue, {
+  lineOf(describeEditIssueAny, {
     ...as,
     ...LONG,
     iid: 12_345,
@@ -539,14 +542,14 @@ const longOnes = (as: { readonly account?: string }) => [
     title: TITLE,
     title_now: TITLE,
   }),
-  lineOf(describeCreateIssue, { ...as, ...LONG, title: TITLE }),
-  lineOf(describeCreateBranch, {
+  lineOf(describeCreateIssueAny, { ...as, ...LONG, title: TITLE }),
+  lineOf(describeCreateBranchAny, {
     ...as,
     ...LONG,
     name: LONG_BRANCH,
     ref: "main",
   }),
-  lineOf(describeCreateMr, {
+  lineOf(describeCreateMrAny, {
     ...as,
     ...LONG,
     source_branch: LONG_BRANCH,
@@ -581,7 +584,7 @@ test("a short line says all that a full one does", async () => {
   );
   assert.match(await lineOf(describeMergeMr, merge), /LATER PUSHES into /u);
   assert.equal(
-    await lineOf(describeEditMr, {
+    await lineOf(describeEditMrAny, {
       ...onLongMr,
       ...COMPANY,
       target_branch: LONG_BRANCH,
@@ -603,7 +606,7 @@ test("a merge says its branch whole while there is room, and a branch no id sett
   assert.ok(said.includes(` into ${ROOMY} now, NO SQUASH. KEEPS BRANCH, `));
   const target_branch = `${LONG_BRANCH}-${"and-on".repeat(6)}`;
   assert.match(
-    await lineOf(describeEditMr, { ...onLongMr, target_branch }),
+    await lineOf(describeEditMrAny, { ...onLongMr, target_branch }),
     /^This will be refused/u
   );
 });
@@ -646,12 +649,12 @@ for (const { project, ref } of [
 ]) {
   test(`cancelling on ${ref} says that a later stage may start, a deploy among it`, async () => {
     const lines = await Promise.all([
-      lineOf(describeCancelPipeline, {
+      lineOf(describeCancelPipelineAny, {
         pipeline_id: 1_234_567_890,
         project,
         ref,
       }),
-      lineOf(describeCancelJob, {
+      lineOf(describeCancelJobAny, {
         job_id: 12_345_678_901,
         name: "deploy to production",
         project,
@@ -672,8 +675,8 @@ for (const { project, ref } of [
 test("a new issue is said to be open to all who see the project unless it is not", async () => {
   const broken = { description: "x", project: "team/engine", title: "Broken" };
   assert.equal(
-    await lineOf(describeCreateIssue, broken),
-    await lineOf(describeCreateIssue, { ...broken, confidential: false })
+    await lineOf(describeCreateIssueAny, broken),
+    await lineOf(describeCreateIssueAny, { ...broken, confidential: false })
   );
 });
 
@@ -707,7 +710,7 @@ test("a new variable is said to be as GitLab makes it, one that is there only as
 for (const as of ACCOUNTS) {
   test(`opening a merge request into a branch of 40 characters fits with long names, as ${called(as)}`, async () => {
     const target_branch = LONG_BRANCH.slice(0, 40);
-    const said = await lineOf(describeCreateMr, {
+    const said = await lineOf(describeCreateMrAny, {
       ...as,
       project: MERGED,
       source_branch: LONG_BRANCH,
@@ -727,15 +730,20 @@ test("every write that pushes says that a merge may follow, with long names too"
   const to = { actions: [{ action: "delete", file_path: "a.ts" }] } as const;
   const lines = async (project: string, branch: string, merged = project) =>
     await Promise.all([
-      lineOf(describeCommitFiles, { ...to, branch, message: TITLE, project }),
-      lineOf(describeCommitFiles, {
+      lineOf(describeCommitFilesAny, {
+        ...to,
+        branch,
+        message: TITLE,
+        project,
+      }),
+      lineOf(describeCommitFilesAny, {
         ...to,
         branch,
         message: TITLE,
         project,
         start_branch: "develop",
       }),
-      lineOf(describeCreateBranch, { name: branch, project, ref: "main" }),
+      lineOf(describeCreateBranchAny, { name: branch, project, ref: "main" }),
       lineOf(describeMergeMr, {
         iid: 12_345,
         into: branch,
@@ -776,11 +784,11 @@ test("a commit to a branch that is there tells who takes part in its merge reque
     project: "team/engine",
   } as const;
   assert.match(
-    await lineOf(describeCommitFiles, commit),
+    await lineOf(describeCommitFilesAny, commit),
     /\. A set merge into it may go or stop, one from it stops, approvals may go\. May deploy, use paid CI, stop older pipelines\. Tells who is in its MRs\. /u
   );
   assert.doesNotMatch(
-    await lineOf(describeCommitFiles, { ...commit, start_branch: "main" }),
+    await lineOf(describeCommitFilesAny, { ...commit, start_branch: "main" }),
     /Tells/u
   );
 });
@@ -800,7 +808,7 @@ test("an issue without a description says that the project's template goes in, o
     [undefined, "", " \n", "\u0085"].map(
       async (description) =>
         await lineOf(
-          describeCreateIssue,
+          describeCreateIssueAny,
           description === undefined ? broken : { ...broken, description }
         )
     )
@@ -809,7 +817,10 @@ test("an issue without a description says that the project's template goes in, o
     assert.match(line, template);
   }
   assert.doesNotMatch(
-    await lineOf(describeCreateIssue, { ...broken, description: "It stops" }),
+    await lineOf(describeCreateIssueAny, {
+      ...broken,
+      description: "It stops",
+    }),
     template
   );
 });
@@ -819,11 +830,11 @@ test("what starts, retries or cancels a pipeline or a job says that a set merge 
   const onJob = { job_id: 5, name: "a", project: "team/engine", ref: "main" };
   const lines = await Promise.all([
     lineOf(describeRunPipeline, { project: "team/engine", ref: "main" }),
-    lineOf(describeRetryPipeline, onPipeline),
-    lineOf(describeCancelPipeline, onPipeline),
-    lineOf(describeRetryJob, onJob),
+    lineOf(describeRetryPipelineAny, onPipeline),
+    lineOf(describeCancelPipelineAny, onPipeline),
+    lineOf(describeRetryJobAny, onJob),
     lineOf(describePlayJob, onJob),
-    lineOf(describeCancelJob, onJob),
+    lineOf(describeCancelJobAny, onJob),
   ]);
   for (const line of lines) {
     assert.match(line, /A set merge may follow\. /u);
@@ -835,12 +846,12 @@ test("a job or a pipeline of a merge request run again says that it can be a for
   const ref = "refs/merge-requests/12/head";
   const onJob = { job_id: 5, name: "a", project: "team/engine", ref };
   const lines = await Promise.all([
-    lineOf(describeRetryPipeline, {
+    lineOf(describeRetryPipelineAny, {
       pipeline_id: 9,
       project: "team/engine",
       ref,
     }),
-    lineOf(describeRetryJob, onJob),
+    lineOf(describeRetryJobAny, onJob),
     lineOf(describePlayJob, onJob),
   ]);
   for (const line of lines) {
@@ -854,11 +865,11 @@ test("a commit that starts a branch from itself is refused, since it would go to
     start_branch: "main",
   };
   assert.match(
-    await lineOf(describeCommitFiles, input),
+    await lineOf(describeCommitFilesAny, input),
     /^This will be refused: start_branch is the branch itself/u
   );
   const { run, sent } = gitlab(ok({}));
-  const result = await run(call(commitFiles, input, fromSession));
+  const result = await run(call(commitFilesAny, input, fromSession));
   assert.equal(result._tag, "Failure");
   assert.equal(sent.length, 0);
 });

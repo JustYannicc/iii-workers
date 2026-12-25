@@ -7,7 +7,7 @@ import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
-  createMr,
+  createMrAny,
   describeMergeMr,
   mergeMr,
   NotWhatWasApproved,
@@ -126,16 +126,16 @@ for (const [squash, squash_option, runs] of [
       target_branch: "main",
       title: "Fix",
     };
-    gate.allow(createMr, input, SESSION);
+    gate.allow(createMrAny, input, SESSION);
     const { run, sent } = gitlab((one) =>
       ok(one.method === "GET" ? { ...project, squash_option } : mergeRequest)
     );
-    const result = await run(call(createMr, input, fromSession));
+    const result = await run(call(createMrAny, input, fromSession));
     assert.equal(result._tag, runs ? "Success" : "Failure");
     // Only false can be known to be passed over: the target branch may allow what the project does not.
     assert.deepEqual(
       sent.map(({ method }) => method),
-      [...(squash ? [] : ["GET"]), ...(runs ? ["POST"] : [])]
+      ["GET", ...(runs ? ["POST"] : [])]
     );
   });
 }

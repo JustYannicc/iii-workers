@@ -1,5 +1,6 @@
-// Merge requests opened, changed, merged and reviewed: once the person approved exactly this call,
-// and the merge request is the one they read about.
+// Merge requests opened, changed, merged and reviewed. All but the merge are two functions: one
+// looks first and runs only where it concerns nobody else (own.ts), the other once the person
+// approved exactly this call. Either way the merge request has to be called what the call says.
 import { given, ServiceRefused, UnexpectedAnswer } from "connect/service";
 import { Effect } from "effect";
 import { implement } from "iii-effect";
@@ -7,19 +8,40 @@ import { requirePersonApproval } from "person-approval";
 
 import {
   approveMr,
+  approveMrAny,
   commentMr,
+  commentMrAny,
   createMr,
+  createMrAny,
   Discussion,
   editMr,
+  editMrAny,
   LineNotPlaced,
   mergeMr,
   MergeRequest,
   Project,
   replyMr,
+  replyMrAny,
 } from "./contracts.ts";
 import { pinnedTo, versionDuring } from "./heads.ts";
 import type { Pinned } from "./heads.ts";
-import { heldTo, idsOf, isMr, isThread, squashesAs } from "./held.ts";
+import {
+  afterComment,
+  heldTo,
+  idsOf,
+  isMr,
+  isThread,
+  squashesAs,
+} from "./held.ts";
+import {
+  inOwn,
+  instanceChecked,
+  leavesOut,
+  mergesNothing,
+  namesNobody,
+  noVariables,
+  takesNobodyOff,
+} from "./own.ts";
 import { NewThread, placeOf, sayingWhatIsThere } from "./posted.ts";
 import { Merging, outcomeOf, sayingWhy } from "./refusals.ts";
 import {
@@ -33,92 +55,136 @@ import {
 } from "./requests.ts";
 import { note, service } from "./service.ts";
 
-export const createMrLive = implement(
-  createMr,
-  ({
-    account,
-    assignees,
-    labels,
-    project,
-    // Said and sent both ways: left out, GitLab would follow the project's own setting.
-    remove_source_branch = false,
-    reviewers,
-    squash,
-    target_branch,
-    ...fields
-  }) =>
-    Effect.gen(function* create() {
-      yield* requirePersonApproval(createMr);
-      yield* note({ project });
-      const assignee_ids = yield* idsOf(account, assignees);
-      const reviewer_ids = yield* idsOf(account, reviewers);
-      const there =
-        target_branch === undefined || squash === false
-          ? yield* get(account, projectAt(project), Project)
-          : undefined;
-      // Whether it squashes one that asks for it is seen only when it is merged, which asks again.
-      if (squash === false && there !== undefined) {
-        yield* squashesAs(false, there);
+const opening = ({
+  account,
+  assignees,
+  labels,
+  project,
+  // Said and sent both ways: left out, GitLab would follow the project's own setting.
+  remove_source_branch = false,
+  reviewers,
+  squash,
+  target_branch,
+  ...fields
+}: typeof createMr.input.Type) =>
+  Effect.gen(function* create() {
+    yield* note({ project });
+    const assignee_ids = yield* idsOf(account, assignees);
+    const reviewer_ids = yield* idsOf(account, reviewers);
+    // GitLab needs a target; the project's default branch is what its page offers. The project is
+    // said too, so that from a fork it never goes to the one it was forked from.
+    const there = yield* get(account, projectAt(project), Project);
+    // Whether it squashes one that asks for it is seen only when it is merged, which asks again.
+    if (squash === false) {
+      yield* squashesAs(false, there);
+    }
+    const created = yield* write(
+      account,
+      "POST",
+      below(projectAt(project), "/merge_requests"),
+      MergeRequest,
+      {
+        ...fields,
+        assignee_ids,
+        labels: joined(labels),
+        remove_source_branch,
+        reviewer_ids,
+        squash,
+        target_branch: target_branch ?? there.default_branch ?? undefined,
+        target_project_id: there.id,
       }
-      // GitLab needs a target; the project's default branch is what its page offers.
-      const target = target_branch ?? there?.default_branch ?? undefined;
-      const created = yield* write(
-        account,
-        "POST",
-        below(projectAt(project), "/merge_requests"),
-        MergeRequest,
-        {
-          ...fields,
-          assignee_ids,
-          labels: joined(labels),
-          remove_source_branch,
-          reviewer_ids,
-          squash,
-          target_branch: target,
-        }
-      );
-      yield* note({ iid: created.iid });
-      return created;
-    })
+    );
+    yield* note({ iid: created.iid });
+    return created;
+  });
+
+export const createMrLive = implement(createMr, (input) =>
+  inOwn(
+    createMrAny,
+    input,
+    instanceChecked,
+    noVariables,
+    leavesOut(
+      input.remove_source_branch === true,
+      "it deletes a branch once merged"
+    ),
+    namesNobody(
+      [input.title, input.description],
+      input.assignees,
+      input.reviewers
+    )
+  ).pipe(Effect.flatMap(opening))
+);
+export const createMrAnyLive = implement(createMrAny, (input) =>
+  Effect.gen(function* any() {
+    yield* requirePersonApproval(createMrAny);
+    return yield* opening(input);
+  })
 );
 
-export const editMrLive = implement(
-  editMr,
-  ({
-    account,
-    add_labels,
-    assignees,
-    iid,
-    project,
-    remove_labels,
-    reviewers,
-    state,
-    title_now,
-    ...fields
-  }) =>
-    Effect.gen(function* edit() {
-      yield* requirePersonApproval(editMr);
-      yield* note({ iid, project });
-      const { before } = yield* isMr({ account, iid, project, title_now });
-      const body = {
-        ...fields,
-        add_labels: joined(add_labels),
-        assignee_ids: yield* idsOf(account, assignees),
-        remove_labels: joined(remove_labels),
-        reviewer_ids: yield* idsOf(account, reviewers),
-        state_event: state,
-      };
-      // Which fields changed, never what they were changed to.
-      yield* note({ changed: givenKeys(body) });
-      const after = yield* write(
-        account,
-        "PUT",
-        mrAt(project, iid),
-        MergeRequest,
-        body
-      );
-      return { ...after, before };
-    })
+const editing = ({
+  account,
+  add_labels,
+  assignees,
+  iid,
+  project,
+  remove_labels,
+  reviewers,
+  state,
+  title_now,
+  ...fields
+}: typeof editMr.input.Type) =>
+  Effect.gen(function* edit() {
+    yield* note({ iid, project });
+    const { before } = yield* isMr({ account, iid, project, title_now });
+    const body = {
+      ...fields,
+      add_labels: joined(add_labels),
+      assignee_ids: yield* idsOf(account, assignees),
+      remove_labels: joined(remove_labels),
+      reviewer_ids: yield* idsOf(account, reviewers),
+      state_event: state,
+    };
+    // Which fields changed, never what they were changed to.
+    yield* note({ changed: givenKeys(body) });
+    const after = yield* write(
+      account,
+      "PUT",
+      mrAt(project, iid),
+      MergeRequest,
+      body
+    );
+    return { ...after, before };
+  });
+
+export const editMrLive = implement(editMr, (input) =>
+  inOwn(
+    editMrAny,
+    input,
+    leavesOut(
+      input.state === "close",
+      "closing it stops its environments, which runs their jobs"
+    ),
+    // Another target, a title without Draft and opening it again each may start a pipeline.
+    ...([input.state, input.target_branch, input.title].some(
+      (one) => one !== undefined
+    )
+      ? [instanceChecked, noVariables]
+      : []),
+    takesNobodyOff((project) => mrAt(project, input.iid), input),
+    mergesNothing(input.iid),
+    namesNobody(
+      [input.title, input.description],
+      input.assignees,
+      input.reviewers
+    )
+  ).pipe(Effect.flatMap(editing))
+);
+export const editMrAnyLive = implement(editMrAny, (input) =>
+  Effect.gen(function* any() {
+    yield* requirePersonApproval(editMrAny);
+    return yield* editing(input);
+  })
 );
 
 export const mergeMrLive = implement(
@@ -188,9 +254,8 @@ export const mergeMrLive = implement(
     })
 );
 
-export const approveMrLive = implement(approveMr, ({ revoke, sha, ...mr }) =>
+const approving = ({ revoke, sha, ...mr }: typeof approveMr.input.Type) =>
   Effect.gen(function* approve() {
-    yield* requirePersonApproval(approveMr);
     const { account, iid, project } = mr;
     yield* note({ iid, project, revoke, seen: sha });
     yield* isMr(mr);
@@ -205,116 +270,160 @@ export const approveMrLive = implement(approveMr, ({ revoke, sha, ...mr }) =>
       yield* send("unapprove");
       return { approved: false };
     }
-    const approving = send("approve").pipe(
-      sayingWhy(mr, { sha, verb: "approve" })
-    );
+    const sent = send("approve").pipe(sayingWhy(mr, { sha, verb: "approve" }));
     if (sha !== undefined) {
       // GitLab approves only while this is the head.
-      yield* approving;
+      yield* sent;
       return { approved: true, sha };
     }
-    const { met } = yield* versionDuring(mr, approving);
+    const { met } = yield* versionDuring(mr, sent);
     return met === undefined
       ? { approved: true }
       : { approved: true, sha: met.sha };
+  });
+
+export const approveMrLive = implement(approveMr, (input) =>
+  inOwn(approveMrAny, input, mergesNothing(input.iid)).pipe(
+    Effect.flatMap(approving)
+  )
+);
+export const approveMrAnyLive = implement(approveMrAny, (input) =>
+  Effect.gen(function* any() {
+    yield* requirePersonApproval(approveMrAny);
+    return yield* approving(input);
   })
 );
 
-export const commentMrLive = implement(
-  commentMr,
-  ({ body, line, old_line, old_path, path, sha, version, ...mr }) =>
-    Effect.gen(function* comment() {
-      yield* requirePersonApproval(commentMr);
-      const { account, iid, project } = mr;
-      yield* note({
-        iid,
-        on_line: path !== undefined,
-        project,
-        seen: sha,
-        version,
-      });
-      const { diff_refs } = yield* isMr(mr);
-      const read = given({ sha, version });
-      const isRead = Object.keys(read).length > 0;
-      let pinned: Pinned | undefined;
-      if (path !== undefined && isRead) {
-        const isAdded = old_line === undefined;
-        pinned = yield* pinnedTo(mr, { isAdded, sha, version });
-      } else if (path !== undefined) {
-        if (diff_refs === undefined || diff_refs === null) {
-          return yield* new UnexpectedAnswer({
-            reason: "the merge request has no diff to comment on a line of",
-            service: "GitLab",
-          });
-        }
-        const newest = diff_refs.head_sha;
-        pinned = { isNewest: true, newest, refs: diff_refs };
-      }
-      // A comment on a line names the versions of the diff it was written against.
-      const position =
-        path === undefined || pinned === undefined
-          ? undefined
-          : {
-              ...pinned.refs,
-              ...given({ new_line: line, old_line }),
-              new_path: path,
-              old_path: old_path ?? path,
-              position_type: "text",
-            };
-      const discussion = yield* write(
-        account,
-        "POST",
-        below(mrAt(project, iid), "/discussions"),
-        NewThread,
-        { body, position }
-      ).pipe(
-        sayingWhatIsThere(mr, body, path),
-        Effect.mapError((failure) =>
-          isRead && failure instanceof ServiceRefused && failure.status === 400
-            ? new LineNotPlaced({
-                ...read,
-                head_sha: pinned?.newest ?? null,
-                reason: `GitLab did not take it, most likely because that diff does not have the line${line === undefined || old_line === undefined ? ", or because the line is unchanged and needs both line and old_line" : ""}${old_path === undefined ? ", or because the file was renamed and old_path is missing" : ""}, or else because of the comment itself.`,
-              })
-            : failure
-        )
-      );
-      const [first] = discussion.notes;
-      if (first === undefined) {
+const commenting = ({
+  body,
+  line,
+  old_line,
+  old_path,
+  path,
+  sha,
+  version,
+  ...mr
+}: typeof commentMr.input.Type) =>
+  Effect.gen(function* comment() {
+    const { account, iid, project } = mr;
+    yield* note({
+      iid,
+      on_line: path !== undefined,
+      project,
+      seen: sha,
+      version,
+    });
+    const { diff_refs } = yield* isMr(mr);
+    const read = given({ sha, version });
+    const isRead = Object.keys(read).length > 0;
+    let pinned: Pinned | undefined;
+    if (path !== undefined && isRead) {
+      const isAdded = old_line === undefined;
+      pinned = yield* pinnedTo(mr, { isAdded, sha, version });
+    } else if (path !== undefined) {
+      if (diff_refs === undefined || diff_refs === null) {
         return yield* new UnexpectedAnswer({
-          reason: "the new thread held no comment",
+          reason: "the merge request has no diff to comment on a line of",
           service: "GitLab",
         });
       }
-      const posted = { discussion_id: discussion.id, note: first };
-      return position === undefined || pinned === undefined
-        ? posted
-        : { ...posted, ...placeOf(first, position, pinned.isNewest) };
-    })
+      const newest = diff_refs.head_sha;
+      pinned = { isNewest: true, newest, refs: diff_refs };
+    }
+    // A comment on a line names the versions of the diff it was written against.
+    const position =
+      path === undefined || pinned === undefined
+        ? undefined
+        : {
+            ...pinned.refs,
+            ...given({ new_line: line, old_line }),
+            new_path: path,
+            old_path: old_path ?? path,
+            position_type: "text",
+          };
+    const discussion = yield* write(
+      account,
+      "POST",
+      below(mrAt(project, iid), "/discussions"),
+      NewThread,
+      { body, position }
+    ).pipe(
+      sayingWhatIsThere(mr, body, path),
+      Effect.mapError((failure) =>
+        isRead && failure instanceof ServiceRefused && failure.status === 400
+          ? new LineNotPlaced({
+              ...read,
+              head_sha: pinned?.newest ?? null,
+              reason: `GitLab did not take it, most likely because that diff does not have the line${line === undefined || old_line === undefined ? ", or because the line is unchanged and needs both line and old_line" : ""}${old_path === undefined ? ", or because the file was renamed and old_path is missing" : ""}, or else because of the comment itself.`,
+            })
+          : failure
+      )
+    );
+    const [first] = discussion.notes;
+    if (first === undefined) {
+      return yield* new UnexpectedAnswer({
+        reason: "the new thread held no comment",
+        service: "GitLab",
+      });
+    }
+    const posted = { discussion_id: discussion.id, note: first };
+    return position === undefined || pinned === undefined
+      ? posted
+      : { ...posted, ...placeOf(first, position, pinned.isNewest) };
+  });
+
+export const commentMrLive = implement(commentMr, (input) =>
+  inOwn(commentMrAny, input, namesNobody([input.body])).pipe(
+    Effect.flatMap(commenting)
+  )
+);
+export const commentMrAnyLive = implement(commentMrAny, (input) =>
+  Effect.gen(function* any() {
+    yield* requirePersonApproval(commentMrAny);
+    return yield* commenting(input);
+  })
 );
 
-export const replyMrLive = implement(
-  replyMr,
-  ({ body, resolve, title_now, ...thread }) =>
-    Effect.gen(function* reply() {
-      yield* requirePersonApproval(replyMr);
-      const { account, discussion_id, iid, project } = thread;
-      yield* note({ discussion_id, iid, project, resolve });
-      yield* isMr({ account, iid, project, title_now });
-      yield* isThread(thread);
-      const at = below(mrAt(project, iid), "/discussions/{discussion_id}", {
-        discussion_id,
+const replying = ({
+  body,
+  resolve,
+  title_now,
+  ...thread
+}: typeof replyMr.input.Type) =>
+  Effect.gen(function* reply() {
+    const { account, discussion_id, iid, project } = thread;
+    yield* note({ discussion_id, iid, project, resolve });
+    yield* isMr({ account, iid, project, title_now });
+    yield* isThread(thread);
+    const at = below(mrAt(project, iid), "/discussions/{discussion_id}", {
+      discussion_id,
+    });
+    if (body !== undefined) {
+      yield* service.send({
+        account,
+        body: { body },
+        method: "POST",
+        ...below(at, "/notes"),
       });
-      if (body !== undefined) {
-        yield* service.send({
-          account,
-          body: { body },
-          method: "POST",
-          ...below(at, "/notes"),
-        });
-      }
-      return resolve === undefined
-        ? yield* get(account, at, Discussion)
-        : yield* write(account, "PUT", at, Discussion, { resolved: resolve });
-    })
+    }
+    const rest =
+      resolve === undefined
+        ? get(account, at, Discussion)
+        : write(account, "PUT", at, Discussion, { resolved: resolve });
+    return yield* body === undefined ? rest : afterComment(rest);
+  });
+
+export const replyMrLive = implement(replyMr, (input) =>
+  inOwn(
+    replyMrAny,
+    input,
+    namesNobody([input.body]),
+    mergesNothing(input.iid)
+  ).pipe(Effect.flatMap(replying))
+);
+export const replyMrAnyLive = implement(replyMrAny, (input) =>
+  Effect.gen(function* any() {
+    yield* requirePersonApproval(replyMrAny);
+    return yield* replying(input);
+  })
 );

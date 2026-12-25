@@ -7,7 +7,7 @@ import { call } from "iii-effect";
 import { NeedsPersonApproval } from "person-approval";
 import { beforeEach, test } from "vitest";
 
-import { commitFiles, describeCommitFiles } from "../src/contracts.ts";
+import { commitFilesAny, describeCommitFilesAny } from "../src/contracts.ts";
 import { lineOf } from "./change.ts";
 import {
   allowShownWhole,
@@ -20,7 +20,7 @@ import {
   signingGate,
 } from "./fixtures.ts";
 
-type Call = typeof commitFiles.input.Type;
+type Call = typeof commitFilesAny.input.Type;
 type File = Call["actions"][number];
 
 const CONTENT = "words of the file";
@@ -38,7 +38,7 @@ const of = (...actions: Call["actions"]): Call => ({
 const forty = of(...files(40, { action: "update", content: CONTENT }));
 const small = of({ action: "delete", file_path: "a.ts" });
 
-const read = async (input: Call) => await lineOf(describeCommitFiles, input);
+const read = async (input: Call) => await lineOf(describeCommitFilesAny, input);
 
 beforeEach(() => {
   gate.clear();
@@ -47,8 +47,8 @@ beforeEach(() => {
 /** What becomes of an agent's call: that it ran, or why not, and how many files GitLab got. */
 const outcomeOf = async (input: Call) => {
   const { run, sent } = gitlab(ok(commit));
-  const result = await run(call(commitFiles, input, fromSession));
-  const [first] = sent;
+  const result = await run(call(commitFilesAny, input, fromSession));
+  const first = sent.find(({ method }) => method === "POST");
   const got = Schema.is(
     Schema.Struct({ actions: Schema.Array(Schema.Unknown) })
   )(first?.body)
@@ -71,12 +71,12 @@ test("a commit of 40 files says how many, and goes through once it was shown who
     '40 files changed. Commit "Tidy up" to "main" of team/engine. May merge, cancel set merges, undo approvals, deploy, use paid CI, stop old CI, tell its MRs. More: open the whole call. As default account'
   );
   signingGate();
-  gate.allow(commitFiles, forty, SESSION);
+  gate.allow(commitFilesAny, forty, SESSION);
   assert.deepEqual(await outcomeOf(forty), {
     got: 0,
     why: "not_shown_in_full",
   });
-  gate.allowShownWhole(commitFiles, forty, SESSION);
+  gate.allowShownWhole(commitFilesAny, forty, SESSION);
   assert.deepEqual(await outcomeOf(forty), { got: 40, why: "ran" });
 });
 
@@ -100,7 +100,7 @@ test("a commit of 1,000 files says what is lost first, whatever the order it is 
     '100 files deleted, 80 moved, 20 moved and rewritten, 500 changed, 300 new. Commit "Tidy" to "main" of team/engine. May merge, cancel set merges, undo approvals, deploy, use paid CI, stop old CI, tell its MRs. More: open the whole call. As default account'
   );
   assert.equal(await read({ ...thousand, actions: kinds.toReversed() }), line);
-  allowShownWhole(commitFiles, thousand);
+  allowShownWhole(commitFilesAny, thousand);
   assert.deepEqual(await outcomeOf(thousand), { got: 1000, why: "ran" });
 });
 
@@ -110,18 +110,18 @@ test("a commit that fits is said whole, and has to be shown whole too", async ()
     /^Commit "Tidy up" to "main" of .*: delete "a\.ts"\. /u
   );
   signingGate();
-  gate.allow(commitFiles, small, SESSION);
+  gate.allow(commitFilesAny, small, SESSION);
   assert.deepEqual(await outcomeOf(small), {
     got: 0,
     why: "not_shown_in_full",
   });
-  gate.allowShownWhole(commitFiles, small, SESSION);
+  gate.allowShownWhole(commitFilesAny, small, SESSION);
   assert.deepEqual(await outcomeOf(small), { got: 1, why: "ran" });
 });
 
 test("without the gate's key no commit runs, a small one neither", async () => {
   for (const input of [small, forty]) {
-    gate.allowShownWhole(commitFiles, input, SESSION);
+    gate.allowShownWhole(commitFilesAny, input, SESSION);
     // oxlint-disable-next-line no-await-in-loop -- one gate, one call at a time.
     const outcome = await outcomeOf(input);
     assert.deepEqual(outcome, { got: 0, why: "not_shown_in_full" });
@@ -136,7 +136,7 @@ test("a file the line does not name cannot change after the approval", async () 
     actions: [{ ...first, content: "something else" }, ...others],
   };
   assert.equal(await read(other), await read(forty));
-  allowShownWhole(commitFiles, forty);
+  allowShownWhole(commitFilesAny, forty);
   assert.deepEqual(await outcomeOf(other), {
     got: 0,
     why: "arguments_changed",
@@ -187,9 +187,9 @@ test("a commit whose place has no room beside the numbers is refused, and nothin
     "This will be refused: make fewer kinds of change in one commit, name fewer people and issues in its message, or give the branch a shorter name"
   );
   signingGate();
-  gate.decide("person_allows", SESSION, commitFiles.id, input);
+  gate.decide("person_allows", SESSION, commitFilesAny.id, input);
   const { run, sent } = gitlab(ok(commit));
-  const result = await run(call(commitFiles, input, fromSession));
+  const result = await run(call(commitFilesAny, input, fromSession));
   assert.equal(result._tag, "Failure");
   assert.equal(sent.length, 0);
 });
@@ -200,12 +200,14 @@ test("a field a file does not take is refused by its place, as the gate and an a
     actions: [{ action: "delete", file_path: "a", last_commit_id: "x" }],
   };
   const why = /it takes no field "?actions\[0\]\.last_commit_id/u;
-  const described = Schema.decodeUnknownSync(describeCommitFiles.json.input)({
-    arguments: sent,
-  });
-  assert.match(describeCommitFiles.line(described.arguments), why);
+  const described = Schema.decodeUnknownSync(describeCommitFilesAny.json.input)(
+    {
+      arguments: sent,
+    }
+  );
+  assert.match(describeCommitFilesAny.line(described.arguments), why);
   assert.throws(
-    () => Schema.decodeUnknownSync(commitFiles.json.input)(sent),
+    () => Schema.decodeUnknownSync(commitFilesAny.json.input)(sent),
     why
   );
 });
@@ -289,12 +291,12 @@ const holding = (each: number) => ({
 
 test("a commit nobody can be shown whole is refused, changes nothing, and says what to do", async () => {
   assert.match(await read(holding(2200)), /^40 files changed\. /u);
-  assert.equal(Schema.is(commitFiles.input)(holding(2200)), true);
+  assert.equal(Schema.is(commitFilesAny.input)(holding(2200)), true);
   assert.equal(
     await read(holding(2400)),
     "This will be refused: it holds more than the 95,000 characters a person can be shown of it, names of fields counted: split the commit, or push it with git"
   );
-  assert.equal(Schema.is(commitFiles.input)(holding(2400)), false);
+  assert.equal(Schema.is(commitFilesAny.input)(holding(2400)), false);
   // Many small files: the names of their fields count.
   const tiny = of(
     ...Array.from({ length: 2600 }, (_, at): File => ({

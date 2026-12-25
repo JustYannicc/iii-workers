@@ -114,6 +114,7 @@ export const eventsWorld = (options: WorldOptions = {}) => {
         dueLimit: 1000,
         eventAccounts: options.eventAccounts ?? [],
         eventAttempts: 5,
+        gitlabsWithoutInstanceVariables: [],
         logLines: 200,
         perPage: 20,
         pollSeconds: 60,

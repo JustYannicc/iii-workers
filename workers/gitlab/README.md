@@ -29,10 +29,11 @@ Compose uses `default-gitlab` in its `default` namespace, or `<namespace>-gitlab
 
 | Setting | Default | What it does |
 | --- | --- | --- |
+| `gitlabsWithoutInstanceVariables` | `[]` | The GitLabs at which a function may start a pipeline without asking ([below](#variables-of-a-whole-gitlab)) |
 | `perPage` | `20` | How many items a page of a list holds when the caller does not say |
 | `logLines` | `200` | How many of the last lines of a job's log `gitlab::job::log` returns when the caller does not say |
 | `pollSeconds` | `60` | Seconds between two looks at an account while something observes its [events](#events) (30 to 3600) |
-| `eventAccounts` | empty | The accounts that are looked at, by their names on the Connections page; empty for every connected GitLab account |
+| `eventAccounts` | empty | The accounts that are looked at, by their names on the Connections page; empty for every connected GitLab account. When it cannot be read, none is, and the log says so |
 | `dueLimit` | `1000` | Changes that may wait to go out before a look is held |
 | `eventAttempts` | `5` | Tries at a change whose delivery may have landed, before it is passed over |
 
@@ -88,28 +89,29 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `gitlab::repo::list`, `gitlab::repo::view` | The account's or a group's projects; one project |
 | `gitlab::repo::tree`, `gitlab::repo::read` | Files and folders at a path; one file, as text or base64 |
 | `gitlab::repo::compare` | The commits and diff between two refs |
-| `gitlab::repo::commit` | Commit file changes without a clone, as the Web IDE does. Asks |
+| `gitlab::repo::commit` | Commit file changes without a clone, as the Web IDE does. [Runs in the person's own](#what-runs-in-the-persons-own-projects) |
 | `gitlab::repo::archive` | The repository at a ref, as one archive |
 | `gitlab::branch::list` | Branches with their last commit |
-| `gitlab::branch::create`, `gitlab::branch::delete` | Make one; delete one for good, answering the commit it ended at. Both ask |
+| `gitlab::branch::create`, `gitlab::branch::delete` | Make one, which runs in the person's own; delete one for good, answering the commit it ended at, which asks |
 | `gitlab::commit::list`, `gitlab::commit::view` | History; one commit with its diff and any per-file `too_large` and `collapsed` flags |
 | `gitlab::mr::list`, `gitlab::mr::view` | Merge requests by creation or update time; one with merge status, pipeline, approvals and `changes_count` when available (always text, ending in `+` if capped) |
 | `gitlab::mr::diff`, `gitlab::mr::discussions` | Its changes, a page of files at a time, with any per-file `too_large` and `collapsed` flags and the diff they belong to (`sha`, `version`); its comments and review threads |
 | `gitlab::mr::commits` | Its commits, a page at a time. Each has a `committed_date`. If GitLab omits it or leaves it blank, the worker uses `created_at`. If both are missing or blank, the page fails with `UnexpectedAnswer`. |
-| `gitlab::mr::create`, `gitlab::mr::edit`, `gitlab::mr::merge` | Open; change, close or reopen; merge now or once the pipeline passes, with `merged` saying whether it is. All ask |
-| `gitlab::mr::approve` | Approve, or take the approval back; says which head was approved (`sha`). Asks |
-| `gitlab::mr::comment`, `gitlab::mr::reply` | Comment, on a line of the diff that was read (`sha`, `version`; `line` added, `old_line` removed, both unchanged) or in general; answer or resolve a thread. Both ask |
+| `gitlab::mr::create`, `gitlab::mr::edit`, `gitlab::mr::merge` | Open; change, close or reopen; merge now or once the pipeline passes, with `merged` saying whether it is. The first two run in the person's own, a merge asks |
+| `gitlab::mr::approve` | Approve, or take the approval back; says which head was approved (`sha`). Runs in the person's own |
+| `gitlab::mr::comment`, `gitlab::mr::reply` | Comment, on a line of the diff that was read (`sha`, `version`; `line` added, `old_line` removed, both unchanged) or in general; answer or resolve a thread. Both run in the person's own |
 | `gitlab::issue::list`, `gitlab::issue::view`, `gitlab::issue::notes` | Issues by creation or update time; one issue; its comments |
-| `gitlab::issue::create`, `gitlab::issue::edit`, `gitlab::issue::close`, `gitlab::issue::comment` | Open, change, close (with a comment) and comment. All ask |
+| `gitlab::issue::create`, `gitlab::issue::edit`, `gitlab::issue::close`, `gitlab::issue::comment` | Open, change, close (with a comment) and comment. All run in the person's own |
 | `gitlab::file::download` | One file by its `kind`: from a package, an upload, an LFS file, a finished export, an avatar, the latest artifacts of a branch, or one report of a job ([below](#downloading-a-file)) |
 | `gitlab::linked-items::read` | How up to 50 merge requests and issues stand at once: title, state, check counts |
 | `gitlab::linked-items::find` | The merge requests of a branch, for what works on it to link to |
 | `gitlab::upload::create` | Attach a file, as dropping it on an issue or comment does; returns the Markdown to put there. Asks |
 | `gitlab::pipeline::list`, `gitlab::pipeline::view` | A project's or merge request's pipelines; one with all its jobs |
-| `gitlab::pipeline::run`, `gitlab::pipeline::retry`, `gitlab::pipeline::cancel` | Start one on a ref with variables; retry its failed jobs; cancel it. All ask |
+| `gitlab::pipeline::run`, `gitlab::pipeline::retry`, `gitlab::pipeline::cancel` | Start one on a ref with variables; retry its failed jobs; cancel it. The last two run in the person's own, a start asks |
 | `gitlab::job::view`, `gitlab::job::log` | A job; the end of its log without colours |
 | `gitlab::job::artifact`, `gitlab::job::artifacts` | A file from a job's artifacts; all of them as one zip |
-| `gitlab::job::retry`, `gitlab::job::cancel`, `gitlab::job::play` | Run again; cancel; start a manual job. All ask |
+| `gitlab::job::retry`, `gitlab::job::cancel`, `gitlab::job::play` | Run again; cancel; start a manual job. The first two run in the person's own, a start asks |
+| The same names with `-any`, such as `gitlab::mr::create-any` | What each of those does, in any project, once the person approved it |
 | `gitlab::release::list`, `gitlab::release::view` | Releases and their notes |
 | `gitlab::search::code`, `gitlab::search::issues`, `gitlab::search::mrs`, `gitlab::search::repos`, `gitlab::search::commits` | Search across GitLab, a group or a project; across a group or GitLab, code and commits need the instance's advanced search |
 | `gitlab::todo::list`, `gitlab::todo::done` | The account's to-do list (review requests, mentions, assignments, failed pipelines); mark one done, which runs without asking |
@@ -141,16 +143,89 @@ GitLab leaves CI/CD variables, webhooks, integrations and encrypted tokens out o
 
 Where GitLab keeps files in an object store it sends the request on there. Connect follows over HTTPS, without anything of the account's; a store without HTTPS refuses with `NotOffered`.
 
+### What runs in the person's own projects
+
+An approval gate sees which function is called, not with what. So a change that can run without a question is two functions with the same input:
+
+- **The plain one,** such as `gitlab::mr::create`, runs without asking. It first reads from GitLab whose project it is, and refuses with `ServiceRefused` (status 403) before anything is written, naming the other one.
+- **The one with `-any`,** such as `gitlab::mr::create-any`, does the same in any project, once the person approved exactly that call. Call it with the input the first one refused.
+
+A project is the person's own when it is private, in their personal namespace, no fork, and nobody else is in it: no other member, inherited ones included, no invited group and no open invitation. It also passes nothing on: it has no integration, no webhook and no push mirror, since those tell others or copy the code elsewhere. GitLab is asked before every call, and its ids decide (the project's `owner` and the account's user), never the path. An answer that is missing, withheld or cut off by paging counts as somebody else's. A fork is left out because a commit, a merge request or a pipeline of it can reach the project it was forked from.
+
+What else has to hold. Those marked * can start a pipeline or let one go on, so they also need the setting `gitlabsWithoutInstanceVariables` to name the account's GitLab ([below](#variables-of-a-whole-gitlab)):
+
+| Function | Runs in the person's own project |
+| --- | --- |
+| `gitlab::mr::comment` | when it names nobody |
+| `gitlab::issue::create` | the same, when it has a description that is not blank: without one GitLab puts in the project's default template, which may tell people and run commands |
+| `gitlab::issue::close`, `gitlab::issue::comment` | when it names nobody and the person opened the issue: GitLab mails whoever sent one in by Service Desk |
+| `gitlab::issue::edit` | the same, when it takes nobody else off and leaves out `confidential` |
+| `gitlab::mr::approve` | when the merge request is not set to merge by itself |
+| `gitlab::mr::reply` | the same, when it names nobody |
+| `gitlab::mr::edit` | the same, when it takes nobody else off and does not close it, which would run its environments' stop jobs. A new title, target or `state: "reopen"` can start a pipeline, so then it is one of those marked *, and the project has no CI/CD variables |
+| `gitlab::mr::create` * | when it names nobody, leaves out `remove_source_branch: true`, and the project has no CI/CD variables, which its pipeline could read |
+| `gitlab::branch::create` * | when the project has no CI/CD variables, no pipeline schedule, which has variables of its own, runs on a branch of that name, and no open merge request is set to merge by itself: a push has GitLab look at those again |
+| `gitlab::repo::commit` * | the same, to another branch than the default one, when no YAML file is among the files or stands in a path, GitLab says that no path is a folder there, and the message names nobody. What goes straight to the default branch would get around the question a merge asks |
+| `gitlab::job::retry` *, `gitlab::pipeline::retry` * | when a merge request of the project started the pipeline (`source` is `merge_request_event`) and is not set to merge by itself: any other pipeline may deploy or publish. The project has no CI/CD variables, and every job that may run then is plain ([below](#what-a-retry-or-a-cancel-sets-going)) |
+| `gitlab::job::cancel` *, `gitlab::pipeline::cancel` * | when no open merge request of the project is set to merge by itself, no other pipeline started this one, and every job it stops or lets go on is plain ([below](#what-a-retry-or-a-cancel-sets-going)) |
+
+A merge request set to merge by itself does so once its last check passes. An approval, a resolved thread, a draft made ready or a retried job can be that check, a push can have GitLab look again, and so can a cancelled job that is allowed to fail, which GitLab counts as passed.
+
+`start_branch` of `gitlab::repo::commit` makes `branch` new, and GitLab refuses when that exists already. The same name for both is refused here, by the `-any` function too: GitLab would take it as no new branch and commit to the one there is.
+
+A path of a commit names one file. Where a whole folder has that name, GitLab would take all of it away for a file that is created, deleted or moved there, CI/CD files in it too, and spoil it for one made executable. So both functions first ask GitLab for the folders beside such a path, on the branch the commit starts from, and refuse with status 400 when it is one: name the files in it one by one. Each folder that holds such paths is asked for once, with 50 requests at most, of 100 folders each. Where GitLab does not say, or that is not enough, `gitlab::repo::commit` names the `-any` function, and that one goes on, since the person said yes. A folder that appears between that look and the commit is still taken away: GitLab's commit call has no condition against it.
+
+Both also refuse a path with a file mode of Git's and a blank in it (`100644 `), before anything is read: beside a path below a file, such a name can make GitLab write a folder in which that file is lost, and the approval line could not say so.
+
+It names somebody when a text holds an `@`, any character written as its number or name (`&#64;`, `&commat;`), or a `%` with two characters, as in a link's `%20`, or when an assignee or reviewer is not the person. Every YAML file counts because GitLab includes only `.yml` and `.yaml` files, by patterns and from included files too; the file the project's settings name for its pipelines counts as well. So does a path below such a file (`.gitlab-ci.yml/x`).
+
+#### Variables of a whole GitLab
+
+An administrator can set CI/CD variables for every project of a GitLab at once. A pipeline of the person's own project reads them like its own, so whoever changes what it runs gets at them, and only an administrator can list them: the worker cannot look. So everything that can start a pipeline, or let one go on, asks, until whoever runs the worker says that a GitLab has none:
+
+```json
+{
+  "id": "default-gitlab",
+  "value": { "gitlabsWithoutInstanceVariables": ["gitlab.example.com"] }
+}
+```
+
+- **How to find out:** an administrator of that GitLab opens **Admin**, **Settings**, **CI/CD** and expands **Variables**. The list has to be empty. For gitlab.com only GitLab itself can see it.
+- **It is a promise.** Nobody checks it afterwards. When somebody adds a variable there later, the functions go on without asking until the address is taken out.
+- **The address** is the account's own as Connect shows it, letter for letter: no `https://`, no slash. Each GitLab stands for itself. An empty list, which is the default, and anything that is no list of texts mean that none was checked; the log then names the setting.
+
+A cancel counts because GitLab goes on after one: with the next stage when the job may fail, or with the pipeline that started this one.
+
+#### What a retry or a cancel sets going
+
+A retry repeats a job, or a pipeline's failed and cancelled ones, and GitLab then goes on with the jobs that were skipped because of them, such as a deployment after a test. It goes on after a cancel too, when the cancelled job may fail. So each job that a call runs, stops or lets go on has to be plain:
+
+- it has no environment, publishes no Pages, makes no release and is in no resource group, where another deployment may wait for it;
+- it was not started by hand or after a delay, and starts no other pipeline.
+
+A job started by hand that still waits for a person does not count, since it goes on waiting. A deployment that has not begun counts for a cancelled pipeline too: it may begin before the cancel arrives.
+
+GitLab's REST API says little of that, so the worker reads the pipeline's jobs with one fixed GraphQL query, and the CI/CD configuration at the pipeline's commit: a job's own record of an environment goes when that is deleted, and only the configuration names Pages, releases and resource groups. With more than 100 jobs, a job the configuration does not name, or a GitLab too old to know a field, the function asks.
+
+**What the worker cannot see:**
+
+- CI/CD variables of a whole GitLab, which exist and only its administrator can list: hence the [setting](#variables-of-a-whole-gitlab);
+- the variables an integration adds, and the project's secure files;
+- webhooks of a whole GitLab, which only its administrator can list;
+- what a file included from elsewhere said when a pipeline began: a retry and a cancel read the configuration with what it says today;
+- people added to an issue by mail alone, on an issue the person opened;
+- where a reference leads: `team/engine#4`, or the address of an issue or merge request, in a text or a commit message leaves a note there that it was mentioned, in another project too.
+
 ### What asks first
 
-GitLab is where a team works, so a change that gives anybody a notice, shows them something new or takes something away runs only after the person approved exactly that call ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)). Without an approval-gate that keeps receipts they all refuse with `NeedsPersonApproval`. `gitlab::repo::commit` needs more than that, whatever its size: [the person has to be shown the whole call](#a-commit-of-many-files).
+GitLab is where a team works, so a change that may give anybody a notice, show them something new or take something away runs only after the person approved exactly that call ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)). That is every function with `-any`, and those below that have none, in the person's own projects too. Without an approval-gate that keeps receipts they all refuse with `NeedsPersonApproval`. `gitlab::repo::commit-any` needs more than that, whatever its size: [the person has to be shown the whole call](#a-commit-of-many-files).
 
 | Function | Why it asks |
 | --- | --- |
-| Issues and merge requests: opening, editing, commenting, closing, approving, merging | GitLab mails those who follow them |
-| `gitlab::pipeline::run`, `gitlab::pipeline::retry`, `gitlab::job::retry`, `gitlab::job::play` | What starts can deploy or message somebody, and may use CI minutes somebody pays for |
-| `gitlab::pipeline::cancel`, `gitlab::job::cancel` | It can stop somebody's deploy halfway |
-| `gitlab::repo::commit`, `gitlab::branch::create`, `gitlab::branch::delete` | A push can start a pipeline. The worker cannot tell when none starts: Auto DevOps and execution policies need no `.gitlab-ci.yml`, and a policy overrules `[skip ci]`. Deleting a branch also closes its merge requests |
+| `gitlab::mr::merge`, and issues and merge requests with `-any` | GitLab mails those who follow them |
+| `gitlab::pipeline::run`, `gitlab::job::play`, `gitlab::pipeline::retry-any`, `gitlab::job::retry-any` | What starts can deploy or message somebody, and may use CI minutes somebody pays for |
+| `gitlab::pipeline::cancel-any`, `gitlab::job::cancel-any` | It can stop somebody's deploy halfway, or be the last thing a merge waited for |
+| `gitlab::branch::delete`, `gitlab::repo::commit-any`, `gitlab::branch::create-any` | A push can start a pipeline. The worker cannot tell when none starts: Auto DevOps and execution policies need no `.gitlab-ci.yml`, and a policy overrules `[skip ci]`. Deleting a branch also closes its merge requests |
 | `gitlab::upload::create` | Others can open the file: in a public project anyone with its address, else everyone who sees the project, whatever issue it hangs on |
 | `gitlab::variable::set`, `gitlab::variable::delete` | Everybody's next pipelines change, and a value replaced or deleted is gone |
 
@@ -226,9 +301,13 @@ GitLab tells whoever follows a thing of every change of an issue or a merge requ
 
 An edit answers with `before`, the thing as it was just before the change, and so does a CI/CD variable set or deleted, without its value; a deleted branch answers with the commit it ended at.
 
+When a comment was sent and what follows it in the same call fails (closing the issue, resolving the thread), the failure says so: call again without the comment.
+
 **Commands in a text.** GitLab carries out a line such as `/merge` in a comment or a description, through its API too, so a text with one is refused, naming the function that does it. A command is a slash in the first column, one word, then a blank or the line's end: `/usr/bin/env` passes, and so does one in a fenced block of code, after `> ` or after a blank. HTML, inline code over several lines and a quote's later lines are refused, though GitLab may skip them. A commit message is not a text GitLab runs commands from. `Closes #4` in one, or in a merge request's description, may close that issue once it is on the default branch, and the line says so.
 
 ### A commit of many files
+
+This is about `gitlab::repo::commit-any`. `gitlab::repo::commit` runs without asking in the person's own project, so nobody has to read its files and none of these limits is its own: it looks at every path of the commit, and takes as much as one message of iii's holds, 64 MiB. GitLab itself takes 300 MB at once unless its administrator set another limit, and above 20 MB three such commits in 30 seconds.
 
 A commit can hold more files than a line has room for. The person then reads how many of each there are, what is lost first, and that there is more to read:
 
@@ -287,7 +366,7 @@ Everything else refuses, whatever the person says, and is done in GitLab: who ma
 
 What another function here does refuses with that function's name; `repository/commits` and `repository/files` are `gitlab::repo::commit`.
 
-GraphQL is not offered.
+GraphQL is not offered. The worker itself sends queries of its own, never a caller's (`src/own-jobs.ts`, `src/folders-there.ts`, `src/linked.ts`).
 
 **What cannot be done yet.** Each is a function that fails with `NotOffered`, naming why and the route planned, and sends nothing:
 
@@ -395,7 +474,7 @@ A path spelled so connect would not match it to its endpoint (`variables.json`, 
 
 ## Permissions
 
-Reads may be called by agents without approval, and so may `gitlab::todo::done`: only the person sees their to-dos, and GitLab's Undo brings one back. Every other change asks the person first (above). `gitlab::job::terminal` and the three functions about the account's own sign-in are marked `onBehalf: "administers"`: no agent reaches them, whatever a person allowed. `gitlab::on-config-change` re-reads the settings, `gitlab::on-account-removed` deletes what is kept about a removed account, and the events' polls ask GitLab on the worker's own clock; agents may call none of them. See `iii-permissions.yaml`.
+Reads may be called by agents without approval, and so may `gitlab::todo::done`: only the person sees their to-dos, and GitLab's Undo brings one back. So may the changes that run [in the person's own projects](#what-runs-in-the-persons-own-projects), each of which looks first. Every other change asks the person first (above). `gitlab::job::terminal` and the three functions about the account's own sign-in are marked `onBehalf: "administers"`: no agent reaches them, whatever a person allowed. `gitlab::on-config-change` re-reads the settings, `gitlab::on-account-removed` deletes what is kept about a removed account, and the events' polls ask GitLab on the worker's own clock; agents may call none of them. See `iii-permissions.yaml`.
 
 ## Observability
 
