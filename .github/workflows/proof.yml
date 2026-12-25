@@ -1,0 +1,74 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: 05a3d2ee7d0b41b26ac22ee446238e94a4794c04
+  # The last main before `sender`.
+  BEFORE: 9d4d8a3bc4cf580435a900e6dee8c5a23ea23c07
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  runner:
+    name: scenarios, tests and Clippy of the runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1; mkdir -p harness/ui/dist && touch harness/ui/dist/page.js harness/ui/dist/styles.css
+      - name: Test
+        working-directory: harness
+        run: (rustup show active-toolchain || rustup toolchain install) && cargo test --locked -p harness-integration
+      - name: Every fixture is valid
+        run: make -C harness integration-validate
+      - name: Clippy
+        if: always()
+        working-directory: harness
+        run: cargo clippy --locked -p harness-integration --all-targets -- -D warnings
+  stack:
+    name: INT-066 on the real workers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - name: Get the commit, and main from before the field
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          git init -q ../before && cd ../before && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$BEFORE" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Install packages, and build the pages the crates embed
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for f in queue iii-directory session-manager context-manager cron state database harness; do
+            for p in "$f/ui" "$f/native-ui"; do [ ! -f "$p/package.json" ] || pnpm --dir "$p" build; done
+          done
+      - name: Install the engine
+        run: |
+          make -C harness install-iii-rc
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          echo "III_BIN=$(command -v iii)" >> "$GITHUB_ENV"; iii --version
+      - name: Build the workers
+        env:
+          SKIP_UI_BUILD: "1"
+        run: |
+          (cd harness && (rustup show active-toolchain || rustup toolchain install))
+          make -C harness integration-build
+          cargo build --locked --release --target-dir "$RUNNER_TEMP/before" --manifest-path ../before/session-manager/Cargo.toml
+      - name: INT-066 passes
+        run: make -C harness integration-run III_BIN="$III_BIN" INTEGRATION_SCENARIO=INT-066
+      - name: INT-066 fails with a session-manager that drops the field
+        if: always()
+        run: |
+          bin=target/integration-build/release/session-manager
+          cp "$bin" "$RUNNER_TEMP/keep" && cp "$RUNNER_TEMP/before/release/session-manager" "$bin"
+          set +e; make -C harness integration-run III_BIN="$III_BIN" INTEGRATION_SCENARIO=INT-066 INTEGRATION_ARTIFACTS="$RUNNER_TEMP/old" > old.txt 2>&1; code=$?; set -e
+          cp "$RUNNER_TEMP/keep" "$bin"; tail -40 old.txt
+          [ "$code" != 0 ]
+          grep -rq "must name its chat" old.txt "$RUNNER_TEMP/old"
+      - name: Every other scenario still passes
+        if: always()
+        run: make -C harness integration-run III_BIN="$III_BIN" INTEGRATION_JOBS=2
