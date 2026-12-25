@@ -165,6 +165,8 @@ export interface AccountRow {
   }[];
   /** The command-line tools that use it, each with whether it last answered as this account. */
   readonly tools?: readonly Pick<ToolInUse, "name" | "works">[];
+  /** The item of the person's password vault whose key an agent connected it with. */
+  readonly vaultItem?: string;
   /** Who it is at the service: an email, a user name. Not shown while `whoUnknown`. */
   readonly who: string;
   /**

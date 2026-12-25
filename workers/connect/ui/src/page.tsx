@@ -15,6 +15,7 @@ import {
 import { Blocks } from "console-blocks/react";
 import { Button } from "console-blocks/ui/button";
 import { Card, CardContent } from "console-blocks/ui/card";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   PageScroll,
@@ -91,6 +92,7 @@ import {
   shown,
   snapshot,
   startSignIn,
+  vaultAccounts,
   waitState,
 } from "./state.ts";
 import type { InputGiven, SignInStart } from "./state.ts";
@@ -250,6 +252,9 @@ const Body = ({
   const { inventory, mcpFailed, refreshMcp, checkingMcp, mcpProblems } =
     useMcpInventory();
   const { apps, failed, keeper, tools } = useInstallations();
+  const fromVault = Option.getOrUndefined(
+    AsyncResult.value(useAtomValue(vaultAccounts))
+  );
   const opening = useAtomValue(openingNow);
   const readingAccounts = useAtomValue(snapshot).waiting;
   const sitesRead = useAtomValue(webReadiness);
@@ -268,9 +273,10 @@ const Body = ({
             sites,
             inventory?.services,
             inventory?.manual_status === "ready" ? inventory.manual : [],
-            tools
+            tools,
+            fromVault
           ),
-    [data, steps.rows, apps, keeper, sites, inventory, tools]
+    [data, steps.rows, apps, keeper, sites, inventory, tools, fromVault]
   );
   const reading = useReading();
   const stepPhases = useAtomValue(phases);

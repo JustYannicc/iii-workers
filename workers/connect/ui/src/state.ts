@@ -27,6 +27,7 @@ import type { CallFailed } from "iii-effect/contract";
 
 import {
   accountChanged,
+  accountsFromVault,
   attemptEnded,
   checkAccount,
   checksFinished,
@@ -252,6 +253,18 @@ export const snapshot = live(
       })
     ),
   CHANGES
+);
+
+/**
+ * The accounts an agent connected from the person's password vault. A read of its own: no check
+ * changes it, and the lists are shown without it.
+ */
+export const vaultAccounts = live(
+  () =>
+    inWords(call(accountsFromVault, {}, READ)).pipe(
+      Effect.map(({ accounts }) => accounts)
+    ),
+  [accountChanged, renameAccount]
 );
 
 export const installed = live(

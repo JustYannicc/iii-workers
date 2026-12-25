@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import type { fakeConsole } from "iii-effect-ui/testing";
 
 import {
+  accountsFromVault,
   canSignInHereFn,
   signInReadiness,
   webCanSignInFn,
@@ -229,6 +230,9 @@ const listAnswers =
       }
       case "connect::clients::list": {
         return { clients: listed.clients };
+      }
+      case accountsFromVault.id: {
+        return { accounts: [] };
       }
       case "connect::accounts::list": {
         return { accounts: listed.accounts };
