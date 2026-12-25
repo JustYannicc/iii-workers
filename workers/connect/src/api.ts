@@ -1486,7 +1486,7 @@ const toldWithin = (
 };
 
 /** What the caller gets as the body: what was read, or the bytes, a file's but for the credential. */
-const bodyOf = (
+export const bodyOf = (
   request: ApiRequest,
   read: Answered,
   { bytes, came }: { readonly bytes: Buffer; readonly came: Buffer },
