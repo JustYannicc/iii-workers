@@ -1,51 +1,41 @@
 import { ServiceRefused } from "connect/service";
 // Blocking senders with a filter, and unsubscribing by List-Unsubscribe (RFC 2369, RFC 8058).
-import { Effect, Schema } from "effect";
-import { EvlogLogger, implement } from "iii-effect";
+import { Effect, Equal } from "effect";
+import { implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
-import { InvalidMessage } from "./compose-contracts.ts";
+import { heldTo } from "./asks.ts";
 import { prepare } from "./compose.ts";
+import { filtersOf, GmailFilter } from "./filters.ts";
 import { header, ME, Message } from "./google.ts";
+import { addressesIn } from "./mime.ts";
+import { outcomeOf, outcomesIn } from "./outcomes.ts";
 import {
   blockSender,
+  describeUnsubscribe,
+  howToUnsubscribe,
   listBlocked,
   unblockSender,
   unsubscribe,
 } from "./sender-contracts.ts";
 import { service } from "./service.ts";
+import { unsubscribeLine } from "./setting-lines.ts";
+import { describing, takesAll } from "./takes.ts";
 
 const FILTERS = `${ME}/settings/filters`;
-
-const Filter = Schema.Struct({
-  action: Schema.optionalKey(
-    Schema.Struct({
-      addLabelIds: Schema.optionalKey(Schema.Array(Schema.String)),
-      removeLabelIds: Schema.optionalKey(Schema.Array(Schema.String)),
-    })
-  ),
-  criteria: Schema.optionalKey(
-    Schema.Struct({ from: Schema.optionalKey(Schema.String) })
-  ),
-  id: Schema.String,
-});
-
-const filtersOf = (account: string | undefined) =>
-  service.send({ account, method: "GET", path: FILTERS }).pipe(
-    service.as(
-      Schema.Struct({ filter: Schema.optionalKey(Schema.Array(Filter)) })
-    ),
-    Effect.map((list) => list.filter ?? [])
-  );
 
 // A block is a filter on one address whose action sends mail to Spam (or, where Gmail refuses
 // SPAM in a filter, to the trash, as its "Delete it").
 // Exactly what gmail::senders::block makes: one address, its mail out of the inbox into Spam or
 // the trash, and nothing else, so a person's own filters are not taken for blocks.
-const blockTarget = (filter: typeof Filter.Type): "spam" | "trash" | null => {
+const blockTarget = (filter: GmailFilter): "spam" | "trash" | null => {
   const add = filter.action?.addLabelIds ?? [];
   const remove = filter.action?.removeLabelIds ?? [];
   if (
     filter.criteria?.from === undefined ||
+    filter.action?.forward !== undefined ||
+    Object.values(filter.criteria).filter((each) => each !== undefined)
+      .length !== 1 ||
     add.length !== 1 ||
     remove.length !== 1 ||
     remove[0] !== "INBOX"
@@ -57,6 +47,14 @@ const blockTarget = (filter: typeof Filter.Type): "spam" | "trash" | null => {
   }
   return add[0] === "TRASH" ? "trash" : null;
 };
+
+const blocksIn = (filters: readonly GmailFilter[]) =>
+  filters.flatMap((each) => {
+    const to = blockTarget(each);
+    return to === null
+      ? []
+      : [{ address: each.criteria?.from ?? "", filter_id: each.id, to }];
+  });
 
 const createBlock = (
   account: string | undefined,
@@ -73,56 +71,57 @@ const createBlock = (
       method: "POST",
       path: FILTERS,
     })
-    .pipe(service.as(Filter));
+    .pipe(service.as(GmailFilter));
 
-export const blockSenderLive = implement(blockSender, ({ account, address }) =>
-  createBlock(account, address, "SPAM").pipe(
-    Effect.map((filter) => ({ filter, to: "spam" as const })),
-    Effect.catchIf(
-      (failure) => failure instanceof ServiceRefused && failure.status === 400,
-      () =>
-        createBlock(account, address, "TRASH").pipe(
-          Effect.map((filter) => ({ filter, to: "trash" as const }))
-        )
-    ),
-    Effect.map(({ filter, to }) => ({ address, filter_id: filter.id, to }))
-  )
+export const blockSenderLive = implement(blockSender, (input) =>
+  Effect.gen(function* block() {
+    yield* takesAll(blockSender, input);
+    const { account, address } = input;
+    return yield* createBlock(account, address, "SPAM").pipe(
+      Effect.map((filter) => ({ filter, to: "spam" as const })),
+      Effect.catchIf(
+        (failure) =>
+          failure instanceof ServiceRefused && failure.status === 400,
+        () =>
+          createBlock(account, address, "TRASH").pipe(
+            Effect.map((filter) => ({ filter, to: "trash" as const }))
+          )
+      ),
+      Effect.map(({ filter, to }) => ({ address, filter_id: filter.id, to }))
+    );
+  })
 );
 
 export const listBlockedLive = implement(listBlocked, ({ account }) =>
   filtersOf(account).pipe(
-    Effect.map((filters) => ({
-      blocked: filters.flatMap((each) => {
-        const to = blockTarget(each);
-        return to === null
-          ? []
-          : [{ address: each.criteria?.from ?? "", filter_id: each.id, to }];
-      }),
-    }))
+    Effect.map((filters) => ({ blocked: blocksIn(filters) }))
   )
 );
 
-export const unblockSenderLive = implement(
-  unblockSender,
-  ({ account, address }) =>
-    Effect.gen(function* unblock() {
-      const blocks = (yield* filtersOf(account)).filter(
-        (each) =>
-          blockTarget(each) !== null &&
-          each.criteria?.from?.toLowerCase() === address.toLowerCase()
-      );
+export const unblockSenderLive = implement(unblockSender, (input) =>
+  Effect.gen(function* unblock() {
+    yield* takesAll(unblockSender, input);
+    const { account, address } = input;
+    const before = blocksIn(yield* filtersOf(account)).filter(
+      (each) => each.address.toLowerCase() === address.toLowerCase()
+    );
+    const { changed, not_changed, unknown } = yield* outcomesIn(
       yield* Effect.all(
-        blocks.map((each) =>
-          service.send({
-            account,
-            method: "DELETE",
-            params: { id: each.id },
-            path: `${FILTERS}/{id}`,
-          })
+        before.map(({ filter_id: id }) =>
+          outcomeOf(
+            id,
+            service.send({
+              account,
+              method: "DELETE",
+              params: { id },
+              path: `${FILTERS}/{id}`,
+            })
+          )
         )
-      );
-      return { removed: blocks.length };
-    })
+      )
+    );
+    return { before, not_changed, removed: changed, unknown };
+  })
 );
 
 /** A mailto link's addresses, subject and body (RFC 6068); null when it cannot be read. */
@@ -151,72 +150,84 @@ const linksOf = (value: string | null) =>
     (match) => match.groups?.link ?? ""
   );
 
-export const unsubscribeLive = implement(
-  unsubscribe,
-  ({ account, message_id }) =>
-    Effect.gen(function* leave() {
-      const log = yield* EvlogLogger;
-      const message = yield* service
-        .send({
-          account,
-          method: "GET",
-          params: { message_id },
-          path: `${ME}/messages/{message_id}`,
-          query: { format: "metadata" },
-        })
-        .pipe(service.as(Message));
-      const headers = message.payload?.headers ?? [];
-      const links = linksOf(header(headers, "List-Unsubscribe"));
-      const web = links.find((each) => /^https:/iu.test(each)) ?? null;
-      const oneClick = /List-Unsubscribe=One-Click/iu.test(
-        header(headers, "List-Unsubscribe-Post") ?? ""
-      );
-      const mail = links.find((each) => /^mailto:/iu.test(each));
-      if (mail !== undefined) {
-        const target = mailtoOf(mail);
-        if (target === null) {
-          return yield* new InvalidMessage({
-            reason:
-              "List-Unsubscribe names an email address that cannot be used",
-          });
-        }
-        const raw = yield* prepare({
-          ...(account === undefined ? {} : { account }),
-          body: target.body,
-          subject: target.subject,
-          to: target.to,
-        });
-        // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send
-        yield* service.send({
-          account,
-          body: raw,
-          method: "POST",
-          path: `${ME}/messages/send`,
-        });
-        log.set({ gmail: { unsubscribe: "mailto" } });
-        return {
-          done: true,
-          method: "mailto" as const,
-          note: null,
-          one_click: oneClick,
-          url: web,
-        };
-      }
-      log.set({ gmail: { unsubscribe: web === null ? "none" : "https" } });
-      return web === null
-        ? {
-            done: false,
-            method: "none" as const,
-            note: "The message names no way to unsubscribe. Block the sender instead (gmail::senders::block).",
-            one_click: false,
-            url: null,
-          }
-        : {
-            done: false,
-            method: "https" as const,
-            note: "The sender takes unsubscribes only on its website. This worker does not yet call outside websites; planned route: iii's http worker for a one-click link, the browser worker otherwise. Open url to unsubscribe.",
-            one_click: oneClick,
-            url: web,
-          };
+/** What a message says of leaving its list. */
+const waysOut = Effect.fnUntraced(function* waysOut(
+  account: string | undefined,
+  message_id: string
+) {
+  const message = yield* service
+    .send({
+      account,
+      method: "GET",
+      params: { message_id },
+      path: `${ME}/messages/{message_id}`,
+      query: { format: "metadata" },
     })
+    .pipe(service.as(Message));
+  const headers = message.payload?.headers ?? [];
+  const links = linksOf(header(headers, "List-Unsubscribe"));
+  const target = links
+    .filter((each) => /^mailto:/iu.test(each))
+    .map(mailtoOf)
+    .find((each) => each !== null);
+  return {
+    mail:
+      target === undefined
+        ? null
+        : {
+            ...target,
+            from: addressesIn(header(headers, "From")).join(", ") || null,
+          },
+    one_click: /List-Unsubscribe=One-Click/iu.test(
+      header(headers, "List-Unsubscribe-Post") ?? ""
+    ),
+    url: links.find((each) => /^https:/iu.test(each)) ?? null,
+  };
+});
+
+export const howToUnsubscribeLive = implement(
+  howToUnsubscribe,
+  ({ account, message_id }) => waysOut(account, message_id)
 );
+
+export const unsubscribeLive = implement(unsubscribe, (input) =>
+  Effect.gen(function* leave() {
+    yield* requirePersonApproval(unsubscribe);
+    yield* takesAll(unsubscribe, input);
+    const { account, body, from, message_id, subject, to } = input;
+    const { mail } = yield* waysOut(account, message_id);
+    yield* heldTo(
+      "other_unsubscribe",
+      Equal.equals(mail, { body, from, subject, to })
+    );
+    const raw = yield* prepare({
+      ...(account === undefined ? {} : { account }),
+      body,
+      subject,
+      to,
+    });
+    // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send
+    const sent = yield* service
+      .send({
+        account,
+        body: raw,
+        method: "POST",
+        path: `${ME}/messages/send`,
+      })
+      .pipe(service.as(Message));
+    return {
+      id: sent.id,
+      label_ids: sent.labelIds ?? [],
+      thread_id: sent.threadId,
+    };
+  })
+);
+
+export const senderFunctions = [
+  blockSenderLive,
+  listBlockedLive,
+  unblockSenderLive,
+  howToUnsubscribeLive,
+  unsubscribeLive,
+  describing(describeUnsubscribe, unsubscribeLine),
+] as const;

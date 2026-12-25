@@ -5,6 +5,7 @@
 //   node --env-file=.env --import ./scripts/engine-check.ts workers/gmail/live/forgetting.ts &
 //   pnpm --filter gmail dev
 //
+// It stands in for approval-gate too, and sends as the agent harness what the person approved.
 // It prints a line per check and exits non-zero on a failed one. What state holds is read from its
 // files (STATE_DIR), since gmail's scopes are its own. It refuses an engine that serves connect.
 import { readdirSync, readFileSync } from "node:fs";
@@ -12,7 +13,7 @@ import path from "node:path";
 
 import { accountChanged, registerService, request } from "connect/contracts";
 import { asSent } from "connect/testing";
-import { Effect, Layer, Schedule, Schema } from "effect";
+import { Effect, Layer, ManagedRuntime, Schedule, Schema } from "effect";
 import {
   call,
   defineFunction,
@@ -23,12 +24,14 @@ import {
   runMain,
   serve,
 } from "iii-effect";
+import { GateStandIn } from "person-approval/testing";
 import { connectAccounts } from "removed-accounts/testing";
 
 import { refuseSharedEngine } from "../../../packages/google-suite/live/own-engine.ts";
 import {
   accountRemovalCosts,
   createScheduled,
+  getDraft,
   listScheduled,
   messageReceived,
   onAccountRemoved,
@@ -41,6 +44,17 @@ const connected = connectAccounts("gmail", "google");
 const work = connected.add("work");
 connected.add("home");
 const sends: string[] = [];
+
+/** The person's approval of each send, which reaches gmail through the agent harness alone. */
+const gate = new GateStandIn();
+const SESSION = "s_1";
+const harness = ManagedRuntime.make(
+  layer({
+    description: "Stands in for the agent harness.",
+    name: "harness",
+    version: "0.0.0",
+  })
+);
 
 /** Listens for new mail, so that gmail watches each mailbox. */
 const heard = defineFunction({
@@ -55,6 +69,7 @@ const heard = defineFunction({
 const connect = Layer.mergeAll(
   connected.layer,
   serve(
+    gate.consume,
     implement(registerService, ({ id }) =>
       Effect.succeed({
         service: id,
@@ -88,7 +103,21 @@ const connect = Layer.mergeAll(
         }
         if (!sent.path.endsWith("/drafts/send")) {
           const id = sent.path.split("/").at(-1) ?? "";
-          return answer({ id, message: { id: `m-${id}`, threadId: "t1" } });
+          return answer({
+            id,
+            message: {
+              id: `m-${id}`,
+              payload: {
+                body: { data: "SGk", size: 2 },
+                headers: [
+                  { name: "To", value: "ada@example.com" },
+                  { name: "Subject", value: "Hi" },
+                ],
+                mimeType: "text/plain",
+              },
+              threadId: "t1",
+            },
+          });
         }
         sends.push(JSON.stringify(sent.body));
         // Long enough for the account to be removed while Gmail is asked.
@@ -120,11 +149,31 @@ const check = (what: string, holds: boolean) =>
     failed ||= !holds;
   });
 
+class WaitedInVain extends Schema.TaggedError<WaitedInVain>()("WaitedInVain", {
+  what: Schema.String,
+}) {}
+
 const schedule = (account: string, draft: string, ms: number) =>
-  call(createScheduled, {
-    account,
-    draft_id: draft,
-    send_at: new Date(Date.now() + ms).toISOString(),
+  Effect.gen(function* scheduleOne() {
+    const { sendable } = yield* call(getDraft, { account, id: draft });
+    if (sendable === null) {
+      return yield* new WaitedInVain({ what: "a draft that can be sent" });
+    }
+    const input = {
+      ...sendable,
+      account,
+      id: draft,
+      send_at: new Date(Date.now() + ms).toISOString(),
+    };
+    gate.allow(createScheduled, input, SESSION);
+    return yield* Effect.promise(
+      async () =>
+        await harness.runPromise(
+          call(createScheduled, input, {
+            metadata: { __harness_session: SESSION },
+          })
+        )
+    );
   });
 /** When this run began: rows of a run before it, in the same state, are not this one's. */
 const began = new Date().toISOString();
@@ -133,10 +182,6 @@ const rows = call(listScheduled, { all: true }).pipe(
     scheduled.filter(({ scheduled_at }) => scheduled_at >= began)
   )
 );
-
-class WaitedInVain extends Schema.TaggedError<WaitedInVain>()("WaitedInVain", {
-  what: Schema.String,
-}) {}
 
 /** Waits up to four minutes for `holds`, asking every half second; not answering is not yet. */
 const until = <E, R>(what: string, holds: Effect.Effect<boolean, E, R>) =>

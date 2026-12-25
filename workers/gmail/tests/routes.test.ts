@@ -11,16 +11,19 @@ import {
   blockSender,
   cancelSnoozed,
   createSnoozed,
+  howToUnsubscribe,
   listBlocked,
   listSnoozed,
   ConflictingChanges,
   modifyMessages,
   muteThread,
   NotOffered,
+  NotWhatWasApproved,
   emptyTrash,
   unblockSender,
   unsubscribe,
 } from "../src/contracts.ts";
+import { once } from "./gate.ts";
 import { gmail, ok, refused } from "./harness.ts";
 
 const ME = "/gmail/v1/users/me";
@@ -35,7 +38,7 @@ const at = (value: unknown, ...keys: string[]): unknown => {
 };
 
 test("not spam, importance and an inbox tab are label changes", async () => {
-  const { run, sent } = gmail(() => ({ body: null, status: 204 }));
+  const { run, sent } = gmail(() => ok({ id: "m1", threadId: "t1" }));
   await run(
     call(modifyMessages, {
       category: "promotions",
@@ -44,7 +47,7 @@ test("not spam, importance and an inbox tab are label changes", async () => {
       spam: false,
     })
   );
-  assert.deepEqual(sent[0]?.body, {
+  assert.deepEqual(sent.at(-1)?.body, {
     addLabelIds: ["IMPORTANT", "CATEGORY_PROMOTIONS", "INBOX"],
     ids: ["m1"],
     removeLabelIds: [
@@ -70,15 +73,18 @@ test("changes that would add and remove the same label are refused before Gmail 
 });
 
 test("a snooze archives now and brings the conversation back, unread, at its time", async () => {
-  const harness = gmail(() => ok({ id: "t1" }));
+  const harness = gmail(() =>
+    ok({ id: "t1", messages: [{ id: "m1", threadId: "t1" }] })
+  );
   const { dispose, run } = harness.runtime();
   const until = new Date(Date.now() + 300).toISOString();
   const created = await run(
     call(createSnoozed, { account: "work", thread_id: "t1", until })
   );
   assert.ok(created._tag === "Success");
-  assert.deepEqual(harness.sent[0]?.body, {
+  assert.deepEqual(harness.sent[1]?.body, {
     addLabelIds: [],
+    ids: ["m1"],
     removeLabelIds: ["INBOX"],
   });
   await Effect.runPromise(
@@ -97,9 +103,10 @@ test("a snooze archives now and brings the conversation back, unread, at its tim
   );
   assert.deepEqual(harness.sent.at(-1)?.body, {
     addLabelIds: ["INBOX", "UNREAD"],
+    ids: ["m1"],
     removeLabelIds: [],
   });
-  assert.equal(harness.sent.at(-1)?.path, `${ME}/threads/t1/modify`);
+  assert.equal(harness.sent.at(-1)?.path, `${ME}/messages/batchModify`);
   await dispose();
 });
 
@@ -130,7 +137,9 @@ test("a snooze Gmail refuses leaves no row; one whose answer was lost stays, fai
 });
 
 test("unsnoozing puts it back at once and stops the wait", async () => {
-  const harness = gmail(() => ok({ id: "t1" }));
+  const harness = gmail(() =>
+    ok({ id: "t1", messages: [{ id: "m1", threadId: "t1" }] })
+  );
   const { dispose, run } = harness.runtime();
   const created = await run(
     call(createSnoozed, {
@@ -145,6 +154,7 @@ test("unsnoozing puts it back at once and stops the wait", async () => {
   assert.equal(cancelled.success.status, "cancelled");
   assert.deepEqual(harness.sent.at(-1)?.body, {
     addLabelIds: ["INBOX", "UNREAD"],
+    ids: ["m1"],
     removeLabelIds: [],
   });
   const open = await run(call(listSnoozed, {}));
@@ -199,29 +209,47 @@ test("blocking is a filter to Spam, or to the trash where Gmail refuses Spam in 
     call(unblockSender, { address: "SPAMMER@example.com" })
   );
   assert.ok(unblocked._tag === "Success");
-  assert.equal(unblocked.success.removed, 1);
+  assert.deepEqual(unblocked.success.removed, ["f1"]);
+  assert.deepEqual(unblocked.success.before, [
+    { address: "spammer@example.com", filter_id: "f1", to: "spam" },
+  ]);
   assert.equal(sent.at(-1)?.path, `${ME}/settings/filters/f1`);
 });
 
 const listMessage = (headers: { name: string; value: string }[]) =>
   ok({ id: "m1", payload: { headers }, threadId: "t1" });
 
-test("unsubscribing sends the email List-Unsubscribe names", async () => {
+const LEAVE = {
+  body: "unsubscribe",
+  from: "news@example.com",
+  subject: "remove me",
+  to: ["leave@example.com"],
+};
+const NEWS = listMessage([
+  { name: "From", value: "News <news@example.com>" },
+  {
+    name: "List-Unsubscribe",
+    value:
+      "<mailto:leave@example.com?subject=remove%20me>, <https://example.com/u/1>",
+  },
+]);
+
+test("unsubscribing sends the email List-Unsubscribe names, as the person read it", async () => {
   const { run, sent } = gmail((request) =>
     request.path.endsWith("/messages/m1")
-      ? listMessage([
-          {
-            name: "List-Unsubscribe",
-            value:
-              "<mailto:leave@example.com?subject=remove%20me>, <https://example.com/u/1>",
-          },
-        ])
-      : ok({ id: "m2", threadId: "t2" })
+      ? NEWS
+      : ok({ id: "m2", labelIds: ["SENT"], threadId: "t2" })
   );
-  const result = await run(call(unsubscribe, { message_id: "m1" }));
-  assert.ok(result._tag === "Success");
-  assert.equal(result.success.done, true);
-  assert.equal(result.success.method, "mailto");
+  const ways = await run(call(howToUnsubscribe, { message_id: "m1" }));
+  assert.ok(ways._tag === "Success", JSON.stringify(ways));
+  assert.deepEqual(ways.success, {
+    mail: LEAVE,
+    one_click: false,
+    url: "https://example.com/u/1",
+  });
+  const result = await run(once(unsubscribe, { ...LEAVE, message_id: "m1" }));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.id, "m2");
   const send = sent.find((each) => each.path.endsWith("/messages/send"));
   const sentRaw = at(send?.body, "raw");
   const raw = Buffer.from(
@@ -232,38 +260,56 @@ test("unsubscribing sends the email List-Unsubscribe names", async () => {
   assert.match(raw, /^Subject: remove me$/mu);
 });
 
-test("an unsubscribe address that cannot be read is a typed refusal, not a crash", async () => {
-  const { run, sent } = gmail(() =>
+test("a mail to unsubscribe with that the message does not name is not sent", async () => {
+  const { run, sent } = gmail(() => NEWS);
+  for (const other of [
+    { to: ["boss@example.com"] },
+    { subject: "I quit" },
+    { body: "I quit" },
+    { from: "shop@example.com" },
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one call after the other.
+    const result = await run(
+      once(unsubscribe, { ...LEAVE, message_id: "m1", ...other })
+    );
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NotWhatWasApproved,
+      JSON.stringify(other)
+    );
+  }
+  assert.ok(sent.every(({ method }) => method === "GET"));
+});
+
+test("an unsubscribe address that cannot be read is none, not a crash", async () => {
+  const { run } = gmail(() =>
     listMessage([
       { name: "List-Unsubscribe", value: "<mailto:%E0@example.com>" },
     ])
   );
-  const result = await run(call(unsubscribe, { message_id: "m1" }));
-  assert.ok(
-    result._tag === "Failure" && result.failure._tag === "InvalidMessage"
-  );
-  assert.equal(sent.length, 1);
+  const ways = await run(call(howToUnsubscribe, { message_id: "m1" }));
+  assert.ok(ways._tag === "Success");
+  assert.equal(ways.success.mail, null);
 });
 
-test("a web-only unsubscribe answers the link, and says what it would take to follow it", async () => {
+test("a web-only unsubscribe answers the link, and nothing is sent for it", async () => {
   const { run, sent } = gmail(() =>
     listMessage([
       { name: "List-Unsubscribe", value: "<https://example.com/u/1>" },
       { name: "List-Unsubscribe-Post", value: "List-Unsubscribe=One-Click" },
     ])
   );
-  const result = await run(call(unsubscribe, { message_id: "m1" }));
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(
-    [
-      result.success.done,
-      result.success.method,
-      result.success.one_click,
-      result.success.url,
-    ],
-    [false, "https", true, "https://example.com/u/1"]
+  const ways = await run(call(howToUnsubscribe, { message_id: "m1" }));
+  assert.ok(ways._tag === "Success");
+  assert.deepEqual(ways.success, {
+    mail: null,
+    one_click: true,
+    url: "https://example.com/u/1",
+  });
+  const result = await run(once(unsubscribe, { ...LEAVE, message_id: "m1" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof NotWhatWasApproved
   );
-  assert.equal(sent.length, 1);
+  assert.ok(sent.every(({ method }) => method === "GET"));
 });
 
 test("what this worker cannot do refuses with another route", async () => {

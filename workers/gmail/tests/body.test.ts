@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { bodyOf, htmlToText } from "../src/body.ts";
+import { bodyOf } from "../src/body.ts";
+import { readHtml } from "../src/html-text.ts";
 import { b64 } from "./harness.ts";
 
 test("plain text is preferred over HTML in an alternative inside a mixed message", () => {
@@ -96,14 +97,14 @@ test("a text file attached is an attachment, not the body", () => {
 
 test("links whose text is their address are not repeated", () => {
   assert.equal(
-    htmlToText('<a href="https://example.com">https://example.com</a>'),
+    readHtml('<a href="https://example.com">https://example.com</a>').text,
     "https://example.com"
   );
 });
 
 test("HTML nested deeper than the call stack still reads", () => {
   const html = `${"<div>".repeat(20_000)}deep${"</div>".repeat(20_000)}`;
-  assert.equal(htmlToText(html), "deep");
+  assert.equal(readHtml(html).text, "deep");
 });
 
 test("in a mixed message the HTML body and a plain footer are both read, in order", () => {

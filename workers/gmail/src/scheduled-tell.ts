@@ -1,0 +1,105 @@
+// Telling the person that a mail they scheduled did not go out, through notify::send, their own
+// chat, and whoever observes the event. Neither says a subject, a text or an address.
+import { Duration, Effect } from "effect";
+import { call, implement, neverLanded, raise, saidOnce } from "iii-effect";
+import { notify } from "notify/contracts";
+
+import { passing, throughOutage } from "./rows.ts";
+import type { Scheduled } from "./scheduled-contracts.ts";
+import { onScheduledNotSent } from "./scheduled-event-contracts.ts";
+import { momentOf } from "./times.ts";
+
+export const onScheduledNotSentLive = implement(onScheduledNotSent, (sent) =>
+  Effect.succeed(sent)
+);
+
+/**
+ * Whether nobody can say that it did not go out. A row from an earlier version says only how often
+ * it was tried, and that version tried again after an answer it lost: of its rows only a plain
+ * refusal by Gmail itself says that the draft was still there.
+ */
+const mayHaveGoneOut = ({
+  failure,
+  gmail_status: status = 0,
+  may_have_gone_out,
+  send_attempts = 0,
+}: Scheduled) =>
+  may_have_gone_out ??
+  (send_attempts > 0 &&
+    (failure !== "ServiceRefused" || passing({ _tag: failure, status })));
+
+const AGAIN =
+  "The draft is still in Gmail: send it there, or have it scheduled again.";
+
+/** Why it was not sent, and what the person can do. */
+const whyNot = (row: Scheduled) => {
+  if (row.status === "changed") {
+    // One from before the worker kept which draft was approved: nobody can say that it changed.
+    return row.draft_message_id === undefined
+      ? `it was scheduled before an update, and what you approved then was not kept. ${AGAIN}`
+      : `its draft changed after you approved it. ${AGAIN}`;
+  }
+  if (row.failure === "SignInRequired") {
+    return `the account needs you to sign in again, on the Connections page in iii's console. ${AGAIN}`;
+  }
+  if (row.failure === "AccountNotFound") {
+    return `no account of that name is connected any more. Connect it on the Connections page in iii's console. ${AGAIN}`;
+  }
+  if (row.failure === "AccountChanged") {
+    return "another Google account is connected under that name now, and a mail never goes out as somebody else. The draft is still in Gmail of the account you scheduled it from: send it there.";
+  }
+  if (row.failure === "OutcomeUnknown") {
+    return `it was cut short before Gmail was asked. ${AGAIN}`;
+  }
+  const failure = { _tag: row.failure ?? "", status: row.gmail_status ?? 0 };
+  return passing(failure)
+    ? `Gmail could not be reached or had no time for it. ${AGAIN}`
+    : `Gmail refused it. ${AGAIN}`;
+};
+
+const noticeOf = (row: Scheduled): typeof notify.input.Type => {
+  const when = momentOf(row.send_at_given ?? row.send_at)?.said ?? row.send_at;
+  const mail = `The mail you scheduled for ${when} from the account ${JSON.stringify(row.account)}`;
+  return mayHaveGoneOut(row)
+    ? {
+        body: `${mail} may have gone out: Gmail did not say. It is not sent again. Look in Gmail whether it is under Sent or still a draft.`,
+        title: "A scheduled mail may have gone out",
+      }
+    : {
+        body: `${mail} was not sent, because ${whyNot(row)}`,
+        title: "A scheduled mail was not sent",
+      };
+};
+
+/**
+ * Tells the person, and says whether that is known to have reached them; when not, how long their
+ * chat asked to be left alone, if it did.
+ */
+export const tellPerson = (row: Scheduled) =>
+  call(notify, noticeOf(row)).pipe(
+    Effect.as({ told: true as const }),
+    Effect.catchTag("TooFast", ({ retry_after_seconds }) =>
+      Effect.succeed({
+        told: false as const,
+        wait: Duration.seconds(retry_after_seconds),
+      })
+    ),
+    saidOnce("telling the person that a scheduled mail did not go out", {
+      say: "kind",
+    })
+  );
+
+/** Raises the event for whoever observes it. */
+export const raiseNotSent = (row: Scheduled) =>
+  raise(onScheduledNotSent, {
+    account: row.account,
+    draft_id: row.draft_id,
+    event_id: row.id,
+    may_have_gone_out: mayHaveGoneOut(row),
+    reason: row.status === "changed" ? "changed" : "failed",
+    send_at: row.send_at,
+  }).pipe(
+    Effect.retry({ schedule: throughOutage, while: neverLanded }),
+    saidOnce("raising that a scheduled mail did not go out", { say: "kind" }),
+    Effect.asVoid
+  );

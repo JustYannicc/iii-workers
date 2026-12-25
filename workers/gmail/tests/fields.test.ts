@@ -93,7 +93,79 @@ const fields = <I, O, E>(
 };
 
 const LONG = "newsletter-".repeat(9);
+const TEXT = "Plants for the winter. ".repeat(12);
 const account = [{ account: "work" }];
+// A draft's or a filter's id says nothing to a person: they know it by all that is in it, which is
+// in the line, and the worker holds the call to it.
+const KNOWN_BY_WHAT_IS_IN_IT: readonly never[] = [];
+
+const mail = {
+  bcc: [],
+  cc: [],
+  files: [],
+  from: "bo@example.com",
+  formatted: false,
+  id: "r1",
+  is_answer: false,
+  links_to: [],
+  message_id: "m9",
+  more_characters: 0,
+  other_headers: [],
+  other_plain_text: false,
+  pictures: 0,
+  reply_to: [],
+  starts_with: "Hello",
+  subject: "Hi",
+  to: ["ada@example.com"],
+};
+const mailFields = {
+  account,
+  bcc: [{ bcc: ["cy@example.com"] }],
+  cc: [{ cc: ["cy@example.com"] }],
+  files: [{ files: ["plan.pdf"] }, { files: ["plan.pdf", "text/calendar"] }],
+  from: [{ from: "team@example.com" }, { from: null }],
+  formatted: [{ formatted: true }],
+  id: KNOWN_BY_WHAT_IS_IN_IT,
+  is_answer: [{ is_answer: true }],
+  links_to: [
+    { links_to: ["pay.example.com"] },
+    { links_to: ["pay.example.com", "example.com"] },
+  ],
+  message_id: KNOWN_BY_WHAT_IS_IN_IT,
+  more_characters: [{ more_characters: 40 }],
+  other_headers: [
+    { other_headers: ["Disposition-Notification-To: bo@example.com"] },
+  ],
+  other_plain_text: [{ other_plain_text: true }],
+  pictures: [{ pictures: 1 }, { pictures: 2 }],
+  reply_to: [{ reply_to: ["cy@example.com"] }],
+  starts_with: [{ starts_with: "Goodbye" }],
+  subject: [{ subject: "Bye" }, { subject: null }],
+  to: [{ to: ["cy@example.com"] }],
+};
+const crowdedMail = {
+  more_characters: 900,
+  starts_with: TEXT.slice(0, 200),
+  subject: TEXT,
+};
+const PAIR = { encryptionKeyPairId: "k1", signingKeyPairId: "k2" };
+const OTHER_PAIRS = [
+  { signAndEncryptKeyPairs: { ...PAIR, encryptionKeyPairId: "k3" } },
+  { signAndEncryptKeyPairs: { ...PAIR, signingKeyPairId: "k3" } },
+];
+const NOTHING_ELSE = {
+  exclude_chats: null,
+  has_attachment: null,
+  negated_query: null,
+  query: null,
+  size: null,
+  size_comparison: null,
+  subject: null,
+  to: null,
+};
+const rawOf = (text: string) => Buffer.from(text).toString("base64");
+const RAW =
+  "From: ada@example.com\r\nTo: bo@example.com\r\nSubject: Hi\r\n\r\n";
 
 const cases: readonly Case[] = [
   fields(
@@ -109,6 +181,399 @@ const cases: readonly Case[] = [
         { senders: ["ada@example.com", "bo@example.com"] },
       ],
       thread_ids: [{ thread_ids: ["t1"] }, { thread_ids: ["t1", "t2"] }],
+    }
+  ),
+  fields(
+    contracts.sendDraft,
+    contracts.describeSendDraft,
+    mail,
+    crowdedMail,
+    mailFields
+  ),
+  fields(
+    contracts.createScheduled,
+    contracts.describeCreateScheduled,
+    { ...mail, account: "home", send_at: "2026-12-26T08:00:00+01:00" },
+    crowdedMail,
+    { ...mailFields, send_at: [{ send_at: "2026-12-27T08:00:00+01:00" }] }
+  ),
+  fields(
+    contracts.unsubscribe,
+    contracts.describeUnsubscribe,
+    {
+      body: "unsubscribe",
+      from: "news@example.com",
+      message_id: "m1",
+      subject: "leave",
+      to: ["leave@example.com"],
+    },
+    { body: TEXT, subject: TEXT },
+    {
+      account,
+      body: [{ body: "stop" }],
+      from: [{ from: "shop@example.com" }, { from: null }],
+      message_id: KNOWN_BY_WHAT_IS_IN_IT,
+      subject: [{ subject: "stop" }],
+      to: [
+        { to: ["out@example.com"] },
+        { to: ["leave@example.com", "out@example.com"] },
+      ],
+    }
+  ),
+  fields(
+    contracts.createAnyFilter,
+    contracts.describeCreateAnyFilter,
+    { forward: "cy@example.com", from: "ada" },
+    { query: TEXT },
+    {
+      account,
+      add_labels: [{ add_labels: ["TRASH"] }, { add_labels: ["SPAM"] }],
+      archive: [{ archive: true }, { archive: false }],
+      exclude_chats: [{ exclude_chats: true }, { exclude_chats: false }],
+      forward: [{ forward: "di@example.com" }],
+      from: [{ from: "bo" }],
+      has_attachment: [{ has_attachment: true }, { has_attachment: false }],
+      mark_read: [{ mark_read: true }, { mark_read: false }],
+      negated_query: [{ negated_query: "is:chat" }],
+      query: [{ query: "is:important" }],
+      remove_labels: [{ remove_labels: ["Receipts"] }],
+      size: [{ size: 100 }],
+      size_comparison: [
+        { size: 100, size_comparison: "larger" },
+        { size: 100, size_comparison: "smaller" },
+      ],
+      star: [{ star: true }, { star: false }],
+      subject: [{ subject: "Invoice" }],
+      to: [{ to: "bo" }],
+    }
+  ),
+  fields(
+    contracts.deleteForwardingFilter,
+    contracts.describeDeleteForwardingFilter,
+    {
+      add_labels: [],
+      criteria: { ...NOTHING_ELSE, from: "ada" },
+      forward: "cy@example.com",
+      id: "f1",
+      remove_labels: [],
+    },
+    { criteria: { ...NOTHING_ELSE, from: null, query: TEXT } },
+    {
+      account,
+      add_labels: [{ add_labels: ["Receipts"] }],
+      criteria: [
+        { criteria: { ...NOTHING_ELSE, from: "bo" } },
+        { criteria: { ...NOTHING_ELSE, from: null } },
+        { criteria: { ...NOTHING_ELSE, from: null, query: "is:important" } },
+        { criteria: { ...NOTHING_ELSE, from: null, negated_query: "is:x" } },
+        { criteria: { ...NOTHING_ELSE, from: null, subject: "Invoice" } },
+        { criteria: { ...NOTHING_ELSE, from: null, to: "bo" } },
+        { criteria: { ...NOTHING_ELSE, from: null, has_attachment: true } },
+        { criteria: { ...NOTHING_ELSE, exclude_chats: true, from: null } },
+        {
+          criteria: {
+            ...NOTHING_ELSE,
+            from: null,
+            size: 9,
+            size_comparison: "larger",
+          },
+        },
+      ],
+      forward: [{ forward: "di@example.com" }],
+      id: KNOWN_BY_WHAT_IS_IN_IT,
+      remove_labels: [{ remove_labels: ["INBOX"] }],
+    }
+  ),
+  fields(
+    contracts.updateVacation,
+    contracts.describeUpdateVacation,
+    { enableAutoReply: true, responseBodyPlainText: "Back soon" },
+    { responseBodyPlainText: TEXT },
+    {
+      account,
+      enableAutoReply: [{ enableAutoReply: false }],
+      endTime: [{ endTime: "1798700000000" }],
+      responseBodyHtml: [
+        { responseBodyHtml: "<b>Away</b>" },
+        { responseBodyHtml: "" },
+      ],
+      responseBodyPlainText: [{ responseBodyPlainText: "At sea" }],
+      responseSubject: [{ responseSubject: "Away" }],
+      restrictToContacts: [
+        { restrictToContacts: true },
+        { restrictToContacts: false },
+      ],
+      restrictToDomain: [
+        { restrictToDomain: true },
+        { restrictToDomain: false },
+      ],
+      startTime: [{ startTime: "1798600000000" }],
+    }
+  ),
+  fields(
+    contracts.updateAnyImap,
+    contracts.describeUpdateAnyImap,
+    { expungeBehavior: "deleteForever" },
+    {},
+    {
+      account,
+      autoExpunge: [{ autoExpunge: true }, { autoExpunge: false }],
+      enabled: [{ enabled: true }, { enabled: false }],
+      // Only one value is taken, and the line is about it.
+      expungeBehavior: KNOWN_BY_WHAT_IS_IN_IT,
+      maxFolderSize: [{ maxFolderSize: 0 }, { maxFolderSize: 1000 }],
+    }
+  ),
+  fields(
+    contracts.updateAnyPop,
+    contracts.describeUpdateAnyPop,
+    { disposition: "trash" },
+    {},
+    {
+      accessWindow: [
+        { accessWindow: "accessWindowUnspecified" },
+        { accessWindow: "allMail" },
+        { accessWindow: "disabled" },
+        { accessWindow: "fromNowOn" },
+      ],
+      account,
+      // Only one value is taken, and the line is about it.
+      disposition: KNOWN_BY_WHAT_IS_IN_IT,
+    }
+  ),
+  fields(
+    contracts.updateSendAs,
+    contracts.describeUpdateSendAs,
+    { displayName: "Bo", sendAsEmail: "bo@example.com" },
+    { signature: TEXT },
+    {
+      account,
+      displayName: [{ displayName: "Bob" }],
+      isDefault: [{ isDefault: true }],
+      replyToAddress: [
+        { replyToAddress: "cy@example.com" },
+        { replyToAddress: "" },
+      ],
+      sendAsEmail: [{ sendAsEmail: "team@example.com" }],
+      signature: [{ signature: "<b>Bo</b>" }, { signature: "" }],
+      treatAsAlias: [{ treatAsAlias: true }, { treatAsAlias: false }],
+    }
+  ),
+  fields(
+    contracts.importMessage,
+    contracts.describeImportMessage,
+    { raw: rawOf(`${RAW}Hello`) },
+    { raw: rawOf(`${RAW}${TEXT}`) },
+    {
+      account,
+      internal_date_source: [
+        { internal_date_source: "dateHeader" },
+        { internal_date_source: "receivedTime" },
+      ],
+      labels: [{ labels: ["INBOX", "Receipts"] }],
+      never_mark_spam: [{ never_mark_spam: true }, { never_mark_spam: false }],
+      process_for_calendar: [
+        { process_for_calendar: true },
+        { process_for_calendar: false },
+      ],
+      raw: [
+        { raw: rawOf(`${RAW}Howdy`) },
+        { raw: rawOf(`${RAW.replace("ada@", "cy@")}Hello`) },
+        { raw: rawOf(`${RAW.replace("bo@", "cy@")}Hello`) },
+        { raw: rawOf(`${RAW.replace("Hi", "Yo")}Hello`) },
+      ],
+    }
+  ),
+  fields(
+    contracts.startWatch,
+    contracts.describeStartWatch,
+    { topicName: "projects/demo/topics/mail" },
+    {},
+    {
+      account,
+      labelFilterBehavior: [
+        { labelFilterBehavior: "include", labels: ["INBOX"] },
+        { labelFilterBehavior: "exclude", labels: ["INBOX"] },
+      ],
+      labels: [{ labels: ["INBOX"] }, { labels: ["INBOX", "Receipts"] }],
+      topicName: [{ topicName: "projects/demo/topics/other" }],
+    }
+  ),
+  fields(
+    contracts.createCseIdentity,
+    contracts.describeCreateCseIdentity,
+    {
+      emailAddress: "bo@example.com",
+      kept_at: ["https://keys.example.com"],
+      signAndEncryptKeyPairs: PAIR,
+    },
+    {},
+    {
+      account,
+      emailAddress: [{ emailAddress: "team@example.com" }],
+      kept_at: [{ kept_at: ["https://other.example.com"] }],
+      // One key pair or two, never both: marks.test.ts reads the line with one.
+      primaryKeyPairId: [],
+      signAndEncryptKeyPairs: OTHER_PAIRS,
+    }
+  ),
+  fields(
+    contracts.updateCseIdentity,
+    contracts.describeUpdateCseIdentity,
+    {
+      emailAddress: "bo@example.com",
+      kept_at: ["https://keys.example.com"],
+      key_pairs_now: ["k0"],
+      signAndEncryptKeyPairs: PAIR,
+    },
+    {},
+    {
+      account,
+      emailAddress: [{ emailAddress: "team@example.com" }],
+      kept_at: [{ kept_at: ["https://other.example.com"] }],
+      key_pairs_now: [{ key_pairs_now: ["k9"] }],
+      primaryKeyPairId: [],
+      signAndEncryptKeyPairs: OTHER_PAIRS,
+    }
+  ),
+  fields(
+    contracts.reportPhishing,
+    contracts.describeReportPhishing,
+    { message_id: "m1" },
+    {},
+    { account, message_id: [{ message_id: "m2" }] }
+  ),
+  fields(
+    contracts.sendConfidential,
+    contracts.describeSendConfidential,
+    { body: "Hello", expires_in_days: 7, to: ["ada@example.com"] },
+    { body: TEXT },
+    {
+      account,
+      attachments: [
+        {
+          attachments: [
+            { data: "aGk=", filename: "a.pdf", mime_type: "application/pdf" },
+          ],
+        },
+        {
+          attachments: [
+            { data: "aGk=", filename: "b.pdf", mime_type: "application/pdf" },
+          ],
+        },
+        {
+          attachments: [
+            { data: "aGkgYm8=", filename: "a.pdf", mime_type: "image/png" },
+          ],
+        },
+      ],
+      bcc: [{ bcc: ["cy@example.com"] }],
+      body: [{ body: "Bye" }],
+      cc: [{ cc: ["cy@example.com"] }],
+      expires_in_days: [
+        { expires_in_days: 1 },
+        { expires_in_days: 30 },
+        { expires_in_days: 90 },
+        { expires_in_days: 1825 },
+      ],
+      forward_message_id: [{ forward_message_id: "m1" }],
+      from: [{ from: "team@example.com" }],
+      html: [{ html: "<b>Hi</b>" }],
+      passcode: [{ passcode: "sms" }, { passcode: "none" }],
+      reply_all: [{ reply_all: true }, { reply_all: false }],
+      reply_to_message_id: [{ reply_to_message_id: "m1" }],
+      subject: [{ subject: "Hi" }],
+      to: [{ to: ["cy@example.com"] }],
+    }
+  ),
+  fields(
+    contracts.checkMailFrom,
+    contracts.describeCheckMailFrom,
+    {
+      address: "bo@example.org",
+      password: "secret://OTHER_MAILBOX",
+      port: 995,
+      server: "pop.example.org",
+      username: "bo",
+    },
+    {},
+    {
+      account,
+      address: [{ address: "cy@example.org" }],
+      label: [{ label: "Old" }],
+      leave_copy: [{ leave_copy: true }, { leave_copy: false }],
+      password: [{ password: "secret://THIRD_MAILBOX" }],
+      port: [{ port: 110 }],
+      server: [{ server: "mail.example.org" }],
+      ssl: [{ ssl: true }, { ssl: false }],
+      username: [{ username: "cy" }],
+    }
+  ),
+  fields(
+    contracts.updateAutoForwarding,
+    contracts.describeUpdateAutoForwarding,
+    { emailAddress: "cy@example.com", enabled: true },
+    {},
+    {
+      account,
+      disposition: [
+        { disposition: "archive" },
+        { disposition: "dispositionUnspecified" },
+        { disposition: "leaveInInbox" },
+        { disposition: "markRead" },
+        { disposition: "trash" },
+      ],
+      emailAddress: [{ emailAddress: "di@example.com" }],
+      enabled: [{ enabled: false }],
+    }
+  ),
+  fields(
+    contracts.createForwardingAddress,
+    contracts.describeCreateForwardingAddress,
+    { forwardingEmail: "cy@example.com" },
+    {},
+    { account, forwardingEmail: [{ forwardingEmail: "di@example.com" }] }
+  ),
+  fields(
+    contracts.deleteForwardingAddress,
+    contracts.describeDeleteForwardingAddress,
+    { forwardingEmail: "cy@example.com" },
+    {},
+    { account, forwardingEmail: [{ forwardingEmail: "di@example.com" }] }
+  ),
+  fields(
+    contracts.createDelegate,
+    contracts.describeCreateDelegate,
+    { delegateEmail: "cy@example.com" },
+    {},
+    { account, delegateEmail: [{ delegateEmail: "di@example.com" }] }
+  ),
+  fields(
+    contracts.deleteDelegate,
+    contracts.describeDeleteDelegate,
+    { delegateEmail: "cy@example.com" },
+    {},
+    { account, delegateEmail: [{ delegateEmail: "di@example.com" }] }
+  ),
+  fields(
+    contracts.verifySendAs,
+    contracts.describeVerifySendAs,
+    { sendAsEmail: "cy@example.com" },
+    {},
+    { account, sendAsEmail: [{ sendAsEmail: "di@example.com" }] }
+  ),
+  fields(
+    contracts.createSendAs,
+    contracts.describeCreateSendAs,
+    { sendAsEmail: "cy@example.com" },
+    { signature: TEXT },
+    {
+      account,
+      displayName: [{ displayName: "Cy" }],
+      replyToAddress: [{ replyToAddress: "di@example.com" }],
+      sendAsEmail: [{ sendAsEmail: "di@example.com" }],
+      signature: [{ signature: "Cy" }],
+      treatAsAlias: [{ treatAsAlias: true }, { treatAsAlias: false }],
     }
   ),
 ];

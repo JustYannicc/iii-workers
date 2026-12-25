@@ -6,7 +6,12 @@ import { removalCosts } from "connect/removal-costs";
 import { accountRemoved } from "removed-accounts/contract";
 
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
-export { AsksFirst, FieldNotTaken, NotWhatWasApproved } from "./asks.ts";
+export {
+  AsksFirst,
+  FieldNotKnown,
+  FieldNotTaken,
+  NotWhatWasApproved,
+} from "./asks.ts";
 
 /** Deletes what is kept about removed accounts: sends, snoozes and how far their mail was read. */
 export const onAccountRemoved = accountRemoved("gmail");
@@ -17,13 +22,22 @@ export {
   createDraft,
   deleteDraft,
   DraftNotFound,
+  HasHiddenParts,
   InvalidMessage,
   MessageSent,
   MOST_RAW_BYTES,
-  sendDraft,
+  NotHandedBack,
   TooLarge,
   updateDraft,
 } from "./compose-contracts.ts";
+export { createFilter, deleteFilter, listFilters } from "./filter-contracts.ts";
+export {
+  createAnyFilter,
+  deleteForwardingFilter,
+  describeCreateAnyFilter,
+  describeDeleteForwardingFilter,
+} from "./filter-asks-contracts.ts";
+export { Filter } from "./filter-shapes.ts";
 export {
   MessageChanged,
   messageChanged,
@@ -31,16 +45,15 @@ export {
   messageReceived,
 } from "./event-contracts.ts";
 export {
-  createFilter,
-  deleteFilter,
-  Filter,
-  listFilters,
-} from "./filter-contracts.ts";
-export {
   createCseIdentity,
+  describeCreateCseIdentity,
+  describeUpdateCseIdentity,
+  updateCseIdentity,
+} from "./cse-asks-contracts.ts";
+export { CseIdentity, CseKeyPair } from "./cse-shapes.ts";
+export { onScheduledNotSent } from "./scheduled-event-contracts.ts";
+export {
   createCseKeyPair,
-  CseIdentity,
-  CseKeyPair,
   deleteCseIdentity,
   disableCseKeyPair,
   enableCseKeyPair,
@@ -49,7 +62,6 @@ export {
   listCseIdentities,
   listCseKeyPairs,
   obliterateCseKeyPair,
-  updateCseIdentity,
 } from "./cse-contracts.ts";
 export {
   createLabel,
@@ -58,6 +70,8 @@ export {
   updateLabel,
 } from "./label-contracts.ts";
 export {
+  describeImportMessage,
+  describeStartWatch,
   getProfile,
   History,
   importMessage,
@@ -70,24 +84,34 @@ export {
   Watching,
 } from "./mailbox-contracts.ts";
 export {
-  AutoForwarding,
-  ForwardingAddress,
   getAutoForwarding,
   getForwardingAddress,
   getImap,
   getLanguage,
   getPop,
   getVacation,
-  Imap,
-  Language,
   listForwardingAddresses,
-  Pop,
+  turnOffVacation,
   updateImap,
   updateLanguage,
   updatePop,
-  updateVacation,
-  Vacation,
 } from "./preference-contracts.ts";
+export {
+  AutoForwarding,
+  ForwardingAddress,
+  Imap,
+  Language,
+  Pop,
+  Vacation,
+} from "./setting-shapes.ts";
+export {
+  describeUpdateAnyImap,
+  describeUpdateAnyPop,
+  describeUpdateVacation,
+  updateAnyImap,
+  updateAnyPop,
+  updateVacation,
+} from "./setting-asks-contracts.ts";
 export { NotOffered } from "./not-offered.ts";
 export {
   checkMailFrom,
@@ -98,6 +122,16 @@ export {
   deleteForever,
   deleteForwardingAddress,
   deleteSendAs,
+  describeCheckMailFrom,
+  describeCreateDelegate,
+  describeCreateForwardingAddress,
+  describeCreateSendAs,
+  describeDeleteDelegate,
+  describeDeleteForwardingAddress,
+  describeReportPhishing,
+  describeSendConfidential,
+  describeUpdateAutoForwarding,
+  describeVerifySendAs,
   Display,
   emptySpam,
   emptyTrash,
@@ -115,6 +149,8 @@ export {
 } from "./refusal-contracts.ts";
 export {
   blockSender,
+  describeUnsubscribe,
+  howToUnsubscribe,
   listBlocked,
   unblockSender,
   unsubscribe,
@@ -127,7 +163,6 @@ export {
 } from "./snooze-contracts.ts";
 export {
   cancelScheduled,
-  createScheduled,
   InvalidTime,
   listScheduled,
   Scheduled,
@@ -135,6 +170,7 @@ export {
 } from "./scheduled-contracts.ts";
 export {
   deleteSmime,
+  describeUpdateSendAs,
   getSendAs,
   getSmime,
   insertSmime,
@@ -145,12 +181,15 @@ export {
   SmimeInfo,
   updateSendAs,
 } from "./send-as-contracts.ts";
+export { ConflictingChanges, LabelNotFound } from "./label-failures.ts";
+export { modifyMessages, modifyThreads } from "./modify-contracts.ts";
 export {
-  ConflictingChanges,
-  LabelNotFound,
-  modifyMessages,
-  modifyThreads,
-} from "./modify-contracts.ts";
+  createScheduled,
+  describeCreateScheduled,
+  describeSendDraft,
+  sendDraft,
+} from "./draft-send-contracts.ts";
+export { Sendable } from "./sendable.ts";
 export { describeReportSpam, reportSpam } from "./spam-contracts.ts";
 
 export {

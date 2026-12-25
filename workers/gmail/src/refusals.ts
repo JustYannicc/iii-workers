@@ -3,9 +3,11 @@
 import { Effect } from "effect";
 import { implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
+import { refusing } from "person-approval";
 
 import { NotOffered } from "./not-offered.ts";
 import {
+  ADMIN_ONLY,
   checkMailFrom,
   createDelegate,
   createForwardingAddress,
@@ -14,6 +16,16 @@ import {
   deleteForever,
   deleteForwardingAddress,
   deleteSendAs,
+  describeCheckMailFrom,
+  describeCreateDelegate,
+  describeCreateForwardingAddress,
+  describeCreateSendAs,
+  describeDeleteDelegate,
+  describeDeleteForwardingAddress,
+  describeReportPhishing,
+  describeSendConfidential,
+  describeUpdateAutoForwarding,
+  describeVerifySendAs,
   emptySpam,
   emptyTrash,
   getDisplay,
@@ -21,6 +33,7 @@ import {
   listDelegates,
   listTemplates,
   muteThread,
+  NO_API,
   reportPhishing,
   saveTemplate,
   sendConfidential,
@@ -28,15 +41,25 @@ import {
   updateDisplay,
   verifySendAs,
 } from "./refusal-contracts.ts";
+import {
+  addDelegateLine,
+  addForwardingLine,
+  addSendAsLine,
+  checkMailLine,
+  confidentialLine,
+  forwardAllLine,
+  phishingLine,
+  removeDelegateLine,
+  removeForwardingLine,
+  verifyLine,
+} from "./refusal-lines.ts";
 import type { service } from "./service.ts";
+import { describing } from "./takes.ts";
 
 export { NotOffered } from "./not-offered.ts";
 
 const BROWSER =
   "iii's browser worker driving Gmail's own page, with the account signed in once in the browser worker's profile by a person.";
-const NO_API = "Google's Gmail API does not offer it.";
-const ADMIN_ONLY =
-  "Google's API allows it only to a Workspace administrator's service account with domain-wide authority, never to a person's own sign-in.";
 const NOT_BUILT =
   "Gmail's API offers it and a new sign-in allows it, but this worker does not do it yet; Gmail deletes the trash and spam for good after 30 days by itself.";
 const IN_GMAIL = "Gmail itself, where the person deletes it for good.";
@@ -51,66 +74,122 @@ const refuse = <I, O>(
     Effect.fail(new NotOffered({ capability, reason, route }))
   );
 
+const notOffered = (capability: string, reason: string) => () =>
+  new NotOffered({ capability, reason, route: BROWSER });
+
+const muteThreadLive = implement(
+  muteThread,
+  refusing(muteThread, notOffered("Muting a conversation", NO_API))
+);
+const reportPhishingLive = implement(
+  reportPhishing,
+  refusing(
+    reportPhishing,
+    notOffered("Reporting a message as phishing", NO_API)
+  )
+);
+const sendConfidentialLive = implement(
+  sendConfidential,
+  refusing(sendConfidential, notOffered("Sending in confidential mode", NO_API))
+);
+const updateDisplayLive = implement(
+  updateDisplay,
+  refusing(
+    updateDisplay,
+    notOffered("Changing Gmail's display and behaviour settings", NO_API)
+  )
+);
+const checkMailFromLive = implement(
+  checkMailFrom,
+  refusing(
+    checkMailFrom,
+    notOffered("Checking mail from another account", NO_API)
+  )
+);
+const updateAutoForwardingLive = implement(
+  updateAutoForwarding,
+  refusing(
+    updateAutoForwarding,
+    notOffered("Turning auto-forwarding on or off", ADMIN_ONLY)
+  )
+);
+const createForwardingAddressLive = implement(
+  createForwardingAddress,
+  refusing(
+    createForwardingAddress,
+    notOffered("Adding a forwarding address", ADMIN_ONLY)
+  )
+);
+const deleteForwardingAddressLive = implement(
+  deleteForwardingAddress,
+  refusing(
+    deleteForwardingAddress,
+    notOffered("Removing a forwarding address", ADMIN_ONLY)
+  )
+);
+const createSendAsLive = implement(
+  createSendAs,
+  refusing(createSendAs, notOffered("Adding a send-as address", ADMIN_ONLY))
+);
+const verifySendAsLive = implement(
+  verifySendAs,
+  refusing(
+    verifySendAs,
+    notOffered("Verifying a send-as address again", ADMIN_ONLY)
+  )
+);
+const createDelegateLive = implement(
+  createDelegate,
+  refusing(
+    createDelegate,
+    notOffered("Granting someone access to the account", ADMIN_ONLY)
+  )
+);
+const deleteDelegateLive = implement(
+  deleteDelegate,
+  refusing(deleteDelegate, notOffered("Removing a delegate", ADMIN_ONLY))
+);
+
 /** Every refusing function, to serve. */
 export const refusalFunctions = [
-  refuse(muteThread, "Muting a conversation", NO_API, BROWSER),
-  refuse(reportPhishing, "Reporting a message as phishing", NO_API, BROWSER),
+  muteThreadLive,
+  reportPhishingLive,
+  describing(describeReportPhishing, phishingLine),
   refuse(listTemplates, "Listing saved templates", NO_API, BROWSER),
   refuse(saveTemplate, "Saving a draft as a template", NO_API, BROWSER),
-  refuse(sendConfidential, "Sending in confidential mode", NO_API, BROWSER),
+  sendConfidentialLive,
+  describing(describeSendConfidential, confidentialLine),
   refuse(
     getDisplay,
     "Reading Gmail's display and behaviour settings",
     NO_API,
     BROWSER
   ),
-  refuse(
-    updateDisplay,
-    "Changing Gmail's display and behaviour settings",
-    NO_API,
-    BROWSER
-  ),
-  refuse(checkMailFrom, "Checking mail from another account", NO_API, BROWSER),
+  updateDisplayLive,
+  checkMailFromLive,
+  describing(describeCheckMailFrom, checkMailLine),
   refuse(
     getStorage,
     "Reading the storage used",
     "Gmail's API does not report storage; Google Drive's does (about.storageQuota), for the whole account.",
     "the google-drive worker's storage quota, which counts Gmail's share."
   ),
-  refuse(
-    updateAutoForwarding,
-    "Turning auto-forwarding on or off",
-    ADMIN_ONLY,
-    BROWSER
-  ),
-  refuse(
-    createForwardingAddress,
-    "Adding a forwarding address",
-    ADMIN_ONLY,
-    BROWSER
-  ),
-  refuse(
-    deleteForwardingAddress,
-    "Removing a forwarding address",
-    ADMIN_ONLY,
-    BROWSER
-  ),
-  refuse(createSendAs, "Adding a send-as address", ADMIN_ONLY, BROWSER),
+  updateAutoForwardingLive,
+  describing(describeUpdateAutoForwarding, forwardAllLine),
+  createForwardingAddressLive,
+  describing(describeCreateForwardingAddress, addForwardingLine),
+  deleteForwardingAddressLive,
+  describing(describeDeleteForwardingAddress, removeForwardingLine),
+  createSendAsLive,
+  describing(describeCreateSendAs, addSendAsLine),
   refuse(deleteSendAs, "Removing a send-as address", ADMIN_ONLY, BROWSER),
-  refuse(
-    verifySendAs,
-    "Verifying a send-as address again",
-    ADMIN_ONLY,
-    BROWSER
-  ),
+  verifySendAsLive,
+  describing(describeVerifySendAs, verifyLine),
   refuse(listDelegates, "Listing delegates", ADMIN_ONLY, BROWSER),
-  refuse(
-    createDelegate,
-    "Granting someone access to the account",
-    ADMIN_ONLY,
-    BROWSER
-  ),
-  refuse(deleteDelegate, "Removing a delegate", ADMIN_ONLY, BROWSER),
+  createDelegateLive,
+  describing(describeCreateDelegate, addDelegateLine),
+  deleteDelegateLive,
+  describing(describeDeleteDelegate, removeDelegateLine),
   refuse(deleteForever, "Deleting messages for good", NOT_BUILT, IN_GMAIL),
   refuse(emptyTrash, "Emptying the trash", NOT_BUILT, IN_GMAIL),
   refuse(emptySpam, "Emptying spam", NOT_BUILT, IN_GMAIL),

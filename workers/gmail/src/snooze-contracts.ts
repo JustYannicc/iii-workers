@@ -8,6 +8,8 @@ import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
+import { WriteFailure } from "./asks.ts";
+import { OnlyDrafts } from "./label-failures.ts";
 import { InvalidTime, ScheduleNotFound } from "./scheduled-contracts.ts";
 import { service } from "./service.ts";
 import { AccountChanged } from "./whose.ts";
@@ -57,8 +59,9 @@ export const createSnoozed = defineFunction({
   ...writes,
   description:
     "Snoozes a Gmail conversation: takes it out of the inbox now and puts it back, unread, at a time.",
-  error: Schema.Union([Failure, InvalidTime]),
+  error: Schema.Union([WriteFailure, InvalidTime, OnlyDrafts]),
   id: "gmail::snoozed::create",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account: AccountLabel.annotate({
       description: "Which connected Google account, such as work.",
@@ -89,8 +92,14 @@ export const cancelSnoozed = defineFunction({
   ...writes,
   description:
     "Unsnoozes a conversation: puts it back in the inbox now and stops the wait. A snooze that failed to come back is put back and dismissed. When it cannot be put back it stays listed as failed, to be cancelled again; when the conversation no longer exists it is dismissed.",
-  error: Schema.Union([Failure, ScheduleNotFound, AccountChanged]),
+  error: Schema.Union([
+    WriteFailure,
+    ScheduleNotFound,
+    OnlyDrafts,
+    AccountChanged,
+  ]),
   id: "gmail::snoozed::cancel",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ id: Id }),
   output: Snoozed,
 });

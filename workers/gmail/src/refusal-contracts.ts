@@ -7,12 +7,17 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction, SecretRef } from "iii-effect";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
 
 import { Compose, MessageSent } from "./compose-contracts.ts";
 import { NotOffered } from "./not-offered.ts";
-import { AutoForwarding, ForwardingAddress } from "./preference-contracts.ts";
 import { SendAs } from "./send-as-contracts.ts";
 import { service } from "./service.ts";
+import { AutoForwarding, ForwardingAddress } from "./setting-shapes.ts";
 import { AddressInPath } from "./thin.ts";
 
 const { account, Failure } = service;
@@ -23,6 +28,16 @@ const refusing = (description: string) => ({
   description: `${description} Not offered yet: fails with NotOffered, which names the planned route.`,
   error: Schema.Union([Failure, NotOffered]),
 });
+
+/** One that will ask the person first, once it is offered. */
+const refusingSend = (description: string) => ({
+  ...refusing(description),
+  error: Schema.Union([Failure, NotOffered, NeedsPersonApproval]),
+});
+
+export const NO_API = "Google's Gmail API does not offer it.";
+export const ADMIN_ONLY =
+  "Google's API allows it only to a Workspace administrator's service account with domain-wide authority, never to a person's own sign-in.";
 
 const Done = Schema.Struct({ done: Schema.Literal(true) });
 const Ids = (most: number, what: string) =>
@@ -44,15 +59,23 @@ export const muteThread = defineFunction({
     muted: opt(Schema.Boolean.annotate({ description: "false unmutes." })),
   }),
   output: Schema.Struct({ ids: Schema.Array(Schema.String) }),
+  onBehalf: "nobody_else",
+  refuses: NO_API,
 });
 
 export const reportPhishing = defineFunction({
   ...writes,
-  ...refusing("Reports a message as phishing to Google and moves it to Spam."),
+  ...refusingSend(
+    "Reports a message as phishing to Google and moves it to Spam."
+  ),
+  approvalDescribe: describeId({ id: "gmail::messages::report-phishing" }),
   id: "gmail::messages::report-phishing",
   input: Schema.Struct({ account, message_id: Id }),
   output: Done,
+  onBehalf: "sends",
+  refuses: NO_API,
 });
+export const describeReportPhishing = describeContract(reportPhishing);
 
 const Template = Schema.Struct({
   body: Schema.String,
@@ -87,9 +110,10 @@ export const saveTemplate = defineFunction({
 
 export const sendConfidential = defineFunction({
   ...writes,
-  ...refusing(
+  ...refusingSend(
     "Sends an email in confidential mode: it expires, cannot be forwarded, copied, printed or downloaded, and may need a passcode."
   ),
+  approvalDescribe: describeId({ id: "gmail::messages::send-confidential" }),
   id: "gmail::messages::send-confidential",
   input: Schema.Struct({
     ...Compose.fields,
@@ -104,7 +128,10 @@ export const sendConfidential = defineFunction({
     ),
   }),
   output: MessageSent,
+  onBehalf: "sends",
+  refuses: NO_API,
 });
+export const describeSendConfidential = describeContract(sendConfidential);
 
 // Settings
 
@@ -157,13 +184,18 @@ export const updateDisplay = defineFunction({
   id: "gmail::settings::display::update",
   input: Schema.Struct({ ...Display.fields, account }),
   output: Display,
+  onBehalf: "nobody_else",
+  refuses: NO_API,
 });
 
 export const checkMailFrom = defineFunction({
   ...writes,
-  ...refusing(
+  ...refusingSend(
     "Adds another mailbox whose mail Gmail fetches by POP (Check mail from other accounts)."
   ),
+  approvalDescribe: describeId({
+    id: "gmail::settings::accounts::check-mail-from",
+  }),
   id: "gmail::settings::accounts::check-mail-from",
   input: Schema.Struct({
     account,
@@ -188,7 +220,10 @@ export const checkMailFrom = defineFunction({
     username: Schema.String,
   }),
   output: Done,
+  onBehalf: "sends",
+  refuses: NO_API,
 });
+export const describeCheckMailFrom = describeContract(checkMailFrom);
 
 export const getStorage = defineFunction({
   ...reads,
@@ -210,37 +245,61 @@ export const getStorage = defineFunction({
 
 export const updateAutoForwarding = defineFunction({
   ...writes,
-  ...refusing(
+  ...refusingSend(
     "Turns forwarding of all mail on or off, to a verified forwarding address."
   ),
+  approvalDescribe: describeId({
+    id: "gmail::settings::auto-forwarding::update",
+  }),
   id: "gmail::settings::auto-forwarding::update",
   input: Schema.Struct({ ...AutoForwarding.fields, account }),
   output: AutoForwarding,
+  onBehalf: "sends",
+  refuses: ADMIN_ONLY,
 });
+export const describeUpdateAutoForwarding =
+  describeContract(updateAutoForwarding);
 
 export const createForwardingAddress = defineFunction({
   ...writes,
-  ...refusing(
+  ...refusingSend(
     "Adds a forwarding address; Gmail sends it a confirmation email before it can be used."
   ),
+  approvalDescribe: describeId({
+    id: "gmail::settings::forwarding-addresses::create",
+  }),
   id: "gmail::settings::forwarding-addresses::create",
   input: Schema.Struct({ account, forwardingEmail: AddressInPath }),
   output: ForwardingAddress,
+  onBehalf: "sends",
+  refuses: ADMIN_ONLY,
 });
+export const describeCreateForwardingAddress = describeContract(
+  createForwardingAddress
+);
 
 export const deleteForwardingAddress = defineFunction({
   ...writes,
-  ...refusing("Removes a forwarding address."),
+  ...refusingSend("Removes a forwarding address."),
+  approvalDescribe: describeId({
+    id: "gmail::settings::forwarding-addresses::delete",
+  }),
   id: "gmail::settings::forwarding-addresses::delete",
   input: Schema.Struct({ account, forwardingEmail: AddressInPath }),
   output: Schema.Struct({ forwardingEmail: Schema.String }),
+  onBehalf: "sends",
+  refuses: ADMIN_ONLY,
 });
+export const describeDeleteForwardingAddress = describeContract(
+  deleteForwardingAddress
+);
 
 export const createSendAs = defineFunction({
   ...writes,
-  ...refusing(
+  ...refusingSend(
     "Adds a send-as address; one outside the account's domain is verified by email first."
   ),
+  approvalDescribe: describeId({ id: "gmail::send-as::create" }),
   id: "gmail::send-as::create",
   input: Schema.Struct({
     account,
@@ -251,7 +310,10 @@ export const createSendAs = defineFunction({
     treatAsAlias: opt(Schema.Boolean),
   }),
   output: SendAs,
+  onBehalf: "sends",
+  refuses: ADMIN_ONLY,
 });
+export const describeCreateSendAs = describeContract(createSendAs);
 
 export const deleteSendAs = defineFunction({
   ...writes,
@@ -263,11 +325,15 @@ export const deleteSendAs = defineFunction({
 
 export const verifySendAs = defineFunction({
   ...writes,
-  ...refusing("Sends a send-as address its verification email again."),
+  ...refusingSend("Sends a send-as address its verification email again."),
+  approvalDescribe: describeId({ id: "gmail::send-as::verify" }),
   id: "gmail::send-as::verify",
   input: Schema.Struct({ account, sendAsEmail: AddressInPath }),
   output: Schema.Struct({ sendAsEmail: Schema.String }),
+  onBehalf: "sends",
+  refuses: ADMIN_ONLY,
 });
+export const describeVerifySendAs = describeContract(verifySendAs);
 
 const Delegate = Schema.Struct({
   delegateEmail: Schema.String,
@@ -286,19 +352,27 @@ export const listDelegates = defineFunction({
 
 export const createDelegate = defineFunction({
   ...writes,
-  ...refusing("Grants someone access to the account as a delegate."),
+  ...refusingSend("Grants someone access to the account as a delegate."),
+  approvalDescribe: describeId({ id: "gmail::settings::delegates::create" }),
   id: "gmail::settings::delegates::create",
   input: Schema.Struct({ account, delegateEmail: AddressInPath }),
   output: Delegate,
+  onBehalf: "sends",
+  refuses: ADMIN_ONLY,
 });
+export const describeCreateDelegate = describeContract(createDelegate);
 
 export const deleteDelegate = defineFunction({
   ...writes,
-  ...refusing("Removes a delegate."),
+  ...refusingSend("Removes a delegate."),
+  approvalDescribe: describeId({ id: "gmail::settings::delegates::delete" }),
   id: "gmail::settings::delegates::delete",
   input: Schema.Struct({ account, delegateEmail: AddressInPath }),
   output: Schema.Struct({ delegateEmail: Schema.String }),
+  onBehalf: "sends",
+  refuses: ADMIN_ONLY,
 });
+export const describeDeleteDelegate = describeContract(deleteDelegate);
 
 // Not built yet
 

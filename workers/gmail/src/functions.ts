@@ -5,16 +5,13 @@ import { cseFunctions } from "./cse.ts";
 import {
   createDraftLive,
   deleteDraftLive,
+  describeSendDraftLive,
   getDraftLive,
   listDraftsLive,
   sendDraftLive,
   updateDraftLive,
 } from "./drafts.ts";
-import {
-  createFilterLive,
-  deleteFilterLive,
-  listFiltersLive,
-} from "./filters.ts";
+import { filterFunctions } from "./filters.ts";
 import { labelFunctions, listLabelsLive } from "./labels.ts";
 import { mailboxFunctions } from "./mailbox.ts";
 import {
@@ -29,18 +26,19 @@ import {
 import { modifyMessagesLive, modifyThreadsLive } from "./modify.ts";
 import { preferenceFunctions } from "./preferences.ts";
 import { refusalFunctions } from "./refusals.ts";
+import { onScheduledNotSentLive } from "./scheduled-tell.ts";
 import {
   cancelScheduledLive,
   createScheduledLive,
+  describeCreateScheduledLive,
   listScheduledLive,
 } from "./scheduled.ts";
-import { sendAsFunctions, updateSendAsLive } from "./send-as.ts";
 import {
-  blockSenderLive,
-  listBlockedLive,
-  unblockSenderLive,
-  unsubscribeLive,
-} from "./senders.ts";
+  describeUpdateSendAsLive,
+  sendAsFunctions,
+  updateSendAsLive,
+} from "./send-as.ts";
+import { senderFunctions } from "./senders.ts";
 import {
   cancelSnoozedLive,
   createSnoozedLive,
@@ -67,24 +65,23 @@ export const functions = serve(
   getDraftLive,
   updateDraftLive,
   sendDraftLive,
+  describeSendDraftLive,
   deleteDraftLive,
   createScheduledLive,
+  describeCreateScheduledLive,
+  onScheduledNotSentLive,
   listScheduledLive,
   cancelScheduledLive,
   createSnoozedLive,
   listSnoozedLive,
   cancelSnoozedLive,
-  listFiltersLive,
-  createFilterLive,
-  deleteFilterLive,
+  ...filterFunctions,
   ...mailboxFunctions,
   ...preferenceFunctions,
   ...sendAsFunctions,
   updateSendAsLive,
+  describeUpdateSendAsLive,
   ...cseFunctions,
-  blockSenderLive,
-  listBlockedLive,
-  unblockSenderLive,
-  unsubscribeLive,
+  ...senderFunctions,
   ...refusalFunctions
 );

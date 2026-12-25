@@ -5,7 +5,9 @@ import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
+import type { WriteFailure } from "./asks.ts";
 import { service } from "./service.ts";
+import { takesAll } from "./takes.ts";
 
 /** What any Gmail function can fail with. */
 type Failure = typeof service.Failure.Type;
@@ -22,7 +24,7 @@ export const KeyInPath = Schema.String.check(
 
 /**
  * Implement `spec` as one request; Gmail's answer is decoded with `answer` (Google's shape) and
- * shaped by `shape`, or passed on as it is.
+ * turned into the output by `into`, or passed on as it is.
  */
 export const thin = <
   I extends { readonly account?: string | undefined },
@@ -32,13 +34,65 @@ export const thin = <
   spec: FunctionSpec<I, O, Failure>,
   request: (input: I) => Omit<ServiceCall, "account">,
   answer: Schema.Codec<A, unknown>,
-  shape: (answer: A, input: I) => O
+  into: (answer: A, input: I) => O
 ) =>
   implement(spec, (input) =>
     service.send({ ...request(input), account: input.account }).pipe(
       service.as(answer),
-      Effect.map((decoded) => shape(decoded, input))
+      Effect.map((decoded) => into(decoded, input))
     )
+  );
+
+type Request<I> = (input: I) => Omit<ServiceCall, "account">;
+type WriteFails = typeof WriteFailure.Type;
+
+/** The same for a write, which refuses a field it does not take. */
+export const thinWrite = <
+  I extends { readonly account?: string | undefined },
+  O,
+  A = O,
+>(
+  spec: FunctionSpec<I, O, WriteFails>,
+  request: Request<I>,
+  answer: Schema.Codec<A, unknown>,
+  into: (answer: A, input: I) => O
+) =>
+  implement(spec, (input) =>
+    takesAll(spec, input).pipe(
+      Effect.andThen(
+        service.send({ ...request(input), account: input.account })
+      ),
+      service.as(answer),
+      Effect.map((decoded) => into(decoded, input))
+    )
+  );
+
+/** A write that hands back what it replaces, which `look` reads just before. */
+export const replacing = <
+  I extends { readonly account?: string | undefined },
+  O,
+  A,
+  B,
+>(
+  spec: FunctionSpec<I, O, WriteFails>,
+  look: Request<I>,
+  now: Schema.Codec<B, unknown>,
+  request: Request<I>,
+  answer: Schema.Codec<A, unknown>,
+  into: (answer: A, before: B, input: I) => O
+) =>
+  implement(spec, (input) =>
+    Effect.gen(function* replace() {
+      yield* takesAll(spec, input);
+      const { account } = input;
+      const before = yield* service
+        .send({ ...look(input), account })
+        .pipe(service.as(now));
+      const changed = yield* service
+        .send({ ...request(input), account })
+        .pipe(service.as(answer));
+      return into(changed, before, input);
+    })
   );
 
 /** The answer as Google gave it, when the output is Google's own shape. */

@@ -95,6 +95,22 @@ export const parseAddress = (written: string): Address | null => {
   return { email, name: name === "" ? null : name };
 };
 
+/**
+ * Each address of a header such as To, without its name; what holds no address stays as it is
+ * written, so that nobody is left out.
+ */
+export const addressesIn = (value: string | null): string[] =>
+  splitAddresses(value ?? "").map((each) => parseAddress(each)?.email ?? each);
+
+/** Each address of a header with the name it gives, as the person reads it. */
+export const writtenIn = (value: string | null): string[] =>
+  splitAddresses(value ?? "").map((each) => {
+    const address = parseAddress(each);
+    return address === null || address.name === null
+      ? (address?.email ?? each)
+      : `${address.name} <${address.email}>`;
+  });
+
 /** RFC 2047 encoded words of at most 64 characters each, cut between characters. */
 export const encodedWords = (text: string): string[] => {
   const words: string[] = [];

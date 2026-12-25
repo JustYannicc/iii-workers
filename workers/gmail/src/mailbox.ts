@@ -2,10 +2,15 @@ import { given } from "connect/service";
 // The mailbox as a whole: profile, history, conversations, import and insert, watch.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
+import { leftTo } from "./asks.ts";
 import { InvalidMessage, TooLarge } from "./compose-contracts.ts";
 import { ME } from "./google.ts";
+import { labelNamed, labelsOf } from "./labels.ts";
 import {
+  describeImportMessage,
+  describeStartWatch,
   getProfile,
   History,
   importMessage,
@@ -17,9 +22,12 @@ import {
   stopWatch,
   Watching,
 } from "./mailbox-contracts.ts";
+import { SPAM } from "./modify.ts";
 import { service } from "./service.ts";
+import { importLine, watchLine } from "./setting-lines.ts";
 import { settings } from "./settings.ts";
-import { asIs, thin } from "./thin.ts";
+import { describing, takesAll } from "./takes.ts";
+import { asIs, thin, thinWrite } from "./thin.ts";
 import { messageRequest } from "./upload.ts";
 
 const BASE64 = /^[A-Za-z0-9+/_-]*={0,2}$/u;
@@ -45,7 +53,7 @@ const IMPORT = `${ME}/messages/import`;
 const INSERT = `${ME}/messages`;
 
 /** A message put into the mailbox by import or insert; `raw` checked here, never logged. */
-const place = (path: typeof IMPORT | typeof INSERT) => (input: Placing) =>
+const place = (path: typeof IMPORT | typeof INSERT, input: Placing) =>
   Effect.gen(function* placed() {
     const log = yield* EvlogLogger;
     const data = input.raw.replaceAll(/\s/gu, "");
@@ -85,6 +93,57 @@ const place = (path: typeof IMPORT | typeof INSERT) => (input: Placing) =>
       thread_id: message.threadId,
     };
   });
+
+/** The ids of labels a person read by name; undefined when the call names none. */
+const labelled = Effect.fnUntraced(function* labelled(
+  account: string | undefined,
+  names: readonly string[] | undefined
+) {
+  if (names === undefined) {
+    return;
+  }
+  const known = yield* labelsOf(account);
+  return yield* Effect.all(names.map((name) => labelNamed(known, name)));
+});
+
+export const importMessageLive = implement(importMessage, (input) =>
+  Effect.gen(function* importing() {
+    yield* requirePersonApproval(importMessage);
+    yield* takesAll(importMessage, input);
+    const { labels, ...message } = input;
+    const label_ids = yield* labelled(input.account, labels);
+    return yield* place(IMPORT, { ...message, label_ids });
+  })
+);
+
+export const insertMessageLive = implement(insertMessage, (input) =>
+  Effect.gen(function* inserting() {
+    yield* takesAll(insertMessage, input);
+    yield* leftTo(
+      importMessage,
+      "spam",
+      (input.label_ids ?? []).some((id) => id.toUpperCase() === SPAM)
+    );
+    return yield* place(INSERT, input);
+  })
+);
+
+export const startWatchLive = implement(startWatch, (input) =>
+  Effect.gen(function* watching() {
+    yield* requirePersonApproval(startWatch);
+    yield* takesAll(startWatch, input);
+    const { account, labelFilterBehavior, labels, topicName } = input;
+    const labelIds = yield* labelled(account, labels);
+    return yield* service
+      .send({
+        account,
+        body: given({ labelFilterBehavior, labelIds, topicName }),
+        method: "POST",
+        path: `${ME}/watch`,
+      })
+      .pipe(service.as(Watching));
+  })
+);
 
 export const mailboxFunctions = [
   thin(
@@ -148,19 +207,12 @@ export const mailboxFunctions = [
       })),
     })
   ),
-  implement(importMessage, place(IMPORT)),
-  implement(insertMessage, place(INSERT)),
-  thin(
-    startWatch,
-    ({ account: _, ...body }) => ({
-      body,
-      method: "POST",
-      path: `${ME}/watch`,
-    }),
-    Watching,
-    asIs
-  ),
-  thin(
+  importMessageLive,
+  describing(describeImportMessage, importLine),
+  insertMessageLive,
+  startWatchLive,
+  describing(describeStartWatch, watchLine),
+  thinWrite(
     stopWatch,
     () => ({ method: "POST", path: `${ME}/stop` }),
     Schema.Unknown,

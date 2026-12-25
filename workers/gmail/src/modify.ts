@@ -1,21 +1,23 @@
 // Changing messages and conversations. Every change is a label change in Gmail (INBOX, UNREAD,
-// STARRED and the person's own), except the trash, which has calls of its own.
+// STARRED, TRASH and the person's own).
 // https://developers.google.com/workspace/gmail/api/guides/labels
-import type { ServiceCall } from "connect/service";
-import { Effect } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { AsksFirst } from "./asks.ts";
-import { AT_ONCE, ME } from "./google.ts";
-import { labelsOf } from "./labels.ts";
+import { leftTo } from "./asks.ts";
+import { AT_ONCE, ME, Message } from "./google.ts";
 import {
   ConflictingChanges,
   LabelNotFound,
-  modifyMessages,
-  modifyThreads,
-} from "./modify-contracts.ts";
+  OnlyDrafts,
+} from "./label-failures.ts";
+import { labelsOf } from "./labels.ts";
+import { modifyMessages, modifyThreads } from "./modify-contracts.ts";
+import { outcomeOf, outcomesIn } from "./outcomes.ts";
+import type { Outcome } from "./outcomes.ts";
 import { service } from "./service.ts";
 import { reportSpam } from "./spam-contracts.ts";
+import { takesAll } from "./takes.ts";
 
 type Category = "primary" | "social" | "promotions" | "updates" | "forums";
 
@@ -36,7 +38,8 @@ const tab = (category: Category | undefined) =>
         remove: Object.values(TABS).filter((each) => each !== TABS[category]),
       };
 
-const SPAM = "SPAM";
+export const SPAM = "SPAM";
+const TRASH = "TRASH";
 
 /** Reporting spam moves it to Spam and out of the inbox; not spam is the way back. */
 export const spam = (value: boolean | undefined) => {
@@ -58,6 +61,7 @@ interface Changes {
   readonly spam?: boolean | undefined;
   readonly remove_labels?: readonly string[] | undefined;
   readonly starred?: boolean | undefined;
+  readonly trash?: boolean | undefined;
 }
 
 const flag = (
@@ -72,8 +76,11 @@ const flag = (
   return adds ? { add: [label], remove: [] } : { add: [], remove: [label] };
 };
 
-/** The label ids to add and remove, the ones named by name resolved; unknown names fail first. */
-export const labelChanges = (changes: Changes) =>
+/**
+ * The label ids to add and remove, the ones named by name resolved; unknown names fail first.
+ * `by` "name" takes no ids, for a call a person approves by reading it.
+ */
+export const labelChanges = (changes: Changes, by: "any" | "name" = "any") =>
   Effect.gen(function* resolve() {
     const named = [
       ...(changes.add_labels ?? []),
@@ -81,7 +88,9 @@ export const labelChanges = (changes: Changes) =>
     ];
     const known = named.length === 0 ? [] : yield* labelsOf(changes.account);
     const idOf = (wanted: string) =>
-      known.find((each) => each.id === wanted)?.id ??
+      (by === "any"
+        ? known.find((each) => each.id === wanted)?.id
+        : undefined) ??
       known.find((each) => each.name.toLowerCase() === wanted.toLowerCase())
         ?.id;
     const resolveAll = (labels: readonly string[]) =>
@@ -98,6 +107,7 @@ export const labelChanges = (changes: Changes) =>
       flag(changes.read, "UNREAD", "remove"),
       flag(changes.starred, "STARRED", "add"),
       flag(changes.important, "IMPORTANT", "add"),
+      flag(changes.trash, TRASH, "add"),
       tab(changes.category),
       spam(changes.spam),
       { add: yield* resolveAll(changes.add_labels ?? []), remove: [] },
@@ -112,94 +122,205 @@ export const labelChanges = (changes: Changes) =>
     return { add, remove };
   });
 
-const post = (
-  account: string | undefined,
-  at: Pick<ServiceCall, "params" | "path">,
-  body?: unknown
-) =>
-  service.send({
-    account,
-    method: "POST",
-    ...at,
-    ...(body === undefined ? {} : { body }),
-  });
+/**
+ * A conversation with its messages: without them nobody could say what labels they had, so such an
+ * answer fails and nothing is changed.
+ */
+const WholeThread = Schema.Struct({
+  messages: Schema.Array(Message).check(Schema.isMinLength(1)),
+});
 
-/** Adds and takes off labels, by id, on messages or on every message of conversations. */
-export const relabel = (
+/** The messages meant by an id, with the labels they have. */
+const messagesOf = (
   kind: "messages" | "threads",
   account: string | undefined,
-  ids: readonly string[],
-  { add, remove }: { readonly add: string[]; readonly remove: string[] }
+  id: string
 ) => {
-  if (ids.length === 0 || add.length + remove.length === 0) {
-    return Effect.void;
-  }
-  const body = { addLabelIds: add, removeLabelIds: remove };
-  if (kind === "messages") {
-    // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/batchModify
-    return post(
-      account,
-      { path: `${ME}/messages/batchModify` },
-      { ids, ...body }
-    ).pipe(Effect.asVoid);
-  }
-  // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.threads/modify
-  return Effect.forEach(
-    ids,
-    (id) =>
-      post(
-        account,
-        { params: { id }, path: `${ME}/threads/{id}/modify` },
-        body
-      ),
-    { concurrency: AT_ONCE, discard: true }
-  );
+  const query = { format: "minimal" };
+  return kind === "messages"
+    ? service
+        .send({
+          account,
+          method: "GET",
+          params: { id },
+          path: `${ME}/messages/{id}`,
+          query,
+        })
+        .pipe(
+          service.as(Message),
+          Effect.map((message) => [message])
+        )
+    : service
+        .send({
+          account,
+          method: "GET",
+          params: { id },
+          path: `${ME}/threads/{id}`,
+          query,
+        })
+        .pipe(
+          service.as(WholeThread),
+          Effect.map(({ messages }) => messages)
+        );
 };
+
+interface Relabelling {
+  readonly add: string[];
+  readonly remove: string[];
+}
+
+/** Adds and takes off labels, by id, on up to 1000 messages. */
+export const relabelMessages = (
+  account: string | undefined,
+  ids: readonly string[],
+  { add, remove }: Relabelling
+) =>
+  // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/batchModify
+  service.send({
+    account,
+    body: { addLabelIds: add, ids, removeLabelIds: remove },
+    method: "POST",
+    path: `${ME}/messages/batchModify`,
+  });
+
+/** Labels cannot be put on drafts: https://developers.google.com/workspace/gmail/api/guides/labels */
+export const isNoDraft = ({ labelIds = [] }: Message) =>
+  !labelIds.includes("DRAFT");
+
+const having = (messages: readonly Message[], label: string) =>
+  messages.flatMap(({ id, labelIds = [] }) =>
+    labelIds.includes(label) ? [id] : []
+  );
+
+const labelsOn = (messages: readonly Message[]) =>
+  messages.flatMap(({ labelIds = [] }) => labelIds);
+
+/**
+ * Which messages had each label the change was of, and each other one Gmail gave or took with it;
+ * all they had when nobody can say which those are (`found` null).
+ */
+const labelledBefore = (
+  was: readonly Message[],
+  found: readonly Message[] | null,
+  asked: readonly string[]
+) => {
+  const read = new Set(was.map(({ id }) => id));
+  const now = found?.filter(({ id }) => read.has(id)) ?? null;
+  const others = [
+    ...new Set([...labelsOn(was), ...labelsOn(now ?? [])]),
+  ].filter((label) => {
+    const [had, has] = [having(was, label), having(now ?? [], label)];
+    return (
+      now === null ||
+      had.length !== has.length ||
+      had.some((id) => !has.includes(id))
+    );
+  });
+  return [...new Set([...asked, ...others])].map((label_id) => ({
+    label_id,
+    message_ids: having(was, label_id),
+  }));
+};
+
+type ServiceFailure = (typeof service.Failure)["Type"];
+type ServiceNeeds = Effect.Services<ReturnType<typeof relabelMessages>>;
 
 const modify =
   (kind: "messages" | "threads") =>
   (
     input: Changes & {
       readonly ids: readonly string[];
-      readonly trash?: boolean;
     }
   ) =>
-    Effect.gen(function* change() {
+    Effect.gen(function* modifyAll() {
+      yield* takesAll(
+        kind === "messages" ? modifyMessages : modifyThreads,
+        input
+      );
       const log = yield* EvlogLogger;
       const { add, remove } = yield* labelChanges(input);
       // By now a label named by its name, in any case, is its id.
-      if (add.includes(SPAM)) {
-        return yield* new AsksFirst({
-          function_id: reportSpam.id,
-          reason: "spam",
-        });
-      }
-      yield* relabel(kind, input.account, input.ids, { add, remove });
-      if (input.trash !== undefined) {
-        const verb = input.trash ? "trash" : "untrash";
-        yield* Effect.forEach(
-          input.ids,
-          (id) =>
-            post(input.account, {
-              params: { id, kind, verb },
-              path: `${ME}/{kind}/{id}/{verb}`,
-            }),
-          { concurrency: AT_ONCE, discard: true }
+      yield* leftTo(reportSpam, "spam", add.includes(SPAM));
+      const { account, trash } = input;
+      const ids = [...new Set(input.ids)];
+      const look = Effect.forEach(
+        ids,
+        (id) =>
+          messagesOf(kind, account, id).pipe(
+            Effect.map((messages) => ({
+              id,
+              messages: messages.filter(isNoDraft),
+            }))
+          ),
+        { concurrency: AT_ONCE }
+      );
+      const found = yield* look;
+      const was = found.flatMap(({ messages }) => messages);
+      // The messages just read and no others: one that came into a conversation since stays as it is.
+      const change = (id: string, messages: readonly Message[]) =>
+        outcomeOf(
+          id,
+          relabelMessages(
+            account,
+            messages.map((message) => message.id),
+            { add, remove }
+          )
         );
-      }
+      // Messages go in one request, whose outcome is that of each; conversations one by one.
+      const once =
+        kind === "messages" && was.length > 0
+          ? yield* change("", was)
+          : undefined;
+      const outcomes = yield* outcomesIn(
+        yield* Effect.forEach(
+          found,
+          ({
+            id,
+            messages,
+          }): Effect.Effect<
+            Outcome<ServiceFailure | OnlyDrafts>,
+            never,
+            ServiceNeeds
+          > => {
+            if (messages.length === 0) {
+              return Effect.succeed({
+                id,
+                result: "not_changed",
+                why: new OnlyDrafts({ id }),
+              });
+            }
+            return once === undefined
+              ? change(id, messages)
+              : Effect.succeed({ ...once, id });
+          },
+          { concurrency: AT_ONCE }
+        )
+      );
+      const asked = [...add, ...remove];
+      // Google does not say what else the trash does to labels, so it is looked at.
+      const now = asked.includes(TRASH)
+        ? yield* look.pipe(
+            Effect.map((again) => again.flatMap(({ messages }) => messages)),
+            Effect.option,
+            Effect.map(Option.getOrNull)
+          )
+        : was;
       log.set({
         gmail: {
           added: add,
-          changed: input.ids.length,
+          changed: outcomes.changed.length,
+          not_changed: outcomes.not_changed.length,
           removed: remove,
-          trashed: input.trash ?? null,
+          trashed: trash ?? null,
+          unknown: outcomes.unknown.length,
         },
       });
       return {
         added_label_ids: add,
-        ids: input.ids,
+        before: labelledBefore(was, now, asked),
+        ...outcomes,
         removed_label_ids: remove,
-        trashed: input.trash ?? null,
+        trashed: trash ?? null,
       };
     });
 

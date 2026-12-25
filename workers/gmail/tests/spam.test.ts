@@ -108,17 +108,41 @@ test("a few are reported once they are from whom the person read", async () => {
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.deepEqual(result.success, {
-    message_ids: ["m1", "m3"],
+    message_ids: ["m1", "m3", "m2"],
+    not_changed: [],
     thread_ids: ["t1"],
+    unknown: [],
   });
   const spam = { addLabelIds: ["SPAM"], removeLabelIds: ["INBOX"] };
   assert.deepEqual(
     changes.map(({ body, path }) => [path, body]),
     [
-      [`${ME}/messages/batchModify`, { ids: ["m1", "m3"], ...spam }],
-      [`${ME}/threads/t1/modify`, spam],
+      // The mails just read, never the conversation: one that came since stays.
+      [`${ME}/messages/batchModify`, { ids: ["m1", "m3", "m2"], ...spam }],
     ]
   );
+});
+
+test("a draft in a conversation is not reported, nor is its sender one", async () => {
+  const { changes, result } = await allowed(
+    reportSpam,
+    { senders: ["ada@example.com"], thread_ids: ["t9"] },
+    () => ({
+      id: "t9",
+      messages: [
+        ["m1", "ada@example.com", "INBOX"],
+        ["m2", "bo@example.com", "DRAFT"],
+      ].map(([id = "", value = "", label = ""]) => ({
+        id,
+        labelIds: [label],
+        payload: { headers: [{ name: "From", value }] },
+        threadId: "t9",
+      })),
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.message_ids, ["m1"]);
+  assert.equal(changes.length, 1);
 });
 
 test("other senders than the person read change nothing", async () => {
@@ -168,6 +192,65 @@ test("many are reported by their number, without a look at each", async () => {
     await lineOf(describeReportSpam, { account: "work", message_ids: many }),
     'Report 6 mails as spam, from senders this does not name. Google gets a copy, and it goes to Spam. As account "work"'
   );
+});
+
+test("drafts are left out of many conversations too", async () => {
+  const threads = Array.from({ length: 6 }, (_, at) => `c${at}`);
+  const { changes, result } = await allowed(
+    reportSpam,
+    { message_ids: ["m1"], thread_ids: threads },
+    ({ method, path }) => {
+      const id = path.slice(-2);
+      return method === "GET"
+        ? {
+            id,
+            messages: [
+              { id: `a${id}`, labelIds: ["INBOX"], threadId: id },
+              { id: `b${id}`, labelIds: ["DRAFT"], threadId: id },
+            ],
+          }
+        : {};
+    }
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const ids = ["m1", ...threads.map((id) => `a${id}`)];
+  assert.deepEqual(result.success.message_ids, ids);
+  assert.deepEqual(
+    changes.map(({ body, path }) => [path, body]),
+    [
+      [
+        `${ME}/messages/batchModify`,
+        { addLabelIds: ["SPAM"], ids, removeLabelIds: ["INBOX"] },
+      ],
+    ]
+  );
+});
+
+test("of more than a request takes, the answer says which were reported", async () => {
+  const message_ids = Array.from({ length: 1000 }, (_, at) => `m${at}`);
+  const threads = ["t1"];
+  const { changes, result } = await allowed(
+    reportSpam,
+    { message_ids, thread_ids: threads },
+    ({ body, method }) => {
+      if (method === "GET") {
+        return {
+          id: "t1",
+          messages: [{ id: "last", labelIds: ["INBOX"], threadId: "t1" }],
+        };
+      }
+      // The second request is not answered with anything Gmail would say: there is no such path.
+      return JSON.stringify(body).includes('"last"') ? undefined : {};
+    }
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(changes.length, 2);
+  assert.deepEqual(result.success, {
+    message_ids,
+    not_changed: [{ failure: "ServiceRefused", id: "last" }],
+    thread_ids: threads,
+    unknown: [],
+  });
 });
 
 test("the line says how many, from whom, and that Google gets a copy", async () => {
@@ -241,6 +324,5 @@ test("each look before a report goes to its exact path", async () => {
     `GET ${ME}/messages/m1?format=metadata&metadataHeaders=From`,
     `GET ${ME}/threads/t1?format=metadata&metadataHeaders=From`,
     `POST ${ME}/messages/batchModify`,
-    `POST ${ME}/threads/t1/modify`,
   ]);
 });

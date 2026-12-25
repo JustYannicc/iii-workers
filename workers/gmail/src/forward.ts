@@ -14,6 +14,9 @@ export interface Forwarded {
   readonly files: readonly OutgoingFile[];
 }
 
+/** Characters no program shows, which HTML may not hold either. */
+const UNPRINTED = /[^\P{Cc}\t\n\r]|\p{Noncharacter_Code_Point}/gu;
+
 /** What a forward of message `id` carries. */
 export const forwardOf = (account: string | undefined, id: string) =>
   Effect.gen(function* forward() {
@@ -58,6 +61,8 @@ export const forwardOf = (account: string | undefined, id: string) =>
         ...line("Cc"),
         "",
         text,
-      ].join("\n"),
+      ]
+        .join("\n")
+        .replaceAll(UNPRINTED, ""),
     } satisfies Forwarded;
   });

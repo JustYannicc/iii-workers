@@ -21,6 +21,7 @@ import { CallFailed } from "iii-effect/contract";
 
 import manifest from "../package.json" with { type: "json" };
 import { InvalidTime } from "./scheduled-contracts.ts";
+import { momentOf } from "./times.ts";
 
 /** The state worker away is ServiceUnavailable to a caller, like Google away. */
 export const unavailable = (failure: CallFailed) =>
@@ -189,19 +190,16 @@ export const rowsIn = <A extends Row>(
   };
 };
 
-// A time with its offset (or Z), so "08:00" never means the server's own zone.
-const WITH_OFFSET = /(?:[zZ]|[+-]\d{2}:?\d{2})$/u;
-
-/** An ISO 8601 time with its offset, as an ISO time in UTC. */
+/** A strict ISO 8601 time with its offset, as an ISO time in UTC. */
 export const timeOf = (field: string, text: string) => {
-  const at = Date.parse(text);
-  return Number.isNaN(at) || !WITH_OFFSET.test(text)
+  const moment = momentOf(text);
+  return moment === null
     ? Effect.fail(
         new InvalidTime({
           reason: `${field} needs an ISO 8601 time with its offset, such as 2026-12-24T08:00:00+01:00`,
         })
       )
-    : Effect.succeed(new Date(at).toISOString());
+    : Effect.succeed(moment.iso);
 };
 
 /** How long until a time; zero when it is past. */
