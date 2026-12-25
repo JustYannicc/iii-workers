@@ -1,5 +1,5 @@
 // What is the person's alone: stars, their own preferences and columns, what they watch. These run.
-import { textAt, textsAt } from "atlassian";
+import { textAt, textsAt, whole } from "atlassian";
 import type { Given } from "atlassian";
 
 import { whatItIs } from "../before.ts";
@@ -10,11 +10,34 @@ import type { JiraMarks } from "./refusing.ts";
 const PRIVATE = "user.default.share.private";
 const PUTS_BACK = "jira::api::reset-user-columns puts them back to Jira's own";
 
-/** The one preference that shows others something: whether new filters start out private. */
-const notTheSharing = (given: Given) =>
-  textAt(given, "key") === PRIVATE
-    ? `${PRIVATE} decides whether others see the person's new filters; they change it in Jira`
-    : undefined;
+/**
+ * The preferences Atlassian's document names, but for PRIVATE, spelt as it spells them:
+ * https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-myself/#api-rest-api-3-mypreferences-put
+ * Nobody says whether Jira takes a name in another spelling for the same one, so no other is sent.
+ */
+const PREFERENCES = [
+  "jira.user.locale",
+  "jira.user.timezone",
+  "user.autowatch.disabled",
+  "user.keyboard.shortcuts.disabled",
+  "user.notifications.assignee",
+  "user.notifications.mentions",
+  "user.notifications.mimetype",
+  "user.notifications.reporter",
+  "user.notifications.watcher",
+  "user.notifiy.own.changes",
+];
+
+/** Why a preference is refused: the one that shows others something, and any that is not known. */
+const notTheirs = (given: Given) => {
+  const key = textAt(given, "key") ?? "";
+  if (key === PRIVATE) {
+    return `${PRIVATE} decides whether others see the person's new filters; they change it in Jira`;
+  }
+  return PREFERENCES.includes(key)
+    ? undefined
+    : `${whole(key)} is no preference Atlassian's document names. Written exactly so, there is: ${PREFERENCES.join(", ")}`;
+};
 
 /** A preference as it is, null when there is none. */
 const preference = whatItIs((at, given) =>
@@ -57,7 +80,8 @@ export const own: JiraMarks = {
     keeps:
       "The answer has the old value as before, and jira::api::set-preference puts it back.",
     mark: "nobody_else",
-    refusedFor: notTheSharing,
+    note: "Takes the keys jira::api::set-preference takes.",
+    refusedFor: notTheirs,
     takes: ["key"],
     why: "Puts one of the person's own preferences back to its default.",
   },
@@ -78,7 +102,8 @@ export const own: JiraMarks = {
   "api::set-preference": {
     before: preference,
     mark: "nobody_else",
-    refusedFor: notTheSharing,
+    note: `Takes only the preferences Atlassian's document names, written exactly so: ${PREFERENCES.join(", ")}.`,
+    refusedFor: notTheirs,
     takes: ["body", "key"],
     why: "One of the person's own preferences.",
   },

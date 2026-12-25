@@ -42,6 +42,7 @@ import { theComment, toCustomer, wrongReaders } from "../visibility.ts";
 import {
   commentWithin,
   isShortest,
+  spelt,
   taking,
   takingAway,
   takingFormatting,
@@ -85,12 +86,13 @@ const OWN = {
 const ownInput =
   (inputs: Readonly<Record<string, string>>) =>
   (given: Given): string | undefined => {
-    const twice = Object.entries(inputs).find(
-      ([field]) => valueAt(given, "fields", field) !== undefined
-    );
+    const [twice] = Object.entries(inputs).flatMap(([field, input]) => {
+      const name = spelt(valueAt(given, "fields"), field);
+      return name === undefined ? [] : [{ input, name }];
+    });
     return twice === undefined
       ? undefined
-      : `fields.${twice[0]} is not taken: ${twice[1]} is the input for it`;
+      : `fields.${twice.name} is not taken: ${twice.input} is the input for it`;
   };
 
 /** Why a text is refused that a call gives twice: plain, and as a document. */
@@ -219,7 +221,7 @@ export const transitionIssueMark: JiraAsks = {
   inSteps: oneByOne,
   mark: "sends",
   refusedFor: (given) =>
-    (valueAt(given, "fields", "description") === undefined
+    (spelt(valueAt(given, "fields"), "description") === undefined
       ? undefined
       : "fields.description is not taken: jira::issues::update changes it, by description or description_adf") ??
     ownInput({ comment: "comment", status: "to" })(given) ??

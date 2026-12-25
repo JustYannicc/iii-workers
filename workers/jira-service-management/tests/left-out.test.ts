@@ -218,6 +218,17 @@ test("a request takes no file by a temporary id, and no id that reads like a tex
       isRefused(line, /jira-service-management::attachments::add takes/u);
     }
   }
+  // A name with a blank or a character nobody sees has no line, nor has a custom field with a capital.
+  for (const field of [
+    "attachment ",
+    "att\u200Bachment",
+    "Customfield_10023",
+    "customfield_10023 ",
+  ]) {
+    for (const line of linesOf({ [field]: { value: "Left" } })) {
+      isRefused(line, /./u);
+    }
+  }
   for (const fields of [
     { priority: "2" },
     { reporter: "5b10ac8d82e05b22cc7d4ef5" },

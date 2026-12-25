@@ -402,10 +402,10 @@ The lists of issues whose names lack `-jsis` (`jira::agile::get-issues-for-board
 | Feature | Through the API | Another route | Not possible |
 | --- | --- | --- | --- |
 | Who am I, what may I do | `jira::api::get-current-user`, `jira::api::get-my-permissions` |  |  |
-| Preferences: keyboard shortcuts, autowatch, default sharing | `jira::api::get-preference`, `jira::api::set-preference`; `jira::api::set-default-share-scope` for sharing |  |  |
+| Preferences: keyboard shortcuts, autowatch, default sharing | `jira::api::get-preference`, `jira::api::set-preference`, for the keys Atlassian's document names and no other; `jira::api::set-default-share-scope` for sharing |  |  |
 | Language |  |  | The person sets it in their Atlassian account, for every Atlassian app; Atlassian took the address away, and `jira::preferences::set-language` says so. `jira::api::get-locale` reads it |
 | The notification inbox |  | `jira::notifications::list`, browser worker |  |
-| Email notification settings |  | Browser worker: Personal settings > Notifications; the older keys go through `jira::api::set-preference` |  |
+| Email notification settings |  | Browser worker: Personal settings > Notifications. By Atlassian's document the older keys `jira::api::set-preference` takes (`user.notifications.watcher`, `.assignee`, `.reporter`, `.mentions`) have no effect on them any more |  |
 | Profile: name, picture, time zone |  | Browser worker on the Atlassian account's profile; it is the Atlassian account's, not Jira's |  |
 | Password, two-step verification, API tokens |  |  | Atlassian asks for the person's own second factor at each change, which no worker holds, and an agent should not hold |
 

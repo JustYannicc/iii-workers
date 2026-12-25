@@ -586,8 +586,79 @@ test("a move takes no comment among its fields, however the word is written", ()
         names: { ...issue, status: "Done", transition: "Finish" },
         to: "Done",
       }),
-      /refused: a comment goes through jira::comments::create/u
+      new RegExp(
+        `refused: fields\\.${name} is not taken: comment is the input`,
+        "u"
+      )
     );
+  }
+});
+
+/** `name` with a capital, with a blank at its end, and with a character nobody sees. */
+const otherwise = (name: string) => [
+  `${name.charAt(0).toUpperCase()}${name.slice(1)}`,
+  `${name} `,
+  `${name.slice(0, 3)}\u200B${name.slice(3)}`,
+];
+
+test("a field with an input of its own, a comment or a custom field is refused in any other spelling", () => {
+  const byHands = [
+    ["issues::update", { key: "PROJ-1", names: issue }],
+    [
+      "issues::create",
+      {
+        issue_type: "Task",
+        names: { project: "Website" },
+        project: "WEB",
+        summary: "Tiles",
+      },
+    ],
+    [
+      "issues::transition",
+      {
+        key: "PROJ-1",
+        names: { ...issue, status: "Done", transition: "Finish" },
+        to: "Done",
+      },
+    ],
+  ] as const;
+  for (const name of ["comment", "description"].flatMap(otherwise)) {
+    for (const [key, call] of byHands) {
+      const line = byHand(key, { ...call, fields: { [name]: "x" } });
+      assert.match(line, /^This will be refused: /u, `${key} ${name}: ${line}`);
+    }
+  }
+  // The same calls with an ordinary field are asked.
+  for (const [key, call] of byHands) {
+    const line = byHand(key, { ...call, fields: { environment: "x" } });
+    assert.doesNotMatch(line, /^This will be refused: /u, line);
+  }
+  const summary = byHand("issues::update", {
+    ...byHands[0][1],
+    fields: { Summary: "x" },
+  });
+  assert.match(summary, /fields\.Summary is not taken: summary is the input/u);
+  const changed = lineOf("api::edit-issue", {
+    body: { fields: { environment: "x" } },
+    issueIdOrKey: "PROJ-1",
+    names: issue,
+  });
+  assert.doesNotMatch(changed, /^This will be refused: /u, changed);
+  for (const name of [
+    ...otherwise("comment"),
+    ...otherwise("customfield_10020"),
+  ]) {
+    for (const body of [
+      { fields: { [name]: 5 } },
+      { update: { [name]: [{ add: "x" }] } },
+    ]) {
+      const line = lineOf("api::edit-issue", {
+        body,
+        issueIdOrKey: "PROJ-1",
+        names: issue,
+      });
+      assert.match(line, /^This will be refused: /u, `${name}: ${line}`);
+    }
   }
 });
 

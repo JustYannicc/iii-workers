@@ -12,6 +12,9 @@ import { after, every, isList, isRecord } from "./parts.ts";
 const CUSTOM = /^customfield_\d+$/u;
 const CUSTOM_ID = "customfield_";
 const FIELD = /^[A-Za-z][\w-]*$/u;
+/** Whether `field` can be one of Jira's own: a custom field written in another way is none. */
+const isOwn = (field: string) =>
+  FIELD.test(field) && !field.toLowerCase().startsWith(CUSTOM_ID);
 /** Jira's field for files, which takes the ids of uploaded ones. */
 const FILES = "attachment";
 
@@ -147,7 +150,7 @@ export const requestFields: Show = (value, call) => {
         : `${quoted(name, call.most)} (${field.replace(CUSTOM_ID, "id ")})`;
     }
     // Jira has no field with a space or a comma in its id: such words would read as the line's.
-    return FIELD.test(field) ? field : undefined;
+    return isOwn(field) ? field : undefined;
   };
   return every(
     Object.entries(value).map(([field, held]) => {

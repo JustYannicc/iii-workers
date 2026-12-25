@@ -94,6 +94,10 @@ test("a request's field given by its id shows what it is called, and one given t
     /fields\.summary is not taken: summary is the input for it/u
   );
   isRefused(
+    shown({ ...call, fields: { Description: { type: "doc" } } }),
+    /fields\.Description is not taken: description is the input for it/u
+  );
+  isRefused(
     shown({ ...call, fields: { priority: { id: "2" } } }),
     /names\.choices needs one name|names\.choices needs 1/u
   );
