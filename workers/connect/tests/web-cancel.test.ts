@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 
 import { Deferred, Effect, Exit, Fiber, Schema } from "effect";
 import type { Layer, Types } from "effect";
+import { TestClock } from "effect/testing";
 import { CurrentInvocation, implement, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
@@ -579,6 +580,30 @@ test("a sign-in started after a Cancel nobody answered is still waited for once 
       );
       assert.notEqual(keeper.active, signIn);
     })
+  );
+});
+
+test("a web-sessions that answers nothing holds Cancel for less than half of the page's minute", async () => {
+  const keeper = new Keeper(works);
+  await beside(keeper, () =>
+    Effect.gen(function* hangs() {
+      const { signIn } = yield* signsInAgain(keeper);
+      const isAsked = yield* Deferred.make<true>();
+      keeper.listFor = 0;
+      keeper.noList = Effect.never;
+      keeper.beforeAnswer = Effect.andThen(
+        Deferred.succeed(isAsked, true),
+        Effect.never
+      );
+      const pressed = yield* Effect.forkChild(cancel(signIn));
+      yield* Deferred.await(isAsked);
+      yield* TestClock.adjust("15 seconds");
+      yield* TestClock.adjust("10 seconds");
+      const answer = pressed.pollUnsafe();
+      yield* Fiber.interrupt(pressed);
+      assert.deepEqual(answer, Exit.succeed({ cancelled: false }));
+      assert.equal(yield* openId, signIn);
+    }).pipe(Effect.provide(TestClock.layer()))
   );
 });
 

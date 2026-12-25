@@ -6,6 +6,7 @@
 import { randomUUID } from "node:crypto";
 
 import { Effect, Option, Schedule } from "effect";
+import type { Duration } from "effect";
 import {
   call,
   CurrentInvocation,
@@ -36,7 +37,11 @@ export const WEB_OBSERVER_ID = `connect-web-sessions-${randomUUID()}`;
  * list, or the engine does not say who does: then nothing was learnt.
  */
 export const reconcileWebAccounts = Effect.fn("connect.reconcileWebAccounts")(
-  function* reconcileWebAccounts(site: string | undefined) {
+  function* reconcileWebAccounts(
+    site: string | undefined,
+    /** How long web-sessions has to answer; what it answered is always applied whole. */
+    options: { readonly timeout?: Duration.Input } = {}
+  ) {
     const log = yield* EvlogLogger;
     const known = yield* services.list;
     const sites = webSites(known);
@@ -56,7 +61,8 @@ export const reconcileWebAccounts = Effect.fn("connect.reconcileWebAccounts")(
       webAccountsList,
       site === undefined
         ? { include_active: true }
-        : { site, include_active: true }
+        : { site, include_active: true },
+      options
     );
     yield* Effect.forEach(
       accounts,
@@ -117,8 +123,11 @@ export const reconcileWebAccounts = Effect.fn("connect.reconcileWebAccounts")(
 );
 
 /** Reads a site again now; one that fails is logged, and the next event or check reads it. */
-export const readNow = (site: string) =>
-  reconcileWebAccounts(site).pipe(
+export const readNow = (
+  site: string,
+  options?: Parameters<typeof reconcileWebAccounts>[1]
+) =>
+  reconcileWebAccounts(site, options).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning(
         `web-sessions' accounts on ${site} were not read`,
