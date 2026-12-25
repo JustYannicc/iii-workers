@@ -95,3 +95,118 @@ export const whyNotTaken = (
   };
   return whyNot(value, type);
 };
+
+/** What Google calls the part of a request that its mask, `fields`, is about. */
+const MASKED = /(?:Properties|Style)$|^style$/u;
+const isText = Schema.is(Schema.String);
+
+interface Named {
+  readonly path: string;
+  readonly value: Json | undefined;
+}
+
+/** What a mask's path names in what is given, by Google's names, or why it is not taken. */
+const namedBy = (
+  table: FieldTable,
+  root: string | undefined,
+  given: Json | undefined,
+  mask: string
+): string | readonly Named[] => {
+  let type = root;
+  let value = given;
+  const path: string[] = [];
+  const inside = (name: string): Named => ({
+    path: [...path, name].join("."),
+    value: isObject(value) ? value[name] : undefined,
+  });
+  for (const step of mask.trim().split(".")) {
+    const fields = table.get(type ?? "") ?? new Map<string, Field>();
+    // Every field there is, so each without a value is one that goes back to the default.
+    if (step === "*") {
+      return [...fields.keys()].map(inside);
+    }
+    // Google takes a mask's font_size too.
+    const name = step.replaceAll(/_[a-z]/gu, (at) => at.slice(1).toUpperCase());
+    const field = fields.get(name);
+    if (field === undefined) {
+      const has = [...fields.keys()].join(", ");
+      return `fields names no field ${fieldName(name)} of Google's ${type ?? "request"}${has === "" ? "" : `, which has ${has}`}`;
+    }
+    ({ value } = inside(name));
+    ({ type } = field);
+    path.push(name);
+  }
+  return [{ path: path.join("."), value }];
+};
+
+/** The fields a request's mask names and gives no value, or why the mask is not taken. */
+const resetBy = (
+  table: FieldTable,
+  kind: string,
+  request: Json
+): readonly string[] | string => {
+  if (!isObject(request) || request.fields === undefined) {
+    return [];
+  }
+  if (!isText(request.fields)) {
+    return "fields is the names of the fields as text";
+  }
+  const parts = table.get(table.get("Request")?.get(kind)?.type ?? "");
+  const [part = "", held] =
+    [...(parts ?? [])].find(
+      ([name, { type }]) => type !== undefined && MASKED.test(name)
+    ) ?? [];
+  const back: string[] = [];
+  for (const path of request.fields.split(",")) {
+    const named = namedBy(table, held?.type, request[part], path);
+    if (isText(named)) {
+      return named;
+    }
+    back.push(
+      ...named.flatMap((one) =>
+        one.value === undefined || one.value === null
+          ? [`${kind}.${one.path}`]
+          : []
+      )
+    );
+  }
+  return back;
+};
+
+/** What a call says it resets, for a function that takes Google's own requests. */
+export const resets = Schema.optionalKey(
+  Schema.Array(Schema.String).annotate({
+    description:
+      "What the requests reset to Google's default: every field one names in fields, where * is every field, and gives no value, as its kind and the field, such as updateTextStyle.bold. A call that resets anything else, or names what it does not reset, is refused.",
+  })
+);
+
+/** Holds a call to what it says it resets: no more, and nothing that it does not. */
+export const resetsSaid = (table: FieldTable) =>
+  Schema.makeFilter(
+    (input: {
+      readonly requests: readonly Readonly<Record<string, Json>>[];
+      readonly resets?: readonly string[];
+    }) => {
+      const said = new Set(input.resets);
+      const done = new Set<string>();
+      for (const request of input.requests) {
+        for (const [kind, asked] of Object.entries(request)) {
+          const by = resetBy(table, kind, asked);
+          if (isText(by)) {
+            return `${kind}: ${by}`;
+          }
+          for (const field of by) {
+            done.add(field);
+          }
+        }
+      }
+      const unsaid = [...done].filter((field) => !said.has(field));
+      if (unsaid.length > 0) {
+        return `${unsaid.join(", ")} would go back to Google's default: name in fields only what changes, give a value, or say it in resets`;
+      }
+      return (
+        said.size === done.size || "resets names a field that no request resets"
+      );
+    }
+  );

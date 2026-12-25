@@ -38,7 +38,7 @@ A worker's writes are made with these instead of `defineFunction`, so that each 
 
 `google-suite/mentions` has what a comment needs beside them: `naming(text)` names every address in it, and the filter `allNamed` refuses a text in which one could be missed or shown as another: a domain in other than plain letters, or a character nobody sees beside an `@`.
 
-`google-suite/fields` is for a function that takes Google's own request objects. `fieldTable(text)` reads the fields of each type from Google's discovery document, and `whyNotTaken(table, type, value)` says which field is not among them, at any depth.
+`google-suite/fields` is for a function that takes Google's own request objects. `fieldTable(text)` reads the fields of each type from Google's discovery document, and `whyNotTaken(table, type, value)` says which field is not among them, at any depth. A field that a mask (`fields`) names and that has no value goes back to Google's default: with the input `resets` and the check `resetsSaid(table)`, a call has to say each of them; `*` names every field.
 
 ## `reads`, `writes`
 
