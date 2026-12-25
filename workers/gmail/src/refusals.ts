@@ -21,8 +21,13 @@ import {
   describeCreateForwardingAddress,
   describeCreateSendAs,
   describeDeleteDelegate,
+  describeDeleteForever,
   describeDeleteForwardingAddress,
+  describeDeleteSendAs,
+  describeEmptySpam,
+  describeEmptyTrash,
   describeReportPhishing,
+  describeSaveTemplate,
   describeSendConfidential,
   describeUpdateAutoForwarding,
   describeVerifySendAs,
@@ -35,6 +40,7 @@ import {
   listTemplates,
   muteThread,
   NO_API,
+  NOT_BUILT,
   reportPhishing,
   saveTemplate,
   sendConfidential,
@@ -48,10 +54,15 @@ import {
   addSendAsLine,
   checkMailLine,
   confidentialLine,
+  deleteForeverLine,
+  emptySpamLine,
+  emptyTrashLine,
   forwardAllLine,
   phishingLine,
   removeDelegateLine,
   removeForwardingLine,
+  removeSendAsLine,
+  saveTemplateLine,
   verifyLine,
 } from "./refusal-lines.ts";
 import type { service } from "./service.ts";
@@ -61,8 +72,6 @@ export { NotOffered } from "./not-offered.ts";
 
 const BROWSER =
   "iii's browser worker driving Gmail's own page, with the account signed in once in the browser worker's profile by a person.";
-const NOT_BUILT =
-  "Gmail's API offers it and a new sign-in allows it, but this worker does not do it yet; Gmail deletes the trash and spam for good after 30 days by itself.";
 const IN_GMAIL = "Gmail itself, where the person deletes it for good.";
 
 const refuse = <I, O>(
@@ -75,8 +84,10 @@ const refuse = <I, O>(
     Effect.fail(new NotOffered({ capability, reason, route }))
   );
 
-const notOffered = (capability: string, reason: string) => () =>
-  new NotOffered({ capability, reason, route: BROWSER });
+const notOffered =
+  (capability: string, reason: string, route = BROWSER) =>
+  () =>
+    new NotOffered({ capability, reason, route });
 
 const muteThreadLive = implement(
   muteThread,
@@ -155,6 +166,29 @@ const deleteDelegateLive = implement(
   deleteDelegate,
   refusing(deleteDelegate, notOffered("Removing a delegate", ADMIN_ONLY))
 );
+const saveTemplateLive = implement(
+  saveTemplate,
+  refusing(saveTemplate, notOffered("Saving a draft as a template", NO_API))
+);
+const deleteSendAsLive = implement(
+  deleteSendAs,
+  refusing(deleteSendAs, notOffered("Removing a send-as address", ADMIN_ONLY))
+);
+const deleteForeverLive = implement(
+  deleteForever,
+  refusing(
+    deleteForever,
+    notOffered("Deleting messages for good", NOT_BUILT, IN_GMAIL)
+  )
+);
+const emptyTrashLive = implement(
+  emptyTrash,
+  refusing(emptyTrash, notOffered("Emptying the trash", NOT_BUILT, IN_GMAIL))
+);
+const emptySpamLive = implement(
+  emptySpam,
+  refusing(emptySpam, notOffered("Emptying spam", NOT_BUILT, IN_GMAIL))
+);
 
 /** Every refusing function, to serve. */
 export const refusalFunctions = [
@@ -162,7 +196,8 @@ export const refusalFunctions = [
   reportPhishingLive,
   describing(describeReportPhishing, phishingLine),
   refuse(listTemplates, "Listing saved templates", NO_API, BROWSER),
-  refuse(saveTemplate, "Saving a draft as a template", NO_API, BROWSER),
+  saveTemplateLive,
+  describing(describeSaveTemplate, saveTemplateLine),
   sendConfidentialLive,
   describing(describeSendConfidential, confidentialLine),
   refuse(
@@ -188,7 +223,8 @@ export const refusalFunctions = [
   describing(describeDeleteForwardingAddress, removeForwardingLine),
   createSendAsLive,
   describing(describeCreateSendAs, addSendAsLine),
-  refuse(deleteSendAs, "Removing a send-as address", ADMIN_ONLY, BROWSER),
+  deleteSendAsLive,
+  describing(describeDeleteSendAs, removeSendAsLine),
   verifySendAsLive,
   describing(describeVerifySendAs, verifyLine),
   refuse(listDelegates, "Listing delegates", ADMIN_ONLY, BROWSER),
@@ -196,7 +232,10 @@ export const refusalFunctions = [
   describing(describeCreateDelegate, addDelegateLine),
   deleteDelegateLive,
   describing(describeDeleteDelegate, removeDelegateLine),
-  refuse(deleteForever, "Deleting messages for good", NOT_BUILT, IN_GMAIL),
-  refuse(emptyTrash, "Emptying the trash", NOT_BUILT, IN_GMAIL),
-  refuse(emptySpam, "Emptying spam", NOT_BUILT, IN_GMAIL),
+  deleteForeverLive,
+  describing(describeDeleteForever, deleteForeverLine),
+  emptyTrashLive,
+  describing(describeEmptyTrash, emptyTrashLine),
+  emptySpamLive,
+  describing(describeEmptySpam, emptySpamLine),
 ] as const;

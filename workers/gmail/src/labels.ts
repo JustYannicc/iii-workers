@@ -7,7 +7,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { listLabels } from "./contracts.ts";
 import { AT_ONCE, Label, LabelList, ME } from "./google.ts";
-import { createLabel, deleteLabel, updateLabel } from "./label-contracts.ts";
+import { createLabel, updateLabel } from "./label-contracts.ts";
 import { LabelNotFound } from "./label-failures.ts";
 import { service } from "./service.ts";
 import { replacing, thinWrite } from "./thin.ts";
@@ -159,15 +159,5 @@ export const labelFunctions = [
         text_color: before.color?.textColor ?? null,
       },
     })
-  ),
-  thinWrite(
-    deleteLabel,
-    ({ id }) => ({
-      method: "DELETE",
-      params: { id },
-      path: `${ME}/labels/{id}`,
-    }),
-    Schema.Unknown,
-    (_, { id }) => ({ id })
   ),
 ] as const;

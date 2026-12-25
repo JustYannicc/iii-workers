@@ -39,11 +39,14 @@ export const leftTo = (
   asks ? Effect.fail(new AsksFirst({ function_id: id, reason })) : Effect.void;
 
 const NOT_SO = {
+  other_certificate: "the certificate is not as this call says",
   other_draft:
     "the draft is not as this call says, was changed since, or cannot be read whole",
   other_filter: "the filter is not as this call says",
+  other_key_pair: "the key pair is for other addresses than this call says",
   other_keys:
     "the key pairs are kept elsewhere than this call says, or the address uses others now",
+  other_label: "the label has another name than this call says",
   other_senders:
     "the mail is from other senders than this call says, or Gmail does not say from whom",
   other_unsubscribe:
@@ -55,9 +58,12 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
   "NotWhatWasApproved",
   {
     reason: Schema.Literals([
+      "other_certificate",
       "other_draft",
       "other_filter",
+      "other_key_pair",
       "other_keys",
+      "other_label",
       "other_senders",
       "other_unsubscribe",
     ]),

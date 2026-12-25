@@ -6,7 +6,6 @@ import { requirePersonApproval } from "person-approval";
 import { ME } from "./google.ts";
 import { NotOffered } from "./not-offered.ts";
 import {
-  deleteSmime,
   describeUpdateSendAs,
   getSendAs,
   getSmime,
@@ -89,16 +88,6 @@ export const sendAsFunctions = [
     }),
     SmimeInfo,
     asIs
-  ),
-  thinWrite(
-    deleteSmime,
-    ({ id, sendAsEmail }) => ({
-      method: "DELETE",
-      params: { id, sendAsEmail },
-      path: ONE_SMIME,
-    }),
-    Schema.Unknown,
-    (_, { id }) => ({ id })
   ),
   replacing(
     setDefaultSmime,

@@ -20,7 +20,6 @@ export const accountRemovalCosts = removalCosts("gmail");
 export {
   Compose,
   createDraft,
-  deleteDraft,
   DraftNotFound,
   HasHiddenParts,
   InvalidMessage,
@@ -30,6 +29,18 @@ export {
   TooLarge,
   updateDraft,
 } from "./compose-contracts.ts";
+export {
+  blockSender,
+  deleteDraft,
+  deleteLabel,
+  deleteSmime,
+  describeBlockSender,
+  describeDeleteDraft,
+  describeDeleteLabel,
+  describeDeleteSmime,
+  describeObliterateCseKeyPair,
+  obliterateCseKeyPair,
+} from "./delete-contracts.ts";
 export { createFilter, deleteFilter, listFilters } from "./filter-contracts.ts";
 export {
   createAnyFilter,
@@ -61,14 +72,8 @@ export {
   getCseKeyPair,
   listCseIdentities,
   listCseKeyPairs,
-  obliterateCseKeyPair,
 } from "./cse-contracts.ts";
-export {
-  createLabel,
-  deleteLabel,
-  LabelMade,
-  updateLabel,
-} from "./label-contracts.ts";
+export { createLabel, LabelMade, updateLabel } from "./label-contracts.ts";
 export {
   describeImportMessage,
   describeStartWatch,
@@ -127,8 +132,13 @@ export {
   describeCreateForwardingAddress,
   describeCreateSendAs,
   describeDeleteDelegate,
+  describeDeleteForever,
   describeDeleteForwardingAddress,
+  describeDeleteSendAs,
+  describeEmptySpam,
+  describeEmptyTrash,
   describeReportPhishing,
+  describeSaveTemplate,
   describeSendConfidential,
   describeUpdateAutoForwarding,
   describeVerifySendAs,
@@ -148,7 +158,6 @@ export {
   verifySendAs,
 } from "./refusal-contracts.ts";
 export {
-  blockSender,
   describeUnsubscribe,
   howToUnsubscribe,
   listBlocked,
@@ -169,7 +178,6 @@ export {
   ScheduleNotFound,
 } from "./scheduled-contracts.ts";
 export {
-  deleteSmime,
   describeUpdateSendAs,
   getSendAs,
   getSmime,

@@ -30,7 +30,7 @@ const refusing = (description: string) => ({
 });
 
 /** One that will ask the person first, once it is offered. */
-const refusingSend = (description: string) => ({
+const refusingAsking = (description: string) => ({
   ...refusing(description),
   error: Schema.Union([Failure, NotOffered, NeedsPersonApproval]),
 });
@@ -41,6 +41,8 @@ export const ENDED =
   "Gmail has taken no new mailbox to fetch from since 2026, and stops fetching in January 2027.";
 export const ADMIN_ONLY =
   "Google's API allows it only to a Workspace administrator's service account with domain-wide authority, never to a person's own sign-in.";
+export const NOT_BUILT =
+  "Gmail's API offers it and a new sign-in allows it, but this worker does not do it yet; Gmail deletes the trash and spam for good after 30 days by itself.";
 
 const Done = Schema.Struct({ done: Schema.Literal(true) });
 const Ids = (most: number, what: string) =>
@@ -68,7 +70,7 @@ export const muteThread = defineFunction({
 
 export const reportPhishing = defineFunction({
   ...writes,
-  ...refusingSend(
+  ...refusingAsking(
     "Reports a message as phishing to Google, which gets a copy of it, files too."
   ),
   approvalDescribe: describeId({ id: "gmail::messages::report-phishing" }),
@@ -99,7 +101,10 @@ export const listTemplates = defineFunction({
 
 export const saveTemplate = defineFunction({
   ...writes,
-  ...refusing("Saves a draft as a template, or over an existing one."),
+  ...refusingAsking(
+    "Saves a draft as a template, or over an existing one, which is then gone."
+  ),
+  approvalDescribe: describeId({ id: "gmail::templates::save" }),
   id: "gmail::templates::save",
   input: Schema.Struct({
     account,
@@ -109,11 +114,14 @@ export const saveTemplate = defineFunction({
     ),
   }),
   output: Template,
+  onBehalf: "deletes_for_good",
+  refuses: NO_API,
 });
+export const describeSaveTemplate = describeContract(saveTemplate);
 
 export const sendConfidential = defineFunction({
   ...writes,
-  ...refusingSend(
+  ...refusingAsking(
     "Sends an email in confidential mode: it expires, cannot be forwarded, copied, printed or downloaded, and may need a passcode."
   ),
   approvalDescribe: describeId({ id: "gmail::messages::send-confidential" }),
@@ -193,7 +201,7 @@ export const updateDisplay = defineFunction({
 
 export const checkMailFrom = defineFunction({
   ...writes,
-  ...refusingSend(
+  ...refusingAsking(
     "Adds another mailbox whose mail Gmail fetches by POP (Check mail from other accounts), which Gmail has ended for new mailboxes: have the other provider forward its mail instead."
   ),
   approvalDescribe: describeId({
@@ -248,7 +256,7 @@ export const getStorage = defineFunction({
 
 export const updateAutoForwarding = defineFunction({
   ...writes,
-  ...refusingSend(
+  ...refusingAsking(
     "Turns forwarding of all new mail but spam on or off, to a verified forwarding address. Filters that forward are apart from it."
   ),
   approvalDescribe: describeId({
@@ -265,7 +273,7 @@ export const describeUpdateAutoForwarding =
 
 export const createForwardingAddress = defineFunction({
   ...writes,
-  ...refusingSend(
+  ...refusingAsking(
     "Adds a forwarding address; Gmail sends it a confirmation email before it can be used, unless it is in the same organization."
   ),
   approvalDescribe: describeId({
@@ -283,7 +291,7 @@ export const describeCreateForwardingAddress = describeContract(
 
 export const deleteForwardingAddress = defineFunction({
   ...writes,
-  ...refusingSend("Removes a forwarding address."),
+  ...refusingAsking("Removes a forwarding address."),
   approvalDescribe: describeId({
     id: "gmail::settings::forwarding-addresses::delete",
   }),
@@ -299,7 +307,7 @@ export const describeDeleteForwardingAddress = describeContract(
 
 export const createSendAs = defineFunction({
   ...writes,
-  ...refusingSend(
+  ...refusingAsking(
     "Adds a send-as address; one outside the account's domain is verified by email first."
   ),
   approvalDescribe: describeId({ id: "gmail::send-as::create" }),
@@ -320,15 +328,19 @@ export const describeCreateSendAs = describeContract(createSendAs);
 
 export const deleteSendAs = defineFunction({
   ...writes,
-  ...refusing("Removes a send-as address."),
+  ...refusingAsking("Removes a send-as address."),
+  approvalDescribe: describeId({ id: "gmail::send-as::delete" }),
   id: "gmail::send-as::delete",
   input: Schema.Struct({ account, sendAsEmail: AddressInPath }),
   output: Schema.Struct({ sendAsEmail: Schema.String }),
+  onBehalf: "deletes_for_good",
+  refuses: ADMIN_ONLY,
 });
+export const describeDeleteSendAs = describeContract(deleteSendAs);
 
 export const verifySendAs = defineFunction({
   ...writes,
-  ...refusingSend(
+  ...refusingAsking(
     "Sends a send-as address its verification email again, while it is not confirmed."
   ),
   approvalDescribe: describeId({ id: "gmail::send-as::verify" }),
@@ -357,7 +369,7 @@ export const listDelegates = defineFunction({
 
 export const createDelegate = defineFunction({
   ...writes,
-  ...refusingSend(
+  ...refusingAsking(
     "Grants someone access to the account's mail as a delegate: with a Workspace account only somebody of the same organization. Whoever gets a mail they send may see their address."
   ),
   approvalDescribe: describeId({ id: "gmail::settings::delegates::create" }),
@@ -371,7 +383,7 @@ export const describeCreateDelegate = describeContract(createDelegate);
 
 export const deleteDelegate = defineFunction({
   ...writes,
-  ...refusingSend("Removes a delegate."),
+  ...refusingAsking("Removes a delegate."),
   approvalDescribe: describeId({ id: "gmail::settings::delegates::delete" }),
   id: "gmail::settings::delegates::delete",
   input: Schema.Struct({ account, delegateEmail: AddressInPath }),
@@ -385,24 +397,36 @@ export const describeDeleteDelegate = describeContract(deleteDelegate);
 
 export const deleteForever = defineFunction({
   ...writes,
-  ...refusing("Deletes messages for good, skipping the trash."),
+  ...refusingAsking("Deletes messages for good, skipping the trash."),
+  approvalDescribe: describeId({ id: "gmail::messages::delete-forever" }),
   id: "gmail::messages::delete-forever",
   input: Schema.Struct({ account, ids: Ids(1000, "messages") }),
   output: Schema.Struct({ ids: Schema.Array(Schema.String) }),
+  onBehalf: "deletes_for_good",
+  refuses: NOT_BUILT,
 });
+export const describeDeleteForever = describeContract(deleteForever);
 
 export const emptyTrash = defineFunction({
   ...writes,
-  ...refusing("Deletes everything in the trash for good."),
+  ...refusingAsking("Deletes everything in the trash for good."),
+  approvalDescribe: describeId({ id: "gmail::trash::empty" }),
   id: "gmail::trash::empty",
   input: Schema.Struct({ account }),
   output: Schema.Struct({ deleted: Schema.Int }),
+  onBehalf: "deletes_for_good",
+  refuses: NOT_BUILT,
 });
+export const describeEmptyTrash = describeContract(emptyTrash);
 
 export const emptySpam = defineFunction({
   ...writes,
-  ...refusing("Deletes everything in Spam for good."),
+  ...refusingAsking("Deletes everything in Spam for good."),
+  approvalDescribe: describeId({ id: "gmail::spam::empty" }),
   id: "gmail::spam::empty",
   input: Schema.Struct({ account }),
   output: Schema.Struct({ deleted: Schema.Int }),
+  onBehalf: "deletes_for_good",
+  refuses: NOT_BUILT,
 });
+export const describeEmptySpam = describeContract(emptySpam);

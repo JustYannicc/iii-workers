@@ -227,3 +227,38 @@ export const checkMailLine = (
       input.label !== undefined && `label ${whole(input.label)}`
     )}. Gmail takes no new ones`,
 });
+
+// Removing one "revokes any verification that may have been required for using it":
+// https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.settings.sendAs/delete
+export const removeSendAsLine = about(
+  "sendAsEmail",
+  (address) =>
+    `Take away ${address} as an address to send from, with its name and signature, FOR GOOD: to be used again it has to be added, and maybe confirmed, again`
+);
+
+export const saveTemplateLine = (
+  input: Whose & { readonly draft_id: string; readonly replace_id?: string }
+): Line => ({
+  account: input.account,
+  says: () =>
+    `Save the draft ${whole(input.draft_id)} as a template${input.replace_id === undefined ? "" : `, over the template ${whole(input.replace_id)}, which is then GONE for good`}`,
+});
+
+// "This operation cannot be undone":
+// https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/delete
+export const deleteForeverLine = (
+  input: Whose & { readonly ids: readonly string[] }
+): Line => ({
+  account: input.account,
+  people: input.ids.map(whole),
+  says: ({ people }) =>
+    `Delete ${input.ids.length === 1 ? "a mail" : `${input.ids.length} mails`} FOR GOOD, not to the bin: ${people}`,
+});
+export const emptyTrashLine = ({ account }: Whose): Line => ({
+  account,
+  says: () => "Delete ALL mail in the bin FOR GOOD",
+});
+export const emptySpamLine = ({ account }: Whose): Line => ({
+  account,
+  says: () => "Delete ALL mail in Spam FOR GOOD",
+});

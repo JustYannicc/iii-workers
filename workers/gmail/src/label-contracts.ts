@@ -1,5 +1,5 @@
 import { Id } from "connect/service";
-// A person's own labels: made, renamed or shown differently, and deleted. System labels (INBOX,
+// A person's own labels: made, renamed or shown differently; delete-contracts.ts deletes them. System labels (INBOX,
 // STARRED and the rest) cannot be changed; Gmail refuses.
 import { Schema } from "effect";
 import { writes } from "google-suite";
@@ -80,14 +80,4 @@ export const updateLabel = defineFunction({
       description: "The label before; null for what Gmail gives none of.",
     }),
   }),
-});
-
-export const deleteLabel = defineFunction({
-  ...writes,
-  description:
-    "Deletes a label of a Gmail account and takes it off every message; the messages stay.",
-  error: WriteFailure,
-  id: "gmail::labels::delete",
-  input: Schema.Struct({ account, id: Id }),
-  output: Schema.Struct({ id: Schema.String }),
 });

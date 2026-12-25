@@ -2,9 +2,9 @@
 import { serve } from "iii-effect";
 
 import { cseFunctions } from "./cse.ts";
+import { deleteFunctions } from "./deletes.ts";
 import {
   createDraftLive,
-  deleteDraftLive,
   describeSendDraftLive,
   getDraftLive,
   listDraftsLive,
@@ -60,13 +60,13 @@ export const functions = serve(
   describeReportSpamLive,
   listLabelsLive,
   ...labelFunctions,
+  ...deleteFunctions,
   createDraftLive,
   listDraftsLive,
   getDraftLive,
   updateDraftLive,
   sendDraftLive,
   describeSendDraftLive,
-  deleteDraftLive,
   createScheduledLive,
   describeCreateScheduledLive,
   onScheduledNotSentLive,

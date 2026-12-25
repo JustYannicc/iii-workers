@@ -11,7 +11,6 @@ import {
   getCseKeyPair,
   listCseIdentities,
   listCseKeyPairs,
-  obliterateCseKeyPair,
 } from "./cse-contracts.ts";
 import { CseIdentity, CseKeyPair } from "./cse-shapes.ts";
 import { ME } from "./google.ts";
@@ -107,14 +106,4 @@ export const cseFunctions = [
   ),
   action("enable"),
   action("disable"),
-  thinWrite(
-    obliterateCseKeyPair,
-    ({ keyPairId }) => ({
-      method: "POST",
-      params: { keyPairId },
-      path: `${KEYPAIRS}/{keyPairId}:obliterate`,
-    }),
-    Schema.Unknown,
-    (_, { keyPairId }) => ({ keyPairId })
-  ),
 ] as const;

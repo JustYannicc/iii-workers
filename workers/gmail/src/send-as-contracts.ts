@@ -146,15 +146,6 @@ export const insertSmime = defineFunction({
   output: SmimeInfo,
 });
 
-export const deleteSmime = defineFunction({
-  ...writes,
-  description: "Removes an S/MIME certificate from a send-as address.",
-  error: WriteFailure,
-  id: "gmail::send-as::smime::delete",
-  input: Schema.Struct(certificate),
-  output: Schema.Struct({ id: Schema.String }),
-});
-
 export const setDefaultSmime = defineFunction({
   ...writes,
   description: `Makes an S/MIME certificate the one a send-as address uses. The one it used comes back as default_before once Gmail confirms the change: make that the default to undo it. ${LOOK_FIRST}`,
