@@ -16,7 +16,7 @@ import {
   NotTheirTime,
 } from "../shapes.ts";
 import { fitted, fittedOrBrief, listing, whole } from "../words.ts";
-import { AskFailure, asking, changesNothing } from "./asking.ts";
+import { AskFailure, asking, changesNothing, closed } from "./asking.ts";
 import {
   called,
   days,
@@ -133,7 +133,7 @@ export const { contract: updateTimeLogFor, describe: describeUpdateFor } =
         const theirsNow = `Change ${whose(input.employee)} ${SENT[input.approval_now]}`;
         return isBrief
           ? `${theirsNow}Zoho ${log} (${input.id}): ${what}`
-          : `${theirsNow}${log} in Zoho People (${input.id}): ${what}. The rest stays`;
+          : `${theirsNow}${log} in Zoho People (${input.id}): ${what}. The rest should stay`;
       }, input.account),
     output: Schema.Struct({
       before: TimeLog.annotate({
@@ -164,12 +164,14 @@ export const { contract: deleteTimeLogs, describe: describeDeleteTimeLogs } =
     input: Schema.Struct({
       account,
       time_logs: Schema.NonEmptyArray(
-        Schema.Struct({
-          date: Day,
-          hours: Hours,
-          id: Id.annotate({ description: "The time log." }),
-          job_name: jobName,
-        }).annotate({ parseOptions: { onExcessProperty: "error" } })
+        closed(
+          Schema.Struct({
+            date: Day,
+            hours: Hours,
+            id: Id.annotate({ description: "The time log." }),
+            job_name: jobName,
+          })
+        )
       ).annotate({
         description:
           "The time logs, each as zoho-people::time-logs::list gives it now. The person reads them when approving.",
@@ -385,12 +387,14 @@ export const { contract: decideTimesheet, describe: describeDecideTimesheet } =
       name: nameNow("timesheet"),
       time_logs: optional(
         Schema.Array(
-          Schema.Struct({
-            date: Day,
-            decision: Decision,
-            id: Id.annotate({ description: "The time log." }),
-            job_name: jobName,
-          }).annotate({ parseOptions: { onExcessProperty: "error" } })
+          closed(
+            Schema.Struct({
+              date: Day,
+              decision: Decision,
+              id: Id.annotate({ description: "The time log." }),
+              job_name: jobName,
+            })
+          )
         ),
         "A decision per time log where they differ, each from zoho-people::time-logs::list; every other one follows decision."
       ),

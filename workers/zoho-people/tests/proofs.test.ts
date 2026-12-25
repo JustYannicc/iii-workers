@@ -78,7 +78,7 @@ test("a request is not taken for the person's own by a loose hit of the search",
   assert.deepEqual([ran.failure, ran.changes], ["UnexpectedAnswer", []]);
 });
 
-test("a day the calendar does not have is refused before anyone is asked", async () => {
+test("a day the calendar does not have is refused", async () => {
   const input = {
     from: "2026-02-27",
     to: "2026-02-31",
@@ -169,7 +169,7 @@ for (const [which, more, reason] of [
   });
 }
 
-test("more time logs than the person can read in one line are refused before anyone is asked", async () => {
+test("more time logs than the person can read in one line are refused", async () => {
   const time_logs = Array.from({ length: 5 }, (_, at) => ({
     date: "2026-03-05",
     hours: 1.5,

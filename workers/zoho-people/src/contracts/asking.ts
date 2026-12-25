@@ -114,7 +114,7 @@ export const changesNothing = (
     : undefined;
 
 const TOO_LONG =
-  "the person could not read all of what and whom it names in the 256 characters they are shown: name less at once";
+  "the person could not read all of what and whom it names in the 256 characters they are shown";
 
 interface Asks<I, O, E> {
   readonly description: string;
@@ -141,12 +141,18 @@ const lineOf = <I, O, E>(
  * refuses a call whatever the person says, and so does a line longer than they are shown.
  */
 export const asking = <I extends Given, O, E>({
+  helps = "name less at once",
   line,
   wrong,
   ...spec
-}: Asks<I, O, E> & { readonly wrong?: Wrong<I> }) => {
+}: Asks<I, O, E> & {
+  /** What to do about a call that is too long for its line. */
+  readonly helps?: string;
+  readonly wrong?: Wrong<I>;
+}) => {
   const whyNot = (input: I) =>
-    wrong?.(input) ?? (isShown(line(input)) ? undefined : TOO_LONG);
+    wrong?.(input) ??
+    (isShown(line(input)) ? undefined : `${TOO_LONG}: ${helps}`);
   const contract = defineFunction<I, O, E>({
     ...spec,
     approvalDescribe: describeId(spec),
