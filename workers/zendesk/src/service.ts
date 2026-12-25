@@ -18,6 +18,11 @@ const SITE = "https://{site}.zendesk.com";
 export const service = defineService({
   api: {
     base_url: SITE,
+    // A comment's file, whose address ends in a slash or does not (conversation.ts).
+    files: [
+      { method: "GET", path: "/attachments/token/{token}" },
+      { method: "GET", path: "/attachments/token/{token}/" },
+    ],
     // Zendesk puts credentials in some answers: OAuth client secrets, signing secrets, OAuth and
     // API tokens, a target's password or token, a webhook's authentication. Connect blanks these
     // fields, so no function can pass one on. Names that are only ever a credential are blanked

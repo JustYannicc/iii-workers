@@ -77,6 +77,16 @@ export const service = defineService({
   ...description,
   api: {
     ...description.api,
+    // The downloads, by the templates their requests use (attachments.ts and the generated functions):
+    // an attachment's file, and its thumbnail.
+    files: [
+      "/wiki/rest/api/content/{container}/child/attachment/{id}/download",
+      "/wiki/rest/api/content/{id}/child/attachment/{attachmentId}/download",
+      "/wiki/api/v2/attachments/{id}/thumbnail/download",
+    ].map((path) => ({
+      method: "GET" as const,
+      path: `/ex/confluence/{cloudId}${path}`,
+    })),
     // Atlassian refuses an upload without it (its guard against cross-site requests), and
     // ignores it on every other request. It is not a credential.
     headers: { "X-Atlassian-Token": "no-check" },

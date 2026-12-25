@@ -33,7 +33,7 @@ Entry `default-confluence` in the default Compose namespace (`confluence` when s
 
 ## How it works
 
-Confluence is a service of the Atlassian suite, beside [Jira](https://github.com/JustYannicc/iii-workers/tree/main/workers/jira). One Atlassian sign-in serves Jira, Confluence and Jira Service Management, each turned on by itself; turning Confluence on for an account that has Jira asks Atlassian only for what Confluence adds. The worker holds no token. It sends every request through `connect::request`, which adds the account's token and renews it. Confluence's v1 API answers a page's body with a `mediaToken` that reads the page's files without the sign-in; the service withholds `mediaToken`, so connect answers `[withheld]` in its place, no function or agent sees it, and the generated functions let that field take any JSON so their answers still read. connect withholds inside a downloaded JSON file too: a file whose JSON has a `mediaToken` key comes back with it withheld.
+Confluence is a service of the Atlassian suite, beside [Jira](https://github.com/JustYannicc/iii-workers/tree/main/workers/jira). One Atlassian sign-in serves Jira, Confluence and Jira Service Management, each turned on by itself; turning Confluence on for an account that has Jira asks Atlassian only for what Confluence adds. The worker holds no token. It sends every request through `connect::request`, which adds the account's token and renews it. Confluence's v1 API answers a page's body with a `mediaToken` that reads the page's files without the sign-in; the service withholds `mediaToken`, so connect answers `[withheld]` in its place, no function or agent sees it, and the generated functions let that field take any JSON so their answers still read.
 
 ## Sites
 

@@ -121,6 +121,9 @@ const filePath = (contentUrl: string | null | undefined) => {
   };
 };
 
+const isPage = (type: string | null | undefined) =>
+  type?.toLowerCase().startsWith("text/html") === true;
+
 export const downloadAttachmentLive = implement(
   downloadAttachment,
   ({ account, id }) =>
@@ -149,6 +152,13 @@ export const downloadAttachmentLive = implement(
         method: "GET",
         ...at,
       });
+      if (isPage(file.content_type) && !isPage(attachment.content_type)) {
+        return yield* new UnexpectedAnswer({
+          reason:
+            "Zendesk answered with a page, such as one to sign in, and not with the attachment",
+          service: service.service.name,
+        });
+      }
       // The type Zendesk recorded at upload: the file store may answer with a generic one.
       return { ...attachmentOf(attachment), base64: file.base64 };
     })
