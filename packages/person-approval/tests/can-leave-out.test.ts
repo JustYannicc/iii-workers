@@ -7,6 +7,7 @@ import { test } from "vitest";
 
 import { canLeaveOut } from "../src/line-made.ts";
 import {
+  leavesNamesOut,
   asked,
   askedWithTotals,
   elseTotals,
@@ -139,4 +140,11 @@ test("a schema without an end counts as one, since nothing tells what is in it",
     it: Schema.optionalKey(Schema.suspend((): Any => same)),
   });
   assert.equal(isSeen(same), false);
+});
+
+const checked = (annotations?: typeof leavesNamesOut) =>
+  Commit.check(Schema.makeFilter(() => true, annotations));
+test("an input whose line is made elsewhere says itself that names can be left out", () => {
+  assert.equal(isSeen(checked(leavesNamesOut)), true);
+  assert.equal(isSeen(checked()), false);
 });
