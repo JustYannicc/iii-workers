@@ -1,0 +1,167 @@
+// One generation of the managed writer, opened in the runtime's own order (managed-recovery.ts,
+// `recover`), without its sockets. A stand-in answers for the vault.
+import { randomBytes, randomUUID } from "node:crypto";
+
+import { Clock, Effect, Redacted } from "effect";
+
+import type { Route } from "../../../../packages/pool-routing/src/index.ts";
+import type { Principal } from "../../../gateway/src/routing/router.ts";
+import { meter } from "../../../gateway/tests/routing-meter.ts";
+import { configFor } from "../../../gateway/tests/team-vault-fixture.ts";
+import { file, pool } from "./database.ts";
+import type { Release } from "./release.ts";
+import { secrets, vaultBackend } from "./vault.ts";
+
+export const provider = "codex";
+// Every generation of a pool shares the routing key, as a restarted gateway does.
+const key = Redacted.make(randomBytes(32).toString("hex"));
+const hour = 3_600_000;
+export const quarter = 900_000;
+
+export const principal = (now: number, caller = "caller"): Principal => ({
+  caller,
+  credential: `credential-of-${caller}`,
+  team: "team",
+  admin: true,
+  maxConcurrent: 10,
+  expiresAt: now + 24 * hour,
+  entitlements: [],
+});
+
+// Each account serves a model of its own name, so a request names the one account it may get.
+export const route = (account: string, now: number): Route => ({
+  account,
+  provider,
+  model: account,
+  aliases: [],
+  billing: "quota",
+  connected: true,
+  healthy: true,
+  maxStreams: 10,
+  restriction: null,
+  observedAt: now,
+  windows: [
+    {
+      bucket: `${account}-week`,
+      unit: "requests",
+      kind: "quota",
+      shared: false,
+      limit: 100,
+      remaining: 70,
+      observedAt: now,
+      resetAt: now + 24 * hour,
+      periodMs: 7 * 24 * hour,
+    },
+  ],
+});
+
+// One key of a paid project, with limits of its own and of the project.
+export const metered = { account: "metered", provider: "gemini-api" };
+const routes = (accounts: readonly string[], now: number) =>
+  accounts.map((account) =>
+    account === metered.account
+      ? meter({ ...route(account, now), ...metered }, account, now)
+      : route(account, now)
+  );
+
+export const openWriter = (
+  release: Release,
+  accounts: readonly string[],
+  { tools = false, record = "" } = {}
+) =>
+  Effect.gen(function* startWriter() {
+    const { generation, grants, recovery, audit, drain, router, outbox } =
+      release;
+    const token = yield* generation.acquire(pool, randomUUID(), 24 * 24 * hour);
+    const wiring = yield* grants.wireGrants(token, { accounts, drainMs: 5000 });
+    const slots = {
+      accounts,
+      drainMs: 5000,
+      liveHolds: drain.liveHolds,
+      grantPhases: wiring.phases,
+    };
+    const exclusions = yield* recovery.managedExclusions(
+      token,
+      token,
+      wiring.feed
+    );
+    const journal = yield* audit.accountAudit(token, slots);
+    const commits = release.commits.refreshCommits(
+      token,
+      {
+        ...configFor(file("")),
+        pool,
+        routing: key,
+        accounts: [...accounts],
+        serviceAccounts: [],
+        inactiveAccounts: [],
+        expectedBackend: vaultBackend,
+        slots: accounts.map((account) => ({
+          account,
+          provider,
+          service: false,
+          inactive: false,
+        })),
+      },
+      slots,
+      async () => await Promise.resolve(true)
+    );
+    const routing = router.makeRouter({
+      pool,
+      generation: token.generation,
+      check: generation.check(token),
+      ...(wiring.admissionCheck && { admissionCheck: wiring.admissionCheck }),
+      grantExclusions: exclusions,
+      inactiveAccounts: [],
+      key,
+      inventory: Clock.currentTimeMillis.pipe(
+        Effect.map((now) => routes(accounts, now))
+      ),
+      maxQueue: 4,
+      maxWaitMs: 1000,
+      pinMs: hour,
+      maxAgeMs: 120_000,
+    });
+    yield* routing.initialize;
+    yield* wiring.recover;
+    yield* routing.recover;
+    yield* commits.recover.pipe(Effect.provide(secrets(release, record)));
+    const usage = yield* outbox.openOutbox(token, tools);
+    return {
+      token,
+      journal,
+      commits,
+      routing,
+      usage,
+      drain: wiring.drain,
+      close: generation.release(token),
+    };
+  });
+export type Writer = Effect.Success<ReturnType<typeof openWriter>>;
+
+export const ask = (now: number, model: string, caller?: string) => {
+  const person = principal(now, caller);
+  return {
+    principal: person,
+    verify: Effect.succeed(person),
+    model,
+    provider,
+    estimate: { requests: 1 },
+  };
+};
+
+/** Which accounts this writer sends a request to. Every request is taken back unsent. */
+export const serving = (writer: Writer, accounts: readonly string[]) =>
+  Effect.all(
+    accounts.map((account) =>
+      Effect.gen(function* tryAccount() {
+        const now = yield* Clock.currentTimeMillis;
+        const ticket = yield* writer.routing.admit(
+          ask(now, account),
+          () => Effect.void
+        );
+        yield* writer.routing.finish(ticket, { kind: "never_dispatched" });
+        return [ticket.account];
+      }).pipe(Effect.orElseSucceed((): string[] => []))
+    )
+  ).pipe(Effect.map((served) => served.flat()));
