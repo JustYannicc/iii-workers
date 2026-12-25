@@ -1,0 +1,58 @@
+name: Try a built stack in a browser
+on:
+  push:
+    branches: ["proof/page-body-on-open"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  # The worker with its page in two files; everything else comes from a stack that is built already.
+  database:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git edb5a02fee2aac641bfef8c31596d3bf26b7ad58 && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: cd database/ui && pnpm build && wc -c dist/*
+      - run: cd database && cargo test --locked ui && cargo build --locked && cp target/debug/database ../built
+      - run: mkdir out && mv built out/database
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: database, path: out/database, retention-days: 3 }
+  try:
+    needs: database
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git edb5a02fee2aac641bfef8c31596d3bf26b7ad58 && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin, run-id: "51724960513", github-token: "${{ github.token }}", path: got }
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: database, path: split }
+      - run: tar --zstd -xf got/bin.tar.zst && cp split/database bin/database && chmod +x bin/* && ls bin
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      # Not `--with-deps`: that fetches packages from Ubuntu's server, which took 21 minutes on 25 December.
+      # They are only fetched when the browser doesn't start without them.
+      - name: The browser
+        timeout-minutes: 20
+        working-directory: ade/web
+        run: |
+          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
+          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo "again"; done
+          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
+      # A debug build of the console reads its pages from this folder, they aren't in the binary.
+      - name: The console's pages
+        working-directory: ade/web
+        run: node scripts/generate-vendor-shims.mjs && pnpm exec vite build && ls dist/index.html
+      - name: Try
+        working-directory: ade/web
+        run: |
+          B=$GITHUB_WORKSPACE/bin
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false
+          pnpm exec playwright test e2e/zz-try.spec.ts --reporter=line --workers=1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "pics-edb5a02fee2aac641bfef8c31596d3bf26b7ad58", path: "pics/\ntarget/console-e2e/**/logs/", retention-days: 3, if-no-files-found: ignore }
