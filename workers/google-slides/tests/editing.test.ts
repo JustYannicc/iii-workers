@@ -243,6 +243,29 @@ test("a separator changed between two halves of a letter takes the word before i
   });
 });
 
+test("lines that end as Windows ends them are the lines Google has", async () => {
+  const { run, sent } = slides();
+  const account = "notes-lines";
+  const update = async (text: string) =>
+    success(
+      await run(
+        call(updateNotes, {
+          account,
+          presentation_id: `deck-${account}`,
+          slide_id: "p",
+          text,
+        })
+      )
+    );
+  await update("One\nTwo\nThree");
+  const same = await update("One\r\nTwo\r\nThree");
+  assert.equal(same.revision_id, "rev2");
+  await update("One\r\nTwo\r\nFour");
+  assert.deepEqual(batches(sent).slice(1), [
+    batchAt("rev2", deletedNotes(8, 13), insertedNotes(8, "Four")),
+  ]);
+});
+
 test("notes with a slide number Google fills in are replaced whole", async () => {
   const { run, sent } = slides(({ method }) => ({
     body:
