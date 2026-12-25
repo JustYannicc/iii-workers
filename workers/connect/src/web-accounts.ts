@@ -30,6 +30,7 @@ import type { WebState } from "./callees.ts";
 import { canConnect } from "./connection-status.ts";
 import { AccountLabel } from "./contracts.ts";
 import type { AccountEvent, Service } from "./contracts.ts";
+import { rereadPages } from "./pages-reread.ts";
 import { fromSaying, say, sayingOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { keepOpen } from "./web-open.ts";
@@ -213,6 +214,12 @@ const endOf = (
   return { began_at: began ?? checkedAt ?? at, refresh_ends_at: endsAt };
 };
 
+/** Since when web-sessions could not finish a check of it: gone with the first list that says no such. */
+const missedOf = ({
+  check_missed: missed,
+}: WebState): Pick<AccountRecord, "web_missed_since"> =>
+  missed === undefined ? {} : { web_missed_since: missed.since };
+
 /** The account connected as web-sessions describes it, built on what connect already kept of it. */
 export const webRecord = (
   state: WebState,
@@ -239,6 +246,7 @@ export const webRecord = (
     service: suite,
     status: "connected",
     ...endOf(state, existing, at),
+    ...missedOf(state),
   };
   return existing === undefined
     ? described
@@ -248,6 +256,8 @@ export const webRecord = (
           "last_error",
           "reason",
           "refresh_ends_at",
+          "web_looks_again",
+          "web_missed_since",
           "web_pending",
         ]),
         ...described,
@@ -265,9 +275,16 @@ const sameReason = (stored: AccountRecord, reason: Said) =>
   stored.reason !== undefined &&
   fromSaying(stored.reason).text === reason.text;
 
+/** Whether web-sessions still looks at it again by itself: gone with the first list that says no such. */
+const looksOf = ({
+  looks_again: looks,
+}: WebState): Pick<AccountRecord, "web_looks_again"> =>
+  looks === true ? { web_looks_again: true } : {};
+
 /**
  * The account marked as needing a person for `reason`. When it already is, for that reason, only a
- * newer time of web-sessions' is kept, so an older state cannot later pass for the newest.
+ * newer time of web-sessions' is kept, so an older state cannot later pass for the newest, and
+ * whether web-sessions still looks at it again.
  */
 const waitingFor = (
   state: WebState,
@@ -275,14 +292,29 @@ const waitingFor = (
   reason: Said,
   at: string
 ): Option.Option<AccountRecord> => {
+  const looks = looksOf(state);
   if (sameReason(stored, reason)) {
-    return state.checked_at === undefined ||
-      state.checked_at === stored.web_checked_at
+    const isKnown =
+      (state.checked_at === undefined ||
+        state.checked_at === stored.web_checked_at) &&
+      looks.web_looks_again === stored.web_looks_again;
+    return isKnown
       ? Option.none()
-      : Option.some(checkedBy(stored, state));
+      : Option.some(
+          checkedBy(
+            { ...Struct.omit(stored, ["web_looks_again"]), ...looks },
+            state
+          )
+        );
   }
   const kept: AccountRecord = {
-    ...Struct.omit(stored, ["last_error", "web_pending"]),
+    ...Struct.omit(stored, [
+      "last_error",
+      "web_looks_again",
+      "web_missed_since",
+      "web_pending",
+    ]),
+    ...looks,
     checked_at: state.checked_at ?? at,
     reason: sayingOf(reason),
     status: "needs_sign_in",
@@ -347,6 +379,18 @@ const finishFailedTabs = (state: WebState, record: AccountRecord) => {
     ? Effect.void
     : finishTabs({ ...state, sign_ins: failures }, record);
 };
+
+/** Its checks began or stopped being missed: no account changed, but an open page shows it as it stood. */
+const showMisses = ({
+  after,
+  before,
+}: {
+  readonly after: AccountRecord;
+  readonly before: AccountRecord;
+}) =>
+  before.web_missed_since === after.web_missed_since
+    ? Effect.void
+    : rereadPages;
 
 /**
  * Brings one account connect keeps in step with what web-sessions says of it: connected (announced
@@ -421,6 +465,7 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
       if (Option.isNone(written)) {
         return;
       }
+      yield* showMisses(written.value);
       if (
         shouldAnnounce(
           written.value.before,

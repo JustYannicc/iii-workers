@@ -14,6 +14,7 @@ import type { Site } from "./contracts.ts";
 import { callAsSession, plainDownload, postHandOver } from "./http.ts";
 import { settings } from "./settings.ts";
 import type { Saved } from "./store.ts";
+import { CurrentVisit, noting } from "./visit.ts";
 
 /**
  * Fails RouteUnavailable unless the account's route is the engine's own network. A refusal here
@@ -78,9 +79,11 @@ export const openTab = (
   Effect.gen(function* tab() {
     const leave = yield* tabRoute(site, account);
     const browser = yield* Browser;
-    return yield* browser.open(
+    const opened = yield* browser.open(
       leave.via === "route" ? { ...options, proxy: leave.socks } : options
     );
+    const visit = yield* CurrentVisit;
+    return visit === undefined ? opened : noting(opened, visit);
   });
 
 /** The HTTP proxy a request leaves through, or RouteUnavailable when the account's route has none. */

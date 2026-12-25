@@ -1,8 +1,9 @@
 // Tells the person, through iii's notify worker, what only they can do about their sign-ins: one
-// that ends soon, and one that stopped working. Everything new since the last look goes in one
-// message, each once: again only when the account worked in between, or on the last day of one told
-// about earlier. An attempt is written down before it is made: one that surely reached nobody is made
-// again at the next look, one that may have arrived once more a day later, and then no more.
+// that ends soon, one that stopped working, and a website's that could not be checked for long.
+// Everything new since the last look goes in one message, each once: again only when the account
+// worked in between, or on the last day of one told about earlier. An attempt is written down before
+// it is made: one that surely reached nobody is made again at the next look, one that may have
+// arrived once more a day later, and then no more.
 import {
   Clock,
   Effect,
@@ -29,6 +30,12 @@ const MINUTE = 60_000;
 const DAY = 86_400_000;
 /** A sign-in left open, or a restart, can make an account look signed out for a moment. */
 const SETTLES = 9 * MINUTE;
+/**
+ * The most a sign-out of a website account waits while web-sessions still looks at it again by
+ * itself: long enough by default for the first two of its looks, about two and five hours after the
+ * site said so, and short enough that a real sign-out is told of within the day.
+ */
+const LOOKS_AGAIN = 6 * 60 * MINUTE;
 /** A sign-in that keeps dropping (some sites end one twice a day) is told of once a week. */
 const AGAIN = 7 * DAY;
 
@@ -50,13 +57,20 @@ const SignedOutNote = Schema.Struct({
   ...attempt,
   /** It worked again since. */
   worked: Schema.optionalKey(Schema.Literal(true)),
+  /** Told while it was still looked at again. An older connect ignores it. */
+  may_pass: Schema.optionalKey(Schema.Literal(true)),
 });
+/** What was told of checks that could not finish, `since` when. */
+const UncheckedNote = Schema.Struct({ ...attempt, since: Schema.String });
 type EndTold = typeof EndNote.Type;
+type UncheckedTold = typeof UncheckedNote.Type;
 type SignedOutTold = typeof SignedOutNote.Type;
 /** Kept apart, so an account that drops for a moment is not told of its end again. */
 const Notes = Schema.Struct({
   ends: Schema.optionalKey(EndNote),
   signed_out: Schema.optionalKey(SignedOutNote),
+  // An older connect ignores it, and drops it when it writes the note back.
+  unchecked: Schema.optionalKey(UncheckedNote),
 });
 type Note = typeof Notes.Type;
 const told = collection("connect.told", Notes);
@@ -86,9 +100,15 @@ export interface Watched {
   readonly by_key?: boolean;
   readonly display_name?: string | undefined;
   readonly ends?: typeof Ends.Type | undefined;
+  /** For a website's account called signed out: it is still looked at again, and may come back. */
+  readonly looks_again?: true | undefined;
   readonly service: string;
   readonly site_blocked?: true | undefined;
   readonly status: "connected" | "needs_sign_in";
+  /** For a website's account: when a check of it last finished. */
+  readonly checked_at?: string | undefined;
+  /** The same: since when its checks could not finish. */
+  readonly unchecked_since?: string | undefined;
 }
 
 /** Whether a sign-in that stopped is news to its person, and one they can mend by signing in. */
@@ -111,7 +131,9 @@ export const signedOutNow = (
       ? before
       : { seen_at: now };
   }
-  if (!recently) {
+  // Back after a sign-out that might pass: that one was false, and must not keep a later one quiet.
+  const wasFalse = before?.may_pass === true && row.status === "connected";
+  if (!recently || wasFalse) {
     return undefined;
   }
   return before.worked === true ? before : { ...before, worked: true };
@@ -140,10 +162,39 @@ export const endNow = (
     : before;
 };
 
-const noteNow = (row: Watched, before: Note, now: number): Note => {
+/**
+ * The same of checks that could not finish for `after` milliseconds. It ends with the first check
+ * that finishes, whatever that says: from then on they are counted anew.
+ */
+export const uncheckedNow = (
+  { status, unchecked_since: since }: Watched,
+  before: UncheckedTold | undefined,
+  now: number,
+  after: number
+): UncheckedTold | undefined => {
+  if (since === undefined || status !== "connected") {
+    return undefined;
+  }
+  if (before?.since === since) {
+    return before;
+  }
+  return now - Date.parse(since) >= after ? { seen_at: now, since } : undefined;
+};
+
+const noteNow = (
+  row: Watched,
+  before: Note,
+  now: number,
+  after: number
+): Note => {
   const ends = endNow(row, before.ends, now);
   const signedOut = signedOutNow(row, before.signed_out, now);
-  if (ends === before.ends && signedOut === before.signed_out) {
+  const unchecked = uncheckedNow(row, before.unchecked, now, after);
+  if (
+    ends === before.ends &&
+    signedOut === before.signed_out &&
+    unchecked === before.unchecked
+  ) {
     return before;
   }
   const note: { -readonly [K in keyof Note]: Note[K] } = {};
@@ -153,25 +204,36 @@ const noteNow = (row: Watched, before: Note, now: number): Note => {
   if (signedOut !== undefined) {
     note.signed_out = signedOut;
   }
+  if (unchecked !== undefined) {
+    note.unchecked = unchecked;
+  }
   return note;
 };
 
-/** The note after an attempt to tell what the account's state now is about. */
+type Topic = keyof Note;
+
+/** The note after an attempt to tell the person of `topic`. */
 const attempted = (
   note: Note,
-  { status }: Watched,
+  topic: Topic,
+  row: Watched,
   now: number,
   unsure: boolean
 ): Note => {
   const tried = { told_at: now, unsure };
-  if (status === "connected") {
-    return note.ends === undefined
-      ? note
-      : { ...note, ends: { ...note.ends, ...tried } };
+  const { ends, signed_out: signedOut, unchecked } = note;
+  if (topic === "ends") {
+    return ends === undefined ? note : { ...note, ends: { ...ends, ...tried } };
   }
-  return note.signed_out === undefined
+  if (topic === "unchecked") {
+    return unchecked === undefined
+      ? note
+      : { ...note, unchecked: { ...unchecked, ...tried } };
+  }
+  const passing = row.looks_again === true ? { may_pass: true as const } : {};
+  return signedOut === undefined
     ? note
-    : { ...note, signed_out: { ...note.signed_out, ...tried } };
+    : { ...note, signed_out: { ...signedOut, ...tried, ...passing } };
 };
 
 /** The account beside its service; one numbered after its service (Spotify 2) says both already. */
@@ -202,6 +264,21 @@ export const lineFor = (
 };
 
 /**
+ * The line of one that could not be checked, which says nothing of whether it still works, nor why:
+ * connect does not know whether the site or iii's own browser did not answer.
+ */
+export const uncheckedLine = (
+  { checked_at: at, display_name: name }: Watched,
+  service: string
+): string => {
+  const said =
+    at === undefined
+      ? "couldn't be checked yet"
+      : `hasn't been checked since ${dayNamed(at)}`;
+  return `${whoIs(service, name)} ${said}. It may still work. If it doesn't, sign in again.`;
+};
+
+/**
  * Whether a website sign-in lasts a day at most. Its end is for the page alone: a message about the
  * next sign-in would follow each one, every day.
  */
@@ -229,31 +306,61 @@ const watched = Effect.gen(function* watching() {
         : reason;
     const record = records.get(key);
     const { ends, ...rest } = row;
-    const said = { ...rest, because, by_key: record?.secret !== undefined };
+    const said = {
+      ...rest,
+      because,
+      by_key: record?.secret !== undefined,
+      checked_at: record?.web_checked_at,
+      looks_again: record?.web_looks_again,
+      unchecked_since: record?.web_missed_since,
+    };
     const shown: Watched =
       ends === undefined || isDaily(record, ends) ? said : { ...said, ends };
     return { key, row: shown };
   });
 });
 
-/** What of an account a message would tell now, if anything. */
-const aboutNow = (row: Watched, note: Note) => {
+/** What of an account a message may tell now, the first that is due going out. */
+const topicsOf = (row: Watched): readonly Topic[] => {
   if (row.status === "connected") {
-    return note.ends;
+    return ["ends", "unchecked"];
   }
-  return isNews(row) ? note.signed_out : undefined;
+  return isNews(row) ? ["signed_out"] : [];
 };
 
-/** Whether a message about it goes out now. */
-const isDue = (row: Watched, note: Note, now: number) => {
-  const about = aboutNow(row, note);
-  if (about === undefined) {
-    return false;
+/** What a message about it says now, if one goes out. */
+const dueNow = (row: Watched, note: Note, now: number): Topic | undefined =>
+  topicsOf(row).find((topic) => {
+    const about = note[topic];
+    if (about === undefined) {
+      return false;
+    }
+    if (about.told_at !== undefined) {
+      return about.unsure === true && now - about.told_at >= DAY;
+    }
+    const waits = row.looks_again === true ? LOOKS_AGAIN : SETTLES;
+    return topic !== "signed_out" || now - about.seen_at >= waits;
+  });
+
+interface Due {
+  readonly key: string;
+  readonly note: Note;
+  readonly row: Watched;
+  readonly topic: Topic;
+}
+
+/** What the message is about: one that could not be checked is not said to need its person. */
+const titleOf = (due: readonly Due[]): string => {
+  const one = due.length === 1;
+  if (due.every(({ topic }) => topic === "unchecked")) {
+    return one
+      ? "A connection couldn't be checked"
+      : `${due.length} connections couldn't be checked`;
   }
-  if (about.told_at !== undefined) {
-    return about.unsure === true && now - about.told_at >= DAY;
+  if (due.some(({ topic }) => topic === "unchecked")) {
+    return `${due.length} connections need a look`;
   }
-  return row.status === "connected" || now - about.seen_at >= SETTLES;
+  return one ? "A connection needs you" : `${due.length} connections need you`;
 };
 
 const NOTHING: Note = {};
@@ -265,40 +372,36 @@ const TELLING = "telling the person about their sign-ins";
 /** Look at every account, and tell the person what is new. `nameOf` names a service for them. */
 export const tellPerson = Effect.fnUntraced(
   function* tellPerson(nameOf: (service: string) => string) {
-    const { tell_person: wanted } = yield* settings.get;
+    const { tell_person: wanted, tell_unchecked_hours: hours } =
+      yield* settings.get;
     if (!wanted) {
       return 0;
     }
     const now = yield* Clock.currentTimeMillis;
-    const due: {
-      readonly key: string;
-      readonly note: Note;
-      readonly row: Watched;
-    }[] = [];
+    const due: Due[] = [];
     for (const { key, row } of yield* watched) {
       const before = Option.getOrElse(yield* told.get(key), () => NOTHING);
-      const note = noteNow(row, before, now);
+      const note = noteNow(row, before, now, hours * 3_600_000);
       if (note !== before) {
         yield* Struct.keys(note).length === 0
           ? told.remove(key)
           : told.set(key, note);
       }
-      if (isDue(row, note, now)) {
-        due.push({ key, note, row });
+      const topic = dueNow(row, note, now);
+      if (topic !== undefined) {
+        due.push({ key, note, row, topic });
       }
     }
     if (due.length === 0) {
       return 0;
     }
     // Until its answer is here, a message may have arrived. The second one is the last.
-    const keep = (noteOf: (note: Note, row: Watched) => Note) =>
-      Effect.forEach(
-        due,
-        ({ key, note, row }) => told.set(key, noteOf(note, row)),
-        { discard: true }
-      );
-    yield* keep((note, row) =>
-      attempted(note, row, now, aboutNow(row, note)?.unsure !== true)
+    const keep = (noteOf: (about: Due) => Note) =>
+      Effect.forEach(due, (about) => told.set(about.key, noteOf(about)), {
+        discard: true,
+      });
+    yield* keep(({ note, row, topic }) =>
+      attempted(note, topic, row, now, note[topic]?.unsure !== true)
     );
     const [home] = consolesFrom(process.env.CONNECT_CONSOLE_URLS).consoles;
     const link = home === undefined ? {} : { link: connectionsAt(home) };
@@ -307,18 +410,21 @@ export const tellPerson = Effect.fnUntraced(
       {
         ...link,
         body: `${due
-          .map(({ row }) => lineFor(row, nameOf(row.service)))
+          .map(({ row, topic }) =>
+            topic === "unchecked"
+              ? uncheckedLine(row, nameOf(row.service))
+              : lineFor(row, nameOf(row.service))
+          )
           .join("\n")}\nIn iii: Connections.`,
-        title:
-          due.length === 1
-            ? "A connection needs you"
-            : `${due.length} connections need you`,
+        title: titleOf(due),
       },
       { timeout: "40 seconds" }
     ).pipe(Effect.result);
     if (Result.isSuccess(sent)) {
       yield* sayOnChange(TELLING, undefined);
-      yield* keep((note, row) => attempted(note, row, now, false));
+      yield* keep(({ note, row, topic }) =>
+        attempted(note, topic, row, now, false)
+      );
       return due.length;
     }
     const { failure } = sent;
@@ -327,7 +433,7 @@ export const tellPerson = Effect.fnUntraced(
       failure._tag === "CallFailed" ? failure.code : failure._tag
     );
     if (surelyNotTold(failure)) {
-      yield* keep((note) => note);
+      yield* keep(({ note }) => note);
     }
     return 0;
   },

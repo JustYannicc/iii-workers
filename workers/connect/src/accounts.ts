@@ -52,6 +52,7 @@ import { rereadPages } from "./pages-reread.ts";
 import {
   bestToProve,
   isDoubted,
+  isMissed,
   isRed,
   proofOf,
   provedAt,
@@ -193,6 +194,13 @@ const RecordFields = {
   // For a web account: when web-sessions last checked it, by its own clock, so an older state of
   // web-sessions' never overwrites a newer one.
   web_checked_at: Schema.optionalKey(Schema.String),
+  // For a web account that needs its person: web-sessions still looks at it again by itself, so it
+  // may come back without them. An older connect ignores it, and drops it when it writes the record
+  // back: the next list says it.
+  web_looks_again: Schema.optionalKey(Schema.Literal(true)),
+  // For a web account: since when web-sessions could not finish a check of it, by its own clock. An
+  // older connect ignores it, and drops it when it writes the record back: the next list says it.
+  web_missed_since: Schema.optionalKey(Schema.String),
   // Only the website stores the link. App names can change and be reused.
   web_app: Schema.optionalKey(
     Schema.Struct({
@@ -1877,7 +1885,7 @@ const reasonsShown = (record: AccountRecord, status: Account["status"]) => {
   if (trouble !== undefined) {
     reasons.trouble = trouble;
   }
-  if (status === "connected" && record.check_retry !== undefined) {
+  if (status === "connected" && isMissed(record)) {
     reasons.check_pending = true;
   }
   // No check that costs something follows by itself (check.ts's paidDue). Only of an account that
@@ -2099,6 +2107,8 @@ const shown = (
       "refresh_rolls",
       "renewal_refused_at",
       "web_app",
+      "web_looks_again",
+      "web_missed_since",
       "web_open",
       "web_pending",
       "web_start",

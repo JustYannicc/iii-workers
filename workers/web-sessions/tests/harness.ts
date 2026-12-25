@@ -1,5 +1,7 @@
 // The worker on a test engine: every function served, the test browser driving the stand-in
 // site, sessions in memory, a stand-in for iii's secrets worker, and the events it raised.
+import assert from "node:assert/strict";
+
 import { Effect, Layer, Option, Schema, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
@@ -63,11 +65,15 @@ process.env.WEB_SESSIONS_ALLOW_LOOPBACK = "1";
 export const defaults: Settings = {
   keep_alive_hours: 12,
   max_steps: 60,
+  missed_check_hours: 1,
+  missed_check_most_hours: 6,
   most_download_megabytes: 10,
   most_wait_ms: 30_000,
   pace_ms: 250,
   routes: {},
   sign_in_minutes: 1,
+  signed_out_tries: 4,
+  signed_out_tries_hours: 24,
 };
 
 /**
@@ -320,6 +326,19 @@ export const asWorker = <A, E, R>(
     invocationId: "test",
     within: undefined,
   });
+
+/**
+ * An account as listed after a check that could not finish: as it was, and said to miss its checks.
+ * What it is without that comes back, to compare with what it was before.
+ */
+export const missing = <A extends { readonly check_missed?: unknown }>(
+  account: A | undefined
+) => {
+  assert.ok(account !== undefined, "the account is listed");
+  assert.notEqual(account.check_missed, undefined, "its checks are missed");
+  const { check_missed: _missed, ...rest } = account;
+  return rest;
+};
 
 export const savedOf = (kept: Map<string, Saved>, key: string) => kept.get(key);
 

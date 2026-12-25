@@ -36,6 +36,7 @@ export {
   changed,
   continueSignIn,
   check,
+  CheckMissed,
   discard,
   discover,
   discoveries,

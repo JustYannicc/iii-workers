@@ -32,7 +32,20 @@ import {
 import type { AccountState, RouteUnavailable, Site } from "./contracts.ts";
 import { expiryOf, noteExpiry } from "./expiry.ts";
 import { releaseLogin } from "./logins.ts";
+import { shownLooks } from "./looks-again.ts";
 import { attemptFailed, causeOf, needs } from "./marking.ts";
+import {
+  allMissed,
+  countingMisses,
+  dropMissed,
+  isDue,
+  missedPause,
+  publicWithMissed,
+  shownMissed,
+  sinceCheck,
+  sweepMissed,
+} from "./missed.ts";
+import type { Missed } from "./missed.ts";
 import { atOrigin } from "./origin.ts";
 import { checkOwn, ownSession } from "./own-session.ts";
 import { callerName, isManager, visibleTo } from "./owners.ts";
@@ -52,9 +65,11 @@ import { noteAccount } from "./registry.ts";
 import { withSessionLock } from "./session-lock.ts";
 import { needsPerson } from "./session.ts";
 import { settings } from "./settings.ts";
+import type { Settings } from "./settings.ts";
 import { beginSignIn, putBack } from "./sign-in-attempt.ts";
 import { retireWait, openTabOf } from "./sign-in-ready.ts";
 import { SignInResults } from "./sign-in-results.ts";
+import { sweepSignedOut } from "./signed-out-tries.ts";
 import { Sessions } from "./store.ts";
 import { forgetTokens } from "./tokens.ts";
 import { sweepUnconfirmed } from "./unconfirmed-functions.ts";
@@ -87,7 +102,7 @@ export const listAccountsLive = implement(
         ]),
       ];
       const shown = new Set<string>();
-      const described: SiteOrigins[] = [];
+      const described = new Map<string, Site>();
       for (const id of sites) {
         if (yield* visible(id)) {
           shown.add(id);
@@ -96,19 +111,27 @@ export const listAccountsLive = implement(
             Effect.orElseSucceed(() => Option.none<Site>())
           );
           if (Option.isSome(found)) {
-            described.push(originsOf(found.value));
+            described.set(id, found.value);
           }
         }
       }
       const recent = (yield* isManager)
         ? yield* (yield* SignInResults).byAccount(accounts)
         : undefined;
+      // Read whole or not at all: a list without them would say their checks are fine again.
+      const missed = yield* allMissed.pipe(Effect.orDie);
+      const s = yield* settings.get;
       return {
         accounts: accounts
           .filter((a) => shown.has(a.site))
           .map((a) => {
-            const results = recent?.get(accountKey(a.site, a.account));
-            const state = publicState(a);
+            const key = accountKey(a.site, a.account);
+            const results = recent?.get(key);
+            const state = {
+              ...publicState(a),
+              ...shownMissed(a, missed.get(key)),
+              ...shownLooks(a, described.get(a.site), missed.get(key), s),
+            };
             const listed =
               results === undefined ? state : { ...state, sign_ins: results };
             if (recent === undefined || includeActive !== true) {
@@ -124,7 +147,7 @@ export const listAccountsLive = implement(
               ? named
               : { ...named, active_tab: open.tab, active_until: open.until };
           }),
-        sites: described,
+        sites: [...described.values()].map(originsOf),
       };
     })
 );
@@ -210,9 +233,11 @@ export const checkLive = implement(check, ({ account, site: id }) =>
     }
     const base: Account = rec.value;
     if (activeSignIn(base)) {
-      return publicState(base);
+      return yield* publicWithMissed(base);
     }
-    const checked = yield* checkOne(site, base);
+    const checked = yield* checkOne(site, base).pipe(
+      countingMisses(base, "hand")
+    );
     if (checked !== "needs_person" && checked.until !== undefined) {
       log.set({ web: { fresh_until: checked.until } });
     }
@@ -224,14 +249,15 @@ export const checkLive = implement(check, ({ account, site: id }) =>
         Option.fromUndefinedOr(expiryOf(site, session))
       )
     );
-    const state = Option.match(after, {
-      onNone: (): AccountState => ({
-        account,
-        site: id,
-        state: "needs_person",
-        why: "never_signed_in",
-      }),
-      onSome: publicState,
+    const state = yield* Option.match(after, {
+      onNone: () =>
+        Effect.succeed<AccountState>({
+          account,
+          site: id,
+          state: "needs_person",
+          why: "never_signed_in",
+        }),
+      onSome: publicWithMissed,
     });
     return Option.match(until, {
       onNone: () => state,
@@ -374,26 +400,45 @@ export const forgetLive = implement(signOut, ({ account, site }) =>
     const rec = yield* removeAccount(site, account).pipe(
       Effect.orElseSucceed(() => false)
     );
+    yield* dropMissed(site, account).pipe(Effect.ignore);
     yield* (yield* SignInResults).forget(accountKey(site, account));
     return { forgotten: had || rec };
   }).pipe(withSessionLock(site, account))
 );
 
+/** Whether the hourly job checks it now: by its last check, or after missed ones by their pause. */
+const isCheckDue = (
+  rec: Account,
+  kept: Missed | undefined,
+  s: Settings,
+  nowMs: number
+) => {
+  if (rec.state !== "connected" || activeSignIn(rec)) {
+    return false;
+  }
+  const missed = sinceCheck(kept, rec);
+  if (missed !== undefined) {
+    return isDue(missed, missedPause(missed.count, s), nowMs);
+  }
+  return (
+    rec.checked_at === undefined ||
+    nowMs - Date.parse(rec.checked_at) > s.keep_alive_hours * 3_600_000
+  );
+};
+
 /**
- * Each connected account whose last check is older than keep_alive_hours, opened and checked.
- * An account set to a route that is not available is never opened: it is skipped, as every call
- * for it would be refused, so the site never sees it from the engine's own network.
+ * Each connected account whose last check is older than keep_alive_hours, opened and checked. One
+ * whose check could not finish is checked again after a pause that grows with each such check. An
+ * account set to a route that is not available is never opened: it is skipped, as every call for it
+ * would be refused, so the site never sees it from the engine's own network.
  */
 export const sweepDue = Effect.gen(function* sweep() {
   const log = yield* EvlogLogger;
   const s = yield* settings.get;
   const nowMs = yield* Clock.currentTimeMillis;
-  const due = (yield* allAccounts()).filter(
-    (a) =>
-      a.state === "connected" &&
-      !activeSignIn(a) &&
-      (a.checked_at === undefined ||
-        nowMs - Date.parse(a.checked_at) > s.keep_alive_hours * 3_600_000)
+  const missed = yield* allMissed;
+  const due = (yield* allAccounts()).filter((a) =>
+    isCheckDue(a, missed.get(accountKey(a.site, a.account)), s, nowMs)
   );
   const expiries: { site: string; account: string; fresh_until: string }[] = [];
   let lapsed = 0;
@@ -416,6 +461,7 @@ export const sweepDue = Effect.gen(function* sweep() {
     }
     // Refused by the gate: the route was changed after the check above, before a tab or after one.
     const state = yield* checkOne(site.value, rec).pipe(
+      countingMisses(rec, "itself"),
       Effect.catchTag("RouteUnavailable", () =>
         Effect.succeed("unroutable" as const)
       ),
@@ -455,6 +501,8 @@ export const sweepDue = Effect.gen(function* sweep() {
     log.set({ web: { fresh_until_by_account: expiries } });
   }
   yield* sweepUnconfirmed;
+  yield* sweepSignedOut;
+  yield* sweepMissed(yield* allAccounts());
   log.set({
     web: {
       checked: due.length - unroutable,
@@ -473,7 +521,7 @@ export const keepAlive = schedule(
   {
     cron: "17 * * * *",
     description:
-      "Checks every connected web account whose last check is older than keep_alive_hours, renewing its session or marking it needs_person, and ends or checks again the sign-ins kept as not confirmed; an account whose route is not available is never opened.",
+      "Checks every connected web account whose last check is older than keep_alive_hours, renewing its session or marking it needs_person; checks one again after a growing pause where a check could not finish; looks again at an account its site may have called signed out wrongly; and ends or checks again the sign-ins kept as not confirmed; an account whose route is not available is never opened.",
     id: KEEP_ALIVE,
   },
   () => sweepDue.pipe(Effect.asVoid, Effect.orDie)

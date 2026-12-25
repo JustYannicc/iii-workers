@@ -14,7 +14,7 @@ import {
 } from "../src/contracts.ts";
 import { saveAccount } from "../src/records.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
-import { harness, sweepNow, until } from "./harness.ts";
+import { harness, missing, sweepNow, until } from "./harness.ts";
 
 const app = "https://app.example.com";
 const login = "https://login.example.com";
@@ -270,7 +270,7 @@ for (const scenario of [
     const r = await run(scenario, "check");
     assert.ok(r.outcome._tag === "Failure");
     assert.equal(r.outcome.failure._tag, "SiteUnavailable");
-    assert.deepEqual(r.account, connected);
+    assert.deepEqual(missing(r.account), connected);
     assert.equal(r.stored, saved);
     assert.ok(r.removed);
     assert.deepEqual(
@@ -303,7 +303,10 @@ for (const operation of ["member", "check", "sweep"] as const) {
     const r = await run("moving", operation);
     assert.deepEqual(r.checks, [fresh]);
     assert.deepEqual(r.reads, operation === "member" ? [old] : []);
-    assert.deepEqual(r.account, connected);
+    assert.deepEqual(
+      operation === "member" ? r.account : missing(r.account),
+      connected
+    );
     assert.equal(r.stored, saved);
     if (operation === "sweep") {
       assert.partialDeepStrictEqual(
@@ -333,7 +336,7 @@ test("two tentative login choices and the snapshot share the four home visits", 
   assert.equal(r.moves, 1);
   assert.ok(r.outcome._tag === "Failure");
   assert.equal(r.outcome.failure._tag, "SiteUnavailable");
-  assert.deepEqual(r.account, connected);
+  assert.deepEqual(missing(r.account), connected);
   assert.equal(r.stored, saved);
 });
 
@@ -342,7 +345,7 @@ test("a check that got no API reply cannot mark the account signed out", async (
   assert.ok(r.outcome._tag === "Failure");
   assert.equal(r.outcome.failure._tag, "SiteUnavailable");
   assert.equal(r.removed, false);
-  assert.deepEqual(r.account, connected);
+  assert.deepEqual(missing(r.account), connected);
   assert.equal(r.stored, saved);
 });
 
@@ -352,7 +355,10 @@ for (const operation of ["member", "check", "sweep"] as const) {
       const r = await run(scenario, operation);
       assert.deepEqual(r.checks, [old]);
       assert.equal(r.removed, false);
-      assert.deepEqual(r.account, connected);
+      assert.deepEqual(
+        operation === "member" ? r.account : missing(r.account),
+        connected
+      );
       assert.equal(r.stored, saved);
       if (operation !== "sweep") {
         assert.ok(r.outcome._tag === "Failure");
@@ -379,6 +385,6 @@ test("a 503 on the replacement credential reports the outage", async () => {
     r.outcome.failure.reason,
     "the site answered 503 to the sign-in check; nothing was changed"
   );
-  assert.deepEqual(r.account, connected);
+  assert.deepEqual(missing(r.account), connected);
   assert.equal(r.stored, saved);
 });

@@ -13,6 +13,8 @@ import { apiSignIn, hostsOf, ownPage } from "./rules.ts";
 import { checksFor } from "./session.ts";
 import { isSignedIn } from "./signing.ts";
 import type { Turn } from "./steps.ts";
+import { noting } from "./visit.ts";
+import type { Visit } from "./visit.ts";
 
 /** Why a check gave no yes, as the account's record says it. */
 interface Reason {
@@ -27,9 +29,28 @@ const reasonFor = (why: Why, fix?: string, status?: number): Reason => ({
   why,
 });
 
+/**
+ * What became of the site's test: it was answered, it got no answer that says anything, or the
+ * account's pace left no turn for it and it was not made.
+ */
+type Checked = "answered" | "not_made" | "unanswered";
+
 export type Verdict =
   | { readonly answer: "yes"; readonly renewal: RenewalWindow }
-  | { readonly answer: "no" | "unknown"; readonly reason: Reason };
+  | {
+      readonly answer: "no" | "unknown";
+      readonly checked: Checked;
+      readonly reason: Reason;
+    };
+
+/** What says that the site could not be asked, or its answer not be read. */
+const NO_ANSWER: ReadonlySet<Why> = new Set<Why>([
+  "check_refused",
+  "sign_in_unavailable",
+]);
+
+/** What is kept of a test that gave no yes. */
+const noYes = (checked: Checked, reason: Reason) => ({ checked, reason });
 
 /** Reasons that can be our check's fault. Every other one is the page asking for the person. */
 const UNSURE: ReadonlySet<Why> = new Set<Why>([
@@ -112,37 +133,54 @@ const lookAt = (
 export const verdictOf = (tab: Tab, site: Site, account: string, turn: Turn) =>
   Effect.gen(function* verdict() {
     const renewal = renewalWindow(site);
-    const reason = yield* isSignedIn(
-      tab,
+    const visit: Visit = { opened: false };
+    const failed = yield* isSignedIn(
+      noting(tab, visit),
       site,
       account,
       turn,
       renewal,
       true
     ).pipe(
-      Effect.map((yes) => (yes ? undefined : reasonFor("signed_out"))),
-      Effect.catchTag("NeedsPerson", ({ check_status: status, fix, why }) =>
-        Effect.succeed(reasonFor(why, fix, status))
+      Effect.map((yes) =>
+        yes ? undefined : noYes("answered", reasonFor("signed_out"))
       ),
-      Effect.catch(() => Effect.succeed(reasonFor("sign_in_unavailable")))
+      Effect.catchTag("NeedsPerson", ({ check_status: status, fix, why }) =>
+        Effect.succeed(
+          noYes(
+            NO_ANSWER.has(why) ? "unanswered" : "answered",
+            reasonFor(why, fix, status)
+          )
+        )
+      ),
+      Effect.catch(({ _tag }) =>
+        Effect.succeed(
+          noYes(
+            _tag === "TooFast" && !visit.opened ? "not_made" : "unanswered",
+            reasonFor("sign_in_unavailable")
+          )
+        )
+      )
     );
-    if (reason === undefined) {
+    if (failed === undefined) {
       return { answer: "yes", renewal } satisfies Verdict;
     }
+    const { checked, reason } = failed;
     // An app whose check takes two visits to call it a sign-out shows its login choice for a failed
     // lookup too. Only that check's own no counts it, never one look after it ran out of time.
     const once =
       apiSignIn(site)?.signed_out === undefined || reason.why === "signed_out";
     const shown = yield* lookAt(tab, site, renewal, once);
     if (!UNSURE.has(reason.why)) {
-      return { answer: "no", reason } satisfies Verdict;
+      return { answer: "no", checked, reason } satisfies Verdict;
     }
     if (shown === undefined) {
-      return { answer: "unknown", reason } satisfies Verdict;
+      return { answer: "unknown", checked, reason } satisfies Verdict;
     }
     // What the page asks for can come up after the check gave its reason.
     return {
       answer: "no",
+      checked,
       reason: shown === "signed_out" ? reason : reasonFor(shown),
     } satisfies Verdict;
   });

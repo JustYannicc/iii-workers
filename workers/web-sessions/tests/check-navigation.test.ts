@@ -14,7 +14,7 @@ import {
 } from "../src/contracts.ts";
 import { saveAccount } from "../src/records.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
-import { harness, until } from "./harness.ts";
+import { harness, missing, until } from "./harness.ts";
 
 const app = "https://app.example.com";
 const login = "https://login.example.com";
@@ -191,7 +191,7 @@ test("a check opens the app again when it dropped the refused token but stayed",
 test("without a selector a routine check that loses its script leaves the account alone", async () => {
   const r = await exercise("lost", false);
   assert.equal(r.outcome, "SiteUnavailable");
-  assert.deepEqual(r.account, { ...who, state: "connected" });
+  assert.deepEqual(missing(r.account), { ...who, state: "connected" });
   assert.equal(r.saved?.storage[app]?.token, rejected);
 });
 

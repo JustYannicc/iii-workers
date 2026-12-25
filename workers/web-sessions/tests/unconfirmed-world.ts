@@ -6,8 +6,10 @@ import { call } from "iii-effect";
 
 import { BrowserFailed } from "../src/browser.ts";
 import { listAccounts, register, signIn } from "../src/contracts.ts";
+import type { Site } from "../src/contracts.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
 import { harness, sweepNow, until } from "./harness.ts";
+import type { Intercepted } from "./harness.ts";
 
 export const app = "https://shop.example.com";
 export const who = { account: "personal", site: "stand-in" };
@@ -76,10 +78,21 @@ interface Hooks {
   /** Whether the browser refuses to open another tab. */
   noTab?: boolean;
   onAccount?: () => Promise<void>;
+  /** Told of every call web-sessions makes to another worker, before it is answered. */
+  onCall?: (request: Intercepted) => void;
+}
+
+/** What the shop's own side does; a test changes it as time passes. */
+interface ShopSide {
+  ready: boolean;
+  /** Where the account page sends whoever asks for it, when it does. */
+  sendsTo?: string;
+  shows: string;
+  sid: string;
 }
 
 export const world = (minutes = 15) => {
-  const site = {
+  const site: ShopSide = {
     /** The account page. */
     shows: SHOWS.unsure,
     /** Whether the app has written its token yet. */
@@ -93,6 +106,8 @@ export const world = (minutes = 15) => {
   const hooks: Hooks = {};
   /** The session cookie of each request to a page or an endpoint, by path. */
   const sent: { path: string; cookie: string }[] = [];
+  /** While `failing` is set, every write of an account's session fails. */
+  const writes = { failing: false };
   const presses: PromiseWithResolvers<boolean>[] = [];
   const asked: string[] = [];
   const page = async (url: URL, init: RequestInit) => {
@@ -102,6 +117,10 @@ export const world = (minutes = 15) => {
     sent.push({ cookie, path: url.pathname });
     if (url.pathname === "/account") {
       await hooks.onAccount?.();
+      if (site.sendsTo !== undefined) {
+        const headers = { location: site.sendsTo };
+        return new Response(null, { headers, status: 302 });
+      }
     }
     if (url.pathname === "/robots.txt") {
       return new Response("User-agent: *");
@@ -153,8 +172,10 @@ export const world = (minutes = 15) => {
   };
   const h = harness({
     browser,
+    onCall: (request) => hooks.onCall?.(request),
     settings: { pace_ms: 0, sign_in_minutes: minutes },
     testClock: true,
+    writes,
   });
   const row = call(listAccounts, { include_active: true }).pipe(
     Effect.map(({ accounts }) => accounts[0])
@@ -192,7 +213,7 @@ export const world = (minutes = 15) => {
       return { account: yield* settled, started };
     });
   /** Puts another description in place, as its worker would by registering again. */
-  const describe = (changed: typeof shop) =>
+  const describe = (changed: Site) =>
     Effect.sync(() => {
       const name = `web-sessions-sites.${who.site}`;
       const entry = Schema.decodeUnknownSync(Entry)(h.vault.get(name));
@@ -217,5 +238,6 @@ export const world = (minutes = 15) => {
     sweep: passing("the hourly job", call(sweepNow, {})),
     time: Clock.currentTimeMillis,
     wait,
+    writes,
   };
 };

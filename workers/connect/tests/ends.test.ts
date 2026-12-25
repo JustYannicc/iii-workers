@@ -23,7 +23,14 @@ import {
   requestLive,
 } from "../src/functions.ts";
 import { DISCARDED, Grant } from "../src/grant.ts";
-import { endNow, lineFor, signedOutNow, tellPerson } from "../src/notices.ts";
+import {
+  endNow,
+  lineFor,
+  signedOutNow,
+  tellPerson,
+  uncheckedLine,
+  uncheckedNow,
+} from "../src/notices.ts";
 import { NowhereToTell } from "../src/nowhere-to-tell.ts";
 import { say } from "../src/said.ts";
 import { accountsIncludingSteps } from "../src/steps-accounts.ts";
@@ -424,6 +431,20 @@ test("nobody is told of what they were just doing on the page themselves", () =>
   assert.deepEqual(needsYou("steps.report.sign-in-again"), news);
 });
 
+/** The website account as its keeper's list said last: called signed out, and looked at again or not. */
+const calledOut = (looks: "again" | "no_more") =>
+  Effect.gen(function* saying() {
+    const before = yield* findAccount(desk.id, "work");
+    yield* needsSignIn(before, "Desk", say("web-accounts.reason.signed-out"));
+    const { web_looks_again: _looks, ...record } = yield* findAccount(
+      desk.id,
+      "work"
+    );
+    yield* saveAccount(
+      looks === "again" ? { ...record, web_looks_again: true } : record
+    );
+  });
+
 /** Desk connected as work, and signed out long enough to be told of. */
 const signedOut = Effect.gen(function* signingOut() {
   yield* TestClock.setTime(START);
@@ -534,6 +555,218 @@ test("an account that keeps dropping is told of its end once, and of the drops o
     }).pipe(Effect.provide(TestClock.layer()))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+/** A website account last checked then, whose checks could not finish since; none when they can. */
+const checksMissed = (from: string | undefined) =>
+  Effect.gen(function* checksEnd() {
+    const { web_missed_since: _before, ...record } = yield* findAccount(
+      music.id,
+      "main"
+    );
+    yield* saveAccount(
+      from === undefined
+        ? record
+        : { ...record, web_checked_at: from, web_missed_since: from }
+    );
+  });
+
+test("a website account that could not be checked for a day is told of once, until a check finishes", async () => {
+  const { look, run, said } = told();
+  const exit = await run(
+    Effect.gen(function* aDayLong() {
+      yield* TestClock.setTime(START);
+      yield* services.set(music.id, music);
+      yield* connect(provider, "main", music);
+      yield* checksMissed(day(0));
+      yield* TestClock.adjust("23 hours");
+      assert.equal(yield* look, 0);
+      yield* TestClock.adjust("1 hour");
+      assert.equal(yield* look, 1);
+      assert.equal(said[0]?.title, "A connection couldn't be checked");
+      assert.match(
+        said[0].body,
+        /^Music \([^)]+\) hasn't been checked since 1 December\. It may still work\. If it doesn't, sign in again\.\n/u
+      );
+      yield* TestClock.adjust("3 days");
+      assert.equal(yield* look, 0);
+      // A check finished: the next ones to be missed are counted anew.
+      yield* checksMissed(undefined);
+      assert.equal(yield* look, 0);
+      yield* checksMissed(day(4));
+      yield* TestClock.adjust("23 hours");
+      assert.equal(yield* look, 0);
+      yield* TestClock.adjust("1 hour");
+      assert.equal(yield* look, 1);
+      assert.match(said[1]?.body ?? "", / since 5 December\./u);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("of an account that ends soon and could not be checked the person hears both, each once", async () => {
+  const { look, run, said } = told();
+  const exit = await run(
+    Effect.gen(function* both() {
+      yield* TestClock.setTime(START);
+      yield* services.set(music.id, music);
+      yield* services.set(desk.id, desk);
+      yield* connect(provider, "main", music);
+      yield* TestClock.adjust("170 days");
+      yield* checksMissed(day(160));
+      assert.equal(yield* look, 1);
+      yield* connect(provider, "work", desk);
+      const work = yield* findAccount(desk.id, "work");
+      yield* saveAccount({
+        ...work,
+        began_at: day(0),
+        refresh_ends_at: day(171),
+      });
+      assert.deepEqual(yield* Effect.all([look, look]), [2, 0]);
+      assert.equal(said[1]?.title, "2 connections need a look");
+      assert.match(said[0]?.body ?? "", / ends on 30 May\./u);
+      assert.match(said[1].body, / hasn't been checked since /u);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+/** Desk connected as work, then called signed out and still looked at again: the account before. */
+const falselyOut = Effect.gen(function* callingOut() {
+  yield* TestClock.setTime(START);
+  yield* services.set(desk.id, desk);
+  yield* connect(provider, "work", desk);
+  const worked = yield* findAccount(desk.id, "work");
+  yield* calledOut("again");
+  return worked;
+});
+
+test("an account that comes back while its site is looked at again is not told of, and a sign-out the day after is", async () => {
+  const { look, run, said, world } = told();
+  const exit = await run(
+    Effect.gen(function* comingBack() {
+      const worked = yield* falselyOut;
+      assert.equal(yield* look, 0);
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(yield* look, 0);
+      yield* TestClock.adjust("5 hours");
+      assert.equal(yield* look, 0);
+      yield* saveAccount(worked);
+      assert.equal(yield* look, 0);
+      assert.deepEqual(world.records("connect.told"), []);
+      yield* TestClock.adjust("1 day");
+      yield* calledOut("no_more");
+      assert.equal(yield* look, 0);
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(yield* look, 1);
+      assert.equal(said.length, 1);
+      assert.match(said[0]?.body ?? "", /^Desk \([^)]+\) needs you\. /u);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("once nothing looks at a signed-out account again its person is told at the next look", async () => {
+  const { look, run } = told();
+  const exit = await run(
+    Effect.gen(function* ending() {
+      yield* falselyOut;
+      assert.equal(yield* look, 0);
+      yield* TestClock.adjust("3 hours");
+      assert.equal(yield* look, 0);
+      yield* calledOut("no_more");
+      assert.equal(yield* look, 1);
+      yield* TestClock.adjust("1 day");
+      assert.equal(yield* look, 0);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a signed-out account still looked at again is told of after six hours, once", async () => {
+  const { look, run } = told();
+  const exit = await run(
+    Effect.gen(function* lasting() {
+      yield* falselyOut;
+      assert.equal(yield* look, 0);
+      yield* TestClock.adjust("350 minutes");
+      assert.equal(yield* look, 0);
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(yield* look, 1);
+      yield* TestClock.adjust("18 hours");
+      assert.equal(yield* look, 0);
+      yield* calledOut("no_more");
+      assert.equal(yield* look, 0);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a false sign-out told of after six hours does not keep a real one quiet days later", async () => {
+  const { look, run, said } = told();
+  const exit = await run(
+    Effect.gen(function* realLater() {
+      const worked = yield* falselyOut;
+      assert.equal(yield* look, 0);
+      yield* TestClock.adjust("6 hours");
+      assert.equal(yield* look, 1);
+      // The look eleven hours after the sign-out finds the account signed in.
+      yield* TestClock.adjust("5 hours");
+      yield* saveAccount(worked);
+      assert.equal(yield* look, 0);
+      yield* TestClock.adjust("2 days");
+      yield* calledOut("no_more");
+      assert.equal(yield* look, 0);
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(yield* look, 1);
+      assert.equal(said.length, 2);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a sign-out told of while it was looked at again is not told of twice when a sign-in was tried in between", async () => {
+  const { look, run, said } = told();
+  const exit = await run(
+    Effect.gen(function* triedBetween() {
+      yield* falselyOut;
+      assert.equal(yield* look, 0);
+      yield* TestClock.adjust("6 hours");
+      assert.equal(yield* look, 1);
+      // Their sign-in could not be confirmed, which only the page says; then it is signed out again.
+      yield* needsSignIn(
+        yield* findAccount(desk.id, "work"),
+        "Desk",
+        say("web-accounts.reason.not-confirmed")
+      );
+      assert.equal(yield* look, 0);
+      yield* calledOut("no_more");
+      assert.equal(yield* look, 0);
+      yield* TestClock.adjust("1 day");
+      assert.equal(yield* look, 0);
+      assert.equal(said.length, 1);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("missed checks are news only of an account that counts as connected", () => {
+  const row = { service: "x", unchecked_since: day(0) };
+  const later = START + 2 * DAY;
+  const now = (status: "connected" | "needs_sign_in") =>
+    uncheckedNow({ ...row, status }, undefined, later, DAY);
+  assert.deepEqual(now("connected"), { seen_at: later, since: day(0) });
+  assert.equal(now("needs_sign_in"), undefined);
+  const ada = { ...row, display_name: "ada", status: "connected" } as const;
+  assert.equal(
+    // The day of the last check that finished, not of the first that did not.
+    uncheckedLine({ ...ada, checked_at: day(-1) }, "ASVZ"),
+    "ASVZ (ada) hasn't been checked since 30 November. It may still work. If it doesn't, sign in again."
+  );
+  assert.equal(
+    uncheckedLine(ada, "ASVZ"),
+    "ASVZ (ada) couldn't be checked yet. It may still work. If it doesn't, sign in again."
+  );
 });
 
 /** Desk with a thirty-day access token, checked on the eighth day while renewing breaks. */

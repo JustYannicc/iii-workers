@@ -533,6 +533,8 @@ test("the worker registers the site on a fresh engine with no route", async () =
     ),
     ["https://api.id.asvz.ch/api/sso/status", "https://idp.asvz.ch/robots.txt"]
   );
+  // The tries of an account ASVZ calls signed out: asked for by this alone, with no newer contract.
+  assert.equal(site?.signed_out_may_pass, true);
   // From the first sign-in started until every account is forgotten, web-sessions refuses another
   // list of hosts: a change here costs every member a new sign-in, so it is made on purpose or not
   // at all. Registration compares the set of hosts.

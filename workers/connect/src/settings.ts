@@ -41,10 +41,18 @@ const Fields = Schema.Struct({
   tell_person: withDefault(
     Schema.Boolean.annotate({
       description:
-        "Send you a message, through iii's notify worker, when a connection ends soon or has stopped working and only you can renew it.",
+        "Send you a message, through iii's notify worker, when a connection ends soon, has stopped working and only you can renew it, or could not be checked for a long time.",
       title: "Tell me when a connection needs me",
     }),
     true
+  ),
+  tell_unchecked_hours: withDefault(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 720 })).annotate({
+      description:
+        "How long the checks of a website account must have failed to finish before you are told once.",
+      title: "Tell me of missed checks after (hours)",
+    }),
+    24
   ),
   public_url: withDefault(
     Schema.String.annotate({

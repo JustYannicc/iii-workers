@@ -41,6 +41,32 @@ export const AccountState = Schema.Struct({
 });
 export type AccountState = typeof AccountState.Type;
 
+/** Checks of a connected account that could not finish, in a row (missed.ts). */
+export const CheckMissed = Schema.Struct({
+  since: Schema.String.annotate({
+    description: "When the first of them was, as ISO 8601",
+  }),
+});
+export type CheckMissed = typeof CheckMissed.Type;
+
+const Misses = {
+  check_missed: Schema.optionalKey(
+    CheckMissed.annotate({
+      description:
+        "Every check of this connected account since then could not finish (the site or the browser did not answer, or the answer could not be read). That says nothing of the sign-in: state and checked_at are the last finished check's. Checks go on by themselves, further and further apart. Absent once one finishes, and from a web-sessions older than this field",
+    })
+  ),
+};
+
+const Looks = {
+  looks_again: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "On a needs_person account whose why is signed_out: its site can say so for a while when it is not, and web-sessions still looks again by itself over the next hours, so the account may come back without its person. Absent once no look is left, on a site whose description does not ask for them, and from a web-sessions older than this field",
+    })
+  ),
+};
+
 export const listAccounts = defineFunction({
   description:
     "Signed-in web accounts of the sites the calling worker registered (every site for an account manager such as connect), with their state (connected, needs_person and why, signing_in), never their sessions.",
@@ -59,6 +85,8 @@ export const listAccounts = defineFunction({
     accounts: Schema.Array(
       Schema.Struct({
         ...AccountState.fields,
+        ...Misses,
+        ...Looks,
         active_sign_in: Schema.optionalKey(Schema.NullOr(Schema.String)),
         active_tab: Schema.optionalKey(
           Schema.String.annotate({
@@ -203,6 +231,7 @@ export const check = defineFunction({
   input: Schema.Struct({ account: AccountName, site: SiteId }),
   output: Schema.Struct({
     ...AccountState.fields,
+    ...Misses,
     fresh_until: Schema.optionalKey(
       Schema.String.annotate({
         description:
@@ -311,10 +340,10 @@ export const signOut = defineFunction({
 
 export const changed = defineFunction({
   description:
-    "Event: a web account turned connected or needs_person, or its reason changed. Only web-sessions calls it, and a call from any other worker is refused: observe its successful calls, from the worker web-sessions.",
+    "Event: a web account turned connected or needs_person, its reason changed, its checks began or stopped being missed, or the last look at one called signed out left it so. Only web-sessions calls it, and a call from any other worker is refused: observe its successful calls, from the worker web-sessions.",
   error: NotAllowed,
   id: "web-sessions::accounts::on-changed",
-  input: AccountState,
+  input: Schema.Struct({ ...AccountState.fields, ...Misses, ...Looks }),
   output: Schema.Struct({}),
   private: true,
 });

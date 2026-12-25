@@ -4,6 +4,7 @@ import { sayOnChange } from "iii-effect";
 
 import { now } from "./account-of.ts";
 import type { Site, Why } from "./contracts.ts";
+import { looksLeft } from "./looks-again.ts";
 import {
   activeSignIn,
   saveAccount,
@@ -27,33 +28,31 @@ export const needs = (
   status?: number,
   finished?: SignInFinished
 ) =>
-  now.pipe(
-    Effect.flatMap((checked_at) =>
-      rec.state === "connected" && activeSignIn(rec)
-        ? saveAccount(
-            stillConnected(rec),
-            Option.some(rec),
-            () =>
-              finished?.({
-                site: rec.site,
-                account: rec.account,
-                state: "needs_person",
-                why,
-              }) ?? Effect.void
-          )
-        : saveAccount(
-            {
-              ...withoutReason(rec),
-              checked_at,
-              fix,
-              state: "needs_person",
-              why,
-              ...checkStatus(status),
-            },
-            Option.some(rec),
-            finished
-          )
-    ),
+  Effect.gen(function* marking() {
+    if (rec.state === "connected" && activeSignIn(rec)) {
+      return yield* saveAccount(
+        stillConnected(rec),
+        Option.some(rec),
+        () =>
+          finished?.({
+            site: rec.site,
+            account: rec.account,
+            state: "needs_person",
+            why,
+          }) ?? Effect.void
+      );
+    }
+    const next: Account = {
+      ...withoutReason(rec),
+      checked_at: yield* now,
+      fix,
+      state: "needs_person",
+      why,
+      ...checkStatus(status),
+    };
+    const looks = yield* looksLeft(next);
+    return yield* saveAccount(next, Option.some(rec), finished, looks);
+  }).pipe(
     // The mark is told, not kept, when it cannot be saved: said once per change, never dropped.
     Effect.matchEffect({
       onFailure: (failure) =>

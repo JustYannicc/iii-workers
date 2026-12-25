@@ -66,7 +66,14 @@ type Known = Pick<
   | "last_error"
   | "proved_at"
   | "web_checked_at"
+  | "web_missed_since"
 >;
+
+/** Whether its last check could not finish, connect's own or the one of a website's keeper. */
+export const isMissed = (
+  record: Pick<AccountRecord, "check_retry" | "web_missed_since">
+): boolean =>
+  record.check_retry !== undefined || record.web_missed_since !== undefined;
 
 /**
  * When a real call last went through with this account's credential, if one did. A record from
@@ -283,7 +290,7 @@ export const proofOf = (
   if (worksWithoutSecret(record) && provedAt(record, member) !== undefined) {
     return "proved";
   }
-  if (record.last_error !== undefined || record.check_retry !== undefined) {
+  if (record.last_error !== undefined || isMissed(record)) {
     return "unreachable";
   }
   if (provedAt(record, member) !== undefined) {
