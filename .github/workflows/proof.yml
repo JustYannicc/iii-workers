@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: e619c464f5e5b020b10117841dc02936e39b93be
+      COMMIT: 925494075e3f60b244b846c7571b297548bd9c4e
     steps:
       - name: Get the commit
         run: |
