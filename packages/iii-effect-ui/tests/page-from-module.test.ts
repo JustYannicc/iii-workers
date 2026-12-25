@@ -76,7 +76,10 @@ const setup = (...answers: readonly (() => Promise<PageModule>)[]) => {
     });
   }
   return {
-    Page: pageFromModule(host, "demo/page-body.js", { title: "Demo" }),
+    Page: pageFromModule(host, "demo/page-body.js", {
+      className: "demo-shell",
+      title: "Demo",
+    }),
     asked,
   };
 };
@@ -148,7 +151,7 @@ test("shows a loaded page in its first render", async () => {
   assert.match(markup, /^<main/u);
 });
 
-test("has its header and a working close button while the body is on its way, and leaves the keys to the body", async () => {
+test("has its header, its class and a working close button while the body is on its way, and no data-autofocus of its own", async () => {
   let closed = 0;
   const { pane, press, show } = open(setup(never).Page);
   await show({
@@ -157,9 +160,10 @@ test("has its header and a working close button while the body is on its way, an
     },
   });
   assert.equal(pane.querySelector("h1")?.textContent, "Demo");
-  assert.ok(pane.querySelector('[aria-busy="true"]'));
+  const shell = pane.querySelector('[aria-busy="true"]');
+  assert.equal(shell?.className, "demo-shell");
   assert.equal(pane.querySelector('[role="alert"]'), null);
-  // The console gives the keys to the first such element of a pane, and waits while there is none.
+  // Only the attribute: that the console then waits for the body's is the console's (ade 1.18.1 on).
   assert.equal(pane.querySelector("[data-autofocus]"), null);
   await press("close panel");
   assert.equal(closed, 1);

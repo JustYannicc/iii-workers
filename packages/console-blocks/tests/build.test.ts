@@ -14,6 +14,7 @@ import {
 } from "@iii-dev/console-ui/build-worker-ui";
 import { build } from "esbuild";
 import type { Plugin } from "esbuild";
+import { pageModules } from "iii-effect-ui/page-modules";
 import { test } from "vitest";
 
 import {
@@ -67,6 +68,33 @@ test("a page on the kit builds with buildWorkerUi, its sheet scoped and themed b
   assert.match(js, /data-console-blocks-portals/u);
   // No CommonJS module that requires React is left: the console serves React as an ES module.
   assert.doesNotMatch(js, /Dynamic require of/u);
+});
+
+test("a class name only in a page's body, which loads when the page is opened, is in the page's sheet", async ({
+  onTestFinished,
+}) => {
+  const outdir = await mkdtemp(path.join(tmpdir(), "console-blocks-opened-"));
+  onTestFinished(async () => {
+    await rm(outdir, { force: true, recursive: true });
+  });
+  await buildConsoleBlocksPage({
+    outdir,
+    plugins: [
+      pageModules({ modules: { "page-body.tsx": [] }, scope: "opened" }),
+    ],
+    root: fileURLToPath(new URL("opened/", import.meta.url)),
+    scope: "opened",
+    watch: false,
+  });
+  const [css, js] = await Promise.all([
+    readFile(path.join(outdir, "styles.css"), "utf-8"),
+    readFile(path.join(outdir, "page.js"), "utf-8"),
+  ]);
+  assert.doesNotMatch(js, /grid-cols-7/u);
+  assert.match(
+    css,
+    /\[data-iii-ui=opened\] \[data-console-blocks\] \.grid-cols-7\{/u
+  );
 });
 
 test("a page outside any worker builds from its folder into an out folder, its blocks on the kit's components", async ({

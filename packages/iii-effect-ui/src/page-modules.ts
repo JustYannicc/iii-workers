@@ -2,7 +2,8 @@
 // beside page.js, keeps the two apart, and has an open tab take a changed body.
 //
 // From JustYannicc/workers 44c09afe6a, packages/console-ui/page-modules.mjs (Apache-2.0), typed, with
-// the plugin at the end in place of a change to buildWorkerUi. Replaced by buildWorkerUi's own
+// the plugin at the end in place of a change to buildWorkerUi. That a body is held only against the
+// scripts that load it, and other bodies, is in JustYannicc/workers 24bf4578b3 too. Replaced by buildWorkerUi's own
 // `pageModules` option once that is published in `@iii-dev/console-ui`.
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
@@ -157,7 +158,9 @@ export const pageModules = ({
       entryPoints: [...entryPoints, ...Object.keys(modules)],
     });
     build.onEnd(async ({ errors, metafile }) => {
-      if (errors.length > 0 || metafile === undefined) {
+      // The kit first bundles the page without writing it, for the class names in it and in the body.
+      const wroteNothing = initialOptions.write === false;
+      if (errors.length > 0 || metafile === undefined || wroteNothing) {
         return {};
       }
       const { outputs } = metafile;

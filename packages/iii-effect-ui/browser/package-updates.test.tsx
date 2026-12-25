@@ -75,7 +75,7 @@ const consoleOf = (arrived: Deferred.Deferred<undefined>) => {
   return { asked, forms, host, pages };
 };
 
-test("Package Updates loads its page when somebody opens it, once for every pane", async () => {
+test("Package Updates loads its page when somebody opens it, once for every pane, with one data-autofocus column in each", async () => {
   const arrived = Deferred.makeUnsafe<undefined>();
   const { asked, host, pages } = consoleOf(arrived);
   page(host);
@@ -98,7 +98,7 @@ test("Package Updates loads its page when somebody opens it, once for every pane
   await expect
     .poll(() => panes.map((pane) => pane.querySelector("header")?.textContent))
     .toEqual(["Updates", "Updates"]);
-  // The console waits for this element to give it the keys, so only the body may have it.
+  // Only where the attribute is: giving the keys to it is the console's (ade 1.18.1 on waits for it).
   const columns = () =>
     panes.map((pane) => pane.querySelectorAll("[data-autofocus]").length);
   expect(columns()).toEqual([0, 0]);

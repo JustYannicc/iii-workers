@@ -11,7 +11,7 @@ import type { RolldownLog } from "rolldown";
 import { packages } from "./bundle.ts";
 import { pendingFiles, tsFiles } from "./contract-imports.ts";
 import { SLOTS } from "./stock-workers.ts";
-import { modulesIn } from "./ui-weight.ts";
+import { modulesIn, scriptsIn } from "./ui-weight.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 
@@ -123,24 +123,28 @@ export const pageBundle = async (page: string) => {
 };
 
 /**
- * The sources a worker's page is built from: page.tsx, and the entry of each file src/index.ts gives
- * consolePage as `modules` (`page-body.js` is ui/page-body.tsx). `unread` are those without one.
+ * The sources a worker's page is built from: page.tsx, a settings form of its own (settings.tsx), and
+ * the entry of each file src/index.ts gives consolePage as `script` or in `modules` (`page-body.js` is
+ * ui/page-body.tsx). `unread` are those of the call without one.
  */
 export const pageEntries = (dir: string) => {
   const ui = path.join(dir, "ui");
-  const page = path.join(ui, "page.tsx");
-  const entries = existsSync(page) ? [page] : [];
+  const index = readFileSync(path.join(dir, "src/index.ts"), "utf-8");
+  const usual = ["page.js", "settings.js"];
+  const entries: string[] = [];
   const unread: string[] = [];
-  for (const file of modulesIn(
-    readFileSync(path.join(dir, "src/index.ts"), "utf-8")
-  )) {
+  for (const file of new Set([
+    ...usual,
+    ...scriptsIn(index),
+    ...modulesIn(index),
+  ])) {
     const source = [".tsx", ".ts"]
       .map((kind) => path.join(ui, file.replace(/\.js$/u, kind)))
       .find((one) => existsSync(one));
-    if (source === undefined) {
-      unread.push(file);
-    } else {
+    if (source !== undefined) {
       entries.push(source);
+    } else if (!usual.includes(file)) {
+      unread.push(file);
     }
   }
   return { entries, unread };

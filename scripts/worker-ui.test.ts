@@ -272,7 +272,7 @@ test("a page that keeps a read's last answer says when it is from an earlier vis
   );
 });
 
-test("another worker's id is found in a file the page loads once open, and one whose source is not there is named", async () => {
+test("another worker's id is found in every script of the page and in what it loads once open, and a file without a source is named", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "worker-ui-"));
   onTestFinished(() => {
     rmSync(dir, { recursive: true });
@@ -285,17 +285,26 @@ test("another worker's id is found in a file the page loads once open, and one w
   write("src/contracts.ts", "export const none = [];");
   write(
     "src/index.ts",
-    'consolePage(dist, { modules: ["page-body.js", "gone.js"] });'
+    'consolePage(dist, own ? { script: "pool.js" } : { modules: ["page-body.js", "gone.js"] });'
   );
   write("ui/page.tsx", "export default () => undefined;");
-  write(
-    "ui/page-body.tsx",
-    'export default (iii: { call: (id: string) => void }) => iii.call("connect::request");'
-  );
+  for (const [file, id] of [
+    ["page-body", "connect::request"],
+    ["pool", "gateway::status"],
+    ["settings", "inbox::list"],
+  ] as const) {
+    write(
+      `ui/${file}.tsx`,
+      `export default (iii: { call: (id: string) => void }) => iii.call("${id}");`
+    );
+  }
   const problems = await uiProblems(dir);
   assert.equal(problems.length, 2, problems.join("\n"));
   assert.match(problems[0] ?? "", /there is no ui\/gone\.tsx/u);
-  assert.match(problems[1] ?? "", /function ids \(connect::request\)/u);
+  assert.match(
+    problems[1] ?? "",
+    /function ids \(connect::request, gateway::status, inbox::list\)/u
+  );
 });
 
 const root = path.resolve(import.meta.dirname, "..");
