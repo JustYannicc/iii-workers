@@ -12,7 +12,7 @@
 // commits a return; a failure after it is MaybeDone. Fix the selectors here.
 import { defineService } from "connect/service";
 import { Effect, Layer, Schedule } from "effect";
-import { call } from "iii-effect";
+import { call, failureName } from "iii-effect";
 import { registrationContract, register } from "web-sessions/contracts";
 import { defineSite, NotAllowed } from "web-sessions/site";
 import type { Site, Step } from "web-sessions/site";
@@ -162,17 +162,25 @@ const registering = call(register, {
     })
   ),
   Effect.tapError((failure) =>
-    Effect.logWarning(`web-sessions is not answering yet: ${failure.message}`)
+    Effect.logWarning(
+      `web-sessions is not answering yet: ${failureName(failure)}`
+    )
   ),
   Effect.retry({
     schedule: Schedule.spaced("5 seconds"),
     while: (failure) =>
       failure._tag === "CallFailed" || failure._tag === "SiteUnavailable",
   }),
-  Effect.catchTag("NotAllowed", ({ message }) =>
+  Effect.catchTag("NotAllowed", (failure) =>
     Effect.sync(() => {
-      refused = message;
-    }).pipe(Effect.andThen(Effect.logError(message)))
+      refused = failure.message;
+    }).pipe(
+      Effect.andThen(
+        Effect.logError(
+          `web-sessions does not take this site: ${failure.code ?? failureName(failure)}`
+        )
+      )
+    )
   ),
   Effect.ignore,
   Effect.forkScoped

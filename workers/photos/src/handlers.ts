@@ -2,7 +2,13 @@
 // and cursors. The wide event names the library and the backend, and counts; never titles, file
 // names or descriptions.
 import { Clock, Effect, Record } from "effect";
-import { callerName, EvlogLogger, implement, raise } from "iii-effect";
+import {
+  callerName,
+  EvlogLogger,
+  failureName,
+  implement,
+  raise,
+} from "iii-effect";
 
 import {
   add,
@@ -75,11 +81,11 @@ const where = (
 const announce = (event: typeof Added.Type) =>
   raise(onAdded, event, { timeout: "3 seconds" }).pipe(
     Effect.asVoid,
-    Effect.catchTag("CallFailed", ({ code, message }) =>
+    Effect.catchTag("CallFailed", (failed) =>
       Effect.gen(function* notRaised() {
-        (yield* EvlogLogger).set({ not_raised: { [onAdded.id]: code } });
+        (yield* EvlogLogger).set({ not_raised: { [onAdded.id]: failed.code } });
         yield* Effect.logWarning(
-          `${onAdded.id} was not raised (${code}): ${message}`
+          `${onAdded.id} was not raised: ${failureName(failed)}`
         );
       })
     )

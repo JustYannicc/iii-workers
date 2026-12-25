@@ -24,6 +24,7 @@ import {
   observe,
   saidOnce,
   serve,
+  failureName,
 } from "iii-effect";
 import type { IIIWorker, ObserveSource } from "iii-effect";
 import { isFire, Tick, toIIIExpression } from "iii-effect-adapters/schedule";
@@ -140,7 +141,7 @@ const watch = (automation: Automation, active: Deferred.Deferred<boolean>) => {
       ).pipe(
         Effect.tapError((failed) =>
           Effect.logWarning(
-            `What starts ${automation.id} is not watched yet: ${failed.message}`
+            `What starts ${automation.id} is not watched yet: ${failureName(failed)}`
           )
         ),
         Effect.retry(Schedule.spaced("30 seconds"))

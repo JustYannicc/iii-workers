@@ -46,12 +46,10 @@ const total = (deck: DeckDue) => deck.new + deck.learning + deck.review;
 const raise = <A>(spec: FunctionSpec<A, A, never>, event: A) =>
   raiseEvent(spec, event).pipe(
     Effect.asVoid,
-    Effect.catchTag("CallFailed", ({ code, message }) =>
+    Effect.catchTag("CallFailed", ({ code }) =>
       Effect.gen(function* notRaised() {
         (yield* EvlogLogger).set({ not_raised: { [spec.id]: code } });
-        yield* Effect.logWarning(
-          `${spec.id} was not raised (${code}): ${message}`
-        );
+        yield* Effect.logWarning(`${spec.id} was not raised (${code})`);
       })
     )
   );

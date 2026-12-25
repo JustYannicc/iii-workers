@@ -27,6 +27,7 @@ import { servedConnections } from "./connections.ts";
 import type { ConnectionsGiven } from "./connections.ts";
 import { engineDrain } from "./event-record.ts";
 import type { EngineLogs } from "./event-record.ts";
+import { namingLoggers } from "./logged-failures.ts";
 import { callVoid, fromClient, stoppedOf } from "./sdk-client.ts";
 import type { SdkClient } from "./sdk-client.ts";
 import { IIIWorker, OnWorkerStopped } from "./service.ts";
@@ -60,6 +61,7 @@ export const watchConnection = (
     while (true) {
       const stopped = stoppedOf(client);
       if (stopped !== undefined) {
+        // Logged in words on purpose: the engine's refusal of this worker's name.
         yield* Effect.logError(
           `worker stopped (${stopped.code}): ${stopped.message}`
         );
@@ -210,7 +212,7 @@ export const untracedLogging = (
       env: { service: options.name, version: options.version },
       silent: true,
     }),
-    loggerLayer()
+    namingLoggers.pipe(Layer.provide(loggerLayer()))
   );
 
 const untracedLoggers = (options: WorkerOptions) =>
@@ -235,7 +237,7 @@ const traced = (options: WorkerOptions) =>
         });
       })
     ),
-    loggerLayer()
+    namingLoggers.pipe(Layer.provide(loggerLayer()))
   ).pipe(Layer.provideMerge(connection(options)));
 
 /**

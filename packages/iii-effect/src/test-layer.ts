@@ -7,6 +7,7 @@ import { initLoggerLayer, loggerLayer } from "evlog/effect";
 import type { Recognition } from "./caller-directory.ts";
 import { messageOf } from "./errors.ts";
 import { CallFailed } from "./failures.ts";
+import { namingLoggers } from "./logged-failures.ts";
 import { CurrentInvocation, IIIWorker } from "./service.ts";
 import type {
   Handler,
@@ -272,6 +273,6 @@ export const testLayer = (
       },
       silent: true,
     }),
-    loggerLayer(),
+    namingLoggers.pipe(Layer.provide(loggerLayer())),
     noTraceHeadersOut
   ).pipe(Layer.provideMerge(Layer.effect(IIIWorker, inMemory(options))));

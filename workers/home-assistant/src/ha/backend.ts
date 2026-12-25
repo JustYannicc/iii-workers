@@ -17,7 +17,7 @@ import {
   SubscriptionRef,
 } from "effect";
 import { BackendFailed, NotFound, Unavailable } from "home/errors";
-import { sayOnChange } from "iii-effect";
+import { sayOnChange, failureName } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import { BACKEND } from "../contracts.ts";
@@ -408,8 +408,8 @@ export const homeAssistantLayer = ({
                 const seconds = yield* Ref.getAndUpdate(wait, (s) =>
                   Math.min(s * 2, MAX_BACKOFF_SECONDS)
                 );
-                // Said when it starts failing or fails otherwise, not at every attempt.
-                yield* sayOnChange(CONNECTING, error.reason);
+                // Said when it starts failing, not at every attempt; the worker's status gives the reason.
+                yield* sayOnChange(CONNECTING, failureName(error));
                 yield* Effect.sleep(`${seconds} seconds`);
               })
             ),

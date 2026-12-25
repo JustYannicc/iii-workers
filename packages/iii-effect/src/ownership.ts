@@ -91,6 +91,7 @@ const checkOnce = (
         asUnit("iii-effect::serve", {
           iii: { refused, worker: self },
         }),
+        // Logged in words on purpose: function ids and their workers.
         Effect.tapError((refusal) => Effect.logError(refusal.message))
       );
     }),

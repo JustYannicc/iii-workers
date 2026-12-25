@@ -2,20 +2,13 @@
 // release): the one place every path goes through. It does the work, or arms a timer for when
 // it will be due.
 import { Clock, Effect, Option } from "effect";
+import { failureKind } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import { raise, remind } from "./ask.ts";
 import { isAsk, isWait, isWork } from "./declare.ts";
 import type { AskStage, WaitStage, WorkStage } from "./declare.ts";
-import {
-  dataOf,
-  finish,
-  holds,
-  messageOf,
-  millis,
-  move,
-  same,
-} from "./runtime.ts";
+import { dataOf, finish, holds, millis, move, same } from "./runtime.ts";
 import type { Runtime } from "./runtime.ts";
 import type { Stored } from "./store.ts";
 
@@ -94,7 +87,7 @@ const attendAsk = <D, R>(
         remind(rt, record, stage).pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning(
-              `${rt.id}: reminder for ${record.key}: ${messageOf(cause)}`
+              `${rt.id}: reminder for ${record.key}: ${failureKind(cause)}`
             )
           )
         )

@@ -11,6 +11,7 @@
 import { Cause, Clock, Duration, Effect, Schedule, Schema } from "effect";
 
 import { messageOf } from "./errors.ts";
+import { failureKind } from "./said-once.ts";
 import {
   identOf,
   newIdent,
@@ -284,7 +285,7 @@ export const runLane = (ctx: LaneContext, entry: Entry) => {
         Cause.hasInterrupts(cause)
           ? Effect.failCause(cause)
           : Effect.as(
-              ctx.report(entry, messageOf(Cause.squash(cause)), batch.length),
+              ctx.report(entry, failureKind(cause), batch.length),
               "dropped" as const
             )
       )
@@ -308,7 +309,7 @@ export const runLane = (ctx: LaneContext, entry: Entry) => {
                 }),
                 ctx.report(
                   entry,
-                  messageOf(Cause.squash(cause)),
+                  failureKind(cause),
                   0,
                   `its ${end} session ${session.id} was emitted but not removed`
                 )

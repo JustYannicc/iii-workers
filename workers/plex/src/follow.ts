@@ -29,12 +29,10 @@ const HISTORY_PAGES = 50;
 const raise = (event: PlayEvent) =>
   raiseEvent(onPlay, event).pipe(
     Effect.asVoid,
-    Effect.catchTag("CallFailed", ({ code, message }) =>
+    Effect.catchTag("CallFailed", ({ code }) =>
       Effect.gen(function* notRaised() {
         (yield* EvlogLogger).set({ not_raised: { [onPlay.id]: code } });
-        yield* Effect.logWarning(
-          `${onPlay.id} was not raised (${code}): ${message}`
-        );
+        yield* Effect.logWarning(`${onPlay.id} was not raised (${code})`);
       })
     )
   );

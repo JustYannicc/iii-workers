@@ -3,6 +3,7 @@
 // try runs; another process waits for it to expire before it tries again.
 import { Clock, Effect, Option } from "effect";
 import type { Cause } from "effect";
+import { failureKind } from "iii-effect";
 
 import { isWork } from "./declare.ts";
 import type { WorkStage } from "./declare.ts";
@@ -204,7 +205,7 @@ const failed = <D, R>(
       ? "nobody serves the function yet"
       : "it never started, its lease was written too late";
     yield* Effect.logWarning(
-      `${rt.id}: ${record.key} failed try ${record.attempts} of ${record.stage}${notRun ? ` (not counted: ${why})` : ""}: ${reason}`
+      `${rt.id}: ${record.key} failed try ${record.attempts} of ${record.stage}${notRun ? ` (not counted: ${why})` : ""}: ${failureKind(cause)}`
     );
     if (!notRun && record.attempts >= (stage.attempts ?? 3)) {
       yield* giveUp(rt, record, stage, reason, lease);

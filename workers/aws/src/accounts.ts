@@ -1,7 +1,7 @@
 // The sign-in's AWS accounts as a person sees them: listed from the portal, marked, with the
 // default; and the one place a call's account and role are chosen.
 import * as Effect from "effect/Effect";
-import { call } from "iii-effect";
+import { call, failureName } from "iii-effect";
 
 import { load, update } from "./choices.ts";
 import type { Listed, Saved, SignIn } from "./choices.ts";
@@ -106,9 +106,9 @@ const saveAndTell = (signIn: SignIn, change: (before: Saved) => Saved) =>
         sign_in: signIn.name,
       }).pipe(
         Effect.as(true),
-        Effect.catch((error: { readonly message: string }) =>
+        Effect.catch((error) =>
           Effect.logWarning(
-            `aws::on-accounts-changed was not raised; the next save raises it: ${error.message}`
+            `aws::on-accounts-changed was not raised; the next save raises it: ${failureName(error)}`
           ).pipe(Effect.as(false))
         )
       );

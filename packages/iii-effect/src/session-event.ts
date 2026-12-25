@@ -73,6 +73,7 @@ export const reportDropped = (
       iii: { worker: workerName },
       session: { dropped: touches, key, name },
     }),
+    // Logged in words on purpose: this package's sentence, the failure in it by its kind.
     Effect.tapError((dropped) => Effect.logError(dropped.message)),
     Effect.ignore
   );

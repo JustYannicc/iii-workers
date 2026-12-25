@@ -1,6 +1,8 @@
-import { Predicate, Schema } from "effect";
-import type { Cause } from "effect";
+// Effect's modules, never its barrel: a page's client names failures too.
+import type * as Cause from "effect/Cause";
 import * as ErrorReporter from "effect/ErrorReporter";
+import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
 
 import {
   isRecordedCallCode,

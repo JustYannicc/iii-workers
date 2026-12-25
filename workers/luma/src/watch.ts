@@ -1,6 +1,6 @@
 // What is watched, looking now, the scheduled look, and luma::on-change itself.
 import { Clock, Effect } from "effect";
-import { EvlogLogger, implement } from "iii-effect";
+import { EvlogLogger, implement, failureName, failureKind } from "iii-effect";
 import { schedule } from "iii-effect-adapters/schedule";
 
 import manifest from "../package.json" with { type: "json" };
@@ -81,8 +81,8 @@ export const onChangeLive = implement(onChange, (change) =>
 );
 
 /** A scheduled look that failed as a whole (the state worker away): said, and tried next minute. */
-const warnLookFailed = (failure: unknown) =>
-  Effect.logWarning(`luma: a scheduled look failed: ${String(failure)}`);
+const warnLookFailed = (failure: { readonly _tag: string }) =>
+  Effect.logWarning(`luma: a scheduled look failed: ${failureName(failure)}`);
 
 /**
  * Every minute the engine's cron asks; a look runs when checkEveryMinutes have passed since the
@@ -120,7 +120,7 @@ export const tick = schedule(
           .pipe(
             Effect.catchCause((cause) =>
               Effect.logWarning(
-                `luma: forgetting expired quotes failed: ${String(cause)}`
+                `luma: forgetting expired quotes failed: ${failureKind(cause)}`
               )
             )
           );

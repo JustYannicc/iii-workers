@@ -5,7 +5,12 @@
 // failed, what was last told is kept beside today's lesson (`untold`), and the next run raises it
 // again.
 import { Clock, Effect, Option, Result } from "effect";
-import { EvlogLogger, implement, raise as raiseEvent } from "iii-effect";
+import {
+  EvlogLogger,
+  implement,
+  raise as raiseEvent,
+  failureName,
+} from "iii-effect";
 import { schedule } from "iii-effect-adapters/schedule";
 import type { FunctionSpec } from "iii-effect/contract";
 
@@ -32,12 +37,10 @@ import { fetchLesson, sameClassIn } from "./timetable.ts";
 const raise = <I>(contract: FunctionSpec<I, I, never>, event: I) =>
   raiseEvent(contract, event).pipe(
     Effect.as(true),
-    Effect.catchTag("CallFailed", ({ code, message }) =>
+    Effect.catchTag("CallFailed", ({ code }) =>
       Effect.gen(function* notRaised() {
         (yield* EvlogLogger).set({ not_raised: { [contract.id]: code } });
-        yield* Effect.logWarning(
-          `${contract.id} was not raised (${code}): ${message}`
-        );
+        yield* Effect.logWarning(`${contract.id} was not raised (${code})`);
         return false;
       })
     )
@@ -152,7 +155,7 @@ const classLessons = (kept: Follow, now: number) =>
       }
       yield* classes.set(key, { ...known.value, checked_at: now });
       yield* Effect.logWarning(
-        `class of lesson ${kept.lesson_id} not looked up: ${found.failure.message}`
+        `class of lesson ${kept.lesson_id} not looked up: ${failureName(found.failure)}`
       );
       return {
         fresh: new Map<number, Lesson>(),
@@ -384,7 +387,7 @@ export const checkFollows = Effect.gen(function* checking() {
       } else {
         unknownClasses += 1;
         yield* Effect.logWarning(
-          `class of lesson ${kept.lesson_id} not looked up: ${found.failure.message}`
+          `class of lesson ${kept.lesson_id} not looked up: ${failureName(found.failure)}`
         );
       }
     } else if (!targets.has(kept.lesson_id)) {
@@ -423,7 +426,7 @@ export const checkFollows = Effect.gen(function* checking() {
     } else {
       failed += 1;
       yield* Effect.logWarning(
-        `lesson ${lessonId} not looked at: ${result.failure.message}`
+        `lesson ${lessonId} not looked at: ${failureName(result.failure)}`
       );
     }
   }

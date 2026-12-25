@@ -289,6 +289,7 @@ export const nameGateEvents = (name: string) =>
       const notices = yield* GateNotices;
       yield* Effect.forkScoped(
         Stream.runForEach(notices, (notice) =>
+          // Logged in words on purpose: the name gate's own sentence.
           Effect.logWarning(notice.message).pipe(
             asUnit(NAME_GATE_ACTION, {
               iii: { name_gate: notice.code, worker: name },

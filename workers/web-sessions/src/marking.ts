@@ -15,11 +15,9 @@ import type { Account, SignInFinished } from "./records.ts";
 import { checkStatus, FIX } from "./session.ts";
 import { usableSignIn } from "./unconfirmed.ts";
 
-/** What a failure says, without anything it carries beyond its tag and message. */
-export const causeOf = (failure: {
-  readonly _tag?: string;
-  readonly message?: string;
-}) => `${failure._tag ?? "failure"}: ${failure.message ?? ""}`.trim();
+/** What a failure is, without anything it carries. */
+export const causeOf = (failure: { readonly _tag?: string }) =>
+  failure._tag ?? "failure";
 
 export const needs = (
   rec: Account,

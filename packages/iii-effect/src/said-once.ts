@@ -10,6 +10,7 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { failureIdentity } from "./errors.ts";
 import { IIIWorker } from "./service.ts";
 
 /** Outside any worker (a script, a test without one): one memory for the process. */
@@ -32,23 +33,37 @@ const memoryOf = (owner: Owner): Map<string, string> => {
 };
 
 const Tagged = Schema.Struct({ _tag: Schema.String });
+export const isTagged = Schema.is(Tagged);
+const Answered = Schema.Struct({
+  status: Schema.Int.check(Schema.isBetween({ maximum: 599, minimum: 100 })),
+});
 
 /**
- * A cause as its kind only: a typed failure's tag, "failure", or "defect", never its message, for a
- * call whose failure can carry what it saw.
+ * A typed failure's name for a log line: its tag, with a `CallFailed`'s code or the HTTP status a
+ * service answered (`CallFailed (TIMEOUT)`, `ServiceRefused (401)`). Never its message or another
+ * field, which can hold a person's words.
  */
-export const failureKind = <E>(cause: Cause.Cause<E>): string => {
-  const error = Cause.findErrorOption(cause);
-  if (Option.isSome(error)) {
-    return Option.match(Schema.decodeUnknownOption(Tagged)(error.value), {
-      onNone: () => "failure",
-      onSome: ({ _tag }) => _tag,
-    });
+export const failureName = (failure: { readonly _tag: string }): string => {
+  const { code, tag } = failureIdentity(failure);
+  if (code !== tag) {
+    return `${tag} (${code})`;
   }
-  return "defect";
+  return Option.match(Schema.decodeUnknownOption(Answered)(failure), {
+    onNone: () => tag,
+    onSome: ({ status }) => `${tag} (${status})`,
+  });
 };
 
-/** How a failure is said: its message (the default), or (`"kind"`) only its kind. */
+/** A cause for a log line: its typed failure's name, "failure", or "defect", never its message. */
+export const failureKind = <E>(cause: Cause.Cause<E>): string => {
+  const error = Cause.findErrorOption(cause);
+  if (Option.isNone(error)) {
+    return "defect";
+  }
+  return isTagged(error.value) ? failureName(error.value) : "failure";
+};
+
+/** How a failure is said: its name (the default), or its message, for one written by the worker. */
 export interface Saying {
   readonly say?: "message" | "kind";
 }
@@ -101,9 +116,9 @@ export const sayingChanges =
           ? Effect.void
           : sayOnChange(
               what,
-              saying.say === "kind"
-                ? failureKind(exit.cause)
-                : failureText(exit.cause)
+              saying.say === "message"
+                ? failureText(exit.cause)
+                : failureKind(exit.cause)
             );
       })
     );

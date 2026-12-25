@@ -93,12 +93,10 @@ export const listWatchesLive = implement(listWatches, () =>
 const raise = <I, O>(spec: FunctionSpec<I, O, never>, event: I) =>
   raiseEvent(spec, event).pipe(
     Effect.as(true),
-    Effect.catchTag("CallFailed", ({ code, message }) =>
+    Effect.catchTag("CallFailed", ({ code }) =>
       Effect.gen(function* notRaised() {
         (yield* EvlogLogger).set({ not_raised: { [spec.id]: code } });
-        yield* Effect.logWarning(
-          `${spec.id} was not raised (${code}): ${message}`
-        );
+        yield* Effect.logWarning(`${spec.id} was not raised (${code})`);
         return false;
       })
     )

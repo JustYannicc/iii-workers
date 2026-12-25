@@ -4,13 +4,13 @@
 // expires; `done` gets a key that is the same on every attempt, so it takes effect once where the
 // function it calls honours keys, and runs again after a crash or a failure until it succeeds.
 import { Clock, Effect, Option } from "effect";
+import { failureKind } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import type { FlowOptions, Member } from "./declare.ts";
 import {
   dataOf,
   holds,
-  messageOf,
   millis,
   neverStarted,
   newToken,
@@ -140,7 +140,7 @@ export const makeSets = <D, S extends string, R>(
       ).pipe(Effect.exit);
       if (result._tag === "Failure") {
         yield* Effect.logWarning(
-          `${rt.id}: closing set ${row.set} failed: ${messageOf(result.cause)}`
+          `${rt.id}: closing set ${row.set} failed: ${failureKind(result.cause)}`
         );
       }
       const closedAt = yield* Clock.currentTimeMillis;
@@ -243,7 +243,7 @@ export const makeSets = <D, S extends string, R>(
     rt.fork(
       close(row).pipe(
         Effect.catchCause((cause) =>
-          Effect.logWarning(`${rt.id}: set ${row.set}: ${messageOf(cause)}`)
+          Effect.logWarning(`${rt.id}: set ${row.set}: ${failureKind(cause)}`)
         )
       )
     );
@@ -297,7 +297,7 @@ export const makeSets = <D, S extends string, R>(
         });
         yield* handled.pipe(
           Effect.catchCause((cause) =>
-            Effect.logWarning(`${rt.id}: set ${row.set}: ${messageOf(cause)}`)
+            Effect.logWarning(`${rt.id}: set ${row.set}: ${failureKind(cause)}`)
           )
         );
       }

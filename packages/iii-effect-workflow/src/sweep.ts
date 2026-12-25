@@ -1,12 +1,13 @@
 // What makes the journal's wakes durable: a sweep, called on a cron tick or by a clock's timer,
 // that fires due clocks and replays what a dead process left. Every wake runs inside one.
-import { Cause, Clock, Effect, FiberMap, Layer, Queue, Schema } from "effect";
+import { Clock, Effect, FiberMap, Layer, Queue, Schema } from "effect";
 import {
   defineFunction,
   EvlogLogger,
   implement,
   observe,
   serve,
+  failureKind,
 } from "iii-effect";
 import type { CallFailed } from "iii-effect/contract";
 
@@ -90,9 +91,9 @@ const none: Counts = { clocks: 0, parents: 0, runs: 0, stuck: 0 };
 const counted = (step: Effect.Effect<boolean, CallFailed>) =>
   step.pipe(
     Effect.catchCause((cause) =>
-      Effect.logWarning("workflow sweep step failed", Cause.pretty(cause)).pipe(
-        Effect.as(false)
-      )
+      Effect.logWarning(
+        `workflow sweep step failed: ${failureKind(cause)}`
+      ).pipe(Effect.as(false))
     )
   );
 
@@ -188,8 +189,7 @@ export const serveSweep = (options: {
         const counts = yield* sweepUntilQuiet.pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning(
-              "workflow sweep failed",
-              Cause.pretty(cause)
+              `workflow sweep failed: ${failureKind(cause)}`
             ).pipe(Effect.as(none))
           ),
           Effect.ensuring(

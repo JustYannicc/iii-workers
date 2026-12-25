@@ -167,7 +167,6 @@ export const readingsLive = Layer.effect(
               outcome: "failure",
               reader: {
                 ...fields(seconds),
-                message: failure.message,
                 reason: failure.reason,
               },
             });

@@ -2,7 +2,7 @@
 // chat-history::embed call, so each batch is one wide event. The worker drains the backlog in
 // the background after an import and when meaning is turned on (Backfill), one drain at a time.
 import { Context, Effect, Layer, Ref, Schedule, Stream } from "effect";
-import { call, EvlogLogger, implement } from "iii-effect";
+import { call, EvlogLogger, implement, failureName } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
 
 import { embed, MEANING_OFF, MeaningUnavailable } from "./contracts.ts";
@@ -132,7 +132,9 @@ export const backfillLive = Layer.effect(
           Effect.tapError((failure) =>
             Effect.logWarning(
               `chat-history: the backlog stopped after its retries: ${
-                failure._tag === "CallFailed" ? failure.message : failure.reason
+                failure._tag === "CallFailed"
+                  ? failureName(failure)
+                  : failure.reason
               }`
             )
           ),

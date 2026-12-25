@@ -45,12 +45,12 @@ export const announce = (written: Written, provider: string) =>
         provider,
       }).pipe(
         Effect.asVoid,
-        Effect.catch(({ code, message }) =>
+        Effect.catch(({ code }) =>
           Effect.gen(function* notAnnounced() {
             const log = yield* EvlogLogger;
             log.set({ health: { on_changed: { code, raised: false } } });
             yield* Effect.logWarning(
-              `health::on-changed was not raised (${code}): ${message}`
+              `health::on-changed was not raised (${code})`
             );
           })
         )

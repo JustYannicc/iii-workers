@@ -4,7 +4,7 @@
 import { isDeepStrictEqual } from "node:util";
 
 import { Effect, Predicate, Schema } from "effect";
-import { EvlogLogger, implement } from "iii-effect";
+import { EvlogLogger, failureName, implement } from "iii-effect";
 import { refusing, requirePersonApproval } from "person-approval";
 
 import {
@@ -149,7 +149,9 @@ export const updateProfileLive = implement(
       return {
         profile: yield* readProfile(account).pipe(
           Effect.tapError((failed) =>
-            Effect.logWarning(`changed, but not read back: ${failed.message}`)
+            Effect.logWarning(
+              `changed, but not read back: ${failureName(failed)}`
+            )
           ),
           Effect.orElseSucceed(() => profile)
         ),
