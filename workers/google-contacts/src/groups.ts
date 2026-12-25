@@ -4,7 +4,7 @@ import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
-import { heldTo, NoWayBack } from "./asks.ts";
+import { heldTo, NotTheirLabel, NoWayBack } from "./asks.ts";
 import {
   Changed,
   createGroup,
@@ -244,12 +244,24 @@ export const deleteGroupLive = implement(deleteGroup, (input) =>
     yield* requirePersonApproval(deleteGroup);
     yield* takesAll(deleteGroup, input);
     const log = yield* EvlogLogger;
-    const now = groupOf(
-      yield* readGroup(input.account, input.resource_name, 0)
+    const members = new Set(input.members);
+    // One more than named, so that one who came in meanwhile is seen.
+    const found = yield* readGroup(
+      input.account,
+      input.resource_name,
+      input.delete_contacts === true ? members.size + 1 : 0
     );
+    if (found.groupType !== "USER_CONTACT_GROUP") {
+      return yield* new NotTheirLabel({ group: input.resource_name });
+    }
+    const now = withMembers(found);
     yield* heldTo(
       "other_group",
-      now.name === input.name && now.member_count === input.member_count
+      now.name === input.name &&
+        now.member_count === input.member_count &&
+        (input.delete_contacts !== true ||
+          (now.members.length === members.size &&
+            now.members.every((each) => members.has(each))))
     );
     yield* service.send({
       account: input.account,

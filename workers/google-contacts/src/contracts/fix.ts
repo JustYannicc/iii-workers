@@ -5,6 +5,7 @@ import { Schema } from "effect";
 import { reads } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
+import { Called } from "../called.ts";
 import { account, ContactName, Failure } from "./shared.ts";
 
 export const findDuplicates = defineFunction({
@@ -40,12 +41,15 @@ export const findDuplicates = defineFunction({
           description:
             "Each pair that looks like one person, and what the two share. A group can join people through others, so check its pairs before merging it whole.",
         }),
-        names: Schema.Array(Schema.NullOr(Schema.String)),
+        names: Schema.Array(Called).annotate({
+          description:
+            "What each is called, in the order of resource_names, as google-contacts::people::merge takes it: the name, or for a contact without one { known_by } with its email address, phone number or company; null when it has none.",
+        }),
         resource_names: Schema.Array(ContactName),
       })
     ).annotate({
       description:
-        "Contacts joined by their matches; pass names and resource_names of the ones that are one person to google-contacts::people::merge.",
+        "Contacts joined by their matches; pass names and resource_names of the ones that are one person to google-contacts::people::merge, two or three at a time.",
     }),
     ignored_keys: Schema.Int.annotate({
       description:

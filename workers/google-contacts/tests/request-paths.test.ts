@@ -40,6 +40,8 @@ const DETAIL =
   "personFields=names%2CemailAddresses%2CphoneNumbers%2Corganizations%2Cphotos%2Caddresses%2Cbirthdays%2Cbiographies%2Cnicknames%2Curls%2Crelations%2Cevents%2CuserDefined%2CimClients%2CsipAddresses%2Cmemberships%2Cmetadata";
 const MERGE =
   "personFields=addresses%2CcalendarUrls%2CclientData%2CemailAddresses%2Cevents%2CexternalIds%2CimClients%2Cinterests%2Clocales%2Clocations%2Cmemberships%2CmiscKeywords%2Cnicknames%2Coccupations%2Corganizations%2CphoneNumbers%2Crelations%2CsipAddresses%2Curls%2CuserDefined%2Cbirthdays%2Cgenders%2Cnames%2Cbiographies%2Cmetadata";
+const CALLED =
+  "personFields=names%2CemailAddresses%2CphoneNumbers%2Corganizations";
 const CONTACT = "sources=READ_SOURCE_TYPE_CONTACT";
 const GROUP_FIELDS = "groupFields=groupType%2CmemberCount%2Cmetadata%2Cname";
 
@@ -64,7 +66,12 @@ const group = {
 const google = (sent: Sent): Answer => {
   const person = /^\/v1\/people\/(?<id>[^:/]+)/u.exec(sent.path)?.groups?.id;
   if (sent.path.startsWith("/v1/contactGroups/")) {
-    return { body: group, status: 200 };
+    // Of all members Google may leave the count out: then each contact is asked.
+    const counted = { ...group, memberCount: 1, memberResourceNames: [OTHER] };
+    return {
+      body: sent.query?.maxMembers === "25000" ? group : counted,
+      status: 200,
+    };
   }
   if (person !== undefined && sent.method === "GET") {
     // The second contact has a note the first lacks, so a merge has something to write.
@@ -140,7 +147,7 @@ const cases: readonly Case[] = [
     "deleting a contact",
     once(deletePerson, { name: PERSON, resource_name: PERSON }),
     [
-      "GET /v1/people/cAb_1-x?personFields=names",
+      `GET /v1/people/cAb_1-x?${CALLED}`,
       "DELETE /v1/people/cAb_1-x:deleteContact",
     ],
   ],
@@ -156,7 +163,7 @@ const cases: readonly Case[] = [
     "removing a contact's photo",
     once(deletePhoto, { name: PERSON, resource_name: PERSON }),
     [
-      "GET /v1/people/cAb_1-x?personFields=names",
+      `GET /v1/people/cAb_1-x?${CALLED}`,
       `DELETE /v1/people/cAb_1-x:deleteContactPhoto?${DETAIL}`,
     ],
   ],
@@ -167,8 +174,8 @@ const cases: readonly Case[] = [
       resource_names: [PERSON, OTHER],
     }),
     [
-      "GET /v1/people/cAb_1-x?personFields=names",
-      "GET /v1/people/c2?personFields=names",
+      `GET /v1/people/cAb_1-x?${CALLED}`,
+      `GET /v1/people/c2?${CALLED}`,
       `GET /v1/people/cAb_1-x?${MERGE}&${CONTACT}`,
       `GET /v1/people/c2?${MERGE}&${CONTACT}`,
       `PATCH /v1/people/cAb_1-x:updateContact?${DETAIL}&updatePersonFields=biographies%2Cnames`,
@@ -202,7 +209,7 @@ const cases: readonly Case[] = [
   [
     "deleting a group",
     once(deleteGroup, {
-      member_count: null,
+      member_count: 1,
       name: "Friends",
       resource_name: GROUP,
     }),
@@ -215,12 +222,13 @@ const cases: readonly Case[] = [
     "deleting a group with its contacts",
     once(deleteGroup, {
       delete_contacts: true,
-      member_count: null,
+      member_count: 1,
+      members: [OTHER],
       name: "Friends",
       resource_name: GROUP,
     }),
     [
-      `GET /v1/contactGroups/Fr_1-a?${GROUP_FIELDS}&maxMembers=0`,
+      `GET /v1/contactGroups/Fr_1-a?${GROUP_FIELDS}&maxMembers=2`,
       "DELETE /v1/contactGroups/Fr_1-a?deleteContacts=true",
     ],
   ],

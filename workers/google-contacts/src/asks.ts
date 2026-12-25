@@ -29,7 +29,7 @@ export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
 
 const NOT_SO = {
   other_group:
-    "the group is called otherwise, or has another number of contacts, than this call says",
+    "the group is called otherwise, or holds other contacts or another number of them, than this call says",
   other_name: "the contact is called otherwise than this call says",
 } as const;
 
@@ -46,6 +46,34 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
 /** Fails with NotWhatWasApproved unless `holds`. */
 export const heldTo = (reason: NotWhatWasApproved["reason"], holds: boolean) =>
   holds ? Effect.void : Effect.fail(new NotWhatWasApproved({ reason }));
+
+/** The group is none the person made. Nothing was changed. */
+export class NotTheirLabel extends Schema.TaggedError<NotTheirLabel>()(
+  "NotTheirLabel",
+  { group: Schema.String }
+) {
+  override get message() {
+    return `Nothing was changed: ${this.group} is a group of Google's own, or Google does not say what it is. Only a label the person made is deleted.`;
+  }
+}
+
+/** A merge that wrote the first contact and could not delete the others, or does not know. */
+export class MergedNotDeleted extends Schema.TaggedError<MergedNotDeleted>()(
+  "MergedNotDeleted",
+  {
+    merged: Schema.String.annotate({
+      description: "The first contact, which holds what the others had.",
+    }),
+    not_deleted: Schema.Array(Schema.String).annotate({
+      description: "The others, which may all still be there.",
+    }),
+    reason: Schema.String,
+  }
+) {
+  override get message() {
+    return `${this.merged} is changed already and holds what the others had, but they were not deleted, or nobody knows (${this.reason}). See which of them are still there, then merge those again, which repeats nothing, or delete them.`;
+  }
+}
 
 /** The call names a field the function does not take. Nothing was changed. */
 export class FieldNotTaken extends Schema.TaggedError<FieldNotTaken>()(

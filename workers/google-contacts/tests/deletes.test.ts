@@ -6,6 +6,7 @@ import type { FunctionSpec } from "iii-effect/contract";
 import { NeedsPersonApproval } from "person-approval/contract";
 import { test } from "vitest";
 
+import type { Called } from "../src/called.ts";
 import {
   deleteGroup,
   deleteOtherContacts,
@@ -23,6 +24,7 @@ import {
   emptyTrash,
   mergePeople,
   NotOffered,
+  NotTheirLabel,
   NotWhatWasApproved,
   undoChanges,
 } from "../src/contracts.ts";
@@ -34,22 +36,30 @@ const NAMES = new Map([
   ["c1", "Ada Lovelace"],
   ["c2", "Ada L."],
 ]);
+/** A contact Google knows by all but a name. */
+const BOSS = {
+  emailAddresses: [{ value: "boss@example.com" }, { value: "b@example.com" }],
+  names: [{ displayName: " " }],
+  organizations: [{ title: "Boss" }, { name: "Engines Ltd" }],
+  phoneNumbers: [{ value: "+44 7700 900123" }],
+};
+const LABEL = {
+  formattedName: "Friends",
+  groupType: "USER_CONTACT_GROUP",
+  memberCount: 2,
+  memberResourceNames: ["people/c1", "people/c2"],
+  name: "Friends",
+};
 const google: Route = ({ method, path }) => {
   const id = /^\/v1\/people\/(?<id>c\d)/u.exec(path)?.groups?.id ?? "c1";
   if (path.startsWith("/v1/contactGroups/")) {
-    return method === "GET"
-      ? {
-          formattedName: "Friends",
-          memberCount: 12,
-          name: "Friends",
-          resourceName: "contactGroups/a1",
-        }
-      : {};
+    return method === "GET" ? { ...LABEL, resourceName: path.slice(4) } : {};
   }
   const name = NAMES.get(id);
   const person = {
     resourceName: `people/${id}`,
     ...(name !== undefined && { names: [{ displayName: name }] }),
+    ...(id === "c4" && BOSS),
   };
   return path.endsWith("Photo") ? { person } : person;
 };
@@ -96,7 +106,7 @@ const BOTH = {
   resource_names: ["people/c1", "people/c3"],
 };
 const FRIENDS = {
-  member_count: 12,
+  member_count: 2,
   name: "Friends",
   resource_name: "contactGroups/a1",
 };
@@ -123,6 +133,115 @@ heldTo(deleteGroup, FRIENDS, "/v1/contactGroups/a1", [
   { member_count: 11 },
   { member_count: null },
 ]);
+/** The label with its contacts, in another order than Google gives them. */
+const WITH_CONTACTS = {
+  ...FRIENDS,
+  delete_contacts: true,
+  members: ["people/c2", "people/c1"],
+};
+heldTo(deleteGroup, WITH_CONTACTS, "/v1/contactGroups/a1", [
+  { name: "friends" },
+  { members: ["people/c1", "people/c3"] },
+  { member_count: 1, members: ["people/c1"] },
+  { member_count: 3, members: ["people/c1", "people/c2", "people/c3"] },
+]);
+
+test.each([
+  "boss@example.com",
+  "b@example.com",
+  "+44 7700 900123",
+  "Engines Ltd",
+])(
+  "a contact without a name is held to what else tells who it is: %s",
+  async (known) => {
+    const [line = ""] = await linesOf(describeDeletePerson, [
+      { name: { known_by: known }, resource_name: "people/c4" },
+    ]);
+    assert.ok(line.includes(`WITHOUT A NAME, "${known}" (people/c4)`), line);
+    const input = { name: { known_by: known }, resource_name: "people/c4" };
+    type Input = Omit<typeof input, "name"> & { readonly name: Called };
+    for (const deletes of [
+      async (given: Input) => await allowed(deletePerson, given, google),
+      async (given: Input) => await allowed(deletePhoto, given, google),
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one call after the other.
+      const done = await deletes(input);
+      assert.equal(done.failure, undefined);
+      assert.equal(done.changes.length, 1);
+      for (const other of [
+        // Google knows what tells who it is, so the person has to read it.
+        { name: null },
+        { name: { known_by: "ada@example.com" } },
+        { name: { known_by: "Boss" } },
+        { name: known },
+        { resource_name: "people/c1" },
+        { resource_name: "people/c3" },
+      ]) {
+        // oxlint-disable-next-line no-await-in-loop -- one call after the other.
+        const { changes, failure } = await deletes({ ...input, ...other });
+        assert.ok(failure instanceof NotWhatWasApproved, JSON.stringify(other));
+        assert.deepEqual(changes, []);
+      }
+    }
+  }
+);
+
+test("a label is deleted with its contacts only when each of them is named, and Google's own never", async () => {
+  const { members: _, ...unnamed } = WITH_CONTACTS;
+  for (const [input, why] of [
+    [unnamed, /does not name each of the contacts/u],
+    [{ ...WITH_CONTACTS, member_count: null }, /nobody can say how many/u],
+    [{ ...WITH_CONTACTS, member_count: 3 }, /does not name each/u],
+    [
+      { ...WITH_CONTACTS, members: ["people/c1", "people/c1"] },
+      /does not name each/u,
+    ],
+    [
+      {
+        ...WITH_CONTACTS,
+        member_count: 1001,
+        members: Array.from({ length: 1001 }, (__, at) => `people/c${at}`),
+      },
+      /more than 1000 contacts would go/u,
+    ],
+    [{ ...WITH_CONTACTS, delete_contacts: false }, /names members/u],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one call after the other.
+    const [line = ""] = await linesOf(describeDeleteGroup, [input]);
+    assert.match(line, /^This will be REFUSED and changes nothing/u);
+    assert.match(line, why);
+    // oxlint-disable-next-line no-await-in-loop -- one call after the other.
+    const { failure, sent } = await runs(deleteGroup, input, google);
+    assert.equal(failure?._tag, "CallFailed");
+    assert.match(failure.message, why);
+    assert.deepEqual(sent, []);
+  }
+  for (const groupType of ["SYSTEM_CONTACT_GROUP", undefined]) {
+    for (const input of [FRIENDS, WITH_CONTACTS]) {
+      // oxlint-disable-next-line no-await-in-loop -- one call after the other.
+      const { changes, failure } = await allowed(deleteGroup, input, () => ({
+        ...LABEL,
+        groupType: groupType ?? null,
+        resourceName: "contactGroups/a1",
+      }));
+      assert.deepEqual(changes, []);
+      assert.ok(
+        failure !== undefined &&
+          (groupType === undefined || failure instanceof NotTheirLabel),
+        String(failure)
+      );
+    }
+  }
+  // Google leaves the count out: nobody can say then that these are all.
+  const { memberCount: __, ...uncounted } = LABEL;
+  const { changes, failure } = await allowed(
+    deleteGroup,
+    WITH_CONTACTS,
+    () => ({ ...uncounted, resourceName: "contactGroups/a1" })
+  );
+  assert.ok(failure instanceof NotWhatWasApproved);
+  assert.deepEqual(changes, []);
+});
 
 test("the lines name what goes, and say what Google's pages say of getting it back, no more", async () => {
   const lines = [
@@ -132,8 +251,7 @@ test("the lines name what goes, and say what Google's pages say of getting it ba
     ...(await linesOf(describeDeletePhoto, [ADA])),
     ...(await linesOf(describeDeleteGroup, [
       FRIENDS,
-      { ...FRIENDS, delete_contacts: true },
-      { ...FRIENDS, delete_contacts: true, member_count: null },
+      WITH_CONTACTS,
       { ...FRIENDS, delete_contacts: false, member_count: 1 },
     ])),
     ...(await linesOf(describeEmptyTrash, [
@@ -151,13 +269,12 @@ test("the lines name what goes, and say what Google's pages say of getting it ba
     lines.map((line) => line.replace(/\. As default account$/u, "")),
     [
       `Delete the contact "Ada Lovelace" (people/c1). ${BIN}`,
-      `Delete the contact WITHOUT A NAME (people/c1). ${BIN}`,
-      `Delete 2 contacts: "Ada Lovelace" (people/c1), WITHOUT A NAME (people/c3). ${BIN.replace("keep it", "keep them").replace("it is", "they are")}`,
-      `Merge into the contact "Ada Lovelace" (people/c1) and DELETE WITHOUT A NAME (people/c3). LOST: photos, and names and birthdays the first has too. ${BIN}`,
+      `Delete the contact WITHOUT NAME, EMAIL, PHONE OR COMPANY (people/c1). ${BIN}`,
+      `Delete 2 contacts: "Ada Lovelace" (people/c1), WITHOUT NAME, EMAIL, PHONE OR COMPANY (people/c3). ${BIN.replace("keep it", "keep them").replace("it is", "they are")}`,
+      `Merge into "Ada Lovelace" (people/c1), DELETE WITHOUT NAME, EMAIL, PHONE OR COMPANY (people/c3). LOST: its photo, "File as"; name, birthday, gender if the first has one. MAYBE FOR GOOD`,
       'Delete the photo of the contact "Ada Lovelace" (people/c1). Nothing here brings it back. Google Contacts may, for 30 days, by undoing ALL changes to contacts since',
-      'Delete the label "Friends" FOR GOOD. Its contacts stay (12 contacts), but nothing says any more that they were in it',
-      'Delete the label "Friends" AND EVERY CONTACT in it: 12 contacts. Google Contacts may keep the contacts in its bin for 30 days, or they are gone FOR GOOD',
-      'Delete the label "Friends" AND EVERY CONTACT in it: contacts, Google does not say how many. Google Contacts may keep the contacts in its bin for 30 days, or they are gone FOR GOOD',
+      'Delete the label "Friends" FOR GOOD. Its contacts stay (2 contacts), but nothing says any more that they were in it',
+      'Delete the label "Friends" AND EVERY CONTACT in it: 2 contacts. Google Contacts may keep the contacts in its bin for 30 days, or they are gone FOR GOOD',
       'Delete the label "Friends" FOR GOOD. Its contacts stay (1 contact), but nothing says any more that they were in it',
       "Delete ALL contacts in the bin FOR GOOD",
       "Delete 1 contact in the bin FOR GOOD: people/c1",
@@ -171,12 +288,12 @@ const several = (count: number, name: string) => ({
   names: Array.from({ length: count }, (_, at) => `${name} ${at}`),
   resource_names: Array.from(
     { length: count },
-    (_, at) => `people/c10000000${at}`
+    (_, at) => `people/c421089675310293847${at}`
   ),
 });
 
 test("everybody who goes stands in the line in every length, or the call is refused", async () => {
-  for (const count of [2, 3, 4, 5, 6, 8]) {
+  for (const count of [2, 3, 4, 5]) {
     const input = several(count, "Lovelace");
     // oxlint-disable-next-line no-await-in-loop -- one count after the other.
     const lines = await Promise.all([
@@ -187,23 +304,88 @@ test("everybody who goes stands in the line in every length, or the call is refu
       assert.ok(line.length <= 256, line);
       const isAll = input.names.every((name) => line.includes(`"${name}"`));
       assert.ok(isAll || /REFUSED/iu.test(line), line);
-      assert.match(line, /MAYBE FOR GOOD|gone FOR GOOD/u);
+      assert.match(line, /MAYBE FOR GOOD|gone FOR GOOD|^This will be REFUSED/u);
     }
   }
   const [four] = await linesOf(describeDeletePeople, [several(4, "Lovelace")]);
   assert.doesNotMatch(four ?? "", /refused/iu);
-  const many = await runs(deletePeople, several(9, "Lovelace"), google);
-  assert.equal(many.failure?._tag, "CallFailed");
-  assert.deepEqual(many.sent, []);
-  // One name short, or one twice.
-  for (const input of [
-    { names: ["Ada"], resource_names: ["people/c1", "people/c2"] },
-    { names: ["Ada", "Ada"], resource_names: ["people/c1", "people/c1"] },
-  ]) {
-    // oxlint-disable-next-line no-await-in-loop -- one call after the other.
-    const { failure, sent } = await runs(deletePeople, input, google);
-    assert.equal(failure?._tag, "CallFailed");
-    assert.deepEqual(sent, []);
+  // Of one name short, one twice and too many the person reads that it will be refused.
+  for (const [input, why] of [
+    [{ names: ["Ada"], resource_names: ["people/c1", "people/c2"] }, /match/u],
+    [
+      { names: ["Ada", "Ada"], resource_names: ["people/c1", "people/c1"] },
+      /twice/u,
+    ],
+    [several(6, "A"), /names more than/u],
+  ] as const) {
+    for (const [contract, describe] of [
+      [deletePeople, describeDeletePeople],
+      [mergePeople, describeMergePeople],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one call after the other.
+      const [line = ""] = await linesOf(describe, [input]);
+      assert.match(line, /^This will be REFUSED and changes nothing/u);
+      assert.match(line, why);
+      // oxlint-disable-next-line no-await-in-loop -- one call after the other.
+      const { failure, sent } = await runs(contract, input, google);
+      assert.equal(failure?._tag, "CallFailed");
+      assert.match(failure.message, why);
+      assert.deepEqual(sent, []);
+    }
+  }
+});
+
+/** The longest name each of so many contacts may have, all alike. */
+const longestIn = async (
+  describe: typeof describeDeletePeople | typeof describeMergePeople,
+  count: number
+) => {
+  const lines = await linesOf(
+    describe,
+    Array.from({ length: 120 }, (_, letters) => ({
+      ...several(count, ""),
+      names: Array.from({ length: count }, () => "a".repeat(letters + 1)),
+    }))
+  );
+  return lines.findIndex((line) => /REFUSED/u.test(line));
+};
+
+test("so long may the names be with ids of Google's length, as the README says", async () => {
+  assert.deepEqual(
+    await Promise.all(
+      [2, 3, 4, 5].map(async (n) => await longestIn(describeDeletePeople, n))
+    ),
+    [67, 33, 16, 6]
+  );
+  assert.deepEqual(
+    await Promise.all(
+      [2, 3].map(async (n) => await longestIn(describeMergePeople, n))
+    ),
+    [31, 9]
+  );
+});
+
+test("a sign nobody sees shows by its number, and an emoji as it is", async () => {
+  for (const [name, shown] of [
+    ["Ada\u200D", String.raw`Ada\u200d`],
+    ["Ada\u3164", String.raw`Ada\u3164`],
+    ["Ada\u180E", String.raw`Ada\u180e`],
+    ["Ada\u2062", String.raw`Ada\u2062`],
+    ["Ada\u{E0041}", String.raw`Ada\u{e0041}`],
+    ["Ada\u034F", String.raw`Ada\u034f`],
+    ["Ada\u2800", String.raw`Ada\u2800`],
+    ["Ada\u00A0L", String.raw`Ada\u00a0L`],
+    ["Ada\u202E", String.raw`Ada\u202e`],
+    ["Ada \u2764\uFE0F", "Ada \u2764\uFE0F"],
+    [
+      "Ada \u{1F469}\u200D\u{1F4BB}\u200D",
+      `Ada \u{1F469}\u200D\u{1F4BB}${String.raw`\u200d`}`,
+    ],
+    ["J\u00FCrg O'Neil", "J\u00FCrg O'Neil"],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one name after the other.
+    const [line = ""] = await linesOf(describeDeletePerson, [{ ...ADA, name }]);
+    assert.ok(line.startsWith(`Delete the contact "${shown}" (`), line);
   }
 });
 

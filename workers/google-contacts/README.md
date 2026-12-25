@@ -74,7 +74,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-contacts::people::update` | Changes a saved contact; a list given is all of that field, and an entry keeps the parts it does not name |
 | `google-contacts::people::update-many` | Changes up to 200 saved contacts in one request |
 | `google-contacts::people::delete` | Deletes a saved contact, given its `name` (**asks**) |
-| `google-contacts::people::delete-many` | Deletes several saved contacts in one request, given their `names`: as many as the person can read in one line, about five (**asks**) |
+| `google-contacts::people::delete-many` | Deletes several saved contacts in one request, given their `names`: as many as the person can read in one line, about four and at most five (**asks**) |
 | `google-contacts::photos::update` | Sets the photo of a saved contact that has none, from base64 image bytes |
 | `google-contacts::photos::replace` | Sets it where there is one already, which this worker cannot bring back (**asks**) |
 | `google-contacts::photos::delete` | Removes a saved contact's photo, given its `name` (**asks**) |
@@ -83,14 +83,14 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-contacts::groups::get-many` | Up to 200 groups at once |
 | `google-contacts::groups::create` | Creates a group |
 | `google-contacts::groups::update` | Renames a group the person made |
-| `google-contacts::groups::delete` | Deletes a group, given its `name` and `member_count`, and its contacts with it only when told to (**asks**) |
+| `google-contacts::groups::delete` | Deletes a group, given its `name` and `member_count`, and its contacts with it only when told to and given all its `members` (**asks**) |
 | `google-contacts::group-members::modify` | Adds contacts to a group and removes others |
 | `google-contacts::other-contacts::list` | Other contacts, a page at a time |
 | `google-contacts::other-contacts::copy` | Saves an other contact as a contact |
 | `google-contacts::directory::search` | People of the Workspace directory by the start of a name, email address or phone number |
 | `google-contacts::directory::list` | The Workspace directory, a page at a time |
 | `google-contacts::people::duplicates` | Contacts that look like one person (same email, phone number or name), as Merge & fix suggests |
-| `google-contacts::people::merge` | Merges contacts, given their `names`, into the first one and deletes the rest (**asks**) |
+| `google-contacts::people::merge` | Merges two contacts, or three with short names, given their `names`, into the first one and deletes the rest (**asks**) |
 | `google-contacts::people::export` | All, some or one label's contacts as a vCard, Google CSV or Outlook CSV file's text, in parts of 1000 contacts unless asked: `next_page_token` gives the next part |
 | `google-contacts::people::import` | Contacts from a vCard or CSV file's text, under a new label |
 
@@ -126,13 +126,25 @@ What this worker cannot give back runs only after the person approves exactly th
 | Asks | What goes |
 | --- | --- |
 | `google-contacts::people::delete`, `::delete-many` | The contacts. Google Contacts keeps what a person deletes there [in its bin for 30 days](https://support.google.com/contacts/answer/7280886); Google does not say whether a deletion through its API goes there too, so the line says "may" |
-| `google-contacts::people::merge` | The contacts merged into the first, the same way: their photos, and the names and birthdays the first has too, are not carried over |
+| `google-contacts::people::merge` | The contacts merged into the first, the same way. Lost are their photos, their "File as", and their name, birthday and gender where the first has one; all else is carried over (Merge, below) |
 | `google-contacts::groups::delete` | The label, and who was in it; with `delete_contacts` its contacts too |
 | `google-contacts::photos::delete`, `::replace` | The old photo, which nothing here brings back |
 
-The person reads one line that names what goes, so the call carries it: the `name` (or `names`, in the order of `resource_names`), and for a group its `member_count` too, as the reads give them. The worker compares them with Google after the approval and before the change, and fails with `NotWhatWasApproved` when something is otherwise. What does not fit in the line is refused, so delete many contacts in several calls.
+The person reads one line that names what goes, so the call carries it: the `name` (or `names`, in the order of `resource_names`), and for a group its `member_count` too, as the reads give them. The worker compares them with Google after the approval and before the change, and fails with `NotWhatWasApproved` when something is otherwise. Characters nobody sees stand in the line by their number (`\u200d`).
 
-An image is longer than the 256 characters approval-gate's card shows, so replacing a photo needs an allow from where the whole call is shown (person-approval's README, "What the person sees"). `google-contacts::photos::update` looks first and fails with `AsksFirst` when there is a photo, or when Google does not say. In Google Contacts a person can [undo all changes](https://support.google.com/contacts/answer/7280886) to their contacts of up to 30 days, all at once; Google does not say whether that brings a photo back. Google takes no etag with a photo, so one that somebody sets between that look and the change, a moment later, is replaced all the same.
+- **A contact without a name** is called by what else tells who it is: `{ "known_by": "ada@example.com" }` with an email address, a phone number or a company of it. The worker holds the call to that as to a name, and takes null only for a contact that has none of these.
+- **A label with its contacts** needs all its `members`, as `google-contacts::groups::get` gives them with `members_limit` 1000. Nothing is deleted when Google gives others, or does not say how many there are. A contact put into the label in the moment between that look and the deletion goes with it, since Google takes no condition with it. For a label with more than 1000 contacts, take contacts out of it first in several calls, or delete it in Google Contacts.
+- **A group of Google's own**, such as `contactGroups/myContacts`, is never deleted (`NotTheirLabel`).
+- **What does not fit in the line is refused**, so delete many contacts in several calls. With ids as long as Google's usually are, and the default account, each name may have about so many letters when all are equally long:
+
+| Contacts in the call | `people::delete-many` | `people::merge` |
+| -------------------- | --------------------- | --------------- |
+| 2                    | 67                    | 31              |
+| 3                    | 33                    | 9               |
+| 4                    | 16                    | refused         |
+| 5                    | 6                     | refused         |
+
+An image is longer than the 256 characters approval-gate's card shows, so replacing a photo needs an allow from where the whole call is shown (person-approval's README, "What the person sees"). `google-contacts::photos::update` looks first and fails with `AsksFirst` when there is a photo, or when Google does not say. In Google Contacts a person can [undo all changes](https://support.google.com/contacts/answer/7280886) to their contacts of up to 30 days, all at once; Google does not say whether that brings a photo back. Google takes no etag with a photo, so one that somebody sets between that look and the change, a moment later, is replaced all the same. A photo set after the person said yes is replaced or deleted too: the call says whose photo goes, not which.
 
 `google-contacts::delegates::add` and `::remove` are sends (`onBehalf: "sends"`), and `google-contacts::trash::empty`, `google-contacts::changes::undo` and `google-contacts::other-contacts::delete` deletions for good: they have the lines they will keep and refuse every call, as do `google-contacts::trash::restore`, `google-contacts::file-as::update` and `google-contacts::settings::update`, which are the person's own, since Google's API does not offer them. Every other write runs.
 
@@ -157,7 +169,7 @@ An image is longer than the 256 characters approval-gate's card shows, so replac
 Google's API has no merge, export or import, so the worker does them with its own reads and writes.
 
 - **Duplicates** reads every saved contact (10000 unless `most_contacts` says otherwise) and pairs those sharing an email address (any case), a phone number (its last nine digits, so +44 7700 … and 07700 … match) or a name. Each group lists its pairs and what each pair shares, since a group can join two people through a third. A key held by more than five contacts (a switchboard, a family landline, a shared mailbox) joins nobody.
-- **Merge** reads every field a change can write from each contact, then writes the first one with every list combined without repeats (emails, phones by Google's canonical number, addresses, websites, labels, occupations and the rest), its own name, birthday and gender kept (another's used where it has none; the others' names and birthdays are not kept), and all notes joined paragraph by paragraph. Only then are the others deleted, so a failure in between leaves copies. What is lost: which entry of the others was their main one (the kept contact's stays the main one), the others' photos (copying one needs its bytes, which connect cannot carry yet), and a change made to another contact between the read and the delete, since Google's delete takes no etag.
+- **Merge** reads every field a change can write from each contact, then writes the first one (`src/combine.ts`). All of its own stays: every entry, its name, birthday and gender, and its note as it is. From the others comes every entry that says anything the first does not have, and each paragraph of their notes it does not have; a name, birthday or gender only where the first has none. An entry counts as there when one with the same parts is: capitals make no difference in email addresses alone, and +44 7700 … and 07700 … are one number, as Google counts them, unless something stands beside it, such as an extension. The same number or address under another label stays beside the first. Only then are the others deleted. When that fails, or its answer is lost, the call fails with `MergedNotDeleted`: the first contact is changed already, and merging again repeats nothing. What is lost: the others' photos (copying one needs its bytes, which connect cannot carry yet); their "File as", which Google's API neither gives nor takes; their name, birthday and gender where the first has one; which entry of theirs was their main one; how they wrote a number the first has too; and a change made to one of them between the read and the delete, since Google's delete takes no etag. To merge more than fit in one line, merge one after another into the same first contact.
 - **Export** writes the file in the worker and answers its text. **Import** reads the text, puts each contact under a label ("Imported on" and the date, as Google does, or `label_name`; an existing label of that name is used) and creates them 200 at a time, one batch after another. When Google refuses a batch, the answer says what was created and `stopped.at`; calling again with `start_at` goes on without repeats.
 
 ### How a search works
@@ -216,9 +228,10 @@ Each call's wide event carries counts and ids: how many people a search found, h
 | `src/photos.ts` | Set, replace and remove a photo |
 | `src/groups.ts` | Contact groups and members |
 | `src/asks.ts`, `src/takes.ts`, `src/lines.ts`, `src/words.ts` | How a write leaves something to one that asks and holds a call to what the person read; fields not taken; the lines the person reads |
+| `src/called.ts` | What a call says a contact is called, and whether it still is |
 | `src/others.ts` | Other contacts |
 | `src/directory.ts`, `src/contracts/directory.ts` | The Workspace directory, through the directory service |
-| `src/duplicates.ts`, `src/merge.ts` | Merge & fix: duplicates and merge |
+| `src/duplicates.ts`, `src/merge.ts`, `src/combine.ts` | Merge & fix: duplicates, merge, and what a merge writes |
 | `src/files.ts`, `src/formats.ts` | Export and import, and the vCard and CSV formats |
 | `src/planned.ts` | What Google's API does not offer, failing with the planned route |
 | `src/body.ts` | The Person body a change sends |

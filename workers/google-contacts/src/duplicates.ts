@@ -3,8 +3,9 @@
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { calledOf } from "./called.ts";
 import { findDuplicates } from "./contracts/fix.ts";
-import { readEveryone } from "./people.ts";
+import { CALLED_FIELDS, readEveryone } from "./people.ts";
 import { personOf } from "./person.ts";
 import type { GooglePerson } from "./person.ts";
 
@@ -116,10 +117,10 @@ const groupsOf = (people: readonly GooglePerson[]) => {
         because: [...pair.because].toSorted(),
       })),
       names: members.map(
-        // As google-contacts::people::get says it, which a merge is held to.
+        // As a merge takes it, and is held to.
         (index) => {
           const person = people[index];
-          return person === undefined ? null : personOf(person).name;
+          return person === undefined ? null : calledOf(personOf(person));
         }
       ),
       resource_names: members.map(name),
@@ -134,7 +135,7 @@ export const findDuplicatesLive = implement(findDuplicates, (input) =>
     const { complete, people } = yield* readEveryone(
       input.account,
       input.most_contacts ?? 10_000,
-      "names,emailAddresses,phoneNumbers"
+      CALLED_FIELDS
     );
     const { groups, ignored } = groupsOf(people);
     log.set({

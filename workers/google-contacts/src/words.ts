@@ -4,9 +4,18 @@
 // shortened: two may differ only in what would be left out.
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 
-/** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
-const TURNING =
-  /[\u0085\u00AD\u061C\u200B\u200C\u200E\u200F\u2028-\u202E\u2060\u2066-\u2069\uFEFF]/gu;
+/**
+ * Characters nobody sees or that look like a blank, that turn the direction of what follows them, or
+ * that end its line. Those inside an emoji are part of what is seen.
+ */
+const UNSEEN =
+  /(?<emoji>\p{RGI_Emoji})|[[\p{Default_Ignorable_Code_Point}\p{Cc}\p{Z}\u2800]--[ ]]/gv;
+
+/** One of them by its number, as a program writes it. */
+const byNumber = (sign: string) => {
+  const number = sign.codePointAt(0)?.toString(16) ?? "";
+  return number.length > 4 ? `\\u{${number}}` : `\\u${number.padStart(4, "0")}`;
+};
 
 /** Below this a title says too little: the wording is cut before the texts are. */
 const READABLE = 30;
@@ -14,8 +23,8 @@ const READABLE = 30;
 /** A whole text in quotes, with what could pass for the end of it escaped. */
 export const whole = (words: string) =>
   JSON.stringify(words).replaceAll(
-    TURNING,
-    (turning) => `\\u${turning.codePointAt(0)?.toString(16).padStart(4, "0")}`
+    UNSEEN,
+    (sign, emoji?: string) => emoji ?? byNumber(sign)
   );
 
 /** Whether all of a text shows in `most` characters. */

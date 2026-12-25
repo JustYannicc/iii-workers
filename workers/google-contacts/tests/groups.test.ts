@@ -127,6 +127,7 @@ test("creating, renaming and deleting a group", async () => {
     once(deleteGroup, {
       delete_contacts: true,
       member_count: 2,
+      members: ["people/c1", "people/c2"],
       name: "Friends",
       resource_name: "contactGroups/a1",
     })

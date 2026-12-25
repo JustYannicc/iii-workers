@@ -54,6 +54,10 @@ test("duplicates are contacts sharing an email, a phone number or a name, across
               person("3", "Countess", {
                 phoneNumbers: [{ value: "07700 900123" }],
               }),
+              {
+                emailAddresses: [{ value: "ada@example.com" }],
+                resourceName: "people/c5",
+              },
               person("4", "Alan Turing", {
                 phoneNumbers: [
                   { type: "home", value: "+1 555 0100 77" },
@@ -69,11 +73,14 @@ test("duplicates are contacts sharing an email, a phone number or a name, across
   assert.deepEqual(
     sent.map((each) => each.query),
     [
-      { pageSize: "1000", personFields: "names,emailAddresses,phoneNumbers" },
+      {
+        pageSize: "1000",
+        personFields: "names,emailAddresses,phoneNumbers,organizations",
+      },
       {
         pageSize: "1000",
         pageToken: "p2",
-        personFields: "names,emailAddresses,phoneNumbers",
+        personFields: "names,emailAddresses,phoneNumbers,organizations",
       },
     ]
   );
@@ -84,14 +91,22 @@ test("duplicates are contacts sharing an email, a phone number or a name, across
       {
         matches: [
           { a: "people/c1", b: "people/c2", because: ["email"] },
+          { a: "people/c1", b: "people/c5", because: ["email"] },
+          { a: "people/c2", b: "people/c5", because: ["email"] },
           { a: "people/c1", b: "people/c3", because: ["phone"] },
         ],
-        names: ["Ada Lovelace", "A. Lovelace", "Countess"],
-        resource_names: ["people/c1", "people/c2", "people/c3"],
+        // As google-contacts::people::merge takes them.
+        names: [
+          "Ada Lovelace",
+          "A. Lovelace",
+          "Countess",
+          { known_by: "ada@example.com" },
+        ],
+        resource_names: ["people/c1", "people/c2", "people/c3", "people/c5"],
       },
     ],
     ignored_keys: 0,
-    read: 4,
+    read: 5,
   });
 });
 

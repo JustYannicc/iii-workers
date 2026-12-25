@@ -15,6 +15,7 @@ import {
   showsWhole,
   WriteFailure,
 } from "../asks.ts";
+import { Called, HOW_CALLED } from "../called.ts";
 import { replacePhotoLine } from "../lines.ts";
 import { ContactFields, PersonDetails } from "./person.ts";
 import { account, Changed, ContactName } from "./shared.ts";
@@ -163,9 +164,8 @@ const Photo = Schema.String.check(
 const REPLACE = { id: "google-contacts::photos::replace" };
 const ReplaceInput = Schema.Struct({
   account,
-  name: Schema.NullOr(Schema.String).annotate({
-    description:
-      "The contact's name as google-contacts::people::get gives it; null when it has none. The person reads it when approving, and nothing changes when it is called otherwise.",
+  name: Called.annotate({
+    description: `What the contact is called: ${HOW_CALLED}. The person reads it when approving, and nothing changes when it is called otherwise.`,
   }),
   photo: Photo,
   resource_name: ContactName,

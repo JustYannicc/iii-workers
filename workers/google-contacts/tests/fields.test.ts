@@ -107,7 +107,12 @@ const PAIR = {
 };
 const PAIRS = {
   account,
-  names: [{ names: ["Ada", "Cy"] }, { names: ["Cy", "Bo"] }],
+  names: [
+    { names: ["Ada", "Cy"] },
+    { names: ["Cy", "Bo"] },
+    { names: ["Ada", { known_by: "bo@example.com" }] },
+    { names: ["Ada", null] },
+  ],
   resource_names: [
     { resource_names: ["people/c1", "people/c3"] },
     { resource_names: ["people/c3", "people/c2"] },
@@ -122,7 +127,11 @@ const cases: readonly Case[] = [
     { name: "Ada ".repeat(20) },
     {
       account,
-      name: [{ name: "Bo" }, { name: null }],
+      name: [
+        { name: "Bo" },
+        { name: { known_by: "bo@example.com" } },
+        { name: null },
+      ],
       photo: [{ photo: png("abcd") }, { photo: "/9j/4AAQSkZJ" }],
       // Two contacts may be called the same.
       resource_name: [{ resource_name: "people/c8" }],
@@ -149,7 +158,11 @@ const cases: readonly Case[] = [
     { name: LONG },
     {
       account,
-      name: [{ name: "Bo" }, { name: null }],
+      name: [
+        { name: "Bo" },
+        { name: { known_by: "bo@example.com" } },
+        { name: null },
+      ],
       resource_name: [{ resource_name: "people/c2" }],
     }
   ),
@@ -160,7 +173,11 @@ const cases: readonly Case[] = [
     { name: LONG },
     {
       account,
-      name: [{ name: "Bo" }, { name: null }],
+      name: [
+        { name: "Bo" },
+        { name: { known_by: "bo@example.com" } },
+        { name: null },
+      ],
       resource_name: [{ resource_name: "people/c2" }],
     }
   ),
@@ -189,8 +206,13 @@ const cases: readonly Case[] = [
     { name: LONG },
     {
       account,
-      delete_contacts: [{ delete_contacts: true }],
+      delete_contacts: [
+        { delete_contacts: true, member_count: 1, members: ["people/c1"] },
+      ],
       member_count: [{ member_count: 1 }, { member_count: null }],
+      // Ids say nothing to a person: the line says how many go, and the worker holds the deletion to
+      // these.
+      members: [],
       name: [{ name: "Family" }, { name: null }],
       // Google lets no two labels of a person have one name, so it is known by that.
       resource_name: [],

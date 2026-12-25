@@ -5,6 +5,8 @@ import { everyAccount } from "google-suite";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { heldTo } from "./asks.ts";
+import { isCalled } from "./called.ts";
+import type { Called } from "./called.ts";
 import { getPeople, getPerson, listPeople, searchPeople } from "./contracts.ts";
 import {
   DETAIL_FIELDS,
@@ -156,6 +158,9 @@ export const readPerson = (
         .pipe(service.as(GooglePerson));
 };
 
+/** What a contact is told by. */
+export const CALLED_FIELDS = "names,emailAddresses,phoneNumbers,organizations";
+
 /**
  * Fails with NotWhatWasApproved unless each contact is called now what the person read. Read as
  * google-contacts::people::get does: the name may be the person's profile's.
@@ -163,16 +168,16 @@ export const readPerson = (
 export const stillCalled = Effect.fnUntraced(function* stillCalled(
   account: string | undefined,
   resourceNames: readonly string[],
-  names: readonly (string | null)[]
+  names: readonly Called[]
 ) {
   const now = yield* Effect.forEach(
     resourceNames,
-    (each) => readPerson(account, each, "names"),
+    (each) => readPerson(account, each, CALLED_FIELDS),
     { concurrency: 8 }
   );
   yield* heldTo(
     "other_name",
-    now.every((person, at) => personOf(person).name === (names[at] ?? null))
+    now.every((person, at) => isCalled(personOf(person), names[at] ?? null))
   );
 });
 
