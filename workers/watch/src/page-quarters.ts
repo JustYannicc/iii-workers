@@ -1,3 +1,5 @@
+import { resetLead } from "pool-routing/claude-windows";
+
 import { nextBoundary } from "./calendar.ts";
 import { claudeAlternatives, hasClaudeWeek } from "./claude-weeks.ts";
 import { consistentOwnership, DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
@@ -31,7 +33,7 @@ const calendarEnd = (
   return end;
 };
 
-const reset = (window: WindowReading, calendar: Calendar) => {
+const reset = (window: WindowReading, calendar: Calendar, lead: number) => {
   const { resetAt, periodMs, cadence, observedAt, timeZone } = window;
   if (resetAt === null || periodMs === null || periodMs <= 0 || !cadence) {
     return null;
@@ -40,13 +42,13 @@ const reset = (window: WindowReading, calendar: Calendar) => {
   if (
     !Number.isSafeInteger(start) ||
     start < 0 ||
-    start > observedAt ||
+    start > observedAt + (cadence === "fixed" ? lead : 0) ||
     (cadence !== "fixed" &&
       calendarEnd(start, cadence, timeZone, calendar) !== resetAt)
   ) {
     return null;
   }
-  return start;
+  return Math.min(start, observedAt);
 };
 
 // A change in cycle state must never change the age limit.
@@ -103,7 +105,8 @@ const pressure = (
   at: number,
   end: number,
   adverse: boolean,
-  calendar: Calendar
+  calendar: Calendar,
+  lead: number
 ): Candidate | undefined => {
   const { cadence, limit, remaining, resetAt, observedAt } = w;
   if (
@@ -125,7 +128,7 @@ const pressure = (
   if (idle(w, end)) {
     return "ok";
   }
-  const start = reset(w, calendar);
+  const start = reset(w, calendar, lead);
   if (
     start === null ||
     end - start > 36 * 86_400_000 ||
@@ -192,7 +195,14 @@ export const projection = (
       rank = worse(rank, "unknown");
     } else {
       for (const w of r.windows) {
-        const candidate = pressure(w, close.at, end, adverse, calendar);
+        const candidate = pressure(
+          w,
+          close.at,
+          end,
+          adverse,
+          calendar,
+          resetLead(r)
+        );
         if (candidate !== undefined) {
           hasEvidence = true;
         }

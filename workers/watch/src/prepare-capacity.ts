@@ -1,6 +1,7 @@
 import { includesProvider, patternOf } from "./capture-format.ts";
 import { refusal } from "./claude-inventory.ts";
 import { claudePlan } from "./claude-plan.ts";
+import { punctualCodex } from "./codex-dates.ts";
 import { gaugeSpeed } from "./gauge-speed.ts";
 import { aggregateHistory, currentHistory } from "./history.ts";
 import type { HistoryAggregate } from "./history.ts";
@@ -57,11 +58,12 @@ const missesWeek = (runs: readonly UnbrokenRun[], expected: number) =>
 // Only a history without a missing week gives an exact answer. Otherwise
 // each unbroken run gives a bound.
 export const prepareCapacity = (
-  { history, now, policy, roster, counters }: Evidence,
+  { history: recorded, now, policy, roster, counters }: Evidence,
   teamSizes: readonly number[],
   gauge: boolean,
   minima = false
 ) => {
+  const history = punctualCodex(recorded);
   const deferClaude = history.some(
     (row) => patternOf(row)?.providers.has("claude") === true
   );
@@ -285,8 +287,8 @@ export const prepareCapacity = (
   return {
     request,
     verify,
-    inventoryNow,
+    inventoryNow: recorded.at(-1),
     now,
-    speed: gauge ? gaugeSpeed(history, roster, policy.zone) : undefined,
+    speed: gauge ? gaugeSpeed(recorded, roster, policy.zone) : undefined,
   };
 };

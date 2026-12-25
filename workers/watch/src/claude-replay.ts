@@ -1,3 +1,5 @@
+import { RESET_LEAD_MS } from "pool-routing/claude-windows";
+
 import { limit, noReset, valueAt } from "./claude-inventory.ts";
 import type { Frame, Slot } from "./claude-inventory.ts";
 import type { Step } from "./claude-usage.ts";
@@ -54,7 +56,7 @@ const refreshCredit = (
     if (
       credit.resetAt !== null &&
       credit.resetAt !== noReset &&
-      credit.resetAt <= at
+      credit.resetAt - RESET_LEAD_MS <= at
     ) {
       restoreCycle(credit, reset, limit, reserve);
       return;

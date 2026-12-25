@@ -63,24 +63,28 @@ export const nextBoundary = (
 };
 
 // A period can change length with the local clock. Validate its opening
-// before assigning any observed debit to the new cycle.
-export const cycleStart = (window: {
-  readonly cadence?: "fixed" | "calendar_day" | "calendar_month" | undefined;
-  readonly timeZone?: string | undefined;
-  readonly periodMs: number | null;
-  readonly resetAt: number | null;
-  readonly observedAt: number;
-}) => {
+// before assigning any observed debit to the new cycle. A provider that dates
+// a fixed cycle up to `lead` late has opened it by the time we see it.
+export const cycleStart = (
+  window: {
+    readonly cadence?: "fixed" | "calendar_day" | "calendar_month" | undefined;
+    readonly timeZone?: string | undefined;
+    readonly periodMs: number | null;
+    readonly resetAt: number | null;
+    readonly observedAt: number;
+  },
+  lead = 0
+) => {
   const { cadence, timeZone, periodMs, resetAt, observedAt } = window;
   if (periodMs === null || resetAt === null || !cadence) {
     return;
   }
   const start = resetAt - periodMs;
   if (
-    start > observedAt ||
+    start > observedAt + (cadence === "fixed" ? lead : 0) ||
     (cadence !== "fixed" && nextBoundary(start, cadence, timeZone) !== resetAt)
   ) {
     return;
   }
-  return start;
+  return Math.min(start, observedAt);
 };

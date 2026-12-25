@@ -58,14 +58,7 @@ const expand = (
   });
 };
 
-const patterns = new WeakMap<
-  Reading,
-  {
-    readonly pattern: ReturnType<typeof compile>;
-    readonly values: readonly number[];
-    readonly order: readonly number[];
-  }
->();
+const patterns = new WeakMap<Reading, Compact>();
 // Only verified v2 captures have this view. Each link uses
 // at for route state and windowsAt for the account's counter indexes.
 // order[i] belongs to links[i] even for ties.
@@ -137,6 +130,28 @@ export const compactFresh = (
   );
 };
 
+interface Compact {
+  readonly pattern: ReturnType<typeof compile>;
+  readonly values: readonly number[];
+  readonly order: readonly number[];
+}
+const remember = (
+  { at, regular, unavailable, unmeasured }: Omit<Reading, "routes">,
+  source: Compact
+): Minute => {
+  const sample = {
+    at,
+    ...(regular !== undefined && { regular }),
+    ...(unavailable === true && { unavailable }),
+    ...(unmeasured !== undefined && { unmeasured }),
+    get routes() {
+      return expand(source.pattern, source.values, source.order);
+    },
+  };
+  patterns.set(sample, source);
+  return sample;
+};
+
 export const openCapture = (
   raw: Envelope,
   order: readonly number[],
@@ -184,12 +199,44 @@ export const openCapture = (
       time += 1;
     }
   }
-  const sample = {
-    ...meta,
-    get routes() {
-      return expand(pattern, values, order);
-    },
-  };
-  patterns.set(sample, { pattern, values, order });
-  return sample;
+  return remember(meta, { pattern, values, order });
+};
+
+/** The same minute with other reset dates. A compact capture stays one. */
+export const withResets = (
+  row: Reading,
+  provider: string,
+  dated: (bucket: string, resetAt: number) => number
+): Reading => {
+  const source = patterns.get(row);
+  if (!source) {
+    return {
+      ...row,
+      routes: row.routes.map((r) =>
+        r.provider === provider
+          ? {
+              ...r,
+              windows: r.windows.map((w) => ({
+                ...w,
+                resetAt: w.resetAt === null ? null : dated(w.bucket, w.resetAt),
+              })),
+            }
+          : r
+      ),
+    };
+  }
+  const { pattern, order } = source;
+  const values = [...source.values];
+  for (const { s, offset } of pattern.entries) {
+    if (s.provider === provider) {
+      for (const [i, w] of s.windows.entries()) {
+        const at = offset + 5 + i * 4;
+        const resetAt = numberAt(values, at);
+        if (resetAt !== -1) {
+          values[at] = dated(w.bucket, resetAt);
+        }
+      }
+    }
+  }
+  return remember(row, { pattern, values, order });
 };
