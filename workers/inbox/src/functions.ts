@@ -10,6 +10,7 @@ import {
 import { schedule } from "iii-effect-adapters/schedule";
 
 import { authorize, reachOf } from "./access.ts";
+import { ChatNotice } from "./chat-notice.ts";
 import {
   answer,
   ask,
@@ -35,7 +36,12 @@ import { answerStock, stockItems } from "./stock.ts";
 import { questions, receipts } from "./store.ts";
 import { withdrawSettled } from "./withdraw.ts";
 
-const noStock = { items: [], stockAvailable: false, unreadable: 0 };
+const noStock = {
+  chatCards: new Set<string>(),
+  items: [],
+  stockAvailable: false,
+  unreadable: 0,
+};
 const stock = stockItems().pipe(
   sayingChanges("inbox reading the harness index", { say: "kind" }),
   Effect.orElseSucceed(() => noStock)
@@ -103,8 +109,11 @@ export const reconcile = Effect.gen(function* reconcileItems() {
     yield* deliver(latest, seen);
   }
   const native = yield* stock;
+  const chatsTell = yield* ChatNotice;
   for (const item of native.items) {
-    yield* deliver(item, seen);
+    if (!(chatsTell && native.chatCards.has(item.id))) {
+      yield* deliver(item, seen);
+    }
   }
   yield* withdrawSettled(current, seen);
   (yield* EvlogLogger).set({
