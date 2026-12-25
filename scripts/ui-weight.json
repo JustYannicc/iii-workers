@@ -4,6 +4,7 @@
     "aws": 520,
     "capture": 310,
     "dictionary": 400,
+    "github-runner": 300,
     "inbox": 430,
     "package-updates": 470
   },
@@ -14,7 +15,7 @@
     "connect": 1260,
     "dictionary": 90,
     "gateway": 510,
-    "github-runner": 300,
+    "github-runner": 40,
     "greeter": 450,
     "inbox": 50,
     "package-updates": 260,
