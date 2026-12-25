@@ -4,6 +4,8 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { putBack } from "./later-store.ts";
+import { isLater } from "./later-tables.ts";
 import {
   addToOwnList,
   ownListItems,
@@ -12,6 +14,7 @@ import {
 } from "./own-lists.contracts.ts";
 import { versionLive } from "./provider.ts";
 import { Item, ListKind, NotOffered, ServiceFailed } from "./shapes.ts";
+import { waitingOn } from "./waiting.ts";
 
 const service = "watching";
 const PAGE = 50;
@@ -36,6 +39,11 @@ const ItemRow = Schema.Struct({
   // The database worker parses a JSON column on some reads and not others.
   item: Schema.Union([Item, Schema.fromJsonString(Item)]),
 });
+const HeldRow = Schema.Struct({
+  item: ItemRow.fields.item,
+  removed: Schema.Finite,
+});
+const decodeHeld = Schema.decodeUnknownEffect(Schema.Array(HeldRow));
 const decodeLists = Schema.decodeUnknownEffect(Schema.Array(ListRow));
 const decodeItems = Schema.decodeUnknownEffect(Schema.Array(ItemRow));
 
@@ -92,9 +100,19 @@ const listsLive = implement(ownLists, ({ account, cursor, limit = PAGE }) =>
           Effect.flatMap(decodeLists)
         );
       const { next_cursor, page } = paged(found, limit, offset);
+      // Later and Up next count what still waits: finished things stay as lines only.
+      const lists = yield* Effect.all(
+        page.map((list) =>
+          isLater(list.id)
+            ? waitingOn(list.id).pipe(
+                Effect.map(({ length: count }) => ({ ...list, count }))
+              )
+            : Effect.succeed(list)
+        )
+      );
       return {
         account: service,
-        lists: page.map((list) => ({ ...list, editable: true, service })),
+        lists: lists.map((list) => ({ ...list, editable: true, service })),
         next_cursor,
       };
     })
@@ -118,12 +136,13 @@ const itemsLive = implement(
         const sql = yield* SqlClient.SqlClient;
         yield* needList(list);
         const offset = yield* offsetOf(cursor);
-        const found =
-          yield* sql`SELECT item, added_at FROM watching_own_list_items
+        const found = isLater(list)
+          ? (yield* waitingOn(list)).slice(offset, offset + limit + 1)
+          : yield* sql`SELECT item, added_at FROM watching_own_list_items
             WHERE list_id = ${list} AND removed = 0
             ORDER BY position, service, account, item_id LIMIT ${limit + 1} OFFSET ${offset}`.pipe(
-            Effect.flatMap(decodeItems)
-          );
+              Effect.flatMap(decodeItems)
+            );
         const { next_cursor, page } = paged(found, limit, offset);
         return {
           account: service,
@@ -161,9 +180,10 @@ const setRemoved = (
     if (itemService !== undefined || itemAccount !== undefined) {
       meant.push(sql`account = ${itemAccount ?? ""}`);
     }
-    const held = yield* sql<{
-      readonly removed: number;
-    }>`SELECT removed FROM watching_own_list_items WHERE ${sql.and(meant)}`;
+    const held =
+      yield* sql`SELECT item, removed FROM watching_own_list_items WHERE ${sql.and(meant)}`.pipe(
+        Effect.flatMap(decodeHeld)
+      );
     if (held.length > 1 && held.some((each) => each.removed !== removed)) {
       return yield* new NotOffered({
         capability: "changing one of several items that share an id",
@@ -180,9 +200,21 @@ const setRemoved = (
         "the list holds no item with that id, item_service and item_account"
       );
     }
+    // Put back on Later or Up next, a thing is saved again: it waits from now on.
+    const [first] = held;
+    if (removed === 0 && isLater(list) && first !== undefined) {
+      yield* putBack(first.item, list);
+      return true;
+    }
     yield* sql`UPDATE watching_own_list_items SET removed = ${removed} WHERE ${sql.and(meant)}`;
     return held.length > 0;
   });
+
+/** In one transaction, so two calls at once never cross. */
+const together = <A, E, R>(change: Effect.Effect<A, E, R>) =>
+  SqlClient.SqlClient.pipe(
+    Effect.flatMap((sql) => sql.withTransaction(change))
+  );
 
 const removeLive = implement(removeFromOwnList, (input) =>
   asked(input.account, "remove", Effect.as(setRemoved(input, 1), {}))
@@ -192,7 +224,7 @@ const addLive = implement(addToOwnList, (input) =>
   asked(
     input.account,
     "add",
-    Effect.flatMap(setRemoved(input, 0), (held) =>
+    Effect.flatMap(together(setRemoved(input, 0)), (held) =>
       held
         ? Effect.succeed({})
         : Effect.fail(
@@ -200,7 +232,8 @@ const addLive = implement(addToOwnList, (input) =>
               capability: "adding an item the list never held",
               reason:
                 "a list kept here holds items of any service, and an id alone does not say which item it is",
-              route: "a function that takes the whole item",
+              route:
+                "a function that takes the whole item, as watching::later::save does for Later",
               service,
             })
           )

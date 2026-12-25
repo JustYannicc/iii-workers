@@ -11,5 +11,5 @@ export const addToOwnList = own.addToList;
 export const removeFromOwnList = {
   ...own.removeFromList,
   keeps:
-    "The list still holds the item, marked as taken off, and list-items::add puts it back where it was.",
+    "The list still holds the item, marked as taken off, and list-items::add puts it back.",
 };

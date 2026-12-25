@@ -9,6 +9,7 @@ import type { SqlError } from "effect/sql";
 
 import { migrateArchives } from "./archive-tables.ts";
 import { HistoryUnavailable, WatchEvent } from "./contracts.ts";
+import { migrateLater } from "./later-tables.ts";
 import { Item } from "./shapes.ts";
 
 export const migrate = Effect.gen(function* migrateHistory() {
@@ -39,6 +40,7 @@ export const migrate = Effect.gen(function* migrateHistory() {
   yield* sql`CREATE INDEX IF NOT EXISTS watching_plays_at ON watching_plays (at_ms, id)`;
   yield* sql`CREATE INDEX IF NOT EXISTS watching_plays_item ON watching_plays (service, item_id, at_ms)`;
   yield* migrateArchives;
+  yield* migrateLater;
 });
 
 export const Row = Schema.Struct({
@@ -120,7 +122,7 @@ export const rows = (
 ) => statement.pipe(Effect.flatMap(decodeRows), Effect.mapError(unavailable));
 
 /** Leaves out an archive's plays that stand behind another play of the same thing. */
-const notHidden = (sql: SqlClient.SqlClient) =>
+export const notHidden = (sql: SqlClient.SqlClient) =>
   sql`id NOT IN (SELECT play_id FROM watching_archive_plays WHERE same_as IS NOT NULL)`;
 
 /** The row under an id as a person sees it: not one hidden behind another, nor a forgotten one. */

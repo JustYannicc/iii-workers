@@ -38,6 +38,7 @@ Entry `default-watching` in the default Compose namespace (`watching` when start
 | --- | --- | --- |
 | `finished_fraction` | `0.9` | How much of an item a play must reach to count as finished, when the service does not say |
 | `merge_minutes` | `60` | A play of the same item without the same key, within this many minutes of the last one (plus the item's length), is the same play |
+| `my_viewers` | `[]` | The viewer names the person's own plays carry, for services several people watch through: only their plays finish what waits |
 | `service_timeout_seconds` | `20` | How long a call to several services waits for each before it reports that one under `problems`; at most 25, below the 30 seconds a caller waits |
 
 ## Functions
@@ -60,6 +61,9 @@ Entry `default-watching` in the default Compose namespace (`watching` when start
 | `watching::archives::list` | The archives brought in, and how much each holds | `HistoryUnavailable` |
 | `watching::archives::remove` | Deletes for good exactly what an archive brought | `HistoryUnavailable` |
 | `watching::ratings::list` | The person's own ratings kept here, 0 to 10, newest first | `HistoryUnavailable` |
+| `watching::later::save`, `watching::later::remove` | Keeps a thing of any service for later, with why and a place in the queue; takes it off again (see [Later and what to play next](#later-and-what-to-play-next)) | `HistoryUnavailable` |
+| `watching::later::list` | Everything that waits, across every service, each thing once | `HistoryUnavailable` |
+| `watching::next::list` | A few things to play next, with what is known for choosing | `HistoryUnavailable` |
 | `watching::on-watch` | The event raised at most once for each change to the history |  |
 
 `NotOffered` names something the person can do in the service's own app that the backend does not do, why, and the route it needs. `NotPossible` names something the service itself does not do, and why. `ServiceFailed` carries a `code` and, when only the person can fix it, a `sign_in_url`; the layer knows `sign_in_required`, `account_not_found`, `refused`, `unavailable`, `unexpected` and `not_found`, and a service may send a snake_case code of its own (such as `quota_exceeded`), which a caller that does not know it treats as `unexpected`. `NoProvider` means no worker on the engine serves that service's function. `HistoryUnavailable` says what kind of database failure it was (`its database failed the statement (UniqueViolation)`, or a row that does not read as a play) and never what the database said: a database's message can hold the statement and the values of the row it refused, and a row's schema error quotes the row, while the reason reaches the caller and the wide event. Every value in a statement is a bound parameter.
@@ -91,7 +95,7 @@ Otherwise it is a new play. The look and the write are one transaction, so two r
 - What a person corrected (`at`, `started_at`, `finished`, `position_seconds`, `item`) is locked: later reports change the rest, never those. A note locks nothing.
 - `viewer` keeps people apart: a service whose plays of more than one person reach the engine sets it uniquely per person (Plex: server id and user id). Plays without one are the engine owner's.
 - A correction that moves a play to another service, or its times to another day while it is still being reported, can leave later reports of it unmatched: correct a play once it has ended.
-- It lives in one table, `watching_plays`, made at start if missing. What archives brought is told apart in `watching_archive_plays`; ratings and the lists kept here are in `watching_ratings`, `watching_own_lists` and `watching_own_list_items`.
+- It lives in one table, `watching_plays`, made at start if missing. What archives brought is told apart in `watching_archive_plays`; ratings and the lists kept here are in `watching_ratings`, `watching_own_lists` and `watching_own_list_items`, and why a thing was saved in `watching_saved`.
 
 ### Forgetting a play
 
@@ -102,6 +106,25 @@ Erasing a play for good takes more than this worker does:
 1. Remove it from the service's own history first, in the service's app. Once its row is gone, the next import or look brings it back as a new play.
 2. Delete its row from `watching_plays` in the database the `database` worker's connection points at, then have the database rewrite the freed space (`VACUUM` on SQLite): a deleted row can stay readable in the file until then.
 3. Deal with the copies outside the table: backups or snapshots of that database, and whatever observers of `watching::on-watch` kept, since each event raised for the play carried its item. The engine's traces hold no payloads (see [Observability](#observability)), and its wide events only the play's id.
+
+## Later and what to play next
+
+The person says "save this", "this one next" or "what now?", whatever the service. Nothing here plays anything, and nothing here changes a service's own lists.
+
+```sh
+iii call watching::later::save --json '{ "item": { …as a function of its service gave it }, "why": "for Sunday", "place": 1 }'
+iii call watching::next::list most_seconds=3600
+# { "suggestions": [ { "item": …, "place": 1, "why": "for Sunday", "progress": …, "show_so_far": …, "service_here": true } ],
+#   "left_out": { "finished": 3, "not_out": 1, "other_kind": 0, "taken_off": 0, "too_long": 2 }, "total": 14, "problems": [] }
+```
+
+- **Two lists kept here.** Later, and Up next, the queue. A thing is on one of them at most; `place` puts it in the queue at that number and `null` takes it out again. Both show in `watching::lists::list` under the service `watching`.
+- **The services' lists too.** Every service's Watch Later and watchlists are read as they are at that moment, up to 200 things of each, and never copied. The same thing on two of them is one entry, and `on` names every list it is on. A list that could not be read, or was longer, is under `problems`.
+- **What is one thing.** The same id in one account, or a shared catalogue id (imdb, tmdb, …), also by way of a third. Never a name alone: a remake has its film's. So a film that two services list without a common catalogue id shows twice; an episode whose service gives no numbers goes by its id alone, and several saved lines that turn out to be one thing become one, with every reason; a double can be taken off by hand, a lost one cannot be seen.
+- **Finished things leave by themselves.** What the history has finished since it was saved is left out and counted under `finished`. It is worked out on every read, so correcting or forgetting that play brings the thing back. Where a service does not say when a thing was put on its list, having finished it at any time counts; saving it here makes it wait again, even while the play that finished it still runs its credits. A whole show or season is never played as such, so it leaves by hand only.
+- **Whose plays.** Plays that name no viewer are the person's, and so are those of a service that names a single one while `my_viewers` is empty. Else only the names in the setting `my_viewers` count, written as `watching::history::list` gives them; while none of a service's viewers is in it, such a play finishes nothing and a `several_viewers` problem says so.
+- **Taken off stays off.** `watching::later::remove` keeps the line, so a service's list that still holds the thing does not bring it back; it is counted under `taken_off`. Saving it does.
+- **What to play next** is the queue in its order, then Later with the newest first. It scores nothing: it says how far the last play got, whether an episode follows the last finished one of its show, why the thing was saved, and whether its service's worker runs here. On Later, what its service gives a release still to come is left out and counted under `not_out`; in the queue it stays, marked. Whether a stream is live right now is not known here.
 
 ## Moving from another tracker
 
@@ -216,7 +239,7 @@ A signal of the moment is not such an event and carries no `event_id`. `watching
 
 ## Permissions
 
-Reads may be open to agents. Changing a list, progress or watched state changes the person's own things in the service (`onBehalf: "nobody_else"`, here and on every backend's `<service>::watching::…`): what a service shows the person's friends of them follows the person's own privacy setting there, which these calls do not send. The history is the person's own record too. Agents should still ask before changing any of them. `watching::archives::remove` deletes for good and is no agent's to call: a person undoes an import with the command above, so it asks nobody, and agent-guard's default list and this worker's rules both refuse agents. `watching::on-watch` and `watching::on-config-change` are denied: only the worker raises them.
+Reads may be open to agents. Saving for later and taking it off again are open too: they touch only the lists kept here. Changing a list, progress or watched state changes the person's own things in the service (`onBehalf: "nobody_else"`, here and on every backend's `<service>::watching::…`): what a service shows the person's friends of them follows the person's own privacy setting there, which these calls do not send. The history is the person's own record too. Agents should still ask before changing any of them. `watching::archives::remove` deletes for good and is no agent's to call: a person undoes an import with the command above, so it asks nobody, and agent-guard's default list and this worker's rules both refuse agents. `watching::on-watch` and `watching::on-config-change` are denied: only the worker raises them.
 
 ## Observability
 

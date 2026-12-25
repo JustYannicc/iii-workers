@@ -431,6 +431,8 @@ test("the archive's lists show beside the services' own, and an item taken off s
     result.lists.map(({ count, name }) => [name, count]),
     [
       ["By the sea", 1],
+      ["Later", 0],
+      ["Up next", 0],
       ["Watchlist", 2],
     ]
   );

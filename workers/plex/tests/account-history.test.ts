@@ -13,7 +13,7 @@ import { test } from "vitest";
 import { record } from "watching/contracts";
 import type { Play } from "watching/contracts";
 
-import { WATCH_HISTORY_QUERY } from "../src/account-history.ts";
+import { playOf, WATCH_HISTORY_QUERY } from "../src/account-history.ts";
 import {
   checkPlays,
   listServers,
@@ -22,6 +22,7 @@ import {
 } from "../src/contracts.ts";
 import { makeFollower } from "../src/follow.ts";
 import { functionsLive } from "../src/functions.ts";
+import { externalIds } from "../src/plex.ts";
 import { plexTv } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 import { reaching, SETTINGS } from "./servers.ts";
@@ -233,5 +234,23 @@ test("a look at a server shared with the account keeps the account's plays, and 
   assert.equal(
     sent.some(({ target }) => target !== undefined),
     false
+  );
+});
+
+test("a play of the account's history names Plex's own catalogue, as a server's copy of it does", () => {
+  const id = "5d776be17a53e9001e732ab9";
+  const { item } = playOf({
+    date: "2026-12-20T20:00:00.000Z",
+    id: "h1",
+    metadataItem: { id, title: "Night Trains", type: "MOVIE" },
+  });
+  assert.equal(item.external_ids?.plex, id);
+  assert.deepEqual(externalIds({ guid: `plex://movie/${id}` }), { plex: id });
+});
+
+test("an id only one server knows is no catalogue's", () => {
+  assert.deepEqual(
+    externalIds({ Guid: [{ id: "imdb://tt0000001" }], guid: "local://8" }),
+    { imdb: "tt0000001" }
   );
 });

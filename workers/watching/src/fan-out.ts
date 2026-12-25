@@ -26,11 +26,11 @@ export interface Source {
 }
 
 /** service, or service/account: how a source names its cursor and its problems. */
-const sourceKey = ({ account, service }: Source) =>
+export const sourceKey = ({ account, service }: Source) =>
   account === undefined ? service : `${service}/${account}`;
 
 /** A provider's failure as a problem in a call to several services. */
-const asProblem = (source: Source, failure: unknown): Problem => {
+export const asProblem = (source: Source, failure: unknown): Problem => {
   const where = {
     ...(source.account === undefined ? {} : { account: source.account }),
     service: source.service,
@@ -95,6 +95,8 @@ export const fanOut = <A extends { readonly next_cursor: string | null }>(
   input: {
     readonly accounts?: Readonly<Record<string, readonly string[]>>;
     readonly cursors?: Readonly<Record<string, string>>;
+    /** A service whose answer the caller has already. */
+    readonly except?: string;
     readonly services?: readonly string[];
   },
   ask: (
@@ -109,7 +111,10 @@ export const fanOut = <A extends { readonly next_cursor: string | null }>(
     const { totalMs, versionMs } = budgets(service_timeout_seconds);
     const byService = yield* offered.pipe(Effect.orDie);
     const serving = [...byService]
-      .filter(([, operations]) => operations.has(operation))
+      .filter(
+        ([service, operations]) =>
+          operations.has(operation) && service !== input.except
+      )
       .map(([service]) => service);
     const wanted =
       input.services === undefined ? undefined : [...new Set(input.services)];

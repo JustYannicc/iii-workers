@@ -48,6 +48,7 @@ const failingRaises = (code: "TIMEOUT" | "FORBIDDEN") => {
       settings.of({
         finished_fraction: 0.9,
         merge_minutes: 60,
+        my_viewers: [],
         service_timeout_seconds: 5,
       })
     ),

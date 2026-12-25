@@ -85,6 +85,14 @@ export {
   ownVersion,
   removeFromOwnList,
 } from "./own-lists.contracts.ts";
+export {
+  listLater,
+  playNext,
+  removeFromLater,
+  saveForLater,
+  Suggestion,
+  Waiting,
+} from "./later.contracts.ts";
 export type { ConnectLike } from "./failures.ts";
 export {
   CONTRACT_VERSION,

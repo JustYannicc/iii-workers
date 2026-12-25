@@ -82,7 +82,10 @@ const KINDS: Record<string, Item["kind"]> = {
   show: "show",
 };
 
-/** imdb://tt123 → { imdb: "tt123" }, plex://movie/5d77… → { plex: "5d77…" }. */
+/**
+ * imdb://tt123 → { imdb: "tt123" }, plex://movie/5d77… → { plex: "5d77…" }. local://8 is left out: a
+ * server gives it to what no catalogue knows, and another server's 8 is something else.
+ */
 export const externalIds = (metadata: Metadata) => {
   const ids: Record<string, string> = {};
   for (const { id } of [
@@ -92,7 +95,7 @@ export const externalIds = (metadata: Metadata) => {
     const { scheme, value } =
       /^(?<scheme>[a-z]+):\/\/(?:[a-z]+\/)?(?<value>.+)$/u.exec(id)?.groups ??
       {};
-    if (scheme !== undefined && value !== undefined) {
+    if (scheme !== undefined && scheme !== "local" && value !== undefined) {
       ids[scheme] = value;
     }
   }

@@ -2,7 +2,8 @@
 #
 # Reads are open. Changing a list, progress or watched state acts in the person's name in a
 # service, and changing the history changes the person's own record: those are left out, so they
-# need approval. The settings hook and the event are raised by the worker alone.
+# need approval. Saving for later and taking it off again touch only the lists kept here and can be
+# taken back, so they run. The settings hook and the event are raised by the worker alone.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -23,3 +24,7 @@ rules:
   - watching::history::get
   - watching::archives::list
   - watching::ratings::list
+  - watching::later::list
+  - watching::later::save
+  - watching::later::remove
+  - watching::next::list

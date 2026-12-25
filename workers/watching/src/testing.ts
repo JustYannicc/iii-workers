@@ -32,6 +32,7 @@ import {
   listHistoryLive,
   recordLive,
 } from "./history.ts";
+import { laterLive } from "./later.ts";
 import { routerLive } from "./router.ts";
 import { settings } from "./settings.ts";
 import { migrate } from "./store.ts";
@@ -49,6 +50,7 @@ export const withWatching = <R = never>(
   settled: Partial<{
     finished_fraction: number;
     merge_minutes: number;
+    my_viewers: readonly string[];
     service_timeout_seconds: number;
   }> = {},
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- with nothing to provide, R is never
@@ -67,6 +69,7 @@ export const withWatching = <R = never>(
     forgetLive,
     importHistoryLive,
     ...archiveLive,
+    ...laterLive,
     implement(onWatch, (change) =>
       Effect.sync(() => {
         raised.push(change);
@@ -90,6 +93,7 @@ export const withWatching = <R = never>(
       settings.of({
         finished_fraction: 0.9,
         merge_minutes: 60,
+        my_viewers: [],
         service_timeout_seconds: 5,
         ...settled,
       })
