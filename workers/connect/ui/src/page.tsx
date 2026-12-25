@@ -15,7 +15,6 @@ import {
 import { Blocks } from "console-blocks/react";
 import { Button } from "console-blocks/ui/button";
 import { Card, CardContent } from "console-blocks/ui/card";
-import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   PageScroll,
@@ -252,9 +251,9 @@ const Body = ({
   const { inventory, mcpFailed, refreshMcp, checkingMcp, mcpProblems } =
     useMcpInventory();
   const { apps, failed, keeper, tools } = useInstallations();
-  const fromVault = Option.getOrUndefined(
-    AsyncResult.value(useAtomValue(vaultAccounts))
-  );
+  const vault = useAtomValue(vaultAccounts);
+  // None after a read that failed: an account may have another key by now, or its name another account.
+  const fromVault = AsyncResult.isSuccess(vault) ? vault.value : undefined;
   const opening = useAtomValue(openingNow);
   const readingAccounts = useAtomValue(snapshot).waiting;
   const sitesRead = useAtomValue(webReadiness);
