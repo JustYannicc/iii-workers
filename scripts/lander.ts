@@ -471,7 +471,9 @@ const candidateOf = (
       "view",
       String(number),
       "--json",
-      "baseRefName,headRefOid,isDraft,state",
+      // `mergeable` is not used: GitHub works out whether it can merge and rebase one only once it is
+      // asked, and refusedByGitHub reads that when the train is stacked.
+      "baseRefName,headRefOid,isDraft,state,mergeable",
     ])
   );
   return {
@@ -777,6 +779,29 @@ const unstacked = (
   return false;
 };
 
+/**
+ * Whether GitHub says it cannot rebase this head onto main. It then refuses the merge (HTTP 405),
+ * after CI and with the rest of the train behind it, also where git replays the same commits without
+ * a conflict and GitHub itself calls the branch mergeable: a single commit on an old main has met
+ * that, for no reason GitHub gives. No answer, or one still being worked out, refuses nobody.
+ */
+const refusedByGitHub = (number: number, head: string): boolean => {
+  try {
+    return (
+      firstLine(
+        api([
+          `repos/${repo()}/pulls/${number}`,
+          "--jq",
+          String.raw`"\(.head.sha) \(.rebaseable)"`,
+        ])
+      ) === `${head} false`
+    );
+  } catch {
+    throwIfRateLimited();
+    return false;
+  }
+};
+
 /** Stacks one ready pull request onto the train so far and pushes its prefix; what joined, or undefined. */
 const stack = (
   number: number,
@@ -815,6 +840,19 @@ const stack = (
   }
   // Before CI, so a stack that cannot be dissolved costs no proof.
   if (!unstacked(number, head, stacks.get(number) ?? null)) {
+    return undefined;
+  }
+  // GitHub judges against main as it is: one that fits only behind those ahead of it, by git's word
+  // too, is no worse for that.
+  if (
+    refusedByGitHub(number, head) &&
+    (ahead.length === 0 || rebase(head, base).kind === "rebased")
+  ) {
+    verdict(
+      number,
+      head,
+      `GitHub cannot rebase it onto main, though git can, and would refuse the merge after CI: rebase it on main's ${short(base)} yourself, push, and queue it again`
+    );
     return undefined;
   }
   const prefix = ahead.length + 1;
@@ -1321,8 +1359,9 @@ const pick = async (): Promise<void> => {
     return;
   }
   const { currentByNumber, queued } = recheckCandidates(initiallyQueued);
-  // Finish every API read before a verdict or a queue-branch push. A rate limit during this pass
-  // leaves the queue for the next scheduled run instead of acting on a partial read.
+  // Finish every read of the queue before a verdict or a queue-branch push. A rate limit during this
+  // pass leaves the queue for the next scheduled run instead of acting on a partial read. Only
+  // whether GitHub can rebase one is asked while stacking; a limit there drops this train as well.
   verdictReads = currentByNumber;
   if (queued.length === 0) {
     measurePhase("pick", "retry-landings", () => {
