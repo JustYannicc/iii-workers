@@ -183,12 +183,22 @@ const syncSource = (
       0,
       config.historyMaxFileBytes - config.historyMaxPageBytes - 1024 * 1024
     );
-    yield* pruneHistoryToSize(
-      store,
-      reserveBytes,
-      config.historyMaxFileBytes,
-      quota
-    );
+    // Outside the import, which keeps its own failures: the status names this one too.
+    const fit = (targetBytes: number) =>
+      pruneHistoryToSize(
+        store,
+        targetBytes,
+        config.historyMaxFileBytes,
+        quota
+      ).pipe(
+        Effect.tapError(({ message }) =>
+          store("markError", source, message).pipe(Effect.ignore)
+        ),
+        Effect.tapError(() => sayHistoryQuotaPrune(quota))
+      );
+    // A source that never synced has no row yet to keep the failure in.
+    yield* store("markAttempt", source, now);
+    yield* fit(reserveBytes);
     const [imported] = yield* Effect.all(
       [
         importFromManager({
@@ -217,12 +227,7 @@ const syncSource = (
       yield* sayHistoryQuotaPrune(quota);
       return yield* imported.failure;
     }
-    yield* pruneHistoryToSize(
-      store,
-      config.historyMaxFileBytes,
-      config.historyMaxFileBytes,
-      quota
-    ).pipe(Effect.tapError(() => sayHistoryQuotaPrune(quota)));
+    yield* fit(config.historyMaxFileBytes);
     yield* sayHistoryQuotaPrune(quota);
     const rowsAdded = imported.success;
     log.set({ history: { rowsAdded } });

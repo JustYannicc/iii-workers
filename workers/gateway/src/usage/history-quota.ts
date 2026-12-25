@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 
+import { HistoryReadFailure } from "../history-contract.ts";
 import type { HistoryQuotaResult } from "./history-db.ts";
-import type { HistoryStoreExecute } from "./history-store.ts";
 
 export interface HistoryQuotaSummary {
   bytesAfter: number;
@@ -27,18 +27,23 @@ const recordPrune = (
 };
 
 export const pruneHistoryToSize = (
-  store: HistoryStoreExecute,
+  store: (
+    command: "pruneToSize",
+    targetBytes: number,
+    maxBytes: number
+  ) => Effect.Effect<HistoryQuotaResult, HistoryReadFailure>,
   targetBytes: number,
   maxBytes: number,
   summary: HistoryQuotaSummary
 ) =>
-  store("pruneToSize", targetBytes, maxBytes).pipe(
-    Effect.tap((result) =>
-      Effect.sync(() => {
-        recordPrune(summary, result);
-      })
-    )
-  );
+  Effect.gen(function* prune() {
+    const result = yield* store("pruneToSize", targetBytes, maxBytes);
+    recordPrune(summary, result);
+    if (result.unfinished !== undefined) {
+      return yield* new HistoryReadFailure({ message: result.unfinished });
+    }
+    return result;
+  });
 
 export const sayHistoryQuotaPrune = (summary: HistoryQuotaSummary) =>
   summary.rowsPruned === 0
