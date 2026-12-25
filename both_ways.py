@@ -2,7 +2,7 @@
 
 both_ways.py ENGINE OLD NEW STAND_IN   Everything in it is made up.
 """
-import base64, copy, hashlib, io, json, math, os, re, socket, struct, subprocess, sys, time, traceback, wave
+import base64, copy, hashlib, io, json, math, os, re, signal, socket, struct, subprocess, sys, time, traceback, wave
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -37,7 +37,7 @@ url = f"ws://127.0.0.1:{port}"
 def call(fn, **data):
     r = subprocess.run([ENGINE, "call", "--no-follow", "--engine", url, fn, "--json", json.dumps(data)],
                        env=env, cwd=H, timeout=40, text=True, capture_output=True)
-    if r.returncode: raise RuntimeError((r.stderr or r.stdout).strip()[-700:])
+    if r.returncode: raise RuntimeError((r.stderr or r.stdout).strip()[:700])
     return json.loads(r.stdout)
 
 def stored(entry=ID): return call("configuration::get", id=entry, raw=True)["value"]
@@ -60,26 +60,36 @@ class Voice:
     def __init__(self, binary, name=ID, seed="seed.yaml", wrap=()):
         Voice.running.append(self)
         self.log = open(H / "voice.log", "w+")
-        self.p = subprocess.Popen([*wrap, binary, "--url", url, "--config", seed], cwd=H, stdout=self.log, stderr=subprocess.STDOUT,
+        self.p = subprocess.Popen([*wrap, binary, "--url", url, "--config", seed], cwd=H, stdout=self.log, stderr=subprocess.STDOUT, start_new_session=True,
                                   env={**env, "III_CONFIG_NAME": name, "OTEL_ENABLED": "false"})
         self.up = False
         for _ in range(100):
             if self.p.poll() is not None: return
-            try: call("voice::settings::get"); self.up = True; return
+            try:
+                call("voice::settings::get")
+                # A Voice left over from before would answer too: this one must have said so itself.
+                if self.ready(): self.up = True; return
+                time.sleep(0.2)
             except RuntimeError: time.sleep(0.2)
+    def ready(self):
+        return "voice worker ready" in (H / "voice.log").read_text(errors="replace")
     def said(self):
         self.log.flush(); self.log.seek(0)
         lines = [re.sub(r"\x1b\[[0-9;]*m", "", l).strip() for l in self.log.read().splitlines() if l.strip()]
         return " | ".join(lines[-3:])[-500:]
     def stop(self):
-        if self.p.poll() is None:
-            self.p.terminate()
-            try: self.p.wait(8)
-            except subprocess.TimeoutExpired: self.p.kill(); self.p.wait()
+        def group(sig):   # with strace in front, Voice is its child
+            try: os.killpg(self.p.pid, sig)
+            except ProcessLookupError: pass
+        group(signal.SIGTERM)
+        try: self.p.wait(8)
+        except subprocess.TimeoutExpired: pass
+        group(signal.SIGKILL); self.p.wait()
         for _ in range(50):
             try: call("voice::settings::get")
             except RuntimeError: return
             time.sleep(0.2)
+        raise RuntimeError("a stopped Voice still answers")
 
 def starts(binary, **kw):
     v = Voice(binary, **kw); said = v.said(); up = v.up; v.stop(); return up, said
@@ -194,7 +204,9 @@ try:
             before = {str(p) for p in H.rglob("*") if p.is_file()}
             trace = H / f"trace-{label}"; Path(H / "empty.yaml").write_text("{}\n")
             v = Voice(binary, name=f"empty-{label.replace('.', '-')}", seed="empty.yaml", wrap=("strace", "-f", "-qq", "-e", "trace=connect,sendto", "-o", str(trace)))
-            check(v.up, f"{label} starts with defaults"); time.sleep(20)
+            check(v.up, f"{label} starts with defaults: " + ("" if v.up else v.said())); time.sleep(20)
+            check(f"htons({port})" in trace.read_text(errors="replace"), f"{label}: the trace holds its connection to the engine")
+            print(f"     {label}, version it says:", call("voice::doctor").get("version"))
             def seen():
                 text = trace.read_text(errors="replace")
                 to = set(re.findall(r'sin_port=htons\((\d+)\), sin_addr=inet_addr\("([^"]+)"\)', text)) | set(re.findall(r'sin6_port=htons\((\d+)\).*?inet_pton\(AF_INET6, "([^"]+)"', text))
@@ -205,10 +217,10 @@ try:
             if label == "new":
                 check(not seen(), "the new version reaches nobody but the engine by itself")
                 try: call("voice::transcribe", audio_base64=TONE); print("     transcribe answered")
-                except RuntimeError as e: print("     transcribe, nothing installed:", str(e)[-330:])
+                except RuntimeError as e: print("     transcribe, nothing installed:", str(e)[:330])
                 check(not seen(), "asked to transcribe with nothing installed, it downloads nothing")
                 call("voice::choices::list"); time.sleep(1); print("     after voice::choices::list (what Voice's page asks):", seen())
-            v.p.send_signal(2); v.stop()
+            v.stop()
 finally:
     stand_in.kill(); engine.terminate()
 print("\nFAILED:" if failures else "\nALL AS EXPECTED", *failures, sep="\n  ")

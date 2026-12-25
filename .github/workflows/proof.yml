@@ -18,9 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # tests and clippy passed on this commit in run 51707978655.
+        # tests and clippy passed on this commit in run 51707978655, page and permissions in 51709726313.
         include:
-          - { name: page and permissions, run: "pnpm --dir ui test && pnpm --dir ../harness/ui build && cd ../approval-gate && cargo test --locked --test repository_permissions" }
           - { name: both ways, run: "cargo build --locked && chmod +x $GITHUB_WORKSPACE/../old/voice && python3 -I $GITHUB_WORKSPACE/../proof/both_ways.py $III_027 $GITHUB_WORKSPACE/../old/voice target/debug/voice $GITHUB_WORKSPACE/../proof/stand_in.mjs" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
