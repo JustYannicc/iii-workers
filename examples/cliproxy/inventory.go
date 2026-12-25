@@ -62,6 +62,7 @@ type slot struct {
 	tries    int
 	looks    int
 	renewals *renewals
+	trouble  atomic.Pointer[trouble]
 	// The record version that serves on though its last renewal did not
 	// happen: the gateway refused to drain it, or the provider can't have
 	// replaced it. Any write gives the record a new version, so this stops matching

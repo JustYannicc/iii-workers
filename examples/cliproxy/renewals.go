@@ -182,5 +182,6 @@ func (a *slot) schedule(reason string, c credential, wait, after time.Duration) 
 	if asked := now.Add(after); asked.After(a.claimAfter) {
 		a.claimAfter = asked
 	}
+	a.trouble.Store(&trouble{reason, c.Expires})
 	a.tell("not renewed yet, it will try again: " + reason)
 }

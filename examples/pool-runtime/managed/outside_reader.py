@@ -193,6 +193,9 @@ class Reader:
             found.add("audit")
         if current(usage) and usage["expiredPending"]:
             found.add("usage")
+        report, _ = signals.check_writer(folder / "pools-health", expected_uid=UID["pools"], now_ms=now)
+        if any(row["until"] - now <= rules.RENEWAL_MS for row in report.get("renewals") or ()):
+            found.add("renewal")
         if task["gateway"] and rules.gateway_down(front, snapshot, now, since):
             found.add("gateway")
         return found, judged

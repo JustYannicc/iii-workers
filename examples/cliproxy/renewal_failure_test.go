@@ -15,6 +15,7 @@ import (
 	mathrand "math/rand/v2"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -747,4 +748,49 @@ func TestAccountsDueTogetherSpreadOut(t *testing.T) {
 	if len(at) < 8 {
 		t.Fatal("accounts due together renew together", len(at))
 	}
+}
+
+// The writer learns which account serves on borrowed time, why and until when.
+func TestTheInventoryNamesWhatCannotRenew(t *testing.T) {
+	f := setup(t)
+	a := dueSlot(t, f, "one")
+	b := breakRoute(t, f)
+	header := func() string {
+		r := httptest.NewRequestWithContext(t.Context(), "POST", "/inventory", nil)
+		r.Header.Set("Authorization", "Bearer "+f.key)
+		w := httptest.NewRecorder()
+		f.ServeHTTP(w, r)
+		return w.Header().Get(renewalsHeader)
+	}
+	_, c, err := a.read(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	is := func(reason string) {
+		t.Helper()
+		want := "v1"
+		if reason != "" {
+			want = fmt.Sprintf("v1;one=%s,%d", reason, c.Expires.UnixMilli())
+		}
+		// An inventory does not wait for the try it starts.
+		header()
+		waitFor(t, "the end of the try", func() bool { return a.gate.during() == nil })
+		if got := header(); got != want {
+			t.Fatal("got", got, "want", want)
+		}
+	}
+	b.answer.Store(whole(503, "", "private marker"))
+	is(providerBusy)
+	b.at.Store(nameUnknown)
+	retryNow(a)
+	is(routeClosed)
+	b.at.Store(cut(""))
+	f.store.unsent.Store(true)
+	retryNow(a)
+	is(storeRefuses)
+	f.store.unsent.Store(false)
+	// Refused: it is out, which the journal tells.
+	b.answer.Store(whole(400, "", `{"error":"invalid_grant"}`))
+	retryNow(a)
+	is("")
 }

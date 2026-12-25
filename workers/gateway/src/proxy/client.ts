@@ -8,6 +8,7 @@ import { Readable } from "node:stream";
 import { Data, Redacted, Schema } from "effect";
 import type { Route } from "pool-routing";
 
+import { rememberTroubles, renewalsHeader } from "./renewal-trouble.ts";
 import { readRoutes, strictRoutes } from "./route-list.ts";
 import { rememberUsageCheck, usageHeader } from "./usage-shape.ts";
 
@@ -441,6 +442,11 @@ export const proxyClient = (
         list.routes,
         response.headers.get(usageHeader),
         new Set(list.refused.values())
+      );
+      rememberTroubles(
+        list.routes,
+        response.headers.get(renewalsHeader),
+        expected ?? []
       );
       return list.routes;
     },

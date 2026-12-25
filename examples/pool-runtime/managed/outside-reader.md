@@ -59,6 +59,7 @@ Start it before the pool and leave it running across planned stops, replacements
 | The pool's writer has not updated its health files | `audit.json` or `usage.json` is older than 90 seconds. |
 | Delivery of administrative records is delayed | `audit.json` stays unhealthy for 45 seconds. |
 | Some usage records expired | `expiredPending` is true. |
+| The sign-in of an account could not be renewed | A due renewal has not worked, and the account's access ends within 15 minutes or has ended. The pool keeps trying. Read `renewals` in the [operator report](supervisor.md#monitor-the-task-and-stop-it). |
 | The supervised Gateway is not available | The Gateway was retired, raised an alarm or stopped reporting. Only with that profile. |
 | The supervisor could not write its record | `publicationFailed` is true. |
 | The health folders of this run cannot be found | The running release does not announce them, for example after a rollback to one without this reader. |

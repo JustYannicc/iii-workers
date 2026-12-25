@@ -229,6 +229,14 @@ const names = (setting: string, value: string) => {
   ];
 };
 
+// Files the writer puts beside its operator report.
+const operatorCompanions = [
+  ".availability",
+  ".usage-shape",
+  ".secret-store",
+  ".renewals",
+] as const;
+
 const healthReports = (
   env: NodeJS.ProcessEnv,
   path: (name: Setting) => string,
@@ -335,15 +343,11 @@ const healthReports = (
         env.POOL_AUDIT_HEALTH,
         env.POOL_USAGE_HEALTH,
         env.POOLS_OPERATOR_HEALTH,
-        env.POOLS_OPERATOR_HEALTH === undefined
-          ? undefined
-          : `${env.POOLS_OPERATOR_HEALTH}.availability`,
-        env.POOLS_OPERATOR_HEALTH === undefined
-          ? undefined
-          : `${env.POOLS_OPERATOR_HEALTH}.usage-shape`,
-        env.POOLS_OPERATOR_HEALTH === undefined
-          ? undefined
-          : `${env.POOLS_OPERATOR_HEALTH}.secret-store`,
+        ...operatorCompanions.map((suffix) =>
+          env.POOLS_OPERATOR_HEALTH === undefined
+            ? undefined
+            : `${env.POOLS_OPERATOR_HEALTH}${suffix}`
+        ),
       ]) {
         if (output !== undefined) {
           separate(entry("output", output));
@@ -407,9 +411,9 @@ const healthReports = (
     }
     reserve(name, value);
     if (name === "POOLS_OPERATOR_HEALTH" && !suffix) {
-      report(name, ".availability");
-      report(name, ".usage-shape");
-      report(name, ".secret-store");
+      for (const companion of operatorCompanions) {
+        report(name, companion);
+      }
     }
     return value;
   };

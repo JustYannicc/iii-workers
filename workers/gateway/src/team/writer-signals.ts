@@ -3,6 +3,7 @@ import type { Effect, Scope } from "effect";
 import { constUndefined } from "effect/Function";
 import type { RouteAway } from "iii-effect-adapters/pool-egress";
 
+import type { RenewalTrouble } from "../proxy/renewal-trouble.ts";
 import type { UsageCheck } from "../proxy/usage-shape.ts";
 import type { StoreState } from "../proxy/vault-marks.ts";
 
@@ -93,6 +94,8 @@ export interface WriterRecorder {
   readonly record: (code: WriterCondition, usage?: UsageCheck) => void;
   /** What the vault last learned of its records' store. */
   readonly secretStore?: (state: StoreState) => void;
+  /** Accounts that serve but could not be renewed, by the last inventory. */
+  readonly renewals?: (accounts: readonly RenewalTrouble[] | undefined) => void;
   /** What outside the pool the last route check missed, if anything.
    * `checking`: the route worker has not answered yet. */
   readonly outside?: (what: RouteAway | "checking" | undefined) => void;

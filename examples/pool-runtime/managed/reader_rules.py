@@ -29,6 +29,8 @@ SENTENCES = {
     "writer_silent": "The pool's writer has not updated its health files for 90 seconds.",
     "audit": "Delivery of administrative records is delayed or cannot be confirmed.",
     "usage": "Some usage records expired before they were confirmed. Never replay them.",
+    "renewal": ("The sign-in of an account could not be renewed, and its access ends within 15 minutes or has ended. "
+                "The pool keeps trying by itself. See \"renewals\" in the operator report for the reason."),
     "gateway": "The supervised Gateway is not available. The pool behind it still runs.",
     "unrecorded": "The supervisor could not write its record. Automatic replacement is off for this run.",
     "unfound": "The health folders of this run cannot be found. Watch and the writer are not being checked.",
@@ -39,6 +41,7 @@ SENTENCES = {
 HOST_MS = 30_000
 WATCH_MS = 120_000
 WRITER_MS = 90_000
+RENEWAL_MS = 900_000
 FRONT_MS = 60_000
 # How long a serving pool must stay free of problems before we say so.
 SETTLE_MS = 180_000

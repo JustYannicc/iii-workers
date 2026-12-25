@@ -464,6 +464,28 @@ class OutsideReader(unittest.TestCase):
                 self.expect("cleared")
                 self.end(clean=True)
 
+    def test_a_sign_in_that_cannot_be_renewed_is_said_only_when_time_is_short(self):
+        self.start()
+        self.ready()
+        ends = self.now + 3_600_000
+        report = {"renewals": [{"position": 1, "provider": "codex", "reason": "provider_busy", "until": ends}]}
+        with patch.object(outside_reader.signals, "check_writer", lambda *_, **__: (report, 0)):
+            self.pass_time(2_550)
+            self.expect()
+            self.pass_time(600)
+            self.expect("renewal")
+            # It ran out, and that is still the same report.
+            self.pass_time(900)
+            self.expect()
+            report["renewals"] = []
+            self.pass_time(300)
+            self.expect("cleared")
+            # Nobody can say, for example after an upgrade from an older writer.
+            report["renewals"] = None
+            self.pass_time(300)
+            self.expect()
+        self.end(clean=True)
+
     def test_short_failures_and_the_first_minutes_stay_quiet(self):
         self.start()
         self.ready()

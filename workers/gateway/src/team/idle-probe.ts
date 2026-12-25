@@ -3,6 +3,7 @@ import { constUndefined } from "effect/Function";
 import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
+import type { RenewalTrouble } from "../proxy/renewal-trouble.ts";
 import type { UsageCheck } from "../proxy/usage-shape.ts";
 import type { TeamAvailability } from "./writer-signals.ts";
 import { WriterSignals } from "./writer-signals.ts";
@@ -27,9 +28,17 @@ export const inventorySkipped = Symbol("inventorySkipped");
 interface Inventory<A> {
   readonly read: Effect.Effect<A, unknown>;
   readonly usageCheck?: (routes: A) => UsageCheck | undefined;
+  readonly renewalTroubles?: (
+    routes: A
+  ) => readonly RenewalTrouble[] | undefined;
   readonly assess?: (routes: A) => Effect.Effect<TeamAvailability, unknown>;
   readonly pauses?: () => number | undefined;
 }
+
+const observationsOf = <A>(inventory: Inventory<A>, routes: A) => ({
+  renewals: inventory.renewalTroubles?.(routes),
+  usage: inventory.usageCheck?.(routes),
+});
 
 export const idleProbe = <A>(
   runtime: Pick<
@@ -79,11 +88,14 @@ export const idleProbe = <A>(
         return;
       }
       const ok = result !== false;
+      const observed =
+        result === false ? undefined : observationsOf(inventory, result.routes);
+      signals?.renewals?.(observed?.renewals);
       signals?.record(
         ok
           ? "scheduled_inventory_available"
           : "scheduled_inventory_unavailable",
-        result === false ? undefined : inventory.usageCheck?.(result.routes)
+        observed?.usage
       );
       const { assess } = inventory;
       if (
