@@ -3,7 +3,7 @@
 // never the worker's own words. The report keeps its original Account response, including a link
 // to the service and the rendered reason.
 import { Clock, Effect, Option } from "effect";
-import { CurrentInvocation } from "iii-effect";
+import { callerName } from "iii-effect";
 
 import { publicUrl, signInUrl } from "./accounts.ts";
 import { AccountNotFound, NotOwner } from "./contracts.ts";
@@ -165,7 +165,7 @@ export const keepStepAnswer = Effect.fnUntraced(function* keepStepAnswer(
 
 export const reportStep = (input: Report, service: StepService) =>
   Effect.gen(function* reporting() {
-    const caller = (yield* CurrentInvocation)?.caller?.worker;
+    const caller = yield* callerName;
     if (caller !== service.worker) {
       return yield* new NotOwner({ service: service.id });
     }

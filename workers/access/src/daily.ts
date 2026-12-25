@@ -1,6 +1,6 @@
 import { Effect, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
-import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import { callerName, EvlogLogger, implement } from "iii-effect";
 import { check } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
@@ -104,7 +104,7 @@ export const dailyHandler = (token: Generation) => {
   return implement(dailyEnrollment, (input) =>
     Effect.gen(function* serveDaily() {
       // Connection names restrict routing but do not authenticate the caller.
-      if ((yield* CurrentInvocation)?.caller?.worker !== "ledger") {
+      if ((yield* callerName) !== "ledger") {
         return yield* fail("unavailable");
       }
       const log = yield* EvlogLogger;

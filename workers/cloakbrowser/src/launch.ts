@@ -37,7 +37,7 @@ const answer = (input: typeof launch.input.Type) =>
     const deadline = (yield* Clock.currentTimeMillis) + LAUNCH_BUDGET_MS;
     const log = yield* EvlogLogger;
     const browser = yield* Browser;
-    const caller = yield* browser.isBrowser(input._caller_worker_id);
+    const caller = yield* browser.isBrowser;
     if (caller !== "browser") {
       log.set({ launch: { outcome: `caller_${caller}` } });
       return caller === "unknown"

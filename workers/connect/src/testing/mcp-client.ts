@@ -10,7 +10,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { status as guardStatus } from "agent-guard/contracts";
 import { Effect, Option } from "effect";
-import { CallFailed, CurrentInvocation, implement, serve } from "iii-effect";
+import { callerName, CallFailed, implement, serve } from "iii-effect";
 import type { TestLayerOptions } from "iii-effect";
 
 import {
@@ -115,11 +115,6 @@ export const setUpByHand = (
 const fail = (code: string, functionId: string) =>
   new CallFailed({ code, functionId, message: `${functionId}: ${code}` });
 
-/** The worker that called, as the engine names it; none outside an invocation. */
-const callerOf = CurrentInvocation.pipe(
-  Effect.map((invocation) => invocation?.caller?.worker)
-);
-
 const managedError = (code: typeof McpManagedCode.Type) => ({
   error: { code },
 });
@@ -163,7 +158,7 @@ const handlers = (world: McpClientWorld) =>
     ),
     implement(mcpManagedPut, ({ entry, fingerprint, server }) =>
       Effect.gen(function* managedPut() {
-        const caller = yield* callerOf;
+        const caller = yield* callerName;
         if (caller === undefined) {
           return managedError("NOT_OWNER");
         }
@@ -207,7 +202,7 @@ const handlers = (world: McpClientWorld) =>
     ),
     implement(mcpManagedRemove, ({ fingerprint, server }) =>
       Effect.gen(function* managedRemove() {
-        const caller = yield* callerOf;
+        const caller = yield* callerName;
         const there = world.servers.get(server);
         if (there === undefined) {
           return { removed: false };
@@ -231,7 +226,7 @@ const handlers = (world: McpClientWorld) =>
     ),
     implement(mcpManagedList, () =>
       Effect.gen(function* managedListed() {
-        const caller = yield* callerOf;
+        const caller = yield* callerName;
         const servers = [];
         for (const [name, server] of world.servers) {
           if (caller !== undefined && server.managedBy === caller) {

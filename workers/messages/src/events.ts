@@ -15,7 +15,7 @@
 // backend hands it over again. A backend that answers its own message as not there or not
 // supported has it raised unstored, since asking again would answer the same.
 import { Clock, Effect } from "effect";
-import { CurrentInvocation, implement, raise } from "iii-effect";
+import { implement, knownCaller, raise } from "iii-effect";
 import type { CallFailed } from "iii-effect/contract";
 
 import { ask } from "./backends.ts";
@@ -39,9 +39,21 @@ const BACKEND_WORKER = new RegExp(`^messages-(${BACKEND_NAME})$`, "u");
 /** Codes with which the engine says the event never reached anyone. */
 const REFUSED_BY_ENGINE = new Set(["function_not_found", "FORBIDDEN"]);
 
-/** The backend the engine says is calling; a caller that is not one is refused. */
-const callingBackend = Effect.gen(function* naming() {
-  const caller = (yield* CurrentInvocation)?.caller?.worker;
+/**
+ * The backend the engine says is calling; a caller that is not one is refused. While the engine does
+ * not say who called, nothing was raised and nothing kept, so the backend hands the event over again.
+ */
+const callingBackend = Effect.fnUntraced(function* naming(eventId: string) {
+  const { name, recognition } = yield* knownCaller;
+  if (recognition === "unanswered") {
+    return yield* new NotRaised({
+      code: "caller_unanswered",
+      event_id: eventId,
+      landed: "no",
+      reason: "the engine did not say who called",
+    });
+  }
+  const caller = recognition === "recognised" ? name : undefined;
   const backend =
     caller === undefined ? undefined : BACKEND_WORKER.exec(caller)?.[1];
   if (backend === undefined) {
@@ -153,7 +165,7 @@ export const onMessageLive = implement(c.onMessage, (event) =>
 
 export const deliverLive = implement(c.deliver, ({ event }) =>
   Effect.gen(function* delivering() {
-    const backend = yield* callingBackend;
+    const backend = yield* callingBackend(event.event_id);
     const tagged = tag(backend).event(event);
     yield* note({ backend, kind: tagged.kind, network: tagged.network });
     if (tagged.network !== undefined) {

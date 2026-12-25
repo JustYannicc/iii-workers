@@ -50,6 +50,7 @@ const register = async (sent: string, caller = WORKER) => {
         functionId: registerService.id,
         invocationId: "test",
         payload,
+        recognised: Effect.succeed("recognised" as const),
         within: undefined,
       })
     )

@@ -4,6 +4,7 @@ import { Duration, Effect, Layer, Option, Schema, Stream } from "effect";
 import type { WideEvent } from "evlog";
 import { initLoggerLayer, loggerLayer } from "evlog/effect";
 
+import type { Recognition } from "./caller-directory.ts";
 import { messageOf } from "./errors.ts";
 import { CallFailed } from "./failures.ts";
 import { CurrentInvocation, IIIWorker } from "./service.ts";
@@ -43,6 +44,11 @@ export interface TestLayerOptions {
     readonly function?: string;
     readonly invocation?: string;
     readonly worker: string;
+    /**
+     * What the engine says of the caller's connection: that it is that worker, in the same
+     * namespace, unless the test says otherwise.
+     */
+    readonly recognised?: Recognition;
   };
   /** Called with every wide event, after the same preparation the engine's copy gets. */
   readonly onEvent?: (event: WideEvent) => void;
@@ -175,6 +181,11 @@ const inMemory = (options: TestLayerOptions) =>
             invocationId: `test-${invocations}`,
             metadata: request.metadata,
             observer: observerOf(request.metadata),
+            recognised: Effect.succeed(
+              caller === undefined
+                ? (options.caller?.recognised ?? "recognised")
+                : "recognised"
+            ),
             within: undefined,
           },
           parent: span.pipe(

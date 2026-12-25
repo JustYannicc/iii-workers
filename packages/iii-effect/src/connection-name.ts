@@ -53,7 +53,8 @@ const epochOf = (client: SdkClient) =>
     onNone: () => -1,
     onSome: ({ connectionEpoch }) => connectionEpoch,
   });
-const workerIdOf = (client: SdkClient) =>
+/** The engine's id for `client`'s connection, once it has one. */
+export const workerIdOf = (client: SdkClient) =>
   Option.getOrUndefined(sdkInternalsOf(client))?.workerId;
 const connected = (client: SdkClient) =>
   client.getConnectionState() === "connected";

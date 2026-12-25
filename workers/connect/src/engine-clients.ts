@@ -5,7 +5,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import { Effect, Option, Redacted, Result, Schema } from "effect";
-import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import { call, callerName, EvlogLogger, implement } from "iii-effect";
 import { stateGet, stateList } from "iii-effect/state";
 
 import { now, services } from "./accounts.ts";
@@ -131,7 +131,7 @@ const unavailable = () =>
 
 export const engineClientsListLive = implement(engineClientsList, (input) =>
   Effect.gen(function* listEngineClients() {
-    const caller = (yield* CurrentInvocation)?.caller?.worker;
+    const caller = yield* callerName;
     if (caller !== CHECKER) {
       return yield* new NotOwnerOf({ worker: CHECKER });
     }

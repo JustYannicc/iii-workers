@@ -64,6 +64,7 @@ const asWorker = <A, E, R>(effect: Effect.Effect<A, E, R>, worker: string) =>
     caller: { function: undefined, invocation: undefined, worker },
     functionId: `${worker}::test`,
     invocationId: "test",
+    recognised: Effect.succeed("recognised" as const),
     within: undefined,
   });
 

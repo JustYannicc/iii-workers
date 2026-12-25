@@ -90,6 +90,7 @@ test("no worker registers such a service: it is declared, for now", async () => 
           },
           functionId: "connect::services::register",
           invocationId: "test",
+          recognised: Effect.succeed("recognised" as const),
           within: undefined,
         })
       )

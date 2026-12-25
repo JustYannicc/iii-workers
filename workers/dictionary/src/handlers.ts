@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { Effect } from "effect";
 import {
   appCaller,
-  CurrentInvocation,
+  callerName,
   EvlogLogger,
   implement,
   raise,
@@ -88,10 +88,8 @@ const announce = (before: number, change: Change) =>
       )
     : Effect.void;
 
-/** The engine's name for the caller; empty when it names none. */
-const callerName = Effect.gen(function* named() {
-  return (yield* CurrentInvocation)?.caller?.worker ?? "";
-});
+/** The worker that called; empty when the engine does not know it as one here. */
+const askedBy = callerName.pipe(Effect.map((named) => named ?? ""));
 
 /** The person: their page in iii's console, or iii's command line. */
 const isPerson = (caller: string) =>
@@ -100,7 +98,7 @@ const isPerson = (caller: string) =>
 /** Refuses a caller that is not the person: approving, removing and importing are theirs. */
 const thePersonOnly = (what: string) =>
   Effect.gen(function* onlyThePerson() {
-    const caller = yield* callerName;
+    const caller = yield* askedBy;
     const log = yield* EvlogLogger;
     log.set({ dictionary: { person: isPerson(caller) } });
     if (!isPerson(caller)) {
@@ -117,7 +115,7 @@ const sourceOf = (device: string | undefined) =>
     if (device !== undefined) {
       return { source: `auto-learn:${device}`, status: "suggested" as const };
     }
-    const caller = yield* callerName;
+    const caller = yield* askedBy;
     if (isPerson(caller)) {
       return { source: "him", status: "active" as const };
     }

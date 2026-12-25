@@ -7,7 +7,7 @@
 // A backend's handler asks first, before anything else: `yield* fromHub("<backend>")` as the first
 // statement of its `Effect.gen`.
 import { Config, Effect } from "effect";
-import { CurrentInvocation } from "iii-effect";
+import { callerName } from "iii-effect";
 
 import { Refused } from "./model.ts";
 
@@ -19,7 +19,7 @@ const hubName = Config.String("MESSAGES_HUB_WORKER").pipe(
 /** Refuses a call that does not come from the messages hub. */
 export const fromHub = (backend: string) =>
   Effect.gen(function* checking() {
-    const caller = (yield* CurrentInvocation)?.caller?.worker;
+    const caller = yield* callerName;
     const hub = yield* hubName;
     return caller === hub
       ? undefined

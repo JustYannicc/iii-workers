@@ -11,7 +11,7 @@
 // names `iii-cli:call` (`iii call`, and `pnpm call`, which runs it) and refuses every other worker
 // before it reads anything.
 import { Effect, Option, Schema } from "effect";
-import { CurrentInvocation, implement } from "iii-effect";
+import { callerName, implement } from "iii-effect";
 import { BackendUnavailable, Refused } from "messages/backend";
 
 import { accountCheck } from "./contracts.ts";
@@ -58,7 +58,7 @@ const COMMAND_LINE = "iii-cli:call";
 
 /** Refuses every caller but the command line, saying only that it may not call. */
 const fromCommandLine = Effect.gen(function* commandLineOnly() {
-  if ((yield* CurrentInvocation)?.caller?.worker === COMMAND_LINE) {
+  if ((yield* callerName) === COMMAND_LINE) {
     return;
   }
   yield* note({ check: "caller refused" });

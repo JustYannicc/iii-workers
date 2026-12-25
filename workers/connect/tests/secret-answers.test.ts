@@ -74,6 +74,7 @@ const as =
       caller: { function: undefined, invocation: undefined, worker },
       functionId: "test",
       invocationId: "test",
+      recognised: Effect.succeed("recognised" as const),
       within: undefined,
     });
 
@@ -135,6 +136,7 @@ test("a description whose secret_answers name no endpoints, or not plainly, is n
           },
           functionId: "connect::services::register",
           invocationId: "test",
+          recognised: Effect.succeed("recognised" as const),
           within: undefined,
         }),
         Effect.provide(made.layer)

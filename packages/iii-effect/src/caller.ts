@@ -1,11 +1,11 @@
-// Who called, by the name the engine gives the caller's connection. The engine refuses a second
-// connection under a name a running worker holds, so a check by name keeps out every other worker
-// while that worker runs. It is not a lock against a worker that sets out to pose as another: a
-// worker that is down leaves its name free, and nothing reserves the `browser:` names the console
-// connects under.
-import { Effect } from "effect";
+// Who called. The engine sends the caller's name and its connection with every call. A caller is
+// recognised by its connection, not only by its name: the engine is asked which worker, in which
+// namespace, that connection is (caller-directory.ts), once per connection. The console's pages
+// connect under a `browser:` name each, which says that a page called and not whose.
+import { Effect, Option } from "effect";
 import { EvlogLogger } from "evlog/effect";
 
+import type { Recognition } from "./caller-directory.ts";
 import type { AnySpec } from "./contract.ts";
 import { CurrentInvocation } from "./service.ts";
 import { Denied } from "./wire.ts";
@@ -14,18 +14,59 @@ import { Denied } from "./wire.ts";
 export const CONSOLE_PREFIX = "browser:";
 
 /**
- * Whether the engine named a caller that `allowed` accepts. A call the engine names no caller for
- * is refused: the check fails closed. Outside any invocation (a handler run directly, as a test
- * does) there is no call to check, and it passes.
+ * The caller's name as the engine gives it (`undefined` when it gives none), and what the engine
+ * says of its connection. For a handler to which the caller is a side matter, or that says
+ * `unanswered`, the engine not saying who called, in a way of its own. Any other handler reads
+ * `callerName`.
+ */
+export const knownCaller = Effect.gen(function* know() {
+  const invocation = yield* CurrentInvocation;
+  const name = invocation?.caller?.worker;
+  if (name === undefined || name === "") {
+    return { name: undefined, recognition: "unidentified" as const };
+  }
+  const recognition: Recognition =
+    invocation?.recognised === undefined
+      ? "unidentified"
+      : yield* invocation.recognised;
+  if (recognition !== "recognised") {
+    const log = yield* Effect.serviceOption(EvlogLogger);
+    if (Option.isSome(log)) {
+      log.value.set({ callers: { unrecognised: recognition } });
+    }
+  }
+  return { name, recognition };
+});
+
+/**
+ * The name of the worker that called, when its connection is that worker in this worker's
+ * namespace, as the engine has it. `undefined` outside any invocation, for a call the engine names
+ * no caller for and for a connection that is another worker. While the engine does not say who
+ * called, the call fails, and its caller gets a `CallFailed` it may try again: a refusal could be
+ * taken as final. A handler that decides by its caller reads this, never `caller.worker`, which is
+ * for logs. When a named caller is not recognised, the wide event says why
+ * (`callers.unrecognised`).
+ */
+export const callerName = knownCaller.pipe(
+  Effect.flatMap(({ name, recognition }) =>
+    recognition === "unanswered"
+      ? Effect.die(new Error("The engine did not say who called. Try again."))
+      : Effect.succeed(recognition === "recognised" ? name : undefined)
+  )
+);
+
+/**
+ * Whether `callerName` names a caller that `allowed` accepts. A caller it does not name is refused:
+ * the check fails closed, and the call fails while the engine does not say who called. Outside any invocation (a handler run directly, as a test does) there is
+ * no call to check, and it passes.
  */
 export const callerIs = (allowed: (worker: string) => boolean) =>
   Effect.gen(function* checkCaller() {
-    const invocation = yield* CurrentInvocation;
-    if (invocation === undefined) {
+    if ((yield* CurrentInvocation) === undefined) {
       return true;
     }
-    const worker = invocation.caller?.worker;
-    return worker !== undefined && worker !== "" && allowed(worker);
+    const worker = yield* callerName;
+    return worker !== undefined && allowed(worker);
   });
 
 /**
@@ -55,11 +96,15 @@ export const appOnlyGuard = (
   }
   const refuse = Effect.gen(function* refuseCaller() {
     const named = (yield* CurrentInvocation)?.caller?.worker;
+    const known = yield* callerName;
     const unnamed = named === undefined || named === "";
     const log = yield* EvlogLogger;
     log.set({ callers: { refused: unnamed ? "unnamed" : named } });
+    const who = unnamed
+      ? "no caller"
+      : `the caller ${named}${known === undefined ? ", whose connection it does not know as that worker here" : ""}`;
     return yield* new Denied({
-      message: `${spec.id} refused: only ${self} itself and its page in iii's console call it (callers: "app"), and the engine names ${unnamed ? "no caller" : `the caller ${named}`}`,
+      message: `${spec.id} refused: only ${self} itself and its page in iii's console call it (callers: "app"), and the engine names ${who}`,
     });
   });
   return () =>

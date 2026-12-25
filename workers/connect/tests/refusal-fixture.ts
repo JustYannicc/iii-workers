@@ -24,6 +24,7 @@ export const caller = (functionId: string, worker: string) =>
     caller: { function: undefined, invocation: undefined, worker },
     functionId,
     invocationId: "test",
+    recognised: Effect.succeed("recognised" as const),
     within: undefined,
   });
 

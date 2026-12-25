@@ -3,7 +3,7 @@
 // Any worker can call web-sessions, and the site id comes in the payload. Without owners, one
 // worker could run steps, call endpoints or sign in as another worker's accounts, or register
 // that worker's site again with more pages, endpoints or hosts. So a site id belongs to one
-// worker, by the name the engine knows the caller by (read from the invocation, never from the
+// worker, whom iii-effect recognises by its connection (callerName; never read from the
 // payload), kept with the site's description in the registry (registry.ts):
 //
 // - a site id is the registering worker's own name, as a service worker is named for its
@@ -15,11 +15,9 @@
 //   connects and forgets accounts through connect's page;
 // - a call that names no worker owns nothing and may act on nothing.
 //
-// A name is not an identity: once a site's worker has stopped, another program can connect under
-// its name (the engine refuses a second live worker under one name). Owners are as strong as the
-// engine's worker port; see the README's Trust section.
+// Owners are as strong as the engine's worker port; see the README's Trust section.
 import { Context, Effect, Option, Schema } from "effect";
-import { CurrentInvocation } from "iii-effect";
+import { callerName } from "iii-effect";
 
 import { NotAllowed } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
@@ -121,12 +119,6 @@ export const Operator = Context.Reference<{
     handOver: parseHandOver(process.env.WEB_SESSIONS_HAND_OVER),
     owners: parseOwners(process.env.WEB_SESSIONS_SITE_OWNERS),
   }),
-});
-
-/** The calling worker's name, as the engine gives it; undefined for a call that names none. */
-export const callerName = Effect.gen(function* caller() {
-  const named = (yield* CurrentInvocation)?.caller?.worker;
-  return named === undefined || named === "" ? undefined : named;
 });
 
 /** Whether the calling worker is one of the account managers (connect). */

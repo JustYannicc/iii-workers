@@ -11,7 +11,7 @@ import { Data, Duration, Effect, Schema } from "effect";
 import {
   call,
   callerIs,
-  CurrentInvocation,
+  callerName,
   defineFunction,
   EvlogLogger,
   implement,
@@ -187,7 +187,7 @@ export const roundTripLive = implement(roundTrip, () =>
     const log = yield* EvlogLogger;
     const fromCli = yield* callerIs((worker) => worker.startsWith(CLI_PREFIX));
     if (!fromCli) {
-      const named = (yield* CurrentInvocation)?.caller?.worker;
+      const named = yield* callerName;
       log.set({ round_trip: { refused: named ?? "unnamed" } });
       return {
         code: "CALLER_REFUSED",

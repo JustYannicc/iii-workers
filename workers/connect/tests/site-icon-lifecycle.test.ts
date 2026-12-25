@@ -26,6 +26,7 @@ const asCaller = (worker: string, functionId: string) =>
     caller: { function: undefined, invocation: undefined, worker },
     functionId,
     invocationId: "test",
+    recognised: Effect.succeed("recognised" as const),
     within: undefined,
   });
 const register = (description: Service) =>

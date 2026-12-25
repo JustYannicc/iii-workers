@@ -34,7 +34,7 @@ import { readFacts } from "./facts.ts";
 import { thinkingModel } from "./model.ts";
 import { calledBy } from "./next.ts";
 import { notOnlyReads } from "./only-reads.ts";
-import { sessionOf } from "./session.ts";
+import { callersChat } from "./session.ts";
 import { Store } from "./store.ts";
 
 /** What the engine's rules for agents say of each function a run would call. */
@@ -261,7 +261,7 @@ export const saveLive = implement(
           ? firstOf(definition, on, now)
           : changedOf(was, definition, wanted, now);
       log.set({ automation: { id: next.id, revision: next.revision } });
-      const chat = sessionOf(yield* CurrentInvocation);
+      const chat = yield* callersChat;
       const kept = chat === undefined ? next : { ...next, savedIn: chat };
       if (was === undefined && !(yield* (yield* Store).create(kept))) {
         return yield* new ChangedMeanwhile({ id: next.id });

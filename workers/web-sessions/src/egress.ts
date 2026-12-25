@@ -5,7 +5,7 @@
 // the person set `on_down` to `direct`; then it goes straight out from the engine, and the event
 // says so.
 import { Clock, Effect, Option } from "effect";
-import { call, EvlogLogger, implement } from "iii-effect";
+import { call, callerName, EvlogLogger, implement } from "iii-effect";
 import {
   egressStatus,
   egressVerify,
@@ -14,7 +14,6 @@ import {
 import { forHost, NotAllowed, RouteUnavailable } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
 import type { RouteState } from "./failures.ts";
-import { callerName } from "./owners.ts";
 import { recentSiteEntries } from "./registry.ts";
 import { settings } from "./settings.ts";
 import type { Settings } from "./settings.ts";

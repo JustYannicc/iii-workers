@@ -2,7 +2,7 @@
 // and cursors. The wide event names the library and the backend, and counts; never titles, file
 // names or descriptions.
 import { Clock, Effect, Record } from "effect";
-import { CurrentInvocation, EvlogLogger, implement, raise } from "iii-effect";
+import { callerName, EvlogLogger, implement, raise } from "iii-effect";
 
 import {
   add,
@@ -88,6 +88,9 @@ const announce = (event: typeof Added.Type) =>
 export const addLive = implement(add, (input) =>
   Effect.gen(function* added() {
     const route = yield* routeTo(input.library);
+    // Who added it is the engine's word for this call's caller, never a field the caller fills.
+    // Read before the upload, while the caller is sure to be connected.
+    const caller = (yield* callerName) ?? null;
     const photo = yield* ask(route, route.functions.add, {
       account: route.account,
       description: input.description,
@@ -98,9 +101,8 @@ export const addLive = implement(add, (input) =>
     }).pipe(Effect.map(photoIn(route)));
     const log = yield* EvlogLogger;
     log.set({ photos: { photo: photo.id } });
-    // Who added it is the engine's word for this call's caller, never a field the caller fills.
     yield* announce({
-      added_by: (yield* CurrentInvocation)?.caller?.worker ?? null,
+      added_by: caller,
       at: new Date(yield* Clock.currentTimeMillis).toISOString(),
       event_id: photo.id,
       library: route.name,

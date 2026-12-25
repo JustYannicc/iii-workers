@@ -12,7 +12,7 @@ import {
   Redacted,
   Schema,
 } from "effect";
-import { asUnit, call, EvlogLogger, implement } from "iii-effect";
+import { asUnit, call, callerName, EvlogLogger, implement } from "iii-effect";
 import { resolveSecret } from "iii-effect-adapters/secrets";
 
 import manifest from "../package.json" with { type: "json" };
@@ -31,7 +31,7 @@ import { openTab, sendToBridge } from "./gate.ts";
 import { NextStep } from "./hand-over-contracts.ts";
 import type { HandOverEvent, HandOverNext } from "./hand-over-contracts.ts";
 import { loginAllowed, vaultName } from "./logins.ts";
-import { callerName, isHandOverOrigin, Operator } from "./owners.ts";
+import { isHandOverOrigin, Operator } from "./owners.ts";
 import { holdsControl, NO_CONTROL, pathMatches, plainPath } from "./rules.ts";
 import { settings } from "./settings.ts";
 import type { Site } from "./site-shape.ts";

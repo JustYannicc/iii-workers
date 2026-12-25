@@ -7,7 +7,7 @@ import { call, memoryState } from "iii-effect";
 import { test } from "vitest";
 
 import { launch, status } from "../src/contracts.ts";
-import { BROWSER_CONNECTION, KEY, publish, releases, run } from "./support.ts";
+import { KEY, publish, releases, run } from "./support.ts";
 
 const V1 = "159.0.8154.58.1";
 const V2 = "160.0.8200.10.1";
@@ -21,7 +21,6 @@ test("ok with a key, a seed and a checked build; a newer build a fresh check fin
   await run(
     { releases: r, state },
     call(launch, {
-      _caller_worker_id: BROWSER_CONNECTION,
       arch: "x86_64",
       headless: true,
       os: "linux",
@@ -109,7 +108,6 @@ test("a status call keeps nothing and asks CloakHQ at most once a minute", async
   await run(
     { releases: r, state },
     call(launch, {
-      _caller_worker_id: BROWSER_CONNECTION,
       arch: "x86_64",
       headless: true,
       os: "linux",
@@ -139,7 +137,6 @@ test("between checks, status reports the problem the last kept check ran into", 
   publish(r, V1, "1".repeat(64));
   const state = memoryState();
   const ask = call(launch, {
-    _caller_worker_id: BROWSER_CONNECTION,
     arch: "x86_64",
     headless: true,
     os: "linux",
@@ -172,7 +169,6 @@ test("a repeated status call keeps reporting the build handed, and a new pin tha
   await run(
     { releases: r, state },
     call(launch, {
-      _caller_worker_id: BROWSER_CONNECTION,
       arch: "x86_64",
       headless: true,
       os: "linux",
@@ -206,7 +202,6 @@ test("status right after a pin change, checked or not, never reports the old bui
   await run(
     { releases: r, state },
     call(launch, {
-      _caller_worker_id: BROWSER_CONNECTION,
       arch: "x86_64",
       headless: true,
       os: "linux",

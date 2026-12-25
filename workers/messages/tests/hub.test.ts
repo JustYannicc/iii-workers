@@ -15,7 +15,7 @@ import {
   serve,
   testLayer,
 } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
+import type { IIIWorker, Recognition } from "iii-effect";
 import * as RateLimiterStore from "iii-effect-adapters/rate-limiter-store";
 import { layer as sqlClient } from "iii-effect-adapters/sql-client";
 import type { FunctionSpec } from "iii-effect/contract";
@@ -510,6 +510,8 @@ const run = async <A, E>(
   options: {
     /** The worker the engine names as the caller of the test's calls; none unless given. */
     readonly caller?: string;
+    /** What the engine says of that caller's connection; that it is that worker unless given. */
+    readonly recognised?: Recognition;
     readonly contacts?: readonly Person[];
     readonly guarded?: boolean;
     /** What the engine answers instead of running a function, by its id. */
@@ -641,7 +643,13 @@ const run = async <A, E>(
       testLayer(
         options.caller === undefined
           ? engine
-          : { ...engine, caller: { worker: options.caller } }
+          : {
+              ...engine,
+              caller: {
+                recognised: options.recognised ?? "recognised",
+                worker: options.caller,
+              },
+            }
       )
     )
   );
@@ -823,7 +831,10 @@ test("a backend cannot hand over an event as another: the engine's name for the 
 });
 
 /** A delivery from `options`' caller that must be refused with nothing raised. */
-const refusedFrom = async (options: { readonly caller?: string }) => {
+const refusedFrom = async (options: {
+  readonly caller?: string;
+  readonly recognised?: Recognition;
+}) => {
   const { events, result } = await run(
     call(deliver, { event: handed }),
     options
@@ -836,6 +847,17 @@ test("an event from a caller the engine does not name, or that is no backend, is
   await refusedFrom({});
   await refusedFrom({ caller: "some-worker" });
   await refusedFrom({ caller: "messages" });
+  await refusedFrom({ caller: "messages-alpha", recognised: "elsewhere" });
+});
+
+test("while the engine does not say who called, an event is handed back as not raised", async () => {
+  const { events, result } = await run(call(deliver, { event: handed }), {
+    caller: "messages-alpha",
+    recognised: "unanswered",
+  });
+  assert.ok(result._tag === "Failure" && result.failure instanceof NotRaised);
+  assert.equal(result.failure.landed, "no");
+  assert.deepEqual(raisedEvents(events), []);
 });
 
 /** A delivery whose messages::on-message the engine answers with `code`. */

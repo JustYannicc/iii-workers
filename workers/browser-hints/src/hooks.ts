@@ -1,6 +1,6 @@
 import { Effect, Layer, Ref, Schedule } from "effect";
 import {
-  CurrentInvocation,
+  knownCaller,
   EvlogLogger,
   implement,
   observe,
@@ -93,8 +93,10 @@ export const hooks = Layer.effectDiscard(
   })
 );
 const pass = { decision: "continue" } as const;
+// A hint is a side matter: without word from the engine on who called, the call goes on without one.
 const trusted = Effect.gen(function* fromHarness() {
-  return (yield* CurrentInvocation)?.caller?.worker === "harness";
+  const { name, recognition } = yield* knownCaller;
+  return recognition === "recognised" && name === "harness";
 });
 export const handlers = (catalog: Ref.Ref<Catalog>) => {
   const tasks = history();

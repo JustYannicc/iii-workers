@@ -3,10 +3,11 @@
 import { Clock, Deferred, Effect, Exit, Option } from "effect";
 import {
   asUnit,
+  callerName,
   EvlogLogger,
   implement,
-  sayOnChange,
   sayingChanges,
+  sayOnChange,
 } from "iii-effect";
 import { schedule } from "iii-effect-adapters/schedule";
 
@@ -48,7 +49,7 @@ import {
 import type { Missed } from "./missed.ts";
 import { atOrigin } from "./origin.ts";
 import { checkOwn, ownSession } from "./own-session.ts";
-import { callerName, isManager, visibleTo } from "./owners.ts";
+import { isManager, visibleTo } from "./owners.ts";
 import { byPerson } from "./person-sign-in.ts";
 import {
   accountKey,

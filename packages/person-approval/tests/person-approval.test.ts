@@ -9,7 +9,7 @@ import {
   serve,
   testLayer,
 } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
+import type { IIIWorker, Recognition } from "iii-effect";
 import { stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
@@ -68,7 +68,8 @@ const run = async <A, E>(
   {
     caller = "harness",
     deployed = "receipts",
-  }: { caller?: string; deployed?: Gate } = {}
+    recognised = "recognised",
+  }: { caller?: string; deployed?: Gate; recognised?: Recognition } = {}
 ) => {
   const served = {
     none: serve(orderLive, describeOrderLive, engineInfo(false)),
@@ -84,7 +85,9 @@ const run = async <A, E>(
     Effect.result(effect).pipe(
       Effect.provide(
         served.pipe(
-          Layer.provideMerge(testLayer({ caller: { worker: caller } }))
+          Layer.provideMerge(
+            testLayer({ caller: { recognised, worker: caller } })
+          )
         )
       )
     )
@@ -257,6 +260,21 @@ test("another worker that copies the harness's session stamp is refused without 
   gate.decide("person_allows", "s_1", order.id, milk);
   const result = await run(call(order, milk, fromSession), { caller: "shop" });
   assert.equal(reasonOf(result), "not_through_harness");
+  assert.deepEqual(gate.asked, []);
+  assert.equal(gate.size, 1);
+});
+
+test("a caller the engine does not have as the harness here is refused, and one it does not answer for may try again", async () => {
+  fresh();
+  gate.decide("person_allows", "s_1", order.id, milk);
+  const elsewhere = await run(call(order, milk, fromSession), {
+    recognised: "elsewhere",
+  });
+  assert.equal(reasonOf(elsewhere), "not_through_harness");
+  const unanswered = await run(call(order, milk, fromSession), {
+    recognised: "unanswered",
+  });
+  assert.equal(reasonOf(unanswered), "caller_unnamed");
   assert.deepEqual(gate.asked, []);
   assert.equal(gate.size, 1);
 });

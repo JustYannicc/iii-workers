@@ -4,11 +4,11 @@
 // harness session. Every other caller is refused, other workers and the command line
 // included, since an agent can come through them and the engine names only the last caller.
 //
-// It fails closed: a call the engine names no caller for is refused, a network without a name is
+// It fails closed: a call from no recognised caller is refused, a network without a name is
 // closed, and until the stored settings have been read once every network is, because the
 // defaults may be looser than what was stored.
 import { Effect, Predicate } from "effect";
-import { CONSOLE_PREFIX, CurrentInvocation } from "iii-effect";
+import { callerName, CONSOLE_PREFIX, CurrentInvocation } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { NotWhatWasShown, Refused } from "./model.ts";
@@ -54,12 +54,16 @@ export interface Reader {
  */
 const trusted = Effect.gen(function* asking() {
   const invocation = yield* CurrentInvocation;
-  const worker = invocation?.caller?.worker ?? "";
-  return (
-    worker.startsWith(CONSOLE_PREFIX) &&
+  const named = invocation?.caller?.worker ?? "";
+  if (
+    !named.startsWith(CONSOLE_PREFIX) ||
     // The mark alone counts, whatever it holds: a session that does not read is no person.
-    !Predicate.hasProperty(invocation?.metadata, HARNESS_SESSION)
-  );
+    Predicate.hasProperty(invocation?.metadata, HARNESS_SESSION)
+  ) {
+    return false;
+  }
+  // Only a page's call waits for the engine's word on its connection.
+  return (yield* callerName) !== undefined;
 });
 
 /** What the call being served may read, as the settings are now. */

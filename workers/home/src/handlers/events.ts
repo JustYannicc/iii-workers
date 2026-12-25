@@ -1,6 +1,6 @@
 // home::on-change: every state change a backend reports, raised as an iii event in layer ids.
 import { Effect } from "effect";
-import { CurrentInvocation, EvlogLogger, implement, raise } from "iii-effect";
+import { callerName, EvlogLogger, implement, raise } from "iii-effect";
 
 import { Refused } from "../contracts/errors.ts";
 import { onChange } from "../contracts/events.ts";
@@ -22,8 +22,7 @@ export const reportChangesLive = implement(reportChanges, ({ changes }) =>
     // The backend is the worker that called, as the engine names it, and it must serve the
     // backend contract: a worker cannot report changes as another backend, or as one at all
     // when it is none.
-    const invocation = yield* CurrentInvocation;
-    const backend = invocation?.caller?.worker ?? "";
+    const backend = (yield* callerName) ?? "";
     const known = yield* backends.pipe(Effect.orElseSucceed(() => []));
     const { backends: named } = yield* HomeMachine;
     if (

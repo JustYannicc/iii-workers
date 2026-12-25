@@ -8,17 +8,9 @@ import { call, memoryState } from "iii-effect";
 import { test } from "vitest";
 
 import { ErrorReply, launch, LaunchReply, status } from "../src/contracts.ts";
-import {
-  BROWSER_CONNECTION,
-  KEY,
-  ORIGIN,
-  publish,
-  releases,
-  run,
-} from "./support.ts";
+import { KEY, ORIGIN, publish, releases, run } from "./support.ts";
 
 const LINUX = {
-  _caller_worker_id: BROWSER_CONNECTION,
   arch: "x86_64",
   headless: true,
   os: "linux",
@@ -99,29 +91,18 @@ test("only the browser worker is answered, and secrets is not even asked otherwi
   const runs = await Promise.all(
     callers.map(async (caller) => await run({ caller, releases: r }, ask()))
   );
-  // A worker named browser in another namespace, a connection the engine does not list as the
-  // browser, and an engine that cannot be asked are refused too.
-  const elsewhere = await run(
-    {
-      releases: r,
-      workers: [
-        { id: BROWSER_CONNECTION, name: "browser", namespace: "other" },
-      ],
-    },
+  // A connection the engine has as another worker, a call that names none, and an engine that does
+  // not answer are refused too.
+  const elsewhere = await run({ recognised: "elsewhere", releases: r }, ask());
+  const unidentified = await run(
+    { recognised: "unidentified", releases: r },
     ask()
   );
-  const unlisted = await run(
-    {
-      releases: r,
-      workers: [{ id: "conn-other", name: "browser", namespace: "default" }],
-    },
-    ask()
-  );
-  const down = await run({ engineDown: true, releases: r }, ask());
+  const down = await run({ recognised: "unanswered", releases: r }, ask());
   for (const [index, { result, resolved }] of [
     ...runs,
     elsewhere,
-    unlisted,
+    unidentified,
   ].entries()) {
     assert.equal(errorOf(result).code, "refused", String(index));
     assert.deepEqual(resolved, [], String(index));
@@ -320,19 +301,6 @@ test("a secrets worker that does not answer is given up on, and the browser told
     Effect.gen(function* stalled() {
       const answer = yield* Effect.forkChild(ask());
       yield* TestClock.adjust("4 seconds");
-      return yield* Fiber.join(answer);
-    })
-  );
-  assert.equal(errorOf(result).code, "unavailable");
-});
-
-test("an engine that does not say who is calling is given up on in two seconds", async () => {
-  const r = releases();
-  const { result } = await run(
-    { engineHangs: true, releases: r },
-    Effect.gen(function* stalled() {
-      const answer = yield* Effect.forkChild(ask());
-      yield* TestClock.adjust("3 seconds");
       return yield* Fiber.join(answer);
     })
   );

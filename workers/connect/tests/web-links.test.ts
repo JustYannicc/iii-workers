@@ -85,6 +85,7 @@ const placeSession = webSessionLive.handler({ account: "work", site }).pipe(
     caller: { worker, function: undefined, invocation: undefined },
     functionId: "connect::web-sessions::session",
     invocationId: "test",
+    recognised: Effect.succeed("recognised" as const),
     within: undefined,
   })
 );

@@ -12,7 +12,13 @@
 import { createHash } from "node:crypto";
 
 import { Effect, Layer, Option, Schema } from "effect";
-import { CurrentInvocation, implement, serve, testLayer } from "iii-effect";
+import {
+  callerName,
+  implement,
+  knownCaller,
+  serve,
+  testLayer,
+} from "iii-effect";
 import type { IIIWorker, TestLayerOptions } from "iii-effect";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
 
@@ -353,7 +359,7 @@ export const withConnect = (
       if (!payloadsOffTraces()) {
         return yield* Effect.die(new Error(PAYLOADS_ON));
       }
-      const caller = (yield* CurrentInvocation)?.caller?.worker;
+      const caller = yield* callerName;
       if (caller !== owner) {
         return yield* notOwner(input.service);
       }
@@ -364,12 +370,12 @@ export const withConnect = (
   // service only its own worker reads.
   const plain = (input: Sent) =>
     Effect.gen(function* plainAsks() {
-      const caller = (yield* CurrentInvocation)?.caller?.worker;
-      const named = caller !== undefined && caller !== "";
+      const { name, recognition } = yield* knownCaller;
+      const isOwner = recognition === "recognised" && name === owner;
       if (
         service !== undefined &&
-        caller !== owner &&
-        (named || readByOwner(service))
+        !isOwner &&
+        (name !== undefined || readByOwner(service))
       ) {
         return yield* notOwner(input.service);
       }

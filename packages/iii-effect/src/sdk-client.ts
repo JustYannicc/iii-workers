@@ -6,6 +6,13 @@ import { context as otelContext, trace } from "@opentelemetry/api";
 import { Cause, Clock, Duration, Effect, Queue, Stream } from "effect";
 import { CallAction } from "iii-sdk";
 
+import {
+  ANSWERED_WITHIN,
+  callerDirectory,
+  DEFAULT_NAMESPACE,
+} from "./caller-directory.ts";
+import type { CallerDirectory } from "./caller-directory.ts";
+import { workerIdOf } from "./connection-name.ts";
 import type { NameGate } from "./connection-name.ts";
 import { codeOf, messageOf } from "./errors.ts";
 import { namingFailures } from "./execute-span.ts";
@@ -69,6 +76,7 @@ export interface SdkClient {
         function_id: string;
         invocation_id: string;
         caller?: {
+          worker_id?: string;
           worker_name?: string;
           function_id?: string;
           invocation_id?: string;
@@ -85,7 +93,8 @@ export interface SdkClient {
 /** The invocation the SDK is running, with a way back into its async context. */
 const invocationOf = (
   client: SdkClient,
-  metadata: unknown
+  metadata: unknown,
+  callers: CallerDirectory
 ): Invocation | undefined => {
   const current = client.currentInvocation();
   if (current === undefined) {
@@ -94,6 +103,9 @@ const invocationOf = (
   const { caller, activation } = current;
   // Node's snapshot of every AsyncLocalStorage, the SDK's invocation among them.
   const snapshot = AsyncLocalStorage.snapshot();
+  // A call the SDK runs in this process, or the engine sent back to it: no question to ask.
+  const itself =
+    caller?.worker_id !== undefined && caller.worker_id === workerIdOf(client);
   return {
     caller:
       caller === undefined
@@ -107,6 +119,9 @@ const invocationOf = (
     invocationId: current.invocation_id,
     metadata: metadata ?? undefined,
     observer: activation?.observer_id,
+    recognised: itself
+      ? Effect.succeed("recognised")
+      : callers.recognise(caller?.worker_id, caller?.worker_name),
     within: (f) => snapshot(f),
   };
 };
@@ -179,16 +194,20 @@ const observer = (
       })
   );
 
-/** The IIIWorker service over an SDK client. */
-export const fromClient = (
+interface ClientOptions {
+  readonly name: string;
+  readonly shutdownGrace: Duration.Duration;
+  readonly reconnects: Stream.Stream<void>;
+  /** Holds each outbound call until the engine knows the worker's name; none when absent. */
+  readonly named?: NameGate | undefined;
+  /** The namespace the worker is in; the engine's default when absent. */
+  readonly namespace?: string | undefined;
+}
+
+const serviceOver = (
   client: SdkClient,
-  options: {
-    readonly name: string;
-    readonly shutdownGrace: Duration.Duration;
-    readonly reconnects: Stream.Stream<void>;
-    /** Holds each outbound call until the engine knows the worker's name; none when absent. */
-    readonly named?: NameGate | undefined;
-  }
+  options: ClientOptions,
+  callers: CallerDirectory
 ): IIIWorker["Service"] => ({
   invoke: (request) =>
     Effect.gen(function* invokeOnEngine() {
@@ -289,7 +308,7 @@ export const fromClient = (
             const span = executing?.spanContext();
             try {
               return await handler(payload, {
-                invocation: invocationOf(client, metadata),
+                invocation: invocationOf(client, metadata, callers),
                 parent:
                   span === undefined
                     ? undefined
@@ -316,6 +335,28 @@ export const fromClient = (
     ).pipe(Effect.asVoid),
   shutdownGrace: options.shutdownGrace,
 });
+
+/** The IIIWorker service over an SDK client. */
+export const fromClient = (
+  client: SdkClient,
+  options: ClientOptions
+): IIIWorker["Service"] => {
+  // The directory asks through the worker it is for, so its questions wait for the name too.
+  const callers = callerDirectory(
+    (functionId, payload) =>
+      worker.invoke({
+        dispatch: "remote",
+        functionId,
+        metadata: undefined,
+        namespace: undefined,
+        payload,
+        timeout: ANSWERED_WITHIN,
+      }),
+    options.namespace ?? DEFAULT_NAMESPACE
+  );
+  const worker = serviceOver(client, options, callers);
+  return worker;
+};
 
 const WORKER_NAMESPACE_CONFLICT = "WORKER_NAMESPACE_CONFLICT";
 

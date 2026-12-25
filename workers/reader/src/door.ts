@@ -2,7 +2,7 @@
 // reads the link within the caller's time and answers with web::fetch's envelope, says it is
 // still reading, or passes the link back to web's plain fetch. Callers see web::fetch only.
 import { Duration, Effect, Option } from "effect";
-import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import { callerName, EvlogLogger, implement } from "iii-effect";
 
 import { fetch } from "./contracts.ts";
 import type {
@@ -386,7 +386,7 @@ export const fetchLive = implement(fetch, (input) =>
   Effect.gen(function* readForWeb() {
     const log = yield* EvlogLogger;
     // Only web, which checked the link against its own address guard, hands links over here.
-    const caller = (yield* CurrentInvocation)?.caller?.worker;
+    const caller = yield* callerName;
     if (caller !== WEB) {
       log.set({
         door: { caller: caller ?? "none", outcome: "pass", reason: "not web" },

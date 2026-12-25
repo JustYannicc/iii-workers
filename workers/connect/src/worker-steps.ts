@@ -11,7 +11,7 @@
 // "several", which leaving it out means.
 import { Effect } from "effect";
 import * as Schema from "effect/Schema";
-import { CurrentInvocation } from "iii-effect";
+import { callerName } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 
 import { AccountLabel, slug } from "./service-contract.ts";
@@ -238,7 +238,7 @@ export const workerSteps = (worker: string) => ({
 
 /** Refuses every caller but connect: the first line of each step function's handler. */
 export const fromConnect = Effect.gen(function* fromConnectCheck() {
-  const caller = (yield* CurrentInvocation)?.caller?.worker;
+  const caller = yield* callerName;
   return caller === CONNECT
     ? undefined
     : yield* new NotConnect({ caller: caller ?? "no worker" });

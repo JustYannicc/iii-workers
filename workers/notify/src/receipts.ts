@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 import { Clock, Effect } from "effect";
-import { CurrentInvocation, implement } from "iii-effect";
+import { callerName, implement } from "iii-effect";
 
 import { delivery, withdraw } from "./contracts.ts";
 import { publish } from "./ntfy.ts";
@@ -36,7 +36,7 @@ export const receiptKey = (caller: string, id: string) =>
 
 export const receiptLive = implement(delivery, ({ deliveryId }) =>
   Effect.gen(function* receipt() {
-    const caller = (yield* CurrentInvocation)?.caller?.worker;
+    const caller = yield* callerName;
     if (caller === undefined || process.env.NOTIFY_BACKEND !== "ntfy") {
       return { status: "unknown_id" as const };
     }
@@ -115,9 +115,6 @@ export const withdrawLive = implement(withdraw, ({ deliveryId }) =>
     if (process.env.NOTIFY_BACKEND !== "ntfy") {
       return { status: "unknown_id" as const };
     }
-    return yield* dismiss(
-      (yield* CurrentInvocation)?.caller?.worker,
-      deliveryId
-    );
+    return yield* dismiss(yield* callerName, deliveryId);
   })
 );

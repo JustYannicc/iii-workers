@@ -125,6 +125,7 @@ const listed = mcpClientsListLive.handler({}).pipe(
     },
     functionId: "connect::mcp-clients::list",
     invocationId: "test",
+    recognised: Effect.succeed("recognised" as const),
     within: undefined,
   })
 );

@@ -794,6 +794,7 @@ test("no overwrite loses a bound client: keep-secret, set and a re-registered su
         caller: { function: undefined, invocation: undefined, worker: desk.id },
         functionId: "connect::services::register",
         invocationId: "test",
+        recognised: Effect.succeed("recognised" as const),
         within: undefined,
       })
     )

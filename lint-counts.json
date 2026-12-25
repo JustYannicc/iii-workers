@@ -95,7 +95,7 @@
     "packages/iii-effect/src/view.ts": 6,
     "packages/iii-effect/src/wide-event.ts": 1,
     "packages/iii-effect/src/wire-call.ts": 1,
-    "packages/iii-effect/tests/fake-sdk.ts": 2,
+    "packages/iii-effect/tests/fake-sdk.ts": 1,
     "packages/iii-effect/tests/sessions.ts": 1,
     "packages/person-approval/src/person.ts": 1,
     "packages/person-approval/src/quotes.ts": 1,

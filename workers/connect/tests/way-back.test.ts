@@ -525,6 +525,7 @@ test("the page answers only through the http worker", async () => {
             },
             functionId: "connect::pages::callback",
             invocationId: "test",
+            recognised: Effect.succeed("recognised" as const),
             within: undefined,
           })
         );

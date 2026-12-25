@@ -22,7 +22,7 @@ import {
   viewFiles,
   viewReader,
 } from "../src/index.ts";
-import type { IIIWorker } from "../src/index.ts";
+import type { IIIWorker, TestLayerOptions } from "../src/index.ts";
 import { getEntry } from "../src/settings-entry.ts";
 
 const send = defineFunction({
@@ -97,19 +97,19 @@ const settingsSaying = (value: unknown) =>
 const run = async <A, E>(
   effect: Effect.Effect<A, E, IIIWorker>,
   functions: Layer.Layer<never, never, IIIWorker>,
-  guarded = true
+  guarded = true,
+  caller?: TestLayerOptions["caller"]
 ) => {
   ran.length = 0;
   const events: WideEvent[] = [];
+  const onEvent = (event: WideEvent) => {
+    events.push(event);
+  };
   const policy = guarded ? guard({ timeout: "200 millis" }) : Layer.empty;
   const live = functions.pipe(
     Layer.provide(policy),
     Layer.provideMerge(
-      testLayer({
-        onEvent: (event) => {
-          events.push(event);
-        },
-      })
+      testLayer(caller === undefined ? { onEvent } : { caller, onEvent })
     )
   );
   const result = await Effect.runPromise(
@@ -433,6 +433,42 @@ test("a call from another function names that function as the caller", async () 
   );
   assert.equal(asked[0]?.caller.function, "test::relay");
   assert.equal(asked[0]?.caller.worker, "test-worker");
+});
+
+/** The caller the rules are asked about for a call by `caller`. */
+const askedAs = async (caller: TestLayerOptions["caller"]) => {
+  const asked: Asked[] = [];
+  await run(
+    call(send, { account: "a", text: "hi" }),
+    serve(sendLive, rulesAnswering(CONTINUE, asked)),
+    true,
+    caller
+  );
+  return asked[0]?.caller;
+};
+
+test("the rules get the name of a recognised caller, and no name of another", async () => {
+  assert.deepEqual(
+    await askedAs({ function: "cron::on-tick", worker: "iii-engine" }),
+    { function: "cron::on-tick", worker: "iii-engine" }
+  );
+  assert.deepEqual(
+    await askedAs({
+      function: "billing::run",
+      recognised: "elsewhere",
+      worker: "billing",
+    }),
+    { function: "billing::run" }
+  );
+  // The rules have an answer for a call that names nobody, so the call does not fail here.
+  assert.deepEqual(
+    await askedAs({
+      function: "billing::run",
+      recognised: "unanswered",
+      worker: "billing",
+    }),
+    { function: "billing::run" }
+  );
 });
 
 test("facts that throw fail the call as a bug, without quoting the error or the input", async () => {

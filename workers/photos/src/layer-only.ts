@@ -5,17 +5,16 @@
 //
 //   import { fromLayer } from "photos/layer-only";
 import { Effect } from "effect";
-import { CurrentInvocation } from "iii-effect";
+import { callerName } from "iii-effect";
 
 import { LibraryRefused } from "./shapes.ts";
 
 const LAYER = "photos";
 
-/** Refuses unless the worker calling is the photos layer, as the engine names it. */
+/** Refuses unless the worker calling is the photos layer, as the engine has its connection. */
 export const fromLayer = () =>
   Effect.gen(function* onlyTheLayer() {
-    const invocation = yield* CurrentInvocation;
-    return yield* invocation?.caller?.worker === LAYER
+    return yield* (yield* callerName) === LAYER
       ? Effect.void
       : Effect.fail(
           new LibraryRefused({

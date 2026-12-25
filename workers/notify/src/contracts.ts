@@ -5,7 +5,10 @@ import { Failure as MessagesFailure } from "messages/contracts";
 
 import { deliveryFailure } from "./delivery-failure.ts";
 
-/** No chat named as the person's own holds only the person when it is sent. */
+/**
+ * Nothing was sent: no chat named as the person's own holds only the person, or the engine did not
+ * say who called. The reason says which.
+ */
 export class NowhereToTell extends Schema.TaggedError<NowhereToTell>()(
   "NowhereToTell",
   {

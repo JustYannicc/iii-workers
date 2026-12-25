@@ -40,6 +40,8 @@ export const CLOSED_WORDS = /zebra|quagga|15550177|okapi|tapir/iu;
 
 /** Who calls: the worker the engine names (none: blank), and an agent's session on the call. */
 export interface Caller {
+  /** What the engine says of its connection; that it is that worker, unless it says otherwise. */
+  readonly recognised?: "elsewhere";
   readonly session?: string;
   readonly worker: string;
 }
@@ -48,6 +50,10 @@ export const CONSOLE: Caller = { worker: "browser:k3j2" };
 /** Everyone a closed network is closed to. */
 export const OUTSIDERS = {
   "a caller the engine does not name": { worker: "" },
+  "a connection the engine does not have as a page here": {
+    recognised: "elsewhere",
+    worker: "browser:k3j2",
+  },
   "a console page carrying an agent's session": {
     session: "s_1",
     worker: "browser:k3j2",
@@ -402,7 +408,8 @@ export const twoNetworks = (options: Options = {}) => {
       testLayer({
         // Read at every call, so one hub answers several callers.
         get caller() {
-          return { worker: caller.worker };
+          const { recognised, worker } = caller;
+          return recognised === undefined ? { worker } : { recognised, worker };
         },
         intercept: ({ functionId }, proceed) => {
           if (functionId === "configuration::ensure") {

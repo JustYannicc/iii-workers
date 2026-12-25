@@ -41,6 +41,7 @@ const register = registerServiceLive.handler(notes).pipe(
     caller: { function: undefined, invocation: undefined, worker: "notes" },
     functionId: "connect::services::register",
     invocationId: "test",
+    recognised: Effect.succeed("recognised" as const),
     within: undefined,
   })
 );

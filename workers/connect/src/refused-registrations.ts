@@ -1,7 +1,7 @@
 // Registration, removal and the sweep all run under the same lock. Keep the latest
 // refusal in memory between writes, so the page counts even a burst of retries.
 import { Clock, Context, Effect, Layer, Schema } from "effect";
-import { appCaller, CurrentInvocation } from "iii-effect";
+import { appCaller, callerName, CurrentInvocation } from "iii-effect";
 
 import { ServiceId } from "./contracts.ts";
 import type { ServiceRejected } from "./contracts.ts";
@@ -209,7 +209,7 @@ export const noteRegistration = (id: string, failure?: ServiceRejected) =>
     if (invocation === undefined || (yield* Declaring)) {
       return;
     }
-    const name = invocation.caller?.worker ?? "";
+    const name = (yield* callerName) ?? "";
     const worker = WORKER_NAME.test(name) ? name : ANONYMOUS;
     // The fallback is shared. A success under it cannot identify whose row to clear.
     if (worker === ANONYMOUS && failure === undefined) {
@@ -260,28 +260,36 @@ export const sweepRefusals = live.pipe(
   Effect.catchDefect(unavailable)
 );
 
+/** Whether the page calls. Asked before the registration lock: the engine may take a while to say. */
+export const isPage = callerName.pipe(
+  Effect.map((worker) => worker !== undefined && appCaller(WORKER)(worker)),
+  Effect.catchDefect(() => unavailable().pipe(Effect.as(false)))
+);
+
 // Read alongside the descriptions under the registration lock.
-export const refusedForPage = Effect.gen(function* refusedForPage() {
-  const worker = (yield* CurrentInvocation)?.caller?.worker;
-  if (worker === undefined || !appCaller(WORKER)(worker)) {
-    return {};
-  }
-  const rows = yield* live;
-  if (rows.length === 0) {
-    return {};
-  }
-  return {
-    refused_registrations: rows.map(({ entry }) => {
-      const row = {
-        count: entry.count,
-        last_at: new Date(entry.last_at).toISOString(),
-        said: entry.said,
-        said_id: entry.phrase.id,
-        worker: entry.worker,
-      };
-      return entry.service === INVALID
-        ? row
-        : { ...row, service: entry.service };
-    }),
-  };
-}).pipe(Effect.catchDefect(() => unavailable().pipe(Effect.as({}))));
+export const refusedForPage = Effect.fnUntraced(
+  function* refusedForPage(asked: boolean) {
+    if (!asked) {
+      return {};
+    }
+    const rows = yield* live;
+    if (rows.length === 0) {
+      return {};
+    }
+    return {
+      refused_registrations: rows.map(({ entry }) => {
+        const row = {
+          count: entry.count,
+          last_at: new Date(entry.last_at).toISOString(),
+          said: entry.said,
+          said_id: entry.phrase.id,
+          worker: entry.worker,
+        };
+        return entry.service === INVALID
+          ? row
+          : { ...row, service: entry.service };
+      }),
+    };
+  },
+  Effect.catchDefect(() => unavailable().pipe(Effect.as({})))
+);
