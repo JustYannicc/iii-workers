@@ -186,14 +186,20 @@ test('the IDE terminal runs on the shared terminal', async ({ page, stack }) => 
     })
 
     await step('11. close the tab and come back — the screen replays', async () => {
-      await page.evaluate(() => {
-        window.location.hash = '#/chat'
-      })
-      await page.waitForTimeout(1_000)
-      await page.evaluate(() => {
-        window.location.hash = '#/worker/ide'
-      })
-      await page.waitForTimeout(2_000)
+      // A real "come back": reload the whole page (the hash, so it returns to
+      // the IDE). The terminal reclaims its shell lease and replays its screen.
+      await page.reload()
+      await page
+        .getByRole('heading', { name: 'IDE', level: 1 })
+        .waitFor({ timeout: 30_000 })
+        .catch(() => undefined)
+      await page.waitForTimeout(3_000)
+      // If the pane returned on its own, its canvas is already here; otherwise
+      // reopen it, which reclaims the same session and replays the scrollback.
+      if (!(await term.count())) {
+        const opener = page.getByText(/A shell in/i).first()
+        if (await opener.count()) await opener.click()
+      }
       await term.waitFor({ state: 'visible', timeout: 30_000 })
       await shot('11-replay')
     })
