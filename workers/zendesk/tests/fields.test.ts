@@ -7,6 +7,7 @@ import { test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
 import { changes } from "./changes.ts";
+import { linesOfAny } from "./gate.ts";
 
 const Asking = Schema.Struct({
   approvalDescribe: Schema.String,
@@ -43,3 +44,32 @@ for (const one of changes) {
     }
   });
 }
+
+type Inputs = Parameters<typeof linesOfAny>[1];
+/** Changes that name what they are about, and nothing to change. */
+const NOTHING = [
+  {
+    linesOf: async (inputs: Inputs) =>
+      await linesOfAny(contracts.describeUpdateTicket, inputs),
+    input: { id: 7, requester_now: "ada@example.com", subject_now: "Jam" },
+  },
+  {
+    linesOf: async (inputs: Inputs) =>
+      await linesOfAny(contracts.describeUpdateApiToken, inputs),
+    input: { description_now: "Support", id: 4 },
+  },
+];
+
+test("the line says that a call changes nothing, whether or not the engine's own field is beside it", async () => {
+  for (const { input, linesOf } of NOTHING) {
+    // oxlint-disable-next-line no-await-in-loop -- one function after the other.
+    const lines = await linesOf([
+      input,
+      { ...input, _caller_worker_id: "c-1" },
+    ]);
+    assert.equal(lines.length, 2);
+    for (const line of lines) {
+      assert.match(line, /^This will be refused: it changes nothing/u);
+    }
+  }
+});

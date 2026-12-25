@@ -104,7 +104,7 @@ export const changesNothing = (
   given: readonly string[],
   naming: readonly string[]
 ) =>
-  given.every((field) => naming.includes(field))
+  given.every((field) => naming.includes(field) || field === ENGINES)
     ? "it changes nothing: give a field to change"
     : undefined;
 

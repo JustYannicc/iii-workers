@@ -100,6 +100,19 @@ test("a call that changes nothing, or names a project by number, is refused befo
   assert.equal(sent.length, 0);
 });
 
+test("the line says that a call changes nothing, whether or not the engine's own field is beside it", async () => {
+  const lines = await Promise.all(
+    [{}, { _caller_worker_id: "c-1" }].flatMap((beside) => [
+      lineOf(describeEditIssueAny, { ...onIssue, ...beside }),
+      lineOf(describeEditMrAny, { ...onMr, ...beside }),
+    ])
+  );
+  assert.equal(lines.length, 4);
+  for (const line of lines) {
+    assert.match(line, /^This will be refused: it changes nothing/u);
+  }
+});
+
 test("a command in a text is refused with the function that does it, approved or not", async () => {
   const input = { ...onIssue, body: "Looks good\n/merge" };
   assert.match(
