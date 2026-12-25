@@ -3,6 +3,8 @@
 import { Option, Predicate, Schema } from "effect";
 
 import type { HeldCall } from "./gate.ts";
+import { oddLettersMarked } from "./odd-letters.ts";
+import { isOfPlainWords, isReference, nextLine } from "./secrets-in-text.ts";
 
 /** What approval-gate puts in place of a value under a credential's name. */
 const REDACTED = "<redacted>";
@@ -21,7 +23,7 @@ const MOST_DEPTH = 32;
  * text, so each must take time in proportion to its length: a repeat starts at one place in a run
  * of the characters it takes, never at each of them.
  */
-const CREDENTIALS = [
+const KNOWN_KEYS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/u,
   /\b(?:sk|pk|rk)[-_](?:live|test|proj|ant)[-_][\w-]{8,}/u,
   /\bsk-[\w-]{20,}/u,
@@ -32,10 +34,13 @@ const CREDENTIALS = [
   /(?<![\w-])eyJ[\w-]{8,}\.[\w-]{8,}\./u,
   // Words alone ("basic responsibilities") are no credential: one has a digit, a sign or mixed case.
   /\b(?:[Bb]earer|BEARER|[Bb]asic|BASIC)\s+(?=\S*(?:[\d+/=]|[a-z][A-Z]))[\w+/.=-]{16,}/u,
-  /\bauthorization["']?\s{0,4}[:=]\s{0,4}["']?(?:[a-z]{1,16}\s{1,4})?[^\s"'&]{8,}/iu,
   /\bcookie["']?\s{0,4}:\s{0,4}["']?[^\s=;]{1,64}=/iu,
   /:\/\/[^\s/:@]*:[^\s/@]+@/u,
-  /(?:passw(?:or)?d|passphrase|secret|token|api[-_]?key|access[-_]?key|private[-_]?key)["']?\s{0,4}[:=]\s{0,4}["']?[^\s"'&]{8,}/iu,
+];
+/** Something given to a credential's name, and the quote that ends the name, if any. */
+const GIVEN = [
+  /\bauthorization(?<quote>["']?)\s{0,4}[:=]\s{0,4}(?=["']?(?:[a-z]{1,16}\s{1,4})?[^\s"'&]{8})/giu,
+  /(?:passw(?:or)?d|passphrase|secret|token|api[-_]?key|access[-_]?key|private[-_]?key)(?<quote>["']?)\s{0,4}[:=]\s{0,4}(?=["']?[^\s"'&]{8})/giu,
 ];
 
 export type Blocked =
@@ -51,10 +56,16 @@ export type Blocked =
 export interface Line {
   readonly name: string;
   readonly text: string;
+  /** How much of it there is as it would be sent, for a text of several lines or a long one. */
+  readonly size?: { readonly characters: number; readonly lines: number };
 }
+
+export type Notable = "break" | "gap" | "letters" | "right_to_left" | "unseen";
 
 export interface Shown {
   readonly lines: readonly Line[];
+  /** What is easily read past, though the text marks it where it stands. */
+  readonly notable: readonly Notable[];
   /** Why Allow is not offered; empty when the person sees exactly what would run. */
   readonly blocked: readonly Blocked[];
 }
@@ -70,20 +81,65 @@ const UNSEEN =
 const writtenOut = (character: string) =>
   `[U+${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}]`;
 
-/** The text with every such character written out, so the reader sees all of it. */
-export const visible = (text: string) =>
+/** What the page itself writes, in a text somebody else chose: its bracket is written out, so it is not taken for the page's. */
+const LIKE_A_MARK = /\[(?=U\+[\dA-F]{4,6}\]|\d+ spaces\])/gu;
+const marked = (text: string) =>
+  oddLettersMarked(text.replaceAll(LIKE_A_MARK, "[U+005B]"));
+const written = (text: string) =>
   text.replaceAll(UNSEEN, (character) =>
     character === "\n" ? character : writtenOut(character)
   );
 
+/** The text with every such character written out and each letter that passes for another marked. */
+export const visible = (text: string) => written(marked(text));
+
+/** So many spaces that what follows them is not seen to belong to the line, or not seen at all. */
+const GAP = /(?<=[^ \n]) {8,}|(?<=^|\n) {65,}/gu;
+const gapsCounted = (text: string) =>
+  text.replaceAll(GAP, (gap) => ` [${gap.length} spaces] `);
+
 /** Spaces and line breaks nobody sees: at either end of a text, and spaces at the end of a line. */
-const EDGES = /^[ \n]+|(?<![ \n])[ \n]+$|(?<! ) +(?=\n)/gu;
+const EDGES = /^ +|(?<![ \n])[ \n]+$|(?<! ) +(?=\n)/gu;
 
 const isList = Schema.is(Schema.Array(Schema.Json));
 const isRecord = Schema.is(Schema.JsonObject);
 
+const holdsKnownKey = (text: string) =>
+  text === REDACTED || KNOWN_KEYS.some((pattern) => pattern.test(text));
+
+/** Also a line that only says where a credential comes from: for a list, where nothing is decided. */
 export const isCredential = (text: string) =>
-  text === REDACTED || CREDENTIALS.some((pattern) => pattern.test(text));
+  holdsKnownKey(text) || GIVEN.some((pattern) => text.search(pattern) !== -1);
+
+/** Whether one stands in a text that is decided on, and not only the way to one. */
+const holdsCredential = (text: string) => {
+  if (holdsKnownKey(text)) {
+    return true;
+  }
+  // An agent can give a thousand values on one line: each line's words are read once.
+  const plain = new Map<number, boolean>();
+  for (const pattern of GIVEN) {
+    for (const { 0: name, groups, index } of text.matchAll(pattern)) {
+      const from = index + name.length;
+      const start = text.lastIndexOf("\n", from - 1) + 1;
+      const end = text.indexOf("\n", from);
+      const line = text.slice(start, end === -1 ? undefined : end);
+      const isPlain = plain.get(start) ?? isOfPlainWords(line);
+      plain.set(start, isPlain);
+      if (
+        !isPlain ||
+        !isReference({
+          after: line.slice(from - start),
+          isKeyQuoted: (groups?.quote ?? "") !== "",
+          next: end === -1 ? "" : nextLine(text, end + 1),
+        })
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
 
 /** What keeps a call from being shown whole, and how much text may still be shown of it. */
 interface Reading {
@@ -97,7 +153,7 @@ const readableText = (text: string, reading: Reading) => {
     blocked.add("cut");
     return CUT;
   }
-  if (isCredential(text.slice(0, left + PAST_CUT))) {
+  if (holdsCredential(text.slice(0, left + PAST_CUT))) {
     blocked.add("credential");
     return HIDDEN;
   }
@@ -148,33 +204,70 @@ const asJson = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Unknown)
 );
 
+/** The same value with each text in it marked, before quotes and `\n` stand beside its letters. */
+const markedIn = (value: Schema.Json): Schema.Json => {
+  if (Predicate.isString(value)) {
+    return marked(value);
+  }
+  if (isList(value)) {
+    return value.map(markedIn);
+  }
+  return isRecord(value)
+    ? Object.fromEntries(
+        Object.entries(value).map(([name, item]) => [
+          marked(name),
+          markedIn(item),
+        ])
+      )
+    : value;
+};
+
 /** A text as it is, unless it would then look like nothing or like another kind of value. */
 const textOf = (value: Schema.Json) =>
   Predicate.isString(value) &&
   value.trim() !== "" &&
   Option.isNone(asJson(value))
-    ? visible(value).replaceAll(EDGES, (edge) =>
-        Array.from(edge, writtenOut).join("")
+    ? gapsCounted(
+        visible(value).replaceAll(EDGES, (edge) =>
+          Array.from(edge, writtenOut).join("")
+        )
       )
-    : visible(JSON.stringify(value, null, 2));
+    : gapsCounted(written(JSON.stringify(markedIn(value), null, 2)));
 
 /**
  * A value's name, quoted when spaces or line breaks in it could be read past, and when it would
  * look like a quoted one.
  */
 const nameOf = (name: string) =>
-  visible(/^$|^"|\s/u.test(name) ? JSON.stringify(name) : name);
+  gapsCounted(
+    written(
+      /^$|^"|\s/u.test(name) ? JSON.stringify(marked(name)) : marked(name)
+    )
+  );
 
-const linesOf = (value: Schema.Json): readonly Line[] => {
-  if (isRecord(value)) {
-    return Object.entries(value).map(([name, item]) => ({
-      name: nameOf(name),
-      text: textOf(item),
-    }));
+const LONG = 500;
+const sizeOf = (value: Schema.Json): Pick<Line, "size"> => {
+  if (!Predicate.isString(value)) {
+    return {};
   }
-  // No value of an object has a name with spaces outside quotes.
-  return [{ name: "The value itself", text: textOf(value) }];
+  const characters = value.match(/./gsu)?.length ?? 0;
+  // Line breaks that end a text are written at the end of its last line.
+  const lines = value.replace(/(?<!\n)\n+$/u, "").split("\n").length;
+  return lines > 1 || characters > LONG ? { size: { characters, lines } } : {};
 };
+
+const lineOf = (name: string, value: Schema.Json): Line => ({
+  name,
+  text: textOf(value),
+  ...sizeOf(value),
+});
+
+/** No value of an object has a name with spaces outside quotes. */
+const UNNAMED = "The value itself";
+const linesOf = (value: Schema.Json): readonly Line[] =>
+  isRecord(value)
+    ? Object.entries(value).map(([name, item]) => lineOf(nameOf(name), item))
+    : [lineOf(UNNAMED, value)];
 
 /** A function's name or its namespace. Not `said`: "onepassword::logins::find" looks like a credential to it. */
 export const onOneLine = (name: string) => visible(name).replaceAll("\n", " ");
@@ -196,6 +289,39 @@ export const cut = (line: string) => {
 export const nameGiven = (name: string) =>
   // The page puts it in quotes, which it must not seem to close.
   cut(said(name).replaceAll(/[“”]/gu, '"'));
+
+/** What of it stands in the values and their names, as they would be sent. */
+const notableIn = (value: Schema.Json): readonly Notable[] => {
+  const texts: string[] = [];
+  const gather = (each: Schema.Json) => {
+    if (Predicate.isString(each)) {
+      texts.push(each);
+    } else if (isList(each)) {
+      for (const item of each) {
+        gather(item);
+      }
+    } else if (isRecord(each)) {
+      for (const [name, item] of Object.entries(each)) {
+        texts.push(name);
+        gather(item);
+      }
+    }
+  };
+  gather(value);
+  const is: Readonly<Record<Notable, (text: string) => boolean>> = {
+    break: (text) => /[\v\f\r\u{85}\u{2028}\u{2029}]/u.test(text),
+    gap: (text) => text.search(GAP) !== -1,
+    letters: (text) => oddLettersMarked(text) !== text,
+    right_to_left: (text) =>
+      /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u.test(
+        text
+      ),
+    unseen: (text) => text.replaceAll(/[\n\t]/gu, "").search(UNSEEN) !== -1,
+  };
+  return (
+    ["letters", "break", "unseen", "right_to_left", "gap"] as const
+  ).filter((each) => texts.some(is[each]));
+};
 
 export const shownOf = (held: HeldCall): Shown => {
   const blocked = new Set<Blocked>();
@@ -222,11 +348,12 @@ export const shownOf = (held: HeldCall): Shown => {
   }
   const lines: Line[] = [];
   let left = MOST_WRITTEN;
-  const all =
+  const values =
     held.arguments === undefined
-      ? []
-      : linesOf(readable(held.arguments, { blocked, left: MOST_SHOWN }));
-  for (const { name, text } of all) {
+      ? undefined
+      : readable(held.arguments, { blocked, left: MOST_SHOWN });
+  const all = values === undefined ? [] : linesOf(values);
+  for (const { name, size: sent, text } of all) {
     const size = name.length + text.length;
     if (size > left) {
       blocked.add("cut");
@@ -237,7 +364,11 @@ export const shownOf = (held: HeldCall): Shown => {
       break;
     }
     left -= size;
-    lines.push({ name, text });
+    lines.push({ name, text, ...(sent !== undefined && { size: sent }) });
   }
-  return { blocked: [...blocked], lines };
+  return {
+    blocked: [...blocked],
+    lines,
+    notable: values === undefined ? [] : notableIn(values),
+  };
 };
