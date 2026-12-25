@@ -301,6 +301,108 @@ test.each(UNREADABLE)(
   }
 );
 
+/** Everyone the answer to a mail of these headers is for. */
+const answeredTo = async (
+  headers: Readonly<Record<string, string>>,
+  reply_all = true
+) => {
+  const { changes, failure } = await runs(
+    createDraft,
+    { body: "Hi", reply_all, reply_to_message_id: "m1" },
+    gmailWith({ Subject: "News", ...headers })
+  );
+  assert.equal(failure, undefined, JSON.stringify(headers));
+  const mail = mailIn(changes[0]?.body);
+  return ["to", "cc"].map((name) =>
+    [...(lineOf(mail, name) ?? "").matchAll(/[a-z]+@[a-z.]+/gu)].join(" ")
+  );
+};
+const CY = "cy@example.org";
+const DI = "di@example.org";
+
+test.each([
+  "",
+  " ",
+  "undisclosed-recipients:;",
+  "<Undisclosed-Recipients:;>",
+  // The account itself, as a form on its own site writes it.
+  "bo@example.com",
+])(
+  "the sender is answered where Reply-To names nobody else: %o",
+  async (reply) => {
+    const headers = {
+      From: ADA,
+      "Reply-To": reply,
+      To: `bo@example.com, ${CY}`,
+    };
+    assert.deepEqual(await answeredTo(headers), [`ada@example.com ${CY}`, ""]);
+    assert.deepEqual(await answeredTo(headers, false), ["ada@example.com", ""]);
+    const unread = await runs(
+      createDraft,
+      { body: "Hi", reply_all: true, reply_to_message_id: "m1" },
+      gmailWith({ ...headers, From: "Ada, Support <ada@example.com>" })
+    );
+    assert.ok(unread.failure instanceof InvalidMessage);
+    assert.match(unread.failure.message, /: From of the mail answered/u);
+  }
+);
+
+test("a Reply-To that names somebody else is answered instead of the sender", async () => {
+  assert.deepEqual(await answeredTo({ From: ADA, "Reply-To": CY }), [CY, ""]);
+});
+
+test.each([
+  [`Friends: ${CY}, Di <${DI}>;`, `${CY} ${DI}`],
+  [`"My Friends": ${CY};, ${DI}`, `${CY} ${DI}`],
+  [`Friends: ;, ${CY}, Others: ${DI};`, `${CY} ${DI}`],
+  [`${CY}, Di <${DI}>;`, `${CY} ${DI}`],
+  [`${CY};`, CY],
+  ["<Undisclosed-Recipients:;>", ""],
+  ["", ""],
+])("everyone in a group is answered: %o", async (list, everyone) => {
+  assert.deepEqual(await answeredTo({ Cc: list, From: ADA }), [
+    "ada@example.com",
+    everyone,
+  ]);
+  assert.deepEqual(await answeredTo({ From: ADA, To: list }), [
+    ["ada@example.com", everyone].join(" ").trim(),
+    "",
+  ]);
+});
+
+test.each([
+  // Never closed, so nobody knows what is in it.
+  `Friends: ${CY}, ${DI}`,
+  // Something stands between or after.
+  `Friends: ${CY}; ${DI}`,
+  `Friends: ${CY}; ${DI};`,
+  `Friends: ${CY}, eve@example.org; ${DI}`,
+  `eve@example.org; ${CY};`,
+  `eve@example.org;, ${CY}`,
+  // Its name is somebody.
+  `"eve@example.org": ${CY};`,
+  `=?UTF-8?Q?eve=40example.org?=: ${CY};`,
+  `eve@example.org: ${CY};`,
+  `Friends: "eve, ${CY};`,
+  `Friends: ${CY} (eve;`,
+  `mailto:${CY}`,
+])("what is no group for sure is refused: %o", async (list) => {
+  for (const headers of [
+    { Cc: list, From: ADA },
+    { From: ADA, "Reply-To": list },
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one mail after the other.
+    const { changes, failure } = await runs(
+      createDraft,
+      { body: "Hi", reply_all: true, reply_to_message_id: "m1" },
+      gmailWith({ Subject: "News", ...headers })
+    );
+    assert.ok(failure instanceof InvalidMessage, list);
+    assert.doesNotMatch(failure.message, /eve|cy|di@/u);
+    assert.deepEqual(changes, []);
+  }
+});
+
 test("an ordinary reply is not held up by a quoted name, a list of nobody or a second To", async () => {
   const { changes, failure } = await runs(
     createDraft,

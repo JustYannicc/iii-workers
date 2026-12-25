@@ -9,6 +9,7 @@ const ADDRESS =
 const NAMED = /^(?<name>.*)<(?<address>[^<>]*)>$/su;
 /** An at sign, as any program may read one. */
 const AT = /[@\uFE6B\uFF20]/u;
+export const hasAt = (words: string) => AT.test(words);
 
 /**
  * What parts people in a header without an `@`: a semicolon, or a comma a quote or bracket kept. Read
