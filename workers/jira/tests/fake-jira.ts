@@ -101,6 +101,10 @@ const SearchBody = Schema.Struct({
   maxResults: Schema.optionalKey(Schema.Finite),
   nextPageToken: Schema.optionalKey(Schema.String),
 });
+const BulkBody = Schema.Struct({
+  fields: Schema.optionalKey(Schema.Array(Schema.String)),
+  issueIdsOrKeys: Schema.Array(Schema.String),
+});
 const TransitionBody = Schema.Struct({
   transition: Schema.optionalKey(
     Schema.Struct({ id: Schema.optionalKey(Schema.String) })
@@ -137,6 +141,8 @@ export interface FakeSite {
 export interface FakeJira {
   readonly answer: (request: Request) => Answer;
   readonly issues: Map<string, StoredIssue>;
+  /** The lists of keys Jira fails on when they are read together. */
+  readonly away: Set<string>;
   readonly more: ReturnType<typeof fakeJiraMore>;
   readonly sites: readonly FakeSite[];
 }
@@ -194,6 +200,7 @@ export const fakeJira = (
 ): FakeJira => {
   const sites = sitesFor(options.sites ?? 1);
   const issues = new Map<string, StoredIssue>();
+  const away = new Set<string>();
   const extra = fakeJiraMore(issues);
   let next = 1;
   let nextComment = 100;
@@ -262,6 +269,27 @@ export const fakeJira = (
         .slice(start, start + size)
         .map((issue) => view(issue, ask.fields ?? ["id"])),
       ...(more ? { nextPageToken: String(start + size) } : {}),
+    });
+  };
+
+  // One that isn't there is an error beside the others, never a refusal.
+  const bulkFetch: Route = ({ body }) => {
+    const ask = Option.getOrUndefined(decode(BulkBody, body));
+    if (ask === undefined || ask.issueIdsOrKeys.length > 100) {
+      return refused(400, "Between 1 and 100 issues.");
+    }
+    if (away.has(ask.issueIdsOrKeys.join(" "))) {
+      return refused(503, "Jira is away.");
+    }
+    // Sorted by id, as Jira sends them; a moved one is kept under its old key too.
+    const found = ask.issueIdsOrKeys
+      .map((key) => issues.get(key))
+      .toSorted((a, b) => Number(a?.id ?? 0) - Number(b?.id ?? 0));
+    return ok({
+      issueErrors: ask.issueIdsOrKeys.filter((key) => !issues.has(key)),
+      issues: [...new Set(found)].flatMap((issue) =>
+        issue === undefined ? [] : [view(issue, ask.fields)]
+      ),
     });
   };
 
@@ -414,6 +442,7 @@ export const fakeJira = (
   const ISSUE = String.raw`^\/issue\/(?<issue>[^/]+)`;
   const routes: readonly (readonly [string, RegExp, Route])[] = [
     ["POST", /^\/search\/jql$/u, search],
+    ["POST", /^\/issue\/bulkfetch$/u, bulkFetch],
     ["POST", /^\/issue$/u, createIssue],
     [
       "GET",
@@ -508,5 +537,5 @@ export const fakeJira = (
     return refused(404, `No route for ${request.method} ${rest}`);
   };
 
-  return { answer, issues, more: extra, sites };
+  return { answer, away, issues, more: extra, sites };
 };

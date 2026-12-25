@@ -24,6 +24,7 @@ import {
   transitionIssueLive,
   updateIssueLive,
 } from "./issues.ts";
+import { readLinkedItemsLive } from "./linked.ts";
 import {
   listCreateFieldsLive,
   listIssueTypesLive,
@@ -58,6 +59,7 @@ export const implementations = [
   addWorklogLive,
   downloadAttachmentLive,
   ...ownThings,
+  readLinkedItemsLive,
   ...routes,
   ...Object.values(BY_HAND).map(({ asked }) => asked.describe),
   ...generated.served,

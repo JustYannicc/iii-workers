@@ -1,11 +1,12 @@
+import { listAccounts } from "connect/contracts";
 import { given } from "connect/service";
 import { withConnect } from "connect/testing";
 import type { Answer, ConnectFailure, Sent } from "connect/testing";
 // GitLab's answers as its REST API documentation shows them, trimmed, and the worker on a
 // stand-in for connect. No engine, no connect, no GitLab.
-import { Layer, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
-import { serve } from "iii-effect";
+import { implement, serve } from "iii-effect";
 import { GateStandIn } from "person-approval/testing";
 
 import { functions } from "../src/functions.ts";
@@ -228,3 +229,42 @@ export const uploaded = {
   markdown: "![shot](/uploads/abc/shot.png)",
   url: "/uploads/abc/shot.png",
 };
+
+/** One of connect's accounts, on the GitLab at `site`. */
+export const accountAt = (
+  name: string,
+  site: string,
+  status: "connected" | "needs_sign_in" = "connected"
+) => ({
+  account: name,
+  account_id: `00000000-0000-4000-8000-${name.padStart(12, "0")}`,
+  connected_at: "2026-01-01T00:00:00.000Z",
+  default: false,
+  display_name: name,
+  identity: { id: "1", name },
+  labels: [],
+  named: true,
+  scopes: [],
+  service: "gitlab",
+  services: ["gitlab"],
+  sign_in_url: "http://127.0.0.1:3111/connect/start?service=gitlab",
+  site,
+  status,
+});
+
+/** The worker with these accounts of connect's, for what picks one by its host. */
+export const gitlabWith = (
+  answer: (sent: Sent) => Answer,
+  accounts = [
+    accountAt("home", "gitlab.com"),
+    accountAt("work", "git.example.com"),
+  ]
+) =>
+  withConnect(
+    Layer.mergeAll(
+      functions.pipe(Layer.provide(settings.of(defaults))),
+      serve(implement(listAccounts, () => Effect.succeed({ accounts })))
+    ),
+    answer,
+    { account: { site: "gitlab.com" }, service: service.service }
+  );

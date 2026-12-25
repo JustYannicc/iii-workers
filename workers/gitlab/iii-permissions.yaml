@@ -49,6 +49,8 @@ rules:
   - gitlab::issue::list
   - gitlab::issue::view
   - gitlab::issue::notes
+  - gitlab::linked-items::read
+  - gitlab::linked-items::find
   - gitlab::pipeline::list
   - gitlab::pipeline::view
   - gitlab::job::view

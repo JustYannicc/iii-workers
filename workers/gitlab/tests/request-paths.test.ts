@@ -19,6 +19,7 @@ import {
   downloadArtifacts,
   downloadFile,
   downloadRepo,
+  findLinkedItems,
   jobArtifact,
   jobLog,
   listBranches,
@@ -47,7 +48,14 @@ import {
   viewRelease,
   viewRepo,
 } from "../src/contracts.ts";
-import { gitlab, mergeRequest, ok, pipeline, project } from "./fixtures.ts";
+import {
+  gitlab,
+  gitlabWith,
+  mergeRequest,
+  ok,
+  pipeline,
+  project,
+} from "./fixtures.ts";
 
 // The project's pattern allows letters, digits, _ . - and /; a full path with all of them.
 const PROJECT = "team.x/sub-group/my_project";
@@ -458,3 +466,15 @@ for (const [name, effect, expected, answer = ok({})] of cases) {
     assert.deepEqual(sent.map(wentTo), expected);
   });
 }
+
+test("finding a branch's merge requests reads the project, then asks GraphQL", async () => {
+  const { run, sent } = gitlabWith(() => ok({ path_with_namespace: PROJECT }));
+  await run(
+    call(findLinkedItems, {
+      branch: "fix/till",
+      host: "gitlab.com",
+      scope: PROJECT,
+    })
+  );
+  assert.deepEqual(sent.map(wentTo), [`GET ${P}`, "POST /api/graphql"]);
+});

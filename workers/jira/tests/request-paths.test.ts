@@ -5,10 +5,11 @@
 import assert from "node:assert/strict";
 
 import { SiteLookup, TenantLookup } from "atlassian";
+import { listAccounts } from "connect/contracts";
 import { wentTo, withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Effect, Layer, Option } from "effect";
-import { call } from "iii-effect";
+import { call, implement, serve } from "iii-effect";
 import { test } from "vitest";
 
 import {
@@ -23,6 +24,7 @@ import {
   listProjects,
   listTransitions,
   listWorklogs,
+  readLinkedItems,
   searchIssues,
   searchUsers,
 } from "../src/contracts.ts";
@@ -225,3 +227,49 @@ for (const [name, effect, expected] of cases) {
     assert.deepEqual(sent.map(wentTo), expected);
   });
 }
+
+test("reading linked issues asks for all of a site's at once", async () => {
+  const account = {
+    account: "work",
+    connected_at: "2026-12-08T10:00:00.000Z",
+    default: true,
+    identity: { id: "u-1", name: "ada@example.com" },
+    labels: [],
+    scopes: [],
+    service: "atlassian",
+    services: ["jira"],
+    sign_in_url: "https://engine.example.com/connect/start?service=jira",
+    status: "connected" as const,
+  };
+  const { run, sent } = withConnect(
+    Layer.mergeAll(
+      functions,
+      serve(
+        implement(listAccounts, () => Effect.succeed({ accounts: [account] }))
+      )
+    ),
+    () => ({
+      body: {
+        issues: ["PROJ-1", "PROJ-2"].map((key) => ({
+          fields: { status: { name: "To Do" }, summary: key },
+          key,
+        })),
+      },
+      status: 200,
+    })
+  );
+  const ticket = {
+    host: "example.atlassian.net",
+    kind: "issue",
+    scope: "PROJ",
+  };
+  await run(
+    call(readLinkedItems, {
+      items: [
+        { ...ticket, id: "a", key: "PROJ-1" },
+        { ...ticket, id: "b", key: "PROJ-2" },
+      ],
+    })
+  );
+  assert.deepEqual(sent.map(wentTo), [`POST ${API}/issue/bulkfetch`]);
+});

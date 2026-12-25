@@ -10,6 +10,7 @@ import * as files from "./files.ts";
 import * as inbox from "./inbox.ts";
 import * as issueChanges from "./issue-changes.ts";
 import * as issues from "./issues.ts";
+import * as linked from "./linked.ts";
 import * as mrChanges from "./mr-changes.ts";
 import * as mrs from "./mrs.ts";
 import * as planned from "./planned.ts";
@@ -22,6 +23,7 @@ export const functions = serve(
   ...Object.values(repos),
   ...Object.values(mrs),
   ...Object.values(issues),
+  ...Object.values(linked),
   ...Object.values(ci),
   ...Object.values(search),
   ...Object.values(files),

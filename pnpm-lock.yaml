@@ -629,6 +629,19 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
+  packages/linked-items:
+    dependencies:
+      effect:
+        specifier: 4.2.1
+        version: 4.2.1
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   packages/managed-contract:
     dependencies:
       effect:
@@ -1808,6 +1821,9 @@ importers:
       iii-effect-adapters:
         specifier: workspace:*
         version: link:../../packages/iii-effect-adapters
+      linked-items:
+        specifier: workspace:*
+        version: link:../../packages/linked-items
       person-approval:
         specifier: workspace:*
         version: link:../../packages/person-approval
@@ -2507,6 +2523,9 @@ importers:
       iii-effect-adapters:
         specifier: workspace:*
         version: link:../../packages/iii-effect-adapters
+      linked-items:
+        specifier: workspace:*
+        version: link:../../packages/linked-items
       person-approval:
         specifier: workspace:*
         version: link:../../packages/person-approval

@@ -52,7 +52,7 @@ Open the Connections page in iii's console and choose GitLab:
 
 ## Functions
 
-Every function takes `account`, the name of a connected GitLab account, and uses the default account without it. Projects and groups are named by full path (`group/subgroup/project`) or numeric id; merge requests and issues by their number in the project (`!12` is `iid: 12`).
+Every function but `gitlab::linked-items::read` and `gitlab::linked-items::find` takes `account`, the name of a connected GitLab account, and uses the default account without it. Projects and groups are named by full path (`group/subgroup/project`) or numeric id; merge requests and issues by their number in the project (`!12` is `iid: 12`).
 
 A list takes `page` and `per_page`. Pass a numeric `next_page` back as `page`. Keep `per_page`, filters and ordering the same throughout the read. Merge request and issue lists take `order_by` (`created_at` or `updated_at`) and `sort` (`asc` or `desc`), newest created first by default.
 
@@ -80,6 +80,8 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 
 `gitlab::pipeline::view` and `gitlab::commit::view` read up to ten pages of jobs or changed files. They request 100 items at a time and use the same paging rules, including when GitLab applies a smaller size. If a page may still remain after ten requests, `more_jobs` or `more_diffs` is true.
 
+`gitlab::linked-items::read` and `gitlab::linked-items::find` have the names and shapes that iii's harness asks every such worker for, so merge requests and issues linked to a chat show how they stand. They take no `account`: the item's `host` picks the connected accounts on that GitLab, asked in turn from the default one on, and nothing about an item goes to another GitLab. `read` sends one query per project and leaves out what no account is shown; `unread` names what nobody knew while an account could not be asked or GitLab failed on it, so ask again later. When no account got an answer, it fails. Both end after 20 seconds with what they have, since the harness waits 25. A job that failed or was cancelled and is allowed to fail counts as passed; skipped jobs, and manual ones nobody started, count nowhere. A pipeline with more than 100 jobs has no counts, nor has any on a GitLab before 15.2, or on one that finds the query with jobs too complex. A project that was renamed is only found by its new path. `find` takes `{ host, scope, branch }` and also gives the merge requests a fork opened into the project it is of. A project the account may not see is an error there, not a branch without merge requests.
+
 | Function | Does |
 | --- | --- |
 | `gitlab::user::view` | Who the connected account is |
@@ -100,6 +102,8 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `gitlab::issue::list`, `gitlab::issue::view`, `gitlab::issue::notes` | Issues by creation or update time; one issue; its comments |
 | `gitlab::issue::create`, `gitlab::issue::edit`, `gitlab::issue::close`, `gitlab::issue::comment` | Open, change, close (with a comment) and comment. All ask |
 | `gitlab::file::download` | One file by its `kind`: from a package, an upload, an LFS file, a finished export, an avatar, the latest artifacts of a branch, or one report of a job ([below](#downloading-a-file)) |
+| `gitlab::linked-items::read` | How up to 50 merge requests and issues stand at once: title, state, check counts |
+| `gitlab::linked-items::find` | The merge requests of a branch, for what works on it to link to |
 | `gitlab::upload::create` | Attach a file, as dropping it on an issue or comment does; returns the Markdown to put there. Asks |
 | `gitlab::pipeline::list`, `gitlab::pipeline::view` | A project's or merge request's pipelines; one with all its jobs |
 | `gitlab::pipeline::run`, `gitlab::pipeline::retry`, `gitlab::pipeline::cancel` | Start one on a ref with variables; retry its failed jobs; cancel it. All ask |
