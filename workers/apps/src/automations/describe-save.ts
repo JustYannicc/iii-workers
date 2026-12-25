@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import * as Predicate from "effect/Predicate";
 import type * as Schema from "effect/Schema";
 
-import { everyStep } from "./definition.ts";
+import { everyStep, MOST_STEPS } from "./definition.ts";
 import type { Definition, Step } from "./definition.ts";
 import { LINK } from "./links.ts";
 import { calledBy } from "./next.ts";
@@ -24,19 +24,25 @@ const PART_SHOWN = 60;
 /** On one line, with nothing in it that could pass for the line's own words. */
 const plain = (text: string) => text.replaceAll(/[\s"\p{C}]+/gu, " ").trim();
 
+/** Half of a character, such as an emoji, that a cut went through. */
+const HALF_AT_END = /[\uD800-\uDBFF]$/u;
+const HALF_AT_START = /^[\uDC00-\uDFFF]/u;
+
 /** Its start, and its end too: what an address leads to may stand there. */
 const cut = (text: string, most: number) => {
   const line = plain(text);
   const end = Math.floor((most - 1) / 2);
   return line.length > most
-    ? `${line.slice(0, most - 1 - end)}…${line.slice(line.length - end)}`
+    ? `${line.slice(0, most - 1 - end).replace(HALF_AT_END, "")}…${line.slice(line.length - end).replace(HALF_AT_START, "")}`
     : line;
 };
 
 /** Its start, on one line. */
 export const cutEnd = (text: string, most: number) => {
   const line = plain(text);
-  return line.length > most ? `${line.slice(0, most - 1)}…` : line;
+  return line.length > most
+    ? `${line.slice(0, most - 1).replace(HALF_AT_END, "")}…`
+    : line;
 };
 
 const SHORT = 24;
@@ -271,6 +277,10 @@ export const describeSaving = (
   calledBefore: ReadonlySet<string> = new Set()
 ): string => {
   const all = everyStep(steps);
+  if (all.length > MOST_STEPS) {
+    // Reading them all would take longer than the gate waits, and save refuses it anyway.
+    return `${id === undefined ? "Save" : "Change"} automation "${cutEnd(name, NAME_SHOWN)}" with ${all.length} steps: more than the ${MOST_STEPS} one may have, so it is refused even with your yes.`;
+  }
   const addresses = [
     ...new Set(all.flatMap((step) => addressesIn(textsOf(step), false))),
   ];

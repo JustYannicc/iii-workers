@@ -333,6 +333,9 @@ export const DefinitionSchema = Schema.Struct({
 });
 export type Definition = typeof DefinitionSchema.Type;
 
+/** How many steps one may have, those inside others included: more is no plan a person can judge. */
+export const MOST_STEPS = 200;
+
 /** Every step, those inside others included, in reading order. */
 export const everyStep = (steps: readonly Step[]): readonly Step[] =>
   steps.flatMap((step) => {

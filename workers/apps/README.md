@@ -45,7 +45,7 @@ A person changes these in iii, entry `apps`.
 
 ## Automations
 
-An automation is data: a trigger and steps (`src/automations/definition.ts` is the whole language). Nothing in it is code, so what a person sees in its diagram is all it does.
+An automation is data: a trigger and up to 200 steps (`src/automations/definition.ts` is the whole language). Nothing in it is code, so what a person sees in its diagram is all it does.
 
 | Trigger | Starts a run |
 | --- | --- |
