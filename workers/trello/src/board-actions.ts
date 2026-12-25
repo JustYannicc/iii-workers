@@ -36,6 +36,8 @@ export const Place = Schema.Struct({
   again: Schema.optionalKey(Schema.Boolean),
   // When it was last asked, whether or not it answered: who waited longest goes first.
   asked: Schema.Int,
+  // It did not answer when it was last asked.
+  failed: Schema.optionalKey(Schema.Boolean),
   // The time to read on from, itself included.
   from: Schema.String,
   // By id: when each action was done that was seen and can be met again.
