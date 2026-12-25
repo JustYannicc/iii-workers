@@ -182,6 +182,7 @@ Shared code the workers are built on; each is bundled into the workers that use 
 | [pool-routing](packages/pool-routing) | Use `select` for a single authorized provider and canonical model. |
 | [@justyannicc/pools](packages/pools-cli) | Use an existing private model gateway from Codex, Claude Code or T3 Code. |
 | [@iii-workers/pools-tools](packages/pools-tools) | Optional counters for completed MCP calls. |
+| [removed-accounts](packages/removed-accounts) | What a worker keeps about a connected account goes when the person removes that account on Connections. |
 | [service-logos](packages/service-logos) | The logo of each service a worker of this repository offers, by its service id (`todoist`, `google-drive`, `zoho-people`), for any page that shows services. |
 | [ui-sdk-effect](packages/ui-sdk-effect) | ui-sdk's components rendered by Effect UI (`effect/ui`, Effect's renderer in `effect` 4.2), through `@ui-sdk/effect`, for pages of ours that are not in iii's console. |
 | [unix-peer](packages/unix-peer) | Verify both ends of a Linux Unix-domain stream before handing the connection to an application. |
