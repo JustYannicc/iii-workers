@@ -77,7 +77,11 @@ const answerOf = Effect.fnUntraced(function* answerOf(
     query,
   }: Pick<typeof apiGet.input.Type, "account" | "path" | "query">,
   mayGo: (to: RedirectedTo) => boolean,
-  known: { readonly keeps: Kept; readonly kind?: string }
+  known: {
+    readonly isData?: boolean;
+    readonly keeps: Kept;
+    readonly kind?: string;
+  }
 ) {
   const answer = yield* grafana
     .sendHeld(
@@ -85,7 +89,10 @@ const answerOf = Effect.fnUntraced(function* answerOf(
       (to) => (mayGo(to) ? asRaw(to.path) : undefined)
     )
     .pipe(grafana.as(known.keeps));
-  return yield* handedOver(apiGet, { body: answer }, known.kind);
+  // What a data source of a known kind holds comes as it is, as a query's rows do.
+  return known.isData === true
+    ? { body: answer }
+    : yield* handedOver(apiGet, { body: answer }, known.kind);
 });
 
 export const apiGetLive = implement(apiGet, (input) =>
@@ -106,6 +113,7 @@ export const apiGetThroughLive = implement(apiGetThrough, (input) =>
     }
     // The person approved this address: nobody can say that where a redirect leads is it.
     return yield* answerOf(input, constFalse, {
+      isData: known.kinds !== undefined,
       keeps: known.keeps,
       kind: KNOWN,
     });

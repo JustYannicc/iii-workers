@@ -7,6 +7,7 @@ import {
   AROUND_SPEC,
   besideName,
   hasOnly,
+  holdsNames,
   holdsQuery,
   isAround,
   isList,
@@ -18,10 +19,12 @@ import {
   OF_ANNOTATION,
   OF_DATASOURCE,
   SIGNED,
+  TEXTS,
 } from "./query-fields.ts";
 import type { Json, Row } from "./query-fields.ts";
 import {
   errorSaid,
+  headerWithout,
   isHarmless,
   isHeaders,
   isParameters,
@@ -41,10 +44,18 @@ interface Around {
   readonly kind: string;
 }
 
-/** Whether a field holds headers or parameters; one `header` alone may be a table's, a text. */
-const isKeptByName = (key: string, inner: Json, { isKnown }: Around) =>
-  (isHeaders(key) && (!isText(inner) || key.endsWith("s"))) ||
-  (isParameters(key) && !isKnown);
+/** No JSON a person stores is as deep: one that is cannot be looked through, and is left out whole. */
+const DEEPEST = 100;
+const isTooDeep = (text: string) => {
+  let depth = 0;
+  for (const [character] of text.matchAll(/[[\]{}]/gu)) {
+    depth += character === "[" || character === "{" ? 1 : -1;
+    if (depth > DEEPEST) {
+      return true;
+    }
+  }
+  return false;
+};
 
 /** A row with each of its fields made anew. */
 const mapped = (
@@ -67,6 +78,12 @@ export const withoutKeys = (answer: Row, kind = "") => {
     return MARK;
   };
 
+  /** A text in the place of one that held more. */
+  const said = (rest: string, path: string) => {
+    blank(path);
+    return rest;
+  };
+
   /** Nothing of a value but its form: what is true or false is no secret. */
   const hidden = (value: Json, path: string): Json => {
     if (isText(value) || Predicate.isNumber(value)) {
@@ -79,19 +96,48 @@ export const withoutKeys = (answer: Row, kind = "") => {
       ? mapped(value, path, (inner, _key, at) => hidden(inner, at))
       : value;
   };
+  /** A text that is JSON, without what `to` leaves out; undefined for any other. */
+  const jsonWithout = (
+    text: string,
+    path: string,
+    to: (inner: Row | readonly Json[]) => Json
+  ) => {
+    if (!/^\s*[[{]/u.test(text)) {
+      return;
+    }
+    if (isTooDeep(text)) {
+      return blank(path);
+    }
+    const inner = Option.getOrUndefined(readJson(text));
+    if (!isList(inner) && !isRow(inner)) {
+      return;
+    }
+    const before = blanked.length;
+    const rest = to(inner);
+    return blanked.length === before ? text : JSON.stringify(rest);
+  };
+  /** A query's own text, as it is stored; one that is a plugin's query written as JSON is that query. */
+  const queryText = (text: string, path: string, around: Around): string => {
+    if (KNOWN_KINDS.has(around.kind)) {
+      return text;
+    }
+    return (
+      jsonWithout(text, path, (inner) =>
+        isRow(inner)
+          ? queryOf(inner, path, around)
+          : inner.map((one, at) => queryIn(one, `${path}.${at}`, around))
+      ) ?? text
+    );
+  };
   const cleanText = (
     text: string,
     path: string,
     around: Around,
     areParameters = false
   ): string => {
-    if (/^\s*[[{]/u.test(text)) {
-      const inner = Option.getOrUndefined(readJson(text));
-      if (isList(inner) || isRow(inner)) {
-        const before = blanked.length;
-        const rest = clean(inner, path, around);
-        return blanked.length === before ? text : JSON.stringify(rest);
-      }
+    const json = jsonWithout(text, path, (inner) => clean(inner, path, around));
+    if (json !== undefined) {
+      return json;
     }
     const rest = textWithout(text, areParameters);
     if (rest !== text) {
@@ -149,7 +195,12 @@ export const withoutKeys = (answer: Row, kind = "") => {
         return datasourceOf(inner, at, around);
       }
       if (keeps.has(key) && !isList(inner) && !isRow(inner)) {
-        return isText(inner) ? cleanText(inner, at, around) : inner;
+        if (!isText(inner)) {
+          return inner;
+        }
+        return TEXTS.has(key)
+          ? queryText(inner, at, around)
+          : cleanText(inner, at, around);
       }
       return hidden(inner, at);
     });
@@ -179,6 +230,16 @@ export const withoutKeys = (answer: Row, kind = "") => {
           target: queryOf(row.target, `${path}.target`, inside),
         }
       : known(row, path, keeps, inside);
+  };
+
+  /** One of a list of queries, which Grafana may have put something around. */
+  const queryIn = (one: Json, path: string, around: Around): Json => {
+    if (!isRow(one)) {
+      return hidden(one, path);
+    }
+    return isAround(one) || one.kind === "PanelQuery"
+      ? clean(one, path, around)
+      : queryOf(one, path, around);
   };
 
   const clean = (value: Json, path: string, around: Around): Json => {
@@ -223,6 +284,16 @@ export const withoutKeys = (answer: Row, kind = "") => {
           )
         : clean(list, at, around)
     );
+  /** An alert's: a label called error is a label. Grafana writes what failed under `Error`, as it was said. */
+  const labelsOf = (row: Row, path: string, around: Around): Json =>
+    mapped(row, path, (inner, key, at) => {
+      if (isSecretName(key)) {
+        return hidden(inner, at);
+      }
+      return key === "Error"
+        ? fieldOf(row, key, inner, at, around)
+        : clean(inner, at, around);
+    });
   const rowOf = (row: Row, path: string, around: Around): Json => {
     if (isText(row.iconColor) && row.enable !== undefined) {
       return annotationOf(row, path, around);
@@ -235,6 +306,26 @@ export const withoutKeys = (answer: Row, kind = "") => {
         });
   };
 
+  /** A text that is a field, by what the field is called. */
+  const textOf = (
+    key: string,
+    text: string,
+    path: string,
+    around: Around
+  ): string => {
+    if (TEXTS.has(key)) {
+      return queryText(text, path, around);
+    }
+    if (/error$/iu.test(key)) {
+      const rest = errorSaid(text);
+      return rest === text ? text : said(rest, path);
+    }
+    if (isHeaders(key)) {
+      const rest = key.endsWith("s") ? MARK : headerWithout(text);
+      return rest === text ? cleanText(text, path, around) : said(rest, path);
+    }
+    return cleanText(text, path, around, isParameters(key) && !around.isKnown);
+  };
   const fieldOf = (
     row: Row,
     key: string,
@@ -242,40 +333,30 @@ export const withoutKeys = (answer: Row, kind = "") => {
     path: string,
     around: Around
   ): Json => {
-    if (isText(inner) && /error$/iu.test(key)) {
-      const said = errorSaid(inner);
-      if (said !== inner) {
-        blank(path);
-      }
-      return said;
+    const inside = {
+      ...around,
+      isSettings: around.isSettings || key === "jsonData",
+    };
+    if (isText(inner)) {
+      return textOf(key, inner, path, inside);
     }
-    // A table's columns by name: a name there says nothing of what stands beside it.
-    if (key.endsWith("ByName") && isRow(inner)) {
+    if (isRow(inner) && holdsNames(row, key)) {
       return mapped(inner, path, (one, _name, at) => clean(one, at, around));
     }
-    if (isKeptByName(key, inner, around)) {
-      return isText(inner) && isParameters(key)
-        ? cleanText(inner, path, around, true)
-        : named(inner, path, around);
+    if (isRow(inner) && (key === "labels" || key === "annotations")) {
+      return isList(inner.list)
+        ? annotationsOf(inner, path, around)
+        : labelsOf(inner, path, around);
     }
-    if (key === "annotations" && isRow(inner) && isList(inner.list)) {
-      return annotationsOf(inner, path, around);
+    if (isHeaders(key) || (isParameters(key) && !around.isKnown)) {
+      return named(inner, path, around);
     }
     if (isRow(inner) && holdsQuery(row, key)) {
       return queryOf(inner, path, around);
     }
-    if (isList(inner) && (key === "targets" || key === "queries")) {
-      return inner.map((one, at) => {
-        const inside = `${path}.${at}`;
-        return isRow(one) && !isAround(one) && one.kind !== "PanelQuery"
-          ? queryOf(one, inside, around)
-          : clean(one, inside, around);
-      });
-    }
-    return clean(inner, path, {
-      ...around,
-      isSettings: around.isSettings || key === "jsonData",
-    });
+    return isList(inner) && (key === "targets" || key === "queries")
+      ? inner.map((one, at) => queryIn(one, `${path}.${at}`, around))
+      : clean(inner, path, inside);
   };
   const fieldsOf = (row: Row, path: string, around: Around) => {
     const beside = besideName(row);

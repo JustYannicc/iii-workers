@@ -7,36 +7,55 @@ export const MARK = "[blank]";
 
 export const isText = Schema.is(Schema.NonEmptyString);
 
-/** A name without what divides its words, nor the number it ends in. */
-const joined = (name: string) =>
+/** No name is as long; one that is, is read as far as this. */
+const LONGEST_NAME = 200;
+const wordsIn = (name: string) =>
   name
-    .toLowerCase()
-    .replaceAll(/[^a-z\d]/gu, "")
-    .replace(/\d+$/u, "");
-const lastWord = (name: string) =>
-  name
+    .slice(0, LONGEST_NAME)
     .split(/[^A-Za-z]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/u)
-    .findLast((word) => word !== "")
-    ?.toLowerCase() ?? "";
+    .filter((word) => word !== "")
+    .map((word) => word.toLowerCase());
 
-/** The ends of a name that says its value is a secret; a page's nextToken is none. */
+/** What says, wherever it stands in a name, that its value is a secret. */
 const SECRET =
-  /(?:(?:access|account|admin|api|app|application|auth|client|consumer|encryption|integration|license|master|private|routing|secret|service|shared|signing|storage|subscription|write)keys?|authheader|authorization|bearer|connectionstrings?|cookies?|credentials?|passcodes?|passphrases?|passwd|passwords?|secrets?|signature|(?<!next|page|continue|continuation)token)$/u;
-const SHORT: ReadonlySet<string> = new Set([
+  /(?:access|account|admin|api|app|application|auth|client|consumer|encryption|integration|license|master|private|routing|secret|service|shared|signing|storage|subscription|write)keys?(?!board|word)|authheader|authorization|bearer|conn(?:ection)?str|cookie|credential|jwt|pass(?:code|phrase|wd|word)|secret|serviceaccountjson|token|(?:admin|db|mail|root|smtp|sql|user)pass$/u;
+/** The same for a word of its own; the last three say it only at the end. */
+const WORDS: ReadonlySet<string> = new Set(["pass", "pwd"]);
+const LAST_WORDS: ReadonlySet<string> = new Set([
   "auth",
   "dsn",
-  "jwt",
-  "pass",
-  "pwd",
   "sig",
+  "signature",
 ]);
-/** The same in a data source's or a plugin's own settings, where any key is one. */
+/** What such a name holds instead when its last word is one of these: how many, of which kind, where. */
+const ABOUT =
+  "budget|column|count|endpoint|expiration|expires|expiry|id|length|lifetime|limit|name|path|policy|preferences|rate|size|ttl|type|uri|url|usage";
+const ABOUT_WORD = new RegExp(`^(?:${ABOUT})$`, "u");
+/** The same at the end of a name written as one word. */
+const ABOUT_END = new RegExp(`(?:${ABOUT})$`, "u");
+/** Counts of tokens, a page's next one, and words that only begin alike. */
+const HARMLESS_NAMES =
+  /^(?:.*(?:continuation|continue|next|page)token|(?!.*(?:access|api|auth|bearer|refresh|service|session)tokens$).*tokens|secretar.*|tokeni[sz].*)$/u;
+/** In a data source's or a plugin's own settings any key is one. */
 const IN_SETTINGS = /(?:key|token)$|^httpheadervalue/u;
 
-export const isSecretName = (name: string, isSettings = false) =>
-  SECRET.test(joined(name)) ||
-  SHORT.has(lastWord(name)) ||
-  (isSettings && IN_SETTINGS.test(joined(name)));
+export const isSecretName = (name: string, isSettings = false) => {
+  const words = wordsIn(name);
+  const joined = words.join("");
+  const isAbout =
+    words.length > 1
+      ? ABOUT_WORD.test(words.at(-1) ?? "")
+      : ABOUT_END.test(joined);
+  if (isAbout || HARMLESS_NAMES.test(joined)) {
+    return false;
+  }
+  return (
+    SECRET.test(joined) ||
+    words.some((word) => WORDS.has(word)) ||
+    LAST_WORDS.has(words.at(-1) ?? "") ||
+    (isSettings && IN_SETTINGS.test(joined))
+  );
+};
 
 /** Headers and parameters whose value is none: any other's is taken for one. */
 const HARMLESS: ReadonlySet<string> = new Set([
@@ -95,9 +114,10 @@ export const isHarmless = (written: string) => {
 };
 
 /** What holds headers, and what holds parameters, by the name it stands under. */
-export const isHeaders = (name: string) => /headers?$/u.test(joined(name));
+export const isHeaders = (name: string) =>
+  /headers?$/u.test(wordsIn(name).join(""));
 export const isParameters = (name: string) =>
-  /param(?:eter)?s?$/u.test(joined(name));
+  /param(?:eter)?s?$/u.test(wordsIn(name).join(""));
 
 const PARAMETER = /(?<start>[?&#;])(?<name>[^=&#;?]*)=(?<value>[^&#;]*)/gu;
 const withoutValues = (address: string) =>
@@ -114,6 +134,13 @@ const isAddress = (part: string) =>
   /^[^?=]*\?[^=&#;?]+=/u.test(part);
 const PARAMETERS_ALONE = /^[^\s=&]+=[^\s&]*(?:&[^\s=&]+=[^\s&]*)+$/u;
 const ONE_PARAMETER = /^[^\s=&]+=\S*$/u;
+
+/** A header written as one text, `Authorization: Bearer …`. */
+const HEADER = /^(?<name>[A-Za-z\d-]+)\s*:\s*\S/u;
+export const headerWithout = (text: string) => {
+  const name = HEADER.exec(text)?.groups?.name;
+  return name === undefined || isHarmless(name) ? text : `${name}: ${MARK}`;
+};
 
 /** A text without the sign-in and the parameters of each address in it. */
 export const textWithout = (text: string, areParameters = false) => {
@@ -176,3 +203,7 @@ export const holdsMark = (written: string) =>
   );
 /** Why a call that holds it does not go out. */
 export const HOLDS_MARK = `it holds ${MARK}, which a read puts where something may be a key. It is never sent to Grafana: leave that part out or write it yourself, or a person does it there`;
+
+/** What a line says behind a text that holds it. */
+export const leftOut = (text: string) =>
+  holdsMark(text) ? ` (${MARK} is a part left out here)` : "";
