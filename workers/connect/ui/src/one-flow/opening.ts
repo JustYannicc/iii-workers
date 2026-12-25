@@ -104,6 +104,17 @@ export const savingFrom = (
     editing === undefined ? { refs: apps.map(({ ref }) => ref) } : { editing },
 });
 
+/** The dialog with whether it says now that the account is saved, though not connected. */
+export const withKept = (
+  open: Open | undefined,
+  flow: Flow | undefined
+): Open | undefined => {
+  const kept = flow?.step.at === "done" && flow.step.account === undefined;
+  return open?.before === undefined || (open.kept ?? false) === kept
+    ? open
+    : { ...open, kept };
+};
+
 /** The dialog after the person did something in it: what was said last is answered by it. */
 export const afterwards = (open: Open, flow: Flow): Open => ({
   ...staying(open),

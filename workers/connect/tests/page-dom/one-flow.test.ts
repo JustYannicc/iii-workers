@@ -189,7 +189,7 @@ const paste = (value: string) => {
 };
 
 /** A new key's account, which connect took, and what still keeps it from being used. */
-const taken = (more: Partial<AccountRow>) => {
+const takenRow = (more: Partial<AccountRow>) => {
   const row: SuiteRow = {
     ...suite("notes"),
     accounts: [],
@@ -206,12 +206,15 @@ const taken = (more: Partial<AccountRow>) => {
   submit();
   const [ada] = suite("todoist").accounts;
   assert.ok(ada);
-  render({
-    suite: {
-      ...row,
-      accounts: [{ ...ada, account: "new", needsPerson: false, ...more }],
-    },
-  });
+  const added: SuiteRow = {
+    ...row,
+    accounts: [{ ...ada, account: "new", needsPerson: false, ...more }],
+  };
+  render({ suite: added });
+  return { added, render };
+};
+const taken = (more: Partial<AccountRow>) => {
+  takenRow(more);
   return dialog();
 };
 
@@ -222,6 +225,21 @@ test("a key that was taken is said to be saved though its account still waits fo
   assert.match(shown.textContent, /until you allow it/u);
   assert.doesNotMatch(shown.textContent, /didn't work|Try again|Connected/u);
   assert.deepEqual(linksOf(shown), [["Allow", url]]);
+});
+
+test("a dialog that asks for the Allow stays while the lists are read again, and changes with their answer", () => {
+  const url = "https://engine.example.com/connect/allow";
+  const { added, render } = takenRow({ review: { url } });
+  render({ page: { ...PAGE, reading: true }, suite: added });
+  assert.match(dialog().textContent, /Key saved/u);
+  assert.deepEqual(linksOf(dialog()), [["Allow", url]]);
+  const [row] = added.accounts;
+  assert.ok(row);
+  const { review: _review, ...allowed } = row;
+  render({
+    suite: { ...added, accounts: [{ ...allowed, proof: "proved" }] },
+  });
+  assert.match(dialog().textContent, /Connected/u);
 });
 
 test("a key that was taken is said to be saved where only the server's setup keeps it back", () => {

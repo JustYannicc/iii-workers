@@ -143,6 +143,14 @@ test("a started sign-in ends with its own account's state", () => {
   assert.ok(kept?.type === "kept");
   assert.deepEqual(kept.page, { does: "switch-on", url });
   assert.match(kept.said ?? "", /^Gmail can't work yet/u);
+  // Read again, it stands as it did before the sign-in, unless that was said since.
+  const own = {
+    own: "added",
+    reading: true,
+    suite: { ...google, accounts: [lacking] },
+  };
+  assert.deepEqual(at(own), { type: "checking" });
+  assert.equal(at({ ...own, kept: true })?.type, "kept");
   assert.equal(
     at({
       own: "added",
