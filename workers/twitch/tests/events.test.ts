@@ -165,6 +165,27 @@ test("at Twitch's limit the poll fails until Ratelimit-Reset, and while the acco
   assert.equal(still, asked);
 });
 
+test("a Ratelimit-Reset years away holds the account for ten minutes", async () => {
+  const { look, run, sent, world } = harness();
+  const result = await run(
+    Effect.gen(function* limited() {
+      yield* look();
+      // A time in microseconds: too far away to be written as a date.
+      world.limitedUntil = world.now * 1_000_000;
+      const refused = yield* look().pipe(Effect.flip);
+      const asked = sent.length;
+      world.limitedUntil = 0;
+      yield* look(10 * MINUTE);
+      return { again: sent.length - asked, refused };
+    })
+  );
+  assert.ok(result._tag === "Success", String(result));
+  const { again, refused } = result.success;
+  assert.ok(refused._tag === "PollFailed");
+  assert.equal(refused.retry_after_ms, 10 * MINUTE);
+  assert.ok(again > 0);
+});
+
 test("a held cursor asked again finds the same changes under the same ids, plus what happened since", async () => {
   const { engine, look, run, world } = harness();
   const result = await run(

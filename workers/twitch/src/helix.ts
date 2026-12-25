@@ -3,7 +3,7 @@
 import { request as connectRequest } from "connect/contracts";
 import { statusMeant } from "connect/service";
 import { ServiceRefused, ServiceUnavailable } from "connect/service-contract";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import type { Schema, Types } from "effect";
 import { call, EvlogLogger } from "iii-effect";
 
@@ -29,15 +29,22 @@ const queryOf = (query: NonNullable<Helix["query"]>) =>
     )
   );
 
-/** When Twitch's limit resets, from its Ratelimit-Reset header (seconds since 1970), if it says. */
-const resetOf = (headers: Readonly<Record<string, string>>) => {
+// Twitch's limit is one of requests a minute. An odd Ratelimit-Reset, such as one in milliseconds,
+// would hold the account for years.
+const MOST_HOLD_MS = 10 * 60_000;
+
+/**
+ * When Twitch's limit resets, from its Ratelimit-Reset header (seconds since 1970), if it says: ten
+ * minutes from now at most.
+ */
+const resetOf = (headers: Readonly<Record<string, string>>, now: number) => {
   const value = Object.entries(headers).find(
     ([name]) => name.toLowerCase() === "ratelimit-reset"
   )?.[1];
   const seconds = Number(value);
   return value === undefined || !Number.isFinite(seconds)
     ? undefined
-    : seconds * 1000;
+    : Math.min(seconds * 1000, now + MOST_HOLD_MS);
 };
 
 /**
@@ -84,7 +91,10 @@ export const send = (input: Helix) =>
     );
     log.set({ twitch: { status: response.status } });
     if (response.status === 429) {
-      const reset = resetOf(response.headers ?? {});
+      const reset = resetOf(
+        response.headers ?? {},
+        yield* Clock.currentTimeMillis
+      );
       if (reset !== undefined) {
         holdUntil(input.account, reset);
       }
