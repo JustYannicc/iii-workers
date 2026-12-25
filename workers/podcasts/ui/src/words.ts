@@ -133,6 +133,9 @@ export const failureWords = (
       : `${failure.title} is already in your list.`;
   }
   if (failure?._tag === "DirectoryUnavailable") {
+    if (failure.reason === "not_a_name") {
+      return "That looks like an address, so it was not sent to Apple. Search by the podcast's name.";
+    }
     return failure.reason === "busy"
       ? "Apple's podcast directory is busy. Try again in a minute."
       : "Apple's podcast directory did not answer. Try again in a moment.";

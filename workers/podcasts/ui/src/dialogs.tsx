@@ -16,10 +16,12 @@ import { asked, deleteFeed, moveTyped, typed } from "./state.ts";
 import { failureWords, importFailureWords, importWords } from "./words.ts";
 
 interface AboutFeed {
+  /** Whether the list was read on this visit: only then is anything changed on its word. */
+  readonly current: boolean;
   readonly feed: typeof Feed.Type;
 }
 
-const MoveDialog = ({ feed }: AboutFeed) => {
+const MoveDialog = ({ current, feed }: AboutFeed) => {
   const id = useId();
   const [, ask] = useAtom(asked);
   const given = useAtomValue(typed);
@@ -36,7 +38,7 @@ const MoveDialog = ({ feed }: AboutFeed) => {
             Cancel
           </Button>
           <Button
-            disabled={moved.waiting || given.address.trim() === ""}
+            disabled={moved.waiting || !current || given.address.trim() === ""}
             form={id}
             type="submit"
           >
@@ -72,7 +74,7 @@ const MoveDialog = ({ feed }: AboutFeed) => {
   );
 };
 
-const DeleteDialog = ({ feed }: AboutFeed) => {
+const DeleteDialog = ({ current, feed }: AboutFeed) => {
   const [, ask] = useAtom(asked);
   const [deleted, deleteIt] = useAtom(deleteFeed);
   const close = () => {
@@ -87,7 +89,7 @@ const DeleteDialog = ({ feed }: AboutFeed) => {
             Cancel
           </Button>
           <Button
-            disabled={deleted.waiting}
+            disabled={deleted.waiting || !current}
             onClick={() => {
               deleteIt({ id: feed.id, title: feed.title });
             }}
@@ -115,15 +117,15 @@ const DeleteDialog = ({ feed }: AboutFeed) => {
 };
 
 /** The dialog the person asked for from a podcast's sheet. */
-export const AskedDialog = () => {
+export const AskedDialog = ({ current }: Pick<AboutFeed, "current">) => {
   const what = useAtomValue(asked);
   if (what === undefined) {
     return null;
   }
   return what.what === "move" ? (
-    <MoveDialog feed={what.feed} />
+    <MoveDialog current={current} feed={what.feed} />
   ) : (
-    <DeleteDialog feed={what.feed} />
+    <DeleteDialog current={current} feed={what.feed} />
   );
 };
 

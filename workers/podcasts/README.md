@@ -52,7 +52,7 @@ Entry `default-podcasts` in the default Compose namespace (`podcasts` when start
 
 | Function | Does | Fails with |
 | --- | --- | --- |
-| `podcasts::search` | Finds shows by name in Apple's public directory; the words go to Apple | `DirectoryUnavailable` |
+| `podcasts::search` | Finds shows by name in Apple's public directory; the words go to Apple, so what looks like an address is not sent | `DirectoryUnavailable` |
 | `podcasts::feeds::follow` | Follows a public address, or a private one by the name of the secret holding it | `FeedRefused`, `AlreadyFollowed`, `PrivateAddress`, `StoreUnavailable` |
 | `podcasts::feeds::list`, `podcasts::feeds::get` | The feeds, and why one could not be read lately | `NoSuchFeed`, `StoreUnavailable` |
 | `podcasts::feeds::refresh` | Reads one feed now | `FeedRefused`, `NoSuchFeed`, `StoreUnavailable` |

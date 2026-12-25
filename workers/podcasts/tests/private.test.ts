@@ -3,11 +3,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
-import { Effect, Result } from "effect";
-import { call, eventText } from "iii-effect";
+import { Effect, Layer, Result } from "effect";
+import { call, eventText, serve as serving, testLayer } from "iii-effect";
 import { fire } from "iii-effect-adapters/testing/schedule";
 import { test } from "vitest";
 
+import { looksLikeAddress } from "../src/address-like.ts";
 import { holdsKey, sameness, siteOf } from "../src/addresses.ts";
 import {
   add,
@@ -20,8 +21,10 @@ import {
   openFeed,
   remove,
   resume,
+  search,
   unfollow,
 } from "../src/contracts.ts";
+import { searchLive } from "../src/directory.ts";
 import { newSince } from "../src/episodes.ts";
 import { readDue } from "../src/feeds.ts";
 import { keysOf } from "../src/keys.ts";
@@ -405,6 +408,56 @@ test("a typed address is private unless the person says it is not", async () => 
     said.map(({ private: isPrivate }) => isPrivate),
     [true, false]
   );
+});
+
+test("what looks like an address is not sent to Apple as a podcast's name", () => {
+  for (const address of [
+    `https://shows.example.com/rss/${KEY}`,
+    `feed:shows.example.com/${KEY}`,
+    `www.example.com/${KEY}`,
+    `shows.example.com/rss/${KEY}`,
+    `shows.example.com?auth=${KEY}`,
+  ]) {
+    assert.equal(looksLikeAddress(address), true, address);
+  }
+  for (const name of [
+    "AC/DC, live",
+    "Why? Because",
+    "Mr. Smith & Co.",
+    "3.14: a show",
+    "24/7",
+  ]) {
+    assert.equal(looksLikeAddress(name), false, name);
+  }
+});
+
+test("a search for an address asks no other worker", async () => {
+  const asked: string[] = [];
+  const failure = await Effect.runPromise(
+    Effect.flip(
+      call(search, { query: `https://shows.example.com/${KEY}` })
+    ).pipe(
+      Effect.provide(
+        serving(searchLive).pipe(
+          Layer.provideMerge(
+            testLayer({
+              intercept: ({ functionId }, proceed) => {
+                asked.push(functionId);
+                return proceed;
+              },
+              name: "podcasts",
+            })
+          )
+        )
+      )
+    )
+  );
+  assert.equal(
+    failure._tag === "DirectoryUnavailable" && failure.reason,
+    "not_a_name"
+  );
+  assertNoKey(failure.message, "the refusal");
+  assert.equal(asked.includes("web::fetch"), false);
 });
 
 test("only the page deletes a feed for good or takes a typed address", () => {

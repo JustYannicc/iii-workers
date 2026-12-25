@@ -4,6 +4,7 @@ import { Duration, Effect, Schema } from "effect";
 import type { Types } from "effect";
 import { call, defineFunction, EvlogLogger, implement } from "iii-effect";
 
+import { looksLikeAddress } from "./address-like.ts";
 import { DirectoryUnavailable, search } from "./contracts.ts";
 
 const webFetch = defineFunction({
@@ -65,6 +66,9 @@ const silent = () => new DirectoryUnavailable({ reason: "no_answer" });
 
 export const searchLive = implement(search, ({ limit = 10, query }) =>
   Effect.gen(function* searching() {
+    if (looksLikeAddress(query)) {
+      return yield* new DirectoryUnavailable({ reason: "not_a_name" });
+    }
     const url = new URL("https://itunes.apple.com/search");
     url.search = new URLSearchParams({
       limit: String(limit),

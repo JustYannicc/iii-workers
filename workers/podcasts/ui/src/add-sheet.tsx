@@ -12,7 +12,12 @@ import {
 } from "console-blocks/ui/sheet";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { failureOf } from "iii-effect-ui";
-import { useAtom, useAtomMount, useAtomValue } from "iii-effect-ui/react";
+import {
+  useAtom,
+  useAtomMount,
+  useAtomSet,
+  useAtomValue,
+} from "iii-effect-ui/react";
 import { Check } from "lucide-react";
 
 import type { Feed, search } from "../../src/own.contracts.ts";
@@ -23,6 +28,7 @@ import {
   addTyped,
   findPodcasts,
   followFound,
+  lookUp,
   searchWords,
   typed,
 } from "./state.ts";
@@ -138,16 +144,14 @@ const FoundList = ({ feeds }: { readonly feeds: Feeds }) => {
 
 const SearchForm = ({ feeds }: { readonly feeds: Feeds }) => {
   const [words, setWords] = useAtom(searchWords);
-  const [found, find] = useAtom(findPodcasts);
-  const query = words.trim();
+  const found = useAtomValue(findPodcasts);
+  const find = useAtomSet(lookUp);
   return (
     <div className="flex flex-col gap-4">
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (query !== "") {
-            find({ limit: 20, query });
-          }
+          find(undefined);
         }}
       >
         <Field>
@@ -156,19 +160,22 @@ const SearchForm = ({ feeds }: { readonly feeds: Feeds }) => {
             <Input
               autoComplete="off"
               id="podcasts-search"
-              maxLength={200}
               onChange={(event) => {
                 setWords(event.target.value);
               }}
               type="search"
               value={words}
             />
-            <Button disabled={query === "" || found.waiting} type="submit">
+            <Button
+              disabled={words.trim() === "" || found.waiting}
+              type="submit"
+            >
               Search
             </Button>
           </div>
           <FieldDescription>
-            The name goes to Apple&apos;s public podcast directory.
+            The name goes to Apple&apos;s public podcast directory. An address
+            does not.
           </FieldDescription>
         </Field>
       </form>
@@ -230,7 +237,7 @@ export const AddSheet = ({ feeds }: { readonly feeds: Feeds }) => {
         <SheetHeader>
           <SheetTitle>Add podcast</SheetTitle>
           <SheetDescription>
-            Search for it by name, or paste the address of its feed.
+            Search for it by name, or add it by the address of its feed.
           </SheetDescription>
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
