@@ -20,7 +20,7 @@
 // What it does not see: a method of a service or of any object (`yield* callers.check()`), a
 // function handed over as an argument, a helper handed the invocation in a file that does not
 // import it, `implement` imported under another name or through a namespace, a re-export of any of
-// the names above, a package's own function that reads the caller, and a name computed while the
+// the names above but a guard's from an entry GUARDS lists, a package's own function that reads the caller, and a name computed while the
 // worker runs. A `call(…)` of the worker's own function is not followed on
 // purpose: that function's caller is the worker itself.
 import { readFileSync } from "node:fs";
@@ -40,11 +40,11 @@ import {
 import type { SourceFile } from "./trace-payloads.ts";
 import type { Named } from "./worker-contracts.ts";
 
-/** What another worker exports to refuse every caller but one, by the entry that exports it. */
-const GUARDS: ReadonlyMap<string, string> = new Map([
-  ["fromConnect", "connect/worker-steps"],
-  ["fromHub", "messages/hub-only"],
-  ["fromLayer", "home/backend"],
+/** What another worker exports to refuse every caller but one, by the entries that export it. */
+export const GUARDS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["fromConnect", ["connect/removal-costs", "connect/worker-steps"]],
+  ["fromHub", ["messages/hub-only"]],
+  ["fromLayer", ["home/backend"]],
 ]);
 
 /** The connection id the engine writes into every object payload. */
@@ -132,7 +132,7 @@ const readsCaller = (at: NodePath): string | undefined => {
   }
   if (
     imported?.name !== undefined &&
-    GUARDS.get(imported.name) === imported.from
+    GUARDS.get(imported.name)?.includes(imported.from) === true
   ) {
     return imported.name;
   }

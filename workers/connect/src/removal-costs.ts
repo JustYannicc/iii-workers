@@ -12,6 +12,7 @@ export { fromConnect, NotConnect } from "./worker-steps.ts";
 /** `<worker>::accounts::removal-costs`: how much of each kind would end without the account. */
 export const removalCosts = (worker: string) =>
   defineFunction({
+    callerBound: true,
     description:
       "How many things of each kind this worker would still do for an account, which end when the person removes it: for connect alone, asked when its page opens the Remove dialog. Numbers only, and it changes nothing. Quick: connect waits 2 seconds, then says it could not find out.",
     error: Schema.Union([NotConnect, CallFailed]),
