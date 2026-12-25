@@ -24,20 +24,34 @@ test("a running writer reports what its route check found, and a slow page only 
       const config = configFor(yield* directory);
       yield* proxySocket(config);
       const vault = yield* vaultFixture;
-      const { status, elapsed, pauseAccess } = yield* owner(config, vault, 1);
+      const { status, elapsed, scheduler, pauseAccess } = yield* owner(
+        config,
+        vault,
+        1
+      );
       const probe = Effect.promise(async () => await status.probe());
-      vault.route.up = false;
-      assert.equal(yield* probe, "starting");
-      assert.equal(told.at(-1), "office_route");
-      vault.route.up = true;
+      // A line that comes back needs a new proof. Its next look is a second away.
+      const comeBack = Effect.gen(function* comeBack() {
+        vault.route.up = false;
+        assert.equal(yield* probe, "starting");
+        assert.equal(told.at(-1), "office_route");
+        vault.route.up = true;
+      });
+      yield* comeBack;
+      yield* scheduler.adjust("1 second");
       assert.equal(yield* probe, undefined);
       assert.equal(told.at(-1), undefined);
+      yield* comeBack;
       vault.route.fetching = elapsed.adjust("1200 millis");
-      assert.equal(yield* probe, undefined);
+      const late = status.probe();
+      yield* scheduler.adjust("1 second");
+      assert.equal(yield* Effect.promise(async () => await late), undefined);
       assert.equal(told.at(-1), "address_check");
       // The page is still slow. Now Access does not answer either.
+      yield* comeBack;
       const access = pauseAccess();
       const answer = status.probe();
+      yield* scheduler.adjust("1 second");
       yield* Effect.promise(async () => await access);
       assert.equal(
         yield* Effect.promise(async () => await answer),

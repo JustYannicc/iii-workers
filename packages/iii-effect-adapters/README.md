@@ -1092,6 +1092,14 @@ Run `startRuntime({pool, owner, ttlMs, renewMs, drainMs, recover, probe})` from 
 
 `serveEgress({socket, route, port, exits, hosts, check})` from `iii-effect-adapters/pool-egress` serves a Unix socket in a fresh private directory. Give it a named Tailscale egress route and its loopback SOCKS port, an `exits` map from each permitted exit name to the IP addresses expected for it, exact lowercase destination names in `hosts`, and an Effect checking the caller's lease. Configure the worker's `expect_addresses` and route probes. Its status must include the held listener, exit in use and change time. Verification must prove the address against that list and report a different direct address. Missing fields, an unverified route and a failed lease check close admission.
 
+One background task makes that proof, however many connections and readiness checks there are. They only read it:
+
+- It asks for the route's status every second and has the check page fetched about every five. While a fetch has no answer or brought none, the next one starts after three seconds, with at most three open. So two lost fetches in a row refuse nobody.
+- A proof belongs to one exit and one `since` and counts for 15 seconds from the start of its fetch, on the monotonic clock. A wrong address, the machine's own or any status that is not up ends it at once, whoever saw it. A fetch from before that proves nothing after it.
+- Every connection asks for the status and the lease before and after it reaches the gate, and both times the same proof must stand. Without one it waits up to 15 seconds and readiness up to four. Neither starts a fetch.
+
+**What this leaves open:** if an exit's address changes while its line stays up, new connections go on through it until the next fetch, about six seconds, and 15 at most if the page does not answer either. The same goes for a worker that is wrong about its own route. Only network isolation prevents a direct connection then.
+
 Use the returned `ready` Effect in the service's readiness probe. The socket accepts SOCKS5 without authentication, domain CONNECT only, port 443. It forwards the name unchanged through the worker's gate after checking the route and lease again. Restrict socket access with filesystem permissions. The bridge neither terminates TLS nor inspects requests in an established tunnel. Check ownership on every application request too. The worker controls the route's DNS resolution and closes connections when it goes down. A client needs independent network isolation to prevent direct calls.
 
 ## Managed PostgreSQL sessions

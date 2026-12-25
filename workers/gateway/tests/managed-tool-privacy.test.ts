@@ -170,9 +170,9 @@ test("the ordinary listener and Pools add no telemetry or iii calls for tool upl
         });
         await models.text();
         assert.equal(models.status, 200);
-        assert.ok(
-          vault.calls.slice(offset).includes("tailscale::egress::verify")
-        );
+        const asked = new Set(vault.calls.slice(offset));
+        assert.ok(asked.has("tailscale::egress::status"));
+        assert.ok(!asked.has("tailscale::egress::verify"));
         assert.partialDeepStrictEqual(wide.at(-1), {
           managed: true,
           route: "models",

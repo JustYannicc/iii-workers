@@ -1,111 +1,24 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import path from "node:path";
 
-import { Clock, Deferred, Effect, Fiber, Layer, Option } from "effect";
-import { implement, serve } from "iii-effect";
+import { Deferred, Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { test } from "vitest";
 
-import { egressStatus, egressVerify } from "../src/egress-contracts.ts";
-import { serveEgress } from "../src/pool-egress.ts";
+import type { egressStatus, egressVerify } from "../src/egress-contracts.ts";
 import type { RouteAway } from "../src/pool-egress.ts";
-import { testWorker } from "./support/test-worker.ts";
+import { during, pass, seen, withOffice } from "./support/office-route.ts";
 
-const route = "office";
-const port = 19_080;
-const up: typeof egressStatus.output.Type = {
-  route,
-  up: true,
-  daemon: true,
-  proxy: `socks5h://127.0.0.1:${port}`,
-  listening: { socks: true, http: null },
-  since: 1,
-  exit_node: { name: "first", online: true, in_use: true },
-};
-const seen: typeof egressVerify.output.Type = {
-  route,
-  ok: true,
-  expected_by: "list",
-  exit_node: "first",
-  address_seen: "192.0.2.1",
-  direct_address: "192.0.2.9",
-};
-
-const exercise = async (
-  body: (gate: {
-    readonly answer: {
-      status: Effect.Effect<typeof up>;
-      verify: Effect.Effect<typeof seen>;
-      lease: Effect.Effect<void, string>;
-    };
-    readonly ready: Effect.Effect<boolean>;
-    readonly told: (RouteAway | "slow" | "checking" | undefined)[];
-    readonly skip: (nanos: bigint) => void;
-  }) => Effect.Effect<void>
-) => {
-  const directory = mkdtempSync("/tmp/away-");
-  try {
-    const lease: Effect.Effect<void, string> = Effect.void;
-    const answer = {
-      status: Effect.succeed(up),
-      verify: Effect.succeed(seen),
-      lease,
-    };
-    const stock = serve(
-      implement(egressStatus, () => Effect.suspend(() => answer.status)),
-      implement(egressVerify, () => Effect.suspend(() => answer.verify))
-    ).pipe(Layer.provideMerge(testWorker()));
-    await Effect.runPromise(
-      Effect.gen(function* serveGate() {
-        const real = yield* Clock.Clock;
-        let skipped = 0n;
-        const monotonic = () => real.monotonicTimeNanosUnsafe() + skipped;
-        const clock: Clock.Clock = {
-          currentTimeMillisUnsafe: () => real.currentTimeMillisUnsafe(),
-          currentTimeMillis: real.currentTimeMillis,
-          currentTimeNanosUnsafe: () => real.currentTimeNanosUnsafe(),
-          currentTimeNanos: real.currentTimeNanos,
-          monotonicTimeNanosUnsafe: monotonic,
-          monotonicTimeNanos: Effect.sync(monotonic),
-          sleep: (duration) => real.sleep(duration),
-        };
-        const told: (RouteAway | "slow" | "checking" | undefined)[] = [];
-        const { ready } = yield* serveEgress({
-          socket: path.join(directory, "gate"),
-          route,
-          port,
-          hosts: ["service.example"],
-          exits: { first: ["192.0.2.1"], second: ["192.0.2.3"] },
-          check: Effect.suspend(() => answer.lease),
-          onAway: (what) => {
-            told.push(what);
-          },
-        }).pipe(Effect.provideService(Clock.Clock, clock));
-        yield* body({
-          answer,
-          ready,
-          told,
-          skip: (nanos) => {
-            skipped += nanos;
-          },
-        });
-      }).pipe(Effect.scoped, Effect.provide(stock))
-    );
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-};
-
-const down = { ...up, up: false };
+type Status = typeof egressStatus.output.Type;
+const down = { up: false };
 const silent = { ...seen, ok: false, address_seen: null, direct_address: null };
 
 test("only the route worker's own word names something outside", async () => {
-  await exercise(({ answer, ready, told }) =>
+  await withOffice(({ answer, ready, told, up }) =>
     Effect.gen(function* readEach() {
       const cases: readonly [
         string,
-        Partial<typeof up>,
-        Partial<typeof seen>,
+        Partial<Status>,
+        Partial<typeof egressVerify.output.Type>,
         RouteAway | undefined,
       ][] = [
         ["route down", down, {}, "office_route"],
@@ -169,14 +82,17 @@ test("only the route worker's own word names something outside", async () => {
       for (const [name, status, verify, expected] of cases) {
         answer.status = Effect.succeed({ ...up, ...status });
         answer.verify = Effect.succeed({ ...seen, ...verify });
+        // The last case's proof has ended by then.
+        yield* pass(16);
         assert.equal(yield* ready, false, name);
         assert.equal(told.at(-1), expected, name);
       }
-      answer.status = Effect.succeed(down);
+      answer.status = Effect.succeed({ ...up, ...down });
       yield* ready;
       assert.equal(told.at(-1), "office_route");
       answer.status = Effect.succeed(up);
       answer.verify = Effect.succeed(seen);
+      yield* pass(4);
       assert.equal(yield* ready, true);
       assert.equal(told.at(-1), undefined);
     })
@@ -184,10 +100,12 @@ test("only the route worker's own word names something outside", async () => {
 });
 
 test("a failing route worker or lease says nothing about the outside", async () => {
-  await exercise(({ answer, ready, told }) =>
+  await withOffice(({ answer, ready, restart, told, up }) =>
     Effect.gen(function* failEach() {
+      yield* pass(1);
+      restart();
       answer.verify = Effect.die("broken");
-      assert.equal(yield* ready, false);
+      assert.equal(yield* during(1, ready), false);
       answer.verify = Effect.succeed(seen);
       answer.status = Effect.die("broken");
       assert.equal(yield* ready, false);
@@ -216,8 +134,10 @@ test("a check that is cut names nothing until the route worker has answered", as
   ];
   await Promise.all(
     late.map(async ([name, end, expected]) => {
-      await exercise(({ answer, ready, told }) =>
+      await withOffice(({ answer, ready, restart, told }) =>
         Effect.gen(function* answerLate() {
+          yield* pass(1);
+          restart();
           const release = yield* Deferred.make<undefined>();
           const answered = yield* Deferred.make<undefined>();
           answer.verify = Deferred.await(release).pipe(
@@ -225,10 +145,8 @@ test("a check that is cut names nothing until the route worker has answered", as
             Effect.ensuring(Deferred.succeed(answered, undefined))
           );
           // Readiness itself is cut after five seconds. Two checks overlap.
-          const open = yield* Effect.all([ready, ready], {
-            concurrency: 2,
-          }).pipe(Effect.timeoutOption(5000));
-          assert.deepEqual(open, Option.some([false, false]), name);
+          const both = Effect.all([ready, ready], { concurrency: 2 });
+          assert.deepEqual(yield* during(4, both), [false, false], name);
           assert.deepEqual(told, ["checking", "checking"], name);
           yield* Deferred.succeed(release, undefined);
           yield* Deferred.await(answered);
@@ -245,10 +163,11 @@ test("a check that is cut names nothing until the route worker has answered", as
 test("a cut before the worker was asked says nothing about the outside", async () => {
   await Promise.all(
     (["lease", "status"] as const).map(async (step) => {
-      await exercise(({ answer, ready, told }) =>
+      await withOffice(({ answer, ready, told }) =>
         Effect.gen(function* hang() {
+          yield* pass(1);
           answer[step] = Effect.never;
-          assert.equal(yield* ready, false);
+          assert.equal(yield* during(4, ready), false);
           assert.deepEqual(told, [undefined], step);
         })
       );
@@ -257,13 +176,12 @@ test("a cut before the worker was asked says nothing about the outside", async (
 });
 
 test("a slow answer keeps the route open and is still reported", async () => {
-  await exercise(({ answer, ready, told, skip }) =>
+  await withOffice(({ answer, ready, restart, told }) =>
     Effect.gen(function* answerLate() {
-      answer.verify = Effect.sync(() => {
-        skip(1_200_000_000n);
-        return seen;
-      });
-      assert.equal(yield* ready, true);
+      yield* pass(1);
+      restart();
+      answer.verify = Effect.as(Effect.sleep("1200 millis"), seen);
+      assert.equal(yield* during(3, ready), true);
       assert.deepEqual(told, ["slow"]);
     })
   );
@@ -271,17 +189,22 @@ test("a slow answer keeps the route open and is still reported", async () => {
 
 test("a cut after a slow page and the right address is the page's, after a quick one it is not", async () => {
   await Promise.all(
-    ([1_200_000_000n, 0n] as const).map(async (took) => {
-      await exercise(({ answer, ready, told, skip }) =>
+    ([1200, 0] as const).map(async (took) => {
+      await withOffice(({ answer, ready, restart, told }) =>
         Effect.gen(function* cutAtTheEnd() {
-          answer.verify = Effect.sync(() => {
-            skip(took);
-            // Only the last look at the lease hangs.
-            answer.lease = Effect.never;
-            return seen;
-          });
-          assert.equal(yield* ready, false);
-          assert.deepEqual(told, [took > 0n ? "address_check" : undefined]);
+          yield* pass(1);
+          // The next look at the line is half a second away.
+          yield* TestClock.adjust("500 millis");
+          restart();
+          answer.verify = Effect.sleep(took).pipe(
+            Effect.map(() => {
+              // Only the last look at the lease hangs.
+              answer.lease = Effect.never;
+              return seen;
+            })
+          );
+          assert.equal(yield* during(4, ready), false);
+          assert.deepEqual(told, [took > 0 ? "address_check" : undefined]);
         })
       );
     })
@@ -289,21 +212,26 @@ test("a cut after a slow page and the right address is the page's, after a quick
 });
 
 test("an older check never replaces what a newer one found", async () => {
-  await exercise(({ answer, ready, told }) =>
+  await withOffice(({ answer, ready, restart, told, up }) =>
     Effect.gen(function* overlap() {
+      yield* pass(1);
+      restart();
       const asked = yield* Deferred.make<undefined>();
       const release = yield* Deferred.make<undefined>();
       answer.verify = Deferred.succeed(asked, undefined).pipe(
         Effect.andThen(Deferred.await(release)),
         Effect.as(seen)
       );
+      const { status } = answer;
       const older = yield* Effect.forkChild(ready);
+      yield* pass(1);
       yield* Deferred.await(asked);
-      answer.status = Effect.succeed(down);
+      answer.status = Effect.succeed({ ...up, ...down });
       assert.equal(yield* ready, false);
       // Its last look at the route must still find it as it was.
-      answer.status = Effect.succeed(up);
+      answer.status = status;
       yield* Deferred.succeed(release, undefined);
+      yield* pass(1);
       assert.equal(yield* Fiber.join(older), true);
       assert.deepEqual(told, ["office_route"]);
     })

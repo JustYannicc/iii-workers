@@ -65,9 +65,9 @@ test("a tool upload or refusal adds no iii calls, events or log lines and leaves
         assert.equal(capture(), idle);
         const offset = vault.calls.length;
         assert.equal(await models(), before);
-        assert.ok(
-          vault.calls.slice(offset).includes("tailscale::egress::verify")
-        );
+        const asked = new Set(vault.calls.slice(offset));
+        assert.ok(asked.has("tailscale::egress::status"));
+        assert.ok(!asked.has("tailscale::egress::verify"));
       });
     }).pipe(
       Effect.scoped,
