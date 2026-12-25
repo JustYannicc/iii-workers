@@ -228,7 +228,7 @@ export const filePart = (file: OutgoingFile): string => {
   }
   // A short ASCII name as it is; any other per RFC 2231 in pieces (filename*0*=, filename*1*=),
   // and as encoded words in name= for programs that only read that.
-  const plain = isAscii(filename) && filename.length <= SHORT;
+  const plain = isPlain(filename);
   const name = plain
     ? quoted(filename)
     : `"${encodedWords(filename).join(`${CRLF} `)}"`;

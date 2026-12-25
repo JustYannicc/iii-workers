@@ -29,20 +29,30 @@ const fromQuoted = (text: string) =>
       String.fromCodePoint(Number.parseInt(hex, 16))
     );
 
-/** A header as people read it: its encoded words (RFC 2047) decoded. */
-const readable = (value: string) =>
-  decode(value, "utf-8")
+/** A text with its encoded words (RFC 2047) decoded, and everything else as it is. */
+const decodedWords = (text: string) =>
+  text
     .replaceAll(/\?=\s+=\?/gu, "?==?")
     .replaceAll(
       /[=]\?(?<charset>[^?]+)\?(?<how>[bq])\?(?<text>[^?]*)\?=/giu,
-      (_, charset: string, how: string, text: string) =>
+      (_, charset: string, how: string, words: string) =>
         decode(
           how.toLowerCase() === "b"
-            ? fromBase64(text)
-            : fromQuoted(text.replaceAll("_", " ")),
+            ? fromBase64(words)
+            : fromQuoted(words.replaceAll("_", " ")),
           charset
         )
     );
+
+/**
+ * A name or a subject of another mail as people read it, whether Gmail hands it on decoded or not: on
+ * one line, whatever an encoded word holds.
+ */
+export const answeredText = (text: string) =>
+  decodedWords(text).replaceAll(/\p{Cc}+/gu, " ");
+
+/** A header as people read it, from its bytes. */
+const readable = (value: string) => decodedWords(decode(value, "utf-8"));
 
 const split = (part: string) => {
   const at = /\r?\n\r?\n/u.exec(part);

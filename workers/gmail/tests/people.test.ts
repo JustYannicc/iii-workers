@@ -22,7 +22,9 @@ import {
 import { addressesIn, writtenIn } from "../src/mime.ts";
 import { onePerson } from "../src/people.ts";
 import { allowed, linesOf, runs } from "./approvals.ts";
+import type { Route } from "./approvals.ts";
 import { draftOf, SENDABLE } from "./drafts-there.ts";
+import { b64 } from "./harness.ts";
 
 const mail = { ...SENDABLE, account: "work", id: "r1" };
 const REFUSED =
@@ -290,6 +292,19 @@ test("two addresses that only look alike stay two in a reply to all", async () =
   assert.equal(raw.match(/^.*im@example\.com/gmu)?.length, 2, raw);
 });
 
+/** Gmail with a draft, as it is written too, which a change of it reads. */
+const draftThere: Route = ({ query }) =>
+  query?.format === "raw"
+    ? {
+        id: "r1",
+        message: {
+          id: "m9",
+          raw: b64("Subject: Hi\r\nTo: ada@example.com\r\n\r\nHi"),
+          threadId: "t9",
+        },
+      }
+    : draftOf();
+
 const NOT_ONE = [
   "Ada <ada@example.com>, Bob <bob@example.org>",
   "Ada <ada@example.com>; Bob <bob@example.org>",
@@ -306,9 +321,9 @@ test.each(NOT_ONE)(
       const input = { body: "Hi", [field]: ["cy@example.com", entry] };
       for (const made of [
         // oxlint-disable-next-line no-await-in-loop -- one call after the other.
-        await runs(createDraft, input, () => draftOf()),
+        await runs(createDraft, input, draftThere),
         // oxlint-disable-next-line no-await-in-loop -- one call after the other.
-        await runs(updateDraft, { ...input, id: "r1" }, () => draftOf()),
+        await runs(updateDraft, { ...input, id: "r1" }, draftThere),
       ]) {
         assert.ok(made.failure instanceof InvalidMessage, String(made.failure));
         assert.ok(

@@ -269,6 +269,7 @@ const UNREADABLE = [
     "to",
   ],
   [{ Cc: "eve@example.org; bob@example.com", From: ADA }, true, "Cc", "cc"],
+  [{ Cc: '"Bob" <b\u200Bob@example.com>', From: ADA }, true, "Cc", "cc"],
 ] as const;
 test.each(UNREADABLE)(
   "a reply that would leave somebody out says so, and goes on once the call names them: %o",
@@ -283,6 +284,7 @@ test.each(UNREADABLE)(
       assert.ok(failure instanceof InvalidMessage, String(failure));
       assert.ok(failure.message.includes(`: ${where} of the mail answered`));
       assert.ok(failure.message.endsWith(`give ${give}`), failure.message);
+      assert.match(failure.message, /with gmail::messages::original/u);
       assert.doesNotMatch(failure.message, /eve|bob|root/u);
       assert.deepEqual(changes, []);
     }
@@ -333,6 +335,104 @@ test("an ordinary reply is not held up by a quoted name, a list of nobody or a s
     /club@example\.com.*cy@example\.com/su
   );
   assert.match(lineOf(mail, "cc") ?? "", /di@example\.com/u);
+});
+
+/** What a reader makes of a header this worker writes: its encoded words decoded. */
+const readIn = (mail: Mail, name: string) =>
+  (lineOf(mail, name) ?? "")
+    .replaceAll(/\?=\s+=\?UTF-8\?B\?/gu, "")
+    .replaceAll(/[=]\?UTF-8\?B\?(?<text>[^?]*)\?=/gu, (_, text: string) =>
+      Buffer.from(text, "base64").toString()
+    );
+test("a name and a subject answered or forwarded read as in their mail, handed on encoded or not", async () => {
+  for (const [name, subject] of [
+    ["J\u00FCrg", "Gr\u00FC\u00DFe"],
+    ["=?UTF-8?Q?J=C3=BCrg?=", "=?UTF-8?Q?Gr=C3=BC=C3=9Fe?="],
+    ["=?iso-8859-1?Q?J=FCrg?=", "=?UTF-8?B?R3LDvA==?= =?UTF-8?B?w59l?="],
+  ] as const) {
+    const answered = from(`${name} <j@example.org>`, { Subject: subject });
+    for (const [input, start] of [
+      [{ reply_to_message_id: "m1" }, "Re"],
+      [{ forward_message_id: "m1", to: ["ada@example.com"] }, "Fwd"],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one mail after the other.
+      const { changes, result } = await runs(
+        createDraft,
+        { body: "Hi", ...input },
+        answered
+      );
+      assert.ok(result._tag === "Success", JSON.stringify(result));
+      const mail = mailIn(changes[0]?.body);
+      assert.equal(
+        readIn(mail, "subject"),
+        `Subject: ${start}: Gr\u00FC\u00DFe`
+      );
+      if (start === "Re") {
+        assert.equal(readIn(mail, "to"), "To: J\u00FCrg <j@example.org>");
+      } else {
+        const text = Buffer.from(mail.body, "base64").toString();
+        assert.match(text, /^From: J\u00FCrg <j@example\.org>$/mu);
+        assert.match(text, /^Subject: Gr\u00FC\u00DFe$/mu);
+      }
+    }
+  }
+});
+
+test("what an encoded word hides ends no line and names nobody else", async () => {
+  const { changes, result } = await runs(
+    createDraft,
+    { body: "Hi", reply_to_message_id: "m1" },
+    from("=?UTF-8?Q?Ada=0D=0ABcc:_eve=40example.org=2C?= <ada@example.com>", {
+      Subject: "=?UTF-8?Q?Hi=0D=0ABcc:_eve=40example.org?=",
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const mail = mailIn(changes[0]?.body);
+  assert.ok(!namesIn(mail).includes("bcc"), namesIn(mail).join(","));
+  assert.match(lineOf(mail, "to") ?? "", /<ada@example\.com>$/u);
+});
+
+test("a mail that names nobody gets no answer to nobody, in a new draft or one that had a To", async () => {
+  const answered = gmailWith({ Subject: "News" });
+  const input = { body: "Hi", reply_to_message_id: "m1" };
+  for (const { changes, failure } of [
+    await runs(createDraft, input, answered),
+    await runs(updateDraft, { ...input, id: "r1" }, answered),
+  ]) {
+    assert.ok(failure instanceof InvalidMessage, String(failure));
+    assert.match(failure.message, /names nobody to answer.* give to$/u);
+    assert.deepEqual(changes, []);
+  }
+});
+
+test("two headers with half a quote each hide nobody", async () => {
+  const { changes, failure } = await runs(
+    createDraft,
+    { body: "Hi", reply_all: true, reply_to_message_id: "m1" },
+    (sent) =>
+      sent.path.endsWith("/messages/m1")
+        ? {
+            id: "m1",
+            payload: {
+              headers: [
+                { name: "From", value: ADA },
+                { name: "To", value: '"Cy <cy@example.com>' },
+                { name: "To", value: 'Di" <di@example.com>' },
+              ],
+              mimeType: "text/plain",
+            },
+            threadId: "t5",
+          }
+        : gmailWith({})(sent)
+  );
+  if (failure === undefined) {
+    const to = lineOf(mailIn(changes[0]?.body), "to") ?? "";
+    assert.match(to, /cy@example\.com/u);
+    assert.match(to, /di@example\.com/u);
+  } else {
+    assert.ok(failure instanceof InvalidMessage);
+    assert.deepEqual(changes, []);
+  }
 });
 
 /** Gmail with a mail of a list that names a link to leave it. */

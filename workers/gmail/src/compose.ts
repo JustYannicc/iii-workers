@@ -7,7 +7,7 @@ import { EvlogLogger } from "iii-effect";
 import { InvalidMessage, TooLarge } from "./compose-contracts.ts";
 import type { Compose } from "./compose-contracts.ts";
 import { forwardOf } from "./forward.ts";
-import { header, ME, Message, peopleHeader, SendAsList } from "./google.ts";
+import { everyHeader, header, ME, Message, SendAsList } from "./google.ts";
 import type { Header, SendAs } from "./google.ts";
 import { readHtml } from "./html-text.ts";
 import {
@@ -18,6 +18,7 @@ import {
 } from "./mime.ts";
 import type { Address, Outgoing } from "./mime.ts";
 import { lower, onePerson } from "./people.ts";
+import { answeredText } from "./raw-head.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
@@ -56,6 +57,12 @@ const sendAsOf = (account: string | undefined) =>
     Effect.map((list) => list.sendAs ?? [])
   );
 
+/** Somebody of another mail, with their name as people read it, to be written anew. */
+const asRead = ({ email, name }: Address): Address => ({
+  email,
+  name: name === null ? null : answeredText(name),
+});
+
 /** A list that names nobody, such as `undisclosed-recipients:;`. */
 const NOBODY = /^[^:;<>@"]*:\s*;$/u;
 
@@ -69,27 +76,30 @@ const everyoneIn = (
   give: "cc" | "to"
 ) =>
   Effect.forEach(
-    splitAddresses(peopleHeader(headers, name) ?? "").filter(
-      (each) => !NOBODY.test(each)
-    ),
+    // Each header by itself: half a quote in one takes in nobody of the next.
+    everyHeader(headers, name)
+      .flatMap(splitAddresses)
+      .filter((each) => !NOBODY.test(each)),
     (each) => {
       const address = surelyOne(each);
       return address === null
         ? Effect.fail(
             invalid(
-              `${name} of the mail answered has an entry that cannot be read as one address, so the reply would leave somebody out: read that mail and give ${give}`
+              `${name} of the mail answered has an entry that cannot be read as one address, so the reply may leave somebody out: read its headers with gmail::messages::original and give ${give}`
             )
           )
-        : Effect.succeed(address);
+        : Effect.succeed(asRead(address));
     }
   );
 
 /** Addresses of a header such as To or Cc, the ones that are not addresses dropped. */
-const listed = (value: string | null): Address[] =>
-  splitAddresses(value ?? "").flatMap((each) => {
-    const address = parseAddress(each);
-    return address === null ? [] : [address];
-  });
+const listed = (headers: readonly Header[], name: string): Address[] =>
+  everyHeader(headers, name)
+    .flatMap(splitAddresses)
+    .flatMap((each) => {
+      const address = parseAddress(each);
+      return address === null ? [] : [asRead(address)];
+    });
 
 const without = (list: readonly Address[], drop: ReadonlySet<string>) => {
   const seen = new Set(drop);
@@ -129,7 +139,7 @@ const replyTo = (
       .pipe(service.as(Message));
     const headers = original.payload?.headers ?? [];
     const mine = new Set(own.map((each) => lower(each.sendAsEmail)));
-    const sender = listed(header(headers, "From"));
+    const sender = listed(headers, "From");
     const fromMe = sender.some((each) => mine.has(lower(each.email)));
     // What the call gives itself is not worked out from the mail.
     const everyone = (name: string, give: "cc" | "to") =>
@@ -138,12 +148,17 @@ const replyTo = (
         : Effect.succeed([]);
     // A reply to one's own message goes to whom it was sent; any other to its Reply-To or sender.
     const answered =
-      peopleHeader(headers, "Reply-To") === null ? "From" : "Reply-To";
+      everyHeader(headers, "Reply-To").length === 0 ? "From" : "Reply-To";
     const answer = yield* everyone(fromMe ? "To" : answered, "to");
     const others =
       all && !fromMe ? [...answer, ...(yield* everyone("To", "to"))] : answer;
     const recipients = without(others, mine);
     const primary = recipients.length > 0 ? recipients : sender;
+    if (primary.length === 0 && givenTo === undefined) {
+      return yield* invalid(
+        "the mail answered names nobody to answer: read its headers with gmail::messages::original and give to"
+      );
+    }
     const cc = all
       ? without(
           yield* everyone("Cc", "cc"),
@@ -153,7 +168,7 @@ const replyTo = (
     // Reply from the alias the message was sent to, as Gmail does; the default needs no From.
     const received = new Set(
       ["To", "Cc"]
-        .flatMap((name) => listed(peopleHeader(headers, name)))
+        .flatMap((name) => listed(headers, name))
         .map((each) => lower(each.email))
     );
     const alias = fromMe
@@ -166,7 +181,7 @@ const replyTo = (
         );
     // Some programs write it on a line of its own, folded.
     const messageId = (header(headers, "Message-ID") ?? "").trim();
-    const subject = header(headers, "Subject") ?? "";
+    const subject = answeredText(header(headers, "Subject") ?? "");
     const references = [
       ...(header(headers, "References") ?? "")
         .split(/\s+/u)
