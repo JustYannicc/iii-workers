@@ -75,7 +75,6 @@ Layers and tools beside iii's own workers.
 | [reader](workers/reader) | Reads a link and returns what it says as text - pages, PDFs, office files, video and audio, posts on X. |
 | [rules](workers/rules) | Rules a person can read, answering continue, deny or hold for a call about to run, as the policy of approval-gate for agents and of the guard for everyone else. |
 | [swiss-open-data](workers/swiss-open-data) | Switzerland's public data as functions, from open-data catalogues and public transport in real time to weather warnings, addresses, holidays and waste collection. |
-| [t3-code](workers/t3-code) | Reads T3 Code's projects and threads and starts threads in it, for any caller in iii. |
 | [watch](workers/watch) | Track shared model capacity, forecast shortfalls and report incidents. |
 | [watching](workers/watching) | One place for everything a person watches across services, with their lists, subscriptions, what is new, progress and a watch history of their own. |
 
