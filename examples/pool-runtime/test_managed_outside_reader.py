@@ -355,6 +355,15 @@ class OutsideReader(unittest.TestCase):
             self.pass_time(70)
         self.expect()
 
+    def test_a_changing_cause_does_not_hold_back_the_message(self):
+        self.start()
+        self.ready()
+        self.pass_time(300)
+        for name in ("address_check", "office_route", "address_check"):
+            self.wait_for(name)
+            self.pass_time(25)
+        self.assertEqual(self.said(), ["office_route"])
+
     def test_a_wait_that_goes_on_after_a_silent_supervisor_is_said_again(self):
         self.start()
         self.ready()
@@ -797,6 +806,8 @@ class Guide(unittest.TestCase):
                 self.assertTrue(any(sentence.startswith(row) for row in rows))
         self.assertIn("\n### Restart by hand after a crash\n", (release.HERE / "supervisor.md").read_text())
         self.assertIn('"Restart by hand after a crash"', rules.GUIDE)
+        self.assertIn("\n### Wait for the office route\n", (release.HERE / "supervisor.md").read_text())
+        self.assertIn('"Wait for the office route"', rules.WAIT)
 
     def test_restart_steps_stop_when_docker_cannot_list_what_is_left(self):
         text = (release.HERE / "supervisor.md").read_text().split("### Restart by hand after a crash", 1)[1]

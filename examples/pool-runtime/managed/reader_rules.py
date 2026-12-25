@@ -5,6 +5,7 @@ import time
 from managed import host_schema
 
 GUIDE = "Follow \"Restart by hand after a crash\" in the supervisor guide."
+WAIT = "If all of that is in order, see \"Wait for the office route\" in the supervisor guide."
 SENTENCES = {
     # The pool as a whole. Only one of these can be open.
     "blocked": "The pool is down and waits for a person. " + GUIDE,
@@ -16,11 +17,11 @@ SENTENCES = {
     "waiting": "The pool has not been serving for several minutes. Its supervisor is still working on it.",
     "office_route": ("The pool waits for the office route and refuses requests. It serves again by itself. Leave it "
                      "running: a new start needs the route too. Check the office line, then this host's own "
-                     "connection, then that the route's Tailscale node is signed in."),
+                     "connection, then that the route's Tailscale node is signed in. " + WAIT),
     "address_check": ("The pool waits for its address check, which gets no answer in time, and refuses requests. It "
                       "serves again by itself. Leave it running: a new start needs the answer too. Check the office "
                       "line, then this host's own connection, then the check page, then that the route's Tailscale "
-                      "node is signed in."),
+                      "node is signed in. " + WAIT),
     # A serving pool that needs attention.
     "watch_silent": "Watch has not reported for 120 seconds. Capacity alarms may be missing.",
     "unhealthy": "Watch reports that the pool needs attention. Check capacity and quota readings.",
@@ -208,9 +209,9 @@ class Rules:
         if down is not None:
             self.absent.clear()
             outage = [down, state["boot"] if down == "rebooted" else view.run]
-            held = self.held({down}, now, view.hold)
             # A wait is one outage whatever its cause. If it goes on after another
             # outage was said, it is said again.
+            held = self.held({"office_route" if down in AWAY else down}, now, view.hold)
             known = (any(name in AWAY and run == view.run for name, run in state["down"][-1:])
                      if down in AWAY else outage in state["down"])
             if held and known and down in AWAY and now >= (state["remind"] or now):
