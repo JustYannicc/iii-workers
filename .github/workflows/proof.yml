@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: b104ad840451b09b0c94ea78d4ee0d91339106d4
+      COMMIT: 9fb5323f88938ba4363de151d1aa8b5fe519db0f
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -26,7 +26,7 @@ jobs:
       - name: Get the commit
         run: |
           git init -q .
-          for c in 6ae5c7fe9d4d8d9478bf97b0c737ceaa42548c71 "$COMMIT"; do git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$c"; done
+          for c in 5054c34891b2a96e8a134643de76df3b890b3836 "$COMMIT"; do git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$c"; done
           git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Build the worker's pages
         run: |
@@ -35,7 +35,7 @@ jobs:
           cat > without-the-fix.sh <<'EOF'
           # The chat must lose its session without the fix, for no other reason.
           t=an_agent_that_finds_its_sessions_keeps_them_when_its_command_changes
-          git checkout -q 6ae5c7fe9d4d8d9478bf97b0c737ceaa42548c71 -- src/turn.rs
+          git checkout -q 5054c34891b2a96e8a134643de76df3b890b3836 -- src/turn.rs
           cargo test --locked --all-features --test recheck -- --exact "$t" > ../out.log 2>&1; code=$?
           tail -40 ../out.log
           [ "$code" -ne 0 ] && grep -q "$t ... FAILED" ../out.log && grep -A3 'panicked at' ../out.log | grep -q 'left: 0' && echo "RED WITHOUT THE FIX, AS IT SHOULD"
