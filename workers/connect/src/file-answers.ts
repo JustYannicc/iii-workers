@@ -110,7 +110,7 @@ interface Exchanged {
 /** Whether what came back is a file the description names. */
 export const answersFile = (
   { api }: Service,
-  request: ApiRequest,
+  request: ApiRequest & { readonly sign?: unknown },
   { ended, isPlain, sent, status, untrusted }: Exchanged
 ): boolean => {
   const files = api.files ?? [];
@@ -122,6 +122,7 @@ export const answersFile = (
     request.answer === "base64" &&
     request.media === undefined &&
     request.url === undefined &&
+    request.sign === undefined &&
     isFilled(request.path) === (request.params !== undefined) &&
     files.some(
       (file) => file.path === request.path && makes(file, sent.pathname)
@@ -131,7 +132,7 @@ export const answersFile = (
   );
 };
 
-/** That something was blanked in a file, for its caller to say. */
+/** That something in the bytes was changed, for their caller to say. */
 export const saidBlanked = (
   answer: Pick<ApiResponse, "blanked" | "status">
 ): Pick<ApiResponse, "blanked"> =>

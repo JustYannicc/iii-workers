@@ -5291,7 +5291,7 @@ export const request = defineFunction({
     blanked: Schema.optionalKey(
       Schema.Literal(true).annotate({
         description:
-          "For a file (api.files): the account's own credential stood in it and was blanked, so it is not quite as the service has it.",
+          "Something in the file was changed, so it is not byte for byte what the service sent (once any Content-Encoding is undone): a field was withheld, JSON was written anew, a note stands in place of what could not be read, or a credential connect put into the request was blanked. Only with answer base64.",
       })
     ),
     // Optional so a stand-in written before they existed still answers: connect always fills them.
@@ -5375,7 +5375,11 @@ export const requestExact = defineFunction({
   observable: false,
   // Neither the account's name nor its labels: the caller named it by its id.
   output: Schema.Struct({
-    blanked: Schema.optionalKey(Schema.Literal(true)),
+    blanked: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description: "As in connect::request.",
+      })
+    ),
     body: Schema.Unknown,
     content_type: Schema.NullOr(Schema.String),
     headers: Schema.Record(Schema.String, Schema.String),
