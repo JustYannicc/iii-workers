@@ -1,0 +1,80 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: 037ddd7cbf11b11c11ca53167f5f7efcace5b9a6
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { path: proof, persist-credentials: false }
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 2 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the page
+        run: cd code && npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts --filter @iii-workers/computer-ui... --filter "./ade/ui..." && pnpm --dir computer/ui build && pnpm --dir computer/ui test
+      - name: The settings form
+        run: cd code/ade/ui && node --test configuration-forms.test.mjs
+      - name: Tests
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+          cd code/computer && cargo test --locked --all-features --no-fail-fast
+      - name: Format and Clippy
+        if: always()
+        run: cd code/computer && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: The files that hold the wire's shape, as the code writes them
+        if: failure()
+        run: cd code/computer && UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git diff
+      - name: The lists that name agents' permissions
+        if: always()
+        run: cd code/fp && SKIP_UI_BUILD=1 cargo test --locked --lib pipe
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { path: proof, persist-credentials: false }
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 2 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the page
+        run: cd code && npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts --filter @iii-workers/computer-ui... --filter "./ade/ui..." && pnpm --dir computer/ui build && pnpm --dir computer/ui test
+      - name: Tests
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+          cd code/computer && cargo test --locked --all-features --no-fail-fast
+      - name: Format and Clippy
+        if: always()
+        run: cd code/computer && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: The files that hold the wire's shape, as the code writes them
+        if: failure()
+        run: cd code/computer && UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git diff
+      - name: Get the engine
+        run: |
+          mkdir engine && cd engine
+          case "$(uname -sm)" in "Darwin arm64") t=aarch64-apple-darwin ;; Darwin*) t=x86_64-apple-darwin ;; *) t=x86_64-unknown-linux-gnu ;; esac
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-$t
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | shasum -a 256 -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; "$bin" --version; echo "III=$bin" >> "$GITHUB_ENV"
+      - name: Try it on a window
+        if: always()
+        run: |
+          (cd code/computer && cargo build --locked)
+          export WORKER="$PWD/code/computer/target/debug/computer" OUT="$PWD/out"
+          python3 proof/try_snapshots.py
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: snapshots, path: out, if-no-files-found: ignore, retention-days: 7 }
