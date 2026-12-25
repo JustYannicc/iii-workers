@@ -103,7 +103,7 @@ const labelsNow = Effect.fnUntraced(function* labelsNow(
   if (isUnnamed) {
     return yield* refuse(
       409,
-      "a label on the file names a person whose address Drive does not give, so what the change replaces could not be handed back: the person does it in Google Drive"
+      "a label the call names has a person whose address Drive does not give, so it could not be handed back as it was: the person does it in Google Drive"
     );
   }
   return found.map(label);
@@ -135,12 +135,16 @@ const takesWhatItSays = (
       field.users,
     ].filter((values) => values !== undefined);
     const stays = new Set(sets.flat());
+    // Drive may have the same address in other capitals: whoever has it stays.
+    const people = new Set(field.users?.map((user) => user.toLowerCase()));
     const isChanged = field.unset === true || sets.length > 0;
     return isSame(
       field.goes,
       now.flatMap(({ id, values }) =>
         isChanged && id === field.field_id
-          ? values.filter((value) => !stays.has(value))
+          ? values.filter(
+              (value) => !stays.has(value) && !people.has(value.toLowerCase())
+            )
           : []
       )
     );
@@ -153,6 +157,17 @@ export const modifyLabelsLive = implement(modifyLabels, (input) =>
     yield* requirePersonApproval(modifyLabels);
     yield* theFileNow(input);
     const before = yield* labelsNow(input);
+    const has = new Set(before.map(({ id }) => id));
+    if (
+      input.changes.some(
+        ({ label_id, remove }) => remove === true && !has.has(label_id)
+      )
+    ) {
+      return yield* refuse(
+        409,
+        "the file does not have the label the call takes off, and nothing was changed: google-drive::labels::list has those it has"
+      );
+    }
     yield* heldTo(
       "what the labels say now and the change takes away (goes)",
       input.changes.every((change) => takesWhatItSays(change, before))

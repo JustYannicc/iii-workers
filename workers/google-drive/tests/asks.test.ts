@@ -784,7 +784,7 @@ const rest: readonly Case[] = [
     ],
     input: { ...onFile, ...relabelling({}) },
     keeps: NAME,
-    line: `On the Drive file "report.pdf": label "l1", "f1" becomes the text "Q1", NO LONGER "Q0", "f2" emptied; take off label "l2", and with it "Late", "${BO}". Rules for labels may act on it. As default account`,
+    line: `On the Drive file "report.pdf": label "l1", field "f1" becomes the text "Q1", NO LONGER "Q0", field "f2" emptied; take off label "l2", and with it "Late", "${BO}". Rules for labels may act on it. As default account`,
     nested: {
       dates: [field({ dates: ["2026-12-24"] })],
       field_id: [field({ field_id: "f9" })],
@@ -1046,7 +1046,7 @@ test("a call that says two things that do not go together is refused before the 
       contracts.updateAnyFile,
       { ...moving, from_drive: "Family", owner_now: BO, to_drive: "Team" },
     ],
-    // Google's API refuses it, so nobody is asked first.
+    // Google's API refuses it, so the contract does.
     [
       contracts.updateAnyFile,
       { ...moving, mime_type: FOLDER, to_drive: "Team" },
@@ -1620,7 +1620,7 @@ test("a label's line says what goes in its long words too, and with ids as long 
   const rules = "The organisation's rules for labels may act on that";
   assert.deepEqual(lines, [
     `On the Drive file "report.pdf", by the ids Google gives: put on the label "l1", field "f1" becomes the person "${ADA}", NO LONGER "${BO}". ${rules}. As default account`,
-    `On the Drive file "report.pdf": label "${id}", "f1" becomes the person "${ADA}", NO LONGER "${BO}". Rules for labels may act on it. As default account`,
+    `On the Drive file "report.pdf": label "${id}", field "f1" becomes the person "${ADA}", NO LONGER "${BO}". Rules for labels may act on it. As default account`,
     `On the Drive file "report.pdf", by the ids Google gives: take off the label "l1", which says nothing. ${rules}. As default account`,
   ]);
 });
@@ -1670,6 +1670,57 @@ test("what a label's field said is handed back, since Drive puts the new values 
   const unnamed = await relabel({ displayName: "Bo" });
   assert.match(String(unnamed.failure), /could not be handed back/u);
   assert.equal(unnamed.changes.length, 0);
+});
+
+test("a label's person stays in other capitals too, and a label the file does not have is not taken off", async () => {
+  const there = {
+    "files/file1/listLabels": {
+      labels: [
+        {
+          fields: { f1: { user: [{ emailAddress: ADA }], valueType: "user" } },
+          id: "l1",
+        },
+      ],
+    },
+  };
+  const people = [ADA.toUpperCase(), BO];
+  const { changes, failure } = await asked(
+    contracts.modifyLabels,
+    { ...onFile, ...field({ users: people }) },
+    { there }
+  );
+  assert.equal(changes.length, 1, String(failure));
+  const gone = await asked(
+    contracts.modifyLabels,
+    { ...onFile, changes: [{ goes: [], label_id: "l9", remove: true }] },
+    { there }
+  );
+  assert.match(String(gone.failure), /does not have the label/u);
+  assert.equal(gone.changes.length, 0);
+});
+
+test("a change of labels too long to read says what to do instead", async () => {
+  const people = Array.from(
+    { length: 9 },
+    (_, at) => `person${at}@example.com`
+  );
+  const crowded = { field_id: "f1", goes: [BO], users: people };
+  const alone = { ...onFile, changes: [label({ fields: [crowded] })] };
+  for (const [input, instead] of [
+    [alone, /the person changes this one in Google Drive/u],
+    [
+      { ...onFile, changes: [...alone.changes, { label_id: "l2" }] },
+      /change one label, and one field of it, in a call/u,
+    ],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
+    const { failure, sent } = await asked(
+      untyped(contracts.modifyLabels),
+      input
+    );
+    assert.match(String(failure), instead);
+    assert.equal(sent.length, 0);
+  }
 });
 
 test("a file already in the folder is not moved out of it", async () => {
