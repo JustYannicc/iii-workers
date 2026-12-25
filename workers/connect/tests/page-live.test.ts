@@ -12,6 +12,7 @@ import { onTestFinished, test, vi } from "vitest";
 
 import {
   accountChanged,
+  accountsFromVault,
   addClient,
   attemptEnded,
   checkAccount,
@@ -42,6 +43,7 @@ import {
   siteIcons,
   snapshot,
   startSignIn,
+  vaultAccounts,
   waitState,
   webReadiness,
 } from "../ui/src/state.ts";
@@ -75,6 +77,7 @@ const PAGE = [
   mounted(siteIcons),
   mounted(serviceLimits),
   mounted(stepRows),
+  mounted(vaultAccounts),
 ];
 
 /** Where connect's own page starts the sign-in of the app saved here. */
@@ -279,9 +282,10 @@ const burst = async (
 const total = (counts: Readonly<Record<string, number>>) =>
   Object.values(counts).reduce((sum, count) => sum + count, 0);
 
-test("opening the page with 50 services takes ten calls, none of them for one service", async () => {
+test("opening the page with 50 services takes eleven calls, none of them for one service", async () => {
   const { calls } = await open();
   assert.deepEqual(calls(), {
+    [accountsFromVault.id]: 1,
     "connect::accounts::list": 1,
     [listClients.id]: 1,
     [listConnections.id]: 1,
