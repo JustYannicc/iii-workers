@@ -194,9 +194,9 @@
     "licence": "CC-BY-4.0",
     "notes": "Speech to text. Moondream's Parakeet Ultra, int8: 25 languages, recognised by itself, with punctuation.",
     "title": "Parakeet Ultra",
-    "bytes": 488013917,
+    "bytes": 487805193,
     "id": "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8",
-    "sha256": "146a05bee1b4469581783aa27b6d24e0c6fe3da95c7771bb869d84f3328a743d",
+    "sha256": "f03416091122ba869dde7858e519fc01a3abe1e0b4e0caedc1a188462dd52796",
     "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8.tar.bz2"
   },
   {
