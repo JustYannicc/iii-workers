@@ -53,7 +53,7 @@ createServer(async (req, res) => {
   const step = naming || !name ? undefined : plans[name].shift()
   if (!naming) asked.push({ name, at: Date.now(), gave: step ? JSON.stringify(step) : 'answer' })
   if (step) say('provider', name, JSON.stringify(step))
-  if (step?.cap) return json(429, { error: { code: 'cap_reached' } }, { 'retry-after': '3600' })
+  if (step?.cap) return json(429, { error: { code: 'spend_limit_reached' } }, { 'retry-after': '3600' })
   if (step?.cooldown) return json(429, { error: { code: 'model_cooldown', message: 'All accounts are resting' } }, { 'retry-after': String(step.cooldown) })
   if (step) return json(429, { error: { type: 'usage_limit_reached', message: 'made-up limit', ...(step.in ? { resets_in_seconds: step.in } : {}) } })
   const answer = naming ? JSON.stringify({ title: name ?? 'A chat', description: 'Made up' }) : `Here is what I know about ${name}.`
