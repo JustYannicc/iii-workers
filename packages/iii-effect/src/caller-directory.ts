@@ -17,6 +17,9 @@ import type { CallFailed } from "./failures.ts";
 /** The engine's namespace for a worker that declares none. */
 export const DEFAULT_NAMESPACE = "default";
 
+/** The name iii's console connects a tab under: `browser:` and a random part. */
+export const CONSOLE_PREFIX = "browser:";
+
 /** The namespace this worker is in: `III_NAMESPACE`, as the SDK reads it. */
 export const ownNamespace = Config.String("III_NAMESPACE").pipe(
   Config.withDefault(""),
@@ -26,11 +29,13 @@ export const ownNamespace = Config.String("III_NAMESPACE").pipe(
 
 /**
  * What the engine says of a caller: `recognised` when its connection is the worker of that name in
- * this worker's namespace, `elsewhere` when it is not, `unidentified` when the call names no
- * connection, `unanswered` when the engine could not be asked in time.
+ * this worker's namespace, `console` when it is a console's page in the namespace the worker takes
+ * pages from (`layer({ pagesFrom })`), `elsewhere` when it is neither, `unidentified` when the call
+ * names no connection, `unanswered` when the engine could not be asked in time.
  */
 export type Recognition =
   | "recognised"
+  | "console"
   | "elsewhere"
   | "unidentified"
   | "unanswered";
@@ -74,8 +79,11 @@ export type AskEngine = (
   payload: { readonly name?: string; readonly namespace?: string }
 ) => Effect.Effect<unknown, CallFailed>;
 
+/** What an answer of the engine's settles about a connection. */
+type Found = Exclude<Recognition, "unidentified" | "unanswered">;
+
 export interface CallerDirectory {
-  /** Whether connection `id` is the worker `name` in this worker's namespace. */
+  /** What connection `id`, calling under `name`, is to this worker. */
   readonly recognise: (
     id: string | undefined,
     name: string | undefined
@@ -87,26 +95,24 @@ export interface CallerDirectory {
  * twice, and a connection stays in its namespace. It can register again under another name, so the
  * name is remembered with it, and a call under another one asks again. A caller that was not found is
  * remembered for a while, and nothing of a question that got no answer.
+ *
+ * `pagesFrom` is one more namespace, of which only a console's pages count, and as `console` only.
  */
 export const callerDirectory = (
   ask: AskEngine,
-  namespace: string
+  namespace: string,
+  pagesFrom?: string
 ): CallerDirectory => {
   // `until`: when a caller that was not found is asked about again; never for what a row says.
   const known = new Map<
     string,
     {
       readonly name: string;
-      readonly found: "recognised" | "elsewhere";
+      readonly found: Found;
       readonly until: number;
     }
   >();
-  const keep = (
-    id: string,
-    name: string,
-    found: "recognised" | "elsewhere",
-    until: number
-  ) => {
+  const keep = (id: string, name: string, found: Found, until: number) => {
     known.delete(id);
     known.set(id, { found, name, until });
     for (const oldest of known.keys()) {
@@ -116,13 +122,16 @@ export const callerDirectory = (
       known.delete(oldest);
     }
   };
+  const foundAt = (at: string, name: string): Found => {
+    if (at === namespace) {
+      return "recognised";
+    }
+    return at === pagesFrom && name.startsWith(CONSOLE_PREFIX)
+      ? "console"
+      : "elsewhere";
+  };
   const remember = ({ id, name, namespace: at }: typeof Row.Type) => {
-    keep(
-      id,
-      name,
-      at === namespace ? "recognised" : "elsewhere",
-      Number.POSITIVE_INFINITY
-    );
+    keep(id, name, foundAt(at, name), Number.POSITIVE_INFINITY);
   };
   const recall = (id: string, name: string) =>
     Clock.currentTimeMillis.pipe(
@@ -151,21 +160,27 @@ export const callerDirectory = (
     if (fromList !== undefined) {
       return fromList;
     }
-    const answer = yield* ask(INFO, { name, namespace }).pipe(
-      Effect.catchIf(
-        ({ code }) => code === NOT_FOUND,
-        () => Effect.succeed({ worker: undefined })
-      )
-    );
-    const info = decodeInfo(answer);
-    if (Option.isNone(info)) {
-      return "unanswered";
-    }
-    // Whoever holds the name here is worth remembering, the caller or not.
-    Option.map(decodeRow(info.value.worker), remember);
-    const byName = yield* recall(id, name);
-    if (byName !== undefined) {
-      return byName;
+    const places =
+      pagesFrom !== undefined && foundAt(pagesFrom, name) === "console"
+        ? [namespace, pagesFrom]
+        : [namespace];
+    for (const place of places) {
+      const answer = yield* ask(INFO, { name, namespace: place }).pipe(
+        Effect.catchIf(
+          ({ code }) => code === NOT_FOUND,
+          () => Effect.succeed({ worker: undefined })
+        )
+      );
+      const info = decodeInfo(answer);
+      if (Option.isNone(info)) {
+        return "unanswered";
+      }
+      // Whoever holds the name there is worth remembering, the caller or not.
+      Option.map(decodeRow(info.value.worker), remember);
+      const byName = yield* recall(id, name);
+      if (byName !== undefined) {
+        return byName;
+      }
     }
     keep(
       id,

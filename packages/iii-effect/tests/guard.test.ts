@@ -460,6 +460,14 @@ test("the rules get the name of a recognised caller, and no name of another", as
     }),
     { function: "billing::run" }
   );
+  assert.deepEqual(
+    await askedAs({
+      function: "shop::page",
+      recognised: "console",
+      worker: "browser:4d58c11a",
+    }),
+    { function: "shop::page" }
+  );
   // The rules have an answer for a call that names nobody, so the call does not fail here.
   assert.deepEqual(
     await askedAs({

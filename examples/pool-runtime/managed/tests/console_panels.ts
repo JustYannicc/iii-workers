@@ -16,6 +16,7 @@ import {
 } from "../../../../packages/pools-tools/src/report.ts";
 import { consoleChecks } from "../../../../workers/gateway/src/managed/console.ts";
 import { CONSOLE_NAMESPACE } from "../../../../workers/gateway/src/managed/namespaces.ts";
+import { workerOptions } from "../../../../workers/gateway/src/managed/worker-options.ts";
 import { poolModeLive } from "../../../../workers/gateway/src/pool-handlers.ts";
 import {
   teamClaudeWeeks,
@@ -218,5 +219,14 @@ runMain(
       new URL("../../../../workers/gateway/ui/dist/", import.meta.url),
       { namespace: CONSOLE_NAMESPACE, script: "pool.js" }
     )
-  ).pipe(Layer.provide(layer({ name: "gateway", version: "0.0.0" })))
+  ).pipe(
+    Layer.provide(
+      layer({
+        ...workerOptions({ console: true, page: "team" }),
+        description: "Gateway's page with made-up figures.",
+        name: "gateway",
+        version: "0.0.0",
+      })
+    )
+  )
 );

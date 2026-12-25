@@ -271,6 +271,23 @@ try {
   console.log("CONSOLE pool-worker-returns-to-its-name ok");
   session.child.stdin.write("\n");
   await finished(session);
+  // The hosted rehearsal expects exactly these records, in this order.
+  const expected = JSON.parse(
+    execFileSync(
+      python,
+      [
+        "-IBSc",
+        "import json, sys; sys.path[:0] = sys.argv[1:]; import inside_console; print(json.dumps(inside_console.SESSION))",
+        path.join(here, "release_linux"),
+        runtime,
+      ],
+      { encoding: "utf-8" }
+    )
+  );
+  assert.deepEqual(
+    session.seen,
+    expected.map((name) => `CONSOLE ${name} ok`)
+  );
 
   await stop(front);
   await until(

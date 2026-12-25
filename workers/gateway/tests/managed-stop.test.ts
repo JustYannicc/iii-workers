@@ -11,7 +11,7 @@ import { test } from "vitest";
 
 import { peerPolicy } from "../src/managed/access-limits.ts";
 import { managedDoor, managedListener } from "../src/managed/door.ts";
-import { managedShutdown } from "../src/managed/drain.ts";
+import { workerOptions } from "../src/managed/worker-options.ts";
 import { settings } from "../src/settings.ts";
 import { managedPool } from "../src/team-pool.ts";
 import { teamGaugesLive } from "../src/team/panel-gauges.ts";
@@ -104,7 +104,7 @@ test("managed shutdown answers pending handovers and lets a stream finish", asyn
     Layer.provide(managedPool),
     Layer.provideMerge(
       testLayer({
-        ...managedShutdown,
+        ...workerOptions({ console: false, page: "team" }),
         name: "gateway",
         caller: { worker: "browser:console-1" },
         intercept: ({ functionId }, proceed) => {

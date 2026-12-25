@@ -28,9 +28,9 @@ export interface Invocation {
       }
     | undefined;
   /**
-   * Whether the caller's connection is the worker `caller.worker` names, in this worker's
-   * namespace, as the engine has it: asked when it is run, once per connection. `callerName` and
-   * `callerIs` read it. Absent, the caller is not recognised.
+   * What the caller's connection is to this worker, as the engine has it: the worker
+   * `caller.worker` names in this worker's namespace, or not. Asked when it is run, once per
+   * connection. `callerName` and `callerIs` read it. Absent, the caller is not recognised.
    */
   readonly recognised?: Effect.Effect<Recognition> | undefined;
   /** The observer whose activation this invocation is (a cron tick, a queue or HTTP delivery). */

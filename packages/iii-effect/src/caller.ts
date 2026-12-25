@@ -5,13 +5,11 @@
 import { Effect, Option } from "effect";
 import { EvlogLogger } from "evlog/effect";
 
+import { CONSOLE_PREFIX } from "./caller-directory.ts";
 import type { Recognition } from "./caller-directory.ts";
 import type { AnySpec } from "./contract.ts";
 import { CurrentInvocation } from "./service.ts";
 import { Denied } from "./wire.ts";
-
-/** The name iii's console connects a tab under: `browser:` and a random part. */
-export const CONSOLE_PREFIX = "browser:";
 
 /**
  * The caller's name as the engine gives it (`undefined` when it gives none), and what the engine
@@ -32,11 +30,25 @@ export const knownCaller = Effect.gen(function* know() {
   if (recognition !== "recognised") {
     const log = yield* Effect.serviceOption(EvlogLogger);
     if (Option.isSome(log)) {
-      log.value.set({ callers: { unrecognised: recognition } });
+      log.value.set({
+        callers:
+          recognition === "console"
+            ? { page: recognition }
+            : { unrecognised: recognition },
+      });
     }
   }
   return { name, recognition };
 });
+
+/** `knownCaller`, failing the call while the engine does not say who called. */
+const saidCaller = knownCaller.pipe(
+  Effect.tap(({ recognition }) =>
+    recognition === "unanswered"
+      ? Effect.die(new Error("The engine did not say who called. Try again."))
+      : Effect.void
+  )
+);
 
 /**
  * The name of the worker that called, when its connection is that worker in this worker's
@@ -45,13 +57,12 @@ export const knownCaller = Effect.gen(function* know() {
  * called, the call fails, and its caller gets a `CallFailed` it may try again: a refusal could be
  * taken as final. A handler that decides by its caller reads this, never `caller.worker`, which is
  * for logs. When a named caller is not recognised, the wide event says why
- * (`callers.unrecognised`).
+ * (`callers.unrecognised`), or that it is a page of the namespace the worker takes pages from
+ * (`callers.page`), which is not named here either.
  */
-export const callerName = knownCaller.pipe(
-  Effect.flatMap(({ name, recognition }) =>
-    recognition === "unanswered"
-      ? Effect.die(new Error("The engine did not say who called. Try again."))
-      : Effect.succeed(recognition === "recognised" ? name : undefined)
+export const callerName = saidCaller.pipe(
+  Effect.map(({ name, recognition }) =>
+    recognition === "recognised" ? name : undefined
   )
 );
 
@@ -85,7 +96,8 @@ export const appCaller =
  * `serve`'s check for a contract's `callers: "app"`: a caller other than the worker `self` and its
  * page is refused as `Denied` before the rules are asked, and so is a call the
  * engine names no caller for. In `serve` every call is an invocation; one that somehow arrives
- * without one is refused too. Any other contract passes.
+ * without one is refused too. Any other contract passes. This check alone lets in a page of the
+ * namespace the worker takes pages from (`layer({ pagesFrom })`).
  */
 export const appOnlyGuard = (
   spec: AnySpec,
@@ -109,8 +121,10 @@ export const appOnlyGuard = (
   });
   return () =>
     Effect.gen(function* checkAppCaller() {
-      const invoked = (yield* CurrentInvocation) !== undefined;
-      const allowed = invoked && (yield* callerIs(appCaller(self)));
+      const { name, recognition } = yield* saidCaller;
+      const allowed =
+        recognition === "console" ||
+        (recognition === "recognised" && appCaller(self)(name));
       yield* allowed ? Effect.void : refuse;
     });
 };

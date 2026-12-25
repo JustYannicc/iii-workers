@@ -5,9 +5,6 @@ import type { Duplex } from "node:stream";
 export const MANAGED_GRACE_MS = 3500;
 const FLUSH_MS = 250;
 
-// Dashboard reads can be interrupted immediately. HTTP has its own grace.
-export const managedShutdown = { shutdownGrace: 0 } as const;
-
 export const managedDrain = (server: Server) => {
   const cutoff = new AbortController();
   const closed = Promise.withResolvers<undefined>();
