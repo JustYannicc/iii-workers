@@ -4,6 +4,7 @@ import { reads } from "google-suite";
 import { asking } from "google-suite/asking";
 import { allNamed, naming } from "google-suite/mentions";
 import { fitted, quoted } from "google-suite/words";
+import type { SayAddress } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
 import { fileOf, onFile, start, Who, who } from "./asks.ts";
@@ -205,9 +206,10 @@ const toComment = {
 };
 const comment = (
   input: { readonly comment_by: string | null; readonly comment_text: string },
-  most: number
+  most: number,
+  address: SayAddress
 ) =>
-  `the comment by ${who(input.comment_by)}, ${quoted(input.comment_text, most)},`;
+  `the comment by ${who(input.comment_by, address)}, ${quoted(input.comment_text, most)},`;
 
 export const { contract: createReply, describe: describeCreateReply } = asking({
   description:
@@ -226,9 +228,9 @@ export const { contract: createReply, describe: describeCreateReply } = asking({
     )
   ),
   line: (input) =>
-    fitted((most) => {
+    fitted((most, address) => {
       const file = fileOf(input);
-      const on = `${comment(input, most)} on ${file}`;
+      const on = `${comment(input, most, address)} on ${file}`;
       if (input.content === undefined) {
         return `${input.action === "reopen" ? "Reopen" : "Resolve"} ${on}. ${TOLD}`;
       }
