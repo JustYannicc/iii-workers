@@ -68,7 +68,7 @@ export interface Call extends Place {
 
 const byStart = (a: Located, b: Located) => (a.start ?? 0) - (b.start ?? 0);
 
-const isFunction = (node: Node) =>
+export const isFunction = (node: Node) =>
   /^(?:Arrow)?Function(?:Expression|Declaration)$|Method$/u.test(node.type);
 
 /**

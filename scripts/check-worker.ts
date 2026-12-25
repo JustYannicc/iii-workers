@@ -333,7 +333,7 @@ const weights: Weights = Option.getOrThrowWith(
   readWeights(readFileSync(path.join(root, WEIGHT_FILE), "utf-8")),
   () =>
     new Error(
-      `${WEIGHT_FILE} is not { "form": <kB>, "pages": { "<worker>": <kB> } } in whole numbers`
+      `${WEIGHT_FILE} is not { "form": <kB>, "opened": { "<worker>": <kB> }, "pages": { "<worker>": <kB> } } in whole numbers`
     )
 );
 
@@ -952,12 +952,13 @@ const everyProblem = [
         ...grownAllowed(allowed, allowedBefore()),
         ...(await formWeightProblems(weights)),
         ...raisedWeights(weights, weightsBefore(), hasPage),
-        ...Object.keys(weights.pages).flatMap((worker) =>
-          hasPage(worker)
-            ? []
-            : [
-                `${WEIGHT_FILE} lists ${worker}, which has no page. Fix: take it off the list`,
-              ]
+        ...Object.keys({ ...weights.opened, ...weights.pages }).flatMap(
+          (worker) =>
+            hasPage(worker)
+              ? []
+              : [
+                  `${WEIGHT_FILE} lists ${worker}, which has no page. Fix: take it off the list`,
+                ]
         ),
       ]),
 ];

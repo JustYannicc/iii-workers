@@ -6,6 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./page-from-module": "./src/page-from-module.ts",
+    "./page-modules": "./src/page-modules.ts",
     "./react": "./src/react.tsx",
     "./settings": "./src/settings-form.tsx",
     "./testing": "./src/testing.ts",
@@ -28,6 +30,7 @@
     "@types/node": "^24.10.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.27.7",
     "happy-dom": "21.0.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

@@ -11,6 +11,7 @@ import type { RolldownLog } from "rolldown";
 import { packages } from "./bundle.ts";
 import { pendingFiles, tsFiles } from "./contract-imports.ts";
 import { SLOTS } from "./stock-workers.ts";
+import { modulesIn } from "./ui-weight.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 
@@ -119,6 +120,30 @@ export const pageBundle = async (page: string) => {
     }
   }
   return { barrels: [...found].toSorted(), text };
+};
+
+/**
+ * The sources a worker's page is built from: page.tsx, and the entry of each file src/index.ts gives
+ * consolePage as `modules` (`page-body.js` is ui/page-body.tsx). `unread` are those without one.
+ */
+export const pageEntries = (dir: string) => {
+  const ui = path.join(dir, "ui");
+  const page = path.join(ui, "page.tsx");
+  const entries = existsSync(page) ? [page] : [];
+  const unread: string[] = [];
+  for (const file of modulesIn(
+    readFileSync(path.join(dir, "src/index.ts"), "utf-8")
+  )) {
+    const source = [".tsx", ".ts"]
+      .map((kind) => path.join(ui, file.replace(/\.js$/u, kind)))
+      .find((one) => existsSync(one));
+    if (source === undefined) {
+      unread.push(file);
+    } else {
+      entries.push(source);
+    }
+  }
+  return { entries, unread };
 };
 
 // Function ids a page may hold besides its own worker's: the browser-side handlers a page
@@ -344,9 +369,12 @@ export const uiProblems = async (dir: string) => {
   const { modules, others } = await browserBlockers(
     path.join(dir, "src/contracts.ts")
   );
-  const { barrels, text } = existsSync(path.join(dir, "ui/page.tsx"))
-    ? await pageBundle(path.join(dir, "ui/page.tsx"))
-    : { barrels: [], text: "" };
+  const { entries, unread } = pageEntries(dir);
+  const bundles = await Promise.all(entries.map(pageBundle));
+  const barrels = [
+    ...new Set(bundles.flatMap((bundle) => bundle.barrels)),
+  ].toSorted();
+  const text = bundles.map((bundle) => bundle.text).join("\n");
   const worker = path.basename(dir);
   const buildFile = path.join(dir, "ui/build.mjs");
   const builds = existsSync(buildFile)
@@ -371,6 +399,10 @@ export const uiProblems = async (dir: string) => {
     ...builds,
     ...scrolls,
     ...dated,
+    ...unread.map(
+      (file) =>
+        `src/index.ts gives consolePage ${file}, but there is no ui/${file.replace(/\.js$/u, ".tsx")} to read other workers' function ids from. Fix: name the file after its entry in ui/`
+    ),
     ...(foreign.length === 0
       ? []
       : [

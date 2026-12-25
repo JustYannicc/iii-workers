@@ -1,5 +1,8 @@
 {
   "form": 26,
+  "opened": {
+    "package-updates": 470
+  },
   "pages": {
     "apps": 570,
     "aws": 520,
@@ -10,7 +13,7 @@
     "github-runner": 300,
     "greeter": 450,
     "inbox": 430,
-    "package-updates": 470,
+    "package-updates": 260,
     "sample-service": 430
   }
 }
