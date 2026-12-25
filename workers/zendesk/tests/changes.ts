@@ -566,7 +566,7 @@ export const changes: readonly Change[] = [
           scope: "tickets:read",
         },
       },
-      line: 'Change the Zendesk OAuth client "Support" (9): send sign-ins to "https://new.example.com/back", NO LONGER to "https://old.example.com/back", where they then fail. As account "work"',
+      line: 'Change the Zendesk OAuth client "Support" (9): send sign-ins to "https://new.example.com/back", NO LONGER to "https://old.example.com/back", where they then fail. Zendesk may reset its kind and which agent it acts as. As account "work"',
       paths: [
         "GET /api/v2/oauth/clients/9.json",
         "PUT /api/v2/oauth/clients/9.json",

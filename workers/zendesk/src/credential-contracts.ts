@@ -9,7 +9,7 @@ import { defineFunction } from "iii-effect/contract";
 import { asking, AskFailure, changesNothing } from "./asking.ts";
 import { service } from "./service.ts";
 import { ZendeskId } from "./shapes.ts";
-import { fitted, listing, quoted, whole } from "./words.ts";
+import { fitted, fittedOrBrief, listing, quoted, whole } from "./words.ts";
 
 const { account, Failure } = service;
 const addresses = (uris: readonly string[]) => uris.map(whole).join(", ");
@@ -215,13 +215,18 @@ export const {
 });
 
 /** What a new list of addresses does to the old one, whose place it takes. */
-const swapped = (now: readonly string[], then: readonly string[]) => {
+const swapped = (
+  now: readonly string[],
+  then: readonly string[],
+  isBrief: boolean
+) => {
   const added = then.filter((uri) => !now.includes(uri));
   const gone = now.filter((uri) => !then.includes(uri));
   const kept = then.length - added.length;
   return listing(
     added.length > 0 && `send sign-ins to ${addresses(added)}`,
-    gone.length > 0 && `NO LONGER to ${addresses(gone)}, where they then fail`,
+    gone.length > 0 &&
+      `NO LONGER to ${addresses(gone)}${isBrief ? "" : ", where they then fail"}`,
     kept > 0 && `the other ${kept === 1 ? "address stays" : `${kept} stay`}`
   );
 };
@@ -239,7 +244,7 @@ export const {
   describe: describeUpdateOAuthClient,
 } = asking({
   description:
-    "Changes a Zendesk OAuth client's name or the addresses it may send people back to, which decide who receives a sign-in made through it. Its limit on scopes, company, description and whether its tokens expire are sent again as they were; its kind and assignee_id are not sent, and Zendesk does not say whether it keeps them. Never shows its secret.",
+    "Changes a Zendesk OAuth client's name or the addresses it may send people back to, which decide who receives a sign-in made through it. Its limit on scopes, company, description and whether its tokens expire are sent again as they were, and so are its kind and its assignee_id, the agent it acts as, where Zendesk shows them; where it does not, it may reset them, which the person reads. Never shows its secret.",
   error: AskFailure,
   id: "zendesk::oauth-clients::update",
   input: Schema.Struct({
@@ -260,14 +265,14 @@ export const {
     ),
   }),
   line: (input) =>
-    fitted(
-      (most) =>
+    fittedOrBrief(
+      (most, isBrief) =>
         `Change the Zendesk OAuth client ${whole(input.name_now)} (${input.id}): ${listing(
           input.name !== undefined &&
             `rename it to ${quoted(input.name, most)}`,
           input.redirect_uris !== undefined &&
-            swapped(input.redirect_uris_now ?? [], input.redirect_uris)
-        )}`,
+            swapped(input.redirect_uris_now ?? [], input.redirect_uris, isBrief)
+        )}. ${isBrief ? "May reset its kind and agent" : "Zendesk may reset its kind and which agent it acts as"}`,
       input.account
     ),
   output: Schema.Struct({

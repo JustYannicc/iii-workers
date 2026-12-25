@@ -10,6 +10,7 @@ import { test } from "vitest";
 
 import {
   apiWrite,
+  describeApiWrite,
   describeApplyMacro,
   describeUpdateOAuthClient,
   describeUpdateTicket,
@@ -155,18 +156,19 @@ test("the answer says whether who may use it is as before", async () => {
   );
 });
 
-const URI = "https://old.example.com/back";
+const URI = "https://old.example.com/";
 const OTHER = "https://connect.example.com/back";
-const NEW = "https://new.example.com/back";
+const NEW = "https://new.example.com/";
 const client = { id: 9, name_now: "Support" };
 
-test("a renamed client keeps its addresses, its limit on scopes and that its tokens expire", async () => {
+test("a renamed client keeps its addresses, its limit on scopes, its kind, its agent and that its tokens expire", async () => {
   const ran = await allowed(
     updateOAuthClient,
     { ...client, name: "Agents" },
     () =>
       ok({
         client: {
+          assignee_id: 42,
           company: null,
           description: "Ours",
           enforce_token_expiration: true,
@@ -183,14 +185,60 @@ test("a renamed client keeps its addresses, its limit on scopes and that its tok
   assert.equal(ran.failure, undefined, ran.said);
   assert.deepEqual(ran.changes[0]?.body, {
     client: {
+      assignee_id: 42,
       description: "Ours",
       enforce_token_expiration: true,
+      kind: "public",
       name: "Agents",
       redirect_uri: [URI, OTHER],
       scope: "tickets:read",
       scopes: ["tickets:read"],
     },
   });
+});
+
+const RESET = "Zendesk may reset its kind and which agent it acts as. As";
+
+const long = (name: string) => `https://${name}.example.com/${"x".repeat(25)}`;
+
+test("a client's line says in every length that its kind and agent may be reset", async () => {
+  const [short = "", brief = "", over = ""] = await linesOf(
+    describeUpdateOAuthClient,
+    [
+      { ...client, name: "Agents" },
+      {
+        ...client,
+        redirect_uris: [long("b")],
+        redirect_uris_now: [long("a")],
+      },
+      {
+        ...client,
+        redirect_uris: [long("b"), long("c")],
+        redirect_uris_now: [long("a")],
+      },
+    ]
+  );
+  assert.ok(short.includes(RESET), short);
+  assert.match(
+    brief,
+    /NO LONGER to "https:\/\/a[^"]+"\. May reset its kind and agent\. As default/u
+  );
+  assert.match(over, /^This will be refused/u);
+});
+
+test("a macro's line says in every length that what it does may be reset", async () => {
+  const lines = await linesOf(
+    describeApiWrite,
+    ["Mine", "M".repeat(45)].map((title) => ({
+      fields: { active: false, description: title, title },
+      method: "PUT",
+      now: { macro: "Support" },
+      path: "/api/v2/macros/3",
+    }))
+  );
+  const [full = "", brief = ""] = lines;
+  assert.match(full, /may reset its actions and whatever else is not given/u);
+  assert.match(brief, /its actions, and what is not given, may be reset/u);
 });
 
 test("the line of new addresses names those that go, and says how many stay", async () => {
@@ -203,10 +251,10 @@ test("the line of new addresses names those that go, and says how many stay", as
     { ...now, redirect_uris: [OTHER, URI] },
   ]);
   for (const [at, told] of [
-    `: send sign-ins to "${NEW}", NO LONGER to "${URI}", where they then fail, the other address stays. As`,
-    `: send sign-ins to "${NEW}", the other 2 stay. As`,
-    `: NO LONGER to "${URI}", where they then fail, the other address stays. As`,
-    `: NO LONGER to "${URI}", "${OTHER}", where they then fail. As`,
+    `: send sign-ins to "${NEW}", NO LONGER to "${URI}", where they then fail, the other address stays. ${RESET}`,
+    `: send sign-ins to "${NEW}", the other 2 stay. ${RESET}`,
+    `: NO LONGER to "${URI}", where they then fail, the other address stays. ${RESET}`,
+    `: NO LONGER to "${URI}", "${OTHER}", where they then fail. ${RESET}`,
     "This will be refused: redirect_uris holds just",
   ].entries()) {
     assert.ok((lines[at] ?? "").includes(told), lines[at]);

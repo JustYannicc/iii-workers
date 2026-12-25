@@ -213,11 +213,13 @@ export const listOAuthTokensLive = implement(
 
 const OneClient = Schema.Struct({
   client: Schema.Struct({
+    assignee_id: maybe(Schema.Int),
     company: maybe(Schema.String),
     description: maybe(Schema.String),
     enforce_token_expiration: maybe(Schema.Boolean),
     id: Schema.Int,
     identifier: Schema.String,
+    kind: maybe(Schema.String),
     name: Schema.String,
     redirect_uri: maybe(Schema.Array(Schema.String)),
     scope: maybe(Schema.String),
@@ -229,20 +231,25 @@ const OneClient = Schema.Struct({
 /**
  * What a client is, but for its name and addresses, as a change sends it again: Zendesk does not say
  * that it keeps what is left out, and one without `scope` or `scopes`, which its pages name both, may ask
- * for every right. Nor does it say what a change of `kind` does, so that is not sent.
+ * for every right. Its pages name `kind` and `assignee_id` too, but show no client with either when one
+ * is read: they go back where they are there, and the line says that they may be reset.
  * https://developer.zendesk.com/api-reference/ticketing/oauth/oauth_clients/
  */
 const restOf = ({
+  assignee_id: agent,
   company,
   description,
   enforce_token_expiration: expires,
+  kind,
   scope,
   scopes,
 }: (typeof OneClient.Type)["client"]) =>
   given({
+    assignee_id: agent ?? undefined,
     company: company ?? undefined,
     description: description ?? undefined,
     enforce_token_expiration: expires ?? undefined,
+    kind: kind ?? undefined,
     scope: scope === "" ? undefined : (scope ?? undefined),
     // None is a client that is not limited.
     scopes: (scopes ?? []).length === 0 ? undefined : (scopes ?? undefined),

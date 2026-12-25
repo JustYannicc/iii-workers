@@ -366,8 +366,10 @@ export const TABLE: readonly Entry[] = [
       "macros",
       "title",
       "business-rules/macros/#update-macro",
-      "It changes for every agent who has it; active false takes it from them",
-      listed
+      // Of one's title, description and actions left out, Zendesk's page does not say that they stay.
+      "It changes for every agent who has it; active false takes it from them. Zendesk may reset its actions and whatever else is not given here",
+      listed,
+      "For all who have it; its actions, and what is not given, may be reset"
     ),
     // For this call https://developer.zendesk.com/zendesk/oas.yaml says nothing of one left out.
     isForSome: true,
