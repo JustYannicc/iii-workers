@@ -8,9 +8,10 @@ import { Input } from "console-blocks/ui/input";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
+import { saysRanOut } from "../failure-words.ts";
 import { keyPageAt } from "../site.ts";
 import type { Mutable } from "../suites.ts";
-import { GetIt, Said } from "./app-form.tsx";
+import { CheckTheApp, GetIt, Said } from "./app-form.tsx";
 import { usedBy } from "./apps-list.tsx";
 import { appNow, appsAt, nothingLeft } from "./flow.ts";
 import type { Flow, Happened } from "./flow.ts";
@@ -215,6 +216,9 @@ export const Ask = ({
   // The page a key is made on can be at the address given with it.
   const keyAt = asks.find(({ name }) => name === "site");
   const [address, setAddress] = useState(before?.site ?? keyAt?.default ?? "");
+  const said = problem ?? (flow.step.at === "ask" ? flow.step.said : undefined);
+  const picked = appNow(service, apps, flow);
+  const goesThroughOwnApp = picked !== undefined && picked !== AUTOMATIC;
   return (
     <form
       id={formId}
@@ -241,9 +245,8 @@ export const Ask = ({
           ),
           leftOut: flow.leftOut,
         };
-        const app = appNow(service, apps, flow);
-        if (app !== undefined) {
-          given.app = app;
+        if (picked !== undefined) {
+          given.app = picked;
         } else if (signsInWithApp(service)) {
           // No app at that site yet: its form is next.
           onHappen({ type: "add-app" });
@@ -325,11 +328,10 @@ export const Ask = ({
           </p>
         )}
         {about}
-        <Said
-          said={
-            problem ?? (flow.step.at === "ask" ? flow.step.said : undefined)
-          }
-        />
+        <Said said={said} />
+        {said !== undefined &&
+          saysRanOut(said, service.name) &&
+          goesThroughOwnApp && <CheckTheApp service={service} />}
       </FieldGroup>
     </form>
   );
