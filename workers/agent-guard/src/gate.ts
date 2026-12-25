@@ -8,6 +8,7 @@ import { Duration, Effect, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
+import { GateUnavailable } from "./contracts.ts";
 import { inventoryMatcher } from "./globs.ts";
 
 const gateEntry = defineFunction({
@@ -110,7 +111,7 @@ export const PAGE_SESSION = "agent-guard-page";
 const readGate = Effect.gen(function* read() {
   const { id } = yield* call(gateEntry, {});
   const { value } = yield* call(getEntry, { id, raw: true });
-  return { id, value: value ?? {} };
+  return { id, value: value ?? null };
 });
 
 /** Where a call runs, as the harness gives it: its namespace, and where a call naming none goes. */
@@ -310,23 +311,36 @@ export const gateHolds = (
   );
 
 /**
- * Adds exact ids to the gate's always_ask, keeping the rest of its entry as stored. The gate's
- * own hook keeps agents from this; the guard's list denies `agent-guard::classify` to them too.
+ * Adds exact ids to the gate's always_ask, keeping the rest of its entry as stored. An entry whose
+ * lists cannot be read is left alone: taken for empty, they would be written back without what they
+ * hold. So is one that holds nothing at all: the gate may still run what it loaded before. iii
+ * writes an entry whole and cannot be told to write only if nobody else did meanwhile, so a change
+ * made between this read and this write is lost. The gate's own hook keeps agents from this; the
+ * guard's list denies `agent-guard::classify` to them too.
  */
 export const holdInGate = (ids: readonly string[]) =>
   Effect.gen(function* hold() {
     const { id, value } = yield* readGate;
+    const entry = decodeEntry(value);
     const floor = decodeFloor(value);
-    const current = floor._tag === "Some" ? (floor.value.always_ask ?? []) : [];
+    if (entry._tag === "None" || floor._tag === "None") {
+      return yield* new GateUnavailable({
+        reason:
+          "the guard cannot read the lists in the gate's stored settings, so nothing was changed there",
+      });
+    }
+    const current = floor.value.always_ask ?? [];
     const added = ids.filter((each) => !current.includes(each));
     if (added.length === 0) {
       return [];
     }
-    const entry = decodeEntry(value);
-    const stored = entry._tag === "Some" ? entry.value : {};
     yield* call(setEntry, {
       id,
-      value: { ...stored, always_ask: [...current, ...added] },
+      value: { ...entry.value, always_ask: [...current, ...added] },
     });
     return added;
-  });
+  }).pipe(
+    Effect.catchTag("CallFailed", ({ message }) =>
+      Effect.fail(new GateUnavailable({ reason: message }))
+    )
+  );

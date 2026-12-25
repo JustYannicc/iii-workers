@@ -6,7 +6,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { setClass } from "./classes.ts";
 import type { ClassesRef } from "./classes.ts";
-import { classify, functions, GateUnavailable } from "./contracts.ts";
+import { classify, functions } from "./contracts.ts";
 import type { FunctionRow } from "./contracts.ts";
 import {
   alwaysDenied,
@@ -221,11 +221,7 @@ export const classifyLive = (
       // first, so a choice the gate cannot carry out is never recorded.
       const held =
         cls === "asks"
-          ? yield* holdInGate(registered.map((fn) => fn.function_id)).pipe(
-              Effect.mapError(
-                (cause) => new GateUnavailable({ reason: cause.message })
-              )
-            )
+          ? yield* holdInGate(registered.map((fn) => fn.function_id))
           : [];
       const missing: string[] = [];
       const unbound: string[] = [];
