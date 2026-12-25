@@ -1,0 +1,56 @@
+name: Try held calls across restarts of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  # The commit of https://github.com/JustYannicc/workers to build and try, and its faults that are known (try.sh).
+  COMMIT: 0c7f3c7d283eb2ab077b40815389b5fb58eb49c7
+  KNOWN: ""
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      SKIP_UI_BUILD: "1"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --dir harness/ui build
+      - name: Build the harness and approval-gate
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
+          mkdir -p "$RUNNER_TEMP/programs"
+          for w in harness approval-gate; do
+            cargo build --release --locked --manifest-path $w/Cargo.toml --bin $w
+            cp $w/target/release/$w "$RUNNER_TEMP/programs/$w"
+          done
+          sha256sum "$RUNNER_TEMP"/programs/*
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: { name: programs, path: "${{ runner.temp }}/programs", retention-days: 3, if-no-files-found: error }
+  try:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - name: Get the script
+        run: git init -q . && git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git checkout -q FETCH_HEAD
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: programs, path: built }
+      - name: Get the engine and its SDK
+        run: |
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"
+          cd "$GITHUB_WORKSPACE" && npm init -y >/dev/null && npm install --no-fund --no-audit iii-sdk@0.27.0 >/dev/null
+      - name: The cases with a held call
+        run: ./try.sh commit built 1,2,3,4,5,6,7,D
