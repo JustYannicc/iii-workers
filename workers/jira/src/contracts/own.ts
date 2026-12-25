@@ -66,6 +66,9 @@ export class MadeNotPrivate extends Schema.TaggedError<MadeNotPrivate>()(
   }
 }
 
+/** What the engine itself puts beside what a caller sent. */
+const ENGINES = "_caller_worker_id";
+
 /** An input that refuses any other field by its name; `elsewhere` says what takes one. */
 const only = <Fields extends Schema.Struct.Fields>(
   fields: Fields,
@@ -74,7 +77,7 @@ const only = <Fields extends Schema.Struct.Fields>(
   openInput(fields).check(
     Schema.makeFilter((call) => {
       const others = Object.keys(call).filter(
-        (name) => !Object.hasOwn(fields, name)
+        (name) => !Object.hasOwn(fields, name) && name !== ENGINES
       );
       const why = others.flatMap((name) => elsewhere.get(name) ?? []);
       return (
