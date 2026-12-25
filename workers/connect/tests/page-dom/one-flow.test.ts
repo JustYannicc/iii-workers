@@ -99,7 +99,7 @@ test("a sign-in through the person's own app that ran out says to look at the ap
   const url = "https://example.com/apps";
   const google: SuiteRow = {
     ...suite("google"),
-    givenApp: { from: { url }, redirect: "https://example.com/callback" },
+    newApp: { from: { url }, redirect: "https://example.com/callback" },
   };
   for (const account of [undefined, "ada@example.com"]) {
     const shown = endedWith(
