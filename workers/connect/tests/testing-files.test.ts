@@ -42,7 +42,7 @@ const ANSWERS = [
   ["nothing", "", "text/plain"],
 ] as const;
 
-/** What a caller gets of an answer: its body and status, or which failure. */
+/** What a caller gets of an answer: its body, status and whether it was changed, or which failure. */
 const seen = (
   result:
     | { readonly _tag: "Failure"; readonly failure: { readonly _tag: string } }
@@ -53,7 +53,11 @@ const seen = (
 ) =>
   result._tag === "Failure"
     ? result.failure._tag
-    : [result.success.body, result.success.status];
+    : [
+        result.success.body,
+        result.success.status,
+        result.success.blanked ?? false,
+      ];
 
 type Asked = typeof request.input.Type;
 const throughConnect = async (asked: Asked, body: string, type: string) => {
@@ -121,10 +125,40 @@ test("a file the description does not name shows in the test that it does not co
   assert.deepEqual(await throughStandIn({ ...asked, ...NAMED }, page, type), [
     Buffer.from(page).toString("base64"),
     200,
+    false,
   ]);
   const [body] = await throughStandIn({ ...asked, ...ELSEWHERE }, page, type);
   assert.match(
     Buffer.from(String(body), "base64").toString(),
     /could not be read/u
   );
+});
+
+test("a test can say itself that something in a file was changed", async () => {
+  const [[, page, type]] = ANSWERS;
+  const seenAs = async (answer: "base64" | "json", service?: Service) => {
+    const { run } = withConnect(
+      serve(),
+      {
+        blanked: true,
+        body: Buffer.from(page).toString("base64"),
+        content_type: type,
+        status: 200,
+      },
+      service === undefined ? {} : { service }
+    );
+    const asked = {
+      ...NAMED,
+      answer,
+      method: "GET",
+      service: "boxes",
+    } as const;
+    const result = await run(call(request, asked));
+    assert.ok(result._tag === "Success", String(result));
+    return result.success.blanked;
+  };
+  assert.equal(await seenAs("base64", described), true);
+  assert.equal(await seenAs("base64"), true);
+  // An answer to read never says it.
+  assert.equal(await seenAs("json", described), undefined);
 });

@@ -20,6 +20,7 @@ import { isRegion, safeAddress } from "./addresses.ts";
 import { AnswerNamesTrusted } from "./answer-json.ts";
 import {
   answerOf,
+  bodyOf as handedOn,
   contentTypeOf,
   judgeRequest,
   kindOf,
@@ -371,10 +372,8 @@ export const sendSigned = Effect.fn("connect.sendSigned")(function* sendSigned(
       headers: returned,
     });
     const type = contentTypeOf(response.headers["content-type"]);
-    const bytes = scrubAll(
-      yield* readCapped(response, most, tooLarge),
-      secrets
-    );
+    const came = yield* readCapped(response, most, tooLarge);
+    const bytes = scrubAll(came, secrets);
     const read = answerOf(
       service,
       [url.pathname],
@@ -385,19 +384,18 @@ export const sendSigned = Effect.fn("connect.sendSigned")(function* sendSigned(
     if (read.untrusted === true) {
       return yield* untrustedAnswer(service);
     }
+    const status = statusOf(
+      service,
+      read.judged,
+      response.status,
+      judgeRequest(request, type)
+    );
     return {
-      body:
-        request.answer === "base64"
-          ? (read.rewritten ?? bytes).toString("base64")
-          : read.body,
+      // No path of a signed origin is one of the description's files.
+      ...handedOn(request, read, { bytes, came }, { isFile: false, status }),
       content_type: type,
       headers: returned,
-      status: statusOf(
-        service,
-        read.judged,
-        response.status,
-        judgeRequest(request, type)
-      ),
+      status,
     } satisfies ApiResponse;
   }).pipe(
     Effect.timeout(sign.wait_seconds * SECOND),

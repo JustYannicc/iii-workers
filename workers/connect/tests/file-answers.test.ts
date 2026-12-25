@@ -305,10 +305,48 @@ test("the account's own credential is blanked in a file too, and the answer says
     "<p>[withheld]</p>"
   );
   assert.equal(held.answer.success.blanked, true);
-  for (const { answer } of [plain, read]) {
-    assert.ok(answer._tag === "Success");
-    assert.equal("blanked" in answer.success, false);
+  // Said of any bytes, a file's or not.
+  assert.ok(read.answer._tag === "Success");
+  assert.equal(read.answer.success.blanked, true);
+  assert.ok(plain.answer._tag === "Success");
+  assert.equal("blanked" in plain.answer.success, false);
+});
+
+/** Whether an answer says that something in it was changed. */
+const isBlanked = async (input: Asked, answers: Answers) => {
+  const { answer } = await asked(input, answers);
+  assert.ok(answer._tag === "Success", String(answer));
+  return "blanked" in answer.success;
+};
+
+test("bytes say that they were changed exactly when they are not those that came", async () => {
+  const elsewhere = { path: "/v1/boxes/7" };
+  const cases = [
+    ["JSON written anew", elsewhere, '{ "a": 1.10 }', "text/plain", 200, true],
+    ["a field withheld", elsewhere, SECRET, "application/json", 200, true],
+    ["a note for a page", elsewhere, "<p>x</p>", "text/html", 200, true],
+    ["a note for TOML", elsewhere, "[a]\nb = 1\n", "text/plain", 200, true],
+    ["a refusal", FILE, SECRET, "application/json", 404, true],
+    ["words", elsewhere, "words\n", "text/plain", 200, false],
+    ["JSON as it is written", elsewhere, '{"a":1}', "text/plain", 200, false],
+    ["nothing", elsewhere, "", "text/plain", 200, false],
+    ["a named file", FILE, SECRET, "application/json", 200, false],
+    ["the word itself", FILE, "[withheld]", "text/plain", 200, false],
+  ] as const;
+  for (const [what, input, body, type, status, changed] of cases) {
+    // oxlint-disable-next-line no-await-in-loop -- one world at a time
+    const said = await isBlanked(input, giving(body, type, status));
+    assert.equal(said, changed, what);
+    // An answer to read never says it.
+    const toRead = { ...input, answer: "json" } as const;
+    // oxlint-disable-next-line no-await-in-loop -- one world at a time
+    assert.equal(await isBlanked(toRead, giving(body, type, status)), false);
   }
+});
+
+test("a file that a redirect within the service changed says so", async () => {
+  assert.equal(await isBlanked(FILE, movedTo("/v1/me")), true);
+  assert.equal(await isBlanked(FILE, movedTo("/v1/boxes/42/file")), false);
 });
 
 test("the kit's download says so too, and nothing where nothing was blanked", async () => {
@@ -355,6 +393,7 @@ test("only a plain download of the service's own is a file", () => {
     ["another method", { ...DOWNLOAD, method: "POST" }],
     ["a media origin", { ...DOWNLOAD, media: { origin: API } }],
     ["connect's own address", { ...DOWNLOAD, url: `${API}/me` }],
+    ["a signed origin", { ...DOWNLOAD, sign: { origin: "mcp" } }],
     ["no params", { answer: "base64", method: "GET", path: FILE.path }],
   ] as const;
   for (const [what, asks] of others) {

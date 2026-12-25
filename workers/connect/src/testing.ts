@@ -35,6 +35,7 @@ import type {
 } from "./contracts.ts";
 import { holds } from "./exact-account.ts";
 import { notOwner, requestRefused } from "./failures.ts";
+import { saidBlanked } from "./file-answers.ts";
 import { namedInputs, whyNotPlaced } from "./inputs.ts";
 import { atMediaOrigin, whyNotMedia } from "./media.ts";
 import { fillPath, hasSideBySide } from "./path-template.ts";
@@ -78,6 +79,11 @@ export interface Answer {
    * request with `redirects` of it. Connect would read the result of one with `redirects: "result"`.
    */
   readonly headers?: Readonly<Record<string, string>>;
+  /**
+   * For a request with answer "base64": connect changed something in the file, as where it blanked a
+   * credential, which the stand-in does not have. What the description withholds is marked anyway.
+   */
+  readonly blanked?: true;
 }
 
 /** A failure connect itself would answer with, such as a SignInRequired or an AnswerTooLarge. */
@@ -319,6 +325,7 @@ export const withConnect = (
       const answered = {
         account: input.account ?? "work",
         ...said,
+        ...(input.answer === "base64" && saidBlanked(reply)),
         content_type: reply.content_type ?? null,
         headers,
         labels,
