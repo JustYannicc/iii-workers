@@ -31,7 +31,7 @@ export const weeklyActions = Effect.gen(function* repeatedWeeks() {
   yield* first.send(opening);
   yield* first.send(opening);
   assert.equal(
-    first.messages.filter((text) => text.includes("Reconcile")).length,
+    first.messages.filter((text) => text.includes("was interrupted")).length,
     1
   );
   yield* release(first.token);
@@ -48,7 +48,10 @@ export const weeklyActions = Effect.gen(function* repeatedWeeks() {
     assert.match(text, /Service checks for week/u);
     assert.match(text, /Still needs action/u);
     assert.ok(text.includes(`open ${age} days`));
-    assert.equal(text.match(/Reconcile the account first/gu)?.length, 1);
+    assert.equal(
+      text.match(/Disconnect it with pools admin disconnect/gu)?.length,
+      1
+    );
   }
   assert.equal(next.messages.length, 3);
   const now = monday + 14 * day + 17_000;
@@ -66,12 +69,12 @@ export const weeklyActions = Effect.gen(function* repeatedWeeks() {
   const forecast = yield* timed(now, readProject({ teamSizes: [] }));
   assert.doesNotMatch(
     JSON.stringify({ page, gauges, forecast }),
-    /Still needs action|private-slot|Reconcile|sign-in|occurrence|a{64}/iu
+    /Still needs action|private-slot|Reconcile|interrupted|pools admin|sign-in|occurrence|a{64}/iu
   );
   const [message] = next.messages;
   assert.match(
     message ?? "",
-    /^INFO · Service checks for week starting 2035-01-01\nexample: disconnect observed, coverage unknown\nStill needs action:\nexample · Slot disconnected · open 2 days\. Credential renewal was interrupted\. Reconcile the account first, then sign in again\.\nSign in: https:\/\/example\.org\/sign-in\nOn-call: Operations · Runbook: https:\/\/example\.org\/runbook\nEvent [a-f0-9-]{36}$/u
+    /^INFO · Service checks for week starting 2035-01-01\nexample: disconnect observed, coverage unknown\nStill needs action:\nexample · Slot disconnected · open 2 days\. Credential renewal was interrupted\. Disconnect it with pools admin disconnect, then sign in again\.\nSign in: https:\/\/example\.org\/sign-in\nOn-call: Operations · Runbook: https:\/\/example\.org\/runbook\nEvent [a-f0-9-]{36}$/u
   );
   assert.doesNotMatch(
     next.messages.join("\n"),
@@ -93,7 +96,10 @@ export const afterRestore = Effect.gen(function* restored() {
   };
   yield* watch.sample(fresh, replacement);
   yield* watch.send(fresh);
-  assert.match(watch.messages[0] ?? "", /Reconcile the account first/u);
+  assert.match(
+    watch.messages[0] ?? "",
+    /Disconnect it with pools admin disconnect/u
+  );
   yield* ageReceipts;
   yield* watch.sample(last + 7 * day, replacement);
   yield* watch.send(last + 7 * day);
@@ -210,7 +216,10 @@ export const boundedActions = Effect.gen(function* bounded() {
     text,
     /Still needs action:\nexample · Slot private-slot disconnected · open 3 days/u
   );
-  assert.equal(text.match(/Reconcile the account first/gu)?.length, 8);
+  assert.equal(
+    text.match(/Disconnect it with pools admin disconnect/gu)?.length,
+    8
+  );
   assert.match(text, /and 3 more, see administrator status/u);
   assert.doesNotMatch(text, /unrelated|peer-[1-9]|[a-f0-9]{64}/u);
   const later = at + 7 * day;
@@ -237,7 +246,10 @@ export const boundedActions = Effect.gen(function* bounded() {
   assert.doesNotMatch(watch.messages.at(-1) ?? "", /Still needs action/u);
   yield* watch.sample(later + 15 * day, newest);
   yield* watch.send(later + 15 * day);
-  assert.match(watch.messages.at(-1) ?? "", /Reconcile the account first/u);
+  assert.match(
+    watch.messages.at(-1) ?? "",
+    /Disconnect it with pools admin disconnect/u
+  );
   yield* watch.sample(later + 21 * day, newest);
   yield* watch.send(later + 21 * day);
   assert.match(watch.messages.at(-1) ?? "", /Service checks for week/u);

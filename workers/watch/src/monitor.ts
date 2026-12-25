@@ -234,7 +234,7 @@ const evaluateMinute = (
             severity: "critical",
             occurrence: first.hold.occurrence,
             details:
-              "Credential renewal was interrupted. Reconcile the account first, then sign in again.",
+              "Credential renewal was interrupted. Disconnect it with pools admin disconnect, then sign in again.",
           });
         }
       } else if (group.some((r) => r.connected)) {

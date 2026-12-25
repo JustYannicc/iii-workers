@@ -130,8 +130,8 @@ The managed worker journals every account change before sending it to the vault.
 | `disconnected`, `applied` | The writer verified a credential-free, versioned empty record. | A fresh sign-in must replace that exact record before routing resumes. The journal then marks the disconnect `superseded`. |
 | `draining`, no outcome | The writer is waiting for the last hold. No swap has been sent. | On timeout the writer restores any prior claim, otherwise it abandons the change. A replacement treats a prior claim as uncertain. |
 | `abandoned`, `abandoned` | The credential is unchanged. The slot is eligible for selection again. | Check the credential's expiry before retrying. |
-| `pending`, no outcome | The slot was idle. The swap may already have reached the vault. | Wait for the writer. A replacement marks the result uncertain. |
-| `claimed` | The refresh claim was applied. The provider may already have consumed the previous refresh token. | Only a matching commit in this generation with no live holds skips the drain. It carries the new credential, or the old one [when the provider can't have replaced it](../../examples/cliproxy/README.md#when-a-renewal-fails). A restart keeps the slot excluded unless it can confirm a later commit. |
+| `pending`, no outcome | The slot was idle. The swap may already have reached the vault, or waits for the store. | Wait for the writer. A replacement marks the result uncertain. |
+| `claimed` | The refresh claim was applied. The provider may already have consumed the previous refresh token. | Only a matching commit in this generation with no live holds skips the drain. It carries the new credential, or the old one [when the provider can't have replaced it](../../examples/cliproxy/README.md#when-a-renewal-fails). If none comes within three and a half minutes, the writer marks it `uncertain`. A restart keeps the slot excluded unless it can confirm a later commit. |
 | `pending`, `uncertain` | The writer could not confirm the result. | A replacement can confirm a tagged refresh commit. Otherwise reconcile the slot before using it again. If this was a sign-in replacing a disconnected slot's empty record, reconciling leaves the slot held behind its `disconnected` row: disconnect it again, then sign in. |
 
 At startup the writer adds the nullable `disconnect_actor` column and widens the phase constraint to include `disconnecting`, `disconnected` and `superseded`. Both are additive: the unique index for open changes is unchanged, so a slot still has at most one unresolved row, and the previous release's writer starts, reads and writes on a journal this one has used. The journal keeps the initiating Access caller in `disconnect_actor` so a retry can attribute the clear. Restrict read access to this table. Upgrade the writer and proxy together.
@@ -193,12 +193,14 @@ A writer that starts while the store does not answer has read nothing yet and is
 A renewal has two writes. If the store does not take the second one, the writer keeps the sealed credential in memory and tries again for up to 90 minutes. The account is out meanwhile.
 
 - **The store refuses the write,** at its limit for example: the next try comes after a second, then four times as long each time, at most 10 minutes apart. That outlasts an hourly limit, also with the pause of up to 32 minutes that the 1Password worker then still makes. It does not outlast a daily one.
-- **The store does not answer:** the next try comes after 5 minutes, then after 10, 20 and 40, and a last one after 90 minutes in all.
+- **The store does not answer,** or the write runs into its time limit: the writer looks every ten seconds whether it landed after all. Otherwise the next try comes after 5 minutes, then after 10, 20 and 40, and a last one after 90 minutes in all.
 - **A sign-out** wins over a waiting write.
 - **A pause of the lease** during the wait is waited out. A write whose first or last try falls into a pause is refused, and the account is `uncertain`.
 - **A planned stop** gives the write one last try. It is not sent if the lease is paused just then.
 
 A store that hangs may finish a write after the writer gave up on it. That changes nothing, also after a sign-out: `secrets` keeps its own pointer to the item that counts and never moves it for a write it gave up on. The late item stays behind in the store, holds a sealed sign-in, and nothing deletes it. Expect up to six for each such write, or fifteen behind a 1Password Connect server, which reports a write it could not confirm as refused. `iii call onepassword::items` [lists such items](../onepassword/README.md#items-left-behind).
+
+**A limit that lasts longer than 90 minutes costs the account its sign-in.** 1Password's daily limit can last up to 24 hours. It only hits an account whose renewal was already under way when the limit began: none starts while the pool knows of it. Such an account needs a new sign-in once the limit is over.
 
 If the store still does not take it, or the writer is killed or replaced, the credential is lost. The account is `uncertain` and stays out until it is [signed out and in again](#reconciling-a-held-slot).
 
@@ -317,6 +319,10 @@ WHERE pool = '<pool>' AND reconciled_at IS NULL
 ```
 
 ### Reconciling a held slot
+
+**When you hear of it.** If the proxy does not come back for a renewal's second write within three and a half minutes, the running writer marks the account `uncertain`. With quota sampling and a destination configured, Watch reports it at its next check. `pools admin status <account>` then says what to do. While a renewed sign-in waits for the secret store, status says so instead and nothing is reported: do nothing, and do not sign the account out, that would throw the sign-in away.
+
+**An account can still run out although its sign-in is good.** If its own renewal fails three times in a row while other accounts of the provider always fail, it waits its turn behind them, up to half an hour each time. It comes back by itself. Sign out accounts that never renew, then the others do not wait for them.
 
 **For a subscription account, sign it out in the pool, then sign it in again.** The pool keeps running and no other account is affected. The sign-out takes over a `claimed`, `pending` or `uncertain` row, clears the record and refuses anything the interrupted change still sends. This works on the writer that made the claim and on its replacement. Revoke the old sign-in at the provider if its validity is in doubt.
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 
-import { Deferred, Effect, Fiber, Redacted } from "effect";
+import { Deferred, Effect, Exit, Fiber, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import { test } from "vitest";
 import { migrateGrantStore } from "watch/grants";
@@ -39,10 +39,19 @@ const renewal = Effect.gen(function* renew() {
     ),
     403
   );
+  // The write lands and its reply is lost. A writer that lives on finds it by
+  // itself, so this one loses its lease before it looks.
   vault.loseNextReply();
-  assert.equal(yield* post(config, commit, "commit"), 403);
-  assert.ok(vault.current() === commit.value);
-  assert.equal(yield* post(config), 403);
+  const writing = yield* Effect.forkChild(
+    Effect.exit(post(config, commit, "commit"))
+  );
+  while (vault.current() !== commit.value) {
+    yield* Effect.sleep(5);
+  }
+  yield* sql`UPDATE pool_leases SET expires_at=clock_timestamp() WHERE pool=${config.pool}`;
+  yield* first.scheduler.adjust(config.ttlMs);
+  // Its end may cut the connection before any answer.
+  assert.notDeepEqual(yield* Fiber.join(writing), Exit.succeed(200));
   first.service.interruptUnsafe();
   yield* first.stopped;
   const next = {
@@ -101,7 +110,9 @@ test("the journal binds the exact sealed replacement before the vault swap, incl
       assert.equal(yield* post(config, claim, "claim"), 200);
       vault.pause();
       vault.loseNextReply();
-      const writing = yield* Effect.forkChild(post(config, commit, "commit"));
+      const writing = yield* Effect.forkChild(
+        Effect.exit(post(config, commit, "commit"))
+      );
       yield* Deferred.await(vault.entered);
       const [row] = yield* sql<{
         id: string;
@@ -135,7 +146,11 @@ test("the journal binds the exact sealed replacement before the vault swap, incl
       // can no longer record its outcome, even if it is still running.
       yield* sql`UPDATE pool_leases SET expires_at=clock_timestamp() WHERE pool=${config.pool}`;
       yield* Deferred.succeed(vault.resume, undefined);
-      assert.equal(yield* Fiber.join(writing), 403);
+      while (vault.current() !== commit.value) {
+        yield* Effect.sleep(5);
+      }
+      yield* first.scheduler.adjust(config.ttlMs);
+      assert.notDeepEqual(yield* Fiber.join(writing), Exit.succeed(200));
       assert.ok(vault.current() === commit.value);
       first.service.interruptUnsafe();
       yield* first.stopped;
@@ -326,7 +341,11 @@ test.each(["before", "during"])(
           yield* sql`SELECT phase,outcome FROM pool_account_audit ORDER BY operation`,
           [
             { phase: "disconnecting", outcome: null },
-            { phase: "pending", outcome: "uncertain" },
+            // The next writer had already recovered the open row, or not yet.
+            {
+              phase: when === "during" ? "claimed" : "pending",
+              outcome: "uncertain",
+            },
           ]
         );
         assert.equal(vault.swaps(), 2);

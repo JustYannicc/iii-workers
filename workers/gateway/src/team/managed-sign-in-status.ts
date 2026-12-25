@@ -1,11 +1,12 @@
 // Row 15: the state of one account slot after a lost reply or a 502 on row
 // 10, as contract v3.3 defines it. It names no address, credential, provider
 // account or other slot, and identifies no attempt.
-//   uncertain:    the account journal holds an unreconciled uncertain outcome,
-//                 which only the TEAM.md reconciliation clears;
+//   uncertain:    the account journal holds an unreconciled uncertain outcome.
+//                 A sign-out and a new sign-in clear it;
 //   pending:      the journal holds an entry with no outcome yet (claimed,
 //                 draining or pending, a refresh included), or Proxy holds a
-//                 pending sign-in or a running credential change;
+//                 pending sign-in or a running credential change. With the
+//                 reason secret_store a renewed sign-in waits for the store;
 //   connected:    the latest sign-in outcome is applied and Proxy's inventory
 //                 shows the slot connected now;
 //   disconnected: otherwise.
@@ -30,6 +31,7 @@ export type Journal =
   | "admin_disconnected"
   | "uncertain"
   | "pending"
+  | "storing"
   | "applied"
   | "absent";
 
@@ -53,6 +55,7 @@ export const journalState = (token: Generation, account: string) =>
         disconnected: boolean;
         uncertain: boolean;
         open: boolean;
+        storing: boolean;
         applied: boolean;
       }>`SELECT
         pg_catalog.row_security_active(${regclass}) AS secured,
@@ -64,6 +67,9 @@ export const journalState = (token: Generation, account: string) =>
           AND outcome='uncertain' AND reconciled_at IS NULL) AS uncertain,
         EXISTS(SELECT 1 FROM ${table} WHERE pool=${token.pool} AND account=${account}
           AND outcome IS NULL) AS open,
+        EXISTS(SELECT 1 FROM ${table} WHERE pool=${token.pool} AND account=${account}
+          AND operation='refresh' AND phase='pending' AND outcome IS NULL
+          AND claim_digest IS NOT NULL) AS storing,
         COALESCE((SELECT outcome='applied' FROM ${table} WHERE pool=${token.pool}
           AND account=${account} AND operation='account.sign_in' AND outcome IS NOT NULL
           ORDER BY resolved_at DESC, started_at DESC LIMIT 1), false) AS applied`;
@@ -75,6 +81,10 @@ export const journalState = (token: Generation, account: string) =>
       }
       if (row.uncertain) {
         return "uncertain" satisfies Journal;
+      }
+      // A renewal's second write is under way: the store may still take it.
+      if (row.storing) {
+        return "storing" satisfies Journal;
       }
       if (row.open) {
         return "pending" satisfies Journal;
@@ -103,10 +113,11 @@ const state = (
     | "uncertain"
     | "pending"
     | "connected"
-    | "disconnected"
+    | "disconnected",
+  reason?: "secret_store"
 ) =>
   ({
-    data: Buffer.from(JSON.stringify({ state: value })),
+    data: Buffer.from(JSON.stringify({ state: value, reason })),
     journal: true,
   }) satisfies StepResult;
 const failed: StepResult = { answer: unavailable, journal: true };
@@ -139,6 +150,10 @@ export const signInStatusStep = (
       journal = await read(account, signal);
     } catch {
       return failed;
+    }
+    // Still pending, but signing it out now would throw a sign-in away.
+    if (journal === "storing") {
+      return state("pending", "secret_store");
     }
     if (
       journal === "disconnecting" ||

@@ -317,6 +317,95 @@ test.each(
   }
 );
 
+// A renewal is lost once the proxy does not come back for its second write,
+// and never while that write still waits for the store.
+test("a renewal nobody finishes is called lost after three and a half minutes", async () => {
+  await drill(({ pool }) =>
+    Effect.gen(function* forsaken() {
+      assert.equal((yield* pool.claim("account-1")).status, 200);
+      yield* pass(209_000);
+      assert.deepEqual(pool.forsaken, []);
+      yield* pass(2000);
+      assert.deepEqual(pool.forsaken, ["account-1"]);
+      assert.equal((yield* pool.commit("account-1", sealed())).status, 403);
+    })
+  );
+});
+
+test.each(["limited", "no_answer"] as const)(
+  "a renewal whose write waits for the store (%s) is not called lost",
+  async (trouble) => {
+    await drill(({ store, pool }) =>
+      Effect.gen(function* waiting() {
+        assert.equal((yield* pool.claim("account-1")).status, 200);
+        store.trouble(trouble);
+        const commit = yield* Effect.forkScoped(
+          pool.commit("account-1", sealed())
+        );
+        for (let step = 0; step < 88; step += 1) {
+          yield* pool.ready;
+          yield* pass(minute);
+        }
+        assert.deepEqual(pool.forsaken, []);
+        assert.deepEqual(pool.outcomes, ["refresh:applied"]);
+        store.trouble(undefined);
+        for (let step = 0; step < 4; step += 1) {
+          yield* pool.ready;
+          yield* pass(minute);
+        }
+        yield* Fiber.join(commit);
+        assert.deepEqual(pool.forsaken, []);
+      })
+    );
+  }
+);
+
+// The write's own time limit says nothing about whether it lands. A hanging
+// 1Password was seen to take up to five minutes.
+test.each([
+  { lands: 4 * minute, within: 5 },
+  { lands: Number.POSITIVE_INFINITY, within: 6 },
+])(
+  "a commit out of time that lands after $lands ms keeps its sign-in",
+  async ({ lands, within }) => {
+    await drill(({ store, pool }) =>
+      Effect.gen(function* late() {
+        assert.equal((yield* pool.claim("account-1")).status, 200);
+        const value = sealed();
+        store.delaySwap(lands);
+        const commit = yield* Effect.forkScoped(
+          pool.commit("account-1", value)
+        );
+        yield* pass(3 * minute);
+        assert.deepEqual(pool.outcomes, ["refresh:applied"]);
+        yield* pass((within - 3) * minute);
+        assert.equal((yield* Fiber.join(commit)).status, 200);
+        assert.equal(store.valueNow("account-1"), value);
+        assert.deepEqual(pool.outcomes, ["refresh:applied", "refresh:applied"]);
+      })
+    );
+  }
+);
+
+test("a commit out of time never replaces what a sign-out wrote meanwhile", async () => {
+  await drill(({ store, pool }) =>
+    Effect.gen(function* signedOut() {
+      assert.equal((yield* pool.claim("account-1")).status, 200);
+      store.delaySwap(4 * minute);
+      const commit = yield* Effect.forkScoped(
+        pool.commit("account-1", sealed())
+      );
+      yield* pass(minute);
+      const marker = `pool-v1.empty.${"c".repeat(64)}`;
+      store.rotate("account-1", marker, 1);
+      yield* pass(5 * minute);
+      assert.equal((yield* Fiber.join(commit)).status, 403);
+      assert.equal(store.valueNow("account-1"), marker);
+      assert.deepEqual(pool.outcomes, ["refresh:applied", "refresh:uncertain"]);
+    })
+  );
+});
+
 // Each write a hanging store finishes late leaves an item nobody uses.
 test.each([
   { hangs: 4, tries: 2, lands: true },
@@ -352,15 +441,19 @@ test.each([
   }
 );
 
-test("a commit that landed although the store refused it is not sent again", async () => {
+test("a commit that landed although the store refused it is found, not sent again", async () => {
   await drill(({ store, pool }) =>
     Effect.gen(function* landed() {
       assert.equal((yield* pool.claim("account-1")).status, 200);
       store.refuseLanded();
       const { writes } = store.count;
-      assert.equal((yield* pool.commit("account-1", sealed())).status, 403);
+      const value = sealed();
+      const commit = yield* Effect.forkScoped(pool.commit("account-1", value));
+      yield* pass(minute);
+      assert.equal((yield* Fiber.join(commit)).status, 200);
+      assert.equal(store.valueNow("account-1"), value);
       assert.equal(store.count.writes, writes + 2);
-      assert.deepEqual(pool.outcomes, ["refresh:applied", "refresh:uncertain"]);
+      assert.deepEqual(pool.outcomes, ["refresh:applied", "refresh:applied"]);
     })
   );
 });

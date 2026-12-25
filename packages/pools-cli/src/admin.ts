@@ -211,6 +211,7 @@ export const connectAccount = async (
             "pending",
             "uncertain",
           ]),
+          reason: Schema.optionalKey(Schema.String),
         }),
         await admin.post("status", { account })
       );
@@ -220,12 +221,18 @@ export const connectAccount = async (
         );
         return;
       }
+      if (result.state === "pending" && result.reason === "secret_store") {
+        rt.tell(
+          "Account pending. Its renewed sign-in is waiting for the secret store. Do nothing: the pool tries again by itself for up to 90 minutes. Do not disconnect the account now, that would throw the sign-in away."
+        );
+        return;
+      }
       const guidance = {
         disconnecting: draining,
         uncertain:
-          "Stop and reconcile the account journal. Do not start another sign-in.",
+          "The pool can't tell whether the last sign-in or renewal still holds, so the account is out. Run pools admin disconnect <account> --url <same-origin>, then pools sign-in <account> --url <same-origin>. The pool keeps running.",
         pending:
-          "Wait for completion or expiry, then check status again on the same gateway.",
+          "A sign-in or renewal is under way. Check status again on the same gateway in five minutes.",
         connected:
           "Status can't tell which provider account is connected. An older credential may still be active. If you tried to switch accounts, confirm with the account owner or start a new sign-in on the same gateway and check the identity on the provider's consent page.",
         disconnected:

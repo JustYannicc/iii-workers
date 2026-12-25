@@ -58,6 +58,11 @@ const (
 	// the provider.
 	behindOthers = 5 * time.Minute
 	fewTries     = 2
+	// Three accounts refused in a row, with nobody renewed between: the others
+	// wait this long. If all were signed out it costs nothing, and if somebody
+	// else answers for the provider there is time to notice.
+	manyRefused     = 3
+	refusedByOthers = time.Hour
 )
 
 // losses needs r.mu held. One refused account is that account's own trouble.
@@ -80,7 +85,11 @@ func (r *renewals) begin(failures int, expires, now time.Time) bool {
 		return false
 	}
 	// Only another loss makes the wait after a loss longer.
-	if losses > 0 && now.Before(r.lastLoss.Add(retryWait("", losses+1))) {
+	pause := retryWait("", losses+1)
+	if len(r.refusedBy) >= manyRefused {
+		pause = refusedByOthers
+	}
+	if losses > 0 && now.Before(r.lastLoss.Add(pause)) {
 		return false
 	}
 	// An account that has not failed yet and is about to run out does not wait

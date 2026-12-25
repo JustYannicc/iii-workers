@@ -205,8 +205,8 @@ Only the receiving side of the handover is active. The ordinary Gateway does not
   - `/pool/v1/sign-in/status` `{account}` answers `{state}` for one slot the deployment signs in:
     - `disconnecting`: an administrator disconnect stopped routing and its clear is not confirmed yet. Run the disconnect again.
     - `admin_disconnected`: an administrator disconnected the account. It stays out until a fresh sign-in. Watch raises no alarm for it.
-    - `uncertain`: the account journal holds an unreconciled uncertain outcome. Do not retry while the hold remains. Follow [the reconciliation steps](https://github.com/JustYannicc/iii-workers/tree/main/workers/gateway/TEAM.md#reconciling-a-held-slot). If the operator reset the slot, start a fresh sign-in after reconciliation and restart.
-    - `pending`: the journal holds an entry with no outcome yet, or Proxy holds a pending sign-in or a running credential change.
+    - `uncertain`: the account journal holds an unreconciled uncertain outcome. Disconnect the account, then sign it in again. If the disconnect does not complete, follow [the reconciliation steps](https://github.com/JustYannicc/iii-workers/tree/main/workers/gateway/TEAM.md#reconciling-a-held-slot).
+    - `pending`: the journal holds an entry with no outcome yet, or Proxy holds a pending sign-in or a running credential change. With `"reason":"secret_store"` a renewed sign-in waits for the secret store. Leave the account alone then.
     - `connected`: the latest sign-in outcome is applied and Proxy shows the slot connected now.
     - `disconnected`: otherwise.
 

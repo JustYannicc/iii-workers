@@ -623,6 +623,13 @@ func TestRefusalsInARowHoldTheOthersBack(t *testing.T) {
 	if host.begin(0, never, now) || !host.begin(0, never, now.Add(time.Hour)) {
 		t.Fatal("the third account did not wait")
 	}
+	// A third one makes it an hour, however few minutes two of them cost.
+	host.done()
+	host.refused("three")
+	if host.begin(0, never, now.Add(55*time.Minute)) || !host.begin(0, never, now.Add(61*time.Minute)) {
+		t.Fatal("the fourth account did not wait an hour")
+	}
+	host.done()
 	host.renewed()
 	host.refused("four")
 	if !host.begin(0, never, now) {
