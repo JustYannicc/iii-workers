@@ -20,7 +20,7 @@ jobs:
           - pnpm exec biome check --diagnostic-level=error $FILES && pnpm lint:design
           - pnpm exec vitest run --shard=1/2
           - pnpm exec vitest run --shard=2/2
-          - pnpm exec playwright install --with-deps chromium && pnpm exec playwright test e2e/skill-phrases.spec.ts --reporter=line --workers=1
+          - ( { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium ) && pnpm exec playwright test e2e/skill-phrases.spec.ts --reporter=line --workers=1
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
