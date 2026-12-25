@@ -216,6 +216,9 @@ export const conflicts = defineFunction({
 });
 
 export const resolve = defineFunction({
+  callerBound: {
+    no: "Only the name shown in the history depends on it: a choice made in Obsidian is written down as that device's, any other as an agent's, and what the gate runs is an agent's.",
+  },
   description:
     "Writes: settles a conflict, per note keeping the vault's version, the conflicting change's, or new text. A note whose name is a folder on the other side is kept beside that folder, under the name the answer gives. Both sides stay in history.",
   error: Schema.Union([

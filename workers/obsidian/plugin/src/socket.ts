@@ -16,8 +16,8 @@ const HANDSHAKE_MS = 10_000;
 const PING_MS = 20_000;
 /** As many questions in a row with no sign of life end the connection. */
 const SILENT_AT_MOST = 3;
-/** The same while a push is still leaving: ten minutes, 12 MiB at 0.2 Mbit/s. */
-const SILENT_WHILE_SENDING = 30;
+/** What the slowest line a push may use carries in a millisecond: 0.2 Mbit/s. */
+const SLOWEST_BYTES_PER_MS = 25;
 
 /** What opens a socket: the web view's own, until the desktop app says otherwise. */
 interface Opens {
@@ -37,9 +37,12 @@ export const EngineSocket = new Proxy(globalThis.WebSocket, {
 /**
  * Connects as a program from now on. For Obsidian's desktop app only: a phone has no Node. The web
  * view closes its sockets when the computer sleeps; a program's would stay open towards an engine
- * that has long forgotten it, so it is asked every `pingMs` and closed when nothing comes back. A
- * question waits behind what is being sent, and how much of one push has left cannot be seen, so
- * while one is leaving it gets far longer. Anything the engine sends is a sign of life too.
+ * that has long forgotten it, so it is asked every `pingMs` and closed when nothing comes back.
+ *
+ * A question waits behind what was sent before it, and some of that waits in the computer's own
+ * network buffers, where nobody sees it. So each question says how much had been sent by then, the
+ * answer says it back, and what no answer has covered yet gets the time a slow line needs for it.
+ * Anything the engine sends is a sign of life too.
  */
 export const connectAsProgram = async (pingMs = PING_MS) => {
   // Loaded here and not above: loading it asks for Node's modules, which a phone does not have.
@@ -49,32 +52,37 @@ export const connectAsProgram = async (pingMs = PING_MS) => {
       handshakeTimeout: HANDSHAKE_MS,
       perMessageDeflate: false,
     });
-    // Questions without a sign of life: since the last push left, and while one is leaving.
+    // Bytes sent, and how many of them the engine is known to have.
+    let sent = 0;
+    let arrived = 0;
     let silent = 0;
-    let leaving = 0;
-    const alive = () => {
-      silent = 0;
-      leaving = 0;
+    const send = socket.send.bind(socket);
+    socket.send = (data: ArrayBuffer | Blob | string) => {
+      sent += new Blob([data]).size;
+      send(data);
     };
     const asking = setInterval(() => {
       if (socket.readyState !== EngineSocket.OPEN) {
         return;
       }
-      if (silent >= SILENT_AT_MOST || leaving >= SILENT_WHILE_SENDING) {
+      const stillLeaving = (sent - arrived) / (SLOWEST_BYTES_PER_MS * pingMs);
+      if (silent >= SILENT_AT_MOST + stillLeaving) {
         socket.terminate();
         return;
       }
-      if (socket.bufferedAmount > 0) {
-        silent = 0;
-        leaving += 1;
-      } else {
-        silent += 1;
-        leaving = 0;
-      }
-      socket.ping();
+      silent += 1;
+      socket.ping(String(sent));
     }, pingMs);
-    socket.on("pong", alive);
-    socket.addEventListener("message", alive);
+    socket.on("pong", (question) => {
+      silent = 0;
+      const upTo = Number(new TextDecoder().decode(question));
+      if (upTo > arrived) {
+        arrived = upTo;
+      }
+    });
+    socket.addEventListener("message", () => {
+      silent = 0;
+    });
     socket.addEventListener("close", () => {
       clearInterval(asking);
     });

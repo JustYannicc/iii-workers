@@ -7,8 +7,12 @@ interface Options {
 }
 
 interface Pinging extends WebSocket {
-  readonly on: (event: "pong", heard: () => void) => Pinging;
-  readonly ping: () => void;
+  /** An answer carries what its question said. */
+  readonly on: (
+    event: "pong",
+    heard: (question: Uint8Array) => void
+  ) => Pinging;
+  readonly ping: (question: string) => void;
   /** Closes at once, without asking the other side. */
   readonly terminate: () => void;
 }
