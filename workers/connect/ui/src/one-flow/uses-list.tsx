@@ -2,6 +2,7 @@
 import { useId } from "react";
 
 import type { Use } from "./service.ts";
+import { isTicked } from "./uses.ts";
 
 const UseLine = ({
   checked,
@@ -54,11 +55,7 @@ export const UsesList = ({
   <ul className="flex flex-col">
     {uses.map((use) => (
       <UseLine
-        checked={
-          use.fixed === undefined
-            ? !leftOut.includes(use.id)
-            : use.fixed === "on"
-        }
+        checked={isTicked(use, leftOut)}
         key={use.id}
         onChange={(checked) => {
           onChange(

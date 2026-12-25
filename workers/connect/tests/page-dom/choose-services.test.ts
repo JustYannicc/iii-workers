@@ -12,6 +12,7 @@ import type { accountAttempt } from "../../src/contracts.ts";
 import {
   attemptEnded,
   canSignInHereFn,
+  checksFinished,
   leaveOutServices,
   signInEnded,
   signInHereFn,
@@ -90,6 +91,7 @@ const boxes = () =>
 
 /** What connect says now: how the attempt stands, and where the next sign-in would go. */
 interface Told {
+  accounts: readonly Account[];
   attempt: typeof accountAttempt.output.Type;
   callback: string;
   client: string;
@@ -104,6 +106,7 @@ const mount = async (
   offered: readonly ServiceEntry[] = SERVICES
 ) => {
   const now: Told = {
+    accounts,
     attempt: { service: "gmail", state: "waiting" },
     callback,
     client: "Google",
@@ -114,7 +117,7 @@ const mount = async (
   const client = fakeConsole((id, payload) => {
     switch (id) {
       case "connect::accounts::list": {
-        return { accounts };
+        return { accounts: now.accounts };
       }
       case "connect::clients::list": {
         return { clients: sample.clients.slice(0, 1) };
@@ -185,6 +188,13 @@ const mount = async (
           service: "google",
           tab: "tab-1",
         });
+      });
+    },
+    /** Connect's accounts are these from now on, as after a sign-in in another window. */
+    changed: async (to: readonly Account[]) => {
+      now.accounts = to;
+      await act(async () => {
+        await client.fire(checksFinished.id, {});
       });
     },
     now,
@@ -724,6 +734,58 @@ test("after a refusal only what was to be added can be taken out, and the menu s
   await page.go("Cancel");
   await page.mayDo("ada@example.com");
   assert.equal(boxes()[0], "Gmail: ticked");
+});
+
+test("what was turned on in another window meanwhile is not offered to be taken out", async () => {
+  const page = await mount([account({})]);
+  await page.mayDo("ada@example.com");
+  await page.settled(callback);
+  await page.go("Sign in to add");
+  await page.shows(/likely reason/u);
+  await page.ended("failed", true);
+  await page.tick("Google Drive");
+  assert.match(sheet().textContent, /Take out Google Admin/u);
+  await page.changed([account({ services: ["gmail", "google-admin"] })]);
+  await vi.waitFor(() => {
+    assert.deepEqual(boxes(), [
+      "Gmail: ticked, fixed",
+      "Google Admin: ticked, fixed",
+      "Google Drive: unticked",
+    ]);
+  });
+  assert.doesNotMatch(sheet().textContent, /Take out|likely reason/u);
+});
+
+test("once everything is on, turned on in another window, the form says so and starts nothing", async () => {
+  const page = await mount(
+    [account({ services: ["gmail", "google-admin"] })],
+    EVERYTHING
+  );
+  await page.mayDo("ada@example.com");
+  await page.settled("You sign in at accounts.google.com");
+  await page.go("Sign in to add");
+  await page.shows(/choose less/u);
+  await page.press("Choose less");
+  await page.tick("Sleep");
+  await page.changed([
+    account({ services: ["gmail", "google-admin", "google-drive"] }),
+    account({
+      service: "google-cloud",
+      services: ["google-cloud", "google-cloud-enable"],
+    }),
+    account({ service: "google-health", services: ["google-health"] }),
+  ]);
+  await vi.waitFor(() => {
+    assert.ok(boxes().every((each) => each.endsWith(": ticked, fixed")));
+  });
+  assert.match(
+    sheet().querySelector("summary")?.textContent ?? "",
+    /Everything/u
+  );
+  await page.submit();
+  assert.match(sheet().textContent, /Everything you can add is on already\./u);
+  assert.doesNotMatch(sheet().textContent, /Tick at least one/u);
+  assert.equal(page.inPanel.length, 1);
 });
 
 test("what an account was granted is told from everything the suite has", async () => {
