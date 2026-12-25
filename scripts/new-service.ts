@@ -55,7 +55,9 @@ check as it is. It still points at a placeholder API. To make it ${name}, change
   src/functions.ts        their handlers, one connect request each
   ui/                     its page in iii's console: ui/src/state.ts (atoms over the contracts),
                           ui/src/page.tsx (Dashboard Blocks from console-blocks, in iii's
-                          frame); with no page, delete ui/, the consolePage line in
+                          frame), ui/page.tsx (its header, shown while the rest loads: keep
+                          title and description as the page has them; the service's logo comes
+                          with the page); with no page, delete ui/, the consolePage line in
                           src/index.ts and the ui-content permission
   tests/                  the handlers against a stand-in for connect
   iii.worker.yaml         description and tags (the description also in src/index.ts)

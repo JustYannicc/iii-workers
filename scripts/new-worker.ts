@@ -52,8 +52,10 @@ passes every check as it is. To make it yours, change:
                           delete views/ and the view: line in src/contracts.ts
   ui/                     its page in iii's console: ui/src/state.ts (atoms over the contracts),
                           ui/src/page.tsx (Dashboard Blocks from console-blocks, in iii's
-                          frame); with no page, delete ui/, the consolePage line in
-                          src/index.ts and the ui-content permission
+                          frame), ui/page.tsx (its header, shown while the rest loads: keep
+                          title, description and icon as the page has them); with no page,
+                          delete ui/, the consolePage line in src/index.ts and the ui-content
+                          permission
   tests/                  tests of the new handlers on testLayer
   iii.worker.yaml         description and tags (the description also in src/index.ts)
   README.md               the registry page, in iii's order: Install, Quickstart, Configuration,

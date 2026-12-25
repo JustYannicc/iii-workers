@@ -6,13 +6,14 @@ A worker's page in iii's console, written in Effect. The page sits in iii's own 
 
 The shared settings form registers with the console through `registerSettings(host, worker, { logo })`. The worker passes its own mark (`logoOf` from `service-logos`), so the form never carries the whole catalogue. **Open Connections** calls `host.panels.open({ pageId: "connect-accounts", context: { worker } })`. The workspace opens or reuses the Connections pane behind Settings, and the form asks the console to close Settings (`requestCloseSettings`, ADE 1.18.1 and later), which checks for unsaved changes first. Where Settings stays open, on an older ADE or because the person keeps their changes, the form says that Connections is open behind it. Once the pane is interactive, Connect selects All, scrolls to the service and focuses its row once per request. A console without the panels API shows a hint to open Connections manually.
 
-## A page in four files
+## A page in five files
 
 ```text
 workers/<name>/
-  src/index.ts        consolePage(new URL("../ui/dist/", import.meta.url)) beside serve(...)
-  ui/build.mjs        buildConsoleBlocksPage({ root, scope: "<name>" })  (console-blocks/build)
-  ui/page.tsx         setup(host): host.pages.register({ render: … <ConsolePage host={host}> … })
+  src/index.ts        consolePage(new URL("../ui/dist/", import.meta.url), { modules: ["page-body.js"] })
+  ui/build.mjs        buildConsoleBlocksPage({ plugins: [pageModules(…)], root, scope: "<name>" })
+  ui/page.tsx         setup(host): host.pages.register({ render: pageFromModule(…) })
+  ui/page-body.tsx    <ConsolePage host={host}> around the page, loaded when somebody opens it
   ui/src/state.ts     the atoms: no React, so tests read them directly
   ui/src/page.tsx     iii's frame and Dashboard Blocks, driven by the atoms
 ```
@@ -48,9 +49,9 @@ const [removing, removeOne] = useAtom(removeAccount);
 
 ## A page that loads when it is opened
 
-The console runs every worker's `page.js` on each visit, whichever page the person wants, and Effect with Schema alone is about 180 kB of it. So `page.js` can keep only what must work before anybody opens the page, and load the page itself then. `workers/package-updates/ui` does it.
+The console runs every worker's `page.js` on each visit, whichever page the person wants, and Effect with Schema alone is about 180 kB of it. So `page.js` keeps only what must work before anybody opens the page, and loads the page itself then.
 
-- **`ui/page.tsx` stays the script.** It keeps every registration and the work of `setup`: the page, commands, palette entries, cards in the chat. The page's `render` is `pageFromModule(host, "<name>/page-body.js", { title, icon, className })` from `iii-effect-ui/page-from-module`, with the path written out and, as `className`, the class the page puts on its `PageShell`, if any. It draws the page's header and close button until the body is there, says when loading failed, with **Try again**, and loads the body once for all panes. Nothing in this file may import the body, nor Effect if it can be helped.
+- **`ui/page.tsx` stays the script.** It keeps every registration and the work of `setup`: the page, commands, palette entries, cards in the chat. The page's `render` is `pageFromModule(host, "<name>/page-body.js", { title, description, icon, className })` from `iii-effect-ui/page-from-module`, with the path written out and, as `className`, the class the page puts on its `PageShell`, if any. It draws the page's header and close button until the body is there, says when loading failed, with **Try again**, and loads the body once for all panes. Nothing in this file may import the body, nor Effect if it can be helped.
 - **`ui/page-body.tsx` is the page.** Its default export takes `PageBodyProps` (the page's props and `host`) and draws `<ConsolePage host={host}>` with the page in it. From ade 1.18.1 on, the console gives its `PageScroll` the keys when it mounts. An older one looks for it only once, so the first time the page is opened, keys such as PageDown work after a click in it.
 - **`ui/build.mjs`** adds `pageModules({ modules: { "page-body.tsx": [] }, scope: "<name>" })` from `iii-effect-ui/page-modules` to the build's `plugins`. It builds the body beside `page.js`, writes the body's hash into `page.js` so that an open tab takes a changed body, and fails when a module is in both: it would load twice and keep its state twice. The list names the ones that may be, such as a helper without state.
 - **`src/index.ts`** names the file: `consolePage(dist, { modules: ["page-body.js"] })`. Add `page-body.tsx` to `include` in `ui/tsconfig.json`.
@@ -74,7 +75,7 @@ The console runs every worker's `page.js` on each visit, whichever page the pers
 | `requireConnected` | `Effect<void, ConsoleNotConnected, AtomRegistry>`: succeeds while `connected`, fails at once otherwise, carrying the state. A write that must not go out late runs it before anything else, in a `consoleRuntime.fn`: the console's client holds a call made while it is disconnected and sends it once it is back, after the caller's timeout gave up, so a pasted key could reach the engine long after the person did. See [Writes that must not go out late](#writes-that-must-not-go-out-late). |
 | `consoleWorker(iii)` | The console tab's engine client (`host.iii`) as an `IIIWorker`. |
 | `failureOf(result)` | The typed failure an `AsyncResult` holds, or `undefined`: what a page words for the person, by class (`error instanceof SignInRequired`). |
-| `iii-effect-ui/tsconfig.page.json` | The one tsconfig a page extends: `{ "extends": "iii-effect-ui/tsconfig.page.json", "include": ["page.tsx", "src"] }` in `ui/tsconfig.json`. |
+| `iii-effect-ui/tsconfig.page.json` | The one tsconfig a page extends: `{ "extends": "iii-effect-ui/tsconfig.page.json", "include": ["page.tsx", "page-body.tsx", "src"] }` in `ui/tsconfig.json`. |
 | `iii-effect-ui/react`: `ConsolePage`, `PageScroll`, `bring`, `LastUpdate`, `useStanding`, `useAtom`, `useAtomValue`, `useAtomSet`, `useAtomRefresh`, `useAtomMount` | `ConsolePage` gives the page's atoms the tab's engine client. Put `<PageScroll label={title}>` directly inside iii's `PageMain` so the content can scroll. Use the header title to name the section for screen readers. When the console moves focus into the active pane, it focuses the column marked `data-autofocus` if the column has mounted. Clicking anywhere in the column also puts focus inside it, so the keys scroll unless a control handles them. A page never takes focus by itself. To take the person to a row, call `bring(element, "center")` (or `"start"`), never `scrollIntoView`: that also scrolls the console's own boxes, which clip and which nobody can scroll back. `bring` scrolls the nearest box a person can scroll and nothing else. `LastUpdate` says that the data is being updated, or how old it is, and `useStanding` whether a button may act on it: see [The last data at once](#the-last-data-at-once). The other hooks are `@effect/atom-react`'s. |
 | `iii-effect-ui/react`: `Private` | `<Private value={account.email} what="email" />` covers a personal detail: an email, an account's number. Pointing at it shows it; a tap, a click or Enter keeps it shown until the next one. While covered it is nowhere in the page, not in a tooltip or a copied row either, and on a console that sets `<html data-broadcast>` (a stream, a shared screen) nothing shows it. Every cover looks the same: keep something readable beside it that tells two rows apart, and pass `of={name}` for a screen reader. A question before something is removed names what it is about. |
 | `iii-effect-ui/page-from-module`: `pageFromModule`; `iii-effect-ui/page-modules`: `pageModules` | The script's and the build's part of [a page that loads when it is opened](#a-page-that-loads-when-it-is-opened). |
