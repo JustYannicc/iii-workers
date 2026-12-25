@@ -38,6 +38,7 @@ class Serving:
         self.paused = False
         self.paused_at = None
         self.waiting = None
+        self.cause = None, 0
         self.starting = self.only_pools = False
 
     def pause(self):
@@ -106,8 +107,11 @@ class Serving:
         return self.driver.outside() if self.only_pools and self.starting else None
 
     def wait_outside(self, away):
-        """Say once that the pool waits, as soon as the ordinary grace would have ended."""
-        if self.waiting or time.monotonic() - self.paused_at < SERVING_GRACE:
+        """Record the wait as soon as the ordinary grace would have ended, and another cause once it has held as long."""
+        now = time.monotonic()
+        if self.cause[0] != away:
+            self.cause = away, now
+        if away == self.waiting or now - (self.cause[1] if self.waiting else self.paused_at) < SERVING_GRACE:
             return
         self.waiting = away
         self.record(*host_schema.OUTSIDE[away])

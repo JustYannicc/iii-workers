@@ -14,11 +14,13 @@ SENTENCES = {
     "unreadable": "The pool's host records cannot be read. Check the host. Nothing here can confirm the pool's state.",
     "rebooted": "The host restarted and the pool is not running. Nothing starts it by itself. " + GUIDE,
     "waiting": "The pool has not been serving for several minutes. Its supervisor is still working on it.",
-    "office_route": ("The pool waits for the office route and refuses requests. "
-                     "It serves again by itself once the route is back. Nothing needs a restart. "
-                     "If the line works, check that the route's Tailscale node is signed in."),
-    "address_check": ("The pool waits for its address check, which gets no answer in time, through the office route "
-                      "or directly from this host. It serves again by itself once the answer is back. Nothing needs a restart."),
+    "office_route": ("The pool waits for the office route and refuses requests. It serves again by itself. Leave it "
+                     "running: a new start needs the route too. Check the office line, then this host's own "
+                     "connection, then that the route's Tailscale node is signed in."),
+    "address_check": ("The pool waits for its address check, which gets no answer in time, and refuses requests. It "
+                      "serves again by itself. Leave it running: a new start needs the answer too. Check the office "
+                      "line, then this host's own connection, then the check page, then that the route's Tailscale "
+                      "node is signed in."),
     # A serving pool that needs attention.
     "watch_silent": "Watch has not reported for 120 seconds. Capacity alarms may be missing.",
     "unhealthy": "Watch reports that the pool needs attention. Check capacity and quota readings.",
@@ -103,10 +105,16 @@ def host(control, snapshot, now):
     known["beat"] = snapshot["checkedAt"]
     ready = ready_at(snapshot)
     if ready is None:
-        last = [row for row in snapshot["history"] if row["state"] == "stage"][-1]
-        for name, key in host_schema.OUTSIDE.items():
-            if key == tuple(last[part] for part in ("state", "cause", "stage", "service")):
-                return View(**known, down=name, since=time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(last["at"] / 1000)))
+        names = {key: name for name, key in host_schema.OUTSIDE.items()}
+        name = since = None
+        # The cause can change during one wait. It is as old as its first row.
+        for row in reversed([row for row in snapshot["history"] if row["state"] == "stage"]):
+            found = names.get(tuple(row[part] for part in ("state", "cause", "stage", "service")))
+            if found is None:
+                break
+            name, since = name or found, row["at"]
+        if name:
+            return View(**known, down=name, since=time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(since / 1000)))
         served = any(row["cause"] == "task_ready" for row in snapshot["history"])
         return View(**known, down="waiting", hold=REPLACE_MS if served else START_MS)
     return View(**known, ready=ready)
@@ -201,8 +209,10 @@ class Rules:
             self.absent.clear()
             outage = [down, state["boot"] if down == "rebooted" else view.run]
             held = self.held({down}, now, view.hold)
-            # A wait that goes on after another outage was said is said again.
-            known = outage in (state["down"][-1:] if down in AWAY else state["down"])
+            # A wait is one outage whatever its cause. If it goes on after another
+            # outage was said, it is said again.
+            known = (any(name in AWAY and run == view.run for name, run in state["down"][-1:])
+                     if down in AWAY else outage in state["down"])
             if held and known and down in AWAY and now >= (state["remind"] or now):
                 say(down)
                 state["remind"] = now + REMIND_MS

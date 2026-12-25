@@ -64,12 +64,15 @@ class Observer:
                 if self.ordinal != number:
                     generation = None
                 generation = details.pop("generation", generation)
+                # The host's clock may have been set back. A transition is still
+                # recorded, never dated before what was already said.
+                self.last_check = max(now(), self.last_check)
                 row = {
                     "version": 1, "runSequence": self.run.run_sequence, "launchOrdinal": number,
                     "launches": getattr(self.run, "launches", 0), "limit": 3,
                     "recovered": self.run.recovered, "generation": generation,
                     "eventSequence": 1 + sum(item["count"] for item in self.counts.values()),
-                    "at": now(), "state": state, "cause": cause, "stage": stage,
+                    "at": self.last_check, "state": state, "cause": cause, "stage": stage,
                     "service": service, "exitCode": exitCode, "trigger": trigger,
                     "priorGeneration": priorGeneration,
                     "needsPerson": state in ("restart_blocked", "restart_exhausted") or cause == "task_blocked",
@@ -78,8 +81,6 @@ class Observer:
                     raise ValueError
                 row.update(details)
                 schema.transition(row)
-                if row["at"] < self.last_check:
-                    raise ValueError
                 self.ordinal = number
                 self.generation = generation
                 bucket = self.decisions if state in schema.RESTART else self.events
