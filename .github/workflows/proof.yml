@@ -1,0 +1,96 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: b8cc579965d411a51a639b0558524c58e96b4158
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  runner:
+    name: scenarios, tests and Clippy of the runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1; mkdir -p harness/ui/dist && touch harness/ui/dist/page.js harness/ui/dist/styles.css
+      - name: Test
+        working-directory: harness
+        run: (rustup show active-toolchain || rustup toolchain install) && cargo test --locked -p harness-integration
+      - name: Every fixture is valid
+        run: make -C harness integration-validate
+      - name: Clippy
+        if: always()
+        working-directory: harness
+        run: cargo clippy --locked -p harness-integration --all-targets -- -D warnings
+  stack:
+    name: INT-067 on the real workers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Install packages, and build the pages the crates embed
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for f in queue iii-directory session-manager context-manager cron state database harness; do
+            for p in "$f/ui" "$f/native-ui"; do [ ! -f "$p/package.json" ] || pnpm --dir "$p" build; done
+          done
+      - name: Install the engine
+        run: |
+          make -C harness install-iii-rc
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          echo "III_BIN=$(command -v iii)" >> "$GITHUB_ENV"; iii --version
+      - name: Build the workers
+        env:
+          SKIP_UI_BUILD: "1"
+        run: |
+          (cd harness && (rustup show active-toolchain || rustup toolchain install))
+          make -C harness integration-build
+      - name: INT-067 passes
+        run: make -C harness integration-run III_BIN="$III_BIN" INTEGRATION_SCENARIO=INT-067
+      - name: Every other scenario still passes
+        if: always()
+        run: make -C harness integration-run III_BIN="$III_BIN" INTEGRATION_JOBS=2
+  harness:
+    name: harness ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SKIP_UI_BUILD: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Install packages, and build the page the crate embeds
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --dir harness/ui build
+      - name: Install the engine, as the project's own checks do
+        if: matrix.what == 'test'
+        env:
+          III_RELEASE_TAG: iii/v0.28.0
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh && sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"; iii --version
+      - name: Run it
+        working-directory: harness
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
