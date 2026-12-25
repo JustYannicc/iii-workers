@@ -67,6 +67,10 @@ for (const kind of ['classic', 'rich']) {
       await send.click()
     }
 
+    // A reload shows a new chat; the other one is a notice, and a row in the list.
+    const notice = page.locator('[data-background-notice="draft"]')
+    const openFromList = (text: string) => page.getByRole('button', { name: new RegExp(`^open .*${text}`) }).first().click()
+
     await page.goto(stack.consoleUrl)
     await page.evaluate((choice) => localStorage.setItem('iii-composer', choice), kind)
     await page.reload()
@@ -82,13 +86,20 @@ for (const kind of ['classic', 'rich']) {
     expect(await times(first, 'Read the plan')).toBe(0)
     hold = null
     await page.reload()
+    await expect(notice).toHaveCount(1, { timeout: 30_000 })
+    await expect(notice).toContainText('Not sent')
+    await picture('2a-notice')
+    await notice.getByRole('button', { name: 'Open' }).click()
     await expect(composer).toContainText('Read the plan', { timeout: 30_000 })
     await expect(page.getByText('plan.txt').first()).toBeVisible()
-    await picture('2-back')
+    await picture('2b-back')
     // Twice is as good as once.
     await page.waitForTimeout(3_000)
     await page.reload()
+    await openFromList('Read the plan')
     await expect(composer).toContainText('Read the plan', { timeout: 30_000 })
+    await expect(page.getByText('plan.txt').first()).toBeVisible()
+    await expect(notice).toHaveCount(0)
     expect((await composer.innerText()).split('Read the plan').length - 1).toBe(1)
     await send.click()
     await expect.poll(() => times(first, 'Read the plan'), { timeout: 60_000 }).toBeGreaterThan(0)
@@ -105,6 +116,10 @@ for (const kind of ['classic', 'rich']) {
     await expect.poll(() => times(second, 'Water the plums'), { timeout: 60_000 }).toBeGreaterThan(0)
     hold = null
     await page.reload()
+    // As long as the page may take to ask the harness.
+    await page.waitForTimeout(12_000)
+    await expect(notice).toHaveCount(0)
+    await openFromList('Water the plums')
     await expect(page.locator('[data-message-role="user"]', { hasText: 'Water the plums' })).toHaveCount(1, { timeout: 30_000 })
     await page.waitForTimeout(7_000)
     await expect(composer).toHaveText('')
