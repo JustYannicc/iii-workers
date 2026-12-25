@@ -1,4 +1,5 @@
 import { DateTime, Option } from "effect";
+import { RESET_LEAD_MS, resetLead } from "pool-routing/claude-windows";
 
 import { boundaryUsage } from "./boundary-usage.ts";
 import type { BoundaryUsage } from "./boundary-usage.ts";
@@ -667,7 +668,7 @@ const startsReportingReset = (previous: WindowSample, current: WindowSample) =>
   current.resetAt !== null &&
   current.resetAt > current.observedAt &&
   current.periodMs !== null &&
-  current.resetAt - current.observedAt <= current.periodMs &&
+  current.resetAt - current.observedAt <= current.periodMs + RESET_LEAD_MS &&
   (previous.remaining === previous.limit ||
     current.resetAt - current.periodMs <= previous.observedAt) &&
   fixedQuotaPair(previous, current);
@@ -926,7 +927,10 @@ const addOpeningDebits = (
         continue;
       }
       const { resetAt, periodMs } = sample;
-      const start = cycleStart(sample);
+      const start = cycleStart(
+        sample,
+        resetLead({ billing: "quota", provider })
+      );
       if (start === undefined || start < from) {
         ambiguous.add(first.at);
         continue;

@@ -1,6 +1,7 @@
 import { DateTime, Option } from "effect";
 import { unusualSpeed, usageRate } from "health-contract/quota-speed";
 import type { QuotaPoint } from "health-contract/quota-speed";
+import { resetLead } from "pool-routing/claude-windows";
 
 import { trackFirstReset } from "./claude-first-reset.ts";
 import { limit, session, week } from "./claude-inventory.ts";
@@ -109,7 +110,7 @@ const counters = (row: Reading, provider: string, period: number) => {
       w.cadence !== "fixed" ||
       (w.resetAt === null
         ? provider !== "claude"
-        : w.resetAt > w.observedAt + period) ||
+        : w.resetAt > w.observedAt + period + resetLead(route)) ||
       values.has(w.bucket)
     ) {
       return;

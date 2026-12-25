@@ -1,3 +1,5 @@
+import { resetLead } from "pool-routing/claude-windows";
+
 import { cycleStart, nextBoundary } from "./calendar.ts";
 import {
   DEFAULT_MAX_SAMPLE_GAP_MS,
@@ -97,9 +99,10 @@ const followsUse = (
   window: WindowReading
 ) =>
   route.provider === "claude" &&
-  route.billing === "quota" &&
+  resetLead(route) > 0 &&
   last.cadence === "fixed" &&
-  (window.resetAt === null || cycleStart(window) !== undefined) &&
+  (window.resetAt === null ||
+    cycleStart(window, resetLead(route)) !== undefined) &&
   window.periodMs !== null &&
   (last.resetAt === null ||
     renewed(last.resetAt, { ...window, periodMs: window.periodMs }));

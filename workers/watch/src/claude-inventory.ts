@@ -1,4 +1,5 @@
 import { quotaReasons } from "health-contract/forecast-view";
+import { RESET_LEAD_MS } from "pool-routing/claude-windows";
 
 import { compactCapture } from "./capture-format.ts";
 import type { ClaudeWindow } from "./contracts.ts";
@@ -262,7 +263,10 @@ export const inventory = (latest: Reading) => {
         if (time > row.at || row.at - time >= DEFAULT_MAX_SAMPLE_GAP_MS) {
           return refusal.stale;
         }
-        if (reset !== noReset && (reset <= row.at || reset - time > w.period)) {
+        if (
+          reset !== noReset &&
+          (reset <= row.at || reset - time > w.period + RESET_LEAD_MS)
+        ) {
           return refusal.reset;
         }
         if (remaining > limit || valueAt(values, w.offset + 2) > remaining) {

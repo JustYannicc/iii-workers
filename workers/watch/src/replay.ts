@@ -1,5 +1,6 @@
 import { select, spendable } from "pool-routing";
 import type { Snapshot } from "pool-routing";
+import { resetLead } from "pool-routing/claude-windows";
 
 import type { BoundaryUsage } from "./boundary-usage.ts";
 import { cycleStart, nextBoundary } from "./calendar.ts";
@@ -174,7 +175,7 @@ const openingStep = (
   }
   if (
     frame.routes.some((route) =>
-      route.windows.some((w) => cycleStart(w) === undefined)
+      route.windows.some((w) => cycleStart(w, resetLead(route)) === undefined)
     )
   ) {
     return;

@@ -1,3 +1,5 @@
+import { RESET_LEAD_MS } from "pool-routing/claude-windows";
+
 import {
   hasSession,
   limit,
@@ -8,6 +10,7 @@ import {
 } from "./claude-inventory.ts";
 import type { Counter, Frame, Refusal, Slot } from "./claude-inventory.ts";
 import type { EpochRange } from "./history.ts";
+import { minute } from "./page-quarters.ts";
 import type { ProjectionPeak } from "./projection.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import { renewed } from "./subscription-cycle.ts";
@@ -85,9 +88,13 @@ const weekUsage = (
           cycleEnd: end,
           models: slot.models,
           shared: false,
-          crossing: at < range.from || end > range.to ? key : undefined,
+          // A session dated late can have opened in the week before.
+          crossing:
+            at - RESET_LEAD_MS < range.from || end > range.to ? key : undefined,
           interval: key,
-          enrolled: enrolledAt(Math.max(at, range.from)),
+          enrolled: enrolledAt(
+            Math.min(Math.max(at, range.from), range.to - 1)
+          ),
           demand: used,
           capacityPerAccount: limit,
         });
@@ -166,7 +173,12 @@ const changes = (
       }
       if (end === noReset) {
         if (remaining < limit && !undated.has(index)) {
-          undated.set(index, observed);
+          // After a full balance, only the draw itself can have opened the
+          // cycle, so its date may lie late.
+          undated.set(
+            index,
+            previous && opening === limit ? observed + RESET_LEAD_MS : observed
+          );
         }
       } else if (undated.size) {
         const firstDraw = undated.get(index);
@@ -186,9 +198,29 @@ const changes = (
   return debit;
 };
 
+// The next reading can show the refill before the date this one gave.
+const refilledBefore = (
+  frame: Frame,
+  next: Frame,
+  slot: number,
+  counter: number,
+  window: Counter
+) => {
+  const observed = counterValue(next, slot, counter, 0);
+  return refills(
+    valueAt(frame.values, window.offset + 3),
+    counterValue(next, slot, counter, 3),
+    window.period,
+    observed
+  )
+    ? Math.max(frame.at + 1, observed)
+    : undefined;
+};
+
 const closingEstimate = (
   frame: Frame,
   window: Counter,
+  refilledAt: number | undefined,
   through: number,
   cutoff: number,
   readOn: boolean
@@ -197,11 +229,15 @@ const closingEstimate = (
   if (end === noReset) {
     return;
   }
-  const boundary = Math.min(end, cutoff);
+  const boundary = Math.min(end, refilledAt ?? end, cutoff);
   if (boundary > through) {
     return;
   }
   const observed = valueAt(frame.values, window.offset);
+  // A date that lies late hides when the cycle opened. The reading before
+  // this one did not show it yet.
+  const opened = Math.min(end - window.period, observed);
+  const began = opened === observed ? observed - minute : opened;
   // Real readings can follow the last one of training. Never estimate there,
   // whichever limit refills. Leaving it out can only lower the bound.
   const extra =
@@ -209,7 +245,7 @@ const closingEstimate = (
       ? 0
       : closingDebit(
           limit - valueAt(frame.values, window.offset + 1),
-          boundary - (end - window.period),
+          boundary - began,
           boundary - observed
         );
   if (extra === undefined) {
@@ -265,12 +301,23 @@ export const measureUsage = (
     totals.fill(0);
     return true;
   };
-  const close = (frame: Frame, through: number): Refusal | undefined => {
+  const close = (
+    frame: Frame,
+    through: number,
+    next?: Frame
+  ): Refusal | undefined => {
     let index = 0;
     let closing: Map<number, Uint16Array> | undefined;
-    for (const s of frame.slots) {
-      for (const w of s.counters) {
-        const estimate = closingEstimate(frame, w, through, cutoff, readOn);
+    for (const [i, s] of frame.slots.entries()) {
+      for (const [j, w] of s.counters.entries()) {
+        const estimate = closingEstimate(
+          frame,
+          w,
+          next && refilledBefore(frame, next, i, j, w),
+          through,
+          cutoff,
+          readOn
+        );
         if (estimate === undefined) {
           index += 1;
           continue;
@@ -318,7 +365,7 @@ export const measureUsage = (
       ) {
         return refusal.stale;
       }
-      const reason = close(previous, frame.at);
+      const reason = close(previous, frame.at, frame);
       if (reason) {
         return reason;
       }
