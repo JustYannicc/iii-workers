@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 9fb5323f88938ba4363de151d1aa8b5fe519db0f
+      COMMIT: 2c7949d96ce041b51497be6abecaa1abfeda4fd1
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
