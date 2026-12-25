@@ -2,10 +2,8 @@
 // (`trouble`) and the page has a sentence for each; what the service answered stays in connect's log
 // and in `last_error`, for agents. No sentence tells the person to do what their row doesn't offer, so
 // whoever draws the row says what it does.
-import type {
-  ServiceAccountRow as Account,
-  listServices,
-} from "../../src/contracts.ts";
+import type { listServices } from "../../src/contracts.ts";
+import type { Account } from "./suites.ts";
 
 type Entry = (typeof listServices.output.Type)["services"][number];
 

@@ -47,6 +47,7 @@ import {
 import type { SignInWay } from "./here.ts";
 import { accountTitle, renameInput, unconfirmedAt } from "./look.ts";
 import type { Manage } from "./manage.ts";
+import type { McpRow } from "./mcp-accounts.ts";
 import { useMcpProblems } from "./mcp-problems.tsx";
 import { NeedsYou } from "./needs-you.tsx";
 import { AccountsAndApps } from "./one-flow/apps-view.tsx";
@@ -296,9 +297,10 @@ const useMcpInventory = () => {
   const services = useMemo(
     () =>
       notRead
-        ? last?.services.map((service): McpInventory["services"][number] => ({
+        ? last?.services.map((service): McpRow => ({
             ...service,
             mcp_client: "cant_check",
+            unread: true,
           }))
         : last?.services,
     [last, notRead]

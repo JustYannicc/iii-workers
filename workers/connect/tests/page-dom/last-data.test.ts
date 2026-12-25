@@ -15,7 +15,9 @@ import {
   accountChanged,
   addClient,
   attemptEnded,
+  checkAccount,
   clientsChanged,
+  codeSignIn,
   inputChanged,
   keeperSettingsChanged,
   labelAccount,
@@ -24,6 +26,7 @@ import {
   registerService,
   removeAccount,
   removeClient,
+  removeInput,
   removeService,
   renameAccount,
   setClient,
@@ -31,9 +34,16 @@ import {
   setInput,
   signIn,
   signInHereFn,
+  signInTab,
+  stepsCheck,
   stepsForget,
   stepsRename,
+  stepsStep,
   stepsWorkersChanged,
+  updateClient,
+  webCheckFn,
+  webContinueFn,
+  webDiscardFn,
   webSignInFn,
 } from "../../src/contracts.ts";
 import { forNextVisit } from "../../ui/src/last-visit.ts";
@@ -723,28 +733,195 @@ test("a later read that fails leaves this visit's rows usable, an open sign-in a
   assert.equal(finishes()?.disabled, false);
 });
 
-test("a key typed in an open Add account outlives a read that fails", async () => {
-  const engine = tab({
-    accounts: [],
-    services: [service("paste", "Paste", "key")],
+for (const code of [
+  "invalid_output",
+  "undecodable_failure",
+  "redacted_failure",
+]) {
+  test(`a key typed in an open Add account outlives a read that fails with ${code}`, async () => {
+    const engine = tab({
+      accounts: [],
+      services: [service("paste", "Paste", "key")],
+    });
+    const page = await engine.open();
+    await until(() => {
+      assert.equal(page.button("Add account for Paste").disabled, false);
+    });
+    await page.press("Add account for Paste");
+    const typedIn = field();
+    assert.ok(typedIn);
+    type(typedIn, "half-typed");
+    engine.fail(LISTS, code);
+    await act(async () => {
+      await engine.client.fire("connect::accounts::on-checks-finished", {});
+    });
+    await until(() => {
+      assert.match(page.text(), /This may be out of date/u);
+    });
+    assert.equal(field()?.value, "half-typed");
   });
+}
+
+const LATER = "connect::accounts::on-checks-finished";
+/** This visit read everything, and a read after it got no answer. */
+const notReadSince = async (list: string, over?: Partial<World>) => {
+  const engine = tab(over);
   const page = await engine.open();
   await until(() => {
-    assert.equal(page.button("Add account for Paste").disabled, false);
+    isRead(page);
+    lineOf(page.container, "pocket");
   });
-  await page.press("Add account for Paste");
-  const typedIn = field();
-  assert.ok(typedIn);
-  type(typedIn, "half-typed");
-  engine.fail(LISTS, "invalid_output");
+  engine.fail(list, "TIMEOUT");
   await act(async () => {
-    await engine.client.fire("connect::accounts::on-checks-finished", {});
+    await engine.client.fire(LATER, {});
   });
   await until(() => {
-    assert.match(page.text(), /This may be out of date/u);
+    assert.match(page.text(), /out of date|Couldn't (?:read|check)/u);
   });
-  assert.equal(field()?.value, "half-typed");
-});
+  const count = (id: string) =>
+    engine.client.calls.filter(({ functionId }) => functionId === id).length;
+  return { count, engine, page };
+};
+const two = {
+  accounts: [
+    account("music", "songs", { default: true }),
+    account("music", "tunes", {
+      default: false,
+      identity: { id: "u2", name: "eve@example.com" },
+    }),
+    account("site", "door"),
+  ],
+};
+const PRESSES = [
+  {
+    changed: (engine: Tab) => {
+      engine.world.accounts = engine.world.accounts.map((each) =>
+        each.account === "tunes"
+          ? { ...each, identity: { id: "u3", name: "kim@example.com" } }
+          : each
+      );
+    },
+    gone: (engine: Tab) => {
+      engine.world.accounts = engine.world.accounts.filter(
+        (each) => each.account !== "tunes"
+      );
+    },
+    list: LISTS,
+    name: "Remove",
+    press: async (page: Page) => {
+      await choose(page.container, "tunes", "Remove");
+      await pressIn(dialog(), "Remove");
+    },
+    sends: removeAccount.id,
+  },
+  {
+    changed: (engine: Tab) => {
+      engine.world.accounts = engine.world.accounts.map((each) =>
+        each.account === "tunes"
+          ? { ...each, status: "needs_sign_in" as const }
+          : each
+      );
+    },
+    gone: (engine: Tab) => {
+      engine.world.accounts = engine.world.accounts.filter(
+        (each) => each.account !== "tunes"
+      );
+    },
+    list: LISTS,
+    name: "Make default",
+    press: async (page: Page) => {
+      await choose(page.container, "tunes", "Make default");
+    },
+    sends: setDefaultAccount.id,
+  },
+  {
+    changed: (engine: Tab) => {
+      engine.world.steps = [
+        {
+          ...phone("pocket"),
+          accounts: [
+            {
+              account: "main",
+              name: "another number",
+              status: "connected",
+              title: "pocket",
+            },
+          ],
+        },
+      ];
+    },
+    gone: (engine: Tab) => {
+      engine.world.steps = [{ ...phone("pocket"), accounts: [] }];
+    },
+    list: STEPS,
+    name: "Remove of an account its own worker signs in",
+    press: async (page: Page) => {
+      await choose(page.container, "pocket", "Remove");
+      await pressIn(dialog(), "Remove");
+    },
+    sends: stepsForget.id,
+  },
+] as const;
+
+for (const { changed, gone, list, name, press, sends } of PRESSES) {
+  test(`${name}, after a read that got no answer, reads again first and sends nothing without one`, async () => {
+    const { count, page } = await notReadSince(list, two);
+    const reads = count(list);
+    await press(page);
+    await until(() => {
+      assert.match(page.text(), /couldn't be read again, so /u);
+    });
+    assert.ok(count(list) > reads);
+    assert.equal(count(sends), 0);
+  });
+
+  for (const [what, change, said] of [
+    ["gone", gone, /isn't there any more, so /u],
+    ["changed", changed, /has changed since the page last read it, so /u],
+  ] as const) {
+    test(`${name}, after a read that got no answer, acts on no account that is ${what} since`, async () => {
+      const { count, engine, page } = await notReadSince(list, two);
+      engine.mend();
+      change(engine);
+      await press(page);
+      await until(() => {
+        // What is said of a phone goes with its row.
+        if (list === STEPS && what === "gone") {
+          assert.doesNotMatch(page.text(), /pocket/u);
+        } else {
+          assert.match(page.text(), said);
+        }
+      });
+      assert.equal(count(sends), 0);
+    });
+  }
+
+  test(`${name}, after a read that got no answer, goes through once the same account is read again`, async () => {
+    const { count, engine, page } = await notReadSince(list, two);
+    engine.mend();
+    await press(page);
+    await until(() => {
+      assert.equal(count(sends), 1);
+    });
+  });
+
+  test(`${name} asks for nothing more where everything was read`, async () => {
+    const engine = tab(two);
+    const page = await engine.open();
+    await until(() => {
+      isRead(page);
+      lineOf(page.container, "pocket");
+    });
+    engine.hold(sends);
+    const reads = engine.client.calls.filter(
+      ({ functionId }) => functionId === list
+    ).length;
+    await press(page);
+    const calls = engine.client.calls.map(({ functionId }) => functionId);
+    assert.equal(calls.filter((id) => id === sends).length, 1);
+    assert.equal(calls.filter((id) => id === list).length, reads);
+  });
+}
 
 test("Enter in a form whose sign-in can't start any more keeps the pasted key", async () => {
   const paste = service("paste", "Paste", "key");
@@ -908,7 +1085,11 @@ for (const [how, breaks] of [
 test("an MCP sign-in is not called unfinished because the list could not be read after it", async () => {
   const engine = tab({
     accounts: [],
-    mcp: [cloud("sign_in_again")],
+    // That another one can't be told says nothing of this one.
+    mcp: [
+      cloud("sign_in_again"),
+      { ...cloud("unknown"), label: "fog", server: "cloud-fog" },
+    ],
     services: [service("cloud", "Cloud", "mcp_client")],
   });
   engine.extra.set("connect::mcp-accounts::sign-in-again", {
@@ -954,52 +1135,58 @@ test("an MCP sign-in is not called unfinished because the list could not be read
   });
 });
 
-test("an MCP sign-in that connect can't check now says so, with a way to try again", async () => {
-  const engine = tab({
-    accounts: [],
-    mcp: [cloud("sign_in_again")],
-    services: [service("cloud", "Cloud", "mcp_client")],
-  });
-  engine.extra.set("connect::mcp-accounts::sign-in-again", {
-    attempt: "0b5f5c1e-3a52-4d0e-8a63-3f6f5f0c9a11",
-    authorize_url: "https://login.example.com/authorize",
-  });
-  const page = await engine.open();
-  await until(() => {
-    assert.equal(page.button("Sign in again: clouds").disabled, false);
-  });
-  await page.press("Sign in again: clouds");
-  await pressIn(dialog(), "Sign in");
-  await until(() => {
-    assert.match(dialog().textContent, /in the tab that opened/u);
-  });
-  // An answer, not a failed read: nothing reads it again by itself.
-  engine.extra.set(MCP, {
-    services: [
-      {
-        accounts: [cloud("unknown")],
-        guard: "ready",
-        guard_glob: "mcp::cloud-*::*",
-        mcp_client: "cant_check",
-        service: "cloud",
-      },
-    ],
-  });
-  engine.extra.set("connect::accounts::attempt", {
-    account: "clouds",
-    service: "cloud",
-    state: "done",
-  });
-  await act(async () => {
-    await engine.client.fire(attemptEnded.id, {
-      attempt: "0b5f5c1e-3a52-4d0e-8a63-3f6f5f0c9a11",
+for (const [state, says] of [
+  ["unknown", /Can't check this right now/u],
+  // Connect knows how this one stands, though not whether its tools may be used.
+  ["sign_in_again", /The sign-in was not finished/u],
+] as const) {
+  test(`an MCP sign-in that connect can't check now says what it knows, with a way to try again (${state})`, async () => {
+    const engine = tab({
+      accounts: [],
+      mcp: [cloud("sign_in_again")],
+      services: [service("cloud", "Cloud", "mcp_client")],
     });
+    engine.extra.set("connect::mcp-accounts::sign-in-again", {
+      attempt: "0b5f5c1e-3a52-4d0e-8a63-3f6f5f0c9a11",
+      authorize_url: "https://login.example.com/authorize",
+    });
+    const page = await engine.open();
+    await until(() => {
+      assert.equal(page.button("Sign in again: clouds").disabled, false);
+    });
+    await page.press("Sign in again: clouds");
+    await pressIn(dialog(), "Sign in");
+    await until(() => {
+      assert.match(dialog().textContent, /in the tab that opened/u);
+    });
+    // An answer, not a failed read: nothing reads it again by itself.
+    engine.extra.set(MCP, {
+      services: [
+        {
+          accounts: [cloud(state)],
+          guard: "ready",
+          guard_glob: "mcp::cloud-*::*",
+          mcp_client: "cant_check",
+          service: "cloud",
+        },
+      ],
+    });
+    engine.extra.set("connect::accounts::attempt", {
+      account: "clouds",
+      service: "cloud",
+      state: "done",
+    });
+    await act(async () => {
+      await engine.client.fire(attemptEnded.id, {
+        attempt: "0b5f5c1e-3a52-4d0e-8a63-3f6f5f0c9a11",
+      });
+    });
+    await until(() => {
+      assert.match(dialog().textContent, says);
+    });
+    assert.ok(findButton(dialog(), "Try again"));
   });
-  await until(() => {
-    assert.match(dialog().textContent, /Can't check this right now/u);
-  });
-  assert.ok(findButton(dialog(), "Try again"));
-});
+}
 
 test("where the lists cannot be read again the rows stay locked, with why and Try again", async () => {
   const engine = await seenOnce();
@@ -1244,6 +1431,66 @@ const WRITES: readonly (readonly [string, Write, RegExp])[] = [
     "a website's sign-in",
     async (iii) => await callNow(iii, webSignInFn, { service: "site" }),
     /songs/u,
+  ],
+  [
+    "an app changed",
+    async (iii) =>
+      await callNow(iii, updateClient, {
+        client_ref: "0123456789abcdef",
+        name: "Ours",
+        suite: "music",
+      }),
+    /songs/u,
+  ],
+  [
+    "a sign-in by code",
+    async (iii) => await callNow(iii, codeSignIn, { service: "music" }),
+    /songs/u,
+  ],
+  [
+    "a sign-in in this tab",
+    async (iii) => await callNow(iii, signInTab, { service: "music" }),
+    /songs/u,
+  ],
+  [
+    "an account checked",
+    async (iii) => await callNow(iii, checkAccount, at),
+    /songs/u,
+  ],
+  [
+    "an input taken back",
+    async (iii) => await callNow(iii, removeInput, { ...at, input: "pin" }),
+    /songs/u,
+  ],
+  [
+    "a website's sign-in checked",
+    async (iii) => await callNow(iii, webCheckFn, at),
+    /songs/u,
+  ],
+  [
+    "a website's sign-in gone on with",
+    async (iii) => await callNow(iii, webContinueFn, at),
+    /songs/u,
+  ],
+  [
+    "a website's sign-in discarded",
+    async (iii) => await callNow(iii, webDiscardFn, at),
+    /songs/u,
+  ],
+  [
+    "a phone's next step",
+    async (iii) =>
+      await callNow(iii, stepsStep, {
+        page: "page-0123456789ab",
+        service: chat.id,
+      }),
+    /pocket/u,
+  ],
+  [
+    "a phone checked",
+    async (iii) =>
+      await callNow(iii, stepsCheck, { account: "main", service: chat.id }),
+    /pocket/u,
   ],
   [
     "a phone unlinked",

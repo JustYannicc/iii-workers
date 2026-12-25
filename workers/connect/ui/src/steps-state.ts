@@ -26,6 +26,7 @@ import {
   stepsStep,
   stepsWorkersChanged,
 } from "../../src/contracts.ts";
+import { asShown } from "./as-shown.ts";
 import { untilEnded } from "./attempt-state.ts";
 import {
   attemptWords,
@@ -434,9 +435,20 @@ export const forgetStepAccount = consoleRuntime.fn<ForgetAsked>()(
           )
         )
       );
-      const out = yield* inWords(call(stepsForget, { account, service })).pipe(
-        Effect.result
-      );
+      const out = yield* inWords(
+        asShown(
+          stepRows,
+          ({ services }) => {
+            const row = services
+              .find(({ id }) => id === service)
+              ?.accounts.find((each) => each.account === account);
+            return row === undefined
+              ? undefined
+              : JSON.stringify([row.name, row.status, row.title]);
+          },
+          "nothing was removed"
+        ).pipe(Effect.andThen(call(stepsForget, { account, service })))
+      ).pipe(Effect.result);
       if (out._tag === "Failure" || !out.success.removed) {
         registry.set(forgetProblems, {
           ...registry.get(forgetProblems),

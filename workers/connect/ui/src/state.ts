@@ -86,6 +86,7 @@ import { serverName } from "../../src/mcp-names.ts";
 import { isOwnLabel } from "../../src/own-label.ts";
 import { identityName } from "./account-name.ts";
 import { agentRevoked } from "./agents.ts";
+import { asShown } from "./as-shown.ts";
 import { untilEnded } from "./attempt-state.ts";
 import { askedSeveral } from "./choices.ts";
 import { vouched, withNext } from "./declared.ts";
@@ -2799,15 +2800,41 @@ export const discardSignIn = consoleRuntime.fn<UnconfirmedAt>()(
   { concurrent: true }
 );
 
+/** Which account a row is and how it stands, for a press that is meant for exactly that. */
+const standingOn =
+  (suite: SuiteRow, account: string) =>
+  ({ accounts }: Snapshot): string | undefined => {
+    const row = accounts.find(
+      (each) => each.service === suite.id && each.account === account
+    );
+    return row === undefined
+      ? undefined
+      : JSON.stringify([
+          row.connected_at,
+          row.default,
+          row.identity,
+          row.status,
+          row.title,
+        ]);
+  };
+
 /** Makes one account the suite's default (connect::accounts::set-default). */
 export const makeDefault = consoleRuntime.fn<AccountAt>()(
   ({ account, suite, who }) =>
     forSuite(
       suite,
-      call(
-        setDefaultAccount,
-        { account, service: suite.id },
-        { timeout: WRITE_TIMEOUT }
+      asShown(
+        snapshot,
+        standingOn(suite, account),
+        "the default is as it was"
+      ).pipe(
+        Effect.andThen(
+          call(
+            setDefaultAccount,
+            { account, service: suite.id },
+            { timeout: WRITE_TIMEOUT }
+          )
+        )
       ),
       `${personOf(suite, who)} is ${suite.name}'s default now.`
     ),
@@ -2888,11 +2915,14 @@ export const removeHere = consoleRuntime.fn<AccountAt>()(
   ({ account, suite, who }) =>
     forSuiteSaying(
       suite,
-      call(
-        removeAccount,
-        { account, service: suite.id },
-        { timeout: REMOVE_TIMEOUT }
-      ).pipe(
+      asShown(snapshot, standingOn(suite, account), "nothing was removed").pipe(
+        Effect.andThen(
+          call(
+            removeAccount,
+            { account, service: suite.id },
+            { timeout: REMOVE_TIMEOUT }
+          )
+        ),
         Effect.tap(() => forgetAsked(suite, account)),
         // On the row too: what is said out loud alone is seen by nobody.
         Effect.tap(({ key }) =>

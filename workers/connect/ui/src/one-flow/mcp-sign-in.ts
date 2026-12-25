@@ -159,12 +159,9 @@ const idsOf = (accounts: readonly Account[]) =>
 
 /**
  * Whether the list could not be read: it says nothing of how a sign-in went since, and is read again
- * by itself. Where connect did answer, that it can't check now, its accounts are unknown and the
- * dialog says so.
+ * by itself. Where connect did answer, that it can't check now, the dialog says so.
  */
-const isUnread = ({ row }: McpServiceShown): boolean =>
-  row?.mcp_client === "cant_check" &&
-  !row.accounts.some(({ state }) => state === "unknown");
+const isUnread = ({ row }: McpServiceShown): boolean => row?.unread === true;
 
 /** The dialog that adds an account or signs one in again: its step, and what a press does. */
 export const useMcpDialog = ({

@@ -11,7 +11,6 @@ import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { noAnswer } from "iii-effect-ui";
 import { CallFailed } from "iii-effect/contract";
 
 import { blockedSiteWords } from "../../src/connection-status.ts";
@@ -39,10 +38,21 @@ interface Said {
 /** A sentence the page itself says, as a failure: shown as it is. */
 export class SaidHere extends Data.TaggedError("SaidHere")<Readonly<Said>> {}
 
+/**
+ * The codes of a call that iii itself refused. A failure this page can't read is none of them, as it
+ * is elsewhere (iii-effect-ui's `noAnswer`): a worker newer than the page would close an open sign-in.
+ */
+const REFUSED: ReadonlySet<string> = new Set([
+  "FORBIDDEN",
+  "NAMESPACE_FORBIDDEN",
+  "denied",
+  "held",
+]);
+
 const wasRefused = (failure: Failure | Error): boolean =>
   failure instanceof SaidHere
     ? failure.refused === true
-    : failure instanceof CallFailed && !noAnswer(failure);
+    : failure instanceof CallFailed && REFUSED.has(failure.code);
 
 /**
  * Whether a read's failure leaves what it answered before standing. Only a refusal clears it: an

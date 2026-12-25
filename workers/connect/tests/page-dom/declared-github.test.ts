@@ -34,6 +34,7 @@ const draw = async (base: string, step: "setup" | "review" | "allowed") => {
     account: "main",
     connected_at: "2026-01-01T00:00:00Z",
     default: true,
+    sign_in_url: "https://engine.example.com/connect/github",
     ...(step === "allowed"
       ? { delivers: true as const }
       : { delivery_pending: true as const }),
@@ -42,7 +43,6 @@ const draw = async (base: string, step: "setup" | "review" | "allowed") => {
     scopes: ["read:user", "repo"],
     service: "github",
     services: ["github"],
-    sign_in_url: github.sign_in_url,
     proof: "proved",
     status: "connected",
   };
