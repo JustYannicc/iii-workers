@@ -12,7 +12,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 4 https://github.com/JustYannicc/workers.git 8636533a3b007cfd7483fdff59ece0635de4e0a8 && git checkout -q FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 4 https://github.com/JustYannicc/workers.git cec15b706091bf522f2f7ca0d911facd5bf7453b && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: pip install --quiet pytest pyyaml && pytest .github/scripts/tests/test_file_size.py .github/scripts/tests/test_rust_ci_workflows.py -q
       - name: The step as ci.yml has it, on this change and on one that is too long
         shell: bash {0}
@@ -30,7 +30,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 4 https://github.com/JustYannicc/workers.git 8636533a3b007cfd7483fdff59ece0635de4e0a8 && git checkout -q FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 4 https://github.com/JustYannicc/workers.git cec15b706091bf522f2f7ca0d911facd5bf7453b && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Install as ci.yml does
         run: |
           npm install -g pnpm@11.13.1
