@@ -15,6 +15,7 @@ import { keysOf } from "../src/store-record.ts";
 import { detail, save } from "../src/store.ts";
 import { heardWords, wordsIn } from "../src/words.ts";
 import { storageServer, storeWorld } from "./store-stand-ins.ts";
+import type { ModelFailure } from "./store-stand-ins.ts";
 
 const id = "12345678-aaaa-4321-8000-000000000000";
 const HEARD = "um call the garage about the motor cycle no wait about the clip";
@@ -170,6 +171,90 @@ test("an outage waits longer each time, keeps the transcript and ends", async ()
   assert.equal(record().cleanup, undefined);
   const shown = await run(detail(id));
   assert.equal(shown.transcript, HEARD);
+});
+
+const LIMITED: ModelFailure = {
+  content: [],
+  error_details: { resets_at_ms: 90 * 60_000, usage_limit: true },
+  error_kind: "rate_limited",
+  error_message: `All credentials are cooling down: ${HEARD}`,
+  stop_reason: "error",
+};
+
+test("a used-up limit waits for its reset, costs no try and is said with the note", async () => {
+  const { asked, clean, record, run, stop } = await setup(() => CLEAN);
+  stop.failed = LIMITED;
+  for (let hour = 0; hour < 9; hour += 1) {
+    // Every try is refused, and the reset is always 90 minutes away.
+    stop.failed = {
+      ...LIMITED,
+      error_details: {
+        resets_at_ms: (hour * 90 + 90) * 60_000,
+        usage_limit: true,
+      },
+    };
+    // eslint-disable-next-line no-await-in-loop -- one after the other
+    await clean();
+    // eslint-disable-next-line no-await-in-loop -- one after the other
+    await run(TestClock.adjust("89 minutes"));
+    // eslint-disable-next-line no-await-in-loop -- one after the other
+    await clean();
+    assert.equal(asked().length, hour + 1);
+    // eslint-disable-next-line no-await-in-loop -- one after the other
+    await run(TestClock.adjust("1 minute"));
+  }
+  assert.equal(record().cleanup?.failures, 0);
+  const waiting = await run(detail(id));
+  assert.equal(waiting.transcript, HEARD);
+  assert.deepEqual(waiting.cleanup, {
+    limited: true,
+    nextAt: 9 * 90 * 60_000,
+  });
+  delete stop.failed;
+  await clean();
+  const shown = await run(detail(id));
+  assert.equal(shown.transcript, CLEAN);
+  assert.equal(shown.cleanup, undefined);
+});
+
+test("a limit nobody dates is asked about once an hour, and another model at once", async () => {
+  const { asked, clean, run, stop } = await setup(() => CLEAN);
+  stop.failed = { ...LIMITED, error_details: null };
+  await clean();
+  await run(TestClock.adjust("59 minutes"));
+  await clean();
+  assert.equal(asked().length, 1);
+  await run(TestClock.adjust("1 minute"));
+  await clean();
+  assert.equal(asked().length, 2);
+  delete stop.failed;
+  await clean();
+  assert.equal(asked().length, 2);
+  await clean("other");
+  const shown = await run(detail(id));
+  assert.equal(shown.transcript, CLEAN);
+});
+
+test("one refusal makes every waiting transcript wait", async () => {
+  const { asked, clean, records, run, stop } = await setup(() => CLEAN);
+  const second = "12345678-aaaa-4321-8000-000000000001";
+  await run(
+    save(
+      { audio: "wav", createdAt: 2, id: second, source: "clip", text: "" },
+      new Uint8Array([3, 4])
+    )
+  );
+  await run(rememberTranscript(second, HEARD, undefined, []));
+  stop.failed = LIMITED;
+  await clean();
+  assert.equal(asked().length, 1);
+  for (const { cleanup } of records.values()) {
+    assert.deepEqual(cleanup, {
+      failures: 0,
+      limited: "test",
+      nextAt: 90 * 60_000,
+    });
+  }
 });
 
 test("nothing goes to a model while clean-up is off, also not later", async () => {

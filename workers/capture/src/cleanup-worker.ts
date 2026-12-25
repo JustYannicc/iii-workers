@@ -4,7 +4,19 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
-import { Clock, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
+import {
+  Clock,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Queue,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
+import * as AiError from "effect/ai/AiError";
 
 import { cleanUp } from "./cleanup.ts";
 import { WakeCleanup } from "./enrichment.ts";
@@ -20,6 +32,8 @@ import { TimedWords } from "./words.ts";
 const MAX_TRIES = 8;
 const FIRST_WAIT_MS = 5 * 60_000;
 const LAST_WAIT_MS = 24 * 60 * 60_000;
+/** How long to wait for a usage limit when nobody says when it resets. */
+const LIMIT_WAIT_MS = 60 * 60_000;
 
 const drop = (bucket: string, ref: ObjectRef | undefined) =>
   ref === undefined
@@ -55,10 +69,67 @@ const update = (
     return false;
   });
 
-/** Whether the person still wants transcripts cleaned. Asked before every request to the model. */
-const stillOn = settings.get.pipe(
-  Effect.map(({ cleanupModel }) => cleanupModel.trim() !== "")
-);
+/** Whether the person still wants this model to clean up. Asked before every request to it. */
+const stillWants = (model: string) =>
+  settings.get.pipe(Effect.map(({ cleanupModel }) => cleanupModel === model));
+
+/** The model's usage limit is used up until `ends`. */
+class LimitReached extends Schema.TaggedError<LimitReached>()("LimitReached", {
+  ends: Schema.Finite,
+}) {}
+
+interface Failure {
+  readonly _tag: string;
+}
+
+/** When a used-up limit may be over; undefined for any other failure. */
+const limitEnds = (error: Failure, now: number) => {
+  if (!AiError.isAiError(error)) {
+    return;
+  }
+  const { reason } = error;
+  let ends: number;
+  if (reason instanceof AiError.QuotaExhaustedError && reason.resetAt) {
+    ends = DateTime.toEpochMillis(reason.resetAt);
+  } else if (reason instanceof AiError.RateLimitError && reason.retryAfter) {
+    ends = now + Duration.toMillis(reason.retryAfter);
+  } else if (
+    reason instanceof AiError.QuotaExhaustedError ||
+    reason instanceof AiError.RateLimitError
+  ) {
+    ends = now + LIMIT_WAIT_MS;
+  } else {
+    return;
+  }
+  // A reset that is already over must not ask again and again.
+  return Math.max(Math.ceil(ends), now + FIRST_WAIT_MS);
+};
+
+/** The kind of a failure, for the log: its message could repeat what was sent. */
+const kindOf = (error: Failure) =>
+  AiError.isAiError(error) ? error.reason._tag : error._tag;
+
+/** Leaves a transcript as heard until the model's limit is over, without counting a try. */
+const waitForLimit = (
+  record: CaptureRecord,
+  from: CaptureRecord["cleanup"],
+  model: string,
+  nextAt: number
+) =>
+  record.cleanup === undefined || record.transcript === undefined
+    ? Effect.succeed(false)
+    : update(record.id, record.transcript.key, (current) =>
+        isDeepStrictEqual(current.cleanup, from)
+          ? {
+              ...current,
+              cleanup: {
+                failures: record.cleanup?.failures ?? 0,
+                limited: model,
+                nextAt,
+              },
+            }
+          : undefined
+      );
 
 const cleanOne = (record: CaptureRecord, model: string, instructions: string) =>
   Effect.gen(function* cleanRecord() {
@@ -72,13 +143,11 @@ const cleanOne = (record: CaptureRecord, model: string, instructions: string) =>
     }
     const now = yield* Clock.currentTimeMillis;
     const wait = Math.min(FIRST_WAIT_MS * 3 ** cleanup.failures, LAST_WAIT_MS);
+    const taken = { failures: cleanup.failures + 1, nextAt: now + wait };
     const reserved = yield* update(id, transcript.key, (current) =>
       // Another worker may have taken this try since the list was read.
       isDeepStrictEqual(current.cleanup, cleanup)
-        ? {
-            ...current,
-            cleanup: { failures: cleanup.failures + 1, nextAt: now + wait },
-          }
+        ? { ...current, cleanup: taken }
         : undefined
     );
     if (!reserved) {
@@ -92,7 +161,18 @@ const cleanOne = (record: CaptureRecord, model: string, instructions: string) =>
         : yield* Schema.decodeUnknownEffect(TimedWords)(
             yield* readText(bucket, record.words)
           );
-    const cleaned = yield* cleanUp(model, instructions, heard, times, stillOn);
+    const answer = yield* Effect.result(
+      cleanUp(model, instructions, heard, times, stillWants(model))
+    );
+    if (Result.isFailure(answer)) {
+      const ends = limitEnds(answer.failure, yield* Clock.currentTimeMillis);
+      if (ends === undefined) {
+        return yield* Effect.fail(answer.failure);
+      }
+      yield* waitForLimit(record, taken, model, ends);
+      return yield* new LimitReached({ ends });
+    }
+    const cleaned = answer.success;
     if (cleaned === undefined) {
       return;
     }
@@ -125,19 +205,44 @@ const cleanOne = (record: CaptureRecord, model: string, instructions: string) =>
 
 export const fillCleanups = Effect.gen(function* cleanWaiting() {
   const now = yield* Clock.currentTimeMillis;
+  const { cleanupModel: chosen } = yield* settings.get;
   const waiting = (yield* listRefs)
-    .filter(({ cleanup }) => cleanup !== undefined && cleanup.nextAt <= now)
+    .filter(
+      ({ cleanup }) =>
+        cleanup !== undefined &&
+        (cleanup.nextAt <= now ||
+          // Another model has a limit of its own.
+          (cleanup.limited !== undefined && cleanup.limited !== chosen))
+    )
     .toSorted((a, b) => b.createdAt - a.createdAt);
+  /** When the limit ends, for each model that said so just now. */
+  const limits = new Map<string, number>();
   for (const record of waiting) {
     // Read for each one, so that switching it off stops the next request.
     const { cleanupInstructions, cleanupModel } = yield* settings.get;
     if (cleanupModel.trim() === "") {
       return;
     }
-    yield* cleanOne(record, cleanupModel, cleanupInstructions).pipe(
-      Effect.catch(() =>
-        Effect.logWarning("A transcript's clean-up is still pending.")
-      )
+    const known = limits.get(cleanupModel);
+    yield* Effect.gen(function* cleanOrWait() {
+      // A model that just refused one would refuse the others too.
+      yield* known === undefined
+        ? cleanOne(record, cleanupModel, cleanupInstructions)
+        : waitForLimit(record, record.cleanup, cleanupModel, known);
+    }).pipe(
+      Effect.catch((error) => {
+        if (!(error instanceof LimitReached)) {
+          return Effect.logWarning(
+            "A transcript's clean-up is still pending."
+          ).pipe(Effect.annotateLogs({ reason: kindOf(error) }));
+        }
+        limits.set(cleanupModel, error.ends);
+        return Effect.logWarning(
+          "Clean-up waits for the model's usage limit."
+        ).pipe(
+          Effect.annotateLogs({ until: new Date(error.ends).toISOString() })
+        );
+      })
     );
   }
 });
