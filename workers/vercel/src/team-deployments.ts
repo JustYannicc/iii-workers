@@ -219,19 +219,24 @@ const tracking = (at: At, place: Place | undefined, user: string) => {
         .toSorted((a, b) => a.created - b.created)
         .flatMap(({ steps }) => steps),
     known,
-    /** Asked for and not given. */
+    /** Asked for and not given: gone, once that has been so for a day. */
     miss: (id: string, now: number) => {
       const one = known.get(id);
-      if (one !== undefined) {
-        const { alone: _, ...rest } = one;
-        put({ ...rest, missing: one.missing ?? now });
+      if (one === undefined) {
+        return;
+      }
+      const { alone: _, missing = now, ...rest } = one;
+      if (now - missing >= MISSING_FOR_MS) {
+        known.delete(id);
+      } else {
+        put({ ...rest, missing });
       }
     },
     /** Asked for in a request that failed: the others go first next time. */
-    setAside: (id: string) => {
+    setAside: (id: string, isAlone: boolean) => {
       const one = known.get(id);
       if (one !== undefined) {
-        put({ ...one, alone: true });
+        put(isAlone ? { ...one, alone: true } : one);
       }
     },
     take: (one: Listed) => {
@@ -284,6 +289,7 @@ const follow = (
   Effect.gen(function* askByIds() {
     const unreadable: string[] = [];
     const said = new Set<string>();
+    let isTakenApart = false;
     for (const ids of toAsk(
       known.values(),
       new Set(shown.map(({ uid }) => uid))
@@ -300,9 +306,11 @@ const follow = (
         if (!isOfOneTeam(failure)) {
           return { failure, said: [...said], unreadable };
         }
+        // One request a look is taken apart: when several fail, it is seldom one deployment's doing.
         for (const id of ids) {
-          setAside(id);
+          setAside(id, !isTakenApart);
         }
+        isTakenApart = true;
         continue;
       }
       const { read, unreadable: odd } = answer.success;
@@ -333,10 +341,8 @@ const keep = (
     readonly top: number;
   }
 ) => {
-  const isFollowed = ({ created, missing = answered, waits }: Known) =>
-    waits !== undefined &&
-    answered - created <= FOLLOWED_FOR_MS &&
-    answered - missing < MISSING_FOR_MS;
+  const isFollowed = ({ created, waits }: Known) =>
+    waits !== undefined && answered - created <= FOLLOWED_FOR_MS;
   const all = [...known];
   const followed = all
     .filter(isFollowed)

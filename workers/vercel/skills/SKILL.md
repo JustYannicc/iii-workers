@@ -41,7 +41,7 @@ One account can reach several teams. For projects, deployments and environment v
 
 ## Observing events
 
-Observe `vercel::on-deployment-changed` rather than polling a list. It is called once for each step of a deployment, usually up to `pollSeconds` (60) after it, in every team of a connected account. `kind` is `created`, `ready`, `failed`, `canceled` or `promoted`; `target` is `production`, `preview` or `custom`. For "live in production" filter on `promoted`: `ready` only says that it is built. It comes as fast for the newest ten staged builds of a team, later for older ones, and at the end of a rolling release. Rollbacks are not reported, and a deployment Vercel blocks is `created` and nothing more.
+Observe `vercel::on-deployment-changed` rather than polling a list. It is called once for each step of a deployment, usually up to `pollSeconds` (60) after it, in every team of a connected account. `kind` is `created`, `ready`, `failed`, `canceled` or `promoted`; `target` is `production`, `preview` or `custom`. For "live in production" filter on `promoted`: `ready` only says that it is built. It comes as fast for the newest ten staged builds of a team, later for older ones, and at the end of a rolling release. Rollbacks are not reported, and a deployment Vercel blocks is `created` and nothing more while it stays blocked.
 
 It carries ids, never an address, name or commit: read them with `vercel::deployments::get`, passing `deployment_id` as `deployment`, and `team` and `account` as they are. One can come twice: act once per `event_id`. A subscriber that was away while others observed misses what they got.
 

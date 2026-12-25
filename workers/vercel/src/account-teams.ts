@@ -88,9 +88,13 @@ const failed = (failure: {
 
 /**
  * Whether a request that names no team is about something none of the teams is; undefined when
- * Vercel would not say. Its limit alone is a failure.
+ * Vercel would not say. Its limit alone is a failure, and only while no teams are known.
  */
-const hasMore = (account: string, ids: readonly string[]) =>
+const hasMore = (
+  account: string,
+  ids: readonly string[],
+  kept: Teams | undefined
+) =>
   vercel.send({ account, method: "GET", path: "/v2/user" }).pipe(
     vercel.as(Whose),
     Effect.map(
@@ -98,7 +102,7 @@ const hasMore = (account: string, ids: readonly string[]) =>
         user.defaultTeamId === null || !ids.includes(user.defaultTeamId)
     ),
     Effect.catchIf(
-      (failure) => !isLimit(failure),
+      (failure) => kept !== undefined || !isLimit(failure),
       () => Effect.undefined
     ),
     Effect.mapError(failed)
@@ -159,5 +163,5 @@ export const teamsOf = (
     }
     const { all, ids } = answer.success;
     yield* Effect.sleep(PAUSE);
-    return listed({ all, at, ids }, yield* hasMore(account, ids), kept);
+    return listed({ all, at, ids }, yield* hasMore(account, ids, kept), kept);
   });

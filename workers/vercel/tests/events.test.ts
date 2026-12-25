@@ -334,6 +334,82 @@ test("one that Vercel always fails on keeps no other's end from being told", asy
   assert.equal(ids(take()).size, 1);
 });
 
+test("those left out for a moment before a quiet day are each asked for again", async () => {
+  let isLeftOut = false;
+  const { add, later, look, lookNext, lookOn, take } = world({
+    instead: ({ path }) =>
+      isLeftOut && path.includes("ids=")
+        ? { body: { deployments: [], pagination: { next: null } }, status: 200 }
+        : undefined,
+  });
+  const vercel = add("work");
+  await look();
+  const many = range(90).map(() => {
+    vercel.later(1);
+    return vercel.build();
+  });
+  await lookOn();
+  later(HOUR);
+  await look();
+  take();
+  isLeftOut = true;
+  await lookNext();
+  await lookNext();
+  await lookNext();
+  isLeftOut = false;
+  for (const one of many) {
+    vercel.fail(one);
+  }
+  later(25 * HOUR);
+  for (const _ of range(4)) {
+    // oxlint-disable-next-line no-await-in-loop -- one look after another.
+    await lookNext();
+  }
+  assert.equal(ids(take()).size, 90);
+});
+
+test("one look that gets no answer is caught up on quickly", async () => {
+  let down = false;
+  const { add, later, look, lookNext, lookOn, take } = world({
+    instead: ({ path }) =>
+      down && path.includes("ids=") ? { body: null, status: 503 } : undefined,
+  });
+  const vercel = add("work");
+  await look();
+  const many = range(40).map(() => {
+    vercel.later(1);
+    return vercel.build();
+  });
+  await lookOn();
+  later(HOUR);
+  await look();
+  take();
+  for (const one of many) {
+    vercel.fail(one);
+  }
+  down = true;
+  await lookNext();
+  down = false;
+  await lookNext();
+  await lookNext();
+  assert.equal(ids(take()).size, 40);
+});
+
+test("Vercel's limit on whose the account is stops no look at teams that are known", async () => {
+  let limited = false;
+  const { add, later, look, take } = world({
+    instead: ({ path }) =>
+      limited && path === "/v2/user" ? { body: null, status: 429 } : undefined,
+  });
+  const vercel = add("work");
+  await look();
+  limited = true;
+  later(HOUR);
+  const one = vercel.build();
+  await look();
+  assert.deepEqual(kindsOf(take()), [`${one.uid} created`]);
+});
+
 test("of many staged ones the newest are asked for at every look, the others in turn", async () => {
   const { add, later, look, lookNext, lookOn, take } = world();
   const vercel = add("work");
