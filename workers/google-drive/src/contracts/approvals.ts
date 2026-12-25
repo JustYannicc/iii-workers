@@ -2,7 +2,8 @@
 import { Schema } from "effect";
 import { reads } from "google-suite";
 import { asking, closed } from "google-suite/asking";
-import { fitted, quoted, whole } from "google-suite/words";
+import { fitted, quoted } from "google-suite/words";
+import type { SayAddress } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
 import { fileOf, Moment, onFile, Who, who } from "./asks.ts";
@@ -71,7 +72,8 @@ export const getApproval = defineFunction({
 
 const saying = (message: string | undefined, most: number) =>
   message === undefined ? "" : `, saying ${quoted(message, most)}`;
-const people = (emails: readonly string[]) => emails.map(whole).join(", ");
+const people = (emails: readonly string[], address: SayAddress) =>
+  emails.map(address).join(", ");
 
 /** Every step of an approval is emailed, to whoever has the file: a reviewer without it hears nothing.
  * https://developers.google.com/workspace/drive/api/guides/approvals */
@@ -95,9 +97,9 @@ export const { contract: startApproval, describe: describeStartApproval } =
       reviewers: Schema.Array(Email).check(Schema.isMinLength(1)),
     }),
     line: (input) =>
-      fitted((most) => {
+      fitted((most, address) => {
         const rules = `, ${input.lock_file ? "locked (editors can unlock)" : "not locked meanwhile"}, ${input.on_change === "keep" ? "edits keep approvals" : "edits undo approvals, the last yes locks it"}`;
-        return `Ask ${people(input.reviewers)} to approve ${fileOf(input)}${input.due_at === undefined ? "" : ` by ${input.due_at}`}${rules}${saying(input.message, most)}. They get an email if they can open it`;
+        return `Ask ${people(input.reviewers, address)} to approve ${fileOf(input)}${input.due_at === undefined ? "" : ` by ${input.due_at}`}${rules}${saying(input.message, most)}. They get an email if they can open it`;
       }, input.account),
     output: Approval,
   });
@@ -117,8 +119,8 @@ const answer = (
     input: Schema.Struct({ ...onApproval, message: Message }),
     line: (input) =>
       fitted(
-        (most) =>
-          `${says} ${who(input.started_by)} for ${fileOf(input)}${saying(input.message, most)}. ${then}${TOLD}`,
+        (most, address) =>
+          `${says} ${who(input.started_by, address)} for ${fileOf(input)}${saying(input.message, most)}. ${then}${TOLD}`,
         input.account
       ),
     output: Approval,
@@ -155,8 +157,8 @@ export const { contract: commentApproval, describe: describeCommentApproval } =
     input: Schema.Struct({ ...onApproval, message: Schema.NonEmptyString }),
     line: (input) =>
       fitted(
-        (most) =>
-          `Comment ${quoted(input.message, most)} on the approval asked by ${who(input.started_by)} for ${fileOf(input)}. ${TOLD}`,
+        (most, address) =>
+          `Comment ${quoted(input.message, most)} on the approval asked by ${who(input.started_by, address)} for ${fileOf(input)}. ${TOLD}`,
         input.account
       ),
     output: Approval,
@@ -185,15 +187,15 @@ export const {
     )
   ),
   line: (input) =>
-    fitted((most) => {
+    fitted((most, address) => {
       const { add = [], replace = [] } = input;
       const does = [
-        ...(add.length === 0 ? [] : [`ask ${people(add)} too`]),
+        ...(add.length === 0 ? [] : [`ask ${people(add, address)} too`]),
         ...replace.map(
-          ({ from, to }) => `ask ${whole(to)} instead of ${whole(from)}`
+          ({ from, to }) => `ask ${address(to)} instead of ${address(from)}`
         ),
       ].join(", ");
-      return `In the approval asked by ${who(input.started_by)} for ${fileOf(input)}: ${does}${saying(input.message, most)}. ${TOLD}`;
+      return `In the approval asked by ${who(input.started_by, address)} for ${fileOf(input)}: ${does}${saying(input.message, most)}. ${TOLD}`;
     }, input.account),
   output: Approval,
 });

@@ -3,6 +3,8 @@
 // Drive has them otherwise.
 import { Schema } from "effect";
 import { ENOUGH, isShown, whole } from "google-suite/words";
+import type { SayAddress } from "google-suite/words";
+import { addressed, addressedInFew } from "person-approval/line";
 
 import { account, FileId, Id } from "./common.ts";
 
@@ -48,8 +50,13 @@ export const start = (of: string) =>
 export const Who = Schema.NullOr(Schema.String).annotate({
   description: `Their email, or their name where there is none, as this worker's reads answer it; null when neither is there, ${asked}`,
 });
-export const who = (person: string | null) =>
-  person === null ? "someone Drive does not name" : whole(person);
+export const who = (person: string | null, address: SayAddress) => {
+  if (person === null) {
+    return "someone Drive does not name";
+  }
+  // A name may have any letters, and says nothing of where something goes.
+  return person.includes("@") ? address(person) : whole(person);
+};
 
 const KINDS = new Map([
   [FOLDER, "the folder"],
@@ -93,6 +100,16 @@ export const withAll = (type: string) =>
 /** Of ways to say a call, the clearest first, the first that the person is shown whole. */
 export const clearest = (lines: readonly string[]) =>
   lines.find(isShown) ?? lines.at(-1) ?? "";
+/** The same of a line in several wordings: all of them before the small note behind an address goes. */
+export const clearestOf = <Words>(
+  wordings: readonly Words[],
+  says: (words: Words, address: SayAddress) => string
+) =>
+  clearest(
+    [addressed, addressedInFew].flatMap((address) =>
+      wordings.map((words) => says(words, address))
+    )
+  );
 
 /** What a permission is on, as a line names it. */
 export const sharedAs = (on: {

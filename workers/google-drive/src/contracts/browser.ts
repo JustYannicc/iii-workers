@@ -56,8 +56,8 @@ export const { contract: blockUser, describe: describeBlockUser } = refused({
   ),
   line: (input) =>
     fitted(
-      () =>
-        `Block ${whole(input.email)} in Google Drive: they and this account no longer share files`,
+      (_, address) =>
+        `Block ${address(input.email)} in Google Drive: they and this account no longer share files`,
       input.account
     ),
   onBehalf: "sends",
@@ -213,8 +213,8 @@ export const {
   ),
   line: (input) =>
     fitted(
-      (most) =>
-        `Ask ${input.signers.map(whole).join(", ")} to sign the Drive file with the id ${whole(input.file_id)}${input.due_at === undefined ? "" : ` by ${input.due_at}`}${input.message === undefined ? "" : `, saying ${quoted(input.message, most)}`}`,
+      (most, address) =>
+        `Ask ${input.signers.map(address).join(", ")} to sign the Drive file with the id ${whole(input.file_id)}${input.due_at === undefined ? "" : ` by ${input.due_at}`}${input.message === undefined ? "" : `, saying ${quoted(input.message, most)}`}`,
       input.account
     ),
   onBehalf: "sends",

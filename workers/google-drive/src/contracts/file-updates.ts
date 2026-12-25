@@ -2,9 +2,10 @@
 import { Schema } from "effect";
 import { asking, change, closed } from "google-suite/asking";
 import { fitted, quoted, whole } from "google-suite/words";
+import type { SayAddress } from "google-suite/words";
 
 import {
-  clearest,
+  clearestOf,
   FileName,
   fileOf,
   isFolder,
@@ -153,7 +154,7 @@ const MOVE_WORDS = [
 const STAYS = "People with the new folder get it, with the old one may lose it";
 
 /** Whose the file is once it is moved, where that changes, and who has it then. */
-const thenOf = (move: Moved, words: typeof CLEAREST) => {
+const thenOf = (move: Moved, words: typeof CLEAREST, address: SayAddress) => {
   const { from_drive, owner_now, to_drive } = move;
   if (to_drive === undefined) {
     return from_drive === undefined
@@ -164,7 +165,8 @@ const thenOf = (move: Moved, words: typeof CLEAREST) => {
     to_drive === null
       ? "in a shared drive whose name this account can't see"
       : `${words.within} ${whole(to_drive)}`;
-  const from = owner_now === undefined ? "" : `, no longer ${whole(owner_now)}`;
+  const from =
+    owner_now === undefined ? "" : `, no longer ${address(owner_now)}`;
   return ` ${drive}, ${words.owns}${from}. ${from_drive === undefined ? words.into : words.out}`;
 };
 
@@ -177,22 +179,21 @@ const thenOf = (move: Moved, words: typeof CLEAREST) => {
  */
 const moveLine = (move: Moved, to: string) => {
   const { from_drive, from_folder, owner_now, to_drive } = move;
-  const lines = MOVE_WORDS.map((words) => {
+  return clearestOf(MOVE_WORDS, (words, address) => {
     const all = isFolder(move.mime_type) ? ` ${words.all}` : "";
     const theirs =
       owner_now === undefined || to_drive !== undefined
         ? ""
-        : `, owned by ${whole(owner_now)},`;
+        : `, owned by ${address(owner_now)},`;
     const drive =
       from_drive === undefined ? "" : ` ${words.within} ${whole(from_drive)}`;
     const from = `${whole(from_folder ?? "a folder Drive does not show")}${drive}`;
     return fitted(
       () =>
-        `Move ${fileOf(move)}${all}${theirs} from ${from} to ${whole(to)}${thenOf(move, words)}`,
+        `Move ${fileOf(move)}${all}${theirs} from ${from} to ${whole(to)}${thenOf(move, words, address)}`,
       move.account
     );
   });
-  return clearest(lines);
 };
 
 const flagged = (
