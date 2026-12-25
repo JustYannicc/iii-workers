@@ -11,10 +11,10 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { what: "trim tests", folder: session-manager, commit: c4adfb869f9e4d94def5041d32dbea9ddd6db45a, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { what: "trim clippy", folder: session-manager, commit: c4adfb869f9e4d94def5041d32dbea9ddd6db45a, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { what: "nightly tests", folder: session-manager, commit: f43897c50e08e93caca09404678841d5490b075c, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { what: "nightly clippy", folder: session-manager, commit: f43897c50e08e93caca09404678841d5490b075c, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "trim tests", folder: session-manager, commit: 1e2678ee51d61138dad864ea15e5e48e66223171, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { what: "trim clippy", folder: session-manager, commit: 1e2678ee51d61138dad864ea15e5e48e66223171, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "nightly tests", folder: session-manager, commit: 2dbb43cdcc8a044e12210303e7d400b353c895af, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { what: "nightly clippy", folder: session-manager, commit: 2dbb43cdcc8a044e12210303e7d400b353c895af, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.what }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -57,10 +57,10 @@ jobs:
     needs: test
     if: always()
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: f43897c50e08e93caca09404678841d5490b075c
+      COMMIT: 2dbb43cdcc8a044e12210303e7d400b353c895af
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -76,24 +76,42 @@ jobs:
           [ -n "$pages" ] || exit 0
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           for p in $pages; do pnpm --dir "$p" build; done
-      - name: Take the fix out and expect each test to fail
+      - name: Take each part out and expect its tests to fail
         working-directory: session-manager
         run: |
           rustup show active-toolchain || rustup toolchain install
-          python3 - <<'PY'
-          p = "src/store/fs.rs"; s = open(p).read()
-          def once(a, b):
-              global s
-              assert s.count(a) == 1, (s.count(a), a); s = s.replace(a, b)
-          once("        let path = self.file_path(session_id);\n        let _folder = lock_folder(&self.folder);\n        let mut file", "        let path = self.file_path(session_id);\n        let mut file")
-          once("match (&loaded.meta, loaded.meta_at) {", "match (&loaded.meta, None::<Loc>) {")
-          open(p, "w").write(s)
+          cat > /tmp/out.py <<'PY'
+          import sys
+          FS, CONF = "src/store/fs.rs", "src/configuration.rs"
+          PARTS = {
+            "one cache": (FS, "store.cache = folder_cache(&store.dir);", "let _ = folder_cache(&store.dir);"),
+            "group": (FS, "std::os::unix::fs::fchown(copy, Some(wanted.uid()), Some(wanted.gid()))?;", ""),
+            "mode": (FS, "copy.set_permissions(wanted.permissions())", "Ok(())"),
+            "meta line": (FS, "            s.pending_legacy_append = false;\n        })", "            s.pending_legacy_append = false;\n            s.meta_at = None;\n        })"),
+            "without the file": (FS, "        {\n            loaded.meta_at = None;\n        }", "        {}"),
+            "not retired": (CONF, ".is_none_or(|new| !new.shares_folder_with(old))", ".is_none_or(|_| true)"),
+            "in use again": (FS, "lock_cache(&cache).retired.store(false, Ordering::SeqCst);", ""),
+          }
+          path, a, b = PARTS[sys.argv[1]]
+          s = open(path).read(); assert s.count(a) == 1, (sys.argv[1], s.count(a)); open(path, "w").write(s.replace(a, b))
           PY
-          git diff --stat
-          cargo test --locked --all-features --no-run
           bad=0
-          for t in a_trim_waits_for_a_line_another_store_is_writing a_rewrite_waits_for_a_line_another_store_is_writing a_trim_keeps_meta_fields_this_version_does_not_know a_rewrite_keeps_meta_fields_this_version_does_not_know; do
-            timeout 300 cargo test --locked --all-features --no-fail-fast "$t" > /tmp/out 2>&1 || true
-            if grep -q "::$t ... FAILED" /tmp/out; then echo "red as it should be: $t"; else echo "NOT RED: $t"; tail -20 /tmp/out; bad=1; fi
-          done
+          without() { # PART TEST...: each test has to fail without the part
+            part=$1; shift
+            python3 /tmp/out.py "$part" || { bad=1; return; }
+            if ! cargo test --locked --all-features --lib --no-run > /tmp/build 2>&1; then echo "DOES NOT COMPILE without: $part"; tail -30 /tmp/build; bad=1; git checkout -q src; return; fi
+            for t in "$@"; do
+              timeout 300 cargo test --locked --all-features --lib "$t" > /tmp/out 2>&1 || true
+              if grep -q "::$t ... FAILED" /tmp/out; then echo "red without '$part', as it should be: $t"; else echo "NOT RED without '$part': $t"; tail -20 /tmp/out; bad=1; fi
+            done
+            git checkout -q src
+          }
+          id
+          without "one cache" stores_opened_on_one_folder_share_their_index a_trim_waits_for_a_line_another_store_is_writing a_rewrite_waits_for_a_line_another_store_is_writing another_spelling_of_data_dir_keeps_the_index_and_the_trims
+          without "group" a_trim_keeps_who_may_read_the_file
+          without "mode" a_trim_keeps_who_may_read_the_file
+          without "meta line" deleting_the_entries_keeps_the_meta_line_where_it_can
+          without "without the file" deleting_the_entries_keeps_the_meta_line_where_it_can
+          without "not retired" another_spelling_of_data_dir_keeps_the_index_and_the_trims
+          without "in use again" adapter_change_rebuilds_store
           exit $bad
