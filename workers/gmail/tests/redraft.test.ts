@@ -568,3 +568,64 @@ test("a draft read gives its HTML whole, to be changed and given back, or says t
     html_left_out: true,
   });
 });
+
+const JPEG = PICTURE.replace("image/png", "image/jpeg").replace("pic1", "p@1");
+test("a picture beside the text goes into the new HTML that shows it, when files are given too", async () => {
+  const content = multi("mixed", "mix", HTML, PICTURE, JPEG, PDF);
+  for (const attachments of [
+    [],
+    [{ data: "SGk=", filename: "b.txt", mime_type: "text/x-notes" }],
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one change after the other.
+    const { tree } = await changed(content, {
+      attachments,
+      html: '<p>New</p><img src="cid:pic1"><img src="CID:p%401">',
+    });
+    assert.deepEqual(typesOf(tree), [
+      "text/plain",
+      "text/html",
+      "image/png",
+      "image/jpeg",
+      ...attachments.map(({ mime_type }) => mime_type),
+    ]);
+  }
+  // A draft that is that picture alone.
+  const { tree } = await changed(PICTURE, {
+    attachments: [],
+    html: '<img src="cid:pic1">',
+  });
+  assert.deepEqual(typesOf(tree), ["text/plain", "text/html", "image/png"]);
+  // One whose id only begins the same is not shown.
+  const other = await changed(content, {
+    attachments: [],
+    html: '<img src="cid:pic10">',
+  });
+  assert.deepEqual(typesOf(other.tree), ["text/plain", "text/html"]);
+});
+
+const depthOf = (node: Node): number =>
+  1 + Math.max(0, ...(node.parts ?? []).map(depthOf));
+test("a draft does not grow deeper with each change of its files", async () => {
+  let content = multi("mixed", "mix", PLAIN, PDF);
+  for (let round = 0; round < 5; round += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one change after the other.
+    const { tree } = await changed(content, {
+      attachments: [
+        {
+          data: "SGk=",
+          filename: `${round}.txt`,
+          mime_type: "application/x-notes",
+        },
+      ],
+    });
+    assert.deepEqual(typesOf(tree), ["text/plain", "application/x-notes"]);
+    assert.equal(depthOf(tree), 2);
+    content = lines(
+      ...tree.fields
+        .filter(({ name }) => name.startsWith("content-"))
+        .map((field) => field.written),
+      "",
+      tree.body
+    );
+  }
+});

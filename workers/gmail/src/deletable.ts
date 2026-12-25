@@ -2,7 +2,7 @@
 // What deleting a draft names: enough for the person to know which draft goes, and to whom it was.
 import { Schema } from "effect";
 
-import { header } from "./google.ts";
+import { header, peopleHeader } from "./google.ts";
 import type { Message } from "./google.ts";
 import { writtenIn } from "./mime.ts";
 
@@ -31,7 +31,7 @@ export const deletableOf = (message: Message): Deletable | null => {
     return null;
   }
   const { headers = [] } = message.payload;
-  const all = (name: string) => writtenIn(header(headers, name));
+  const all = (name: string) => writtenIn(peopleHeader(headers, name));
   return {
     bcc: all("Bcc"),
     cc: all("Cc"),

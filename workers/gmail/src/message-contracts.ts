@@ -275,7 +275,7 @@ export const listDrafts = defineFunction({
 export const getDraft = defineFunction({
   ...reads,
   description:
-    "Reads a draft of a Gmail account as text: its message's headers, body and attachments. Fails with DraftNotFound when it is gone.",
+    "Reads a draft of a Gmail account: its message's headers, text and attachments, and its HTML whole up to the worker's maxBodyChars setting (html_left_out says when it is longer). Fails with DraftNotFound when it is gone.",
   error: Schema.Union([Failure, DraftNotFound]),
   id: "gmail::drafts::get",
   input: Schema.Struct({ account, id: Id }),

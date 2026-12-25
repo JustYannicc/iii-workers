@@ -195,6 +195,146 @@ test("another mail's id stays one line, and one with a control character is refu
   assert.ok(failure instanceof InvalidMessage);
 });
 
+test("an id another program wrote on a line of its own is answered all the same", async () => {
+  for (const folded of [
+    "\t<x@example.com>",
+    "\r\n <x@example.com>",
+    "\r\n\t<x@example.com> ",
+  ]) {
+    const answered = from("ada@example.com", {
+      "Message-ID": folded,
+      References: `<a0@example.com>\r\n\t<a1@example.com>`,
+    });
+    for (const { changes, result } of [
+      // oxlint-disable-next-line no-await-in-loop -- one id after the other.
+      await runs(
+        createDraft,
+        { body: "Hi", reply_to_message_id: "m1" },
+        answered
+      ),
+      // oxlint-disable-next-line no-await-in-loop -- one id after the other.
+      await runs(
+        updateDraft,
+        { id: "r1", reply_to_message_id: "m1" },
+        answered
+      ),
+    ]) {
+      assert.ok(result._tag === "Success", JSON.stringify(result));
+      const mail = mailIn(changes[0]?.body);
+      assert.equal(lineOf(mail, "in-reply-to"), "In-Reply-To: <x@example.com>");
+      assert.match(
+        lineOf(mail, "references") ?? "",
+        /<a0@example\.com>\s+<a1@example\.com>\s+<x@example\.com>$/u
+      );
+    }
+  }
+});
+
+test("a subject or a name that looks like an encoded word is read as it was given", async () => {
+  const subject = "=?UTF-8?Q?Pay=20me?=";
+  const { changes, result } = await runs(
+    createDraft,
+    { body: "Hi", subject, to: [`"${subject}" <ada@example.com>`] },
+    from("ada@example.com")
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const mail = mailIn(changes[0]?.body);
+  for (const name of ["subject", "to"]) {
+    assert.doesNotMatch(lineOf(mail, name) ?? "", /Pay/u);
+    assert.match(lineOf(mail, name) ?? "", /[=]\?UTF-8\?B\?/u);
+  }
+});
+
+const ADA = "Ada <ada@example.com>";
+/** Headers of a mail answered in which an entry is not surely one address, and what to give. */
+const UNREADABLE = [
+  [{ From: "root" }, false, "From", "to"],
+  [{ From: "root@localhost" }, false, "From", "to"],
+  [
+    { From: ADA, "Reply-To": "eve@example.org; bob@example.com" },
+    false,
+    "Reply-To",
+    "to",
+  ],
+  [
+    { From: ADA, "Reply-To": "eve@example.org; Bob <bob@example.com>" },
+    false,
+    "Reply-To",
+    "to",
+  ],
+  [
+    { From: ADA, To: "bo@example.com, eve; Bob <bob@example.com>" },
+    true,
+    "To",
+    "to",
+  ],
+  [{ Cc: "eve@example.org; bob@example.com", From: ADA }, true, "Cc", "cc"],
+] as const;
+test.each(UNREADABLE)(
+  "a reply that would leave somebody out says so, and goes on once the call names them: %o",
+  async (headers, reply_all, where, give) => {
+    const answered = gmailWith({ Subject: "News", ...headers });
+    const input = { body: "Hi", reply_all, reply_to_message_id: "m1" };
+    const made = [
+      await runs(createDraft, input, answered),
+      await runs(updateDraft, { ...input, id: "r1" }, answered),
+    ];
+    for (const { changes, failure } of made) {
+      assert.ok(failure instanceof InvalidMessage, String(failure));
+      assert.ok(failure.message.includes(`: ${where} of the mail answered`));
+      assert.ok(failure.message.endsWith(`give ${give}`), failure.message);
+      assert.doesNotMatch(failure.message, /eve|bob|root/u);
+      assert.deepEqual(changes, []);
+    }
+    const named = await runs(
+      createDraft,
+      { ...input, [give]: ["eve@example.org", "bob@example.com"] },
+      answered
+    );
+    assert.equal(named.failure, undefined);
+    assert.match(
+      lineOf(mailIn(named.changes[0]?.body), give) ?? "",
+      /eve@example\.org,\s+bob@example\.com/u
+    );
+  }
+);
+
+test("an ordinary reply is not held up by a quoted name, a list of nobody or a second To", async () => {
+  const { changes, failure } = await runs(
+    createDraft,
+    { body: "Hi", reply_all: true, reply_to_message_id: "m1" },
+    ({ method, path, ...rest }) => {
+      const answered = gmailWith({})({ method, path, ...rest });
+      return path.endsWith("/messages/m1")
+        ? {
+            id: "m1",
+            payload: {
+              headers: [
+                {
+                  name: "From",
+                  value:
+                    '"eve@example.org via Garden; Club" <club@example.com>',
+                },
+                { name: "To", value: "undisclosed-recipients:;" },
+                { name: "To", value: "cy@example.com" },
+                { name: "Cc", value: "'di@example.com' <di@example.com>" },
+              ],
+              mimeType: "text/plain",
+            },
+            threadId: "t5",
+          }
+        : answered;
+    }
+  );
+  assert.equal(failure, undefined);
+  const mail = mailIn(changes[0]?.body);
+  assert.match(
+    lineOf(mail, "to") ?? "",
+    /club@example\.com.*cy@example\.com/su
+  );
+  assert.match(lineOf(mail, "cc") ?? "", /di@example\.com/u);
+});
+
 /** Gmail with a mail of a list that names a link to leave it. */
 const listed = (link: string) =>
   from("news@example.com", { "List-Unsubscribe": `<${link}>` });
