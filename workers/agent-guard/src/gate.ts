@@ -104,7 +104,7 @@ const sessionSettings = defineFunction({
   }),
 });
 
-/** The session the page's question is asked for: a fresh one, on the gate's defaults. */
+/** The session agent-guard::functions asks the gate for: a fresh one, on the gate's defaults. */
 export const PAGE_SESSION = "agent-guard-page";
 
 const readGate = Effect.gen(function* read() {
@@ -247,7 +247,7 @@ const probeOf = (
  * Whether the person chose "Approve always" for exactly this function in this session, where the
  * call runs. Only a decider writes that grant. One stored without a namespace covers only a call
  * that goes where a call naming none goes, as in the gate. A gate that does not say so has none,
- * and the page's own session is no chat anybody approved something for.
+ * and agent-guard::functions' own session is no chat anybody approved something for.
  */
 const approvedAlways = (functionId: string, where: Where, session: string) => {
   if (session === PAGE_SESSION) {

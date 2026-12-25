@@ -1,5 +1,5 @@
-// What the guard's page shows and does: every function as agents meet it, and the person's
-// choice for those nobody classified.
+// What agent-guard::functions and agent-guard::classify do: every function as agents meet it, and the
+// person's choice for those nobody classified.
 import type { Semaphore } from "effect";
 import { Effect, Ref } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
@@ -116,7 +116,7 @@ const heldByGate = (fn: Registered, gate: Gate) =>
     );
   });
 
-/** One function as the page shows it. */
+/** One function as agent-guard::functions answers it. */
 const rowOf = (
   known: Known,
   fn: Registered,
@@ -136,14 +136,14 @@ const rowOf = (
     if (fn.version !== undefined) {
       shown = { ...shown, version: fn.version };
     }
-    // Only an `asks` depends on the gate: the page shows whether it holds it now.
+    // Only an `asks` depends on the gate: the row says whether it holds it now.
     if (standing === "asks") {
       shown = {
         ...shown,
         gate_holds: yield* heldByGate(fn, gate),
       };
     }
-    // A choice made for another worker or version no longer holds; the page shows it beside. A
+    // A choice made for another worker or version no longer holds; the row says it beside. A
     // `never` still does, and is the row's standing.
     const earlier = known.classes.get(keyOf(fn.namespace, fn.function_id));
     if (

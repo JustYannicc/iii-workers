@@ -71,7 +71,7 @@ export const status = defineFunction({
 
 const Class = Schema.Literals(["reads", "asks", "never"]);
 
-/** Why an agent may or may not call a function, as the page shows it. */
+/** Why an agent may or may not call a function, as agent-guard::functions says it. */
 const Standing = Schema.Literals([
   "denied_by_list",
   "reads",
@@ -148,7 +148,7 @@ export class GateUnavailable extends Schema.TaggedError<GateUnavailable>()(
 
 export const classify = defineFunction({
   description:
-    "A person's choice for functions agents call: reads (agents may use them), asks (each call waits for the person's approval in approval-gate) or never; clear forgets the choice. reads and asks hold for the worker and version registered now; a never holds whichever worker or version registers the function. Not for agents.",
+    "A person's choice for functions agents call: reads (agents may use them), asks (each call waits for the person's approval in approval-gate) or never; clear forgets the choice. reads and asks hold for the worker and version registered now; in default_deny mode a never holds whichever worker or version registers the function. Not for agents.",
   id: "agent-guard::classify",
   input: Schema.Struct({
     functions: Schema.Array(

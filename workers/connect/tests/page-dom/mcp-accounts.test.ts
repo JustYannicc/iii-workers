@@ -1540,11 +1540,14 @@ const accessRow = (
 test("allowing all agents requires confirmation of the displayed sign-in", async () => {
   const page = draw(accessRow("connected"), () => ({ granted: true }));
   await page.choose(WORK, "What it may do");
-  assert.match(dialog().textContent, /Agents can't use this account\./u);
+  assert.match(
+    dialog().textContent,
+    /You haven't allowed agent reads here, but your settings for agents may still open some tools\./u
+  );
   await pressIn(dialog(), "Allow agent reads");
   assert.match(
     dialog().textContent,
-    /Allow all agents to read Cloudflare through work\?.*without asking each time\. Access ends when you stop it or change sign-ins\./u
+    /Allow all agents to read Cloudflare through work\?.*without asking each time\. What you allow here ends when you stop it or change sign-ins\./u
   );
   await pressIn(dialog(), "Cancel");
   assert.deepEqual(page.calls, []);
@@ -1620,7 +1623,7 @@ test("a saved grant says to sign in again when the account requires it", async (
     /Agents were allowed to read here\. Sign in again to check that\./u
   );
   assert.doesNotMatch(text, /Can't check that right now/u);
-  assert.equal(buttonIn(dialog(), "Stop agent access").disabled, false);
+  assert.equal(buttonIn(dialog(), "Stop allowing agent reads").disabled, false);
   assert.doesNotMatch(text, /Allow agent reads/u);
 });
 
@@ -1637,7 +1640,7 @@ test("stop is available even when the guard or mcp-client cannot answer", async 
     /Agents were allowed to read here\. Can't check that right now\./u
   );
   assert.doesNotMatch(text, /Allow agent reads/u);
-  await pressIn(dialog(), "Stop agent access");
+  await pressIn(dialog(), "Stop allowing agent reads");
   await settled(() => {
     assert.equal(page.calls.length, 1);
   });
@@ -1667,7 +1670,7 @@ test("a stale entry keeps Stop available while it waits for removal", async () =
   assert.equal(await page.isOff(WORK, "Sign in again"), true);
   await page.choose(WORK, "What it may do");
   assert.doesNotMatch(dialog().textContent, /Allow agent reads/u);
-  await pressIn(dialog(), "Stop agent access");
+  await pressIn(dialog(), "Stop allowing agent reads");
   await settled(() => {
     assert.equal(page.calls.length, 1);
   });
