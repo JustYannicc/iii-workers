@@ -22,10 +22,17 @@ import {
   variable,
   versionOf,
 } from "./fixtures.ts";
+import { listed, members } from "./members-world.ts";
 
 const P = "/api/v4/projects/team%2Fengine";
 const account = "work";
 const at = { account, project: "team/engine" };
+const onMember = {
+  ...at,
+  name_now: "Grace Hopper",
+  user_id: 8,
+  username: "grace.hopper",
+};
 const onIssue = { ...at, iid: 3, title_now: "Broken" };
 const onMr = { ...at, iid: 12, title_now: "Fix the thing" };
 const onPipeline = { ...at, pipeline_id: 900, ref: "fix/thing" };
@@ -644,6 +651,73 @@ export const changes: readonly Change[] = [
     },
     has: there,
     input: { ...at, key: "RELEASE" },
+  }),
+  change({
+    answers: listed(30, { expires_at: "2099-03-31" }),
+    contract: contracts.addMember,
+    describe: contracts.describeAddMember,
+    expected: {
+      bodies: [{ access_level: 30, expires_at: "2099-03-31", user_id: 8 }],
+      line: 'Add @grace.hopper ("Grace Hopper", id 8) to team/engine as Developer until 2099-03-31. Can read its code and confidential issues, push, run pipelines. May take a paid seat. May mail them. As "work"',
+      paths: [`${USERS}grace.hopper`, `POST ${P}/members`],
+    },
+    has: members(),
+    input: { ...onMember, expires_at: "2099-03-31", role: "developer" },
+    other: members({ people: [] }),
+  }),
+  change({
+    answers: listed(20),
+    contract: contracts.changeMember,
+    describe: contracts.describeChangeMember,
+    expected: {
+      bodies: [{ access_level: 20, expires_at: null }],
+      line: 'Make @grace.hopper ("Grace Hopper", id 8) Reporter instead of Developer in GitLab team/engine, with no end. They can read all its code and issues, confidential ones too. A group may still give them more. GitLab may mail them. As account "work"',
+      paths: [
+        `${USERS}grace.hopper`,
+        "GET /api/v4/user",
+        `GET ${P}/members/8`,
+        `PUT ${P}/members/8`,
+      ],
+    },
+    has: members(),
+    input: {
+      ...onMember,
+      expires_at: null,
+      expires_at_now: null,
+      role: "reporter",
+      role_now: "developer",
+    },
+    other: members({ direct: listed(40) }),
+  }),
+  change({
+    answers: null,
+    contract: contracts.removeMember,
+    describe: contracts.describeRemoveMember,
+    expected: {
+      bodies: [undefined],
+      line: 'Remove @grace.hopper ("Grace Hopper", id 8), Developer until now, from team/engine. As a member they can no longer open it. Ends invitations they sent, on-call shifts, escalations to them. As "work"',
+      paths: [
+        `${USERS}grace.hopper`,
+        "GET /api/v4/user",
+        `GET ${P}/members/8`,
+        `GET ${P}`,
+        `GET ${P}/groups?per_page=100&with_shared=true`,
+        "GET /api/v4/version",
+        "GET /api/v4/user",
+        "GET /api/v4/groups/3/members/all/7",
+        "GET /api/v4/groups/3/members/all/8",
+        `DELETE ${P}/members/8`,
+        `GET ${P}/members/all/8`,
+      ],
+    },
+    has: members(),
+    input: {
+      ...onMember,
+      role_now: "developer",
+      through_groups: "none",
+      visibility: "private",
+    },
+    other: members({ project: { visibility: "public" } }),
   }),
   change({
     answers: { slug: "home" },

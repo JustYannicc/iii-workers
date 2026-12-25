@@ -43,6 +43,7 @@ import {
   viewCommit,
   viewIssue,
   viewJob,
+  viewMember,
   viewMr,
   viewPipeline,
   viewRelease,
@@ -84,6 +85,19 @@ const cases: readonly (readonly [
   readonly string[],
   (Answer | ((sent: Sent) => Answer))?,
 ])[] = [
+  // Members: what follows the first two is in members.test.ts.
+  [
+    "viewing a member",
+    call(viewMember, { project: PROJECT, username: "grace.hopper" }),
+    [`GET ${P}`, "GET /api/v4/users?username=grace.hopper"],
+    (sent: Sent) =>
+      sent.path === P
+        ? ok({
+            ...project,
+            namespace: { id: 3, kind: "group" },
+          })
+        : empty,
+  ],
   // Repositories.
   ["viewing a project", call(viewRepo, { project: PROJECT }), [`GET ${P}`]],
   [

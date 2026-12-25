@@ -21,6 +21,8 @@ const WHY = {
   not_found: "was not found under the name this call gives",
   not_its_own:
     "belongs to the group above it, whose every project would change: name that group in the path",
+  other_access:
+    "keeps other access through a group than this call says, or GitLab does not show all of it",
   other_audience: "can be opened by others than this call says",
   other_state:
     "exists already, or does not exist, where this call says otherwise",
@@ -33,6 +35,7 @@ const WHY = {
 const What = Schema.Literals([
   "issue",
   "job",
+  "member",
   "merge request",
   "milestone",
   "pipeline",
@@ -55,13 +58,14 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
       "ambiguous",
       "not_found",
       "not_its_own",
+      "other_access",
       "other_audience",
       "other_state",
       "reads_otherwise",
       "squashes_otherwise",
     ]).annotate({
       description:
-        "reads_otherwise: its title, name, branch or first words are not the ones given. not_found: nobody or nothing by that name. not_its_own: a group's, not the project's the path names. ambiguous: several by that name. other_audience: others than can_open says could open the file. other_state: replaces says whether the variable exists, and it is the other way round. also_deletes_its_branch: the merge request itself is set to delete its branch, so remove_source_branch: false would not keep it. squashes_otherwise: the project or the merge request settles whether commits are squashed, against what squash says: ask without squash.",
+        "reads_otherwise: its title, name, branch or first words are not the ones given. not_found: nobody or nothing by that name. not_its_own: a group's, not the project's the path names. ambiguous: several by that name. other_audience: others than the call says can open the file, or the project. other_access: a group gives the member something else than through_groups says. other_state: replaces says whether the variable exists, and it is the other way round. also_deletes_its_branch: the merge request itself is set to delete its branch, so remove_source_branch: false would not keep it. squashes_otherwise: the project or the merge request settles whether commits are squashed, against what squash says: ask without squash.",
     }),
     what: What,
   }
@@ -138,7 +142,7 @@ export const changesNothing = (
     : undefined;
 
 const TOO_LONG =
-  "the person could not read all of what and whom it names in the 256 characters they are shown: name less at once";
+  "the person could not read all of what and whom it names in the 256 characters they are shown";
 
 interface Asks<I, O, E> {
   readonly description: string;
@@ -166,11 +170,19 @@ const lineOf = <I, O, E>(
  */
 export const asking = <I extends Given, O, E>({
   line,
+  shorter,
   wrong,
   ...spec
-}: Asks<I, O, E> & { readonly wrong?: Wrong<I> }) => {
+}: Asks<I, O, E> & {
+  /** How to say less in one call, for one whose line is too long. */
+  readonly shorter?: Wrong<I>;
+  readonly wrong?: Wrong<I>;
+}) => {
   const whyNot = (input: I) =>
-    wrong?.(input) ?? (isShown(line(input)) ? undefined : TOO_LONG);
+    wrong?.(input) ??
+    (isShown(line(input))
+      ? undefined
+      : `${TOO_LONG}: ${shorter?.(input) ?? "name less at once"}`);
   const contract = defineFunction<I, O, E>({
     ...spec,
     approvalDescribe: describeId(spec),

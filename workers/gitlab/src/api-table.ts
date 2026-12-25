@@ -1098,6 +1098,8 @@ export const ELSEWHERE: readonly (readonly [rest: RegExp, id: string])[] = [
   [/^repository\/branches$/u, "gitlab::branch::create"],
   [/^repository\/branches\/.+$/u, "gitlab::branch::delete"],
   [/^uploads$/u, "gitlab::upload::create"],
+  [/^members$/u, "gitlab::member::add"],
+  [/^members\/\d+$/u, "gitlab::member::update or gitlab::member::remove"],
   [/^variables$/u, "gitlab::variable::set"],
   [/^variables\/.+$/u, "gitlab::variable::set or gitlab::variable::delete"],
 ];

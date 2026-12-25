@@ -115,6 +115,8 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `gitlab::search::code`, `gitlab::search::issues`, `gitlab::search::mrs`, `gitlab::search::repos`, `gitlab::search::commits` | Search across GitLab, a group or a project; across a group or GitLab, code and commits need the instance's advanced search |
 | `gitlab::todo::list`, `gitlab::todo::done` | The account's to-do list (review requests, mentions, assignments, failed pipelines); mark one done, which runs without asking |
 | `gitlab::event::list` | Activity: the account's, or a project's |
+| `gitlab::member::view` | One person in a project: their own role and when it ends, what a group gives them besides, and who can open the project |
+| `gitlab::member::add`, `gitlab::member::update`, `gitlab::member::remove` | Let somebody into a project in a role; change the role or the day it ends; take them out ([below](#who-is-in-a-project)). All ask |
 | `gitlab::variable::list` | CI/CD variables: names and flags, never values |
 | `gitlab::variable::set`, `gitlab::variable::delete` | Set one that is not a secret (an existing masked or hidden one refuses); delete one for good, the one for all environments unless `environment_scope` is given. Both ask |
 | `gitlab::api::get` | Any REST read the functions above do not cover. A file whose bytes text cannot hold refuses with `NotOffered`, naming `gitlab::file::download`, unless GitLab calls it a text |
@@ -211,6 +213,7 @@ GitLab is where a team works, so a change that may give anybody a notice, show t
 | `gitlab::pipeline::cancel`, `gitlab::job::cancel` | It can stop a deploy halfway, let the next stage start, or be the last thing a merge waited for |
 | `gitlab::branch::delete`, `gitlab::repo::commit-any`, `gitlab::branch::create-any` | A push can start a pipeline. The worker cannot tell when none starts: Auto DevOps and execution policies need no `.gitlab-ci.yml`, and a policy overrules `[skip ci]`. Deleting a branch also closes its merge requests |
 | `gitlab::upload::create` | Others can open the file: in a public project anyone with its address, else everyone who sees the project, whatever issue it hangs on |
+| `gitlab::member::add`, `gitlab::member::update`, `gitlab::member::remove` | Somebody sees or may do what they could not before, or no longer; a new member can take a seat somebody pays for |
 | `gitlab::variable::set`, `gitlab::variable::delete` | Everybody's next pipelines change, and a value replaced or deleted is gone |
 
 The person reads one line of at most 256 characters. A number says nothing to them, so a call names what it is about, and nothing is changed when GitLab has it otherwise (`NotWhatWasApproved`):
@@ -219,6 +222,7 @@ The person reads one line of at most 256 characters. A number says nothing to th
 - A branch goes by its plain name, since GitLab reads `refs/heads/main` as `main`: the long form is refused in every change. Only a pipeline schedule takes it, for a branch that shares its name with a tag, and its line then says `main`.
 - `title_now` for an issue or merge request, `into` for a merge, `name` and `ref` for a job, `ref` for a pipeline, `thread_author` and `thread_starts_with` for a reply.
 - People go by username (`assignees`, `reviewers`) and a milestone by title.
+- `name_now` and `user_id` for a member, beside their `username`, with `role_now` and `expires_at_now` as they are; for a removal `through_groups` and `visibility`, which say whether they still get in.
 - `can_open` for an upload, `replaces` for a variable (whether it exists already), and `remove_source_branch` for a merge: `false` fails when the merge request itself is set to delete its branch, or does not say.
 - `now` for `gitlab::api`: what each number in its path stands for.
 
@@ -260,6 +264,17 @@ At the very end a commit leaves out how its files begin, then its message, and s
 | `SQUASH?`, `SQUASH ON?`, `SQUASH OFF?` | The project, the target branch or the merge request decides whether the commits become one; on or off unless a rule says otherwise |
 | `RETARGETS+CANCELS OTHER MRS`, `MOVES+CANCELS MRS` | Up to four open merge requests that were to go into the deleted branch get the merge's own target, and merges set to go into it are cancelled |
 | `ENDS BRANCH+ISSUES+ENVS`, `ENDS ISSUES+ENVS` | The branch is deleted, the issues the merge request closes are closed, and the environments of its branch stop; without `BRANCH` it is kept |
+| `SEES ISSUES` | A guest sees a project's issues and comments; in a private project no code |
+| `READS CODE+CONFIDENTIAL ISSUES` | Every role above guest |
+| `MANAGES ISSUES`, `MANAGES SECURITY`, `PUSHES`, `RUNS CI` | What a planner, a security manager and a developer do besides |
+| `LETS OTHERS IN`, `CI SECRETS`, `SETTINGS`, `ALL PUSHES` | A maintainer adds members, reads and changes the CI/CD variables and the settings, and pushes to protected branches |
+| `PUBLISHES+DELETES IT` | An owner can also make the project public, move it and delete it |
+| `MOVES THAT DATE` | Who changes members can move the day their own access ends |
+| `A GROUP MAY GIVE MORE` | A lower role in the project leaves what a group gives |
+| `MAY TAKE A PAID SEAT`, `MAY MAIL THEM` | On a paid plan a member can take a seat; GitLab mails them unless they turned that off |
+| `NO LONGER IN AS A MEMBER`, `STAYS OUT AS A MEMBER`, `A GROUP MAY LET THEM IN`, `STAYS DEVELOPER THROUGH A GROUP` | Whether somebody removed still gets in. An administrator of that GitLab always does |
+| `STILL READ IT`, `PUBLIC`, `MAY STILL READ IT`, `INTERNAL` | They read what everybody, or everybody signed in to that GitLab, can |
+| `ENDS INVITATIONS THEY SENT+ON-CALL+ESCALATIONS` | What goes with somebody removed: invitations they sent that nobody took, and on paid plans their on-call shifts and the escalation rules that call them |
 | `STOPS ENVS` | The environments of its branch stop |
 | `CANCELS SET MERGE` | A merge set to wait no longer happens by itself |
 | `UNDOES SET MERGE+APPROVALS` | The same, and approvals go where the project takes them back after a change |
@@ -305,6 +320,31 @@ A commit can hold more files than a line has room for. The person then reads how
 - **A commit whose project and branch have no room beside the numbers is refused.** Both together may have about 115 characters when the commit does one thing to its files, 85 when it deletes, moves, changes and adds some, and 60 when it also rewrites files it moves. A new branch has 18 more, less the name of the one it starts from beyond four characters. Make fewer kinds of change in one commit, or give the branch a shorter name.
 - **A deleted file stays in the history of the branch,** so the line does not say that it is gone for good.
 
+### Who is in a project
+
+`gitlab::member::view` says what a change needs: the person's own role in the project and when it ends (`member`), what a group gives them besides (`through_groups`), and who can open the project (`visibility`).
+
+```sh
+iii call gitlab::member::view account=work project=team/engine username=grace.hopper
+# { "member": { "role": "developer", "expires_at": null, … }, "through_groups": "none", "visibility": "private", … }
+```
+
+- **A role is said by what it lets somebody do,** as [GitLab's page of permissions](https://docs.gitlab.com/user/permissions/#project-permissions) has it: `guest`, `planner`, `reporter`, `security_manager`, `developer`, `maintainer`, `owner`. A maintainer and an owner can let others in themselves, and move the day their own access ends.
+- **One person a call, by username, id and full name.** A username that was given up can go to somebody else, so nothing changes when the id or the name is another by then.
+- **`expires_at` is the day access ends,** and does not count any more: they cannot open the project from its start on. A short line says only `until 2027-03-31`. `null` is no end. A change always takes both, the role and the day.
+- **Only a role in the project itself is changed or removed.** Whom a group lets in is changed in that group. GitLab refuses a role below the one a group above the project gives.
+- **`through_groups` is `none` only when nothing can be left out.** GitLab leaves a private group out of its lists without a word unless the account is in the group it is invited to. So the account itself has to be in every group that is asked, the project's own and those invited to it, and the GitLab has to be 17.4 or later, where a setting cannot leave such groups out. Everything else is `unknown`, and the line of a removal then says that a group may still let them in. A removal answers with `still_in` where that is certain.
+- **"As a member they can no longer open it" is about members.** An administrator or an auditor of that GitLab opens every project. What somebody copied or forked stays theirs, issues and merge requests stay assigned to them, and a deploy key or a project access token they made as a maintainer goes on working: look at both when somebody leaves.
+- **With somebody removed** go the invitations to the project they sent and nobody took, their to-dos there where they can no longer open it, and on a paid plan their on-call shifts and the escalation rules that call them.
+- **GitLab may mail them** about a new role or end date, unless they turned such mails off.
+- **A paid seat.** GitLab does not say beforehand whether a new member takes one, so the line says that it may. It leaves that out when only the day changes, and when somebody above guest gets another role, since [GitLab counts them already](https://docs.gitlab.com/subscriptions/manage_seats/#billable-users).
+- **Done is what GitLab says is done.** `added` and `changed` are false, with `why_not`, when an administrator has to agree first, when they wait for a seat, or when GitLab answers with another role or day.
+- **Too long for the line** can be a change of both the role and the day in a project with a long path: first change the role, then the day.
+- **Refused with `NotOffered`:** the account's own role, which it could not give back to itself, somebody whose role is one of that GitLab's own (`custom_role`), whose rights no line could tell, and a change of somebody who still waits to be let in (`awaiting`). A person does these in GitLab, under Manage, Members.
+- **Undone** with `before`, which a change and a removal answer with: the role and the day as they were.
+
+How it is read is from GitLab's documentation and its source at 19.8.
+
 ### Writes no function covers
 
 `gitlab::api` sends one REST write, if it is in this list: the ones whose effect is known, so the person can be told it. Bold fields are needed; a field not named here is refused by name.
@@ -346,7 +386,7 @@ iii call gitlab::api account=work method=PUT path=/api/v4/projects/team%2Fengine
 - Every other number in the path is named in `now` by what GitLab calls it at the moment. A call without it is told which names to give. GitLab is asked before anything changes, and another name, or no answer, changes nothing.
 - A PUT or DELETE answers with `before`: what GitLab had at that path. A snippet's `before` is its description, not its content.
 
-Everything else refuses, whatever the person says, and is done in GitLab: who may do what, transfers and shares, tokens and keys, webhooks, integrations, mirrors and imports, a project's or group's own settings and variables, making, archiving or deleting a project, and the whole instance. So do fields that do more than a line can say: an issue's type, an environment's tier, archiving a label. As with any change in GitLab, a project's webhooks and integrations hear of these writes.
+Everything else refuses, whatever the person says, and is done in GitLab: who may do what in a group, invitations by mail and requests to be let in, transfers and shares, tokens and keys, webhooks, integrations, mirrors and imports, a project's or group's own settings and variables, making, archiving or deleting a project, and the whole instance. So do fields that do more than a line can say: an issue's type, an environment's tier, archiving a label. As with any change in GitLab, a project's webhooks and integrations hear of these writes.
 
 What another function here does refuses with that function's name; `repository/commits` and `repository/files` are `gitlab::repo::commit`.
 
@@ -449,10 +489,10 @@ A path spelled so connect would not match it to its endpoint (`variables.json`, 
 | `UnexpectedAnswer` | GitLab answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `AnswerTooLarge` | An answer other than a download or a log is larger than connect hands on (10 MB unless set otherwise) | For a list or a diff, ask for a smaller page; otherwise raise connect's `most_answer_megabytes` |
 | `NeedsPersonApproval` | The person has not approved exactly this call | Ask them; `reason` says what is missing |
-| `NotWhatWasApproved` | GitLab has the thing under another name, on another branch or open to others than the call says; nothing was changed | Read it again and ask with what it says now |
+| `NotWhatWasApproved` | GitLab has the thing under another name, on another branch or open to others than the call says, or a person in another role; nothing was changed | Read it again and ask with what it says now |
 | `CallFailed` with `invalid_input` | A call no approval helps: a command in a text, a project by number, a field the function does not take, a write `gitlab::api` does not know | Its message says what to do instead |
 | `NotPossible` | Something only the person does to their own account | Tell the person where in GitLab |
-| `NotOffered` | A capability this worker cannot serve yet, a download above connect's limit, or a read that would reach or carry a credential; `reason` says why, `route` what serves it | Tell the person; follow the route |
+| `NotOffered` | A capability this worker cannot serve yet, a member it does not change, a download above connect's limit, or a read that would reach or carry a credential; `reason` says why, `route` what serves it | Tell the person; follow the route |
 
 `gitlab::api` and `gitlab::api::get` return GitLab's status and body, a refusal included. Their `path` is taken in one form only: `/api/v4/`, then each part exactly as `encodeURIComponent` gives it (`team%2Fengine`, `a%20page`, `me%40work`). A letter encoded without need, an encoding in small letters, a line end, an empty part, a trailing `/`, `.` and `..` refuse, so what is checked, and what the person reads, is what GitLab gets. A query string goes in `query`, never behind `?`. A read that GitLab sends on to another address of its own, as it does for a project that was renamed, follows only where that address could have been asked for; a write is never sent on. A release's downloads refuse, since their links lead anywhere. Connect's span and failures record such a path as `/api/v4/<raw path>`, and this worker's wide event names no path at all.
 
@@ -477,6 +517,7 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | `src/texts.ts`, `src/words.ts`, `src/said.ts`, `src/describing.ts` | What GitLab reads out of a text, and the lines |
 | `src/planned.ts`, `src/contracts/planned.ts`, `src/contracts/impossible.ts` | What cannot be done: functions that refuse |
 | `src/heads.ts`, `src/posted.ts` | Which diff of a merge request was read, commented or approved; where a comment ended up |
+| `src/members.ts`, `src/through-groups.ts` | Who is in a project, and what its groups give somebody |
 | `src/refusals.ts` | Why a merge request is not merged or approved, in words |
 | `src/requests.ts` | Paths, pages, text or bytes, a job log made readable |
 | `src/events.ts`, `src/pipeline-events.ts`, `src/event-poll.ts` | The events: what each reports, and whose a cursor is |

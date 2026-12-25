@@ -203,6 +203,11 @@ export const Milestone = Schema.Struct({
   title: Schema.String,
 });
 
+/** A day, as GitLab writes one. */
+export const Day = Schema.String.check(
+  Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)
+);
+
 /** Labels to put on an item, by name. */
 export const Labels = Schema.Array(
   Schema.NonEmptyString.check(

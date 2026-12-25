@@ -172,6 +172,20 @@ export const isJob = ({
 
 const Person = Schema.Struct({ id: Schema.Int, username: Schema.String });
 
+/** Whoever has a username, in whatever capitals, or undefined. */
+export const personOf = <A extends { readonly username: string }>(
+  account: string | undefined,
+  username: string,
+  schema: Schema.Codec<A, unknown>
+) =>
+  get(account, fixedAt(`${API}/users`), Schema.Array(schema), {
+    username,
+  }).pipe(
+    Effect.map((found) =>
+      found.find((one) => one.username.toLowerCase() === username.toLowerCase())
+    )
+  );
+
 /** The ids GitLab wants for the people a call names, or undefined when it names none. */
 export const idsOf = (
   account: string | undefined,
@@ -181,22 +195,17 @@ export const idsOf = (
     ? Effect.succeed(undefined)
     : Effect.all(
         usernames.map((username) =>
-          get(account, fixedAt(`${API}/users`), Schema.Array(Person), {
-            username,
-          }).pipe(
-            Effect.flatMap((found) => {
-              const person = found.find(
-                (one) => one.username.toLowerCase() === username.toLowerCase()
-              );
-              return person === undefined
+          personOf(account, username, Person).pipe(
+            Effect.flatMap((person) =>
+              person === undefined
                 ? Effect.fail(
                     new NotWhatWasApproved({
                       reason: "not_found",
                       what: "user",
                     })
                   )
-                : Effect.succeed(person.id);
-            })
+                : Effect.succeed(person.id)
+            )
           )
         )
       );

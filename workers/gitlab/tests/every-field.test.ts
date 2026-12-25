@@ -65,6 +65,13 @@ const to = {
   account: [{ account: "company" }],
   project: [{ project: "team/other" }],
 } as const;
+const onMember = { ...at, name_now: "Ada", user_id: 7, username: "ada" };
+const toMember = {
+  ...to,
+  name_now: [{ name_now: "Grace" }],
+  user_id: [{ user_id: 8 }],
+  username: [{ username: "grace" }],
+} as const;
 const onIssue = { ...at, iid: 3, title_now: "Broken" };
 const toIssue = {
   ...to,
@@ -335,6 +342,51 @@ const HELD: readonly Held[] = [
       method: [{ body: { description: "x" }, method: "PUT" }],
       now: [{ now: { milestone: "Q4" } }],
       path: [{ path: "/api/v4/projects/team%2Fengine/milestones/8" }],
+    }
+  ),
+  held(
+    contracts.addMember,
+    contracts.describeAddMember,
+    { ...onMember, expires_at: null, role: "reporter" },
+    {
+      ...toMember,
+      expires_at: [{ expires_at: "2099-12-31" }],
+      role: [{ role: "owner" }],
+    }
+  ),
+  held(
+    contracts.changeMember,
+    contracts.describeChangeMember,
+    {
+      ...onMember,
+      expires_at: null,
+      expires_at_now: null,
+      role: "reporter",
+      role_now: "guest",
+    },
+    {
+      ...toMember,
+      expires_at: [{ expires_at: "2099-12-31" }],
+      expires_at_now: [{ expires_at_now: "2099-12-31" }],
+      role: [{ role: "owner" }],
+      role_now: [{ role_now: "developer" }],
+    }
+  ),
+  held(
+    contracts.removeMember,
+    contracts.describeRemoveMember,
+    {
+      ...onMember,
+      role_now: "guest",
+      through_groups: "none",
+      visibility: "private",
+    },
+    {
+      ...toMember,
+      awaiting: [{ awaiting: true }],
+      role_now: [{ role_now: "developer" }],
+      through_groups: [{ through_groups: "unknown" }],
+      visibility: [{ visibility: "public" }],
     }
   ),
 ];

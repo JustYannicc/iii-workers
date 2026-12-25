@@ -38,6 +38,21 @@ export {
   editIssueAny,
 } from "./contracts/issue-changes.ts";
 export {
+  addMember,
+  changeMember,
+  describeAddMember,
+  describeChangeMember,
+  describeRemoveMember,
+  levelOf,
+  Member,
+  removeMember,
+  roleOf,
+  viewMember,
+  Visibility,
+  type Role,
+  type ThroughGroups,
+} from "./contracts/members.ts";
+export {
   approveMr,
   approveMrAny,
   commentMr,
