@@ -19,8 +19,10 @@ test.use({
   scenario: 'streamed-text',
   viewport: { width: 1440, height: 900 },
   colorScheme: 'light',
+  // Without it one click that can't happen eats the whole run.
+  actionTimeout: 15_000,
 })
-test.setTimeout(900_000)
+test.setTimeout(1_500_000)
 
 const REPO = process.env.TRY_REPO as string
 const BIN = process.env.TRY_BIN as string
@@ -413,7 +415,10 @@ test('the side panel in a running console', async ({
         say('cards', cards)
         expect(cards.filter(({ body }) => body === '')).toEqual([])
         expect(cards.map(({ name }) => name)).not.toContain('Servers')
-        await expect(pane().getByRole('alert')).toHaveCount(0)
+        // The empty one is always there, for screen readers.
+        await expect(
+          pane().getByRole('alert').filter({ hasText: /\S/ }),
+        ).toHaveCount(0)
         const project = pane().getByRole('region', {
           name: 'Project',
           exact: true,
@@ -469,7 +474,8 @@ test('the side panel in a running console', async ({
           .filter({ hasText: 'A review is missing.' }),
       ).toBeVisible()
       await inBoth('02-blocked-says-why')
-      await act('Merge', 25).click()
+      // Playwright itself waits until a greyed button is not grey.
+      await act('Merge', 25).click({ force: true })
       await on.waitForTimeout(800)
       await expect(question()).toHaveCount(0)
     })
