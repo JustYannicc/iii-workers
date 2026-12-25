@@ -1468,6 +1468,15 @@ export const Service = Schema.Struct({
               "The same two sentences for when the person turns this service off and the account stays, such as {count} planned mails won't be sent if Gmail is off when they are due. Left out for a kind that being off changes nothing for: it is not mentioned then. Such a kind belongs to this service alone: the worker counts by account, so one shared with another of its services would count that one's too.",
           })
         ),
+        undone: Schema.optionalKey(
+          Schema.Struct({
+            one: Schema.String,
+            several: Schema.String,
+          }).annotate({
+            description:
+              "For a kind the worker ends properly while the account can still be asked, such as putting a snoozed conversation back: the same two sentences for when it could not, such as {count} snoozed conversations stay archived in Gmail. With it, connect asks <worker>::accounts::before-removal before it removes the account, and one and several say what that does.",
+          })
+        ),
       })
     )
       .check(Schema.isMinLength(1), Schema.isMaxLength(5))
@@ -1702,6 +1711,12 @@ const DisplayName = Schema.optionalKey(
 /** One sign-in to a service, as anyone may see it. It never holds a token. */
 export const Account = Schema.Struct({
   account: AccountLabel,
+  removing: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "The person said yes to its removal, which goes on: it is gone in a moment, unless that fails.",
+    })
+  ),
   check_pending: Schema.optionalKey(
     Schema.Literal(true).annotate({
       description:
@@ -3157,7 +3172,7 @@ export const setDefaultAccount = defineFunction({
 
 export const removeAccount = defineFunction({
   description:
-    "Forgets one account and deletes its saved sign-in, or its key when connect kept that itself from a paste. The service itself still lists the app as authorised until the person removes it there. A web account's session is deleted first: when it cannot be (ServiceUnavailable), the account stays, marked so a person sees why.",
+    "Forgets one account and deletes its saved sign-in, or its key when connect kept that itself from a paste. The service itself still lists the app as authorised until the person removes it there. A web account's session is deleted first: when it cannot be (ServiceUnavailable), the account stays, marked so a person sees why. Before anything goes, a worker that owes the account something it can only do while the account is there is asked to do it (removal_costs, undone); it holds the removal up for 15 seconds at most, and never stops it.",
   error: Schema.Union([UnknownService, AccountNotFound, ServiceUnavailable]),
   id: "connect::accounts::remove",
   // Only the Accounts page (and connect itself): another worker, an agent's session and iii call are refused.
@@ -3173,6 +3188,19 @@ export const removeAccount = defineFunction({
      */
     key: Schema.optionalKey(Schema.Literals(["deleted", "kept", "later"])),
     service: ServiceId,
+    undone: Schema.optionalKey(
+      Schema.Struct({
+        complete: Schema.Boolean.annotate({
+          description: "Whether every worker asked said what it could not do.",
+        }),
+        says: Schema.Array(Schema.String).annotate({
+          description: "One sentence for each kind some of was not done.",
+        }),
+      })
+    ).annotate({
+      description:
+        "What workers were to do for the account before it went and did not. Left out when all of it was done, or there was nothing to do.",
+    }),
   }),
 });
 

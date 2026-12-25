@@ -46,6 +46,7 @@ const ACCOUNT: AccountRow = {
   again: { input: { service: "notes" }, kind: "sign-in" },
   details: [],
   inputs: [],
+  connectedAt: "2026-01-01T00:00:00Z",
   isDefault: true,
   labels: [],
   named: false,

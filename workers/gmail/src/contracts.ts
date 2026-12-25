@@ -2,7 +2,7 @@
 // (`gmail/contracts`). Every function takes `account`, the name of a connected Google account;
 // without it the default account is used, or, for a search and the labels, every connected one.
 // Each group of functions has a file of its own.
-import { removalCosts } from "connect/removal-costs";
+import { beforeRemoval, removalCosts } from "connect/removal-costs";
 import { accountRemoved } from "removed-accounts/contract";
 
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
@@ -17,6 +17,8 @@ export {
 export const onAccountRemoved = accountRemoved("gmail");
 /** What of them would end, for connect's Remove dialog. */
 export const accountRemovalCosts = removalCosts("gmail");
+/** Puts its snoozed conversations back in the inbox, for connect, before it removes the account. */
+export const beforeAccountRemoval = beforeRemoval("gmail");
 export {
   Compose,
   createDraft,

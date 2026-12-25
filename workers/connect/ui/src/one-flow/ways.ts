@@ -3,8 +3,9 @@
 // and a new account starts with the choice between them.
 import { saysOldWorks } from "../failure-words.ts";
 import { noteOf } from "../look.ts";
-import type { SuiteRow } from "../suites.ts";
+import type { Mutable, SuiteRow } from "../suites.ts";
 import type { Waiting } from "../waiting.ts";
+import { MENU } from "./flow.ts";
 import { accountsFrom, serviceFrom } from "./from-rows.ts";
 import type { Account, Kind, Service, Way } from "./service.ts";
 import type { Status } from "./status.ts";
@@ -86,18 +87,47 @@ const statusNow = (
   return asking.said === null ? status : { ...status, said: asking.said };
 };
 
+/** An account while it is removed: who it is, and nothing to press. */
+const asRemoving = ({
+  about,
+  id,
+  isDefault,
+  name,
+  nameless,
+}: Account): Account => {
+  const shown: Mutable<Account> = {
+    cannot: MENU,
+    id,
+    name,
+    status: { state: "removing" },
+  };
+  if (about !== undefined) {
+    shown.about = about;
+  }
+  if (isDefault !== undefined) {
+    shown.isDefault = isDefault;
+  }
+  if (nameless !== undefined) {
+    shown.nameless = nameless;
+  }
+  return shown;
+};
+
 /** A way's accounts as the row draws them. */
 export const accountsThrough = (
   suite: SuiteRow,
   several: boolean,
   wait: Waiting | undefined,
-  asking: Asking | undefined
+  asking: Asking | undefined,
+  /** The names of those that are being removed now. */
+  removing: readonly string[]
 ): readonly Account[] => {
   const through = several ? { through: serviceFrom(suite) } : {};
   return accountsFrom(suite).map((account) => ({
-    ...account,
+    ...(removing.includes(account.id)
+      ? asRemoving(account)
+      : { ...account, status: statusNow(account, wait, asking) }),
     ...through,
-    status: statusNow(account, wait, asking),
   }));
 };
 

@@ -58,10 +58,24 @@ const said = (
   return { complete, says };
 };
 
-/** What the workers of these services answer about one account. */
-const askedAbout = Effect.fnUntraced(function* askedAbout(
+/** An account as its workers know it. */
+interface About {
+  readonly account_id: string;
+  readonly connected_at: string;
+}
+
+/** A worker's numbers about one account; none when it gives no answer. */
+const costsAt = (worker: string, about: About) =>
+  call(removalCosts(worker), about, { timeout: WITHIN }).pipe(
+    Effect.map(({ counts }) => counts),
+    Effect.orElseSucceed(() => ({}))
+  );
+
+/** What the workers of these services answer about one account, each asked once and at once. */
+export const askedAbout = Effect.fnUntraced(function* askedAbout(
   { account_id, connected_at }: AccountRecord,
-  named: readonly Named[]
+  named: readonly Named[],
+  numbersOf: typeof costsAt = costsAt
 ) {
   let complete = true;
   // A worker is asked once, and a kind it names for several of its services is said once.
@@ -84,13 +98,8 @@ const askedAbout = Effect.fnUntraced(function* askedAbout(
     [...asked].map(([worker, kinds]) =>
       account_id === undefined
         ? Effect.succeed(said(kinds, {}))
-        : call(
-            removalCosts(worker),
-            { account_id, connected_at },
-            { timeout: WITHIN }
-          ).pipe(
-            Effect.map(({ counts }) => said(kinds, counts)),
-            Effect.orElseSucceed(() => said(kinds, {}))
+        : numbersOf(worker, { account_id, connected_at }).pipe(
+            Effect.map((counts) => said(kinds, counts))
           )
     ),
     { concurrency: "unbounded" }
@@ -102,21 +111,45 @@ const askedAbout = Effect.fnUntraced(function* askedAbout(
   };
 });
 
-/** What ends with the account itself. */
-const askedOfRemoval = (
+/** The services whose workers may keep something about the account, on for it or not. */
+export const membersOf = (
   record: AccountRecord,
   registered: readonly Service[]
 ) => {
   const on = Object.keys(onOf(record));
   // One that is on and described under another suite by now was used through this account too.
-  const members = registered.filter(
+  return registered.filter(
     (each) => suiteOf(each) === record.service || on.includes(each.id)
   );
+};
+
+/** Whether a worker can still do something for the account through this service. */
+export const canStillAsk = (record: AccountRecord, service: string) =>
+  record.status === "connected" && Object.hasOwn(onOf(record), service);
+
+/**
+ * What ends with the account itself. A kind its worker ends properly first (`undone`) is said so
+ * only where it will be asked to: not where the account cannot be asked any more, nor where it goes
+ * because its last service was turned off (leave-out.ts), which asks nobody first.
+ */
+const askedOfRemoval = (
+  record: AccountRecord,
+  registered: readonly Service[],
+  asksFirst: boolean
+) => {
+  const on = Object.keys(onOf(record));
+  const members = membersOf(record, registered);
   // One that is on and no longer described may keep something nobody can name.
   const known = on.every((id) => members.some((member) => member.id === id));
   return askedAbout(
     record,
-    members.map(({ id, removal_costs: kinds = [] }) => ({ id, kinds }))
+    members.map(({ id, removal_costs: kinds = [] }) => ({
+      id,
+      kinds:
+        asksFirst && canStillAsk(record, id)
+          ? kinds
+          : kinds.map((kind) => ({ ...kind, ...kind.undone })),
+    }))
   ).pipe(
     Effect.map((answer) => ({ ...answer, complete: answer.complete && known }))
   );
@@ -172,7 +205,7 @@ const askedOfEach = Effect.fnUntraced(function* askedOfEach(
     const apart = yield* findAccount(other.service, other.account);
     questions.push(
       stays.length === 0
-        ? askedOfRemoval(apart, registered)
+        ? askedOfRemoval(apart, registered, false)
         : askedOfOff(apart, goingOff)
     );
   }
@@ -186,7 +219,7 @@ export const accountRemovalCostsLive = implement(accountRemovalCosts, (input) =>
     const registered = yield* services.list;
     const answers = yield* Effect.all(
       input.turning_off === undefined
-        ? [askedOfRemoval(record, registered)]
+        ? [askedOfRemoval(record, registered, true)]
         : yield* askedOfEach(record, registered, input.turning_off),
       { concurrency: "unbounded" }
     );

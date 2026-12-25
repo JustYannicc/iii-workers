@@ -30,7 +30,9 @@ import { connectAccounts } from "removed-accounts/testing";
 import { refuseSharedEngine } from "../../../packages/google-suite/live/own-engine.ts";
 import {
   accountRemovalCosts,
+  beforeAccountRemoval,
   createScheduled,
+  createSnoozed,
   getDraft,
   listScheduled,
   messageReceived,
@@ -44,6 +46,8 @@ const connected = connectAccounts("gmail", "google");
 const work = connected.add("work");
 connected.add("home");
 const sends: string[] = [];
+/** The conversations Gmail was asked to put back in the inbox. */
+const putBack: string[] = [];
 
 /** The person's approval of each send, which reaches gmail through the agent harness alone. */
 const gate = new GateStandIn();
@@ -100,6 +104,16 @@ const connect = Layer.mergeAll(
         }
         if (sent.path.endsWith("/history")) {
           return answer({ historyId: `read-to-${name}` });
+        }
+        if (
+          sent.path.endsWith("/batchModify") &&
+          JSON.stringify(sent.body).includes('"addLabelIds":["INBOX"')
+        ) {
+          putBack.push(JSON.stringify(sent.body));
+        }
+        if (sent.path.includes("/threads/")) {
+          const id = sent.path.split("/").at(-1) ?? "";
+          return answer({ id, messages: [{ id: `m-${id}`, threadId: id }] });
         }
         if (!sent.path.endsWith("/drafts/send")) {
           const id = sent.path.split("/").at(-1) ?? "";
@@ -201,6 +215,11 @@ const proof = Effect.gen(function* prove() {
   yield* schedule("work", "draft-waiting", 3_600_000);
   yield* schedule("home", "draft-other", 3_600_000);
   yield* schedule("work", "draft-in-flight", 65_000);
+  yield* call(createSnoozed, {
+    account: "work",
+    thread_id: "thread-snoozed",
+    until: new Date(Date.now() + 3_600_000).toISOString(),
+  });
   yield* until(
     "state to be on disk",
     Effect.sync(() => inState("draft-waiting"))
@@ -218,7 +237,7 @@ const proof = Effect.gen(function* prove() {
   });
   yield* check(
     "gmail tells connect, and it alone, what a removal would stop",
-    counts.mails === 2 && counts.conversations === 0
+    counts.mails === 2 && counts.conversations === 1
   );
 
   // The other account, which stays renamed: a send that is due after a rename fails, as the README
@@ -230,6 +249,17 @@ const proof = Effect.gen(function* prove() {
   yield* until(
     "Gmail to be asked to send",
     Effect.sync(() => sends.length === 1)
+  );
+  const { counts: undone } = yield* call(beforeAccountRemoval, {
+    account: "work",
+    account_id: work.account_id,
+    connected_at: work.connected_at,
+  });
+  yield* check(
+    "its snoozed conversation is back in the inbox before the account goes",
+    undone.conversations === 0 &&
+      putBack.length === 1 &&
+      putBack[0]?.includes("thread-snoozed") === true
   );
   connected.remove("work");
   yield* said("work");
@@ -259,6 +289,7 @@ const proof = Effect.gen(function* prove() {
       () =>
         !inState("draft-waiting") &&
         !inState("draft-in-flight") &&
+        !inState("thread-snoozed") &&
         !inState("read-to-work")
     )
   );

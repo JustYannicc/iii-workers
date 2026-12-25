@@ -42,6 +42,8 @@ rules:
   - "!gmail::on-account-removed"
   # What would end with an account, for connect's Remove dialog; it refuses every other caller.
   - "!gmail::accounts::removal-costs"
+  # Puts an account's snoozed conversations back right before connect removes it; the same.
+  - "!gmail::accounts::before-removal"
   # The event: observed, never called.
   - "!gmail::on-scheduled-not-sent"
   - gmail::cse::identities::create::describe

@@ -16,6 +16,7 @@ import { test } from "vitest";
 import {
   AccountChanged,
   accountRemovalCosts,
+  beforeAccountRemoval,
   cancelScheduled,
   cancelSnoozed,
   createScheduled,
@@ -1190,6 +1191,240 @@ test("connect is told what removing an account would stop, only what waits and o
 const aboutWork = ({ work }: ReturnType<typeof world>) => ({
   account_id: work.account_id,
   connected_at: work.connected_at,
+});
+
+const NOTHING_LEFT = { conversations: 0, not_put_back: 0 };
+
+/** What connect asks right before it removes the account "work", called this by now. */
+const beforeRemoving = async (
+  w: ReturnType<typeof world>,
+  account = "work"
+) => {
+  const answered = await w.asConnect(
+    call(beforeAccountRemoval, { ...aboutWork(w), account })
+  );
+  assert.ok(answered._tag === "Success", JSON.stringify(answered));
+  return answered.success.counts;
+};
+
+test("right before an account goes, its snoozed conversations are put back, one that failed or was left stuck too, and nobody else's", async () => {
+  const w = world();
+  await w.snooze("work", HOUR);
+  w.edit("gmail.snoozed", await w.snooze("work", HOUR), { status: "failed" });
+  w.edit("gmail.snoozed", await w.snooze("work", HOUR), {
+    returning_since: at(-HOUR),
+    status: "returning",
+  });
+  const over = await w.snooze("work", HOUR);
+  await w.run(call(cancelSnoozed, { id: over }));
+  const others = await w.snooze("home", HOUR);
+  const before = w.putBacks();
+  assert.deepEqual(await beforeRemoving(w), NOTHING_LEFT);
+  assert.equal(w.putBacks() - before, 3);
+  const open = await w.open();
+  assert.deepEqual(
+    open.map(({ id }) => id),
+    [others]
+  );
+  w.connected.remove("work");
+  await w.told("work");
+  const left = await w.snoozed();
+  assert.deepEqual(
+    left.map(({ id }) => id),
+    [others]
+  );
+  await w.dispose();
+});
+
+test("a renamed account's conversations are put back under the name it has now", async () => {
+  const asked: (string | undefined)[] = [];
+  const w = world({
+    holding: (sent) =>
+      Effect.sync(() => {
+        if (isPutBack(sent)) {
+          asked.push(sent.account);
+        }
+      }),
+  });
+  await w.snooze("work", HOUR);
+  w.connected.rename("work", "office");
+  assert.deepEqual(await beforeRemoving(w, "office"), NOTHING_LEFT);
+  assert.deepEqual(asked, ["office"]);
+  await w.dispose();
+});
+
+test("one Gmail refuses is counted and holds up no other, and one it is only briefly unwell for is asked again", async () => {
+  const answers = [refused(403, "Gmail is off"), refused(503, "Backend error")];
+  const w = world({
+    answer: (sent) => (isPutBack(sent) ? answers.shift() : undefined),
+  });
+  for (const ms of [HOUR, 2 * HOUR, 3 * HOUR]) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other, as a person does
+    await w.snooze("work", ms);
+  }
+  assert.deepEqual(await beforeRemoving(w), {
+    conversations: 1,
+    not_put_back: 0,
+  });
+  assert.equal(w.putBacks(), 4);
+  const open = await w.open();
+  assert.deepEqual(
+    open.map(({ gmail_status, status }) => ({
+      gmail_status,
+      status,
+    })),
+    [{ gmail_status: 403, status: "failed" }]
+  );
+  await w.dispose();
+});
+
+test("one whose run's history cannot be read is put back like the others", async () => {
+  const w = world();
+  w.spoilHistoryOf(await w.snooze("work", HOUR));
+  await w.snooze("work", HOUR);
+  assert.deepEqual(await beforeRemoving(w), NOTHING_LEFT);
+  assert.equal(w.putBacks(), 2);
+  assert.deepEqual(await w.open(), []);
+  await w.dispose();
+});
+
+test("one that its own run is putting back at that moment is waited for, not put back twice", async () => {
+  const back = puttingBack();
+  const w = world({ holding: back.holding });
+  await w.snooze("work", HOUR);
+  await w.comeDue(1);
+  await Effect.runPromise(
+    waitFor("Gmail to be asked", () => back.asked() === 1)
+  );
+  let answered = false;
+  const answering = beforeRemoving(w).then((counts) => {
+    answered = true;
+    return counts;
+  });
+  // The other function of the same worker answers meanwhile; this one waits for the run.
+  await w.open();
+  await w.open();
+  assert.equal(answered, false);
+  await Effect.runPromise(Deferred.succeed(back.answered, undefined));
+  assert.deepEqual(await answering, NOTHING_LEFT);
+  assert.equal(w.putBacks(), 1);
+  await w.dispose();
+});
+
+test("a Gmail that never answers is not waited for, what it was asked for is counted, and a second try is made", async () => {
+  let isHanging = true;
+  const w = world({
+    holding: (sent) =>
+      isHanging && isPutBack(sent) ? Effect.never : Effect.void,
+    within: "300 millis",
+  });
+  w.edit("gmail.snoozed", await w.snooze("work", HOUR), { status: "failed" });
+  await w.snooze("work", HOUR);
+  assert.deepEqual(await beforeRemoving(w), {
+    conversations: 1,
+    not_put_back: 1,
+  });
+  // The account is still there, as when its removal did not go through: they are listed, and free.
+  const open = await w.open();
+  assert.deepEqual(
+    open.map(({ failure, status }) => ({ failure, status })),
+    [
+      { failure: "OutcomeUnknown", status: "failed" },
+      { failure: "OutcomeUnknown", status: "failed" },
+    ]
+  );
+  isHanging = false;
+  assert.deepEqual(await beforeRemoving(w), NOTHING_LEFT);
+  assert.deepEqual(await w.open(), []);
+  await w.dispose();
+});
+
+test("however many cannot finish, each of the others is tried and goes back", async () => {
+  const w = world({
+    // Whatever is asked for a conversation called "bad", Gmail is unwell for.
+    answer: (sent) =>
+      sent.path.includes("/threads/bad")
+        ? refused(500, "Backend error")
+        : undefined,
+    within: "600 millis",
+  });
+  for (let count = 0; count < 6; count += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other, as a person does
+    const stuck = await w.snooze("work", HOUR);
+    w.edit("gmail.snoozed", stuck, {
+      returning_since: at(0),
+      status: "returning",
+    });
+    // oxlint-disable-next-line no-await-in-loop -- the same
+    const unwell = await w.snooze("work", HOUR);
+    w.edit("gmail.snoozed", unwell, { thread_id: "bad" });
+  }
+  const good = await w.snooze("work", 2 * HOUR);
+  assert.deepEqual(await beforeRemoving(w), {
+    conversations: 12,
+    not_put_back: 0,
+  });
+  const all = await w.snoozed();
+  assert.equal(all.find(({ id }) => id === good)?.status, "cancelled");
+  await w.dispose();
+});
+
+test("a slow Gmail is given its time: each conversation is asked for once, and goes back", async () => {
+  const w = world({ holding: () => Effect.sleep("700 millis") });
+  await w.snooze("work", HOUR);
+  await w.snooze("work", HOUR);
+  assert.deepEqual(await beforeRemoving(w), NOTHING_LEFT);
+  assert.equal(w.putBacks(), 2);
+  const rows = await w.snoozed();
+  assert.deepEqual(
+    rows.map(({ status }) => status),
+    ["cancelled", "cancelled"]
+  );
+  await w.dispose();
+});
+
+test("one still being created is put back after its conversation was archived, never before", async () => {
+  const archiving = Deferred.makeUnsafe<undefined>();
+  let isAsked = false;
+  const w = world({
+    holding: (sent) => {
+      if (!sent.path.endsWith("/batchModify") || isPutBack(sent)) {
+        return Effect.void;
+      }
+      isAsked = true;
+      return Deferred.await(archiving);
+    },
+  });
+  const creating = w.run(
+    call(createSnoozed, { account: "work", thread_id: "t1", until: at(HOUR) })
+  );
+  await Effect.runPromise(waitFor("the archive to be asked", () => isAsked));
+  const answering = beforeRemoving(w);
+  await w.open();
+  assert.equal(w.putBacks(), 0);
+  await Effect.runPromise(Deferred.succeed(archiving, undefined));
+  await creating;
+  assert.deepEqual(await answering, NOTHING_LEFT);
+  assert.equal(w.putBacks(), 1);
+  await w.dispose();
+});
+
+test("a waiting snooze that does not say whose it is makes it no count, and only connect may ask", async () => {
+  const w = world();
+  w.drop("gmail.snoozed", await w.snooze("home", HOUR), "owner");
+  await w.snooze("work", HOUR);
+  assert.deepEqual(await beforeRemoving(w), { not_put_back: 0 });
+  assert.equal(w.putBacks(), 1);
+  const about = { ...aboutWork(w), account: "work" };
+  await w.dispose();
+
+  const other = world();
+  await other.snooze("work", HOUR);
+  const denied = await other.run(call(beforeAccountRemoval, about));
+  assert.ok(denied._tag === "Failure");
+  assert.ok(denied.failure instanceof NotConnect);
+  assert.equal(other.putBacks(), 0);
+  await other.dispose();
 });
 
 test("an old failed snooze that does not say whose it is hides nothing, since no removal ends it", async () => {

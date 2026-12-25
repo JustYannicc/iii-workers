@@ -15,6 +15,7 @@ import type { CallFailed } from "iii-effect/contract";
 import { forgetsRemoved } from "removed-accounts";
 import type { Kept } from "removed-accounts";
 
+import { beforeAccountRemovalLive } from "./before-removal.ts";
 import { accountRemovalCosts, onAccountRemoved } from "./contracts.ts";
 import { watchesKept } from "./events.ts";
 import type { Scheduled } from "./scheduled-contracts.ts";
@@ -172,7 +173,8 @@ const stopWaiting = (row: Snoozed): Snoozed | undefined =>
 
 /**
  * Deletes one snooze, but not one being put back now, which ends by itself or is found stuck below.
- * The conversation stays where it is: the account can no longer be asked.
+ * The conversation stays where it is: the account can no longer be asked. Those that could be were
+ * put back before it went (before-removal.ts).
  */
 const deleteSnooze = ({ id }: Snoozed) =>
   Effect.gen(function* deleteOneSnooze() {
@@ -312,12 +314,6 @@ const countWaiting = (
     : countOf(waiting, account);
 };
 
-/** Whether its conversation may still be archived: failed, or stuck and about to be found so. */
-const isNotPutBack = ({ returning_since: since, status }: Snoozed) =>
-  status === "failed" ||
-  (status === "returning" &&
-    (since === undefined || olderThan(since, scheduled.STALE_MS)));
-
 /** What `forgetting` would end for an account, before the person removes it. */
 const accountRemovalCostsLive = implement(accountRemovalCosts, (account) =>
   Effect.gen(function* countWhatEnds() {
@@ -331,7 +327,7 @@ const accountRemovalCostsLive = implement(accountRemovalCosts, (account) =>
       mails: countWaiting(sends, account),
       // One that does not say whose it is stays listed whatever is removed, so it is not counted.
       not_put_back: countOf(
-        snoozes.filter(({ row }) => isNotPutBack(row)),
+        snoozes.filter(({ row }) => snoozed.isNotPutBack(row)),
         account
       ),
       // Nobody tells the person of these once the account is gone. The same goes for an old row.
@@ -374,8 +370,8 @@ const forgetsAccounts = forgetsRemoved<
   service: service.service,
 });
 
-/** Deleting what is kept about removed accounts, and saying beforehand what that ends. */
+/** Deleting what is kept about removed accounts, and before that: saying what ends, and putting back. */
 export const forgetting = Layer.mergeAll(
   forgetsAccounts,
-  serve(accountRemovalCostsLive)
+  serve(accountRemovalCostsLive, beforeAccountRemovalLive)
 );

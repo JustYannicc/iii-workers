@@ -1,10 +1,16 @@
-// The one place that decides what an account's state is and what the page calls it. There are four
+// The one place that decides what an account's state is and what the page calls it. There are five
 // states, the same for every service, and Connected has one meaning: the last real request with
 // this account was answered with success.
 
 import { dayOf } from "../declared.ts";
 
-export type State = "checking" | "connected" | "error" | "needs_sign_in";
+export type State =
+  | "checking"
+  | "connected"
+  | "error"
+  | "needs_sign_in"
+  /** The person said yes to its removal, which goes on. */
+  | "removing";
 
 /** The one thing to press while an account does not work. */
 export type Fix =
@@ -66,6 +72,7 @@ export const STATE_WORDS: Readonly<Record<State, string>> = {
   connected: "Connected",
   error: "Error",
   needs_sign_in: "Needs sign-in",
+  removing: "Removing…",
 };
 
 const MINUTE = 60_000;

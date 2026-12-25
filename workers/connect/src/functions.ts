@@ -15,10 +15,12 @@ import {
   findSuite,
   forgetAccount,
   linkOf,
+  missingAccount,
   modifyAccount,
   now,
   publicAccount,
   publicUrl,
+  sameAccount,
   saveAccount,
   serviceFor,
   services,
@@ -40,6 +42,7 @@ import { sendAs, whyNotList } from "./api.ts";
 import type { ApiResponse } from "./api.ts";
 import { oneInApp } from "./app-lock.ts";
 import { Attempts } from "./attempts.ts";
+import { isBeingRemoved, whileBeingRemoved } from "./being-removed.ts";
 import { checkAll, checkNow } from "./check.ts";
 import { keepChoice } from "./choice-on-remove.ts";
 import { listedConsole } from "./consoles.ts";
@@ -78,6 +81,7 @@ import {
   notRenamed,
   requestRefused,
   signInFailed,
+  unavailable,
 } from "./failures.ts";
 import { saidBlanked } from "./file-answers.ts";
 import { checkSoon } from "./first-checks.ts";
@@ -96,6 +100,7 @@ import { shownTemplate } from "./path-template.ts";
 import { ownPlace } from "./place.ts";
 import { heedsUse } from "./proof.ts";
 import { sweepRefusals } from "./refused-registrations.ts";
+import { doneFirst } from "./removal-first.ts";
 import { fromSaying, nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
 import { wrongDoor } from "./secret-answers.ts";
 import { serviceForRequest, whyNotSent } from "./service-for-request.ts";
@@ -464,13 +469,30 @@ export const removeHeld = (
   });
 
 export const removeAccountLive = implement(removeAccount, (input) =>
-  resolveAccount(input).pipe(
-    Effect.flatMap(({ record, suite }) =>
-      keepChoice(record).pipe(oneInApp(suite))
-    ),
-    Effect.andThen(removeHeld(input)),
-    changingAccount(input.service)
-  )
+  Effect.gen(function* removeAccountHandler() {
+    const agreed = yield* resolveAccount(input);
+    yield* requireUnlinked(agreed.record);
+    const removeAgreed = Effect.gen(function* removeAgreed() {
+      const { record, service, suite } = yield* resolveAccount(input);
+      // That took a while: the name may be another account's by now, which nobody agreed to.
+      if (!sameAccount(record, agreed.record)) {
+        return yield* missingAccount(suite, record.account, service.id, []);
+      }
+      yield* keepChoice(record).pipe(oneInApp(suite));
+      return yield* removeHeld(input);
+    }).pipe(changingAccount(input.service));
+    return yield* Effect.gen(function* firstThenGone() {
+      // Outside the lock: what is done first is done through connect.
+      const undone = yield* doneFirst(agreed.record);
+      const gone = yield* removeAgreed;
+      return undone === undefined ? gone : { ...gone, undone };
+    }).pipe(
+      whileBeingRemoved(
+        agreed.record,
+        unavailable(agreed.suite, say("functions.being-removed"))
+      )
+    );
+  })
 );
 
 export const renameAccountLive = implement(renameAccount, (input) =>
@@ -485,6 +507,9 @@ export const renameAccountLive = implement(renameAccount, (input) =>
     log.set({ connect: { to: input.to } });
     if (input.to === (found.title ?? found.account)) {
       return { account: found.account, service: suite };
+    }
+    if (isBeingRemoved(found)) {
+      return yield* notRenamed(say("functions.being-removed"));
     }
     const members = (yield* services.list).filter(
       (member) => suiteOf(member) === suite

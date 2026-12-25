@@ -37,7 +37,8 @@ export const SMIME_PATH =
 
 export const service = defineService({
   ...google,
-  // Scheduled sends and snoozes end with the account (src/forgetting.ts). With only Gmail off they
+  // Scheduled sends and snoozes end with the account (src/forgetting.ts), its snoozed conversations
+  // put back in the inbox first (src/before-removal.ts). With only Gmail off they
   // stay, and one that comes due meanwhile fails and is not tried again. A failed snooze is the
   // same either way.
   removal_costs: [
@@ -53,18 +54,28 @@ export const service = defineService({
     },
     {
       id: "conversations",
-      one: "1 snoozed conversation stays archived in Gmail.",
-      several: "{count} snoozed conversations stay archived in Gmail.",
+      one: "1 snoozed conversation goes back to the inbox now.",
+      several: "{count} snoozed conversations go back to the inbox now.",
       off: {
         one: "1 snoozed conversation stays archived if Gmail is off when it is due back.",
         several:
           "{count} snoozed conversations stay archived if Gmail is off when they are due back.",
       },
+      undone: {
+        one: "1 snoozed conversation stays archived in Gmail.",
+        several: "{count} snoozed conversations stay archived in Gmail.",
+      },
     },
     {
       id: "not_put_back",
-      one: "1 snoozed conversation may still be archived in Gmail.",
-      several: "{count} snoozed conversations may still be archived in Gmail.",
+      one: "iii tries again to put 1 snoozed conversation back in the inbox.",
+      several:
+        "iii tries again to put {count} snoozed conversations back in the inbox.",
+      undone: {
+        one: "1 snoozed conversation may still be archived in Gmail.",
+        several:
+          "{count} snoozed conversations may still be archived in Gmail.",
+      },
     },
     {
       id: "untold",

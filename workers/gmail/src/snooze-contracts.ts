@@ -19,6 +19,12 @@ const opt = Schema.optionalKey;
 
 export const Snoozed = Schema.Struct({
   account: Schema.String,
+  archived_at: opt(
+    Schema.String.annotate({
+      description:
+        "When its conversation had been archived. Missing while that is under way, and on older ones.",
+    })
+  ),
   failure: opt(
     Schema.String.annotate({
       description:

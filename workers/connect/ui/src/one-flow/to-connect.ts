@@ -269,7 +269,9 @@ export const endedAs = (name: string, mine: Account | undefined): Happened => {
     case "needs_sign_in": {
       return { said: NOT_FINISHED, type: "stopped" };
     }
-    case "checking": {
+    // Its row says nothing of the sign-in while it is removed; then there is no account to look at.
+    case "checking":
+    case "removing": {
       return { type: "checking" };
     }
     case undefined: {

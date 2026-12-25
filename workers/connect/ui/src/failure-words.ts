@@ -199,6 +199,10 @@ const PLAIN = new Map<string, string>([
     "It could not be removed: its session could not be deleted. Remove it again.",
   ],
   [
+    "functions.being-removed",
+    "It is being removed already. Wait until that is done.",
+  ],
+  [
     "functions.nothing-on",
     "One thing it may do has to stay on. To stop them all, remove the account.",
   ],

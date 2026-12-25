@@ -84,6 +84,7 @@ import {
   keyLeft,
   problems as suiteProblems,
   removeHere,
+  removingNow,
   renameHere,
   pastedOnce,
   saveApp,
@@ -105,7 +106,7 @@ import { DescriptionRemoval } from "./unserved.tsx";
 import type { Waiting, WaitState } from "./waiting.ts";
 import type { WebReadiness } from "./web-readiness.ts";
 
-/** After Remove, when the account's key stays or goes later: it stands until the next write. */
+/** After Remove, when something of the account stays or was not done: it stands until the next write. */
 const KeyLeft = () => {
   const left = useAtomValue(keyLeft);
   return left === null ? null : (
@@ -279,6 +280,7 @@ const Body = ({
   );
   const reading = useReading();
   const stepPhases = useAtomValue(phases);
+  const removing = useAtomValue(removingNow);
   // Every account of the page, for the list above the services: none until every list has answered.
   const ends = useMemo(
     () =>
@@ -286,10 +288,11 @@ const Body = ({
         ? listedEnds(rows, {
             accounts: data.accounts,
             phases: stepPhases,
+            removing,
             waiting,
           })
         : [],
-    [data, rows, settled, stepPhases, waiting]
+    [data, removing, rows, settled, stepPhases, waiting]
   );
   const tryAgain = (
     <Button onClick={refresh} size="sm" variant="outline">

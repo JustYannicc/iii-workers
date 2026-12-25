@@ -1,11 +1,14 @@
 // The service's row as the page knows it: the accounts of all its ways in, one list, the sign-ins
 // that are open while no dialog shows them, and what the last try of each way said.
+import { useAtomValue } from "iii-effect-ui/react";
 import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { Start } from "../actions.ts";
 import type { Manage } from "../manage.ts";
 import { useOneSend } from "../one-send.ts";
+import { removingIn } from "../removing.ts";
+import { removingNow } from "../state.ts";
 import type { AccountRow, SuiteRow } from "../suites.ts";
 import { Said } from "./app-form.tsx";
 import type { Entrance } from "./entrance.ts";
@@ -42,6 +45,24 @@ const NoteOf = ({ suite }: { readonly suite: SuiteRow }) => {
     <p className="text-muted-foreground text-pretty">{note}</p>
   );
 };
+
+/** A way without the accounts that are being removed: an open sign-in of theirs offers nothing. */
+const withoutThose = (at: Entrance, going: readonly string[]): Entrance =>
+  going.length === 0
+    ? at
+    : {
+        ...at,
+        suite: {
+          ...at.suite,
+          accounts: at.suite.accounts.filter(
+            ({ account }) => !going.includes(account)
+          ),
+        },
+        wait:
+          at.wait?.account !== undefined && going.includes(at.wait.account)
+            ? undefined
+            : at.wait,
+      };
 
 export const AccountsRow = ({
   about,
@@ -81,6 +102,7 @@ export const AccountsRow = ({
   readonly switching: Readonly<Record<string, number>>;
 }) => {
   const { busy, inFlight, send } = useOneSend();
+  const marked = useAtomValue(removingNow);
   const [asked, setAsked] = useState<{
     readonly account: string;
     readonly way: string;
@@ -102,7 +124,13 @@ export const AccountsRow = ({
   return (
     <ServiceRow
       accounts={entrances.flatMap((at) =>
-        accountsThrough(at.suite, entrances.length > 1, at.wait, askingAt(at))
+        accountsThrough(
+          at.suite,
+          entrances.length > 1,
+          at.wait,
+          askingAt(at),
+          removingIn(at.suite, marked)
+        )
       )}
       checkOf={(account) => {
         const { suite } = entranceOf(account.through?.id);
@@ -140,13 +168,15 @@ export const AccountsRow = ({
       {entrances.map((at) => (
         <Fragment key={at.suite.id}>
           <OpenBeside
-            {...at}
+            {...withoutThose(
+              inDialog === at.suite.id ? { ...at, wait: undefined } : at,
+              removingIn(at.suite, marked)
+            )}
             manage={manage}
             onCancel={(row) => {
               onCancel(at, row);
             }}
             onStart={onStart}
-            wait={inDialog === at.suite.id ? undefined : at.wait}
           >
             {saidIn === at.suite.id && about}
           </OpenBeside>
