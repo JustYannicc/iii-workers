@@ -326,6 +326,7 @@ export const serveEgress = <R>(o: EgressOptions<R>) =>
         }
       };
       let slow = false;
+      let right = false;
       let late = false;
       let asked: Fiber.Fiber<unknown, unknown> | undefined;
       const answer = (exit: string) =>
@@ -338,7 +339,8 @@ export const serveEgress = <R>(o: EgressOptions<R>) =>
                   return;
                 }
                 listening = false;
-                // The right address after all, only too late, is an outage too.
+                // The right address after all, only too late, is an outage too. What
+                // follows the route check waits for it, as behind a dead line.
                 const outage =
                   Exit.isSuccess(end) &&
                   (unanswered(o, exit, end.value) ||
@@ -352,6 +354,7 @@ export const serveEgress = <R>(o: EgressOptions<R>) =>
           const result = yield* Fiber.join(fiber);
           asked = undefined;
           slow = (yield* Clock.monotonicTimeNanos) - began >= slowNanos;
+          right = proven(o, exit, result);
           return result;
         });
       return Effect.gen(function* probe() {
@@ -373,7 +376,7 @@ export const serveEgress = <R>(o: EgressOptions<R>) =>
           orElse: () =>
             Effect.suspend(() => {
               if (asked === undefined) {
-                settle(undefined);
+                settle(slow && right ? "address_check" : undefined);
               } else {
                 late = !listening;
                 listening = true;

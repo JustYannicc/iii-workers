@@ -269,6 +269,25 @@ test("a slow answer keeps the route open and is still reported", async () => {
   );
 });
 
+test("a cut after a slow page and the right address is the page's, after a quick one it is not", async () => {
+  await Promise.all(
+    ([1_200_000_000n, 0n] as const).map(async (took) => {
+      await exercise(({ answer, ready, told, skip }) =>
+        Effect.gen(function* cutAtTheEnd() {
+          answer.verify = Effect.sync(() => {
+            skip(took);
+            // Only the last look at the lease hangs.
+            answer.lease = Effect.never;
+            return seen;
+          });
+          assert.equal(yield* ready, false);
+          assert.deepEqual(told, [took > 0n ? "address_check" : undefined]);
+        })
+      );
+    })
+  );
+});
+
 test("an older check never replaces what a newer one found", async () => {
   await exercise(({ answer, ready, told }) =>
     Effect.gen(function* overlap() {

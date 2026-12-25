@@ -332,6 +332,29 @@ class OutsideReader(unittest.TestCase):
                     host_control.acknowledge(PROJECT)
                 self.pass_time(60)
 
+    def test_a_wait_is_one_outage_whatever_its_cause(self):
+        self.start()
+        self.ready()
+        self.pass_time(300)
+        self.wait_for("address_check")
+        self.pass_time(60)
+        since = self.sent[0].split("Waiting since ")[1]
+        self.assertEqual(self.said(), ["address_check"])
+        self.pass_time(600)
+        self.wait_for("office_route")
+        self.pass_time(600)
+        self.expect()
+        self.pass_time(2520)
+        self.assertTrue(self.sent[0].endswith(since))
+        self.assertEqual(self.said(), ["office_route"])
+        # A line that comes and goes within the settling time is the same outage.
+        for name in ("address_check", "office_route") * 5:
+            self.ready()
+            self.pass_time(30)
+            self.wait_for(name)
+            self.pass_time(70)
+        self.expect()
+
     def test_a_wait_that_goes_on_after_a_silent_supervisor_is_said_again(self):
         self.start()
         self.ready()

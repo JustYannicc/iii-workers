@@ -34,6 +34,7 @@ class ServingDriver(Driver):
         self.markers = []
         self.bounds = []
         self.after_generation = False
+        self.wall = None
 
     bounded = docker_task.DockerTask.bounded
     generation = docker_task.DockerTask.generation
@@ -93,6 +94,8 @@ class ServingDriver(Driver):
                 raise AssertionError("suspension dropped the stop signal or left readiness open")
             self.stopping.begin()
         self.now += seconds
+        if self.wall:
+            self.wall[0] += int(seconds * 1000) - self.current.get("step", 0)
 
 
 STARTING = {"pools": {"protocol": 1, "ready": False, "reason": "starting"}}
@@ -102,9 +105,10 @@ NAME_NOT_FOUND = {"generation": 1}
 
 
 class ServingGrace(unittest.TestCase):
-    def exercise(self, observations, expected, strict=False):
+    def exercise(self, observations, expected, strict=False, wall=None):
         with tempfile.TemporaryDirectory() as folder:
             driver = ServingDriver(Path(folder), observations)
+            driver.wall = wall
             driver.pause_enabled = not strict
             run = SimpleNamespace(run_sequence=1, launch_ordinal=0, recovered=0)
             driver.observer = host_signals.Observer(run, driver.stopping)
@@ -261,6 +265,26 @@ class ServingGrace(unittest.TestCase):
         self.assertEqual(driver.trace.count("ready"), 2)
         self.assertEqual(errors.count("Waiting for something outside the pool: office_route."), 1)
         self.assertEqual(self.stages(driver), [("task_ready", None), ("checking", "proxy"), ("task_ready", None)])
+
+    def test_another_cause_is_recorded_once_it_has_held(self):
+        page = {**AWAY, "outside": "address_check"}
+        # A line that has just gone looks like the page first.
+        driver, _ = self.exercise([page] * 8 + [AWAY] * 100 + [{}], 0)
+        self.assertEqual(self.stages(driver)[1:], [("checking", "engine"), ("checking", "proxy"), ("task_ready", None)])
+        driver, _ = self.exercise([page] * 8 + [AWAY, page] * 50 + [{}], 0)
+        self.assertEqual(self.stages(driver)[1:], [("checking", "engine"), ("task_ready", None)])
+
+    def test_a_clock_that_is_set_back_loses_neither_end_of_the_wait(self):
+        for step in (500, 5_000, 60_000, 3_600_000):
+            with self.subTest(step=step):
+                wall = [2_000_000_000_000]
+                # Set back once before the wait is recorded and once before the return.
+                looks = [{**AWAY, "step": step if at in (2, 29) else 0} for at in range(30)] + [{}]
+                with patch.object(host_signals, "now", lambda: wall[0]):
+                    driver, _ = self.exercise(looks, 0, wall=wall)
+                self.assertEqual(self.stages(driver), [("task_ready", None), ("checking", "proxy"), ("task_ready", None)])
+                times = [row["at"] for row in driver.observer.events]
+                self.assertEqual(times, sorted(times))
 
     def test_a_short_outage_is_not_recorded(self):
         driver, errors = self.exercise([STARTING] * 5 + [AWAY] * 2 + [{}], 0)
