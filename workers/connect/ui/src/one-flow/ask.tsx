@@ -13,7 +13,13 @@ import { keyPageAt } from "../site.ts";
 import type { Mutable } from "../suites.ts";
 import { CheckTheApp, GetIt, Said, WhereTheApp } from "./app-form.tsx";
 import { usedBy } from "./apps-list.tsx";
-import { appNow, appsAt, isOwnApp, nothingLeft } from "./flow.ts";
+import {
+  appNow,
+  appsAt,
+  isOwnApp,
+  MENU_WORDS,
+  nothingLeft,
+} from "./flow.ts";
 import type { Flow, Happened } from "./flow.ts";
 import { CLEARED, SecretInput, useSecret } from "./secret-input.tsx";
 import { AUTOMATIC, ITS_OWN, signsInWithApp } from "./service.ts";
@@ -173,6 +179,11 @@ const Uses = ({
         </span>
       </summary>
       <div className="max-h-56 overflow-y-auto border-t p-1">
+        {service.offInMenu === true && (
+          <p className="text-muted-foreground px-2 py-1.5 text-xs text-pretty">
+            {`What is already on stays on. To turn it off, choose “${MENU_WORDS.uses}” in the account's menu.`}
+          </p>
+        )}
         <UsesList
           leftOut={flow.leftOut}
           onChange={(ids) => {
@@ -253,7 +264,11 @@ export const Ask = ({
           return;
         }
         if (nothingLeft(service, flow)) {
-          setProblem("Tick at least one thing it may do.");
+          setProblem(
+            service.uses?.some(({ on }) => on === true) === true
+              ? "Tick at least one thing to add."
+              : "Tick at least one thing it may do."
+          );
           return;
         }
         const given: Mutable<Given> = {

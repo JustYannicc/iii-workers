@@ -663,6 +663,69 @@ test("with no likely reason the checklist opens again with the same ticks", asyn
   ]);
 });
 
+test("adding again with less keeps what is on ticked and locked, says where it goes off, and asks for something new", async () => {
+  const page = await mount(
+    // Google Admin, which not every account can use, is on: it is no reason for a refusal.
+    [account({ services: ["gmail", "google-admin"] })],
+    EVERYTHING
+  );
+  await page.mayDo("ada@example.com");
+  await page.settled("You sign in at accounts.google.com");
+  await page.go("Sign in to add");
+  await page.shows(/choose less/u);
+  await page.press("Choose less");
+  assert.deepEqual(boxes(), [
+    "Gmail: ticked, fixed",
+    "Google Admin: ticked, fixed",
+    "Google Drive: ticked",
+    "Projects: ticked",
+    "APIs: ticked",
+    "Sleep: ticked",
+  ]);
+  assert.match(sheet().textContent, /Gmail[^.]*Already on\./u);
+  assert.match(
+    sheet().textContent,
+    /What is already on stays on\. To turn it off, choose “What it may do” in the account's menu\./u
+  );
+  for (const name of ["Google Drive", "Projects", "APIs", "Sleep"]) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other, as a person does
+    await page.tick(name);
+  }
+  await page.submit();
+  assert.match(sheet().textContent, /Tick at least one thing to add\./u);
+  assert.equal(page.inPanel.length, 1, "what is on is not signed in for again");
+  await page.tick("Google Drive");
+  await page.settled("You sign in at accounts.google.com");
+  await page.submit();
+  await vi.waitFor(() => {
+    assert.equal(page.inPanel.length, 2);
+  });
+  assert.deepEqual(page.inPanel[1]?.services, ["google-drive"]);
+  assert.deepEqual(page.inPanel[1]?.left_out?.toSorted(), [
+    "google-cloud",
+    "google-cloud-enable",
+    "google-health",
+  ]);
+});
+
+test("after a refusal only what was to be added can be taken out, and the menu still turns off what is on", async () => {
+  const page = await mount([account({})]);
+  await page.mayDo("ada@example.com");
+  await page.settled(callback);
+  await page.go("Sign in to add");
+  await page.shows(/likely reason/u);
+  await page.ended("failed", true);
+  await page.go("Take out Google Admin");
+  assert.deepEqual(boxes(), [
+    "Gmail: ticked, fixed",
+    "Google Admin: unticked",
+    "Google Drive: ticked",
+  ]);
+  await page.go("Cancel");
+  await page.mayDo("ada@example.com");
+  assert.equal(boxes()[0], "Gmail: ticked");
+});
+
 test("what an account was granted is told from everything the suite has", async () => {
   const page = await mount([account({ withheld: ["google-drive"] })]);
   // The row names only what is off, and Gmail is not among it.
