@@ -76,7 +76,7 @@ export const EXAMPLE = {
 
 export const saveAutomation = defineFunction({
   description:
-    "Saves an automation the person described: what starts it and the steps it takes. The person may be asked to confirm it first. Then it works at once, with no deployment, and stays after a restart. Unless this worker's settings allow more, its steps only read, and tell the person with notify::send; a call that sends, spends, deletes for good or changes something at home, where allowed, waits for the person's yes on every run. To change one that exists, give its id and revision and all of it, as apps::automations::get answers it: what is left out is gone.",
+    "Makes something happen by itself, as the person described it: every morning at 8, every weekday, on a daily or weekly schedule, or whenever something new arrives. Saves it as an automation: what starts it (a time, an event, or only by hand) and the steps it takes. Use it for this instead of harness::observe or a cron schedule: those are for waking an agent in its own chat, and for a schedule of a worker's own. The person may be asked to confirm it first. Then it works at once, with no deployment, and stays after a restart. Unless this worker's settings allow more, its steps only read, and tell the person with notify::send; a call that sends, spends, deletes for good or changes something at home, where allowed, waits for the person's yes on every run. To change one that exists, give its id and revision and all of it, as apps::automations::get answers it: what is left out is gone.",
   error: Schema.Union([
     NotSaved,
     NoSuchAutomation,
