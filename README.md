@@ -129,7 +129,6 @@ One outside product each, reached as the accounts a person connected through `co
 | [home-assistant](workers/home-assistant) | Home Assistant as a backend of the home layer, over its WebSocket API. |
 | [linkedin](workers/linkedin) | A person's own LinkedIn profile, read and edited through their own signed-in web session. |
 | [luma](workers/luma) | Luma events from both sides, as a guest and as a host - events, registrations, tickets, guests, check-in, and changes raised as events - for any Luma account connected through Connect. |
-| [mcp-access](workers/mcp-access) | Read reviewed MCP tools on accounts the person has granted to agents. |
 | [messages-bridges](workers/messages-bridges) | A person's own chats on WhatsApp and other networks, through bridges running on this machine, as a backend of messages. |
 | [migros](workers/migros) | Migros's online shop as functions, from catalogue and the usual items through cart, slots and checkout behind approval to orders and Cumulus. |
 | [miro](workers/miro) | Miro boards and what is on them as functions, for any Miro account connected through the connect worker. |
