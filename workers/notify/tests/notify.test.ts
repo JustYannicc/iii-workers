@@ -95,19 +95,19 @@ test("with no own chat that holds only the person, nothing is delivered", async 
   assert.deepEqual(sent, []);
 });
 
-test.each(["connect", "google-cloud"])(
-  "%s keeps personal chat in device mode",
+test("the personal chat gets the details too", async () => {
+  await run(call(notify, { body: "x", details: "All of it.", title: "y" }));
+  assert.deepEqual(sent, ["y\nx\nAll of it."]);
+});
+
+test.each(["connect", "google-cloud", "gmail", "apps", "harness"])(
+  "in device mode nothing %s says goes to a chat",
   async (worker) => {
     vi.stubEnv("NOTIFY_BACKEND", "ntfy");
     try {
-      const ok = await run(call(notify, urgent), "alone", worker);
-      assert.equal(ok._tag, "Success");
-      assert.equal(sent.length, 1);
-      const missing = await run(call(notify, urgent), "none", worker);
-      assert.equal(missing._tag, "Failure");
-      if (missing._tag === "Failure") {
-        assert.ok(missing.failure instanceof NowhereToTell);
-      }
+      const result = await run(call(notify, urgent), "alone", worker);
+      assert.equal(result._tag, "Failure");
+      assert.deepEqual(sent, []);
     } finally {
       vi.unstubAllEnvs();
     }

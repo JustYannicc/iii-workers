@@ -2,6 +2,7 @@
 // token kept from resting too long, and one message per round that reaches them once.
 import assert from "node:assert/strict";
 
+import type { Duration } from "effect";
 import { Effect, Exit, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { CallFailed, implement, serve } from "iii-effect";
@@ -13,7 +14,7 @@ import {
   saveAccount,
   services,
 } from "../src/accounts.ts";
-import { notifyPerson } from "../src/callees.ts";
+import { notifyPerson, withdrawNotice } from "../src/callees.ts";
 import { checkAll } from "../src/check.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { accountEnds, refreshEnd, stepEnds } from "../src/ends.ts";
@@ -33,6 +34,7 @@ import {
 } from "../src/notices.ts";
 import { NowhereToTell } from "../src/nowhere-to-tell.ts";
 import { say } from "../src/said.ts";
+import { settings } from "../src/settings.ts";
 import { accountsIncludingSteps } from "../src/steps-accounts.ts";
 import { tokenName } from "../src/token-store.ts";
 import { connect, inScope, makeWorld, open } from "./harness.ts";
@@ -201,9 +203,17 @@ interface Reach {
     | "too_fast"
     | "no_messages"
     | "lost"
-    | "lost_deeper";
+    | "lost_deeper"
+    | "unknown"
+    | "unwritten"
+    | "pending"
+    | "expired";
+  /** Runs while a notice is on its way. */
+  onTold: () => Effect.Effect<unknown>;
+  /** notify is away when a notice is taken back. */
+  keepsNotices: boolean;
   /** Connect cannot read or write what was told. */
-  notesFail: boolean;
+  notesFail: boolean | "writes";
 }
 
 const missing = (functionId: string) =>
@@ -215,12 +225,33 @@ const missing = (functionId: string) =>
 
 const ofNotes = inScope("connect.told");
 
+/** What notify fails with once it has the notice, or cannot say whether it arrived. */
+const AFTER = {
+  expired: "DeliveryExpired",
+  pending: "DeliveryPending",
+  unknown: "DeliveryUnknown",
+  unwritten: "OutboxUnavailable",
+} as const;
+
 /** A world whose notify worker keeps what it was asked to say, or cannot be reached. */
 const told = () => {
-  const said: { title: string; body: string }[] = [];
-  const reach: Reach = { answer: "sent", notesFail: false };
+  const said: (typeof notifyPerson.input.Type)[] = [];
+  const takenBack: string[] = [];
+  const reach: Reach = {
+    answer: "sent",
+    keepsNotices: false,
+    notesFail: false,
+    onTold: () => Effect.void,
+  };
   const notify = serve(
-    implement(notifyPerson, ({ body, title }) =>
+    implement(withdrawNotice, ({ deliveryId }) => {
+      if (reach.keepsNotices) {
+        return Effect.die(new Error("notify is away"));
+      }
+      takenBack.push(deliveryId);
+      return Effect.succeed({ status: "withdrawn" });
+    }),
+    implement(notifyPerson, (notice) =>
       Effect.gen(function* telling() {
         if (reach.answer === "nowhere") {
           return yield* new NowhereToTell();
@@ -231,7 +262,20 @@ const told = () => {
         if (reach.answer === "no_messages") {
           return yield* missing("messages::notes::send");
         }
-        said.push({ body, title });
+        if (takenBack.includes(notice.deliveryId)) {
+          // One taken back is never sent again under its id.
+          return yield* Effect.fail({ _tag: "DeliveryUnknown" } as const);
+        }
+        said.push(notice);
+        yield* reach.onTold();
+        if (
+          reach.answer === "unknown" ||
+          reach.answer === "unwritten" ||
+          reach.answer === "pending" ||
+          reach.answer === "expired"
+        ) {
+          return yield* Effect.fail({ _tag: AFTER[reach.answer] } as const);
+        }
         if (reach.answer === "lost_deeper") {
           return yield* missing("messages-bridges::later");
         }
@@ -242,20 +286,24 @@ const told = () => {
       })
     )
   );
-  const world = makeWorld({}, ({ payload }, proceed) =>
-    reach.notesFail && ofNotes(payload)
+  const world = makeWorld({}, ({ functionId, payload }, proceed) => {
+    const fails =
+      reach.notesFail === true ||
+      (reach.notesFail === "writes" && functionId === "state::set");
+    return fails && ofNotes(payload)
       ? Effect.die(new Error("state is away"))
-      : proceed
-  );
+      : proceed;
+  });
   const { close, run } = open(world);
   onTestFinished(close);
   const look = tellPerson((id) => (id === "music" ? "Music" : "Desk")).pipe(
     Effect.provide(Layer.fresh(notify))
   );
-  return { look, reach, run, said, world };
+  const withNotify = Effect.provide(Layer.fresh(notify));
+  return { look, reach, run, said, takenBack, withNotify, world };
 };
 
-test("the person is told once, in one message, and again only after it worked", async () => {
+test("the person is told once of each account, and again only after it worked", async () => {
   const { look, reach, run, said } = told();
   const exit = await run(
     Effect.gen(function* telling() {
@@ -271,20 +319,27 @@ test("the person is told once, in one message, and again only after it worked", 
       yield* needsSignIn(record, "Desk", say("credentials.stopped-working"));
       // Signed out only this moment: it may come back by itself, so only the end is told.
       assert.equal(yield* look, 1);
-      assert.match(said[0]?.body ?? "", /^Music \([^)]+\) ends on 30 May\./u);
+      assert.equal(said[0]?.title, "Music needs you");
+      assert.equal(
+        said[0].body,
+        "It ends on 30 May. Sign in again before then in iii, under Connections."
+      );
+      assert.match(said[0].details, /^Music \([^)]+\) ends on 30 May\./u);
 
       yield* TestClock.adjust("10 minutes");
       // What could not be sent is not taken as told.
-      reach.answer = "nowhere";
-      assert.equal(yield* look, 0);
       reach.answer = "too_fast";
       assert.equal(yield* look, 0);
       reach.answer = "no_messages";
       assert.equal(yield* look, 0);
       reach.answer = "sent";
       assert.equal(yield* look, 1);
+      assert.equal(
+        said[1]?.body,
+        "It stopped working. Sign in again in iii, under Connections."
+      );
       assert.match(
-        said[1]?.body ?? "",
+        said[1].details,
         /^Desk \([^)]+\) needs you\. The saved sign-in stopped working\./u
       );
       yield* TestClock.adjust("1 day");
@@ -454,32 +509,368 @@ const signedOut = Effect.gen(function* signingOut() {
   yield* needsSignIn(record, "Desk", say("credentials.stopped-working"));
 });
 
-const losesAnswers = async (answer: Reach["answer"]) => {
+/** Ten minutes later, look by look, and then after each of these waits: how many were sent by then. */
+const sentAfter = async (
+  answer: Reach["answer"],
+  waits: readonly (readonly [Duration.Input, number])[]
+) => {
   const { look, reach, run, said } = told();
   reach.answer = answer;
   const exit = await run(
-    Effect.gen(function* losing() {
+    Effect.gen(function* trying() {
       yield* signedOut;
       yield* look;
-      yield* Effect.repeat(
-        TestClock.adjust("10 minutes").pipe(Effect.andThen(look)),
-        { times: 12 }
-      );
+      for (const [wait, count] of waits) {
+        yield* TestClock.adjust(wait);
+        yield* look;
+        assert.equal(said.length, count);
+      }
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  return said.map((each) => each.deliveryId);
+};
+
+test("a message without an answer goes again once a day, as the notice it was", async () => {
+  for (const answer of ["lost", "lost_deeper"] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one world after the other.
+    const ids = await sentAfter(answer, [
+      ["10 minutes", 1],
+      ["2 hours", 1],
+      ["1 day", 2],
+      ["1 hour", 2],
+      ["1 day", 3],
+    ]);
+    assert.equal(new Set(ids).size, 1);
+  }
+});
+
+test("one that notify could not write down goes again at the next look, as the notice it was", async () => {
+  const ids = await sentAfter("unwritten", [
+    ["10 minutes", 1],
+    ["10 minutes", 2],
+    ["10 minutes", 3],
+  ]);
+  assert.equal(new Set(ids).size, 1);
+});
+
+test("one that notify cannot say has arrived goes once more a day later, as another, and never again", async () => {
+  const ids = await sentAfter("unknown", [
+    ["10 minutes", 1],
+    ["2 hours", 1],
+    ["1 day", 2],
+    ["1 day", 2],
+    ["3 days", 2],
+  ]);
+  assert.equal(new Set(ids).size, 2);
+});
+
+const leavesItToNotify = async (answer: Reach["answer"]) => {
+  const { look, reach, run, said } = told();
+  reach.answer = answer;
+  const exit = await run(
+    Effect.gen(function* handedOver() {
+      yield* signedOut;
+      yield* look;
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(yield* look, 1);
+      yield* TestClock.adjust("2 days");
+      assert.equal(yield* look, 0);
       assert.equal(said.length, 1);
-      yield* TestClock.adjust("1 day");
-      yield* look;
-      assert.equal(said.length, 2);
-      yield* TestClock.adjust("3 days");
-      yield* look;
-      assert.equal(said.length, 2);
     }).pipe(Effect.provide(TestClock.layer()))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
 };
 
-test("a message whose answer was lost is sent once more a day later, and never again", async () => {
-  await losesAnswers("lost");
-  await losesAnswers("lost_deeper");
+test("a notice that notify has is not handed over again", async () => {
+  await leavesItToNotify("pending");
+  await leavesItToNotify("expired");
+});
+
+test("with nobody to tell it is tried again hours later, not every ten minutes", async () => {
+  const { look, reach, run, said, world } = told();
+  reach.answer = "nowhere";
+  const exit = await run(
+    Effect.gen(function* nobody() {
+      yield* signedOut;
+      yield* look;
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(yield* look, 0);
+      reach.answer = "sent";
+      yield* Effect.repeat(
+        TestClock.adjust("10 minutes").pipe(
+          Effect.andThen(look),
+          Effect.tap((count) =>
+            Effect.sync(() => {
+              assert.equal(count, 0);
+            })
+          )
+        ),
+        { times: 34 }
+      );
+      assert.equal(said.length, 0);
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(yield* look, 1);
+      assert.equal(world.records("connect.told").length, 1);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a notice is taken back once the account works again, however long notify was away", async () => {
+  const { look, reach, run, said, takenBack } = told();
+  const exit = await run(
+    Effect.gen(function* mended() {
+      yield* signedOut;
+      yield* look;
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(yield* look, 1);
+      yield* connect(provider, "work", desk);
+      reach.keepsNotices = true;
+      yield* look;
+      yield* look;
+      assert.deepEqual(takenBack, []);
+      reach.keepsNotices = false;
+      yield* look;
+      yield* look;
+      assert.deepEqual(takenBack, [said[0]?.deliveryId]);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("with nobody to tell a second try waits as long", async () => {
+  const { look, reach, run, said, world } = told();
+  reach.answer = "lost";
+  const exit = await run(
+    Effect.gen(function* nobodyLater() {
+      yield* signedOut;
+      yield* look;
+      yield* TestClock.adjust("10 minutes");
+      yield* look;
+      reach.answer = "nowhere";
+      yield* TestClock.adjust("1 day");
+      yield* look;
+      const [first] = world.records("connect.told");
+      yield* TestClock.adjust("10 minutes");
+      yield* look;
+      assert.deepEqual(world.records("connect.told"), [first]);
+      assert.equal(said.length, 1);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a notice stands while the account is broken, whatever the page says of why, and goes each time it works", async () => {
+  const { look, reach, run, said, takenBack } = told();
+  const exit = await run(
+    Effect.gen(function* onAndOff() {
+      yield* signedOut;
+      yield* look;
+      yield* TestClock.adjust("10 minutes");
+      reach.answer = "lost";
+      yield* look;
+      // Their sign-in could not be confirmed: only the page says so, and the account is still broken.
+      yield* needsSignIn(
+        yield* findAccount(desk.id, "work"),
+        "Desk",
+        say("web-accounts.reason.not-confirmed")
+      );
+      yield* look;
+      assert.deepEqual(takenBack, []);
+      yield* connect(provider, "work", desk);
+      yield* look;
+      assert.equal(takenBack.length, 1);
+      yield* needsSignIn(
+        yield* findAccount(desk.id, "work"),
+        "Desk",
+        say("credentials.stopped-working")
+      );
+      reach.answer = "sent";
+      yield* TestClock.adjust("1 day");
+      assert.equal(yield* look, 1);
+      yield* connect(provider, "work", desk);
+      yield* look;
+      assert.deepEqual(
+        new Set(takenBack),
+        new Set(said.map((each) => each.deliveryId))
+      );
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("the notices of an account removed while notify was away go once it is back", async () => {
+  const { look, reach, run, said, takenBack, withNotify, world } = told();
+  const exit = await run(
+    Effect.gen(function* removedAway() {
+      yield* signedOut;
+      yield* look;
+      yield* TestClock.adjust("10 minutes");
+      yield* look;
+      reach.keepsNotices = true;
+      yield* removeAccountLive
+        .handler({ account: "work", service: desk.id })
+        .pipe(withNotify);
+      assert.deepEqual(world.records("connect.told"), []);
+      // One of that name comes back, and gets another, before notify does.
+      yield* connect(provider, "work", desk);
+      yield* renameAccountLive.handler({
+        account: "work",
+        service: desk.id,
+        to: "office",
+      });
+      yield* look;
+      assert.deepEqual(takenBack, []);
+      yield* needsSignIn(
+        yield* findAccount(desk.id, "office"),
+        "Desk",
+        say("credentials.stopped-working")
+      );
+      yield* look;
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(yield* look, 1);
+      reach.keepsNotices = false;
+      yield* look;
+      assert.deepEqual(takenBack, [said[0]?.deliveryId]);
+      assert.deepEqual(world.records("connect.told-over"), []);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("an account removed while its notice is on its way leaves none behind, and one still to come is not sent", async () => {
+  const { look, reach, run, said, takenBack, withNotify, world } = told();
+  const remove = (account: string, service: string) =>
+    removeAccountLive.handler({ account, service }).pipe(withNotify);
+  const exit = await run(
+    Effect.gen(function* removing() {
+      yield* signedOut;
+      yield* services.set(music.id, music);
+      yield* connect(provider, "main", music);
+      yield* needsSignIn(
+        yield* findAccount(music.id, "main"),
+        "Music",
+        say("credentials.stopped-working")
+      );
+      yield* look;
+      yield* TestClock.adjust("10 minutes");
+      const context =
+        yield* Effect.context<Effect.Services<ReturnType<typeof remove>>>();
+      reach.onTold = () => {
+        reach.onTold = () => Effect.void;
+        return Effect.all([
+          remove("work", desk.id),
+          remove("main", music.id),
+        ]).pipe(Effect.provideContext(context), Effect.orDie);
+      };
+      yield* look;
+      yield* look;
+      assert.equal(said.length, 1);
+      // By the removal, which may come before notify has it, and again once it was sent.
+      assert.deepEqual(takenBack, [said[0]?.deliveryId, said[0]?.deliveryId]);
+      assert.deepEqual(world.records("connect.told"), []);
+      assert.deepEqual(world.records("connect.told-over"), []);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a person who wants no notices has none, and one who wants them again hears of what is still broken", async () => {
+  const { look, reach, run, said, takenBack, world } = told();
+  const unwanted = settings.get.pipe(
+    Effect.flatMap((now) =>
+      look.pipe(Effect.provide(settings.of({ ...now, tell_person: false })))
+    )
+  );
+  // notify has it, and the device does not take it yet.
+  reach.answer = "pending";
+  const exit = await run(
+    Effect.gen(function* offAndOn() {
+      yield* signedOut;
+      yield* look;
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(yield* look, 1);
+      assert.equal(yield* unwanted, 0);
+      assert.equal(yield* unwanted, 0);
+      assert.deepEqual(takenBack, [said[0]?.deliveryId]);
+      yield* TestClock.adjust("1 hour");
+      assert.equal(yield* look, 1);
+      assert.equal(said.length, 2);
+      assert.equal(yield* look, 0);
+      assert.deepEqual(world.records("connect.told-over"), []);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a notice wanted again before notify took the last one back is another one, and stands", async () => {
+  const { look, reach, run, said, takenBack, world } = told();
+  const unwanted = settings.get.pipe(
+    Effect.flatMap((now) =>
+      look.pipe(Effect.provide(settings.of({ ...now, tell_person: false })))
+    )
+  );
+  const exit = await run(
+    Effect.gen(function* backInTime() {
+      yield* signedOut;
+      yield* look;
+      yield* TestClock.adjust("10 minutes");
+      yield* look;
+      reach.keepsNotices = true;
+      yield* unwanted;
+      reach.keepsNotices = false;
+      assert.equal(yield* look, 1);
+      assert.equal(said.length, 2);
+      assert.deepEqual(takenBack, [said[0]?.deliveryId]);
+      assert.notEqual(said[1]?.deliveryId, said[0]?.deliveryId);
+      assert.deepEqual(world.records("connect.told-over"), []);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a stop between taking back and noting it keeps no broken account quiet", async () => {
+  const { look, reach, run, said, takenBack } = told();
+  const exit = await run(
+    Effect.gen(function* stopped() {
+      yield* signedOut;
+      yield* look;
+      yield* TestClock.adjust("10 minutes");
+      yield* look;
+      yield* connect(provider, "work", desk);
+      // The notice is to be taken back, and the note that says so cannot be written.
+      reach.notesFail = "writes";
+      yield* Effect.exit(look);
+      reach.notesFail = false;
+      yield* needsSignIn(
+        yield* findAccount(desk.id, "work"),
+        "Desk",
+        say("credentials.stopped-working")
+      );
+      assert.equal(yield* look, 1);
+      assert.equal(said.length, 2);
+      assert.deepEqual(takenBack, [said[0]?.deliveryId]);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("one notify had sent though it could not write that down goes once the account works", async () => {
+  const { look, reach, run, said, takenBack } = told();
+  const exit = await run(
+    Effect.gen(function* unwritten() {
+      yield* signedOut;
+      yield* look;
+      yield* TestClock.adjust("10 minutes");
+      reach.answer = "unwritten";
+      yield* look;
+      yield* connect(provider, "work", desk);
+      yield* look;
+      assert.deepEqual(takenBack, [said[0]?.deliveryId]);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
 });
 
 test("two looks at once send one message", async () => {
@@ -497,7 +888,7 @@ test("two looks at once send one message", async () => {
 });
 
 test("what was told follows an account to its new name, and goes with a removed one", async () => {
-  const { look, run, said, world } = told();
+  const { look, run, said, takenBack, withNotify, world } = told();
   const exit = await run(
     Effect.gen(function* renaming() {
       yield* signedOut;
@@ -513,8 +904,12 @@ test("what was told follows an account to its new name, and goes with a removed 
       assert.equal(yield* look, 0);
       assert.equal(said.length, 1);
       assert.equal(world.records("connect.told").length, 1);
-      yield* removeAccountLive.handler({ account: "office", service: desk.id });
+      assert.deepEqual(takenBack, []);
+      yield* removeAccountLive
+        .handler({ account: "office", service: desk.id })
+        .pipe(withNotify);
       assert.deepEqual(world.records("connect.told"), []);
+      assert.deepEqual(takenBack, [said[0]?.deliveryId]);
     }).pipe(Effect.provide(TestClock.layer()))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
@@ -551,7 +946,7 @@ test("an account that keeps dropping is told of its end once, and of the drops o
       );
       assert.equal(said.length, 2);
       assert.match(said[0]?.body ?? "", / ends on 30 May\./u);
-      assert.match(said[1]?.body ?? "", / needs you\./u);
+      assert.match(said[1]?.body ?? "", /^It stopped working\./u);
     }).pipe(Effect.provide(TestClock.layer()))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
@@ -583,10 +978,14 @@ test("a website account that could not be checked for a day is told of once, unt
       assert.equal(yield* look, 0);
       yield* TestClock.adjust("1 hour");
       assert.equal(yield* look, 1);
-      assert.equal(said[0]?.title, "A connection couldn't be checked");
-      assert.match(
+      assert.equal(said[0]?.title, "Music couldn't be checked");
+      assert.equal(
         said[0].body,
-        /^Music \([^)]+\) hasn't been checked since 1 December\. It may still work\. If it doesn't, sign in again\.\n/u
+        "It may still work. If it doesn't, sign in again in iii, under Connections."
+      );
+      assert.match(
+        said[0].details,
+        /^Music \([^)]+\) hasn't been checked since 1 December\. It may still work\. If it doesn't, sign in again\.$/u
       );
       yield* TestClock.adjust("3 days");
       assert.equal(yield* look, 0);
@@ -598,7 +997,7 @@ test("a website account that could not be checked for a day is told of once, unt
       assert.equal(yield* look, 0);
       yield* TestClock.adjust("1 hour");
       assert.equal(yield* look, 1);
-      assert.match(said[1]?.body ?? "", / since 5 December\./u);
+      assert.match(said[1]?.details ?? "", / since 5 December\./u);
     }).pipe(Effect.provide(TestClock.layer()))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
@@ -623,9 +1022,12 @@ test("of an account that ends soon and could not be checked the person hears bot
         refresh_ends_at: day(171),
       });
       assert.deepEqual(yield* Effect.all([look, look]), [2, 0]);
-      assert.equal(said[1]?.title, "2 connections need a look");
+      assert.deepEqual(
+        said.map(({ title }) => title),
+        ["Music needs you", "Desk needs you", "Music couldn't be checked"]
+      );
       assert.match(said[0]?.body ?? "", / ends on 30 May\./u);
-      assert.match(said[1].body, / hasn't been checked since /u);
+      assert.equal(new Set(said.map((each) => each.deliveryId)).size, 3);
     }).pipe(Effect.provide(TestClock.layer()))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
@@ -660,7 +1062,7 @@ test("an account that comes back while its site is looked at again is not told o
       yield* TestClock.adjust("10 minutes");
       assert.equal(yield* look, 1);
       assert.equal(said.length, 1);
-      assert.match(said[0]?.body ?? "", /^Desk \([^)]+\) needs you\. /u);
+      assert.match(said[0]?.details ?? "", /^Desk \([^)]+\) needs you\. /u);
     }).pipe(Effect.provide(TestClock.layer()))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));

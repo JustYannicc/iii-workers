@@ -178,7 +178,8 @@ const world = ({ answer, ...options }: WorldOptions = {}) => {
     sends: () =>
       sent.filter(({ path }) => path.endsWith("/drafts/send")).length,
     /** What the person was told, whether or not it arrived. */
-    notices: () => harness.told.map(({ body }) => body),
+    notices: () => harness.told.map(({ details = "" }) => details),
+    takenBack: () => harness.takenBack,
     /** How often Gmail was asked to put a conversation back. */
     putBacks: () => sent.filter(isPutBack).length,
     /** What the lists show without being asked for all. */
@@ -903,6 +904,27 @@ test("a send whose notices were all given is told of no more, however long it is
   assert.equal(w.notices().length, 5);
   const [row] = await w.scheduled();
   assert.equal(row?.notices, 5);
+  await w.dispose();
+});
+
+test("a notice of a send that is dismissed while it is on its way is taken back", async () => {
+  const planned: string[] = [];
+  const w = world({
+    refusesNotice: () => {
+      for (const id of planned) {
+        w.edit("gmail.scheduled", id, { status: "cancelled" });
+      }
+    },
+  });
+  const id = await w.schedule("work", HOUR);
+  planned.push(id);
+  w.edit("gmail.scheduled", id, {
+    failure: "ServiceRefused",
+    finished_at: at(-HOUR),
+    status: "failed",
+  });
+  await w.run(call(onAccountRemoved, {}));
+  assert.deepEqual(w.takenBack(), [`scheduled/${id}`]);
   await w.dispose();
 });
 

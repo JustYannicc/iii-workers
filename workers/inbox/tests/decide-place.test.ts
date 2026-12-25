@@ -327,6 +327,7 @@ test("no function of this worker decides a held call", () => {
     "inbox::answer",
     "inbox::get",
     "inbox::list",
+    "inbox::notices",
     "inbox::on-raised",
     "inbox::on-settled",
     "inbox::raise",

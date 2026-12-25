@@ -88,6 +88,18 @@ const payloadSchema = Schema.Struct({
   click: Schema.optionalKey(Schema.String),
 });
 export type Payload = typeof payloadSchema.Type;
+
+/** What a worker told the person, whole, for iii's own page. Only `title` and `body` went to a device. */
+const noticeSchema = Schema.Struct({
+  from: Schema.String,
+  title: Schema.String,
+  body: Schema.String,
+  details: Schema.optionalKey(Schema.String),
+  links: Schema.Array(
+    Schema.Struct({ label: Schema.String, link: Schema.String })
+  ),
+});
+export type Notice = typeof noticeSchema.Type;
 const rowSchema = Schema.Struct({
   key: Schema.String,
   created: Schema.Int,
@@ -104,6 +116,10 @@ const rowSchema = Schema.Struct({
   receipt: Schema.String,
   generation: Schema.optionalKey(Schema.String),
   payload: Schema.optionalKey(payloadSchema),
+  /** Until it is over or old. Never one of Inbox's, which lists what it tells of itself. */
+  notice: Schema.optionalKey(noticeSchema),
+  /** When it was taken back, for one that is or may be on the device (Unix milliseconds). */
+  over: Schema.optionalKey(Schema.Int),
 });
 export type Row = typeof rowSchema.Type;
 

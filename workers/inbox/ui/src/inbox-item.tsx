@@ -13,6 +13,7 @@ import { SERVICES } from "service-logos/services";
 import type { Item } from "../../src/contracts.ts";
 import { AnswerForm } from "./answer-form.tsx";
 import { CallDetails } from "./call-details.tsx";
+import { Time } from "./time.tsx";
 
 type ConsoleHost = Pick<Host, "chat">;
 
@@ -44,35 +45,6 @@ const ItemKindIcon = ({ item }: { readonly item: Item }) => {
     return <MessageCircleQuestion aria-hidden size={16} />;
   }
   return <Clock3 aria-hidden size={16} />;
-};
-
-const dateText = (milliseconds: number) => {
-  const date = new Date(milliseconds);
-  return Number.isNaN(date.getTime())
-    ? "Unknown time"
-    : date.toLocaleString(undefined, {
-        dateStyle: "medium",
-        timeStyle: "short",
-      });
-};
-
-const Time = ({
-  label,
-  value,
-}: {
-  readonly label: string;
-  readonly value: number;
-}) => {
-  const date = new Date(value);
-  const valid = !Number.isNaN(date.getTime());
-  return (
-    <span>
-      {label}{" "}
-      <time dateTime={valid ? date.toISOString() : undefined}>
-        {dateText(value)}
-      </time>
-    </span>
-  );
 };
 
 const serviceOf = (functionId: string | undefined) => {

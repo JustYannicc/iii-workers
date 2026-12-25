@@ -176,7 +176,7 @@ test("any other refusal leaves it listed as failed with Gmail's status", async (
     told.map(({ title }) => title),
     ["A scheduled mail was not sent"]
   );
-  assert.match(told[0]?.body ?? "", /because Gmail refused it/u);
+  assert.match(told[0]?.details ?? "", /because Gmail refused it/u);
   const open = await run(call(listScheduled, { account: "work" }));
   assert.ok(open._tag === "Success");
   assert.deepEqual(
@@ -221,7 +221,7 @@ test("a draft changed after the approval is not sent, and the send says so", asy
   await noticed(run, row.id);
   assert.equal(told.length, 1);
   assert.match(
-    told[0]?.body ?? "",
+    told[0]?.details ?? "",
     /because its draft changed after you approved it/u
   );
   assert.doesNotMatch(JSON.stringify(told), /example|Hi|holidays/u);
@@ -273,7 +273,7 @@ test("a send scheduled before the worker kept the draft's message does not go ou
   await noticed(run, row.id);
   assert.equal(told.length, 1);
   assert.match(
-    told[0]?.body ?? "",
+    told[0]?.details ?? "",
     /because it was scheduled before an update/u
   );
   assert.doesNotMatch(JSON.stringify(told), /example|Hi|holidays/u);
@@ -377,8 +377,10 @@ test("a cancel that comes once the send has begun stops nothing and says so", as
   await dispose();
 });
 
-test("a failed send can be dismissed, and leaves the open list", async () => {
-  const { dispose, run } = scheduler([refused(400, "Invalid To header")]);
+test("a failed send can be dismissed, and leaves the open list with its notice", async () => {
+  const { dispose, run, takenBack } = scheduler([
+    refused(400, "Invalid To header"),
+  ]);
   const created = await run(
     once(createScheduled, {
       ...SENDABLE,
@@ -397,6 +399,7 @@ test("a failed send can be dismissed, and leaves the open list", async () => {
   const open = await run(call(listScheduled, {}));
   assert.ok(open._tag === "Success");
   assert.deepEqual(open.success.scheduled, []);
+  assert.ok(takenBack.includes(`scheduled/${created.success.id}`));
   await dispose();
 });
 

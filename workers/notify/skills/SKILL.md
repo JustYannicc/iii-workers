@@ -15,19 +15,20 @@ One function to tell the person something. It arrives as a message in a chat nam
 
 ## Boundaries
 
-- Only Inbox, disk-warning, Luma, certificate-renewal, the gateway and Connect may submit device notices. Google Cloud, and Connect without a `deliveryId`, keep personal chat. Other callers cannot send in device mode. Reuse the same `deliveryId` for the same notice. Never resubmit an unknown outcome or turn a refusal into a chat send. Only Inbox may add a decision link. Do not supply actions.
+- In device mode only the workers its README names may send. An agent cannot. Reuse the same `deliveryId` for the same notice. Never resubmit an unknown outcome or turn a refusal into a chat send. Only Inbox may add a decision link.
 
 - It reaches only the person. To write to anyone else, use `messages::send`.
 - `NowhereToTell` means no chat named as the person's own holds only them when it is sent (or none is named): nothing was sent; say so; do not retry.
-- Keep it short: a title of a few words, a body of a sentence or two. Put details behind the `link`.
+- Keep it short: a title of a few words, a body of a sentence or two. Put whose account it is, and why, into `details`: in device mode they stay in iii. A personal chat gets them too, so its preview may show them.
 - Actions are links the person opens; nothing waits for their answer here.
 
 ## Functions
 
-- `notify::send` — `title`, `body`, `urgency` (low, normal, urgent), `link`, `actions` (label and link each)
+- `notify::send` — `title`, `body`, `details`, `urgency` (low, normal, urgent), `link`, `actions` (label and link each)
 - `notify::status` — only `retrying` of the `pending` notices have an automatic retry. An `expired` notice went unsent for a day and retries stopped. If `storageFailure` is true, counts may be incomplete. Check Inbox before sending anything again.
 - `notify::delivery` — look up your own receipt by deliveryId. Only the producer may decide if an open item merits one reminder.
-- `notify::withdraw` — Inbox alone can ask the device to dismiss its own settled notice. It cannot decide the request.
+- `notify::withdraw` — a worker takes back its own notice once it is over. It decides nothing.
+- `notify::notices` — the notices that still stand, for the inbox worker alone.
 - `notify::on-status-change` — private event for changes to delivery counts.
 
 ## Observing events

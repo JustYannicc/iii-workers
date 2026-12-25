@@ -75,8 +75,11 @@ test("only the decision notice may open a page", () => {
     undefined
   );
   assert.equal(prepare("disk-warning", approval, origin), undefined);
-  assert.equal(prepare("unknown", message, origin), undefined);
-  for (const producer of ["gateway", "connect"]) {
+  // An agent's own call comes from the harness.
+  for (const other of ["unknown", "harness", "automation"]) {
+    assert.equal(prepare(other, message, origin), undefined);
+  }
+  for (const producer of ["gateway", "connect", "google-cloud", "gmail"]) {
     assert.deepEqual(prepare(producer, message, origin), {
       title: message.title,
       message: message.body,

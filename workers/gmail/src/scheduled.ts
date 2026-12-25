@@ -33,7 +33,7 @@ import {
 } from "./scheduled-contracts.ts";
 import type { Scheduled } from "./scheduled-contracts.ts";
 import { Outcome, rows, sendNow, Waits } from "./scheduled-send.ts";
-import { raiseNotSent, tellPerson } from "./scheduled-tell.ts";
+import { raiseNotSent, takeBackNotice, tellPerson } from "./scheduled-tell.ts";
 import { gone } from "./send-approved.ts";
 import { isStill } from "./sendable-now.ts";
 import { service } from "./service.ts";
@@ -109,7 +109,7 @@ export const tell = Effect.fnUntraced(function* tell(
     told: false as const,
     wait,
   }));
-  yield* rows
+  const { row: after } = yield* rows
     .move(id, (each) => ({
       ...each,
       noticed_at: new Date().toISOString(),
@@ -118,6 +118,10 @@ export const tell = Effect.fnUntraced(function* tell(
       person_told: each.person_told === true || answer.told,
     }))
     .pipe(untilBack);
+  if (after?.status === "cancelled") {
+    // Dismissed while the notice was on its way.
+    yield* takeBackNotice(id);
+  }
   return answer.told ? null : Duration.toMillis(answer.wait);
 });
 
@@ -289,6 +293,9 @@ export const cancelScheduledLive = implement(cancelScheduled, (input) =>
       yield* ScheduledSend.interrupt(
         yield* ScheduledSend.executionId(payloadOf(row))
       );
+    }
+    if (moved && before.value.status !== "waiting") {
+      yield* takeBackNotice(id);
     }
     return row;
   })

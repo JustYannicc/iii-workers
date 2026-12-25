@@ -24,6 +24,7 @@ import {
 } from "./contracts.ts";
 import type { Item } from "./contracts.ts";
 import { deliver } from "./delivery.ts";
+import { noticesLive } from "./notices.ts";
 import {
   claimOutcome,
   lapse,
@@ -140,6 +141,7 @@ export const handlers = serve(
   listLive,
   getLive,
   answerLive,
+  noticesLive,
   implement(take, ({ id }) => claimOutcome(id)),
   implement(raised, (event) => Effect.succeed(event)),
   implement(settled, (event) => Effect.succeed(event)),

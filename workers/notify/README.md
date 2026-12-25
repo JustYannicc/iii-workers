@@ -31,7 +31,13 @@ Chat is the default. `messages::notes::send` delivers to the first chat named in
 
 ## Private device alerts
 
-Set `NOTIFY_BACKEND=ntfy` only when every device producer supplies a stable `deliveryId` and `INBOX_DECIDE_URL` matches Inbox’s HTTPS origin. The device worker refuses to start without a valid origin. Google Cloud keeps its personal chat route, and so does Connect for a notice without a `deliveryId`. With one, Connect’s notice goes to the device. A device failure never triggers a chat send. Reserve one private topic for the recipient and require authenticated worker registration. Only Inbox, disk-warning, Luma, certificate-renewal, the gateway and Connect may submit device notices. The sender cannot choose a destination. Only Inbox may supply a decision URL from the configured HTTPS origin `INBOX_DECIDE_URL`. Device notices have no actions.
+Set `NOTIFY_BACKEND=ntfy` with `INBOX_DECIDE_URL` as Inbox’s HTTPS origin. The device worker refuses to start without a valid origin. Every notice then goes to the device, and no chat is needed or tried, also when the device fails. Reserve one private topic for the recipient and require authenticated worker registration. Only Inbox, disk-warning, Luma, certificate-renewal, the gateway, Connect, Google Cloud, Gmail and `apps` may submit notices. A call an agent or an automation’s step makes itself comes from the harness and is refused. The sender cannot choose a destination.
+
+A device shows the title and the body alone, on a locked screen too, so a notice says there which service it is about and what to do. Whose account it is, and why, goes into `details`. Those, the `link` and the `actions` stay in iii. Only Inbox’s link to a decision, at `INBOX_DECIDE_URL`, opens from the device. In any other notice notify replaces an address with “(address in iii)” and shortens what is too long, since a warning is worth more than its last words. An agent may have written what `apps` sends. So each of its titles starts with “Automation”, and in what it sends anything that may be read as an address is replaced too.
+
+Each notice needs a stable `deliveryId`. Send the same one again when no answer came: a notice is never sent twice under it. Only `apps` may leave it out: notify then makes a new one for each call, answers as soon as the notice is safely queued, and sends it itself.
+
+notify keeps each notice whole, but for Inbox’s own, until the worker that told it takes it back with `notify::withdraw`, or for 14 days. `notify::notices` lists them for the `inbox` worker alone, with what became of each on the device: `sent` to the service, `waiting` for another try, `unsure` whether it arrived, or `failed` after a day of refusals. The list holds the newest 100, of `apps` the newest 30, and says how many it leaves out. So a notice that never reached the device still shows in one place, and nobody has to send it again.
 
 The operator supplies a private local publisher. Set `NOTIFY_NTFY_SOCKET` to its Unix stream socket and `NOTIFY_NTFY_GENERATION_FILE` to a file with 32 lowercase hex characters renewed whenever the relay starts. Both paths may start with `%t/` for the user runtime directory. Restrict access to the trusted service account. The publisher holds the write-only credential and sends only to its fixed topic. The phone has read access only.
 
@@ -43,11 +49,11 @@ A durable reservation prevents duplicate dispatch across restarts. Service accep
 
 `notify/inbox-ids` holds the formula of Inbox's delivery IDs. Inbox sends with it. A function of notify that also tells the person of held calls takes `heldCallDeliveryIds` from there to look up whether Inbox already told of one, in the receipts kept for `inbox`. There are receipts on the device route only, so on the chat route the answer is always no. Another worker cannot ask that: `notify::delivery` answers each worker about its own notices only.
 
-For a settled item Inbox can ask for withdrawal by delivery ID. The publisher receives `{"withdraw":"<receipt>"}` and sends a native ntfy delete event for that sequence. The original remains in the cache until it expires. A device may still sound before it receives the deletion. Opening a decision link must never decide anything.
+A worker takes back its own notice by its delivery ID once what it was about is over. iii stops showing it at once. The device is asked once a minute for an hour, also when the notice was on its way just then. The publisher receives `{"withdraw":"<receipt>"}` and sends a native ntfy delete event for that sequence. The original remains in the cache until it expires. A device may still sound before it receives the deletion. Opening a decision link must never decide anything.
 
 ## How it stays the person's
 
-`notify::send` is marked `sends_to_person` (`person-approval`): it reaches nobody but the person, so it asks nobody first. It takes no chat and no recipient; its handler calls `messages::notes::send`, itself `sends_to_person`, through that function's contract, and `messages` picks the chat: the first named in `MESSAGES_OWN_CHATS` that holds nobody but the account, checked alone at the moment it sends. With no such chat the send is refused (`NowhereToTell`), and nothing is sent. A chat that gained a member is never one it sends to, whoever calls.
+`notify::send` is marked `sends_to_person` (`person-approval`): it reaches nobody but the person, so it asks nobody first. It takes no chat and no recipient; its handler calls `messages::notes::send`, itself `sends_to_person`, through that function's contract, and `messages` picks the chat: the first named in `MESSAGES_OWN_CHATS` that holds nobody but the account, checked alone at the moment it sends. With no such chat the send is refused (`NowhereToTell`), and nothing is sent. The personal chat gets the `details`, the link and the actions as well. A chat that gained a member is never one it sends to, whoever calls.
 
 ## Functions
 
@@ -57,7 +63,8 @@ For a settled item Inbox can ask for withdrawal by delivery ID. The publisher re
 | `notify::status` | Read aggregate delivery trouble without revealing notices |
 | `notify::on-status-change` | Observe private changes to aggregate counts |
 | `notify::delivery` | Check the calling worker’s own receipt after a relay restart |
-| `notify::withdraw` | Ask the device to dismiss a settled Inbox notice |
+| `notify::withdraw` | Take back one of the calling worker’s own notices once it is over |
+| `notify::notices` | The notices that still stand, whole, for the `inbox` worker alone |
 
 ## Permissions
 

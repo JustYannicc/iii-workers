@@ -72,6 +72,52 @@ export const list = defineFunction({
   error: InboxError,
   readOnly: true,
 });
+const Count = Schema.Int;
+/** Whether notices reach the person's device, in numbers alone. */
+export const PhoneStateSchema = Schema.Union([
+  /** None is set up: notices go to a chat. */
+  Schema.Struct({ state: Schema.Literal("off") }),
+  Schema.Struct({ state: Schema.Literal("unavailable") }),
+  Schema.Struct({
+    state: Schema.Literal("read"),
+    pending: Count,
+    retrying: Count,
+    unknown: Count,
+    expired: Count,
+    storageFailure: Schema.Boolean,
+  }),
+]);
+export type PhoneState = typeof PhoneStateSchema.Type;
+export const NoticeSchema = Schema.Struct({
+  at: Schema.Int,
+  body: Schema.String,
+  details: Schema.optionalKey(Schema.String),
+  device: Schema.Literals(["sent", "waiting", "unsure", "failed"]),
+  from: Schema.String,
+  id: Schema.String,
+  links: Schema.Array(
+    Schema.Struct({ label: Schema.String, link: Schema.String })
+  ),
+  title: Schema.String,
+});
+export type Notice = typeof NoticeSchema.Type;
+export const notices = defineFunction({
+  callers: "app",
+  visibility: ["app"],
+  id: "inbox::notices",
+  description:
+    "For the console page: what iii's workers told the person and that is not over, and whether it reached their device.",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    /** Newest first; none when notify could not be asked. */
+    notices: Schema.optionalKey(Schema.Array(NoticeSchema)),
+    /** How many older ones are not among them. */
+    leftOut: Schema.Int,
+    phone: PhoneStateSchema,
+  }),
+  error: InboxError,
+  readOnly: true,
+});
 export const answer = defineFunction({
   id: "inbox::answer",
   description: "Answer an open question once. Cannot release a call.",
