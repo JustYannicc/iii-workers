@@ -14,6 +14,7 @@ import type { Given, Show } from "atlassian";
 import { Effect, Schema } from "effect";
 
 import { idOf, kept, keptOf, whatItIs } from "../before.ts";
+import { sameDashboard } from "../filled.ts";
 import { changesNothing } from "../lacks.ts";
 import { columnsDropped, unsaidColumns } from "../names/dropped.ts";
 import { fieldNames } from "../names/issues.ts";
@@ -498,10 +499,11 @@ export const sharedViews: JiraMarks = {
         seenBy: dashboardSharedWith(),
       },
       said: ["body.name", "id"],
-      says: ({ most, name, names, text }) =>
-        `Replace the dashboard ${withId({ most, name, text }, "dashboard", "id")}, seen by ${nobody(names("seenBy"))}, changed by ${nobody(names("editedBy"))}, named ${whole(text("body.name"))}`,
+      says: ({ given, most, name, names, text }) =>
+        `Replace the dashboard ${withId({ most, name, text }, "dashboard", "id")}, seen by ${nobody(names("seenBy"))}, changed by ${nobody(names("editedBy"))}, named ${whole(text("body.name"))}${valueAt(given, "body", "description") === undefined ? ", keeping its description" : ""}`,
     }),
     before: dashboardNow,
+    filled: sameDashboard,
     mark: "sends",
     why: "Changes it for everyone who has it, and who that is.",
     without: { extendAdminPermissions: ADMINS },

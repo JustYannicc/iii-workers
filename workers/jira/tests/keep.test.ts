@@ -16,11 +16,13 @@ import {
   getIssue,
   IssueNotChanged,
   ServiceRefused,
+  UnexpectedAnswer,
   updateComment,
   updateIssue,
   WouldLoseFormatting,
 } from "../src/contracts.ts";
 import { textToAdf } from "../src/rich-text.ts";
+import { unread } from "../src/unread.ts";
 import { ok, worker } from "./worker.ts";
 
 type Text = Schema.Json | ReturnType<typeof textToAdf>;
@@ -445,9 +447,21 @@ test("an issue that can't be read first is not changed, and the failure does not
   });
   const result = await change({ description: "Mine" });
   assert.ok(result._tag === "Failure");
-  assert.ok(result.failure instanceof IssueNotChanged);
-  assert.match(result.failure.message, /could not be read first.*not changed/u);
+  assert.ok(result.failure instanceof NotWhatWasApproved);
+  assert.deepEqual(
+    [result.failure.reason, result.failure.what],
+    ["unreadable", "names.issue"]
+  );
+  assert.match(result.failure.message, /^Nothing was changed: /u);
   assert.equal(wrote(sent), 0);
+
+  // The look at what it replaces, which is no name.
+  const noJson = unread(
+    "issue",
+    (reason) => new IssueNotChanged({ reason })
+  )(new UnexpectedAnswer({ reason: "no JSON", service: "Jira" }));
+  assert.ok(noJson instanceof IssueNotChanged);
+  assert.match(noJson.message, /could not be read first.*not changed/u);
 });
 
 /** What a change of a comment fails with when Jira answers it with this status. */

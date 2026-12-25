@@ -647,9 +647,9 @@ test("whoever is given something has the end of their account id beside the name
       {
         ...role,
         body: { categorisedActors: { "atlassian-user-role-actor": [id] } },
-        names: { ...inRole, now: ["Ada Lovelace"] },
+        names: { ...inRole, now: ["Ada Lovelace (id …aaaaaa)"] },
       },
-      `out "Ada Lovelace", in ${who}`,
+      `out "Ada Lovelace (id …aaaaaa)", in from now on ${who}`,
     ],
     [
       "api::update-project",

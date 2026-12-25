@@ -1,6 +1,6 @@
 // Who has something at Jira now: everyone in a role, whom a filter or a dashboard is opened to, whom
 // a webhook tells.
-import { listAt, one, several, textAt, textsAt } from "atlassian";
+import { listAt, one, several, shownId, textAt, textsAt } from "atlassian";
 import type { Given } from "atlassian";
 import { Effect, Schema } from "effect";
 
@@ -12,13 +12,16 @@ import type { Fails, Needs, Reads, Site } from "./reads.ts";
 
 const Actor = Schema.Struct({
   actorGroup: Schema.optionalKey(Schema.NullOr(Named)),
+  actorUser: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ accountId: text }))
+  ),
   displayName: text,
 });
 
 /** Everyone in a role of a project now, groups by their name. */
 export const inRole: Reads = several({
   description:
-    "Everyone in the role now: people by their names, groups as in: the group editors; an empty list for nobody.",
+    "Everyone in the role now: a person as in: Ada Lovelace (id …7d4ef5), with the last six characters of the account id, or all of a short one; a group as in: the group editors; an empty list for nobody (jira::api::get-project-role, actors).",
   of: [],
   read: (given, at) =>
     at
@@ -41,11 +44,17 @@ export const inRole: Reads = several({
           return (
             found &&
             all(
-              found.map(({ actorGroup, displayName }) =>
-                actorGroup?.name === undefined || actorGroup.name === null
-                  ? known(displayName)
-                  : `the group ${actorGroup.name}`
-              )
+              found.map(({ actorGroup, actorUser, displayName }) => {
+                const group = known(actorGroup?.name);
+                const id = known(actorUser?.accountId);
+                const person = known(displayName);
+                if (group !== undefined) {
+                  return `the group ${group}`;
+                }
+                return id === undefined || person === undefined
+                  ? undefined
+                  : `${person} (id ${shownId(id)})`;
+              })
             )
           );
         })

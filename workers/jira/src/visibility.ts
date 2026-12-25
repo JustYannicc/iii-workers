@@ -1,6 +1,7 @@
 // Who may read a comment or a logged time: everyone who sees the issue, or a role or a group only.
-// A change carries the one there is or another, and the person reads both. On a service desk's request a comment is also either
-// public, which the customer reads, or an internal note. Atlassian: `jsdPublic` "defaults to true
+// Who sees it is read first and goes back with the change (filled.ts), and the person reads who that
+// is. On a service desk's request a comment is also either public, which the customer reads, or an
+// internal note. Atlassian: `jsdPublic` "defaults to true
 // when comments are created in the Jira Cloud Platform", and only the service desk's own API makes
 // an internal one.
 import { textAt, valueAt, whole } from "atlassian";
@@ -21,6 +22,9 @@ export const EVERYONE = "everyone who sees the issue";
 export const CUSTOMER = "the customer and everyone who sees the request";
 export const INTERNAL = "everyone who sees the request but the customer";
 
+/** One kept to a role or a group that is an internal note too: both stay, and the line has both. */
+export const internalToo = (readers: string) => `${readers} (internal note)`;
+
 const seenBy = (given: Given) => textAt(given, "names", "seenBy");
 
 const called = (type: string | undefined, value: string | undefined) =>
@@ -39,13 +43,30 @@ export const toCustomer = (given: Given, what = "THIS") =>
   seenBy(given) === CUSTOMER ? `THE CUSTOMER READS ${what}. ` : "";
 
 /** A comment as a change of it names it: whose it is, and who reads it now. */
-export const theComment = (author: string, readers: string) => {
+export const theComment = (
+  author: string,
+  readers: string,
+  read = `, read by ${whole(readers)},`
+) => {
   if (readers === CUSTOMER) {
     return `the comment by ${whole(author)}`;
   }
   return readers === INTERNAL
     ? `the internal note by ${whole(author)}, which the customer does not read,`
-    : `the comment by ${whole(author)}, read by ${whole(readers)},`;
+    : `the comment by ${whole(author)}${read}`;
+};
+
+/**
+ * Who may read a comment or a logged time that changes: those who do now, unless the call says
+ * otherwise, and then the line has both.
+ */
+export const readersFrom = (given: Given, readers: string) => {
+  if (valueAt(given, "body", "visibility") !== undefined) {
+    return `, seen until now by ${whole(readers)},`;
+  }
+  return readers === EVERYONE
+    ? `, read by ${whole(readers)},`
+    : `, which stays visible only to ${whole(readers)},`;
 };
 
 /** Why the visibility at `path` is refused: half of one says nothing Jira would keep to. */
@@ -74,11 +95,3 @@ export const wrongReaders = (given: Given): string | undefined =>
   [CUSTOMER, EVERYONE].includes(seenBy(given) ?? EVERYONE)
     ? undefined
     : `names.seenBy has to be "${EVERYONE}" or "${CUSTOMER}"`;
-
-/** The same for a change of what `names.seenBy` says is restricted: it says who reads it from then on. */
-export const opensUp = (given: Given): string | undefined =>
-  halfVisible()(given) ??
-  (valueAt(given, "body", "visibility") === undefined &&
-  ![CUSTOMER, EVERYONE, INTERNAL].includes(seenBy(given) ?? EVERYONE)
-    ? "body.visibility has to say who may read it from now on, as it is or another"
-    : undefined);
