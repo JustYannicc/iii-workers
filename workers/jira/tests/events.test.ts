@@ -10,6 +10,7 @@ import { onTestFinished, test } from "vitest";
 
 import { IssueChanged, onAccountRemoved } from "../src/contracts.ts";
 import { issueEvents } from "../src/events.ts";
+import { service } from "../src/service.ts";
 import { eventsWorld, placeOf } from "./events-world.ts";
 import type { WorldOptions } from "./events-world.ts";
 import { WORDS } from "./fake-issues.ts";
@@ -802,4 +803,8 @@ test("what is kept of an account goes when the person removes it, another accoun
     })
   );
   assert.deepEqual(keys(), recordsOf("home"));
+});
+
+test("connect passes on when Jira answered, which the events go on from", () => {
+  assert.equal(service.service.api.pass_headers?.includes("date"), true);
 });

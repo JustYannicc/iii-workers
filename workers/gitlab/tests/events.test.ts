@@ -13,6 +13,7 @@ import {
   onAccountRemoved,
 } from "../src/contracts.ts";
 import { mergeRequestEvents } from "../src/events.ts";
+import { service } from "../src/service.ts";
 import { eventsWorld } from "./events-world.ts";
 import type { WorldOptions } from "./events-world.ts";
 import { person, WORDS } from "./fake-gitlab.ts";
@@ -639,4 +640,8 @@ test("what is kept of an account goes when the person removes it, another accoun
     })
   );
   assert.deepEqual(keys(), recordsOf("home").toSorted());
+});
+
+test("connect passes on when GitLab answered, which the events go on from", () => {
+  assert.equal(service.service.api.pass_headers?.includes("date"), true);
 });

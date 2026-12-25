@@ -187,7 +187,8 @@ export const changes = <C extends Change, R = never, RE = never>(
           now - last.ended >= Duration.toMillis(every)
         );
       };
-      // The keys started afresh since the clock's tick began: what that tick saw of them is over.
+      // The keys started afresh since the clock's last tick began: what that tick saw of them is
+      // over, and the next one looks at them.
       const restartedKeys = new Set<string>();
       // Wakes the clock from its wait: a reset, or a removed account whose wait it was, asks for a
       // look now, however long it had to wait.
@@ -352,9 +353,9 @@ export const changes = <C extends Change, R = never, RE = never>(
           const now = yield* Clock.currentTimeMillis;
           let wait = Duration.toMillis(every);
           for (const [at, { ended }] of turns) {
-            // One that waits after a refusal is looked at in the tick after its wait: a tick of its
-            // own would look at the others early.
-            if ((refusals.get(at)?.until ?? 0) <= now) {
+            // One that was refused is looked at in the tick after its wait, also when the wait ended
+            // during this tick: a tick of its own would look at the others early.
+            if (!refusals.has(at)) {
               wait = Math.min(wait, ended + Duration.toMillis(every) - now);
             }
           }
@@ -365,9 +366,6 @@ export const changes = <C extends Change, R = never, RE = never>(
       // poll fails only when every key failed.
       const lookAtEach = (keys: readonly string[], dueOnly: boolean) =>
         Effect.gen(function* everyKey() {
-          if (dueOnly) {
-            restartedKeys.clear();
-          }
           const looks = yield* Effect.all(
             keys.map((at) =>
               lookUnlessWaiting(at, dueOnly).pipe(
@@ -424,13 +422,27 @@ export const changes = <C extends Change, R = never, RE = never>(
           ? guarded("")
           : keysOf.pipe(Effect.flatMap((keys) => lookAtEach(keys, dueOnly)));
 
+      const tick = Effect.suspend(() => {
+        restartedKeys.clear();
+        return lookAll(true);
+      });
+      // A key started afresh while a poll by hand ran woke the clock in vain: it is woken again.
+      const wakeForRestarted = Effect.suspend(() =>
+        restartedKeys.size === 0
+          ? Effect.void
+          : Effect.asVoid(Queue.offer(wake, true))
+      );
+
       // One poll at a time in this process: a call by hand while the clock's poll runs is skipped.
       const handler = ({ due_only }: { readonly due_only?: boolean }) =>
         Effect.gen(function* pollUnlessPolling() {
+          const isTick = due_only === true;
           const ran = yield* Semaphore.withPermitsIfAvailable(
             polling,
             1
-          )(lookAll(due_only === true));
+          )(isTick ? tick : lookAll(false)).pipe(
+            Effect.ensuring(isTick ? Effect.void : wakeForRestarted)
+          );
           if (ran._tag === "Some") {
             return ran.value;
           }
