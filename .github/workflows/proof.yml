@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 60
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: b701b1597be35ea113bf7a4b2f6bf2dfbcebeb5a
+      COMMIT: 59d13014752141183aee0e93c0ebcb694cb473ff
       FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
@@ -41,7 +41,7 @@ jobs:
       - name: Build the workers' pages
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for w in "$FOLDER" $([ "$FOLDER" = code-runner ] && echo fp approval-gate); do
+          for w in "$FOLDER" $([ "$FOLDER" = code-runner ] && echo fp approval-gate harness); do
             for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done
           done
       - name: Get the engine some tests start
