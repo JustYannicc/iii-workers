@@ -18,15 +18,10 @@ const wordsIn = (name: string) =>
 
 /** What says, wherever it stands in a name, that its value is a secret. */
 const SECRET =
-  /(?:access|account|admin|api|app|application|auth|client|consumer|encryption|integration|license|master|private|routing|secret|service|shared|signing|storage|subscription|write)keys?(?!board|word)|authheader|authorization|bearer|conn(?:ection)?str|cookie|credential|jwt|pass(?:code|phrase|wd|word)|secret|serviceaccountjson|token|(?:admin|db|mail|root|smtp|sql|user)pass$/u;
-/** The same for a word of its own; the last three say it only at the end. */
+  /(?:access|account|admin|api|app|application|auth|client|consumer|encryption|integration|license|master|private|routing|secret|service|shared|signing|storage|subscription|write)keys?(?!board|word)|authheader|authorization|bearer|conn(?:ection)?str|cookie|credential|jwt|pass(?:code|phrase|wd|word)|secret|serviceaccountjson|signature$|token|(?:admin|db|mail|root|smtp|sql|user)pass$/u;
+/** The same for a word of its own; those of the second list say it only at the end. */
 const WORDS: ReadonlySet<string> = new Set(["pass", "pwd"]);
-const LAST_WORDS: ReadonlySet<string> = new Set([
-  "auth",
-  "dsn",
-  "sig",
-  "signature",
-]);
+const LAST_WORDS: ReadonlySet<string> = new Set(["auth", "dsn", "sig"]);
 /** What such a name holds instead when its last word is one of these: how many, of which kind, where. */
 const ABOUT =
   "budget|column|count|endpoint|expiration|expires|expiry|id|length|lifetime|limit|name|path|policy|preferences|rate|size|ttl|type|uri|url|usage";
@@ -132,11 +127,14 @@ const isAddress = (part: string) =>
   part.includes("://") ||
   part.startsWith("/") ||
   /^[^?=]*\?[^=&#;?]+=/u.test(part);
+/** Whether a text is an address and nothing else. */
+export const isOneAddress = (text: string) =>
+  /^[a-z][a-z\d+.-]*:\/\/\S+$/iu.test(text.trim());
 const PARAMETERS_ALONE = /^[^\s=&]+=[^\s&]*(?:&[^\s=&]+=[^\s&]*)+$/u;
 const ONE_PARAMETER = /^[^\s=&]+=\S*$/u;
 
 /** A header written as one text, `Authorization: Bearer …`. */
-const HEADER = /^(?<name>[A-Za-z\d-]+)\s*:\s*\S/u;
+const HEADER = /^(?<name>[\w-]+)\s*:\s*\S/u;
 export const headerWithout = (text: string) => {
   const name = HEADER.exec(text)?.groups?.name;
   return name === undefined || isHarmless(name) ? text : `${name}: ${MARK}`;

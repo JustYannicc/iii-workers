@@ -126,6 +126,33 @@ test("a query's own text comes back exactly as it is stored, wherever a read sho
   }
 });
 
+test("a query text of a variable stays too, and an address in a field called so outside a query does not", () => {
+  const [query = ""] = QUERIES;
+  const loki = { type: "loki", uid: "l" };
+  const stored = {
+    list: [{ datasource: loki, name: "job", query: { stream: query } }],
+    spec: {
+      name: "job",
+      query: { kind: "loki", spec: { __legacyStringValue: query } },
+    },
+  };
+  assert.deepEqual(withoutKeys(stored), { blanked: [], clean: stored });
+  const address = "https://ada:VVV@example.com/x?token=VVV";
+  for (const name of ["definition", "expression", "query", "target"]) {
+    isGone(cleanOf({ jsonData: { [name]: address } }));
+    isGone(cleanOf({ panels: [{ options: { [name]: address } }] }));
+  }
+});
+
+test("a data source a person called grafana is not Grafana's own", () => {
+  const target = { refId: "A", scenario: "VVV" };
+  isGone(cleanOf({ targets: [{ ...target, datasource: "grafana" }] }));
+  const own = {
+    targets: [{ datasource: "-- Grafana --", refId: "A", tags: ["deploy"] }],
+  };
+  assert.deepEqual(cleanOf(own), own);
+});
+
 test("a plugin's query written as JSON in a variable or a panel is read as that query", () => {
   const text = JSON.stringify({ favourite: "VVV", query: "select 1" });
   const read = JSON.stringify({ favourite: B, query: "select 1" });
@@ -394,6 +421,8 @@ const SECRET_NAMES = [
   "userpass",
   "connStr",
   "apikey_v2",
+  "hmacsignature",
+  "sharedaccesssignature",
 ];
 
 test("under a secret's name nothing is left but its form", () => {
@@ -422,11 +451,13 @@ test("a header kept as one text has its value only where its name is harmless", 
     cleanOf({
       header: "Accept: text/csv",
       jsonData: { customHeader: "Authorization: Bearer VVV" },
+      proxy: { header: "X_API_KEY: VVV" },
       table: { header: "Last seen" },
     }),
     {
       header: "Accept: text/csv",
       jsonData: { customHeader: `Authorization: ${B}` },
+      proxy: { header: `X_API_KEY: ${B}` },
       table: { header: "Last seen" },
     }
   );
