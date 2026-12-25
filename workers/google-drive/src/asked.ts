@@ -57,12 +57,21 @@ export const replaceFileLive = implement(replaceFile, (input) =>
         "the file the content comes from is shared or somebody else's, who could change it: upload the content as a file of the person's own"
       );
     }
-    const { base64 } = yield* service.download({
+    const { base64, blanked } = yield* service.download({
       account,
       method: "GET",
       ...fileAt(from.id),
       query: { alt: "media", supportsAllDrives: true },
     });
+    yield* note({
+      file: { file_changed: blanked === true, from_id: from.id, id: file.id },
+    });
+    if (blanked === true) {
+      return yield* refuse(
+        409,
+        "the content did not come byte for byte as Drive has it (a person can download it and upload it as a new version in Drive)"
+      );
+    }
     if (String(Buffer.byteLength(base64, "base64")) !== from.size) {
       return yield* refuse(409, "the content is not of the size approved");
     }

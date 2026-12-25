@@ -1,0 +1,147 @@
+// A file in which connect changed something is never uploaded again: Drive would
+// then have the changed one.
+import assert from "node:assert/strict";
+
+import { given } from "connect/service";
+import { refusedWith, withConnect } from "connect/testing";
+import type { Answer, Sent } from "connect/testing";
+import { Effect, Layer } from "effect";
+import { call, serve, waitFor } from "iii-effect";
+import { GateStandIn } from "person-approval/testing";
+import { test } from "vitest";
+
+import { replaceFile, restoreRevision } from "../src/contracts.ts";
+import { service } from "../src/service.ts";
+import { served } from "./harness.ts";
+
+const TEXT = "a,b\n";
+const TYPE = "text/plain";
+const MADE_AT = "2026-12-24T09:00:00.000Z";
+const SESSION = "s_1";
+const fromSession = { metadata: { __harness_session: SESSION } };
+const named = (id: string) => ({
+  id,
+  mime_type: TYPE,
+  name: `${id}.txt`,
+  size: String(TEXT.length),
+});
+
+const base64 = (text: string) => Buffer.from(text).toString("base64");
+
+/**
+ * Drive whose files come as they are, or `blanked`, each version said to be of `size`; `part` and
+ * `headers` are what a download answers instead of the whole file.
+ */
+const drive = ({
+  blanked,
+  headers,
+  part = TEXT,
+  size,
+}: {
+  readonly blanked?: true;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly part?: string;
+  readonly size?: string;
+} = {}) => {
+  const events: unknown[] = [];
+  const gate = new GateStandIn();
+  const world = withConnect(
+    Layer.merge(served, serve(gate.consume)),
+    ({ answer, path }: Sent): Answer => {
+      if (answer === "base64") {
+        return {
+          ...given({ blanked, headers }),
+          body: base64(part),
+          content_type: TYPE,
+          status: 200,
+        };
+      }
+      const id = path.split("/")[4] ?? "";
+      const about = path.includes("/revisions/")
+        ? {
+            id: "r1",
+            mimeType: TYPE,
+            modifiedTime: MADE_AT,
+            ...given({ size }),
+          }
+        : {
+            id,
+            mimeType: TYPE,
+            modifiedTime: MADE_AT,
+            name: `${id}.txt`,
+            ownedByMe: true,
+            shared: false,
+            size: String(TEXT.length),
+          };
+      return { body: about, status: 200 };
+    },
+    {
+      caller: { worker: "harness" },
+      onEvent: (event) => {
+        events.push(event);
+      },
+      service: service.service,
+    }
+  );
+  /** The wide event says whether the file was changed on the way. */
+  const said = async (changed: boolean) => {
+    await Effect.runPromise(
+      waitFor("what the wide event says of the file", () =>
+        JSON.stringify(events).includes(`"file_changed":${changed}`)
+      )
+    );
+  };
+  return { ...world, gate, said };
+};
+const written = (sent: readonly Sent[]) =>
+  sent.filter(({ method }) => method !== "GET");
+
+const RESTORE = {
+  file_id: "file",
+  file_name: "file.txt",
+  id: "r1",
+  mime_type: TYPE,
+  modified_at: MADE_AT,
+};
+
+for (const [what, version] of [
+  ["something was changed in it", { blanked: true }],
+  ["its size is another than Drive says", { size: "5" }],
+] as const) {
+  test(`a version is not restored when ${what}`, async () => {
+    const { gate, run, said, sent } = drive(version);
+    gate.allow(restoreRevision, RESTORE, SESSION);
+    const refused = await run(call(restoreRevision, RESTORE, fromSession));
+    assert.ok(refused._tag === "Failure");
+    assert.equal(refusedWith(refused.failure)?.status, 409);
+    assert.match(String(refused.failure), /Manage versions.*nothing was done/u);
+    assert.deepEqual(written(sent), []);
+    await said(true);
+  });
+}
+
+test("a version is restored as it is, whether Drive says its size or not", async () => {
+  for (const version of [{}, { size: String(TEXT.length) }]) {
+    const { gate, run, sent } = drive(version);
+    gate.allow(restoreRevision, RESTORE, SESSION);
+    // oxlint-disable-next-line no-await-in-loop -- one Drive at a time
+    const done = await run(call(restoreRevision, RESTORE, fromSession));
+    assert.equal(done._tag, "Success");
+    assert.equal(written(sent)[0]?.body_base64, base64(TEXT));
+  }
+});
+
+test("content in which something was changed makes no new version", async () => {
+  const { gate, run, said, sent } = drive({ blanked: true });
+  const input = {
+    file: named("report"),
+    from: named("from"),
+  };
+  gate.allow(replaceFile, input, SESSION);
+  const refused = await run(call(replaceFile, input, fromSession));
+  assert.ok(refused._tag === "Failure");
+  assert.equal(refusedWith(refused.failure)?.status, 409);
+  assert.match(String(refused.failure), /byte for byte.*nothing was done/u);
+  assert.deepEqual(written(sent), []);
+  await said(true);
+});

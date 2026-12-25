@@ -289,7 +289,11 @@ export const newVersion = (
   });
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/revisions/get
-const Revision = Schema.Struct({ id: Schema.String, mimeType: Schema.String });
+const Revision = Schema.Struct({
+  id: Schema.String,
+  mimeType: Schema.String,
+  size: Schema.optionalKey(Schema.String),
+});
 
 const revisionBytes = (
   account: string | undefined,
@@ -301,7 +305,7 @@ const revisionBytes = (
       account,
       method: "GET",
       ...below(fileAt(fileId), "/revisions/{revision}", { revision: id }),
-      query: { fields: "id,mimeType" },
+      query: { fields: "id,mimeType,size" },
     });
     if (revision.mimeType.startsWith(GOOGLE)) {
       return yield* new NotDownloadable({ mime_type: revision.mimeType });
@@ -312,16 +316,50 @@ const revisionBytes = (
       ...below(fileAt(fileId), "/revisions/{revision}", { revision: id }),
       query: { alt: "media" },
     });
-    return { base64: downloaded.base64, mime_type: revision.mimeType };
+    return { downloaded, revision };
   });
+
+/** An old version's bytes, exactly as Drive has them, or nothing is uploaded. */
+const wholeRevision = Effect.fnUntraced(function* wholeRevision(
+  input: typeof restoreRevision.input.Type
+) {
+  const got = yield* revisionBytes(input.account, input.file_id, input.id);
+  const { downloaded, revision } = got;
+  const sized = String(sizeOf(downloaded.base64));
+  const changed =
+    downloaded.blanked === true ||
+    (revision.size !== undefined && revision.size !== sized);
+  yield* note({
+    revision: { file_changed: changed, file_id: input.file_id, id: input.id },
+  });
+  if (changed) {
+    // Drive's own page restores only Google's formats, which never come this far.
+    return yield* refuse(
+      409,
+      "the version did not come byte for byte as Drive has it (a person can download that version in Drive, under Manage versions, and upload it there as a new version)"
+    );
+  }
+  return got;
+});
 
 export const downloadRevisionLive = implement(downloadRevision, (input) =>
   Effect.gen(function* download() {
     const file = yield* metadata(input.account, input.file_id);
-    const got = yield* revisionBytes(input.account, input.file_id, input.id);
-    const size = sizeOf(got.base64);
+    const { downloaded, revision } = yield* revisionBytes(
+      input.account,
+      input.file_id,
+      input.id
+    );
+    const { base64 } = downloaded;
+    const size = sizeOf(base64);
     yield* note({ revision: { file_id: input.file_id, id: input.id, size } });
-    return { ...got, id: input.id, name: file.name, size };
+    return {
+      base64,
+      id: input.id,
+      mime_type: revision.mimeType,
+      name: file.name,
+      size,
+    };
   })
 );
 
@@ -340,11 +378,7 @@ export const restoreRevisionLive = implement(restoreRevision, (input) =>
           "iii's browser worker on the file's version history, in a browser profile where the account is signed in.",
       });
     }
-    const got = yield* revisionBytes(
-      input.account,
-      input.file_id,
-      input.id
-    ).pipe(
+    const { downloaded, revision } = yield* wholeRevision(input).pipe(
       Effect.catchTag("NotDownloadable", (failure) =>
         Effect.fail(
           new NotOffered({
@@ -356,8 +390,8 @@ export const restoreRevisionLive = implement(restoreRevision, (input) =>
       )
     );
     const restored = yield* newVersion(input.account, input.file_id, {
-      base64: got.base64,
-      content_type: got.mime_type,
+      base64: downloaded.base64,
+      content_type: revision.mimeType,
     });
     yield* note({
       revision: { file_id: input.file_id, id: input.id, restored: true },

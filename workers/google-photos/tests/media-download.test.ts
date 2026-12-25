@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { AnswerTooLarge } from "connect/contracts";
 import { wentTo, withConnect } from "connect/testing";
 import type { Answer, ConnectFailure, Sent } from "connect/testing";
-import { Layer } from "effect";
-import { call } from "iii-effect";
+import { Effect, Layer } from "effect";
+import { call, waitFor } from "iii-effect";
 import { test } from "vitest";
 
 import { downloadMedia } from "../src/contracts.ts";
@@ -85,8 +85,22 @@ const exercise = async (
     JSON.stringify({ result, events, signed: storage.signed }),
     /opaque_01-2|private\.jpg|lh3\.googleusercontent\.com/u
   );
-  return { result, sent, ...storage };
+  return { events, result, sent, ...storage };
 };
+
+test("an item in which connect changed something is not stored", async () => {
+  const { events, result, uploads } = await exercise(picked, (request) =>
+    request.media ? { ...file, blanked: true } : page()
+  );
+  assert.ok(result._tag === "Failure");
+  assert.match(String(result.failure), /nothing was stored/u);
+  assert.deepEqual(uploads, []);
+  await Effect.runPromise(
+    waitFor("what the wide event says of the file", () =>
+      JSON.stringify(events).includes('"file_changed":true')
+    )
+  );
+});
 
 test("the selected item on the next page is downloaded through Picker with the same default account", async () => {
   const { result, sent, signed, uploads } = await exercise(
