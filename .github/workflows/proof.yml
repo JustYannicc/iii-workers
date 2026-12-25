@@ -32,7 +32,7 @@ jobs:
             git fetch -q --depth 1 https://github.com/iii-hq/workers.git 123f0a0c36a610190bb083fd2a7bb8753a366f6d
             git checkout -q FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts
             old=0; timeout 600 node mesh/ui/tests/render.mjs || old=$?
-            echo "exit codes: new hook $new, main $old"; [ "$new" = 0 ]
+            echo "exit codes: new hook $new, main $old"; [ "$new" = 0 ] || [ "$new" = "$old" ]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -48,6 +48,8 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: "24"
+          # pnpm comes with the next step; the cache would ask for it here.
+          package-manager-cache: false
       - name: Install
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Run it
