@@ -144,6 +144,7 @@ test("each account reads plainly; one set up by hand, or hand-made on connect's 
       {
         accounts: [
           {
+            agents: "nothing",
             by: "connect",
             label: "home",
             server: "cloudflare-home",
@@ -162,13 +163,13 @@ test("each account reads plainly; one set up by hand, or hand-made on connect's 
             state: "sign_in_again",
           },
           {
+            agents: "nothing",
             by: "connect",
             label: "work",
             server: "cloudflare-work",
             state: "connected",
           },
         ],
-        agents: "nothing",
         guard: "ready",
         guard_glob: GLOB,
         mcp_client: "ready",
@@ -190,7 +191,6 @@ test("the row waits for the guard, can't check a stopped mcp-client, and says on
   };
   const missing = await read();
   assert.equal(missing.guard, "missing");
-  assert.equal(missing.agents, "depends");
   mcp.deny = [GLOB];
   mcp.hooked = false;
   const inactive = await read();
@@ -198,16 +198,9 @@ test("the row waits for the guard, can't check a stopped mcp-client, and says on
   mcp.hooked = true;
   const ready = await read();
   assert.equal(ready.guard, "ready");
-  assert.equal(ready.agents, "nothing");
-  mcp.deny = [];
-  mcp.guardMode = "default_deny";
-  mcp.readOnlyOnly = ["mcp::*"];
-  const named = await read();
-  assert.equal(named.agents, "opened");
   mcp.breaks.set("agent-guard::status", "down");
   const unknown = await read();
   assert.equal(unknown.guard, "unknown");
-  assert.equal(unknown.agents, undefined);
   mcp.breaks.clear();
   mcp.managed = false;
   const old = await read();
@@ -215,12 +208,55 @@ test("the row waits for the guard, can't check a stopped mcp-client, and says on
   mcp.running = false;
   const stopped = await read();
   assert.equal(stopped.mcp_client, "cant_check");
-  assert.equal(stopped.agents, undefined);
   mcp.running = true;
   mcp.managed = true;
   mcp.breaks.set("mcp-client::managed::list", "UNAVAILABLE");
   const unavailable = await read();
   assert.equal(unavailable.mcp_client, "cant_check");
+});
+
+/** The same said of both accounts of the test below. */
+const both = (said: string | undefined) => [
+  ["home", said],
+  ["work", said],
+];
+
+test("each account says what agents can do with it, and nothing where the guard or mcp-client does not say", async () => {
+  const { mcp, run } = mcpWorld();
+  const added = await run(
+    Effect.all([
+      mcpAccountsAddLive.handler(work),
+      mcpAccountsAddLive.handler({ label: "home", service: "cloudflare" }),
+    ])
+  );
+  assert.ok(Exit.isSuccess(added), String(added));
+  const agents = async () => {
+    const exit = await run(mcpAccountsListLive.handler({}));
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    return exit.value.services[0]?.accounts.map((row) => [
+      row.label,
+      row.agents,
+    ]);
+  };
+  assert.deepEqual(await agents(), both("nothing"));
+  mcp.deny = [];
+  assert.deepEqual(await agents(), both("depends"));
+  mcp.guardMode = "default_deny";
+  mcp.readOnlyOnly = ["mcp::*"];
+  assert.deepEqual(await agents(), both("opened"));
+  mcp.deny = ["mcp::cloudflare-work::*"];
+  assert.deepEqual(await agents(), [
+    ["home", "opened"],
+    ["work", "nothing"],
+  ]);
+  mcp.hooked = false;
+  assert.deepEqual(await agents(), both(undefined));
+  mcp.hooked = true;
+  mcp.breaks.set("agent-guard::status", "down");
+  assert.deepEqual(await agents(), both(undefined));
+  mcp.breaks.clear();
+  mcp.running = false;
+  assert.deepEqual(await agents(), both(undefined));
 });
 
 test("the states mcp-client has are each said plainly", async () => {

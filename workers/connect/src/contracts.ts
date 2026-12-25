@@ -3834,14 +3834,14 @@ export const McpAccountState = Schema.Literals([
 ]);
 export type McpAccountState = typeof McpAccountState.Type;
 
-/** What agents can do with a service's accounts, as agent-guard is set. */
+/** What agents can do with an account connect added, as agent-guard is set. */
 export const McpAgents = Schema.Literals([
   "nothing",
   "opened",
   "depends",
 ]).annotate({
   description:
-    "nothing: agent-guard denies them every tool. opened: they read what agent-guard's settings or the person opened, and anything not marked read-only waits for approval or is refused. depends: agent-guard is set in neither of these ways. Absent when agent-guard or mcp-client did not answer.",
+    "nothing: agent-guard denies them every tool of the account. opened: they read what agent-guard's settings or the person opened, and anything not marked read-only waits for approval or is refused. depends: agent-guard is set in neither of these ways. Absent when agent-guard or mcp-client did not answer, or agent-guard's hook is not in place.",
 });
 export type McpAgents = typeof McpAgents.Type;
 
@@ -3953,7 +3953,6 @@ export const mcpAccountsList = defineFunction({
             "ready: agent-guard denies agents the server's tools (guard_glob), or, in mode default_deny with mcp::* in readOnlyOnly, every one nobody opened to them. missing: it does neither, and connect approves nothing. unknown: agent-guard did not answer.",
         }),
         guard_glob: Schema.String,
-        agents: Schema.optionalKey(McpAgents),
         mcp_client: Schema.Literals([
           "ready",
           "cant_check",
@@ -3978,6 +3977,7 @@ export const mcpAccountsList = defineFunction({
               description:
                 "connect: added here. hand: set up by hand in mcp-client, shown and never changed. conflict: added here, but an entry set up by hand has its name; never acted on.",
             }),
+            agents: Schema.optionalKey(McpAgents),
             state: McpAccountState,
             ...McpProof.fields,
             removal_incomplete: Schema.optionalKey(McpRemovalStep),
