@@ -90,6 +90,11 @@
             ],
             "options": { "allowedUnstableApis": ["effect/Rational"] }
           },
+          // Sample every stored document from its schema, so a new field is checked when it is added.
+          {
+            "include": ["workers/pools/tests/previous-release/documents.ts"],
+            "options": { "allowedUnstableApis": ["effect/Arbitrary"] }
+          },
           // The evidence of docs/effect-on-iii.md's map: tests and live scripts that run each module
           // of every Effect package on iii, the unstable and experimental ones on purpose, so in
           // these files and no others every Effect module is allowed. Paths are from this file.

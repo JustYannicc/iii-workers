@@ -50,7 +50,7 @@ const HoldSchema = Schema.Struct({
   ),
   estimates: Schema.Array(Schema.Struct(Amount)),
 });
-const StateSchema = Schema.Struct({
+export const StateSchema = Schema.Struct({
   generation: Schema.Int,
   keyId: Schema.String,
   revision: Schema.Int,
