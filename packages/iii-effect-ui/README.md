@@ -46,6 +46,17 @@ const [removing, removeOne] = useAtom(removeAccount);
 </Button>;
 ```
 
+## A page that loads when it is opened
+
+The console runs every worker's `page.js` on each visit, whichever page the person wants, and Effect with Schema alone is about 180 kB of it. So `page.js` can keep only what must work before anybody opens the page, and load the page itself then. `workers/package-updates/ui` does it.
+
+- **`ui/page.tsx` stays the script.** It keeps every registration and the work of `setup`: the page, commands, palette entries, cards in the chat. The page's `render` is `pageFromModule(host, "<name>/page-body.js", { title, icon })` from `iii-effect-ui/page-from-module`, with the path written out. It draws the page's header and close button until the body is there, says when loading failed, with **Try again**, and loads the body once for all panes. Nothing in this file may import the body, nor Effect if it can be helped.
+- **`ui/page-body.tsx` is the page.** Its default export takes `PageBodyProps` (the page's props and `host`) and draws `<ConsolePage host={host}>` with the page in it, whose `PageScroll` gets the keys when it mounts.
+- **`ui/build.mjs`** adds `pageModules({ modules: { "page-body.tsx": [] }, scope: "<name>" })` from `iii-effect-ui/page-modules` to the build's `plugins`. It builds the body beside `page.js`, writes the body's hash into `page.js` so that an open tab takes a changed body, and fails when a module is in both: it would load twice and keep its state twice. The list names the ones that may be, such as a helper without state.
+- **`src/index.ts`** names the file: `consolePage(dist, { modules: ["page-body.js"] })`. Add `page-body.tsx` to `include` in `ui/tsconfig.json`.
+
+`scripts/ui-weight.json` then holds two limits: `pages` for what every visit loads, lowered to what is left, and `opened` for the page with all it loads once open, which starts at the limit the page had before.
+
 ## What it gives
 
 | Export | What it is |
@@ -66,6 +77,8 @@ const [removing, removeOne] = useAtom(removeAccount);
 | `iii-effect-ui/tsconfig.page.json` | The one tsconfig a page extends: `{ "extends": "iii-effect-ui/tsconfig.page.json", "include": ["page.tsx", "src"] }` in `ui/tsconfig.json`. |
 | `iii-effect-ui/react`: `ConsolePage`, `PageScroll`, `bring`, `LastUpdate`, `useStanding`, `useAtom`, `useAtomValue`, `useAtomSet`, `useAtomRefresh`, `useAtomMount` | `ConsolePage` gives the page's atoms the tab's engine client. Put `<PageScroll label={title}>` directly inside iii's `PageMain` so the content can scroll. Use the header title to name the section for screen readers. When the console moves focus into the active pane, it focuses the column marked `data-autofocus` if the column has mounted. Clicking anywhere in the column also puts focus inside it, so the keys scroll unless a control handles them. A page never takes focus by itself. To take the person to a row, call `bring(element, "center")` (or `"start"`), never `scrollIntoView`: that also scrolls the console's own boxes, which clip and which nobody can scroll back. `bring` scrolls the nearest box a person can scroll and nothing else. `LastUpdate` says that the data is being updated, or how old it is, and `useStanding` whether a button may act on it: see [The last data at once](#the-last-data-at-once). The other hooks are `@effect/atom-react`'s. |
 | `iii-effect-ui/react`: `Private` | `<Private value={account.email} what="email" />` covers a personal detail: an email, an account's number. Pointing at it shows it; a tap, a click or Enter keeps it shown until the next one. While covered it is nowhere in the page, not in a tooltip or a copied row either, and on a console that sets `<html data-broadcast>` (a stream, a shared screen) nothing shows it. Every cover looks the same: keep something readable beside it that tells two rows apart, and pass `of={name}` for a screen reader. A question before something is removed names what it is about. |
+| `iii-effect-ui/page-from-module`: `pageFromModule`; `iii-effect-ui/page-modules`: `pageModules` | The script's and the build's part of [a page that loads when it is opened](#a-page-that-loads-when-it-is-opened). |
+| `iii-effect-ui/testing`: `fakeImports(load)` | The host's `importModule` in memory, for a page that loads its body: `load` answers with the module of a path, or fails. |
 | `iii-effect-ui/testing`: `fakeConsole(answer, connection?)` | The console's engine client in memory: answers calls, keeps handlers and observers, and `fire(id, payload?)` runs what observes a function, handing it `payload`. Its connection is `"connected"` unless `connection.state` says otherwise (any value, to test decoding), handed to a listener when it subscribes as the browser SDK does (`firesOnSubscribe: false` holds it back); `connection(state)` changes it and tells every listener. |
 
 ## Staying current

@@ -409,7 +409,7 @@ Their checks run only in their repository, so every rule stays in `pnpm check:wo
 | `package.json` exists | iii enforces it | the file `manifest:` names must exist |
 | `skills/SKILL.md` and `iii-permissions.yaml` exist | ours only | both optional in iii (48 and 49 of 94) |
 | `src/contracts.ts`, `src/index.ts`; `package.json` exports `./contracts` | ours only |  |
-| A page's size stays under its limit (`scripts/ui-weight.json`) | ours only | `buildWorkerUi` refuses a file over 8 MiB |
+| A page's size stays under its limits, on every visit and once open (`scripts/ui-weight.json`) | ours only | `buildWorkerUi` refuses a file over 8 MiB |
 | Name: the folder | iii enforces it | `validate_worker.py` |
 | Name: not a stock worker's, not a bare noun left for layers | ours only |  |
 | Manifest: `name`, `language`, `deploy`, `manifest` set, with a known language and deploy | iii enforces it | `validate_worker.py` |
