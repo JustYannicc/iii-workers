@@ -100,7 +100,7 @@ def is_written(folder):
 
 
 found["killed"] = {}
-STAGES = {"started": os.path.isdir, "copying": lambda folder: os.path.exists(os.path.join(folder, "copy.anki2")), "writing": is_written}
+STAGES = {"started": is_running, "copying": lambda folder: os.path.exists(os.path.join(folder, "copy.anki2")), "writing": is_written}
 for stage, reached in STAGES.items():
     known = entries(backups)
     found["killed"][stage] = killed_when(reached)
