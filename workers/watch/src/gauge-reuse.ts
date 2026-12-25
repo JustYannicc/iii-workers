@@ -52,6 +52,10 @@ const terms = ({ roster, policy, now }: Context) =>
     ]),
   ]);
 
+// Claude's replay takes only the terms of today's limits, not their clocks.
+// A replay made anew for each session would show when one starts or ends.
+const clockless = (provider: string) => provider === "claude";
+
 const inventory = (row: Reading) =>
   digest([
     row.unavailable,
@@ -62,8 +66,13 @@ const inventory = (row: Reading) =>
         route,
         replayPosition(entry),
         windows.map(
-          ({ observedAt: _at, remaining: _left, reserved: _held, ...window }) =>
-            window
+          ({
+            observedAt: _at,
+            remaining: _left,
+            reserved: _held,
+            resetAt,
+            ...window
+          }) => (clockless(entry.provider) ? window : { ...window, resetAt })
         ),
       ];
     }),
@@ -89,7 +98,9 @@ export const gaugePlan = (
     at + quarter,
     addLocalDays(week, 7, policy.zone),
     ...row.routes.flatMap((r) =>
-      projected.has(r.provider) ? r.windows.map((w) => w.resetAt ?? at) : []
+      projected.has(r.provider) && !clockless(r.provider)
+        ? r.windows.map((w) => w.resetAt ?? at)
+        : []
     )
   );
   if (until <= at) {

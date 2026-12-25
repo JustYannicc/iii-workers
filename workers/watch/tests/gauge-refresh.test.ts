@@ -112,10 +112,7 @@ test("changed evidence and a changed-then-restored inventory invalidate the repl
     { ...base, healthy: false },
     { ...base, account: "other" },
     { ...base, model: "sonnet" },
-    {
-      ...base,
-      windows: base.windows.map((w) => ({ ...w, resetAt: now + minute })),
-    },
+    { ...base, maxStreams: 9 },
   ]) {
     const replacement = { ...next, at: at + minute / 2, routes: [changed] };
     assert.equal(
@@ -123,15 +120,29 @@ test("changed evidence and a changed-then-restored inventory invalidate the repl
       undefined
     );
   }
-  assert.equal(
-    gaugePlan(view, context, {
-      ...initial,
-      routes: [
-        { ...base, windows: base.windows.map((w) => ({ ...w, resetAt: now })) },
-      ],
-    }).stamp?.until,
-    now
-  );
+});
+
+test("a Claude session that starts or ends keeps the replay, another provider's reset ends it", () => {
+  const base = route(now, [60, 10]);
+  const reset = (provider: string, resetAt: number) => ({
+    ...base,
+    provider,
+    windows: base.windows.map((w) => ({ ...w, resetAt })),
+  });
+  const until = (provider: string) =>
+    gaugePlan(
+      { ...view, providers: view.providers.map((r) => ({ ...r, provider })) },
+      context,
+      { ...initial, routes: [reset(provider, now)] }
+    ).stamp?.until;
+  assert.ok((until("claude") ?? 0) > now);
+  assert.equal(until("codex"), now);
+  const moved = {
+    ...next,
+    at: at + minute / 2,
+    routes: [reset("claude", now + minute)],
+  };
+  assert.ok(reuseGauges(plan, live, [initial, moved, next]));
 });
 
 test("ten tabs share a replay and can refresh while a forecast holds the planner", async () => {

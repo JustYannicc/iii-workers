@@ -111,7 +111,8 @@ export const compactFresh = (
   row: Reading,
   provider: string,
   through: number,
-  gap: number
+  gap: number,
+  resetAfter = through
 ) => {
   const source = patterns.get(row);
   const counters = source?.pattern.privateCounters?.get(provider);
@@ -129,7 +130,8 @@ export const compactFresh = (
     counters.every((w) => {
       const reset = numberAt(values, w.offset + 3);
       return (
-        current(numberAt(values, w.offset)) && (reset === -1 || reset > through)
+        current(numberAt(values, w.offset)) &&
+        (reset === -1 || reset > resetAfter)
       );
     })
   );
