@@ -207,6 +207,16 @@ test('the IDE terminal runs on the shared terminal', async ({ page, stack }) => 
     await step('12. on a phone', async () => {
       await page.setViewportSize({ width: 390, height: 844 })
       await page.waitForTimeout(1_000)
+      // Open a terminal at phone width and type in it, so the shot proves the
+      // terminal works there, not just the IDE's start page.
+      if (!(await term.count())) {
+        const opener = page.getByText(/A shell in/i).first()
+        if (await opener.count()) await opener.click()
+      }
+      await term
+        .waitFor({ state: 'visible', timeout: 30_000 })
+        .catch(() => undefined)
+      await run('echo "hello from a phone"; ls')
       await shot('12-phone')
     })
 
