@@ -1948,6 +1948,23 @@ test("what was taken out on a grant kept apart stays taken out though that grant
   );
 });
 
+test("what the person no longer leaves out is not handed back by a grant kept apart that goes in the same save", async () => {
+  await world()(
+    Effect.gen(function* noLongerOut() {
+      yield* pressAs("u-ada", "ada", ["projects"]);
+      yield* leavesOutApis("ada");
+      yield* adaLeavesOut("apis", "files");
+      assert.deepEqual((yield* findAccount("google-cloud", "ada")).left_out, [
+        "apis",
+      ]);
+      yield* adaLeavesOut("files", "projects");
+      assert.deepEqual(yield* accountsOf("google-cloud"), []);
+      const { left_out: kept } = yield* findAccount("google", "ada");
+      assert.deepEqual(kept, ["files", "projects"]);
+    })
+  );
+});
+
 test("taking a service out leaves a grant kept apart of the same id at another site alone", async () => {
   await world()(
     Effect.gen(function* elsewhere() {
