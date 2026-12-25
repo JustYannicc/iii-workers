@@ -1,0 +1,90 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.crate }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { crate: github, commit: c19a6fc20ccc4c6562305825ec214d2a43631225 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      REPOSITORY: JustYannicc/workers
+      III_TELEMETRY_ENABLED: "false"
+      III_E2E_REQUIRE: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      RUST_TEST_THREADS: "4"
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ matrix.crate }}
+    steps:
+      - name: Get the commit
+        working-directory: .
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        if: matrix.crate != 'email' && matrix.crate != 'slack'
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Build the worker's pages
+        if: matrix.crate != 'email' && matrix.crate != 'slack'
+        run: |
+          npm install -g pnpm@11.13.1
+          for page in ui native-ui; do [ ! -d $page ] || (cd $page && pnpm install --frozen-lockfile && pnpm build); done
+      - name: Engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          III_RELEASE_TAG: ${{ matrix.crate == 'harness' && 'iii/v0.28.0' || 'iii/v0.27.0' }}
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+          sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+          dirname "$(command -v iii)" >> "$GITHUB_PATH"
+          iii --version
+      - name: Toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Cron and Queue, for the test on a real engine
+        if: ${{ matrix.crate == 'github' }}
+        run: |
+          [ -f tests/watch_on_a_real_engine.rs ] || exit 0
+          cargo build --locked --manifest-path ../cron/Cargo.toml --bin cron
+          cargo build --locked --manifest-path ../queue/Cargo.toml --bin queue
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --all-features --no-fail-fast 2>&1 | tee /tmp/tests.out
+      - name: State, and the tests of the website watch that need it
+        if: ${{ !cancelled() && matrix.crate == 'web' }}
+        run: |
+          (cd ../state/ui && pnpm install --frozen-lockfile && pnpm build)
+          cargo build --locked --manifest-path ../state/Cargo.toml --bin state
+          bash tests/run-page-reader-engine.sh 2>&1 | tee /tmp/engine.out
+          ! grep -q skipping /tmp/engine.out
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --keep-going --locked --all-targets --all-features -- -D warnings 2>&1 | tee /tmp/clippy.out
+      # Readable over GraphQL, also when the logs are not.
+      - name: Say what failed
+        if: ${{ failure() }}
+        run: |
+          grep -hE -A9 '^error|panicked at|^test .*FAILED|^failures:' /tmp/*.out | head -c 40000 | split -b 3500 - /tmp/part. || true
+          for part in $(ls /tmp/part.* 2>/dev/null | head -9); do
+            echo "::error::$(sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g' "$part")"
+          done
+      - name: Golden files as the code makes them
+        if: ${{ failure() }}
+        run: |
+          UPDATE_GOLDENS=1 cargo test --locked --all-features > /dev/null 2>&1 || true
+          git diff -- . | head -c 60000
