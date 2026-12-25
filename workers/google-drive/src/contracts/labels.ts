@@ -30,7 +30,7 @@ export const Label = Schema.Struct({
 export const listLabels = defineFunction({
   ...reads,
   description:
-    "Lists the labels on a file of a Google Drive account (Google Workspace labels), with their field values.",
+    "Lists the labels on a file of a Google Drive account (Google Workspace labels), with their field values. A person Drive gives no address for is not among them, and google-drive::labels::modify refuses to change such a label.",
   error: Failure,
   id: "google-drive::labels::list",
   input: Schema.Struct({
@@ -110,14 +110,12 @@ const LabelChange = Schema.Struct({
 const WORDS = [
   {
     by: ", by the ids Google gives",
-    field: "field ",
     off: "take off the label ",
     on: "put on the label ",
     rules: "The organisation's rules for labels may act on that",
   },
   {
     by: "",
-    field: "",
     off: "take off label ",
     on: "label ",
     rules: "Rules for labels may act on it",
@@ -129,7 +127,7 @@ type Words = (typeof WORDS)[number];
 const listed = (what: string, values: readonly string[] | undefined) =>
   values === undefined ? [] : [`${what}${values.map(whole).join(", ")}`];
 
-const fieldChange = (field: typeof LabelField.Type, words: Words) => {
+const fieldChange = (field: typeof LabelField.Type) => {
   const values = [
     ...listed("the text ", field.texts),
     ...listed("the number ", field.integers),
@@ -141,7 +139,7 @@ const fieldChange = (field: typeof LabelField.Type, words: Words) => {
   const setting =
     values.length === 0 ? kept : `becomes ${values.join(" and ")}`;
   return [
-    `${words.field}${whole(field.field_id)} ${setting}`,
+    `field ${whole(field.field_id)} ${setting}`,
     ...(field.goes.length === 0 ? [] : listed("NO LONGER ", field.goes)),
   ].join(", ");
 };
@@ -150,7 +148,7 @@ const labelChange = (one: typeof LabelChange.Type, words: Words) => {
   if (one.goes !== undefined) {
     return `${words.off}${id}, ${one.goes.length === 0 ? "which says nothing" : listed("and with it ", one.goes).join("")}`;
   }
-  return `${words.on}${id}${one.fields === undefined ? "" : `, ${one.fields.map((field) => fieldChange(field, words)).join(", ")}`}`;
+  return `${words.on}${id}${one.fields === undefined ? "" : `, ${one.fields.map(fieldChange).join(", ")}`}`;
 };
 
 export const { contract: modifyLabels, describe: describeModifyLabels } =
@@ -169,6 +167,11 @@ export const { contract: modifyLabels, describe: describeModifyLabels } =
         )
       ),
     }),
+    // Whoever stays in a field has to be given again, so a field of several people may not fit at all.
+    instead: ({ changes }) =>
+      changes.length > 1 || (changes[0]?.fields?.length ?? 0) > 1
+        ? "change one label, and one field of it, in a call"
+        : "the person changes this one in Google Drive",
     line: (input) =>
       clearest(
         WORDS.map((words) =>
