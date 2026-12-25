@@ -3,6 +3,7 @@
 // instead, rather than finding nothing; it always fails with NotPossible.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { NeedsPersonApproval } from "person-approval/contract";
 
 import { account, Failure, site } from "./shared.ts";
 
@@ -31,8 +32,14 @@ const impossible = (spec: {
   IMPOSSIBLE.set(spec.id, { capability: spec.capability, reason: spec.reason });
   return {
     description: `${spec.does} This cannot be done for the person, so it always fails with NotPossible: ${spec.reason}`,
-    error: Schema.Union([Failure, NotPossible]),
+    // The one line of everything that always refuses: nobody has anything to approve there.
+    approvalDescribe: "jira-service-management::refused::describe",
+    error: Schema.Union([Failure, NotPossible, NeedsPersonApproval]),
     id: spec.id,
+    // It would be somebody else's login: no approval of one call bounds that.
+    onBehalf: "administers" as const,
+    refuses:
+      "only the customer sets their password, by a mail Atlassian sends them",
   };
 };
 

@@ -1119,7 +1119,6 @@
     "workers/grafana/src/dashboards.ts": 1,
     "workers/grafana/src/datasources.ts": 1,
     "workers/grafana/src/fields.ts": 1,
-    "workers/jira-service-management/scripts/generate.ts": 2,
     "workers/jira-service-management/tests/fake-service-management.ts": 3,
     "workers/jira/tests/fake-jira.ts": 2,
     "workers/luma/tests/hosted.test.ts": 1,

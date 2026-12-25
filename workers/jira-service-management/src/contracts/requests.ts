@@ -1,9 +1,8 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
-// The hand-written functions: customer requests as a person sees them in the portal, with plain
-// text and names. Every function takes `account`, the name of a connected Atlassian account (the
-// default without it), and `site`, the Jira site Service Management runs on (the account's only
-// one without it). Functions that change nothing are marked readOnly; every other one raises,
-// comments, transitions or approves in a person's name.
+// The hand-written functions that read: customer requests as a person sees them in the portal,
+// with plain text and names. Every function takes `account`, the name of a connected Atlassian
+// account (the default without it), and `site`, the Jira site Service Management runs on (the
+// account's only one without it). Those that raise, comment, transition or approve are in asked.ts.
 import { Site } from "atlassian";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
@@ -17,7 +16,6 @@ import {
   RequestKey,
   site,
   start,
-  text,
 } from "./shared.ts";
 
 export const Person = Schema.Struct({
@@ -202,36 +200,6 @@ export const getRequest = defineFunction({
   readOnly: true,
 });
 
-export const createRequest = defineFunction({
-  description:
-    "Raises a customer request in a service desk, in the person's name or on behalf of a customer. jira-service-management::request-types::list and jira-service-management::request-types::fields say which types there are and what each needs.",
-  error: Failure,
-  id: "jira-service-management::requests::create",
-  input: Schema.Struct({
-    account,
-    description: Schema.optionalKey(text("Plain text.")),
-    fields: Schema.optionalKey(
-      Schema.Record(Schema.String, Schema.Json).annotate({
-        description:
-          'More fields by id, as the request type\'s fields list them: {"priority": {"id": "2"}}.',
-      })
-    ),
-    on_behalf_of: Schema.optionalKey(
-      Schema.String.annotate({
-        description: "The customer to raise it for, by account id.",
-      })
-    ),
-    request_type_id: NumericId,
-    service_desk_id: NumericId,
-    site,
-    summary: Schema.String.check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(255)
-    ),
-  }),
-  output: CustomerRequest,
-});
-
 export const listComments = defineFunction({
   description:
     "Lists the comments on a customer request, oldest first: public replies and, for agents, internal notes.",
@@ -254,25 +222,6 @@ export const listComments = defineFunction({
   readOnly: true,
 });
 
-export const createComment = defineFunction({
-  description:
-    "Adds a comment to a customer request: a public reply the customer sees, or with public false an internal note for agents only.",
-  error: Failure,
-  id: "jira-service-management::comments::create",
-  input: Schema.Struct({
-    account,
-    key: RequestKey,
-    public: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description: "Whether the customer sees it; true unless given.",
-      })
-    ),
-    site,
-    text: text("Plain text."),
-  }),
-  output: Comment,
-});
-
 export const listTransitions = defineFunction({
   description:
     "Lists the transitions a customer may take on a request now, such as resolving it: the first 50, more than any request has.",
@@ -287,21 +236,6 @@ export const listTransitions = defineFunction({
   readOnly: true,
 });
 
-export const transitionRequest = defineFunction({
-  description:
-    "Moves a customer request by one of the transitions jira-service-management::transitions::list gives, optionally with a public comment.",
-  error: Failure,
-  id: "jira-service-management::requests::transition",
-  input: Schema.Struct({
-    account,
-    comment: Schema.optionalKey(text("A public comment to add with the move.")),
-    key: RequestKey,
-    site,
-    transition_id: NumericId,
-  }),
-  output: Schema.Struct({ key: Schema.String }),
-});
-
 export const listApprovals = defineFunction({
   description:
     "Lists the approvals of a customer request, with whether the account may answer each: the first 50, more than any request has.",
@@ -310,18 +244,4 @@ export const listApprovals = defineFunction({
   input: Schema.Struct({ account, key: RequestKey, site }),
   output: Schema.Struct({ approvals: Schema.Array(Approval) }),
   readOnly: true,
-});
-
-export const answerApproval = defineFunction({
-  description: "Approves or declines an approval of a customer request.",
-  error: Failure,
-  id: "jira-service-management::approvals::answer",
-  input: Schema.Struct({
-    account,
-    approval_id: NumericId,
-    decision: Schema.Literals(["approve", "decline"]),
-    key: RequestKey,
-    site,
-  }),
-  output: Approval,
 });

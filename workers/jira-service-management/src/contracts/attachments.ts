@@ -1,45 +1,8 @@
-// A request's files: attaching them, with a comment or without, and downloading one. Both move
-// bytes, as base64, which the generated operations leave to two calls (an upload to the desk,
-// then attaching it) or answer as Atlassian's JSON.
+// Downloading a file of a request: its bytes, as base64. Attaching files is in asked.ts.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
-import {
-  account,
-  Failure,
-  NumericId,
-  RequestKey,
-  site,
-  text,
-} from "./shared.ts";
-
-const File = Schema.Struct({
-  base64: Schema.String.annotate({ description: "The file's bytes." }),
-  content_type: Schema.String.annotate({ description: "Such as image/png." }),
-  name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(255)),
-});
-
-export const addAttachments = defineFunction({
-  description:
-    "Attaches files to a customer request, optionally with a comment: public, as the customer sees it in the portal, or with public false for agents only.",
-  error: Failure,
-  id: "jira-service-management::attachments::add",
-  input: Schema.Struct({
-    account,
-    comment: Schema.optionalKey(text("Plain text added with the files.")),
-    files: Schema.Array(File).check(Schema.isMinLength(1)),
-    key: RequestKey,
-    public: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description: "Whether the customer sees them; true unless given.",
-      })
-    ),
-    site,
-  }),
-  output: Schema.Struct({
-    attachments: Schema.Array(Schema.Struct({ name: Schema.String })),
-  }),
-});
+import { account, Failure, NumericId, RequestKey, site } from "./shared.ts";
 
 export const downloadAttachment = defineFunction({
   description:

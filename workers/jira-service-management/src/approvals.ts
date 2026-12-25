@@ -1,8 +1,10 @@
 // A request's approvals: who may answer, and the answer.
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
-import { answerApproval, listApprovals } from "./contracts/requests.ts";
+import { answerApproval, answerApprovalAsked } from "./contracts/asked.ts";
+import { listApprovals } from "./contracts/requests.ts";
 import { service } from "./service.ts";
 import { pageOfItems } from "./shapes.ts";
 import { below, siteOf } from "./site.ts";
@@ -32,10 +34,12 @@ export const listApprovalsLive = implement(listApprovals, (input) =>
 
 export const answerApprovalLive = implement(answerApproval, (input) =>
   Effect.gen(function* answerApprovalHandler() {
+    yield* requirePersonApproval(answerApproval);
     const at = yield* siteOf(input, {
       approval: input.approval_id,
       request: input.key,
     });
+    yield* answerApprovalAsked.heldTo(input, at);
     const answered = yield* at
       .send({
         body: { decision: input.decision },

@@ -56,6 +56,12 @@ export const markedFunctions = <
     readonly tables: readonly OperationTable[];
     readonly marks: Marks<S, F, R>;
     readonly refuse: (operation: Operation, refusal: Refusal) => No;
+    /**
+     * The reads whose answer is a credential, by `<segment>::<operation>`, each with who it is for
+     * and why not an agent. Their contracts say it (`returnsCredential`), also where connect
+     * withholds the field: the mark is what keeps an agent from the function.
+     */
+    readonly credentials?: Readonly<Record<string, string>>;
   }
 ) => {
   const { marks, tables } = options;
@@ -149,6 +155,7 @@ export const markedFunctions = <
         ...plain,
         description: about,
         readOnly: true,
+        returnsCredential: options.credentials?.[markKey(table, operation)],
       });
       const live = implement(contract, (given) =>
         callOperation(options, table, operation, given)
