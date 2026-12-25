@@ -1487,7 +1487,7 @@ const readInstead = (becameRead: boolean): Pick<ApiResponse, "became_read"> =>
   becameRead ? { became_read: true } : {};
 
 /** What the caller gets as the body: what was read, or the bytes, a file's but for the credential. */
-const bodyOf = (
+export const bodyOf = (
   request: ApiRequest,
   read: Answered,
   { bytes, came }: { readonly bytes: Buffer; readonly came: Buffer },

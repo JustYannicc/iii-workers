@@ -2,7 +2,8 @@
 // its functions on a test worker, with a stand-in for connect::request that records what it was
 // asked and answers as the service would. Given the service's description, it also holds the
 // worker to what connect would: a description connect refuses, a path connect would not send,
-// and a 200 the description says is a failure all show in the test as they would on the engine.
+// a 200 the description says is a failure, and a file or a text connect does not hand on as it came
+// all show in the test as they would on the engine.
 // It refuses one template connect sends, two placeholders side by side, which `pnpm check:worker`
 // refuses too (path-template.ts says why). It serves connect::request-secret beside it, holding a
 // request to the door connect would (secret-answers.ts), answering only the worker that registered
@@ -16,17 +17,7 @@ import type { IIIWorker, TestLayerOptions } from "iii-effect";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
 
 import { storeOrigin } from "./amazon-sites.ts";
-import {
-  contentTypeOf,
-  judgeRequest,
-  passedOn,
-  protocolHeaders,
-  redirectTold,
-  statusOf,
-  urlOf,
-  withheldFor,
-  withhold,
-} from "./api.ts";
+import { passedOn, protocolHeaders, redirectTold, urlOf } from "./api.ts";
 import {
   ExactAccountRefused,
   getAccount,
@@ -54,6 +45,7 @@ import type { ServiceRefused } from "./service-contract.ts";
 import { whyNot } from "./services.ts";
 import { originFor } from "./signed.ts";
 import { atSite, sampleRegion } from "./sites.ts";
+import { answeredAs } from "./testing/answered.ts";
 
 const readJson = Schema.decodeUnknownOption(Schema.Json);
 
@@ -317,27 +309,19 @@ export const withConnect = (
         return yield* Effect.fail(reply);
       }
       const headers = passedHeaders(service, reply.headers);
+      const said =
+        at === undefined
+          ? { body: reply.body, status: reply.status }
+          : yield* answeredAs(at, input, reply, {
+              path: one.path,
+              url: yield* sendsTo(at, input),
+            });
       const answered = {
         account: input.account ?? "work",
-        body:
-          at === undefined
-            ? reply.body
-            : withhold(reply.body, withheldFor(at, one.path)),
+        ...said,
         content_type: reply.content_type ?? null,
         headers,
         labels,
-        status:
-          at === undefined
-            ? reply.status
-            : statusOf(
-                at,
-                reply.body,
-                reply.status,
-                judgeRequest(
-                  input,
-                  contentTypeOf(reply.content_type ?? undefined)
-                )
-              ),
       };
       // Without a service there is no address to be within. Only a write is told of a redirect it did
       // not ask about.
