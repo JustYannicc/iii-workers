@@ -23,7 +23,7 @@ import {
 import type { WebState } from "../src/callees.ts";
 import type { Service } from "../src/contracts.ts";
 import { listAccountsLive } from "../src/functions.ts";
-import { applyWebState } from "../src/web-accounts.ts";
+import { applyWebState, reasonOf } from "../src/web-accounts.ts";
 import { webCancelLive } from "../src/web-cancel.ts";
 import { reconcileWebAccounts } from "../src/web-reconcile.ts";
 import {
@@ -390,6 +390,89 @@ test("a sign-in that fails after a cancelled one is told, also once its own resu
         world.events.slice(told).map(({ status }) => status),
         ["needs_sign_in"]
       );
+    })
+  );
+});
+
+/** What was announced since, as the person is told of it. */
+const toldSince = (
+  world: Pick<ReturnType<typeof makeWorld>, "events">,
+  told: number
+) => world.events.slice(told).map(({ reason, status }) => [status, reason]);
+
+test("a try that failed before the cancelled one is told with its reason, though its event was lost", async () => {
+  const keeper = new Keeper(needs("signed_out"));
+  await beside(keeper, (world) =>
+    Effect.gen(function* failedFirst() {
+      const { before } = yield* signsInAgain(keeper);
+      const told = world.events.length;
+      keeper.over("needs_person");
+      keeper.now = { ...needs("captcha"), checked_at: SECOND };
+      yield* webSignInLive.handler({ ...at, again: true });
+      const second = yield* openId;
+      assert.ok(second !== undefined);
+      assert.deepEqual(yield* cancel(second), { cancelled: true });
+      const { reason } = (yield* row) ?? {};
+      assert.notEqual(reason, before?.reason);
+      assert.equal(reason, reasonOf("captcha").text);
+      assert.deepEqual(toldSince(world, told), [["needs_sign_in", reason]]);
+    })
+  );
+});
+
+test("a sign-in kept as not confirmed after a Cancel nobody answered says so, also once its result is no longer listed", async () => {
+  const keeper = new Keeper(needs("signed_out"));
+  keeper.ends = "fails";
+  await beside(keeper, () =>
+    Effect.gen(function* notConfirmed() {
+      const { signIn } = yield* signsInAgain(keeper);
+      assert.deepEqual(yield* cancel(signIn), { cancelled: false });
+      keeper.active = null;
+      keeper.now = { ...needs("not_confirmed"), checked_at: SECOND };
+      yield* read;
+      assert.equal((yield* row)?.reason, reasonOf("not_confirmed").text);
+    })
+  );
+});
+
+for (const ends of ["ended", "fails"] as const) {
+  test(`a sign-in that fails before connect read what a Cancel ${ends === "ended" ? "did" : "nobody answered did"} says the same on the row as in the notice`, async () => {
+    const keeper = new Keeper(needs("signed_out"));
+    keeper.ends = ends;
+    await beside(keeper, (world) =>
+      Effect.gen(function* failsUnread() {
+        const { before, signIn } = yield* signsInAgain(keeper);
+        const told = world.events.length;
+        keeper.listFor = 0;
+        assert.deepEqual(yield* cancel(signIn), {
+          cancelled: ends === "ended",
+        });
+        keeper.active = null;
+        yield* webSignInLive.handler({ ...at, again: true });
+        keeper.over("needs_person");
+        keeper.now = { ...needs("sign_in_incomplete"), checked_at: THIRD };
+        keeper.listFor = Number.POSITIVE_INFINITY;
+        yield* read;
+        const { reason } = (yield* row) ?? {};
+        assert.notEqual(reason, before?.reason);
+        assert.equal(reason, reasonOf("sign_in_incomplete").text);
+        assert.deepEqual(toldSince(world, told), [["needs_sign_in", reason]]);
+      })
+    );
+  });
+}
+
+test("an account nobody cancelled gets the reason connect knows in place of the general one, from the same check", async () => {
+  const keeper = new Keeper(needs("a_reason_from_a_newer_web_sessions"));
+  await beside(keeper, () =>
+    Effect.gen(function* better() {
+      yield* services.set(network.id, network);
+      yield* keepWaitingWebAccount(network, "network", "me", true);
+      yield* read;
+      assert.equal((yield* row)?.reason, reasonOf(undefined).text);
+      keeper.now = needs("captcha");
+      yield* read;
+      assert.equal((yield* row)?.reason, reasonOf("captcha").text);
     })
   );
 });

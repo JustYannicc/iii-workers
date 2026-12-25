@@ -24,8 +24,11 @@ import { forgetWait } from "./web-waits.ts";
 interface Cancel {
   readonly signIn: string;
   readonly step: "asking" | "ended" | "unanswered";
-  /** Once ended, when the first answer read since says it was checked (keepsReason). */
-  readonly answer?: string | undefined;
+  /**
+   * Once ended, when the first answer read since says it was checked (keepsReason). Empty when no
+   * answer is about it: another sign-in started before one was read.
+   */
+  readonly answer?: string;
 }
 
 const cancels = new Map<string, Cancel>();
@@ -43,6 +46,14 @@ export const noteCancel = (
     cancels.delete(accountId);
   } else {
     cancels.set(accountId, { signIn, step });
+  }
+};
+
+/** Another sign-in of the account starts: what web-sessions says from here on may be about that one. */
+export const noteStart = (accountId: string) => {
+  const cancel = cancels.get(accountId);
+  if (cancel !== undefined && cancel.answer === undefined) {
+    cancels.set(accountId, { ...cancel, answer: "" });
   }
 };
 
@@ -91,15 +102,17 @@ const became = (
 
 /**
  * Whether an answer leaves an account that needs its person the reason it had. The first one after a
- * cancel does, whatever it gives as the reason: the person ended that sign-in, and what web-sessions
- * then says is about one before it, which a restart had cut off, or that it knows no session. Its time
- * is kept, and an answer of a time connect knows already gives no new reason: web-sessions dates each.
- * So neither a later read of the same answer does, nor one by a connect that started again.
+ * cancel does: the person ended that sign-in, and what web-sessions then says is about one before it,
+ * which a restart had cut off, or that it knows no session. Ending a sign-in gives no other new reason
+ * than these two: any other is the account's own, from before or from something real. Its time is
+ * kept, and an answer of a time connect knows already gives neither as a new reason: web-sessions
+ * dates each. So a later read of the same answer does not, nor one by a connect that started again.
  */
 export const keepsReason = (
-  { checked_at: checked }: WebState,
+  { checked_at: checked, why }: WebState,
   stored: AccountRecord
 ): boolean =>
+  (why === "sign_in_incomplete" || why === "never_signed_in") &&
   checked !== undefined &&
   stored.status === "needs_sign_in" &&
   (checked === stored.web_checked_at || checked === cancelOf(stored)?.answer);
@@ -168,8 +181,7 @@ export const besideCancel = Effect.fnUntraced(function* besideCancel(
     }
     yield* endedByPerson(stored, id, signIn);
   }
-  if (cancel.answer === undefined) {
-    cancels.set(id, { answer: read.checked_at ?? "", signIn, step: "ended" });
-  }
+  const { answer = read.checked_at ?? "" } = cancel;
+  cancels.set(id, { answer, signIn, step: "ended" });
   return false;
 });
