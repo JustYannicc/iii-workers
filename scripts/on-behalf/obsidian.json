@@ -1,16 +1,14 @@
 {
-  "sendsOrSpends": {
-    "obsidian::sync::push": "Unsure: a device's edits land in a vault others may share"
-  },
-  "backlog": [
-    "obsidian::append",
-    "obsidian::conflicts::resolve",
-    "obsidian::create",
-    "obsidian::daily::append",
-    "obsidian::delete",
-    "obsidian::edit",
-    "obsidian::move",
-    "obsidian::restore",
-    "obsidian::sync::hello"
+  "exits": [
+    {"id":"obsidian::append","to":"nobody_else","why":"adds text to the end of the person's own note; the text before stays in the vault's history"},
+    {"id":"obsidian::daily::append","to":"nobody_else","why":"adds text to the person's own daily note, or makes it; the text before stays in the vault's history"},
+    {"id":"obsidian::create","to":"nobody_else","why":"makes a new note of the person's own and never replaces one"},
+    {"id":"obsidian::edit","to":"nobody_else","why":"replaces the text of the person's own note; the text before stays in the vault's history, and a change to lines that changed since waits instead of landing"},
+    {"id":"obsidian::move","to":"nobody_else","why":"moves the person's own note to a path where there is none; its text and its old place stay in the vault's history"},
+    {"id":"obsidian::delete","to":"nobody_else","why":"deletes the person's own note from the vault; every version of it stays in the vault's history, from where obsidian::restore brings it back"},
+    {"id":"obsidian::restore","to":"nobody_else","why":"makes the person's own note what it was at an earlier revision; the text it replaces stays in the vault's history"},
+    {"id":"obsidian::conflicts::resolve","to":"nobody_else","why":"settles two versions of the person's own notes or files; both stay in the vault's history"},
+    {"id":"obsidian::sync::hello","to":"nobody_else","why":"a device of the person's says its name; the worker's own record of it"},
+    {"id":"obsidian::sync::push","to":"nobody_else","why":"a device of the person's hands in its edits of their own vault; what it changes or deletes stays in the vault's history, and a file that clashes with a change made since waits for the person; denied to agents"}
   ]
 }

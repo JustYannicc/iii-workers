@@ -151,7 +151,16 @@ What it does on each sync, one at a time:
 
 ## Permissions
 
-The reads may run without approval. Every write needs approval, so the rules can hold an agent's edit, move or delete for a person. The device functions are for devices: agents may not call `obsidian::sync::push` or `obsidian::sync::hello`. `obsidian::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
+Reads and writes may run without approval: a write changes only the person's own notes, and what they were before stays in the vault's history. The device functions are for devices: agents may not call them, and `agent-guard` denies `obsidian::sync::*` by default. `obsidian::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
+
+What comes back, and what does not:
+
+- **A note that was changed, moved or deleted** comes back with `obsidian::restore`, from any revision in `obsidian::history`, as long as nothing the vault does not hold is at its path by then.
+- **The side of a conflict that was turned down** too: `obsidian::history` without a path lists the settled change with its two `parents`, the vault's version first, and `obsidian::restore` takes either as the revision.
+- **A file that is not a note**, such as an image, can only be changed or deleted by a device, by hand in the folder, or when a conflict about it is settled. Its versions are in the history as well, but `obsidian::restore` takes notes only: Git in the vault folder brings such a file back.
+- **What the vault does not hold is never replaced or deleted** by a write: a file an ignore rule names, a hidden file or one the worker cannot read makes the write fail. Nothing here could bring it back, so it is left alone.
+- **What a device has not pushed yet** is on that device only. The vault knows nothing of it, so no function here can lose it or bring it back.
+- **The history itself** is the `.git` folder in the vault folder. No function shortens it, and a backup of the vault folder without it holds only the notes as they are now.
 
 ## Observability
 
