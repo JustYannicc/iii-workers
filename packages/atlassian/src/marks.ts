@@ -170,6 +170,8 @@ interface Runs<S, F, R> extends Acts<S, F, R>, Marked, Keeps {
 export interface Asks<S, F, R> extends Acts<S, F, R>, Marked {
   readonly mark: "deletes_for_good" | "sends";
   readonly asks: Asking<S, F, R>;
+  /** What does it in smaller steps, for the refusal of a call no line can hold; undefined for none. */
+  readonly inSteps?: (given: Given) => string | undefined;
 }
 /** It always refuses: `mark` is what it would be, `refuses` why, `route` what would let it. */
 type Refuses = Marked & {

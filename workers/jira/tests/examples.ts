@@ -31,7 +31,12 @@ const edited = {
   call: {
     body: { fields: FIELDS, update: UPDATE },
     issueIdOrKey: ISSUE,
-    names: { ...issue, fields: ["Colour", "Points"], people: ADA },
+    names: {
+      ...issue,
+      dropped: [],
+      fields: ["Colour", "Points"],
+      people: ADA,
+    },
   },
 };
 const visibility = { type: "role", value: "Developers" };
@@ -985,7 +990,7 @@ export const examples = {
     call: {
       body: { columns: ["summary", "customfield_10023"] },
       id: 10_001,
-      names: { fields: ["Colour"], filter: "All of it" },
+      names: { dropped: ["Key"], fields: ["Colour"], filter: "All of it" },
     },
     others: { "body.columns.1": "customfield_10024" },
   },
@@ -1297,7 +1302,7 @@ export const byHand = {
       fields: { customfield_10023: { value: "Red" } },
       key: ISSUE,
       labels: ["roof"],
-      names: { ...issue, fields: ["Colour"], people: ADA },
+      names: { ...issue, dropped: [], fields: ["Colour"], people: ADA },
       priority: "High",
       summary: "Tiles",
     },

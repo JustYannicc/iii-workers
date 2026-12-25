@@ -31,6 +31,9 @@ const titled = (
   below: readonly string[] = []
 ) => ({
   fields: {
+    customfield_10023: { id: "502", value: "Green" },
+    customfield_10024: 3,
+    labels: ["roof"],
     project: { id: "10000", key: "WEB" },
     subtasks: below.map((sub) => ({ id: "1", key: sub })),
     summary,

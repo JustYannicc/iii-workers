@@ -4,7 +4,7 @@
 // changes nothing.
 import type { Given } from "./given.ts";
 import { takenBy } from "./marks.ts";
-import type { Asking, Asks, Mark } from "./marks.ts";
+import type { Asks, Mark } from "./marks.ts";
 import { namesProblem } from "./names.ts";
 import { strangersIn } from "./narrow.ts";
 import { fitted, isShown, quoted, SHOWN } from "./words.ts";
@@ -17,7 +17,10 @@ const MOST_OF_A_NAME = 60;
 type Acting<S, F, R> = Exclude<Mark<S, F, R>, { readonly refuses: string }>;
 
 /** The line for a call that asks, or why it has none. */
-const lineOf = <S, F, R>(asks: Asking<S, F, R>, given: Given) => {
+const lineOf = <S, F, R>(
+  { asks, inSteps }: Pick<Asks<S, F, R>, "asks" | "inSteps">,
+  given: Given
+) => {
   const unshown = asks.line(given, SHOWN);
   if ("cannotShow" in unshown) {
     return {
@@ -28,7 +31,13 @@ const lineOf = <S, F, R>(asks: Asking<S, F, R>, given: Given) => {
     const line = asks.line(given, most);
     return "says" in line ? line.says : "";
   }, given);
-  return isShown(says) ? { says } : { problem: TOO_LONG };
+  if (isShown(says)) {
+    return { says };
+  }
+  const steps = inSteps?.(given);
+  return {
+    problem: steps === undefined ? TOO_LONG : `${TOO_LONG}, or ${steps}`,
+  };
 };
 
 /** What a call names that its function does not take. */
@@ -57,8 +66,7 @@ export const problemOf = <S, F, R>(
     strangerProblem(mark, given) ?? mark.refusedFor?.(given) ?? unsendable;
   return early !== undefined || !("asks" in mark)
     ? early
-    : (namesProblem(mark.asks.names, given) ??
-        lineOf(mark.asks, given).problem);
+    : (namesProblem(mark.asks.names, given) ?? lineOf(mark, given).problem);
 };
 
 /** The line of a call that will not be sent, with why. */
@@ -72,6 +80,6 @@ export const shownFor = <S, F, R>(
 ) => {
   const problem = problemOf(mark, given, unsendable);
   return problem === undefined
-    ? (lineOf(mark.asks, given).says ?? "")
+    ? (lineOf(mark, given).says ?? "")
     : refusedBecause(problem);
 };
