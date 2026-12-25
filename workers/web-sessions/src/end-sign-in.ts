@@ -33,7 +33,7 @@ const before = (rec: Account) =>
       return stillConnected(rec);
     }
     const back = backOf(rec);
-    // None only when a restart cut off the sign-in before this one: that one did not finish.
+    // None after a sign-in before this one that was cut off, as by a restart: it did not finish.
     return (
       back ??
       ({

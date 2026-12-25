@@ -324,7 +324,14 @@ export const saveAccount = (
   });
 
 export const removeAccount = (site: string, account: string) =>
-  call(stateTake, { key: accountKey(site, account), scope: ACCOUNTS }).pipe(
+  Effect.suspend(() => {
+    // Whatever the store answers: its session is gone, so nothing goes back to before.
+    earlier.delete(accountKey(site, account));
+    return call(stateTake, {
+      key: accountKey(site, account),
+      scope: ACCOUNTS,
+    });
+  }).pipe(
     Effect.map((value) => value !== null && value !== undefined),
     Effect.mapError(unavailable(site))
   );

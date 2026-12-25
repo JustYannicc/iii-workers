@@ -186,6 +186,8 @@ export const harness = (
     readonly browser?: ReturnType<typeof fakeBrowser>;
     readonly sessions?: Layer.Layer<Sessions>;
     readonly secretsDown?: (request: Intercepted) => boolean;
+    /** Calls that are never made, and fail as if their worker did not answer. */
+    readonly down?: (request: Intercepted) => boolean;
     /** Calls that are made, and whose answer is lost. */
     readonly answerLost?: (request: Intercepted) => boolean;
     readonly vault?: Readonly<Record<string, string>> | Map<string, string>;
@@ -275,8 +277,9 @@ export const harness = (
         intercept: (request, proceed) => {
           options.onCall?.(request);
           if (
-            request.functionId === "secrets::resolve" &&
-            options.secretsDown?.(request) === true
+            options.down?.(request) === true ||
+            (request.functionId === "secrets::resolve" &&
+              options.secretsDown?.(request) === true)
           ) {
             return Effect.fail(
               new CallFailed({

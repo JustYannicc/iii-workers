@@ -6,7 +6,13 @@ import { Deferred, Effect, Fiber, Option } from "effect";
 import { call } from "iii-effect";
 import { afterAll, test } from "vitest";
 
-import { endSignIn, listAccounts, register, signIn } from "../src/contracts.ts";
+import {
+  endSignIn,
+  listAccounts,
+  register,
+  signIn,
+  signOut,
+} from "../src/contracts.ts";
 import { loginAllowed } from "../src/logins.ts";
 import { saveAccount } from "../src/records.ts";
 import type { Account } from "../src/records.ts";
@@ -303,6 +309,34 @@ test("a sign-in that began while the answer was lost does not hide what the acco
   assert.equal(during?.state, "signing_in", "the first start was stored");
   assert.deepEqual(answer, { ended: true });
   assert.deepEqual(after, { ...working, active_sign_in: null });
+});
+
+test("an account whose removal the store did not take never comes back as connected", async () => {
+  let isDown = false;
+  const { closed, h } = waiting({
+    down: ({ functionId }) => isDown && functionId === "state::delete",
+  });
+  const result = await h.run(
+    Effect.gen(function* halfRemoved() {
+      yield* call(register, described);
+      yield* saveAccount(working);
+      yield* call(signIn, { ...who, again: true, login });
+      isDown = true;
+      yield* call(signOut, who);
+      isDown = false;
+      const left = yield* listed;
+      const id = yield* started();
+      const answer = yield* call(endSignIn, { ...who, sign_in: id });
+      yield* closed;
+      return { after: yield* listed, answer, left };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { after, answer, left } = result.success;
+  assert.ok(left !== undefined, "the store still has the account");
+  assert.deepEqual(answer, { ended: true });
+  assert.equal(after?.state, "needs_person");
+  assert.equal(after.why, "sign_in_incomplete");
 });
 
 test("a save that lands while its answer is lost ends the sign-in all the same", async () => {
