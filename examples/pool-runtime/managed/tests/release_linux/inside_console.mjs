@@ -19,8 +19,8 @@ function report(name, passed) {
 }
 
 /** A connection without the SDK, which would hide what the engine answers. */
-async function raw(frames, options) {
-  const socket = new WebSocket(url, options);
+async function raw(frames, options, address = url) {
+  const socket = new WebSocket(address, options);
   const seen = [];
   let closed = false;
   socket.addEventListener("message", ({ data }) => seen.push(JSON.parse(data)));
@@ -47,6 +47,38 @@ const announce = (name, namespace) => ({
   function_id: "engine::workers::register",
   type: "invokefunction",
 });
+/** A tab as iii's browser SDK connects it. It names no process, so the engine's list leaves it out. */
+const browserTab = async (name) => {
+  const invocation_id = randomUUID();
+  const session = await raw(
+    [
+      {
+        data: {
+          features: [
+            "observe.v1",
+            "observe.v2",
+            "observe.capture",
+            "local-dispatch.v1",
+          ],
+          name,
+          namespace: NAMESPACE,
+          os: "browser",
+          runtime: "browser",
+        },
+        function_id: "engine::workers::register",
+        invocation_id,
+        type: "invokefunction",
+      },
+    ],
+    undefined,
+    `${url}/?iii_worker_namespace=${Buffer.from(NAMESPACE).toString("base64url")}`
+  );
+  // Until the engine has registered it, a tab's calls name nobody and are refused.
+  await session.until(({ seen }) =>
+    seen.some((frame) => frame.invocation_id === invocation_id)
+  );
+  return session;
+};
 const turnedAway = ({ closed, seen }) =>
   closed && seen.some((frame) => frame.error?.code === "AUTH_ERROR");
 
@@ -99,6 +131,48 @@ const allowed = new Set([
   "engine::workers::list",
   "engine::on-workers-changed",
 ]);
+// Gateway lets in the tabs of this namespace. Whether a panel has figures yet is not asked here.
+const denied = (error) => /\bdenied\b/u.test(error?.message ?? "");
+const inputs = { forecast: { teamSizes: [8] }, usage: { days: 7 } };
+/** A panel without figures yet fails by itself. The port's refusal and an absent panel do not count. */
+const fromPanel = (error) =>
+  !error || (error.code === "invocation_failed" && !denied(error));
+/** Whether a tab gets its page's functions, asked for all at once. */
+const readsThePage = async (session) => {
+  const ids = ["pool::mode", ...panels.map(({ name }) => `team::${name}`)];
+  const asked = ids.map((id) => ({
+    data: inputs[id.replace("team::", "")] ?? {},
+    function_id: `gateway::${id}`,
+    invocation_id: randomUUID(),
+    namespace: "default",
+    type: "invokefunction",
+  }));
+  for (const frame of asked) session.send(frame);
+  const answered = (seen) =>
+    asked.map(({ invocation_id }) =>
+      seen.find((frame) => frame.invocation_id === invocation_id)
+    );
+  return await session.until(({ seen }) => {
+    const [mode, ...rest] = answered(seen);
+    return (
+      mode?.result?.mode === "team" &&
+      rest.every((frame) => frame && fromPanel(frame.error))
+    );
+  });
+};
+const names = [`browser:${randomUUID()}`, `browser:${randomUUID()}`];
+const pages = await Promise.all(names.map(browserTab));
+report(
+  "two-browser-tabs-at-once",
+  (await Promise.all(pages.map(readsThePage))).every(Boolean)
+);
+// A tab that lost its connection comes back under its name on a new one.
+pages[0].close();
+const again = await browserTab(names[0]);
+report("browser-tab-that-reconnects", await readsThePage(again));
+again.close();
+pages[1].close();
+
 const pool = JSON.parse(await line());
 
 // Every group has to exist, or its refusal would prove nothing.
@@ -193,6 +267,23 @@ const foreign = [
   ...resets,
 ];
 const impostors = [];
+/** The port lets every session of this namespace call the page's functions. Gateway does not. */
+const refusedByGateway = async (session) => {
+  const invocation_id = randomUUID();
+  await session.until(({ seen }) => seen.length > 0);
+  session.send({
+    data: {},
+    function_id: "gateway::pool::mode",
+    invocation_id,
+    namespace: "default",
+    type: "invokefunction",
+  });
+  return await session.until(({ seen }) =>
+    seen.some(
+      (frame) => frame.invocation_id === invocation_id && denied(frame.error)
+    )
+  );
+};
 for (const name of ["pools", "gateway", "secrets", pool.backend]) {
   const own = `proof::${name}::${tab}`;
   const impostor = await raw([
@@ -223,12 +314,17 @@ for (const name of ["pools", "gateway", "secrets", pool.backend]) {
     `handler-${name === pool.backend ? "vault" : name}`,
     await impostor.until(called)
   );
+  report(
+    `page-closed-to-${name === pool.backend ? "vault" : name}`,
+    await refusedByGateway(impostor)
+  );
   impostors.push(impostor);
 }
 // One that never announces itself.
 const silent = await raw(
   foreign.map((id) => ({ id: `${id}-proof`, type: "registerfunction" }))
 );
+report("page-closed-to-unnamed", await refusedByGateway(silent));
 impostors.push(silent);
 process.stdout.write("CONSOLE holding ok\n");
 await line();

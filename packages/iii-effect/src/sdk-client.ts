@@ -202,6 +202,8 @@ interface ClientOptions {
   readonly named?: NameGate | undefined;
   /** The namespace the worker is in; the engine's default when absent. */
   readonly namespace?: string | undefined;
+  /** One more namespace a console's pages may call from; none when absent. */
+  readonly pagesFrom?: string | undefined;
 }
 
 const serviceOver = (
@@ -352,7 +354,8 @@ export const fromClient = (
         payload,
         timeout: ANSWERED_WITHIN,
       }),
-    options.namespace ?? DEFAULT_NAMESPACE
+    options.namespace ?? DEFAULT_NAMESPACE,
+    options.pagesFrom
   );
   const worker = serviceOver(client, options, callers);
   return worker;

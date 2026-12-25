@@ -19,9 +19,9 @@ import { DialReadings } from "./dial-readings.ts";
 import { frontDoorLayer } from "./front-door.ts";
 import { consoleChecks } from "./managed/console.ts";
 import { managedDoor } from "./managed/door.ts";
-import { managedShutdown } from "./managed/drain.ts";
 import { CONSOLE_NAMESPACE } from "./managed/namespaces.ts";
 import { startup } from "./managed/transport.ts";
+import { workerOptions } from "./managed/worker-options.ts";
 import { ManagementKeys } from "./management.ts";
 import { managedFunctions, personalFunctions } from "./served.ts";
 import { settings } from "./settings.ts";
@@ -44,9 +44,7 @@ if (isMainThread) {
     name: manifest.name,
     version: manifest.version,
   };
-  const worker = layer(
-    config.page === "team" ? { ...options, ...managedShutdown } : options
-  );
+  const worker = layer({ ...options, ...workerOptions(config) });
 
   // A console on the restricted port is in a namespace of its own and gets the page made for it.
   const page = consolePage(

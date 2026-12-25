@@ -101,6 +101,104 @@ test("a worker of another namespace is not this namespace's worker of that name"
   assert.equal(Effect.runSync(there.recognise("c-1", "billing")), "elsewhere");
 });
 
+const tab = { ...page, id: "c-20", namespace: "console" };
+
+/** What a worker in `default` that takes pages from `console` makes of these connections. */
+const withConsole = (...connections: Connection[]) => {
+  const { ask, asked } = engine([billing, page, ...connections]);
+  const { recognise } = callerDirectory(ask, "default", "console");
+  return {
+    asked,
+    found: (id: string, name: string) => Effect.runSync(recognise(id, name)),
+  };
+};
+
+test("a page of the namespace pages may come from is the console's, at every call", () => {
+  const { asked, found } = withConsole(tab);
+  for (let call = 0; call < 3; call += 1) {
+    assert.equal(found(tab.id, tab.name), "console");
+  }
+  assert.deepEqual(asked, ["list", "info", "info"]);
+  assert.equal(found(page.id, page.name), "recognised");
+});
+
+test("a page the list has is the console's too, at every call", () => {
+  // Not every client that calls itself a page leaves its process id out.
+  const { asked, found } = withConsole({ ...tab, unlisted: false });
+  assert.equal(found(tab.id, tab.name), "console");
+  assert.equal(found(tab.id, tab.name), "console");
+  assert.deepEqual(asked, ["list"]);
+});
+
+test("without the option a page of another namespace is not recognised", () => {
+  const { ask } = engine([tab]);
+  const { recognise } = callerDirectory(ask, "default");
+  assert.equal(Effect.runSync(recognise(tab.id, tab.name)), "elsewhere");
+});
+
+test("a page of a third namespace is not recognised", () => {
+  const stranger = { ...tab, id: "c-21", namespace: "team-b" };
+  for (const unlisted of [true, false]) {
+    const { found } = withConsole({ ...stranger, unlisted });
+    assert.equal(found(stranger.id, stranger.name), "elsewhere");
+  }
+});
+
+test("a worker that is no page is not recognised in the console's namespace, whatever its name", () => {
+  for (const name of ["billing", "gateway", "browser", "x-browser:1"]) {
+    for (const unlisted of [true, false]) {
+      const { found } = withConsole({
+        id: "c-22",
+        name,
+        namespace: "console",
+        unlisted,
+      });
+      assert.equal(found("c-22", name), "elsewhere", name);
+    }
+  }
+});
+
+test("a page's name on another connection is not recognised", () => {
+  const { found } = withConsole(tab);
+  assert.equal(found("c-23", tab.name), "elsewhere");
+  assert.equal(found(tab.id, "browser:another"), "elsewhere");
+  // The page itself is, before and after.
+  assert.equal(found(tab.id, tab.name), "console");
+});
+
+test("a page found nowhere is asked about once and not again for a while", () => {
+  const { asked, found } = withConsole();
+  assert.equal(found("c-24", "browser:gone"), "elsewhere");
+  assert.equal(found("c-24", "browser:gone"), "elsewhere");
+  assert.deepEqual(asked, ["list", "info", "info"]);
+});
+
+test("while the engine does not say who a page is, nobody knows, and the next call asks again", () => {
+  const { ask } = engine([tab]);
+  let away = true;
+  const { recognise } = callerDirectory(
+    (functionId, payload) =>
+      away && payload.namespace === "console"
+        ? Effect.fail(
+            new CallFailed({ code: "TIMEOUT", functionId, message: "slow" })
+          )
+        : ask(functionId, payload),
+    "default",
+    "console"
+  );
+  assert.equal(Effect.runSync(recognise(tab.id, tab.name)), "unanswered");
+  away = false;
+  assert.equal(Effect.runSync(recognise(tab.id, tab.name)), "console");
+});
+
+test("taking pages from the worker's own namespace changes nothing", () => {
+  const { ask, asked } = engine([page]);
+  const { recognise } = callerDirectory(ask, "default", "default");
+  assert.equal(Effect.runSync(recognise(page.id, page.name)), "recognised");
+  assert.equal(Effect.runSync(recognise("c-24", "browser:gone")), "elsewhere");
+  assert.deepEqual(asked, ["list", "info", "list", "info"]);
+});
+
 test("a connection the engine does not have is not recognised, whoever holds the name", () => {
   const { ask } = engine([billing]);
   const { recognise } = callerDirectory(ask, "default");
@@ -175,8 +273,11 @@ test("an engine that refuses the question or answers something else is no recogn
     "default"
   );
   assert.equal(Effect.runSync(recognise("c-1", "billing")), "unanswered");
-  answer = Effect.succeed({ nodes: [] });
-  assert.equal(Effect.runSync(recognise("c-1", "billing")), "unanswered");
+  // Neither a list, nor a list without the caller and then no answer about who has the name.
+  for (const other of [{ nodes: [] }, { workers: [] }]) {
+    answer = Effect.succeed(other);
+    assert.equal(Effect.runSync(recognise("c-1", "billing")), "unanswered");
+  }
   answer = undefined;
   assert.equal(Effect.runSync(recognise("c-1", "billing")), "recognised");
 });

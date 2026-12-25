@@ -106,6 +106,13 @@ export interface WorkerOptions {
    * served as `<worker>::connections` for the Connections overview. Checked at start.
    */
   readonly connections?: ConnectionsGiven;
+  /**
+   * One more namespace whose console pages may call this worker's `callers: "app"` functions, and
+   * nothing else that asks who called. For a console kept in a namespace of its own. It trusts
+   * every connection the engine lets into that namespace under a `browser:` name, so name one
+   * only where the engine decides who gets there. None by default.
+   */
+  readonly pagesFrom?: string;
 }
 
 const connection = (options: WorkerOptions) =>
@@ -165,6 +172,7 @@ const connection = (options: WorkerOptions) =>
         name: options.name,
         named,
         namespace: yield* ownNamespace,
+        pagesFrom: options.pagesFrom,
         reconnects: Stream.fromPubSub(reconnected),
         shutdownGrace: Duration.fromInputUnsafe(
           options.shutdownGrace ?? DEFAULT_SHUTDOWN_GRACE

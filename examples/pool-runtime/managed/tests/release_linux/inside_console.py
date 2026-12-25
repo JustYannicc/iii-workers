@@ -19,9 +19,11 @@ URL = "ws://127.0.0.1:18375"
 RECORD = re.compile(r"CONSOLE ([a-z-]+) (ok|failed)")
 GROUPS = ("secrets", "vault", "configuration", "compose", "state", "pools", "watch", "ledger", "access",
           "logs", "traces", "gateway")
-SESSION = [*("call-" + name for name in (*GROUPS, "resets")), "listing-names-only-the-list", "observes-only-worker-changes",
+SESSION = ["two-browser-tabs-at-once", "browser-tab-that-reconnects",
+           *("call-" + name for name in (*GROUPS, "resets")), "listing-names-only-the-list", "observes-only-worker-changes",
            "observer-with-a-fixed-name", "pool-name-in-default-namespace", "pool-name-in-unnamed-namespace", "website",
-           *("handler-" + name for name in ("pools", "gateway", "secrets", "vault")), "holding"]
+           *(check + name for name in ("pools", "gateway", "secrets", "vault") for check in ("handler-", "page-closed-to-")),
+           "page-closed-to-unnamed", "holding"]
 
 
 class Client:

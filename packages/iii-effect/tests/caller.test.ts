@@ -32,6 +32,14 @@ const calledBy = (
   within: undefined,
 });
 
+const appOnly = defineFunction({
+  callers: "app",
+  description: "Confirms.",
+  id: "shop::confirm",
+  input: Schema.Struct({}),
+  output: Schema.Struct({}),
+});
+
 const allows = (invocation: Invocation | undefined) =>
   Effect.runSync(
     callerIs(appCaller("shop")).pipe(
@@ -64,7 +72,7 @@ test("a call the engine names no caller for is refused; a handler run directly i
 });
 
 test("a named caller whose connection is not recognised is refused", () => {
-  for (const found of ["elsewhere", "unidentified", null] as const) {
+  for (const found of ["console", "elsewhere", "unidentified", null] as const) {
     assert.equal(allows(calledBy("shop", found)), false, String(found));
     assert.equal(
       allows(calledBy("browser:4d58c11a", found)),
@@ -97,6 +105,10 @@ test("callerName names a recognised caller only, and the event says why not", ()
   });
   assert.deepEqual(read(calledBy("billing", "elsewhere")), {
     callers: { unrecognised: "elsewhere" },
+    name: undefined,
+  });
+  assert.deepEqual(read(calledBy("browser:4d58c11a", "console")), {
+    callers: { page: "console" },
     name: undefined,
   });
   assert.deepEqual(read(calledBy(undefined)), {
@@ -134,6 +146,32 @@ test("while the engine does not say who called, the call fails instead of being 
   }
 });
 
+test('while the engine does not say who called, callers: "app" asks it once', () => {
+  let asked = 0;
+  const exit = Effect.runSyncExit(
+    appOnlyGuard(appOnly, "shop")().pipe(
+      Effect.provideService(CurrentInvocation, {
+        ...calledBy("shop"),
+        recognised: Effect.sync(() => {
+          asked += 1;
+          return "unanswered" as const;
+        }),
+      }),
+      Effect.provideService(EvlogLogger, createLogger())
+    )
+  );
+  assert.ok(Exit.hasDies(exit));
+  assert.equal(asked, 1);
+});
+
+const check = (worker: string, recognised?: Recognition) =>
+  Effect.runSyncExit(
+    appOnlyGuard(appOnly, "shop")().pipe(
+      Effect.provideService(CurrentInvocation, calledBy(worker, recognised)),
+      Effect.provideService(EvlogLogger, createLogger())
+    )
+  );
+
 test("callers says nothing more on a private function", () => {
   const base = {
     description: "Confirms.",
@@ -149,26 +187,14 @@ test("callers says nothing more on a private function", () => {
 });
 
 test('serve\'s check for callers: "app" refuses the mcp-apps door as Denied', () => {
-  const spec = defineFunction({
-    callers: "app",
-    description: "Confirms.",
-    id: "shop::confirm",
-    input: Schema.Struct({}),
-    output: Schema.Struct({}),
-  });
-  const check = (worker: string, recognised?: Recognition) =>
-    Effect.runSyncExit(
-      appOnlyGuard(spec, "shop")().pipe(
-        Effect.provideService(CurrentInvocation, calledBy(worker, recognised)),
-        Effect.provideService(EvlogLogger, createLogger())
-      )
-    );
   const door = check("mcp-apps");
   assert.ok(Exit.isFailure(door));
   assert.match(String(door.cause), /shop::confirm refused/u);
   assert.match(String(door.cause), /the caller mcp-apps/u);
   assert.ok(Exit.isSuccess(check("shop")));
   assert.ok(Exit.isSuccess(check("browser:4d58c11a")));
+  assert.ok(Exit.isSuccess(check("browser:4d58c11a", "console")));
+  assert.ok(Exit.hasDies(check("browser:4d58c11a", "unanswered")));
   const elsewhere = check("shop", "elsewhere");
   assert.ok(Exit.isFailure(elsewhere));
   assert.match(
