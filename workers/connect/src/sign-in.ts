@@ -939,9 +939,9 @@ type SignInsNeed = Attempts | OAuth | Credentials | TokenStore;
 const mismatches = new WeakMap<SignInFailed, string>();
 export const refusedRedirect = (error: SignInFailed) => mismatches.get(error);
 
-/** Where the app is registered whose rights a provider refused, as its service's description says. */
-const appPages = new WeakMap<SignInFailed, string>();
-export const appPageOf = (error: SignInFailed) => appPages.get(error);
+/** The service whose app, registered by somebody, was refused a right. */
+const shortOfRights = new WeakMap<SignInFailed, OAuthService>();
+export const lacksRightsAt = (error: SignInFailed) => shortOfRights.get(error);
 
 export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
   Layer.effect(
@@ -1409,10 +1409,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
                     "service",
                     say("sign-in.app-lacks-rights", { suite })
                   );
-                  const page = service.connecting?.app_from?.url;
-                  if (page !== undefined) {
-                    appPages.set(error, page);
-                  }
+                  shortOfRights.set(error, service);
                   return error;
                 }
               }

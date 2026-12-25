@@ -8,6 +8,7 @@ import { test } from "vitest";
 import { findAccount, services } from "../src/accounts.ts";
 import { accountAttemptLive } from "../src/attempts.ts";
 import { accountAttempt } from "../src/contracts.ts";
+import type { Service } from "../src/contracts.ts";
 import { signInLive } from "../src/functions.ts";
 import { operatorClients } from "../src/oauth-clients.ts";
 import { callbackPageLive, startPageLive } from "../src/routes.ts";
@@ -100,51 +101,88 @@ for (const decline of [false, true]) {
 }
 
 const APPS = "https://example.com/apps";
+type AppFrom = NonNullable<NonNullable<Service["connecting"]>["app_from"]>;
 
-test.for([true, false])(
-  "a refused right leads to the app where a person registered it (%s), in connect's words alone",
-  async (registered) => {
-    const { close, run } = open(makeWorld());
-    const result = await run(
-      Effect.gen(function* refused() {
-        yield* services.set(service, {
-          ...provider.service,
-          connecting: { app_from: { url: APPS } },
+/** How a sign-in ends whose service refuses it a right, and the page connect shows for it. */
+const refusedRight = async (
+  registered: boolean,
+  from: AppFrom,
+  /** Another service of the same suite, and where it says the app is. */
+  other?: AppFrom
+) => {
+  const { close, run } = open(makeWorld());
+  const described = { ...provider.service, connecting: { app_from: from } };
+  const result = await run(
+    Effect.gen(function* refused() {
+      yield* services.set(service, described);
+      if (other !== undefined) {
+        yield* services.set("others", {
+          ...described,
+          connecting: { app_from: other },
+          id: "others",
+          suite: { id: service, name: provider.service.name },
         });
-        if (registered) {
-          yield* operatorClients.set(service, { client_id: "given" });
-        }
-        const { attempt, page } = yield* posted({ account: "work", service });
-        const { state = "" } = provider.consent(page.headers?.location ?? "");
-        const answered = yield* callbackPageLive.handler({
-          headers: {},
-          query_params: {
-            error: "invalid_scope",
-            error_description: "vendor-words",
-            state,
-          },
-        });
-        const back = yield* landed(answered);
-        assert.equal(back.status_code, 400);
-        assert.equal(back.body.includes(`href="${APPS}"`), registered);
-        assert.equal(back.body.includes("may lack some of them"), registered);
-        const answer = yield* expectEnded(attempt, service, {
-          key: registered
-            ? "sign-in.app-lacks-rights"
-            : "sign-in.not-completed",
-        });
-        assert.ok(
-          !JSON.stringify([answered, back, answer]).includes("vendor-words")
-        );
-        assert.ok(
-          Exit.isFailure(yield* Effect.exit(findAccount(service, "work")))
-        );
-      })
-    );
-    await close();
-    assert.ok(Exit.isSuccess(result), String(result));
-  }
-);
+      }
+      if (registered) {
+        yield* operatorClients.set(service, { client_id: "given" });
+      }
+      const { attempt, page } = yield* posted({ account: "work", service });
+      const { state = "" } = provider.consent(page.headers?.location ?? "");
+      const answered = yield* callbackPageLive.handler({
+        headers: {},
+        query_params: {
+          error: "invalid_scope",
+          error_description: "vendor-words",
+          state,
+        },
+      });
+      const back = yield* landed(answered);
+      assert.equal(back.status_code, 400);
+      const answer = yield* expectEnded(attempt, service, {
+        key: registered ? "sign-in.app-lacks-rights" : "sign-in.not-completed",
+      });
+      assert.ok(
+        !JSON.stringify([answered, back, answer]).includes("vendor-words")
+      );
+      assert.ok(
+        Exit.isFailure(yield* Effect.exit(findAccount(service, "work")))
+      );
+      return back.body;
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(result), String(result));
+  return result.value;
+};
+
+const linkTo = (words: string) => `href="${APPS}">${words}</a>`;
+
+test("a right refused to the person's own app leads to the app, in connect's words alone", async () => {
+  const body = await refusedRight(true, { url: APPS }, { url: APPS });
+  assert.ok(body.includes("may lack some of them"));
+  assert.ok(body.includes(linkTo("Where to get the app")));
+});
+
+test("the link says as the page does where a service has a form for new apps", async () => {
+  const body = await refusedRight(true, {
+    new_app: { query: {}, url: "https://example.com/new" },
+    url: APPS,
+  });
+  assert.ok(body.includes(linkTo("Find your app at Tasks")));
+});
+
+test("no link is shown where the services of a suite name different ones", async () => {
+  const other = "https://example.com/other";
+  const body = await refusedRight(true, { url: APPS }, { url: other });
+  assert.ok(body.includes("may lack some of them"));
+  assert.ok(!body.includes(APPS) && !body.includes(other));
+});
+
+test("a right refused to an app connect registered by itself leads to no app", async () => {
+  const body = await refusedRight(false, { url: APPS });
+  assert.ok(!body.includes("may lack some of them"));
+  assert.ok(!body.includes(APPS));
+});
 
 test("a removed service ends its link on the first 404", async () => {
   const { run, close } = open(makeWorld());

@@ -2,6 +2,7 @@
 // when it asked for several things and the service refused, or may have.
 import { useAtomValue } from "iii-effect-ui/react";
 
+import { saysAppLacksRights } from "../failure-words.ts";
 import { askedLast } from "../state.ts";
 import type { AccountRow, SuiteRow } from "../suites.ts";
 import type { Flow } from "./flow.ts";
@@ -11,6 +12,12 @@ import type { Reviewed } from "./review.tsx";
 import type { App, Given } from "./service.ts";
 import { signInFrom } from "./to-connect.ts";
 import { askedAs } from "./uses.ts";
+
+/** Whether the form says already that the app may lack rights. */
+const saysWhy = ({ step }: Flow, name: string): boolean =>
+  step.at === "ask" &&
+  step.said !== undefined &&
+  saysAppLacksRights(step.said, name);
 
 export const AboutSignIn = ({
   app,
@@ -69,6 +76,7 @@ export const AboutSignIn = ({
       <ReviewLines app={app} reviewed={reviewed} row={row} suite={suite} />
       {asked?.refused === true && (
         <LessInForm
+          known={saysWhy(flow, suite.name)}
           likely={likely.filter(({ id }) => !flow.leftOut.includes(id))}
           onTakeOut={() => {
             onTakeOut(less);

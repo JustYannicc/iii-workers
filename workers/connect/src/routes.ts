@@ -54,8 +54,9 @@ import { startPinSignIn } from "./pin-route.ts";
 import { ownPlace } from "./place.ts";
 import { mayRedirect, originOf, servedBy } from "./redirects.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
+import { appFromOf } from "./services.ts";
 import { fromItsTab, isHere, SignInTabs } from "./sign-in-here.ts";
-import { appPageOf, refusedRedirect, SignIns } from "./sign-in.ts";
+import { lacksRightsAt, refusedRedirect, SignIns } from "./sign-in.ts";
 import type { Finished } from "./sign-in.ts";
 import { atSite, isSite } from "./sites.ts";
 import { findForStart, mayStart } from "./start-service.ts";
@@ -888,26 +889,37 @@ const howItEnded = (failure: SignInFailed) => {
   if (refusedRedirect(failure) !== undefined) {
     return { redirect_mismatch: true } as const;
   }
-  const why = failure.said?.id;
-  if (why === "sign-in.app-lacks-rights") {
+  if (lacksRightsAt(failure) !== undefined) {
     return { app_lacks_rights: true } as const;
   }
-  return why === "sign-in.not-completed"
+  return failure.said?.id === "sign-in.not-completed"
     ? ({ not_completed: true } as const)
     : {};
 };
 
 /** Why a sign-in was refused, with the callback it sent or the app's page where that helps. */
-const refusalPage = (failure: SignInFailed): pages.PageResponse => {
+const refusalPage = Effect.fnUntraced(function* refusalPage(
+  failure: SignInFailed
+) {
   const { reason } = failure;
   const sent = refusedRedirect(failure);
-  const app = appPageOf(failure);
+  const at = lacksRightsAt(failure);
+  const from = at === undefined ? undefined : yield* appFromOf(at);
   return pages.failedPage(
     400,
     sent === undefined ? reason : `${reason} This sign-in sent ${sent}`,
-    app === undefined ? undefined : { href: app, label: "Where to get the app" }
+    at === undefined || from?.url === undefined
+      ? undefined
+      : {
+          href: from.url,
+          // As the page's own link says it (ui/src/one-flow/app-form.tsx).
+          label:
+            from.new_app === undefined
+              ? "Where to get the app"
+              : `Find your app at ${suiteName(at)}`,
+        }
   );
-};
+});
 
 export const callbackPageLive = implement(
   callbackPage,
@@ -990,7 +1002,7 @@ export const callbackPageLive = implement(
             Effect.ignore
           );
         }
-        return yield* shown(refusalPage(finished.failure));
+        return yield* shown(yield* refusalPage(finished.failure));
       }
       // The same address again (a reload): it already finished, and nothing is done twice.
       if (finished.success.again === true) {
