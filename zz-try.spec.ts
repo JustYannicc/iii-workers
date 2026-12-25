@@ -117,7 +117,7 @@ test('the pull requests page with the real worker', async ({ page, stack }) => {
     })
     await step('The first click on the main button does nothing', async () => {
       const main = page.getByRole('button', { name: /^(Auto-merge|Squash and merge|Merge|Rebase and merge)/ }).first(); say('main button', await main.getAttribute('aria-label'), await main.getAttribute('aria-description'))
-      const before = JSON.stringify(theOne(state(), 482)); if (!(await main.getAttribute('aria-disabled'))) { await main.click(); await page.getByRole('button', { name: /^Confirm/ }).waitFor() }
+      const before = JSON.stringify(theOne(state(), 482)); if (!(await main.getAttribute('aria-disabled'))) { await main.click(); await page.getByRole('button', { name: / into .*\?$/ }).waitFor() }
       await page.waitForTimeout(3_500); expect(JSON.stringify(theOne(state(), 482))).toBe(before)
     })
     await step('The menu', async () => { await page.getByRole('button', { name: 'More' }).last().click(); await page.waitForTimeout(500); const all = await page.getByRole('menuitem').allTextContents(); say('menu', all); say('methods', await page.getByRole('menuitemradio').allTextContents()) })
@@ -148,7 +148,7 @@ test('the pull requests page with the real worker', async ({ page, stack }) => {
     })
     await step('A ready one is merged with the second click, with the commit that was seen', async () => {
       const ready = (list.items ?? []).find((i: Json) => i.merge?.state === 'ready' && i.key !== '482'); say('ready', ready?.label, ready?.scope); expect(ready).toBeTruthy()
-      await open('#/pull-requests'); await row(ready.title).click(); const main = page.getByRole('button', { name: /^(Squash and merge|Merge|Rebase and merge)$/ }).first(); await main.click(); await page.getByRole('button', { name: 'Confirm merge?' }).click()
+      await open('#/pull-requests'); await row(ready.title).click(); const main = page.getByRole('button', { name: /^(Squash and merge|Merge|Rebase and merge)$/ }).first(); await main.click(); await page.getByRole('button', { name: /^Merge [0-9a-f]{7} into .*\?$/ }).click()
       const repo = ready.scope.split('/')[1]; await expect.poll(() => theOne(state(), Number(ready.key), repo).state, { timeout: 30_000 }).toBe('MERGED'); await page.getByText('It is merged.').first().waitFor({ timeout: 30_000 })
     })
     await step('A chat about it: quotes, nothing sent', async () => {
