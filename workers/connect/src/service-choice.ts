@@ -213,15 +213,25 @@ const WORDS = /^[A-Za-z0-9][A-Za-z0-9 .,&'()/-]{0,119}$/u;
 const isPlain = (words: string): boolean =>
   WORDS.test(words) && !/\S\.\S/u.test(words);
 
-/** What a removal ends: each kind once, in words as plain as the rest with the number in its place. */
+/** The two sentences for a number of things, the number in its place in the second. */
+const areBothPlain = ({
+  one,
+  several,
+}: {
+  readonly one: string;
+  readonly several: string;
+}) =>
+  isPlain(one) &&
+  several.includes("{count}") &&
+  // As the person reads it; a second place for the number leaves its braces, which fail.
+  isPlain(several.replace("{count}", "2"));
+
+/** What a removal ends, or being off: each kind once, in words as plain as the rest. */
 const areCostsPlain = (kinds: NonNullable<Service["removal_costs"]>) =>
   new Set(kinds.map(({ id }) => id)).size === kinds.length &&
   kinds.every(
-    ({ one, several }) =>
-      isPlain(one) &&
-      several.includes("{count}") &&
-      // As the person reads it; a second place for the number leaves its braces, which fail.
-      isPlain(several.replace("{count}", "2"))
+    (kind) =>
+      areBothPlain(kind) && (kind.off === undefined || areBothPlain(kind.off))
   );
 
 /** Why the words a service is described with cannot be taken, if they cannot. */

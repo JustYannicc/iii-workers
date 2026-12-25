@@ -49,7 +49,9 @@ const told = async (
   /** The account as it is kept when the person opens Remove. */
   then: (record: AccountRecord) => AccountRecord = (record) => record,
   /** What else has happened by then. */
-  later: Effect.Effect<unknown, unknown, IIIWorker> = Effect.void
+  later: Effect.Effect<unknown, unknown, IIIWorker> = Effect.void,
+  /** The services the person is about to turn off, instead of removing the account. */
+  turningOff?: readonly string[]
 ) => {
   const asked: {
     readonly at: string;
@@ -80,10 +82,10 @@ const told = async (
         return then(record);
       });
       yield* later;
-      return yield* accountRemovalCostsLive.handler({
-        account: "work",
-        service: mail.id,
-      });
+      const about = { account: "work", service: mail.id };
+      return yield* accountRemovalCostsLive.handler(
+        turningOff === undefined ? about : { ...about, turning_off: turningOff }
+      );
     }).pipe(
       Effect.provide(Layer.fresh(workers)),
       Effect.provideService(PinnedOwners, {
@@ -210,6 +212,93 @@ test("a worker with two services is asked once, and a kind both name is said onc
   });
 });
 
+const offWords = (what: string) => ({
+  one: `1 ${what} won't go out while it is off.`,
+  several: `{count} ${what}s won't go out while it is off.`,
+});
+/** Its mails wait for it to be on; its notes end with the account alone. */
+const mailWithOff: Service = {
+  ...mail,
+  removal_costs: [
+    { id: "mails", ...words("planned mail"), off: offWords("planned mail") },
+    { id: "notes", ...words("note") },
+  ],
+};
+const filesWithOff: Service = {
+  ...files,
+  removal_costs: [
+    { id: "uploads", ...words("upload"), off: offWords("upload") },
+  ],
+};
+
+test("turning one service off asks its worker alone, and says only what being off ends, in those words", async () => {
+  const { asked, connectedAt, said } = await told(
+    // It cannot count its notes: nobody asked about those.
+    {
+      files: Effect.die(new Error("not asked")),
+      mail: Effect.succeed({ mails: 3 }),
+    },
+    [mailWithOff, filesWithOff],
+    undefined,
+    undefined,
+    [mail.id]
+  );
+  assert.deepEqual(said, {
+    complete: true,
+    says: ["3 planned mails won't go out while it is off."],
+  });
+  assert.deepEqual(
+    asked.map(({ at, by }) => ({ at, by })),
+    [{ at: connectedAt, by: "mail" }]
+  );
+  const both = await told(
+    {
+      files: Effect.succeed({ uploads: 1 }),
+      mail: Effect.succeed({ mails: 0 }),
+    },
+    [mailWithOff, filesWithOff],
+    undefined,
+    undefined,
+    [mail.id, files.id]
+  );
+  assert.deepEqual(both.said, {
+    complete: true,
+    says: ["1 upload won't go out while it is off."],
+  });
+});
+
+test("turning off what is off already, or what has no words for it, asks nobody", async () => {
+  const already = await told(
+    { mail: Effect.succeed({ mails: 3 }) },
+    [mailWithOff],
+    (record) => ({ ...record, on: {} }),
+    undefined,
+    [mail.id]
+  );
+  const wordless = await told(
+    { mail: Effect.succeed({ mails: 3, notes: 1 }) },
+    [mail],
+    undefined,
+    undefined,
+    [mail.id]
+  );
+  for (const { asked, said } of [already, wordless]) {
+    assert.deepEqual(asked, []);
+    assert.deepEqual(said, { complete: true, says: [] });
+  }
+});
+
+test("a worker that does not answer before its service goes off makes the answer incomplete", async () => {
+  const { said } = await told(
+    { mail: Effect.never },
+    [mailWithOff],
+    undefined,
+    undefined,
+    [mail.id]
+  );
+  assert.deepEqual(said, { complete: false, says: [] });
+});
+
 const idOf = (said: Said | undefined) =>
   said === undefined ? undefined : sayingOf(said).id;
 
@@ -226,6 +315,23 @@ test("the words are held to what a description may say, with a place for the num
     "{count} of {count} mails.",
   ]) {
     assert.equal(idOf(having(bad)), "services.removal-costs", bad);
+  }
+  const off = (one: string, several: string) =>
+    idOf(
+      whyNotWords({
+        ...mail,
+        removal_costs: [
+          { ...words("mail"), id: "mails", off: { one, several } },
+        ],
+      })
+    );
+  assert.equal(whyNotWords(mailWithOff), undefined);
+  for (const [one, several] of [
+    ["See mail.example.com.", "{count} mails wait."],
+    ["1 mail waits.", "Some mails wait."],
+    ["1 mail waits.", "{count} of {count} mails wait."],
+  ] as const) {
+    assert.equal(off(one, several), "services.removal-costs", several);
   }
   const twice = whyNotWords({
     ...mail,

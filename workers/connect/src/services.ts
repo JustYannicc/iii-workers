@@ -63,6 +63,7 @@ import { sendersBeside } from "./owner-only.ts";
 import { checkCosts } from "./proof.ts";
 import { noteRegistration, refusedForPage } from "./refused-registrations.ts";
 import { registering } from "./registering.ts";
+import { asksBeforeOff } from "./removal-asked.ts";
 import { whyNotHeaderLists } from "./request-headers.ts";
 import { NAME_PATTERN } from "./said-spec.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
@@ -601,6 +602,12 @@ const costOf = (
   const costs = checkCosts(known.filter((each) => suiteOf(each) === suite));
   return costs === undefined ? {} : { check_costs: costs };
 };
+
+const askedOf = (
+  service: Service,
+  known: readonly Service[]
+): { readonly asks_before_off?: true } =>
+  asksBeforeOff(service, known) ? { asks_before_off: true } : {};
 
 /** Whether Connections shows this sign-in's code in its dialog (connect::accounts::code-sign-in). */
 const byCodeOf = (service: Service): { readonly sign_in_by_code?: true } =>
@@ -1305,6 +1312,7 @@ export const listServicesLive = implement(listServices, () =>
           ...savedKeyOf(service.id, saved),
           ...shownByUse(service),
           ...costOf(service, known),
+          ...askedOf(service, known),
           suite: suiteOf(service),
           suite_name: suiteName(service),
           takes: takesOf(service),
