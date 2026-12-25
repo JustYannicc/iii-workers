@@ -314,6 +314,26 @@ test('chats in worktrees of their own, in a running console', async ({ page, sta
       expect(root(await newSession())?.startsWith(shop)).toBe(true)
     })
 
+    await step('10b a chat that goes on in a worktree: its project is there twice, and says why', async () => {
+      const here = (await sessions()).find((s) => root(s)?.startsWith(`${shop}.`))
+      say('a chat with a worktree', here)
+      const pane = page.locator('[data-context-pane-button]')
+      if ((await pane.getAttribute('aria-label')) !== 'Hide context pane') await pane.click()
+      await page.getByRole('button', { name: /^Folder .*shop\./ }).click()
+      await page.getByRole('menuitem', { name: 'New chat in this folder' }).click()
+      await write('Go on from here')
+      await page.getByRole('button', { name: /^New chat/ }).first().click()
+      await expect(page.getByText(/^Keep working in/)).toBeVisible()
+      await expect(page.getByText(/^Start fresh from/)).toBeVisible()
+      await picture('12b-two-rows')
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.waitForTimeout(1_000)
+      await picture('12c-two-rows-phone')
+      await page.keyboard.press('Escape')
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await expect(composer).toHaveText('Go on from here')
+    })
+
     await step('11 the list on a phone, dark, and turned off', async () => {
       await page.setViewportSize({ width: 390, height: 844 })
       await page.emulateMedia({ colorScheme: 'dark' })
