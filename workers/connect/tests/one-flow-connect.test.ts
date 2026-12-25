@@ -134,6 +134,15 @@ test("a started sign-in ends with its own account's state", () => {
     at({ suite: { ...google, accounts: [...google.accounts, added] } })?.type,
     "connected"
   );
+  // Signed in, and what is missing is not the sign-in's.
+  const url = "https://example.com/apis";
+  const lacking = { ...added, apisOff: { names: ["Gmail"], url } };
+  const kept = at({
+    suite: { ...google, accounts: [...google.accounts, lacking] },
+  });
+  assert.ok(kept?.type === "kept");
+  assert.deepEqual(kept.page, { does: "switch-on", url });
+  assert.match(kept.said ?? "", /^Gmail can't work yet/u);
   assert.equal(
     at({
       own: "added",

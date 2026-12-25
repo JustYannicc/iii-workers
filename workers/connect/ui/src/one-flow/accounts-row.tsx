@@ -55,7 +55,9 @@ export const AccountsRow = ({
   onFix,
   onMenu,
   onStart,
+  onSwitchOn,
   saidIn,
+  switching,
 }: {
   /** What stands beside the dialog's sign-in, while it waits on the row. */
   readonly about: ReactNode;
@@ -71,18 +73,18 @@ export const AccountsRow = ({
   readonly onFix: (at: Entrance, account: Account) => void;
   readonly onMenu: (at: Entrance, account: string, entry: MenuEntry) => void;
   readonly onStart: Start;
+  /** The page that switches a way's APIs on was opened. */
+  readonly onSwitchOn: (at: Entrance) => void;
   /** The way whose dialog is open, which says itself what went wrong. */
   readonly saidIn: string | undefined;
+  /** When that page was last opened, by way. */
+  readonly switching: Readonly<Record<string, number>>;
 }) => {
   const { busy, inFlight, send } = useOneSend();
   const [asked, setAsked] = useState<{
     readonly account: string;
     readonly way: string;
   }>();
-  /** When the page that switches a way's APIs on was last opened from here. */
-  const [switching, setSwitching] = useState<Readonly<Record<string, number>>>(
-    {}
-  );
   const [main] = entrances;
   /** What this page last asked of an account of this way, and what came of it. */
   const askingAt = ({ problem, suite }: Entrance): Asking | undefined =>
@@ -113,12 +115,12 @@ export const AccountsRow = ({
       onFix={(account) => {
         const at = entranceOf(account.through?.id);
         const { fix } = account.status;
-        // Each opens a page of its own; only what is switched on there is asked about from here.
+        // Each opens a page of its own; only what is switched on there is asked about afterwards.
         if (fix?.does === "allow") {
           return;
         }
         if (fix?.does === "switch-on") {
-          setSwitching({ ...switching, [at.suite.id]: Date.now() });
+          onSwitchOn(at);
           return;
         }
         const row = at.suite.accounts.find(

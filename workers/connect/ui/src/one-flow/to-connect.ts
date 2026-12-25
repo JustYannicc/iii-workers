@@ -253,8 +253,8 @@ export const endedAs = (name: string, mine: Account | undefined): Happened => {
     case "error": {
       if (mine.status.saved === true) {
         const { fix, said } = mine.status;
-        const allow = fix?.does === "allow" ? fix.url : undefined;
-        return { allow, said, type: "kept" };
+        const page = fix !== undefined && "url" in fix ? fix : undefined;
+        return { page, said, type: "kept" };
       }
       return {
         said:

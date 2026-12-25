@@ -169,6 +169,9 @@ export const SuiteFlow = ({
   const [open, setOpen] = useState<Open>();
   const [needs, setNeeds] = useState<Needs>();
   const [shown, setShown] = useState<ShownMenu>();
+  const [switching, setSwitching] = useState<Readonly<Record<string, number>>>(
+    {}
+  );
   const consents = useConsents(give);
   const entrances = [main, ...otherWays] as const;
   const entranceOf = (way: string | undefined): Entrance =>
@@ -346,6 +349,10 @@ export const SuiteFlow = ({
     setShown({ account, entry, way: way.suite.id });
   };
 
+  const switchOn = (way: Entrance) => {
+    setSwitching({ ...switching, [way.suite.id]: Date.now() });
+  };
+
   const given = open?.given ?? NOTHING_ASKED;
   const replaces = isReplacing(suite, own, at, flow);
   const about = flow !== undefined && (
@@ -387,7 +394,9 @@ export const SuiteFlow = ({
         onFix={fix}
         onMenu={choose}
         onStart={onStart}
+        onSwitchOn={switchOn}
         saidIn={flow === undefined ? undefined : suite.id}
+        switching={switching}
       />
       {flow !== undefined && !beside && (
         <AccountDialog
@@ -413,6 +422,11 @@ export const SuiteFlow = ({
           onHappen={happen}
           onOpenAgain={() => {
             start(entrance, flow, given, open?.own);
+          }}
+          onPage={({ does }) => {
+            if (does === "switch-on") {
+              switchOn(entrance);
+            }
           }}
           onSaveApp={saveApp}
           replaces={replaces}

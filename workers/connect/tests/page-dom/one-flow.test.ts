@@ -140,6 +140,13 @@ const paste = (value: string) => {
   field.value = value;
 };
 
+/** What the dialog links to: the words, and the page. */
+const linksOf = (shown: HTMLElement) =>
+  [...shown.querySelectorAll("a")].map(({ href, textContent }) => [
+    textContent,
+    href,
+  ]);
+
 /** A new key's account, which connect took, and what still keeps it from being used. */
 const taken = (more: Partial<AccountRow>) => {
   const row: SuiteRow = {
@@ -173,13 +180,7 @@ test("a key that was taken is said to be saved though its account still waits fo
   assert.match(shown.textContent, /Key saved/u);
   assert.match(shown.textContent, /until you allow it/u);
   assert.doesNotMatch(shown.textContent, /didn't work|Try again|Connected/u);
-  assert.deepEqual(
-    [...shown.querySelectorAll("a")].map(({ href, textContent }) => [
-      textContent,
-      href,
-    ]),
-    [["Allow", url]]
-  );
+  assert.deepEqual(linksOf(shown), [["Allow", url]]);
 });
 
 test("a key that was taken is said to be saved where only the server's setup keeps it back", () => {
@@ -187,6 +188,22 @@ test("a key that was taken is said to be saved where only the server's setup kee
   assert.match(shown.textContent, /Key saved/u);
   assert.match(shown.textContent, /needs to remove it first/u);
   assert.doesNotMatch(shown.textContent, /didn't work|Try again/u);
+});
+
+test("a key that was taken is said to be saved though its APIs are switched off, with the page where that is known", () => {
+  const url = "https://example.com/apis";
+  const shown = taken({ apisOff: { names: ["Notes"], url }, proof: "proved" });
+  assert.match(shown.textContent, /Key saved/u);
+  assert.match(shown.textContent, /Notes can't work yet: its API is/u);
+  assert.doesNotMatch(shown.textContent, /didn't work|Try again|Connected/u);
+  assert.deepEqual(linksOf(shown), [["Switch on", url]]);
+});
+
+test("without that page the dialog says who can switch them on", () => {
+  const shown = taken({ apisOff: { names: ["Notes"] }, proof: "proved" });
+  assert.match(shown.textContent, /Key saved/u);
+  assert.match(shown.textContent, /Whoever owns that project can switch it/u);
+  assert.equal(shown.querySelector("a") === null, true);
 });
 
 test("a key its service refuses did not work, whatever else its account waits for", () => {

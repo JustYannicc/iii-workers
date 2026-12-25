@@ -8,14 +8,31 @@ import { fakeConsole } from "iii-effect-ui/testing";
 import { act } from "react";
 import { onTestFinished, test, vi } from "vitest";
 
-import { checksFinished } from "../../src/contracts.ts";
+import { checksFinished, linkNewKey } from "../../src/contracts.ts";
 import { answers, keyAccount, service } from "../service-answers.ts";
 import { mountConnections } from "./connections-page.ts";
+import { dialog, findButton, send, type } from "./flow-dom.ts";
 
 const START = Date.parse("2026-12-24T12:00:00Z");
 const PAGE =
   "https://console.cloud.google.com/flows/enableapi?apiid=a,b&project=1";
 const NAMES = ["main", "work"] as const;
+
+/** Presses the link that opens the provider's page. */
+const follow = async (within: Element) => {
+  const link = within.querySelector("a");
+  assert.deepEqual(
+    [link?.textContent, link?.href, link?.target],
+    ["Switch on", PAGE, "_blank"]
+  );
+  link?.addEventListener("click", (event) => {
+    event.preventDefault();
+  });
+  await act(async () => {
+    link?.click();
+    await Promise.resolve();
+  });
+};
 
 /** The whole page with two accounts of one service, and what the provider says of each one's APIs. */
 const mount = async () => {
@@ -26,6 +43,7 @@ const mount = async () => {
   onTestFinished(() => {
     vi.useRealTimers();
   });
+  const names: string[] = [...NAMES];
   /** The accounts whose APIs the provider still says are off, and those connect last heard so of. */
   const off = new Set<string>(NAMES);
   const heard = new Set<string>(NAMES);
@@ -51,10 +69,16 @@ const mount = async () => {
       return { services: [service("exa", "Exa", "key")] };
     }
     if (id === "connect::accounts::list") {
-      return { accounts: NAMES.map(accountOf) };
+      return { accounts: names.map(accountOf) };
+    }
+    if (id === linkNewKey.id) {
+      names.push("later");
+      off.add("later");
+      heard.add("later");
+      return accountOf("later");
     }
     if (id === "connect::accounts::check") {
-      const name = NAMES.find((each) =>
+      const name = names.find((each) =>
         JSON.stringify(payload).includes(`"${each}"`)
       );
       assert.ok(name !== undefined);
@@ -69,7 +93,7 @@ const mount = async () => {
     }
     return reply(id, payload);
   });
-  const { container } = await mountConnections(client);
+  const { container, press: pressButton } = await mountConnections(client);
   const line = (name: string) =>
     [...container.querySelectorAll("li li")].find((item) =>
       item.textContent.startsWith(name)
@@ -87,19 +111,8 @@ const mount = async () => {
     asked = [];
     return before;
   };
-  const press = async (name: string, within: Element = line(name)) => {
-    const link = within.querySelector("a");
-    assert.deepEqual(
-      [link?.textContent, link?.href, link?.target],
-      ["Switch on", PAGE, "_blank"]
-    );
-    link?.addEventListener("click", (event) => {
-      event.preventDefault();
-    });
-    await act(async () => {
-      link?.click();
-      await Promise.resolve();
-    });
+  const press = async (name: string) => {
+    await follow(line(name));
   };
   /** Every row is read and drawn again, as after any check. */
   const redrawn = async () => {
@@ -108,7 +121,16 @@ const mount = async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
   };
-  return { askedNow, failing, line, needsYou, off, press, redrawn };
+  return {
+    askedNow,
+    failing,
+    line,
+    needsYou,
+    off,
+    press,
+    pressButton,
+    redrawn,
+  };
 };
 
 const goesBy = async (seconds: number) => {
@@ -170,7 +192,7 @@ test("pressing both, and a check that fails, stops nothing; a quarter of an hour
 });
 
 test("the list at the top has the same link, and pressing it there is followed by the same looks", async () => {
-  const { askedNow, needsYou, off, press } = await mount();
+  const { askedNow, needsYou, off } = await mount();
   assert.deepEqual(
     needsYou().map((item) => item.querySelector("p")?.textContent),
     NAMES.map(
@@ -179,7 +201,7 @@ test("the list at the top has the same link, and pressing it there is followed b
   );
   const [first] = needsYou();
   assert.ok(first);
-  await press("main", first);
+  await follow(first);
   off.delete("main");
   await goesBy(20);
   assert.deepEqual(askedNow(), ["main", "work"]);
@@ -187,4 +209,27 @@ test("the list at the top has the same link, and pressing it there is followed b
     needsYou().map((item) => item.querySelector("p")?.textContent),
     ["Exa (work) can't work yet: its API is switched off."]
   );
+});
+
+test("a new account is said to be saved with what is missing, and its dialog turns to Connected once that is switched on", async () => {
+  const { askedNow, off, pressButton } = await mount();
+  await pressButton("Add account for Exa");
+  const field = dialog().querySelector<HTMLInputElement>("[type=password]");
+  assert.ok(field);
+  type(field, "pasted-key");
+  await send("Connect");
+  await vi.waitFor(() => {
+    assert.ok(findButton(dialog(), "Done"), dialog().textContent);
+  });
+  assert.match(
+    dialog().textContent,
+    /Key saved.*Exa can't work yet: its API is switched off/u
+  );
+  assert.doesNotMatch(dialog().textContent, /didn't work|Try again/u);
+  await follow(dialog());
+  off.delete("later");
+  await goesBy(20);
+  assert.deepEqual(askedNow(), ["later", "main", "work"]);
+  assert.match(dialog().textContent, /Connected/u);
+  assert.doesNotMatch(dialog().textContent, /Key saved|switched off/u);
 });
