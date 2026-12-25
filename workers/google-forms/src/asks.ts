@@ -240,6 +240,10 @@ export class NotCreated extends Schema.TaggedError<NotCreated>()("NotCreated", {
     "others_can_open",
     "stopped",
   ]),
+  sign_in_url: Schema.optionalKey(Schema.String).annotate({
+    description:
+      "With stopped, where a person signs in again when that is what it stopped on.",
+  }),
 }) {
   override get message() {
     const why =

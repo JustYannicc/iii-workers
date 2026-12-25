@@ -30,17 +30,23 @@ import { describing, takesAll } from "./takes.ts";
 const editLink = (id: string) =>
   `https://docs.google.com/forms/d/${encodeURIComponent(id)}/edit`;
 
-/** Closes a new copy if need be; false when nobody can say that it takes no answers. */
-export const isClosed = (account: string, id: string) =>
-  Effect.gen(function* close() {
-    // Google does not say whether a copy of a published form is published.
-    const state = stateOf((yield* readForm(account, id)).publishSettings);
-    const now =
-      state?.published === true
-        ? yield* publish(account, id, false, false)
-        : state;
-    return now?.published === false;
-  }).pipe(
+/** Closes a form just made if need be; false when Google does not say that it takes no answers. */
+export const closed = Effect.fnUntraced(function* closed(
+  account: string,
+  id: string
+) {
+  // Google does not say whether a copy of a published form is published.
+  const state = stateOf((yield* readForm(account, id)).publishSettings);
+  const now =
+    state?.published === true
+      ? yield* publish(account, id, false, false)
+      : state;
+  return now?.published === false;
+});
+
+/** The same of a copy the caller keeps; false too when Google could not be asked. */
+const isClosed = (account: string, id: string) =>
+  closed(account, id).pipe(
     Effect.tapError(({ _tag }) =>
       Effect.annotateCurrentSpan({ copy_not_closed: _tag })
     ),

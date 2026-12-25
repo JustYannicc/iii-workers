@@ -624,6 +624,7 @@ test("two domains and people fit closed or unpublished too, and too many say how
     { ...calling, may_answer_now, published: false },
   ]);
   assert.equal(lines.length, 2);
+  assert.match(lines[1] ?? "", /shared with can no longer answer it/u);
   assert.throws(
     () =>
       Schema.decodeUnknownSync(contracts.setPublishSettings.input)({
