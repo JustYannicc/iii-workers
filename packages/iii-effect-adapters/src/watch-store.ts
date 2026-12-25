@@ -6,6 +6,7 @@ import { call } from "iii-effect";
 import type { WireSchema } from "iii-effect/contract";
 import { stateGet, stateList, stateSwap, stateTake } from "iii-effect/state";
 
+import { Owner } from "./owner.ts";
 import { recordOf } from "./watch-record.ts";
 import type { WatchRecord } from "./watch-record.ts";
 
@@ -39,6 +40,9 @@ const Remains = Schema.Struct({
   watch_id: Schema.String,
 });
 const remainsOf = Schema.decodeUnknownOption(Remains);
+const ownedOf = Schema.decodeUnknownOption(
+  Schema.Struct({ owner: Owner, watch_id: Schema.String })
+);
 
 /** What a key holds: as stored, and as a record when this version can read it. */
 export interface Held<R> {
@@ -108,5 +112,35 @@ export const watchStore = <Thing, Snapshot, Event>(
     };
   });
 
-  return { open, read, write };
+  /** Every watch whose record says which account it reads, whichever version wrote it. */
+  const owned = call(stateList, { scope }).pipe(
+    Effect.map((stored) =>
+      stored.flatMap((one) =>
+        Option.toArray(Option.all([ownedOf(one), asJson(one)])).map(
+          ([found, raw]) => ({ ...found, held: heldIn(raw) })
+        )
+      )
+    )
+  );
+
+  /** Deletes a watch of `owner`; one started anew meanwhile in another account stays. */
+  const take = (key: string, owner: Owner) =>
+    Effect.gen(function* takeOwned() {
+      const { raw: expected } = yield* read(key);
+      const now = Option.getOrUndefined(ownedOf(expected));
+      if (now?.owner.account_id !== owner.account_id) {
+        return;
+      }
+      const { swapped } = yield* call(stateSwap, {
+        expected,
+        key,
+        scope,
+        value: null,
+      });
+      if (swapped) {
+        yield* call(stateTake, { key, scope });
+      }
+    });
+
+  return { open, owned, read, take, write };
 };

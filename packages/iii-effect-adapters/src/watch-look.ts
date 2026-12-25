@@ -2,12 +2,14 @@
 // that never ends, is that thing's failure alone.
 import { Clock, Duration, Effect } from "effect";
 
-import { WatchUnreadable } from "./watch-contract.ts";
+import { WatchRefused, WatchUnreadable } from "./watch-contract.ts";
 import type { LookFailure } from "./watch-options.ts";
 import type { Judge, Seen } from "./watch-record.ts";
 import { askedForRest } from "./watch-rest.ts";
 import type { resting } from "./watch-rest.ts";
 
+const MOST_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const LOOK_LIMIT = Duration.seconds(30);
 // A caller waits 30 s for its answer unless it says otherwise; writing takes some of that.
 const ANSWER_LIMIT = Duration.seconds(25);
@@ -111,4 +113,17 @@ export const lookToStart = <Snapshot, E, R>({
     return done(named.snapshot) === end
       ? { isOther: false, seen }
       : { isOther: true, seen: named };
+  });
+
+/** Refuses an end that has passed or is too far away, and says what time it is. */
+export const endIn = (expiresAt: string) =>
+  Effect.gen(function* checkEnd() {
+    const now = yield* Clock.currentTimeMillis;
+    const until = Date.parse(expiresAt);
+    if (!(until > now && until <= now + MOST_DAYS * DAY_MS)) {
+      return yield* new WatchRefused({
+        // An agent often doesn't know what day it is.
+        reason: `expires_at must be in the future and at most ${MOST_DAYS} days ahead; it is ${new Date(now).toISOString()} now`,
+      });
+    }
   });

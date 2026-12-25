@@ -12,6 +12,7 @@ import type { RestartReason } from "iii-effect-adapters/changes";
 import { forgetsRemoved, ownerOf } from "removed-accounts";
 
 import { onAccountRemoved } from "./contracts.ts";
+import { eventWatching } from "./event-watch-one.ts";
 import { eventsAt } from "./google.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -288,6 +289,6 @@ export const eventWatch = changes({
 /** The watch's records of an account go when the person removes it on Connections. */
 export const forgetting = forgetsRemoved({
   contract: onAccountRemoved,
-  kept: [eventWatch.kept],
+  kept: [eventWatch.kept, eventWatching.kept],
   service: service.service,
 });

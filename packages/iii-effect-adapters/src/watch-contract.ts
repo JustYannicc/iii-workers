@@ -26,7 +26,7 @@ export const StoppedBecause = Schema.Literals([
   "no_progress",
 ]).annotate({
   description:
-    "Why the watch ended: the thing is done, expires_at passed, unwatch was called, nobody observed it for a while, reading failed too often in a row, or events in a row led nowhere.",
+    "Why the watch ended: the thing is done, expires_at passed, unwatch was called, nobody observed it for a while, it cannot be read any more (reading failed too often in a row, or its account was removed), or events in a row led nowhere.",
 });
 export type StoppedBecause = typeof StoppedBecause.Type;
 

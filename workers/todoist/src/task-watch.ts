@@ -3,6 +3,7 @@ import { Id } from "connect/service";
 import { Clock, Effect, Schema } from "effect";
 import { quotaPerAccount, watching } from "iii-effect-adapters/watch";
 import type { Seen } from "iii-effect-adapters/watch";
+import { ownerOf } from "removed-accounts";
 
 import { readTask } from "./places.ts";
 import { todoist } from "./service.ts";
@@ -155,7 +156,10 @@ export const taskWatching = watching({
   news: (told, now) => (now.state === "open" ? taskNews(told, now) : []),
   quota: quotaPerAccount(),
   withAccount: (thing) =>
-    todoist
-      .find(thing.account)
-      .pipe(Effect.map(({ account }) => ({ ...thing, account }))),
+    todoist.find(thing.account).pipe(
+      Effect.map((found) => ({
+        owner: ownerOf(found),
+        thing: { ...thing, account: found.account },
+      }))
+    ),
 });

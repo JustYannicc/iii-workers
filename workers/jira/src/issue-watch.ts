@@ -3,6 +3,7 @@ import { SiteNotFound } from "atlassian";
 import { Effect, Schema } from "effect";
 import { quotaPerAccount, watching } from "iii-effect-adapters/watch";
 import type { Seen } from "iii-effect-adapters/watch";
+import { ownerOf } from "removed-accounts";
 
 import { issueWatch } from "./contracts/watch.ts";
 import type { IssueState, WatchedIssue } from "./contracts/watch.ts";
@@ -172,10 +173,11 @@ export const lookAtIssue = (
 /** The issue with its account named, so a new default account does not move the watch. */
 const withAccount = (thing: WatchedIssue) =>
   service.find(thing.account).pipe(
-    Effect.map(({ account }) => {
+    Effect.map((found) => {
+      const { account } = found;
       // Somebody else may be signed in under this name by now.
       ownIds.delete(account);
-      return { ...thing, account };
+      return { owner: ownerOf(found), thing: { ...thing, account } };
     })
   );
 

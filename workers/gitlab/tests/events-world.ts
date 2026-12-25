@@ -117,6 +117,7 @@ export const eventsWorld = (options: WorldOptions = {}) => {
         logLines: 200,
         perPage: 20,
         pollSeconds: 60,
+        watchSeconds: 60,
       })
     ),
     Layer.provideMerge(connect),

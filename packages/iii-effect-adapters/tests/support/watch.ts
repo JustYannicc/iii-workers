@@ -4,6 +4,7 @@ import { TestClock } from "effect/testing";
 import { CallFailed, call, memoryState } from "iii-effect";
 import type { IIIWorker, MemoryState, ObserverFilter } from "iii-effect";
 
+import type { Owner } from "../../src/owner.ts";
 import { defineWatch } from "../../src/watch-contract.ts";
 import type { Quota } from "../../src/watch-rest.ts";
 import { watching } from "../../src/watch.ts";
@@ -57,6 +58,8 @@ export const setup = (
     /** Names the thing's account, before anything is asked of the service. */
     readonly withAccount?: (card: Card) => Card;
     /** Asked of the service before the watch starts, as for the thing's site. */
+    /** The account the card is read from. */
+    readonly owner?: Owner;
     readonly pin?: () => Effect.Effect<void, LookFailure>;
     /** What is news, when it is not a move or a comment. */
     readonly news?: (now: Board) => readonly string[];
@@ -121,7 +124,10 @@ export const setup = (
     },
     pin: (thing) => Effect.as(options.pin?.() ?? Effect.void, thing),
     withAccount: (thing) =>
-      Effect.succeed(options.withAccount?.(thing) ?? thing),
+      Effect.succeed({
+        owner: options.owner,
+        thing: options.withAccount?.(thing) ?? thing,
+      }),
     quota: options.quota ?? {
       of: Schema.encodeSync(Schema.fromJsonString(Schema.Unknown)),
       until: new Map(),
@@ -174,7 +180,7 @@ export const setup = (
     ),
     Layer.provideMerge(TestClock.layer())
   );
-  return { layer, service };
+  return { kept: watch.kept, layer, service };
 };
 
 export const begin = (id = "w1", minutes = 600, cardId = "c1") =>

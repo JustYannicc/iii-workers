@@ -241,7 +241,7 @@ test("exactly the functions that change nothing are read-only, and only those ar
       (line) => /^ {2}- (?<id>todoist::\S+)$/u.exec(line)?.groups?.id ?? []
     );
   const reads = contracts.filter((contract) => !writes.has(contract.id));
-  assert.equal(contracts.length, 72);
+  assert.equal(contracts.length, 73);
   for (const contract of contracts) {
     assert.equal(
       contract.readOnly === true,

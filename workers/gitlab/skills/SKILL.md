@@ -59,8 +59,7 @@ It needs `connect` running on the same engine, with at least one connected accou
 ## Functions
 
 - `gitlab::user::view` — who the connected account is.
-- `gitlab::repo::list` — the account's projects, a group's, or those matching a search.
-- `gitlab::repo::view` — one project.
+- `gitlab::repo::list`, `gitlab::repo::view` — the account's projects, a group's, or those matching a search; one project.
 - `gitlab::repo::tree`, `gitlab::repo::read` — files and folders at a path, or all of them below it; one file, as text or base64.
 - `gitlab::repo::compare`, `gitlab::branch::list` — the commits and diff between two refs; branches with their last commit.
 - `gitlab::commit::list`, `gitlab::commit::view` — history, and one commit with its diff.
@@ -70,25 +69,21 @@ It needs `connect` running on the same engine, with at least one connected accou
 - `gitlab::mr::approve`, `gitlab::mr::comment`, `gitlab::mr::reply` — approve, or take the approval back; comment, on a line or in general; answer or resolve a thread.
 - `gitlab::issue::list`, `gitlab::issue::view`, `gitlab::issue::notes` — issues, one issue, its comments.
 - `gitlab::issue::create`, `gitlab::issue::edit`, `gitlab::issue::close`, `gitlab::issue::comment` — open, change, close and comment.
-- `gitlab::linked-items::read` — How many merge requests and issues stand at once, by host, project path and number. One in `unread` could not be read this time: ask again later. One in `refused` was never asked about, and its `message` says what to change. One in no list is gone, or no account may see it.
-- `gitlab::linked-items::find` — The merge requests of a branch, each with its newest commit.
+- `gitlab::linked-items::read` — How many merge requests and issues stand at once, by host, project path and number. One in `unread` could not be read this time: ask again later. One in `refused` was never asked about, and its `message` says what to change. One in no list is gone, or no account may see it. `gitlab::linked-items::find` — the merge requests of a branch, each with its newest commit.
 - `gitlab::pipeline::list`, `gitlab::pipeline::view` — a project's or merge request's pipelines, and one with its jobs.
 - `gitlab::pipeline::run`, `gitlab::pipeline::retry`, `gitlab::pipeline::cancel` — start, retry or cancel one.
-- `gitlab::job::view`, `gitlab::job::log`, `gitlab::job::artifact` — a job, the end of its log, a file from its artifacts.
-- `gitlab::job::retry`, `gitlab::job::cancel`, `gitlab::job::play` — run again, cancel, or start a manual job.
+- `gitlab::job::view`, `gitlab::job::log`, `gitlab::job::artifact` — a job, the end of its log, a file from its artifacts; `gitlab::job::retry`, `gitlab::job::cancel`, `gitlab::job::play` — run it again, cancel it, or start a manual one.
 - `gitlab::release::list`, `gitlab::release::view` — releases and their notes.
 - `gitlab::search::code`, `gitlab::search::issues`, `gitlab::search::mrs`, `gitlab::search::repos`, `gitlab::search::commits` — search across GitLab, a group or a project.
-- `gitlab::upload::create` — attach a file; returns the Markdown that shows it.
 - `gitlab::repo::commit`, `gitlab::branch::create`, `gitlab::branch::delete` — commit file changes without a clone; make a branch, or delete one for good.
-- `gitlab::file::download` — a package's file, an upload, an LFS file, a finished export, an avatar, the latest artifacts of a branch, or one report of a job.
+- `gitlab::file::download` — a package's file, an upload, an LFS file, a finished export, an avatar, the latest artifacts of a branch, or one report of a job; `gitlab::upload::create` — attach a file; returns the Markdown that shows it.
 - `gitlab::repo::archive`, `gitlab::job::artifacts` — a repository or a job's artifacts as one archive.
 - `gitlab::todo::list`, `gitlab::todo::done`, `gitlab::event::list` — the account's to-dos; mark one done, without asking; the account's or a project's activity.
 - `gitlab::member::view`, `gitlab::member::add`, `gitlab::member::update`, `gitlab::member::remove` — one person in a project: their role and what a group gives them; let them in, change the role or its end, take them out. Read `view` first: a change takes what it says. Say it is done only when `added` or `changed` is true.
 - `gitlab::variable::list`, `gitlab::variable::set`, `gitlab::variable::delete` — CI/CD variables, never their values; set only one that is not a secret.
 - `gitlab::on-merge-request-changed`, `gitlab::on-issue-changed`, `gitlab::on-pipeline-finished` — events: a merge request or an issue of the account's that changed, a pipeline of its that finished.
-- `gitlab::mr::watch`, `gitlab::mr::unwatch`, `gitlab::mr::watch-status`, `gitlab::issue::watch`, `gitlab::issue::unwatch`, `gitlab::issue::watch-status`, `gitlab::pipeline::watch`, `gitlab::pipeline::unwatch`, `gitlab::pipeline::watch-status` — follow one of them for this chat until it is done, stop, or say how it stands; observe its `on-event`, never call it.
-- `gitlab::job::terminal`, `gitlab::token::create` — refuse with `NotOffered`, saying why.
-- `gitlab::user::password`, `gitlab::user::two-factor`, `gitlab::user::sign-in` — always refuse with `NotPossible`: only the person changes the account itself.
+- `gitlab::mr::watch`, `gitlab::mr::unwatch`, `gitlab::mr::watch-status`, `gitlab::issue::watch`, `gitlab::issue::unwatch`, `gitlab::issue::watch-status`, `gitlab::pipeline::watch`, `gitlab::pipeline::unwatch`, `gitlab::pipeline::watch-status` — follow one of them for this chat until it is done, stop, or say how it stands; observe `gitlab::mr::on-event`, `gitlab::issue::on-event` or `gitlab::pipeline::on-event`, never call them.
+- `gitlab::job::terminal`, `gitlab::token::create` — refuse with `NotOffered`, saying why; `gitlab::user::password`, `gitlab::user::two-factor`, `gitlab::user::sign-in` — always refuse with `NotPossible`: only the person changes the account itself.
 - `gitlab::api::get`, `gitlab::api` — what no other function covers: any REST read but secrets and files that are no text, and one everyday REST write, once approved.
 - Runs in the person's own: `gitlab::mr::create`, `gitlab::mr::edit`, `gitlab::mr::approve`, `gitlab::mr::comment`, `gitlab::mr::reply`, `gitlab::issue::create`, `gitlab::issue::edit`, `gitlab::issue::close`, `gitlab::issue::comment`, `gitlab::repo::commit`, `gitlab::branch::create`.
 - The same in any project, once approved: `gitlab::mr::create-any`, `gitlab::mr::edit-any`, `gitlab::mr::approve-any`, `gitlab::mr::comment-any`, `gitlab::mr::reply-any`, `gitlab::issue::create-any`, `gitlab::issue::edit-any`, `gitlab::issue::close-any`, `gitlab::issue::comment-any`, `gitlab::repo::commit-any`, `gitlab::branch::create-any`.
@@ -120,27 +115,4 @@ worker.observe(
 );
 ```
 
-To follow one merge request, issue or pipeline, use its watch, here for a merge request; `gitlab::issue::watch` and `gitlab::pipeline::watch` go the same way. What the calls take and say is in their live descriptions; the order matters:
-
-1. Observe `gitlab::mr::on-event` first, with the filter `input.watch_id` on an id you make up, or a change right after the start is lost.
-2. Call `gitlab::mr::watch` with the same `watch_id`. If it fails, nothing was started: remove the observer.
-3. When you are notified, act on each of `items` you have not seen. They never have words: read a comment with `gitlab::mr::discussions` or `gitlab::issue::notes`, a failed pipeline with `gitlab::pipeline::view`. Unless `final_event` is true, observe again the same way before your turn ends, then call `gitlab::mr::watch-status`.
-4. If the watch has ended meanwhile, act on what is in `untold`. After `no_observer` you were away too long: call `watch` again with the same `watch_id`, and skip what it names once more.
-5. After changing the thing yourself, call `watch` again with the same `watch_id`, so your own change does not come back as an event.
-
-```ts
-worker.registerFunction("chat::on-mr-news", async ({ input }) => {
-  for (const { event_id, kind } of input.items) {
-    await tellOnce(event_id, kind, input.snapshot.iid);
-  }
-  return null;
-});
-worker.observe(
-  {
-    function_id: "gitlab::mr::on-event",
-    filters: { "input.watch_id": { $eq: "mr-12" } },
-    capture: ["input"],
-  },
-  "chat::on-mr-news"
-);
-```
+To follow one merge request, issue or pipeline ("tell me when this is merged"), use its watch, here for a merge request; `gitlab::issue::watch` and `gitlab::pipeline::watch` go the same way. What the calls take and say is in their live descriptions; the order matters. Observe `gitlab::mr::on-event` first, with the filter `input.watch_id` on an id you make up, or a change right after the start is lost. Then call `gitlab::mr::watch` with the same `watch_id`; if it fails, nothing was started: remove the observer. When you are notified, act on each of `items` you have not seen. They never have words: read a comment with `gitlab::mr::discussions` or `gitlab::issue::notes`, a failed pipeline with `gitlab::pipeline::view`. Unless `final_event` is true, observe again the same way before your turn ends, then call `gitlab::mr::watch-status`: if the watch has ended meanwhile, act on what is in `untold`. After `no_observer` you were away too long: call `watch` again with the same `watch_id`, and skip what it names once more. Call it after changing the thing yourself too, so your own change does not come back as an event.

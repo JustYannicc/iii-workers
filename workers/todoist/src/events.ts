@@ -13,6 +13,7 @@ import { onAccountRemoved, taskChanged } from "./contracts.ts";
 import type { TaskChange } from "./contracts.ts";
 import { todoist } from "./service.ts";
 import { settings } from "./settings.ts";
+import { taskWatching } from "./task-watch.ts";
 
 // What the sync endpoint answers about each task, as far as the event needs it. The task's
 // content stays out: a subscriber reads it with todoist::tasks::get.
@@ -225,6 +226,6 @@ export const taskEvents = changes({
 /** What is kept about an account goes when the person removes it on Connections. */
 export const forgetting = forgetsRemoved({
   contract: onAccountRemoved,
-  kept: [taskEvents.kept],
+  kept: [taskEvents.kept, taskWatching.kept],
   service: todoist.service,
 });
