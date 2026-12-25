@@ -71,7 +71,7 @@ export const listOnDutyTypes = defineFunction({
   description:
     "The organisation's on-duty types (a client visit, say) and how they may be taken: whole days, half or quarter days, hours.",
   error: Failure,
-  id: "zoho-people::on-duty::types",
+  id: "zoho-people::duty-requests::types",
   input: Schema.Struct({ account }),
   output: Schema.Struct({
     half_days: Schema.Boolean,
@@ -99,7 +99,7 @@ export const listOnDuty = defineFunction({
   description:
     "The person's on-duty requests over a range: time working away from the office.",
   error: Failure,
-  id: "zoho-people::on-duty::list",
+  id: "zoho-people::duty-requests::list",
   input: Schema.Struct({ account, ...range, offset }).check(inOrder),
   output: Schema.Struct({ requests: Schema.Array(OnDuty) }),
 });

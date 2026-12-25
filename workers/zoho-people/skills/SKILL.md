@@ -20,7 +20,7 @@ For what Zoho's API does not show, the worker reads Zoho People's own web pages 
 - Logging time: `zoho-people::jobs::list` for the job id, then `zoho-people::time-logs::create`, or `zoho-people::timers::start` to run a timer and `zoho-people::timers::pause` to stop it; `zoho-people::timesheets::create` with `submit` to send a period for approval.
 - A manager's timesheet decision: `zoho-people::timesheets::decide`.
 - Leave: `zoho-people::leave::balance` for what is left and each type's id, then `zoho-people::leave::create`; `zoho-people::leave::cancel` to withdraw. Any cancelled request may first wait for the approver to agree: look at its status after.
-- Other requests, which go to the approver or may count at once where the organisation set none: working from home (`zoho-people::remote-work::create`), on duty away (`zoho-people::on-duty::create`), an hourly permission (`zoho-people::permissions::create`), compensatory off for a day worked (`zoho-people::comp-off::create`), a leave grant (`zoho-people::leave-grants::create`). On-duty and permission requests are cancelled with the `form_id` their list gives.
+- Other requests, which go to the approver or may count at once where the organisation set none: working from home (`zoho-people::remote-work::create`), on duty away (`zoho-people::duty-requests::create`), an hourly permission (`zoho-people::permissions::create`), compensatory off for a day worked (`zoho-people::comp-off::create`), a leave grant (`zoho-people::leave-grants::create`). On-duty and permission requests are cancelled with the `form_id` their list gives.
 - Something the API does not give (approvals inbox, audit history, reports, team views): `zoho-people::pages::read` with the page's address after `zp#`.
 - For `AccountNotFound`, direct the person to Connections → Zoho People to sign in at their own data centre. For `SignInRequired`, direct the person to their existing account in Connections. For `WebSignInRequired`, ask them to sign in once through `zoho-people::pages::sign-in`.
 
@@ -69,10 +69,10 @@ For what Zoho's API does not show, the worker reads Zoho People's own web pages 
 - `zoho-people::remote-work::list` — work-from-home requests over at most 31 days.
 - `zoho-people::remote-work::create` — ask to work from home over a range.
 - `zoho-people::remote-work::cancel` — cancel a work-from-home request.
-- `zoho-people::on-duty::types` — the organisation's on-duty types and how they may be taken.
-- `zoho-people::on-duty::list` — on-duty requests over a range, with the form id cancelling needs.
-- `zoho-people::on-duty::create` — ask to be on duty away from the office, by part of a day or by the hour.
-- `zoho-people::on-duty::cancel` — cancel an on-duty request.
+- `zoho-people::duty-requests::types` — the organisation's on-duty types and how they may be taken.
+- `zoho-people::duty-requests::list` — on-duty requests over a range, with the form id cancelling needs.
+- `zoho-people::duty-requests::create` — ask to be on duty (On Duty in Zoho People) away from the office, by part of a day or by the hour.
+- `zoho-people::duty-requests::cancel` — cancel an on-duty request.
 - `zoho-people::permissions::types` — the hourly permissions the person may take.
 - `zoho-people::permissions::list` — hourly-permission requests over a range.
 - `zoho-people::permissions::create` — apply for an hourly permission within a day.
