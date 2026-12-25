@@ -393,6 +393,39 @@ const HELD: readonly Held[] = [
       visibility: [{ visibility: "public" }],
     }
   ),
+  held(
+    contracts.createInvitation,
+    contracts.describeCreateInvitation,
+    { ...at, email: "ada@example.com", expires_at: null, role: "guest" },
+    {
+      ...to,
+      email: [{ email: "grace@example.com" }],
+      expires_at: [{ expires_at: "2099-12-31" }],
+      role: [{ role: "owner" }],
+    }
+  ),
+  held(
+    contracts.deleteInvitation,
+    contracts.describeDeleteInvitation,
+    { ...at, email: "ada@example.com", role_now: "guest" },
+    {
+      ...to,
+      email: [{ email: "grace@example.com" }],
+      role_now: [{ role_now: "owner" }],
+    }
+  ),
+  held(
+    contracts.approveRequest,
+    contracts.describeApproveRequest,
+    { ...onMember, role: "guest" },
+    { ...toMember, role: [{ role: "owner" }] }
+  ),
+  held(
+    contracts.denyRequest,
+    contracts.describeDenyRequest,
+    onMember,
+    toMember
+  ),
 ];
 
 for (const one of HELD) {

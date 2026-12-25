@@ -22,7 +22,7 @@ import {
   variable,
   versionOf,
 } from "./fixtures.ts";
-import { listed, members } from "./members-world.ts";
+import { grace, listed, members } from "./members-world.ts";
 
 const P = "/api/v4/projects/team%2Fengine";
 const account = "work";
@@ -88,6 +88,12 @@ const elsewhere = (sent: Sent): Answer => {
   ];
   return ok(others.find(([part]) => sent.path.includes(part))?.[1]);
 };
+const invitation = { access_level: 20, invite_email: "grace@example.com" };
+const noInvitation = ({ path }: Sent) =>
+  ok(path === "/api/v4/user" ? user : []);
+/** She asked to get into the project. */
+const asked = (sent: Sent): Answer =>
+  sent.path.endsWith("/access_requests") ? ok([grace]) : members()(sent);
 const missing = (sent: Sent): Answer =>
   sent.path.includes("/variables/")
     ? { body: { message: "404 Variable Not Found" }, status: 404 }
@@ -729,6 +735,85 @@ export const changes: readonly Change[] = [
       visibility: "private",
     },
     other: members({ project: { visibility: "public" } }),
+  }),
+  change({
+    answers: { status: "success" },
+    contract: contracts.createInvitation,
+    describe: contracts.describeCreateInvitation,
+    expected: {
+      bodies: [{ access_level: 20, email: "grace@example.com" }],
+      line: 'Invite grace@example.com to team/engine as Reporter with no end. Its link lets anybody in. An account of that address gets this role and end instead of its own. Can read its code and confidential issues. May take a paid seat. As "work"',
+      paths: [
+        "GET /api/v4/user",
+        "GET /api/v4/user/emails?per_page=100",
+        `GET ${P}/invitations?query=grace%40example.com`,
+        `POST ${P}/invitations`,
+        `GET ${P}/invitations?query=grace%40example.com`,
+      ],
+    },
+    has: noInvitation,
+    input: {
+      ...at,
+      email: "grace@example.com",
+      expires_at: null,
+      role: "reporter",
+    },
+    other: (sent) =>
+      sent.path.endsWith("/invitations")
+        ? ok([invitation])
+        : noInvitation(sent),
+  }),
+  change({
+    answers: null,
+    contract: contracts.deleteInvitation,
+    describe: contracts.describeDeleteInvitation,
+    expected: {
+      bodies: [undefined],
+      line: 'Take back the invitation for grace@example.com to GitLab team/engine as Reporter. The link in its mail stops working. GitLab does not tell them. As account "work"',
+      paths: [
+        `GET ${P}/invitations?query=grace%40example.com`,
+        `DELETE ${P}/invitations/grace%40example.com`,
+      ],
+    },
+    has: () => ok([invitation]),
+    input: { ...at, email: "grace@example.com", role_now: "reporter" },
+    other: () => ok([{ ...invitation, access_level: 40 }]),
+  }),
+  change({
+    answers: listed(30),
+    contract: contracts.approveRequest,
+    describe: contracts.describeApproveRequest,
+    expected: {
+      bodies: [{ access_level: 30 }],
+      line: 'Let @grace.hopper ("Grace Hopper", id 8), who asked for it, into team/engine as Developer with no end. Can read its code and confidential issues, push, run pipelines. May take a paid seat. May mail them. As "work"',
+      paths: [
+        `${USERS}grace.hopper`,
+        `GET ${P}/access_requests?page=1&per_page=100`,
+        `PUT ${P}/access_requests/8/approve`,
+        `GET ${P}/members/8`,
+      ],
+    },
+    has: asked,
+    input: { ...onMember, role: "developer" },
+    other: (sent) =>
+      sent.path.endsWith("/access_requests") ? ok([]) : asked(sent),
+  }),
+  change({
+    answers: null,
+    contract: contracts.denyRequest,
+    describe: contracts.describeDenyRequest,
+    expected: {
+      bodies: [undefined],
+      line: 'Turn down @grace.hopper ("Grace Hopper", id 8), who asked to get into GitLab team/engine. GitLab may mail them. They can ask again. As account "work"',
+      paths: [
+        `${USERS}grace.hopper`,
+        `GET ${P}/access_requests?page=1&per_page=100`,
+        `DELETE ${P}/access_requests/8`,
+      ],
+    },
+    has: asked,
+    input: onMember,
+    other: () => ok([]),
   }),
   change({
     answers: { slug: "home" },

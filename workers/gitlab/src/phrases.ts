@@ -226,3 +226,30 @@ export const ENDS_THEIRS: Phrase = {
   full: "Ends invitations they sent, their on-call shifts and escalation rules that call them",
   spare: "Ends invitations they sent, on-call shifts, escalations to them",
 };
+
+/**
+ * Who gets in by an invitation: GitLab asks nobody who opens its link whether it was sent to them. And what
+ * it does to who has an account of that address: it writes the role and the end over what they have.
+ */
+export const BY_LINK: Phrase = {
+  brief: "LINK LETS ANYBODY IN, RESETS THAT ADDRESS'S ROLE+END",
+  full: "Whoever opens the link in that mail gets in. An account with that address gets this role and end at once, in place of its own",
+  small: "Its link lets anybody in. Resets that address's role and end",
+  spare:
+    "Its link lets anybody in. An account of that address gets this role and end instead of its own",
+};
+export const LINK_ENDS: Phrase = {
+  brief: "ITS LINK ENDS",
+  full: "The link in its mail stops working",
+  spare: "Its link stops working",
+};
+/** Of an invitation taken back GitLab sends no mail. */
+export const UNTOLD: Phrase = {
+  brief: "NOT TOLD",
+  full: "GitLab does not tell them",
+  spare: "They are not told",
+};
+export const ASK_AGAIN: Phrase = {
+  brief: "CAN ASK AGAIN",
+  full: "They can ask again",
+};

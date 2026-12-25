@@ -38,6 +38,8 @@ const WHY = {
 
 /** What a call names besides its number, which is read again before anything changes. */
 const What = Schema.Literals([
+  "access request",
+  "invitation",
   "issue",
   "job",
   "member",

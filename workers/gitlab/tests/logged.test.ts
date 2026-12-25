@@ -161,6 +161,21 @@ const CALLS = [
     },
     [{ id: 8, name: `Other ${WORD}`, username: WORD, web_url: WORD }]
   ),
+  logged(
+    contracts.createInvitation,
+    {
+      ...at,
+      email: `${WORD}@example.com`,
+      expires_at: null,
+      role: "guest",
+    },
+    []
+  ),
+  logged(
+    contracts.denyRequest,
+    { ...at, name_now: WORD, user_id: 8, username: WORD },
+    [{ id: 8, name: WORD, username: WORD, web_url: WORD }]
+  ),
   logged(contracts.runPipeline, { ...at, ref: WORD }, {}),
   logged(contracts.listPipelines, { ...at, ref: WORD }, []),
   logged(contracts.jobArtifact, { ...at, job_id: 1, path: WORD }, {}),
