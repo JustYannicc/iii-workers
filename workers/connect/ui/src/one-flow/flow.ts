@@ -138,9 +138,17 @@ export const appNow = (
     ? app
     : appFor(service, apps, app, site);
 
-/** Whether an app is one somebody registered, not one the service makes by itself. */
-export const isOwnApp = (app: string | undefined): app is string =>
-  app !== undefined && app !== AUTOMATIC;
+/**
+ * Whether an app is surely one somebody registered. The one an account has is not where the service
+ * makes one by itself: the page does not know which of them it is.
+ */
+export const isOwnApp = (
+  { automatic }: Service,
+  app: string | undefined
+): boolean =>
+  app !== undefined &&
+  app !== AUTOMATIC &&
+  (app !== ITS_OWN || automatic !== true);
 
 /** Whether nothing is left to ask for of what the person can tick. */
 export const nothingLeft = ({ uses }: Service, { leftOut }: Flow): boolean =>

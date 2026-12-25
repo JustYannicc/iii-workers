@@ -187,9 +187,12 @@ const Uses = ({
 
 /** What to look at in the person's own app, for a sign-in through it that ended so. */
 const AtTheApp = ({
+  ownApp,
   said,
   service,
 }: {
+  /** Whether it surely went through one. */
+  readonly ownApp: boolean;
   readonly said: string | undefined;
   readonly service: Service;
 }) => {
@@ -197,10 +200,10 @@ const AtTheApp = ({
     return null;
   }
   if (saysAppLacksRights(said, service.name)) {
-    // The sentence says what to do there already.
+    // Said only of an app somebody registered, and it says already what to do there.
     return <WhereTheApp service={service} />;
   }
-  return saysRanOut(said, service.name) ? (
+  return ownApp && saysRanOut(said, service.name) ? (
     <CheckTheApp service={service} />
   ) : null;
 };
@@ -348,7 +351,11 @@ export const Ask = ({
         )}
         {about}
         <Said said={said} />
-        {isOwnApp(picked) && <AtTheApp said={said} service={service} />}
+        <AtTheApp
+          ownApp={isOwnApp(service, picked)}
+          said={said}
+          service={service}
+        />
       </FieldGroup>
     </form>
   );

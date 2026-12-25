@@ -12,9 +12,15 @@ import { waitFor } from "iii-effect";
 import { fakeConsole } from "iii-effect-ui/testing";
 import { onTestFinished, test, vi } from "vitest";
 
-import type { NotHere } from "../src/contracts.ts";
+import { attemptEnded } from "../src/contracts.ts";
+import type { NotHere, accountAttempt } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
-import { notHereWords, signInExpired } from "../ui/src/failure-words.ts";
+import {
+  APP_LACKS_RIGHTS,
+  attemptWords,
+  notHereWords,
+  signInExpired,
+} from "../ui/src/failure-words.ts";
 import { openSignInHere, signInHereOf } from "../ui/src/sign-in-tab.ts";
 import type {
   HereAnswer,
@@ -619,6 +625,47 @@ test("connect's word that a sign-in here ended ends that attempt's wait, says ho
     "The Todoist sign-in was declined. Nothing was changed."
   );
   assert.deepEqual(registry.get(hereFallback), { todoist: true });
+});
+
+test("an ending for rights the app lacks leaves it to the attempt to say so", async () => {
+  let attempt: typeof accountAttempt.output.Type = {
+    service: "todoist",
+    state: "waiting",
+  };
+  const console = fakeConsole(
+    connect({ "connect::accounts::attempt": () => attempt })
+  );
+  const registry = await ready(console);
+  await click(registry, {
+    inBrowser: { private: false },
+    panels: panelsSeen(),
+  });
+  await console.fire("connect::accounts::on-sign-in-ended", {
+    account: "work",
+    app_lacks_rights: true,
+    outcome: "failed",
+    service: "todoist",
+    tab: "tab-7",
+  });
+  assert.equal(registry.get(waitState).waiting.length, 1);
+  assert.deepEqual(registry.get(problems), {});
+  attempt = {
+    reason: { key: APP_LACKS_RIGHTS, text: PLANTED },
+    service: "todoist",
+    state: "failed",
+  };
+  await console.fire(attemptEnded.id, { attempt: "example-attempt" });
+  await Effect.runPromise(
+    waitFor(
+      "the attempt to end",
+      () => registry.get(waitState).waiting.length === 0,
+      { within: "5 seconds" }
+    )
+  );
+  assert.equal(
+    registry.get(problems).todoist,
+    attemptWords(APP_LACKS_RIGHTS, "Todoist")
+  );
 });
 
 test("an ending that comes before the page knows its tab ends that attempt once it does", async () => {
