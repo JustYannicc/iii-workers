@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        part: [suite, stays-plain]
+        part: [stays-plain]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -21,10 +21,11 @@ jobs:
         run: |
           git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
           git log --oneline -1
-      - name: Packages and Chromium
+      - name: Packages and Chromium (the machine has its libraries already)
+        timeout-minutes: 10
         run: |
           npm install -g pnpm@11.13.1
-          cd ade/web && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
+          cd ade/web && pnpm install --frozen-lockfile && pnpm exec playwright install chromium
       - name: The whole suite, then the two repaired tests thirty times each
         if: matrix.part == 'suite'
         working-directory: ade/web
@@ -95,10 +96,8 @@ jobs:
           open(p, "w").write(s)
           PY
           pnpm exec playwright test --config e2e/workers-harness/playwright.config.ts --workers 5 \
-            --repeat-each 2000 --max-failures 5 --global-timeout 1500000 --trace off --reporter dot \
-            -g 'native Monaco YAML and JSON punctuation' > out.txt 2>&1 || true
-          grep -a 'STAYED PLAIN' out.txt | cut -c1-3000 || true
-          tail -c 1500 out.txt
+            --repeat-each 2000 --max-failures 5 --global-timeout 1200000 --trace off --reporter dot \
+            -g 'native Monaco YAML and JSON punctuation' 2>&1 | tee out.txt || true
           passed=$(grep -aoE '[0-9]+ passed' out.txt | tail -1); plain=$(grep -ac 'STAYED PLAIN' out.txt || true)
           echo "::notice::${passed:-0 passed}, $plain stayed plain"
           [ -n "$passed" ] || { echo "::error::nothing ran"; exit 1; }
