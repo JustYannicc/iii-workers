@@ -4,7 +4,7 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-# checks (1 to 12), web and clients are green on these commits in run 51731733557.
+# Only what was red in run 51835173852; the rest is green there.
 # A stack of commits, each on top of the one before; L0 is main. L13 goes on L9.
 env:
   L0: 853b8350d842bf8a126a52f2640b1584e6daa84c
@@ -13,14 +13,14 @@ env:
   L3: 6ccf1cdbb3f901b2248d90c65bb2937f54e2d6c5
   L4: 072123a9592744583ab11614095e15ed7cc7b1b2
   L5: 5eebbbb00920ca0be296b23ce42611183730a18d
-  L6: 767bcc43a60d7b710f016e0eccdc044f9f5331df
-  L7: df2257602b19865eb80564d1f26e83a7a4d172e5
-  L8: 935f54676a990a4f4cc638393917e27bbf809d96
-  L9: 0e85992f30c7e45a5d90eabe5e24937b69ddf9fe
-  L10: 6a994ccab0b45d7d945453c72b580f005e334dfe
-  L11: d25cf9add36cdcc20f1994a185987f000a5e6889
-  L12: 75c229745a5d77c9a26adf3a1a7cd2eb0e345b9e
-  L13: 24c82953022e57fb0784592d8435253384471a6d
+  L6: 49d40c2286d275be46b63ed413ce39a2e5120aa8
+  L7: da68ee1b728acd0dd60566462fd8eb4538df4923
+  L8: d9b6c25359eb2e288220f3068ca14fe5576115ad
+  L9: b1e0435660291739f8c9996e650902fdc00aa2fe
+  L10: 3517f4a796eba175beed56c8b103c66f47b03623
+  L11: 531aeea5204044f2832b1e112d399115210129f7
+  L12: 4d0cd01390c024c74df68bbfad6f64554487ba72
+  L13: fb26bae6cb3fe742a568d2d4e0a390785cb95a8f
 
 jobs:
   test:
@@ -30,19 +30,10 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: checks, layers: "4 5 7 9 13", kind: checks }
-          - { name: fails-first, layers: "3 4", kind: fails_first, pages: "llm-router provider-openai", engine: true }
-          - { name: llm-router, layers: "1 2 3 4 5 7 12", kind: router, pages: llm-router, engine: true }
-          - { name: harness, layers: "2 5", kind: harness, pages: harness, engine: true }
+          - { name: format-claude-code, layers: "6 7 10 12", kind: linted, crates: provider-claude-code, pages: "llm-router provider-claude-code" }
+          - { name: kimi, layers: "12", kind: crates, crates: provider-kimi, pages: "llm-router provider-kimi", engine: true }
           - { name: harness-new-chats, layers: "13", kind: harness, pages: harness, engine: true }
-          - { name: provider-openai, layers: "1 2 4 7 12", kind: crates, crates: provider-openai, pages: "llm-router provider-openai", engine: true }
-          - { name: anthropic-codex, layers: "1 2 3 7 8 11 12", kind: crates, crates: "provider-anthropic provider-openai-codex", pages: "llm-router provider-anthropic provider-openai-codex", engine: true }
-          - { name: claude-code-acp, layers: "2 6 7 9 10 12 13", kind: crates, crates: "provider-claude-code acp-client", pages: "llm-router provider-claude-code acp-client", engine: true }
-          - { name: providers-a, layers: "2 7 10 12", kind: crates, crates: "provider-antigravity provider-command-code provider-deepseek provider-gemini provider-github-copilot provider-kimi", pages: all-providers, engine: true }
-          - { name: providers-b, layers: "2 7 10 12", kind: crates, crates: "provider-llamacpp provider-opencode-go provider-openrouter provider-sarvam provider-xai provider-zai", pages: all-providers, engine: true }
-          - { name: contracts-a, layers: "1 2 3 4 5 6 7 10 12", kind: contracts, crates: "provider-anthropic provider-claude-code provider-command-code provider-deepseek provider-kimi", pages: all-providers, engine: true }
-          - { name: contracts-b, layers: "1 2 3 4 5 7 8 10 12", kind: contracts, crates: "provider-openai provider-openai-codex provider-openrouter provider-xai provider-zai", pages: all-providers, engine: true }
-          - { name: clients, layers: "11", kind: clients, pages: "ade ide telegram-bot eval" }
+          - { name: eval, layers: "11", kind: evals, pages: "harness eval" }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -178,6 +169,11 @@ jobs:
               step "$pages build" pnpm --dir "$pages" build
               step "$pages tests" pnpm --dir "$pages" test
             done
+          }
+          linted() { for name in $CRATES; do lint "$name"; done; }
+          evals() {
+            lint eval
+            step "eval tests" crate eval cargo test --locked --lib --bins
           }
           contracts() {
             for name in $CRATES; do
