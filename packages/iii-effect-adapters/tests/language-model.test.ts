@@ -56,7 +56,13 @@ const message = (content: unknown[], extra: Record<string, unknown> = {}) => ({
   role: "assistant",
   stop_reason: "end",
   timestamp: 0,
-  usage: { cache_read: 2, cost_usd: 0.001, input: 10, output: 5 },
+  usage: {
+    cache_read: 2,
+    cache_write: 3,
+    cost_usd: 0.001,
+    input: 10,
+    output: 5,
+  },
   ...extra,
 });
 
@@ -264,8 +270,12 @@ test("the answer's calls, text, usage and cost come back as response parts", asy
   assert.deepEqual(response.toolResults[0]?.result, { celsius: 7 });
   assert.equal(response.reasoningText, "thinking");
   assert.equal(response.finishReason, "tool-calls");
-  assert.equal(response.usage.inputTokens.total, 10);
-  assert.equal(response.usage.inputTokens.cacheRead, 2);
+  assert.partialDeepStrictEqual(response.usage.inputTokens, {
+    cacheRead: 2,
+    cacheWrite: 3,
+    total: 15,
+    uncached: 10,
+  });
   const finish = response.content.find((part) => part.type === "finish");
   assert.partialDeepStrictEqual(finish?.metadata, {
     iii: { costUsd: 0.001, provider: "p", warnings: ["w"] },
@@ -677,7 +687,12 @@ test("a stream's frames become text, reasoning and tool-call parts, then the fin
     name: "weather__forecast",
     params: { city: "Porto" },
   });
-  assert.partialDeepStrictEqual(parts.at(-1), { reason: "tool-calls" });
+  assert.partialDeepStrictEqual(parts.at(-1), {
+    reason: "tool-calls",
+    usage: {
+      inputTokens: { cacheRead: 2, cacheWrite: 3, total: 15, uncached: 10 },
+    },
+  });
   const failed = await Effect.runPromise(
     Effect.flip(
       IiiLanguageModel.streamParts("r2")(
@@ -694,6 +709,29 @@ test("a stream's frames become text, reasoning and tool-call parts, then the fin
   );
   assert.equal(failed.reason._tag, "AuthenticationError");
 });
+
+test.each([
+  { input: 10, usage: { input: 10, output: 5 } },
+  { input: undefined, usage: { output: 5 } },
+])(
+  "without cache fields the input tokens are the router's $input, complete or streamed",
+  async ({ input, usage }) => {
+    const answer = message([{ text: "Hi", type: "text" }], { usage });
+    const response = await run(LanguageModel.generateText({ prompt: "Hi" }), {
+      answer,
+    });
+    assert.equal(response.usage.inputTokens.total, input);
+    assert.equal(response.usage.inputTokens.uncached, input);
+    const streamed = await Effect.runPromise(
+      IiiLanguageModel.streamParts("r1")(
+        decodeFrame({ message: answer, type: "done" })
+      )
+    );
+    assert.partialDeepStrictEqual(streamed.at(-1), {
+      usage: { inputTokens: { total: input, uncached: input } },
+    });
+  }
+);
 
 /** A function_call block, with an id, an empty one, or none. */
 const callBlock = (id: string | undefined, city: string) => ({
