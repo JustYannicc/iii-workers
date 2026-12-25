@@ -210,19 +210,20 @@ test("a store token that was taken away stops the pool within the store's lookup
   );
 });
 
-test("a record deleted in the store itself is noticed within the hour and then asked for rarely", async () => {
+test("a record deleted in the store itself puts its account out within the hour and is then asked for rarely", async () => {
   await drill(({ store, pool }) =>
     Effect.gen(function* deleted() {
       store.editItem("account-1", undefined);
       yield* pass(59 * minute);
       assert.equal(yield* pool.ready, true);
       yield* pass(2 * minute);
-      assert.equal(yield* pool.ready, false);
+      assert.equal(yield* pool.ready, true);
+      assert.equal(yield* pool.use("account-1"), false);
       assert.deepEqual(yield* pool.inventory, ["account-2", "account-3"]);
       const before = store.count.reads;
       for (let poll = 0; poll < 360; poll += 1) {
         yield* pass(5000);
-        assert.equal(yield* pool.ready, false);
+        assert.equal(yield* pool.ready, true);
       }
       const asked = store.count.reads - before;
       // Doubling from five seconds to fifteen minutes.

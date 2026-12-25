@@ -235,6 +235,10 @@ export const countingStore = (accounts: readonly string[]) => {
     rotate: (account: string, value: string, at: number) => {
       keep(`pool.${account}`, value, at);
     },
+    /** A metered account: its key is a second record, read at each check. */
+    addKey: (account: string) => {
+      keep(`pool-key.${account}`, "service-key", 0);
+    },
     share: (account: string, consumers: string[]) => {
       const record = records.get(`pool.${account}`);
       if (record) {
@@ -318,6 +322,7 @@ const poster =
 // last probe, and the mark of the record readiness last found good.
 const standInProxy = (
   accounts: readonly string[],
+  metered: readonly string[],
   key: string,
   post: ReturnType<typeof poster>
 ) => {
@@ -365,6 +370,13 @@ const standInProxy = (
           const reply = await read(account, found.get(account), ticket);
           if (reply.status === 200) {
             found.set(account, mark(reply.body));
+          }
+          if (metered.includes(account) && reply.status !== 429) {
+            const own = await post(
+              { account, value: "key" },
+              { "x-pool-probe": ticket }
+            );
+            return [200, 429].includes(own.status);
           }
           return [200, 204, 429].includes(reply.status);
         })
@@ -436,7 +448,11 @@ const wait = <A>(work: () => Promise<A>) =>
 
 /** One writer with its own proxy. A second one over the same store is its
  * replacement. The journal keeps each change's outcome. */
-export const openWriter = (accounts: readonly string[], store: Store) =>
+export const openWriter = (
+  accounts: readonly string[],
+  store: Store,
+  metered: readonly string[] = []
+) =>
   Effect.gen(function* open() {
     const socket = `${yield* directory}/vault`;
     const key = randomBytes(32).toString("hex");
@@ -478,7 +494,7 @@ export const openWriter = (accounts: readonly string[], store: Store) =>
         }),
     };
     const post = poster(socket, key);
-    const proxy = standInProxy(accounts, key, post);
+    const proxy = standInProxy(accounts, metered, key, post);
     const vault = yield* serveVault({
       consumer: "pools",
       run: (task) => task,
@@ -493,6 +509,7 @@ export const openWriter = (accounts: readonly string[], store: Store) =>
       socket,
       key,
       accounts,
+      serviceAccounts: metered,
       expectedBackend: "counted",
       readiness: async (_signal, ticket) => await proxy.ready(ticket),
     }).pipe(
