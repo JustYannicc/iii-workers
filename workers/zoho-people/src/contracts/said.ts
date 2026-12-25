@@ -23,8 +23,13 @@ export const days = ({
 }) => (from === to ? from : `${from} to ${to}`);
 
 /** A text the call gives, and what it is; undefined when it gives none. */
-export const said = (how: string, words: string | undefined, most: number) =>
-  words === undefined ? undefined : `${how} ${quoted(words, most)}`;
+export const said = (
+  how: string,
+  words: string | undefined,
+  most: number,
+  isBrief = false
+) =>
+  words === undefined ? undefined : `${how} ${quoted(words, most, isBrief)}`;
 
 /** The same after a comma; nothing when the call gives none. */
 export const saying = (how: string, words: string | undefined, most: number) =>

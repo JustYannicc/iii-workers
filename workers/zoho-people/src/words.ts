@@ -17,9 +17,9 @@ export const whole = (words: string) =>
 
 /**
  * A text in quotes, or its start, at most `room` characters as shown, cut between characters, and
- * how long the whole of it is.
+ * how long the whole of it is: `(25 characters)`, or `(of 25)` in brief.
  */
-export const quoted = (words: string, room: number) => {
+export const quoted = (words: string, room: number, isBrief = false) => {
   const most = Math.max(room, LEAST);
   if (words.length <= most && whole(words).length <= most) {
     return whole(words);
@@ -32,7 +32,7 @@ export const quoted = (words: string, room: number) => {
     }
     start += segment;
   }
-  return `${whole(`${start}…`)} (${words.length} characters)`;
+  return `${whole(`${start}…`)} (${isBrief ? `of ${words.length}` : `${words.length} characters`})`;
 };
 
 /** Which account a call acts for, its name whole: another of the person's may begin the same. */
@@ -75,6 +75,20 @@ export const fittedOrBrief = (
 ) => {
   const full = fitted((most) => says(most, false), account);
   return isShown(full) ? full : fitted((most) => says(most, true), account);
+};
+
+/**
+ * The first of these forms of a line, the fullest first, that is shown whole at the longest its texts can
+ * be: a text is cut only once no form has room for more of it.
+ */
+export const fittedIn = (
+  forms: readonly ((most: number) => string)[],
+  account: string | undefined
+) => {
+  const lines = LENGTHS.flatMap((most) =>
+    forms.map((says) => `${says(most)}. As ${asAccount(account)}`)
+  );
+  return lines.find(isShown) ?? lines.at(-1) ?? "";
 };
 
 /** What a call changes, only what was given: `rename it to "Home", close it`. */

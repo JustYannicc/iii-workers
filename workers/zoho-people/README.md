@@ -115,7 +115,7 @@ Every function takes `account`; most take `employee`, another employee's email, 
 | `zoho-people::attendance::list` | Day by day over a range, with overtime, shortfall and shift |
 | `zoho-people::attendance-entries::list` | Entries over a range, with their ids |
 | `zoho-people::attendance-entries::create` | Add a punch pair for any day (attendance admins) |
-| `zoho-people::attendance-entries::update`, `::delete` | Change one entry, handing back the times it had in `before`, or remove one for good, handing back the same. A time left out is sent again as it was, to the minute: Zoho gives no seconds. It gives no note back, so an old note may be lost with any change: give it again to keep it |
+| `zoho-people::attendance-entries::update`, `::delete` | Change one entry, handing back the times it had in `before`, or remove one for good, handing back the same. A time left out is sent again as it was, to the minute: [Zoho's page](https://www.zoho.com/people/api/v3/attendance/entries/get-specific.html) shows no seconds. It gives no note back, so an old note may be lost with any change: give it again to keep it |
 | `zoho-people::attendance::check-in`, `::check-out` | Punch now; through the web app's button when the API refuses the role (permission denied), once the browser is signed in; that button takes no note, and `note_left_out` says when one was not sent |
 | `zoho-people::attendance::regularize` | Ask for a past day to be corrected |
 | `zoho-people::attendance::break-start`, `::break-end` | Start or end a break (refuses until its route is built) |
@@ -169,7 +169,7 @@ Every other write goes to an approver or a colleague, or changes the employer's 
 
 > Cancel your leave in Zoho People: "Vacation" (900000000000000017), 2026-03-05 to 2026-03-06, reason "Plans changed". If it was approved, the approver may have to agree first. As account "work"
 
-The line names every field the call sends, with its value, and what the caller wrote stands in quotes in it. It also says [what follows](#what-follows-from-a-call). A long text is cut where that shows, with its length; people, jobs, projects, leave types and accounts never are. A call that does not fit in the 256 characters the gate shows is refused, and so is a field the function does not take. An id says nothing to a person, so a call also carries what it stands for: the leave type's name, the request's days, the job's name, and `employee_name` when a request is another employee's. The worker reads those from Zoho after the approval and fails with `NotWhatWasApproved`, changing nothing, when Zoho has it otherwise or does not say.
+The line names every field the call sends, with its value, but for an attendance entry's number where there is no room, and what the caller wrote stands in quotes in it. It also says [what follows](#what-follows-from-a-call). A long text is cut where that shows, with its length; people, jobs, projects, leave types and accounts never are. A call that does not fit in the 256 characters the gate shows is refused, and so is a field the function does not take. An id says nothing to a person, so a call also carries what it stands for: the leave type's name, the request's days, the job's name, and `employee_name` when a request is another employee's. The worker reads those from Zoho after the approval and fails with `NotWhatWasApproved`, changing nothing, when Zoho has it otherwise or does not say.
 
 ### What follows from a call
 

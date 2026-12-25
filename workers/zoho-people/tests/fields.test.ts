@@ -37,7 +37,7 @@ for (const one of changes) {
     for (const [sample, line] of await one.samples("Road trip ".repeat(20))) {
       assert.ok(line.length <= 256, `${sample}: ${line.length}`);
       assert.ok(
-        !line.includes("Road") || line.includes("(200 characters)"),
+        !line.includes("Road") || /\((?:200 characters|of 200)\)/u.test(line),
         line
       );
     }

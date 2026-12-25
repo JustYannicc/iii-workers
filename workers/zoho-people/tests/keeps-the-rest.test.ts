@@ -2,16 +2,21 @@
 // and the person reads what stays and what may be lost.
 import assert from "node:assert/strict";
 
+import type { Effect } from "effect";
 import { call } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
 import {
+  createLeave,
+  decideTimesheet,
+  deleteTimeLogs,
   describeUpdateAttendance,
   describeUpdateFor,
   updateAttendance,
   updateTimeLog,
 } from "../src/contracts.ts";
-import { gated, linesOf, once } from "./gate.ts";
+import { gated, linesOf, once, untyped } from "./gate.ts";
 import {
   BY_HAND,
   DETAILS,
@@ -196,6 +201,12 @@ test("a colleague's entry is changed with its old notes given again, however lon
       check_out_note: "Forgot to check in",
     },
     {
+      told: 'in note ".+…" \\(of 25\\), out note ".+…" \\(of 25\\); out stays\\. Old notes go',
+      check_in: "2026-03-05T08:00",
+      check_in_note: "Train delay, arrived late",
+      check_out_note: "Doctor's appointment at 4",
+    },
+    {
       told: "in 08:00, out 17:00\\. Old notes may go",
       check_in: "2026-03-05T08:00",
       check_out: "2026-03-05T17:00",
@@ -245,4 +256,86 @@ test("hours say that from and to go, and a long line of a time log leaves out no
     moved ?? "",
     /^Change "g+@example\.com"'s SUBMITTED .*job "K{40}" \(9/u
   );
+});
+
+test("a note is cut only once the entry's number is gone, and too much of them says how to keep both", async () => {
+  const one = {
+    ...entry,
+    account: "work",
+    check_in: "2026-03-05T08:00",
+    employee: addressOf(32),
+  };
+  const note = "N".repeat(40);
+  const [whole, crowded] = await linesOf(describeUpdateAttendance, [
+    { ...one, check_in_note: note },
+    {
+      ...one,
+      check_in_note: note,
+      check_out_note: note,
+      employee: addressOf(90),
+    },
+  ]);
+  assert.ok((whole ?? "").includes(`in note "${note}"`), whole);
+  assert.doesNotMatch(whole ?? "", /9000000/u);
+  assert.match(
+    crowded ?? "",
+    /^This will be refused: .*say both notes in fewer words, in the one call, since a note left out may be lost$/u
+  );
+});
+
+test("a misspelt name inside a day of leave or a time log is refused by that name", async () => {
+  const { run, sent } = standIn(() => zoho({}), gated);
+  const told = async (made: Effect.Effect<unknown, unknown, IIIWorker>) => {
+    const result = await run(made);
+    assert.ok(result._tag === "Failure");
+    return JSON.stringify(result.failure);
+  };
+  const leave = {
+    from: "2026-03-05",
+    to: "2026-03-05",
+    type_id: "900000000000000021",
+    type_name: "Vacation",
+  };
+  const log = { date: "2026-03-05", id: MINE, job_name: "Vacation" };
+  for (const [made, name] of [
+    [
+      call(untyped(createLeave), {
+        ...leave,
+        days: [{ count: 0.5, date: "2026-03-05", hlf: "first" }],
+      }),
+      "hlf",
+    ],
+    [
+      call(untyped(createLeave), {
+        ...leave,
+        days: [{ cuont: 0.5, date: "2026-03-05" }],
+      }),
+      "cuont",
+    ],
+    [
+      call(untyped(deleteTimeLogs), {
+        time_logs: [{ ...log, hours: 1, houres: 2 }],
+      }),
+      "houres",
+    ],
+    [
+      call(untyped(decideTimesheet), {
+        decision: "approved",
+        employee: "grace@example.com",
+        from: "2026-03-02",
+        id: "900000000000000031",
+        name: "Week 10",
+        time_logs: [{ ...log, decision: "approved", decison: "rejected" }],
+        to: "2026-03-08",
+      }),
+      "decison",
+    ],
+  ] as const) {
+    assert.match(
+      // oxlint-disable-next-line no-await-in-loop -- each beside its name.
+      await told(made),
+      new RegExp(`it takes no field ${name}, only`, "u")
+    );
+  }
+  assert.equal(sent.length, 0);
 });
