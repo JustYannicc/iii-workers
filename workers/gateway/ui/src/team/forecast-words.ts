@@ -116,11 +116,21 @@ export const forecastVerdict = (row: ForecastProviderView): LabVerdict => {
     };
   }
   const extra = row.additional ?? 0;
+  // Accounts that are paid for and needed, but do not work now.
+  const out = Math.min(row.paid, row.required) - row.healthy;
   if (extra > 0) {
     return {
       chip: "Tight",
-      text: `Current enrolment needs ${plural(row.required, "account", "accounts")}; the pool pays for ${row.paid}.`,
+      text: `Current enrolment needs ${plural(row.required, "account", "accounts")}; the pool pays for ${row.paid}${out > 0 ? `, and ${row.healthy} work now` : ""}.`,
       title: `Needs ${plural(extra, "more account", "more accounts")}`,
+      tone: "warn",
+    };
+  }
+  if (out > 0) {
+    return {
+      chip: "Sign in",
+      text: `${plural(row.required, "account covers", "accounts cover")} current enrolment once ${out} ${out === 1 ? "is" : "are"} signed in.`,
+      title: null,
       tone: "warn",
     };
   }

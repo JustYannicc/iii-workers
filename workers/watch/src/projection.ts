@@ -45,6 +45,10 @@ export interface ProjectionProvider {
   readonly metered?: boolean;
   readonly paid: number;
   readonly healthy: number;
+  /** Signed out or held now. The plan counts them as present and idle. */
+  readonly lost?: number;
+  /** Paid for, but never signed in. The plan does not count them. */
+  readonly waiting?: number;
   readonly incomparable?: boolean | undefined;
   readonly limits?: FixedLimits | undefined;
   readonly healthyModels?: readonly ReadonlySet<string>[];
@@ -568,6 +572,14 @@ export const exceedsBudget = (
     : stage.annualUsd !== null && stage.annualUsd > limit;
 };
 
+// The page shows what works now and all that is paid for.
+const accountsOf = ({
+  healthy,
+  lost = 0,
+  paid,
+  waiting = 0,
+}: ProjectionProvider) => ({ healthy: healthy - lost, paid: paid + waiting });
+
 const projectionStage = (
   plans: readonly ProviderPlan[],
   headcount: number,
@@ -583,7 +595,7 @@ const projectionStage = (
     ({ provider, forecast, quality, reason, required, minimum, monitor }) => {
       const previous =
         prior?.providers.find((item) => item.provider === provider.provider)
-          ?.required ?? provider.paid;
+          ?.required ?? accountsOf(provider).paid;
       const additional =
         quality === "ready" && required !== null
           ? Math.max(0, required - previous)
@@ -633,9 +645,8 @@ const projectionStage = (
         baseline: forecast.baseline,
         bindingAt: forecast.bindingAt,
         demand: forecast.demand,
-        healthy: provider.healthy,
+        ...accountsOf(provider),
         monthlyUsd,
-        paid: provider.paid,
         peakGap: forecast.peakGap,
         provider: provider.provider,
         quality,

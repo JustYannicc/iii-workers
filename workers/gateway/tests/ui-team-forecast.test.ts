@@ -105,6 +105,19 @@ test("each provider's verdict for current enrolment uses the Enough section's ch
     title: "Needs 2 more accounts",
     tone: "warn",
   });
+  const out = { ...provider("claude", "ready", 14, 0), healthy: 13, paid: 14 };
+  assert.deepEqual(forecastVerdict(out), {
+    chip: "Sign in",
+    text: "14 accounts cover current enrolment once 1 is signed in.",
+    title: null,
+    tone: "warn",
+  });
+  assert.equal(
+    forecastVerdict({ ...out, additional: 2, required: 16 }).text,
+    "Current enrolment needs 16 accounts; the pool pays for 14, and 13 work now."
+  );
+  // One that is paid for but not needed says nothing.
+  assert.equal(forecastVerdict({ ...out, required: 13 }).chip, "Covered");
   const learning = forecastVerdict(provider("xai", "learning", null, null));
   assert.equal(learning.chip, "Learning");
   assert.equal(

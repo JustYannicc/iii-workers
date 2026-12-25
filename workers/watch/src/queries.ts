@@ -211,7 +211,9 @@ const prepare = (
       { now, policy, roster, counters, history },
       teamSizes,
       gauge,
-      input.minimumMode !== undefined
+      input.minimumMode !== undefined,
+      // Alarms keep today's evidence: an account out means no verdict.
+      view !== "scheduled"
     );
     if (prepared.request.enrolled === null) {
       return { enrollment: "unobserved" } as const;

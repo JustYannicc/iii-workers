@@ -30,6 +30,7 @@ export type VerdictChip =
   | "Running out"
   | "May run out"
   | "Covered"
+  | "Sign in"
   | "Learning"
   | "Not enough use"
   | "Not tracked"

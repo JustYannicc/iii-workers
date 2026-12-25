@@ -11,6 +11,7 @@ import { punctualCodex } from "./codex-dates.ts";
 import { gaugeSpeed } from "./gauge-speed.ts";
 import { aggregateHistory, currentHistory } from "./history.ts";
 import type { HistoryAggregate } from "./history.ts";
+import { restoreLost } from "./lost-accounts.ts";
 import { compatibleInventory, freshAtClose } from "./planning-cutoff.ts";
 import { enrolledAt } from "./planning.ts";
 import type { Evidence } from "./planning.ts";
@@ -106,10 +107,13 @@ export const prepareCapacity = (
   { history: recorded, now, policy, roster, counters }: Evidence,
   teamSizes: readonly number[],
   gauge: boolean,
-  minima = false
+  minima = false,
+  followLost = true
 ) => {
   const readings = bridgeReadings(recorded);
-  const history = punctualCodex(readings);
+  const punctual = punctualCodex(readings);
+  const followed = followLost ? restoreLost(punctual) : undefined;
+  const history = followed?.history ?? punctual;
   const deferClaude = history.some(
     (row) => patternOf(row)?.providers.has("claude") === true
   );
@@ -481,7 +485,11 @@ export const prepareCapacity = (
     reserve: policy.reserve,
     otherMonthlyUsd: aggregate.otherMonthlyUsd,
     teamSizes,
-    providers,
+    providers: providers.map((row) => ({
+      ...row,
+      lost: followed?.lost(row.provider).size ?? 0,
+      waiting: followed?.waiting(row.provider).size ?? 0,
+    })),
   };
   const verify: ProjectionReplay = (trial) =>
     checks.get(trial.provider)?.(trial) ?? {

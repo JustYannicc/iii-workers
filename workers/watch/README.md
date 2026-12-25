@@ -346,6 +346,20 @@ An account can lack a usable reading for longer, or for weeks when its provider 
 
 For other providers, only weeks in which every account was read count.
 
+### An account that is signed out
+
+An account that is signed out, held for reconciliation or disconnected on purpose does no work until it is back. Watch therefore knows its missing minutes, and the forecast plans with its last balance, unused:
+
+- **Use before the loss** still counts. Nobody saw the time between the last reading and the loss, so Watch adds the account's heaviest draw of the past week for it. If the account comes back in the same limit period, its balance shows what it really used.
+- **The count stays exact**, now and for the weeks in which the account was away. **healthy** counts the accounts that work now, **paid** all of them. Additional accounts are the ones to buy after everybody has signed in again.
+- **Only a minimum (≥)** remains when the account could not be read for more than three minutes in a row around its loss, or when it returns with other limits, as another subscription does. It then counts as [not read](#an-account-that-was-not-read).
+- **Never signed in**, or away for longer than the 36 days that Watch reads: the account counts as paid, and the plan leaves it out until its first reading.
+- **Used elsewhere meanwhile:** if the account comes back in the same limit period, that use counts as the pool's.
+
+The estimate can date a few minutes of use into the week before. Compared with generated pools where the account stayed signed in, a single week was at most 0.1% lower for it. The running total was never lower.
+
+The monitor still gives no verdict on capacity while an account is out, and leaves open alarms as they are.
+
 ### Weekly minimum
 
 The administrator page also sends `minimumAccounts: true`. Watch returns `maxWithMinimum: 1000` for a single addition or the initial read. Above the exact limit, Watch checks the same inventory and history but skips placement for both current and proposed enrolment. Within the limit it can show a minimum alongside a review when the search actually ran out of attempts at 256 extra accounts. A blocked trial or a later stage inheriting an exhausted budget is insufficient. Older clients receive the previous fields and refusals.
