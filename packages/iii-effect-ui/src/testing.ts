@@ -7,7 +7,6 @@ import type { ExtensionIii, ObserveSource } from "@iii-dev/console-ui";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { ENVELOPE_KEY, FORMAT } from "iii-effect/client";
 
-import type { PageModule } from "./page-from-module.ts";
 import { consoleClient } from "./page.ts";
 
 export const BROWSER = "console-test";
@@ -135,11 +134,14 @@ export const fakeConsole = (
   };
 };
 
-/** The host's `importModule` in memory: `load` answers with the module of a path, or fails. */
-export const fakeImports = (load: (path: string) => Promise<PageModule>) => {
+/**
+ * The host's `importModule` in memory: `load` answers with the module of a path, or fails. A module
+ * is any object here: page-from-module's type would bring the DOM into the tests of every worker.
+ */
+export const fakeImports = (load: (path: string) => Promise<object>) => {
   // The console types it by what its caller expects; an overload says that without a cast.
   function importModule<T>(path: string): Promise<T>;
-  async function importModule(path: string): Promise<PageModule> {
+  async function importModule(path: string): Promise<object> {
     return await load(path);
   }
   return importModule;
