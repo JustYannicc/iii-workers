@@ -131,6 +131,11 @@ test('the side panel in a running console', async ({
       reviewDecision: 'REVIEW_REQUIRED',
     }),
     pull(26, 'Totals per day', { baseRefName: 'panel-totals' }),
+    // Not linked, only named in the chat: the list leaves it out.
+    pull(28, 'Sort the receipts', {
+      mergeStateStatus: 'BLOCKED',
+      reviewDecision: 'REVIEW_REQUIRED',
+    }),
     pull(27, 'Still being checked', {
       mergeStateStatus: 'UNSTABLE',
       checks: [check('test'), check('build', 'pending')],
@@ -295,15 +300,18 @@ test('the side panel in a running console', async ({
   }
   const whenReady = () =>
     on.getByRole('menuitemcheckbox', { name: 'Merge when ready', exact: true })
+  /** What the item asks, in the console's own words. */
+  const asked = (does: 'merge' | 'turn-on-auto-merge', number: number) =>
+    sureLabel(does, {
+      commit: read(number).headRefOid,
+      base: 'main',
+      method: 'squash',
+      provider: 'github',
+    })
   /** The same item after the first click: its name is the question then. */
   const armed = () =>
     on.getByRole('menuitemcheckbox', {
-      name: sureLabel(
-        'turn-on-auto-merge',
-        read(25).headRefOid,
-        'main',
-        'github',
-      ),
+      name: asked('turn-on-auto-merge', 25),
       exact: true,
     })
   /** A second click counts half a second after the first, not sooner. */
@@ -510,6 +518,27 @@ test('the side panel in a running console', async ({
     }
 
     await step(
+      '02a. For one built on another the menu gives the same reason as the button.',
+      async () => {
+        const before = wrote().length
+        await menuOf(26)
+        await expect(whenReady()).toHaveAttribute('aria-disabled', 'true')
+        await expect(whenReady()).toHaveAccessibleDescription(
+          'It builds on #21, which has to go in first.',
+        )
+        await on.screenshot({ path: `${PICS}/02a-built-on.png` })
+        await whenReady().click({ force: true })
+        await on.waitForTimeout(700)
+        await on
+          .getByRole('menuitemcheckbox', { name: /merge/i })
+          .click({ force: true })
+        await on.waitForTimeout(500)
+        expect(wrote()).toHaveLength(before)
+        await on.keyboard.press('Escape')
+      },
+    )
+
+    await step(
       '03. The button stays while the pointer is on the row.',
       async () => {
         await staysOnHover('usual width')
@@ -654,9 +683,7 @@ test('the side panel in a running console', async ({
         await on.screenshot({ path: `${PICS}/10-menu.png` })
         await whenReady().click()
         await expect(armed()).toBeVisible()
-        await expect(armed()).toContainText(
-          `Now at ${waiting.slice(0, 7)}, squashed.`,
-        )
+        await expect(armed()).toContainText(`Now at ${waiting.slice(0, 7)}.`)
         await expect(armed()).toHaveAccessibleDescription(
           new RegExp(`acme/shop#25, commit ${waiting.slice(0, 7)} into main`),
         )
@@ -777,7 +804,10 @@ test('the side panel in a running console', async ({
           await expect(whenReady()).not.toHaveAttribute('aria-disabled', 'true')
           await whenReady().click()
           await expect(
-            on.getByRole('menuitemcheckbox', { name: /^Merge \w{7} into/ }),
+            on.getByRole('menuitemcheckbox', {
+              name: asked('merge', 27),
+              exact: true,
+            }),
           ).toBeVisible()
           await on.screenshot({ path: `${PICS}/11c-merges-now.png` })
           expect(wrote()).toHaveLength(before)
@@ -788,6 +818,44 @@ test('the side panel in a running console', async ({
             reviewDecision: 'REVIEW_REQUIRED',
           })
           await on.keyboard.press('Escape')
+          await reread()
+        }
+      },
+    )
+
+    await step(
+      '11d. Asked about later, it merges nothing once nothing is missing, and says so.',
+      async () => {
+        try {
+          const before = wrote().length
+          await menuOf(25)
+          await whenReady().click()
+          await expect(armed()).toBeVisible()
+          await readIt()
+          // The review comes in, and the panel hasn't read that.
+          change(25, { mergeStateStatus: 'CLEAN', reviewDecision: 'APPROVED' })
+          await armed().click()
+          await expect(section().getByRole('alert')).toContainText(
+            '#25: Nothing is missing any more',
+            { timeout: 20_000 },
+          )
+          await inBoth('11d-not-later')
+          expect(wrote()).toHaveLength(before)
+          expect(read(25).state).toBe('OPEN')
+          // The list was read again: now it can be merged at once.
+          await expect(act('Merge', 25)).not.toHaveAttribute(
+            'aria-disabled',
+            'true',
+            { timeout: 20_000 },
+          )
+          await section()
+            .getByRole('button', { name: 'Dismiss', exact: true })
+            .click()
+        } finally {
+          change(25, {
+            mergeStateStatus: 'BLOCKED',
+            reviewDecision: 'REVIEW_REQUIRED',
+          })
           await reread()
         }
       },
@@ -874,6 +942,52 @@ test('the side panel in a running console', async ({
         expect(after).toBe(menuButton(25))
         change(25, { autoMergeRequest: null })
         await reread()
+      },
+    )
+
+    await step(
+      '12b. One that is only named in the chat is read when its menu opens, and merges like the others.',
+      async () => {
+        const looks = () =>
+          calls().filter((line) => line.startsWith('pr view 28 '))
+        const start = wrote().length
+        say(
+          'named',
+          await call('session::append', {
+            session_id,
+            message: {
+              role: 'user',
+              content: [{ type: 'text', text: `And ${SHOP}/pull/28 later.` }],
+              timestamp: Date.now(),
+            },
+          }),
+        )
+        await expect(async () => {
+          await open()
+          await expect(row(28)).toBeVisible({ timeout: 2_000 })
+        }).toPass({ timeout: 60_000 })
+        expect(looks()).toEqual([])
+        await menuOf(28)
+        await expect(whenReady()).not.toHaveAttribute('aria-disabled', 'true', {
+          timeout: 20_000,
+        })
+        expect(looks()).toHaveLength(1)
+        const head = read(28).headRefOid
+        const item = on.getByRole('menuitemcheckbox', {
+          name: asked('turn-on-auto-merge', 28),
+          exact: true,
+        })
+        await whenReady().click()
+        await expect(item).toBeVisible()
+        await on.screenshot({ path: `${PICS}/12b-named.png` })
+        await readIt()
+        await item.click()
+        await expect(row(28)).toContainText('merge when ready', {
+          timeout: 20_000,
+        })
+        expect(wrote().slice(start)).toEqual([
+          `pr merge 28 -R acme/shop --auto --squash --match-head-commit ${head}`,
+        ])
       },
     )
 
