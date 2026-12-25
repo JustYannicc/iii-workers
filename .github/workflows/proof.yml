@@ -13,6 +13,9 @@ jobs:
         include:
           - { what: chat rows, commit: 5ed08ed5f3ed6b2e4ba6c989ae6912fed5f662c7 }
           - { what: sound in every tab, commit: be5a1e3bf996910bab0e5d6e2d6d6c804d54a723 }
+          - { what: a chat's address, commit: 68aa075c0be752c0830622b05e552badef4ad2d2 }
+          - { what: rows arranged in settings, commit: fbf64d0664e14fc249289d64798a0ff4b31e9ac7 }
+          - { what: linked items on rows, commit: dd7f4407599a5f1ef83f431a0be4663bb03bcd41 }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
