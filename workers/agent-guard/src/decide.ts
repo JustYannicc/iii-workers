@@ -4,6 +4,7 @@
 // an agent: the person's own choice, the definition's reviewed reads and asks, or the mark of a
 // worker this deployment reviewed. A function nobody classified is denied the moment it registers.
 import { firstMatch } from "./globs.ts";
+import { accountsEntry, wholeServiceNamed } from "./mcp-names.ts";
 
 /** What a person (or the definition, for reviewed stock functions) decided for a function. */
 export type Class = "reads" | "asks" | "never";
@@ -32,6 +33,7 @@ export interface Registered {
 /**
  * A person's choice, bound to the worker and version it was made for: a worker replaced by
  * another version, or by another worker of the same name, offers its functions unclassified again.
+ * A `never` holds whoever registers the function: it only refuses.
  */
 export interface Choice {
   readonly cls: Class;
@@ -39,7 +41,7 @@ export interface Choice {
   readonly version: string | undefined;
 }
 
-/** The version of a worker connected twice on different versions: no choice binds to it or holds for it. */
+/** The version of a worker connected twice on different versions: no reads or asks binds to it or holds for it. */
 export const SEVERAL_VERSIONS = "(several versions)";
 
 /**
@@ -73,7 +75,10 @@ export interface Known {
    * `name` or `name@version`; with a version, only that version is trusted.
    */
   readonly reviewedWorkers: readonly string[];
-  /** The definition's reviewed classes, by exact id or `namespace/id`. */
+  /**
+   * The definition's reviewed classes, by exact id or `namespace/id`, or one tool on every account
+   * of an MCP service, and in `asks` all of its tools (src/mcp-names.ts).
+   */
   readonly reads: readonly string[];
   readonly asks: readonly string[];
   /** The person's choices, by `namespace/id`. They win over the definition's while they hold. */
@@ -109,6 +114,16 @@ export type Verdict =
        * other worker.
        */
       readonly changes: boolean;
+      /**
+       * The `reads` entry for every account of a service that opened it: only while its server marks
+       * it read-only at the call, whatever `readOnlyOnly` names.
+       */
+      readonly onlyMarked?: string;
+      /**
+       * The person or the definition said `asks` of all it may reach: the gate's hold stands in for
+       * the read-only mark `readOnlyOnly` wants.
+       */
+      readonly asksByName?: true;
     }
   | {
       readonly decision: "deny";
@@ -133,13 +148,23 @@ const HELD_BY_GATE: ReadonlySet<string | undefined> = new Set([
   "deletes_for_good",
 ]);
 
-const named = (list: readonly string[], fn: Registered): boolean =>
+const namedExactly = (list: readonly string[], fn: Registered): boolean =>
   list.includes(fn.function_id) ||
   list.includes(keyOf(fn.namespace, fn.function_id));
 
+/** Whether a person's choice counts for the function as it is registered now. */
+const stillHolds = (own: Choice, fn: Registered): boolean =>
+  own.cls === "never" ||
+  (own.version !== SEVERAL_VERSIONS &&
+    fn.version !== SEVERAL_VERSIONS &&
+    releaseOf(own) === releaseOf(fn));
+
 /**
  * The class the person or the definition gave a function, the person's first. A person's choice
- * made for another worker or version of it no longer holds.
+ * made for another worker or version of it no longer holds, except a `never`: a lapsed one would let
+ * the definition open what the person refused. Of the definition's, what names the function or its
+ * tool comes before an `asks` of a whole service, so a read named there stays a read, and is refused
+ * rather than asked about when its server does not mark it.
  */
 export const classOf = (
   known: Known,
@@ -148,24 +173,38 @@ export const classOf = (
   | {
       readonly cls: Class;
       readonly basis: "person" | "definition";
+      /** The `reads` entry for every account of a service, when only that names it. */
+      readonly onlyMarked?: string;
     }
   | undefined => {
   const own = known.classes.get(keyOf(fn.namespace, fn.function_id));
-  if (
-    own !== undefined &&
-    own.version !== SEVERAL_VERSIONS &&
-    fn.version !== SEVERAL_VERSIONS &&
-    releaseOf(own) === releaseOf(fn)
-  ) {
+  if (own !== undefined && stillHolds(own, fn)) {
     return { basis: "person", cls: own.cls };
   }
-  if (named(known.asks, fn)) {
+  if (
+    namedExactly(known.asks, fn) ||
+    accountsEntry(known.asks, fn) !== undefined
+  ) {
     return { basis: "definition", cls: "asks" };
   }
-  if (named(known.reads, fn)) {
+  if (namedExactly(known.reads, fn)) {
     return { basis: "definition", cls: "reads" };
   }
-  return undefined;
+  const onlyMarked = accountsEntry(known.reads, fn);
+  if (onlyMarked !== undefined) {
+    return { basis: "definition", cls: "reads", onlyMarked };
+  }
+  return wholeServiceNamed(known.asks, fn)
+    ? { basis: "definition", cls: "asks" }
+    : undefined;
+};
+
+/** In mode `list`, what the list does not name goes on, whatever anyone chose of it. */
+const LISTED: Verdict = {
+  asks: false,
+  basis: "list",
+  changes: true,
+  decision: "continue",
 };
 
 const isReviewed = (known: Known, fn: Registered): boolean =>
@@ -176,25 +215,34 @@ const isReviewed = (known: Known, fn: Registered): boolean =>
  * Whether a function that `reads` names changes something all the same. The list also opens changes
  * that need no question, and a reviewed worker's own mark tells them apart: what it doesn't mark
  * read-only is a change, whichever version `reviewedWorkers` names, so an update loosens nothing. Of
- * any other worker, and where the person said it, the word read holds.
+ * any other worker, and where the person said it, the word read holds. So it does for a tool named on
+ * every account of an MCP service: it runs only while its server marks it read-only at the call.
  */
 const isListedChange = (
   known: Known,
   fn: Registered,
-  basis: "person" | "definition"
+  { basis, onlyMarked }: NonNullable<ReturnType<typeof classOf>>
 ): boolean =>
   basis === "definition" &&
+  onlyMarked === undefined &&
   !fn.marks.readOnly &&
   known.reviewedWorkers.some(
     (entry) => entry === fn.worker || entry.startsWith(`${fn.worker}@`)
   );
+
+/** The refusal, in every mode, of a function whose worker says who calls it. */
+const calledByAnother = (fn: Registered): Verdict => ({
+  basis: "called_by",
+  decision: "deny",
+  worker: fn.worker,
+});
 
 /** What a registered function's own registration lets through, in mode `default_deny`. */
 export const decideRegistered = (known: Known, fn: Registered): Verdict => {
   // Before anyone's choice: the worker asks no approval of its own, so a yes given anywhere else, to
   // the gate or by the person's class for it, would run it for an agent.
   if (fn.marks.calledBy) {
-    return { basis: "called_by", decision: "deny", worker: fn.worker };
+    return calledByAnother(fn);
   }
   const classified = classOf(known, fn);
   if (classified !== undefined) {
@@ -204,9 +252,12 @@ export const decideRegistered = (known: Known, fn: Registered): Verdict => {
           asks: classified.cls === "asks",
           basis: classified.basis,
           changes:
-            classified.cls !== "reads" ||
-            isListedChange(known, fn, classified.basis),
+            classified.cls !== "reads" || isListedChange(known, fn, classified),
           decision: "continue",
+          ...(classified.cls === "asks" && { asksByName: true }),
+          ...(classified.onlyMarked !== undefined && {
+            onlyMarked: classified.onlyMarked,
+          }),
         };
   }
   if (isReviewed(known, fn)) {
@@ -222,6 +273,14 @@ export const decideRegistered = (known: Known, fn: Registered): Verdict => {
     return { basis: "reviewed_unmarked", decision: "deny", worker: fn.worker };
   }
   return { basis: "unclassified", decision: "deny", worker: fn.worker };
+};
+
+/** The verdict for a registered function the deny list does not name, in the mode that is set. */
+export const decideUnlisted = (known: Known, fn: Registered): Verdict => {
+  if (known.mode === "default_deny") {
+    return decideRegistered(known, fn);
+  }
+  return fn.marks.calledBy ? calledByAnother(fn) : LISTED;
 };
 
 export const alwaysDenied = (functionId: string): boolean =>
@@ -248,14 +307,14 @@ export const decide = (known: Known, call: Call): Verdict => {
     return { basis: "list", decision: "deny", matched };
   }
   if (known.mode === "list") {
-    // The one mark that holds here too, once the engine's functions have been read.
-    const own =
-      known.registry === undefined
-        ? undefined
-        : candidatesOf(known.registry, call).find((fn) => fn.marks.calledBy);
-    return own === undefined
-      ? { asks: false, basis: "list", changes: true, decision: "continue" }
-      : { basis: "called_by", decision: "deny", worker: own.worker };
+    // Only what says who calls it is refused, once the engine's functions have been read.
+    const candidates =
+      known.registry === undefined ? [] : candidatesOf(known.registry, call);
+    return (
+      candidates
+        .map((fn) => decideUnlisted(known, fn))
+        .find((v) => v.decision === "deny") ?? LISTED
+    );
   }
   if (known.registry === undefined) {
     return { basis: "starting", decision: "deny" };
@@ -276,10 +335,19 @@ export const decide = (known: Known, call: Call): Verdict => {
   if (refused !== undefined) {
     return refused;
   }
+  const onlyMarked = verdicts
+    .map((v) => (v.decision === "continue" ? v.onlyMarked : undefined))
+    .find((entry) => entry !== undefined);
   return {
     asks: verdicts.some((v) => v.decision === "continue" && v.asks),
     basis: verdicts[0]?.basis ?? "unclassified",
     changes: verdicts.some((v) => v.decision === "continue" && v.changes),
     decision: "continue",
+    ...(verdicts.every(
+      (v) => v.decision === "continue" && v.asksByName === true
+    ) && {
+      asksByName: true,
+    }),
+    ...(onlyMarked !== undefined && { onlyMarked }),
   };
 };

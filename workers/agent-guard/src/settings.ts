@@ -71,7 +71,7 @@ export const settings = defineSettings({
       .annotate({
         title: "Require a read-only mark",
         description:
-          "Block matching functions if the read-only mark is missing or cannot be verified, even if another rule would allow them.",
+          "Let agents use matching functions only while they are marked as only reading, except that in default_deny mode a function that needs your approval runs on your yes instead, for one call or for the whole chat.",
       })
       .pipe(
         Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_READ_ONLY_ONLY))
@@ -80,7 +80,7 @@ export const settings = defineSettings({
       .annotate({
         title: "Trusted MCP servers",
         description:
-          "Only trust read-only marks on tools from the MCP servers named here, leaving the list empty to trust none.",
+          "Only trust read-only marks on tools from the MCP servers named here, using service-* for every account of one service and leaving the list empty to trust none.",
       })
       .pipe(
         Schema.withDecodingDefaultKey(Effect.succeed<readonly string[]>([]))
@@ -143,11 +143,11 @@ export const settings = defineSettings({
     ),
     reads: ids(
       "Functions allowed as reads",
-      "Let agents call an exact function ID or namespace/ID without asking, unless it also needs approval or you chose otherwise with agent-guard::classify."
+      "Let agents call an exact function ID or namespace/ID without asking, unless it also needs approval, Always block names it or you chose otherwise for it, and write mcp::service-*::tool for one tool on all accounts of a service, which runs only while a server you trust marks it as only reading."
     ),
     asks: ids(
       "Functions that need approval",
-      "In default_deny mode only, block these IDs until the approval gate always asks for them, then run them once you approve the call or choose Approve always in that chat, unless your Agent Guard choice says otherwise."
+      "In default_deny mode only, block these IDs until the approval gate always asks for them, then run them once you approve the call or choose Approve always in that chat, unless you chose otherwise for them, and write mcp::service-*::tool for one tool on all accounts of a service or mcp::service-*::* for every tool of it that these lists do not name."
     ),
   }),
 });

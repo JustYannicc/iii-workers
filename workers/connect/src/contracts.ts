@@ -3765,7 +3765,7 @@ const MCP_ACCOUNT_WORDS: Readonly<Record<McpAccountWhy, string>> = {
   grant_changed:
     "The sign-in or agent access changed. Check the account before allowing access.",
   guard_missing:
-    "agent-guard does not deny agents this server's tools yet, so connect approves nothing.",
+    "agent-guard does not hold agents back from this server's tools yet, so connect approves nothing.",
   label_invalid:
     "Use lowercase letters, digits and dashes. Start with a letter or digit and keep the full server name within 24 characters.",
   label_taken:
@@ -3795,7 +3795,7 @@ export class McpAccountRefused extends Schema.TaggedError<McpAccountRefused>()(
     guard_glob: Schema.optionalKey(
       Schema.String.annotate({
         description:
-          "For guard_missing: the exact entry agent-guard's deny list needs, such as mcp::example-*::*.",
+          "For guard_missing: the exact entry agent-guard's deny list needs, such as mcp::example-*::*, unless its mode is default_deny and its readOnlyOnly holds mcp::*.",
       })
     ),
   }
@@ -4024,7 +4024,7 @@ export const mcpAccountsList = defineFunction({
         service: ServiceId,
         guard: Schema.Literals(["ready", "missing", "unknown"]).annotate({
           description:
-            "ready: agent-guard denies agents the server's tools (guard_glob). missing: it does not, and connect approves nothing. unknown: agent-guard did not answer.",
+            "ready: agent-guard denies agents the server's tools (guard_glob), or, in mode default_deny with mcp::* in readOnlyOnly, every one nobody opened to them. missing: it does neither, and connect approves nothing. unknown: agent-guard did not answer.",
         }),
         guard_glob: Schema.String,
         mcp_client: Schema.Literals([
@@ -4068,7 +4068,7 @@ export const mcpAccountsList = defineFunction({
 export const mcpAccountsAdd = defineFunction({
   callers: "app",
   description:
-    "For connect's own page: adds an account of a declared MCP server as an entry mcp-client keeps for connect, approves exactly that entry once agent-guard denies agents its tools, and answers the address where the person signs it in. A label that has an account already is refused as label_taken, so two pages never sign in to one account; with resume, an account whose adding stopped picks up where it was.",
+    "For connect's own page: adds an account of a declared MCP server as an entry mcp-client keeps for connect, approves exactly that entry once agent-guard holds agents back from its tools, and answers the address where the person signs it in. A label that has an account already is refused as label_taken, so two pages never sign in to one account; with resume, an account whose adding stopped picks up where it was.",
   error: Schema.Union([UnknownService, McpAccountRefused, SignInFailed]),
   id: "connect::mcp-accounts::add",
   input: Schema.Struct({

@@ -1,8 +1,8 @@
 // Accounts of an MCP server whose accounts are entries iii's mcp-client keeps for connect
 // (auth.type "mcp_client", declared by whoever runs the engine, owner mcp-client). The person adds
 // one on the Connections page; connect asks mcp-client to keep the entry <service>-<label> for it,
-// approves exactly that entry, by its name and fingerprint, once agent-guard denies agents its
-// tools, and hands the page the sign-in's address. mcp-client keeps the session and every
+// approves exactly that entry, by its name and fingerprint, once agent-guard holds agents back
+// from its tools, and hands the page the sign-in's address. mcp-client keeps the session and every
 // credential. Connect records the entry and any grant for its sign-in (mcp-account-records.ts) and
 // never calls an mcp::* tool, a secrets::* function or configuration::*. Each step can stop and be
 // tried again. Only an operator template change can replace a stale sign-in.
@@ -86,7 +86,7 @@ const signInAddress = Effect.fn("connect.mcpSignInAddress")(
   }
 );
 
-/** Approve nothing until agent-guard denies agents every tool of this service's entries. */
+/** Approve nothing until agent-guard holds agents back from this service's entries (mcp-guard.ts). */
 export const guarded = Effect.fn("connect.mcpGuarded")(function* guarded(
   service: string
 ) {

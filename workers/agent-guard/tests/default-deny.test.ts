@@ -1055,6 +1055,40 @@ test("on the worker: classify records nothing for a worker connected on two vers
   assert.equal(result.call.decision, "deny");
 });
 
+test("on the worker: a never is recorded for a worker connected on two versions, and holds once it is on one again", async ({
+  onTestFinished,
+}) => {
+  const { gate, listed } = fresh();
+  const read = "todoist::tasks::list";
+  await Effect.runPromise(Ref.set(secondCopies, ["todoist"]));
+  onTestFinished(async () => {
+    await Effect.runPromise(Ref.set(secondCopies, []));
+  });
+  const result = await runWorker(
+    Effect.gen(function* twoVersions() {
+      const before = yield* asAgent(read);
+      const answer = yield* call(classify, {
+        class: "never",
+        functions: [{ function_id: read, namespace: "default" }],
+      });
+      const both = yield* asAgent(read);
+      yield* Ref.set(secondCopies, []);
+      // Reads the choices as they are stored, and the workers.
+      yield* call(refresh, {});
+      return { answer, before, both, one: yield* asAgent(read) };
+    }),
+    listed,
+    gate
+  );
+  assert.equal(result.before.decision, "continue");
+  assert.equal(result.answer.classified, 1);
+  assert.deepEqual(result.answer.several_versions, []);
+  for (const { decision, reason } of [result.both, result.one]) {
+    assert.equal(decision, "deny");
+    assert.match(reason ?? "", /is never for agents/u);
+  }
+});
+
 const MOVES = Array.from(
   { length: 1100 },
   (_, n) => `kanban::ticket::move-${n}`

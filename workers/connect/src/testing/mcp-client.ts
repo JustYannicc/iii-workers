@@ -72,8 +72,10 @@ export interface McpClientWorld {
   authorizeUrl?: string;
   /** Names a hand-made entry collides with while mcp-client keeps them for a worker. */
   readonly conflicts: Set<string>;
-  /** agent-guard's deny list. */
+  /** agent-guard's deny list, its mode, and what it opens only when marked read-only. */
   deny: string[];
+  guardMode: "list" | "default_deny";
+  readOnlyOnly: string[];
   hooked: boolean;
   /** Whether mcp-client runs: when not, every mcp-client::* call finds no function. */
   running: boolean;
@@ -349,10 +351,10 @@ const handlers = (world: McpClientWorld) =>
       Effect.succeed({
         deny: world.deny,
         hooked: world.hooked,
-        mode: "list" as const,
+        mode: world.guardMode,
         observers: world.hooked ? 1 : 0,
         ownSessionReads: [],
-        readOnlyOnly: [],
+        readOnlyOnly: world.readOnlyOnly,
         registry_loaded: true,
         trustedMcpServers: [],
         unclassified: 0,
@@ -378,6 +380,8 @@ export const mcpClientStandIn = (
     calls: [],
     conflicts: new Set(),
     deny: start.deny ?? [],
+    guardMode: "list",
+    readOnlyOnly: [],
     hooked: true,
     keepOnRemove: false,
     managed: start.managed ?? true,

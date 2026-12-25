@@ -3,17 +3,24 @@
 import { Duration, Effect, Option, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 
+import { MCP_CLIENT, trustsServer } from "./mcp-names.ts";
+
 /** The engine's description of one function, as 0.27.1 answers it; only what is read here. */
 export const functionInfo = defineFunction({
   description: "One function as the engine describes it.",
   id: "engine::functions::info",
-  input: Schema.Struct({ function_id: Schema.String }),
+  input: Schema.Struct({
+    function_id: Schema.String,
+    /** The engine then looks there alone; without it, where a call naming none goes. */
+    namespace: Schema.optionalKey(Schema.String),
+  }),
   output: Schema.Struct({
     function_id: Schema.String,
     metadata: Schema.optionalKey(
       Schema.NullOr(Schema.Record(Schema.String, Schema.Json))
     ),
     namespace: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    worker_name: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
 });
 
@@ -46,9 +53,10 @@ export const decodeMcpMetadata = Schema.decodeUnknownOption(McpMetadataSchema);
 
 /**
  * The mark in a function's metadata, as mcp-client writes it for a server's tools and its reads.
- * A server's own mark counts only for a server named in `trusted`: any server can mark a writing
- * tool read-only, so a server nobody named is not believed. mcp-client's own reads of a server
- * (its resources, its instructions, its views) are mcp-client's, and read whatever the server says.
+ * A server's own mark counts only for a server named in `trusted`, and only on that server's own
+ * ids: any server can mark a writing tool read-only, so a server nobody named is not believed.
+ * mcp-client's own reads of a server (its resources, its instructions, its views) are mcp-client's,
+ * and read whatever the server says.
  */
 export const markOf = (
   functionId: string,
@@ -60,10 +68,16 @@ export const markOf = (
   }
   const { internal, mcp } = decoded.value;
   if (mcp.tool !== undefined) {
-    if (mcp.server === undefined || !trusted.includes(mcp.server)) {
+    if (mcp.server === undefined || !trustsServer(trusted, mcp.server)) {
       return {
         kind: "unknown",
         why: `its server ${mcp.server ?? "(unnamed)"} is not one whose marks are trusted here (trustedMcpServers)`,
+      };
+    }
+    if (!functionId.startsWith(`mcp::${mcp.server}::`)) {
+      return {
+        kind: "unknown",
+        why: `its metadata names the server ${mcp.server}, not the one in its id`,
       };
     }
     return mcp.annotations?.readOnlyHint === true
@@ -103,19 +117,38 @@ export const markOf = (
   };
 };
 
+/** Whether mcp-client registered it as the tool of the server its id names. */
+const isServersTool = (
+  functionId: string,
+  worker: string | null | undefined,
+  decoded: Option.Option<McpMetadata>
+): boolean =>
+  worker === MCP_CLIENT &&
+  Option.exists(
+    decoded,
+    ({ mcp }) =>
+      mcp.server !== undefined &&
+      mcp.tool !== undefined &&
+      functionId === `mcp::${mcp.server}::${mcp.tool}`
+  );
+
 /**
  * The mark of `functionId` in `namespace`, asked of the engine now: a server that changes its
  * tools or their marks is judged by what it says at this call. No answer in time, an answer for
- * another function or namespace, or no metadata: unknown.
+ * another function or namespace, or no metadata: unknown. With `toolOnly`, so is anything but a
+ * server's tool that mcp-client registered.
  */
 export const markOfFunction = (
   functionId: string,
   namespace: string | undefined,
-  trusted: readonly string[]
+  trusted: readonly string[],
+  toolOnly = false
 ) =>
   call(
     functionInfo,
-    { function_id: functionId },
+    namespace === undefined
+      ? { function_id: functionId }
+      : { function_id: functionId, namespace },
     { timeout: Duration.seconds(2) }
   ).pipe(
     Effect.map((info): Mark => {
@@ -136,7 +169,14 @@ export const markOfFunction = (
           why: `the engine described it in ${answered}, not ${namespace}`,
         };
       }
-      return markOf(functionId, decodeMcpMetadata(info.metadata), trusted);
+      const decoded = decodeMcpMetadata(info.metadata);
+      if (toolOnly && !isServersTool(functionId, info.worker_name, decoded)) {
+        return {
+          kind: "unknown",
+          why: "it is not a tool mcp-client registered for the server in its id",
+        };
+      }
+      return markOf(functionId, decoded, trusted);
     }),
     Effect.orElseSucceed((): Mark => ({
       kind: "unknown",
