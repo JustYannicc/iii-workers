@@ -216,23 +216,6 @@ for (const [kind, entry, status] of [
   });
 }
 
-for (const [mode, status] of [
-  ["indicator", 503],
-  [undefined, 0],
-] as const) {
-  test(`a probe ${mode === undefined ? "without a mode leaves out" : "for the account's element tells"} the page's status`, async () => {
-    const observed = await runOn(page, probe({ any: ["body"] }, mode), {
-      getComputedStyle: () => ({}),
-      location,
-      performance: {
-        getEntriesByType: () => [{ name: location.href, responseStatus: 503 }],
-        now: () => performance.now(),
-      },
-    });
-    assert.partialDeepStrictEqual(observed, { status });
-  });
-}
-
 test("a probe waits for document completion before reading the navigation", async () => {
   const document = new EventTarget();
   let readyState = "interactive";
@@ -277,7 +260,7 @@ interface FixtureBody {
 }
 
 // Linkedom matches selectors but has no layout. Give each rendered element a box.
-const accountPage = (css: string, readyState = "complete") => {
+const accountPage = (css: string, readyState = "complete", status?: number) => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
   onTestFinished(() => {
     vi.useRealTimers();
@@ -303,7 +286,13 @@ const accountPage = (css: string, readyState = "complete") => {
       document,
       location,
       getComputedStyle: () => ({}),
-      performance: { getEntriesByType: () => [], now: () => performance.now() },
+      performance: {
+        getEntriesByType: () =>
+          status === undefined
+            ? []
+            : [{ name: location.href, responseStatus: status }],
+        now: () => performance.now(),
+      },
     });
   return { observe, render };
 };
@@ -375,6 +364,13 @@ test("a hidden account menu still needs to become visible", async () => {
   render('<button id="menu">Account</button>');
   await vi.advanceTimersByTimeAsync(250);
   assert.deepEqual(await observed, snapshot("signed_in"));
+});
+
+test("the look for the account's element tells the page's status, a plain one does not", async () => {
+  const { observe, render } = accountPage("#menu", "complete", 503);
+  render('<button id="menu">Account</button>');
+  assert.deepEqual(await observe(), { ...snapshot("signed_in"), status: 503 });
+  assert.deepEqual(await observe(false), snapshot("signed_in"));
 });
 
 test("a missing load event does not hide a visible account indicator", async () => {

@@ -18,6 +18,7 @@ import { Pace } from "./pace.ts";
 import { apiSignIn, ownPage } from "./rules.ts";
 import { checksFor, classify, needsPerson } from "./session.ts";
 import type { Turn } from "./steps.ts";
+import { showsSignIn } from "./turned-away.ts";
 
 // The site as a call sees it: its first origin is the call's own (origin.ts).
 
@@ -103,6 +104,21 @@ const checkPage = (tab: Tab, site: Site, account: string, endpoint: string) =>
   });
 
 /**
+ * The answer for a page that does not show the account: nobody is signed in. An error page shows no
+ * account whoever is, here or where the site sent the tab, so it only counts when it asks to sign in
+ * all the same. Looked at once the wait for the account's element is over: a login button drawn
+ * before that element must not end the wait.
+ */
+const nobodyOn = (tab: Tab, site: Site, status: number) =>
+  "css" in site.signed_in && isBusy(status)
+    ? showsSignIn(tab, site).pipe(
+        Effect.flatMap((asks) =>
+          asks ? Effect.succeed(false) : Effect.fail(busy(site, status))
+        )
+      )
+    : Effect.succeed(false);
+
+/**
  * Whether the tab is signed in, by the site's own test: an element on a page, or an endpoint
  * checked by navigation or a direct 2xx fetch. Fails with NeedsPerson when the page asks for one.
  */
@@ -137,12 +153,6 @@ export const isSignedIn = (
       checksFor(site),
       "css" in site.signed_in ? "indicator" : undefined
     );
-    // An error page has no account's element whoever is signed in, here or where the site sent the
-    // tab. One that asks for the person all the same is believed.
-    const isError =
-      "css" in site.signed_in &&
-      isBusy(seen.status) &&
-      !seen.matched.includes("sign_in_form");
     // Off the site, nothing on the page says this account is signed in: an identity provider
     // still showing after a redirect can match the same selector. Nor does another of the site's
     // origins that signs in on its own, or a provider (`sign_in_at`): only the call's origin.
@@ -153,17 +163,17 @@ export const isSignedIn = (
       ) {
         return yield* needsPerson(site, account, "unexpected_redirect");
       }
-      return isError ? yield* busy(site, seen.status) : false;
+      return yield* nobodyOn(tab, site, seen.status);
     }
     const why = challenge(seen);
     if (why !== undefined) {
       return yield* needsPerson(site, account, why);
     }
     if ("css" in site.signed_in) {
-      if (seen.matched.includes("signed_in")) {
-        return true;
-      }
-      return isError ? yield* busy(site, seen.status) : false;
+      return (
+        seen.matched.includes("signed_in") ||
+        (yield* nobodyOn(tab, site, seen.status))
+      );
     }
     yield* take;
     return yield* checkPage(
@@ -385,7 +395,13 @@ export const vaultSignIn = (
         break;
       }
     }
-    const ok = yield* isSignedIn(tab, site, account, turn, renewal);
+    const ok = yield* isSignedIn(tab, site, account, turn, renewal).pipe(
+      // The account was signed out before the login was typed. An error page after it is no missed
+      // check, which would type the login again at every later one.
+      Effect.catchTag("SiteUnavailable", (failure) =>
+        "css" in site.signed_in ? Effect.succeed(false) : Effect.fail(failure)
+      )
+    );
     return yield* ok
       ? Effect.void
       : Effect.fail(needsPerson(site, account, "sign_in_failed"));
