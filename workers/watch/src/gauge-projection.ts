@@ -13,6 +13,7 @@ import { DEFAULT_MAX_SAMPLE_GAP_MS, observedInTime } from "./readings.ts";
 import type { Reading, RouteReading } from "./readings.ts";
 import { refusedShare } from "./refused-share.ts";
 import { knownCycle } from "./subscription-cycle.ts";
+import { isUnread } from "./unread-accounts.ts";
 
 interface Snapshot {
   readonly request: ProjectionInput;
@@ -79,7 +80,7 @@ const missingAccounts = (
   let measured = 0;
   let unknown = 0;
   for (const models of Map.groupBy(routes, (route) => route.account).values()) {
-    if (models.every((r) => r.unavailable === true && !r.windows.length)) {
+    if (isUnread(models)) {
       unknown += 1;
     } else if (
       models.every(
@@ -112,12 +113,14 @@ const missingAccounts = (
 
 export const observation = (
   { inventoryNow, now }: Pick<Snapshot, "inventoryNow" | "now">,
-  provider: string
+  provider: string,
+  unread?: ReadonlySet<string>
 ): Gauge | { observedAt: number; expiresAt: number } => {
   if (!inventoryNow) {
     return { provider, state: "waiting", observedAt: null };
   }
-  const routes = inventoryNow.routes.filter((r) => r.provider === provider);
+  const all = inventoryNow.routes.filter((r) => r.provider === provider);
+  const routes = all.filter((r) => unread?.has(r.account) !== true);
   // Named Claude counters can be measured on a healthy sibling route.
   // The planner separately verifies the full shared layout and eligibility.
   const active =
@@ -139,7 +142,7 @@ export const observation = (
         !r.windows.length
     )
   ) {
-    const accounts = missingAccounts(inventoryNow, unsupported, routes, now);
+    const accounts = missingAccounts(inventoryNow, unsupported, all, now);
     return accounts
       ? {
           provider,
@@ -150,7 +153,10 @@ export const observation = (
       : { provider, state: "unavailable", observedAt: null };
   }
   const windows = routes.flatMap((route) => route.windows);
-  const times = [...routes, ...windows].map((row) => row.observedAt);
+  // Claude's plan takes no balance from this reading, only the account.
+  const times = (provider === "claude" ? routes : [...routes, ...windows]).map(
+    (row) => row.observedAt
+  );
   const observedAt = Math.min(...times);
   const expiresAt = Math.min(
     observedAt + DEFAULT_MAX_SAMPLE_GAP_MS,
@@ -174,6 +180,8 @@ export const observation = (
         (w) =>
           !knownCycle(r, w) ||
           (w.resetAt !== null && w.resetAt <= inventoryNow.at) ||
+          w.observedAt > inventoryNow.at ||
+          inventoryNow.at - w.observedAt >= DEFAULT_MAX_SAMPLE_GAP_MS ||
           w.limit === null ||
           w.remaining > w.limit
       )
@@ -252,16 +260,30 @@ const boundShare = (
   );
 };
 
+// Every account is read and healthy, but for those a bound leaves out.
+const countedAccounts = (source: ProjectionProvider) => {
+  const { healthy, paid, stale, sharedCapacity } = source;
+  const unknown = source.unread?.size ?? 0;
+  if (stale || paid !== healthy + unknown || healthy === 0) {
+    return;
+  }
+  return {
+    subscriptions: sharedCapacity ? 1 : healthy,
+    ...(unknown > 0 && { accounts: { measured: healthy, unknown } }),
+  };
+};
+
 const gauge = (snapshot: Snapshot, source: ProjectionProvider): Gauge => {
   const { request } = snapshot;
   const { provider } = source;
-  const reading = observation(snapshot, provider);
+  const reading = observation(snapshot, provider, source.unread);
   if ("state" in reading) {
     return reading;
   }
   const { observedAt, expiresAt } = reading;
   const unavailable = { provider, state: "unavailable", observedAt } as const;
-  if (source.stale || source.paid !== source.healthy || source.paid === 0) {
+  const accounts = countedAccounts(source);
+  if (!accounts) {
     return unavailable;
   }
   if (source.unavailableReason !== undefined) {
@@ -269,7 +291,10 @@ const gauge = (snapshot: Snapshot, source: ProjectionProvider): Gauge => {
   }
   const periods =
     source.runs?.flatMap((run) => run.provider.periods) ?? source.periods;
-  const weeks = periods.filter((week) => week.complete).length;
+  const complete = periods.filter((week) => week.complete).length;
+  const weeks = source.runs
+    ? new Set(source.runs.flatMap((run) => run.weeks)).size
+    : complete;
   if (weeks < 2) {
     return { provider, state: "learning", observedAt };
   }
@@ -277,7 +302,7 @@ const gauge = (snapshot: Snapshot, source: ProjectionProvider): Gauge => {
     request.enrolled === null ||
     request.enrolled <= 0 ||
     source.metered === true ||
-    periods.length !== weeks
+    periods.length !== complete
   ) {
     return unavailable;
   }
@@ -293,7 +318,7 @@ const gauge = (snapshot: Snapshot, source: ProjectionProvider): Gauge => {
     observedAt,
     expiresAt,
     ...(speed !== undefined && { speed }),
-    subscriptions: source.sharedCapacity ? 1 : source.healthy,
+    ...accounts,
     state: weeks === 4 ? "ready" : "limited",
     weeks,
     ...share,

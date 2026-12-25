@@ -25,7 +25,7 @@ import {
   consistentScopes,
   DEFAULT_MAX_SAMPLE_GAP_MS,
   observedInTime,
-  planResetAfter,
+  planBalanceAt,
   weeklyOnly,
 } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
@@ -1185,7 +1185,7 @@ const latestRoutes = (
             latest.at,
             now,
             maxSampleGapMs,
-            planResetAfter(provider, latest.at, now)
+            planBalanceAt(provider, latest.at, now)
           )
       ),
     routes,
@@ -1382,13 +1382,13 @@ const sampleFresh = (
   if (reading.at > referenceAt || referenceAt - reading.at >= maxSampleGapMs) {
     return false;
   }
-  const resetAfter = planResetAfter(provider, reading.at, referenceAt);
+  const balanceAt = planBalanceAt(provider, reading.at, referenceAt);
   const fresh = compactFresh(
     reading,
     provider,
     referenceAt,
     maxSampleGapMs,
-    resetAfter
+    balanceAt
   );
   if (fresh !== undefined) {
     return fresh;
@@ -1409,7 +1409,7 @@ const sampleFresh = (
           reading.at,
           referenceAt,
           maxSampleGapMs,
-          resetAfter
+          balanceAt
         )
     )
   );

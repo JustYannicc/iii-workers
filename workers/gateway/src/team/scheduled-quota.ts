@@ -23,6 +23,7 @@ import {
   inventoryState,
   proxyInventoryBytes,
   readInventory,
+  withoutMisfits,
 } from "./operator-inventory.ts";
 import { matchesInventory } from "./readiness.ts";
 import { withRenewalEvidence } from "./renewal-holds.ts";
@@ -188,8 +189,17 @@ export const quotaTick = (
     const started = yield* Clock.currentTimeMillis;
     // The checked sampler reads after pinning policy. Share exactly this
     // round within the tick, never between minutes or with admissions.
+    let misfits = 0;
     const round = yield* Effect.cached(
       readSnapshot.pipe(
+        Effect.map((reply) => {
+          if (!declaration) {
+            return reply;
+          }
+          const fitting = withoutMisfits(declaration, reply);
+          ({ misfits } = fitting);
+          return fitting;
+        }),
         Effect.tapError((error) =>
           Effect.sync(() => {
             if (error === "not_ready") {
@@ -239,7 +249,8 @@ export const quotaTick = (
     if (failures > 0) {
       return;
     }
-    signal(last.failed ? "inventory_unavailable" : "recorded");
+    // One account's changed limits need a new declaration all the same.
+    signal(last.failed || misfits > 0 ? "inventory_unavailable" : "recorded");
   }).pipe(
     privateSql,
     Effect.catch(() =>

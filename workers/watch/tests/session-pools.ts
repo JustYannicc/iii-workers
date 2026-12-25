@@ -26,6 +26,12 @@ export interface Pool {
   readonly unread?: (index: number, account: number) => boolean;
   /** The first account opens a session here. */
   readonly opens?: number;
+  /** This account's plan has no five-hour limit. */
+  readonly weeklyOnly?: number;
+  /** What a session counts for each point of the week. */
+  readonly sessionCost?: number;
+  /** Basis points each piece of work costs in a week, instead of a mix. */
+  readonly rate?: (week: number, account: number) => number;
   /** Accounts without any session from this minute on. */
   readonly quietFrom?: number;
 }
@@ -71,7 +77,11 @@ const sessionsOf = (pool: Pool, account: number, end: number) => {
   ].toSorted((a, b) => a.from - b.from);
 };
 
-const layoutFor = (count: number, left: ReadonlySet<number>) => {
+const layoutFor = (
+  count: number,
+  left: ReadonlySet<number>,
+  weeklyOnly: number | undefined
+) => {
   const routes = Array.from({ length: count }, (_, i): Route => {
     const account = `account-${i}`;
     const base = {
@@ -89,20 +99,22 @@ const layoutFor = (count: number, left: ReadonlySet<number>) => {
       : {
           ...base,
           healthy: true,
-          windows: names.map((claudeWindow, j) => ({
-            bucket: `${account}-${claudeWindow}`,
-            cadence: "fixed",
-            claudeWindow,
-            kind: "quota",
-            limit,
-            observedAt: 0,
-            periodMs: j === 0 ? session : week,
-            remaining: limit,
-            reserved: 0,
-            resetAt: null,
-            shared: false,
-            unit: "basis_points",
-          })),
+          windows: names
+            .slice(i === weeklyOnly ? 1 : 0)
+            .map((claudeWindow) => ({
+              bucket: `${account}-${claudeWindow}`,
+              cadence: "fixed",
+              claudeWindow,
+              kind: "quota",
+              limit,
+              observedAt: 0,
+              periodMs: claudeWindow === "five_hour" ? session : week,
+              remaining: limit,
+              reserved: 0,
+              resetAt: null,
+              shared: false,
+              unit: "basis_points",
+            })),
         };
   });
   const raw = decodeCapture(encodeCapture({ at: 0, regular: true, routes }));
@@ -110,13 +122,19 @@ const layoutFor = (count: number, left: ReadonlySet<number>) => {
   return { order: routes.map((_, i) => i), raw };
 };
 
-/** One reading a minute, thirty seconds past it. */
+const answerAge = 26_000;
+
+/** The proxy asks at second 35, and the capture follows at the next second 1.
+ * An account whose session ends in between has no reading in that capture. */
 export const readPool = (pool: Pool) => {
   const count = ((pool.weeks ?? 4) * week) / minute + (pool.extra ?? 30);
-  const first = start - minute / 2;
+  const first = start - minute + 1000;
+  const quiet = start + (pool.quietFrom ?? Infinity) * minute;
   const accounts = Array.from({ length: pool.accounts }, (_, i) => ({
     at: 0,
+    index: i,
     list: sessionsOf(pool, i, first + count * minute),
+    session: i !== pool.weeklyOnly,
     spent: 0,
     weekly: 0,
   }));
@@ -124,66 +142,64 @@ export const readPool = (pool: Pool) => {
   const layouts = new Map<string, ReturnType<typeof layoutFor>>();
   const history: Reading[] = [];
   const burn: number[] = [];
+
+  // One account's answer, and until when it holds.
+  const answer = (
+    account: (typeof accounts)[number],
+    seen: number,
+    works: boolean
+  ) => {
+    const number = Math.floor((seen - start) / week);
+    if (number !== Math.floor((seen - minute - start) / week)) {
+      account.weekly = 0;
+    }
+    while ((account.list[account.at]?.to ?? Infinity) <= seen) {
+      account.at += 1;
+      account.spent = 0;
+    }
+    const now = account.list[account.at];
+    const open = now && now.from <= Math.min(seen, quiet) ? now : undefined;
+    if (open && works) {
+      const used = pool.rate?.(number, account.index) ?? open.rate;
+      const cost = used * (pool.sessionCost ?? 1);
+      account.spent = Math.min(limit, account.spent + cost);
+      account.weekly += used;
+      burn[number] = (burn[number] ?? 0) + used;
+    }
+    const reset = start + (number + 1) * week;
+    const weekly = [limit - account.weekly, 0, reset];
+    return {
+      until: Math.min(reset, open?.date ?? Infinity),
+      values: [
+        ...(account.session
+          ? [limit - account.spent, 0, open?.date ?? -1]
+          : []),
+        ...weekly,
+        ...weekly,
+      ],
+    };
+  };
+
   for (let i = 0; i < count; i += 1) {
     const at = first + i * minute;
-    const number = Math.floor((at - start) / week);
-    const opens = number !== Math.floor((at - minute - start) / week);
+    const seen = at - answerAge;
     const left = new Set<number>();
     const values: number[] = [];
     for (const [a, account] of accounts.entries()) {
-      if (opens) {
-        account.weekly = 0;
-      }
-      while ((account.list[account.at]?.to ?? Infinity) <= at) {
-        account.at += 1;
-        account.spent = 0;
-      }
-      const now = account.list[account.at];
-      const open =
-        now !== undefined &&
-        now.from <= at &&
-        now.from < start + (pool.quietFrom ?? Infinity) * minute;
-      if (open && i % 3 === 0) {
-        account.spent += now.rate;
-        account.weekly += now.rate;
-        if (number >= 0) {
-          burn[number] = (burn[number] ?? 0) + now.rate;
-        }
-      }
+      const own = answer(account, seen, i % 3 === 0);
       values.push(0);
-      if (pool.unread?.(i, a) === true) {
+      if (own.until <= at || pool.unread?.(i, a) === true) {
         left.add(a);
-        continue;
+      } else {
+        values.push(...own.values);
       }
-      const reset = start + (number + 1) * week;
-      const rest = limit - account.weekly;
-      values.push(
-        limit - account.spent,
-        0,
-        open ? now.date : -1,
-        rest,
-        0,
-        reset,
-        rest,
-        0,
-        reset
-      );
     }
     const key = [...left].join(" ");
-    const { raw, order } = layouts.get(key) ?? layoutFor(pool.accounts, left);
+    const { raw, order } =
+      layouts.get(key) ?? layoutFor(pool.accounts, left, pool.weeklyOnly);
     layouts.set(key, { order, raw });
-    history.push(
-      openCapture(
-        {
-          ...raw,
-          at,
-          routes: raw.routes.map(() => ({ observedAt: at })),
-          values,
-        },
-        order,
-        cache
-      )
-    );
+    const routes = raw.routes.map(() => ({ observedAt: seen }));
+    history.push(openCapture({ ...raw, at, routes, values }, order, cache));
   }
   return { burn, history };
 };

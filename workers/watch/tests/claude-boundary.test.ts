@@ -93,5 +93,7 @@ test("the training cutoff closes a continuing week without reading the next poll
     result.weeks[0]?.peaks.map((p) => p.demand),
     [1, 4]
   );
-  assert.deepEqual(measured(midnight + 6000), refusal.reset);
+  // A reading stays current for two minutes, and no longer.
+  assert.ok(!("reason" in measured(midnight + 59_999)));
+  assert.deepEqual(measured(midnight + 60_000), refusal.stale);
 });

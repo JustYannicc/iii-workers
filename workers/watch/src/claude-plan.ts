@@ -2,6 +2,7 @@ import { inventory, limit, refusal } from "./claude-inventory.ts";
 import type { Frame, Refusal } from "./claude-inventory.ts";
 import { replayClaude } from "./claude-replay.ts";
 import { measureUsage } from "./claude-usage.ts";
+import type { UnreadPlan } from "./claude-usage.ts";
 import { enrollmentExposure } from "./history.ts";
 import type { HistoryAggregate, EnrollmentTimeline } from "./history.ts";
 import {
@@ -27,6 +28,9 @@ interface Inputs {
   readonly template: string | undefined;
   /** Training ends before the last closed week. */
   readonly readOn: boolean;
+  /** Each account left out of the readings. It counts with its whole
+   * allowance, so the plan can only ask for too few accounts. */
+  readonly unread: readonly UnreadPlan[];
 }
 
 // A mixed or common shortfall cannot establish that Fable alone ran out.
@@ -100,7 +104,16 @@ const replayFor = (
 
 export const claudePlan = (
   current: ProjectionProvider,
-  { latest, samples, training, roster, enrolledAt, template, readOn }: Inputs
+  {
+    latest,
+    samples,
+    training,
+    roster,
+    enrolledAt,
+    template,
+    readOn,
+    unread,
+  }: Inputs
 ): Plan => {
   const decline = ({ reason: unavailableReason }: Refusal): Plan => ({
     provider: { ...current, unavailableReason, unknownLimit: true },
@@ -126,14 +139,17 @@ export const claudePlan = (
     frames.push(frame);
   }
   const ranges = training.periods.slice(-current.periods.length);
-  const usage = measureUsage(frames, ranges, enrolledAt, readOn);
+  const usage = measureUsage(frames, ranges, enrolledAt, readOn, unread);
   if ("reason" in usage) {
     return decline(usage);
   }
   const supply = {
-    healthy: now.slots.length,
-    healthyModels: now.slots.map((slot) => new Set(slot.models)),
-    weeklyLimits: now.slots.map(() => limit),
+    healthy: now.slots.length + unread.length,
+    healthyModels: [
+      ...now.slots.map((slot) => new Set(slot.models)),
+      ...unread.map((plan) => plan.models),
+    ],
+    weeklyLimits: [...now.slots, ...unread].map(() => limit),
   };
   const periods = current.periods.map((period, i) => {
     const range = ranges[i];

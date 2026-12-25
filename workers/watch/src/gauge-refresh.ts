@@ -38,11 +38,12 @@ const refresh = (plan: GaugePlan) =>
       if (roster.enrollment !== undefined) {
         return { enrollment: roster.enrollment, providers: [] };
       }
-      // Up to 16 recent minutes and five 33-minute comparisons, plus
+      // The reading before the replay's own can stand in for an account that
+      // one lacks. Up to 18 recent minutes and five 33-minute comparisons, plus
       // room for extra observations. Count them before filtering.
       const budget = { rows: 240, bytes: 8 * 1024 * 1024 };
       const recent = yield* planningReadings(
-        Math.min(stamp.capture, now - 8 * minute),
+        Math.min(stamp.capture - 2 * minute, now - 8 * minute),
         now,
         budget
       );

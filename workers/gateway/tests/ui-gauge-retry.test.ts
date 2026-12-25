@@ -177,6 +177,15 @@ test("an older gateway can reject the new fields and still show an ordinary esti
   assert.equal(result.kind, "shown");
   assert.deepEqual(
     host.calls.map(({ payload }) => payload),
-    [{ bounds: true, live: true, speed: true, subscriptions: true }, {}]
+    [
+      {
+        accounts: true,
+        bounds: true,
+        live: true,
+        speed: true,
+        subscriptions: true,
+      },
+      {},
+    ]
   );
 });

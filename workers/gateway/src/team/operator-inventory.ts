@@ -86,6 +86,84 @@ export const inventoryState = (
     : "current";
 };
 
+const withoutReading = ({ noSession: _plan, ...route }: Route): Route => ({
+  ...route,
+  healthy: false,
+  observedAt: 0,
+  windows: [],
+});
+
+const group = (account: { provider: string; bucket: string }) =>
+  `${account.provider}:${account.bucket}`;
+
+interface Snapshot {
+  readonly inventory: readonly Route[];
+  readonly capabilities: readonly (Capability & {
+    readonly observedAt: number;
+  })[];
+}
+
+/** A provider can change the limits of one subscription. History then keeps no
+ * balance of that account, nor of the keys declared to share it, and records
+ * it as unread. Everything else about an account must still match, and so must
+ * every limit's owner. This only shapes what Watch stores, never routing. */
+export const withoutMisfits = (
+  value: OperatorInventory,
+  reply: Snapshot
+): Snapshot & { readonly misfits: number } => {
+  const rows = Map.groupBy(reply.inventory, (r) => r.account);
+  const measured = new Set(
+    reply.capabilities
+      .filter((row) => keepsBalances(row.status))
+      .map((row) => row.account)
+  );
+  const subscriptions = value.accounts.flatMap((account) => {
+    const buckets =
+      "unsupported" in account || account.service || account.inactive
+        ? undefined
+        : windows(account);
+    return buckets && !("unsupported" in account)
+      ? [{ account, buckets: new Set(buckets) }]
+      : [];
+  });
+  const changed = new Set(
+    subscriptions.flatMap(({ account, buckets }) => {
+      const own = rows.get(account.account) ?? [];
+      const theirs = own.every((r) =>
+        r.windows.every(
+          (w) =>
+            w.shared === account.shared &&
+            w.bucket.slice(0, w.bucket.lastIndexOf("-")) === account.bucket
+        )
+      );
+      const differs = own.some(
+        (r) =>
+          r.windows.length !== buckets.size ||
+          r.windows.some((w) => !buckets.has(w.bucket))
+      );
+      return measured.has(account.account) && theirs && differs
+        ? [group(account)]
+        : [];
+    })
+  );
+  const misfits = new Set(
+    subscriptions.flatMap(({ account }) =>
+      changed.has(group(account)) ? [account.account] : []
+    )
+  );
+  return {
+    capabilities: reply.capabilities.map((row) =>
+      misfits.has(row.account) && keepsBalances(row.status)
+        ? { ...row, status: "unknown_quota" as const }
+        : row
+    ),
+    inventory: reply.inventory.map((r) =>
+      misfits.has(r.account) ? withoutReading(r) : r
+    ),
+    misfits: misfits.size,
+  };
+};
+
 // Check the declared restriction even if policy also disabled this model.
 // A probe failure or missing peer can withhold all subscription windows.
 // Only the matching capability can confirm that. Drafts have no such exception.

@@ -1,6 +1,12 @@
-import { includesProvider, patternOf } from "./capture-format.ts";
+import { bridgeReadings } from "./bridged-readings.ts";
+import {
+  includesProvider,
+  patternOf,
+  withoutAccounts,
+} from "./capture-format.ts";
 import { refusal } from "./claude-inventory.ts";
 import { claudePlan } from "./claude-plan.ts";
+import type { UnreadPlan } from "./claude-usage.ts";
 import { punctualCodex } from "./codex-dates.ts";
 import { gaugeSpeed } from "./gauge-speed.ts";
 import { aggregateHistory, currentHistory } from "./history.ts";
@@ -14,9 +20,11 @@ import type {
   ProjectionReplay,
   ProjectionProvider,
 } from "./projection.ts";
+import type { Reading } from "./readings.ts";
 import { makeReplay } from "./replay.ts";
 import { totalsOnly, unbrokenRuns } from "./unbroken-runs.ts";
 import type { UnbrokenRun } from "./unbroken-runs.ts";
+import { undatedAccounts, unreadAccounts } from "./unread-accounts.ts";
 import { enoughEnrolled, minimumTemplate } from "./weekly-minimum.ts";
 
 const referenceFor = (
@@ -46,6 +54,43 @@ interface Planned {
   readonly replay?: ProjectionReplay;
 }
 
+/** The readings one plan rests on. */
+interface View {
+  readonly closed: readonly Reading[];
+  readonly latest: Reading | undefined;
+  /** Each account that `closed` and `latest` leave out. */
+  readonly unread: readonly UnreadPlan[];
+  /** Some account is left out, also one that has gone since. */
+  readonly partial?: true;
+}
+
+const modelsOf = (row: Reading, provider: string) => {
+  const models = new Map<string, Set<string>>();
+  for (const r of row.routes) {
+    if (r.provider === provider) {
+      const own = models.get(r.account) ?? new Set();
+      models.set(r.account, own.add(r.model));
+    }
+  }
+  return models;
+};
+
+// The limits of each account in a reading that has them.
+const limitsOf = (row: Reading | undefined, provider: string) =>
+  new Map(
+    row?.routes.flatMap((r) =>
+      r.provider === provider && r.windows.length > 0
+        ? [[r.account, new Set(r.windows.map((w) => `${w.claudeWindow}`))]]
+        : []
+    )
+  );
+
+const sameAccounts = (a: Reading, b: Reading, provider: string) => {
+  const own = modelsOf(a, provider);
+  const other = modelsOf(b, provider);
+  return own.size === other.size && [...own.keys()].every((k) => other.has(k));
+};
+
 const allQuota = (row: Evidence["history"][number], provider: string) =>
   row.routes.every((r) => r.provider !== provider || r.billing === "quota");
 
@@ -63,7 +108,8 @@ export const prepareCapacity = (
   gauge: boolean,
   minima = false
 ) => {
-  const history = punctualCodex(recorded);
+  const readings = bridgeReadings(recorded);
+  const history = punctualCodex(readings);
   const deferClaude = history.some(
     (row) => patternOf(row)?.providers.has("claude") === true
   );
@@ -90,24 +136,53 @@ export const prepareCapacity = (
   );
   const training = aggregateHistory({ ...options, readings: closed });
   const inventoryNow = history.at(-1);
+  const everything: View = { closed, latest: inventoryNow, unread: [] };
   const checks = new Map<string, ProjectionReplay>();
-  const equivalent = (name: string) =>
-    policy.prices.find((p) => p.provider === name)?.equivalentAccount;
+  // An unread account can be the one the prices name. Another with the same
+  // models stands for the same plan.
+  const equivalent = (name: string, latest: Reading | undefined) => {
+    const named = policy.prices.find(
+      (p) => p.provider === name
+    )?.equivalentAccount;
+    const wanted =
+      inventoryNow && named !== undefined
+        ? modelsOf(inventoryNow, name).get(named)
+        : undefined;
+    if (!latest || latest === inventoryNow || !wanted) {
+      return named;
+    }
+    const own = modelsOf(latest, name);
+    return named !== undefined && own.has(named)
+      ? named
+      : [...own].find(
+          ([, models]) =>
+            models.size === wanted.size &&
+            [...models].every((m) => wanted.has(m))
+        )?.[0];
+  };
+  // A first reading that lacks an account says as little about how the week
+  // opened as one that is missing.
+  const openingAt = (name: string, from: number) => {
+    const row = history.find((item) => item.at >= from);
+    return row && unreadAccounts(row, name).size === 0 ? row : undefined;
+  };
   const planWeeks = (
     current: Omit<ProjectionProvider, "periods">,
     weeks: HistoryAggregate,
     to: number,
-    bounded: boolean
+    bounded: boolean,
+    view: View
   ): Planned => {
     const { provider: name } = current;
     const named = deferClaude && name === "claude";
     const prior = weeks.providers.find((p) => p.provider === name);
     const start = prior && weeks.periods.at(-prior.periods.length)?.from;
-    const end = closed.findLast((row) => row.at < to);
+    const { latest } = view;
+    const end = view.closed.findLast((row) => row.at < to);
     // Check the source timestamps as well as the poll. A window may
     // reset exactly at the cutoff, but its observation must still be fresh.
     if (
-      !inventoryNow ||
+      !latest ||
       !end ||
       !prior ||
       !usableWeeks(prior, named) ||
@@ -125,17 +200,17 @@ export const prepareCapacity = (
       };
     }
     const provider = { ...current, periods: prior.periods };
-    const replaySamples = closed.filter(
+    const replaySamples = view.closed.filter(
       (row) => row.at >= start && row.at < to
     );
-    const template = referenceFor(inventoryNow, name, equivalent(name));
+    const template = referenceFor(latest, name, equivalent(name, latest));
     if (
       !compatibleInventory(
         name,
         end,
         // The totals of closed weeks do not depend on what followed them.
-        bounded ? undefined : history.find((row) => row.at >= to),
-        inventoryNow,
+        bounded ? undefined : openingAt(name, to),
+        latest,
         template
       )
     ) {
@@ -155,26 +230,27 @@ export const prepareCapacity = (
       ) {
         return plan;
       }
-      const minimum = minimumTemplate(inventoryNow, name, template, named);
+      const minimum = minimumTemplate(latest, name, template, named);
       return {
         ...plan,
         ...(minimum && { minimumTemplate: minimum }),
         ...(plan.blockedWorkUnquantified &&
           (named || name !== "claude") &&
-          allQuota(inventoryNow, name) && {
+          allQuota(latest, name) && {
             verifiedEnrollment: true as const,
           }),
       };
     };
     if (named) {
       const { provider: plan, replay } = claudePlan(provider, {
-        latest: inventoryNow,
+        latest,
         samples: replaySamples,
         training: weeks,
         roster,
         enrolledAt: enrolledAt(roster),
         template,
         readOn: to < cutoff,
+        unread: view.unread,
       });
       return replay ? { plan: verified(plan), replay } : { plan };
     }
@@ -183,7 +259,7 @@ export const prepareCapacity = (
       replaySamples,
       enrolledAt(roster),
       template,
-      inventoryNow,
+      latest,
       gauge || bounded ? start : undefined
     );
     return replay
@@ -193,10 +269,12 @@ export const prepareCapacity = (
   const runsOf = unbrokenRuns({ ...options, readings: closed });
   // Every reading of a usable run has today's plan. Take the supply from
   // today's reading alone, so an older plan cannot choose its counters.
-  const today = currentHistory({
-    ...options,
-    readings: inventoryNow ? [inventoryNow] : [],
-  });
+  const inventoryOf = (row: Reading | undefined) =>
+    currentHistory({
+      ...options,
+      now: row === undefined || row.at === inventoryNow?.at ? now : row.at,
+      readings: row ? [row] : [],
+    });
   // The planner sizes nothing after a bad first reading in this week. A run
   // still has its minimum then, but sends no warning.
   const opensWell = (row: Evidence["history"][number], name: string) => {
@@ -208,66 +286,194 @@ export const prepareCapacity = (
         end,
         history.find((item) => item.at >= cutoff),
         row,
-        referenceFor(row, name, equivalent(name))
+        referenceFor(row, name, equivalent(name, row))
       )
     );
   };
-  const boundsFor = (name: string): readonly BoundRun[] => {
-    const current = today.providers.find((p) => p.provider === name);
+  const boundsFor = (
+    name: string,
+    view: View,
+    runs: readonly UnbrokenRun[]
+  ): readonly BoundRun[] => {
+    const { latest: row, partial, unread } = view;
+    const current = inventoryOf(row).providers.find((p) => p.provider === name);
     if (
       !current ||
-      !inventoryNow ||
+      !row ||
       (aggregate.currentEnrolled ?? 0) < 3 ||
       (name === "claude" && !deferClaude) ||
-      !allQuota(inventoryNow, name)
+      !allQuota(row, name)
     ) {
       return [];
     }
-    return runsOf(name).flatMap(
-      ({ from, latest, prior, to, training: weeks }) => {
-        if (!enoughEnrolled(roster, from, cutoff)) {
-          return [];
-        }
-        const { blockedWorkUnquantified } = prior;
-        const { plan, replay } = planWeeks(
-          { ...current, blockedWorkUnquantified },
-          weeks,
-          to,
-          true
-        );
-        return replay
-          ? [
-              {
-                mayWarn: latest && opensWell(inventoryNow, name),
-                provider: plan,
-                replay: totalsOnly(replay),
-              },
-            ]
-          : [];
+    const supply = {
+      ...current,
+      healthy: current.healthy + unread.length,
+      paid: current.paid + unread.length,
+      ...(partial && { partial }),
+    };
+    return runs.flatMap(({ from, latest, prior, to, training: weeks }) => {
+      if (!enoughEnrolled(roster, from, cutoff)) {
+        return [];
       }
-    );
+      const { blockedWorkUnquantified } = prior;
+      const { plan, replay } = planWeeks(
+        { ...supply, blockedWorkUnquantified },
+        weeks,
+        to,
+        true,
+        view
+      );
+      return replay
+        ? [
+            {
+              mayWarn: view === everything && latest && opensWell(row, name),
+              provider: plan,
+              replay: totalsOnly(replay),
+              weeks: weeks.periods
+                .slice(-plan.periods.length)
+                .map((week) => week.from),
+            },
+          ]
+        : [];
+    });
   };
+  // Accounts that some minute of the training weeks lacks, or whose limit in
+  // use has no date yet when a week closes. No cycle can take that use.
+  const leftOut = (name: string) => {
+    const left = new Set<string>();
+    const add = (accounts: ReadonlySet<string>) => {
+      for (const account of accounts) {
+        left.add(account);
+      }
+    };
+    for (const row of closed) {
+      if (row.at >= (training.periods[0]?.from ?? cutoff)) {
+        add(unreadAccounts(row, name));
+      }
+    }
+    for (const { to } of training.periods) {
+      const last = closed.findLast((row) => row.at < to);
+      if (last) {
+        add(undatedAccounts(last, name));
+      }
+    }
+    return left;
+  };
+  // An account that could not be read costs its own figures. Weeks read in
+  // full still count, with the last reading that has every account. Beside
+  // them, the other accounts alone prove a minimum.
+  const partialBounds = (
+    name: string,
+    missing: ReadonlySet<string>,
+    left: ReadonlySet<string>
+  ) => {
+    if (!inventoryNow) {
+      return [];
+    }
+    const known = missing.size
+      ? history.findLast(
+          (row) =>
+            row.unavailable !== true &&
+            unreadAccounts(row, name).size === 0 &&
+            sameAccounts(row, inventoryNow, name)
+        )
+      : inventoryNow;
+    const whole = missing.size ? { ...everything, latest: known } : everything;
+    const bounds = known ? boundsFor(name, whole, runsOf(name)) : [];
+    const absent = new Set([...missing, ...left]);
+    // Only Claude's counters are alike enough to count an account unseen.
+    if (name !== "claude" || !deferClaude || absent.size === 0) {
+      return bounds;
+    }
+    const strip = withoutAccounts(name, absent);
+    const models = modelsOf(inventoryNow, name);
+    const limits = limitsOf(known, name);
+    const rest: View = {
+      closed: closed.map(strip),
+      latest: strip(inventoryNow),
+      partial: true,
+      unread: [...absent].flatMap((account) => {
+        const own = models.get(account);
+        return own ? [{ limits: limits.get(account), models: own }] : [];
+      }),
+    };
+    return [
+      ...bounds,
+      ...boundsFor(
+        name,
+        rest,
+        unbrokenRuns({ ...options, readings: rest.closed })(name)
+      ),
+    ];
+  };
+  // Beside a bound, count only the accounts that the latest reading has.
+  const boundedBy = (
+    current: Omit<ProjectionProvider, "periods">,
+    runs: readonly BoundRun[],
+    missing: ReadonlySet<string>
+  ): ProjectionProvider => {
+    if (missing.size === 0 || !inventoryNow) {
+      return { ...current, periods: [], runs };
+    }
+    const { provider: name } = current;
+    const read = inventoryOf(
+      withoutAccounts(name, missing)(inventoryNow)
+    ).providers.find((p) => p.provider === name);
+    return {
+      ...current,
+      healthy: read?.healthy ?? 0,
+      periods: [],
+      runs,
+      stale: read?.stale ?? true,
+      unread: missing,
+    };
+  };
+  // Without any account read there is nothing to prove a bound with.
+  const noneRead = (name: string, missing: ReadonlySet<string>) =>
+    inventoryNow !== undefined &&
+    missing.size > 0 &&
+    missing.size === modelsOf(inventoryNow, name).size;
   const providers = aggregate.providers.map((current): ProjectionProvider => {
     const { provider: name } = current;
-    const { plan, replay } = planWeeks(current, training, cutoff, false);
+    const { plan, replay } = planWeeks(
+      current,
+      training,
+      cutoff,
+      false,
+      everything
+    );
     const since = closed.find((row) => includesProvider(row, name))?.at;
     const expected = training.periods.filter(
       (week) => since !== undefined && week.from >= since
     ).length;
-    if (replay && plan.periods.length >= expected) {
+    const missing = inventoryNow
+      ? unreadAccounts(inventoryNow, name)
+      : new Set<string>();
+    const exact = replay !== undefined && plan.periods.length >= expected;
+    if (exact) {
       checks.set(name, replay);
+    }
+    if (
+      (exact && missing.size === 0) ||
+      expected < 2 ||
+      noneRead(name, missing)
+    ) {
       return plan;
     }
-    if (expected < 2 || !missesWeek(runsOf(name), expected)) {
+    const left = leftOut(name);
+    if (missing.size + left.size === 0 && !missesWeek(runsOf(name), expected)) {
       return plan;
     }
-    const runs = boundsFor(name);
+    const runs = partialBounds(name, missing, left);
     if (runs.length) {
-      return { ...current, periods: [], runs };
+      return boundedBy(current, runs, missing);
     }
     // Only the gauge gets here with a replay. It dropped a week, and there
     // is no bound to show for it.
-    return replay ? { ...current, periods: [], unknownLimit: true } : plan;
+    return replay && !exact
+      ? { ...current, periods: [], unknownLimit: true }
+      : plan;
   });
   const request: ProjectionInput = {
     asOf: inventoryNow?.at ?? null,
@@ -287,8 +493,8 @@ export const prepareCapacity = (
   return {
     request,
     verify,
-    inventoryNow: recorded.at(-1),
+    inventoryNow: readings.at(-1),
     now,
-    speed: gauge ? gaugeSpeed(recorded, roster, policy.zone) : undefined,
+    speed: gauge ? gaugeSpeed(readings, roster, policy.zone) : undefined,
   };
 };

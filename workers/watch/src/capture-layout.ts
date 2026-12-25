@@ -111,7 +111,8 @@ export const decodeCapture = Schema.decodeUnknownSync(
 );
 export type Envelope = typeof envelope.Type;
 
-export const encodeCapture = ({ routes, ...minute }: Minute) => {
+/** The compact form of a minute, before it becomes text. */
+export const packCapture = ({ routes, ...minute }: Minute): Envelope => {
   const slots: {
     row: Omit<Route, "model" | "windows">;
     windows: Window[];
@@ -174,7 +175,7 @@ export const encodeCapture = ({ routes, ...minute }: Minute) => {
   // Bound both the stored row and the allocation on the first decode.
   // A layout that exceeds this bound must also fail the writer's byte check.
   const oversized = Buffer.byteLength(description) > captureBytes;
-  return JSON.stringify({
+  return {
     ...minute,
     v: 2,
     layout: oversized
@@ -182,50 +183,27 @@ export const encodeCapture = ({ routes, ...minute }: Minute) => {
       : deflateRawSync(description).toString("base64url"),
     routes: times.map((observedAt) => ({ observedAt })),
     values,
-  });
+  };
 };
+export const encodeCapture = (minute: Minute) =>
+  JSON.stringify(packCapture(minute));
 
-export const compile = (text: string) => {
-  const { slots, routes } = decodeLayout(
-    inflateRawSync(Buffer.from(text, "base64url"), {
-      maxOutputLength: captureBytes,
-    }).toString(),
-    { onExcessProperty: "error" }
-  );
-  const accounts = new Map<string, number>();
-  const providers = new Set<string>();
-  let length = 0;
-  let windows = 0;
-  const entries = slots.map((s, i) => {
-    const offset = length;
-    length += 2 + s.windows.length * 4;
-    windows += s.windows.length;
-    const key = accountKey(s);
-    const owner = accounts.get(key) ?? i;
-    const prior = slots[owner];
-    if (
-      (s.hold &&
-        (s.connected || s.healthy || s.unavailable || s.windows.length)) ||
-      (s.unavailableReason &&
-        (!s.unavailable || s.connected || s.healthy || s.windows.length)) ||
-      s.hold?.kind !== prior?.hold?.kind ||
-      s.hold?.occurrence !== prior?.hold?.occurrence
-    ) {
-      throw invalidHistory();
-    }
-    accounts.set(key, owner);
-    providers.add(s.provider);
-    return { s, offset, owner, models: s.windows.map(() => new Set<string>()) };
-  });
+interface Entry {
+  readonly s: Layout["slots"][number];
+  readonly offset: number;
+}
+interface Link {
+  readonly model: string;
+  readonly windowsAt: number;
+  readonly ids: readonly number[];
+}
+
+const privateCounters = (entries: readonly Entry[], links: readonly Link[]) => {
+  const scopes = entries.map(({ s }) => s.windows.map(() => new Set<string>()));
   const positions = new Map<Set<string>, number>();
-  const links = routes.map(({ model, slot: at, windows: ids }) => {
-    const entry = entries[at];
-    const source = entry && entries[entry.owner];
-    if (!entry || !source || ids.some((i) => i >= source.s.windows.length)) {
-      throw invalidHistory();
-    }
+  for (const { model, windowsAt, ids } of links) {
     for (const i of ids) {
-      const scope = source.models[i];
+      const scope = scopes[windowsAt]?.[i];
       if (!scope) {
         throw invalidHistory();
       }
@@ -234,21 +212,10 @@ export const compile = (text: string) => {
         positions.set(scope, positions.size);
       }
     }
-    return {
-      provider: entry.s.provider,
-      account: entry.s.account,
-      model,
-      at,
-      windowsAt: entry.owner,
-      ids,
-    };
-  });
-  if (modelLimit(links)) {
-    throw invalidHistory();
   }
-  const counters = entries.flatMap(({ s, offset, models }) =>
+  const counters = entries.flatMap(({ s, offset }, at) =>
     s.windows.map((w, i) => {
-      const scope = models[i];
+      const scope = scopes[at]?.[i];
       if (!scope || scope.size === 0) {
         throw invalidHistory();
       }
@@ -284,6 +251,59 @@ export const compile = (text: string) => {
       (w) => !w.shared && w.bucket.trim() !== "" && w.unit.trim() !== ""
     ) &&
     new Set(counters.map((w) => w.bucket)).size === counters.length;
+  return simple ? Map.groupBy(ordered, (c) => c.provider) : undefined;
+};
+
+export const compile = (text: string) => {
+  const { slots, routes } = decodeLayout(
+    inflateRawSync(Buffer.from(text, "base64url"), {
+      maxOutputLength: captureBytes,
+    }).toString(),
+    { onExcessProperty: "error" }
+  );
+  const accounts = new Map<string, number>();
+  const providers = new Set<string>();
+  let length = 0;
+  let windows = 0;
+  const entries = slots.map((s, i) => {
+    const offset = length;
+    length += 2 + s.windows.length * 4;
+    windows += s.windows.length;
+    const key = accountKey(s);
+    const owner = accounts.get(key) ?? i;
+    const prior = slots[owner];
+    if (
+      (s.hold &&
+        (s.connected || s.healthy || s.unavailable || s.windows.length)) ||
+      (s.unavailableReason &&
+        (!s.unavailable || s.connected || s.healthy || s.windows.length)) ||
+      s.hold?.kind !== prior?.hold?.kind ||
+      s.hold?.occurrence !== prior?.hold?.occurrence
+    ) {
+      throw invalidHistory();
+    }
+    accounts.set(key, owner);
+    providers.add(s.provider);
+    return { s, offset, owner };
+  });
+  const links = routes.map(({ model, slot: at, windows: ids }) => {
+    const entry = entries[at];
+    const source = entry && entries[entry.owner];
+    if (!entry || !source || ids.some((i) => i >= source.s.windows.length)) {
+      throw invalidHistory();
+    }
+    return {
+      provider: entry.s.provider,
+      account: entry.s.account,
+      model,
+      at,
+      windowsAt: entry.owner,
+      ids,
+    };
+  });
+  if (modelLimit(links)) {
+    throw invalidHistory();
+  }
   return {
     entries: entries.map(({ s, offset }) => ({ s, offset })),
     links,
@@ -291,9 +311,44 @@ export const compile = (text: string) => {
     accounts: accounts.size,
     windows,
     length,
-    privateCounters: simple
-      ? Map.groupBy(ordered, (c) => c.provider)
-      : undefined,
+    privateCounters: privateCounters(entries, links),
+  };
+};
+
+/** The layout without some accounts of a provider. The values of a capture
+ * keep their places. */
+export const omitAccounts = (
+  pattern: ReturnType<typeof compile>,
+  provider: string,
+  left: ReadonlySet<string>
+): ReturnType<typeof compile> & { readonly kept: readonly number[] } => {
+  const places = new Map<number, number>();
+  const entries = pattern.entries.filter(({ s }, i) => {
+    const stays = s.provider !== provider || !left.has(s.account);
+    if (stays) {
+      places.set(i, places.size);
+    }
+    return stays;
+  });
+  const kept: number[] = [];
+  const links = pattern.links.flatMap((link, i) => {
+    const at = places.get(link.at);
+    const windowsAt = places.get(link.windowsAt);
+    if (at === undefined || windowsAt === undefined) {
+      return [];
+    }
+    kept.push(i);
+    return [{ ...link, at, windowsAt }];
+  });
+  return {
+    entries,
+    links,
+    kept,
+    providers: new Set(entries.map(({ s }) => s.provider)),
+    accounts: new Set(entries.map(({ s }) => accountKey(s))).size,
+    windows: entries.reduce((n, { s }) => n + s.windows.length, 0),
+    length: pattern.length,
+    privateCounters: privateCounters(entries, links),
   };
 };
 export type LayoutCache = Map<string, ReturnType<typeof compile>>;

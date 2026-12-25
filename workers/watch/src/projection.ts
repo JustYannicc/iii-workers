@@ -25,11 +25,18 @@ export interface BoundRun {
   readonly replay: ProjectionReplay;
   /** It ends with the last calendar week, and this week opened well. */
   readonly mayWarn: boolean;
+  /** When each of its weeks starts. Two runs can cover the same week. */
+  readonly weeks: readonly number[];
 }
 
 export interface ProjectionProvider {
   /** Set while a week is missing. The runs prove a minimum, never a count. */
   readonly runs?: readonly BoundRun[] | undefined;
+  /** The weeks lack an account. Work that moved from it to the others looks
+   * like growth, so only the measured weeks count. */
+  readonly partial?: true;
+  /** Accounts the latest reading leaves out. Only a bound can carry them. */
+  readonly unread?: ReadonlySet<string> | undefined;
   readonly minimumTemplate?: MinimumTemplate;
   readonly verifiedEnrollment?: true;
   readonly unavailableReason?: Refusal["reason"];
@@ -933,7 +940,7 @@ const forecastFor = (
       learningReason: reason,
     };
   }
-  const trend = growthRate(provider.periods);
+  const trend = growthRate(provider.periods, provider.partial !== true);
   if (minimumOnly) {
     return {
       trend,

@@ -9,6 +9,7 @@ import {
 } from "./forecast-view.ts";
 
 const options = Schema.Struct({
+  accounts: Schema.optionalKey(Schema.Literal(true)),
   bounds: Schema.optionalKey(Schema.Literal(true)),
   live: Schema.optionalKey(Schema.Literal(true)),
   speed: Schema.optionalKey(Schema.Literal(true)),
@@ -37,6 +38,10 @@ const estimate = Schema.Struct({
     Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 10 }))
   ),
   subscriptions: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  /** Accounts the latest reading could not include. The figures are a bound. */
+  accounts: Schema.optionalKey(
+    Schema.Struct({ measured: count, unknown: count })
+  ),
   upperBound: Schema.optionalKey(Schema.Literal(true)),
   sparePercent: percent,
   reservePercent: percent,
@@ -47,7 +52,12 @@ const estimate = Schema.Struct({
   bound: Schema.NullOr(Schema.Literals(["weekly", "pre_reset"])),
   window: Schema.NullOr(Schema.Literals(["week", "reset", "minute", "fable"])),
   bindingAt: Schema.NullOr(count),
-});
+}).check(
+  // An exact figure needs every account.
+  Schema.makeFilter(
+    (row) => row.accounts === undefined || row.upperBound === true
+  )
+);
 
 export const GaugeRow = Schema.Union([
   estimate,
@@ -107,6 +117,15 @@ export const forGaugeReader = (
   providers: view.providers.map((row) => {
     if (!("sparePercent" in row)) {
       return row;
+    }
+    // An older page would not say that an account is missing.
+    if (row.accounts && !(input.accounts && input.bounds)) {
+      return {
+        provider: row.provider,
+        state: "unavailable" as const,
+        observedAt: row.observedAt,
+        accounts: row.accounts,
+      };
     }
     // An older page would label the bound as an exact reading.
     if (row.upperBound && !input.bounds) {

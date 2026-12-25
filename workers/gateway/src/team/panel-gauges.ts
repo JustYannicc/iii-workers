@@ -20,6 +20,9 @@ const source = {
   json: { ...gauges.json, output: Schema.toCodecJson(Schema.Unknown) },
 };
 
+const unknownOption = (error: CallFailed | GaugeFailure) =>
+  error instanceof CallFailed && error.code === "invalid_input";
+
 export const teamGaugesLive = implement(teamGauges, (input) =>
   Effect.gen(function* projectedQuota() {
     const pool = yield* (yield* TeamPool).current;
@@ -29,15 +32,17 @@ export const teamGaugesLive = implement(teamGauges, (input) =>
     if (!pool.configured) {
       return yield* new TeamNotConfigured();
     }
+    const { accounts, ...older } = input;
     const answer = yield* call(source, input).pipe(
-      // A Watch version that only accepts {} rejects the option before replay.
+      // A Watch version rejects an option it does not know before replay.
       Effect.catch((error) =>
-        (input.bounds === true ||
-          input.live === true ||
-          input.speed === true ||
-          input.subscriptions === true) &&
-        error instanceof CallFailed &&
-        error.code === "invalid_input"
+        accounts === true && unknownOption(error)
+          ? call(source, older)
+          : Effect.fail(error)
+      ),
+      // One that only accepts {} rejects them all.
+      Effect.catch((error) =>
+        Object.keys(older).length > 0 && unknownOption(error)
           ? call(source, {})
           : Effect.fail(error)
       ),

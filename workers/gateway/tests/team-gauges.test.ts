@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 
 import { Effect, Layer, Schema } from "effect";
-import { EmptyDashboardInput } from "health-contract/dashboard-input";
+import {
+  dashboardInputChecks,
+  EmptyDashboardInput,
+} from "health-contract/dashboard-input";
 import { quotaReasons } from "health-contract/forecast-view";
 import { gauges } from "health-contract/gauge-source";
 import type { Gauges } from "health-contract/gauges";
@@ -220,6 +223,26 @@ test("a failed projection returns fixed words", async () => {
 
 // Use the previous wire decoder against the new handler. An unknown
 // reason must be a failed read, never a result or a busy signal.
+const option = Schema.optionalKey(Schema.Literal(true));
+const recentOptions = Schema.Struct({
+  bounds: option,
+  live: option,
+  speed: option,
+});
+// Watch before it could say that an account is missing.
+const recent = defineFunction({
+  id: gauges.id,
+  description: gauges.description,
+  input: Schema.StructWithRest(recentOptions, [
+    Schema.Record(Schema.String, Schema.Unknown),
+  ])
+    .check(...dashboardInputChecks(Object.keys(recentOptions.fields)))
+    .pipe(Schema.decodeTo(recentOptions)),
+  output: gauges.output,
+  error: gauges.error,
+  internal: true,
+  readOnly: true,
+});
 const previous = defineFunction({
   id: gauges.id,
   description: gauges.description,
@@ -271,6 +294,40 @@ for (const mode of ["legacy", "redacted"]) {
     assert.deepEqual(result, view);
     assert.deepEqual(asked, [{ speed: true, subscriptions: true }, {}]);
     assert.equal(reads, 1);
+  });
+
+  test(`a ${mode} Watch that does not know missing accounts keeps every older option`, async () => {
+    vi.stubEnv("III_EFFECT_FAILURE_WIRE_MODE", mode);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const input = { bounds: true, live: true, speed: true } as const;
+    const asked: unknown[] = [];
+    const result = await Effect.runPromise(
+      call(teamGauges, { ...input, accounts: true }).pipe(
+        Effect.provide(
+          serve(
+            teamGaugesLive,
+            implement(recent, (received) =>
+              Effect.sync(() => {
+                asked.push(received);
+                return view;
+              })
+            )
+          ).pipe(
+            Layer.provide(configured),
+            Layer.provideMerge(
+              testLayer({
+                name: "gateway",
+                caller: { worker: "browser:console-1" },
+              })
+            )
+          )
+        )
+      )
+    );
+    assert.deepEqual(result, view);
+    assert.deepEqual(asked, [input]);
   });
 
   test(`a ${mode} gauge deadline remains unavailable to an older reader`, async () => {
@@ -332,6 +389,24 @@ for (const mode of ["legacy", "redacted"]) {
     );
   });
 }
+
+test("figures without every account reach only a reader that can say so", async () => {
+  const accounts = { measured: 3, unknown: 1 };
+  const partial: Gauges = {
+    providers: [{ ...estimate, accounts, upperBound: true }],
+  };
+  const read = async (input: typeof teamGauges.input.Type) =>
+    await Effect.runPromise(world(configured, undefined, partial, input).read);
+  assert.deepEqual(await read({ accounts: true, bounds: true }), partial);
+  const older = [{}, { bounds: true }, { accounts: true }] as const;
+  for (const answer of await Promise.all(older.map(read))) {
+    assert.deepEqual(answer, {
+      providers: [
+        { accounts, observedAt: now, provider: "codex", state: "unavailable" },
+      ],
+    });
+  }
+});
 
 test("a bound reaches only a reader that asked for it, even with an eager newer source", async () => {
   const partial: Gauges = { providers: [{ ...estimate, upperBound: true }] };
