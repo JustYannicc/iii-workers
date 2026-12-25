@@ -1,0 +1,61 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/n37-publish-1"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { name: ide tests linux, os: ubuntu-24.04, folder: ide, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: ide clippy, os: ubuntu-24.04, folder: ide, run: "cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: publish macos, os: macos-15, folder: ide, run: "cargo test --locked --lib --no-fail-fast -- publish" }
+          - { name: ide windows, os: windows-2025, folder: ide, run: "cargo check --locked --all-targets" }
+          - { name: approval-gate, os: ubuntu-24.04, folder: approval-gate, run: "cargo test --locked --test repository_permissions" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: bad5c66ad423363c7879cd7b5c5d8ebd6056f842
+      FOLDER: ${{ matrix.folder }}
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Tools some tests start
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends zsh ripgrep tmux
+      - name: Build the workers' pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for w in "$FOLDER" $([ "$FOLDER" = code-runner ] && echo fp approval-gate); do
+            for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done
+          done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          t=x86_64-unknown-linux-gnu; [ "$RUNNER_OS" = Linux ] || t=aarch64-apple-darwin
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-$t
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | shasum -a 256 -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        shell: bash {0}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
