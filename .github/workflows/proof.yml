@@ -1,0 +1,32 @@
+name: Try a public commit in a running console
+on:
+  push:
+    branches: ["proof/n4-try-reload"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  try:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the script
+        run: git init -q . && git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git checkout -q FETCH_HEAD
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { pattern: "own-*", merge-multiple: true, path: own, run-id: 51753718922, github-token: "${{ github.token }}" }
+      - name: Get the engine and a browser
+        run: |
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"
+          cd "$GITHUB_WORKSPACE" && npm init -y >/dev/null && npm install --no-fund --no-audit iii-sdk@0.27.0 @playwright/test@1.61.1 >/dev/null
+          ( { npx playwright install chromium >/dev/null && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 npx playwright install --with-deps chromium >/dev/null )
+      - name: The same with iii as released
+        run: mkdir -p none && OWN_DIR=none ./try.sh try-reload.mjs || true; mkdir -p before && mv pictures/* before/ && mkdir -p pictures && mv before pictures/before
+      - name: Try it
+        run: ls own && ./try.sh try-reload.mjs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with: { name: pictures, path: pictures/, retention-days: 3, if-no-files-found: ignore }
