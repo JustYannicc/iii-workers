@@ -242,7 +242,7 @@ Read `outside` in the same private report. It names what the last route check fo
 | State | Meaning | What to do |
 | --- | --- | --- |
 | `office_route` | The Tailscale worker says that the route is down. | Check the exit node and the line at the office, then whether the route’s own node is still signed in to Tailscale. |
-| `address_check` | The route is up, but the page at `check_url` gives no address through it, or takes longer than a second, or gives none directly. A line that has just gone often looks like this first. | Check the line, then this host’s own connection, then that page. A page that answers with an error, has moved, has no address in the route’s IP family or is not set looks the same and needs a person. |
+| `address_check` | The route is up, but for 15 seconds the page at `check_url` gave no address through it, or none directly. Right after a start or a return of the line, a page that takes longer than a second counts too. A line that has just gone often looks like this first. | Check the line, then this host’s own connection, then that page. A page that answers with an error, has moved, has no address in the route’s IP family or is not set looks the same and needs a person. |
 | `checking` | The Tailscale worker says that the route is up and has not finished fetching that page. A line that swallows everything takes it 15 seconds. | Read again. |
 
 The pool [waits for the first two](#wait-for-the-office-route) instead of stopping. A wrong address, the host’s own address, a daemon that has ended or a Tailscale worker that does not answer is never named here.

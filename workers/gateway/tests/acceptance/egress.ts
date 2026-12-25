@@ -150,7 +150,14 @@ const acceptance = async (
     assert.ok((yield* request(host, 80)) === undefined);
     assert.equal(rig.sets(), "", "no exit change before a failure");
     rig.observed(rig.addresses.backup);
-    assert.equal(yield* gate.ready, false);
+    // The line stays up, so only the next fetch of the page can tell.
+    yield* gate.ready.pipe(
+      Effect.repeat({
+        schedule: Schedule.spaced(200),
+        until: (open) => !open,
+      }),
+      Effect.timeout(10_000)
+    );
     assert.ok((yield* request()) === undefined);
     rig.peers(false, true, "primary");
     yield* wait("backup", false);

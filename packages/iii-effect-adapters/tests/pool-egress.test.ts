@@ -5,11 +5,13 @@ import { createConnection, createServer } from "node:net";
 import path from "node:path";
 
 import { Context, Effect, Layer, Predicate } from "effect";
+import { TestClock } from "effect/testing";
 import { implement, serve } from "iii-effect";
 import { test } from "vitest";
 
 import { egressStatus, egressVerify } from "../src/egress-contracts.ts";
 import { serveEgress } from "../src/pool-egress.ts";
+import { pass } from "./support/office-route.ts";
 import { testWorker } from "./support/test-worker.ts";
 
 const Owner = Context.Service<{ readonly owned: boolean }>("test/owner");
@@ -95,7 +97,10 @@ test("the private socket admits only an exact domain through the verified gate",
         };
       })
     )
-  ).pipe(Layer.provideMerge(testWorker()));
+  ).pipe(
+    Layer.provideMerge(testWorker()),
+    Layer.provideMerge(TestClock.layer())
+  );
   await Effect.runPromise(
     Effect.gen(function* exercise() {
       const options = {
@@ -143,13 +148,17 @@ test("the private socket admits only an exact domain through the verified gate",
       assert.deepEqual(yield* exchange(socket, ask), refused);
       state.up = true;
       state.direct = state.ip;
+      yield* pass(6);
       assert.equal(yield* ready, false);
       state.direct = "192.0.2.2";
       state.changed = true;
+      yield* pass(6);
       assert.deepEqual(yield* exchange(socket, ask), refused);
       state.changed = false;
+      yield* pass(6);
       assert.equal(yield* ready, false);
       state.ip = "192.0.2.3";
+      yield* pass(6);
       assert.equal(yield* ready, true);
       assert.deepEqual(
         yield* exchange(socket, ask),

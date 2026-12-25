@@ -4,16 +4,14 @@ import { chmodSync } from "node:fs";
 import { createServer, isIP, Socket } from "node:net";
 import path from "node:path";
 
-import { Clock, Effect, Exit, Fiber, Schema } from "effect";
-import { call } from "iii-effect";
+import { Clock, Effect, Schema } from "effect";
 import type { IIIWorker } from "iii-effect";
 
-import { egressStatus, egressVerify } from "./egress-contracts.ts";
+import { denied, EgressUnavailable, isAway, routeProof } from "./pool-route.ts";
+import type { RouteAway, RouteProof } from "./pool-route.ts";
 
-/** What is away outside the pool, by the route worker's own answer. */
-const routeAway = Schema.Literals(["office_route", "address_check"]);
-export type RouteAway = typeof routeAway.Type;
-const isAway = Schema.is(routeAway);
+export { EgressUnavailable } from "./pool-route.ts";
+export type { RouteAway } from "./pool-route.ts";
 
 export interface EgressOptions<R = never> {
   readonly socket: string;
@@ -31,18 +29,8 @@ export interface EgressOptions<R = never> {
     | undefined;
 }
 
-export class EgressUnavailable extends Schema.TaggedError<EgressUnavailable>()(
-  "EgressUnavailable",
-  {}
-) {}
-const denied = Effect.fail(new EgressUnavailable());
-// Inside this file a check that found something away fails with its name.
-const away = (what: RouteAway) => Effect.fail(what);
 // Readiness is cut after five seconds. End the whole check before that.
 const checkMs = 4000;
-// The worker fetches the page through the route and then directly, and gives
-// each fifteen seconds. Only its answer says whether something is away.
-const answerMs = 35_000;
 // The writer's status is cut after 1.5 seconds, so a slower check that passes
 // still leaves the pool not ready.
 const slowNanos = 1_000_000_000n;
@@ -72,105 +60,18 @@ const valid = <R>(o: EgressOptions<R>) =>
     (ips) => ips.length > 0 && ips.every((ip) => isIP(ip) !== 0)
   );
 
-const status = <R>(o: EgressOptions<R>) =>
-  Effect.gen(function* inspectGate() {
-    const state = yield* call(
-      egressStatus,
-      { route: o.route },
-      { timeout: 3000 }
-    );
-    const exit = state.exit_node;
-    if (
-      !(
-        state.route === o.route &&
-        state.listening?.socks === true &&
-        state.proxy === `socks5h://127.0.0.1:${o.port}` &&
-        exit !== null &&
-        exit !== undefined &&
-        Object.hasOwn(o.exits, exit.name)
-      )
-    ) {
-      return yield* denied;
-    }
-    // Its worker, its daemon and its gate are at work and only the line is not.
-    if (!state.up && state.daemon === true) {
-      return yield* away("office_route");
-    }
-    if (
-      !(
-        state.up &&
-        exit.in_use &&
-        exit.online &&
-        state.since !== null &&
-        state.since !== undefined
-      )
-    ) {
-      return yield* denied;
-    }
-    return { name: exit.name, since: state.since };
-  });
-
-const missing = (address: string | null | undefined) =>
-  address === null || address === undefined;
-
-// No address at all, or the right one with nothing to compare it to. An address
-// that is wrong, or this machine's own, is never an outage.
-const unanswered = (
-  o: Pick<EgressOptions, "route" | "exits">,
-  exit: string,
-  result: typeof egressVerify.output.Type
-) => {
-  if (result.route !== o.route || result.exit_node !== exit) {
-    return false;
-  }
-  const { address_seen: seen } = result;
-  if (seen === null || seen === undefined) {
-    return !result.ok;
-  }
-  return (
-    result.expected_by === "list" &&
-    o.exits[exit]?.includes(seen) === true &&
-    missing(result.direct_address)
-  );
-};
-
-const proven = (
-  o: Pick<EgressOptions, "route" | "exits">,
-  exit: string,
-  result: typeof egressVerify.output.Type
-) =>
-  result.ok &&
-  result.route === o.route &&
-  result.exit_node === exit &&
-  result.expected_by === "list" &&
-  result.address_seen !== null &&
-  result.address_seen !== undefined &&
-  result.direct_address !== null &&
-  result.direct_address !== undefined &&
-  isIP(result.direct_address) !== 0 &&
-  result.direct_address !== result.address_seen &&
-  o.exits[exit]?.includes(result.address_seen) === true;
-
-const ask = (route: string, timeout: number) =>
-  call(egressVerify, { route }, { timeout });
-
-const verify = <R>(
+// Every admission asks the worker about its line and reads the proof for it.
+const admit = <R>(
   o: EgressOptions<R>,
-  answer: (exit: string) => ReturnType<typeof ask> = () => ask(o.route, 8000)
+  proof: RouteProof,
+  wait: RouteProof["wait"] = proof.wait
 ) =>
-  Effect.gen(function* prove() {
+  Effect.gen(function* readProof() {
     yield* o.check;
-    const exit = yield* status(o);
-    const result = yield* answer(exit.name);
-    if (unanswered(o, exit.name, result)) {
-      return yield* away("address_check");
-    }
-    if (!proven(o, exit.name, result)) {
-      return yield* denied;
-    }
+    const seen = yield* proof.look;
+    const line = proof.stands(seen) ? seen : yield* wait(seen);
     return Effect.gen(function* unchanged() {
-      const current = yield* status(o);
-      if (current.name !== exit.name || current.since !== exit.since) {
+      if ((yield* proof.look) !== line || !proof.stands(line)) {
         return yield* denied;
       }
       yield* o.check;
@@ -227,10 +128,10 @@ const request = (client: Socket, hosts: readonly string[]) =>
     return Buffer.concat([head, rest]);
   });
 
-const bridge = <R>(client: Socket, o: EgressOptions<R>) =>
+const bridge = <R>(client: Socket, o: EgressOptions<R>, proof: RouteProof) =>
   Effect.gen(function* relay() {
     const bytes = yield* request(client, o.hosts);
-    const unchanged = yield* verify(o);
+    const unchanged = yield* admit(o, proof);
     if (client.destroyed) {
       return yield* denied;
     }
@@ -266,6 +167,7 @@ export const serveEgress = <R>(o: EgressOptions<R>) =>
     }
     const context = yield* Effect.context<IIIWorker | R>();
     const run = Effect.runForkWith(context);
+    const proof = yield* routeProof(o);
     const clients = new Set<Socket>();
     const server = createServer((client) => {
       clients.add(client);
@@ -276,7 +178,7 @@ export const serveEgress = <R>(o: EgressOptions<R>) =>
         clients.delete(client);
       });
       run(
-        bridge(client, o).pipe(
+        bridge(client, o, proof).pipe(
           Effect.timeout(15_000),
           Effect.catchCause(() =>
             Effect.sync(() => {
@@ -325,43 +227,28 @@ export const serveEgress = <R>(o: EgressOptions<R>) =>
           o.onAway?.(what);
         }
       };
+      let waiting = false;
+      let waited = false;
       let slow = false;
-      let right = false;
-      let late = false;
-      let asked: Fiber.Fiber<unknown, unknown> | undefined;
-      const answer = (exit: string) =>
-        Effect.gen(function* fetchPage() {
+      const wait: RouteProof["wait"] = (seen) =>
+        Effect.gen(function* awaitProof() {
           const began = yield* Clock.monotonicTimeNanos;
-          const fiber = yield* ask(o.route, answerMs).pipe(
-            Effect.onExit((end) =>
-              Effect.sync(() => {
-                if (!late) {
-                  return;
-                }
-                listening = false;
-                // The right address after all, only too late, is an outage too. What
-                // follows the route check waits for it, as behind a dead line.
-                const outage =
-                  Exit.isSuccess(end) &&
-                  (unanswered(o, exit, end.value) ||
-                    proven(o, exit, end.value));
-                settle(outage ? "address_check" : undefined);
-              })
-            ),
-            Effect.forkIn(scope, { startImmediately: true })
-          );
-          asked = fiber;
-          const result = yield* Fiber.join(fiber);
-          asked = undefined;
+          waiting = true;
+          const line = yield* proof.wait(seen);
+          waiting = false;
+          waited = true;
           slow = (yield* Clock.monotonicTimeNanos) - began >= slowNanos;
-          right = proven(o, exit, result);
-          return result;
+          return line;
         });
       return Effect.gen(function* probe() {
         if (!server.listening) {
           return yield* denied;
         }
-        yield* yield* verify(o, answer);
+        const unchanged = yield* admit(o, proof, wait);
+        // Nothing has passed since the first look unless it had to wait.
+        if (waited) {
+          yield* unchanged;
+        }
         settle(slow ? "slow" : undefined);
         return server.listening;
       }).pipe(
@@ -370,28 +257,33 @@ export const serveEgress = <R>(o: EgressOptions<R>) =>
             settle(isAway(failure) ? failure : undefined);
           })
         ),
-        // Readiness ends here. One question at a time stays open for its answer.
+        // Readiness ends here. The answer it waited for is still reported once.
         Effect.timeoutOrElse({
           duration: checkMs,
           orElse: () =>
-            Effect.suspend(() => {
-              if (asked === undefined) {
-                settle(slow && right ? "address_check" : undefined);
-              } else {
-                late = !listening;
-                listening = true;
-                if (order > settled) {
-                  o.onAway?.("checking");
-                }
+            Effect.gen(function* cut() {
+              if (!waiting) {
+                settle(slow ? "address_check" : undefined);
+                return yield* denied;
               }
-              return denied;
+              if (!listening) {
+                listening = true;
+                yield* proof.landed.pipe(
+                  Effect.flatMap((what) =>
+                    Effect.sync(() => {
+                      listening = false;
+                      settle(what);
+                    })
+                  ),
+                  Effect.forkIn(scope, { startImmediately: true })
+                );
+              }
+              if (order > settled) {
+                o.onAway?.("checking");
+              }
+              return yield* denied;
             }),
-        }),
-        Effect.ensuring(
-          Effect.suspend(() =>
-            asked === undefined || late ? Effect.void : Fiber.interrupt(asked)
-          )
-        )
+        })
       );
     }).pipe(
       Effect.orElseSucceed(() => false),
