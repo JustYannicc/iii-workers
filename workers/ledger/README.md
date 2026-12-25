@@ -46,10 +46,15 @@ A signed capture of the pool holds PostgreSQL's advisory lock `(173045, -1)` exc
 
 ## Functions
 
-- `ledger::status` returns the maintenance state. Waiting means no run has finished. Ready and unavailable describe the last completed run. During a scheduled connection retry the previous state remains visible.
+- `ledger::status` returns the maintenance state. Waiting means no run has finished. Ready and unavailable describe the last completed run, and after a failure new runs follow within seconds. Ready does not check the database again between two quarter hours. While a run is still opening its connection or sweeping, the previous state remains visible.
 - `ledger::tools::report` reads the last four closed UTC weeks for the gateway. See [Weekly tool counts](#weekly-tool-counts).
 - `ledger::evidence::put` stores one signed hourly capture of the pool, internal, for the pools worker's issuer. See [Signed captures](#signed-captures).
-- `ledger::maintain` runs only on the scheduled tick when enabled. A scheduled run can retry opening its database connection twice, with 250 ms between attempts. Each attempt allows five seconds and the whole connection step allows 16 seconds. Startup keeps its single connection attempt. No retry repeats a transaction or a price request. If the connection budget runs out, maintenance reports unavailable until a later successful run. An overlapping tick is skipped. A failed refresh leaves the previous catalog in place. Agent Guard denies this function by default. If you maintain a custom deny list, include `ledger::maintain`.
+- `ledger::maintain` runs only on the scheduled tick when enabled. A scheduled run can retry opening its database connection twice, with 250 ms between attempts. Each attempt allows five seconds and the whole connection step allows 16 seconds. Startup keeps its single connection attempt. If the run fails, status says unavailable at once and stays so until a run succeeds. An overlapping tick is skipped, also while the new tries below are under way, so there is never a second sweep.
+
+  A failure that can pass is tried again in the background, after 1, 2, 2, 3, 3, 3, 10, 20, 40, 80 and 160 seconds and then every five minutes: a refused or lost connection, a server that is starting or stopping, a timeout, a lock or a deadlock, and any database error not named next. Each try is a whole new run with its own session and lease check, and downloads prices only if they are still due. A lost lease, a refused login, a missing grant, table or column, a violated constraint, an invalid setting and a failed price download wait for the next quarter hour.
+
+  A failed refresh leaves the previous catalog in place. Agent Guard denies this function by default. If you maintain a custom deny list, include `ledger::maintain`.
+
 - `ledger::usage::report` is an internal read for the gateway. It compares the last 1, 7, 30 or 90 complete local days with the preceding period of the same length.
 
 ## Weekly tool counts

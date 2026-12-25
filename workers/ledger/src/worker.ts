@@ -4,7 +4,6 @@ import { PgClient } from "@effect/sql-pg";
 import { Effect, Layer } from "effect";
 import type { Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
-import type { SqlClient } from "effect/sql";
 import { EvlogLogger, implement, serve } from "iii-effect";
 import type { layer } from "iii-effect";
 import { fenced } from "iii-effect-adapters/generation";
@@ -18,6 +17,7 @@ import { evidencePutLive } from "./evidence-intake.ts";
 import type { Intake } from "./evidence-intake.ts";
 import { trustFromEnvironment } from "./evidence-trust.ts";
 import { restricted } from "./ingest.ts";
+import { maintenanceRuns } from "./maintenance-runs.ts";
 import {
   pricesWhenDue,
   savePrices,
@@ -128,13 +128,13 @@ export const ledger = (connect: typeof layer, enabled: boolean) => {
           yield* fenced(token, savePrices(prices));
         }
       }).pipe(Effect.provide(FetchHttpClient.layer));
-      const run = (session: Layer.Layer<SqlClient.SqlClient, unknown>) =>
-        Effect.gen(function* refresh() {
-          const attempt = maintenance.pipe(Effect.provide(session), restricted);
-          state = (yield* Effect.isSuccess(attempt)) ? "ready" : "unavailable";
-        });
-      yield* run(database);
-      const scheduledRun = run(tickDatabase(database));
+      const run = yield* maintenanceRuns((outcome) => {
+        state = outcome === "ready" ? "ready" : "unavailable";
+      });
+      const scheduledRun = maintenance.pipe(
+        Effect.provide(tickDatabase(database))
+      );
+      yield* run(maintenance.pipe(Effect.provide(database)), scheduledRun);
       const tick = schedule(
         {
           id: `${manifest.name}::maintain`,
@@ -144,8 +144,8 @@ export const ledger = (connect: typeof layer, enabled: boolean) => {
         },
         () =>
           Effect.gen(function* runTick() {
-            yield* scheduledRun;
-            (yield* EvlogLogger).set({ ledger: { state } });
+            const outcome = yield* run(scheduledRun);
+            (yield* EvlogLogger).set({ ledger: { state, outcome } });
           })
       );
       return tick.layer;
