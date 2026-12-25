@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 5ece9c89f57b4cbedd709fe1398d5a21209842da
+      COMMIT: 33548c343fc72a3f9946077da97f275a584f4150
     steps:
       - name: Get the commit
         run: |
@@ -31,7 +31,7 @@ jobs:
         working-directory: ade/web
         run: |
           pnpm test:e2e:workers
-          pnpm test:e2e:workers --repeat-each 30 --trace off -g 'never idle'
+          pnpm test:e2e:workers --repeat-each 30 --trace off -g 'never reports an idle moment'
       - name: The punctuation test in a loop, noting what the editor knew when it stayed plain
         if: matrix.part == 'stays-plain'
         working-directory: ade/web
