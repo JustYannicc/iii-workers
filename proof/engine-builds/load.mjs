@@ -1,6 +1,8 @@
 // node load.mjs ENGINE_PID LABEL — the same load on whichever build of the engine runs on 49134:
 // many workers and functions, observers that take the whole function list, then stored traces read back.
+import { execFile } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
+import { promisify } from "node:util";
 import { registerWorker } from "iii-sdk";
 
 const [pid, label] = process.argv.slice(2);
@@ -26,6 +28,19 @@ const measure = async (what, run) => {
   console.log(JSON.stringify({ label, what, program: +(b.program - a.program).toFixed(1), kernel: +(b.kernel - a.kernel).toFixed(1), switches: b.switches - a.switches, faults: b.faults - a.faults, answered_ms: done - a.at, rss_mb: b.memory.VmRSS, peak_mb: b.memory.VmHWM, ...said }));
 };
 
+if (process.env.PAGES) { // the pages, in a process of their own: closing one here would end the workers' telemetry too
+  const list = (client) => client.trigger({ function_id: "engine::functions::list", payload: { include_internal: true }, timeoutMs: 60_000 });
+  await Promise.all([0, 1, 2].map(async (n) => {
+    const page = registerWorker(url, { workerName: `page-${n}` });
+    // In waves, as a page registers what it needs while its parts load: each wave is a change of its own.
+    for (let wave = 0; wave < 5; wave += 1) {
+      for (let i = 0; i < 8; i += 1) page.registerFunction(`page-${n}::handler-${wave}-${i}`, async () => null, { metadata: { internal: true } });
+      await Promise.all([wait(300), ...Array.from({ length: 4 }, () => list(page))]);
+    }
+  }));
+  process.exit(0);
+}
+
 const WORKERS = 110; const FUNCTIONS = 1900; const clients = [];
 const words = "reads the orders of a garden shop and says which trees are still missing from the delivery that left the nursery this week ";
 const schema = { type: "object", properties: Object.fromEntries(["shop", "tree", "week", "note"].map((k) => [k, { type: "string", description: words }])) };
@@ -44,17 +59,27 @@ console.log(JSON.stringify({ label, functions: listed.functions.length, list_mb:
 
 const openPages = async () => {
   heard = 0;
-  await Promise.all([0, 1, 2].map(async (n) => {
-    const page = registerWorker(url, { workerName: `page-${n}` });
-    // In waves, as a page registers what it needs while its parts load: each wave is a change of its own.
-    for (let wave = 0; wave < 5; wave += 1) {
-      for (let i = 0; i < 8; i += 1) page.registerFunction(`page-${n}::handler-${wave}-${i}`, async () => null, { metadata: { internal: true } });
-      await Promise.all([wait(300), ...Array.from({ length: 4 }, () => list(page))]);
-    }
-    await page.shutdown();
-  }));
+  await promisify(execFile)(process.execPath, [process.argv[1]], { env: { ...process.env, PAGES: "1" }, maxBuffer: 1e8 });
   return { heard };
 };
+if (process.env.MINUTES) { // a working hour: pages open, workers call each other, and somebody reads the traces
+  const end = Date.now() + Number(process.env.MINUTES) * 60_000; const every = Number(process.env.SAMPLE_SECONDS ?? 180) * 1000;
+  let next = 0; let sampled = 0; let last = now(); let total = 0; const began = Date.now(); let slowest = 0;
+  const ask = (payload) => clients[0].trigger({ function_id: "engine::traces::list", payload: { include_internal: false, limit: 100, sort_by: "start_time", sort_order: "desc", ...payload }, timeoutMs: 60_000 });
+  const sample = (what) => { const n = now(); console.log(JSON.stringify({ label, what_now: what, minute: +((Date.now() - began) / 60_000).toFixed(1), rss_mb: n.memory.VmRSS, peak_mb: n.memory.VmHWM, cpu_since: +(n.program + n.kernel - last.program - last.kernel).toFixed(1), calls: next, traces: total, slowest_list_ms: slowest })); last = n; slowest = 0; };
+  while (Date.now() < end) {
+    await openPages();
+    for (let step = 0; step < 24; step += 1) { // 96 calls over six seconds: after an hour about as many traces as a busy server keeps
+      await Promise.all(Array.from({ length: 4 }, () => { const i = next % FUNCTIONS; next += 1; return clients[(i + 7) % WORKERS].trigger({ function_id: `garden-${i % WORKERS}::action-${i}`, payload: { shop: "a" }, timeoutMs: 60_000 }); }));
+      await wait(200);
+    }
+    const t = Date.now(); const answers = await Promise.all([ask({}), ask({ start_time: Date.now() - 60_000 }), ask({}), ask({ start_time: Date.now() - 60_000 })]);
+    slowest = Math.max(slowest, Date.now() - t); total = answers[0].total;
+    if (Date.now() - sampled >= every) { sample("under load"); sampled = Date.now(); }
+  }
+  sample("last under load"); await wait(Number(process.env.REST_SECONDS ?? 300) * 1000); sample("after rest");
+  process.exit(0);
+}
 if (process.env.SOAK) { // the same pages again and again: does memory level off, and does it come back?
   const memory = []; const start = now();
   for (let round = 1; round <= Number(process.env.SOAK); round += 1) { await openPages(); if (round % 10 === 0) memory.push(now().memory.VmRSS); }

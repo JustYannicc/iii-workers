@@ -1,5 +1,5 @@
-# Why iii's musl build costs more than its glibc one: the same source built for musl as it is and with
-# an allocator of its own, beside the released builds, under the same load; then memory over a longer time.
+# iii's newest source built for musl as it is, and with the change that gives it an allocator of its own,
+# beside the released glibc build, under the same load; then memory over a longer time.
 name: Engine builds compared
 on:
   push:
@@ -15,27 +15,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        allocator: [plain, mimalloc]
+        include:
+          - { allocator: plain, repository: iii-hq/iii, commit: eed83c7fd6bf5a2d118fa483dc22321faec5eab6 }
+          - { allocator: mimalloc, repository: JustYannicc/iii, commit: 23f8bf5f2897c21377297a41a73dfa854b72bb28 }
     steps:
       - uses: actions/checkout@v4
         with:
-          repository: iii-hq/iii
-          ref: refs/tags/iii/v0.28.1
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.commit }}
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y musl-tools
       - run: rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl && rustup default stable && rustc --version
-      - name: Give the musl build an allocator of its own
-        if: matrix.allocator == 'mimalloc'
-        run: |
-          python3 - <<'PY'
-          with open("engine/Cargo.toml", "a") as f:
-              f.write('\n[target.\'cfg(all(target_os = "linux", target_env = "musl"))\'.dependencies]\nmimalloc = { version = "0.1", default-features = false }\n')
-          p = "engine/src/main.rs"; s = open(p).read(); a = "use clap::{CommandFactory, Parser, Subcommand};\n"; assert s.count(a) == 1
-          b = "/// musl's allocator takes one lock for every request, which all runtime threads then wait for.\n#[cfg(all(target_os = \"linux\", target_env = \"musl\"))]\n#[global_allocator]\nstatic ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;\n\n"
-          i = s.index("/// Walk the clap Command tree"); open(p, "w").write(s[:i] + b + s[i:])
-          PY
-          git diff
-      - run: cargo build --release --target x86_64-unknown-linux-musl --manifest-path engine/Cargo.toml --bin iii
+      - run: cargo build --release --locked --target x86_64-unknown-linux-musl --manifest-path engine/Cargo.toml --bin iii
       - run: git diff --stat; find . -path '*x86_64-unknown-linux-musl/release/iii' -type f -exec cp {} iii \; && ls -l iii && ./iii --version
       - uses: actions/upload-artifact@v4
         with:
@@ -84,8 +75,8 @@ jobs:
           kill "$pid"; wait "$pid"; rm -rf "$dir"; exit "$said"
           SH
       - name: The same load on each, three times in turns
-        run: for round in 1 2 3; do for build in musl musl-plain musl-mimalloc gnu gnu-arena2; do bash one.sh "$build" "$round"; done; done
+        run: for round in 1 2 3; do for build in musl-plain musl-mimalloc gnu; do bash one.sh "$build" "$round"; done; done
       - name: Memory over many pages
         env:
           SOAK: "60"
-        run: for build in musl musl-mimalloc gnu gnu-arena2; do bash one.sh "$build" soak; done
+        run: for build in musl-plain musl-mimalloc gnu; do bash one.sh "$build" soak; done
