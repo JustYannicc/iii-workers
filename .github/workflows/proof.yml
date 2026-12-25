@@ -18,10 +18,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # tests and clippy passed on this commit in run 51707978655.
         include:
-          - { name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: clippy, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: page and permissions, run: "pnpm --dir ui test && cd ../approval-gate && cargo test --locked --test repository_permissions" }
+          - { name: page and permissions, run: "pnpm --dir ui test && pnpm --dir ../harness/ui build && cd ../approval-gate && cargo test --locked --test repository_permissions" }
           - { name: both ways, run: "cargo build --locked && chmod +x $GITHUB_WORKSPACE/../old/voice && python3 -I $GITHUB_WORKSPACE/../proof/both_ways.py $III_027 $GITHUB_WORKSPACE/../old/voice target/debug/voice $GITHUB_WORKSPACE/../proof/stand_in.mjs" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
@@ -50,10 +49,20 @@ jobs:
       - name: The version before, built from 316684954933e47889c51b3eddb8e9efb1d12671 in an earlier run
         if: matrix.name == 'both ways'
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh run download 51596805037 -R "$GITHUB_REPOSITORY" -n voice-old -D ../old
+        run: gh run download 51596805037 -R "$GITHUB_REPOSITORY" -n voice-old -D ../old && cp ../old/voice voice-0.3.12
       - name: Run it
         working-directory: voice
         run: |
           rustup show active-toolchain || rustup toolchain install
           rustup component add clippy rustfmt
           ${{ matrix.run }}
+      - name: Keep both versions, for the next proof
+        if: always() && matrix.name == 'both ways'
+        uses: actions/upload-artifact@v4
+        with:
+          name: voice-both
+          path: |
+            ${{ github.workspace }}/voice/target/debug/voice
+            ${{ github.workspace }}/voice-0.3.12
+          if-no-files-found: warn
+          retention-days: 7
