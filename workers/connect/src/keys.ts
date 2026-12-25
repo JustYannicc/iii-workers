@@ -31,6 +31,7 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { identityBinding, tryProof, whoIs } from "./api.ts";
+import type { CallingWorker } from "./calling-worker.ts";
 import { paidMiss } from "./check-retry.ts";
 import { canConnect } from "./connection-status.ts";
 import { linkKey, linkNewKey, signsIn } from "./contracts.ts";
@@ -319,7 +320,7 @@ interface LinkOptions {
   /** Judges the service as it is described now, before the key is sent: another read may differ. */
   readonly allowed?: (
     service: Service
-  ) => Effect.Effect<void, SignInFailed, IIIWorker>;
+  ) => Effect.Effect<void, SignInFailed, CallingWorker | IIIWorker>;
   /** The name of a key this very call put in the store: it is bound where it connects. */
   readonly fresh?: string;
   /** A key that replaces the named account's: refused if that account is gone by now. */

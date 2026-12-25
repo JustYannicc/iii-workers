@@ -17,6 +17,7 @@ import { listKeys, releaseKey } from "../src/contracts.ts";
 import { TAG } from "../src/item.ts";
 import { listKeysLive, releaseKeyLive } from "../src/keys.ts";
 import { settings } from "../src/settings.ts";
+import { infoOver, WORKERS_INFO } from "./support/engine-workers.ts";
 
 const VAULT = "keysvaultaaaaaaaaaaaaaaaaa";
 const TOKEN = "connect-token-canary";
@@ -122,6 +123,12 @@ const connectServer = async () => {
   return { asked, host: `http://127.0.0.1:${address.port}` };
 };
 
+const WORKERS = [
+  { id: CONNECT, name: "connect", namespace: "default", pid: 1 },
+  { id: "conn-harness", name: "harness", namespace: "default", pid: 1 },
+  { id: "conn-far", name: "connect", namespace: "elsewhere", pid: 1 },
+];
+
 const run = async <A, E>(
   effect: Effect.Effect<A, E, IIIWorker>,
   options: {
@@ -146,16 +153,8 @@ const run = async <A, E>(
     ),
     Layer.provideMerge(
       testLayer({
-        intercept: ({ functionId }, proceed) =>
-          functionId === "engine::workers::list"
-            ? Effect.succeed({
-                workers: [
-                  { id: CONNECT, name: "connect", namespace: "default" },
-                  { id: "conn-harness", name: "harness", namespace: "default" },
-                  { id: "conn-far", name: "connect", namespace: "elsewhere" },
-                ],
-              })
-            : proceed,
+        intercept: ({ functionId, payload }, proceed) =>
+          functionId === WORKERS_INFO ? infoOver(WORKERS, payload) : proceed,
         name: manifest.name,
         onEvent: (event) => {
           events.push(event);

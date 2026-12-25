@@ -1,7 +1,7 @@
 // The keys a person put in the vault themselves, for the connect worker alone: their names, and the
 // value of the one it is about to connect. The wide event gets counts and codes, never a title, a
 // website or a value.
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { refusal, vaultNamed } from "./backend.ts";
@@ -25,10 +25,10 @@ const answer = <A, R>(
     const log = yield* EvlogLogger;
     log.set({ keys: { op } });
     const callers = yield* Callers;
-    const caller = yield* callers
-      .nameOf(callerId)
+    const isConnect = yield* callers
+      .isWorker(CONNECT_WORKER, callerId)
       .pipe(Effect.mapError(() => new Refused({ problem: "caller_unknown" })));
-    if (Option.getOrUndefined(caller) !== CONNECT_WORKER) {
+    if (!isConnect) {
       return yield* new Refused({ problem: "keys_forbidden" });
     }
     const { offer_keys: offered, vault: wanted } = yield* settings.get;
