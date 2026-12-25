@@ -114,9 +114,9 @@ const cases: readonly Case[] = [
     ["GET /v1/forms/1FAIpQL_form-A"],
   ],
   [
-    "updating the title",
+    "filling in the description",
     async () =>
-      await runs(updateForm, { ...base, title: "Q3 plan/draft" }, there),
+      await runs(updateForm, { ...base, description: "Q3 plan/draft" }, there),
     [
       "GET /v1/forms/1FAIpQL_form-A",
       "POST /v1/forms/1FAIpQL_form-A:batchUpdate",

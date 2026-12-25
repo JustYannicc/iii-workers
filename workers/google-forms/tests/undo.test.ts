@@ -155,26 +155,6 @@ const CHANGES: readonly (readonly [string, Request])[] = [
     question(1, { grading: { pointValue: 3 } }, "grading"),
   ],
   [
-    "a title and a description",
-    {
-      updateItem: {
-        item: { description: "Think", title: "City?" },
-        location: { index: 0 },
-        updateMask: "title,description",
-      },
-    },
-  ],
-  [
-    "a title where there was none",
-    {
-      updateItem: {
-        item: { title: "Say more" },
-        location: { index: 2 },
-        updateMask: "title",
-      },
-    },
-  ],
-  [
     "another video and no caption",
     {
       updateItem: {
@@ -183,10 +163,6 @@ const CHANGES: readonly (readonly [string, Request])[] = [
         updateMask: "videoItem.video,videoItem.caption",
       },
     },
-  ],
-  [
-    "no description of the form",
-    { updateFormInfo: { info: {}, updateMask: "description" } },
   ],
   [
     "other addresses",
@@ -243,6 +219,192 @@ for (const [what, request] of CHANGES) {
   });
 }
 
+const RULED = [
+  ["short_answer", { textQuestion: {} }, "textQuestion"],
+  ["paragraph", { textQuestion: { paragraph: true } }, "textQuestion"],
+  [
+    "checkboxes",
+    { choiceQuestion: { options: [{ value: "a" }], type: "CHECKBOX" } },
+    "choiceQuestion",
+  ],
+] as const;
+for (const [kind, asked, field] of RULED) {
+  test(`a draft's ${kind} given anew asks, since it may have an answer rule; its points do not`, async () => {
+    const { now, on } = draft({
+      items: [{ itemId: "a1", questionItem: { question: { ...asked } } }],
+    });
+    const first = now();
+    const { failure } = await batch(on, [question(0, asked, field)]);
+    assert.ok(failure instanceof AsksFirst);
+    assert.equal(failure.reason, "answer_rule");
+    assert.equal(failure.function_id, batchUpdateAny.id);
+    assert.deepEqual(now(), first);
+    const points = await batch(on, [
+      question(
+        0,
+        { grading: { pointValue: 1 }, required: true },
+        "grading,required"
+      ),
+    ]);
+    assert.equal(points.failure, undefined, points.failure?.message);
+    const line = await lineOf(describeBatchUpdateAny, {
+      id: "quiz",
+      published_now: false,
+      requests: [
+        {
+          asks_now: kind,
+          ...(field === "choiceQuestion" && { gone: {} }),
+          item_id: "a1",
+          item_kind_now: "question",
+          item_title_now: null,
+          updateItem: {
+            item: { questionItem: { question: asked } },
+            location: { index: 0 },
+            updateMask: `questionItem.question.${field}`,
+          },
+        },
+      ],
+      title_now: "Capitals",
+    });
+    assert.match(line, /\(may lose its answer rule\)/u);
+  });
+}
+
+const retitled = {
+  updateItem: {
+    item: { title: "City?" },
+    location: { index: 0 },
+    updateMask: "title",
+  },
+};
+for (const [what, request] of [
+  ["an item's title", retitled],
+  [
+    "the form's title",
+    { updateFormInfo: { info: { title: "Cities" }, updateMask: "title" } },
+  ],
+  [
+    "the form's description, taken off",
+    { updateFormInfo: { info: {}, updateMask: "description" } },
+  ],
+] as const satisfies readonly (readonly [string, Request])[]) {
+  test(`${what} asks on a draft too, since it may have formatting and links`, async () => {
+    const { now, on } = draft();
+    const first = now();
+    const { failure } = await batch(on, [request]);
+    assert.ok(failure instanceof AsksFirst);
+    assert.equal(failure.reason, "text_format");
+    assert.equal(failure.function_id, batchUpdateAny.id);
+    assert.deepEqual(now(), first);
+  });
+}
+
+test("a text where there was none is written without asking, and taken off once the person agreed", async () => {
+  const { now, on } = draft();
+  const first = now();
+  const added = await batch(on, [
+    {
+      updateItem: {
+        item: { description: "Think", title: "Say more" },
+        location: { index: 2 },
+        updateMask: "title,description",
+      },
+    },
+  ]);
+  assert.equal(added.failure, undefined, added.failure?.message);
+  const [before = null] = added.success?.before ?? [];
+  const request = givenBack(before);
+  const alone = await batch(on, [request]);
+  assert.ok(alone.failure instanceof AsksFirst);
+  const back = await allowed(untyped(batchUpdateAny), {
+    ...on,
+    published_now: false,
+    requests: [
+      {
+        ...asObject(asJson(request)),
+        asks_now: "short_answer",
+        item_id: "a3",
+        item_kind_now: "question",
+        item_title_now: "Say more",
+      },
+    ],
+    title_now: "Capitals",
+  });
+  assert.equal(back.failure, undefined, back.failure?.message);
+  assert.deepEqual(now(), first);
+});
+
+const describing = (description: string): Request => ({
+  updateFormInfo: { info: { description }, updateMask: "description" },
+});
+
+test("what a batch wrote itself can be written again in it, and nothing else can", async () => {
+  const checkboxes = {
+    choiceQuestion: { options: [{ value: "a" }], type: "CHECKBOX" },
+  } as const;
+  const adding: Request = {
+    createItem: {
+      item: { questionItem: { question: checkboxes }, title: "City?" },
+      location: { index: 0 },
+    },
+  };
+  const rewriting = [
+    retitled,
+    question(0, checkboxes, "choiceQuestion"),
+    question(0, { textQuestion: {} }, "textQuestion"),
+  ];
+  const { now, on } = draft({
+    info: { documentTitle: "Capitals", title: "Capitals" },
+  });
+  const own = await batch(on, [
+    describing("First"),
+    describing("Second"),
+    adding,
+    ...rewriting,
+  ]);
+  assert.equal(own.failure, undefined, own.failure?.message);
+  const first = now();
+  // The item that was there moved one down, and is not the batch's own.
+  const other = await batch(on, [
+    adding,
+    {
+      ...retitled,
+      updateItem: { ...retitled.updateItem, location: { index: 1 } },
+    },
+  ]);
+  assert.ok(other.failure instanceof AsksFirst);
+  assert.equal(other.failure.reason, "text_format");
+  // What an earlier batch wrote is there now.
+  const later = await batch(on, [describing("Third")]);
+  assert.ok(later.failure instanceof AsksFirst);
+  assert.deepEqual(now(), first);
+});
+
+/** What the person reads of another title for the form and for an item of it. */
+const retitling = async (title_now: string, item_title_now: string | null) =>
+  await lineOf(describeBatchUpdateAny, {
+    account: "work",
+    id: "quiz",
+    published_now: false,
+    requests: [
+      {
+        ...retitled,
+        asks_now: "multiple_choice",
+        item_id: "a1",
+        item_kind_now: "question",
+        item_title_now,
+      },
+      { updateFormInfo: { info: { title: "Cities" }, updateMask: "title" } },
+    ],
+    title_now,
+  });
+
+test("the line says that formatting and links may go, only where a text is there", async () => {
+  const both = await retitling("Capitals", "Capital?");
+  assert.equal(both.split("(may lose its formatting and links)").length, 3);
+  assert.doesNotMatch(await retitling("", null), /may lose/u);
+});
+
 test("a batch given back from the last to the first undoes all of it", async () => {
   const { now, on } = draft();
   const first = now();
@@ -254,7 +416,12 @@ test("a batch given back from the last to the first undoes all of it", async () 
       "grading,choiceQuestion"
     ),
     { moveItem: { newLocation: { index: 4 }, originalLocation: { index: 1 } } },
-    { updateFormInfo: { info: { title: "Cities" }, updateMask: "title" } },
+    {
+      updateSettings: {
+        settings: { emailCollectionType: "DO_NOT_COLLECT" },
+        updateMask: "emailCollectionType",
+      },
+    },
   ]);
   assert.equal(changed.failure, undefined, changed.failure?.message);
   const moved = ["a1", "a3", "a4", "a5", "a2", "a6"];
@@ -274,7 +441,8 @@ test("the functions for one change are undone by what they answer too", async ()
   const { now, on } = draft();
   const first = now();
   const texts = await runs(updateForm, { ...on, description: "x", title: "y" });
-  await runs(updateForm, { ...on, ...texts.success?.before });
+  assert.ok(texts.failure instanceof AsksFirst);
+  assert.equal(texts.failure.reason, "text_format");
   assert.deepEqual(now(), first);
   const settings = await runs(setSettings, { ...on, email_collection: "none" });
   await runs(setSettings, { ...on, ...settings.success?.before });

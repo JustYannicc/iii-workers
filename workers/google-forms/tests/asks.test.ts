@@ -380,7 +380,11 @@ test("who can answer is read from every page, and editors are not among them", a
       permissions: [
         [
           permission("user"),
-          permission("anyone", { role: "writer", view: null }),
+          permission("user", {
+            email: "ada@example.com",
+            role: "writer",
+            view: null,
+          }),
         ],
         [permission("domain", { domain: "a.example" })],
         [permission("group"), permission("domain", { domain: "b.example" })],
@@ -395,6 +399,49 @@ test("who can answer is read from every page, and editors are not among them", a
     may_answer_now: null,
   });
   assert.equal(unread.changes.length, 1);
+});
+
+/** A permission of the file itself, not of its published view. */
+const shared = (type: string, given: Parameters<typeof permission>[1]) =>
+  permission(type, { view: null, ...given });
+/** Publishing the form of an account, shared so, with who may answer it said so. */
+const publishingTo = async (
+  may_answer_now: { anyone: boolean; domains: string[]; named: number },
+  ...permissions: ReturnType<typeof permission>[]
+) =>
+  await allowed(
+    setPublishSettings,
+    { ...publishing, account: "a5", id: "a5-draft", may_answer_now },
+    { permissions: [permissions] }
+  );
+
+test("whom the form is shared with in the ordinary way can answer it too, each counted once", async () => {
+  const owner = shared("user", { email: "ada@example.com", role: "owner" });
+  const some = await publishingTo(
+    { anyone: false, domains: ["example.com"], named: 3 },
+    owner,
+    shared("domain", { domain: "example.com" }),
+    permission("domain", { domain: "example.com" }),
+    shared("user", { email: "bo@example.com", role: "commenter" }),
+    permission("user", { email: "bo@example.com" }),
+    shared("user", { email: "cy@example.com", role: "reader" }),
+    shared("group", { email: "team@example.com", role: "reader" }),
+    shared("group", { email: "editors@example.com", role: "writer" })
+  );
+  assert.equal(some.failure, undefined, some.failure?.message);
+  const link = await publishingTo(
+    { anyone: true, domains: [], named: 0 },
+    owner,
+    shared("anyone", {})
+  );
+  assert.equal(link.failure, undefined, link.failure?.message);
+  const nobody = await publishingTo(
+    { anyone: false, domains: [], named: 0 },
+    owner,
+    shared("domain", { domain: "example.com" })
+  );
+  assert.ok(nobody.failure instanceof NotWhatWasApproved);
+  assert.equal(nobody.failure.reason, "other_responders");
 });
 
 type Has = Readonly<Record<string, Schema.Json>>;

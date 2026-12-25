@@ -11,6 +11,8 @@ import type { FunctionSpec } from "iii-effect/contract";
 import type { MayAnswer } from "./contracts.ts";
 import { service } from "./service.ts";
 
+type Permission = (typeof listPermissions.output.Type)["permissions"][number];
+
 export const GOOGLE_FORM = "application/vnd.google-apps.form";
 
 /**
@@ -88,12 +90,69 @@ export const theForm = (input: {
     return { details, file };
   });
 
-/** More pages than anybody reads: past them, nobody can say who all may answer. */
+/** More pages than anybody reads: past them, nobody can say who all can open it. */
 const PAGES = 20;
 
 /**
- * Who can open the form and answer it once it is published: the permissions of its published view.
- * null when Drive cannot be asked for this account, or does not come to an end.
+ * Everybody a form is open to, and in its published view everybody who may answer it once it is
+ * published. null when Drive does not come to an end.
+ * https://developers.google.com/workspace/drive/api/reference/rest/v3/permissions/list
+ */
+export const permissionsOf = Effect.fnUntraced(function* permissionsOf(file: {
+  readonly account: string;
+  readonly id: string;
+}) {
+  const all: Permission[] = [];
+  let page_token: string | undefined;
+  for (let page = 0; page < PAGES; page += 1) {
+    const answer = yield* drive(listPermissions, {
+      account: file.account,
+      file_id: file.id,
+      published_view: true,
+      ...given({ page_token }),
+    });
+    all.push(...answer.permissions);
+    if (answer.next_page_token === null) {
+      return all;
+    }
+    page_token = answer.next_page_token;
+  }
+  return null;
+});
+
+/** The roles that edit a form, by which the person knows its editors. */
+const EDIT: ReadonlySet<string> = new Set([
+  "fileOrganizer",
+  "organizer",
+  "owner",
+  "writer",
+]);
+
+/** Who can answer a published form, of all it is shared with; null for a kind nobody here knows. */
+const answering = (all: readonly Permission[]): MayAnswer => {
+  const domains = new Set<string>();
+  const named = new Set<string>();
+  let anyone = false;
+  for (const { domain, email, id, role, type, view } of all) {
+    const isResponder = view === "published";
+    if (type === "anyone") {
+      anyone = true;
+    } else if (type === "domain" && domain !== null) {
+      domains.add(domain);
+    } else if (type !== "user" && type !== "group") {
+      return null;
+    } else if (isResponder || !EDIT.has(role)) {
+      named.add(email ?? id);
+    }
+  }
+  return { anyone, domains: [...domains], named: named.size };
+};
+
+/**
+ * Who can open the form and answer it once it is published: the permissions of its published view,
+ * and those of the file itself, since somebody taken off as a responder can still view and submit
+ * the form when "they have access through other means like domain sharing or shared drive access".
+ * null when Drive does not say.
  * https://developers.google.com/workspace/forms/api/guides/publish-form
  */
 export const mayAnswer = (input: {
@@ -102,36 +161,8 @@ export const mayAnswer = (input: {
 }): Effect.Effect<MayAnswer, never, IIIWorker | EvlogLogger> =>
   Effect.gen(function* look() {
     const account = yield* accountFor(input);
-    const domains: string[] = [];
-    let anyone = false;
-    let named = 0;
-    let page_token: string | undefined;
-    for (let page = 0; page < PAGES; page += 1) {
-      const answer = yield* drive(listPermissions, {
-        account,
-        file_id: input.id,
-        published_view: true,
-        ...given({ page_token }),
-      });
-      for (const each of answer.permissions) {
-        if (each.view === "published") {
-          if (each.type === "anyone") {
-            anyone = true;
-          } else if (each.type === "domain" && each.domain !== null) {
-            domains.push(each.domain);
-          } else if (each.type === "user" || each.type === "group") {
-            named += 1;
-          } else {
-            return null;
-          }
-        }
-      }
-      if (answer.next_page_token === null) {
-        return { anyone, domains, named };
-      }
-      page_token = answer.next_page_token;
-    }
-    return null;
+    const all = yield* permissionsOf({ account, id: input.id });
+    return all === null ? null : answering(all);
   }).pipe(
     Effect.tapError(({ _tag }) =>
       Effect.annotateCurrentSpan({ responders_unread: _tag })

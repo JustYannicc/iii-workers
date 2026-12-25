@@ -34,6 +34,16 @@ export const ASKED = [
 ] as const;
 export type Asked = (typeof ASKED)[number];
 
+/**
+ * The kinds a person can give a rule for their answers, of those that can be changed here.
+ * https://support.google.com/docs/answer/3378864
+ */
+export const HAVE_RULES: ReadonlySet<Asked> = new Set([
+  "checkboxes",
+  "paragraph",
+  "short_answer",
+]);
+
 const optional = Schema.optionalKey;
 
 /** What tells a question's kind, as Google gives it: false and what is not set are left out. */

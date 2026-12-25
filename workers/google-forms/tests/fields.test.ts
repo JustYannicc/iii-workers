@@ -631,7 +631,7 @@ test("two domains and people fit closed or unpublished too, and too many say how
         may_answer_now: three,
         published: true,
       }),
-    /publish it while fewer domains have responder access/u
+    /publish it while it is shared with fewer domains/u
   );
 });
 
@@ -715,7 +715,7 @@ test("the lines say what Google's pages say follows", async () => {
   assert.match(asked, /nobody can answer without giving an email address/u);
   assert.match(
     untitled,
-    /no title: people may see its name in Drive; no description\./u
+    /no title: people may see its name in Drive; no description \(may lose its formatting and links\)\./u
   );
 });
 

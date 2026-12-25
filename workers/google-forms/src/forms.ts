@@ -1,4 +1,3 @@
-import { given } from "connect/service";
 // The handlers for a form itself: one request each through connect, decoded with the parts of
 // Google's answer this worker reads, and shaped into the function's output.
 import { Effect } from "effect";
@@ -6,11 +5,10 @@ import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
 import { changed, formOf, formPath, readForm } from "./api.ts";
-import { ASKING, heldTo, leftTo } from "./asks.ts";
+import { heldTo } from "./asks.ts";
 import {
   batchUpdate,
   batchUpdateAny,
-  createForm,
   describeBatchUpdateAny,
   describePublish,
   getForm,
@@ -22,7 +20,7 @@ import {
 import type { MayAnswer } from "./contracts.ts";
 import { mayAnswer } from "./drive.ts";
 import { publishLine } from "./form-lines.ts";
-import { GoogleForm, SetPublishSettingsAnswer } from "./google.ts";
+import { SetPublishSettingsAnswer } from "./google.ts";
 import { changeAsRead, changeDraft, draftNow, formAsRead } from "./on-form.ts";
 import { changeLine } from "./request-lines.ts";
 import { service } from "./service.ts";
@@ -35,34 +33,6 @@ export const getFormLive = implement(getForm, ({ account, id }) =>
     log.set({
       "google-forms": { form: form.formId, items: form.items?.length ?? 0 },
     });
-    return formOf(form);
-  })
-);
-
-// Only the title and the Drive name are taken; everything else comes with batchUpdate. Google's
-// pages do not agree on whether a new form is published, so it is always asked not to be.
-// https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/create
-// https://developers.google.com/workspace/forms/api/guides/api-changes-to-google-forms
-export const createFormLive = implement(createForm, (input) =>
-  Effect.gen(function* createFormHandler() {
-    yield* takesAll(createForm, input);
-    yield* leftTo(ASKING.publish, "publishes", input.published === true);
-    const log = yield* EvlogLogger;
-    const form = yield* service
-      .send({
-        account: input.account,
-        body: {
-          info: given({
-            documentTitle: input.document_title,
-            title: input.title,
-          }),
-        },
-        method: "POST",
-        path: "/v1/forms",
-        query: { unpublished: true },
-      })
-      .pipe(service.as(GoogleForm));
-    log.set({ "google-forms": { created: form.formId } });
     return formOf(form);
   })
 );

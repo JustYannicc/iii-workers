@@ -30,7 +30,7 @@ const Index = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
 export const updateForm = defineFunction({
   ...writes,
-  description: `Changes the title or the description people see on a Google Form. The name in Drive stays. ${ON_A_DRAFT} ${HANDS_BACK}`,
+  description: `Changes the title or the description people see on a Google Form. The name in Drive stays. ${ON_A_DRAFT} So does one that has text now, whose formatting and links Google's API does not show, so that nobody could put them back; one that is empty is filled. ${HANDS_BACK}`,
   error: ChangeFailure,
   id: "google-forms::forms::update",
   input: Schema.Struct({
