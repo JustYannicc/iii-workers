@@ -70,7 +70,7 @@ export const McpMenu = ({
           onStop: () => {
             void calls.run(async () => {
               await stop(account);
-              say(`Stopped agent access for ${name}.`);
+              say(`You no longer allow agent reads for ${name}.`);
             });
           },
           said: calls.said,

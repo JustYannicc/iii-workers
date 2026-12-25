@@ -9,7 +9,7 @@ Reads need two other workers on the same engine, and fail closed with `Unavailab
 - this repository's Connect, which records the person's grants and serves `connect::mcp-grants::list` to this worker alone;
 - iii's mcp-client in a version that offers managed bindings and checks them when it runs a tool, started with `III_MCP_CLIENT_BINDING_READERS='["mcp-access"]'`.
 
-Before anyone can sign in or grant access, set up the managed accounts as [Connect's README](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#mcp-servers-whose-accounts-are-mcp-client-entries) describes: the Cloudflare service entry, mcp-client's `III_MCP_CLIENT_MANAGERS`, and agent-guard hooked with `mcp::cloudflare-*::*` on its deny list.
+Before anyone can sign in or grant access, set up the managed accounts as [Connect's README](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#mcp-servers-whose-accounts-are-mcp-client-entries) describes: the Cloudflare service entry, mcp-client's `III_MCP_CLIENT_MANAGERS`, and agent-guard hooked, with `mcp::cloudflare-*::*` on its deny list or in mode `default_deny` with `mcp::*` in `readOnlyOnly`.
 
 After `pnpm install` at the repository root, pack Connect and this worker, then start both bundles on the scratch engine beside the managed mcp-client.
 
@@ -45,4 +45,4 @@ Only model-visible tools registered by mcp-client with a true read-only hint qua
 
 ## Permissions and privacy
 
-Allow agents to call `mcp-access::read`. Keep direct access to managed server tools, MCP client management and the configuration callback denied to agents. The broker supplies the granted binding itself. Its wide event records the server, tool and decision. It leaves arguments and results out of logs and disables function payload tracing.
+Allow agents to call `mcp-access::read`. Keep MCP client management and the configuration callback denied to agents. A grant covers only reads through this worker: whether agents also reach a managed server's tools directly is up to agent-guard, which with the deny entry refuses them all, and in mode `default_deny` opens those its settings or the person's choice names. The broker supplies the granted binding itself. Its wide event records the server, tool and decision. It leaves arguments and results out of logs and disables function payload tracing.

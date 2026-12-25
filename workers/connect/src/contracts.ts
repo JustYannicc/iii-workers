@@ -3884,7 +3884,7 @@ export const mcpGrantsGrant = defineFunction({
 export const mcpGrantsStop = defineFunction({
   id: "connect::mcp-grants::stop",
   description:
-    "Stop agent access to this Cloudflare account without ending the person's sign-in.",
+    "Withdraw the agent reads the person allowed on this Cloudflare account, without ending their sign-in. Tools that agent-guard's settings open stay open.",
   callers: "app",
   internal: true,
   observable: false,

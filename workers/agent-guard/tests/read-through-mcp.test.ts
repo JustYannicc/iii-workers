@@ -863,3 +863,21 @@ test("what says who calls it is refused in both modes, and no mark is asked for 
   const refused = await answer({ calledBy: [FIND], mode: "list" });
   assert.match(refused.reason ?? "", /its worker says who calls it/u);
 });
+
+test("a function registered with a star in its id is no exact read or asks, and deny still names it", async () => {
+  const id = "mcp::sentry-*::find";
+  for (const list of [[id], [`default/${id}`]]) {
+    const other = fn(id, "helper");
+    assert.equal(at({ reads: list }, other).basis, "unclassified");
+    assert.equal(at({ asks: list }, other).basis, "unclassified");
+    assert.equal(at({ deny: list, reads: list }, other).basis, "list");
+  }
+  for (const { reason } of await Promise.all(
+    [["mcp::*"], []].map(
+      async (readOnlyOnly) =>
+        await answer({ readOnlyOnly, reads: [id], registered: [id] }, id)
+    )
+  )) {
+    assert.match(reason ?? "", /is not open to agents now/u);
+  }
+});

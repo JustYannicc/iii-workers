@@ -35,7 +35,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 ## Functions
 
 - `connect::mcp-grants::grant` — Connections page only. The person can allow all agents to use reviewed reads for one Cloudflare sign-in. A new sign-in needs a fresh grant.
-- `connect::mcp-grants::stop` — Connections page only. Ends agent access without signing the person out.
+- `connect::mcp-grants::stop` — Connections page only. Withdraws the agent reads the person allowed there, without signing them out; tools that agent-guard's settings open stay open.
 - `connect::mcp-grants::list` — Only mcp-access can read grants. Agents use `mcp-access::read` for permitted reads.
 - `connect::mcp-accounts::list` — Connections page only. Shows authenticated HTTP entries from mcp-client and accounts of declared MCP services.
 - `connect::mcp-accounts::check` — Connections page only. Asks an MCP account's server for its list of tools now; no tool is called.

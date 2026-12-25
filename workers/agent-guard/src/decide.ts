@@ -33,7 +33,7 @@ export interface Registered {
 /**
  * A person's choice, bound to the worker and version it was made for: a worker replaced by
  * another version, or by another worker of the same name, offers its functions unclassified again.
- * A `never` holds whoever registers the function: it only refuses.
+ * A `never` holds, in mode default_deny, whoever registers the function: it only refuses.
  */
 export interface Choice {
   readonly cls: Class;
@@ -92,7 +92,7 @@ export interface Call {
   readonly namespace: string | undefined;
 }
 
-/** Why a call went on or was refused, for the wide event and the page. */
+/** Why a call went on or was refused, for the wide event and agent-guard::functions. */
 export type Basis =
   | "list"
   | "starting"
@@ -148,9 +148,14 @@ const HELD_BY_GATE: ReadonlySet<string | undefined> = new Set([
   "deletes_for_good",
 ]);
 
+/** An entry with a `*` is never an id, not even of a function registered with one in its name. */
 const namedExactly = (list: readonly string[], fn: Registered): boolean =>
-  list.includes(fn.function_id) ||
-  list.includes(keyOf(fn.namespace, fn.function_id));
+  list.some(
+    (entry) =>
+      !entry.includes("*") &&
+      (entry === fn.function_id ||
+        entry === keyOf(fn.namespace, fn.function_id))
+  );
 
 /** Whether a person's choice counts for the function as it is registered now. */
 const stillHolds = (own: Choice, fn: Registered): boolean =>

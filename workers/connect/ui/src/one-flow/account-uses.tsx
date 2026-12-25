@@ -25,9 +25,10 @@ const NOTHING: readonly string[] = [];
 
 const STATUS: Readonly<Record<Access["state"], string>> = {
   granted: "All agents can read through this account.",
-  off: "Agents can't use this account.",
+  // Only what the person allowed here: agent-guard's settings can open tools of the account too.
+  off: "You haven't allowed agent reads here, but your settings for agents may still open some tools.",
   previous:
-    "Agents could read through your last sign-in. Allow it again for this one.",
+    "You allowed agent reads for your last sign-in. Allow them again for this one.",
   unknown: "Agents were allowed to read here. Can't check that right now.",
 };
 
@@ -91,7 +92,7 @@ export const AccountUses = ({
       >
         <p className="text-pretty">
           Agents can read data through the approved tools without asking each
-          time. Access ends when you stop it or change sign-ins.
+          time. What you allow here ends when you stop it or change sign-ins.
         </p>
       </Dialog>
     );
@@ -145,7 +146,7 @@ const Agents = ({
         )}
       {state !== "off" && (
         <Button disabled={busy} onClick={onStop} size="sm" variant="outline">
-          Stop agent access
+          Stop allowing agent reads
         </Button>
       )}
     </div>

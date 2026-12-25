@@ -71,7 +71,7 @@ export const settings = defineSettings({
       .annotate({
         title: "Require a read-only mark",
         description:
-          "Let agents use matching functions only while they are marked as only reading, except that in default_deny mode a function that needs your approval runs on your yes instead, for one call or for the whole chat.",
+          "Let agents use matching functions only while they are marked as only reading, or in default_deny mode once you approve one that needs your approval.",
       })
       .pipe(
         Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_READ_ONLY_ONLY))
@@ -118,7 +118,7 @@ export const settings = defineSettings({
       .annotate({
         title: "Access mode",
         description:
-          "list allows calls that pass the blocking and read-only checks, while default_deny also requires permission from your Agent Guard choices, the lists below or a reviewed worker’s marks.",
+          "list allows calls that pass the blocking and read-only checks, while default_deny also needs your own choice, the lists below or a reviewed worker’s marks to allow them.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed("list" as const))),
     ownSessionReads: Schema.Array(Schema.Literals(OWN_SESSION_READS))
@@ -143,11 +143,11 @@ export const settings = defineSettings({
     ),
     reads: ids(
       "Functions allowed as reads",
-      "Let agents call an exact function ID or namespace/ID without asking, unless it also needs approval, Always block names it or you chose otherwise for it, and write mcp::service-*::tool for one tool on all accounts of a service, which runs only while a server you trust marks it as only reading."
+      "Let agents call these functions without asking, each written as a function ID or namespace/ID, unless it also needs approval or you chose otherwise for it."
     ),
     asks: ids(
       "Functions that need approval",
-      "In default_deny mode only, block these IDs until the approval gate always asks for them, then run them once you approve the call or choose Approve always in that chat, unless you chose otherwise for them, and write mcp::service-*::tool for one tool on all accounts of a service or mcp::service-*::* for every tool of it that these lists do not name."
+      "In default_deny mode, run these functions only once you approve the call or choose Approve always in that chat, and block them while the approval gate does not ask for them."
     ),
   }),
 });
