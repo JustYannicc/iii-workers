@@ -1,7 +1,7 @@
 ---
 name: watching
 description: >-
-  A person's watching across every service behind it in one shape: their lists such as Watch Later and watchlists, what they subscribe to, what is new since a moment, how far they got, and a watch history of their own kept in the engine. Use it to answer "what should I watch", "what's new from what I follow", "what did I watch", to change a list or progress, or to build a viewer or scrobbler on top.
+  A person's watching across every service behind it in one shape: their lists such as Watch Later and watchlists, what they subscribe to, what is new since a moment, how far they got, and a watch history of their own kept in the engine. Use it to answer "what should I watch", "save this for later", "play this next", "what's new from what I follow", "what did I watch", to change a list or progress, or to build a viewer or scrobbler on top.
 ---
 
 # watching
@@ -16,7 +16,10 @@ It also keeps the person's watch history in the engine. Services record plays in
 - A `cut_short` problem means that service had more: pass the answer's `next_cursors` back as `cursors`; that call reads on from those sources only. An entry with no `cut_short` is a source that did not answer this time: read on from it later or drop it, never in a tight loop. `accounts` asks several accounts of one service (`{"plex": ["home", "parents"]}`).
 - "Anything new from what I follow?": `watching::releases::list` with `since`, newest first across services.
 - "Who or what am I subscribed to?": `watching::subscriptions::list`.
-- Put something on Watch Later or a watchlist, or take it off: `watching::list-items::add` / `remove` with the list's id.
+- "Save this for later", "watch this next": `watching::later::save` with the whole item, `why` in the person's words, and `place` 1 to put it first in the queue. It works for a thing of any service.
+- "What have I saved?": `watching::later::list`, every service's Watch Later and watchlists included, each thing once.
+- "What should I watch now?": `watching::next::list`, with `most_seconds` for the time they have and `item_kinds`; choose from the facts it gives and say why.
+- Put something on Watch Later or a watchlist in the service itself, or take it off: `watching::list-items::add` / `remove` with the list's id.
 - "Where was I?" or "mark it watched": `watching::progress::get` / `set`, `watching::watched::set` (these change the service itself).
 - "What did I watch last week?": `watching::history::list` with `since`, `until`, `service`, `finished`.
 - A play is wrong (wrong film, not finished, never happened): `watching::history::correct` or `forget`.
@@ -30,10 +33,11 @@ It also keeps the person's watch history in the engine. Services record plays in
 - Following podcast feeds is the `podcasts` worker's; its episodes are here as the service `podcasts`.
 - Search of a catalogue is each service's own function (`plex::items::search`, …), not this layer.
 - Video files, captions and transcripts are the `media` worker's; reading a link is `reader`'s.
+- `watching::later::remove` takes a thing off here only: the service's own list keeps it. What the history has finished since it was saved leaves by itself. A `several_viewers` problem means the person should put their own viewer names into the setting `my_viewers`.
 - `NotOffered` means the person can do this in the service's own app but the service's backend does not; its `route` says what it needs. `NotPossible` means the service itself does not do it. Retry neither.
 - `NoProvider` means no worker for that service runs on this engine; `watching::services::list` says which do.
 - `watching::watched::set` changes the service; the history here changes only through `record`, `import`, `correct` and `forget`. A corrected or forgotten play is never changed back by a service.
-- The service `watching` in `watching::lists::list` is this layer itself: lists kept here, with items of any service. An item is taken off with `watching::list-items::remove`; `add` only puts back one the list held before, and refuses any other with `NotOffered`. Where several items of the list share an id, both refuse with `NotOffered`: here, do call again, with the item's own `item_service` and `item_account` as the list gives them (no `item_account` for an item that has none); `not_found` then means the list holds no such item.
+- The service `watching` in `watching::lists::list` is this layer itself: lists kept here, with items of any service. An item is taken off with `watching::list-items::remove`; `add` only puts back one the list held before: a new one goes on Later with `watching::later::save`. Where several items of the list share an id, both refuse with `NotOffered`: here, do call again, with the item's own `item_service` and `item_account` as the list gives them (no `item_account` for an item that has none); `not_found` then means the list holds no such item.
 - A film or episode two places report at the same time is one play: an archive's copy stands hidden behind the service's.
 - Item ids are each service's own and unique only within a service and account: pass them back as given, with their `service` and `account`.
 - `backend_outdated` means that service's worker speaks an older version of this layer's contract and needs updating; `layer_outdated` means it speaks a newer one and the watching worker needs updating. Neither is worth retrying.
@@ -60,6 +64,10 @@ It also keeps the person's watch history in the engine. Services record plays in
 - `watching::archives::list` — the archives brought in, and how much each holds.
 - `watching::archives::remove` — delete exactly what an archive brought; a person's, never an agent's.
 - `watching::ratings::list` — the person's own ratings kept here, 0 to 10.
+- `watching::later::save` — keep a thing of any service for later, with why and a place in the queue.
+- `watching::later::remove` — take a thing off Later and the queue.
+- `watching::later::list` — everything that waits, across every service, each thing once.
+- `watching::next::list` — a few things to play next, with what is known for choosing.
 - `watching::on-watch` — the event raised at most once for each change to the history; observe it, never call it.
 
 ## Observing events

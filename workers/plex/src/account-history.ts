@@ -176,7 +176,13 @@ export const playOf = (entry: Entry): Play => {
   const { metadataItem: item } = entry;
   const type = item.type.toLowerCase();
   // Built step by step: what plex.tv left out stays out.
-  const metadata: Building = { ratingKey: item.id, title: item.title, type };
+  const metadata: Building = {
+    // Its id is Plex's own catalogue's, which a server's copy names too.
+    guid: `plex://${type}/${item.id}`,
+    ratingKey: item.id,
+    title: item.title,
+    type,
+  };
   if (item.year !== undefined && item.year !== null) {
     metadata.year = item.year;
   }

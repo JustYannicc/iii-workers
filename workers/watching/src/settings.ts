@@ -24,6 +24,13 @@ export const settings = defineSettings({
           "How long after a play another report of the same item can still count as that play, on top of the item's length.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(60))),
+    my_viewers: Schema.Array(Schema.NonEmptyString)
+      .annotate({
+        title: "Your names as a viewer",
+        description:
+          "The viewer names your own plays carry in the watch history, for services that several people watch through.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
     service_timeout_seconds: Schema.Int.check(
       Schema.isBetween({ maximum: 25, minimum: 1 })
     )
