@@ -157,21 +157,24 @@ export const retryUsage = Atom.fnSync<undefined>()((_input, get) => {
   get.refresh(history);
 });
 
+// Atoms hold the read and its pages: a family keeps a member only while something else does.
 export const accountUsage = Atom.family(
   (input: { from: string; to: string }) => {
     const retry = Atom.make(0);
-    const pagesForAttempt = Atom.family((_attempt: number) =>
-      Atom.family((cursor: string | undefined) =>
+    // Each attempt has pages of its own.
+    const attemptPages = Atom.make((get) => {
+      get(retry);
+      return Atom.family((cursor: string | undefined) =>
         query(
           usageAccounts,
           cursor === undefined ? input : { ...input, cursor },
           historyChanges,
           readOptions
         )
-      )
-    );
+      );
+    });
     const result = Atom.make((get) => {
-      const pageFor = pagesForAttempt(get(retry));
+      const pageFor = get(attemptPages);
       return Effect.gen(function* readPages() {
         const pages = new Map<string, UsageAccountSeries>();
         let cursor: string | undefined;
@@ -205,7 +208,7 @@ export const accountUsage = Atom.family(
         };
       });
     });
-    return { result, retry };
+    return Atom.make({ result, retry });
   }
 );
 

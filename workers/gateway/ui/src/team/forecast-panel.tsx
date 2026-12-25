@@ -84,7 +84,7 @@ const AddPeople = ({
 
 const ForecastResults = () => {
   const added = useAtomValue(forecastAdded);
-  const read = forecastFor(added);
+  const read = useAtomValue(forecastFor(added));
   const panel = useAtomValue(read.panel);
   const retry = useAtomSet(read.retry);
   if (panel.kind === "unavailable") {

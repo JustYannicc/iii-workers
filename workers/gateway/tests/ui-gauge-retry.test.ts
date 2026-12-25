@@ -98,8 +98,6 @@ for (const page of ["gauges", "forecast"] as const) {
   for (const outcome of ["released", "busy", "stalled"] as const) {
     test(`${page} keeps one deadline when the monitor slot is ${outcome}`, async () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-      const panel: Atom.Atom<Panel<unknown>> =
-        page === "gauges" ? gauges.panel : forecastFor(0).panel;
       const pending = Promise.withResolvers<never>();
       let held = true;
       const host = fakeConsole(async (id) => {
@@ -118,6 +116,8 @@ for (const page of ["gauges", "forecast"] as const) {
         registry.dispose();
         vi.useRealTimers();
       });
+      const panel: Atom.Atom<Panel<unknown>> =
+        page === "gauges" ? gauges.panel : registry.get(forecastFor(0)).panel;
       registry.mount(panel);
       await vi.advanceTimersByTimeAsync(8000);
       assert.deepEqual(registry.get(panel), { kind: "reading" });
