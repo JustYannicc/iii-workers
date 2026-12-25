@@ -137,8 +137,8 @@ test("neither a GET the person approved nor its data source's name is followed, 
 
 test("neither a write nor a read it is held to is followed, not even to a path grafana::api::get reads", async () => {
   await Promise.all(
-    // The folder's name, what it was before, and the change itself.
-    [1, 2, 3].flatMap((nth) =>
+    // The folder, by the name it has, and the change itself.
+    [1, 2].flatMap((nth) =>
       cases.map(async ([status, to]) => {
         const { asked, has, stays } = redirecting(nth, status, to, {
           title: "Platform",
@@ -155,7 +155,7 @@ test("neither a write nor a read it is held to is followed, not even to a path g
           has
         );
         assert.deepEqual([ran.failure, asked()], ["ServiceRefused", nth], to);
-        assert.equal(ran.changes.length, nth === 3 ? 1 : 0);
+        assert.equal(ran.changes.length, nth === 2 ? 1 : 0);
         assert.ok(stays());
       })
     )

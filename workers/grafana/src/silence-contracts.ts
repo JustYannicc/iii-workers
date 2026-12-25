@@ -3,7 +3,7 @@
 import { Id } from "connect/service";
 import { Schema } from "effect";
 
-import { AskFailure, asking } from "./asking.ts";
+import { AskFailure, asking, closed } from "./asking.ts";
 import { patternOf } from "./patterns.ts";
 import { grafana } from "./service.ts";
 import { between } from "./settings.ts";
@@ -24,9 +24,7 @@ export class SilenceTooLong extends Schema.TaggedError<SilenceTooLong>()(
 }
 
 type Match = typeof Matcher.Type;
-const OneMatcher = Matcher.annotate({
-  parseOptions: { onExcessProperty: "error" },
-});
+const OneMatcher = closed(Matcher);
 
 /**
  * Values no label has, of the kinds labels have: words, an address, a number, one with every letter.

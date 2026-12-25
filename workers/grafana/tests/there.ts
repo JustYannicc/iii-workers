@@ -57,7 +57,16 @@ export const world = (called = "Platform"): Has => {
     ["/api/datasources/proxy/uid/pg/api/v1/labels", ok({ data: ["job"] })],
     ["/api/datasources/4", ok({ name: called, uid: "pg" })],
     ["/api/datasources/uid/pg", ok({ name: called, uid: "pg" })],
-    ["/api/folders/f1", ok({ title: called, uid: "f1", version: 2 })],
+    [
+      "/api/folders/f1",
+      ok({
+        parentUid: "f0",
+        parents: [{ title: "Top" }, { title: "Above", uid: "f0" }],
+        title: called,
+        uid: "f1",
+        version: 2,
+      }),
+    ],
     ["/api/folders/f2", ok({ title: called, uid: "f2", version: 1 })],
     ["/api/library-elements/l1", ok({ result: { name: called, uid: "l1" } })],
     ["/api/org/preferences", ok({ theme: "light" })],

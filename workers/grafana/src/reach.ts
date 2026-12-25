@@ -296,7 +296,7 @@ export const { contract: apiSend, describe: describeApiSend } = asking({
     method: Schema.Literals(["POST", "PUT", "PATCH", "DELETE"]),
     now: optional(
       Schema.Record(Schema.String, Schema.String),
-      'What each id stands for, as Grafana has it now, such as {"folder": "Platform"}, and the old list, as JSON, where a field replaces one. A call without it is told what to give. The person reads it when approving, and nothing changes when it is another.'
+      'What each id stands for, as Grafana has it now, such as {"folder": "Platform"}, and the whole old list, as a JSON text such as ["deploy"], where the list of a field takes its place. A call without it is told what to give. The person reads it when approving, and nothing changes when it is another.'
     ),
     path: ApiPath,
   }),

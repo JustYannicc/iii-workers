@@ -8,7 +8,8 @@
 import { Option, Schema } from "effect";
 import * as Predicate from "effect/Predicate";
 
-import { quoted, whole, wholeJson } from "./words.ts";
+import { listShown } from "./lists.ts";
+import { quoted, whole } from "./words.ts";
 
 type Json = typeof Schema.Json.Type;
 /** The fields of a write, by name. */
@@ -22,7 +23,6 @@ export interface Kind {
 }
 
 const isText = Schema.is(Schema.NonEmptyString);
-const isFields = Schema.is(Schema.Record(Schema.String, Schema.Json));
 /** A value as text: a text as it is, anything else as JSON writes it. */
 export const plain = (value: Json) =>
   isText(value) ? value : JSON.stringify(value);
@@ -58,8 +58,7 @@ const count: Kind = {
 const isNames = Schema.is(Schema.Array(Schema.NonEmptyString));
 const names: Kind = {
   is: isNames,
-  shown: (value) =>
-    isNames(value) && value.length > 0 ? value.map(whole).join(", ") : "none",
+  shown: listShown,
   takes: "a list of texts",
 };
 const isAddresses = Schema.is(
@@ -69,7 +68,7 @@ const isAddresses = Schema.is(
 );
 const addresses: Kind = {
   is: isAddresses,
-  shown: (value) => (isAddresses(value) ? value.map(whole).join(", ") : ""),
+  shown: listShown,
   takes: "a list of email addresses",
 };
 /** The last moment a date can hold, in epoch milliseconds. */
@@ -88,57 +87,8 @@ const intervals: Kind = {
       Schema.isMinLength(1)
     )
   ),
-  shown: wholeJson,
+  shown: listShown,
   takes: "a list of time intervals as Grafana writes them",
-};
-
-/** JSON with the keys of every object in one order, so that what is the same reads the same. */
-const inOrder = (value: Json): string => {
-  if (Array.isArray(value)) {
-    return `[${value.map(inOrder).join(",")}]`;
-  }
-  const fields = isFields(value) ? Object.entries(value) : undefined;
-  return fields === undefined
-    ? JSON.stringify(value)
-    : `{${fields
-        .toSorted(([one], [other]) => (one < other ? -1 : 1))
-        .map(([key, held]) => `${JSON.stringify(key)}:${inOrder(held)}`)
-        .join(",")}}`;
-};
-const readJson = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Array(Schema.Json))
-);
-
-/**
- * The items of a list as `now` gives it: JSON, or addresses as Grafana keeps them, in one text. Undefined
- * for a text that is neither.
- */
-export const itemsIn = (said: string): readonly Json[] | undefined => {
-  const list = Option.getOrUndefined(readJson(said));
-  if (list !== undefined) {
-    return list;
-  }
-  const parts = said
-    .split(/[;,\n]/u)
-    .map((part) => part.trim())
-    .filter((part) => part !== "");
-  return parts.length > 0 && parts.every((part) => part.includes("@"))
-    ? parts
-    : undefined;
-};
-
-/** What of a list, as `now` gives it, is not in the one that takes its place, each as the person reads it. */
-export const goneFrom = (said: string, then: Json) => {
-  const stays = new Set(Array.isArray(then) ? then.map(inOrder) : []);
-  return (itemsIn(said) ?? [])
-    .filter((one) => !stays.has(inOrder(one)))
-    .map((one) => (isText(one) ? whole(one) : wholeJson(one)));
-};
-
-/** Whether `now` says a list as Grafana has it, which writes an empty one as null too. */
-export const isListed = (said: string, there: Json) => {
-  const held = isText(there) ? itemsIn(there) : (there ?? []);
-  return inOrder([...(itemsIn(said) ?? [said])]) === inOrder(held ?? null);
 };
 
 /** Something named only by its id: what it is called now, and where Grafana says so. */
@@ -151,6 +101,10 @@ export interface Named {
   readonly in?: string;
   /** The path that answers it, in the entry's placeholders or the names of its fields. */
   readonly path: string;
+  /** For what `by` alone does not say: its name in the answer, undefined when Grafana does not tell. */
+  readonly from?: (answer: Json) => string | undefined;
+  /** What the person reads for `none`. */
+  readonly none?: string;
   /** What `now` calls it. */
   readonly thing: string;
   /** For a list: the field whose list takes its place. It is asked for, and told, only with that. */
@@ -167,17 +121,20 @@ export interface Entry {
   /** The same in fewer words, for a line that has no room for all of it. */
   readonly brief?: string;
   readonly fields: Readonly<Record<string, Kind>>;
+  /** What is lost with a field of the call, said right after it. */
+  readonly loses?: Readonly<Record<string, string>>;
   readonly method: "DELETE" | "PATCH" | "POST" | "PUT";
   readonly named: readonly Named[];
   readonly path: string;
   readonly required: readonly string[];
+  /** Two fields that go together, and what helps when one is given alone. */
+  readonly together?: readonly [string, string, string];
   /** What it does, `{now:<thing>}` and the path's own placeholders filled in. */
   readonly says: string;
 }
 
 const same = (fields: Fields): Json => fields;
 const GONE = "It is gone for good, for everyone";
-const LOCKS = "Grafana then locks it on its pages";
 
 const folder = (id: string, thing: string): Named => ({
   by: "title",
@@ -185,6 +142,30 @@ const folder = (id: string, thing: string): Named => ({
   path: `/api/folders/{${id}}`,
   thing,
 });
+const NONE = "none";
+const Parented = Schema.Struct({
+  parentUid: Schema.optionalKey(Schema.String),
+  parents: Schema.optionalKey(
+    Schema.NullOr(Schema.Array(Schema.Struct({ title: Schema.String })))
+  ),
+});
+const isParented = Schema.is(Parented);
+/** The folder a folder is in: the last of its parents, which Grafana gives from the top down. */
+const PARENT: Named = {
+  ...folder("folder_uid", "old parent"),
+  by: "parents, the last one's title, or none",
+  from: (answer) => {
+    if (!isParented(answer)) {
+      return;
+    }
+    const title = answer.parents?.at(-1)?.title;
+    if (title === undefined) {
+      return (answer.parentUid ?? "") === "" ? NONE : undefined;
+    }
+    return title === NONE ? "none (a folder)" : title;
+  },
+  none: "no folder",
+};
 const DASHBOARD: Named = {
   by: "title",
   id: "uid",
@@ -248,11 +229,15 @@ export const TABLE: readonly Entry[] = [
   },
   {
     before: "/api/folders/{folder_uid}",
+    brief:
+      "Everyone sees it; policies and silences for its old title NO LONGER match",
     // Without a version Grafana takes a change only with overwrite. A description left out stays.
     body: (fields) => ({ ...fields, overwrite: true }),
     effect:
       "Everyone sees that. Its alerts carry the new title: notification policies and silences that match the old one NO LONGER do",
     fields: { description: text, title: name },
+    // Grafana's answers leave the old one out, so it cannot be handed back either.
+    loses: { description: "its old one is not kept" },
     method: "PUT",
     named: [folder("folder_uid", "folder")],
     path: "/api/folders/{folder_uid}",
@@ -260,15 +245,22 @@ export const TABLE: readonly Entry[] = [
     says: "Change the folder {now:folder}",
   },
   {
+    before: "/api/folders/{folder_uid}",
     body: same,
+    brief:
+      "Who can see and change it changes too; policies and silences for its place may not match",
     effect:
       "Who can see and change all in it changes with that, and policies or silences that match its place may not match its alerts",
     fields: { parentUid: uid },
     method: "POST",
-    named: [folder("folder_uid", "folder"), folder("parentUid", "new parent")],
+    named: [
+      folder("folder_uid", "folder"),
+      PARENT,
+      folder("parentUid", "new parent"),
+    ],
     path: "/api/folders/{folder_uid}/move",
     required: ["parentUid"],
-    says: "Move the folder {now:folder} into the folder {now:new parent}",
+    says: "Move the folder {now:folder} from {now:old parent} into the folder {now:new parent}",
   },
   {
     before: "/api/dashboards/uid/{uid}",
@@ -305,6 +297,8 @@ export const TABLE: readonly Entry[] = [
     path: "/api/annotations/{annotation_id}",
     required: [],
     says: "Change the annotation {now:annotation}",
+    // Grafana keeps a moment as a range from itself to itself: one end alone would make it a range.
+    together: ["time", "timeEnd", "give both, the same twice for a moment"],
   },
   {
     before: "/api/annotations/{annotation_id}",
@@ -367,7 +361,7 @@ export const TABLE: readonly Entry[] = [
     before: RULE,
     // Grafana takes the whole rule: all of it goes back as it is, but for this.
     body: (fields, before) => ({ ...before, ...fields }),
-    effect: `While isPaused is true NOBODY hears this alarm. ${LOCKS}`,
+    effect: "While isPaused is true NOBODY hears this alarm",
     fields: { isPaused: flag },
     method: "PUT",
     named: [ALERT],
@@ -387,7 +381,7 @@ export const TABLE: readonly Entry[] = [
   },
   {
     body: mails,
-    effect: `They are mailed the alarms that notification policies send to it. ${LOCKS}`,
+    effect: "They are mailed the alarms that notification policies send to it",
     fields: { addresses, disableResolveMessage: flag, name },
     method: "POST",
     named: [],
@@ -398,8 +392,7 @@ export const TABLE: readonly Entry[] = [
   {
     before: POINTS,
     body: mails,
-    brief: "Only its new addresses hear its alarms from now on",
-    effect: `Anyone left out hears its alarms NO LONGER. ${LOCKS}`,
+    effect: "Anyone left out hears its alarms NO LONGER",
     // Not its name: another contact point's would move this one into it.
     fields: { addresses, disableResolveMessage: flag },
     method: "PUT",
@@ -429,7 +422,8 @@ export const TABLE: readonly Entry[] = [
   },
   {
     body: same,
-    effect: `Policies can then use it to hold alarms back at those times, or to send them ONLY then. ${LOCKS}`,
+    effect:
+      "Policies can then use it to hold alarms back at those times, or to send them ONLY then",
     fields: { name, time_intervals: intervals },
     method: "POST",
     named: [],
@@ -441,7 +435,8 @@ export const TABLE: readonly Entry[] = [
     before: TIMING,
     body: (fields, before) => ({ ...before, ...fields }),
     brief: "Policies hold alarms back then, or send them ONLY then",
-    effect: `Policies that mute by it: NOBODY hears their alarms then. Policies active by it: alarms go out ONLY then. ${LOCKS}`,
+    effect:
+      "Policies that mute by it: NOBODY hears their alarms then. Policies active by it: alarms go out ONLY then",
     fields: { time_intervals: intervals },
     method: "PUT",
     named: [
