@@ -39,7 +39,7 @@ jobs:
   try:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - name: Get the commit and the script
         run: |
@@ -50,7 +50,7 @@ jobs:
       - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
       - run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          cd ade/web && pnpm exec playwright install --with-deps chromium
+          cd ade/web && ( { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium )
       - name: Try
         working-directory: ade/web
         run: |
