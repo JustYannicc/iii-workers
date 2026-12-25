@@ -8,6 +8,7 @@ import { requirePersonApproval } from "person-approval";
 import {
   bodyOf,
   detailOf,
+  keepsTheRest,
   listOf,
   RawContent,
   readContent,
@@ -19,9 +20,14 @@ import {
   createBlogPost,
   getBlogPost,
   listBlogPosts,
+  renameBlogPost,
   updateBlogPost,
 } from "./contracts.ts";
-import { createBlogPostAsked, updateBlogPostAsked } from "./contracts/asked.ts";
+import {
+  createBlogPostAsked,
+  renameBlogPostAsked,
+  updateBlogPostAsked,
+} from "./contracts/asked.ts";
 import { service } from "./service.ts";
 import { cursorOf, pageOf, siteOf } from "./site.ts";
 
@@ -84,10 +90,21 @@ export const createBlogPostLive = implement(createBlogPost, (input) =>
   })
 );
 
+export const renameBlogPostLive = implement(renameBlogPost, (input) =>
+  Effect.gen(function* renameBlogPostHandler() {
+    yield* requirePersonApproval(renameBlogPost);
+    const at = yield* siteOf(input, { blogpost: input.id });
+    yield* renameBlogPostAsked.heldTo(input, at);
+    const { before, now } = yield* updateContent(at, "blogposts", input);
+    return { ...summaryOf(at, now), before };
+  })
+);
+
 export const updateBlogPostLive = implement(updateBlogPost, (input) =>
   Effect.gen(function* updateBlogPostHandler() {
     yield* requirePersonApproval(updateBlogPost);
     const at = yield* siteOf(input, { blogpost: input.id });
+    yield* keepsTheRest(at, "blogposts", input);
     yield* updateBlogPostAsked.heldTo(input, at);
     const { before, now } = yield* updateContent(at, "blogposts", input);
     return { ...summaryOf(at, now), before };

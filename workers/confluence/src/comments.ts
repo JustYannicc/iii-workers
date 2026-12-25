@@ -19,6 +19,7 @@ import {
   createInlineCommentAsked,
   resolveInlineCommentAsked,
 } from "./contracts/asked.ts";
+import { formattingOf } from "./formatting.ts";
 import { service } from "./service.ts";
 import { below, cursorOf, pageOf, siteOf } from "./site.ts";
 import type { Where } from "./site.ts";
@@ -50,9 +51,14 @@ const RawInline = Schema.Struct({
   version: Version,
 });
 
+/** What a comment has beside paragraphs; null when Confluence leaves the text out. */
+const formattingIn = (storage: string | undefined) =>
+  storage === undefined ? null : (formattingOf(storage) ?? null);
+
 const commentOf = (comment: typeof RawComment.Type) => ({
   author_id: comment.version?.authorId ?? null,
   created: comment.version?.createdAt ?? null,
+  formatting: formattingIn(comment.body?.storage?.value),
   id: comment.id,
   text: storageToText(comment.body?.storage?.value ?? ""),
 });
@@ -200,16 +206,24 @@ export const resolveInlineCommentLive = implement(
       const current = yield* at
         .send({ method: "GET", ...inline, query: { "body-format": "storage" } })
         .pipe(service.as(RawInline));
+      const text = current.body?.storage?.value;
+      const number = current.version?.number;
+      if (text === undefined || number === undefined) {
+        return yield* new InputRefused({
+          reason:
+            "Confluence did not say what the comment says now or which version that is, so nothing was changed.",
+        });
+      }
       // Confluence takes a resolution as the comment's next version, with its body as it is.
       const changed = yield* at
         .send({
           body: {
             body: {
               representation: "storage",
-              value: current.body?.storage?.value ?? "",
+              value: text,
             },
             resolved: input.resolved,
-            version: { number: (current.version?.number ?? 0) + 1 },
+            version: { number: number + 1 },
           },
           method: "PUT",
           ...inline,

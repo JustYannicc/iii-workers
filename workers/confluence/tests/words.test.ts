@@ -6,7 +6,12 @@ import type { Given } from "atlassian";
 import { test } from "vitest";
 
 import { functions } from "../src/api.ts";
-import { deletePageAsked } from "../src/contracts/asked.ts";
+import {
+  deletePageAsked,
+  renameBlogPostAsked,
+  updatePageAsked,
+} from "../src/contracts/asked.ts";
+import { NO_EDITOR, OPENS, SHUTS } from "../src/names/access.ts";
 import { FIELD, joined, OPTION, PICTURE, ROW } from "./examples.ts";
 
 const AS = ". As default account";
@@ -25,15 +30,15 @@ const state = (to: string, now: string, listed: readonly string[]) =>
 test("closing editing says nothing of what is under a page, closing viewing does, and both name the list", () => {
   assert.equal(
     state("EDIT_RESTRICTED", "OPEN", ["Ada Lovelace can edit"]),
-    `Make ${PAGE} seen by whoever sees its place, edited by its own list only. It is open to whoever sees its place now. On its list: "Ada Lovelace can edit"${AS}`
+    `Make ${PAGE} seen by whoever sees its place, edited by its own list only. It is open to whoever sees its place now. 1 on its list: "Ada Lovelace can edit"${AS}`
   );
   assert.equal(
     state("VIEW_RESTRICTED", "OPEN", []),
-    `Make ${PAGE} seen, with all under it, by its own list only. It is open to whoever sees its place now. On its list: nobody${AS}`
+    `Make ${PAGE} seen, with all under it, by its own list only. It is open to whoever sees its place now. 0 on its list: nobody${AS}`
   );
 });
 
-const adding = (operation: string, now: string) =>
+const adding = (operation: string, now: string, had = "nothing") =>
   lineOf("api::add-page-permissions", {
     body: {
       permissions: [
@@ -45,7 +50,7 @@ const adding = (operation: string, now: string) =>
     },
     id: 101,
     names: joined(page, {
-      had: ["nothing"],
+      had: [had],
       people: ["Ada Lovelace"],
       state: now,
     }),
@@ -57,17 +62,498 @@ test("a list reaches what is under the page only where it decides who views", ()
   assert.match(adding("read", "OPEN"), under);
 });
 
-test("a list of six people can be replaced: the line says how many leave it", () => {
-  const six = Array.from(
-    { length: 6 },
-    (_, at) => `Bartholomew Cumberbatch ${at} can view`
-  );
-  const line = lineOf("api::set-page-permissions", {
-    body: { permissions: [] },
+test("whoever may edit and is added for viewing loses the right to edit, and the line says so", () => {
+  const loses = /view for "Ada Lovelace" \(LOSES editing\)/u;
+  assert.match(adding("read", "OPEN", "can edit"), loses);
+  assert.doesNotMatch(adding("read", "OPEN", "can view"), /LOSES/u);
+  assert.doesNotMatch(adding("update", "OPEN", "can edit"), /LOSES/u);
+});
+
+const replacing = (names: Given, permissions: Given[string] = []) =>
+  lineOf("api::set-page-permissions", {
+    body: { permissions },
     id: 101,
-    names: joined(page, { listed: six, state: "VIEW_RESTRICTED" }),
+    names: joined(page, { state: "VIEW_RESTRICTED" }, names),
   });
-  assert.match(line, /^Take ALL 6 ENTRIES \(read the list first\) off/u);
+test("a list that is replaced names who falls off it, what the others could do, and that it may open", () => {
+  assert.equal(
+    replacing(
+      { had: ["can edit"], loses: ["Bentley can edit"], people: ["Ada"] },
+      [
+        {
+          operation: "read",
+          principals: [{ principalId: "u-1", principalType: "user" }],
+        },
+      ]
+    ),
+    `Set the list of ${PAGE}, and all under it for viewing (closed now), nobody left who may edit by name. OFF: "Bentley can edit". ON: view for "Ada" (LOSES editing)${AS}`
+  );
+  const loses = ["Bentley can edit"];
+  assert.equal(
+    replacing({ loses, opens: [OPENS] }),
+    `Set the list of ${PAGE}, and all under it for viewing (closed now), left empty, which "may open it to the space". OFF: "Bentley can edit". ON: nobody${AS}`
+  );
+  assert.match(replacing({ loses }), /refused: names\.opens has to be/u);
+  assert.match(
+    replacing({ opens: [OPENS] }),
+    /refused: names\.loses has to say who falls off/u
+  );
+  assert.match(
+    lineOf("api::delete-page-permissions", {
+      id: 101,
+      names: joined(page, { listed: loses, opens: [], state: "OPEN" }),
+    }),
+    /refused: names\.opens has to be/u
+  );
+});
+
+const LONG = "The roof of the old barn in winter";
+const LONG_CALL = {
+  account: "work",
+  names: { space: "Engineering Platform", title: LONG },
+  site: "example.atlassian.net",
+};
+/** Twelve on a list: eight people who view, one who edits and three groups. */
+const TWELVE = [
+  ...Array.from(
+    { length: 8 },
+    (_, at) => `Bartholomew Cumberbatch ${at} can view`
+  ),
+  "Ada Lovelace can edit",
+  "the group editors can edit",
+  "the group ops can view",
+  "the group visitors can view",
+];
+const MORE =
+  '. More: open the whole call. As account "work" on "example.atlassian.net"';
+const turned = (to: string, now: string) =>
+  lineOf("api::set-page-restriction-state", {
+    ...LONG_CALL,
+    body: { state: to },
+    id: 101,
+    names: joined(LONG_CALL.names, { listed: TWELVE, state: now }),
+  });
+test("a page with twelve on its list can be opened and closed: the line counts them and asks for the whole call", () => {
+  const people = `9 people, 3 groups${MORE}`;
+  const opened = turned("OPEN", "VIEW_RESTRICTED");
+  assert.match(opened, /open to whoever sees its place \(closed now\)\./u);
+  assert.ok(opened.endsWith(`12 may lose their place on its list: ${people}`));
+  const closed = turned("VIEW_RESTRICTED", "OPEN");
+  assert.match(
+    closed,
+    /seen, with all under it, by its own list only \(open now\)/u
+  );
+  assert.ok(closed.endsWith(`12 on its list: ${people}`));
+  assert.ok(
+    turned("EDIT_RESTRICTED", "OPEN").endsWith(`12 on its list: ${people}`)
+  );
+});
+
+test("a list of twelve is replaced in one call, which says how many go and who loses editing", () => {
+  const nine = Array.from({ length: 9 }, (_, at) => ({
+    principalId: `u-${at}`,
+    principalType: "user",
+  }));
+  const line = lineOf("api::set-page-permissions", {
+    ...LONG_CALL,
+    body: { permissions: [{ operation: "read", principals: nine }] },
+    id: 101,
+    names: joined(LONG_CALL.names, {
+      had: nine.map((_, at) => (at < 2 ? "can edit" : "nothing")),
+      loses: TWELVE,
+      people: nine.map((_, at) => `Bartholomew ${at}`),
+      state: "VIEW_RESTRICTED",
+    }),
+  });
+  assert.ok(
+    line.endsWith(
+      `, nobody left who may edit by name. OFF: 9 people, 3 groups. ON: view for 9 people, 2 LOSE editing${MORE}`
+    ),
+    line
+  );
+  assert.match(
+    replacing({
+      loses: ["ANYONE ON THE INTERNET can view", ...TWELVE],
+      opens: [OPENS],
+    }),
+    /OFF: "?ANYONE ON THE INTERNET can view"?, 9 people, 3 groups\. /u
+  );
+});
+
+/** The line for taking `person` off a list on which these entries of theirs stand. */
+const takingOff = (
+  person: string,
+  listed: readonly string[],
+  names: Given = {},
+  more: Given = {}
+) =>
+  lineOf(
+    "api::delete-page-permissions",
+    joined(
+      {
+        id: 101,
+        names: joined(
+          page,
+          {
+            listed: listed.map((can) => `${person} ${can}`),
+            opens: [],
+            people: [person],
+            state: "VIEW_RESTRICTED",
+          },
+          names
+        ),
+        "principal-id": "u-1",
+        "principal-type": "user",
+      },
+      more
+    )
+  );
+const EDITING = { operation: "update" };
+test("whoever is taken off a list stands there once, with what they can do, whichever way the call names them", () => {
+  const opens = { opens: [OPENS] };
+  const after = `off the list of ${PAGE}, and all under it for viewing (closed now), which "may open it to the space"${AS}`;
+  // An entry for editing is all they have on it: without it they can't view it by name either.
+  for (const more of [{}, EDITING]) {
+    assert.equal(
+      takingOff("Ada Lovelace", ["can edit"], opens, more),
+      `Take "Ada Lovelace", who can edit, ${after}`
+    );
+  }
+  assert.equal(
+    takingOff("Ada Lovelace", ["can view"], opens),
+    `Take "Ada Lovelace", who can view, ${after}`
+  );
+  assert.match(
+    takingOff(
+      "Ada",
+      [],
+      {
+        groups: ["editors"],
+        listed: ["the group editors can edit"],
+        people: [],
+      },
+      { ...EDITING, "principal-id": "g-1", "principal-type": "group" }
+    ),
+    /^Take the group "editors", who can edit, off the list of .*\(closed now\)\. As/u
+  );
+});
+
+test("an entry that is not theirs, or has another right than the call, stands there whole", () => {
+  for (const [listed, said] of [
+    ["Ada can dance can edit", '"Ada can dance can edit"'],
+    ["Bentley can edit", '"Bentley can edit"'],
+  ] as const) {
+    assert.ok(
+      takingOff("Ada", [], { listed: [listed] }).endsWith(
+        `(closed now): ${said}${AS}`
+      )
+    );
+  }
+  assert.match(
+    takingOff("Ada", ["can view"], {}, EDITING),
+    /^Take "Ada" off .*, if they can edit: "Ada can view"\. As/u
+  );
+  assert.match(
+    takingOff("Ada", [], {}, EDITING),
+    /, if they can edit: nobody\. As/u
+  );
+});
+
+test("taking off what no line can show says what does it instead", () => {
+  const listed = Array.from({ length: 9 }, (_, at) => `Bentley ${at} can view`);
+  assert.match(
+    lineOf("api::delete-page-permissions", {
+      id: 101,
+      names: joined(page, { listed, opens: [OPENS], state: "OPEN" }),
+    }),
+    /; take them off one at a time by principal-id, or give \[\] as the whole new list with confluence::api::set-page-permissions$/u
+  );
+  assert.match(
+    takingOff("Ada ".repeat(60).trim(), ["can edit"]),
+    /; leave out account and site .* or give the others as the whole new list with confluence::api::set-page-permissions$/u
+  );
+});
+
+test("one person can be taken off a list where names are long too, whatever that leaves", () => {
+  const { names: long, ...account } = LONG_CALL;
+  const calls = [page, long].flatMap((where) =>
+    ["Ada Lovelace", "Bartholomew Cumberbatch"].flatMap((person) =>
+      ["OPEN", "VIEW_RESTRICTED"].flatMap((now) =>
+        [[], [OPENS], [NO_EDITOR]].flatMap((opens) =>
+          [{}, EDITING].flatMap((right) =>
+            [{}, account].map((as) =>
+              takingOff(
+                person,
+                ["can edit"],
+                { ...where, opens, state: now },
+                { ...right, ...as }
+              )
+            )
+          )
+        )
+      )
+    )
+  );
+  assert.equal(calls.length, 96);
+  assert.deepEqual(
+    calls.filter((line) => !line.startsWith("Take ")),
+    []
+  );
+});
+
+const mentioningIds = (
+  ids: readonly string[],
+  people: readonly string[],
+  more: Given = LONG_CALL
+) =>
+  updatePageAsked.shown(
+    joined(more, {
+      id: "101",
+      names: joined(LONG_CALL.names, {
+        formatting: [],
+        people,
+        status: "current",
+      }),
+      storage: `<p>${ids.map((id) => `<ac:link><ri:user ri:account-id="${id}" /></ac:link>`).join(" ")}</p>`,
+      version: 4,
+    })
+  );
+const mentioning = (count: number) => {
+  const ids = Array.from({ length: count }, (_, at) => `u-${at}`);
+  return mentioningIds(
+    ids,
+    ids.map((id) => `Bartholomew Cumberbatch ${id}`)
+  );
+};
+const smartLink = joined(page, { kind: "smart link" });
+const oneRight = (key: string, names: Given) =>
+  lineOf(`api-v1::${key}-content-restriction`, {
+    accountId: "u-1",
+    id: "901",
+    names: joined(smartLink, { people: ["Ada"] }, names),
+    operationKey: "read",
+  });
+test("giving or taking one right to a smart link says whom it shuts out or lets in, and needs no list", () => {
+  const ITS = 'the smart link "Roof" in "Engineering"';
+  assert.equal(
+    oneRight("add-user-to", { shuts: [SHUTS] }),
+    `Give "Ada" the right to view ${ITS}, which "shuts out everyone else"${AS}`
+  );
+  assert.equal(
+    oneRight("add-user-to", { shuts: [] }),
+    `Give "Ada" the right to view ${ITS}${AS}`
+  );
+  assert.equal(
+    oneRight("remove-user-from", { opens: [OPENS] }),
+    `Take from "Ada" the right to view ${ITS}, left empty, which "may open it to the space"${AS}`
+  );
+  assert.match(
+    oneRight("add-user-to", {}),
+    /refused: names\.shuts has to say/u
+  );
+});
+
+const FIVE = Array.from(
+  { length: 5 },
+  (_, at) => `Bartholomew Cumberbatch ${at}`
+);
+const onBoth = [
+  ...FIVE.map((name) => `${name} can view`),
+  ...FIVE.map((name) => `${name} can edit`),
+];
+const emptied = (listed: readonly string[]) =>
+  lineOf("api-v1::delete-restrictions", {
+    id: "901",
+    names: joined(smartLink, { listed, opens: [OPENS] }),
+  });
+test("somebody on both lists of a smart link is counted once for each right", () => {
+  assert.match(
+    emptied(onBoth),
+    /"may open it to the space": 5 people can view, 5 people can edit\. More/u
+  );
+  assert.match(
+    emptied([
+      "ANYONE ON THE INTERNET can view",
+      ...onBoth,
+      "the group ops can edit",
+    ]),
+    /: ANYONE ON THE INTERNET, 5 people can view, 5 people, 1 group can edit\. More/u
+  );
+  assert.match(
+    emptied(["Ada can view", "Ada can edit"]),
+    /: "Ada can view", "Ada can edit"\. As/u
+  );
+});
+
+const replaced = (user: readonly string[], people: readonly string[]) =>
+  lineOf("api-v1::update-restrictions", {
+    body: [
+      {
+        operation: "read",
+        restrictions: { user: user.map((accountId) => ({ accountId })) },
+      },
+    ],
+    id: "901",
+    names: joined(smartLink, {
+      listed: onBoth,
+      loses: [],
+      opens: [],
+      people,
+    }),
+  });
+test("whoever is not signed in is never one of a number", () => {
+  const ids = [...FIVE.map((_, at) => `u-${at}`), "anonymous"];
+  assert.match(
+    replaced(ids, FIVE),
+    /ON: view for ANYONE ON THE INTERNET, 5 people\. More: open the whole call/u
+  );
+  for (const id of ["Anonymous", "ANONYMOUS", " anonymous "]) {
+    assert.match(
+      replaced([...ids.slice(0, 5), id], FIVE),
+      /ON: view for ANYONE ON THE INTERNET, 5 people\./u
+    );
+  }
+  assert.match(
+    replaced(["u-1", "u-1"], ["Ada"]),
+    /refused: body holds something no line can show/u
+  );
+  // Nor when somebody writes that account into a page, among many.
+  const mentioned = mentioningIds(ids, FIVE, {});
+  assert.match(mentioned, /It names ANYONE ON THE INTERNET, 5 people\. More/u);
+});
+
+test("a post gets a new title by itself, without the whole call", () => {
+  const names = joined(page, { status: "current" });
+  const renamed = { id: "201", names, title: "News" };
+  assert.equal(
+    renameBlogPostAsked.shown(renamed),
+    `Rename the blog post "Roof" in "Engineering" to "News", mailing its watchers, over any open draft${AS}`
+  );
+  assert.match(
+    renameBlogPostAsked.shown({
+      ...renamed,
+      names: joined(names, { status: "trashed" }),
+    }),
+    /refused: .* this one is trashed: confluence::api::update-blog-post brings it back/u
+  );
+  assert.match(
+    renameBlogPostAsked.shown({ ...renamed, title: " Roof " }),
+    /refused: it has that title already/u
+  );
+  assert.match(
+    renameBlogPostAsked.shown({ ...renamed, title: "  " }),
+    /refused: title has to be more than spaces/u
+  );
+  assert.match(
+    renameBlogPostAsked.shown({ ...renamed, title: "x".repeat(200) }),
+    /to "x+…" \(200 characters\), mailing/u
+  );
+});
+
+test("a page that mentions eight people is written: the line says how many, and names one alone", () => {
+  assert.ok(
+    mentioning(8).endsWith(`. It names 8 people${MORE}`),
+    mentioning(8)
+  );
+  assert.match(mentioning(1), /It names "Bartholomew Cumberbatch u-0"\. As/u);
+});
+
+const templated = (body: Given, names: Given = {}) =>
+  lineOf("api-v1::update-content-template", {
+    body: joined(
+      {
+        body: {
+          storage: { representation: "storage", value: "<p>Date:</p>" },
+        },
+        name: "Notes",
+        space: { key: "ENG" },
+        templateId: "t-1",
+        templateType: "page",
+      },
+      body
+    ),
+    names: joined(
+      { about: "", key: "ENG", space: "Engineering", title: "Notes" },
+      names
+    ),
+  });
+test("a changed template says which labels go off it, and takes nothing left out", () => {
+  const whole = { description: "", labels: [] };
+  const line = templated(whole, { about: "For all", loses: ["old", "plan"] });
+  assert.match(
+    line,
+    /, for everyone in it, OFF it the labels "old", "plan", no longer about "For all": /u
+  );
+  assert.match(line, /without labels/u);
+  assert.match(templated(whole), /refused: names\.loses/u);
+  assert.match(
+    templated({ description: "" }, { loses: [] }),
+    /refused: body\.labels/u
+  );
+  assert.match(
+    templated({ labels: [] }, { loses: [] }),
+    /refused: body\.description/u
+  );
+});
+
+test("a new text says what it loses of the old one, and plain text over more than paragraphs is refused", () => {
+  const names = joined(page, {
+    formatting: [
+      "2 tables",
+      "1 mention",
+      "picture plan.png",
+      "comment 1f2e on the old beam",
+    ],
+    status: "current",
+  });
+  const change = { id: "101", names, version: 4 };
+  const table = "<table><tbody><tr><td>Dry</td></tr></tbody></table>";
+  assert.match(
+    updatePageAsked.shown({ ...change, storage: table }),
+    /, LOSING 1 table, 1 mention, picture "plan\.png", the place of the comment on "the old beam": text /u
+  );
+  assert.match(
+    updatePageAsked.shown({ ...change, text: "Dry" }),
+    /refused: plain text would drop 2 tables, 1 picture, 1 mention, 1 place of an inline comment\. .* send that as storage/u
+  );
+  const pictures = Array.from(
+    { length: 12 },
+    (_, at) => `picture barn-${at}.png`
+  );
+  assert.match(
+    updatePageAsked.shown({
+      ...change,
+      names: joined(names, { formatting: pictures }),
+      storage: "<p>Dry</p>",
+    }),
+    /, LOSING 12 pictures: text "Dry", .* More: open the whole call/u
+  );
+  const { formatting: _formatting, ...unsaid } = names;
+  assert.match(
+    updatePageAsked.shown({ ...change, names: unsaid, storage: table }),
+    /refused: names\.formatting has to be/u
+  );
+  const document = (type: string) =>
+    lineOf("api::update-page", {
+      body: {
+        body: {
+          representation: "atlas_doc_format",
+          value: JSON.stringify({
+            content: [{ content: [{ text: "Dry", type: "text" }], type }],
+            type: "doc",
+            version: 1,
+          }),
+        },
+        id: "101",
+        status: "current",
+        title: "Roof",
+        version: { number: 5 },
+      },
+      id: 101,
+      names: joined(page, { formatting: ["1 heading"], status: "current" }),
+    });
+  assert.match(document("paragraph"), /LOSING 1 heading/u);
+  assert.doesNotMatch(document("heading"), /LOSING/u);
 });
 
 test("whoever is mailed by an archive or a deletion stands in the line", () => {
@@ -252,15 +738,15 @@ test("an old version put back says that its text may tell people", () => {
         params: { message: "Better", restoreTitle: true, versionNumber: 2 },
       },
       id: "101",
-      names: joined(page, { day: "2026-12-01" }),
+      names: joined(page, { day: "2026-12-01", now: "4" }),
     }),
-    /mailing its watchers, and may tell whoever the old text mentions/u
+    /^Put .* back from version 4 to 2 of "2026-12-01", its title too, mailing its watchers, and may tell whoever the old text mentions/u
   );
 });
 
 test("a page from the trash says where it may land, and takes no other owner, parent, title or status", () => {
   const stored = "<p>Dry</p>";
-  const back = (body: Given) =>
+  const broughtBack = (body: Given) =>
     lineOf("api::update-page", {
       body: joined(
         {
@@ -276,7 +762,7 @@ test("a page from the trash says where it may land, and takes no other owner, pa
       names: joined(page, { status: "trashed", stored }),
     });
   assert.equal(
-    back({}),
+    broughtBack({}),
     `Bring back from the trash ${PAGE}, maybe at the top of its space, so more people may see it, mailing its watchers, with the text it holds "Dry": as version "5"${AS}`
   );
   for (const other of [
@@ -285,11 +771,14 @@ test("a page from the trash says where it may land, and takes no other owner, pa
     { title: "Attic" },
   ]) {
     assert.match(
-      back(other),
+      broughtBack(other),
       /^This will be refused: .*with its old text and title only/u
     );
   }
-  assert.match(back({ status: "draft" }), /refused: body\.status has to be/u);
+  assert.match(
+    broughtBack({ status: "draft" }),
+    /refused: body\.status has to be/u
+  );
   const post = lineOf("api::update-blog-post", {
     body: {
       body: { representation: "storage", value: stored },
@@ -305,6 +794,95 @@ test("a page from the trash says where it may land, and takes no other owner, pa
   assert.doesNotMatch(post, /top of its space/u);
 });
 
+const broughtBack = (
+  count: number,
+  called = "Bartholomew Cumberbatch",
+  more: Given = {}
+) => {
+  const ids = Array.from({ length: count }, (_, at) => `u-${at}`);
+  const stored = `<p>Mind the beam up there, ${ids.map((id) => `<ac:link><ri:user ri:account-id="${id}" /></ac:link>`).join(" ")}</p>`;
+  return lineOf(
+    "api::update-page",
+    joined(
+      {
+        body: {
+          body: { representation: "storage", value: stored },
+          id: "101",
+          status: "current",
+          title: LONG,
+          version: { number: 5 },
+        },
+        id: 101,
+        names: {
+          people: ids.map((id) => `${called} ${id}`),
+          space: "Engineering",
+          status: "trashed",
+          stored,
+          title: LONG,
+        },
+      },
+      more
+    )
+  );
+};
+test("a page that mentions people comes back from the trash, each of them named once or counted", () => {
+  for (const count of [2, 8, 40]) {
+    assert.match(
+      broughtBack(count),
+      new RegExp(
+        `^Bring back from the trash the page .*, maybe atop its space, seen by more people, .*It names ${count} people\\. More`,
+        "u"
+      )
+    );
+  }
+  // One long name has no room either, and a short one stands there once.
+  assert.match(broughtBack(1), /It names 1 person\. More/u);
+  const alone = broughtBack(1, "Ada");
+  assert.equal(alone.split("Ada u-0").length, 2, alone);
+  assert.match(
+    broughtBack(8, "Ada", {
+      account: "somebody@example.com",
+      site: "a-long-name.example.net",
+    }),
+    /refused: .*; a person brings it back in Confluence, from the space's trash/u
+  );
+});
+
+const LOST = ["1 table", "1 heading", "picture plan.png"];
+const givenAway = (more: Given, formatting: readonly string[], text: string) =>
+  lineOf("api::update-page", {
+    ...LONG_CALL,
+    body: joined(
+      {
+        body: { representation: "storage", value: text },
+        id: "101",
+        status: "current",
+        title: LONG,
+        version: { number: 5 },
+      },
+      more
+    ),
+    id: 101,
+    names: joined(LONG_CALL.names, {
+      formatting,
+      ...("ownerId" in more && { people: ["Bartholomew Cumberbatch"] }),
+      status: "current",
+    }),
+  });
+test("a new owner and a new text that don't fit one line go one after the other, as the refusal says", () => {
+  const owner = { ownerId: "u-1" };
+  const PLAIN = "<p>Dry</p>";
+  assert.match(
+    givenAway(owner, LOST, PLAIN),
+    /refused: .*; do one after the other: first the new owner or place with the text it has, then the new text$/u
+  );
+  assert.match(
+    givenAway(owner, [], PLAIN),
+    /^Change .*owned by "Bartholomew Cumberbatch"/u
+  );
+  assert.match(givenAway({}, LOST, PLAIN), /^Change .*LOSING 1 table/u);
+});
+
 test("turning a page into a draft says that unpublished text of others goes", () => {
   assert.match(
     lineOf("api::update-page", {
@@ -316,9 +894,9 @@ test("turning a page into a draft says that unpublished text of others goes", ()
         version: { number: 1 },
       },
       id: 101,
-      names: joined(page, { status: "current" }),
+      names: joined(page, { formatting: [], status: "current" }),
     }),
-    /^Turn into a draft, in place of its open one with colleagues' text, the page/u
+    /^Turn into a draft, DELETING any with others' text, the page/u
   );
 });
 

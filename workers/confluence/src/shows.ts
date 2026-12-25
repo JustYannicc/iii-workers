@@ -8,6 +8,7 @@ import type { LineOf, Show } from "atlassian";
 import { Predicate } from "effect";
 import type { Schema } from "effect";
 
+import { ANYONE, isAnyone, numbers } from "./lists.ts";
 import { groupsIn } from "./names/access.ts";
 
 type Value = Schema.Json | undefined;
@@ -70,6 +71,9 @@ export const labels: Show = (value) =>
 
 /** A template's labels, which carry the number Confluence knows them by. */
 export const templateLabels: Show = (value) => {
+  if (Array.isArray(value) && value.length === 0) {
+    return "without labels";
+  }
   const said = eachOf(value, (label) => {
     const id = textAt(label, "id");
     const name = textAt(label, "name");
@@ -88,7 +92,7 @@ export const templateLabels: Show = (value) => {
 const EVERYONE = new Map([
   ["all-licensed-users", "EVERYONE ON THE SITE"],
   ["all-product-admins", "all admins of Confluence"],
-  ["anonymous-users", "ANYONE ON THE INTERNET"],
+  ["anonymous-users", ANYONE],
   ["authenticated-users", "EVERYONE WHO SIGNS IN"],
   ["jsm-project-admins", "all Jira Service Management project admins"],
 ]);
@@ -112,31 +116,40 @@ export const whom = (
     return name === undefined ? undefined : `the group ${whole(name)}`;
   }
   if (kind === "user") {
-    return id === "anonymous" ? "ANYONE ON THE INTERNET" : whole(person(id));
+    const name = person(id);
+    return isAnyone(id) ? ANYONE : whole(name);
   }
   return kind === "access_class" ? EVERYONE.get(id) : undefined;
 };
 
+/** What a line says of whoever may edit and gets the right to view instead. */
+export const LOSES = "LOSES editing";
 const MAY = new Map([
   ["read", "view"],
   ["update", "edit"],
 ]);
 
-/** Who may view or edit, each once; `had` says what somebody may do now. */
+/** Who may view or edit, each once; `had` says what somebody may do now, beside what they get. */
 export const permissions =
-  (had: (call: LineOf<string>, at: number) => string): Show =>
+  (had: (call: LineOf<string>, at: number, gets: string) => string): Show =>
   (value, call) => {
     const seen = new Set<string>();
     let at = -1;
     return eachOf(value, (permission) => {
       const may = MAY.get(textAt(permission, "operation") ?? "");
+      const many = {
+        anyone: new Set<string>(),
+        groups: 0,
+        losing: 0,
+        people: 0,
+      };
       const who = eachOf(valueAt(permission, "principals"), (principal) => {
         at += 1;
         const type = textAt(principal, "principalType");
         const id = textAt(principal, "principalId");
         const name = whom(call, type, id);
         const key = `${type} ${id}`;
-        // Confluence would take the wider of two rights, and a line would say both.
+        // Somebody has one right on such a list: Confluence would take the wider of two, and a line say both.
         if (
           name === undefined ||
           seen.has(key) ||
@@ -145,13 +158,23 @@ export const permissions =
           return;
         }
         seen.add(key);
-        return `${name}${had(call, at)}`;
+        const could = had(call, at, may ?? "");
+        many.losing += could.includes(LOSES) ? 1 : 0;
+        if (type?.toLowerCase() === "group") {
+          many.groups += 1;
+        } else if (type?.toLowerCase() === "user" && name !== ANYONE) {
+          many.people += 1;
+        } else {
+          many.anyone.add(name);
+        }
+        return `${name}${could}`;
       });
+      const counted = `${numbers(many.people, many.groups, [...many.anyone])}${many.losing === 0 ? "" : `, ${many.losing} ${many.losing === 1 ? LOSES : "LOSE editing"}`}`;
       return may === undefined ||
         who === undefined ||
         !hasOnly(permission, ["operation", "principals"])
         ? undefined
-        : `${may} for ${who.join(", ")}`;
+        : `${may} for ${call.counted ? counted : who.join(", ")}`;
     })?.join("; ");
   };
 

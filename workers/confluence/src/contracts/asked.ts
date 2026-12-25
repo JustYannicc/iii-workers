@@ -10,6 +10,7 @@ import {
   createPageMark,
   deletePageMark,
   resolveInlineCommentMark,
+  renameBlogPostMark,
   updateBlogPostMark,
   updatePageMark,
   uploadAttachmentMark,
@@ -28,6 +29,7 @@ import {
   Title,
   Url,
   version,
+  WouldLoseFormatting,
 } from "./shared.ts";
 
 /** What an edit replaced; the text itself stays in the history, at that version. */
@@ -64,8 +66,8 @@ export const describeCreatePage = createPageAsked.line;
 export const updatePageAsked = askedByHand(
   {
     description:
-      "Replaces a Confluence page's title or body, as a new version. A new body needs version, and fails with 409 when the page changed since. A draft is published by it, and a page in the trash comes back with its old text and title, perhaps at the top of its space: names.stored then carries the text that goes out.",
-    error: Failure,
+      "Replaces a Confluence page's title or body, as a new version. What the call leaves out stays. A new body needs version, and fails with 409 when the page changed since. Plain text does not replace a body that has more than paragraphs: the call is refused and nothing changes, naming what would go, also when that came to it after the person approved, then as WouldLoseFormatting; send storage. Changes only a page that is published: a draft or one in the trash is refused, naming what changes it.",
+    error: Schema.Union([Failure, WouldLoseFormatting]),
     id: "confluence::pages::update",
     input: openInput({
       names: namesField(updatePageMark),
@@ -133,11 +135,32 @@ export const createBlogPostAsked = askedByHand(
 export const createBlogPost = createBlogPostAsked.contract;
 export const describeCreateBlogPost = createBlogPostAsked.line;
 
+export const renameBlogPostAsked = askedByHand(
+  {
+    description:
+      "Gives a published Confluence blog post another title, as a new version, and keeps its text. A draft or one in the trash is refused, naming what changes it.",
+    error: Failure,
+    id: "confluence::blogposts::rename",
+    input: openInput({
+      names: namesField(renameBlogPostMark),
+      account,
+      id: BlogPostId,
+      message,
+      site,
+      title: Title,
+    }),
+    output: Schema.Struct({ ...BlogPostSummary.fields, before }),
+  },
+  renameBlogPostMark
+);
+export const renameBlogPost = renameBlogPostAsked.contract;
+export const describeRenameBlogPost = renameBlogPostAsked.line;
+
 export const updateBlogPostAsked = askedByHand(
   {
     description:
-      "Replaces a Confluence blog post's title or body as a new version. A new body needs version, and fails with 409 when the post changed since. A draft is published by it, and a post in the trash comes back with its old text and title: names.stored then carries the text that goes out.",
-    error: Failure,
+      "Replaces a Confluence blog post's title or body as a new version. What the call leaves out stays. A new body needs version, and fails with 409 when the post changed since. Plain text does not replace a body that has more than paragraphs: the call is refused and nothing changes, naming what would go, also when that came to it after the person approved, then as WouldLoseFormatting; send storage. Changes only a post that is published: a draft or one in the trash is refused, naming what changes it.",
+    error: Schema.Union([Failure, WouldLoseFormatting]),
     id: "confluence::blogposts::update",
     input: openInput({
       names: namesField(updateBlogPostMark),

@@ -2,11 +2,15 @@
 // what they make of Confluence's answers, against the fake Confluence.
 import assert from "node:assert/strict";
 
+import type { Given } from "atlassian";
 import { NotWhatWasApproved } from "atlassian";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
+import { functions } from "../src/api.ts";
 import {
+  apiUpdateBlogPost,
+  apiUpdatePage,
   createBlogPost,
   createDraft,
   createInlineComment,
@@ -16,13 +20,16 @@ import {
   InputRefused,
   listBlogPosts,
   listInlineComments,
+  renameBlogPost,
   resolveInlineComment,
   ServiceRefused,
   updateBlogPost,
   updatePage,
 } from "../src/contracts.ts";
 import { updatePageAsked } from "../src/contracts/asked.ts";
+import { joined } from "./examples.ts";
 import { ok, worker } from "./harness.ts";
+import { taking } from "./taking.ts";
 
 test("a blog post is written from text, listed by space key, read as text and updated", async () => {
   const { approved, confluence, run, sent } = worker();
@@ -73,7 +80,12 @@ test("a blog post is written from text, listed by space key, read as text and up
     "<p>We shipped.</p><p>Thanks all.</p>"
   );
   const stale = await approved(updateBlogPost, {
-    names: { space: "Engineering", status: "current", title: "Release 2.0" },
+    names: {
+      formatting: [],
+      space: "Engineering",
+      status: "current",
+      title: "Release 2.0",
+    },
     id: created.id,
     text: "x",
     title: "y",
@@ -84,6 +96,43 @@ test("a blog post is written from text, listed by space key, read as text and up
       stale.failure instanceof ServiceRefused &&
       stale.failure.status === 409
   );
+});
+
+test("a post is renamed at its next version, with the text it has", async () => {
+  const { approved, confluence, sent } = worker();
+  const { id } = ok(
+    await approved(createBlogPost, {
+      names: { space: "Engineering" },
+      space: "ENG",
+      storage: "<h1>Shipped</h1>",
+      title: "News",
+    })
+  );
+  const renamed = ok(
+    await approved(renameBlogPost, {
+      id,
+      names: { space: "Engineering", status: "current", title: "News" },
+      title: "Good news",
+    })
+  );
+  assert.deepEqual(renamed.before, { title: "News", version: 1 });
+  assert.deepEqual(sent.at(-1)?.body, {
+    body: { representation: "storage", value: "<h1>Shipped</h1>" },
+    id,
+    status: "current",
+    title: "Good news",
+    version: { number: 2 },
+  });
+  const post = confluence.pages.get(id);
+  assert.ok(post);
+  post.status = "trashed";
+  const gone = await approved(renameBlogPost, {
+    id,
+    names: { space: "Engineering", status: "current", title: "Good news" },
+    title: "News",
+  });
+  assert.equal(gone._tag, "Failure");
+  assert.equal(confluence.pages.get(id)?.title, "Good news");
 });
 
 test("an inline comment goes on the occurrence of the words asked for, and resolves", async () => {
@@ -210,100 +259,100 @@ const withDraft = async () => {
   );
   const read = ok(await tested.run(call(getPage, { id })));
   assert.deepEqual([read.status, read.storage], ["draft", MIND]);
+  assert.deepEqual(read.formatting, ["1 mention"]);
   return { ...tested, id };
 };
-
-test("a draft never published is read as one, and published by a new title with its text and whom it tells", async () => {
-  const { approved, confluence, id, sent } = await withDraft();
-  const names = { space: "Engineering", status: "draft", title: "Attic" };
-  const input = { id, title: "The attic" };
-  const line = updatePageAsked.shown({ ...input, names });
-  assert.match(line, /^This will be refused: names\.stored/u);
-  const shown = {
-    ...input,
-    names: { ...names, mentioned: ["Ada Example"], stored: MIND },
-  };
-  assert.equal(
-    updatePageAsked.shown(shown),
-    'Publish the draft of the page "Attic" in "Engineering", mailing its watchers, with the text it holds "Mind the beam, @Ada Example", naming "Ada Example": titled "The attic". As default account'
-  );
-  const made = ok(await approved(updatePage, shown));
-  assert.deepEqual(sent.at(-1)?.body, {
-    body: { representation: "storage", value: MIND },
-    id,
-    status: "current",
-    title: "The attic",
-    version: { number: 1 },
-  });
-  assert.equal(made.status, "current");
-  assert.equal(confluence.pages.get(id)?.body, MIND);
+/** A whole new version of a page, which is also what publishes a draft or brings one back. */
+const rewriting = (id: string, body: Given, names: Given, number = 1) => ({
+  body: joined({ id, status: "current", version: { number } }, body),
+  id: Number(id),
+  names: joined({ space: "Engineering" }, names),
 });
+const stored = (value: string) => ({ representation: "storage", value });
+const UPDATE = apiUpdatePage.id;
 
-test("a draft that was written anew after it was read is not published", async () => {
-  const { approved, confluence, id } = await withDraft();
-  const page = confluence.pages.get(id);
-  assert.ok(page);
-  confluence.pages.set(id, { ...page, body: "<p>Come up at once</p>" });
-  const result = await approved(updatePage, {
-    id,
-    names: {
-      mentioned: ["Ada Example"],
-      space: "Engineering",
-      status: "draft",
-      stored: MIND,
-      title: "Attic",
-    },
-    title: "The attic",
-  });
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof NotWhatWasApproved
+test("a draft is left alone by hand, and published whole with its text and whom it tells", async () => {
+  const { approved, confluence, id, sent } = await withDraft();
+  const names = { status: "draft", title: "Attic" };
+  assert.match(
+    updatePageAsked.shown({
+      id,
+      names: { ...names, space: "Engineering" },
+      title: "The attic",
+    }),
+    /refused: This changes a page that is published only, and this one is draft: confluence::api::update-page publishes a draft/u
   );
-  assert.equal(result.failure.what, "names.stored");
-  assert.equal(confluence.pages.get(id)?.status, "draft");
+  const body = { body: stored(MIND), title: "The attic" };
+  const formatting = ["1 mention"];
+  assert.match(
+    functions.lineOf(
+      UPDATE,
+      rewriting(id, body, joined(names, { formatting }))
+    ) ?? "",
+    /^This will be refused: names\.stored/u
+  );
+  const shown = rewriting(
+    id,
+    body,
+    joined(names, { formatting, people: ["Ada Example"], stored: MIND })
+  );
+  assert.equal(
+    functions.lineOf(UPDATE, shown),
+    `Publish the draft of the page "Attic" in "Engineering", mailing its watchers, in place of the ${MIND.length} characters it holds: text "Mind the beam, @Ada Example", titled "The attic", as version "1". It names "Ada Example". As default account`
+  );
+  ok(await approved(taking(apiUpdatePage), shown));
+  assert.deepEqual(sent.at(-1)?.body, shown.body);
+  assert.equal(confluence.pages.get(id)?.status, "current");
+  assert.equal(confluence.pages.get(id)?.body, MIND);
 });
 
 test("a new text for a draft carries the one it replaces, so a colleague's is not lost", async () => {
   const { approved, confluence, id } = await withDraft();
-  const names = { space: "Engineering", status: "draft", title: "Attic" };
-  const change = { id, text: "Come up.", version: 1 };
-  assert.match(
-    updatePageAsked.shown({ ...change, names }),
-    /refused: names\.stored has to be/u
-  );
-  const held = { ...change, names: { ...names, stored: MIND } };
-  assert.equal(
-    updatePageAsked.shown(held),
-    `Publish the draft of the page "Attic" in "Engineering", mailing its watchers, in place of the ${MIND.length} characters it holds: text "Come up.", made against version "1". As default account`
-  );
   const page = confluence.pages.get(id);
   assert.ok(page);
   confluence.pages.set(id, { ...page, body: "<p>Theirs</p>" });
-  const lost = await approved(updatePage, held);
+  const lost = await approved(
+    taking(apiUpdatePage),
+    rewriting(
+      id,
+      { body: stored("<p>Come up.</p>"), title: "Attic" },
+      {
+        formatting: [],
+        status: "draft",
+        stored: "<p>Mine</p>",
+        title: "Attic",
+      }
+    )
+  );
   assert.ok(
     lost._tag === "Failure" && lost.failure instanceof NotWhatWasApproved
   );
+  assert.equal(lost.failure.what, "names.stored");
   assert.equal(confluence.pages.get(id)?.body, "<p>Theirs</p>");
+  assert.equal(confluence.pages.get(id)?.status, "draft");
 });
 
 test("a new text needs the version it was made from, and never goes over a colleague's change", async () => {
   const { approved, confluence, sent } = worker();
   const names = {
+    formatting: ["1 heading", "1 list"],
     space: "Engineering",
     status: "current",
     title: "Release plan",
   };
-  const change = { id: "1001", names, text: "Ship later." };
+  const theirs = "<h1>Theirs</h1><ul><li>One</li></ul>";
+  const change = { id: "1001", names, storage: "<p>Ship later.</p>" };
   assert.match(updatePageAsked.shown(change), /refused: version has to be/u);
   const page = confluence.pages.get("1001");
   assert.ok(page);
-  confluence.pages.set("1001", { ...page, body: "<p>Theirs</p>", version: 9 });
+  confluence.pages.set("1001", { ...page, body: theirs, version: 9 });
   const stale = await approved(updatePage, { ...change, version: 1 });
   assert.ok(
     stale._tag === "Failure" &&
       stale.failure instanceof ServiceRefused &&
       stale.failure.status === 409
   );
-  assert.equal(confluence.pages.get("1001")?.body, "<p>Theirs</p>");
+  assert.equal(confluence.pages.get("1001")?.body, theirs);
   assert.equal(sent.at(-1)?.method, "PUT");
 });
 
@@ -318,27 +367,41 @@ test("a page in the trash comes back with its old text only, which the person re
   const read = ok(await run(call(getPage, { id: "1001" })));
   assert.equal(read.status, "trashed");
   const names = {
-    space: "Engineering",
     status: "trashed",
-    stored: read.storage,
+    stored: read.storage ?? "",
     title: "Release plan",
   };
-  const other = { id: "1001", names, storage: "<p>New</p>", version: 1 };
   assert.match(
-    updatePageAsked.shown(other),
-    /comes back with its old text and title only/u
+    updatePageAsked.shown({
+      id: "1001",
+      names: { space: "Engineering", status: "trashed", title: "Release plan" },
+      title: "Release plan 2",
+    }),
+    /refused: .* this one is trashed: confluence::api::update-page brings it back, with its old text and title/u
   );
-  const renamed = { id: "1001", names, title: "Release plan 2" };
-  assert.match(
-    updatePageAsked.shown(renamed),
-    /comes back with its old text and title only/u
+  const back = rewriting(
+    "1001",
+    { body: stored(read.storage ?? ""), title: "Release plan" },
+    names,
+    (read.version ?? 0) + 1
   );
-  const back = { id: "1001", names, title: "Release plan" };
+  for (const other of [
+    { body: stored("<p>New</p>") },
+    { title: "Release plan 2" },
+  ]) {
+    assert.match(
+      functions.lineOf(UPDATE, {
+        ...back,
+        body: joined(back.body, other),
+      }) ?? "",
+      /comes back with its old text and title only/u
+    );
+  }
   assert.match(
-    updatePageAsked.shown(back),
+    functions.lineOf(UPDATE, back) ?? "",
     /^Bring back from the trash the page "Release plan" in "Engineering", maybe at the top of its space, so more people may see it, .* with the text it holds "Plan/u
   );
-  ok(await approved(updatePage, back));
+  ok(await approved(taking(apiUpdatePage), back));
   assert.equal(confluence.pages.get("1001")?.status, "current");
 });
 
@@ -359,13 +422,17 @@ test("a post in the trash is read and brought back, and one that is nowhere is a
   assert.equal(read.status, "trashed");
   // Atlassian lists no status archived for a post, and the stand-in refuses what it does not list.
   assert.ok(sent.every(({ query }) => query?.status !== "archived"));
-  const names = {
-    space: "Engineering",
-    status: "trashed",
-    stored: read.storage,
-    title: "News",
-  };
-  ok(await approved(updateBlogPost, { id, names, title: "News" }));
+  ok(
+    await approved(
+      taking(apiUpdateBlogPost),
+      rewriting(
+        id,
+        { body: stored(read.storage ?? ""), title: "News" },
+        { status: "trashed", stored: read.storage ?? "", title: "News" },
+        (read.version ?? 0) + 1
+      )
+    )
+  );
   assert.equal(confluence.pages.get(id)?.status, "current");
   const never = await run(call(getBlogPost, { id: "9999" }));
   assert.ok(

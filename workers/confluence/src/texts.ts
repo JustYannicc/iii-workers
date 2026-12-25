@@ -8,7 +8,9 @@ import { Option, Predicate, Schema } from "effect";
 
 import { documentSays } from "./document-says.ts";
 import type { Said } from "./document-says.ts";
+import { formattingOf, formattingOfDocument } from "./formatting.ts";
 import { asEntry, fromEntries, holdsSaid } from "./holds-said.ts";
+import { isAnyone } from "./lists.ts";
 import { heldIn, peopleIn } from "./storage-holds.ts";
 import { storageSays } from "./storage-says.ts";
 import { storageTree } from "./storage-tree.ts";
@@ -120,6 +122,16 @@ export const plainText =
       ? storageText(label, changes)(textToStorage(value), call)
       : undefined;
 
+/** What a text of a call has beside paragraphs; undefined for one that cannot be read. */
+export const formattingIn = (body: Value): readonly string[] | undefined => {
+  const value = textAt(body, "value") ?? "";
+  return textAt(body, "representation") === "storage"
+    ? formattingOf(value)
+    : Option.getOrUndefined(
+        Option.map(asDocument(value), formattingOfDocument)
+      );
+};
+
 /** Why the text at `path` is refused; undefined when it can be read, or is not there. */
 export const badText =
   (path: string, representation?: "storage") =>
@@ -156,11 +168,8 @@ const textsOf = (call: Given): readonly Schema.Json[] => {
   ].filter((text) => text !== undefined);
 };
 
-/** Everyone who is not signed in together has no name to look up. */
-const ANONYMOUS = "anonymous";
-
 const userIn = (whom: Value, type: string, id: string) =>
-  textAt(whom, type)?.toLowerCase() === "user" && textAt(whom, id) !== ANONYMOUS
+  textAt(whom, type)?.toLowerCase() === "user" && !isAnyone(textAt(whom, id))
     ? (textAt(whom, id) ?? [])
     : [];
 

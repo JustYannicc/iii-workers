@@ -11,7 +11,6 @@ import type { Schema } from "effect";
 import { Effect, Layer, Option, Predicate } from "effect";
 import { call, serve } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
-import { GateStandIn } from "person-approval/testing";
 
 import { served } from "../src/functions.ts";
 import { MORE_SCOPES, SCOPES } from "../src/service.ts";
@@ -22,9 +21,11 @@ import {
   FIELD,
   OPTION,
   PAGE_TEXT,
+  PLAIN_ID,
   PICTURE,
   ROW,
 } from "./examples.ts";
+import { cleared, signedGate } from "./signed-gate.ts";
 
 const SITE = {
   id: "c0ffee00-0000-4000-8000-000000000001",
@@ -103,6 +104,9 @@ const permissions = (query: Query): Schema.Json => {
 /** A page as it is, with what the examples say its text holds. */
 export const PAGE = { ...thing("101", "Roof"), body: storage(PAGE_TEXT) };
 
+/** The same with nothing in it but a paragraph. */
+const PLAIN = { ...PAGE, body: storage("<p>Dry</p>"), id: PLAIN_ID };
+
 const about = (place: string, id: string, under: number) => ({
   [`${V2}/${place}/${id}`]: { ...PAGE, id },
   [`${V2}/${place}/${id}/classification-level`]: {
@@ -168,6 +172,8 @@ export const THERE = {
   ...about("embeds", "901", 0),
   ...about("folders", "501", 3),
   ...about("pages", "101", 3),
+  [`${V2}/blogposts/${PLAIN_ID}`]: PLAIN,
+  [`${V2}/pages/${PLAIN_ID}`]: PLAIN,
   ...about("slides", "1101", 0),
   ...about("whiteboards", "301", 0),
   [`${V1}/content/101/state`]: {
@@ -193,6 +199,8 @@ export const THERE = {
   [`${V1}/space/ENG/settings`]: { contentMode: "standard" },
   [`${V1}/space/ENG/theme`]: { themeKey: "dark" },
   [`${V1}/template/t-1`]: {
+    description: "For anything",
+    labels: [{ name: "old" }],
     name: "Old notes",
     space: { key: "ENG", name: "Engineering" },
     templateId: "t-1",
@@ -284,6 +292,8 @@ export interface Asked {
   readonly contract: FunctionSpec<Given, unknown, unknown>;
   readonly input: Given;
   readonly allowed: boolean;
+  /** Whether the person saw the gate's card alone, not the whole call. */
+  readonly onlyTheCard?: boolean;
   readonly there: Readonly<Record<string, Held>>;
   /** What it answers the change: nothing, unless a function written by hand reads it. */
   readonly answers?: Schema.Json;
@@ -327,7 +337,7 @@ export const make = async (
   calls: readonly Asked[],
   granted?: readonly string[]
 ) => {
-  const gate = new GateStandIn();
+  const gate = signedGate();
   let there: Asked["there"] = {};
   let answers: Schema.Json = null;
   let sent: string[] = [];
@@ -364,9 +374,14 @@ export const make = async (
           ({ answers = null, there } = each);
           sent = [];
           requests = [];
-          gate.clear();
+          cleared(gate);
           if (each.allowed) {
-            gate.allow(each.contract, each.input, "s_1");
+            const { contract, input, onlyTheCard = false } = each;
+            if (onlyTheCard) {
+              gate.allow(contract, input, "s_1");
+            } else {
+              gate.allowShownWhole(contract, input, "s_1");
+            }
           }
           const result = yield* Effect.result(
             call(each.contract, each.input, FROM_AGENT)

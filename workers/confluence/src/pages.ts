@@ -9,6 +9,7 @@ import {
   bodyOf,
   contentPath,
   detailOf,
+  keepsTheRest,
   listOf,
   RawContent,
   RawSpace,
@@ -228,6 +229,7 @@ export const updatePageLive = implement(updatePage, (input) =>
   Effect.gen(function* updatePageHandler() {
     yield* requirePersonApproval(updatePage);
     const at = yield* siteOf(input, { page: input.id });
+    yield* keepsTheRest(at, "pages", input);
     yield* updatePageAsked.heldTo(input, at);
     const { before, now } = yield* updateContent(at, "pages", input);
     return { ...pageSummaryOf(at, now), before };

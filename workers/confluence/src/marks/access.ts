@@ -1,24 +1,42 @@
 // Who can see or edit one thing, and how confidential it is. Wider and narrower both ask: somebody
 // gains or loses it either way. What a page or a folder hides, it hides for everything under it.
 // https://support.atlassian.com/confluence-cloud/docs/add-or-remove-page-restrictions/
-import { listAt, textAt, valueAt, whole, wholeList } from "atlassian";
+import {
+  listAt,
+  textAt,
+  namesGiven,
+  valueAt,
+  whole,
+  wholeList,
+} from "atlassian";
 import type { Given, LineOf } from "atlassian";
+import { Effect } from "effect";
 
 import { partOf, whatItIs } from "../before.ts";
-import { firstOf, lacks, only } from "../lacks.ts";
+import { InputRefused } from "../contracts/shared.ts";
+import { firstOf, lacks, only, saidName } from "../lacks.ts";
+import type { Check } from "../lacks.ts";
+import { GROUP, everyoneIn } from "../lists.ts";
 import {
+  MOST_LISTED,
+  NO_EDITOR,
+  OPENS,
+  fallsOff,
   groupNames,
   hadBefore,
   levelChosen,
   levelNow,
   levelOfItsSpace,
   listedNow,
+  opening,
+  opensByTaking,
   stateNow,
 } from "../names/access.ts";
 import { asks } from "../names/reads.ts";
+import type { Site } from "../names/reads.ts";
 import { read, slideNames, titled } from "../names/things.ts";
 import type { Kind } from "../names/things.ts";
-import { permissions, whom } from "../shows.ts";
+import { LOSES, permissions, whom } from "../shows.ts";
 import { the } from "./pages.ts";
 import type { ConfluenceMarks } from "./refusing.ts";
 
@@ -45,19 +63,60 @@ const LOCKED_OUT = {
   "allow-self-lockout": "the person could shut themselves out",
 };
 const hasUnder = (kind: Kind) => kind === "folder" || kind === "page";
+const andUnder = ({ counted }: Pick<LineOf<string>, "counted">) =>
+  counted ? ", with all under it" : ", and all under it for viewing";
 /** What a change of a list is for what stands under the thing: nothing when only editing changes. */
 const andBelow = (kind: Kind, call: LineOf<"state">, isAboutViewing: boolean) =>
   hasUnder(kind) && (isAboutViewing || call.name("state") === CLOSED)
-    ? ", and all under it for viewing"
+    ? andUnder(call)
     : "";
 const letsView = (given: Given) =>
   listAt(given, "body", "permissions").some(
     (permission) => textAt(permission, "operation") === "read"
   );
-const permissionsNow = (kind: Kind) => whatItIs(partOf(kind, "permissions"));
+/** A new list without anybody: Atlassian takes everyone off then. */
+const isNobody = (given: Given) => {
+  const list = valueAt(given, "body", "permissions");
+  return Array.isArray(list) && list.length === 0;
+};
+/** What somebody of the call may do now, beside their name: whoever may edit loses that for viewing. */
+const hadIt = (call: LineOf<string>, at: number, gets: string) => {
+  const had = call.names("had")[at] ?? "";
+  return gets === "view" && had === "can edit"
+    ? ` (${LOSES})`
+    : ` (now ${had})`;
+};
+/** The whole list as Confluence answers it, to put back; one that goes on stops the change. */
+const permissionsNow = (kind: Kind) => (given: Given, at: Site) =>
+  whatItIs(partOf(kind, "permissions", { limit: MOST_LISTED }))(given, at).pipe(
+    Effect.flatMap((list) => {
+      if (!Array.isArray(valueAt(list, "results"))) {
+        return Effect.fail(
+          new InputRefused({
+            reason:
+              "Confluence did not say who is on its list, so nothing was changed.",
+          })
+        );
+      }
+      return textAt(list, "_links", "next") === undefined
+        ? Effect.succeed(list)
+        : Effect.fail(
+            new InputRefused({
+              reason: `Its list has more than ${MOST_LISTED} entries, too many to hand back, so nothing was changed.`,
+            })
+          );
+    })
+  );
+/** Whom it is open to, and the list beside it, which may go when it opens. */
+const stateAndList = (kind: Kind) => (given: Given, at: Site) =>
+  Effect.gen(function* readStateAndList() {
+    const state = yield* whatItIs(partOf(kind, "restriction-state"))(given, at);
+    const list = yield* permissionsNow(kind)(given, at);
+    return { permissions: list, state };
+  });
 
 const FILTER = ["operation", "principal-id", "principal-type"];
-/** Confluence takes nobody, somebody, or one right of somebody; anything else it refuses. */
+/** Confluence takes nobody, somebody, or somebody if they have one right; anything else it refuses. */
 const wholeFilter = (given: Given) => {
   const [operation, id, type] = FILTER.map((field) => textAt(given, field));
   return (id === undefined) === (type === undefined) &&
@@ -66,20 +125,60 @@ const wholeFilter = (given: Given) => {
     : "principal-type and principal-id go together, and operation only with them";
 };
 
+/** Whom it is open to now, in a word. */
 const now = (call: LineOf<"state">) =>
   ` (${BRIEFLY.get(call.name("state")) ?? whole(call.name("state"))} now)`;
-/** The shortest texts a line is tried with, and the most entries it then still names. */
-const NO_ROOM = 12;
-const FEW = 3;
-/** Who is on the list now; how many, where a long one leaves no room, and then the answer names them. */
-const itsList = (call: LineOf<"listed">) => {
-  const listed = call.names("listed");
-  if (listed.length === 0) {
-    return "nobody";
-  }
-  return call.most <= NO_ROOM && listed.length > FEW
-    ? `ALL ${listed.length} ENTRIES (read the list first)`
-    : wholeList(listed);
+/** What a call that leaves nobody on a list, or nobody who may edit, says beside, in the words it has to carry. */
+export const opensIt = (
+  call: LineOf<"opens">,
+  empty = ", left empty, which"
+) => {
+  const words = call.names("opens");
+  return words.length === 0
+    ? ""
+    : `${words.includes(OPENS) ? empty : ","} ${wholeList(words)}`;
+};
+/** Whether a list that replaces another has nobody who may edit, though the old one had. */
+const losesEditors = (call: LineOf<"had" | "loses">) =>
+  !isNobody(call.given) &&
+  listAt(call.given, "body", "permissions").every(
+    (permission) => textAt(permission, "operation") !== "update"
+  ) &&
+  [...call.names("had"), ...call.names("loses")].some((entry) =>
+    entry.endsWith("can edit")
+  );
+/** Refuses a call that leaves nobody on a list, as `empties` tells, without the words for it. */
+export const opensSaid =
+  (empties: (given: Given) => boolean): Check =>
+  (given) => {
+    const said = namesGiven(given, "opens");
+    return empties(given) && said[0] !== OPENS
+      ? `names.opens has to be ["${OPENS}"]: it leaves nobody on the list`
+      : undefined;
+  };
+
+/** How a line says a right that Atlassian calls so. */
+const rightIn = (operation: string) => (operation === "read" ? "view" : "edit");
+/**
+ * What the one a call takes off a list can do now, by the entry it carries for them; undefined where
+ * that names another, or another right than the call. Nobody has more than one entry on such a list,
+ * so whoever loses it is off the list.
+ */
+const theirRight = (
+  call: Pick<LineOf<"groups" | "listed">, "names" | "person" | "text">
+) => {
+  const name =
+    call.text("principal-type").toLowerCase() === "group"
+      ? `${GROUP}${call.names("groups")[0] ?? ""}`
+      : call.person(call.text("principal-id"));
+  const [entry, ...more] = call.names("listed");
+  const right = ["view", "edit"].find(
+    (each) => entry === `${name} can ${each}`
+  );
+  const asked = call.text("operation");
+  return more.length === 0 && (asked === "" || rightIn(asked) === right)
+    ? right
+    : undefined;
 };
 
 const accessOf = (
@@ -95,9 +194,7 @@ const accessOf = (
     [`api::add-${kind}-permissions`]: {
       asks: asks({
         also: {
-          "body.permissions": permissions(
-            (call, at) => ` (now ${call.names("had")[at] ?? ""})`
-          ),
+          "body.permissions": permissions(hadIt),
         },
         names: { ...names, groups, had: hadBefore(kind) },
         said: ["id"],
@@ -116,58 +213,94 @@ const accessOf = (
           ...names,
           groups: groupNames(["principal-id"]),
           listed: listedNow(kind),
+          opens: opensByTaking(kind),
         },
         people: [],
         said: ["id", ...FILTER],
+        tooMuch: (given) =>
+          `${textAt(given, "principal-id") === undefined ? "take them off one at a time by principal-id, or give [] as" : "leave out account and site where they are the default, or give the others as"} the whole new list with confluence::api::set-${kind}-permissions`,
         says: (call) => {
           const id = call.text("principal-id");
-          const who =
-            id === ""
-              ? "EVERYONE"
-              : (whom(call, call.text("principal-type"), id) ?? "");
-          const right = call.text("operation");
-          return `Take ${who} off the list of ${the(what, call)}${andBelow(kind, call, right !== "update")}${right === "" ? "" : `, only for the right to ${right === "read" ? "view" : "edit"}`}${now(call)}: ${itsList(call)}`;
+          const list = (isAboutViewing: boolean) =>
+            `off the list of ${the(what, call)}${andBelow(kind, call, isAboutViewing)}${now(call)}`;
+          const listed = `: ${everyoneIn(call.names("listed"), call)}`;
+          if (id === "") {
+            return `Take EVERYONE ${list(true)}${opensIt(call)}${listed}`;
+          }
+          const who = whom(call, call.text("principal-type"), id) ?? "";
+          const opens = opensIt(call, ", which");
+          const right = theirRight(call);
+          // Their name and right stand there once, so that it fits where names are long too.
+          if (right !== undefined) {
+            return `Take ${who}, who can ${right}, ${list(right === "view")}${opens}`;
+          }
+          const asked = call.text("operation");
+          return `Take ${who} ${list(asked !== "update")}${asked === "" ? "" : `, if they can ${rightIn(asked)}`}${opens}${listed}`;
         },
       }),
       before: permissionsNow(kind),
       mark: "sends",
-      refusedFor: wholeFilter,
+      refusedFor: firstOf(
+        wholeFilter,
+        saidName("listed", "who goes off it"),
+        opensSaid((given) => textAt(given, "principal-id") === undefined),
+        saidName("opens", "whether that leaves nobody on it")
+      ),
       why,
       without: LOCKED_OUT,
     },
     [`api::set-${kind}-permissions`]: {
       asks: asks({
+        counts: true,
+        tooMuch: `add and take off one at a time, by confluence::api::add-${kind}-permissions and delete-${kind}-permissions`,
         also: {
           "body.permissions": (value, call) =>
-            Array.isArray(value) && value.length === 0
-              ? "nobody"
-              : permissions(() => "")(value, call),
+            isNobody(call.given) ? "nobody" : permissions(hadIt)(value, call),
         },
-        names: { ...names, groups, listed: listedNow(kind) },
+        names: {
+          ...names,
+          groups,
+          had: hadBefore(kind),
+          loses: fallsOff(kind),
+          opens: opening(() => Effect.succeed(true), isNobody),
+        },
         said: ["id"],
         says: (call) =>
-          `Take ${itsList(call)} off ${the(what, call)}${andBelow(kind, call, letsView(call.given) || call.names("listed").some((entry) => entry.endsWith("can view")))}${now(call)} and list instead`,
+          `Set the list of ${the(what, call)}${andBelow(kind, call, letsView(call.given) || [...call.names("had"), ...call.names("loses")].some((entry) => entry.endsWith("can view")))}${call.counted ? "" : now(call)}${opensIt(call)}${losesEditors(call) ? `, ${NO_EDITOR}` : ""}. OFF: ${everyoneIn(call.names("loses"), call)}. ON`,
       }),
       before: permissionsNow(kind),
       mark: "sends",
-      refusedFor: (given) =>
-        Array.isArray(valueAt(given, "body", "permissions"))
-          ? undefined
-          : "body.permissions has to be the whole new list",
+      refusedFor: firstOf(
+        (given) =>
+          Array.isArray(valueAt(given, "body", "permissions"))
+            ? undefined
+            : "body.permissions has to be the whole new list",
+        saidName("loses", "who falls off the list"),
+        opensSaid(isNobody)
+      ),
       why,
       without: LOCKED_OUT,
     },
     [`api::set-${kind}-restriction-state`]: {
       asks: asks({
+        counts: true,
+        tooMuch:
+          "leave out account and site where they are the default, or let a person change it in Confluence",
         names: { ...names, listed: listedNow(kind) },
         said: ["body.state", "id"],
         says: (call) => {
           const under = hasUnder(kind) ? ", with all under it," : "";
-          return `Make ${the(what, call)} ${stateSaid(call.text("body.state"), under)}. It is ${stateSaid(call.name("state"), under)} now. On its list: ${itsList(call)}`;
+          const listed = call.names("listed");
+          // Where the line counts, the call has the words for what it is now.
+          const is = call.counted
+            ? now(call)
+            : `. It is ${stateSaid(call.name("state"), under)} now`;
+          return `Make ${the(what, call)} ${stateSaid(call.text("body.state"), under)}${is}. ${listed.length} ${call.text("body.state") === "OPEN" ? "may lose their place on its list" : "on its list"}: ${everyoneIn(listed, call)}`;
         },
       }),
-      before: whatItIs(partOf(kind, "restriction-state")),
+      before: stateAndList(kind),
       mark: "sends",
+      refusedFor: saidName("listed", "who is on its list"),
       why,
       without: LOCKED_OUT,
     },

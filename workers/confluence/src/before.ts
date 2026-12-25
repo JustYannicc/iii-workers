@@ -42,12 +42,17 @@ export const whatItIs = (read: Reading) => (given: Given, at: Site) =>
 
 /** What hangs on a thing, below its own address: its permissions, its classification level. */
 export const partOf =
-  (kind: Kind, part: string, field = "id"): Reading =>
+  (
+    kind: Kind,
+    part: string,
+    query: Readonly<Record<string, number>> = {}
+  ): Reading =>
   (at, given) =>
     at.send({
       method: "GET",
-      params: { id: idAt(given, field), part, place: PLACES[kind] },
+      params: { id: idAt(given, "id"), part, place: PLACES[kind] },
       path: `${at.v2}/{place}/{id}/{part}`,
+      query,
     });
 
 /** What hangs on a space, by the key a call has. */

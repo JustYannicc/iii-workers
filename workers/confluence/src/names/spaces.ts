@@ -206,6 +206,8 @@ export const pagesInside: Reads = one({
 });
 
 const Template = Schema.Struct({
+  description: text,
+  labels: maybe(Schema.Array(Schema.Struct({ name: text }))),
   name: text,
   space: maybe(Schema.Struct({ key: text, name: text })),
 });
@@ -246,6 +248,41 @@ export const templateNames = (field: string) => ({
     "What the template is called now.",
     [field]
   ),
+});
+
+/** What a template is about now: a change of it puts another in its place. */
+export const templateAbout: Reads = template(
+  "body.templateId",
+  (now) => now.description,
+  'The template\'s description now; "" for none.',
+  []
+);
+/** The labels a template loses: those it has now and the call does not. */
+export const labelsLost: Reads = several({
+  description:
+    "The labels the template has now and the call does not give it, by name, from confluence::api-v1::get-content-template; [] for none.",
+  of: [],
+  read: (given, at) =>
+    at
+      .send({
+        method: "GET",
+        params: { id: idAt(given, "body.templateId") },
+        path: `${at.v1}/template/{id}`,
+      })
+      .pipe(
+        service.as(Template),
+        Effect.map(({ labels }) => {
+          const names = new Set(
+            listAt(given, "body", "labels").map((label) =>
+              textAt(label, "name")
+            )
+          );
+          const now = known(labels)?.map(({ name }) => known(name));
+          return now === undefined
+            ? undefined
+            : all(now)?.filter((name) => !names.has(name));
+        })
+      ),
 });
 
 /** The key of the space a template is in now: another in the call would move it. */

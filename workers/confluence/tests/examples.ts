@@ -5,12 +5,19 @@ import type { Example } from "atlassian/testing";
 import { Predicate } from "effect";
 import type { Schema } from "effect";
 
+import { formattingOf } from "../src/formatting.ts";
+import { OPENS } from "../src/names/access.ts";
 import { holdsOf } from "../src/texts.ts";
 
 /** What stands on every page the examples change: an excerpt, which a line cannot show. */
 export const PAGE_TEXT =
   '<p>It drips and drips</p><ac:structured-macro ac:name="excerpt"><ac:rich-text-body><p>Dry</p></ac:rich-text-body></ac:structured-macro>';
 export const HOLDS = holdsOf(PAGE_TEXT) ?? [];
+export const FORMATTING = formattingOf(PAGE_TEXT) ?? [];
+/** What a page has that a new text of paragraphs replaces. */
+const HELD = { formatting: FORMATTING, holds: HOLDS, status: "current" };
+/** The id of a page and a post with nothing in them but a paragraph. */
+export const PLAIN_ID = "104";
 /** What the draft the examples publish says, and whom it tells once it is out. */
 export const DRAFT_TEXT =
   '<p>Mind the beam, <ac:link><ri:user ri:account-id="u-1" /></ac:link></p>';
@@ -117,7 +124,11 @@ const accessTo = (kind: string, id: number) => {
       {
         call: {
           id,
-          names: joined(names, { listed: [`${ADA} can edit`], people: [ADA] }),
+          names: joined(names, {
+            listed: [`${ADA} can edit`],
+            opens: [],
+            people: [ADA],
+          }),
           operation: "update",
           "principal-id": "u-1",
           "principal-type": "user",
@@ -128,6 +139,7 @@ const accessTo = (kind: string, id: number) => {
             names: joined(names, {
               groups: ["editors"],
               listed: [LISTED[1] ?? ""],
+              opens: [],
             }),
             operation: "update",
             "principal-id": "g-1",
@@ -136,14 +148,28 @@ const accessTo = (kind: string, id: number) => {
         },
         others: { operation: "read" },
       },
-      { call: { id, names: joined(names, { listed: LISTED }) } },
+      {
+        call: {
+          id,
+          names: joined(names, { listed: LISTED, opens: [OPENS] }),
+        },
+      },
     ],
     [`api::set-${kind}-permissions`]: [
       {
         call: joined(adding, {
-          names: joined(names, named, { listed: LISTED }),
+          names: joined(names, named, {
+            had: ["can edit", "nothing"],
+            loses: ["Bentley can edit"],
+          }),
         }),
-        instead: others(without({ groups: less.groups, listed: LISTED })),
+        instead: others(
+          without({
+            groups: less.groups,
+            had: ["nothing"],
+            loses: ["Bentley can edit"],
+          })
+        ),
         others: {
           "body.permissions.0.operation": "update",
           "body.permissions.1.operation": "read",
@@ -153,11 +179,14 @@ const accessTo = (kind: string, id: number) => {
         call: {
           body: { permissions: [] },
           id,
-          names: joined(names, { listed: LISTED }),
+          names: joined(names, { loses: LISTED, opens: [OPENS] }),
         },
         instead: {
           "body.permissions": joined(adding, {
-            names: joined(names, named, { listed: LISTED }),
+            names: joined(names, named, {
+              had: ["can edit", "nothing"],
+              loses: ["Bentley can edit"],
+            }),
           }),
         },
       },
@@ -287,7 +316,13 @@ const otherLabel = (call: Given) => {
 const newTemplate = { body: TEMPLATE, names: { space: SPACE } };
 const changedTemplate = {
   body: joined(TEMPLATE, { templateId: "t-1" }),
-  names: { key: "ENG", space: SPACE, title: "Old notes" },
+  names: {
+    about: "For anything",
+    key: "ENG",
+    loses: ["old"],
+    space: SPACE,
+    title: "Old notes",
+  },
 };
 const published = {
   call: {
@@ -329,7 +364,7 @@ const movingOrGiving = (
   texted(
     {
       id: 101,
-      names: joined(page, { holds: HOLDS, status: "current" }, names),
+      names: joined(page, HELD, names),
     },
     joined(
       {
@@ -344,8 +379,11 @@ const movingOrGiving = (
   );
 
 const smartLink = joined(page, { kind: "smart link", listed: LISTED });
-const restricting = {
-  call: {
+/** Changes of a smart link's lists; `leaves` is what one that replaces them says beside. */
+const restricting = (
+  leaves: (loses: readonly string[], opens: readonly string[]) => Given
+): readonly Example[] => {
+  const viewing = {
     body: [
       {
         operation: "read",
@@ -354,45 +392,63 @@ const restricting = {
           user: [{ accountId: "u-1", type: "known" }],
         },
       },
-      { operation: "update", restrictions: { user: { results: [] } } },
     ],
     id: "901",
-    names: joined(smartLink, { groups: ["editors"], people: [ADA] }),
-  },
-  instead: {
-    "body.0.operation": {
-      body: [{ operation: "update", restrictions: { user: [] } }],
-      id: "901",
-      names: smartLink,
+    names: joined(
+      smartLink,
+      { groups: ["editors"], people: [ADA] },
+      leaves([], [])
+    ),
+  };
+  const editing = {
+    body: [{ operation: "update", restrictions: { user: { results: [] } } }],
+    id: "901",
+    names: joined(smartLink, leaves(["Bentley can edit"], [OPENS])),
+  };
+  return [
+    { call: viewing, others: { "body.0.operation": "update" } },
+    {
+      call: editing,
+      instead: {
+        "body.0.restrictions.user.results": {
+          body: [
+            {
+              operation: "update",
+              restrictions: { user: { results: [{ accountId: "u-1" }] } },
+            },
+          ],
+          id: "901",
+          names: joined(
+            smartLink,
+            { people: [ADA] },
+            leaves(["Bentley can edit"], [])
+          ),
+        },
+      },
+      others: { "body.0.operation": "read" },
     },
-    "body.1.operation": {
-      body: [{ operation: "read", restrictions: { user: [] } }],
-      id: "901",
-      names: smartLink,
-    },
-  },
-  others: {
-    "body.1.restrictions.user.results": [{ accountId: "u-1" }],
-  },
+  ];
 };
-const oneRight = {
+const oneSmartLink = joined(page, { kind: "smart link" });
+/** One right of somebody, given or taken; `more` is what taking it says beside. */
+const oneRight = (more: Given = {}): Example => ({
   call: {
     accountId: "u-1",
     id: "901",
-    names: joined(smartLink, { people: [ADA] }),
+    names: joined(oneSmartLink, { people: [ADA] }, more),
     operationKey: "read",
   },
   others: { operationKey: "update" },
-};
-const groupRight = {
+});
+const groupRight = (more: Given = {}): Example => ({
   call: {
     groupId: "g-1",
     id: "901",
-    names: joined(smartLink, { groups: ["editors"] }),
+    names: joined(oneSmartLink, { groups: ["editors"] }, more),
     operationKey: "read",
   },
   others: { operationKey: "update" },
-};
+});
 
 /** How a page or a post looks: three functions, each for an emoji, a width and a header image. */
 export const PICTURE = "0f3c1a2b-1111-4222-8333-444455556666";
@@ -544,7 +600,9 @@ export const examples = {
   "api-v1::add-content-watcher": {
     call: { ...watch, contentId: "101", names: joined(page, watched) },
   },
-  "api-v1::add-group-to-content-restriction-by-group-id": groupRight,
+  "api-v1::add-group-to-content-restriction-by-group-id": groupRight({
+    shuts: [],
+  }),
   "api-v1::add-label-watcher": {
     call: { ...watch, labelName: "roof", names: watched },
   },
@@ -596,7 +654,7 @@ export const examples = {
       },
     },
   ],
-  "api-v1::add-restrictions": restricting,
+  "api-v1::add-restrictions": restricting(() => ({})),
   "api-v1::add-space-watcher": {
     call: {
       ...watch,
@@ -604,7 +662,7 @@ export const examples = {
       spaceKey: "ENG",
     },
   },
-  "api-v1::add-user-to-content-restriction": oneRight,
+  "api-v1::add-user-to-content-restriction": oneRight({ shuts: [] }),
   "api-v1::archive-pages": {
     call: {
       body: {
@@ -703,7 +761,9 @@ export const examples = {
   "api-v1::delete-page-tree": {
     call: { id: "101", names: joined(page, { below: "2" }) },
   },
-  "api-v1::delete-restrictions": { call: { id: "901", names: smartLink } },
+  "api-v1::delete-restrictions": {
+    call: { id: "901", names: joined(smartLink, { opens: [OPENS] }) },
+  },
   "api-v1::delete-space": {
     call: { names: { pages: "42", space: SPACE }, spaceKey: "ENG" },
   },
@@ -725,7 +785,9 @@ export const examples = {
   "api-v1::remove-content-watcher": {
     call: { ...watch, contentId: "101", names: joined(page, watched) },
   },
-  "api-v1::remove-group-from-content-restriction": groupRight,
+  "api-v1::remove-group-from-content-restriction": groupRight({
+    opens: [OPENS],
+  }),
   "api-v1::remove-label-from-content": {
     call: { id: "101", label: "roof", names: page },
   },
@@ -755,7 +817,7 @@ export const examples = {
       names: { space: SPACE, title: "Old notes" },
     },
   },
-  "api-v1::remove-user-from-content-restriction": oneRight,
+  "api-v1::remove-user-from-content-restriction": oneRight({ opens: [] }),
   "api-v1::reset-space-theme": {
     call: { names: { now: "dark", space: SPACE }, spaceKey: "ENG" },
   },
@@ -766,7 +828,7 @@ export const examples = {
         params: { message: "Better", restoreTitle: true, versionNumber: 2 },
       },
       id: "101",
-      names: joined(page, { day: "2026-12-01T10:00:00.000Z" }),
+      names: joined(page, { day: "2026-12-01T10:00:00.000Z", now: "4" }),
     },
   },
   "api-v1::set-content-state": statused,
@@ -826,7 +888,10 @@ export const examples = {
     instead: otherLabel(changedTemplate),
     others: { "body.body.storage.value": "<p>Place:</p>" },
   },
-  "api-v1::update-restrictions": restricting,
+  "api-v1::update-restrictions": restricting((loses, opens) => ({
+    loses,
+    opens,
+  })),
   "api-v1::update-space": {
     call: {
       body: {
@@ -1029,7 +1094,7 @@ export const examples = {
     },
   ],
   "api::update-blog-post": texted(
-    { id: 201, names: joined(page, { status: "current", holds: HOLDS }) },
+    { id: 201, names: joined(page, HELD) },
     {
       createdAt: "2026-12-24",
       id: "201",
@@ -1056,18 +1121,18 @@ export const examples = {
     })
   ),
   "api::update-footer-comment": texted(
-    { "comment-id": 601, names: comment },
+    { "comment-id": 601, names: joined(comment, { formatting: [] }) },
     { version: NEXT }
   ),
   "api::update-inline-comment": texted(
-    { "comment-id": 701, names: comment },
+    { "comment-id": 701, names: joined(comment, { formatting: [] }) },
     { resolved: true, version: NEXT }
   ),
   "api::update-page": [
     texted(
       {
         id: 101,
-        names: joined(page, { holds: HOLDS, status: "current" }),
+        names: joined(page, HELD),
       },
       { id: "101", status: "current", title: "Attic", version: NEXT },
       { others: { ...DRAFT, ...OTHERS_HELD } }
@@ -1132,12 +1197,20 @@ export const byHand = {
       },
     },
   ],
+  "blogposts::rename": {
+    call: {
+      id: "201",
+      message: "Wetter",
+      names: joined(page, { status: "current" }),
+      title: "News",
+    },
+  },
   "blogposts::update": [
     {
       call: {
         id: "201",
         message: "Wetter",
-        names: joined(page, { holds: HOLDS, status: "current" }),
+        names: joined(page, HELD),
         storage: "<p>It drips</p>",
         title: "News",
         version: 4,
@@ -1146,12 +1219,11 @@ export const byHand = {
     },
     {
       call: {
-        id: "201",
-        names: joined(page, { holds: HOLDS, status: "current" }),
+        id: PLAIN_ID,
+        names: joined(page, { formatting: [], status: "current" }),
         text: "It drips",
         version: 4,
       },
-      others: OTHERS_HELD,
     },
   ],
   "comments::create": { call: { id: "101", names: page, text: "It drips" } },
@@ -1195,7 +1267,7 @@ export const byHand = {
       call: {
         id: "101",
         message: "Wetter",
-        names: joined(page, { holds: HOLDS, status: "current" }),
+        names: joined(page, HELD),
         storage: "<p>It drips</p>",
         title: "Attic",
         version: 4,
@@ -1204,12 +1276,11 @@ export const byHand = {
     },
     {
       call: {
-        id: "101",
-        names: joined(page, { holds: HOLDS, status: "current" }),
+        id: PLAIN_ID,
+        names: joined(page, { formatting: [], status: "current" }),
         text: "It drips",
         version: 4,
       },
-      others: OTHERS_HELD,
     },
   ],
 } satisfies Readonly<Record<string, Example | readonly Example[]>>;

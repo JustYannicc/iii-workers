@@ -9,12 +9,12 @@ import { withConnect } from "connect/testing";
 import { Effect, Layer, Option } from "effect";
 import { call, serve } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
-import { GateStandIn } from "person-approval/testing";
 
 import { served } from "../src/functions.ts";
 import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 import { fakeConfluence } from "./fake-confluence.ts";
+import { signedGate } from "./signed-gate.ts";
 
 const SITE = {
   id: "cloud-1",
@@ -60,7 +60,7 @@ export const worker = (
     sites: { "example.atlassian.net": SITE.id },
     ...(options.token === undefined ? {} : { token: options.token }),
   });
-  const gate = new GateStandIn();
+  const gate = signedGate();
   const agent = withConnect(
     Layer.mergeAll(
       configured.pipe(Layer.provide(oneSite)),
@@ -80,9 +80,9 @@ export const worker = (
   return {
     confluence,
     ...tested,
-    /** A call an agent makes, once the person allowed exactly it. */
+    /** A call an agent makes, once the person was shown all of it and allowed exactly it. */
     approved: async <I, O, E>(contract: FunctionSpec<I, O, E>, input: I) => {
-      gate.allow(contract, input, "s_1");
+      gate.allowShownWhole(contract, input, "s_1");
       return await agent.run(
         call(contract, input, { metadata: { __harness_session: "s_1" } })
       );

@@ -2,15 +2,19 @@
 // What the handlers share: Confluence's v2 answers as far as they read them, and the helpers that
 // turn a space key into its id, a body into storage format, and a page or blog post into what a
 // function answers. Pages and blog posts are the same shape in v2, under /pages and /blogposts.
-import { NotWhatWasApproved } from "atlassian";
 import { Effect, Schema } from "effect";
 
-import { InputRefused, SpaceNotFound } from "./contracts.ts";
+import {
+  InputRefused,
+  SpaceNotFound,
+  WouldLoseFormatting,
+} from "./contracts.ts";
+import { formattingOf, summed } from "./formatting.ts";
 import { service } from "./service.ts";
 import type { siteOf, Where } from "./site.ts";
 import { storageToText, textToStorage } from "./storage.ts";
 import { holdsOf } from "./texts.ts";
-import { wherever } from "./written.ts";
+import { notCurrent, wherever } from "./written.ts";
 
 export type At = Effect.Success<ReturnType<typeof siteOf>>;
 
@@ -72,11 +76,13 @@ export const summaryOf = (at: At, content: RawContent) => ({
 
 /** A page or blog post read on its own: its summary, last author, body both ways, and when. */
 export const detailOf = (at: At, content: RawContent) => {
-  const storage = content.body?.storage?.value ?? "";
+  const held = content.body?.storage?.value;
+  const storage = held ?? "";
   return {
     ...summaryOf(at, content),
     author_id: content.version?.authorId ?? null,
-    holds: holdsOf(storage) ?? null,
+    formatting: held === undefined ? null : (formattingOf(held) ?? null),
+    holds: held === undefined ? null : (holdsOf(held) ?? null),
     storage,
     text: storageToText(storage),
     updated: content.version?.createdAt ?? null,
@@ -139,27 +145,52 @@ export const readContent = (at: At, kind: Kind, id: string) =>
       .pipe(service.as(RawContent))
   );
 
-/**
- * Fails unless a page still is what the person approved. That was held to an earlier read, and this is
- * the last one before the change: a draft has no versions by which Confluence would refuse it.
- */
-const stillAsApproved = (
-  names: Schema.JsonObject | undefined,
-  { body, status }: RawContent
-) => {
-  const now = { status, stored: body?.storage?.value };
-  const other = (["status", "stored"] as const).find(
-    (name) => names?.[name] !== undefined && names[name] !== now[name]
+/** The page or post as it is published, whole; refused when it is anything else, or not all there. */
+const published = (at: At, kind: Kind, id: string) =>
+  readContent(at, kind, id).pipe(
+    Effect.flatMap((content) => {
+      const storage = content.body?.storage?.value;
+      const number = content.version?.number;
+      if (content.status !== "current") {
+        return Effect.fail(
+          new InputRefused({ reason: notCurrent(kind, content.status) })
+        );
+      }
+      return storage === undefined || number === undefined
+        ? Effect.fail(
+            new InputRefused({
+              reason:
+                "Confluence did not say what it holds now or which version that is, so nothing was changed.",
+            })
+          )
+        : Effect.succeed({ number, storage, title: content.title });
+    })
   );
-  return other === undefined
-    ? Effect.void
-    : Effect.fail(
-        new NotWhatWasApproved({
-          reason: now[other] === undefined ? "unreadable" : "reads_otherwise",
-          what: `names.${other}`,
-        })
-      );
-};
+
+/**
+ * Refuses an update that would lose something nobody named: one of what is not published, which it
+ * would bring out, and plain text over a body that has more than paragraphs.
+ */
+export const keepsTheRest = Effect.fn("confluence.keepsTheRest")(
+  function* keepsTheRest(
+    at: At,
+    kind: Kind,
+    { id, text }: { readonly id: string; readonly text?: string }
+  ) {
+    const { storage } = yield* published(at, kind, id);
+    const has = text === undefined ? [] : formattingOf(storage);
+    if (has === undefined) {
+      return yield* new InputRefused({
+        reason:
+          "Nobody can tell what plain text would drop of the body it has now, nor what another storage would: a person has to change it in Confluence.",
+      });
+    }
+    // Only how many: a failure is kept in traces, where no word of a page belongs.
+    return has.length === 0
+      ? undefined
+      : yield* new WouldLoseFormatting({ lost: summed(has) });
+  }
+);
 
 /**
  * Replace a page's or blog post's title or body at its next version. Confluence replaces title and
@@ -176,7 +207,6 @@ export const updateContent = Effect.fn("confluence.updateContent")(
       readonly title?: string;
       readonly version?: number;
       readonly message?: string;
-      readonly names?: Schema.JsonObject | undefined;
     }
   ) {
     const body = yield* bodyOf(input);
@@ -185,24 +215,19 @@ export const updateContent = Effect.fn("confluence.updateContent")(
         reason: "Give a new title, a body, or both; nothing would change.",
       });
     }
-    const current = yield* readContent(at, kind, input.id);
-    yield* stillAsApproved(input.names, current);
+    const current = yield* published(at, kind, input.id);
     const now = yield* at
       .send({
         body: {
           body: {
             representation: "storage",
-            value: body ?? current.body?.storage?.value ?? "",
+            value: body ?? current.storage,
           },
           id: input.id,
           status: "current",
           title: input.title ?? current.title,
           version: {
-            // A draft never published has no version yet, and Confluence takes only 1 for its first.
-            number:
-              current.status === "draft"
-                ? 1
-                : (input.version ?? current.version?.number ?? 0) + 1,
+            number: (input.version ?? current.number) + 1,
             ...(input.message === undefined ? {} : { message: input.message }),
           },
         },
@@ -213,7 +238,7 @@ export const updateContent = Effect.fn("confluence.updateContent")(
     return {
       before: {
         title: current.title,
-        version: current.version?.number ?? null,
+        version: current.number,
       },
       now,
     };

@@ -29,6 +29,24 @@ export class InputRefused extends Schema.TaggedError<InputRefused>()(
   }
 }
 
+/** Plain text would drop what the body has beside paragraphs; nothing was changed. */
+export class WouldLoseFormatting extends Schema.TaggedError<WouldLoseFormatting>()(
+  "WouldLoseFormatting",
+  {
+    lost: Schema.Array(Schema.String).annotate({
+      description:
+        "How many of each kind plain text cannot hold, such as 3 tables, 4 mentions.",
+    }),
+  }
+) {
+  override get message() {
+    return `Nothing was changed: ${cannotHold(this.lost)}`;
+  }
+}
+/** What plain text would drop, and the way that keeps it. */
+export const cannotHold = (lost: readonly string[]) =>
+  `plain text would drop ${lost.join(", ")}. Read the body, change its storage and send that as storage.`;
+
 /** Not offered yet: what it is, why, and the route that will offer it. Nothing was sent. */
 export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
   capability: Schema.String,
@@ -91,13 +109,20 @@ export const bodyInput = {
   text: Schema.optionalKey(
     Schema.String.check(Schema.isMaxLength(200_000)).annotate({
       description:
-        "The body as plain text; blank lines part paragraphs. Give this or storage.",
+        "The body as plain text; blank lines part paragraphs. Give this or storage. It holds paragraphs only, so it does not replace a body with anything else in it, such as a table, a mention or an inline comment: change that body's storage.",
     })
   ),
 };
 
+/** What a text has beside paragraphs, as reading it answers. */
+export const Formatting = Schema.NullOr(Schema.Array(Schema.String)).annotate({
+  description:
+    "What the body has beside plain paragraphs: how many of a kind (3 tables, 4 mentions), each picture and attached file by name (picture plan.png) and each inline comment by the words it is on (comment 1f2e on the roof). Unless it is empty, change the body as storage: plain text would drop it, and is refused. Pass it as names.formatting when changing the body; null when the body cannot be read that way, and then only a person can change it, in Confluence.",
+});
+
 /** The body of a page or blog post, read both ways. */
 export const bodyOutput = {
+  formatting: Formatting,
   holds: Schema.NullOr(Schema.Array(Schema.String)).annotate({
     description:
       "The macros, elements and hidden words of the body that the line a person approves cannot show. Pass it as names.holds when changing the body; null when the body cannot be read that way.",

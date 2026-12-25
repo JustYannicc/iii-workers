@@ -70,6 +70,15 @@ const versionDay = one({
   },
 });
 
+const versionNow = one({
+  description: "The number of the version it has now, which this replaces.",
+  of: [],
+  read: (given: Given, at: Site) =>
+    readAny()(at, given).pipe(
+      Effect.map((thing) => known(thing?.version?.number)?.toString())
+    ),
+});
+
 export const history: ConfluenceMarks = {
   "api-v1::delete-content-version": {
     asks: asks({
@@ -96,7 +105,7 @@ export const history: ConfluenceMarks = {
   "api-v1::restore-content-version": {
     asks: asks({
       also: { "body.params.message": words("noting") },
-      names: { ...titled(readAny()), day: versionDay },
+      names: { ...titled(readAny()), day: versionDay, now: versionNow },
       said: [
         "body.operationKey",
         "body.params.restoreTitle",
@@ -104,7 +113,7 @@ export const history: ConfluenceMarks = {
         "id",
       ],
       says: (call) =>
-        `Put ${the("page or post", call)} back to version ${call.text("body.params.versionNumber")} of ${whole(call.name("day"))}, ${isYes(call.given, "body", "params", "restoreTitle") ? "its title too" : "keeping its title"}, ${MAILS}, and may tell whoever the old text mentions`,
+        `Put ${the("page or post", call)} back from version ${call.name("now")} to ${call.text("body.params.versionNumber")} of ${whole(call.name("day"))}, ${isYes(call.given, "body", "params", "restoreTitle") ? "its title too" : "keeping its title"}, ${MAILS}, and may tell whoever the old text mentions`,
     }),
     mark: "sends",
     refusedFor: only("body.operationKey", "restore"),

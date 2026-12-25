@@ -1,9 +1,20 @@
 // The functions written by hand that ask, each as the generated one beside it does: the same
 // changes mail the same people.
-import { exact, quoted, textAt, valueAt, whole, words } from "atlassian";
+import {
+  cut,
+  exact,
+  namesGiven,
+  quoted,
+  textAt,
+  valueAt,
+  whole,
+  words,
+} from "atlassian";
 import type { Given, LineOf, Show } from "atlassian";
 import { Effect } from "effect";
 
+import { cannotHold } from "../contracts/shared.ts";
+import { formattingOf, summed } from "../formatting.ts";
 import { changesNothing, firstOf } from "../lacks.ts";
 import type { Check } from "../lacks.ts";
 import { asks, known, oneOf } from "../names/reads.ts";
@@ -19,14 +30,9 @@ import {
 import { files } from "../shows.ts";
 import { textToStorage } from "../storage.ts";
 import { badText, plainText, storageText } from "../texts.ts";
-import {
-  PAGE,
-  edited,
-  editing,
-  goesOut,
-  statusSaid,
-  unlessBack,
-} from "./edits.ts";
+import { notCurrent } from "../written.ts";
+import type { WrittenPlace } from "../written.ts";
+import { PAGE, changed, editing, formattingSaid, statusNow } from "./edits.ts";
 import { MAILS, leaving, the } from "./pages.ts";
 import type { ConfluenceAsks } from "./refusing.ts";
 import { theComment } from "./talk.ts";
@@ -50,34 +56,54 @@ const hasText = (given: Given) =>
   valueAt(given, "storage") !== undefined ||
   valueAt(given, "text") !== undefined;
 const CHANGES = {
-  storage: unlessBack(storageText("text", true)),
-  text: unlessBack(plainText("text", true)),
+  storage: storageText("text", true),
+  text: plainText("text", true),
   message: words("noting"),
-  title: unlessBack(words("titled")),
+  title: words("titled"),
   version: exact("made against version"),
 } satisfies Readonly<Record<string, Show>>;
-const aChange: Check = firstOf(
-  changesNothing("storage", "text", "title"),
-  statusSaid,
-  oneText,
-  (given) =>
-    hasText(given) && valueAt(given, "version") === undefined
-      ? "version has to be the one the new text was made from, as reading it answers: else a change somebody made meanwhile is lost"
-      : undefined,
-  goesOut(hasText, (given) => {
-    const text = textAt(given, "text");
-    return (
-      textAt(given, "storage") ??
-      (text === undefined ? undefined : textToStorage(text))
-    );
-  })
-);
+/** What a new text has: plain text nothing beside its paragraphs. */
+const TEXTS = {
+  formatting: (given: Given) =>
+    formattingOf(
+      textAt(given, "storage") ?? textToStorage(textAt(given, "text") ?? "")
+    ),
+  has: hasText,
+};
+/** Plain text over more than paragraphs is refused, saying what would go. */
+const keepsFormatting: Check = (given) => {
+  const has = summed(namesGiven(given, "formatting"));
+  return textAt(given, "text") !== undefined && has.length > 0
+    ? cannotHold(has)
+    : undefined;
+};
+const isPublished =
+  (kind: WrittenPlace): Check =>
+  (given) => {
+    const now = textAt(given, "names", "status");
+    return now === undefined || now === "current"
+      ? undefined
+      : notCurrent(kind, now);
+  };
+const aChange = (kind: WrittenPlace): Check =>
+  firstOf(
+    changesNothing("storage", "text", "title"),
+    isPublished(kind),
+    oneText,
+    (given) =>
+      hasText(given) && valueAt(given, "version") === undefined
+        ? "version has to be the one the new text was made from, as reading it answers: else a change somebody made meanwhile is lost"
+        : undefined,
+    formattingSaid(TEXTS),
+    keepsFormatting
+  );
 
 const publishing = (call: LineOf<"space">, what: string, where: string) =>
   `Publish the ${what} ${quoted(call.text("title"), call.most)} in ${whole(call.name("space"))}${where}, ${MAILS}`;
 
 export const createPageMark: ConfluenceAsks = {
   asks: asks({
+    counts: true,
     also: TEXT,
     names: { parent: parentTitle("parent_id"), space: spaceOfRef },
     said: ["parent_id", "space", "title"],
@@ -98,11 +124,11 @@ export const createPageMark: ConfluenceAsks = {
 export const updatePageMark: ConfluenceAsks = {
   asks: asks<string>({
     also: CHANGES,
-    ...editing(PAGE, ["id"], hasText),
-    names: edited("page", ["id"], hasText),
+    ...editing(PAGE, ["id"], TEXTS),
+    names: changed("page", ["id"], TEXTS),
   }),
   mark: "sends",
-  refusedFor: aChange,
+  refusedFor: aChange("pages"),
   why: "Everyone who reads it sees the change, and who watches it is mailed.",
 };
 
@@ -119,6 +145,7 @@ export const deletePageMark: ConfluenceAsks = {
 
 export const createBlogPostMark: ConfluenceAsks = {
   asks: asks({
+    counts: true,
     also: TEXT,
     names: { space: spaceOfRef },
     said: ["space", "title"],
@@ -132,12 +159,33 @@ export const createBlogPostMark: ConfluenceAsks = {
 export const updateBlogPostMark: ConfluenceAsks = {
   asks: asks<string>({
     also: CHANGES,
-    ...editing("blog post", ["id"], hasText),
-    names: edited("blog-post", ["id"], hasText),
+    ...editing("blog post", ["id"], TEXTS),
+    names: changed("blog-post", ["id"], TEXTS),
   }),
   mark: "sends",
-  refusedFor: aChange,
+  refusedFor: aChange("blogposts"),
   why: "Everyone who reads it sees the change, and who watches it is mailed.",
+};
+
+export const renameBlogPostMark: ConfluenceAsks = {
+  asks: asks({
+    also: { message: words("noting") },
+    names: { ...titled(read("blog-post")), status: statusNow("blog-post") },
+    said: ["id", "title"],
+    says: (call) =>
+      `Rename ${the("blog post", call)} to ${cut(call.text("title"), call.most)}, ${MAILS}, over any open draft`,
+  }),
+  mark: "sends",
+  refusedFor: firstOf(isPublished("blogposts"), (given) => {
+    const title = (textAt(given, "title") ?? "").trim();
+    if (title === "") {
+      return "title has to be more than spaces";
+    }
+    return title === textAt(given, "names", "title")?.trim()
+      ? "it has that title already"
+      : undefined;
+  }),
+  why: "Everyone sees the new title, and who watches it is mailed.",
 };
 
 export const createCommentMark: ConfluenceAsks = {
