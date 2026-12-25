@@ -16,7 +16,7 @@ Ids look like `google-photos:google-photos:-:AF1Qip…` (library, backend, accou
 - Show recent photos, or an album's: `photos::list`, up to `limit` (100) a page; pass `next_cursor` back as `cursor` to read on. Every list pages so.
 - Find photos by kind or the days taken: `photos::search` with `type`, `from`, `to`; by words with `text` where the library offers it.
 - Keep albums: `photos::albums::list`, `::create`, `::add`, `::remove`.
-- React to new photos without polling: observe `photos::on-added`.
+- React to photos added through `photos::add` without polling: observe `photos::on-added`.
 
 ## Boundaries
 
@@ -27,7 +27,6 @@ Ids look like `google-photos:google-photos:-:AF1Qip…` (library, backend, accou
 - `OutcomeUnknown` means a change may or may not have happened (no answer in time, a crash): look (`photos::list`, `photos::albums::list`) before sending it again. `LibraryRefused` means the library said no.
 - Photos of one library cannot go into another's album (`MixedLibraries`); an id from before a library's backend or account changed is `ForeignId`, and a cursor of another list or library `BadCursor`: list again.
 - `BackendFailed` is the library failing for a reason of its own (`code`, such as `quota_exceeded`); after a change, look before sending it again. `ContractMismatch` means the library's worker is on another version than this one: it needs updating, and retrying does not help.
-- `photos::on-added` may come more than once for one photo: deduplicate on `event_id`.
 - `photos::share`, `photos::partner-sharing::update` and joining or leaving a shared album reach other people as the person: once offered, they run only on the person's approval of exactly that call. The other writes change only the person's own library.
 
 ## Functions
@@ -41,8 +40,7 @@ Ids look like `google-photos:google-photos:-:AF1Qip…` (library, backend, accou
 - `photos::albums::add` — put photos into an album.
 - `photos::albums::remove` — take photos out of an album.
 - `photos::libraries::list` — the libraries behind the worker, and the default.
-- `photos::libraries::look` — look at one library now for photos added elsewhere, and raise their events; the watcher runs it by itself.
-- `photos::on-added` — raised when a photo is added, with its ids; observe it.
+- `photos::on-added` — raised when `photos::add` has added a photo, with its ids; observe it.
 - `photos::originals::get` — a photo's original file into storage; refuses (not_in_contract).
 - `photos::favourites::list` — the person's favourites; refuses (not_in_contract).
 - `photos::places::search` — photos taken at a place; refuses (not_in_contract).
@@ -62,7 +60,7 @@ Ids look like `google-photos:google-photos:-:AF1Qip…` (library, backend, accou
 
 ## Observing events
 
-Observe `photos::on-added` to act on each new photo (back it up, tag it, tell someone) instead of polling `photos::list`. It carries ids only, `{ event_id, library, photo_id, source, added_by, at }`: `event_id` is the same for every raise of one event, so deduplicate on it; `added_by` is the worker that called `photos::add`, as the engine named it. Read the photo with `photos::get`. `source` is `add` for `photos::add`, raised at once, or `library` for a photo added in the library some other way, found within `watchSeconds` (300) while something observes the event. An event is raised until it lands, at most `raiseAttempts` (5) times when raises may have landed; one given up is reported by its `event_id`. Not every photo gets an event (one found by a library's first look, a burst of 1,000 or more, among others the README names), and an observer away when one is raised misses it: where none may be missed, also read `photos::list` from time to time.
+Observe `photos::on-added` to act on each photo `photos::add` adds (back it up, tag it, tell someone). It carries ids only, `{ event_id, library, photo_id, source, added_by, at }`: `event_id` is the photo's id, so deduplicate on it; `added_by` is the worker that called `photos::add`, as the engine named it; `source` is always `add`. Read the photo with `photos::get`. It is raised once: one the engine did not take is not raised again, and a photo added in the library some other way gets none. Where no photo may be missed, also read `photos::list` from time to time.
 
 ```ts
 worker.registerFunction("myapp::on-photo", async ({ input }) => {

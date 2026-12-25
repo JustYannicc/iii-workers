@@ -121,7 +121,7 @@ Every function but `google-photos::photos::version` takes `account`, the name of
 |  |  | The **Locked Folder**: it opens only in the Photos app on a phone, behind that phone's lock, never on the web |
 |  |  | **Backup settings**: they belong to the Photos app on each phone |
 
-**Events:** none of its own. A photo added to the library is `photos::on-added`, raised by the `photos` layer.
+**Events:** none of its own. A photo added through `photos::add` is `photos::on-added`, raised by the `photos` layer.
 
 ```sh
 pnpm --filter connect dev
@@ -185,7 +185,7 @@ Only the second call changes the library. A failed upload stops there. A success
 
 Connect's failures become the contract's: a missing or signed-out account is `NeedsPerson` with its sign-in link; a 404 or 400 on one photo `NotFound` (on an album's list with a page token, only a 404, as a 400 can be the token); a rate limit (429) `LibraryUnavailable`, as Google did nothing; on a read, connect away or Google failing (5xx) `LibraryUnavailable`; on a change, those and an answer that could not be read `OutcomeUnknown`, since Google may have made it; on a read, an answer that could not be read, or one too large, `BackendFailed` (`unexpected_answer`, `answer_too_large`); anything else Google refuses, a 403 included (it can mean the account must grant a scope again), `LibraryRefused`; a failure connect may add later, on a read `BackendFailed` with its name as the code and on a change `OutcomeUnknown`. An `account` that is not a name connect allows (lowercase letters, digits and `-`, up to 32) is refused as input by the contract, before anything is sent.
 
-The contract asks for lists with the most recently added first, which the layer's watcher relies on to find new photos. What Google says of it: its [guide to listing](https://developers.google.com/photos/library/guides/list) says `mediaItems.list` answers "ordered from most to least recent", without saying recent by which time (taken or added), and that an album's items come "by their order in the album", which the person can change; the [method's reference](https://developers.google.com/photos/library/reference/rest/v1/mediaItems/list) states no order, and says a page may hold fewer items than asked. `google-photos::photos::list` passes Google's order on as it comes. If it is by time taken rather than added, the watcher still finds a photo taken after the newest of its last look; one added with an older date taken sorts among older photos: a look still raises it when it lands within the pages it reads (at least the newest 100) above the oldest photo it knew there, and takes it as seen, without an event, when it sorts below them. The layer announces a successful `photos::add` directly.
+The contract asks for lists with the most recently added first. What Google says of it: its [guide to listing](https://developers.google.com/photos/library/guides/list) says `mediaItems.list` answers "ordered from most to least recent", without saying recent by which time (taken or added), and that an album's items come "by their order in the album", which the person can change; the [method's reference](https://developers.google.com/photos/library/reference/rest/v1/mediaItems/list) states no order, and says a page may hold fewer items than asked. `google-photos::photos::list` passes Google's order on as it comes. The layer announces a successful `photos::add` directly.
 
 ## The whole library
 

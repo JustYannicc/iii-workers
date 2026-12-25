@@ -140,7 +140,7 @@ export const backend = (worker: string) => {
     }),
     list: defineFunction({
       ...read,
-      description: `Lists photos of the ${worker} library, the most recently added first, or those of one album. Called by photos::list, and by its watcher to find new photos.`,
+      description: `Lists photos of the ${worker} library, the most recently added first, or those of one album. Called by photos::list.`,
       error: LibraryFailure,
       id: id("list"),
       input: Schema.Struct({

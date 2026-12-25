@@ -13,9 +13,9 @@ import { LibraryUnavailable } from "./shapes.ts";
 /** The version the layer speaks, as a backend says it. */
 export const EXPECTED = `${CONTRACT.contract}/${CONTRACT.version}`;
 
-// The engine's own description of functions: whether one is registered, and how many observe it.
+// The engine's own description of functions: whether one is registered.
 export const functionsInfo = defineFunction({
-  description: "Describe functions: their owner and how many observe them.",
+  description: "Describe functions, such as whether each is registered.",
   id: "engine::functions::info",
   input: Schema.Struct({ function_ids: Schema.Array(Schema.String) }),
   output: Schema.Struct({
@@ -24,7 +24,6 @@ export const functionsInfo = defineFunction({
         // Set, such as not_found, when the function is not registered.
         error: Schema.optionalKey(Schema.String),
         function_id: Schema.String,
-        observer_count: Schema.optionalKey(Schema.Int),
       })
     ),
   }),

@@ -15,10 +15,8 @@ import {
   removeFromAlbumLive,
   searchLive,
 } from "./handlers.ts";
-import { lookLive } from "./look.ts";
 import { plannedLive } from "./planned.ts";
 import { settings } from "./settings.ts";
-import { watching } from "./watch.ts";
 
 const worker = layer({
   connections: manifest.connections,
@@ -38,14 +36,8 @@ export const functions = serve(
   addToAlbumLive,
   removeFromAlbumLive,
   listLibrariesLive,
-  lookLive,
   onAddedLive,
   ...plannedLive
 );
 
-runMain(
-  Layer.mergeAll(functions, watching).pipe(
-    Layer.provide(settings.layer),
-    Layer.provide(worker)
-  )
-);
+runMain(functions.pipe(Layer.provide(settings.layer), Layer.provide(worker)));
