@@ -7,7 +7,8 @@ import { test } from "vitest";
 import { fieldTable, resetIn, resets, resetsSaid } from "../src/fields.ts";
 
 const TABLE = fieldTable(`
-    Color: themeColor
+    Color: rgbColor=RgbColor themeColor
+    RgbColor: blue green red
     OptionalColor: color=Color
     Request: insertText=InsertTextRequest updateTextStyle=UpdateTextStyleRequest
     InsertTextRequest: text
@@ -64,7 +65,7 @@ test("a field named without a value is refused unless the call says that it rese
   assert.equal(whyNot([request], both), undefined);
 });
 
-test("an object with nothing in it is no value, but for a color that may be none", () => {
+test("an object with nothing in it is no value, but for a color", () => {
   for (const style of [
     { fontSize: {} },
     { fontSize: { magnitude: null } },
@@ -80,6 +81,19 @@ test("an object with nothing in it is no value, but for a color that may be none
   assert.equal(
     whyNot([styled("foregroundColor", { foregroundColor: {} })]),
     undefined
+  );
+  // Of red, green and blue nothing is black, however deep the mask goes; a color without them is none.
+  for (const [mask, foregroundColor] of [
+    ["foregroundColor.color", { color: { rgbColor: {} } }],
+    ["foregroundColor.color.rgbColor", { color: { rgbColor: {} } }],
+  ] as const) {
+    assert.equal(whyNot([styled(mask, { foregroundColor })]), undefined, mask);
+  }
+  assert.match(
+    whyNot([
+      styled("foregroundColor.color", { foregroundColor: { color: {} } }),
+    ]) ?? "",
+    /updateTextStyle\.foregroundColor\.color would go back/u
   );
   // One that holds a part without a value has none either.
   assert.match(

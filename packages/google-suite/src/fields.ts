@@ -106,8 +106,17 @@ interface Named {
   readonly value: Json | undefined;
 }
 
-/** Google's color that may be none: an empty one is transparent, which is a value. */
-const MAY_BE_EMPTY = "OptionalColor";
+/**
+ * Whether an empty one of a type is a value: a color that may be none is transparent then, and one of
+ * red, green and blue is taken to be black, since Google leaves zeros out.
+ */
+const isColor = (table: FieldTable, type: string | undefined) => {
+  const parts = table.get(type ?? "");
+  return (
+    type === "OptionalColor" ||
+    ["blue", "green", "red"].every((part) => parts?.has(part) === true)
+  );
+};
 
 /**
  * Whether something of a type says anything. An object or a list with nothing in it, at any depth, is
@@ -124,7 +133,7 @@ const saysAnything = (
   if (isList(value)) {
     return value.some((each) => saysAnything(table, type, each));
   }
-  if (!isObject(value) || type === MAY_BE_EMPTY) {
+  if (!isObject(value) || isColor(table, type)) {
     return true;
   }
   const fields = table.get(type ?? "");
@@ -269,7 +278,7 @@ export const resetIn = (
 export const resets = Schema.optionalKey(
   Schema.Array(Schema.String).annotate({
     description:
-      "What the requests reset to Google's default: every field one names in fields, where * is every field, and gives no value or an empty one, as its kind and the field, such as updateTextStyle.bold. A call that resets anything else, or names what it does not reset, is refused.",
+      "What the requests reset to Google's default: every field one names in fields, where * is every field, and gives no value or an empty one, as its kind and the field, such as updateTextStyle.bold. A call that resets anything else, or names what it does not reset, is refused. A field given only in part, such as a border with its width alone, may lose its other parts, which is not refused: name the deepest fields.",
   })
 );
 
