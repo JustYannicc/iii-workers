@@ -162,18 +162,19 @@ On a planned stop, verify that a handed-off HTTP request awaiting headers and an
 | Docker Engine | A port published on `127.0.0.1` |
 | --- | --- |
 | Before 28.0.0 | [Machines on the same network segment can reach it](https://docs.docker.com/engine/network/port-publishing/). |
-| 28.0 and 28.1 | Protected |
+| 28.0 and 28.1 | Protected, but see firewalld below |
 | 28.2.0 to 28.3.2 | Other machines can reach it [after a firewalld reload](https://github.com/moby/moby/security/advisories/GHSA-x4rx-4gw3-53p4). |
-| 28.3.3 and newer | Protected |
+| 28.3.3 to 29.9.2 | Protected, but see firewalld below |
+| 29.9.3 and newer | Protected |
 
-`start` and `upgrade` with any of these options refuse the other versions, and a version they cannot read. The message names the version found and the versions allowed. Nothing on the host has changed by then. A pool that publishes no port starts on any version.
+`start` and `upgrade` with any of these options refuse versions before 28.0.0 and from 28.2.0 to 28.3.2, and a version they cannot read. The message names the version found and the versions allowed. Nothing on the host has changed by then. A pool that publishes no port starts on any version.
 
-**Before you stop a running pool for an upgrade,** run `docker version --format '{{.Server.Version}}'`. The check runs only on `start` and `upgrade`, so a running pool and its automatic replacements go on with the Docker they have. If the version is refused, stop the pool cleanly, update Docker and then upgrade. A refused upgrade leaves the way back open: the previous release starts as before. A release from before this check starts on an affected Docker without a word, and its ports are then open as described above.
+**Before you stop a running pool for an upgrade,** run `env -i PATH="$PATH" HOME="$HOME" docker version --format '{{.Server.Version}}'`. It asks the same Docker as the launcher. The check runs only on `start` and `upgrade`, so a running pool and its automatic replacements go on with the Docker they have. If the version is refused, stop the pool cleanly, update Docker and then upgrade. A refused upgrade leaves the way back open: the previous release starts as before. An earlier release may start on an affected Docker without a word, and its ports are then open as described above.
 
 The launcher checks the version only. It does not see what else lets other machines in:
 
 - Leave `allow-direct-routing` off, `DOCKER_INSECURE_NO_IPTABLES_RAW` unset and `iptables` on. In `default-network-opts` set neither the gateway mode `nat-unprotected` or `routed` nor `trusted_host_interfaces`.
-- Before 29.10.0 Docker [does not restore its rules](https://github.com/moby/moby/pull/54012) when firewalld is stopped, or started after Docker. Stop the pool cleanly and restart Docker after either.
+- Before 29.9.3 Docker [does not restore its rules](https://github.com/moby/moby/pull/54113) when firewalld is stopped, or started after Docker. Other machines may then reach the ports. The launcher still allows these versions. Use 29.9.3 or newer on a host with firewalld. Otherwise stop the pool cleanly and restart Docker after either.
 
 ### Publish the console port
 

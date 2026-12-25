@@ -288,9 +288,12 @@ def main():
     # Any published port, whichever option asked for it. Nothing on this host has changed yet.
     if any("ports" in service for service in plan["services"].values()) and (refused := docker_version.refusal()):
         raise InvalidStart(refused)
-    if args.slack and not slack_alarms.token_readable(args.engine):
-        print("Slack has no usable token. The pool starts without it and Watch reports deliveryFailed.",
-              file=sys.stderr, flush=True)
+    if args.slack:
+        with checking("engine_layout_invalid"):
+            slack_alarms.prepare(args.engine)
+        if not slack_alarms.token_readable(args.engine):
+            print("Slack has no usable token. The pool starts without it and Watch reports deliveryFailed.",
+                  file=sys.stderr, flush=True)
     os.environ["POOLS_IMAGE"] = images["pools"]
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "base.json"
