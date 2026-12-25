@@ -1,8 +1,6 @@
 // `@effect/sql-sqlite-node` used directly inside a worker: Effect's own SQLite client on a file the
 // worker owns, served as a function, and where it differs from the `database` worker's client.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -14,12 +12,10 @@ import { test } from "vitest";
 
 import * as Sql from "../src/sql-client.ts";
 import { databaseInMemory } from "./support/database.ts";
+import { temporaryFolder } from "./support/temporary-folder.ts";
 import { testWorker } from "./support/test-worker.ts";
 
-const folder = mkdtempSync(path.join(tmpdir(), "map-sql-sqlite-node-"));
-process.once("exit", () => {
-  rmSync(folder, { force: true, recursive: true });
-});
+const folder = temporaryFolder("map-sql-sqlite-node");
 
 const tally = defineFunction({
   description: "Adds one to a named counter and returns its new value.",
@@ -39,7 +35,7 @@ const tallyLive = implement(tally, ({ name }) =>
 );
 
 test("a served function keeps its data in a SQLite file through SqliteClient", async () => {
-  const filename = path.join(folder, "tally.db");
+  const filename = path.join(folder(), "tally.db");
   // The client is built once with the worker, as a layer, and shared by every invocation.
   const client = SqliteClient.layer({ filename });
   const migrate = Layer.effectDiscard(
@@ -107,7 +103,7 @@ test('savepoints: SqliteClient rolls back only the failed inner level, nested: "
   const direct = await Effect.runPromise(
     partial.pipe(
       Effect.provide(
-        SqliteClient.layer({ filename: path.join(folder, "savepoint.db") })
+        SqliteClient.layer({ filename: path.join(folder(), "savepoint.db") })
       )
     )
   );
@@ -132,7 +128,7 @@ test("statement.stream dies in SqliteClient 4.2.1: it has no cursor either", asy
       return yield* Stream.runCollect(sql`SELECT 1 AS n`.stream);
     }).pipe(
       Effect.provide(
-        SqliteClient.layer({ filename: path.join(folder, "stream.db") })
+        SqliteClient.layer({ filename: path.join(folder(), "stream.db") })
       )
     )
   );
