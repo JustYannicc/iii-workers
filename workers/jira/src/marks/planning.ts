@@ -486,7 +486,7 @@ export const planning: JiraMarks = {
     why: "Takes it from everyone and off every issue.",
     without: {
       "body.customFieldReplacementList":
-        "it names fields and versions by bare ids",
+        "it names fields and versions by bare ids, so a field that picks a version always loses this one",
     },
   },
   "api::delete-component": {

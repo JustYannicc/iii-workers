@@ -12,6 +12,7 @@ import { defineFunction, implement } from "iii-effect";
 import { callOperation } from "./call.ts";
 import type { Calling } from "./call.ts";
 import { deprecationOf, deprecationSaid } from "./deprecated.ts";
+import { replacesSaid } from "./replaces.ts";
 import { schemasOf } from "./schemas.ts";
 
 export { multipart } from "./request.ts";
@@ -104,7 +105,7 @@ const GOING =
 
 /**
  * What an operation does, in Atlassian's words, and where it is documented; first, for one that
- * goes, until when it works and what to use instead.
+ * goes, until when it works and what to use instead, and after the summary what a call replaces.
  */
 export const describedBy = (table: OperationTable, operation: Operation) => {
   const deprecation = deprecationOf(table, operation);
@@ -117,7 +118,12 @@ export const describedBy = (table: OperationTable, operation: Operation) => {
         ]
           .filter((each) => each !== "")
           .join(" ");
-  return `${about} Atlassian's ${operation.method} ${operation.path}, from ${table.title}.`;
+  const replaces = replacesSaid(table, operation);
+  const says =
+    replaces.length === 0
+      ? about
+      : `${about.replace(/[^.!?]$/u, "$&.")} ${replaces.join(" ")}`;
+  return `${says} Atlassian's ${operation.method} ${operation.path}, from ${table.title}.`;
 };
 
 /**

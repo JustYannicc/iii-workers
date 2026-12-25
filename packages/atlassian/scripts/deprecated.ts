@@ -29,6 +29,7 @@ interface Known {
   readonly anchor: string;
   readonly area: string;
   readonly document: string;
+  readonly effect: Operation["effect"];
   readonly id: string;
   readonly method: string;
   readonly path: string;
@@ -45,17 +46,21 @@ const dashed = (words: string) =>
 export const knownIn = (
   tables: readonly (Pick<OperationTable, "document" | "segment" | "worker"> & {
     readonly base: string;
-    readonly operations: readonly (Pick<Operation, "name" | "path" | "tag"> & {
+    readonly operations: readonly (Pick<
+      Operation,
+      "effect" | "name" | "path" | "tag"
+    > & {
       readonly method: string;
     })[];
   })[]
 ): Known[] =>
   tables.flatMap(({ base, document, operations, segment, worker }) =>
-    operations.map(({ method, name, path, tag }) => ({
+    operations.map(({ effect, method, name, path, tag }) => ({
       address: `${method} ${path}`,
       anchor: dashed(`api ${path.slice(base.length)} ${method}`),
       area: dashed(tag),
       document,
+      effect,
       id: `${worker}::${segment}::${name}`,
       method,
       path,

@@ -310,6 +310,76 @@
           "documented": "2026-10",
           "from": "https://community.developer.atlassian.com/t/99432"
         }
+      },
+      "ours": {
+        "DELETE /rest/api/3/component/{id}": {
+          "says": "Without `moveIssuesTo` its issues lose it."
+        },
+        "PUT /rest/api/3/config/fieldschemes/fields": {
+          "says": "`restrictedToWorkTypes` takes the place of the work types the field has there. Without it the field is there for every work type."
+        },
+        "PUT /rest/api/3/dashboard/bulk/edit": {
+          "says": "With the `action` changePermission, `sharePermissions` and `editPermissions` each take the place of the whole list there is; addPermission adds those named, removePermission takes them away."
+        },
+        "DELETE /rest/api/3/field/{fieldId}/context/{contextId}/option/{optionId}/issue": {
+          "says": "It takes the option off every issue that has it, or off those `jql` finds, and puts the one `replaceWith` names there instead.",
+          "insteadOf": [
+            "Replaces the options of a custom field."
+          ]
+        },
+        "PUT /rest/api/3/filter/{id}": {
+          "says": "`sharePermissions` and `editPermissions` each take the place of the whole list there is. Atlassian does not say what becomes of anything the call leaves out."
+        },
+        "PUT /rest/api/3/filter/{id}/columns": {
+          "says": "`columns` takes the place of all the filter has; an empty list leaves it none.",
+          "insteadOf": [
+            "To remove all columns from the filter, send an empty `columns` array or omit `columns` from the request body."
+          ]
+        },
+        "DELETE /rest/api/3/group": {
+          "says": "Comments and logged work that only this group may read are read by nobody any more, unless `swapGroupId` or `swapGroup` names the group they go to."
+        },
+        "PUT /rest/api/3/issue/{issueIdOrKey}": {
+          "says": "A list under `fields` takes the place of the one there is and loses what the call leaves out, and null empties a field. `update` adds and removes single values; its `set` replaces too."
+        },
+        "PUT /rest/api/3/issue/{issueIdOrKey}/comment/{id}": {
+          "says": "Atlassian does not say what becomes of `visibility`, who may read it, when the call leaves it out."
+        },
+        "POST /rest/api/3/issue/{issueIdOrKey}/transitions": {
+          "says": "A list under `fields` takes the place of the one there is and loses what the call leaves out, and null empties a field. `update` adds and removes single values; its `set` replaces too."
+        },
+        "PUT /rest/api/3/issue/{issueIdOrKey}/worklog/{id}": {
+          "says": "Atlassian does not say what becomes of `visibility`, who may read it, when the call leaves it out."
+        },
+        "PUT /rest/api/3/issuesecurityschemes/level/default": {
+          "says": "A `defaultLevelId` of null takes the default level away from the scheme."
+        },
+        "PUT /rest/api/3/issuesecurityschemes/project": {
+          "says": "A `schemeId` of null takes the scheme off the project, and a `newLevelId` of null takes the level off the issues that have the old one: whoever sees the project then sees them. An `oldLevelId` of null gives the new level to the issues that have none."
+        },
+        "PUT /rest/api/3/priority/default": {
+          "says": "An `id` of null leaves the site without a default priority."
+        },
+        "PUT /rest/api/3/resolution/default": {
+          "says": "An `id` of null leaves the site without a default resolution."
+        },
+        "POST /rest/api/3/workflows/update": {
+          "says": "Each workflow is given with all its `statuses` and `transitions`: count one the call leaves out as gone."
+        }
+      },
+      "aside": {
+        "POST /rest/api/3/priority": {
+          "about": "One field took another's place.",
+          "sentences": [
+            "Deprecation notice: The `iconUrl` parameter was sunset on 16th Mar 2025, and replaced with `avatarId`."
+          ]
+        },
+        "PUT /rest/api/3/priority/{id}": {
+          "about": "One field took another's place.",
+          "sentences": [
+            "Deprecation notice: The `iconUrl` parameter was sunset on 16th Mar 2025, and replaced with `avatarId`."
+          ]
+        }
       }
     },
     {
@@ -385,7 +455,54 @@
       "files": [
         "getAttachmentThumbnailById"
       ],
-      "root": "site"
+      "root": "site",
+      "ours": {
+        "PUT /wiki/api/v2/blogposts/{id}": {
+          "says": "A `status` of draft on a published one deletes the draft it has. A `status` of current on one in the trash brings it back, and changes nothing else of it."
+        },
+        "DELETE /wiki/api/v2/blogposts/{id}/permissions": {
+          "says": "Without a filter every permission given on it directly goes.",
+          "insteadOf": [
+            "See `DELETE /pages/{id}/permissions` for filter semantics."
+          ]
+        },
+        "PUT /wiki/api/v2/blogposts/{id}/restriction-state": {
+          "says": "`OPEN` takes away every restriction set on it directly: whoever may see or edit what it stands in can then see or edit it. Atlassian does not say what becomes of who was allowed."
+        },
+        "DELETE /wiki/api/v2/databases/{id}/permissions": {
+          "says": "Without a filter every permission given on it directly goes.",
+          "insteadOf": [
+            "See `DELETE /pages/{id}/permissions` for filter semantics."
+          ]
+        },
+        "PUT /wiki/api/v2/databases/{id}/restriction-state": {
+          "says": "`OPEN` takes away every restriction set on it directly: whoever may see or edit what it stands in can then see or edit it. Atlassian does not say what becomes of who was allowed."
+        },
+        "DELETE /wiki/api/v2/folders/{id}/permissions": {
+          "says": "Without a filter every permission given on it directly goes.",
+          "insteadOf": [
+            "See `DELETE /pages/{id}/permissions` for filter semantics."
+          ]
+        },
+        "PUT /wiki/api/v2/folders/{id}/restriction-state": {
+          "says": "`OPEN` takes away every restriction set on it directly: whoever may see or edit what it stands in can then see or edit it. Atlassian does not say what becomes of who was allowed."
+        },
+        "PUT /wiki/api/v2/pages/{id}": {
+          "says": "A `status` of draft on a published one deletes the draft it has. A `status` of current on one in the trash brings it back, and changes nothing else of it."
+        },
+        "PUT /wiki/api/v2/pages/{id}/restriction-state": {
+          "says": "`OPEN` takes away every restriction set on it directly: whoever may see or edit what it stands in can then see or edit it. Atlassian does not say what becomes of who was allowed."
+        },
+        "DELETE /wiki/api/v2/whiteboards/{id}/permissions": {
+          "says": "Without a filter every permission given on it directly goes.",
+          "insteadOf": [
+            "See `DELETE /pages/{id}/permissions` for filter semantics."
+          ]
+        },
+        "PUT /wiki/api/v2/whiteboards/{id}/restriction-state": {
+          "says": "`OPEN` takes away every restriction set on it directly: whoever may see or edit what it stands in can then see or edit it. Atlassian does not say what becomes of who was allowed."
+        }
+      }
     },
     {
       "document": "confluence-v1",
@@ -483,6 +600,28 @@
           "until": "2027-06-15",
           "from": "https://developer.atlassian.com/cloud/confluence/changelog/#CHANGE-3693"
         }
+      },
+      "ours": {
+        "POST /wiki/rest/api/content/{id}/copy": {
+          "says": "With a `destination` of the type `existing_page` the copy takes the place of the page it names.",
+          "insteadOf": [
+            "`existing_page`: page will be copied and replace the specified page"
+          ]
+        }
+      },
+      "aside": {
+        "POST /wiki/rest/api/content/{id}/pagehierarchy/copy": {
+          "about": "How the copies are named.",
+          "sentences": [
+            "The titleOptions object defines the rules of renaming page titles during the copy; for example, search and replace can be used in conjunction to rewrite the copied page titles."
+          ]
+        },
+        "POST /wiki/rest/api/settings/lookandfeel/custom": {
+          "about": "Who may.",
+          "sentences": [
+            "If `spaceKey` is omitted, 'Confluence Administrator' global permission."
+          ]
+        }
       }
     },
     {
@@ -533,7 +672,18 @@
       ],
       "excluded": [],
       "files": [],
-      "root": "site"
+      "root": "site",
+      "ours": {
+        "PATCH /jsm/assets/workspace/{workspaceId}/v1/importsource/{importSourceId}/mapping": {
+          "says": "Atlassian does not say what becomes of a part of `schema` or `mapping` the call leaves out: count it as gone."
+        },
+        "PUT /jsm/assets/workspace/{workspaceId}/v1/importsource/{importSourceId}/mapping": {
+          "says": "Only for an import that has no mapping yet: Atlassian answers 409 where there is one."
+        },
+        "PUT /jsm/assets/workspace/{workspaceId}/v1/object/{id}": {
+          "says": "The values given for an attribute take the place of all it has. Atlassian does not say what becomes of an attribute the call leaves out."
+        }
+      }
     },
     {
       "document": "jira-service-management-ops",
@@ -562,6 +712,26 @@
             "delete:ops-config:jira-service-management"
           ]
         ]
+      },
+      "ours": {
+        "PUT /jsm/ops/api/{cloudId}/v1/forwarding-rules/{id}": {
+          "says": "It is the whole rule: both people and both times."
+        },
+        "PUT /jsm/ops/api/{cloudId}/v1/roles/{identifier}": {
+          "says": "Atlassian does not say whether `grantedRights` and `disallowedRights` take the place of the rights there are or add to them: count a right the call leaves out as gone."
+        },
+        "PATCH /jsm/ops/api/{cloudId}/v1/schedules/{id}": {
+          "says": "An empty `teamId` takes it from its team and makes it global."
+        },
+        "PUT /jsm/ops/api/{cloudId}/v1/schedules/{scheduleId}/overrides/{alias}": {
+          "says": "Without `rotationIds` it is for every rotation of the schedule."
+        },
+        "PATCH /jsm/ops/api/{cloudId}/v1/schedules/{scheduleId}/rotations/{id}": {
+          "says": "`participants` takes the place of everybody whose turn it is in the rotation, and `timeRestriction` of all its hours."
+        },
+        "PATCH /jsm/ops/api/{cloudId}/v1/teams/{teamId}/escalations/{id}": {
+          "says": "`rules` takes the place of all the steps there are."
+        }
       }
     }
   ]
