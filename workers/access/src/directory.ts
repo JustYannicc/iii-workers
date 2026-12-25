@@ -59,8 +59,8 @@ const invalid = (): never => {
 const field = (value: Schema.Json | undefined) =>
   Schema.is(text)(value) && value.trim() === value ? value : invalid();
 
-// Attribute names ignore case in SCIM. Missing one that decides which group this
-// is would give it another identity than the sender meant.
+// Attribute names ignore case in SCIM. Overlooking one that decides who or what
+// this is, or whether a person is active, would do something else than was asked.
 const misspelled = (input: Schema.JsonObject, name: string) =>
   Object.keys(input).some(
     (key) => key !== name && key.toLowerCase() === name.toLowerCase()
@@ -236,41 +236,48 @@ const patch = (item: User | Group, input: Schema.JsonObject) => {
   }
 };
 
+// A replacement that names another resource was not meant for this one.
+const misdirected = (input: Schema.JsonObject, id: string) =>
+  misspelled(input, "id") || (input.id !== undefined && input.id !== id);
+
 const replace = (
   user: boolean,
-  old: string | undefined,
+  old: User | Group | undefined,
   input: Schema.JsonObject
 ): User | Group => {
-  const id = old ?? randomUUID();
+  const id = old?.id ?? randomUUID();
   if (
     !Schema.is(record)(input) ||
     !Array.isArray(input.schemas) ||
-    !input.schemas.includes(user ? userSchema : groupSchema)
+    !input.schemas.includes(user ? userSchema : groupSchema) ||
+    misspelled(input, "externalId") ||
+    (old && misdirected(input, id))
   ) {
     return invalid();
   }
   if (user) {
-    if (!Schema.is(Schema.Boolean)(input.active)) {
+    // A replacement has to say whether the person is active. Assuming yes could
+    // bring back somebody who left, and assuming no would end somebody's keys.
+    if (
+      !Schema.is(Schema.Boolean)(input.active) ||
+      misspelled(input, "active")
+    ) {
       return invalid();
     }
     return {
       id,
-      externalId: field(input.externalId),
+      // Okta documents a replacement without one, also to deactivate. Refusing
+      // it would leave the person their access. A new person has to have one.
+      externalId: field(
+        input.externalId === undefined ? old?.externalId : input.externalId
+      ),
       userName: field(input.userName),
       active: input.active,
     };
   }
   // A replacement has to name its members. Emptying the group instead would end
   // their keys, and keeping them could leave access that should have ended.
-  if (
-    old !== undefined &&
-    (input.members === undefined ||
-      misspelled(input, "id") ||
-      (input.id !== undefined && input.id !== id))
-  ) {
-    return invalid();
-  }
-  if (misspelled(input, "externalId")) {
+  if (old && input.members === undefined) {
     return invalid();
   }
   const group: Group = {
@@ -370,7 +377,7 @@ export const scim = (
   const item =
     method === "PATCH"
       ? structuredClone(requireValue(old))
-      : replace(user, old?.id, input);
+      : replace(user, old, input);
   if (old && item.externalId !== old.externalId) {
     throw new DeniedError(400, "mutability");
   }
