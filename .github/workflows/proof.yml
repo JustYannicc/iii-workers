@@ -10,12 +10,12 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        part: [stays-plain]
+        part: [stays-plain, suite]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 925494075e3f60b244b846c7571b297548bd9c4e
+      COMMIT: 5ece9c89f57b4cbedd709fe1398d5a21209842da
     steps:
       - name: Get the commit
         run: |
@@ -26,12 +26,12 @@ jobs:
         run: |
           npm install -g pnpm@11.13.1
           cd ade/web && pnpm install --frozen-lockfile && pnpm exec playwright install chromium
-      - name: The whole suite, then the two repaired tests thirty times each
+      - name: The whole suite, then the new test thirty times
         if: matrix.part == 'suite'
         working-directory: ade/web
         run: |
           pnpm test:e2e:workers
-          pnpm test:e2e:workers --repeat-each 30 --trace off -g 'special worker names|without scrolling outer chrome'
+          pnpm test:e2e:workers --repeat-each 30 --trace off -g 'never idle'
       - name: The punctuation test in a loop, noting what the editor knew when it stayed plain
         if: matrix.part == 'stays-plain'
         working-directory: ade/web
