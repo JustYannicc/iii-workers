@@ -9,13 +9,9 @@ import type { Compose } from "./compose-contracts.ts";
 import { forwardOf } from "./forward.ts";
 import { everyHeader, header, ME, Message, SendAsList } from "./google.ts";
 import type { Header, SendAs } from "./google.ts";
+import { entriesIn } from "./groups.ts";
 import { readHtml } from "./html-text.ts";
-import {
-  compose,
-  parseAddress,
-  splitAddresses,
-  UnbuildableError,
-} from "./mime.ts";
+import { compose, parseAddress, UnbuildableError } from "./mime.ts";
 import type { Address, Outgoing } from "./mime.ts";
 import { lower, onePerson } from "./people.ts";
 import { answeredText } from "./raw-head.ts";
@@ -63,9 +59,6 @@ const asRead = ({ email, name }: Address): Address => ({
   name: name === null ? null : answeredText(name),
 });
 
-/** A list that names nobody, such as `undisclosed-recipients:;`. */
-const NOBODY = /^[^:;<>@"]*:\s*;$/u;
-
 /**
  * Everyone a header of another mail names, to answer them. An entry that is not surely one address
  * is refused rather than dropped or answered in part; no failure says who it is.
@@ -77,9 +70,7 @@ const everyoneIn = (
 ) =>
   Effect.forEach(
     // Each header by itself: half a quote in one takes in nobody of the next.
-    everyHeader(headers, name)
-      .flatMap(splitAddresses)
-      .filter((each) => !NOBODY.test(each)),
+    everyHeader(headers, name).flatMap(entriesIn),
     (each) => {
       const address = surelyOne(each);
       return address === null
@@ -95,7 +86,7 @@ const everyoneIn = (
 /** Addresses of a header such as To or Cc, the ones that are not addresses dropped. */
 const listed = (headers: readonly Header[], name: string): Address[] =>
   everyHeader(headers, name)
-    .flatMap(splitAddresses)
+    .flatMap(entriesIn)
     .flatMap((each) => {
       const address = parseAddress(each);
       return address === null ? [] : [asRead(address)];
@@ -146,10 +137,14 @@ const replyTo = (
       (give === "to" ? givenTo : givenCc) === undefined
         ? everyoneIn(headers, name, give)
         : Effect.succeed([]);
-    // A reply to one's own message goes to whom it was sent; any other to its Reply-To or sender.
-    const answered =
-      everyHeader(headers, "Reply-To").length === 0 ? "From" : "Reply-To";
-    const answer = yield* everyone(fromMe ? "To" : answered, "to");
+    // A reply to one's own message goes to whom it was sent; any other to its Reply-To, or to its
+    // sender where that names nobody or only this account.
+    const instead = fromMe ? [] : yield* everyone("Reply-To", "to");
+    const sentFrom = fromMe ? "To" : "From";
+    const answer =
+      without(instead, mine).length > 0
+        ? instead
+        : yield* everyone(sentFrom, "to");
     const others =
       all && !fromMe ? [...answer, ...(yield* everyone("To", "to"))] : answer;
     const recipients = without(others, mine);
