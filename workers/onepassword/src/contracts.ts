@@ -343,6 +343,7 @@ const keyFacts = {
 };
 
 export const listKeys = defineFunction({
+  callerBound: true,
   description:
     "The keys a person put in the vault themselves (API Credential and Password items this worker did not make), by title and website. Never a value, a website login or a secret iii keeps. Answers only the connect worker.",
   id: "onepassword::keys::list",
@@ -360,6 +361,7 @@ export const listKeys = defineFunction({
 });
 
 export const releaseKey = defineFunction({
+  callerBound: true,
   description:
     "The value of one key a person put in the vault, with the title and websites the item has now, for connect to check against the service it is for before it keeps the key. Answers only the connect worker.",
   id: "onepassword::keys::release",

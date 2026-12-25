@@ -25,6 +25,16 @@
     "why": "Only connect's own page is also told of refused registrations; everyone else gets the same services."
   },
   {
+    "worker": "connect",
+    "id": "connect::vault-keys::find",
+    "why": "A service only its own worker reads is left out of the answer for everyone else; the names and all other services are the same whoever asks."
+  },
+  {
+    "worker": "connect",
+    "id": "connect::vault-keys::use",
+    "why": "A service only its own worker reads is refused to everyone else; any other is connected the same whoever asks, by what the item says."
+  },
+  {
     "worker": "dictionary",
     "id": "dictionary::add",
     "why": "The entry keeps who added it, so the gate's name stands in its source (agent:approval-gate). That does no harm: source is only shown, and a word from anyone but the person is a suggestion until the person approves it."
