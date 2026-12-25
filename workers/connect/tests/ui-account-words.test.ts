@@ -16,7 +16,13 @@ import { troubleOf } from "../src/proof.ts";
 import { cantCheck, canReconnect } from "../ui/src/declared.ts";
 import { listedEnds } from "../ui/src/ends-accounts.ts";
 import { endsLines } from "../ui/src/ends-words.ts";
-import { appOf, canCheckNow, needsAttention, noteOf } from "../ui/src/look.ts";
+import {
+  appOf,
+  canCheckNow,
+  done,
+  needsAttention,
+  noteOf,
+} from "../ui/src/look.ts";
 import { accountsFrom } from "../ui/src/one-flow/from-rows.ts";
 import { STATE_WORDS, workedWords } from "../ui/src/one-flow/status.ts";
 import { suitesOf } from "../ui/src/suites.ts";
@@ -599,6 +605,8 @@ test.each<{
       ).map(({ shown: ends }) => ends)
     );
     assert.equal(needsAttention(suite), tabAlone || line !== undefined);
+    // Nor does one that lacks an API make its service count as connected.
+    assert.equal(done(suite) && listed?.status.apis === true, false);
     assert.equal(lines.length, line === undefined ? 0 : 1);
     assert.equal(
       lines[0]?.text.includes("API is switched off") === true,
