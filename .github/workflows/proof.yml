@@ -14,6 +14,7 @@ jobs:
           - { what: chat rows, commit: 5ed08ed5f3ed6b2e4ba6c989ae6912fed5f662c7 }
           - { what: sound in every tab, commit: be5a1e3bf996910bab0e5d6e2d6d6c804d54a723 }
           - { what: a chat's address, commit: 473c406def0cca0101a56a462826232d9ab62d9c }
+          - { what: a chat in its own window, commit: 3743a331f867e6254f40d2067bf14d0f309a0fea }
           - { what: rows arranged in settings, commit: fbf64d0664e14fc249289d64798a0ff4b31e9ac7 }
           - { what: linked items on rows, commit: dd7f4407599a5f1ef83f431a0be4663bb03bcd41 }
           - { what: archive in the list, commit: c6904a720d314d72f9aed8c9fce923f673abf46b }
