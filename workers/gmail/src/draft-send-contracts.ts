@@ -1,13 +1,14 @@
 // Sending a draft, now or at a time, on the person's approval of exactly that mail
 // (`onBehalf: "sends"`).
 import { AccountLabel } from "connect/contracts";
+import { toolFailures } from "connect/tool-contract";
 import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
 import { askedWithTotals } from "person-approval/line";
 
-import { ASKS, SendFailure, showsWhole } from "./asks.ts";
+import { ASKS, NotShownWhole, SendFailure, showsWhole } from "./asks.ts";
 import { DraftNotFound, MessageSent } from "./compose-contracts.ts";
 import { isCountable } from "./people.ts";
 import { InvalidTime, Scheduled } from "./scheduled-contracts.ts";
@@ -39,7 +40,12 @@ export const sendDraft = defineFunction({
   ...SEND,
   approvalDescribe: describeId(SEND),
   description: `Sends a draft of a Gmail account as it is now, to the recipients it names. ${ASKS} Read it with gmail::drafts::get and give its sendable with the id. However many recipients, the person is shown the whole call before they allow it. Fails with DraftNotFound when the draft is gone: someone sent or deleted it.`,
-  error: Schema.Union([SendFailure, DraftNotFound]),
+  error: Schema.Union([
+    SendFailure,
+    DraftNotFound,
+    NotShownWhole,
+    ...toolFailures,
+  ]),
   input: send.input,
   onBehalf: "sends",
   output: MessageSent,

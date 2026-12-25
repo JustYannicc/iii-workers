@@ -1,82 +1,25 @@
 // The two functions that can go through Google's own tools: what they send, held to the schemas
-// Google publishes, that they answer as through the API, that asking in the middle does nothing
-// twice, and that a refusal never leads to the API.
+// Google publishes, that a search answers as through the API, that asking in the middle does nothing
+// twice, and that a refusal never leads to the API. Sending itself is in send-by-tools.test.ts.
 import "iii-effect/private";
 import assert from "node:assert/strict";
 
-import { listAccounts, request } from "connect/contracts";
 import { askedAtEveryStep, toolReply, toolStandIn } from "connect/testing";
 import type { ToolReply, ToolSent } from "connect/testing";
-import { Route } from "connect/tools";
-import { Effect, Layer, Result, Schema } from "effect";
+import { Result } from "effect";
 import {
   gmailTools as published,
   googleBlocked,
-  googleDeclined,
-  googleRefusal,
 } from "google-suite/testing/tools";
-import { call, implement, memoryState, serve, testLayer } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
-import { withJournalScopes } from "iii-effect-workflow/testing";
+import { call } from "iii-effect";
 import { test } from "vitest";
 
+import { NotShownWhole } from "../src/asks.ts";
 import { searchMessages, sendDraft } from "../src/contracts.ts";
-import { functions } from "../src/functions.ts";
-import { settings } from "../src/settings.ts";
 import { gmailTools as tools } from "../src/tools.ts";
-import { workflowLayer } from "../src/workflows.ts";
-import { account } from "./harness.ts";
-
-const defaults = {
-  maxAttachmentMegabytes: 10,
-  maxBodyChars: 20_000,
-  maxMessageMegabytes: 25,
-  searchLimit: 20,
-};
-
-/** The worker with its switch on, or as it is, and every request it made to the API. */
-const worldOf =
-  (toApi: string[] | "door", names: readonly string[] = [], route?: "tools") =>
-  (door: Layer.Layer<never, never, IIIWorker>) => {
-    const accounts = serve(
-      implement(listAccounts, () =>
-        Effect.succeed({ accounts: names.map((name) => account(name)) })
-      )
-    );
-    // At every step the door has connect's ways to the API, and sees whoever uses them.
-    const connect =
-      toApi === "door"
-        ? accounts
-        : Layer.mergeAll(
-            accounts,
-            serve(
-              implement(request, ({ method, path }) =>
-                Effect.sync(() => {
-                  toApi.push(`${method} ${path}`);
-                  return {
-                    account: "work",
-                    body: { id: "m1", threadId: "t1" },
-                    status: 200,
-                  };
-                })
-              )
-            )
-          );
-    const worker = functions.pipe(
-      Layer.provide(settings.of(defaults)),
-      Layer.provide(workflowLayer({ sweep: false, worker: "gmail" })),
-      Layer.provide(Layer.succeed(Route, route ?? "api"))
-    );
-    const layer = Layer.mergeAll(worker, connect, door).pipe(
-      Layer.provideMerge(testLayer({ state: withJournalScopes(memoryState()) }))
-    );
-    return {
-      run: async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
-        await Effect.runPromise(
-          Effect.result(effect).pipe(Effect.provide(layer))
-        ),
-    };
-  };
+import { DRAFT, SENDABLE } from "./drafts-there.ts";
+import { once } from "./gate.ts";
+import { account, gmail, ok } from "./harness.ts";
 
 const message = (id: string, minutes: number, more = {}) => ({
   addressDisplayNames: [
@@ -94,13 +37,8 @@ const message = (id: string, minutes: number, more = {}) => ({
   ...more,
 });
 
-const SENT = { id: "m9", labelIds: ["SENT"], threadId: "t9" };
-
-const answer = ({ arguments: { pageToken }, tool }: ToolSent): ToolReply => {
-  if (tool === "send_message") {
-    return toolReply.answers(SENT);
-  }
-  return pageToken === undefined
+const answer = ({ arguments: { pageToken } }: ToolSent): ToolReply =>
+  pageToken === undefined
     ? toolReply.answers({
         nextPageToken: "more",
         threads: [
@@ -110,32 +48,43 @@ const answer = ({ arguments: { pageToken }, tool }: ToolSent): ToolReply => {
     : toolReply.answers({
         threads: [{ id: "t2", messages: [message("m3", 20)] }],
       });
-};
+
+/** The draft to send, as the person read it whole. */
+const APPROVED = { ...SENDABLE, account: "work", id: "r1" };
 
 const byTools = (given = answer, names: readonly string[] = []) => {
-  const toApi: string[] = [];
-  const stand = toolStandIn({
-    answer: given,
-    published,
-    tools,
+  const stand = toolStandIn({ answer: given, published, tools });
+  const { run, sent: toApi } = gmail(() => DRAFT, {
+    accounts: names.map((name) => account(name)),
+    door: stand.door,
+    route: "tools",
   });
-  return { ...stand, ...worldOf(toApi, names, "tools")(stand.door), toApi };
+  return { ...stand, run, toApi };
 };
 
 test("both functions go to the API and call no tool, as shipped", async () => {
-  const toApi: string[] = [];
   const { door, sent } = toolStandIn({
     answer,
     published,
     tools,
   });
-  const { run } = worldOf(toApi)(door);
-  await run(call(searchMessages, { account: "work", query: "lunch" }));
-  await run(call(sendDraft, { account: "work", id: "r1" }));
-  assert.deepEqual(toApi, [
-    "GET /gmail/v1/users/me/messages",
-    "POST /gmail/v1/users/me/drafts/send",
-  ]);
+  const { run, sent: toApi } = gmail(
+    ({ path }) => {
+      if (path.endsWith("/messages")) {
+        return ok({});
+      }
+      return path.endsWith("/send") ? ok({ id: "m9", threadId: "t9" }) : DRAFT;
+    },
+    { door }
+  );
+  const found = await run(
+    call(searchMessages, { account: "work", query: "lunch" })
+  );
+  assert.ok(Result.isSuccess(found), String(found));
+  const went = await run(once(sendDraft, APPROVED));
+  assert.ok(Result.isSuccess(went), String(went));
+  assert.equal(toApi.at(0)?.path, "/gmail/v1/users/me/messages");
+  assert.equal(toApi.at(-1)?.path, "/gmail/v1/users/me/drafts/send");
   assert.deepEqual(sent, []);
 });
 
@@ -203,19 +152,14 @@ test("a search of every account asks each, and names the one an administrator bl
   assert.deepEqual(toApi, []);
 });
 
-test("a draft is sent as it is, once, and answers as through the API", async () => {
-  const { faults, run, sent, toApi } = byTools();
-  const result = await run(call(sendDraft, { account: "work", id: "r1" }));
-  assert.ok(Result.isSuccess(result), String(result));
-  assert.deepEqual(result.success, {
-    id: "m9",
-    label_ids: ["SENT"],
-    thread_id: "t9",
-  });
-  assert.deepEqual(sent, [
-    { account: "work", arguments: { draftId: "r1" }, tool: "send_message" },
-  ]);
-  assert.deepEqual([...faults, ...toApi], []);
+test("a draft approved by what it says is refused, with no tool called and the API not asked", async () => {
+  const { run, sent, toApi } = byTools();
+  const result = await run(once(sendDraft, APPROVED));
+  assert.ok(
+    Result.isFailure(result) && result.failure instanceof NotShownWhole,
+    String(result)
+  );
+  assert.deepEqual([...sent, ...toApi], []);
 });
 
 test("each function may be asked at every step without doing anything twice", async () => {
@@ -223,7 +167,13 @@ test("each function may be asked at every step without doing anything twice", as
     answer,
     published,
     tools,
-    world: worldOf("door", ["personal", "work"], "tools"),
+    world: (door: ReturnType<typeof toolStandIn>["door"]) =>
+      gmail(() => DRAFT, {
+        accounts: ["personal", "work"].map((name) => account(name)),
+        door,
+        isDoorAll: true,
+        route: "tools",
+      }),
   };
   assert.equal(
     await askedAtEveryStep(
@@ -238,52 +188,13 @@ test("each function may be asked at every step without doing anything twice", as
     await askedAtEveryStep(searchMessages, { limit: 3, query: "x" }, options),
     4
   );
+  // It is not sent this way for now: the day it is, this says to ask it at each step.
   assert.equal(
-    await askedAtEveryStep(sendDraft, { account: "work", id: "r1" }, options),
-    1
-  );
-});
-
-const REFUSALS: readonly (readonly [ToolReply, string, boolean])[] = [
-  [toolReply.asks, "ToolRefused", false],
-  [googleDeclined, "ToolRefused", false],
-  [googleBlocked, "ToolRefused", false],
-  [
-    toolReply.fails(
-      "Action canceled. The user declined the confirmation request."
-    ),
-    "ToolRefused",
-    false,
-  ],
-  [googleRefusal(429, "RESOURCE_EXHAUSTED"), "ToolRefused", true],
-  [toolReply.http(429), "ToolRefused", true],
-  [googleRefusal(404, "NOT_FOUND"), "DraftNotFound", false],
-  [googleRefusal(403, "PERMISSION_DENIED"), "ServiceRefused", false],
-  [toolReply.fails("Something else."), "ServiceRefused", true],
-  [toolReply.http(401), "SignInRequired", false],
-  [toolReply.breaks, "ServiceUnavailable", true],
-  [toolReply.result({ content: [] }), "ServiceUnavailable", true],
-  [toolReply.answers({ id: "m9" }), "ServiceUnavailable", true],
-];
-
-const Said = Schema.Struct({
-  _tag: Schema.String,
-  may_have_run: Schema.optional(Schema.Boolean),
-});
-
-const decodeSaid = Schema.decodeUnknownSync(Schema.fromJsonString(Said));
-
-const sendTo = async (reply: ToolReply) => {
-  const { run, sent, toApi } = byTools(() => reply);
-  const result = await run(call(sendDraft, { account: "work", id: "r1" }));
-  assert.ok(Result.isFailure(result));
-  const said = decodeSaid(JSON.stringify(result.failure));
-  return [said._tag, said.may_have_run ?? false, sent.length, toApi];
-};
-
-test("whatever refuses a send, it is the function's failure and the API is not asked", async () => {
-  assert.deepEqual(
-    await Promise.all(REFUSALS.map(async ([reply]) => await sendTo(reply))),
-    REFUSALS.map(([, tag, maybe]) => [tag, maybe, 1, []])
+    await askedAtEveryStep(sendDraft, APPROVED, {
+      ...options,
+      calling: once,
+      refuses: (failure) => failure instanceof NotShownWhole,
+    }),
+    0
   );
 });

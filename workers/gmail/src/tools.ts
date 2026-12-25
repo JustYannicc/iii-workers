@@ -1,6 +1,7 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
-// Gmail through Google's own tools (its MCP server), for the two functions that have both ways.
-// Which way a function goes is the kit's to say (`byRoute`): the API everywhere, for now.
+// Gmail's own tools at Google (its MCP server), and a search through them. A draft goes out through
+// them in send-by-tools.ts. Which way a function goes is the kit's to say (`byRoute`): the API
+// everywhere, for now.
 // https://developers.google.com/workspace/gmail/api/reference/mcp
 import { defineTools } from "connect/tools";
 import { Effect, Schema } from "effect";
@@ -43,12 +44,6 @@ const Threads = Schema.Struct({
       })
     )
   ),
-});
-
-const Sent = Schema.Struct({
-  id: Schema.String,
-  labelIds: Schema.optionalKey(Schema.Array(Schema.String)),
-  threadId: Schema.String,
 });
 
 /** What a header writes in quotes: a name with anything but letters, digits, spaces and a few marks. */
@@ -137,7 +132,3 @@ export const searchByTools = (
       .toSorted((a, b) => b.received_at.localeCompare(a.received_at))
       .slice(0, limit);
   });
-
-/** Sends a draft as it is. */
-export const sendDraftByTools = (account: string | undefined, id: string) =>
-  tools.callTool("send_message", { account, arguments: { draftId: id } }, Sent);

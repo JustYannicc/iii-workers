@@ -1,189 +1,221 @@
 // A scheduled send through Google's own tools: whatever leaves open whether the mail went out, it is
-// sent no second time, and the row says so.
+// sent no second time, the draft is only looked at after that, and the API is asked for nothing.
 import "iii-effect/private";
 import assert from "node:assert/strict";
 
-import { request } from "connect/contracts";
 import { toolReply, toolStandIn } from "connect/testing";
-import type { ToolReply } from "connect/testing";
-import { Route } from "connect/tools";
-import { Effect, Layer, ManagedRuntime, Result, Schema } from "effect";
-import { gmailTools as published, googleRefusal } from "google-suite/testing";
+import type { ToolReply, ToolSent } from "connect/testing";
+import { Effect, Predicate } from "effect";
 import {
-  call,
-  CallFailed,
-  implement,
-  memoryState,
-  serve,
-  testLayer,
-  waitFor,
-} from "iii-effect";
-import type { TestLayerOptions } from "iii-effect";
-import { withJournalScopes } from "iii-effect-workflow/testing";
-import { stateList, stateSet } from "iii-effect/state";
+  gmailTools as published,
+  googleRefusal,
+} from "google-suite/testing/tools";
+import { call, waitFor } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
-import { createScheduled, listScheduled, sendDraft } from "../src/contracts.ts";
-import { functions } from "../src/functions.ts";
-import { Scheduled } from "../src/scheduled-contracts.ts";
-import { settings } from "../src/settings.ts";
+import { createScheduled, listScheduled } from "../src/contracts.ts";
+import type { Scheduled } from "../src/contracts.ts";
 import { gmailTools as tools } from "../src/tools.ts";
-import { workflowLayer } from "../src/workflows.ts";
+import { DRAFT, SENDABLE } from "./drafts-there.ts";
+import { once } from "./gate.ts";
+import { gmail } from "./harness.ts";
 
-const SENT = { id: "m9", labelIds: ["SENT"], threadId: "t9" };
+const SHOWN = toolReply.answers({ id: "r1", messageId: "m9" });
+const SENT = toolReply.answers({
+  id: "m10",
+  labelIds: ["SENT"],
+  threadId: "t9",
+});
+const GONE = googleRefusal(404, "NOT_FOUND");
 
-/** What a row and the service know once a send planned for soon has ended. */
+/** What the row and Google's tools know once a send planned for soon has ended. */
 const planned = async (
-  replies: ToolReply | readonly [ToolReply, ...ToolReply[]],
+  /** What a send is answered, by which one it is. */
+  send: (nth: number) => ToolReply,
   {
-    intercept,
-    triedBefore = 0,
+    asks = () => false,
+    early,
+    look = () => SHOWN,
   }: {
-    readonly intercept?: TestLayerOptions["intercept"];
-    readonly triedBefore?: number;
+    readonly asks?: (sent: ToolSent) => boolean;
+    readonly early?: Partial<Scheduled>;
+    /** What a look at the draft is answered, by how many sends came before it. */
+    readonly look?: (sends: number) => ToolReply;
   } = {}
 ) => {
-  const [first, ...rest] = [replies].flat();
-  assert.ok(first !== undefined);
-  const { door, sent } = toolStandIn({
-    answer: (_, nth) => (nth === 1 ? first : (rest[nth - 2] ?? first)),
+  let sends = 0;
+  const { door, faults, sent } = toolStandIn({
+    answer: ({ tool }) => {
+      if (tool === "get_draft") {
+        return look(sends);
+      }
+      sends += 1;
+      return send(sends);
+    },
+    asks,
     published,
     tools,
   });
-  const state = memoryState();
-  const draft = { id: "r1", message: { id: "m9", threadId: "t9" } };
-  // Whether the draft is there is asked over the API when the send is planned.
-  const api = serve(
-    implement(request, () =>
-      Effect.succeed({ account: "work", body: draft, status: 200 })
-    )
-  );
-  const worker = functions.pipe(
-    Layer.provide(
-      settings.of({
-        maxAttachmentMegabytes: 10,
-        maxBodyChars: 20_000,
-        maxMessageMegabytes: 25,
-        searchLimit: 20,
-      })
-    ),
-    Layer.provide(workflowLayer({ sweep: false, worker: "gmail" })),
-    Layer.provide(Layer.succeed(Route, "tools"))
-  );
-  const runtime = ManagedRuntime.make(
-    Layer.mergeAll(worker, api, door).pipe(
-      Layer.provideMerge(
-        testLayer(
-          intercept === undefined
-            ? { state: withJournalScopes(state) }
-            : { intercept, state: withJournalScopes(state) }
-        )
-      )
-    )
-  );
-  onTestFinished(async () => {
-    await runtime.dispose();
-  });
-  const created = await runtime.runPromise(
-    call(createScheduled, {
+  const worker = gmail(() => DRAFT, { door, route: "tools" });
+  const { dispose, run } = worker.runtime();
+  onTestFinished(dispose);
+  const created = await run(
+    once(createScheduled, {
+      ...SENDABLE,
       account: "work",
-      draft_id: "r1",
-      send_at: new Date(Date.now() + 300).toISOString(),
+      id: "r1",
+      send_at: new Date(Date.now() + 200).toISOString(),
     })
   );
-  if (triedBefore > 0) {
+  assert.ok(created._tag === "Success", String(created));
+  // The person's own yes is held against the whole draft, which only the API shows.
+  const atCreation = worker.sent.length;
+  if (early !== undefined) {
     // As a worker that stopped in the middle of the send left it.
-    const scope = "gmail.scheduled";
-    const [row] = Schema.decodeUnknownSync(Schema.Array(Scheduled))(
-      state(stateList.id, { scope })?.value
-    );
-    state(stateSet.id, {
-      key: created.id,
-      scope,
-      value: { ...row, send_attempts: triedBefore },
-    });
+    const slot = { key: created.success.id, scope: "gmail.scheduled" };
+    const stored = worker.state("state::get", slot)?.value;
+    assert.ok(Predicate.isObject(stored));
+    worker.state("state::set", { ...slot, value: { ...stored, ...early } });
   }
-  const rowNow = Effect.result(call(listScheduled, { all: true })).pipe(
-    Effect.map((listed) =>
-      Result.isSuccess(listed)
-        ? listed.success.scheduled.find(({ id }) => id === created.id)
-        : undefined
-    )
-  );
-  let row = await runtime.runPromise(rowNow);
+  let row: Scheduled | undefined;
   await Effect.runPromise(
     waitFor(
-      "the send to end",
+      "the scheduled send to end",
       Effect.promise(async () => {
-        row = await runtime.runPromise(rowNow);
+        const listed = await run(call(listScheduled, { all: true }));
+        row = listed._tag === "Success" ? listed.success.scheduled[0] : row;
         return row?.status !== "waiting" && row?.status !== "sending";
       })
     )
   );
-  return { failure: row?.failure, sent: sent.length, status: row?.status };
+  assert.equal(worker.sent.length, atCreation);
+  assert.deepEqual(faults, []);
+  const { failure, may_have_gone_out: maybe, status } = row ?? {};
+  return {
+    failure,
+    looks: sent.filter(({ tool }) => tool === "get_draft").length,
+    maybe,
+    sends,
+    status,
+  };
 };
 
-const MAYBE = { failure: "MayHaveBeenSent", sent: 1, status: "failed" };
+/** Looked at before the send, and once more at each of the four waits after it. */
+const UNKNOWN = { looks: 5, maybe: true, sends: 1, status: "failed" };
 
 test("a mail that went out is sent", async () => {
-  assert.deepEqual(await planned(toolReply.answers(SENT)), {
+  assert.deepEqual(await planned(() => SENT), {
     failure: undefined,
-    sent: 1,
+    looks: 1,
+    maybe: false,
+    sends: 1,
     status: "sent",
   });
 });
 
 test.each([
-  { reply: toolReply.result({ content: [] }), what: "no data" },
-  { reply: toolReply.answers({ id: "m9" }), what: "half its data" },
-  {
-    reply: toolReply.answers({ ...SENT, snippet: "x".repeat(11_000_000) }),
-    what: "more than connect hands on",
-  },
-  { reply: toolReply.breaks, what: "no whole answer" },
-  { reply: toolReply.http(429), what: "a 429" },
-])(
-  "an answer with $what: sent once, and the row says that it may have been",
-  async ({ reply }) => {
-    assert.deepEqual(await planned(reply), MAYBE);
+  ["no data", toolReply.result({ content: [] }), "ServiceUnavailable"],
+  ["half its data", toolReply.answers({ id: "m10" }), "ServiceUnavailable"],
+  ["no whole answer", toolReply.breaks, "ServiceUnavailable"],
+  ["a 429", toolReply.http(429), "ToolRefused"],
+] as const)(
+  "a send answered with %s is not made again, and the row says that it may be out",
+  async (_, reply, failure) => {
+    assert.deepEqual(await planned(() => reply), { ...UNKNOWN, failure });
   }
 );
 
-test("a send a stopped worker had begun is not made again", async () => {
-  assert.deepEqual(await planned(toolReply.answers(SENT), { triedBefore: 1 }), {
-    ...MAYBE,
-    sent: 0,
-  });
-});
-
-test("a refusal that says nothing was done keeps its name", async () => {
-  assert.deepEqual(await planned(googleRefusal(403, "PERMISSION_DENIED")), {
-    failure: "ServiceRefused",
-    sent: 1,
-    status: "failed",
-  });
-});
-
-test("a draft deleted after a try that sent nothing is gone, not sent", async () => {
+test("a draft that is gone after such an answer went out", async () => {
   assert.deepEqual(
-    await planned([toolReply.unreachable, googleRefusal(404, "NOT_FOUND")]),
-    { failure: undefined, sent: 2, status: "gone" }
+    await planned(() => toolReply.breaks, {
+      look: (sends) => (sends === 0 ? SHOWN : GONE),
+    }),
+    { failure: undefined, looks: 2, maybe: false, sends: 1, status: "sent" }
   );
 });
 
-test("a send whose own answer was lost on the way to the schedule is not made again", async () => {
-  const lost = new CallFailed({
-    code: "TIMEOUT",
-    functionId: sendDraft.id,
-    message: "no answer in time",
+test("a send a stopped worker had begun is only looked at", async () => {
+  assert.deepEqual(
+    await planned(() => SENT, { early: { may_have_gone_out: true } }),
+    { ...UNKNOWN, failure: "ServiceUnavailable", looks: 4, sends: 0 }
+  );
+});
+
+test("a try that reached nobody is made again", async () => {
+  assert.deepEqual(
+    await planned((nth) => (nth === 1 ? toolReply.unreachable : SENT)),
+    { failure: undefined, looks: 2, maybe: false, sends: 2, status: "sent" }
+  );
+});
+
+test("a draft changed since is not sent", async () => {
+  const { sends, status } = await planned(() => SENT, {
+    look: () => toolReply.answers({ id: "r1", messageId: "m8" }),
+  });
+  assert.deepEqual({ sends, status }, { sends: 0, status: "changed" });
+});
+
+test("a question nobody is there to answer leaves the mail unsent, and says so", async () => {
+  assert.deepEqual(
+    await planned(() => SENT, { asks: ({ tool }) => tool === "send_message" }),
+    {
+      failure: "QuestionOpen",
+      looks: 1,
+      maybe: false,
+      sends: 0,
+      status: "failed",
+    }
+  );
+});
+
+test("mails due at once each go out once, and each is looked at when that is unclear", async () => {
+  const { door, sent } = toolStandIn({
+    answer: ({ arguments: { draftId }, tool }) => {
+      if (tool === "get_draft") {
+        return SHOWN;
+      }
+      return draftId === "r1" ? toolReply.breaks : SENT;
+    },
+    published,
+    tools,
+  });
+  const { dispose, run } = gmail(() => DRAFT, {
+    door,
+    route: "tools",
+  }).runtime();
+  onTestFinished(dispose);
+  const at = new Date(Date.now() + 400).toISOString();
+  for (const id of ["r1", "r2", "r3"]) {
+    // oxlint-disable-next-line no-await-in-loop -- one approval after the other.
+    const created = await run(
+      once(createScheduled, { ...SENDABLE, account: "work", id, send_at: at })
+    );
+    assert.ok(created._tag === "Success", String(created));
+  }
+  let ended: readonly (readonly [string, string])[] = [];
+  await Effect.runPromise(
+    waitFor(
+      "all of them to end",
+      Effect.promise(async () => {
+        const listed = await run(call(listScheduled, { all: true }));
+        const rows = listed._tag === "Success" ? listed.success.scheduled : [];
+        ended = rows.map((row) => [row.draft_id, row.status]);
+        return rows.every(
+          ({ status }) => status !== "waiting" && status !== "sending"
+        );
+      })
+    )
+  );
+  assert.deepEqual(Object.fromEntries(ended), {
+    r1: "failed",
+    r2: "sent",
+    r3: "sent",
   });
   assert.deepEqual(
-    await planned(toolReply.answers(SENT), {
-      intercept: ({ functionId }, invoke) =>
-        functionId === sendDraft.id
-          ? invoke.pipe(Effect.andThen(Effect.fail(lost)))
-          : invoke,
-    }),
-    MAYBE
+    sent
+      .filter(({ tool }) => tool === "send_message")
+      .map(({ arguments: { draftId } }) => String(draftId))
+      .toSorted((a, b) => a.localeCompare(b)),
+    ["r1", "r2", "r3"]
   );
 });

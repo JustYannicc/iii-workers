@@ -7,6 +7,7 @@ import {
 import type { Account } from "connect/contracts";
 import { asSent } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
+import { Route } from "connect/tools";
 // The worker's functions on a test worker, with stand-ins for connect::request (answering as
 // Gmail would) and connect::accounts::list, and the wide events kept. No engine, no connect, no
 // Google.
@@ -65,6 +66,12 @@ export interface Options {
   readonly within?: Duration.Input;
   /** Whether the account has to be signed in again, or has Gmail off: connect refuses both alike. */
   readonly isSignedOut?: () => boolean;
+  /** connect::call-tool, standing in; not there unless given. */
+  readonly door?: Layer.Layer<never, never, IIIWorker>;
+  /** Whether that door serves connect::request too, in place of this one's. */
+  readonly isDoorAll?: boolean;
+  /** Which way the functions with two go; as shipped unless given. */
+  readonly route?: "api" | "tools";
 }
 
 /** The waits of the scheduled sends, short enough for a test. */
@@ -153,9 +160,11 @@ export const gmail = (
         workflowLayer({ sweep: false, worker: "gmail" }).pipe(
           Layer.provideMerge(quick(options))
         )
-      )
+      ),
+      Layer.provide(Layer.succeed(Route, options.route ?? "api"))
     ),
-    connect,
+    options.isDoorAll === true ? Layer.empty : connect,
+    options.door ?? Layer.empty,
     accounts,
     gated,
     serve(

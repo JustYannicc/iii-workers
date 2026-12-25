@@ -4,6 +4,7 @@
 // answer that leaves open whether the mail went out, no other way is tried, since that could send it
 // twice.
 import { ServiceRefused } from "connect/service";
+import type { toolFailures } from "connect/tool-contract";
 import { Effect, Semaphore } from "effect";
 import { EvlogLogger } from "iii-effect";
 
@@ -14,9 +15,11 @@ import type { Approved } from "./sendable-now.ts";
 import { isStill } from "./sendable-now.ts";
 import { service } from "./service.ts";
 
-type Failure = (typeof service.Failure)["Type"];
+type Failure =
+  | (typeof service.Failure)["Type"]
+  | InstanceType<(typeof toolFailures)[number]>;
 
-interface DraftOf {
+export interface DraftOf {
   readonly account: string | undefined;
   readonly id: string;
 }
@@ -37,6 +40,15 @@ export type SendResult =
   | { readonly result: "may_have_gone_out"; readonly why: Failure }
   /** Refused for certain. */
   | { readonly result: "not_sent"; readonly why: Failure };
+
+/**
+ * Looks whether a draft is, right now, what was approved, and fails when it is not or nobody can
+ * tell. Gmail's own is isStill; a way that may not ask the API brings one that does not.
+ */
+export type Look<E, R> = (
+  draft: DraftOf,
+  approved: Approved
+) => Effect.Effect<void, E, R>;
 
 /** A way to send a draft. It is only ever run by sendApproved. */
 export type Way<R> = (draft: DraftOf) => Effect.Effect<SendResult, never, R>;
@@ -91,20 +103,37 @@ const byGmail = ({ account, id }: DraftOf) =>
  * edits in Gmail in the moment between the look and the send goes out changed: Gmail takes no
  * condition with a send.
  */
-export const sendApproved = <E = never, R = never, W = never>({
+export const sendApproved = <
+  E = never,
+  R = never,
+  W = never,
+  LE = never,
+  LR = never,
+>({
   account,
   approved,
   id,
   justBefore = Effect.void,
+  look,
   way,
 }: DraftOf & {
   readonly approved: Approved;
   readonly justBefore?: Effect.Effect<void, E, R>;
+  /** isStill unless given. */
+  readonly look?: Look<LE, LR>;
   /** Gmail's own drafts.send unless given. */
   readonly way?: Way<W>;
 }) =>
   Effect.gen(function* send() {
-    yield* isStill(account, id, approved).pipe(Effect.mapError(gone(id)));
+    const looking: Effect.Effect<
+      void,
+      LE | Effect.Error<ReturnType<typeof isStill>>,
+      LR | Effect.Services<ReturnType<typeof isStill>>
+    > =
+      look === undefined
+        ? isStill(account, id, approved)
+        : look({ account, id }, approved);
+    yield* looking.pipe(Effect.mapError(gone(id)));
     yield* justBefore;
     const answer = yield* way === undefined
       ? byGmail({ account, id })
