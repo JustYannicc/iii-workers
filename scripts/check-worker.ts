@@ -67,6 +67,7 @@ import {
 } from "./credentials.ts";
 import type { Allowed } from "./credentials.ts";
 import { doorOfferProblems } from "./door-offer.ts";
+import { engineFieldFindings } from "./engine-field.ts";
 import { exitCleanUpProblems } from "./exit-clean-up.ts";
 import { forgetsRemovedProblems } from "./forgets-removed.ts";
 import {
@@ -326,6 +327,8 @@ const allowedRead = existsSync(path.join(root, ALLOW_FILE))
   : Option.some({});
 const allowed: Allowed = Option.getOrElse(allowedRead, () => ({}));
 const credentialLike = new Map<string, string[]>();
+// How many inputs no call could be made for, to try them with the engine's own field.
+let untriedInputs = 0;
 const weights: Weights = Option.getOrThrowWith(
   readWeights(readFileSync(path.join(root, WEIGHT_FILE), "utf-8")),
   () =>
@@ -626,6 +629,8 @@ const checkWorker = async (folder: string): Promise<string[]> => {
       responseFormat: form.response_format,
     };
   });
+  const engineField = engineFieldFindings(specs);
+  untriedInputs += engineField.untried;
   const settingsPath = path.join(dir, "src/settings.ts");
   const reloadHook = existsSync(settingsPath)
     ? configChangeId(name)
@@ -755,6 +760,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ...functionProblems(registered, prefixes),
     ...onBehalfProblems(acts, source, context),
     ...lineHeldProblems(specs, sources),
+    ...engineField.problems,
     // A contract defined elsewhere and served would escape every on-behalf rule.
     ...definedOutside(
       tsFiles(path.join(dir, "src")).map((file) => ({
@@ -970,6 +976,11 @@ const problems =
 console.log(
   `${sendsOrSpendsCount(baseline)} unmarked writes send to another person or spend money: ${ON_BEHALF_DIR}/<worker>.json, sendsOrSpends.`
 );
+if (untriedInputs > 0) {
+  console.log(
+    `${untriedInputs} inputs were not tried with the engine's own field, since no call could be made that they take (scripts/engine-field.ts).`
+  );
+}
 for (const problem of problems) {
   console.error(problem);
 }
