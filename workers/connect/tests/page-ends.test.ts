@@ -164,6 +164,30 @@ test("one whose APIs are switched off says which, and has the page only where it
   );
 });
 
+test("one whose APIs are switched off says the day it ends too, once that is soon", () => {
+  const wants = {
+    at: { button: "Switch on", url: "https://example.com/apis" },
+    names: "Gmail",
+    one: true,
+    what: "apis",
+  } as const;
+  const google = account({ service: "google", serviceName: "Google", wants });
+  const off = "Google can't use Gmail yet: its API is switched off.";
+  const over = { ...ends, at: "2027-03-01T00:00:00.000Z" };
+  for (const [more, line] of [
+    [{ ends }, `${off} Its sign-in ends on 23 March. [Switch on]`],
+    [{ ends, how: "key" }, `${off} Its key ends on 23 March. [Switch on]`],
+    [
+      { ends: { ...ends, open_app: true }, how: "link" },
+      `${off} Open Google on your phone before 23 March, or it unlinks this server. [Switch on]`,
+    ],
+    [{ ends: { ...ends, soon: false } }, `${off} [Switch on]`],
+    [{ ends: over }, `${off} [Switch on]`],
+  ] as const) {
+    assert.deepEqual(said([{ ...google, ...more }]), [line]);
+  }
+});
+
 test("two accounts never read the same, nor a service twice in one name", () => {
   const ada = account({ needsPerson: true, title: "Ada" });
   assert.deepEqual(

@@ -460,6 +460,20 @@ test("a working account says the day it ends, and offers a new sign-in only wher
   ] as const) {
     assert.deepEqual(shown(end, of).status, { state: "connected" });
   }
+  // One whose APIs are switched off is signed in: it says the day too, and keeps its own button.
+  const lacking: OneAccount = {
+    ...account,
+    status: {
+      apis: true,
+      fix: { does: "switch-on", url: "https://example.com/apis" },
+      state: "error",
+    },
+  };
+  assert.deepEqual(shown(ends, lacking), {
+    line: `Ends on ${day}.`,
+    status: lacking.status,
+  });
+  assert.equal(withEnd(lacking, { ...ends, soon: false }, "Board"), lacking);
   // One that needs its person says that alone.
   const signedOut: OneAccount = {
     ...account,
