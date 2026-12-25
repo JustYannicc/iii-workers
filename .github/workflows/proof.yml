@@ -11,16 +11,16 @@ env:
   L1: 4dd701ffc39159398957d296f17b17bdb2341c1e
   L2: 7d047d4f702434f05c17a4c1f2b5b87886b13bc5
   L3: 6ccf1cdbb3f901b2248d90c65bb2937f54e2d6c5
-  L4: 466eafe30396ec3e88279a99a489d4dca176f39a
-  L5: fb35e9bcffbaccfbc46bbf4a608a865a9634bf89
-  L6: 6bbd8ae0029fad18186b0fd47e7ba0a4e60206bb
-  L7: dcd6ad4d052cf0b5ab1c6828497f002100910e1b
-  L8: 765017c693debc3a25688d42365799eb351cba9f
-  L9: 2ee11bcfcf8c03d213c1668c6f5f9dfc93f9ea1e
-  L10: 9c63fffbc87f8895dcdb00835364e0f3d420c154
-  L11: 5bf02d46cdc45245baf2ead0c9e49c69c0b02749
-  L12: 5b6722aca4ebae6d302c26c4440f74a3abe7311c
-  L13: b014eef1fed075087be684294c21773d7ec93f9f
+  L4: 072123a9592744583ab11614095e15ed7cc7b1b2
+  L5: 4e05ce4d603e18bc6bf2cfd5e605ef50be3ea546
+  L6: 5721291ad729354b767cbedd50d839fb2cbc18e6
+  L7: d4c36f9503f0473feeb7c63891a49c028bed3cad
+  L8: b5ed5b54e9e1656f7f95e870dab4bac88f7f12a3
+  L9: afe07dc8aeb14a2685452017208791562b5a698d
+  L10: ff07be20aae970018c2b8051edfcd0f65a448627
+  L11: 1ab2e26e9cd83a49469a8109dd8efe413ab9b655
+  L12: 2b87d7c30f94f4472873fdc8b118f3feb9fa9784
+  L13: 997b878c2688bab4c478ab5a9c71de94e465cd95
 
 jobs:
   test:
@@ -30,7 +30,7 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: checks, layers: "13", kind: checks }
+          - { name: checks, layers: "4 5 7 9 13", kind: checks }
           - { name: fails-first, layers: "3 4", kind: fails_first, pages: "llm-router provider-openai", engine: true }
           - { name: llm-router, layers: "1 2 3 4 5 7 12", kind: router, pages: llm-router, engine: true }
           - { name: harness, layers: "2 5", kind: harness, pages: harness, engine: true }
