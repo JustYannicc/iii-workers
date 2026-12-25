@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A made-up `gh`: its pull requests are in a file, and nothing here opens a connection."""
-import fcntl, json, os, sys
+import fcntl, json, os, sys, time
 
 DAY, LOG = os.environ['TRY_GH_DAY'], os.environ['TRY_GH_LOG']
 args = sys.argv[1:]
@@ -83,5 +83,9 @@ if what == 'merge':
     else:
         pull['state'] = 'MERGED'
     save()
+    if pull.get('slow'):
+        # Done, and the answer comes after whoever asked has given up.
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        time.sleep(40)
     end(0)
 unknown()

@@ -946,6 +946,39 @@ test('the side panel in a running console', async ({
     )
 
     await step(
+      '12a2. When GitHub answers too late, it says that nobody knows, and shows how it stands.',
+      async () => {
+        try {
+          change(25, { slow: true })
+          const before = wrote().length
+          await menuOf(25)
+          await whenReady().click()
+          await expect(armed()).toBeVisible()
+          await readIt()
+          await armed().click()
+          const alert = section().getByRole('alert')
+          await expect(alert).toContainText('No answer from GitHub', {
+            timeout: 45_000,
+          })
+          await expect(alert).toContainText('It may have gone through.')
+          await expect(alert).not.toContainText(/refused|not changed/i)
+          // It did go through.
+          await expect(row(25)).toContainText('merge when ready', {
+            timeout: 20_000,
+          })
+          await inBoth('12a2-too-late')
+          expect(wrote()).toHaveLength(before + 1)
+          await section()
+            .getByRole('button', { name: 'Dismiss', exact: true })
+            .click()
+        } finally {
+          change(25, { slow: false, autoMergeRequest: null })
+          await reread()
+        }
+      },
+    )
+
+    await step(
       '12b. One that is only named in the chat is read when its menu opens, and merges like the others.',
       async () => {
         const looks = () =>
