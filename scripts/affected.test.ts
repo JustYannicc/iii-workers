@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import { test } from "vitest";
 
@@ -112,8 +114,42 @@ test("a lockfile that only links a changed package reaches nothing else", () => 
 
 test("no package selected is one shard that runs the scripts' tests only", () => {
   assert.deepEqual(shardsOf([]), [
-    { packages: "", python: false, scripts: true, shard: "1 of 1" },
+    {
+      packages: "",
+      parts: "",
+      python: false,
+      scripts: true,
+      shard: "1 of 1",
+    },
   ]);
+});
+
+test("gateway's tests are dealt in two parts to two shards, and stay whole in one shard", () => {
+  const names = Array.from({ length: 30 }, (_, index) => `p${index}`);
+  const shards = shardsOf(["gateway", ...names], { gateway: 100 });
+  const parts = shards
+    .map((shard) => shard.parts)
+    .filter((part) => part !== "");
+  assert.deepEqual(parts.toSorted(), ["gateway:1/2", "gateway:2/2"]);
+  const whole = shards.flatMap((shard) => shard.packages.split(" "));
+  assert.ok(!whole.includes("gateway"));
+  assert.deepEqual(
+    whole.filter((name) => name !== "").toSorted(),
+    [...names].toSorted()
+  );
+  const [alone] = shardsOf(["gateway"]);
+  assert.equal(alone?.packages, "gateway");
+  assert.equal(alone?.parts, "");
+});
+
+test("ci.yml runs the parts a shard is dealt, and gateway's PostgreSQL check with the first", () => {
+  const workflow = readFileSync(
+    path.join(import.meta.dirname, "../.github/workflows/ci.yml"),
+    "utf-8"
+  );
+  assert.match(workflow, /PARTS: \$\{\{ matrix\.parts \}\}/u);
+  assert.match(workflow, /for part in \$PARTS; do\n.*run test --shard=/u);
+  assert.ok(workflow.includes("contains(matrix.parts, 'gateway:1/')"));
 });
 
 test("packages are dealt into at most six shards by their seconds, Python only where anki is", () => {
