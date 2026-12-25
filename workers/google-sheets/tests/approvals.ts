@@ -44,6 +44,7 @@ export interface There {
   readonly after?: object;
   /** Whether that answer is larger than connect hands on. */
   readonly isTooLarge?: boolean;
+  readonly basicFilter?: object;
   readonly charts?: readonly object[];
   readonly filterViews?: readonly object[];
   readonly metadata?: readonly object[];
@@ -51,6 +52,7 @@ export interface There {
   readonly metadataAfter?: readonly object[];
   readonly namedRanges?: readonly object[];
   readonly protectedRanges?: readonly object[];
+  readonly tables?: readonly object[];
   /** What Google answers a batch with. */
   readonly replies?: readonly object[];
 }
@@ -124,7 +126,7 @@ const reply = (sent: Sent, there: There) => {
 /** Of the first spreadsheet only what is asked for. */
 const askedFor = (
   fields: string,
-  { charts, filterViews, namedRanges }: There
+  { basicFilter, charts, filterViews, namedRanges, tables }: There
 ) =>
   given({
     namedRanges: fields.includes("namedRanges") ? namedRanges : undefined,
@@ -134,6 +136,10 @@ const askedFor = (
     sheets: fields.includes("sheets(")
       ? about(ID, "Budget").sheets.map(({ properties }) =>
           given({
+            basicFilter:
+              properties.sheetId === 0 && fields.includes("basicFilter")
+                ? basicFilter
+                : undefined,
             charts:
               properties.sheetId === 0 && fields.includes("charts")
                 ? charts
@@ -143,6 +149,10 @@ const askedFor = (
                 ? filterViews
                 : undefined,
             properties,
+            tables:
+              properties.sheetId === 0 && fields.includes("tables")
+                ? tables
+                : undefined,
           })
         )
       : undefined,

@@ -1,7 +1,10 @@
 // What a request of a batch replaces that nobody would read in it: cells its rows do not reach, the
-// rule in the place of a new one, a rule taken away, and what a chart has beyond its new form.
+// rule in the place of a new one, a rule taken away, a field its mask names without a value, and what a
+// chart or a tab's filter has beyond its new form.
 // https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/request
 import { Schema } from "effect";
+
+import { resetIn, saidWrongly } from "./masks.ts";
 
 type Json = typeof Schema.Json.Type;
 type Request = Readonly<Record<string, Json>>;
@@ -24,6 +27,7 @@ const areRows = Schema.is(
 const isRanged = Schema.is(
   Schema.Struct({ range: Schema.Json, rows: Schema.optionalKey(Schema.Json) })
 );
+const isText = Schema.is(Schema.String);
 const isRuled = Schema.is(Schema.Struct({ rule: Schema.Json }));
 const isPlaced = Schema.is(Schema.Struct({ index: Index, sheetId: Index }));
 
@@ -69,37 +73,56 @@ const isRuling = Schema.is(
 
 /** What the call says of a dropdown or another rule it takes off cells. */
 const NO_RULE = "setDataValidation.rule";
-/** How each field that a chart loses begins in what the call says. */
+/** How each field that a chart, or a tab's filter, loses begins in what the call says. */
 export const OF_CHART = "updateChartSpec.";
+export const OF_FILTER = "setBasicFilter.";
 
-/** What a batch takes away without naming it in Google's own form. */
+/** What a batch takes away or resets without naming it in Google's own form. */
 export const resets = Schema.optionalKey(
   Schema.Array(Schema.String).annotate({
-    description: `What the requests take away: ${NO_RULE} for a setDataValidation without a rule, and each field a chart has now that its new spec leaves out, such as ${OF_CHART}title. Nothing else belongs in it, and what these two kinds take away unsaid is refused. What a mask (fields) resets is not looked at.`,
+    description: `What the requests reset or take away, each as its kind and the field: one that a request names in fields, where * is every field, and gives no value, such as updateSheetProperties.tabColor; ${NO_RULE} for a setDataValidation without a rule; and what a chart, or a tab's filter, has now and its new form leaves out, such as ${OF_CHART}title or ${OF_FILTER}sortSpecs. An empty cell says itself that it is emptied of the fields named one by one, without *. A call that takes away anything else, or names what it does not, is refused.`,
   })
 );
 
-/** Holds a batch to what it says it takes away; what a chart loses is known once it is read. */
+/** Holds a batch to what it says it takes away; what a chart or a filter loses is known once it is read. */
 export const resetsSaid = Schema.makeFilter(
   (input: {
     readonly requests: readonly Request[];
     readonly resets?: readonly string[];
   }) => {
-    const said = input.resets ?? [];
-    const takesRule = input.requests.some(
-      ({ setDataValidation }) =>
-        setDataValidation !== undefined && !isRuling(setDataValidation)
-    );
-    if (takesRule && !said.includes(NO_RULE)) {
+    const done = new Set<string>();
+    // What cannot be told before Google has said what is there.
+    const later: string[] = [];
+    for (const [kind, body] of input.requests.flatMap(Object.entries<Json>)) {
+      const reset = resetIn(kind, body);
+      if (isText(reset)) {
+        return reset;
+      }
+      for (const field of reset) {
+        done.add(field);
+      }
+      if (kind === "setDataValidation" && !isRuling(body)) {
+        done.add(NO_RULE);
+      }
+      if (kind === "updateChartSpec" || kind === "setBasicFilter") {
+        later.push(`${kind}.`);
+      }
+    }
+    const said = new Set(input.resets);
+    if (done.has(NO_RULE) && !said.has(NO_RULE)) {
       return `setDataValidation without a rule takes the rule off its cells: give one, or say ${NO_RULE} in resets`;
     }
-    const isChart = input.requests.some(
-      (request) => request.updateChartSpec !== undefined
+    const unsaid = [...done].filter((field) => !said.has(field));
+    if (unsaid.length > 0) {
+      return `${unsaid.join(", ")} would go back to Google's default: name in fields only what changes, give a value, or say it in resets`;
+    }
+    const wrong = [...said].filter(
+      (field) =>
+        !done.has(field) && !later.some((kind) => field.startsWith(kind))
     );
     return (
-      said.every((field) =>
-        field === NO_RULE ? takesRule : isChart && field.startsWith(OF_CHART)
-      ) || "resets names what no request takes away"
+      wrong.length === 0 ||
+      `resets names ${saidWrongly(wrong)} that no request takes away`
     );
   }
 );
