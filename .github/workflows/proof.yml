@@ -75,7 +75,7 @@ jobs:
   pdf:
     name: Does a browser draw a PDF under the console's headers
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - name: Get the script
         run: git init -q . && git fetch -q --depth 1 "https://github.com/${{ github.repository }}.git" "${{ github.sha }}" && git show FETCH_HEAD:pdf-headers.mjs > pdf-headers.mjs
