@@ -1,0 +1,121 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: part ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { crate: github, part: clock, commit: 8f4472f35443dabea80c4fa9047b7f2b7a20b60c }
+          - { crate: github, part: rules, commit: 8f4472f35443dabea80c4fa9047b7f2b7a20b60c }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      REPOSITORY: JustYannicc/workers
+      III_TELEMETRY_ENABLED: "false"
+      III_E2E_REQUIRE: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      RUST_TEST_THREADS: "4"
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ matrix.crate }}
+    steps:
+      - name: Get the commit
+        working-directory: .
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        if: matrix.crate != 'email' && matrix.crate != 'slack'
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Build the worker's pages
+        if: matrix.crate != 'email' && matrix.crate != 'slack'
+        run: |
+          npm install -g pnpm@11.13.1
+          for page in ui native-ui; do [ ! -d $page ] || (cd $page && pnpm install --frozen-lockfile && pnpm build); done
+      - name: Engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          III_RELEASE_TAG: ${{ matrix.crate == 'harness' && 'iii/v0.28.0' || 'iii/v0.27.0' }}
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+          sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+          dirname "$(command -v iii)" >> "$GITHUB_PATH"
+          iii --version
+      - name: Toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Cron and Queue, for the test on a real engine
+        if: ${{ matrix.crate == 'github' }}
+        run: |
+          [ -f tests/watch_on_a_real_engine.rs ] || exit 0
+          cargo build --locked --manifest-path ../cron/Cargo.toml --bin cron
+          cargo build --locked --manifest-path ../queue/Cargo.toml --bin queue
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Golden files of this part
+        if: ${{ !cancelled() }}
+        run: |
+          UPDATE_GOLDENS=1 cargo test --locked --all-features --no-fail-fast --test schemas > /tmp/goldens.out 2>&1 || tail -40 /tmp/goldens.out
+          [ ! -f tests/items_on_change.rs ] || UPDATE_GOLDENS=1 cargo test --locked --all-features --test items_on_change the_schemas >> /tmp/goldens.out 2>&1 || tail -40 /tmp/goldens.out
+          git add -A tests/golden && git diff --cached --binary > /tmp/goldens.patch
+          git diff --cached --stat
+          git reset -q --hard
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: goldens-${{ matrix.part }}
+          path: /tmp/goldens.patch
+      - name: Tests
+        if: ${{ !cancelled() && matrix.part != 'rules' }}
+        run: cargo test --locked --all-features --no-fail-fast 2>&1 | tee /tmp/tests.out
+      - name: State, and the tests of the website watch that need it
+        if: ${{ !cancelled() && matrix.crate == 'web' }}
+        run: |
+          (cd ../state/ui && pnpm install --frozen-lockfile && pnpm build)
+          cargo build --locked --manifest-path ../state/Cargo.toml --bin state
+          bash tests/run-page-reader-engine.sh 2>&1 | tee /tmp/engine.out
+          ! grep -q skipping /tmp/engine.out
+      - name: Clippy
+        if: ${{ !cancelled() && matrix.part != 'rules' }}
+        run: cargo clippy --keep-going --locked --all-targets --all-features -- -D warnings 2>&1 | tee /tmp/clippy.out
+      - name: Rules taken out, which has to make tests fail
+        if: ${{ !cancelled() && matrix.part == 'rules' }}
+        run: |
+          echo 'IyBUYWtlcyB0aGUgcnVsZXMgb3V0LCBzZXZlcmFsIGluIG9uZSBidWlsZDogZWFjaCB0ZXN0IHRoYXQgZ3VhcmRzIG9uZSBoYXMgdG8gZ28gcmVkIGJ5IGl0cyBvd24gYXNzZXJ0aW9uLgppbXBvcnQgc3lzCmRlZiBtKHBhdGgsIGEsIGIsIG49MSk6CiAgICBzPW9wZW4ocGF0aCkucmVhZCgpOyBhc3NlcnQgcy5jb3VudChhKT49MSwocGF0aCxhKTsgb3BlbihwYXRoLCd3Jykud3JpdGUocy5yZXBsYWNlKGEsYixuKSkKRz0nc3JjL2l0ZW1zL2dpdmVuLnJzJzsgTz0nc3JjL2l0ZW1zL29wZW4ucnMnOyBMPSdzcmMvaXRlbXMvbG9va3MucnMnOyBDPSdzcmMvaXRlbXMvb25fY2hhbmdlLnJzJzsgUj0nc3JjL2l0ZW1zL3JlYWQucnMnOyBTPSdzcmMvaXRlbXMvc2hvd24ucnMnOyBJPSdzcmMvcmVhZHMvaXRlbS5ycyc7IEs9J3NyYy9yZWFkcy9rZXB0LnJzJwp3aGljaD1zeXMuYXJndlsxXQppZiB3aGljaD09J2EnOgogICAgbShSLCIgICAgaWYgci5iZWZvcmUuaXNfbm9uZSgpIHtcbiIsIiAgICBpZiByLmJlZm9yZS5pc19ub25lKCkgJiYgIXRvX3BhZ2Uge1xuIikgICAgICAgICAgICAgICAgICAgICMgY29tcGFyZXMgd2l0aCBpdHMgb3duIGxvb2sgb25seQogICAgbShPLCIgICAgICAgICAgICAgICAgY2xvY2suYWJvcnQoKTtcbiIsIiIpICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIyBhIGNsb2NrIGdvZXMgb24KICAgIG0oTywiICAgICAgICAgICAgc3RheXNcbiAgICAgICAgfSk7IiwiICAgICAgICAgICAgdHJ1ZVxuICAgICAgICB9KTsiKQogICAgbShHLCJvcGVuLm1heChNT1NUKSIsIk1PU1QubWF4KG9wZW4ubWluKDEpKSIpICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAjIG5vIHNoYXJlIGZvciBtYW55CiAgICBtKEcsJyAgICAgICAgICAgIGZpZWxkcy5yZW1vdmUoImF2YXRhcl91cmwiKTtcbicsIiIpCiAgICBtKEwsInN0YW1wOiBzaG93bl9pbihub2RlKSIsInN0YW1wOiBzdXBlcjo6cm93czo6c3RhbXAobm9kZSkiKQogICAgbShMLCIgICAgICAgIG1vdmVkIHx8IHNlbGYuc3RhbXAiLCIgICAgICAgIChtb3ZlZCAmJiBmYWxzZSkgfHwgc2VsZi5zdGFtcCIpCiAgICBtKEMsInNlbGYuaWRzLmlzX25vbmUoKSB8fCBzZWxmLnBsYWNlcyIsInRydWUgfHwgc2VsZi5wbGFjZXMiKQogICAgbShDLCIgICAgICAgICAgICAgICAgICAgIHRydWUgPT4gYXJncy5oYXNfb3BlbigmZXZlbnQpLCIsIiAgICAgICAgICAgICAgICAgICAgdHJ1ZSA9PiBhcmdzLndhbnRzKCZldmVudCksIikKICAgIG0oSSwiKGFnZSA8IE9QRU4gfHwgIW1hdGNoZXMhKGFza3MsIEFza3M6OlBhZ2UoXykpKSIsImFnZSA8IE9QRU4iKQogICAgbShLLCIoaXNfbmV3IHx8IGp1c3RfY2FtZSkiLCJpc19uZXciKQplbGlmIHdoaWNoPT0nYic6CiAgICBtKEcsIm5leHQubGF0ZSAhPSBiZWZvcmUubGF0ZSB8fCIsIiIpICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICMgbm9ib2R5IGhlYXJzIHRoYXQgaXQgaXMgb3ZlcgogICAgbShHLCIobW92ZWQsIHNhbWUubGF0ZSkgPSAodHJ1ZSwgbGF0ZSk7Iiwic2FtZS5sYXRlID0gbGF0ZTsiKQogICAgbShMLCIgICAgICAgIGlmIGxldCBTb21lKG11dCBwbGFjZXMpID0gYWdhaW4geyIsIiAgICAgICAgaWYgbGV0IFNvbWUobXV0IHBsYWNlcykgPSBhZ2Fpbi5maWx0ZXIofF98IGZhbHNlKSB7IikKICAgIG0oTCwiICAgICAgICAgICAgLmlzX3NvbWVfYW5kKHx3YXN8IHdhcyAhPSBzaWxlbnQpIiwiICAgICAgICAgICAgLmlzX3NvbWVfYW5kKHx3YXN8IHdhcyAhPSBzaWxlbnQgJiYgZmFsc2UpIikKICAgIG0oSSwiICAgIGlmIGxvb2sgJiYgb2xkLmlzX25vbmUoKSB7IiwiICAgIGlmIGxvb2sgJiYgb2xkLmlzX25vbmUoKSAmJiBmYWxzZSB7IikKICAgIG0oRywiY29uc3QgTk9UX1RIRVJFOiBEdXJhdGlvbiA9IER1cmF0aW9uOjpmcm9tX3NlY3MoMTUgKiA2MCk7IiwiY29uc3QgTk9UX1RIRVJFOiBEdXJhdGlvbiA9IER1cmF0aW9uOjpmcm9tX3NlY3MoNjApOyIpCiAgICBtKFMsImxldCBsYXRlID0gYXJyaXZlZCAmJiBsaXN0IiwibGV0IGxhdGUgPSBhcnJpdmVkICYmIGZhbHNlICYmIGxpc3QiKSAgICAgICAgICAgICAgICAgIyBhIGZpcnN0IGxvb2sga25vd3Mgb25seSBpdHMgb3duIHBhc3QKICAgIG0oRywiICAgICAgICBpZiBvbGRlci5pc19zb21lX2FuZCgiLCIgICAgICAgIGlmIGZhbHNlICYmIG9sZGVyLmlzX3NvbWVfYW5kKCIpICAgICAgICAgICAgICAgICAgIyB3aG8gY29tZXMgbGF0ZSBoZWFycyBub3RoaW5nCiMgRml0dGVkIHRvIGdpdGh1Yi9jbG9jay1ndWFyZHMuIEJlaGluZCBlYWNoIHJ1bGU6IHRoZSB0ZXN0IHRoYXQgaGFzIHRvIGdvIHJlZCBmb3IgaXQuIEluIGMgYW5kIGQgc29tZSBnbyByZWQgZm9yIHNldmVyYWwuCmVsaWYgd2hpY2g9PSdjJzoKICAgIG0oRywnICAgICAgICAgICAgZmllbGRzLnJlbW92ZSgicmVwbyIpO1xuJywiIikgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICMgMTogYV9jYXBpdGFsX2xldHRlcl9pc19ub19jaGFuZ2UsIGFfcmVwb3NpdG9yeV9vcGVuX3VuZGVyX3R3b19uYW1lc19kb2VzX25vdF9yaW5nX2l0c2VsZgogICAgbShMLCJzaG93bjo6YmV5b25kKCZhYm91dC4wLCBraW5kLCAmbG9vaykiLCJ7IGxldCBfID0gc2hvd246OmJleW9uZCgmYWJvdXQuMCwga2luZCwgJmxvb2spOyBWZWM6Om5ldygpIH0iKSAgIyAyOiBhX2J1c3lfcmVwb3NpdG9yeV9iZXNpZGVfaXRfaGlkZXNfbm9fY2hhbmdlLCBhX2xhdGVyX3BhZ2VfaGVhcnNfb2ZfaXRzX3Jvd3MKICAgIG0oUiwiaWYgdG9fcGFnZSAmJiBnaXZlbjo6d2FzX3RvbGQoJnIuaWQpIHsiLCJpZiB0b19wYWdlICYmIGdpdmVuOjp3YXNfdG9sZCgmci5pZCkgJiYgZmFsc2UgeyIpICAgICAgICAgICMgMzogYXRfdGhlX2xhc3RfdGVudGhfYV9wYWdlX3RoYXRfd2FzX3RvbGRfc3BlbmRzX25vdGhpbmcKICAgIG0oJ3NyYy9pdGVtcy9yb3dzLnJzJywia25vd24udGhlbih8fCBmb3JtYXQhIiwiKGtub3duIHx8IHRydWUpLnRoZW4ofHwgZm9ybWF0ISIpICAgICAgICAgIyA1LCByb3dzOiB0aGF0X25vYm9keV9rbm93c195ZXRfaXNfbm9fY2hhbmdlX29mX2FfbGlzdAogICAgbShHLCJ3aG9sZTogKCFpc191bnNldHRsZWQoYW5zd2VyKSkudGhlbl9zb21lKHdob2xlKSIsIndob2xlOiBTb21lKHdob2xlKSIpICAgICAgICAgICAgICAgIyA1LCBpdGVtczogb3Blbl90ZXN0czo6dGhhdF9ub2JvZHlfa25vd3NfeWV0X2lzX25vX2NoYW5nZQogICAgbShMLCIgICAgICAgIHNlbGYudG9sZChraW5kLCByb3csIGZvcm1hdCEoXCJ7Oj99IHtub3d9XCIsIGJlZm9yZS5hc2tlZCkpIiwiICAgICAgICBsZXQgXyA9ICgmbm93LCBiZWZvcmUuYXNrZWQpOyBzZWxmLnRvbGQoa2luZCwgcm93LCByb3cuc3RhbXAuY2xvbmUoKSkiKSAgIyA2OiB0aGVfY2hlY2tzX29mX2FfbGlzdF9vbl9zY3JlZW5fYXJlX3RvbGRfd2hpbGVfdGhleV9ydW4KICAgIG0oQywiICAgICAgICAgICAgICAgICAgICBpZiBhcmdzLmhhc19saXN0cygpIHtcbiIsIiAgICAgICAgICAgICAgICAgICAgaWYgYXJncy5oYXNfbGlzdHMoKSB8fCB0cnVlIHtcbiIpICAjIDc6IGFuX29wZW5faXRlbV9yZWFjaGVzX3Rob3NlX3dob19oYXZlX2l0X29wZW4gKGVuZ2luZSkKICAgIG0oUywiICAgICAgICAgICAgbGlzdC5yYW5nID0gYmVmb3JlLnJhbmc7IiwiICAgICAgICAgICAgbGlzdC5yYW5nID0gMDsiKSAgICAgICAgICAgICAgICAgICAgIyA4OiBhX2xpc3RfdGhhdF9nb2VzX29uX2ZhaWxpbmdfZG9lc19ub3RfcmluZ19mb3JfZXZlcgogICAgbShHLCJpZiBzZWxmLmNvc3RzICYmICFzZWxmLmxhdGUgeyIsImlmICFzZWxmLmxhdGUgeyIpICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAjIDEwOiBtYW55X3RoYXRfYXJlX29wZW5fd2FpdF9ub19sb25nZXJfZm9yX2Ffc2lnbl9pbgogICAgbShHLCIgICAgICAgICAgICAoa25vd24uc2FpZCwga25vd24uYXNrZWQpID0gKE5vbmUsIE5vbmUpO1xuIiwiIikgICAgICAgICAgICAgICAgICAgICAgICAgIyAxMTogd2hhdF93YXNfdG9sZF9hbHJlYWR5X2lzX25vdF90b2xkX29uY2VfbW9yZQogICAgbShPLCJwdWIoc3VwZXIpIGNvbnN0IEFUX09OQ0U6IHVzaXplID0gNDsiLCJwdWIoc3VwZXIpIGNvbnN0IEFUX09OQ0U6IHVzaXplID0gNDtcbmNvbnN0IERPT1I6IHVzaXplID0gNTA7IikgICMgMTI6IG5vX21vcmVfdGhhbl9mb3VyX29mX2FfaG9zdF9hcmVfcmVhZF9hdF9vbmNlCiAgICBtKE8sIlNlbWFwaG9yZTo6bmV3KEFUX09OQ0UpIiwiU2VtYXBob3JlOjpuZXcoRE9PUikiKQogICAgbShHLCIuZmlsdGVyKHwoaWQsIF8pfCAhb3Blbi5jb250YWlucygqaWQpKTsiLCIuZmlsdGVyKHwoaWQsIF8pfCAhb3Blbi5jb250YWlucygqaWQpIHx8IHRydWUpOyIpICAjIDEzOiBhbl9pdGVtX3RoYXRfaXNfb3Blbl9pc19uZXZlcl9kcm9wcGVkCiAgICBtKEwsIihhcnJpdmVkICYmIGdhdmUoKSkudGhlbl9zb21lKGZhbHNlKSIsIihhcnJpdmVkICYmIGdhdmUoKSAmJiBmYWxzZSkudGhlbl9zb21lKGZhbHNlKSIpICAgIyAxNTogYW5fb3V0YWdlX3JpZ2h0X2FmdGVyX2FfbGlzdF9pc190b2xkCmVsaWYgd2hpY2g9PSdkJzoKICAgIG0oJ3NyYy9yZWFkcy9naC5ycycsJ2NvZGUgPT0gIm5vdF9mb3VuZCIgJiYgZXJyb3JbInBhdGgiXVswXSA9PSAibm9kZXMiJywnZmFsc2UgJiYgY29kZSA9PSAibm90X2ZvdW5kIiAmJiBlcnJvclsicGF0aCJdWzBdID09ICJub2RlcyInKSAgIyBhX2J1c3lfcmVwb3NpdG9yeV9iZXNpZGVfaXRfaGlkZXNfbm9fY2hhbmdlOyByZWFkczo6Z2g6OnRlc3RzOjpvbmVfdGhhdF9pc19nb25lX2tlZXBzX2JhY2tfbm9uZV9vZl90aGVfb3RoZXJzCiAgICBtKFMsImxldCBzZXR0bGVkID0gd2FpdHMgJiYgc2VsZiIsImxldCBzZXR0bGVkID0gZmFsc2UgJiYgd2FpdHMgJiYgc2VsZiIpICAgICAgICAgICAgICAgICAgIyBhX2xhdGVyX3BhZ2VfaGVhcnNfb2ZfaXRzX3Jvd3MKICAgIG0oUywiICAgICAgICAgICAgaWYgd2FpdHMgJiYgc2VsZi5zZXR0bGVkIiwiICAgICAgICAgICAgaWYgZmFsc2UgJiYgd2FpdHMgJiYgc2VsZi5zZXR0bGVkIikgICAjIGFfbGlzdF90aGF0X3Nob3dzX3RoYXRfbm9ib2R5X2tub3dzX2lzX293ZWRfdGhlX3dvcmQKICAgIG0oRywiKHNldHRsZWQgJiYgYmVmb3JlLnNob3dzX3Vuc2V0dGxlZCkiLCIoZmFsc2UgJiYgc2V0dGxlZCAmJiBiZWZvcmUuc2hvd3NfdW5zZXR0bGVkKSIpICAjIG9wZW5fdGVzdHM6OnRoYXRfbm9ib2R5X2tub3dzX3lldF9pc19ub19jaGFuZ2UKICAgIG0oJ3NyYy9pdGVtcy9zZWVuLnJzJywnICAgICAgICAiYXV0b01lcmdlUmVxdWVzdCIsXG4nLCIiKSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICMgMTQ6IGFfd2F0Y2hfc2F5c193aGV0aGVyX2FfcGFnZV9pc191cF90b19kYXRlCiAgICBtKCdzcmMvaXRlbXMvbGlzdC5ycycsImZhaWxlZC5hc19yZWYoKS5pc19zb21lX2FuZCh8cHwgcC5jb2RlLnBhc3NlcygpKSIsImZhaWxlZC5pc19zb21lKCkiKSAgIyA4OiB3aGF0X2RvZXNfbm90X3Bhc3NfYnlfaXRzZWxmX2lzX25vdF9zYWlkX3RvX2JlX292ZXIKICAgIG0oUywiKG1heV9yaW5nIHx8IChsaXN0Lm93ZWQgJiYgYmFjaykpIiwibWF5X3JpbmciKSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICMgYV9saXN0X2hlYXJzX3doZW5fZ2l0aHViX2Fuc3dlcnNfYWdhaW4KICAgIG0oRywnICAgICAgICAgICAgZmllbGRzLnJlbW92ZSgiYXZhdGFyX3VybCIpO1xuJywiIikgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICMgd2hhdF9tb3Zlc19ieV9pdHNlbGZfaXNfbm9fY2hhbmdlCmVsaWYgd2hpY2g9PSdlJzoKICAgIG0oSSwiICAgIGlmIGxvb2sgJiYgb2xkLmlzX25vbmUoKSB7IiwiICAgIGlmIGxvb2sgJiYgb2xkLmlzX25vbmUoKSAmJiBmYWxzZSB7IikgICAgICAgICAgICAjIGFfbG9va19sZWF2ZXNfdGhlX2xhc3RfdGVudGhfYWxvbmUKICAgIG0oQywiICAgICAgICAgICAgICAgICAgICB0cnVlID0+IGFyZ3MuaGFzX29wZW4oJmV2ZW50KSwiLCIgICAgICAgICAgICAgICAgICAgIHRydWUgPT4gYXJncy53YW50cygmZXZlbnQpLCIpICAjIGFuX29wZW5faXRlbV9yZWFjaGVzX3Rob3NlX3dob19oYXZlX2l0X29wZW4gKGVuZ2luZSkKZWxpZiB3aGljaD09J2YnOgogICAgbShMLCIgICAgICAgIGlmIHNlbGYubWVyZ2VzLmlzX25vbmUoKSB7IiwiICAgICAgICBpZiBzZWxmLm1lcmdlcy5pc19ub25lKCkgJiYgZmFsc2UgeyIpICAgICMgNSwgcm93czogYV9jb25mbGljdF9pc190b2xkX2FmdGVyX25vYm9keV9rbmV3CiAgICBtKEcsImlmIHNlbGYuY29zdHMgJiYgIXNlbGYubGF0ZSB7IiwiaWYgc2VsZi5jb3N0cyB7IikgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAjIDk6IG1hbnlfdGhhdF9hcmVfb3Blbl93YWl0X25vX2xvbmdlcl9mb3JfYW5fYW5zd2VyCiAgICBtKE8sImlkcy5pbnRvX2l0ZXIoKS50YWtlKE1PU1RfT1BFTikuY29sbGVjdCgpIiwiaWRzIikgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAjIDEzOiBub19tb3JlX3RoYW5fdHdvX2h1bmRyZWRfYXJlX2xvb2tlZF9hdAogICAgbShHLCdmaWVsZHMucmV0YWluKHxuYW1lLCBffCBuYW1lID09ICJjb2RlIik7JywnZmllbGRzLnJldGFpbih8bmFtZSwgX3wgbmFtZSA9PSAiY29kZSIgfHwgbmFtZSA9PSAicGxhY2UiKTsnKSAgIyAxOiBhX3Byb2JsZW1faW5fb3RoZXJfd29yZHNfaXNfbm9fY2hhbmdlCiAgICBtKFMsImxldCBtdXQgYWxsOiBWZWM8KE9wdGlvbjxPcmRlcj4sICZTdHJpbmcpPiA9IGFsbC5pbnRvX2l0ZXIoKS5tYXAofChpZCwgYXQpfCAoYXQsIGlkKSkuY29sbGVjdCgpOyIsImxldCBtdXQgYWxsOiBWZWM8KE9wdGlvbjxPcmRlcj4sICZTdHJpbmcpPiA9IGFsbC5pbnRvX2l0ZXIoKS5tYXAofChpZCwgXyl8IChOb25lLCBpZCkpLmNvbGxlY3QoKTsiKSAgIyB0aGVfcm93c190aGF0X3dhaXRlZF9sb25nZXN0X2NvbWVfZmlyc3QKICAgIG0oUywiICAgICAgICBpZiBsYXRlIHtcbiAgICAgICAgICAgIGxldCBzZWVuIiwiICAgICAgICBpZiBsYXRlICYmIGZhbHNlIHtcbiAgICAgICAgICAgIGxldCBzZWVuIikgICMgd2hvZXZlcl9jb21lc19sYXRlX2hlYXJzX29mX2Ffcm93X2JleW9uZF90aGVfbG9vawogICAgbSgnc3JjL3JlYWRzL3doby5ycycsImlmIG91dC5leGl0X2NvZGUuaXNfbm9uZSgpIHsiLCJpZiBvdXQuZXhpdF9jb2RlLmlzX25vbmUoKSAmJiBmYWxzZSB7IikgICMgcmVhZHM6Ondobzo6dGVzdHM6OmFfZ2hfdGhhdF93YXNfa2lsbGVkX3NpZ25zX25vYm9keV9vdXQKZWxzZToKICAgIHN5cy5leGl0KCd3aGljaCByb3VuZD8gYSB0byBmJykK' | base64 -d > /tmp/mutate.py; set +e; survived=0
+          for round in c d e f; do
+            git checkout -q -- . ; python3 /tmp/mutate.py $round || { echo "ROUND $round: not applied"; survived=1; continue; }
+            timeout 900 cargo test --locked --no-fail-fast --lib -- items:: reads::who reads::gh > /tmp/mut-$round.log 2>&1; timeout 600 cargo test --locked --no-fail-fast --test items_on_change >> /tmp/mut-$round.log 2>&1
+            echo "ROUND $round: $(grep -cE '^test .*FAILED' /tmp/mut-$round.log) red, $(grep -cE '^error' /tmp/mut-$round.log) errors"; grep -E '^test .*FAILED' /tmp/mut-$round.log | sort -u; grep -E '^error(\[|:)' -A6 /tmp/mut-$round.log | head -12
+            grep -qE '^test .*FAILED' /tmp/mut-$round.log || survived=1
+            python3 - $round <<'PY' || survived=1
+          import re,sys
+          r=sys.argv[1]; src=open('/tmp/mutate.py').read(); body=re.split(r"\n(?:el)?if which=='%s':\n"%r,src)[1]; body=re.split(r"\n(?:elif|else)",body)[0]
+          red={x.split('::')[-1] for x in re.findall(r'^test (\S+) \.\.\. FAILED',open(f'/tmp/mut-{r}.log').read(),re.M)}; bad=0
+          for line in body.splitlines():
+              names=[n for n in re.findall(r'[a-z0-9]+(?:_[a-z0-9]+){3,}',line.rsplit('#',1)[1])] if '#' in line else []
+              if names and not red & set(names): bad=1; print('NO GUARD WENT RED:',names)
+          print('round',r,'every named rule has its red test' if not bad else 'has rules without'); sys.exit(bad)
+          PY
+          done; git checkout -q -- .; exit $survived
+      # Readable over GraphQL, also when the logs are not.
+      - name: The CI scripts' own tests
+        if: ${{ !cancelled() && matrix.part == 1 }}
+        run: cd .. && python3 -m pip install --quiet --break-system-packages pytest pyyaml && python3 -m pytest -q .github/scripts/tests
+      - name: Say what failed
+        if: ${{ failure() }}
+        run: |
+          grep -hE -A9 '^error|panicked at|^test .*FAILED|^failures:' /tmp/*.out | head -c 40000 | split -b 3500 - /tmp/part. || true
+          for part in $(ls /tmp/part.* 2>/dev/null | head -9); do
+            echo "::error::$(sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g' "$part")"
+          done
