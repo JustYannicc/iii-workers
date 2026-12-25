@@ -3,6 +3,7 @@
 // no connect, no Atlassian.
 import assert from "node:assert/strict";
 
+import { NotWhatWasApproved } from "atlassian";
 import { Effect } from "effect";
 import { call, waitFor } from "iii-effect";
 import { test } from "vitest";
@@ -24,6 +25,8 @@ import {
   transitionRequest,
 } from "../src/contracts.ts";
 import { ok, worker } from "./worker.ts";
+
+const PRINTER = { request: "Printer broken" };
 
 test("service desks, request types and their fields, under the Jira site's servicedeskapi", async () => {
   const { run, sent } = worker();
@@ -62,18 +65,22 @@ test("service desks, request types and their fields, under the Jira site's servi
 });
 
 test("a request is raised with its fields and read back with what was asked", async () => {
-  const { run, sent } = worker();
+  const { approved, run, sent } = worker({ granted: "since" });
   const raised = ok(
-    await run(
-      call(createRequest, {
-        description: "It is blinking.",
-        fields: { priority: { id: "2" } },
-        on_behalf_of: "557058:customer-1",
-        request_type_id: "11",
-        service_desk_id: "1",
-        summary: "Screen broken",
-      })
-    )
+    await approved(createRequest, {
+      description: "It is blinking.",
+      names: {
+        choices: ["High"],
+        desk: "Help desk",
+        people: ["Customer Two"],
+        type: "Report a problem",
+      },
+      fields: { priority: { id: "2" } },
+      on_behalf_of: "557058:customer-1",
+      request_type_id: "11",
+      service_desk_id: "1",
+      summary: "Screen broken",
+    })
   );
   assert.deepEqual(sent.at(-1)?.body, {
     raiseOnBehalfOf: "557058:customer-1",
@@ -102,15 +109,14 @@ test("a request is raised with its fields and read back with what was asked", as
 });
 
 test("requests are listed with their status, and the next page says where to go on", async () => {
-  const { run, sent } = worker();
+  const { approved, run, sent } = worker();
   ok(
-    await run(
-      call(createRequest, {
-        request_type_id: "12",
-        service_desk_id: "1",
-        summary: "Two",
-      })
-    )
+    await approved(createRequest, {
+      names: { desk: "Help desk", type: "Ask a question" },
+      request_type_id: "12",
+      service_desk_id: "1",
+      summary: "Two",
+    })
   );
   const first = ok(
     await run(call(listRequests, { limit: 1, ownership: "OWNED_REQUESTS" }))
@@ -126,16 +132,22 @@ test("requests are listed with their status, and the next page says where to go 
 });
 
 test("a public reply and an internal note, and public_only leaves the note out", async () => {
-  const { run } = worker();
-  ok(await run(call(createComment, { key: "HELP-1", text: "We are on it." })));
+  const { approved, run } = worker();
+  ok(
+    await approved(createComment, {
+      key: "HELP-1",
+      names: PRINTER,
+      public: true,
+      text: "We are on it.",
+    })
+  );
   const note = ok(
-    await run(
-      call(createComment, {
-        key: "HELP-1",
-        public: false,
-        text: "Call facilities.",
-      })
-    )
+    await approved(createComment, {
+      key: "HELP-1",
+      names: PRINTER,
+      public: false,
+      text: "Call facilities.",
+    })
   );
   assert.equal(note.public, false);
   const all = ok(await run(call(listComments, { key: "HELP-1" })));
@@ -150,32 +162,37 @@ test("a public reply and an internal note, and public_only leaves the note out",
 });
 
 test("a request is resolved by its transition, with a comment", async () => {
-  const { run, fake } = worker();
+  const { approved, run, fake } = worker();
   const offered = ok(await run(call(listTransitions, { key: "HELP-1" })));
   assert.deepEqual(offered.transitions, [
     { id: "761", name: "Resolve this issue" },
   ]);
-  ok(
-    await run(
-      call(transitionRequest, {
-        comment: "Fixed.",
-        key: "HELP-1",
-        transition_id: "761",
-      })
-    )
+  const moved = ok(
+    await approved(transitionRequest, {
+      comment: "Fixed.",
+      key: "HELP-1",
+      names: { ...PRINTER, transition: "Resolve this issue" },
+      transition_id: "761",
+    })
   );
   assert.equal(fake.requests.get("HELP-1")?.status, "Resolved");
   assert.equal(fake.requests.get("HELP-1")?.comments[0]?.body, "Fixed.");
-  const wrong = await run(
-    call(transitionRequest, { key: "HELP-1", transition_id: "999" })
-  );
+  assert.deepEqual(moved, {
+    before: { status: "Waiting for support" },
+    key: "HELP-1",
+  });
+  const wrong = await approved(transitionRequest, {
+    key: "HELP-1",
+    names: { ...PRINTER, transition: "Resolve this issue" },
+    transition_id: "999",
+  });
   assert.ok(
-    wrong._tag === "Failure" && wrong.failure instanceof ServiceRefused
+    wrong._tag === "Failure" && wrong.failure instanceof NotWhatWasApproved
   );
 });
 
 test("an approval is listed and answered once", async () => {
-  const { run } = worker();
+  const { approved, run } = worker();
   assert.deepEqual(ok(await run(call(listApprovals, { key: "HELP-1" }))), {
     approvals: [
       {
@@ -188,13 +205,16 @@ test("an approval is listed and answered once", async () => {
   });
   assert.deepEqual(
     ok(
-      await run(
-        call(answerApproval, {
-          approval_id: "3",
-          decision: "approve",
-          key: "HELP-1",
-        })
-      )
+      await approved(answerApproval, {
+        approval_id: "3",
+        decision: "approve",
+        names: {
+          ...PRINTER,
+          approval: "Manager approval",
+          reporter: "Ada Example",
+        },
+        key: "HELP-1",
+      })
     ),
     {
       can_answer: false,
@@ -203,13 +223,16 @@ test("an approval is listed and answered once", async () => {
       name: "Manager approval",
     }
   );
-  const again = await run(
-    call(answerApproval, {
-      approval_id: "3",
-      decision: "decline",
-      key: "HELP-1",
-    })
-  );
+  const again = await approved(answerApproval, {
+    approval_id: "3",
+    decision: "decline",
+    names: {
+      ...PRINTER,
+      approval: "Manager approval",
+      reporter: "Ada Example",
+    },
+    key: "HELP-1",
+  });
   assert.ok(
     again._tag === "Failure" && again.failure instanceof ServiceRefused
   );
@@ -225,18 +248,24 @@ test("an API token account reads by site name and never asks for a site list", a
 });
 
 test("wide events carry keys and the site, never a request's or a comment's text", async () => {
-  const { run, events } = worker();
+  const { approved, events } = worker();
   ok(
-    await run(
-      call(createRequest, {
-        description: "Secret detail",
-        request_type_id: "11",
-        service_desk_id: "1",
-        summary: "Private summary",
-      })
-    )
+    await approved(createRequest, {
+      description: "Secret detail",
+      names: { desk: "Help desk", type: "Report a problem" },
+      request_type_id: "11",
+      service_desk_id: "1",
+      summary: "Private summary",
+    })
   );
-  ok(await run(call(createComment, { key: "HELP-1", text: "Hidden words" })));
+  ok(
+    await approved(createComment, {
+      key: "HELP-1",
+      names: PRINTER,
+      public: true,
+      text: "Hidden words",
+    })
+  );
   const ours = () =>
     events.filter((event) =>
       String(event.action).startsWith("jira-service-management::")

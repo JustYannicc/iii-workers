@@ -5,6 +5,7 @@
 // page). When a route is built, the contract stays and only its handler changes.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { NeedsPersonApproval } from "person-approval/contract";
 
 import {
   account,
@@ -21,6 +22,16 @@ export { NotOffered } from "./shared.ts";
 const refusing = (description: string) => ({
   description: `${description} Not offered yet: fails with NotOffered, which names the planned route.`,
   error: Schema.Union([Failure, NotOffered]),
+});
+
+/** What a refusing write shares beside that: what it would be once its route is built. */
+const refusingWrite = (description: string, refuses: string) => ({
+  ...refusing(description),
+  // The one line of everything that always refuses: nobody has anything to approve there.
+  approvalDescribe: "jira-service-management::refused::describe",
+  error: Schema.Union([Failure, NotOffered, NeedsPersonApproval]),
+  onBehalf: "sends" as const,
+  refuses,
 });
 
 const Done = Schema.Struct({ done: Schema.Boolean });
@@ -50,7 +61,10 @@ export const listCannedResponses = defineFunction({
 });
 
 export const createCannedResponse = defineFunction({
-  ...refusing("Saves a canned response for a service desk's agents."),
+  ...refusingWrite(
+    "Saves a canned response for a service desk's agents.",
+    "Service Management's API cannot save a reply"
+  ),
   id: "jira-service-management::canned-responses::create",
   input: Schema.Struct({
     account,
@@ -115,8 +129,9 @@ export const listSlaGoals = defineFunction({
 });
 
 export const updateSlaGoals = defineFunction({
-  ...refusing(
-    "Replaces the goals of one SLA metric of a service desk (Project settings > SLAs)."
+  ...refusingWrite(
+    "Replaces the goals of one SLA metric of a service desk (Project settings > SLAs).",
+    "Service Management's API cannot change an SLA's goals"
   ),
   id: "jira-service-management::sla-goals::update",
   input: Schema.Struct({
@@ -130,8 +145,9 @@ export const updateSlaGoals = defineFunction({
 });
 
 export const updatePortalSettings = defineFunction({
-  ...refusing(
-    "Changes a service desk's portal: its name, introduction and announcement (Project settings > Portal settings)."
+  ...refusingWrite(
+    "Changes a service desk's portal: its name, introduction and announcement (Project settings > Portal settings).",
+    "Service Management's API cannot change a portal"
   ),
   id: "jira-service-management::portal-settings::update",
   input: Schema.Struct({
@@ -146,8 +162,9 @@ export const updatePortalSettings = defineFunction({
 });
 
 export const updateRequestType = defineFunction({
-  ...refusing(
-    "Changes a request type: its name, description, group on the portal, and the fields its form asks for (Project settings > Request types). Creating and deleting one work now: api::create-request-type, api::delete-request-type."
+  ...refusingWrite(
+    "Changes a request type: its name, description, group on the portal, and the fields its form asks for (Project settings > Request types). Creating and deleting one work now: api::create-request-type, api::delete-request-type.",
+    "Service Management's API cannot change a request type"
   ),
   id: "jira-service-management::request-types::update",
   input: Schema.Struct({
@@ -172,8 +189,9 @@ export const updateRequestType = defineFunction({
 });
 
 export const createQueue = defineFunction({
-  ...refusing(
-    "Adds a queue to a service desk: its name, the JQL it holds and its columns (Queues > Manage queues). Reading queues and their requests works now: api::get-queues, api::get-issues-in-queue."
+  ...refusingWrite(
+    "Adds a queue to a service desk: its name, the JQL it holds and its columns (Queues > Manage queues). Reading queues and their requests works now: api::get-queues, api::get-issues-in-queue.",
+    "Service Management's API cannot make a queue"
   ),
   id: "jira-service-management::queues::create",
   input: Schema.Struct({
@@ -208,7 +226,10 @@ export const listAutomationRules = defineFunction({
 });
 
 export const setAutomationRule = defineFunction({
-  ...refusing("Turns an automation rule on or off."),
+  ...refusingWrite(
+    "Turns an automation rule on or off.",
+    "Atlassian's automation API takes no sign-in, only an API token"
+  ),
   id: "jira-service-management::automation-rules::set-state",
   input: Schema.Struct({
     account,
@@ -220,8 +241,9 @@ export const setAutomationRule = defineFunction({
 });
 
 export const createCustomer = defineFunction({
-  ...refusing(
-    "Creates a customer account by email, without inviting them to a portal. Inviting a customer to a service desk works now: api::invite-customer."
+  ...refusingWrite(
+    "Creates a customer account by email, without inviting them to a portal. Inviting a customer to a service desk works now: api::invite-customer.",
+    "Atlassian lets only an API token create a customer"
   ),
   id: "jira-service-management::customers::create",
   input: Schema.Struct({
@@ -234,8 +256,9 @@ export const createCustomer = defineFunction({
 });
 
 export const addCustomers = defineFunction({
-  ...refusing(
-    "Adds existing customers to a service desk by account id, so they can raise requests in it."
+  ...refusingWrite(
+    "Adds existing customers to a service desk by account id, so they can raise requests in it.",
+    "Atlassian lets only an API token add a customer who has an account"
   ),
   id: "jira-service-management::customers::add",
   input: Schema.Struct({

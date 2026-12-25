@@ -5,8 +5,11 @@ import { Effect } from "effect";
 
 import type { Operation, Refusal } from "./api.ts";
 
+/** What of an operation says who may call it. */
+type Callable = Pick<Operation, "oauth" | "scopes">;
+
 /** What `scopes` lack of the smallest set that lets a token call `operation`. */
-const missingOf = (operation: Operation, scopes: readonly string[]) => {
+const missingOf = (operation: Callable, scopes: readonly string[]) => {
   const cheapest =
     operation.scopes.toSorted((a, b) => a.length - b.length)[0] ?? [];
   return cheapest.filter((scope) => !scopes.includes(scope));
@@ -18,7 +21,7 @@ const missingOf = (operation: Operation, scopes: readonly string[]) => {
  * refusals in a row make connect mark the sign-in broken, so it is refused here, unsent.
  */
 export const scopeRefusal = (
-  operation: Operation,
+  operation: Callable,
   scopes: readonly string[],
   worker: string
 ): Refusal | undefined => {
@@ -51,7 +54,7 @@ type Kit = Pick<ReturnType<typeof defineService>, "find" | "id">;
  * those make connect mark the sign-in broken.
  */
 export const grantedLater =
-  (kit: Kit) => (named: string | undefined, operation: Operation) =>
+  (kit: Kit) => (named: string | undefined, operation: Callable) =>
     kit.find(named).pipe(
       // An API token has no scopes on connect's record: Atlassian itself says what it may do.
       Effect.flatMap(({ account, scopes, secret, sign_in_url }) =>

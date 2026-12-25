@@ -2,8 +2,10 @@
 // event.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
-import { createComment, listComments } from "./contracts/requests.ts";
+import { createComment, createCommentAsked } from "./contracts/asked.ts";
+import { listComments } from "./contracts/requests.ts";
 import { service } from "./service.ts";
 import { nextOf, pageOfItems, personOf, User, When } from "./shapes.ts";
 import { below, LOG, pageOf, siteOf } from "./site.ts";
@@ -45,11 +47,13 @@ export const listCommentsLive = implement(listComments, (input) =>
 
 export const createCommentLive = implement(createComment, (input) =>
   Effect.gen(function* createCommentHandler() {
+    yield* requirePersonApproval(createComment);
     const log = yield* EvlogLogger;
     const at = yield* siteOf(input, { request: input.key });
+    yield* createCommentAsked.heldTo(input, at);
     const created = yield* at
       .send({
-        body: { body: input.text, public: input.public ?? true },
+        body: { body: input.text, public: input.public },
         method: "POST",
         ...below(at.request(input.key), "/comment"),
       })

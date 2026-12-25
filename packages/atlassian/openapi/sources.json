@@ -428,6 +428,7 @@
       "base": "/jsm/assets/workspace/{workspaceId}/v1",
       "queries": [
         "Object - Navigator list",
+        "Object - Navigator list (deprecated)",
         "Objects by AQL",
         "countObjectsByAql"
       ],
@@ -443,7 +444,13 @@
       "url": "https://developer.atlassian.com/cloud/jira/service-desk-ops/swagger.v3.json",
       "sha256": "844c974750a3d8ac2aab6fc7301b889b13f002f843fe6c020093eef9e7b3d7cc",
       "base": "/jsm/ops",
-      "queries": [],
+      "queries": [
+        "validateStakeholderCommsSubscriberToken"
+      ],
+      "nullable": [
+        "CreateOverrideRequest.rotationIds",
+        "UpdateOverrideRequest.rotationIds"
+      ],
       "excluded": [],
       "files": [],
       "root": "api",

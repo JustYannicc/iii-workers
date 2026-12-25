@@ -4,6 +4,7 @@
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
+import { refusing } from "person-approval";
 
 import {
   addCustomers,
@@ -35,6 +36,10 @@ const BROWSER =
 const TOKEN =
   'a scoped Atlassian API token account, sent by connect as basic auth (auth.type "api_key" with in "basic": the email as user, the token by secret://), once connect lets an account of the Atlassian suite be such a token beside the OAuth sign-ins';
 
+const notOffered = (capability: string, reason: string, route: string) => () =>
+  new NotOffered({ capability, reason, route });
+
+/** A read that refuses; a write is served by person-approval's `refusing`, by its contract. */
 const refuse = <I, O>(
   contract: FunctionSpec<I, O, NotOffered | typeof Failure.Type>,
   capability: string,
@@ -56,11 +61,17 @@ export const routes = [
     "Service Management's REST API has no canned responses. Atlassian's GraphQL API reads them (jiraCannedResponse.searchCannedResponses by project ARI), but documents no OAuth scope for it.",
     `Atlassian's GraphQL API at api.atlassian.com/graphql through this service once its scope is known, or ${BROWSER}: a request's comment box > Canned responses.`
   ),
-  refuse(
+  implement(
     createCannedResponse,
-    "save a canned response",
-    "Service Management's REST API has no canned responses, and Atlassian's GraphQL API documents no way to write one.",
-    `${BROWSER}: a request's comment box > Canned responses > Create.`
+    refusing(
+      createCannedResponse,
+      notOffered(
+        "save a canned response",
+        "Service Management's REST API has no canned responses, and Atlassian's GraphQL API documents no way to write one.",
+        `${BROWSER}: a request's comment box > Canned responses > Create.`
+      ),
+      () => Effect.succeed({ [LOG]: { not_offered: "save a canned response" } })
+    )
   ),
   refuse(
     getReport,
@@ -74,29 +85,53 @@ export const routes = [
     "Service Management's REST API reads a request's SLA clocks, not the metrics' configuration.",
     `${BROWSER}: Project settings > SLAs.`
   ),
-  refuse(
+  implement(
     updateSlaGoals,
-    "change SLA goals",
-    "Service Management's REST API cannot change an SLA metric's goals.",
-    `${BROWSER}: Project settings > SLAs > the metric > Goals.`
+    refusing(
+      updateSlaGoals,
+      notOffered(
+        "change SLA goals",
+        "Service Management's REST API cannot change an SLA metric's goals.",
+        `${BROWSER}: Project settings > SLAs > the metric > Goals.`
+      ),
+      () => Effect.succeed({ [LOG]: { not_offered: "change SLA goals" } })
+    )
   ),
-  refuse(
+  implement(
     updatePortalSettings,
-    "change portal settings",
-    "Service Management's REST API cannot change a portal's name, introduction or announcement.",
-    `${BROWSER}: Project settings > Portal settings.`
+    refusing(
+      updatePortalSettings,
+      notOffered(
+        "change portal settings",
+        "Service Management's REST API cannot change a portal's name, introduction or announcement.",
+        `${BROWSER}: Project settings > Portal settings.`
+      ),
+      () => Effect.succeed({ [LOG]: { not_offered: "change portal settings" } })
+    )
   ),
-  refuse(
+  implement(
     updateRequestType,
-    "change a request type",
-    "Service Management's REST API creates and deletes request types, but cannot change one's name, group or form fields.",
-    `${BROWSER}: Project settings > Request types > the type > Request form.`
+    refusing(
+      updateRequestType,
+      notOffered(
+        "change a request type",
+        "Service Management's REST API creates and deletes request types, but cannot change one's name, group or form fields.",
+        `${BROWSER}: Project settings > Request types > the type > Request form.`
+      ),
+      () => Effect.succeed({ [LOG]: { not_offered: "change a request type" } })
+    )
   ),
-  refuse(
+  implement(
     createQueue,
-    "add a queue",
-    "Service Management's REST API reads queues and their requests, but cannot make or change one.",
-    `${BROWSER}: Queues > Manage queues > New queue.`
+    refusing(
+      createQueue,
+      notOffered(
+        "add a queue",
+        "Service Management's REST API reads queues and their requests, but cannot make or change one.",
+        `${BROWSER}: Queues > Manage queues > New queue.`
+      ),
+      () => Effect.succeed({ [LOG]: { not_offered: "add a queue" } })
+    )
   ),
   refuse(
     listAutomationRules,
@@ -104,22 +139,46 @@ export const routes = [
     "Atlassian's Automation REST API (api.atlassian.com/automation/public/jira/<cloud id>/rest/v1/rule/summary) accepts only API tokens, not an OAuth sign-in.",
     `${TOKEN}, as an automation service on connect with base path /automation/public/jira/<cloud id>.`
   ),
-  refuse(
+  implement(
     setAutomationRule,
-    "turn an automation rule on or off",
-    "Atlassian's Automation REST API (PUT /rest/v1/rule/{ruleUuid}/state) accepts only API tokens, not an OAuth sign-in.",
-    `${TOKEN}, as an automation service on connect with base path /automation/public/jira/<cloud id>.`
+    refusing(
+      setAutomationRule,
+      notOffered(
+        "turn an automation rule on or off",
+        "Atlassian's Automation REST API (PUT /rest/v1/rule/{ruleUuid}/state) accepts only API tokens, not an OAuth sign-in.",
+        `${TOKEN}, as an automation service on connect with base path /automation/public/jira/<cloud id>.`
+      ),
+      () =>
+        Effect.succeed({
+          [LOG]: { not_offered: "turn an automation rule on or off" },
+        })
+    )
   ),
-  refuse(
+  implement(
     createCustomer,
-    "create a customer",
-    "Atlassian offers creating a customer (POST /rest/servicedeskapi/customer/skip-permission-check) to basic authentication only, so an OAuth sign-in cannot.",
-    `${TOKEN}.`
+    refusing(
+      createCustomer,
+      notOffered(
+        "create a customer",
+        "Atlassian offers creating a customer (POST /rest/servicedeskapi/customer/skip-permission-check) to basic authentication only, so an OAuth sign-in cannot.",
+        `${TOKEN}.`
+      ),
+      () => Effect.succeed({ [LOG]: { not_offered: "create a customer" } })
+    )
   ),
-  refuse(
+  implement(
     addCustomers,
-    "add customers to a service desk",
-    "Atlassian offers adding existing customers (POST /rest/servicedeskapi/servicedesk/{serviceDeskId}/customer/skip-permission-check) to basic authentication only, so an OAuth sign-in cannot. api::invite-customer invites by email now.",
-    `${TOKEN}.`
+    refusing(
+      addCustomers,
+      notOffered(
+        "add customers to a service desk",
+        "Atlassian offers adding existing customers (POST /rest/servicedeskapi/servicedesk/{serviceDeskId}/customer/skip-permission-check) to basic authentication only, so an OAuth sign-in cannot. api::invite-customer invites by email now.",
+        `${TOKEN}.`
+      ),
+      () =>
+        Effect.succeed({
+          [LOG]: { not_offered: "add customers to a service desk" },
+        })
+    )
   ),
 ] as const;

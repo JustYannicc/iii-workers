@@ -4,13 +4,18 @@ import { given } from "connect/service";
 // experimental.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
 import {
   createRequest,
+  createRequestAsked,
+  transitionRequest,
+  transitionRequestAsked,
+} from "./contracts/asked.ts";
+import {
   getRequest,
   listRequests,
   listTransitions,
-  transitionRequest,
 } from "./contracts/requests.ts";
 import type { CustomerRequest } from "./contracts/requests.ts";
 import { service } from "./service.ts";
@@ -105,11 +110,13 @@ export const getRequestLive = implement(getRequest, (input) =>
 
 export const createRequestLive = implement(createRequest, (input) =>
   Effect.gen(function* createRequestHandler() {
+    yield* requirePersonApproval(createRequest);
     const log = yield* EvlogLogger;
     const at = yield* siteOf(input, {
       request_type: input.request_type_id,
       service_desk: input.service_desk_id,
     });
+    yield* createRequestAsked.heldTo(input, at);
     const created = yield* at
       .send({
         body: given({
@@ -149,10 +156,15 @@ export const listTransitionsLive = implement(listTransitions, (input) =>
 
 export const transitionRequestLive = implement(transitionRequest, (input) =>
   Effect.gen(function* transitionRequestHandler() {
+    yield* requirePersonApproval(transitionRequest);
     const at = yield* siteOf(input, {
       request: input.key,
       transition: input.transition_id,
     });
+    yield* transitionRequestAsked.heldTo(input, at);
+    const { currentStatus } = yield* at
+      .send({ method: "GET", ...at.request(input.key) })
+      .pipe(service.as(RawRequest));
     yield* at.send({
       body: given({
         additionalComment:
@@ -162,6 +174,9 @@ export const transitionRequestLive = implement(transitionRequest, (input) =>
       method: "POST",
       ...below(at.request(input.key), "/transition"),
     });
-    return { key: input.key };
+    return {
+      before: { status: currentStatus?.status ?? null },
+      key: input.key,
+    };
   })
 );

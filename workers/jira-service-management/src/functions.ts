@@ -6,10 +6,11 @@ import { SiteLookup, sitesLayer } from "atlassian";
 import { Effect, Layer } from "effect";
 import { implement, serve } from "iii-effect";
 
-import { api } from "./api.ts";
+import { functions as generated } from "./api.ts";
 import { answerApprovalLive, listApprovalsLive } from "./approvals.ts";
 import { searchAssetsLive } from "./assets.ts";
 import { addAttachmentsLive, downloadAttachmentLive } from "./attachments.ts";
+import { BY_HAND } from "./by-hand.ts";
 import { createCommentLive, listCommentsLive } from "./comments.ts";
 import { listSites } from "./contracts/requests.ts";
 import {
@@ -17,6 +18,7 @@ import {
   listRequestTypesLive,
   listServiceDesksLive,
 } from "./desks.ts";
+import { generatedHandlers } from "./generated-handlers.ts";
 import { impossible } from "./impossible.ts";
 import {
   createRequestLive,
@@ -37,7 +39,8 @@ const listSitesLive = implement(listSites, ({ account }) =>
   })
 );
 
-export const served = serve(
+/** Everything the worker serves, but for its settings. */
+export const implementations = [
   listSitesLive,
   listServiceDesksLive,
   listRequestTypesLive,
@@ -56,8 +59,12 @@ export const served = serve(
   downloadAttachmentLive,
   ...routes,
   ...impossible,
-  ...api
-);
+  ...Object.values(BY_HAND).map(({ asked }) => asked.describe),
+  ...generated.served,
+  ...generatedHandlers,
+] as const;
+
+export const served = serve(...implementations);
 
 // Service Management lives on the Jira site, so its sites are found as Jira's: those granted one
 // of its own scopes.

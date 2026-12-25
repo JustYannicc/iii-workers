@@ -27,6 +27,8 @@ interface Source {
   readonly writes?: readonly string[];
   /** Scope sets where Atlassian's document understates them, by operation id. */
   readonly scopes?: Readonly<Record<string, readonly (readonly string[])[]>>;
+  /** Fields that may be null by Atlassian's own words though not by their type, as `<schema>.<field>`. */
+  readonly nullable?: readonly string[];
   readonly excluded: readonly {
     readonly operationId: string;
     readonly method: string;
@@ -647,11 +649,27 @@ const tagOf = (op: Node) =>
     ? op.tags[0]
     : "Other";
 
+/** Marks each of `fields` in `schemas` as one that may be null; one that is not there stops the build. */
+const allowNull = (schemas: Node, fields: Source["nullable"] = []) => {
+  for (const path of fields) {
+    const [name = "", field = ""] = path.split(".");
+    const properties = isNode(schemas[name])
+      ? schemas[name].properties
+      : undefined;
+    const found = isNode(properties) ? properties[field] : undefined;
+    if (!isNode(found)) {
+      throw new Error(`${path} is not in the document any more`);
+    }
+    found.nullable = true;
+  }
+};
+
 const build = (source: Source, document: string) => {
   const parsed: unknown = JSON.parse(document);
   const spec = isNode(parsed) ? parsed : {};
   const components = isNode(spec.components) ? spec.components : {};
   const schemas = isNode(components.schemas) ? components.schemas : {};
+  allowNull(schemas, source.nullable);
   const responses = isNode(components.responses) ? components.responses : {};
   const answerRefs = new Set<string>();
   const context: Context = {
