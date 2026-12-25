@@ -6,13 +6,15 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
+import { isWrittenOut, WRITTEN_OUT, writtenOut } from "./addresses.ts";
 import { asking, AskFailure, changesNothing } from "./asking.ts";
 import { service } from "./service.ts";
 import { ZendeskId } from "./shapes.ts";
 import { fitted, fittedOrBrief, listing, quoted, whole } from "./words.ts";
 
 const { account, Failure } = service;
-const addresses = (uris: readonly string[]) => uris.map(whole).join(", ");
+const addresses = (uris: readonly string[]) =>
+  uris.map((uri) => whole(writtenOut(uri))).join(", ");
 const Removed = Schema.Struct({ removed: Schema.Boolean });
 const Complete = Schema.Boolean.annotate({
   description:
@@ -231,14 +233,6 @@ const swapped = (
   );
 };
 
-const Address = Schema.String.check(
-  Schema.makeFilter(
-    (value: string) =>
-      URL.canParse(value) ||
-      "a whole address, such as https://example.com/callback"
-  )
-);
-
 export const {
   contract: updateOAuthClient,
   describe: describeUpdateOAuthClient,
@@ -253,9 +247,9 @@ export const {
     name: Schema.optionalKey(Said),
     name_now: clientNameNow,
     redirect_uris: Schema.optionalKey(
-      Schema.Array(Address).annotate({
+      Schema.Array(Schema.String).annotate({
         description:
-          "Every address it may send people back to from now on, in place of all it has: one left out no longer works. The person reads which are added and which go.",
+          "Every address it may send people back to from now on, in place of all it has: one left out no longer works. A new one is https, or http on localhost, and written as a browser has it: a host with other than plain letters in its xn-- form. The person reads which are added and which go.",
       })
     ),
     redirect_uris_now: Schema.optionalKey(
@@ -285,6 +279,11 @@ export const {
     const { redirect_uris: then, redirect_uris_now: now } = input;
     if ([then, now].some((uris = []) => new Set(uris).size < uris.length)) {
       return "it names an address twice";
+    }
+    // One the client has already stays as it is.
+    const added = (then ?? []).filter((uri) => now?.includes(uri) !== true);
+    if (!added.every(isWrittenOut)) {
+      return WRITTEN_OUT;
     }
     if (
       then !== undefined &&
