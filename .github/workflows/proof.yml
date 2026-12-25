@@ -11,7 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: snooze in the list, commit: c52e755a54609933dd9b3286adc8b4984bd3cca9 }
+          - { what: snooze in the list, commit: f10f5f3fc900cad3d413b3acccf42a8ff01ce367 }
+          - { what: chat rows on one line, commit: c732923631b49621ab36c8f303f95b7194ae4b37 }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
