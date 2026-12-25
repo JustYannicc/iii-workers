@@ -59,6 +59,9 @@ export const OUTSIDERS = {
   "an agent": AGENT,
   "a worker under the hub's own name": { worker: "messages" },
   "another worker": { worker: "reader" },
+  "approval-gate, running a call the person approved": {
+    worker: "approval-gate",
+  },
   "the command line": { worker: "iii-cli:call" },
 } satisfies Record<string, Caller>;
 

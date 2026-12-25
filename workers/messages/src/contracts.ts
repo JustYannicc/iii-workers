@@ -96,6 +96,21 @@ const shown = <F extends Schema.Struct.Fields>(fields: F) =>
 const onNetwork = <F extends Schema.Struct.Fields>(fields: F) =>
   Schema.Struct({ ...fields, from: From, network: Shown.network });
 
+/**
+ * What agents may read depends on who calls (agents.ts), but a call approval-gate runs after the
+ * person's yes gets no more than any other worker's, and nothing keeps the caller's name.
+ */
+const readsForAll = {
+  callerBound: {
+    no: "Only a console page is shown a network closed to agents; the gate's call gets none of it, like any other worker's, and every other answer is the same whoever asks.",
+  },
+};
+const writesForAll = {
+  callerBound: {
+    no: "Who calls decides only what the call may use or be told of a network closed to agents, and there the gate counts as any other worker; the write is the same whoever asks.",
+  },
+};
+
 const write = { guard: { facts: () => ({ effect: "write" as const }) } };
 
 /**
@@ -105,6 +120,7 @@ const write = { guard: { facts: () => ({ effect: "write" as const }) } };
  */
 const sends = (id: string) => ({
   ...write,
+  ...writesForAll,
   approvalDescribe: describeId({ id }),
   error: WriteFailure,
   id,
@@ -116,7 +132,11 @@ const read = { readOnly: true };
  * A write only the person sees, or the hub's own state: it changes their own things, costs
  * nothing and reaches nobody else, so it runs without asking.
  */
-const ownWrite = { ...write, onBehalf: "nobody_else" as const };
+const ownWrite = {
+  ...write,
+  ...writesForAll,
+  onBehalf: "nobody_else" as const,
+};
 
 /** A backend that could not answer a call that asked all of them; the others' answers stand. */
 const Unanswered = Schema.Array(
@@ -186,6 +206,7 @@ export const accountsList = defineFunction({
 
 export const chatsList = defineFunction({
   ...read,
+  ...readsForAll,
   description:
     "The person's chats, newest activity first: every account's unless one is named. Filters by inbox, unread, kind and words in the title or participants. Networks agents may not read are left out and named in networks_left_out.",
   error: Failure,
@@ -200,6 +221,7 @@ export const chatsList = defineFunction({
 
 export const chatsGet = defineFunction({
   ...read,
+  ...readsForAll,
   description:
     "One chat with its participants, read state and settings, and what a write in it shows the person: pass `shown` as it is to any write in the chat.",
   error: Failure,
@@ -229,6 +251,7 @@ const OwnChat = Schema.Struct({
 
 export const chatsOwn = defineFunction({
   ...read,
+  ...readsForAll,
   description:
     "The chats named as the person's own (MESSAGES_OWN_CHATS in the hub's environment, set by whoever runs the engine), and whether each holds nobody else now. messages::send to one still needs the person's approval, like any other write; messages::notes::send needs none.",
   error: Failure,
@@ -239,6 +262,7 @@ export const chatsOwn = defineFunction({
 
 export const chatsOwnCandidates = defineFunction({
   ...read,
+  ...readsForAll,
   description:
     "Chats that look like the person's own (a direct chat with nobody but the account itself), for the person to name. Looking like it decides nothing.",
   error: Failure,
@@ -345,6 +369,7 @@ export const markUnread = defineFunction({
 
 export const list = defineFunction({
   ...read,
+  ...readsForAll,
   description:
     "A chat's messages, newest first, and the cursors to page further back or forward.",
   error: Failure,
@@ -355,6 +380,7 @@ export const list = defineFunction({
 
 export const search = defineFunction({
   ...read,
+  ...readsForAll,
   description:
     "Searches messages on every account, or one account or chat: by words, sender, time and media. Networks agents may not read are left out and named in networks_left_out.",
   error: Failure,
@@ -369,6 +395,7 @@ export const search = defineFunction({
 
 export const get = defineFunction({
   ...read,
+  ...readsForAll,
   description:
     "One message, also a pending one that send returned, to see whether it went out.",
   error: Failure,
@@ -423,6 +450,7 @@ export const react = defineFunction({
 // It changes nothing a person sees, but it writes a file into the hub's own storage bucket: not
 // read-only, and nobody else's.
 export const attachmentsGet = defineFunction({
+  ...readsForAll,
   description:
     "Puts a photo, voice note or file someone sent into iii's storage worker (MESSAGES_ATTACHMENTS_BUCKET in the hub's environment) and says where, with its etag, type, name and size. It stays there for the attachmentHours setting. Read the message it came in first: the hub tells by it whether agents may read its network.",
   error: Failure,
@@ -441,6 +469,7 @@ export const attachmentsGet = defineFunction({
 
 export const filesGet = defineFunction({
   ...read,
+  ...readsForAll,
   description:
     "What storage has for a file a write would send, from a bucket MESSAGES_FILE_BUCKETS names: its etag, type and size. Pass file, mime_type and size_bytes to the write as they are, with a file_name.",
   error: Failure,
@@ -451,6 +480,7 @@ export const filesGet = defineFunction({
 
 export const peopleSearch = defineFunction({
   ...read,
+  ...readsForAll,
   description:
     "Finds people one account can message, by name, handle, phone or email: what chats::start takes.",
   error: Failure,
