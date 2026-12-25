@@ -23,18 +23,19 @@ import {
   REDIRECT,
   noFileNameOrCode,
 } from "./account-action-fixtures.ts";
-import { accountList, claudeSpent } from "./fixtures.ts";
+import { accountList, claudeSpent, FIXTURE_NOW } from "./fixtures.ts";
 import { harness } from "./harness.ts";
 
 const SPENT = claudeSpent.auth_index;
 test("turning an account off sends its file name and index to the proxy, and names it by label everywhere else", async () => {
-  const { eventsOf, run, seen } = harness({
+  const { changes, eventsOf, run, seen } = harness({
     "auth-files": { body: accountList },
     "auth-files/status": { body: { status: "ok" } },
   });
   const result = await run(call(setEnabled, { enabled: false, index: SPENT }));
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, { enabled: false, index: SPENT });
+  assert.deepEqual([...changes], [["main", FIXTURE_NOW]]);
   const write = seen.find(({ method }) => method === "PATCH");
   assert.equal(write?.url.pathname, "/v0/management/auth-files/status");
   assert.deepEqual(write?.body, {
@@ -109,7 +110,7 @@ test("scrubbing keeps the words and replaces paths, the file name and one-time c
 });
 
 test("removing an account deletes it by name, never all of them", async () => {
-  const { run, seen } = harness({
+  const { changes, run, seen } = harness({
     "auth-files": { body: accountList },
   });
   // The delete answers on the same path as the list: the fake proxy answers by path.
@@ -119,13 +120,17 @@ test("removing an account deletes it by name, never all of them", async () => {
   assert.equal(remove?.url.pathname, "/v0/management/auth-files");
   assert.equal(remove?.url.searchParams.get("name"), claudeSpent.name);
   assert.equal(remove?.url.searchParams.has("all"), false);
+  assert.deepEqual([...changes], [["main", FIXTURE_NOW]]);
 });
 
 test("an account the proxy does not list fails before anything is written", async () => {
-  const { run, seen } = harness({ "auth-files": { body: accountList } });
+  const { changes, run, seen } = harness({
+    "auth-files": { body: accountList },
+  });
   const result = await run(
     call(setEnabled, { enabled: true, index: "ffffff0000000000" })
   );
+  assert.equal(changes.size, 0);
   assert.ok(
     result._tag === "Failure" && result.failure instanceof AccountNotFound
   );

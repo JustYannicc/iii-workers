@@ -66,7 +66,10 @@ const heldUntil = ({ available, cooldowns }: AccountReading) => {
   return times.length === 0 ? undefined : Math.max(...times);
 };
 
-const isSameReset = (one: string | undefined, other: string | undefined) =>
+export const isSameReset = (
+  one: string | undefined,
+  other: string | undefined
+) =>
   one !== undefined &&
   other !== undefined &&
   Math.abs(Date.parse(one) - Date.parse(other)) <= SAME_RESET_MS;
@@ -190,6 +193,8 @@ export interface KnownUse {
   readonly isOld?: true;
   /** How long the limit is. */
   readonly minutes?: number;
+  /** The same of a limit that renewed and was not used since: it begins with the next use. */
+  readonly renewsAfter?: number;
   readonly resetsAt?: string;
   readonly used?: number;
 }
@@ -250,6 +255,7 @@ const knownUse = (
       isHeld: isHeld ? (true as const) : undefined,
       isOld: isOld ? (true as const) : undefined,
       minutes: window?.minutes,
+      renewsAfter: window === undefined ? quota[limit]?.minutes : undefined,
       resetsAt: window?.resetsAt,
       used: window?.usedPercent ?? (isRead ? 0 : undefined),
     }),

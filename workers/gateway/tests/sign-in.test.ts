@@ -17,7 +17,7 @@ import { FIXTURE_NOW } from "./fixtures.ts";
 import { harness } from "./harness.ts";
 
 test("a sign-in starts at the vendor's address with is_webui, and finishes with the browser's address", async () => {
-  const { eventsOf, run, seen } = harness({
+  const { changes, eventsOf, run, seen } = harness({
     "anthropic-auth-url": {
       body: {
         state: "st-1",
@@ -47,6 +47,7 @@ test("a sign-in starts at the vendor's address with is_webui, and finishes with 
   );
   assert.ok(finished._tag === "Success");
   assert.deepEqual(finished.success, { status: "ok" });
+  assert.equal(changes.size, 1);
   const callback = seen.find(({ method }) => method === "POST");
   assert.deepEqual(callback?.body, {
     provider: "anthropic",
@@ -108,13 +109,14 @@ test("a callback the proxy refuses is SignInRefused with its reason, and its eve
 });
 
 test("a status check reads get-auth-status with the state, and cancel deletes the session", async () => {
-  const { run, seen } = harness({
+  const { changes, run, seen } = harness({
     "get-auth-status": { body: { status: "wait" } },
     "oauth-session": { body: { cancelled: true, status: "ok" } },
   });
   const status = await run(call(signInStatus, { state: "st-3" }));
   assert.ok(status._tag === "Success");
   assert.deepEqual(status.success, { status: "wait" });
+  assert.equal(changes.size, 0);
   const cancelled = await run(call(signInCancel, { state: "st-3" }));
   assert.ok(cancelled._tag === "Success");
   const [read, remove] = seen;
@@ -271,6 +273,8 @@ test("status never nudges balance and a completed device sign-in started by the 
         "ok"
       );
       assert.deepEqual(nudges, []);
+      // The forecast waits for the next reading all the same.
+      assert.deepEqual([...stub.changes], [["main", FIXTURE_NOW]]);
       yield* call(signInStart, { provider: "xai" });
       yield* TestClock.testClockWith((clock) =>
         waitFor("the sign-in completion check", () =>
@@ -284,4 +288,5 @@ test("status never nudges balance and a completed device sign-in started by the 
   );
   assert.equal(result._tag, "Success");
   assert.deepEqual(nudges, ["main"]);
+  assert.equal(stub.changes.get("main"), FIXTURE_NOW + 2000);
 });

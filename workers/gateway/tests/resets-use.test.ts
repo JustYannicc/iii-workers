@@ -157,13 +157,18 @@ test.each([
 ] as const)(
   "%s at %s answering %j is %s, sent once",
   async (index, url, said_, expected) => {
-    const { cleared, press, spends, use } = world({
+    const { changes, cleared, press, spends, use } = world({
       answers: { [url]: said_ },
     });
     const answer = outcome(await use(await press(index)));
     assert.equal(answer.outcome, expected);
     assert.equal(spends().length, 1);
     assert.equal(cleared.length, expected === "already_used" ? 1 : 0);
+    // Where it was used, or may have been, the forecast waits for the next reading.
+    assert.equal(
+      changes.has("main"),
+      expected === "already_used" || expected === "no_answer"
+    );
   }
 );
 

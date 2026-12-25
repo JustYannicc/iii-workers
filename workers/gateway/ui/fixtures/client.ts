@@ -3,6 +3,7 @@ import { fakeConsole } from "iii-effect-ui/testing";
 
 import { removeAccount, setEnabled } from "../../src/accounts-contract.ts";
 import { balanceApply, balanceExplain } from "../../src/balance-contract.ts";
+import { capacityRunway } from "../../src/capacity-contract.ts";
 import { accountsList, poolMode } from "../../src/contracts.ts";
 import { present } from "../../src/fields.ts";
 import {
@@ -161,6 +162,9 @@ export const fixtureConsole = (options?: FixtureOptions) => {
       }
       case resetUse.id: {
         return resets.use(Schema.decodeUnknownSync(resetUse.input)(payload));
+      }
+      case capacityRunway.id: {
+        return { calculatedAt: stamp(), instance: "fixture", kinds: [] };
       }
       case balanceExplain.id: {
         return await fixture.explain();

@@ -112,7 +112,15 @@ export const engine = (
   resets: ResetScene = "available",
   start = fixtureNow
 ) => {
-  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  vi.useFakeTimers({
+    toFake: [
+      "Date",
+      "setTimeout",
+      "clearTimeout",
+      "setInterval",
+      "clearInterval",
+    ],
+  });
   vi.setSystemTime(start);
   const fixture = fixtureConsole({ resets });
   const instead = new Map<string, Answer>();

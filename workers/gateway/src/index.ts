@@ -9,6 +9,7 @@ import { consolePage, layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { SignInCompletion } from "./account-actions.ts";
+import { AccountChanges } from "./account-changes.ts";
 import { AccountEmails } from "./accounts.ts";
 import { balanceStoreLayer } from "./balance-store.ts";
 import { balanceTriggersLayer } from "./balance-triggers.ts";
@@ -80,6 +81,7 @@ if (isMainThread) {
           Layer.provide(SignInCompletion.layer),
           Layer.provide(balanceStoreLayer),
           Layer.provide(DialReadings.layer),
+          Layer.provide(AccountChanges.layer),
           Layer.provide(capacityStoreLayer),
           Layer.provide(conversation.layer),
           Layer.provide(notConfigured),

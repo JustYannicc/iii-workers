@@ -27,6 +27,7 @@ import {
   signInStartLive,
   signInStatusLive,
 } from "../src/account-actions.ts";
+import { AccountChanges } from "../src/account-changes.ts";
 import { AccountEmails } from "../src/accounts.ts";
 import { balanceShares } from "../src/balance-contract.ts";
 import type { SharesOfVendor } from "../src/balance-contract.ts";
@@ -188,6 +189,7 @@ export const harness = (
   const seen: Seen[] = [];
   const events: WideEvent[] = [];
   let resolves = 0;
+  const changes = new Map<string, number>();
   const client = HttpClient.make((request, url) => {
     const received = {
       authorization: request.headers.authorization,
@@ -364,7 +366,9 @@ export const harness = (
       )
     ),
     Layer.provide(balanceStoreLayer),
-    Layer.provide(DialReadings.layer),
+    Layer.provide(
+      Layer.merge(DialReadings.layer, Layer.succeed(AccountChanges)(changes))
+    ),
     Layer.provide(capacityStoreLayer),
     Layer.provide(ManagementKeys.layer),
     Layer.provide(Layer.succeed(AccountEmails)(new Map())),
@@ -408,5 +412,5 @@ export const harness = (
     );
     return of();
   };
-  return { events, eventsOf, resolved: () => resolves, run, seen };
+  return { changes, events, eventsOf, resolved: () => resolves, run, seen };
 };
