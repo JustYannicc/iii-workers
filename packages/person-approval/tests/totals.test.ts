@@ -324,6 +324,44 @@ test("what goes last stays, also where a name to read first would fit without it
   assert.doesNotMatch(whole, /"eve/u);
 });
 
+const LONG_HOST = `example.com.${"accounts.".repeat(8)}example.net`;
+test.each([
+  // An address keeps what stands before its host.
+  [`ada@${LONG_HOST}`, '"ada…", "z@example.org"'],
+  [`${"a".repeat(58)}@example.net`, `"${"a".repeat(57)}…", "z@example.org"`],
+  [`app://${LONG_HOST}/a`, '"app://…", "z@example.org"'],
+  [`https://${LONG_HOST}/a`, '"z@example.org"'],
+  // A bare host is counted, and not named.
+  [LONG_HOST, '"z@example.org"'],
+  [`${LONG_HOST}:8080`, '"z@example.org"'],
+  // One that is whole before the cut stays, and a path is no host.
+  [
+    `example.com/${"a.b".repeat(20)}`,
+    `"example.com/${"a.b".repeat(20).slice(0, 45)}…", "z@example.org"`,
+  ],
+])("a name is never cut inside its host: %s", (name, said) => {
+  assert.ok(
+    lineTo([...paths(30, "team"), name, "z@example.org"], (each) =>
+      [name, "z@example.org"].includes(each)
+    ).includes(`. Some of it: guests ${said}`),
+    lineTo([...paths(30, "team"), name, "z@example.org"])
+  );
+});
+
+test("wherever a long host stands in a name, it is whole or not there", () => {
+  for (let at = 0; at < 80; at += 1) {
+    for (const sign of ["@", " ", "://"]) {
+      const name = `${"n".repeat(at)}${sign}example.com.evil.example.net and more`;
+      const read = lineTo([...paths(30, "team"), name], (one) => one === name);
+      assert.ok(
+        !read.includes("example.com") ||
+          read.includes("example.com.evil.example.net"),
+        read
+      );
+    }
+  }
+});
+
 test("a name that comes again and again keeps no other out", () => {
   const changed = [...paths(300).fill("a.tf"), "b.tf"];
   assert.match(

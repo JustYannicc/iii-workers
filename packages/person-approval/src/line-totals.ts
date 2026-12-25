@@ -114,27 +114,37 @@ const NAME = 60;
 /** What a text that may be cut leaves free for names, where it can. */
 const FOR_NAMES = 70;
 
-/** Every name once with its kind: the ones to read first, then the others, by kind and sorted in each. */
-const inOrder = (parts: readonly Part[]) => {
+/**
+ * Every name once with its kind, as the line says it: the ones to read first, then the others, by kind
+ * and sorted in each. One that could only be cut inside its host is left out.
+ * @yields {object} One name, only when it is asked for: most have no room.
+ */
+const inOrder = function* inOrder(parts: readonly Part[]) {
   const all = parts.map(({ [PART]: { isFirst, kind, names } }) => ({
     kind,
     // The same one many times over keeps no other out.
     sorted: sortedBy(names, isFirst),
   }));
-  return [true, false].flatMap((isFirst) =>
+  const names = [true, false].flatMap((isFirst) =>
     all.flatMap(({ kind, sorted }) =>
       (sorted.get(isFirst) ?? []).map((name) => ({ isFirst, kind, name }))
     )
   );
+  for (const { isFirst, kind, name } of names) {
+    const words = startedName(name, NAME);
+    if (words !== undefined) {
+      yield { isFirst, kind, words };
+    }
+  }
 };
 
 /** As many of the names as fit in `room`, each kind said before its first. */
 const someOf = (parts: readonly Part[], room: number) => {
   let some = "";
   let said: string | undefined;
-  for (const { kind, name } of inOrder(parts)) {
+  for (const { kind, words } of inOrder(parts)) {
     const before = some === "" ? ". Some of it: " : "; ";
-    const next = `${kind === said ? ", " : `${before}${kind} `}${startedName(name, NAME)}`;
+    const next = `${kind === said ? ", " : `${before}${kind} `}${words}`;
     if (some.length + next.length > room) {
       return some;
     }
@@ -148,7 +158,7 @@ const someOf = (parts: readonly Part[], room: number) => {
 const firstOf = (parts: readonly Part[]) => {
   const [first] = inOrder(parts);
   return first?.isFirst === true
-    ? `. Some of it: ${first.kind} ${startedName(first.name, NAME)}`.length
+    ? `. Some of it: ${first.kind} ${first.words}`.length
     : 0;
 };
 
