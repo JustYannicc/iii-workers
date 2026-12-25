@@ -284,7 +284,7 @@ test("state not answering costs only the cache, and is said once when it starts 
   const count = (text: string) => logs.split(text).length - 1;
   assert.equal(
     count(
-      "reading the kept releases walk of work from state failed: state did not answer"
+      "reading the kept releases walk of work from state failed: CallFailed (TIMEOUT)"
     ),
     1
   );
