@@ -22,12 +22,8 @@ const lineOf = <S, F, R>(
   given: Given
 ) => {
   const unshown = asks.line(given, SHOWN);
-  if ("cannotShow" in unshown) {
-    return {
-      problem:
-        unshown.why ??
-        `${unshown.cannotShow} holds something no line can show the person`,
-    };
+  if ("refused" in unshown) {
+    return { problem: unshown.refused };
   }
   const says = fitted((most) => {
     const line = asks.line(given, most);
@@ -66,9 +62,13 @@ export const problemOf = <S, F, R>(
 ): string | undefined => {
   const early =
     strangerProblem(mark, given) ?? mark.refusedFor?.(given) ?? unsendable;
-  return early !== undefined || !("asks" in mark)
-    ? early
-    : (namesProblem(mark.asks.names, given) ?? lineOf(mark, given).problem);
+  if (early !== undefined || !("asks" in mark)) {
+    return early;
+  }
+  const unnamed = namesProblem(mark.asks.names, given);
+  return unnamed === undefined
+    ? lineOf(mark, given).problem
+    : (mark.asks.unshowable(given) ?? unnamed);
 };
 
 /** The line of a call that will not be sent, with why. */

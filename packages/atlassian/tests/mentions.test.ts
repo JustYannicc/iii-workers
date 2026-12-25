@@ -102,6 +102,24 @@ test("whoever such a text mentions past the cut is named, and each call has to n
   }
 });
 
+test("a document that calls somebody by name lacks the call's name for them, whatever space it begins with", () => {
+  const document = JSON.stringify({
+    content: [{ attrs: { id: "u-2", text: "@Bentley Cook" }, type: "mention" }],
+    type: "paragraph",
+  });
+  const text = `{"type":"doc","version":1,"content":[${document}]}`;
+  for (const written of [text, ` ${text}`, `\n\t${text}`]) {
+    assert.match(
+      shownFor(mark, page(written, ["Ada Lovelace"])),
+      /^This will be refused: names\.people needs 2 names/u
+    );
+    assert.match(
+      shownFor(mark, page(written, BOTH)),
+      /saying "@Bentley Cook"/u
+    );
+  }
+});
+
 const held = async (people: readonly string[]) =>
   await Effect.runPromise(
     Effect.result(
@@ -146,4 +164,84 @@ test("the check of every field takes such a text, with another one to try", () =
     }),
     []
   );
+});
+
+/** The same function with a finder of its own, which need not see what the line shows. */
+const foundBy = (finds: (call: Given) => readonly string[] | undefined) => {
+  const looked: (readonly string[])[] = [];
+  const asksSo = asking<undefined, never, never>({
+    mentions: finds,
+    people: (ids) => {
+      looked.push(ids);
+      return Effect.succeed(ids.map((id) => PEOPLE.get(id) ?? "nobody known"));
+    },
+  });
+  const so = {
+    asks: asksSo({
+      also: { "body.value": body },
+      said: ["id"],
+      says: ({ text }) => `Change the page ${text("id")}`,
+    }),
+    mark: "sends",
+    why: "Others read it.",
+  } as const;
+  return { looked, so };
+};
+const textOnly = (value: string, people: readonly string[]) => ({
+  body: { value },
+  id: "7",
+  names: { people },
+});
+
+test("a finder that cannot tell refuses the call, and nobody is looked up", async () => {
+  const { looked, so } = foundBy(() => {});
+  const refused = "This will be refused: nobody can tell whom it mentions";
+  const named = textOnly("<p>Done</p>", ["Ada Lovelace"]);
+  assert.equal(shownFor(so, named), refused);
+  const unnamed = textOnly("<p>Done</p>", []);
+  assert.equal(shownFor(so, unnamed), refused);
+  // An empty list is what a finder that took "cannot tell" for nobody would have asked for.
+  const outcome = await Effect.runPromise(
+    Effect.result(heldToNames(so.asks.names, unnamed, undefined))
+  );
+  assert.ok(
+    outcome._tag === "Failure" &&
+      outcome.failure instanceof NotWhatWasApproved &&
+      outcome.failure.reason === "unreadable"
+  );
+  assert.deepEqual(looked, []);
+});
+
+test("somebody the line meets and the finder missed refuses the call, past the cut too", () => {
+  const { so } = foundBy(() => []);
+  for (const text of [`<p>${mention("u-2")}</p>`, STORAGE, DOCUMENT]) {
+    const line = shownFor(so, textOnly(text, []));
+    assert.equal(
+      line,
+      "This will be refused: it names somebody whose name was not looked up"
+    );
+  }
+});
+
+test("an account id written as a number counts, in a mention and in a field", () => {
+  const document = { attrs: { id: 712 }, type: "mention" };
+  assert.deepEqual(peopleWithin([document, { accountId: 713 }]), [
+    "712",
+    "713",
+  ]);
+  const text = JSON.stringify({
+    content: [
+      { content: [{ text: LONG, type: "text" }, document], type: "paragraph" },
+    ],
+    type: "doc",
+    version: 1,
+  });
+  assert.equal(mark.asks.names.people?.needs(page(text, [])), 2);
+  // No line shows such a mention, and a name for it would not help.
+  assert.match(
+    shownFor(mark, page(text, ["Ada Lovelace"])),
+    /^This will be refused: body\.value holds something no line can show/u
+  );
+  const owned = { body: { ownerId: 714, value: "<p>Done</p>" }, id: "7" };
+  assert.equal(mark.asks.names.people?.needs(owned), 1);
 });

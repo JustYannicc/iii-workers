@@ -14,6 +14,7 @@ import { isField, takingProblems } from "./narrow.ts";
 import { PEOPLE, peopleIn } from "./people.ts";
 import { calledOtherwise } from "./shown-adf.ts";
 import type { Show } from "./shows.ts";
+import { cannotShow, unshowableField } from "./unshowable.ts";
 import { listing, quoted, shownId, whole, wholeList } from "./words.ts";
 
 /** What a line is made of: the call, and the names it carries. */
@@ -44,16 +45,12 @@ export interface Asking<S, F, R> {
   /** Every field it takes. Each shows in the line; anything else is refused. */
   readonly takes: readonly string[];
   readonly line: (given: Given, most: number) => Line;
+  /** Why the call is refused whatever its names say; undefined when one of them may be what is wrong. */
+  readonly unshowable: (given: Given) => string | undefined;
 }
 
-/** A line, or the field of the call that no words can show. */
-export type Line =
-  | { readonly says: string }
-  | {
-      readonly cannotShow: string;
-      /** What to do about it, where that is known. */
-      readonly why?: string;
-    };
+/** A line, or why the call has none and is refused. */
+export type Line = { readonly says: string } | { readonly refused: string };
 /** How much of a name a refusal repeats: it is the caller's word. */
 const MOST_OF_A_NAME = 60;
 
@@ -61,8 +58,8 @@ const MOST_OF_A_NAME = 60;
  * How a function asks, for a worker's own site, failures and services:
  * `const asks = asking<Site, Failure, R>({ people })`, then `asks({ … })` per function. `people`
  * reads what the people of a call are called, in the order of the ids it is given. `mentions`
- * answers the account ids of those a call mentions in texts only the worker can read; the call
- * comes without its names, account and site.
+ * answers the account ids of those a call mentions in texts only the worker can read, or undefined
+ * when it cannot tell, which refuses the call; the call comes without its names, account and site.
  */
 export const asking =
   <S, F, R>(reads: {
@@ -70,7 +67,7 @@ export const asking =
       ids: readonly string[],
       at: S
     ) => Effect.Effect<readonly string[] | undefined, F, R>;
-    readonly mentions?: (call: Given) => readonly string[];
+    readonly mentions?: (call: Given) => readonly string[] | undefined;
   }) =>
   <K extends string = never>(how: {
     /** What the things it names by id are called; people are looked up by themselves. */
@@ -111,12 +108,21 @@ export const asking =
     return {
       line: (given, most) => {
         const ids = everyone(given);
+        if (ids === undefined) {
+          return { refused: "nobody can tell whom it mentions" };
+        }
         const people = namesGiven(given, "people");
         const shown = new Set<string>();
-        const called = (id: string) => people[ids.indexOf(id)] ?? id;
+        let isCounted = true;
+        const called = (id: string) => {
+          const at = ids.indexOf(id);
+          isCounted &&= at !== -1;
+          return people[at] ?? id;
+        };
         const person = (id: string) => {
           shown.add(id);
-          return called(id);
+          // A field the call leaves out names nobody.
+          return id === "" ? "" : called(id);
         };
         const call: LineOf<string> = {
           called,
@@ -139,12 +145,12 @@ export const asking =
               value !== undefined && stays.includes(path)
                 ? calledOtherwise(value, called)
                 : undefined;
-            return other === undefined
-              ? { cannotShow: path }
-              : {
-                  cannotShow: path,
-                  why: `${path} calls somebody ${quoted(other, MOST_OF_A_NAME)}, who has another name now: leave out the text of that mention`,
-                };
+            return {
+              refused:
+                other === undefined
+                  ? cannotShow(path)
+                  : `${path} calls somebody ${quoted(other, MOST_OF_A_NAME)}, who has another name now: leave out the text of that mention`,
+            };
           }
           parts.push(part);
         }
@@ -154,6 +160,10 @@ export const asking =
         // Whoever only stands in a text is named here. Told by their ids: another text of the
         // line can read like a name, and two people can share one.
         const unnamed = ids.filter((id) => !shown.has(id)).map(called);
+        // Whoever was not counted has no name here, is looked up by nobody, and may stand past the cut.
+        if (!isCounted) {
+          return { refused: "it names somebody whose name was not looked up" };
+        }
         return {
           says:
             unnamed.length === 0
@@ -176,14 +186,21 @@ export const asking =
           },
         }),
         people: several({
-          count: (given) => everyone(given).length,
+          count: (given) => everyone(given)?.length,
           description:
             "Everyone the call names by account id, by their name at Atlassian, each once; left out when it names nobody.",
           of: [...(how.people ?? []), PEOPLE],
-          read: (given, at) => reads.people(everyone(given), at),
+          read: (given, at) => {
+            const ids = everyone(given);
+            return ids === undefined ? Effect.undefined : reads.people(ids, at);
+          },
         }),
       },
       takes: [...how.said, ...also.map(([path]) => path)],
+      unshowable: (given) => {
+        const field = unshowableField(shownOf(given), also);
+        return field === undefined ? undefined : cannotShow(field);
+      },
     };
   };
 

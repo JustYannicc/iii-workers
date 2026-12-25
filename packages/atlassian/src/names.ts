@@ -155,7 +155,7 @@ export const several = <S, F, R>(name: {
   readonly description: string;
   readonly of: readonly string[];
   readonly instead?: string | undefined;
-  readonly count?: (given: Given) => number;
+  readonly count?: (given: Given) => number | undefined;
   readonly read: Name<S, F, R>["read"];
 }): Name<S, F, R> => ({
   description: name.description,
