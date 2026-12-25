@@ -107,6 +107,8 @@ No credential passes through `zendesk::api::read` or `zendesk::api::write`:
 - No write in the list takes a password, a token or a secret; a credential reaches Zendesk only by `secret://` reference, which waits on connect.
 - Connect blanks credentials in every answer: `secret`, `full_token`, `refresh_token`, `access_token`, `authenticity_token`, `client_secret`, `shared_secret` and `private_key` everywhere; `token` from API and OAuth tokens; `token`, `password` and `api_token` from targets; `raw_request` from target failures; a webhook's `authentication.data`. An upload's `token`, which is not a credential, stays.
 
+A new address an OAuth client may send people back to is https, or http on localhost, and written as a browser has it: a host with other than plain letters in its `xn--` form, which the person reads too, and no user name before the host. One the client has already can stay as it is.
+
 Zendesk ended API tokens: none can be created since 2026-10-27, and every remaining one is turned off on 2027-04-30, when the `zendesk::api-tokens::*` calls stop working. OAuth clients do what tokens did.
 
 These refuse with `NotOffered` (`capability`, `route`, and `why`: `not_in_api`, `needs_connect`, `other_api` or `not_possible`), send nothing, and keep the contract they will have once their route is built:

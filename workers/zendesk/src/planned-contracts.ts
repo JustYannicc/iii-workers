@@ -6,6 +6,7 @@ import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { NeedsPersonApproval } from "person-approval/contract";
 
+import { WrittenOut } from "./addresses.ts";
 import { refused } from "./asking.ts";
 import { NotOffered, refusing } from "./not-offered.ts";
 import { service } from "./service.ts";
@@ -236,7 +237,7 @@ export const {
     account,
     identifier: text("Its unique identifier, which is the client id."),
     name: text("The name people see on the consent page."),
-    redirect_uris: Schema.Array(Schema.String),
+    redirect_uris: Schema.Array(WrittenOut),
     store_as: SecretName,
   }),
   line: (input) =>
