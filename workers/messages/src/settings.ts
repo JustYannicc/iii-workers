@@ -7,7 +7,7 @@ import { defineSettings } from "iii-effect";
 /** One network's switch. */
 const mayRead = (title: string, whose: string, usual: boolean) =>
   Schema.Boolean.annotate({
-    description: `Whether agents may read ${whose} chats, messages, people and files. Off, only you can, in the console.`,
+    description: `Lets agents read ${whose} chats, messages, people and files, which only you can read in the console while this is off.`,
     title,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(usual)));
 
@@ -28,7 +28,7 @@ export const settings = defineSettings({
     })
       .annotate({
         description:
-          "Which networks agents may read through Messages. A network that is off is also closed to other workers and the command line, since an agent can come through them. Its messages are still stored, and sending still asks you.",
+          "Which networks agents may read through Messages, with one that is off also closed to other workers and the command line because an agent can come through them.",
         title: "Networks agents may read",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
