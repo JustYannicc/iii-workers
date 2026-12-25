@@ -4,13 +4,14 @@ import assert from "node:assert/strict";
 import { Schema } from "effect";
 import { test } from "vitest";
 
-import { fieldTable, resets, resetsSaid } from "../src/fields.ts";
+import { fieldTable, resetIn, resets, resetsSaid } from "../src/fields.ts";
 
 const TABLE = fieldTable(`
     Color: themeColor
+    OptionalColor: color=Color
     Request: insertText=InsertTextRequest updateTextStyle=UpdateTextStyleRequest
     InsertTextRequest: text
-    TextStyle: bold fontSize=Size foregroundColor=Color italic
+    TextStyle: bold fontSize=Size foregroundColor=OptionalColor italic
     Size: magnitude
     UpdateTextStyleRequest: fields style=TextStyle
 `);
@@ -63,6 +64,63 @@ test("a field named without a value is refused unless the call says that it rese
   assert.equal(whyNot([request], both), undefined);
 });
 
+test("an object with nothing in it is no value, but for a color that may be none", () => {
+  for (const style of [
+    { fontSize: {} },
+    { fontSize: { magnitude: null } },
+    { fontSize: [] },
+    { fontSize: null },
+  ]) {
+    assert.match(
+      whyNot([styled("fontSize", style)]) ?? "",
+      /updateTextStyle\.fontSize would go back/u,
+      JSON.stringify(style)
+    );
+  }
+  assert.equal(
+    whyNot([styled("foregroundColor", { foregroundColor: {} })]),
+    undefined
+  );
+  // One that holds a part without a value has none either.
+  assert.match(
+    whyNot([
+      styled("foregroundColor", { foregroundColor: null, fontSize: {} }),
+    ]) ?? "",
+    /updateTextStyle\.foregroundColor would go back/u
+  );
+});
+
+test("a request in a list is refused, since its mask is not looked into", () => {
+  const { updateTextStyle } = styled("bold", {});
+  assert.match(
+    whyNot([{ updateTextStyle: [updateTextStyle] }]) ?? "",
+    /updateTextStyle: it is one object with Google's fields/u
+  );
+});
+
+test("what is wrongly said is named when Google has it, and never a caller's own words", () => {
+  const bold = styled("bold", { bold: true });
+  for (const said of ["Dear Ada", "updateTextStyle.Dear", "dear.bold", ""]) {
+    assert.match(
+      whyNot([bold], [said, "updateTextStyle.fontSize.magnitude"]) ?? "",
+      /resets names updateTextStyle\.fontSize\.magnitude that no request/u
+    );
+    assert.match(
+      whyNot([bold], [said]) ?? "",
+      /resets names a field that no request/u
+    );
+  }
+});
+
+test("each reset is counted once per request", () => {
+  const reset = resetIn(TABLE, [
+    styled("bold,bold", {}),
+    styled("bold", {}),
+    styled("bold", { bold: true }),
+  ]);
+  assert.deepEqual(reset, new Map([["updateTextStyle.bold", 2]]));
+});
+
 test("a mask of * is every field, each of which has a value or is said", () => {
   const bold = styled("*", { bold: true, italic: false });
   assert.match(
@@ -72,7 +130,7 @@ test("a mask of * is every field, each of which has a value or is said", () => {
   const whole = {
     bold: true,
     fontSize: { magnitude: 9 },
-    foregroundColor: { themeColor: "DARK1" },
+    foregroundColor: { color: { themeColor: "DARK1" } },
     italic: true,
   };
   for (const fields of ["*", "bold,fontSize.*"]) {
@@ -91,7 +149,7 @@ test("what no request resets is not said, and a mask names fields Google has", (
   const bold = styled("bold", { bold: true });
   assert.match(
     whyNot([bold], ["updateTextStyle.bold"]) ?? "",
-    /names a field that no request resets/u
+    /resets names updateTextStyle\.bold that no request resets/u
   );
   for (const [fields, why] of [
     [
