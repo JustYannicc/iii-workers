@@ -34,6 +34,9 @@ test('the IDE terminal runs on the shared terminal', async ({ page, stack }) => 
   )
 
   const shot = async (name: string) => {
+    // The pane's action HUD is hover-only; move the cursor off the terminal so
+    // it fades and the top line is not obscured in the picture.
+    await page.mouse.move(2, 2)
     await page.waitForTimeout(500)
     await page.screenshot({ path: `${PICS}/${name}.png` })
   }
