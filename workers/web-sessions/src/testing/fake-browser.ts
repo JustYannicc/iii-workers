@@ -698,9 +698,9 @@ export const fakeBrowser = (
               .map(([name]) => name),
             origin: origin(),
             path: url === "about:blank" ? "" : new URL(url).pathname,
-            // As the page's own script says it: known only to a look at the whole document.
+            // As the page's own script says it: only a look with a mode asks for it.
             status:
-              mode !== "document" || through.hideNavigationStatus === true
+              mode === undefined || through.hideNavigationStatus === true
                 ? 0
                 : status,
           };

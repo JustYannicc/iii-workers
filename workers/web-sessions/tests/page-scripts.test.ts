@@ -216,6 +216,23 @@ for (const [kind, entry, status] of [
   });
 }
 
+for (const [mode, status] of [
+  ["indicator", 503],
+  [undefined, 0],
+] as const) {
+  test(`a probe ${mode === undefined ? "without a mode leaves out" : "for the account's element tells"} the page's status`, async () => {
+    const observed = await runOn(page, probe({ any: ["body"] }, mode), {
+      getComputedStyle: () => ({}),
+      location,
+      performance: {
+        getEntriesByType: () => [{ name: location.href, responseStatus: 503 }],
+        now: () => performance.now(),
+      },
+    });
+    assert.partialDeepStrictEqual(observed, { status });
+  });
+}
+
 test("a probe waits for document completion before reading the navigation", async () => {
   const document = new EventTarget();
   let readyState = "interactive";

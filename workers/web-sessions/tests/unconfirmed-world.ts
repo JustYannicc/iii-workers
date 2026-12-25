@@ -89,6 +89,8 @@ interface ShopSide {
   sendsTo?: string;
   shows: string;
   sid: string;
+  /** The status the account page comes with, 200 unless set. */
+  status?: number;
 }
 
 export const world = (minutes = 15) => {
@@ -137,12 +139,10 @@ export const world = (minutes = 15) => {
       site.ready && own
         ? `<script>localStorage.setItem("token", "token-${site.sid}")</script>`
         : "";
-    return new Response(
-      `${ended ? SHOWS.form : site.shows}${token}`,
-      cookie === ""
-        ? { headers: { "set-cookie": `sid=${site.sid}; Path=/` } }
-        : {}
-    );
+    return new Response(`${ended ? SHOWS.form : site.shows}${token}`, {
+      headers: cookie === "" ? { "set-cookie": `sid=${site.sid}; Path=/` } : {},
+      status: url.pathname === "/account" ? (site.status ?? 200) : 200,
+    });
   };
   const browser = fakeBrowser({
     beforeOpen: () =>

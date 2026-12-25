@@ -173,9 +173,18 @@ const visit = (
     return yield* look;
   });
 
+/** The site cannot answer now, which says nothing of who is signed in. */
+export const isBusy = (status: number) => status === 429 || status >= 500;
+
+/** A check that met such an answer: a missed one, which leaves the account as it was. */
+export const busy = (site: Site, status: number) =>
+  unavailable(
+    site,
+    `the site answered ${status} to the sign-in check; nothing was changed`
+  );
+
 const temporary = (answer: Answer) =>
-  answer.redirected !== true &&
-  (answer.status === 0 || answer.status === 429 || answer.status >= 500);
+  answer.redirected !== true && (answer.status === 0 || isBusy(answer.status));
 
 const verdict = (
   site: Site,
@@ -189,11 +198,14 @@ const verdict = (
     );
   }
   if (renewing) {
-    const reason =
+    return Effect.fail(
       answer.status === 0
-        ? "the sign-in check got no reply"
-        : `the site answered ${answer.status} to the sign-in check`;
-    return Effect.fail(unavailable(site, `${reason}; nothing was changed`));
+        ? unavailable(
+            site,
+            "the sign-in check got no reply; nothing was changed"
+          )
+        : busy(site, answer.status)
+    );
   }
   return Effect.fail(
     answer.status === 0

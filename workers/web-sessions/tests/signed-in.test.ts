@@ -177,6 +177,43 @@ test("an unknown document status lets the exact page decide sign-in", async () =
   );
 });
 
+/** The page that shows who is signed in, or the page the site sent the tab to, with `status`. */
+const showing = (html: string, status: number, at = SHOP) =>
+  fakeBrowser({
+    send: async (url) => {
+      await Promise.resolve();
+      return url.origin === at
+        ? new Response(html, {
+            headers: { "content-type": "text/html" },
+            status,
+          })
+        : Response.redirect(new URL("/account", at));
+    },
+  });
+
+for (const status of [429, 500, 503]) {
+  for (const at of [SHOP, "https://id.example.org"]) {
+    test(`an error page with ${status} at ${at} is no sign-out: the check could not finish`, async () => {
+      await assert.rejects(check(showing("<main>Later</main>", status, at)), {
+        _tag: "SiteUnavailable",
+        reason: `the site answered ${status} to the sign-in check; nothing was changed`,
+      });
+    });
+  }
+}
+
+for (const [what, html, status, yes] of [
+  ["shows the account", "<main data-user>Me</main>", 503, true],
+  ["asks to sign in", '<input id="pw">', 503, false],
+  ["is not found", "<main>Nothing here</main>", 404, false],
+  ["is refused", "<main>Not for you</main>", 403, false],
+  ["is fine and shows nobody", "<main>Shop</main>", 200, false],
+] as const) {
+  test(`a page with ${status} that ${what} means ${yes ? "signed in" : "signed out"}`, async () => {
+    assert.equal(await check(showing(html, status)), yes);
+  });
+}
+
 const accountPage: Site = {
   ...site,
   pages: ["/account"],
