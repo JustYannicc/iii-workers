@@ -19,7 +19,7 @@ export const earlierBy = (time: string, ms: number) =>
 export const later = (a: string, b: string) => (a > b ? a : b);
 
 /** The start of a time's second. */
-export const secondOf = (time: string) =>
+const secondOf = (time: string) =>
   isoOf(Math.floor(Date.parse(time) / SECOND_MS) * SECOND_MS);
 
 /** The start of the second after a time's. */

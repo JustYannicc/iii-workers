@@ -8,6 +8,7 @@
 // documented, so each look also reads one quiet board, the one that waited longest.
 import { createHash } from "node:crypto";
 
+import { given } from "connect/service";
 import { Clock, Effect, Layer, Option, Result, Schema } from "effect";
 import { constUndefined } from "effect/Function";
 import { EvlogLogger } from "iii-effect";
@@ -42,10 +43,19 @@ const MOST_FOUND = 100;
 // A board gone from the list, archived or out of reach, is read on where it stood if back within this.
 const KEPT_MS = 86_400_000;
 const LIMIT = 429;
+// How long an account waits after a 429 that does not say.
+const WAIT_MS = 60_000;
 
 const Cursor = Schema.fromJsonString(
   Schema.Struct({
     boards: Schema.Record(Schema.String, Place),
+    // The last look had more to read: this one goes on with it.
+    goesOn: Schema.optionalKey(Schema.Boolean),
+    // By board: since when it is missing from the list, by this machine's clock.
+    gone: Schema.optionalKey(Schema.Record(Schema.String, Schema.Int)),
+    // This machine's time before which nothing more is asked: Trello wanted a wait in the middle of
+    // a look, which was kept for what it had read.
+    resumes: Schema.optionalKey(Schema.Int),
     // When the boards were last listed, by Trello's clock and less the overlap: where a board that
     // is new to the list is read from.
     since: Schema.String,
@@ -95,10 +105,14 @@ const isOfOneBoard = (failure: Failed) =>
     "UnexpectedAnswer",
   ].includes(failure._tag);
 
-/** The boards to read, who waited longest first: the active ones, and one quiet one. */
+/**
+ * The boards to read, who waited longest first: the active ones, and one quiet one, unless this look
+ * only goes on with the last one: each page of a board with much to read is a look of its own.
+ */
 const chosenOf = (
   boards: readonly Board[],
-  places: ReadonlyMap<string, Place>
+  places: ReadonlyMap<string, Place>,
+  goesOn: boolean
 ) => {
   const waiting = boards
     .flatMap(({ dateLastActivity = "", id }) => {
@@ -114,9 +128,18 @@ const chosenOf = (
           ];
     })
     .toSorted((a, b) => a.place.asked - b.place.asked);
-  const quiet = waiting.find(({ isDue }) => !isDue);
+  const quiet = goesOn ? undefined : waiting.find(({ isDue }) => !isDue);
   return waiting.filter((board) => board.isDue || board === quiet);
 };
+
+/** Since when each board that has a place is missing from the list. */
+const goneOf = (at: Cursor, listed: ReadonlySet<string>, now: number) =>
+  Object.fromEntries(
+    Object.keys(at.boards)
+      .filter((id) => !listed.has(id))
+      .map((id) => [id, at.gone?.[id] ?? now] as const)
+      .filter(([, since]) => since > now - KEPT_MS)
+  );
 
 /** One page of each chosen board, as far as the look's time and room go. */
 const lookAtBoards = (who: Who, at: Cursor) =>
@@ -136,7 +159,8 @@ const lookAtBoards = (who: Who, at: Cursor) =>
     const unreadable = Array.from({ length: odd }, () => "a board");
     let more = false;
     let read = 0;
-    for (const { id, place } of chosenOf(boards, places)) {
+    let wait = 0;
+    for (const { id, place } of chosenOf(boards, places, at.goesOn === true)) {
       if (found.size + PAGE > MOST_FOUND) {
         said.add("boards_left");
         more = true;
@@ -157,20 +181,22 @@ const lookAtBoards = (who: Who, at: Cursor) =>
         MOST_FOUND - found.size
       ).pipe(Effect.result);
       if (Result.isFailure(answer)) {
+        const refused = refusedPoll(answer.failure);
         if (isOfOneBoard(answer.failure)) {
           said.add("board_failed");
+          wait = Math.max(wait, refused.retry_after_ms ?? 0);
           continue;
         }
         if (isLimit(answer.failure) && read > 0) {
-          // What was read is kept, or an account with much to read would begin again each time. The
-          // next look is a tick away, three of Trello's ten seconds at least, and fails at its first
-          // request should the limit still hold.
+          // What was read is kept, or an account with much to read would begin again each time, and
+          // the wait with it: another account's reading on would have this one asked in a second.
           places.set(id, place);
+          wait = refused.retry_after_ms ?? WAIT_MS;
           said.add("limit_reached");
           more = false;
           break;
         }
-        return yield* refusedPoll(answer.failure);
+        return yield* refused;
       }
       const look = answer.success;
       if (look === undefined) {
@@ -192,15 +218,18 @@ const lookAtBoards = (who: Who, at: Cursor) =>
     }
     const listed = new Set(boards.map(({ id }) => id));
     const now = yield* Clock.currentTimeMillis;
+    const gone = goneOf(at, listed, now);
+    // A board's own wait counts when no board answered: then it is Trello that asks for it.
+    const waits = wait > 0 && (read === 0 || said.has("limit_reached"));
     return {
       boards: Object.fromEntries(
-        [...places].filter(
-          ([id, { asked }]) => listed.has(id) || asked > now - KEPT_MS
-        )
+        [...places].filter(([id]) => listed.has(id) || gone[id] !== undefined)
       ),
       found: [...found.values()].toSorted((a, b) => (a.at < b.at ? -1 : 1)),
+      gone,
       listed: listed.size,
-      more,
+      more: more && !waits,
+      resumes: waits ? now + wait : undefined,
       said: [...said],
       since: later(at.since, earlierBy(answered, OVERLAP_MS)),
       unreadable,
@@ -238,13 +267,28 @@ const pollCards = (stored: string | undefined, account: string) =>
         restarted,
       } satisfies Poll<CardChanged>;
     }
+    if ((yield* Clock.currentTimeMillis) < (at.resumes ?? 0)) {
+      return {
+        changes: [],
+        cursor: yield* encode(at),
+        owner,
+        said: ["still_waiting"],
+      } satisfies Poll<CardChanged>;
+    }
     const look = yield* lookAtBoards({ account, user }, at);
     (yield* EvlogLogger).set({
       trello: { account, boards: look.listed, changed: look.found.length },
     });
     return {
       changes: look.found,
-      cursor: yield* encode({ boards: look.boards, since: look.since, whose }),
+      cursor: yield* encode({
+        boards: look.boards,
+        goesOn: look.more,
+        gone: look.gone,
+        since: look.since,
+        whose,
+        ...given({ resumes: look.resumes }),
+      }),
       more: look.more,
       owner,
       said: look.said,
