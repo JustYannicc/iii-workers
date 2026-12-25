@@ -1,0 +1,115 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: part ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { crate: github, part: 2, commit: d35677d20908ecbd70495bc3c1490b520a1a8f4c }
+          - { crate: github, part: 3, commit: 8081c3c4275f06c9383dbc2a4025b6986da3af0c }
+          - { crate: github, part: 4, commit: b030da372a7ac12f7837dea5c5f9c5d1ffc80d88 }
+          - { crate: github, part: 5, commit: 3307292e7efa607ee0f799debd78c982e07cb784 }
+          - { crate: github, part: clock, commit: 8321a4e61393344128f94119de3694553da20e0d }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      REPOSITORY: JustYannicc/workers
+      III_TELEMETRY_ENABLED: "false"
+      III_E2E_REQUIRE: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      RUST_TEST_THREADS: "4"
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ matrix.crate }}
+    steps:
+      - name: Get the commit
+        working-directory: .
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        if: matrix.crate != 'email' && matrix.crate != 'slack'
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Build the worker's pages
+        if: matrix.crate != 'email' && matrix.crate != 'slack'
+        run: |
+          npm install -g pnpm@11.13.1
+          for page in ui native-ui; do [ ! -d $page ] || (cd $page && pnpm install --frozen-lockfile && pnpm build); done
+      - name: Engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          III_RELEASE_TAG: ${{ matrix.crate == 'harness' && 'iii/v0.28.0' || 'iii/v0.27.0' }}
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+          sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+          dirname "$(command -v iii)" >> "$GITHUB_PATH"
+          iii --version
+      - name: Toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Cron and Queue, for the test on a real engine
+        if: ${{ matrix.crate == 'github' }}
+        run: |
+          [ -f tests/watch_on_a_real_engine.rs ] || exit 0
+          cargo build --locked --manifest-path ../cron/Cargo.toml --bin cron
+          cargo build --locked --manifest-path ../queue/Cargo.toml --bin queue
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Golden files of this part
+        if: ${{ !cancelled() }}
+        run: |
+          UPDATE_GOLDENS=1 cargo test --locked --all-features --no-fail-fast --test schemas > /tmp/goldens.out 2>&1 || tail -40 /tmp/goldens.out
+          [ ! -f tests/items_on_change.rs ] || UPDATE_GOLDENS=1 cargo test --locked --all-features --test items_on_change the_schemas >> /tmp/goldens.out 2>&1 || tail -40 /tmp/goldens.out
+          git add -A tests/golden && git diff --cached --binary > /tmp/goldens.patch
+          git diff --cached --stat
+          git reset -q --hard
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: goldens-${{ matrix.part }}
+          path: /tmp/goldens.patch
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --all-features --no-fail-fast 2>&1 | tee /tmp/tests.out
+      - name: State, and the tests of the website watch that need it
+        if: ${{ !cancelled() && matrix.crate == 'web' }}
+        run: |
+          (cd ../state/ui && pnpm install --frozen-lockfile && pnpm build)
+          cargo build --locked --manifest-path ../state/Cargo.toml --bin state
+          bash tests/run-page-reader-engine.sh 2>&1 | tee /tmp/engine.out
+          ! grep -q skipping /tmp/engine.out
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --keep-going --locked --all-targets --all-features -- -D warnings 2>&1 | tee /tmp/clippy.out
+      - name: Rules taken out, which has to make tests fail
+        if: ${{ !cancelled() && matrix.part == 'clock' }}
+        run: |
+          echo 'IyBUYWtlcyB0aGUgcnVsZXMgb3V0LCBzZXZlcmFsIGluIG9uZSBidWlsZDogZWFjaCB0ZXN0IHRoYXQgZ3VhcmRzIG9uZSBoYXMgdG8gZ28gcmVkIGJ5IGl0cyBvd24gYXNzZXJ0aW9uLgppbXBvcnQgc3lzCmRlZiBtKHBhdGgsIGEsIGIsIG49MSk6CiAgICBzPW9wZW4ocGF0aCkucmVhZCgpOyBhc3NlcnQgcy5jb3VudChhKT49MSwocGF0aCxhKTsgb3BlbihwYXRoLCd3Jykud3JpdGUocy5yZXBsYWNlKGEsYixuKSkKRz0nc3JjL2l0ZW1zL2dpdmVuLnJzJzsgTz0nc3JjL2l0ZW1zL29wZW4ucnMnOyBMPSdzcmMvaXRlbXMvbG9va3MucnMnOyBDPSdzcmMvaXRlbXMvb25fY2hhbmdlLnJzJzsgUj0nc3JjL2l0ZW1zL3JlYWQucnMnOyBTPSdzcmMvaXRlbXMvc2hvd24ucnMnOyBJPSdzcmMvcmVhZHMvaXRlbS5ycyc7IEs9J3NyYy9yZWFkcy9rZXB0LnJzJwp3aGljaD1zeXMuYXJndlsxXQppZiB3aGljaD09J2EnOgogICAgbShSLCIgICAgaWYgci5iZWZvcmUuaXNfbm9uZSgpIHtcbiIsIiAgICBpZiByLmJlZm9yZS5pc19ub25lKCkgJiYgIXRvX3BhZ2Uge1xuIikgICAgICAgICAgICAgICAgICAgICMgY29tcGFyZXMgd2l0aCBpdHMgb3duIGxvb2sgb25seQogICAgbShPLCIgICAgICAgICAgICAgICAgY2xvY2suYWJvcnQoKTtcbiIsIiIpICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIyBhIGNsb2NrIGdvZXMgb24KICAgIG0oTywiICAgICAgICAgICAgc3RheXNcbiAgICAgICAgfSk7IiwiICAgICAgICAgICAgdHJ1ZVxuICAgICAgICB9KTsiKQogICAgbShHLCJvcGVuLm1heChNT1NUKSIsIk1PU1QubWF4KG9wZW4ubWluKDEpKSIpICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAjIG5vIHNoYXJlIGZvciBtYW55CiAgICBtKEcsJyAgICAgICAgICAgIGZpZWxkcy5yZW1vdmUoImF2YXRhcl91cmwiKTtcbicsIiIpCiAgICBtKEwsInN0YW1wOiBzaG93bl9pbihub2RlKSIsInN0YW1wOiBzdXBlcjo6cm93czo6c3RhbXAobm9kZSkiKQogICAgbShMLCIgICAgICAgIG1vdmVkIHx8IHNlbGYuc3RhbXAiLCIgICAgICAgIChtb3ZlZCAmJiBmYWxzZSkgfHwgc2VsZi5zdGFtcCIpCiAgICBtKEMsInNlbGYuaWRzLmlzX25vbmUoKSB8fCBzZWxmLnBsYWNlcyIsInRydWUgfHwgc2VsZi5wbGFjZXMiKQogICAgbShDLCIgICAgICAgICAgICAgICAgICAgIHRydWUgPT4gYXJncy5oYXNfb3BlbigmZXZlbnQpLCIsIiAgICAgICAgICAgICAgICAgICAgdHJ1ZSA9PiBhcmdzLndhbnRzKCZldmVudCksIikKICAgIG0oSSwiKGFnZSA8IE9QRU4gfHwgIW1hdGNoZXMhKGFza3MsIEFza3M6OlBhZ2UoXykpKSIsImFnZSA8IE9QRU4iKQogICAgbShLLCIoaXNfbmV3IHx8IGp1c3RfY2FtZSkiLCJpc19uZXciKQplbGlmIHdoaWNoPT0nYic6CiAgICBtKEcsIm5leHQubGF0ZSAhPSBiZWZvcmUubGF0ZSB8fCIsIiIpICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICMgbm9ib2R5IGhlYXJzIHRoYXQgaXQgaXMgb3ZlcgogICAgbShHLCIobW92ZWQsIHNhbWUubGF0ZSkgPSAodHJ1ZSwgbGF0ZSk7Iiwic2FtZS5sYXRlID0gbGF0ZTsiKQogICAgbShMLCIgICAgICAgIGlmIGxldCBTb21lKG11dCBwbGFjZXMpID0gYWdhaW4geyIsIiAgICAgICAgaWYgbGV0IFNvbWUobXV0IHBsYWNlcykgPSBhZ2Fpbi5maWx0ZXIofF98IGZhbHNlKSB7IikKICAgIG0oTCwiICAgICAgICAgICAgLmlzX3NvbWVfYW5kKHx3YXN8IHdhcyAhPSBzaWxlbnQpIiwiICAgICAgICAgICAgLmlzX3NvbWVfYW5kKHx3YXN8IHdhcyAhPSBzaWxlbnQgJiYgZmFsc2UpIikKICAgIG0oSSwiICAgIGlmIGxvb2sgJiYgb2xkLmlzX25vbmUoKSB7IiwiICAgIGlmIGxvb2sgJiYgb2xkLmlzX25vbmUoKSAmJiBmYWxzZSB7IikKICAgIG0oRywiY29uc3QgTk9UX1RIRVJFOiBEdXJhdGlvbiA9IER1cmF0aW9uOjpmcm9tX3NlY3MoMTUgKiA2MCk7IiwiY29uc3QgTk9UX1RIRVJFOiBEdXJhdGlvbiA9IER1cmF0aW9uOjpmcm9tX3NlY3MoNjApOyIpCiAgICBtKFMsImxldCBsYXRlID0gYXJyaXZlZCAmJiBsaXN0IiwibGV0IGxhdGUgPSBhcnJpdmVkICYmIGZhbHNlICYmIGxpc3QiKSAgICAgICAgICAgICAgICAgIyBhIGZpcnN0IGxvb2sga25vd3Mgb25seSBpdHMgb3duIHBhc3QKICAgIG0oRywiICAgICAgICBpZiBvbGRlci5pc19zb21lX2FuZCgiLCIgICAgICAgIGlmIGZhbHNlICYmIG9sZGVyLmlzX3NvbWVfYW5kKCIpICAgICAgICAgICAgICAgICAgIyB3aG8gY29tZXMgbGF0ZSBoZWFycyBub3RoaW5nCmVsaWYgd2hpY2g9PSdjJzoKICAgIG0oRywnICAgICAgICAgICAgZmllbGRzLnJlbW92ZSgicmVwbyIpO1xuJywiIikgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICMgZmluZGluZyAxCiAgICBtKEwsInNob3duOjpiZXlvbmQoJmFib3V0LjAsIGtpbmQsICZsb29rKSIsInsgbGV0IF8gPSBzaG93bjo6YmV5b25kKCZhYm91dC4wLCBraW5kLCAmbG9vayk7IFZlYzo6bmV3KCkgfSIpICAjIDIKICAgIG0oUiwiaWYgdG9fcGFnZSAmJiBnaXZlbjo6d2FzX3RvbGQoJnIuaWQpIHsiLCJpZiB0b19wYWdlICYmIGdpdmVuOjp3YXNfdG9sZCgmci5pZCkgJiYgZmFsc2UgeyIpICAgICAgICAgICMgMwogICAgbShMLCIgICAgICAgIGlmIHNlbGYubWVyZ2VzLmlzX25vbmUoKSB7IiwiICAgICAgICBpZiBzZWxmLm1lcmdlcy5pc19ub25lKCkgJiYgZmFsc2UgeyIpICAgICAgICMgNSwgcm93cwogICAgbSgnc3JjL2l0ZW1zL3Jvd3MucnMnLCJrbm93bi50aGVuKHx8IGZvcm1hdCEiLCIoa25vd24gfHwgdHJ1ZSkudGhlbih8fCBmb3JtYXQhIikKICAgIG0oRywid2hvbGU6IFNvbWUod2hvbGUpLmZpbHRlcih8X3wgIWlzX3Vuc2V0dGxlZChhbnN3ZXIpKSIsIndob2xlOiBTb21lKHdob2xlKSIpICAgICAgICAgICAgIyA1LCBpdGVtcwogICAgbShMLCIgICAgICAgIHNlbGYudG9sZChraW5kLCByb3csIGZvcm1hdCEoXCJ7Oj99IHtub3d9XCIsIGJlZm9yZS5hc2tlZCkpIiwiICAgICAgICBsZXQgXyA9ICgmbm93LCBiZWZvcmUuYXNrZWQpOyBzZWxmLnRvbGQoa2luZCwgcm93LCByb3cuc3RhbXAuY2xvbmUoKSkiKSAgIyA2CiAgICBtKEMsIiAgICAgICAgICAgICAgICAgICAgaWYgYXJncy5oYXNfbGlzdHMoKSB7XG4iLCIgICAgICAgICAgICAgICAgICAgIGlmIGFyZ3MuaGFzX2xpc3RzKCkgfHwgdHJ1ZSB7XG4iKSAgIyA3CiAgICBtKFMsIiAgICAgICAgICAgIGxpc3QucmFuZyA9IGJlZm9yZS5yYW5nOyIsIiAgICAgICAgICAgIGxpc3QucmFuZyA9IDA7IikgICAgICAgICAgICAgICAgICAgICMgOAogICAgbShHLCJpZiBzZWxmLmNvc3RzICYmICFzZWxmLmxhdGUgeyBvcGVuIH0gZWxzZSB7IDAgfSIsImlmIHRydWUgeyBvcGVuIH0gZWxzZSB7IDAgfSIpICAgICAgICMgOSwgMTAKICAgIG0oRywiICAgICAgICAgICAgKGtub3duLnNhaWQsIGtub3duLmFza2VkKSA9IChOb25lLCBOb25lKTtcbiIsIiIpICAgICAgICAgICAgICAgICAgICAgICAgICMgMTEKICAgIG0oTywicHViKHN1cGVyKSBjb25zdCBBVF9PTkNFOiB1c2l6ZSA9IDQ7IiwicHViKHN1cGVyKSBjb25zdCBBVF9PTkNFOiB1c2l6ZSA9IDQ7XG5jb25zdCBET09SOiB1c2l6ZSA9IDUwOyIpICAjIDEyCiAgICBtKE8sIlNlbWFwaG9yZTo6bmV3KEFUX09OQ0UpIiwiU2VtYXBob3JlOjpuZXcoRE9PUikiKQogICAgbShHLCIuZmlsdGVyKHwoaWQsIF8pfCAhb3Blbi5jb250YWlucygqaWQpKTsiLCIuZmlsdGVyKHwoaWQsIF8pfCAhb3Blbi5jb250YWlucygqaWQpIHx8IHRydWUpOyIpICAjIDEzCiAgICBtKEwsIihhcnJpdmVkICYmIGdhdmUoKSkudGhlbl9zb21lKGZhbHNlKSIsIihhcnJpdmVkICYmIGdhdmUoKSAmJiBmYWxzZSkudGhlbl9zb21lKGZhbHNlKSIpICAgIyAxNQplbGlmIHdoaWNoPT0nZCc6CiAgICBtKCdzcmMvcmVhZHMvZ2gucnMnLCdjb2RlID09ICJub3RfZm91bmQiICYmIGVycm9yWyJwYXRoIl1bMF0gPT0gIm5vZGVzIicsJ2ZhbHNlICYmIGNvZGUgPT0gIm5vdF9mb3VuZCIgJiYgZXJyb3JbInBhdGgiXVswXSA9PSAibm9kZXMiJykKICAgIG0oUywibGV0IHNldHRsZWQgPSB3YWl0cyAmJiBzZWxmIiwibGV0IHNldHRsZWQgPSBmYWxzZSAmJiB3YWl0cyAmJiBzZWxmIikgICAgICAgICAgICAgICAgICAjIG93ZWQgdGhlIHdvcmQsIGJleW9uZCB0aGUgbG9vawogICAgbShTLCIgICAgICAgICAgICBpZiB3YWl0cyAmJiBzZWxmLnNldHRsZWQiLCIgICAgICAgICAgICBpZiBmYWxzZSAmJiB3YWl0cyAmJiBzZWxmLnNldHRsZWQiKSAgICMgYW5kIHdpdGhpbiBpdAogICAgbShHLCIoc2V0dGxlZCAmJiBiZWZvcmUuc2hvd3NfdW5zZXR0bGVkKSIsIihmYWxzZSAmJiBzZXR0bGVkICYmIGJlZm9yZS5zaG93c191bnNldHRsZWQpIikKICAgIG0oJ3NyYy9pdGVtcy9zZWVuLnJzJywnICAgICAgICAiYXV0b01lcmdlUmVxdWVzdCIsXG4nLCIiKSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICMgMTQKICAgIG0oJ3NyYy9pdGVtcy9saXN0LnJzJywiZmFpbGVkLmFzX3JlZigpLmlzX3NvbWVfYW5kKHxwfCBwLmNvZGUucGFzc2VzKCkpIiwiZmFpbGVkLmlzX3NvbWUoKSIpICAgICAgICAgICMgOCwgd2hhdCBkb2VzIG5vdCBwYXNzCiAgICBtKFMsIihtYXlfcmluZyB8fCAobGlzdC5vd2VkICYmIGJhY2spKSIsIm1heV9yaW5nIikgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIyBhbiBvdXRhZ2UgdGhhdCBpcyBvdmVyIGlzIHRvbGQgb25jZQogICAgbShHLCcgICAgICAgICAgICBmaWVsZHMucmVtb3ZlKCJhdmF0YXJfdXJsIik7XG4nLCIiKQogICAgbShMLCIgICAgICAgIHNlbGYudG9sZChraW5kLCByb3csIGZvcm1hdCEoXCJ7Oj99IHtub3d9XCIsIGJlZm9yZS5hc2tlZCkpIiwiICAgICAgICBsZXQgXyA9ICgmbm93LCBiZWZvcmUuYXNrZWQpOyBzZWxmLnRvbGQoa2luZCwgcm93LCByb3cuc3RhbXAuY2xvbmUoKSkiKSAgIyA2CiAgICBtKEMsIiAgICAgICAgICAgICAgICAgICAgaWYgYXJncy5oYXNfbGlzdHMoKSB7XG4iLCIgICAgICAgICAgICAgICAgICAgIGlmIGFyZ3MuaGFzX2xpc3RzKCkgfHwgdHJ1ZSB7XG4iKSAgIyA3CmVsc2U6CiAgICBtKEksIiAgICBpZiBsb29rICYmIG9sZC5pc19ub25lKCkgeyIsIiAgICBpZiBsb29rICYmIG9sZC5pc19ub25lKCkgJiYgZmFsc2UgeyIpCiAgICBtKEMsIiAgICAgICAgICAgICAgICAgICAgdHJ1ZSA9PiBhcmdzLmhhc19vcGVuKCZldmVudCksIiwiICAgICAgICAgICAgICAgICAgICB0cnVlID0+IGFyZ3Mud2FudHMoJmV2ZW50KSwiKQogICAgbShMLCJzaG93bjo6YmV5b25kKCZhYm91dC4wLCBraW5kLCAmbG9vaykiLCJ7IGxldCBfID0gc2hvd246OmJleW9uZCgmYWJvdXQuMCwga2luZCwgJmxvb2spOyBWZWM6Om5ldygpIH0iKQo=' | base64 -d > /tmp/mutate.py; set +e; survived=0
+          for round in a b c d e; do
+            git checkout -q -- . ; python3 /tmp/mutate.py $round || { echo "ROUND $round: not applied"; survived=1; continue; }
+            timeout 900 cargo test --locked --no-fail-fast --lib items:: > /tmp/mut-$round.log 2>&1; timeout 600 cargo test --locked --no-fail-fast --test items_on_change >> /tmp/mut-$round.log 2>&1
+            echo "ROUND $round: $(grep -cE '^test .*FAILED' /tmp/mut-$round.log) red, $(grep -cE '^error' /tmp/mut-$round.log) errors"; grep -E '^test .*FAILED' /tmp/mut-$round.log | sort -u; grep -E '^error(\[|:)' -A6 /tmp/mut-$round.log | head -12
+            grep -qE '^test .*FAILED' /tmp/mut-$round.log || survived=1
+          done; git checkout -q -- .; exit $survived
+      # Readable over GraphQL, also when the logs are not.
+      - name: The CI scripts' own tests
+        if: ${{ !cancelled() && matrix.part == 1 }}
+        run: cd .. && python3 -m pip install --quiet --break-system-packages pytest pyyaml && python3 -m pytest -q .github/scripts/tests
+      - name: Say what failed
+        if: ${{ failure() }}
+        run: |
+          grep -hE -A9 '^error|panicked at|^test .*FAILED|^failures:' /tmp/*.out | head -c 40000 | split -b 3500 - /tmp/part. || true
+          for part in $(ls /tmp/part.* 2>/dev/null | head -9); do
+            echo "::error::$(sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g' "$part")"
+          done
