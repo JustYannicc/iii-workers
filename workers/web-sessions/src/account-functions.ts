@@ -291,7 +291,7 @@ export const signInLive = implement(
           site: id,
         });
       }
-      const { back, before, rec } = yield* beginSignIn(
+      const { before, rec } = yield* beginSignIn(
         site,
         account,
         again,
@@ -340,7 +340,7 @@ export const signInLive = implement(
       // Its own wide event: this call's is emitted when it answers, long before the person
       // finishes, and evlog drops whatever is set on an emitted event.
       yield* Effect.forkDetach(
-        byPerson(site, rec, opened, recordResult, back).pipe(
+        byPerson(site, rec, opened, recordResult).pipe(
           Effect.ensuring(finished),
           asUnit(`${signIn.id}#person`, { web: { account, site: id } })
         )

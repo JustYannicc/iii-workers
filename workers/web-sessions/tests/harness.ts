@@ -186,6 +186,8 @@ export const harness = (
     readonly browser?: ReturnType<typeof fakeBrowser>;
     readonly sessions?: Layer.Layer<Sessions>;
     readonly secretsDown?: (request: Intercepted) => boolean;
+    /** Calls that are made, and whose answer is lost. */
+    readonly answerLost?: (request: Intercepted) => boolean;
     readonly vault?: Readonly<Record<string, string>> | Map<string, string>;
     readonly settings?: Partial<Settings>;
     /** Told of every call the worker makes to another worker, before it is answered. */
@@ -284,7 +286,20 @@ export const harness = (
               })
             );
           }
-          return secrets(request, proceed);
+          const answered = secrets(request, proceed);
+          return options.answerLost?.(request) === true
+            ? answered.pipe(
+                Effect.andThen(
+                  Effect.fail(
+                    new CallFailed({
+                      code: "TIMEOUT",
+                      functionId: request.functionId,
+                      message: "timed out",
+                    })
+                  )
+                )
+              )
+            : answered;
         },
         name: SHOP,
         onEvent: (event) => {

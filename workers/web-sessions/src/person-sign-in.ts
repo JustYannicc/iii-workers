@@ -98,16 +98,12 @@ const failedAt = (step: string) =>
     log.set({ web: { failed_at: step } });
   });
 
-/**
- * The call that started it has returned long before this ends. `back` is what the account is again
- * when a manager ends the sign-in.
- */
+/** The call that started it has returned long before this ends. */
 export const byPerson = (
   site: Site,
   rec: Account,
   opened: Deferred.Deferred<string, RouteUnavailable | "closed">,
-  finished: SignInFinished,
-  back?: Account
+  finished: SignInFinished
 ) => {
   /** Whether the last check made in the tab got no answer. */
   const lastCheck = { unanswered: false };
@@ -158,8 +154,7 @@ export const byPerson = (
         state: "needs_person",
         why: "sign_in_incomplete",
       }),
-      { tab: tab.id, until: new Date(deadline).toISOString() },
-      back
+      { tab: tab.id, until: new Date(deadline).toISOString() }
     );
     if (replaced === undefined) {
       log.set({ web: { replaced: true } });
