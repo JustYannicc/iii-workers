@@ -37,6 +37,8 @@ await step('stop', async () => {
   await stop.click()
   const ms = await until(() => shown(resume), 20_000)
   check('after a Stop the button says Resume', ms !== null, `${ms} ms`)
+  await resume.click(); await wait(300)
+  check('a second click on Stop, just as Resume appears, does nothing', await shown(resume))
   await picture('resume-after-a-stop')
   await resume.click()
   check('it goes on', (await until(() => whole(), 60_000)) !== null)
