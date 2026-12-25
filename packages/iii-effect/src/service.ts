@@ -28,6 +28,12 @@ export interface Invocation {
       }
     | undefined;
   /**
+   * The engine's id of the connection the call came from, new at every reconnect. Of a call
+   * through an observer it is the host's: decide by `callerConnection`, which leaves that out.
+   * Beside `caller`, not in it, since a wide event carries `caller` whole.
+   */
+  readonly connection?: string | undefined;
+  /**
    * What the caller's connection is to this worker, as the engine has it: the worker
    * `caller.worker` names in this worker's namespace, or not. Asked when it is run, once per
    * connection. `callerName` and `callerIs` read it. Absent, the caller is not recognised.

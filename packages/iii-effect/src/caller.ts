@@ -67,6 +67,20 @@ export const callerName = saidCaller.pipe(
 );
 
 /**
+ * The connection the engine says the call came from, for a handler that asks the engine itself
+ * which worker holds it. `undefined`, so nobody, outside any invocation, when the engine names
+ * none, and for a call through an observer: the engine names the host's connection there, while
+ * whoever placed the observer chose the function. Never read from the payload.
+ */
+export const callerConnection = CurrentInvocation.pipe(
+  Effect.map((invocation) =>
+    invocation?.observer === undefined && invocation?.connection !== ""
+      ? invocation?.connection
+      : undefined
+  )
+);
+
+/**
  * Whether `callerName` names a caller that `allowed` accepts. A caller it does not name is refused:
  * the check fails closed, and the call fails while the engine does not say who called. Outside any invocation (a handler run directly, as a test does) there is
  * no call to check, and it passes.

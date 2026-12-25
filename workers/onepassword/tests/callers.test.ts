@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 
 import { Clock, ConfigProvider, Effect, Layer } from "effect";
-import { CallFailed, testLayer } from "iii-effect";
+import { CallFailed, CurrentInvocation, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
@@ -68,11 +68,20 @@ const run = async <A, E>(
     )
   );
 
-const isSecrets = (id: string | undefined) =>
-  Effect.gen(function* ask() {
-    const callers = yield* Callers;
-    return yield* callers.isWorker("secrets", id);
-  });
+/** Whether a call from connection `id` is the worker of that name, as a handler asks it. */
+const isWorker = (name: string, id: string | undefined) =>
+  Callers.pipe(
+    Effect.flatMap((callers) => callers.isWorker(name)),
+    Effect.provideService(CurrentInvocation, {
+      caller: undefined,
+      connection: id,
+      functionId: "onepassword::secrets::get",
+      invocationId: "i-1",
+      within: undefined,
+    })
+  );
+
+const isSecrets = (id: string | undefined) => isWorker("secrets", id);
 
 /** The same connection calling so many times at the same moment. */
 const atOnce = (id: string, times: number) =>
@@ -87,11 +96,11 @@ test("only the connection that holds the name in this worker's namespace is that
   const answers = await run(
     over,
     Effect.forEach(
-      [SECRETS.id, OTHER.id, FAR.id, "conn-gone", "", " ", undefined],
+      [SECRETS.id, OTHER.id, FAR.id, "conn-gone", "", undefined],
       isSecrets
     )
   );
-  assert.deepEqual(answers, [true, false, false, false, false, false, false]);
+  assert.deepEqual(answers, [true, false, false, false, false, false]);
   // Only ever about the accepted worker, once more before each refusal, and never for a call
   // without an id.
   assert.equal(over.asked.length, 7);
@@ -170,11 +179,10 @@ test("an answer about the other accepted name forgets the connection remembered 
   await run(
     over,
     Effect.gen(function* both() {
-      const callers = yield* Callers;
       assert.equal(yield* isSecrets("conn-1"), true);
       // Accepted under one name only.
-      assert.equal(yield* callers.isWorker("browser", "conn-1"), false);
-      assert.equal(yield* callers.isWorker("browser", "conn-2"), true);
+      assert.equal(yield* isWorker("browser", "conn-1"), false);
+      assert.equal(yield* isWorker("browser", "conn-2"), true);
       // It gave its name up while it stayed connected.
       over.connected = [];
       assert.equal(yield* isSecrets("conn-1"), false);

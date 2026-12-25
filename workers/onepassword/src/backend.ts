@@ -151,7 +151,6 @@ export const refusal = (problem: Problem) =>
  */
 const answer = <A, R>(
   op: "put" | "get" | "delete",
-  callerId: string | undefined,
   body: Effect.Effect<A, Refused, R>
 ) =>
   Effect.gen(function* backendCall() {
@@ -159,7 +158,7 @@ const answer = <A, R>(
     log.set({ backend: { op } });
     const callers = yield* Callers;
     const admitted = yield* callers
-      .isWorker(SECRETS_WORKER, callerId)
+      .isWorker(SECRETS_WORKER)
       .pipe(Effect.mapError(() => new Refused({ problem: "caller_unknown" })));
     if (!admitted) {
       return yield* new Refused({ problem: "forbidden" });
@@ -181,7 +180,6 @@ export const putLive = implement(put, (input) =>
     const askedAt = yield* Clock.currentTimeMillis;
     return yield* answer(
       "put",
-      input._caller_worker_id,
       Effect.gen(function* store() {
         const log = yield* EvlogLogger;
         const op = yield* OnePassword;
@@ -211,7 +209,6 @@ export const putLive = implement(put, (input) =>
 export const getLive = implement(get, (input) =>
   answer(
     "get",
-    input._caller_worker_id,
     Effect.gen(function* read() {
       const at = yield* parseReference(input.reference);
       const found = yield* ownItem(at.vault, at.item);
@@ -231,7 +228,6 @@ export const getLive = implement(get, (input) =>
 export const removeLive = implement(remove, (input) =>
   answer(
     "delete",
-    input._caller_worker_id,
     Effect.gen(function* drop() {
       const log = yield* EvlogLogger;
       const at = yield* parseReference(input.reference);

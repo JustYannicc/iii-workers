@@ -1,5 +1,4 @@
-// Who is calling. The engine writes the calling connection's id into every object payload as
-// `_caller_worker_id`, over whatever the caller sent, so a caller cannot claim another's id.
+// Who is calling: the connection the engine names for the invocation, never what a payload says.
 // A function here answers one worker by name, and `engine::workers::info` says which connection
 // holds that name in this worker's namespace. Only that worker is asked about, so no other
 // worker's entry can fail a read. The id is remembered, and asked for again when another id calls,
@@ -14,7 +13,7 @@ import {
   Ref,
   Schema,
 } from "effect";
-import { call, defineFunction } from "iii-effect";
+import { call, callerConnection, defineFunction } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
 
 /** The engine's own answer about one worker, with only the fields read here. */
@@ -51,8 +50,7 @@ export interface CallerCheck {
    * the engine names without a namespace). Fails only when the engine could not be asked.
    */
   readonly isWorker: (
-    name: string,
-    callerId: string | undefined
+    name: string
   ) => Effect.Effect<boolean, CallFailed, IIIWorker>;
 }
 
@@ -114,17 +112,18 @@ export const callersLayer = Layer.effect(
     });
 
     return {
-      isWorker: (name, callerId) => {
-        const id = callerId?.trim() ?? "";
-        if (id === "") {
-          return Effect.succeed(false);
-        }
-        return Effect.flatMap(Ref.get(known), (last) =>
-          last.name === name && last.id === id
-            ? Effect.succeed(true)
-            : Cache.get(asked, [name, id])
-        );
-      },
+      isWorker: (name) =>
+        Effect.gen(function* isWorker() {
+          const id = yield* callerConnection;
+          if (id === undefined) {
+            return false;
+          }
+          const last = yield* Ref.get(known);
+          return (
+            (last.name === name && last.id === id) ||
+            (yield* Cache.get(asked, [name, id]))
+          );
+        }),
     };
   })
 );

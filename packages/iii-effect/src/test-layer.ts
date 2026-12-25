@@ -45,6 +45,8 @@ export interface TestLayerOptions {
    * inside an invocation names that invocation, either way.
    */
   readonly caller?: {
+    /** The engine's id of the caller's connection; none when absent. */
+    readonly connection?: string | undefined;
     readonly function?: string;
     readonly invocation?: string;
     readonly worker: string;
@@ -191,6 +193,8 @@ const inMemory = (options: TestLayerOptions) =>
                     invocation: caller.invocationId,
                     worker: name,
                   },
+            connection:
+              caller === undefined ? options.caller?.connection : undefined,
             functionId: request.functionId,
             invocationId: `test-${invocations}`,
             metadata: request.metadata,
