@@ -10,14 +10,14 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        commit: [d2db5ab80839ffa08b62d19734838326fefdbb64, bf06fd9eb84b79ad38012c098dcecb9c904dde5f]
+        commit: [0d2a2e46f8717c82405237e3682dd47468f434f5, 72045458bab8b9e33307c71262df2d497fd1a165]
         run:
           - cargo test --locked --all-features --no-fail-fast
           - cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
           - pnpm --dir native-ui test && pnpm --dir native-ui typecheck
         exclude:
           # It changes nothing in the app.
-          - commit: bf06fd9eb84b79ad38012c098dcecb9c904dde5f
+          - commit: 72045458bab8b9e33307c71262df2d497fd1a165
             run: pnpm --dir native-ui test && pnpm --dir native-ui typecheck
     runs-on: ubuntu-24.04
     timeout-minutes: 45
