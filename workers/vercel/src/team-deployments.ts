@@ -7,6 +7,7 @@
 // an hour later is in no later page, so whatever is not over yet is kept and asked for by its id.
 import { given } from "connect/service";
 import { Clock, Effect, Result, Schema } from "effect";
+import type { refusedPoll } from "iii-effect-adapters/changes";
 
 import {
   reachedBy,
@@ -29,22 +30,29 @@ const FIRST_PAGE = 100;
 /** Between two requests of one look. */
 export const PAUSE = "200 millis";
 // What is followed: asked for by id, so many at a look, whoever was asked longest ago first. Those
-// that only wait to be promoted, which can take weeks, have a share of their own.
+// that only wait to be promoted, which can take weeks, have a share of their own: the newest at each
+// look, since one of them is what a person promotes as a rule, and as many of the others in turn.
 const MOST_UNFINISHED = 40;
 const MOST_UNPROMOTED = 10;
+// Those that were in a request that failed are asked for one by one, since one of them can be why.
+const MOST_ALONE = 5;
 const MOST_FOLLOWED = 500;
 // What Vercel keeps by default: https://vercel.com/docs/deployment-retention
 const FOLLOWED_FOR_MS = 30 * 24 * 60 * 60 * 1000;
-// How often in a row Vercel may leave one out before it counts as deleted.
-const MOST_MISSED = 3;
+// How long Vercel may leave one out before it counts as deleted. By time and not by looks: they are
+// a second apart while another account has much to read.
+const MISSING_FOR_MS = 24 * 60 * 60 * 1000;
 /** The most changes one team's look finds: three for each listed, two for each followed. */
-export const MOST_PER_TEAM = 3 * PAGE + 2 * (MOST_UNFINISHED + MOST_UNPROMOTED);
+export const MOST_PER_TEAM =
+  3 * PAGE + 2 * (MOST_UNFINISHED + 2 * MOST_UNPROMOTED + MOST_ALONE);
 
 const Known = Schema.Struct({
+  // The last request it was in failed: ask for it by itself.
+  alone: Schema.optionalKey(Schema.Boolean),
   created: Time,
   id: Schema.String,
-  // Looks in a row that asked for it and did not get it.
-  missed: Schema.optionalKey(Schema.Int),
+  // Since when Vercel leaves it out of its answers, by Vercel's clock.
+  missing: Schema.optionalKey(Schema.Finite),
   // How far it had come when it was last told.
   told: Schema.Int,
   // What may still come of it; without, it is kept only as long as the list shows it again.
@@ -65,6 +73,17 @@ export const Place = Schema.Struct({
   ),
 });
 export type Place = typeof Place.Type;
+
+/** What holds for a whole look. */
+interface Looking {
+  /** Whether a failure is one team's alone. */
+  readonly isOfOneTeam: (failure: {
+    readonly _tag: string;
+    readonly status?: number;
+  }) => boolean;
+  /** This machine's time after which nothing more is asked. */
+  readonly until: number;
+}
 
 const Page = Schema.Struct({
   deployments: Schema.Array(Schema.Unknown),
@@ -159,18 +178,30 @@ const below = (
   return next < until && next > from ? next : undefined;
 };
 
-/** Those followed that the list did not show, whoever was asked longest ago first. */
+/** Those followed that the list did not show, whoever was asked longest ago first, by request. */
 const toAsk = (known: Iterable<Known>, shown: ReadonlySet<string>) => {
   const left = [...known].filter(({ id }) => !shown.has(id));
-  const waiting = (what: Waits, most: number) =>
-    left.filter(({ waits }) => waits === what).slice(0, most);
+  const together = left.filter(({ alone }) => alone !== true);
+  const staged = together.filter(({ waits }) => waits === "promotion");
+  const newest = staged
+    .toSorted((a, b) => b.created - a.created)
+    .slice(0, MOST_UNPROMOTED);
   const ids = [
-    ...waiting("end", MOST_UNFINISHED),
-    ...waiting("promotion", MOST_UNPROMOTED),
+    ...together
+      .filter(({ waits }) => waits === "end")
+      .slice(0, MOST_UNFINISHED),
+    ...newest,
+    ...staged.filter((one) => !newest.includes(one)).slice(0, MOST_UNPROMOTED),
   ].map(({ id }) => id);
-  return Array.from({ length: Math.ceil(ids.length / NAMES.length) }, (_, n) =>
-    ids.slice(n * NAMES.length, (n + 1) * NAMES.length)
-  );
+  return [
+    ...Array.from({ length: Math.ceil(ids.length / NAMES.length) }, (_, n) =>
+      ids.slice(n * NAMES.length, (n + 1) * NAMES.length)
+    ),
+    ...left
+      .filter(({ alone, waits }) => alone === true && waits !== undefined)
+      .slice(0, MOST_ALONE)
+      .map(({ id }) => [id]),
+  ];
 };
 
 /** What a look knows of a team's deployments, and the changes it finds. */
@@ -189,10 +220,18 @@ const tracking = (at: At, place: Place | undefined, user: string) => {
         .flatMap(({ steps }) => steps),
     known,
     /** Asked for and not given. */
-    miss: (id: string) => {
+    miss: (id: string, now: number) => {
       const one = known.get(id);
       if (one !== undefined) {
-        put({ ...one, missed: (one.missed ?? 0) + 1 });
+        const { alone: _, ...rest } = one;
+        put({ ...rest, missing: one.missing ?? now });
+      }
+    },
+    /** Asked for in a request that failed: the others go first next time. */
+    setAside: (id: string) => {
+      const one = known.get(id);
+      if (one !== undefined) {
+        put({ ...one, alone: true });
       }
     },
     take: (one: Listed) => {
@@ -212,28 +251,59 @@ const tracking = (at: At, place: Place | undefined, user: string) => {
 };
 type Tracking = ReturnType<typeof tracking>;
 
-/** Asks for those followed that the list did not show. A failure costs only those. */
+interface Following {
+  readonly failure?: Parameters<typeof refusedPoll>[0] & {
+    readonly _tag: string;
+    readonly status?: number;
+  };
+  readonly said: readonly string[];
+  readonly unreadable: readonly string[];
+}
+
+/**
+ * Asks for those followed that the list did not show. A request that fails costs only those in it,
+ * unless `isOfOneTeam` says that no other would be answered either.
+ */
 const follow = (
   at: At,
-  { known, miss, take }: Tracking,
+  { known, miss, setAside, take }: Tracking,
   {
+    answered,
+    isOfOneTeam,
     shown,
     until,
-  }: { readonly shown: readonly Listed[]; readonly until: number }
-) =>
+  }: Looking & {
+    readonly answered: number;
+    readonly shown: readonly Listed[];
+  }
+): Effect.Effect<
+  Following,
+  never,
+  Effect.Services<ReturnType<typeof readByIds>>
+> =>
   Effect.gen(function* askByIds() {
     const unreadable: string[] = [];
+    const said = new Set<string>();
     for (const ids of toAsk(
       known.values(),
       new Set(shown.map(({ uid }) => uid))
     )) {
       yield* Effect.sleep(PAUSE);
       if ((yield* Clock.currentTimeMillis) >= until) {
-        return { said: "follow_later", unreadable };
+        said.add("follow_later");
+        break;
       }
       const answer = yield* readByIds(at, ids).pipe(Effect.result);
       if (Result.isFailure(answer)) {
-        return { failure: answer.failure, said: "follow_failed", unreadable };
+        const { failure } = answer;
+        said.add("follow_failed");
+        if (!isOfOneTeam(failure)) {
+          return { failure, said: [...said], unreadable };
+        }
+        for (const id of ids) {
+          setAside(id);
+        }
+        continue;
       }
       const { read, unreadable: odd } = answer.success;
       unreadable.push(...odd);
@@ -241,13 +311,13 @@ const follow = (
       for (const id of ids) {
         const one = byId.get(id);
         if (one === undefined) {
-          miss(id);
+          miss(id, answered);
         } else {
           take(one);
         }
       }
     }
-    return { unreadable };
+    return { said: [...said], unreadable };
   });
 
 /** What is worth keeping: what the next page or look reads again, and what is still followed. */
@@ -263,10 +333,10 @@ const keep = (
     readonly top: number;
   }
 ) => {
-  const isFollowed = ({ created, missed, waits }: Known) =>
+  const isFollowed = ({ created, missing = answered, waits }: Known) =>
     waits !== undefined &&
     answered - created <= FOLLOWED_FOR_MS &&
-    (missed ?? 0) < MOST_MISSED;
+    answered - missing < MISSING_FOR_MS;
   const all = [...known];
   const followed = all
     .filter(isFollowed)
@@ -293,7 +363,7 @@ const keep = (
 export const readTeam = (
   at: At,
   place: Place | undefined,
-  { until, user }: { readonly until: number; readonly user: string }
+  { user, ...looking }: Looking & { readonly user: string }
 ) =>
   Effect.gen(function* readSince() {
     const track = tracking(at, place, user);
@@ -316,12 +386,19 @@ export const readTeam = (
     const next =
       place === undefined
         ? undefined
-        : below(page, { from, until: walk?.until ?? Number.POSITIVE_INFINITY });
+        : below(
+            { next: page.next, read },
+            { from, until: walk?.until ?? Number.POSITIVE_INFINITY }
+          );
     // Catching up page by page asks for none again: that waits until the list is read.
-    const followed =
+    const followed: Following =
       walk === undefined
-        ? yield* follow(at, track, { shown: read, until })
-        : { unreadable: [] };
+        ? yield* follow(at, track, {
+            ...looking,
+            answered: page.answered,
+            shown: read,
+          })
+        : { said: [], unreadable: [] };
     const { known, tooMany } = keep(track.known.values(), {
       answered: page.answered,
       next,
@@ -337,10 +414,7 @@ export const readTeam = (
           walk: next === undefined ? undefined : { top, until: next },
         }),
       } satisfies Place,
-      said: [
-        ...(followed.said === undefined ? [] : [followed.said]),
-        ...(tooMany ? ["too_many_unfinished"] : []),
-      ],
+      said: [...followed.said, ...(tooMany ? ["too_many_unfinished"] : [])],
       unreadable: [...page.unreadable, ...followed.unreadable],
     };
   });

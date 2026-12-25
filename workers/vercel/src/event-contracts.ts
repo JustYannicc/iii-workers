@@ -38,7 +38,7 @@ export const DeploymentChanged = Schema.Struct({
     "promoted",
   ]).annotate({
     description:
-      "created: Vercel took it in. ready: it is built, which does not say that production serves it. failed: it ended in an error. canceled: somebody stopped it, or Vercel skipped the build. promoted: it began to serve production, by itself after its build or when somebody promoted it.",
+      "created: Vercel took it in. ready: it is built, which does not say that production serves it. failed: it ended in an error. canceled: somebody stopped it, or Vercel skipped the build. promoted: production is served by it, by itself after its build, when somebody promoted it, or at the end of a rolling release. A deployment Vercel blocks is created and nothing more.",
   }),
   project_id: Schema.optionalKey(
     Schema.String.annotate({

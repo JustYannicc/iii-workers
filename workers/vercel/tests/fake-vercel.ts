@@ -159,6 +159,10 @@ export const fakeVercel = (options: FakeOptions = {}) => {
     promote: (row: Row) => {
       change(row, { readySubstate: "PROMOTED" });
     },
+    /** One that was left out for a while is listed again. */
+    putBack: (row: Row) => {
+      rows.push(row);
+    },
     remove: (row: Row) => {
       rows.splice(rows.indexOf(row), 1);
     },

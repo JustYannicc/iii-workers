@@ -12,6 +12,7 @@ import { onTestFinished, test } from "vitest";
 import { onAccountRemoved } from "../src/contracts.ts";
 import type { DeploymentChanged } from "../src/contracts.ts";
 import { deploymentEvents } from "../src/events.ts";
+import { vercel as vercelService } from "../src/service.ts";
 import { eventsWorld } from "./events-world.ts";
 import type { WorldOptions } from "./events-world.ts";
 import { WORDS } from "./fake-vercel.ts";
@@ -267,26 +268,120 @@ test("one that turns up in the list a minute late is still told, an old one that
   );
 });
 
-test("one deleted while it builds is forgotten after three looks, and nothing is said of it", async () => {
-  const { add, later, look, lookNext, sent, take } = world();
+test("one Vercel leaves out for a moment is still followed, one that is gone for a day is not", async () => {
+  const { add, later, look, lookNext, lookOn, sent, take } = world();
   const vercel = add("work");
   await look();
+  const back = vercel.build();
   const gone = vercel.build();
   await lookNext();
   take();
   later(HOUR);
   await look();
   vercel.remove(gone);
+  vercel.remove(back);
+  // Looks a second apart, as while another account has much to read.
+  for (const _ of range(5)) {
+    later(1);
+    // oxlint-disable-next-line no-await-in-loop -- one look after another.
+    await look();
+  }
+  vercel.putBack(back);
+  vercel.fail(back);
   await lookNext();
-  await lookNext();
-  await lookNext();
+  assert.deepEqual(kindsOf(take()), [`${back.uid} failed`]);
+  later(24 * HOUR);
+  await lookOn();
   sent.splice(0);
   await lookNext();
-  assert.deepEqual(
-    sent.map(({ path }) => path),
-    ["/v7/deployments"]
-  );
+  assert.ok(!sent.some(({ path }) => path.includes("ids=")));
   assert.deepEqual(take(), []);
+});
+
+test("one that Vercel always fails on keeps no other's end from being told", async () => {
+  let bad = "";
+  const { add, later, look, lookNext, lookOn, sent, take } = world({
+    instead: ({ params, path }) =>
+      bad !== "" &&
+      (path.includes(bad) || Object.values(params ?? {}).includes(bad))
+        ? { body: null, status: 500 }
+        : undefined,
+  });
+  const vercel = add("work");
+  await look();
+  const many = range(31).map(() => {
+    vercel.later(1);
+    return vercel.build();
+  });
+  await lookOn();
+  later(HOUR);
+  await look();
+  take();
+  bad = many[0]?.uid ?? "";
+  for (const one of many) {
+    vercel.fail(one);
+  }
+  for (const _ of range(4)) {
+    sent.splice(0);
+    // oxlint-disable-next-line no-await-in-loop -- one look after another.
+    await lookNext();
+    assert.ok(sent.length <= 12, `${sent.length} requests`);
+  }
+  assert.equal(ids(take()).size, 30);
+  bad = "";
+  await lookNext();
+  assert.equal(ids(take()).size, 1);
+});
+
+test("of many staged ones the newest are asked for at every look, the others in turn", async () => {
+  const { add, later, look, lookNext, lookOn, take } = world();
+  const vercel = add("work");
+  await look();
+  const many = range(60).map(() => {
+    vercel.later(1);
+    return vercel.build({ target: "production" });
+  });
+  for (const one of many) {
+    vercel.finish(one);
+  }
+  await lookOn();
+  later(HOUR);
+  await look();
+  await lookNext();
+  take();
+  const [oldest] = many;
+  const newest = many.at(-1);
+  assert.ok(oldest !== undefined && newest !== undefined);
+  vercel.promote(newest);
+  await lookNext();
+  assert.deepEqual(kindsOf(take()), [`${newest.uid} promoted`]);
+  vercel.promote(oldest);
+  for (const _ of range(6)) {
+    // oxlint-disable-next-line no-await-in-loop -- one look after another.
+    await lookNext();
+  }
+  assert.deepEqual(kindsOf(take()), [`${oldest.uid} promoted`]);
+});
+
+test("a deployment from before the last look in the middle of a page does not end the reading", async () => {
+  const { add, later, look, lookOn, take } = world();
+  const vercel = add("work");
+  const old = vercel.build();
+  later(HOUR);
+  await look();
+  later(HOUR);
+  const many = range(120).map(() => {
+    vercel.later(1);
+    return vercel.build();
+  });
+  vercel.odd.push({ ...old, uid: "dpl_old" });
+  await lookOn();
+  assert.deepEqual(
+    take()
+      .map(({ deployment_id }) => deployment_id)
+      .toSorted(),
+    many.map(({ uid }) => uid).toSorted()
+  );
 });
 
 test("many that build at once are asked for in turns, all of them", async () => {
@@ -542,33 +637,90 @@ test("a busy team that is read page by page does not keep the others waiting", a
   assert.ok(told > 0 && told < looks, `told at ${told} of ${looks}`);
 });
 
-test("Vercel's limit fails the look with the wait it asked for, but keeps what was read before it", async () => {
-  let limited = "";
-  const { add, look, lookNext, run, take } = world({
-    instead: (each) =>
-      limited === "all" || (limited !== "" && teamOf(each) === limited)
-        ? { body: null, headers: { "retry-after": "120" }, status: 429 }
-        : undefined,
+test("Vercel's limit at the start fails the look with the wait it asked for", async () => {
+  const { add, run } = world({
+    instead: () => ({
+      body: { error: { message: WORDS } },
+      headers: { "retry-after": "120" },
+      status: 429,
+    }),
   });
-  const vercel = add("work", { teams: ["team_a", "team_b"] });
-  await look();
-  const one = vercel.build({ ownerId: "team_a" });
-  const two = vercel.build({ ownerId: "team_b" });
-  limited = "team_b";
-  const { looks, more } = await lookNext();
-  assert.equal(more, false);
-  assert.deepEqual(looks?.[0]?.said, ["stopped_early"]);
-  assert.deepEqual(kindsOf(take()), [`${one.uid} created`]);
-
-  limited = "all";
+  add("work");
   const failure = await run(Effect.flip(call(deploymentEvents.spec, {})));
   assert.ok(failure._tag === "PollFailed");
   assert.equal(failure.retry_after_ms, 120_000);
   assert.ok(!failure.reason.includes(WORDS));
+});
 
-  limited = "";
+test("Vercel's limit in the middle of a look keeps what was read, and nothing is asked before its wait is over", async () => {
+  let limited: "by id" | "none" | "team_b" = "none";
+  let wait = "600";
+  const { add, later, look, lookNext, sent, take } = world({
+    instead: (each) =>
+      (limited === "by id" && each.path.includes("ids=")) ||
+      (limited === "team_b" && teamOf(each) === "team_b")
+        ? {
+            body: null,
+            headers: wait === "" ? {} : { "retry-after": wait },
+            status: 429,
+          }
+        : undefined,
+  });
+  const vercel = add("work", { teams: ["team_a", "team_b"] });
+  await look();
+  const long = vercel.build({ ownerId: "team_a" });
   await lookNext();
-  assert.deepEqual(kindsOf(take()), [`${two.uid} created`]);
+  take();
+  later(HOUR);
+  await look();
+
+  /** Whether Vercel is asked anything so many seconds after it refused. */
+  const isAskedAfter = async (seconds: number, what: "by id" | "team_b") => {
+    limited = what;
+    const { looks, more } = await lookNext();
+    assert.equal(more, false);
+    assert.ok(looks?.[0]?.said?.includes("stopped_early") === true);
+    limited = "none";
+    sent.splice(0);
+    later(seconds);
+    await look();
+    const isAsked = sent.length > 0;
+    later(2 * HOUR);
+    await look();
+    return isAsked;
+  };
+  const one = vercel.build({ ownerId: "team_a" });
+  const two = vercel.build({ ownerId: "team_b" });
+  assert.equal(await isAskedAfter(599, "team_b"), false);
+  assert.deepEqual(
+    kindsOf(take()).toSorted(),
+    [`${one.uid} created`, `${two.uid} created`].toSorted()
+  );
+  assert.equal(await isAskedAfter(599, "by id"), false);
+  assert.equal(await isAskedAfter(601, "by id"), true);
+  wait = "";
+  assert.equal(await isAskedAfter(59, "by id"), false);
+  wait = "999999999";
+  assert.equal(await isAskedAfter(HOUR + 1, "by id"), true);
+  vercel.finish(long);
+  await lookNext();
+  assert.deepEqual(kindsOf(take()), [`${long.uid} ready`]);
+});
+
+test("a personal account that is no team is read from the second look when Vercel would not say at the first", async () => {
+  let down = true;
+  const { add, look, lookNext, take } = world({
+    instead: ({ path }) =>
+      down && path === "/v2/user" ? { body: null, status: 500 } : undefined,
+  });
+  const vercel = add("work", { defaultTeam: null });
+  const { looks } = await look();
+  assert.ok(looks?.[0]?.said?.includes("default_team_unknown") === true);
+  down = false;
+  await lookNext();
+  const own = vercel.build({ ownerId: "ada" });
+  await lookNext();
+  assert.deepEqual(kindsOf(take()), [`${own.uid} created`]);
 });
 
 test("when those that build cannot be asked for, what the list shows is told all the same", async () => {
@@ -593,6 +745,8 @@ test("when those that build cannot be asked for, what the list shows is told all
   down = false;
   await lookNext();
   assert.deepEqual(kindsOf(take()), [`${long.uid} ready`]);
+  // Vercel's clock, not this machine's, says what is new.
+  assert.deepEqual(vercelService.service.api.pass_headers, ["date"]);
 });
 
 test("an odd deployment is named and passed over, an odd field left out", async () => {
@@ -689,6 +843,8 @@ test("what is kept of an account goes when the person removes it, another accoun
   const { add, connected, look, run, state } = world();
   add("work");
   add("home", { user: "bob" });
+  await look();
+  // Whose they are is said by every look, not by the first alone.
   await look();
   const Listed = Schema.Struct({ keys: Schema.Array(Schema.String) });
   const keys = () =>
