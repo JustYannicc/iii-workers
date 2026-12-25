@@ -1,20 +1,29 @@
 // A key of the person's own vault, found and connected by its name: what an agent is told, which
-// service a key may go to, and that its value is in no answer and no wide event. The vault is a
-// stand-in answering as onepassword's own contracts say.
+// service a key may go to, and that its value is in no answer, no wide event and no trace. The vault
+// is a stand-in answering as onepassword's own contracts say.
 import assert from "node:assert/strict";
 
-import type { Layer } from "effect";
+import type { Layer, Tracer } from "effect";
 import { Cause, Effect, Exit, Option, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { call, CallFailed, CurrentInvocation, serve } from "iii-effect";
-import { stateGet } from "iii-effect/state";
+import { stateGet, stateSwap } from "iii-effect/state";
 import { listKeys, releaseKey } from "onepassword/contracts";
 import { onTestFinished, test } from "vitest";
 
 import { services } from "../src/accounts.ts";
-import { findVaultKeys, useVaultKey } from "../src/contracts.ts";
+import {
+  accountsFromVault,
+  findVaultKeys,
+  useVaultKey,
+} from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import { Declared, judge } from "../src/declared-entries.ts";
+import {
+  accountsFromVaultLive,
+  listAccountsLive,
+  renameAccountLive,
+} from "../src/functions.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
 import { registerServiceLive } from "../src/services.ts";
 import { answersTo, isFor } from "../src/vault-key-match.ts";
@@ -24,6 +33,7 @@ import {
   useVaultKeyLive,
 } from "../src/vault-keys.ts";
 import { inScope, makeWorld, open } from "./harness.ts";
+import { recordingTracer } from "./listed-world.ts";
 import { startProvider } from "./provider.ts";
 
 const provider = await startProvider();
@@ -68,23 +78,30 @@ const world = (
   {
     also = [],
     failsOwnerRead,
+    lateAccount = false,
     movedMeanwhile,
     owner,
+    tracer,
     vault = "answers",
   }: {
     readonly also?: readonly Service[];
-    readonly vault?: "answers" | "down" | "off";
+    readonly vault?: "answers" | "down" | "forbidden" | "off";
     /** Described anew, as here, while the vault hands out a key. */
     readonly movedMeanwhile?: Service;
     /** Which read of who owns a service, counted from when the key is out, gets no answer. */
     readonly failsOwnerRead?: number;
+    /** The write of the account gets no answer, and arrives only with `arrives`. */
+    readonly lateAccount?: boolean;
     /** The worker that registers the services of `also`; each its own unless given. */
     readonly owner?: string;
+    /** Records what the calls and the functions behind them trace. */
+    readonly tracer?: Tracer.Tracer;
   } = {}
 ) => {
   const events: WideEvent[] = [];
   const asked: string[] = [];
   let ownerReads = 0;
+  let late: Effect.Effect<unknown, unknown> = Effect.die("nothing was late");
   const made = makeWorld(
     {
       caller: { worker: "harness" },
@@ -109,6 +126,14 @@ const world = (
           );
         }
       }
+      if (
+        lateAccount &&
+        functionId === stateSwap.id &&
+        inScope("connect.accounts")(payload)
+      ) {
+        late = proceed;
+        return Effect.die(new Error("state did not answer in time"));
+      }
       if (functionId !== listKeys.id && functionId !== releaseKey.id) {
         return proceed;
       }
@@ -121,6 +146,11 @@ const world = (
       if (vault === "off") {
         return Effect.succeed({
           error: { code: "KEYS_NOT_OFFERED", message: "vault-words" },
+        });
+      }
+      if (vault === "forbidden") {
+        return Effect.succeed({
+          error: { code: "KEYS_FORBIDDEN", message: "vault-words" },
         });
       }
       if (functionId === listKeys.id) {
@@ -170,12 +200,18 @@ const world = (
             })
           );
         }
-        return yield* effect.pipe(
-          Effect.provide(serve(findVaultKeysLive, useVaultKeyLive))
+        const served = effect.pipe(
+          Effect.provide(
+            serve(accountsFromVaultLive, findVaultKeysLive, useVaultKeyLive)
+          )
         );
+        return yield* tracer === undefined
+          ? served
+          : served.pipe(Effect.withTracer(tracer));
       })
     );
-  return { asked, events, made, run };
+  const arrives = async () => await opened.run(late);
+  return { arrives, asked, events, made, run };
 };
 
 const find = (query: string) => call(findVaultKeys, { query });
@@ -244,6 +280,84 @@ test("a key is connected by its name: connect keeps it, and the caller gets the 
   assert.equal(JSON.stringify(events).includes("Notes API key"), false);
 });
 
+test("no trace holds a key, the item's name or what was looked for, whether the service takes the key or not", async () => {
+  provider.keys.set(KEY, { email: "ada@example.com", id: "u-ada" });
+  const { traced, tracer } = recordingTracer();
+  const { run } = world(
+    [
+      { title: "Notes API key", value: KEY },
+      { title: "Notes", value: "k-refused-canary" },
+    ],
+    { tracer }
+  );
+  const exit = await run(
+    Effect.gen(function* searchedAndUsed() {
+      yield* find("notes api");
+      yield* use("Notes API key");
+      return yield* Effect.exit(use("Notes"));
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(Exit.isFailure(exit.value), "the service refused the second key");
+  const all = traced.join("\n");
+  // The requests that carried the keys are among what was traced.
+  assert.equal(all.split("span GET (client)").length - 1, 2, all);
+  for (const hidden of [KEY, "k-refused-canary", "Notes API", "notes api"]) {
+    assert.equal(all.includes(hidden), false, hidden);
+  }
+});
+
+const fromVault = Effect.map(accountsFromVaultLive.handler({}), (answer) =>
+  answer.accounts.map(({ account, item, service }) => [service, account, item])
+);
+
+test("connect's own page alone is told which item an account came from, until it is given another key", async () => {
+  provider.keys.set(KEY, { email: "ada@example.com", id: "u-ada" });
+  provider.keys.set("k-pasted", { email: "ada@example.com", id: "u-ada" });
+  const { events, run } = world([{ title: "Notes API key", value: KEY }]);
+  const exit = await run(
+    Effect.gen(function* fromTheVault() {
+      const { account } = yield* use("Notes API key");
+      const page = yield* fromVault;
+      // The list is the same for everyone, and any worker may observe it.
+      const list = yield* listAccountsLive.handler({}).pipe(
+        Effect.provideService(CurrentInvocation, {
+          caller: {
+            function: undefined,
+            invocation: undefined,
+            worker: "browser:console-1",
+          },
+          functionId: "connect::accounts::list",
+          invocationId: "test",
+          within: undefined,
+        })
+      );
+      const agent = yield* Effect.exit(call(accountsFromVault, {}));
+      yield* renameAccountLive.handler({ account, service: "notes", to: "me" });
+      const renamed = yield* fromVault;
+      yield* linkNewKeyLive.handler({
+        account: "me",
+        key: "k-pasted",
+        service: "notes",
+      });
+      const replaced = yield* fromVault;
+      return { agent, list, page, renamed, replaced };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { agent, list, ...told } = exit.value;
+  assert.deepEqual(told, {
+    page: [["notes", "ada-example-com", "Notes API key"]],
+    renamed: [["notes", "me", "Notes API key"]],
+    replaced: [],
+  });
+  assert.equal(list.accounts.length, 1);
+  assert.equal(JSON.stringify(list).includes("Notes API key"), false);
+  assert.ok(Exit.isFailure(agent), "an agent is refused");
+  assert.equal(accountsFromVault.observable, false);
+  assert.equal(JSON.stringify(events).includes("Notes API key"), false);
+});
+
 test("asked again, it answers the same account and keeps no second copy", async () => {
   provider.keys.set(KEY, { email: "ada@example.com", id: "u-ada" });
   const { made, run } = world([{ title: "Plain", value: KEY }]);
@@ -308,6 +422,27 @@ test("a key the service refuses leaves nothing behind, and is not repeated", asy
   assert.equal([...made.secrets.values()].includes("k-refused-canary"), false);
 });
 
+test("an account whose write arrives after the call broke off still has its key", async () => {
+  provider.keys.set(KEY, { email: "ada@example.com", id: "u-ada" });
+  const { arrives, made, run } = world([{ title: "Notes", value: KEY }], {
+    lateAccount: true,
+  });
+  const exit = await run(use("Notes"));
+  assert.ok(Exit.isFailure(exit), String(exit));
+  assert.equal(made.records("connect.accounts").length, 0);
+  assert.ok(Exit.isSuccess(await arrives()));
+  assert.equal(made.records("connect.accounts").length, 1);
+  assert.equal([...made.secrets.values()].includes(KEY), true);
+});
+
+test("a key the store kept without saying so is taken out again, and its name with it", async () => {
+  const { made, run } = world([{ title: "Notes", value: KEY }]);
+  made.loseNextAnswer = true;
+  assert.match(wordsOf(await run(use("Notes"))), /keys\.store-refused/u);
+  assert.equal([...made.secrets.values()].includes(KEY), false);
+  assert.equal(made.records("connect.key-bindings").length, 0);
+});
+
 test("a vault that does not answer is said without its words", async () => {
   const { run } = world([], { vault: "down" });
   const said = [
@@ -318,6 +453,13 @@ test("a vault that does not answer is said without its words", async () => {
     assert.match(words, /vault-keys\.unreachable/u);
     assert.equal(words.includes("vault-words"), false);
   }
+});
+
+test("a vault that does not know connect yet blames neither its token nor its vault", async () => {
+  const { run } = world([], { vault: "forbidden" });
+  const words = wordsOf(await run(find("notes")));
+  assert.match(words, /vault-keys\.not-known/u);
+  assert.equal(words.includes("vault-words"), false);
 });
 
 test("while the person has not turned it on, a search says so", async () => {
@@ -832,6 +974,11 @@ test("whichever read fails while services are judged, none is left out unsaid", 
     });
     const exit = await run(use("Duo", "duo"));
     const kept = JSON.stringify(made.records("connect.accounts"));
+    // However the call ended, the store holds the key only for an account.
+    assert.equal(
+      [...made.secrets.values()].includes(KEY),
+      Exit.isSuccess(exit)
+    );
     return Exit.isSuccess(exit) ? kept.includes("duo-two") : "failed";
   };
   const ended = await Promise.all(

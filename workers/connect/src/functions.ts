@@ -45,6 +45,7 @@ import { keepChoice } from "./choice-on-remove.ts";
 import { listedConsole } from "./consoles.ts";
 import {
   accountChanged,
+  accountsFromVault,
   attemptEnded,
   signInEnded,
   checkAccount,
@@ -169,6 +170,17 @@ export const listAccountsLive = implement(listAccounts, (input) =>
           : { ...row, signing_in: signingIn };
       }),
     };
+  })
+);
+
+export const accountsFromVaultLive = implement(accountsFromVault, () =>
+  Effect.gen(function* fromVault() {
+    const accounts = (yield* accountsOf()).flatMap(
+      ({ account, from_vault: from, service }) =>
+        from === undefined ? [] : [{ account, item: from.item, service }]
+    );
+    (yield* EvlogLogger).set({ connect: { from_vault: accounts.length } });
+    return { accounts };
   })
 );
 

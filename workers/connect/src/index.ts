@@ -65,6 +65,7 @@ import {
 } from "./engine-clients.ts";
 import { getAccountByIdLive, requestExactLive } from "./exact-account.ts";
 import {
+  accountsFromVaultLive,
   attemptEndedLive,
   accountChangedLive,
   signInEndedLive,
@@ -285,6 +286,7 @@ const functions = serve(
   listConnectionsLive,
   listLimitsLive,
   limitsChangedLive,
+  accountsFromVaultLive,
   listAccountsLive,
   signInLive,
   signInTabLive,

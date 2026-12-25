@@ -63,6 +63,9 @@ const refusedWith = (code: string) =>
     if (code === "VALUE_MISSING") {
       return yield* signInFailed("key", say("vault-keys.empty"));
     }
+    if (code === "KEYS_FORBIDDEN") {
+      return yield* signInFailed("store", say("vault-keys.not-known"));
+    }
     return yield* PASSING.has(code)
       ? unreachable()
       : signInFailed("store", say("vault-keys.needs-setup"));
@@ -342,6 +345,7 @@ export const useVaultKeyLive = implement(useVaultKey, (input) =>
           service,
           givenWith(input, key, site),
           {
+            fromVault: wanted,
             allowed: (now) =>
               Effect.flatMap(whyNotTaken(now), (why) =>
                 why === undefined && isFor(released, now, known, site)

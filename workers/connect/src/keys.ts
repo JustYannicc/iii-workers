@@ -1,6 +1,6 @@
 // Accounts that are API keys. The person picks a key the secret store already holds; connect
 // keeps only its name, reads the key at each use, and is the only one that sends it anywhere.
-import { Effect, Option, Redacted } from "effect";
+import { Cause, Effect, Option, Redacted } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
@@ -27,6 +27,7 @@ import {
   suiteOf,
   unnamedId,
   unnamedIdentity,
+  vaultItemOf,
   withNewAccountId,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
@@ -323,6 +324,10 @@ interface LinkOptions {
   ) => Effect.Effect<void, SignInFailed, CallingWorker | IIIWorker>;
   /** The name of a key this very call put in the store: it is bound where it connects. */
   readonly fresh?: string;
+  /** The item of the person's vault connect took the key from, by its name (vault-keys.ts). */
+  readonly fromVault?: string;
+  /** Run right before the account is written: from here on a broken call may have written it. */
+  readonly placing?: Effect.Effect<void>;
   /** A key that replaces the named account's: refused if that account is gone by now. */
   readonly replacing?: boolean;
   /**
@@ -439,6 +444,7 @@ interface Placing {
   readonly byIdentity: boolean;
   readonly existing: AccountRecord | undefined;
   readonly given: Service;
+  readonly placing: LinkOptions["placing"];
   readonly secret: string;
   readonly site: string | undefined;
   readonly suite: string;
@@ -461,8 +467,9 @@ const stillThere = (replacing: boolean, existing: AccountRecord | undefined) =>
  */
 const placeAccount = Effect.fnUntraced(function* placeAccount(
   trial: AccountRecord,
-  { byIdentity, existing, given, secret, site, suite }: Placing
+  { byIdentity, existing, given, placing, secret, site, suite }: Placing
 ) {
+  yield* placing ?? Effect.void;
   for (let attempt = 0; attempt < PLACE_ATTEMPTS; attempt += 1) {
     const current = yield* accountsOf(suite);
     const label = byIdentity
@@ -600,6 +607,7 @@ export const link = (
       ...identityBinding(service),
       ...(existing?.labels === undefined ? {} : { labels: existing.labels }),
       ...pageMarkOf(options.onPage === true),
+      ...vaultItemOf(options.fromVault),
       ...namedBy(
         existing,
         !byIdentity && (options.named ?? input.account !== undefined)
@@ -623,7 +631,15 @@ export const link = (
     const tried = yield* whoseKey(service, trial, together);
     const placed = yield* placeAccount(
       { ...trial, checked_at: at, ...tried },
-      { byIdentity, existing, given, secret: input.secret, site, suite }
+      {
+        byIdentity,
+        existing,
+        given,
+        placing: options.placing,
+        secret: input.secret,
+        site,
+        suite,
+      }
     );
     // From now on the key goes only to these services, at this site and these origins. A key this
     // call kept from a paste, or one connect kept before, keeps the mark that it is connect's.
@@ -788,7 +804,7 @@ const PASTED = { onPage: true } as const;
 export const pasteNew = (
   service: Service,
   input: typeof linkNewKey.input.Type,
-  from: Pick<LinkOptions, "allowed" | "onPage"> = PASTED
+  from: Pick<LinkOptions, "allowed" | "fromVault" | "onPage"> = PASTED
 ) =>
   Effect.gen(function* pasteNewKey() {
     const store = yield* TokenStore;
@@ -815,26 +831,48 @@ export const pasteNew = (
     if (!(yield* reserveKey(name, service.id))) {
       return yield* signInFailed("store", say("keys.not-kept"));
     }
+    const secret = `secret://${name}`;
+    // A key that does not connect is taken out of the store again; the person pastes it again. One
+    // an account holds by now stays, whatever failed after the account was saved.
+    const takeBack = Effect.gen(function* takeBack() {
+      // Only while still reserved, which nobody else can use, and never a key an account
+      // holds; the reservation is held until the key is gone, then released.
+      const reserved = yield* isReserved(name);
+      const held = (yield* accountsOf()).some(
+        (record) => record.secret === secret
+      );
+      if (reserved && !held) {
+        yield* store.remove(name);
+        yield* releaseKey(name);
+      }
+    }).pipe(Effect.ignore);
     const written = yield* store
       .write(name, Redacted.make(input.key), Option.none())
       .pipe(
-        Effect.tapError(() => releaseKey(name).pipe(Effect.ignore)),
-        Effect.mapError(() => signInFailed("store", say("keys.store-refused")))
+        Effect.mapError(() => signInFailed("store", say("keys.store-refused"))),
+        // Its answer may be all that was lost: what may be in the store goes first, then the name.
+        Effect.onError(() => takeBack)
       );
     if (!written) {
       yield* releaseKey(name).pipe(Effect.ignore);
       return yield* signInFailed("store", say("keys.store-refused"));
     }
-    // A key that does not connect is taken out of the store again; the person pastes it again.
-    // One an account holds by now stays, whatever failed after the account was saved.
-    const secret = `secret://${name}`;
+    let placing = false;
     return yield* replacingKey(
       service,
       extras.account,
       secret,
       link(
         { ...extras, secret, service: service.id },
-        { ...from, fresh: name, nameByIdentity: true, replacing }
+        {
+          ...from,
+          fresh: name,
+          nameByIdentity: true,
+          placing: Effect.sync(() => {
+            placing = true;
+          }),
+          replacing,
+        }
       )
     ).pipe(
       // Replacing one account's key with one the service names someone or something else for (a
@@ -849,19 +887,12 @@ export const pasteNew = (
             )
           : failure
       ),
-      Effect.tapError(() =>
-        Effect.gen(function* takeBack() {
-          // Only while still reserved, which nobody else can use, and never a key an account
-          // holds; the reservation is held until the key is gone, then released.
-          const reserved = yield* isReserved(name);
-          const held = (yield* accountsOf()).some(
-            (record) => record.secret === secret
-          );
-          if (reserved && !held) {
-            yield* store.remove(name);
-            yield* releaseKey(name);
-          }
-        }).pipe(Effect.ignore)
+      // Broken off while the account was written, that write may still arrive: its key stays, with
+      // the name reserved. A refusal, and any end before that, is known to have left no account.
+      Effect.onError((cause) =>
+        placing && (Cause.hasDies(cause) || Cause.hasInterrupts(cause))
+          ? Effect.void
+          : takeBack
       )
     );
   });

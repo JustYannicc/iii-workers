@@ -135,6 +135,8 @@ export interface World {
   listsDown: boolean;
   /** The token store refuses the next write only. */
   failNextWrite: boolean;
+  /** The token store keeps what the next write brings, and its answer is lost. */
+  loseNextAnswer: boolean;
   /** Runs after the token store deleted a name, as what happens right after would. */
   afterRemove: ((name: string) => void) | undefined;
   /** Runs after a write landed, as what happens right after would. */
@@ -181,6 +183,7 @@ type StoreWorld = Pick<
   | "beforeWrite"
   | "refuseReaders"
   | "refuseRemoves"
+  | "loseNextAnswer"
   | "failNextWrite"
   | "readersOf"
   | "openSecrets"
@@ -373,6 +376,15 @@ const makeLayer = (
           world.writes += name === KEY_NAME ? 0 : 1;
           world.afterWrite?.(name);
         }
+        if (world.loseNextAnswer) {
+          world.loseNextAnswer = false;
+          return Effect.fail(
+            new TokenStoreFailed({
+              operation: "save a sign-in",
+              reason: "down",
+            })
+          );
+        }
         return Effect.succeed(same);
       }),
   });
@@ -538,6 +550,7 @@ export const makeWorld = (
     refuseReaders: new Set<string>(),
     refuseRemoves: new Set<string>(),
     failNextWrite: false,
+    loseNextAnswer: false,
     reads: 0,
     readersOf: new Map<string, readonly string[]>(),
     openSecrets: new Set<string>(),

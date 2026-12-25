@@ -2715,6 +2715,30 @@ export const listAccounts = defineFunction({
   readOnly: true,
 });
 
+export const accountsFromVault = defineFunction({
+  callers: "app",
+  description:
+    "For the Connections page: the accounts an agent connected with a key from the person's password vault, each with that item's name as it was then. An account the person gave another key, or signed in again, is not among them.",
+  id: "connect::accounts::from-vault",
+  input: Schema.Struct({}),
+  internal: true,
+  // An observer would receive the names of the person's items.
+  observable: false,
+  output: Schema.Struct({
+    accounts: Schema.Array(
+      Schema.Struct({
+        account: Account.fields.account,
+        item: Schema.String.annotate({
+          description: "The item's name in the vault, as it was then.",
+        }),
+        service: Account.fields.service,
+      })
+    ),
+  }),
+  readOnly: true,
+  visibility: ["app"],
+});
+
 const AttemptId = Schema.String.annotate({
   description:
     "The id to read with connect::accounts::attempt while the sign-in lasts.",
