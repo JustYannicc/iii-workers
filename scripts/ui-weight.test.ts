@@ -21,6 +21,7 @@ import {
   raisedWeights,
   readWeights,
   scriptsIn,
+  startUpFiles,
   WEIGHT_FILE,
   weightProblems,
 } from "./ui-weight.ts";
@@ -132,8 +133,10 @@ test("a page is weighed as built: its files together, without its modules or an 
   const left = path.join(dir, "ui/dist/old.js");
   writeFileSync(left, "x".repeat(900_000));
   utimesSync(left, 0, 0);
+  const opened = { [path.basename(dir)]: 1351 };
   const [problem, ...rest] = await pageWeightProblems(dir, {
     form: 26,
+    opened,
     pages: {},
   });
   assert.match(problem ?? "", /its page is 451 kB, over its limit of 450 kB/u);
@@ -141,10 +144,82 @@ test("a page is weighed as built: its files together, without its modules or an 
   assert.deepEqual(
     await pageWeightProblems(dir, {
       form: 26,
+      opened,
       pages: { [path.basename(dir)]: 451 },
     }),
     []
   );
+});
+
+const SPLIT = 'consolePage(dist, { modules: ["page-body.js"] });';
+
+test("a page with all it loads once open has a limit of its own, which starts at the page's from before", async () => {
+  const dir = pageOf({ "page-body.js": 300_000, "page.js": 2000 }, SPLIT);
+  const worker = path.basename(dir);
+  const weigh = async (opened?: Readonly<Record<string, number>>) =>
+    await pageWeightProblems(dir, {
+      form: 26,
+      ...(opened && { opened }),
+      pages: { [worker]: 2 },
+    });
+  assert.deepEqual(await weigh({ [worker]: 302 }), []);
+  const [heavy, ...rest] = await weigh({ [worker]: 301 });
+  assert.match(
+    heavy ?? "",
+    /all it loads once open is 302 kB, over its limit of 301 kB/u
+  );
+  assert.deepEqual(rest, []);
+  const [light] = await weigh({ [worker]: 400 });
+  assert.match(light ?? "", /all it loads once open .* lower it to 340/u);
+  // Moving code into a module lowers one limit and leaves the other to be written down.
+  const [unlisted] = await weigh();
+  assert.match(unlisted ?? "", /limit of 2 kB.*under "opened"/u);
+
+  const before = { form: 26, pages: { [worker]: 310 } };
+  const split = (limit: number) => ({
+    form: 26,
+    opened: { [worker]: limit },
+    pages: { [worker]: 2 },
+  });
+  assert.deepEqual(raisedWeights(split(310), before, everywhere), []);
+  const [raised] = raisedWeights(split(311), before, everywhere);
+  assert.match(raised ?? "", /once open from 310 to 311 kB/u);
+  assert.match(
+    raisedWeights(split(303), split(302), everywhere).join("\n"),
+    /once open from 302 to 303 kB/u
+  );
+});
+
+test("a module that the script loads as soon as it runs counts for every visit", async () => {
+  const later = new Set(["page-body.js", "chart.js"]);
+  for (const [script, expected] of [
+    ['function s(e){e.importModule("x/chart.js")}export{s as default};', 1],
+    ['var s=e=>{e.importModule?.("x/chart.js")};export{s as default};', 1],
+    ['import"/ui/x/chart.js";', 1],
+    // Which one it is cannot be read, so it may be any.
+    ["function s(e){e.importModule(e.path)}export{s as default};", 2],
+    [
+      'function s(e){e.pages.register({open:()=>e.importModule("x/chart.js")})}',
+      0,
+    ],
+    ['function s(e){e.show("x/chart.js")}', 0],
+  ] as const) {
+    assert.equal(startUpFiles(script, later).size, expected, script);
+  }
+  const dir = pageOf({ "page-body.js": 300_000 }, SPLIT);
+  const build = path.join(dir, "ui/build.mjs");
+  writeFileSync(
+    build,
+    `${readFileSync(build, "utf-8")}
+writeFileSync("dist/page.js", 'export default (host) => { host.importModule("x/page-body.js"); };');`
+  );
+  const worker = path.basename(dir);
+  const [problem] = await pageWeightProblems(dir, {
+    form: 26,
+    opened: { [worker]: 310 },
+    pages: { [worker]: 10 },
+  });
+  assert.match(problem ?? "", /its page is 301 kB, over its limit of 10 kB/u);
 });
 
 test("a build that leaves no page of its own is a problem, not a page of 0 kB", async () => {
@@ -236,6 +311,7 @@ test("a script offered to another kind of console is weighed in place of page.js
   const dir = pageOf(built, restricted);
   const [problem, ...rest] = await pageWeightProblems(dir, {
     form: 26,
+    opened: { [path.basename(dir)]: 1201 },
     pages: { [path.basename(dir)]: 300 },
   });
   assert.match(problem ?? "", /its page is 301 kB, over its limit of 300 kB/u);

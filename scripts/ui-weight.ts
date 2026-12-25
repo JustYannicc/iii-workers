@@ -243,8 +243,8 @@ export const scriptsIn = (source: string): readonly string[] => {
  * Which of `later` a built script loads as soon as it runs, so that they count for every visit after
  * all: one it imports, and one `importModule` is called with at the script's top level or straight in
  * a function there, as `setup` is. A name not written out in such a call may be any of them. A call
- * inside a further function (a click, an effect) waits for the person, as `pageFromModule`'s does;
- * one in a function that `setup` runs at once is not told apart from it.
+ * inside a further function (a click, an effect) waits for the person, as `pageFromModule`'s does.
+ * Not seen: a load in a nested function that `setup` runs at once, which looks the same.
  */
 export const startUpFiles = (
   script: string,

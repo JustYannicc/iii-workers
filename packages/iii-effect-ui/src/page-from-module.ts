@@ -27,7 +27,8 @@ export type PageFromModuleOptions = Pick<
 /** What the body, the module's default export, is given: the page's props, live, and the host. */
 export type PageBodyProps = PageRenderProps & { readonly host: Host };
 
-interface PageModule {
+/** The module a page is loaded from. */
+export interface PageModule {
   readonly default?: ComponentType<PageBodyProps>;
 }
 
@@ -144,7 +145,7 @@ export const pageFromModule = (
     const current = useSyncExternalStore(subscribe, read, read);
     // A layout effect: the request leaves before the browser paints.
     useLayoutEffect(() => {
-      load().catch(reportError);
+      load().catch(console.error);
     }, []);
     if (current.Body) {
       return h(current.Body, { ...props, host });
