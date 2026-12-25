@@ -152,16 +152,39 @@ const wantsLine = (
       };
 };
 
+/** Whether it is time to say its end: a page left open may still hold one that is over. */
+const endsSoon = (ends: AccountEnd | undefined, now: Date): boolean =>
+  ends?.soon === true && Date.parse(ends.at) > now.getTime();
+
+const uncapped = (line: string): string =>
+  `${line.charAt(0).toLowerCase()}${line.slice(1)}`;
+
+/** The end of one that lacks something else as well, as a sentence of its own. */
+const endsToo = (
+  { ends, how, serviceName }: EndsAccount,
+  now: Date
+): string => {
+  if (ends === undefined || !endsSoon(ends, now)) {
+    return "";
+  }
+  const line = endsLine(ends, serviceName, now);
+  return ends.open_app === true
+    ? ` ${line}`
+    : ` Its ${how === "key" ? "key" : "sign-in"} ${uncapped(line)}`;
+};
+
 const lineOf = (account: EndsAccount, who: string, now: Date): EndsLine => {
   const { ends, how, needsPerson, serviceName, wants } = account;
   if (wants !== undefined) {
-    return wantsLine(account, wants, who);
+    const line = wantsLine(account, wants, who);
+    return wants.what === "apis"
+      ? { ...line, text: `${line.text}${endsToo(account, now)}` }
+      : line;
   }
   if (needsPerson || ends === undefined) {
     return { account, button: RENEW, text: NEEDS[how], who };
   }
-  const line = endsLine(ends, serviceName, now);
-  const inside = `${line.charAt(0).toLowerCase()}${line.slice(1)}`;
+  const inside = uncapped(endsLine(ends, serviceName, now));
   if (ends.open_app === true) {
     return { account, text: `: ${inside}`, who };
   }
@@ -170,10 +193,6 @@ const lineOf = (account: EndsAccount, who: string, now: Date): EndsLine => {
     ? { account, text, who }
     : { account, button: RENEW, text, who };
 };
-
-/** Whether it is time to say its end: a page left open may still hold one that is over. */
-const endsSoon = (ends: AccountEnd | undefined, now: Date): boolean =>
-  ends?.soon === true && Date.parse(ends.at) > now.getTime();
 
 /** The account beside its service, where that tells more than the service alone. */
 const whoIs = (
