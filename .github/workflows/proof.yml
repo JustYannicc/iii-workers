@@ -52,12 +52,3 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
-      - name: Build the worker for a try on a Mac
-        if: runner.os == 'macOS'
-        working-directory: ${{ env.FOLDER }}
-        run: |
-          cargo build --locked --bin acp-client
-          mkdir -p "$GITHUB_WORKSPACE/out" && cp "$(cargo metadata --locked --no-deps --format-version 1 | jq -r .target_directory)/debug/acp-client" "$GITHUB_WORKSPACE/out/"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: runner.os == 'macOS'
-        with: { name: acp-client-mac, path: out/, retention-days: 3 }
