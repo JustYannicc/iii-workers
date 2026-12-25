@@ -1,9 +1,20 @@
 import assert from "node:assert/strict";
 
 import { Duration, Effect, Exit, Option, Predicate, Schema } from "effect";
-import { call, defineFunction, memoryState, waitFor } from "iii-effect";
+import {
+  call,
+  CallFailed,
+  defineFunction,
+  memoryState,
+  waitFor,
+} from "iii-effect";
 import { withJournalScopes } from "iii-effect-workflow/testing";
 import { stateGet, stateSet } from "iii-effect/state";
+import {
+  DeliveryUnknown,
+  NotificationLinkRefused,
+  NowhereToTell,
+} from "notify/contracts";
 import { test } from "vitest";
 
 import {
@@ -28,7 +39,7 @@ import {
   runOfChat,
 } from "../src/automations/runs.ts";
 import { Store } from "../src/automations/store.ts";
-import { Triggers } from "../src/automations/triggers.ts";
+import { isToSayAgain, Triggers } from "../src/automations/triggers.ts";
 import { ownAutomations } from "../src/own-automations.ts";
 import { settings } from "../src/settings.ts";
 import {
@@ -258,6 +269,40 @@ test("many at once end in a pause and one word to the person", async () => {
       assert.equal((yield* call(getAutomation, { id })).automation.on, false);
     })
   );
+});
+
+test("the word about a pause is said again when notify could not send it yet", async () => {
+  const world = makeWorld();
+  world.untold.push(
+    new NowhereToTell({ passing: true, reason: "nobody said who called" })
+  );
+  await onWorld(
+    world,
+    Effect.gen(function* pausing() {
+      yield* call(saveAutomation, invoices);
+      const observer = yield* watching(world);
+      yield* Effect.forEach([1, 2, 3, 4], (index) =>
+        deliver(observer, { ...arrived, event_id: `many-${index}` })
+      );
+      yield* waitFor("the word", () => world.told.length > 0);
+      assert.equal(world.told.length, 1);
+      assert.deepEqual(world.untold, []);
+    })
+  );
+});
+
+const missing = (functionId: string, code = "function_not_found") =>
+  new CallFailed({ code, functionId, message: "" });
+
+test("a word that may have gone out, or has nobody to go to, is not said again", () => {
+  assert.ok(isToSayAgain(missing("notify::send")));
+  assert.ok(isToSayAgain(missing("messages::notes::send")));
+  assert.ok(isToSayAgain(new NotificationLinkRefused({})));
+  // Missed further in, or no answer: the message may have gone out before.
+  assert.ok(!isToSayAgain(missing("messages-bridges::send")));
+  assert.ok(!isToSayAgain(missing("notify::send", "TIMEOUT")));
+  assert.ok(!isToSayAgain(new DeliveryUnknown({})));
+  assert.ok(!isToSayAgain(new NowhereToTell({ reason: "no chat" })));
 });
 
 test("an automation's own limit goes before the one in the settings", async () => {

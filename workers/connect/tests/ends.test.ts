@@ -200,6 +200,7 @@ interface Reach {
   answer:
     | "sent"
     | "nowhere"
+    | "refused"
     | "not_yet"
     | "too_fast"
     | "no_messages"
@@ -256,6 +257,11 @@ const told = () => {
       Effect.gen(function* telling() {
         if (reach.answer === "nowhere") {
           return yield* new NowhereToTell({});
+        }
+        if (reach.answer === "refused") {
+          return yield* Effect.fail({
+            _tag: "NotificationLinkRefused",
+          } as const);
         }
         if (reach.answer === "not_yet") {
           return yield* new NowhereToTell({ passing: true });
@@ -591,9 +597,9 @@ test("a notice that notify has is not handed over again", async () => {
   await leavesItToNotify("expired");
 });
 
-test("with nobody to tell it is tried again hours later, not every ten minutes", async () => {
+const triedHoursLater = async (answer: Reach["answer"]) => {
   const { look, reach, run, said, world } = told();
-  reach.answer = "nowhere";
+  reach.answer = answer;
   const exit = await run(
     Effect.gen(function* nobody() {
       yield* signedOut;
@@ -619,6 +625,11 @@ test("with nobody to tell it is tried again hours later, not every ten minutes",
     }).pipe(Effect.provide(TestClock.layer()))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
+};
+
+test("with nobody to tell, or refused, it is tried again hours later, not every ten minutes", async () => {
+  await triedHoursLater("nowhere");
+  await triedHoursLater("refused");
 });
 
 test("while notify is not told who called, the same notice goes at the next look", async () => {
