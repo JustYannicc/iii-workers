@@ -991,6 +991,11 @@ export const saysOldWorks = (problem: string) =>
     webAccountsPhrases["web-accounts.reason.not-confirmed-connected"]
   );
 
+/** Whether a sentence says that a sign-in ran out before it was finished. */
+export const saysRanOut = (problem: string, name: string) =>
+  // With several accounts the message begins with which.
+  problem.endsWith(signInExpired(name));
+
 export const attemptWords = (
   key: string,
   name: string,

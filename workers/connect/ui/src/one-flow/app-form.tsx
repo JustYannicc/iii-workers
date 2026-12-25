@@ -127,20 +127,34 @@ const FILLED_IN =
   "The name, the rights and the redirect address are filled in already.";
 
 /**
- * What the link leads to. Only a service that names a form for new apps names, beside it, where the
- * person's own are: elsewhere the one page it names may be a guide, on which nobody finds an app.
+ * What the link leads to for an app that is there. Only a service that names a form for new apps
+ * names, beside it, where the person's own are: elsewhere the one page it names may be a guide, on
+ * which nobody finds an app.
  */
-const linkWords = (
-  { appFrom, name }: Service,
-  editing: App | undefined
-): string => {
-  if (editing === undefined) {
-    return `Make the app at ${name}`;
-  }
-  return appFrom?.newUrl === undefined
+const ownAppWords = ({ appFrom, name }: Service): string =>
+  appFrom?.newUrl === undefined
     ? "Where to get the app"
     : `Find your app at ${name}`;
-};
+
+/**
+ * For a sign-in through the person's own app that ran out: a service that refuses for the app's sake
+ * says so on its own page alone, and sends nobody back.
+ */
+export const CheckTheApp = ({ service }: { readonly service: Service }) => (
+  <>
+    <p className="text-pretty">
+      {`If ${service.name}'s page said something about permissions ("scopes") or the app, change that in the app's settings first.`}
+    </p>
+    <GetIt
+      from={
+        service.appFrom?.url === undefined
+          ? undefined
+          : { url: service.appFrom.url }
+      }
+      words={ownAppWords(service)}
+    />
+  </>
+);
 
 /** Where the app is made, and the address it has to allow. */
 const Making = ({
@@ -172,7 +186,10 @@ const Making = ({
   }
   return (
     <>
-      <GetIt from={from} words={linkWords(service, editing)} />
+      <GetIt
+        from={from}
+        words={making ? `Make the app at ${name}` : ownAppWords(service)}
+      />
       {redirect !== undefined && (
         <Redirect
           address={redirect}

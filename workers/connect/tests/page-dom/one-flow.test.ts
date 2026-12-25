@@ -7,6 +7,7 @@ import { act } from "react";
 import { test } from "vitest";
 
 import { sample } from "../../ui/fixtures/sample.ts";
+import { attemptWords } from "../../ui/src/failure-words.ts";
 import { accountTitle } from "../../ui/src/look.ts";
 import type { AccountRow, SuiteRow } from "../../ui/src/suites.ts";
 import {
@@ -75,6 +76,53 @@ test("adding a second account asks for the app and starts beside the first", () 
   assert.match(dialog().textContent, /Google said no\./u);
 });
 
+/** What the dialog links to: the words, and the page. */
+const linksOf = (shown: HTMLElement) =>
+  [...shown.querySelectorAll("a")].map(({ href, textContent }) => [
+    textContent,
+    href,
+  ]);
+
+/** What the dialog says and links to once a sign-in for a new account ended so. */
+const endedWith = (row: SuiteRow, problem: string) => {
+  const { container, render, starts } = draw(row);
+  press(container, `Add account for ${row.name}`);
+  submit();
+  assert.equal(starts.length, 1);
+  render({ problem });
+  assert.ok(dialog().textContent.includes(problem));
+  return dialog();
+};
+const APP_HINT = /said something about permissions \("scopes"\) or the app/u;
+
+test("a sign-in through the person's own app that ran out says to look at the app first, with its page", () => {
+  const url = "https://example.com/apps";
+  const google: SuiteRow = {
+    ...suite("google"),
+    givenApp: { from: { url }, redirect: "https://example.com/callback" },
+  };
+  for (const account of [undefined, "ada@example.com"]) {
+    const shown = endedWith(
+      google,
+      attemptWords("sign-in.expired", "Google", account)
+    );
+    assert.match(shown.textContent, APP_HINT);
+    assert.deepEqual(linksOf(shown), [["Where to get the app", url]]);
+    press(shown, "Cancel");
+  }
+  // Refused, it says so itself.
+  const refused = attemptWords("sign-in.not-completed", "Google");
+  assert.doesNotMatch(endedWith(google, refused).textContent, APP_HINT);
+});
+
+test("one that ran out through the app a service registers by itself says nothing of an app", () => {
+  const shown = endedWith(
+    suite("todoist"),
+    attemptWords("sign-in.expired", "Todoist")
+  );
+  assert.doesNotMatch(shown.textContent, APP_HINT);
+});
+
 test("a service with no app yet opens on the app's form with the address to allow", () => {
   const zendesk = suite("zendesk");
   const { container } = draw(zendesk);
@@ -139,13 +187,6 @@ const paste = (value: string) => {
   assert.ok(field);
   field.value = value;
 };
-
-/** What the dialog links to: the words, and the page. */
-const linksOf = (shown: HTMLElement) =>
-  [...shown.querySelectorAll("a")].map(({ href, textContent }) => [
-    textContent,
-    href,
-  ]);
 
 /** A new key's account, which connect took, and what still keeps it from being used. */
 const taken = (more: Partial<AccountRow>) => {
