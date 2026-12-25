@@ -250,6 +250,7 @@ const asWorker =
       caller: { function: undefined, invocation: undefined, worker },
       functionId: "connect::services::register",
       invocationId: "table",
+      recognised: Effect.succeed("recognised" as const),
       within: undefined,
     });
 

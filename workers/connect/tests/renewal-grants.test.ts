@@ -97,6 +97,7 @@ const asOwner = {
   caller: { function: undefined, invocation: undefined, worker: "office" },
   functionId: "connect::services::register",
   invocationId: "test",
+  recognised: Effect.succeed("recognised" as const),
   within: undefined,
 };
 

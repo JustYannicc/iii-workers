@@ -10,7 +10,7 @@
 import { isDeepStrictEqual } from "node:util";
 
 import { Effect, Option, Redacted, Result, Struct } from "effect";
-import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import { call, callerName, EvlogLogger, implement } from "iii-effect";
 
 import {
   createAccount,
@@ -183,7 +183,7 @@ export const takeBackWaitingWebAccount = (
 const forKeeper = Effect.fnUntraced(function* forKeeper(site: string) {
   const log = yield* EvlogLogger;
   log.set({ connect: { site } });
-  const caller = (yield* CurrentInvocation)?.caller?.worker;
+  const caller = yield* callerName;
   const { webKeepers } = yield* Operator;
   if (caller === undefined || !webKeepers.includes(caller)) {
     return yield* notAKeeper(say("web-session-custody.not-a-keeper"));

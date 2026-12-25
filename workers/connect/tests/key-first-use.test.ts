@@ -43,6 +43,7 @@ const asWorker = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     caller: { function: undefined, invocation: undefined, worker: "search" },
     functionId: "connect::services::register",
     invocationId: "test",
+    recognised: Effect.succeed("recognised" as const),
     within: undefined,
   });
 

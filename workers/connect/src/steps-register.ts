@@ -6,7 +6,7 @@
 // whoever runs the engine pins for it) may register one, the id is that worker's for good
 // (`claim`), and an id is either this kind or one connect signs in, never both.
 import { Effect, Option, Schema } from "effect";
-import { CurrentInvocation } from "iii-effect";
+import { callerName, CurrentInvocation } from "iii-effect";
 
 import { membersOf, publicUrl, services, signInUrl } from "./accounts.ts";
 import type { StepsDescription } from "./contracts.ts";
@@ -70,8 +70,8 @@ export const registerSteps = (given: StepsDescription) =>
     if (why !== undefined) {
       return yield* serviceRejected(why);
     }
-    const caller = invocation?.caller?.worker;
-    if (caller === undefined || caller === "") {
+    const caller = yield* callerName;
+    if (caller === undefined) {
       return yield* serviceRejected(say("steps.no-worker"));
     }
     const pinned = (yield* PinnedOwners)[given.id];

@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { Effect, Exit, Layer, Option } from "effect";
 import type { WideEvent } from "evlog";
 import { call, CurrentInvocation, eventText, serve } from "iii-effect";
+import type { Recognition } from "iii-effect";
 import { stateSet, stateSwap } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
@@ -42,12 +43,13 @@ const vault: Service = {
 
 /** Runs `effect` as if `worker` called it. */
 const as =
-  (worker: string) =>
+  (worker: string, recognised: Recognition = "recognised") =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.provideService(effect, CurrentInvocation, {
       caller: { function: undefined, invocation: undefined, worker },
       functionId: "test",
       invocationId: "test",
+      recognised: Effect.succeed(recognised),
       within: undefined,
     });
 
@@ -110,6 +112,48 @@ test("the fields beside a key take their default, refuse a name not asked for, a
   assert.match(failure(exit.value.unknown).message, /no field of that name/u);
   assert.deepEqual(exit.value.linked.fields, { vault: "iii secrets" });
   assert.equal(exit.value.linked.account, "main");
+});
+
+test("a caller is its service's worker by its connection: another gets nothing, and an engine that does not answer fails the call", async () => {
+  const { run } = world(["vaultkeeper"]);
+  const exit = await run(
+    Effect.gen(function* recognition() {
+      const register = registerServiceLive.handler(vault);
+      const read = authGetTokenLive.handler({ provider: "vaultkeeper" });
+      const early = yield* register.pipe(
+        as("vaultkeeper", "unanswered"),
+        Effect.exit
+      );
+      const other = yield* register.pipe(
+        as("vaultkeeper", "elsewhere"),
+        Effect.exit
+      );
+      yield* register.pipe(as("vaultkeeper"));
+      yield* link({
+        secret: "secret://VAULTKEEPER_MAIN_KEY",
+        service: "vaultkeeper",
+      }).pipe(as("vaultkeeper"));
+      return {
+        early,
+        elsewhere: yield* read.pipe(as("vaultkeeper", "elsewhere")),
+        other,
+        own: yield* read.pipe(as("vaultkeeper")),
+        unanswered: yield* read.pipe(
+          as("vaultkeeper", "unanswered"),
+          Effect.exit
+        ),
+      };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { early, elsewhere, other, own, unanswered } = exit.value;
+  // A defect, which reaches the caller as a CallFailed that its kit tries again.
+  assert.ok(Exit.hasDies(early));
+  assert.equal(failure(other)._tag, "ServiceRejected");
+  assert.ok(own !== null);
+  assert.equal(elsewhere, null);
+  // Not "nothing is there": the worker asks again.
+  assert.equal(failure(unanswered)._tag, "ServiceUnavailable");
 });
 
 test("auth::get_token hands the key and its fields to the service's own worker, and to no other", async () => {

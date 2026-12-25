@@ -18,7 +18,7 @@ One function to tell the person something. It arrives as a message in a chat nam
 - In device mode only the workers its README names may send. An agent cannot. Reuse the same `deliveryId` for the same notice. Never resubmit an unknown outcome or turn a refusal into a chat send. Only Inbox may add a decision link.
 
 - It reaches only the person. To write to anyone else, use `messages::send`.
-- `NowhereToTell` means no chat named as the person's own holds only them when it is sent (or none is named): nothing was sent; say so; do not retry.
+- `NowhereToTell` means nothing was sent. Usually no chat named as the person's own holds only them (or none is named): say so; do not retry. Only when its reason says "try again" send the same notice once more.
 - Keep it short: a title of a few words, a body of a sentence or two. Put whose account it is, and why, into `details`: in device mode they stay in iii. A personal chat gets them too, so its preview may show them.
 - Actions are links the person opens; nothing waits for their answer here.
 

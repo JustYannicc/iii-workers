@@ -46,7 +46,14 @@ export type {
 } from "./service.ts";
 // The invocation a handler runs in, with the worker that called it (as the engine names it).
 export { CurrentInvocation } from "./service.ts";
-export { appCaller, callerIs, CONSOLE_PREFIX } from "./caller.ts";
+export {
+  appCaller,
+  callerIs,
+  callerName,
+  CONSOLE_PREFIX,
+  knownCaller,
+} from "./caller.ts";
+export type { Recognition } from "./caller-directory.ts";
 /** Whether this runtime failed the key self-test, so a payload whose object key cannot be read reliably here is refused. */
 export {
   forceKeyGuard,

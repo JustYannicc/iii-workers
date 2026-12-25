@@ -65,6 +65,7 @@ const check = async (
           },
           functionId: "connect::services::register",
           invocationId: "test",
+          recognised: Effect.succeed("recognised" as const),
           within: undefined,
         })
       );

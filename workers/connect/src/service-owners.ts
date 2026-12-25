@@ -13,16 +13,15 @@
 // it in CONNECT_SERVICE_OWNERS, the environment the server definition gives connect, which no
 // worker can write.
 //
-// The name is the one the engine knows the calling worker by. The engine runs one worker per
-// name, so while a service's worker runs nobody else can register as it; once it has stopped,
-// anyone could start a worker under that name. That boundary is the engine's. Owning an id does not
-// stop another worker registering a new id in the same suite: what a person turns on for an
-// account is theirs to check on the page.
+// The calling worker is recognised by its connection (calling-worker.ts and iii-effect's
+// callerName), the owner kept by its name. Owning an id does not stop another worker registering a
+// new id in the same suite: what a person turns on for an account is theirs to check on the page.
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import {
   appCaller,
   call,
   callerIs,
+  callerName,
   CurrentInvocation,
   EvlogLogger,
   implement,
@@ -192,7 +191,7 @@ export const servesSite = Effect.fn("connect.servesSite")(function* servesSite(
   if (invocation === undefined) {
     return true;
   }
-  const caller = invocation.caller?.worker;
+  const caller = yield* callerName;
   const pinned = (yield* PinnedOwners)[site];
   return caller !== undefined && (pinned ?? site) === caller;
 });
@@ -282,7 +281,6 @@ export const claim = Effect.fn("connect.claim")(function* claim(
   /** The name it registers under, for connect's words; without one it is "this service". */
   name?: RegisteredName
 ) {
-  // An empty name names no worker either.
   const invocation = yield* CurrentInvocation;
   // Not being able to tell is no refusal: the call fails, and the worker registers again.
   const calling = yield* CallingWorker.use((worker) => worker.now);

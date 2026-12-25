@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { Effect, Layer } from "effect";
 import { call, implement, serve, testLayer } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
+import type { IIIWorker, Recognition } from "iii-effect";
 import { NoOwnChat, notesSend } from "messages/contracts";
 import { engineInfo, GateStandIn } from "person-approval/testing";
 import { test, vi } from "vitest";
@@ -23,7 +23,8 @@ type OwnChat = "alone" | "none";
 const run = async <A, E>(
   effect: Effect.Effect<A, E, IIIWorker>,
   own: OwnChat = "alone",
-  caller = "automation"
+  caller = "automation",
+  recognised: Recognition = "recognised"
 ) => {
   sent.length = 0;
   gate.clear();
@@ -47,7 +48,10 @@ const run = async <A, E>(
     })
   ).pipe(
     Layer.provideMerge(
-      testLayer({ caller: { worker: caller }, name: manifest.name })
+      testLayer({
+        caller: { recognised, worker: caller },
+        name: manifest.name,
+      })
     )
   );
   return await Effect.runPromise(
@@ -133,6 +137,23 @@ test("connect's notice with a delivery ID never reaches chat in device mode", as
     "connect"
   );
   assert.equal(sent.length, 1);
+});
+
+test("while the engine does not say who called, nothing is sent, and the answer says so", async () => {
+  vi.stubEnv("NOTIFY_BACKEND", "ntfy");
+  try {
+    const refused = await run(
+      call(notify, urgent),
+      "alone",
+      "google-cloud",
+      "unanswered"
+    );
+    assert.ok(refused._tag === "Failure");
+    assert.ok(refused.failure instanceof NowhereToTell);
+    assert.deepEqual(sent, []);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 test.each(["inbox", "disk-warning", "gateway", "automation"])(

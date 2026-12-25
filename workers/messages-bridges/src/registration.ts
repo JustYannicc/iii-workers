@@ -45,12 +45,11 @@ export type Registered =
   | { readonly outcome: "refused"; readonly reason: string };
 
 const SAID = "messages-bridges registration with connect";
-/** Codes with which a call says connect took the call and refused what it holds. */
-const REFUSALS = new Set([
-  "invalid_input",
-  "undecodable_failure",
-  "invocation_failed",
-]);
+/**
+ * Codes with which a call says connect took the call and refused what it holds. A call that failed
+ * inside connect (`invocation_failed`) is none: the same description can be taken on the next try.
+ */
+const REFUSALS = new Set(["invalid_input", "undecodable_failure"]);
 
 /** The services this worker registers: one per described network with a bridge here. */
 export const servicesOf = (bridges: readonly { readonly network: string }[]) =>

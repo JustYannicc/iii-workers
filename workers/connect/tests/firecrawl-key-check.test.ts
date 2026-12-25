@@ -70,6 +70,7 @@ test("a zero-credit read checks only the selected Firecrawl key, once", async ()
           },
           functionId: "connect::services::register",
           invocationId: "test",
+          recognised: Effect.succeed("recognised" as const),
           within: undefined,
         })
       );

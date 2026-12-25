@@ -1,6 +1,12 @@
 // The check itself: a person's allow of exactly this call, spent once. See index.ts.
 import { Effect, Option, Schema } from "effect";
-import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import {
+  call,
+  knownCaller,
+  CurrentInvocation,
+  EvlogLogger,
+  implement,
+} from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 import type { OnBehalf } from "iii-effect/contract";
 
@@ -195,6 +201,22 @@ const REFUSED: Record<
 };
 
 /**
+ * Why this call is not `worker`'s; undefined when it is. The stamp alone could come from any worker,
+ * who the caller is comes from the engine: both have to be the same way's.
+ */
+const notCalledBy = Effect.fnUntraced(function* notCalledBy(worker: string) {
+  const { name, recognition } = yield* knownCaller;
+  // The engine can deliver a connection's first call without its name, or not say in time who
+  // called: no proof of another worker, but none of the harness or the gate either.
+  if (name === undefined || recognition === "unanswered") {
+    return "caller_unnamed" as const;
+  }
+  return recognition === "recognised" && name === worker
+    ? undefined
+    : ("not_through_harness" as const);
+});
+
+/**
  * Succeeds only when a person allowed exactly this call, with exactly these arguments, in
  * approval-gate, and spends that approval so it counts once. Call it first in the handler of a
  * function that spends, sends, acts in the world or deletes for good. Anything else fails with
@@ -226,15 +248,9 @@ export const requirePersonApproval = <S extends ApprovalSpec>(spec: S) =>
     if (came === undefined) {
       return yield* refuse("not_through_harness");
     }
-    // The engine can deliver a connection's first call without its name; that is not proof of
-    // another worker, but it is no proof of the harness or the gate either.
-    if (invocation?.caller?.worker === undefined) {
-      return yield* refuse("caller_unnamed");
-    }
-    // The stamp alone could come from any worker, the caller's name comes from the engine: both
-    // have to be the same way's.
-    if (invocation.caller.worker !== came.way.worker) {
-      return yield* refuse("not_through_harness");
+    const notTheirs = yield* notCalledBy(came.way.worker);
+    if (invocation === undefined || notTheirs !== undefined) {
+      return yield* refuse(notTheirs ?? "caller_unnamed");
     }
     const { session } = came;
     // The receipt is for the function the gate held: this one, not a contract passed by mistake.

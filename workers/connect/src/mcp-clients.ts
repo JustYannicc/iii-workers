@@ -6,7 +6,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import { Effect, Redacted } from "effect";
-import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import { call, callerName, EvlogLogger, implement } from "iii-effect";
 import { stateGet } from "iii-effect/state";
 
 import { now } from "./accounts.ts";
@@ -70,7 +70,7 @@ const newId = (label: string) => {
 
 export const mcpClientsListLive = implement(mcpClientsList, (input) =>
   Effect.gen(function* listClients() {
-    const caller = (yield* CurrentInvocation)?.caller?.worker;
+    const caller = yield* callerName;
     if (caller !== DOOR) {
       return yield* new NotOwnerOf({ worker: DOOR });
     }

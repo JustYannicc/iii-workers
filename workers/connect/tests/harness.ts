@@ -201,21 +201,27 @@ type StoreWorld = Pick<
 >;
 
 /**
- * Who calls, by the name the invocation gives: the in-memory engine has no connections to look up.
- * A handler a test runs outside any invocation is run by connect itself.
+ * Who calls, as the invocation gives it and says of its connection: the in-memory engine has no
+ * connections to look up. A handler a test runs outside any invocation is run by connect itself.
  */
 const callerByName = Layer.succeed(CallingWorker, {
-  now: CurrentInvocation.pipe(
-    Effect.map((invocation) => {
-      const name =
-        invocation === undefined
-          ? "connect"
-          : (invocation.caller?.worker ?? "");
-      return name === ""
-        ? ({ _tag: "nobody" } as const)
-        : ({ _tag: "worker", name } as const);
-    })
-  ),
+  now: Effect.gen(function* callingNow() {
+    const invocation = yield* CurrentInvocation;
+    if (invocation === undefined) {
+      return { _tag: "worker", name: "connect" } as const;
+    }
+    const name = invocation.caller?.worker ?? "";
+    // A test that says nothing of the connection means the worker of that name.
+    const recognition = yield* (
+      invocation.recognised ?? Effect.succeed("recognised" as const)
+    );
+    if (recognition === "unanswered") {
+      return { _tag: "unknown" } as const;
+    }
+    return name === "" || recognition !== "recognised"
+      ? ({ _tag: "nobody" } as const)
+      : ({ _tag: "worker", name } as const);
+  }),
 });
 
 const makeLayer = (

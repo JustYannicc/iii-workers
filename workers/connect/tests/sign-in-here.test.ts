@@ -270,6 +270,7 @@ const cameBack = (params: Record<string, string>, tab?: string) =>
         caller: { function: undefined, invocation: undefined, worker: "http" },
         functionId: "connect::pages::callback",
         invocationId: "test",
+        recognised: Effect.succeed("recognised" as const),
         within: undefined,
       })
     );

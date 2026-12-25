@@ -2606,6 +2606,7 @@ test("workers updated in turn may ask differently for a while, at the same addre
             },
             functionId: "connect::services::register",
             invocationId: "test",
+            recognised: Effect.succeed("recognised" as const),
             within: undefined,
           })
         );

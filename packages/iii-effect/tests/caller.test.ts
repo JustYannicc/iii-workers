@@ -1,4 +1,4 @@
-// The caller check: by the name the engine gives the caller, closed when it names none.
+// The caller check: a caller is recognised by its connection, and refused when it is not.
 import assert from "node:assert/strict";
 
 import { Effect, Exit, Schema } from "effect";
@@ -6,18 +6,29 @@ import { createLogger } from "evlog";
 import { EvlogLogger } from "evlog/effect";
 import { test } from "vitest";
 
-import { appCaller, appOnlyGuard, callerIs } from "../src/caller.ts";
+import type { Recognition } from "../src/caller-directory.ts";
+import {
+  appCaller,
+  appOnlyGuard,
+  callerIs,
+  callerName,
+  knownCaller,
+} from "../src/caller.ts";
 import { defineFunction } from "../src/contract.ts";
 import { CurrentInvocation } from "../src/service.ts";
 import type { Invocation } from "../src/service.ts";
 
-const calledBy = (worker: string | undefined): Invocation => ({
+const calledBy = (
+  worker: string | undefined,
+  recognised: Recognition | null = "recognised"
+): Invocation => ({
   caller:
     worker === undefined
       ? undefined
       : { function: undefined, invocation: undefined, worker },
   functionId: "shop::confirm",
   invocationId: "i-1",
+  recognised: recognised === null ? undefined : Effect.succeed(recognised),
   within: undefined,
 });
 
@@ -52,6 +63,77 @@ test("a call the engine names no caller for is refused; a handler run directly i
   assert.equal(allows(undefined), true);
 });
 
+test("a named caller whose connection is not recognised is refused", () => {
+  for (const found of ["elsewhere", "unidentified", null] as const) {
+    assert.equal(allows(calledBy("shop", found)), false, String(found));
+    assert.equal(
+      allows(calledBy("browser:4d58c11a", found)),
+      false,
+      String(found)
+    );
+  }
+});
+
+const read = (invocation: Invocation | undefined) => {
+  const logger = createLogger();
+  const name = Effect.runSync(
+    callerName.pipe(
+      Effect.provideService(CurrentInvocation, invocation),
+      Effect.provideService(EvlogLogger, logger)
+    )
+  );
+  return { callers: logger.getContext().callers, name };
+};
+
+const known = (invocation: Invocation) =>
+  Effect.runSync(
+    knownCaller.pipe(Effect.provideService(CurrentInvocation, invocation))
+  );
+
+test("callerName names a recognised caller only, and the event says why not", () => {
+  assert.deepEqual(read(calledBy("billing")), {
+    callers: undefined,
+    name: "billing",
+  });
+  assert.deepEqual(read(calledBy("billing", "elsewhere")), {
+    callers: { unrecognised: "elsewhere" },
+    name: undefined,
+  });
+  assert.deepEqual(read(calledBy(undefined)), {
+    callers: undefined,
+    name: undefined,
+  });
+  assert.deepEqual(read(undefined), { callers: undefined, name: undefined });
+});
+
+test("knownCaller keeps an unanswered question apart from a caller that is another", () => {
+  assert.deepEqual(known(calledBy("billing", "unanswered")), {
+    name: "billing",
+    recognition: "unanswered",
+  });
+  assert.deepEqual(known(calledBy(undefined)), {
+    name: undefined,
+    recognition: "unidentified",
+  });
+});
+
+const unanswered = (effect: Effect.Effect<unknown>) =>
+  Effect.runSyncExit(
+    effect.pipe(
+      Effect.provideService(CurrentInvocation, calledBy("shop", "unanswered"))
+    )
+  );
+
+test("while the engine does not say who called, the call fails instead of being refused", () => {
+  for (const exit of [
+    unanswered(callerName),
+    unanswered(callerIs(appCaller("shop"))),
+  ] as const) {
+    assert.ok(Exit.hasDies(exit));
+    assert.match(String(exit), /did not say who called/u);
+  }
+});
+
 test("callers says nothing more on a private function", () => {
   const base = {
     description: "Confirms.",
@@ -74,10 +156,10 @@ test('serve\'s check for callers: "app" refuses the mcp-apps door as Denied', ()
     input: Schema.Struct({}),
     output: Schema.Struct({}),
   });
-  const check = (worker: string) =>
+  const check = (worker: string, recognised?: Recognition) =>
     Effect.runSyncExit(
       appOnlyGuard(spec, "shop")().pipe(
-        Effect.provideService(CurrentInvocation, calledBy(worker)),
+        Effect.provideService(CurrentInvocation, calledBy(worker, recognised)),
         Effect.provideService(EvlogLogger, createLogger())
       )
     );
@@ -87,4 +169,10 @@ test('serve\'s check for callers: "app" refuses the mcp-apps door as Denied', ()
   assert.match(String(door.cause), /the caller mcp-apps/u);
   assert.ok(Exit.isSuccess(check("shop")));
   assert.ok(Exit.isSuccess(check("browser:4d58c11a")));
+  const elsewhere = check("shop", "elsewhere");
+  assert.ok(Exit.isFailure(elsewhere));
+  assert.match(
+    String(elsewhere.cause),
+    /the caller shop, whose connection it does not know as that worker here/u
+  );
 });

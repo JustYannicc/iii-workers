@@ -5,7 +5,7 @@
 //
 // Reading the caller is, in the handler or in what it names that the worker defines (a const, a
 // function, through imports of the worker's own files):
-// - `callerIs` from iii-effect;
+// - `callerIs`, `callerName` or `knownCaller` from iii-effect;
 // - `.caller` or `.observer`, read or destructured, in a file that imports `CurrentInvocation` or
 //   `Invocation` from iii-effect;
 // - `_caller_worker_id`, the connection id the engine stamps on a payload, read or destructured;
@@ -47,6 +47,9 @@ export const GUARDS: ReadonlyMap<string, readonly string[]> = new Map([
   ["fromLayer", ["home/backend", "photos/layer-only"]],
 ]);
 
+/** What iii-effect exports to tell who called. */
+const TELLS = new Set(["callerIs", "callerName", "knownCaller"]);
+
 /** The connection id the engine writes into every object payload. */
 const STAMP = "_caller_worker_id";
 
@@ -55,7 +58,7 @@ const WHO = new Set(["caller", "observer"]);
 
 /** What a source that reads its caller names somewhere, whatever it does with it. */
 const NAMED = new RegExp(
-  `\\b(?:callerIs|(?:Current)?Invocation|${STAMP}|${[...GUARDS.keys()].join("|")})\\b`,
+  `\\b(?:${[...TELLS].join("|")}|(?:Current)?Invocation|${STAMP}|${[...GUARDS.keys()].join("|")})\\b`,
   "u"
 );
 
@@ -127,8 +130,12 @@ const holdsInvocation = (at: NodePath) =>
 /** What a node reads of its caller, as a person finds it in the source; undefined when nothing. */
 const readsCaller = (at: NodePath): string | undefined => {
   const imported = importedAt(at);
-  if (imported?.name === "callerIs" && fromIiiEffect(imported.from)) {
-    return "callerIs";
+  if (
+    imported?.name !== undefined &&
+    TELLS.has(imported.name) &&
+    fromIiiEffect(imported.from)
+  ) {
+    return imported.name;
   }
   if (
     imported?.name !== undefined &&

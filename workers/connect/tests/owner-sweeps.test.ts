@@ -62,6 +62,7 @@ const as =
       caller,
       functionId: "test",
       invocationId: "test",
+      recognised: Effect.succeed("recognised" as const),
       within: undefined,
     });
 

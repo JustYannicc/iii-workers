@@ -93,6 +93,7 @@ const pushAsLive = implement(pushAs, ({ batch, provider }) =>
       caller: { function: undefined, invocation: undefined, worker: provider },
       functionId: "health::ingest",
       invocationId: "test",
+      recognised: Effect.succeed("recognised" as const),
       within: undefined,
     })
   )

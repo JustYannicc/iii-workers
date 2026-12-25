@@ -12,7 +12,7 @@
 import { createHash } from "node:crypto";
 
 import { Effect, Equal, Option, Schema } from "effect";
-import { CurrentInvocation, EvlogLogger } from "iii-effect";
+import { callerName, EvlogLogger } from "iii-effect";
 
 import { accountsOf, membersOf, services, suiteOf } from "./accounts.ts";
 import { withoutEnds } from "./contracts.ts";
@@ -279,7 +279,7 @@ export const replaceableMembers = Effect.fn("connect.replaceableMembers")(
     const stale = (yield* membersOf(suiteOf(service))).filter(
       (member) => member.id !== service.id && conflicts(member, service)
     );
-    const caller = (yield* CurrentInvocation)?.caller?.worker;
+    const caller = yield* callerName;
     if (stale.length === 0 || caller === undefined || caller === "") {
       return [];
     }

@@ -9,7 +9,7 @@
 //   export const actLive = implement(home.act, (input) =>
 //     Effect.gen(function* () { yield* fromLayer(); … }));
 import { Effect } from "effect";
-import { CurrentInvocation } from "iii-effect";
+import { callerName } from "iii-effect";
 
 import { Refused } from "./contracts/errors.ts";
 import { LAYER } from "./contracts/provider.ts";
@@ -17,8 +17,7 @@ import { LAYER } from "./contracts/provider.ts";
 /** Refuses unless the worker calling is the layer, as the engine names it. */
 export const fromLayer = () =>
   Effect.gen(function* onlyTheLayer() {
-    const invocation = yield* CurrentInvocation;
-    return yield* invocation?.caller?.worker === LAYER
+    return yield* (yield* callerName) === LAYER
       ? Effect.void
       : Effect.fail(
           new Refused({

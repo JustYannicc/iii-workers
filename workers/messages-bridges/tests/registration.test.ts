@@ -75,7 +75,28 @@ const olderConnect = implement(
     })
 );
 
-const CONNECTS = { none: undefined, older: olderConnect, today: todaysConnect };
+/** A connect whose first two answers are a call that failed, as while it cannot say who called. */
+const failingConnect = () => {
+  let failures = 2;
+  return implement(registerService, (given) =>
+    Effect.suspend(() => {
+      failures -= 1;
+      return failures >= 0
+        ? Effect.die(new Error("Try again."))
+        : Effect.succeed({
+            service: given.id,
+            sign_in_url: `https://example.org/connect/start?service=${given.id}`,
+          });
+    })
+  );
+};
+
+const CONNECTS = {
+  failing: failingConnect,
+  none: () => {},
+  older: () => olderConnect,
+  today: () => todaysConnect,
+};
 
 const run = async (
   which: keyof typeof CONNECTS,
@@ -89,7 +110,7 @@ const run = async (
       lines.push(`${logLevel}: ${String(message)}`);
     }),
   ]);
-  const connect = CONNECTS[which];
+  const connect = CONNECTS[which]();
   const served =
     connect === undefined ? serve(forgetLive) : serve(connect, forgetLive);
   const layer = served.pipe(
@@ -180,6 +201,19 @@ test("connect not there yet: asked again every 5 seconds, said once", async () =
     lines.filter((line) => line.includes("registration")),
     [
       "Warn: messages-bridges registration with connect of messages-bridges-whatsapp failed: connect is not answering yet (function_not_found)",
+    ]
+  );
+});
+
+test("a call that failed inside connect is no refusal: asked again after 5 seconds until it is taken", async () => {
+  const { attempts, lines } = await run("failing", 1);
+  assert.equal(attempts.length, 3);
+  assert.deepEqual(
+    lines.filter(
+      (line) => line.startsWith("Warn") && line.includes("registration")
+    ),
+    [
+      "Warn: messages-bridges registration with connect of messages-bridges-whatsapp failed: connect is not answering yet (invocation_failed)",
     ]
   );
 });

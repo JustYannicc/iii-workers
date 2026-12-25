@@ -40,6 +40,7 @@ const asWorker =
       caller: { function: undefined, invocation: undefined, worker },
       functionId: "connect::engine-clients::list",
       invocationId: "test",
+      recognised: Effect.succeed("recognised" as const),
       within: undefined,
     });
 

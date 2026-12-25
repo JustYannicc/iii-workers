@@ -85,6 +85,9 @@ export const saveAutomation = defineFunction({
   ]),
   // It belongs in the deployment's always_ask: a saved mistake goes on by itself, long after the chat.
   approvalDescribe: describeId({ id: "apps::automations::save" }),
+  callerBound: {
+    no: "Only an agent's chat in iii is kept with it, as where it was saved; anyone else's automation is saved the same, without one.",
+  },
   id: "apps::automations::save",
   input: Schema.Struct({
     ...DefinitionSchema.fields,
@@ -125,6 +128,7 @@ export const describeSave = describeContract(saveAutomation);
 export const think = defineFunction({
   description:
     "Asks the model from the worker's settings for a few named texts. Only a step of a running automation can call it.",
+  callerBound: true,
   error: NoAnswer,
   id: "apps::think",
   input: Schema.Struct({

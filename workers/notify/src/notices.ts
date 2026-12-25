@@ -1,7 +1,7 @@
 // What notify told the person, for iii's own page: one place that shows each notice, and which of them
 // did not reach the device.
 import { Clock, Effect } from "effect";
-import { CurrentInvocation, implement } from "iii-effect";
+import { callerName, implement } from "iii-effect";
 
 import { NotForCaller, notices } from "./contracts.ts";
 import { SHOWN_MS } from "./outbox.ts";
@@ -27,7 +27,7 @@ const shownOf = ({ created, key, notice, state }: Row, now: number) =>
 export const noticesLive = implement(notices, () =>
   Effect.gen(function* shown() {
     // They hold a person's account names, and an agent may call what only reads.
-    if ((yield* CurrentInvocation)?.caller?.worker !== "inbox") {
+    if ((yield* callerName) !== "inbox") {
       return yield* new NotForCaller({});
     }
     if (process.env.NOTIFY_BACKEND !== "ntfy") {

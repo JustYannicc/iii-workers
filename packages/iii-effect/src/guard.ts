@@ -8,6 +8,7 @@ import { constUndefined } from "effect/Function";
 import { EvlogLogger } from "evlog/effect";
 
 import { call } from "./call.ts";
+import { knownCaller } from "./caller.ts";
 import { defineFunction, Facts } from "./contract.ts";
 import type { AnySpec, GuardFacts } from "./contract.ts";
 import { nameOf } from "./errors.ts";
@@ -258,9 +259,13 @@ const question = (spec: AnySpec, input: unknown, facts: GuardFacts) =>
       input
     ).pipe(Effect.orDie);
     const caller = invocation?.caller;
+    // A caller whose connection is not recognised goes to the rules without a name, and so does one
+    // the engine does not answer for: the rules have an answer for a call that names nobody.
+    const { name, recognition } = yield* knownCaller;
+    const worker = recognition === "recognised" ? name : undefined;
     return {
       caller: {
-        ...(caller?.worker === undefined ? {} : { worker: caller.worker }),
+        ...(worker === undefined ? {} : { worker }),
         ...(caller?.function === undefined
           ? {}
           : { function: caller.function }),

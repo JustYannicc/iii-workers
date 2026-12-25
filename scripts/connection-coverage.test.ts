@@ -164,6 +164,7 @@ const register = (worker: string, description: Description) =>
       caller: { worker, function: undefined, invocation: undefined },
       functionId: registerService.id,
       invocationId: "test",
+      recognised: Effect.succeed("recognised" as const),
       within: undefined,
     })
   );

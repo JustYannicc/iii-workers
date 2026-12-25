@@ -1,6 +1,6 @@
 import { dailyEnrollment } from "access/contracts";
 import { Clock, Effect, Schema } from "effect";
-import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import { call, callerName, EvlogLogger, implement } from "iii-effect";
 
 import { reportZone } from "./calendar.ts";
 import type { Range } from "./calendar.ts";
@@ -34,7 +34,7 @@ export const usageHandler = (load: Source) => {
   return implement(usageReport, ({ days }) =>
     Effect.gen(function* reportUsage() {
       // This is routing hygiene. The worker name does not authenticate anyone.
-      if ((yield* CurrentInvocation)?.caller?.worker !== "gateway") {
+      if ((yield* callerName) !== "gateway") {
         return yield* unavailable();
       }
       const log = yield* EvlogLogger;

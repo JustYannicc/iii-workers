@@ -54,6 +54,8 @@ const registerOne = (judged: Taken) =>
       },
       functionId: registerService.id,
       invocationId: `declared-${judged.index}`,
+      // Connect itself says who the owner is, from the declaration.
+      recognised: Effect.succeed("recognised" as const),
       within: undefined,
     }),
     Effect.provideService(Declaring, true),

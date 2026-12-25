@@ -3,7 +3,7 @@
 // signs in with). Only the worker that registered the service may report; what it says is the
 // account's state on the Accounts page.
 import { Effect, Option, Struct } from "effect";
-import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import { callerName, EvlogLogger, implement } from "iii-effect";
 
 import {
   announceConnected,
@@ -73,7 +73,7 @@ export const reportAccountLive = implement(reportAccount, (input) =>
       return yield* reportStep(input, steps.value);
     }
     const service = yield* findService(input.service);
-    const caller = (yield* CurrentInvocation)?.caller?.worker;
+    const caller = yield* callerName;
     log.set({
       connect: {
         account: input.account,

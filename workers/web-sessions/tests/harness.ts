@@ -344,6 +344,7 @@ export const asWorker = <A, E, R>(
     caller: { function: undefined, invocation: undefined, worker },
     functionId: "stand-in-shop::test",
     invocationId: "test",
+    recognised: Effect.succeed("recognised" as const),
     within: undefined,
   });
 

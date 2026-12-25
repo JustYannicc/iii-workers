@@ -67,17 +67,6 @@ export const LaunchReply = Schema.Struct({
   }),
 });
 
-// The engine writes the calling connection's id into every object payload, over whatever the
-// caller sent.
-const stamped = {
-  _caller_worker_id: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Stamped by the engine: the calling connection's id. Whatever a caller sends here is overwritten.",
-    })
-  ),
-};
-
 export const launch = defineFunction({
   callerBound: true,
   description:
@@ -102,7 +91,6 @@ export const launch = defineFunction({
     headless: Schema.Boolean.annotate({
       description: "Whether the browser launches headless.",
     }),
-    ...stamped,
   }),
   output: Schema.Union([LaunchReply, ErrorReply]),
 });

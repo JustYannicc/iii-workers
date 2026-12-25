@@ -1,7 +1,7 @@
 // The layer's functions: reading what the store keeps, and handing records in. Wide events carry
 // kinds, counts and providers, never a value.
 import { Effect, Schema } from "effect";
-import { CurrentInvocation, implement } from "iii-effect";
+import { callerName, implement } from "iii-effect";
 
 import {
   coverage,
@@ -319,7 +319,7 @@ export const listChangesLive = implement(listChanges, ({ after = 0, limit }) =>
 
 /** The calling worker, as the engine names it: the provider of what it hands in. */
 const callerProvider = Effect.gen(function* callerProviderRun() {
-  const named = (yield* CurrentInvocation)?.caller?.worker;
+  const named = yield* callerName;
   return named === undefined || !/^[a-z][a-z0-9-]{0,62}$/u.test(named)
     ? yield* new RecordsRefused({
         reason:

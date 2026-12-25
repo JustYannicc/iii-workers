@@ -2,7 +2,7 @@
 // thinking step.
 import { Clock, Effect, Layer, Option, Schema } from "effect";
 import { LanguageModel } from "effect/ai";
-import { CurrentInvocation, EvlogLogger, implement, serve } from "iii-effect";
+import { EvlogLogger, implement, serve } from "iii-effect";
 import * as IiiLanguageModel from "iii-effect-adapters/language-model";
 import { runPreCallChain } from "iii-effect-adapters/tool-gate";
 
@@ -29,7 +29,7 @@ import { thinkingModel } from "./model.ts";
 import { refusedNow } from "./only-reads.ts";
 import { chatOf, lastRunShown, rowOf, rowOfEnded, runOfChat } from "./runs.ts";
 import { describeSaveLive, saveLive } from "./save.ts";
-import { sessionOf } from "./session.ts";
+import { callersChat } from "./session.ts";
 import { Store } from "./store.ts";
 import { startRun } from "./triggers.ts";
 
@@ -165,7 +165,7 @@ const BE_CAREFUL =
 
 const thinkLive = implement(think, ({ answer, prompt }) =>
   Effect.gen(function* thinkOnce() {
-    const chat = sessionOf(yield* CurrentInvocation);
+    const chat = yield* callersChat;
     if (chat === undefined || runOfChat(chat) === undefined) {
       return yield* new NoAnswer({
         reason: "Only a step of a running automation can ask this.",

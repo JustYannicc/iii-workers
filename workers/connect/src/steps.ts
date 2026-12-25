@@ -5,7 +5,7 @@
 // kept, logged, raised or put in a failure: the wide event says only which service, which account
 // and what kind of step, and a failure of the worker's is said in connect's words, never its own.
 import { Clock, Effect, Option } from "effect";
-import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import { call, callerName, EvlogLogger, implement } from "iii-effect";
 
 import { browserSessions } from "./callees.ts";
 import { stepsStep, UnknownService } from "./contracts.ts";
@@ -58,8 +58,7 @@ const connectedAs = (service: StepService, name: string): string =>
 /** The page asking: the engine's name for its connection, and the id it made when it loaded. */
 export const ownerOf = (page: string) =>
   Effect.gen(function* owner() {
-    const invocation = yield* CurrentInvocation;
-    return `${invocation?.caller?.worker ?? "unnamed"}|${page}`;
+    return `${(yield* callerName) ?? "unnamed"}|${page}`;
   });
 
 /** Tells the worker a sign-in stopped; it forgets one nobody finishes anyway. */

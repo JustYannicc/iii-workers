@@ -1,7 +1,7 @@
 // Services and the OAuth apps they sign in with: a service worker registers its description, and
 // whoever runs the engine gives connect an app for a suite that cannot register one itself.
 import { Effect, Option, Schema } from "effect";
-import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import { callerName, EvlogLogger, implement } from "iii-effect";
 
 import {
   accountsOf,
@@ -61,7 +61,11 @@ import { newAppUrl } from "./new-app-link.ts";
 import { Operator } from "./operator.ts";
 import { sendersBeside } from "./owner-only.ts";
 import { checkCosts } from "./proof.ts";
-import { noteRegistration, refusedForPage } from "./refused-registrations.ts";
+import {
+  isPage,
+  noteRegistration,
+  refusedForPage,
+} from "./refused-registrations.ts";
 import { registering } from "./registering.ts";
 import { asksBeforeOff } from "./removal-asked.ts";
 import { whyNotHeaderLists } from "./request-headers.ts";
@@ -911,7 +915,7 @@ const whyNotOwnerRead = Effect.fnUntraced(function* whyNotOwnerRead(
       suite: suiteNameOf(service),
     });
   }
-  const caller = (yield* CurrentInvocation)?.caller?.worker;
+  const caller = yield* callerName;
   const reader = (yield* PinnedOwners)[service.id] ?? service.id;
   // A worker's name: the id, or the one whoever runs the engine pinned for it.
   return caller === reader
@@ -1190,10 +1194,11 @@ export const listServicesLive = implement(listServices, () =>
   Effect.gen(function* listServicesHandler() {
     const base = yield* publicUrl;
     const records = yield* accountsOf();
+    const asked = yield* isPage;
     // A successful retry replaces a refusal with a service. Read both before it can do so.
     const [descriptions, refusals] = yield* Effect.all([
       services.list,
-      refusedForPage,
+      refusedForPage(asked),
     ]).pipe(registering);
     const { offered: known, unserved: stopped } =
       yield* listedServices(descriptions);

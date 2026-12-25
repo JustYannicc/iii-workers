@@ -35,6 +35,7 @@ const asKeeper = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     functionId: "connect::web-sessions::session",
     invocationId: "test",
     observer: undefined,
+    recognised: Effect.succeed("recognised" as const),
     within: undefined,
   });
 

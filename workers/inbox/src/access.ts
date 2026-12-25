@@ -2,7 +2,7 @@
 // Never infer a person from a browser prefix, request fields or caller-provided metadata. The prefix
 // opens what waits in chats to the console page, and nothing else.
 import { Config, Context, Effect, Layer, Result } from "effect";
-import { CONSOLE_PREFIX, CurrentInvocation } from "iii-effect";
+import { callerName, CONSOLE_PREFIX, CurrentInvocation } from "iii-effect";
 
 import { InboxError } from "./contracts.ts";
 
@@ -49,7 +49,7 @@ const shared = new Set([
 export const authorize = (role: keyof Grants) =>
   Effect.gen(function* identify() {
     const invocation = yield* CurrentInvocation;
-    const name = invocation?.caller?.worker;
+    const name = yield* callerName;
     const access = yield* Access;
     if (
       invocation?.observer !== undefined ||
@@ -67,7 +67,7 @@ export const authorize = (role: keyof Grants) =>
 /** Whether a page in iii's console calls. Its names are new for each tab, and nothing reserves them. */
 const isConsole = Effect.gen(function* recognise() {
   const invocation = yield* CurrentInvocation;
-  const name = invocation?.caller?.worker ?? "";
+  const name = (yield* callerName) ?? "";
   return (
     invocation?.observer === undefined &&
     name.startsWith(CONSOLE_PREFIX) &&

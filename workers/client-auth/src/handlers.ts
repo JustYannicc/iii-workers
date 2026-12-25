@@ -4,6 +4,7 @@ import { engineClientsList } from "connect/contracts";
 import { Effect, Option } from "effect";
 import {
   call,
+  callerName,
   CallFailed,
   CurrentInvocation,
   EvlogLogger,
@@ -57,8 +58,11 @@ const clientsNow = Effect.gen(function* readClients() {
   return sort(listed.clients, grantableOn(deployment));
 });
 
-/** The name the engine gives the connection this call came from. */
-const callerName = CurrentInvocation.pipe(
+/**
+ * The name a client's own connection has, in the namespace the proxy holds it to: never one of this
+ * worker's own namespace, so `callerName` would not name it.
+ */
+const clientsName = CurrentInvocation.pipe(
   Effect.map((invocation) => invocation?.caller?.worker ?? "")
 );
 
@@ -152,7 +156,7 @@ export const authenticateLive = implement(authenticate, (input) =>
 export const selfLive = implement(self, () =>
   Effect.gen(function* ownGrant() {
     const log = yield* EvlogLogger;
-    const client = yield* pinnedClient(yield* callerName);
+    const client = yield* pinnedClient(yield* clientsName);
     if (Option.isNone(client)) {
       log.set({ client_auth: { refused: "not_a_client" } });
       return yield* new NotAllowed();
@@ -170,7 +174,7 @@ export const checkLive = implement(check, (input) =>
     const log = yield* EvlogLogger;
     // Asked by a worker that serves clients, never by a client itself.
     const asking = yield* callerName;
-    if (asking === "" || isProxied(asking)) {
+    if (asking === undefined || isProxied(asking)) {
       log.set({ client_auth: { refused: "asker" } });
       return yield* new NotAllowed();
     }

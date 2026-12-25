@@ -1,8 +1,7 @@
 import { Effect } from "effect";
-import { implement } from "iii-effect";
+import { callerName, implement } from "iii-effect";
 
 import { NotAllowed, siteHosts } from "./contracts.ts";
-import { callerName } from "./owners.ts";
 import { recentSiteEntries } from "./registry.ts";
 
 export const siteHostsLive = implement(siteHosts, () =>

@@ -12,6 +12,7 @@ import { initLoggerLayer, loggerLayer } from "evlog/effect";
 import { registerWorker } from "iii-sdk";
 
 import { keysGuarded } from "./backslash-keys.ts";
+import { ownNamespace } from "./caller-directory.ts";
 import {
   GateNotices,
   NAMED_WITHIN,
@@ -163,6 +164,7 @@ const connection = (options: WorkerOptions) =>
       const worker = fromClient(client, {
         name: options.name,
         named,
+        namespace: yield* ownNamespace,
         reconnects: Stream.fromPubSub(reconnected),
         shutdownGrace: Duration.fromInputUnsafe(
           options.shutdownGrace ?? DEFAULT_SHUTDOWN_GRACE

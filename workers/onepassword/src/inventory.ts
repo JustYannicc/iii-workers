@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import {
   call,
-  CurrentInvocation,
+  callerName,
   defineFunction,
   EvlogLogger,
   implement,
@@ -24,7 +24,7 @@ const backendReferences = defineFunction({
 export const itemsLive = implement(items, ({ includeReferenced }) =>
   Effect.gen(function* inventory() {
     const log = yield* EvlogLogger;
-    if ((yield* CurrentInvocation)?.caller?.worker !== "iii-cli:call") {
+    if ((yield* callerName) !== "iii-cli:call") {
       return yield* new Refused({ problem: "caller_refused" });
     }
     const store = yield* OnePassword;

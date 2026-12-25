@@ -23,6 +23,7 @@ const as =
       caller: { function: undefined, invocation: undefined, worker },
       functionId: "bridge::sign-in::step",
       invocationId: "test",
+      recognised: Effect.succeed("recognised" as const),
       within: undefined,
     });
 

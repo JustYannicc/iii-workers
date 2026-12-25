@@ -35,6 +35,7 @@ interface Current {
   caller?: {
     function_id?: string;
     invocation_id?: string;
+    worker_id?: string;
     worker_name?: string;
   };
 }
@@ -57,6 +58,8 @@ export const fakeSdk = (
     readonly fatal?: () => Error | undefined;
     /** The connection state the SDK reports; `connected` when absent. */
     readonly connection?: () => string;
+    /** Who makes the calls sent from outside any invocation, as the engine stamps it. */
+    readonly outside?: Current["caller"];
     /** When an observer becomes active; at once when absent. */
     readonly observerReady?: () => Promise<void>;
   } = {}
@@ -93,7 +96,7 @@ export const fakeSdk = (
         function_id,
         invocation_id: `inv-${next}`,
         ...(caller === undefined
-          ? {}
+          ? options.outside && { caller: options.outside }
           : {
               caller: {
                 function_id: caller.function_id,

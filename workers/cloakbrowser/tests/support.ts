@@ -6,7 +6,7 @@ import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
 import { CallFailed, memoryState, serve, testLayer } from "iii-effect";
-import type { IIIWorker, MemoryState } from "iii-effect";
+import type { IIIWorker, MemoryState, Recognition } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 
 import { recentLayer } from "../src/asked.ts";
@@ -112,24 +112,13 @@ export interface Run {
   readonly settings?: Partial<Settings>;
   /** CLOAKBROWSER_VERSION, as the machine sets it. */
   readonly pinned?: string;
-  /** What engine::workers::list answers; the browser worker as `conn-browser` unless given. */
-  readonly workers?: readonly {
-    readonly id: string;
-    readonly name: string;
-    readonly namespace: string;
-  }[];
-  /** engine::workers::list fails. */
-  readonly engineDown?: boolean;
+  /** What the engine says of the caller's connection: that it is that worker, unless given. */
+  readonly recognised?: Recognition;
   /** state::* fails. */
   readonly stateDown?: boolean;
   /** state::* never answers. */
   readonly stateHangs?: boolean;
-  /** engine::workers::list never answers. */
-  readonly engineHangs?: boolean;
 }
-
-/** The connection id the engine stamps on the browser's calls in these tests. */
-export const BROWSER_CONNECTION = "conn-browser";
 
 const defaults: Settings = {
   check_every_minutes: 60,
@@ -159,31 +148,13 @@ export const run = async <A, E>(
     Layer.provideMerge(TestClock.layer()),
     Layer.provideMerge(
       testLayer({
-        caller: { worker: options.caller ?? "browser" },
+        caller: {
+          recognised: options.recognised ?? "recognised",
+          worker: options.caller ?? "browser",
+        },
         intercept: ({ functionId, payload }, proceed) => {
-          if (
-            functionId === "engine::workers::list" &&
-            options.engineHangs === true
-          ) {
-            return Effect.never;
-          }
           if (options.stateHangs === true && functionId.startsWith("state::")) {
             return Effect.never;
-          }
-          if (functionId === "engine::workers::list") {
-            return options.engineDown === true
-              ? Effect.fail(
-                  new CallFailed({ code: "TIMEOUT", functionId, message: "x" })
-                )
-              : Effect.succeed({
-                  workers: options.workers ?? [
-                    {
-                      id: BROWSER_CONNECTION,
-                      name: "browser",
-                      namespace: "default",
-                    },
-                  ],
-                });
           }
           if (options.stateDown === true && functionId.startsWith("state::")) {
             return Effect.fail(
