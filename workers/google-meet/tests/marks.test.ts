@@ -844,7 +844,7 @@ test("more members than a line can name are refused, and the line says so", asyn
   assert.deepEqual(sent, []);
 });
 
-test("what happens inside a call refuses before anybody is asked, leaving it too", async () => {
+test("what happens inside a call is refused and nothing is sent, leaving it too", async () => {
   const written = await runs(
     sendChat,
     { conference_id: "c1", text: "Hello" },
