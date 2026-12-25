@@ -38,7 +38,7 @@ jobs:
   try:
     needs: program
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - name: Get the script
         run: git init -q . && git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git checkout -q FETCH_HEAD
@@ -52,7 +52,7 @@ jobs:
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
           bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"
           cd "$GITHUB_WORKSPACE" && npm init -y >/dev/null && npm install --no-fund --no-audit iii-sdk@0.27.0 @playwright/test@1.61.1 >/dev/null
-          npx playwright install --with-deps chromium >/dev/null
+          ( { npx playwright install chromium >/dev/null && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 npx playwright install --with-deps chromium >/dev/null )
       - name: Try it
         run: ls own && ./try.sh try-row.mjs
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
