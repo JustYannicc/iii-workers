@@ -5,7 +5,7 @@ import { quoted, shownId, textAt, valueAt, whole } from "atlassian";
 import type { LineOf, Show } from "atlassian";
 import type { Schema } from "effect";
 
-/** What a line calls what Atlassian does not find any more; its id always stands beside it. */
+/** What a line calls what Atlassian has no name for; its id always stands beside it. */
 export const NAMELESS = "(name unknown)";
 
 /** Said of an override that was for every rotation, and now is for some. */

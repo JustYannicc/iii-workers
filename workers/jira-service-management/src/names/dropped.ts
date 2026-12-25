@@ -43,7 +43,7 @@ export const unsaid = (dropped: Reads) => (given: Given) =>
 
 /** `schedule Nights (id …1e9b42)`, and a person by their name: `Ada Lovelace (id …7d4ef5)`. */
 const REF =
-  "a schedule, a team or an escalation as in: schedule Nights (id …1e9b42); a person as in: Ada Lovelace (id …7d4ef5); the last six characters of the id, or all of a short one; one Atlassian does not find any more as in: schedule (name unknown) (id …1e9b42)";
+  "a schedule, a team or an escalation as in: schedule Nights (id …1e9b42); a person as in: Ada Lovelace (id …7d4ef5); the last six characters of the id, or all of a short one; one Atlassian has no name for as in: schedule (name unknown) (id …1e9b42)";
 const refCalled = (at: Site, given: Given, { how, ...ref }: Ref) =>
   orNameless(partyName(at, ref, idAt(given, "teamId"))).pipe(
     Effect.map((name) => {

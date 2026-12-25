@@ -121,6 +121,7 @@ const marks: Marks<At, NotOffered, never> = {
         `Make the project ${text("body.key")} ${quoted(text("body.name"), most)}`,
     }),
     mark: "sends",
+    note: "A key that is taken fails.",
     why: "Others can see it.",
     without: { "body.permissionScheme": "it changes who may do what" },
   },
@@ -401,6 +402,10 @@ test("each contract says what its entry says", () => {
   assert.match(screen.description, /Always refuses: a screen is shared/u);
   assert.equal(screen.approvalDescribe, "jira::refused::describe");
   assert.equal(named("jira::api::set-preference").onBehalf, "nobody_else");
+  assert.match(
+    project.description,
+    /exactly this call\. A key that is taken fails\. Does not take body\.permissionScheme: /u
+  );
   for (const contract of functions.contracts) {
     assert.equal(
       contract.readOnly === true,

@@ -9,6 +9,9 @@ import { act, refusalOf } from "./api.ts";
 import * as contracts from "./contracts/generated.ts";
 
 export const generatedHandlers = [
+  implement(contracts.apiCreateCustomer, () =>
+    requirePersonApproval(contracts.apiCreateCustomer).pipe(Effect.flatMap(act))
+  ),
   implement(contracts.apiRevokePortalOnlyAccessForUser, () =>
     requirePersonApproval(contracts.apiRevokePortalOnlyAccessForUser).pipe(
       Effect.flatMap(act)
@@ -85,6 +88,9 @@ export const generatedHandlers = [
   ),
   implement(contracts.apiDeleteFeedback, () =>
     requirePersonApproval(contracts.apiDeleteFeedback).pipe(Effect.flatMap(act))
+  ),
+  implement(contracts.apiAddCustomers, () =>
+    requirePersonApproval(contracts.apiAddCustomers).pipe(Effect.flatMap(act))
   ),
   implement(contracts.apiRemoveCustomers, () =>
     requirePersonApproval(contracts.apiRemoveCustomers).pipe(

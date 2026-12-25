@@ -16,8 +16,10 @@ import { functions } from "../src/api.ts";
 import type { BY_HAND } from "../src/by-hand.ts";
 import {
   addAttachments,
+  addCustomers,
   answerApproval,
   createComment,
+  createCustomer,
   createRequest,
   transitionRequest,
 } from "../src/contracts.ts";
@@ -76,6 +78,14 @@ const HAND = {
     changes: [`POST ${REQUEST}/comment`],
     contract: taking(createComment),
   },
+  "customers::add": {
+    changes: [`POST ${DESK}/servicedesk/1/customer`],
+    contract: taking(addCustomers),
+  },
+  "customers::create": {
+    changes: [`POST ${DESK}/customer`],
+    contract: taking(createCustomer),
+  },
   "requests::create": {
     changes: [`POST ${DESK}/request`],
     contract: taking(createRequest),
@@ -117,6 +127,37 @@ test("approved, each looks up what it names and makes its one change last", asyn
     assert.deepEqual(changesIn(sent), changes, name);
     assert.equal(sent.at(-1), changes.at(-1), name);
   }
+});
+
+test("a customer is made for an address, and people are let into a desk, by Atlassian's public addresses", async () => {
+  const [created, added] = await make([
+    {
+      allowed: true,
+      contract: taking(createCustomer),
+      input: { display_name: "Grace Hopper", email: "grace@example.com" },
+      there: THERE,
+    },
+    {
+      allowed: true,
+      contract: taking(addCustomers),
+      input: {
+        account_ids: ["u-2"],
+        names: { desk: "Help desk", people: ["Bentley Cook"] },
+        service_desk_id: "1",
+      },
+      there: THERE,
+    },
+  ]);
+  assert.ok(created?.result._tag === "Success", JSON.stringify(created));
+  assert.deepEqual(created.result.success, { account_id: "u-9" });
+  assert.deepEqual(created.sent, [`POST ${DESK}/customer`]);
+  assert.deepEqual(created.bodies, [
+    { displayName: "Grace Hopper", email: "grace@example.com" },
+  ]);
+  assert.ok(added?.result._tag === "Success", JSON.stringify(added));
+  assert.deepEqual(added.result.success, { done: true });
+  assert.equal(added.sent.at(-1), `POST ${DESK}/servicedesk/1/customer`);
+  assert.deepEqual(added.bodies, [{ accountIds: ["u-2"] }]);
 });
 
 test("not approved, nothing is changed and nothing is even read", async () => {

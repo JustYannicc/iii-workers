@@ -239,33 +239,3 @@ export const setAutomationRule = defineFunction({
   }),
   output: Rule,
 });
-
-export const createCustomer = defineFunction({
-  ...refusingWrite(
-    "Creates a customer account by email, without inviting them to a portal. Inviting a customer to a service desk works now: api::invite-customer.",
-    "Atlassian lets only an API token create a customer"
-  ),
-  id: "jira-service-management::customers::create",
-  input: Schema.Struct({
-    account,
-    display_name: Schema.String.check(Schema.isMinLength(1)),
-    email: Schema.String.check(Schema.isPattern(/^[^@\s]+@[^@\s]+$/u)),
-    site,
-  }),
-  output: Schema.Struct({ account_id: Schema.String }),
-});
-
-export const addCustomers = defineFunction({
-  ...refusingWrite(
-    "Adds existing customers to a service desk by account id, so they can raise requests in it.",
-    "Atlassian lets only an API token add a customer who has an account"
-  ),
-  id: "jira-service-management::customers::add",
-  input: Schema.Struct({
-    account,
-    account_ids: Schema.Array(Schema.String).check(Schema.isMinLength(1)),
-    service_desk_id,
-    site,
-  }),
-  output: Done,
-});

@@ -5,12 +5,16 @@
 export { AssetObject, searchAssets } from "./contracts/assets.ts";
 export {
   addAttachments,
+  addCustomers,
   answerApproval,
   createComment,
+  createCustomer,
   createRequest,
   describeAddAttachments,
+  describeAddCustomers,
   describeAnswerApproval,
   describeCreateComment,
+  describeCreateCustomer,
   describeCreateRequest,
   describeTransitionRequest,
   transitionRequest,
@@ -35,9 +39,7 @@ export {
   ServiceDesk,
 } from "./contracts/requests.ts";
 export {
-  addCustomers,
   createCannedResponse,
-  createCustomer,
   createQueue,
   getReport,
   listAutomationRules,
@@ -64,6 +66,7 @@ export {
 } from "./contracts/shared.ts";
 // generated: scripts/generate.ts writes the rest of this file.
 export {
+  apiAddCustomers,
   apiAddOrganization,
   apiAddRequestParticipants,
   apiAddUsersToOrganization,
@@ -71,6 +74,7 @@ export {
   apiAttachTemporaryFile,
   apiCheckRequestTypePermissions,
   apiCreateCommentWithAttachment,
+  apiCreateCustomer,
   apiCreateCustomerRequest,
   apiCreateOrganization,
   apiCreateRequestComment,
@@ -199,10 +203,12 @@ export {
   assetsSubmitSchemaAndMappingConfiguration,
   assetsUpdateImportSchedule,
   assetsUpdateSchemaAndMappingConfiguration,
+  describeApiAddCustomers,
   describeApiAddOrganization,
   describeApiAddRequestParticipants,
   describeApiAddUsersToOrganization,
   describeApiAnswerApproval,
+  describeApiCreateCustomer,
   describeApiCreateCustomerRequest,
   describeApiCreateOrganization,
   describeApiCreateRequestComment,

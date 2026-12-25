@@ -371,6 +371,16 @@ export const examples = {
       serviceDeskId: "1",
     },
   },
+  "api::add-customers": {
+    call: {
+      body: { accountIds: ["u-2"] },
+      names: { desk: "Help desk", people: BENTLEY },
+      serviceDeskId: "1",
+    },
+  },
+  "api::create-customer": {
+    call: { body: { displayName: "Grace", email: "grace@example.com" } },
+  },
   "api::invite-customer": {
     call: {
       body: { displayName: "Grace", email: "grace@example.com" },
@@ -1255,6 +1265,17 @@ export const byHand = {
   },
   "comments::create": {
     call: { key: KEY, names: request, public: true, text: "Done" },
+  },
+  "customers::add": {
+    call: {
+      account_ids: ["u-2"],
+      names: { desk: "Help desk", people: BENTLEY },
+      service_desk_id: "1",
+    },
+  },
+  "customers::create": {
+    call: { display_name: "Grace", email: "grace@example.com" },
+    others: { email: "ada@example.com" },
   },
   "requests::create": {
     call: {

@@ -7,15 +7,16 @@ import {
   quoted,
   richText,
   someone,
+  textAt,
   textsAt,
   valueAt,
   whole,
   words,
 } from "atlassian";
-import type { LineOf, Show } from "atlassian";
+import type { Given, LineOf, Show } from "atlassian";
 
 import { idOf, kept } from "../before.ts";
-import { lacks } from "../lacks.ts";
+import { EMAIL, lacks } from "../lacks.ts";
 import {
   approvalName,
   askedFor,
@@ -62,7 +63,17 @@ export const theType = (
 ) => withId(call, "type", field);
 
 /** Why a call without everybody it is about is refused. */
-const somebody = lacks("body.accountIds", "has to name whom");
+const somebody = (given: Given) =>
+  lacks("body.accountIds", "has to name whom")(given) ??
+  (textsAt(given, "body", "accountIds").every((id) => id.trim() !== "")
+    ? undefined
+    : "body.accountIds holds an empty id");
+
+/** Why an address that is none is refused. */
+const anAddress = (given: Given) =>
+  EMAIL.test(textAt(given, "body", "email") ?? "")
+    ? undefined
+    : "body.email has to be the address, as in: ada@example.com";
 
 /** Who reads a comment, ahead of everything else the line says. */
 export const readBy = (toCustomer: boolean) =>
@@ -82,9 +93,57 @@ export const statusNow = (field: string) =>
     ["currentStatus"]
   );
 
+/** Atlassian's reference does not say whether either is mailed. */
+const MAYBE_MAILED = "They may be mailed";
+/** What an account made for an address lets its owner do, by the desks' own settings. */
+export const newCustomer = (email: string, called: string) =>
+  `Make ${whole(email)} a customer of the WHOLE SITE, called ${whole(called)}. They get an account, and can use every desk that is open to anyone with one. ${MAYBE_MAILED}`;
+/** People let into a desk, by their names and the ends of their ids. */
+export const intoDesk = (who: string, desk: string) =>
+  `Make ${who} a customer of the desk ${whole(desk)}. They can see it and raise requests there. ${MAYBE_MAILED}`;
+export const NEW_CUSTOMER_WHY =
+  "Somebody gets an account on the site, and may be mailed about it.";
+export const INTO_DESK_WHY =
+  "They see a desk they may not have seen before, and may be mailed about it.";
+/** By Atlassian's own words for its 400. */
+export const SOME_ADDED =
+  "When one of the ids is nobody's, it fails with status 400, and Atlassian may have added the others all the same: look at the desk's customers before calling again.";
+const ONLY_THE_CODE =
+  "it only changes the code Atlassian answers when they are there already";
+
 const MAILED = "They are mailed, and see the request from then on";
 
 export const requests: DeskMarks = {
+  "api::add-customers": {
+    asks: asks({
+      names: { desk: deskName() },
+      people: ["body.accountIds"],
+      said: ["body.accountIds", "serviceDeskId"],
+      says: (call) => intoDesk(people(call), call.name("desk")),
+    }),
+    mark: "sends",
+    note: SOME_ADDED,
+    refusedFor: somebody,
+    why: INTO_DESK_WHY,
+    without: { "body.usernames": CLOSED_NAMES },
+  },
+  "api::create-customer": {
+    asks: asks({
+      said: ["body.displayName", "body.email"],
+      says: ({ text }) =>
+        newCustomer(text("body.email"), text("body.displayName")),
+    }),
+    mark: "sends",
+    refusedFor: (given) =>
+      anAddress(given) ??
+      lacks("body.displayName", "has to be their name")(given),
+    why: NEW_CUSTOMER_WHY,
+    without: {
+      "body.fullName":
+        "Atlassian took it out of use; body.displayName is the name",
+      strictConflictStatusCode: ONLY_THE_CODE,
+    },
+  },
   "api::add-request-participants": {
     asks: asks({
       names: { request: requestSummary() },
@@ -184,11 +243,10 @@ export const requests: DeskMarks = {
         `Invite ${whole(text("body.email"))} as a customer of the desk ${whole(name("desk"))}. They get a mail and an account`,
     }),
     mark: "sends",
-    refusedFor: lacks("body.email", "has to be the address"),
+    refusedFor: anAddress,
     why: "Atlassian mails them an invitation.",
     without: {
-      strictConflictStatusCode:
-        "it only changes the code Atlassian answers when they are there already",
+      strictConflictStatusCode: ONLY_THE_CODE,
     },
   },
   "api::perform-customer-transition": {
