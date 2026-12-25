@@ -10,6 +10,7 @@ import { filtersOf } from "./filters.ts";
 import { header, ME, Message } from "./google.ts";
 import { addressesIn } from "./mime.ts";
 import { outcomeOf, outcomesIn } from "./outcomes.ts";
+import { lower } from "./people.ts";
 import {
   describeUnsubscribe,
   howToUnsubscribe,
@@ -64,7 +65,7 @@ export const unblockSenderLive = implement(unblockSender, (input) =>
     yield* takesAll(unblockSender, input);
     const { account, address } = input;
     const before = blocksIn(yield* filtersOf(account)).filter(
-      (each) => each.address.toLowerCase() === address.toLowerCase()
+      (each) => lower(each.address) === lower(address)
     );
     const { changed, not_changed, unknown } = yield* outcomesIn(
       yield* Effect.all(

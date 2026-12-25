@@ -243,7 +243,10 @@ test("failures that name a field never carry what it holds onto the wide event",
     })
   );
   assert.ok(bad._tag === "Failure" && bad.failure instanceof InvalidMessage);
-  assert.equal(bad.failure.reason, "to[1] is not an email address");
+  assert.equal(
+    bad.failure.reason,
+    "to[1] is not surely one email address: give one entry for each person"
+  );
   const event = await eventOf("gmail::drafts::create");
   assert.equal(event?.failure, "InvalidMessage");
   assert.doesNotMatch(JSON.stringify(event), /ada@|secret-plan/u);

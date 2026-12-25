@@ -16,18 +16,35 @@ import {
   UnbuildableError,
 } from "./mime.ts";
 import type { Address } from "./mime.ts";
+import { lower, onePerson } from "./people.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
+
+/** A name in quotes of its own before one address, whatever the name says. */
+const QUOTED_NAME = /^"(?:[^"\\]|\\.)*"\s*<[^<>]+>$/su;
+
+/** The address of an entry in which nobody else can stand; null for any other. */
+const surelyOne = (entry: string): Address | null => {
+  const written = entry.trim();
+  const address = parseAddress(written);
+  const named = QUOTED_NAME.test(written) ? address?.email : written;
+  return named !== undefined && onePerson(named) !== undefined ? address : null;
+};
 
 // A reason names the field, never what it holds: a failure's message lands on the wide event.
 const invalid = (reason: string) => new InvalidMessage({ reason });
 
+/** Everyone a call names: one address to an entry, since of several only the last would get the mail. */
 const addresses = (field: string, written: readonly string[] | undefined) =>
   Effect.all(
     (written ?? []).map((each, index) => {
-      const address = parseAddress(each);
+      const address = surelyOne(each);
       return address === null
-        ? Effect.fail(invalid(`${field}[${index}] is not an email address`))
+        ? Effect.fail(
+            invalid(
+              `${field}[${index}] is not surely one email address: give one entry for each person`
+            )
+          )
         : Effect.succeed(address);
     })
   );
@@ -48,7 +65,7 @@ const listed = (value: string | null): Address[] =>
 const without = (list: readonly Address[], drop: ReadonlySet<string>) => {
   const seen = new Set(drop);
   return list.filter((each) => {
-    const key = each.email.toLowerCase();
+    const key = lower(each.email);
     if (seen.has(key)) {
       return false;
     }
@@ -83,9 +100,9 @@ const replyTo = (
       })
       .pipe(service.as(Message));
     const headers = original.payload?.headers ?? [];
-    const mine = new Set(own.map((each) => each.sendAsEmail.toLowerCase()));
+    const mine = new Set(own.map((each) => lower(each.sendAsEmail)));
     const sender = listed(header(headers, "From"));
-    const fromMe = sender.some((each) => mine.has(each.email.toLowerCase()));
+    const fromMe = sender.some((each) => mine.has(lower(each.email)));
     const to = listed(header(headers, "To"));
     // A reply to one's own message goes to whom it was sent; any other to its Reply-To or sender.
     const answer = fromMe
@@ -97,14 +114,12 @@ const replyTo = (
     const cc = all
       ? without(
           listed(header(headers, "Cc")),
-          new Set([...mine, ...primary.map((each) => each.email.toLowerCase())])
+          new Set([...mine, ...primary.map((each) => lower(each.email))])
         )
       : [];
     // Reply from the alias the message was sent to, as Gmail does; the default needs no From.
     const received = new Set(
-      [...to, ...listed(header(headers, "Cc"))].map((each) =>
-        each.email.toLowerCase()
-      )
+      [...to, ...listed(header(headers, "Cc"))].map((each) => lower(each.email))
     );
     const alias = fromMe
       ? undefined
@@ -112,7 +127,7 @@ const replyTo = (
           (each) =>
             mayUse(each) &&
             each.isDefault !== true &&
-            received.has(each.sendAsEmail.toLowerCase())
+            received.has(lower(each.sendAsEmail))
         );
     const messageId = header(headers, "Message-ID");
     const subject = header(headers, "Subject") ?? "";
@@ -155,7 +170,9 @@ const senderOf = (written: string, own: readonly SendAs[]) => {
   const wanted = parseAddress(written);
   const allowed = own.filter(mayUse);
   const alias = allowed.find(
-    (each) => each.sendAsEmail.toLowerCase() === wanted?.email.toLowerCase()
+    (each) =>
+      lower(each.sendAsEmail) ===
+      (wanted === null ? undefined : lower(wanted.email))
   );
   if (alias === undefined) {
     return Effect.fail(

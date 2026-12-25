@@ -310,6 +310,11 @@ test("only one address is blocked, never a search", async () => {
     "{a@example.com",
     '"a"@example.com',
     "(a)@example.com",
+    "to:me@example.com",
+    "a@example.com;b@example.com",
+    "a@example.com@example.org",
+    "a<b@example.com",
+    "a\u200Bb@example.com",
   ]) {
     // oxlint-disable-next-line no-await-in-loop -- one call after the other.
     const { failure, sent } = await runs(blockSender, { address }, gmail);

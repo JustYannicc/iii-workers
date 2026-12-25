@@ -72,10 +72,12 @@ const BLOCK = { id: "gmail::senders::block" };
 // Gmail reads the address of a filter as it reads a search, where some signs may mean more than
 // themselves.
 const OneSender = Schema.String.check(
-  Schema.isPattern(/^[\p{L}\p{N}][^\s/\\?#%*|,{}()"]*@[^\s/\\?#%*|,{}()"@]+$/u)
+  Schema.isPattern(
+    /^[\p{L}\p{N}][^\s\p{C}/\\?#%*|,{}()"<>[\]:;@]*@[^\s\p{C}/\\?#%*|,{}()"<>[\]:;@]+$/u
+  )
 ).annotate({
   description:
-    "One email address, such as ada@example.com: it starts with a letter or figure and has none of * | , { } ( ) or a quote.",
+    "One email address, such as ada@example.com: it starts with a letter or figure and has none of * | , : ; { } ( ) [ ] < > or a double quote.",
 });
 const BlockInput = Schema.Struct({ account, address: OneSender });
 export const blockSender = defineFunction({
