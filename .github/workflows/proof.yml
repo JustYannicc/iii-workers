@@ -32,6 +32,8 @@ jobs:
         run: |
           git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ matrix.commit || env.COMMIT }}" && git checkout -q FETCH_HEAD
           git log --oneline -1
+      - &pnpmbin
+        run: npm install -g pnpm@11.13.1
       - &node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22 }
@@ -51,6 +53,7 @@ jobs:
       SKIP_UI_BUILD: "1"
     steps:
       - *commit
+      - *pnpmbin
       - *node
       - name: Build the pages the workers embed
         run: |
