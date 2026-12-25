@@ -2,7 +2,6 @@ import { execFileSync, spawn } from 'node:child_process'
 import {
   chmodSync,
   copyFileSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -11,9 +10,9 @@ import {
   writeFileSync,
 } from 'node:fs'
 import path from 'node:path'
-import type { Locator, Page } from '@playwright/test'
+import type { Browser, Locator, Page } from '@playwright/test'
 import { sureLabel } from '../src/lib/merge-button'
-import { expect, openSession, test } from './harness-stack'
+import { expect, type HarnessStack, openSession, test } from './harness-stack'
 
 test.use({
   scenario: 'streamed-text',
@@ -22,7 +21,20 @@ test.use({
   // Without it one click that can't happen eats the whole run.
   actionTimeout: 15_000,
 })
-test.setTimeout(1_500_000)
+// The time a stack takes to start, to live and to end; not the time for steps.
+test.setTimeout(240_000)
+
+/**
+ * The stack ends itself this many seconds after it is ready, whatever still
+ * runs, and the page then says "engine lost" over everything. It is built into
+ * the binary (`scenario_ms` of `streamed-text`), nothing here can change it.
+ *
+ * The setup takes about 18 of them. So a test has about 30 for its steps, and
+ * should be done at about 48. Each test says above it what it needs; each step
+ * says in the log at which second it was done. One more step that doesn't fit
+ * goes into a test of its own.
+ */
+const STACK_LIVES = 60
 
 const REPO = process.env.TRY_REPO as string
 const BIN = process.env.TRY_BIN as string
@@ -70,14 +82,24 @@ const pull = (number: number, title: string, extra: Partial<Pull>): Pull => ({
   ...extra,
 })
 
-test('the side panel in a running console', async ({
-  page,
-  stack,
-  browser,
-}) => {
+/**
+ * A chat with a folder, a made-up GitHub in its starting state, and the panel
+ * open beside it: all of it anew for each test.
+ */
+function prepare(
+  name: string,
+  on: Page,
+  stack: HarnessStack,
+  phone: boolean,
+  start: Record<number, Partial<Pull>>,
+) {
+  const born = Date.now()
+  /** Seconds since the stack was ready. */
+  const age = () => Math.round((Date.now() - born) / 1_000)
   mkdirSync(PICS, { recursive: true })
   const dir = mkdtempSync('/tmp/panel-')
-  const log = (name: string) => openSync(path.join(PICS, `${name}.log`), 'a')
+  const log = (what: string) =>
+    openSync(path.join(PICS, `${what}-${name}.log`), 'a')
   const say = (...words: unknown[]) =>
     console.log(
       'TRY',
@@ -110,7 +132,7 @@ test('the side panel in a running console', async ({
   writeFileSync(path.join(shop, 'till.txt'), 'one\ntwo\n')
 
   const day = path.join(dir, 'day.json')
-  const ghLog = path.join(PICS, 'gh-calls.log')
+  const ghLog = path.join(PICS, `gh-calls-${name}.log`)
   const pulls = [
     pull(21, 'Show totals in the till', {
       headRefName: 'panel-totals',
@@ -154,7 +176,11 @@ test('the side panel in a running console', async ({
     Object.assign(state[number], over)
     write(state)
   }
-  write(Object.fromEntries(pulls.map((p) => [p.number, p])))
+  write(
+    Object.fromEntries(
+      pulls.map((p) => [p.number, { ...p, ...start[p.number] }]),
+    ),
+  )
   writeFileSync(ghLog, '')
   const calls = (): string[] =>
     readFileSync(ghLog, 'utf8')
@@ -202,31 +228,36 @@ test('the side panel in a running console', async ({
     }
   }
 
-  /** The page looked at now: the desktop's, later the phone's. */
-  let on: Page = page
-  let phone = false
   const problems: string[] = []
-  const listen = (which: string, target: Page) => {
-    target.on('pageerror', (error) =>
-      problems.push(`${which}: ${error.message.slice(0, 300)}`),
-    )
-    target.on('console', (message) => {
-      if (message.type() === 'error')
-        say('console error', which, message.text().slice(0, 300))
-    })
-  }
-  listen('desktop', page)
+  on.on('pageerror', (error) => problems.push(error.message.slice(0, 300)))
+  on.on('console', (message) => {
+    if (message.type() === 'error')
+      say('console error', message.text().slice(0, 300))
+  })
 
   const failed: string[] = []
   // Each stands on its own, so that one run shows everything that is wrong.
   const step = async (name: string, run: () => Promise<void>) => {
+    if (age() > STACK_LIVES - 3) {
+      // Not tried is not fine: it counts as failed, and says why.
+      failed.push(`${name} (NOT TRIED)`)
+      say('NOT TRIED', name, `the stack is ${age()} of ${STACK_LIVES} s old`)
+      return
+    }
     try {
       await open()
       await run()
-      say('OK', name)
+      say('OK', name, `at ${age()} s`)
     } catch (error) {
       failed.push(name)
-      say('FAILED', name, String((error as Error).message).slice(0, 1_200))
+      const ended = age() >= STACK_LIVES ? 'THE STACK HAS ENDED ITSELF.' : ''
+      say(
+        'FAILED',
+        name,
+        `at ${age()} s`,
+        ended,
+        String((error as Error).message).slice(0, 1_200),
+      )
       await on
         .screenshot({ path: `${PICS}/failed-${name.split('.')[0]}.png` })
         .catch(() => undefined)
@@ -341,7 +372,14 @@ test('the side panel in a running console', async ({
         .slice(0, 90)
     })
 
-  try {
+  const sections = () =>
+    phone
+      ? on.getByRole('dialog', { name: 'Sections' })
+      : on.locator('[aria-label="Sections"][data-slot="popover-content"]')
+  const tick = (name: RegExp) =>
+    sections().locator('label').filter({ hasText: name })
+
+  const setUp = async () => {
     let ready = false
     for (let i = 0; i < 60 && !ready; i += 1) {
       const got = await call('shell::exec', {
@@ -353,7 +391,7 @@ test('the side panel in a running console', async ({
       // The runner has a real one, further back in the PATH: never go on with that.
       if (!ready && got.exit_code === 0)
         throw new Error(`another gh answered: ${JSON.stringify(got)}`)
-      if (!ready) await page.waitForTimeout(1_000)
+      if (!ready) await on.waitForTimeout(1_000)
     }
     if (!ready) throw new Error('the made-up gh never answered')
     say(
@@ -364,8 +402,8 @@ test('the side panel in a running console', async ({
       }),
     )
     // The harness hears of new functions with a short delay.
-    await page.waitForTimeout(5_000)
-    await openSession(page, stack)
+    await on.waitForTimeout(5_000)
+    await openSession(on, stack)
     const completed = stack.waitForTurnCompleted()
     await stack.send()
     say('turn', await completed)
@@ -389,8 +427,148 @@ test('the side panel in a running console', async ({
         bring_existing: true,
       }),
     )
-    await page.waitForTimeout(2_500)
+    await on.waitForTimeout(2_500)
+  }
 
+  /** Like a step, but it needs neither the page nor the stack. */
+  const atEnd = async (name: string, run: () => Promise<void>) => {
+    try {
+      await run()
+      say('OK', name)
+    } catch (error) {
+      failed.push(name)
+      say('FAILED', name, String((error as Error).message).slice(0, 1_200))
+    }
+  }
+  /** After the last step: what holds for the whole test, and the verdict. */
+  const finish = async () => {
+    await atEnd(
+      '19. The panel asked gh for nothing unknown, and the page threw nothing.',
+      async () => {
+        const kinds = new Map<string, number>()
+        for (const line of calls()) {
+          const kind = line.replace(/\b[0-9a-f]{40}\b/g, 'COMMIT')
+          kinds.set(kind, (kinds.get(kind) ?? 0) + 1)
+        }
+        for (const [kind, times] of kinds) say('gh', times, kind)
+        expect(calls().filter((line) => line.startsWith('UNKNOWN'))).toEqual([])
+        expect(problems).toEqual([])
+      },
+    )
+    say('failed steps', name, failed)
+    expect(failed).toEqual([])
+    say('ALL STEPS DONE', name, `at ${age()} s`)
+  }
+  const stop = () => child.kill('SIGTERM')
+
+  return {
+    setUp,
+    finish,
+    stop,
+    step,
+    inBoth,
+    pane,
+    section,
+    open,
+    reread,
+    row,
+    act,
+    menuOf,
+    whenReady,
+    asked,
+    armed,
+    readIt,
+    menuButton,
+    question,
+    inQuestion,
+    cancel,
+    focused,
+    sections,
+    tick,
+    say,
+    call,
+    calls,
+    wrote,
+    read,
+    change,
+    session_id,
+    on,
+  }
+}
+
+/**
+ * One test with a stack of its own. Above each stands how long it has. "Took"
+ * is measured, on 25 December; "estimated" steps had not run to their end yet.
+ */
+function panelTest(
+  name: string,
+  title: string,
+  {
+    phone = false,
+    start = {},
+  }: {
+    phone?: boolean
+    /** What differs from the usual start at the made-up GitHub. */
+    start?: Record<number, Partial<Pull>>
+  },
+  steps: (kit: ReturnType<typeof prepare>) => Promise<void>,
+) {
+  test(title, async ({ page, stack, browser }) => {
+    const small = phone ? await phonePage(browser) : null
+    const on = small ?? page
+    const kit = prepare(name, on, stack, phone, start)
+    try {
+      await kit.setUp()
+      if (small) {
+        await small.setViewportSize({ width: 390, height: 844 })
+        await small.waitForTimeout(1_500)
+      }
+      await steps(kit)
+      await kit.finish()
+    } catch (error) {
+      await on
+        .screenshot({ path: `${PICS}/failed-${name}.png` })
+        .catch(() => undefined)
+      throw error
+    } finally {
+      kit.stop()
+      await small?.context().close()
+    }
+  })
+}
+
+/** A finger instead of a pointer. It opens wide, because a phone's list of
+ * chats is a drawer of its own, and takes its size after that. */
+async function phonePage(browser: Browser): Promise<Page> {
+  const finger = await browser.newContext({
+    viewport: { width: 1280, height: 844 },
+    hasTouch: true,
+    colorScheme: 'light',
+  })
+  finger.setDefaultTimeout(15_000)
+  return finger.newPage()
+}
+
+// 60 s, about 18 of them for the setup. 01 to 04 took 17: done at about 35.
+panelTest(
+  'rows',
+  'the rows and their buttons (01 to 04)',
+  {},
+  async ({
+    step,
+    inBoth,
+    pane,
+    section,
+    row,
+    act,
+    menuOf,
+    whenReady,
+    question,
+    say,
+    call,
+    wrote,
+    on,
+  }) => {
     await step(
       '01. What needs newer workers does not show: no empty card, no error, no dead button.',
       async () => {
@@ -571,7 +749,30 @@ test('the side panel in a running console', async ({
       await inBoth('04-narrow')
       await drag(-60)
     })
+  },
+)
 
+// 60 s, about 18 of them for the setup. 05 to 09 took 18: done at about 36.
+panelTest(
+  'merge',
+  'Merge asks (05 to 09)',
+  {},
+  async ({
+    step,
+    inBoth,
+    section,
+    reread,
+    act,
+    question,
+    inQuestion,
+    cancel,
+    focused,
+    say,
+    wrote,
+    read,
+    change,
+    on,
+  }) => {
     const head = read(21).headRefOid
     await step(
       '05. "Merge" asks, naming the commit and the branch; Cancel and Escape merge nothing.',
@@ -679,7 +880,34 @@ test('the side panel in a running console', async ({
         await inBoth('09-merged')
       },
     )
+  },
+)
 
+// 60 s, about 18 of them for the setup. 10 and 11 took 8, 12 and 12a are
+// estimated at 13: done at about 39.
+panelTest(
+  'when-ready',
+  '"Merge when ready", with the pointer and the keyboard (10 to 12a)',
+  {},
+  async ({
+    step,
+    inBoth,
+    reread,
+    row,
+    act,
+    menuOf,
+    whenReady,
+    armed,
+    readIt,
+    menuButton,
+    question,
+    focused,
+    say,
+    wrote,
+    read,
+    change,
+    on,
+  }) => {
     const waiting = read(25).headRefOid
     await step(
       '10. The first click on "Merge when ready" asks in the item, and merges nothing.',
@@ -736,6 +964,118 @@ test('the side panel in a running console', async ({
       },
     )
 
+    await step(
+      '12. The second click hands that commit to GitHub, and one click turns it off again.',
+      async () => {
+        const before = wrote().length
+        await menuOf(25)
+        await whenReady().click()
+        await expect(armed()).toBeVisible()
+        await readIt()
+        await armed().click()
+        await expect(on.getByRole('menu')).toHaveCount(0)
+        await expect(question()).toHaveCount(0)
+        await expect(row(25)).toContainText('merge when ready', {
+          timeout: 20_000,
+        })
+        await expect(act('Merge', 25)).toHaveCount(0)
+        await inBoth('12-waits')
+        await menuOf(25)
+        await expect(whenReady()).toHaveAttribute('aria-checked', 'true')
+        await whenReady().click()
+        await expect(row(25)).not.toContainText('merge when ready', {
+          timeout: 20_000,
+        })
+        say('when ready', wrote().slice(before))
+        expect(wrote().slice(before)).toEqual([
+          `pr merge 25 -R acme/shop --auto --squash --match-head-commit ${waiting}`,
+          'pr merge 25 -R acme/shop --disable-auto',
+        ])
+        expect(read(25).autoMergeRequest).toBeNull()
+        expect(read(25).state).toBe('OPEN')
+      },
+    )
+
+    if (read(25).autoMergeRequest) {
+      // 12 didn't get to the end; what follows starts without it all the same.
+      change(25, { autoMergeRequest: null })
+      await reread()
+    }
+
+    await step(
+      '12a. The same with the keyboard alone: a held key and two quick presses count once, and the focus comes back.',
+      async () => {
+        const before = wrote().length
+        await row(25)
+          .getByRole('button', { name: /^Actions for/ })
+          .focus()
+        await on.keyboard.press('Enter')
+        await expect(on.getByRole('menu')).toBeVisible()
+        for (let i = 0; i < 12; i += 1) {
+          if ((await focused()).includes('Merge when ready')) break
+          await on.keyboard.press('ArrowDown')
+          await on.waitForTimeout(60)
+        }
+        expect(await focused()).toContain('Merge when ready')
+        // Down twice without up is what a held key sends.
+        await on.keyboard.down('Enter')
+        await on.keyboard.down('Enter')
+        await on.keyboard.down('Enter')
+        await on.keyboard.up('Enter')
+        await expect(armed()).toBeVisible()
+        await expect(armed()).toBeFocused()
+        expect(wrote()).toHaveLength(before)
+        await on.keyboard.press('Escape')
+        await expect(whenReady()).toBeFocused()
+        // Two quick presses merge nothing.
+        await on.keyboard.press('Enter')
+        await on.keyboard.press('Enter')
+        await expect(armed()).toBeVisible()
+        await on.waitForTimeout(300)
+        expect(wrote()).toHaveLength(before)
+        await on.keyboard.press('Escape')
+        await expect(whenReady()).toBeFocused()
+        await on.keyboard.press('Space')
+        await expect(armed()).toBeVisible()
+        await readIt()
+        await on.keyboard.press('Enter')
+        await expect(on.getByRole('menu')).toHaveCount(0)
+        await expect(row(25)).toContainText('merge when ready', {
+          timeout: 20_000,
+        })
+        const after = await focused()
+        say('focus after "Merge when ready"', after)
+        expect(wrote().slice(before)).toEqual([
+          `pr merge 25 -R acme/shop --auto --squash --match-head-commit ${waiting}`,
+        ])
+        expect(after).toBe(menuButton(25))
+        change(25, { autoMergeRequest: null })
+        await reread()
+      },
+    )
+  },
+)
+
+// 60 s, about 18 of them for the setup. Estimated at 18: done at about 36.
+panelTest(
+  'changed',
+  '"Merge when ready", and it changed in between (11a, 11b)',
+  {},
+  async ({
+    step,
+    inBoth,
+    section,
+    reread,
+    menuOf,
+    whenReady,
+    armed,
+    readIt,
+    wrote,
+    read,
+    change,
+    on,
+  }) => {
+    const waiting = read(25).headRefOid
     for (const [name, over, words] of [
       [
         '11a. A push between the two clicks stops it, and the row can be tried again.',
@@ -781,7 +1121,30 @@ test('the side panel in a running console', async ({
           await reread()
         }
       })
+  },
+)
 
+// 60 s, about 18 of them for the setup. Estimated at 14: done at about 32.
+panelTest(
+  'ready-now',
+  '"Merge when ready", and nothing is missing (11c, 11d)',
+  {},
+  async ({
+    step,
+    inBoth,
+    section,
+    reread,
+    act,
+    menuOf,
+    whenReady,
+    asked,
+    armed,
+    readIt,
+    wrote,
+    read,
+    change,
+    on,
+  }) => {
     await step(
       '11c. With nothing missing the item is grey and points at Merge.',
       async () => {
@@ -866,124 +1229,81 @@ test('the side panel in a running console', async ({
         }
       },
     )
+  },
+)
 
+// 60 s, about 18 of them for the setup. The console waits 20 s for `gh`, the
+// rest is estimated at 8: done at about 46. No room for anything else here.
+panelTest(
+  'too-late',
+  'GitHub answers too late (12a2)',
+  {},
+  async ({
+    step,
+    inBoth,
+    section,
+    row,
+    menuOf,
+    whenReady,
+    armed,
+    readIt,
+    wrote,
+    change,
+  }) => {
     await step(
-      '12. The second click hands that commit to GitHub, and one click turns it off again.',
+      '12a2. When GitHub answers too late, it says that nobody knows, and shows how it stands.',
       async () => {
+        change(25, { slow: true })
         const before = wrote().length
         await menuOf(25)
         await whenReady().click()
         await expect(armed()).toBeVisible()
         await readIt()
         await armed().click()
-        await expect(on.getByRole('menu')).toHaveCount(0)
-        await expect(question()).toHaveCount(0)
+        const alert = section().getByRole('alert')
+        await expect(alert).toContainText('No answer from GitHub', {
+          // The console gives gh 20 seconds.
+          timeout: 25_000,
+        })
+        await expect(alert).toContainText('It may have gone through.')
+        await expect(alert).not.toContainText(/refused|not changed/i)
+        // It did go through.
         await expect(row(25)).toContainText('merge when ready', {
           timeout: 20_000,
         })
-        await expect(act('Merge', 25)).toHaveCount(0)
-        await inBoth('12-waits')
-        await menuOf(25)
-        await expect(whenReady()).toHaveAttribute('aria-checked', 'true')
-        await whenReady().click()
-        await expect(row(25)).not.toContainText('merge when ready', {
-          timeout: 20_000,
-        })
-        say('when ready', wrote().slice(before))
-        expect(wrote().slice(before)).toEqual([
-          `pr merge 25 -R acme/shop --auto --squash --match-head-commit ${waiting}`,
-          'pr merge 25 -R acme/shop --disable-auto',
-        ])
-        expect(read(25).autoMergeRequest).toBeNull()
-        expect(read(25).state).toBe('OPEN')
+        await inBoth('12a2-too-late')
+        expect(wrote()).toHaveLength(before + 1)
+        await section()
+          .getByRole('button', { name: 'Dismiss', exact: true })
+          .click()
       },
     )
+  },
+)
 
-    await step(
-      '12a. The same with the keyboard alone: a held key and two quick presses count once, and the focus comes back.',
-      async () => {
-        const before = wrote().length
-        await row(25)
-          .getByRole('button', { name: /^Actions for/ })
-          .focus()
-        await on.keyboard.press('Enter')
-        await expect(on.getByRole('menu')).toBeVisible()
-        for (let i = 0; i < 12; i += 1) {
-          if ((await focused()).includes('Merge when ready')) break
-          await on.keyboard.press('ArrowDown')
-          await on.waitForTimeout(60)
-        }
-        expect(await focused()).toContain('Merge when ready')
-        // Down twice without up is what a held key sends.
-        await on.keyboard.down('Enter')
-        await on.keyboard.down('Enter')
-        await on.keyboard.down('Enter')
-        await on.keyboard.up('Enter')
-        await expect(armed()).toBeVisible()
-        await expect(armed()).toBeFocused()
-        expect(wrote()).toHaveLength(before)
-        await on.keyboard.press('Escape')
-        await expect(whenReady()).toBeFocused()
-        // Two quick presses merge nothing.
-        await on.keyboard.press('Enter')
-        await on.keyboard.press('Enter')
-        await expect(armed()).toBeVisible()
-        await on.waitForTimeout(300)
-        expect(wrote()).toHaveLength(before)
-        await on.keyboard.press('Escape')
-        await expect(whenReady()).toBeFocused()
-        await on.keyboard.press('Space')
-        await expect(armed()).toBeVisible()
-        await readIt()
-        await on.keyboard.press('Enter')
-        await expect(on.getByRole('menu')).toHaveCount(0)
-        await expect(row(25)).toContainText('merge when ready', {
-          timeout: 20_000,
-        })
-        const after = await focused()
-        say('focus after "Merge when ready"', after)
-        expect(wrote().slice(before)).toEqual([
-          `pr merge 25 -R acme/shop --auto --squash --match-head-commit ${waiting}`,
-        ])
-        expect(after).toBe(menuButton(25))
-        change(25, { autoMergeRequest: null })
-        await reread()
-      },
-    )
-
-    await step(
-      '12a2. When GitHub answers too late, it says that nobody knows, and shows how it stands.',
-      async () => {
-        try {
-          change(25, { slow: true })
-          const before = wrote().length
-          await menuOf(25)
-          await whenReady().click()
-          await expect(armed()).toBeVisible()
-          await readIt()
-          await armed().click()
-          const alert = section().getByRole('alert')
-          await expect(alert).toContainText('No answer from GitHub', {
-            timeout: 45_000,
-          })
-          await expect(alert).toContainText('It may have gone through.')
-          await expect(alert).not.toContainText(/refused|not changed/i)
-          // It did go through.
-          await expect(row(25)).toContainText('merge when ready', {
-            timeout: 20_000,
-          })
-          await inBoth('12a2-too-late')
-          expect(wrote()).toHaveLength(before + 1)
-          await section()
-            .getByRole('button', { name: 'Dismiss', exact: true })
-            .click()
-        } finally {
-          change(25, { slow: false, autoMergeRequest: null })
-          await reread()
-        }
-      },
-    )
-
+// 60 s, about 18 of them for the setup. Estimated at 16: done at about 34.
+panelTest(
+  'named',
+  'only named in the chat, and the other buttons (12b, 13)',
+  {},
+  async ({
+    step,
+    inBoth,
+    open,
+    row,
+    act,
+    menuOf,
+    whenReady,
+    asked,
+    readIt,
+    say,
+    call,
+    calls,
+    wrote,
+    read,
+    session_id,
+    on,
+  }) => {
     await step(
       '12b. One that is only named in the chat is read when its menu opens, and merges like the others.',
       async () => {
@@ -1004,7 +1324,7 @@ test('the side panel in a running console', async ({
         await expect(async () => {
           await open()
           await expect(row(28)).toBeVisible({ timeout: 2_000 })
-        }).toPass({ timeout: 60_000 })
+        }).toPass({ timeout: 20_000 })
         expect(looks()).toEqual([])
         await menuOf(28)
         await expect(whenReady()).not.toHaveAttribute('aria-disabled', 'true', {
@@ -1062,7 +1382,26 @@ test('the side panel in a running console', async ({
         await on.keyboard.press('Backspace')
       },
     )
+  },
+)
 
+// 60 s, about 18 of them for the setup. Estimated at 13: done at about 31.
+panelTest(
+  'list',
+  'dismissed ones and the sections (14, 15)',
+  {},
+  async ({
+    step,
+    inBoth,
+    pane,
+    section,
+    row,
+    menuOf,
+    sections,
+    tick,
+    say,
+    on,
+  }) => {
     await step('14. A dismissed one is counted, and comes back.', async () => {
       await menuOf(21)
       await on.getByRole('menuitem', { name: 'Dismiss', exact: true }).click()
@@ -1085,12 +1424,6 @@ test('the side panel in a running console', async ({
       await expect(section().getByText(/Show dismissed/)).toHaveCount(0)
     })
 
-    const sections = () =>
-      phone
-        ? on.getByRole('dialog', { name: 'Sections' })
-        : on.locator('[aria-label="Sections"][data-slot="popover-content"]')
-    const tick = (name: RegExp) =>
-      sections().locator('label').filter({ hasText: name })
     await step(
       '15. A right-click opens the list of sections; one row can go, the context window can come.',
       async () => {
@@ -1146,123 +1479,99 @@ test('the side panel in a running console', async ({
         ).toBeVisible()
       },
     )
+  },
+)
 
-    // A phone: a finger instead of a pointer. It opens wide, because a phone's
-    // list of chats is a drawer of its own, and then takes its size.
-    const finger = await browser.newContext({
-      viewport: { width: 1280, height: 844 },
-      hasTouch: true,
-      colorScheme: 'light',
-    })
-    try {
-      const small = await finger.newPage()
-      listen('phone', small)
-      await openSession(small, stack)
-      await small.setViewportSize({ width: 390, height: 844 })
-      await small.waitForTimeout(1_500)
-      on = small
-      phone = true
-
-      await step(
-        '16. On a phone every button is in sight and wide enough for its row.',
-        async () => {
-          for (const [word, number] of [
-            ['Resolve', 22],
-            ['Merge', 23],
-            ['Fix', 24],
-            ['Merge', 25],
-          ] as const) {
-            const box = await act(word, number).boundingBox()
-            const menu = await row(number)
-              .getByRole('button', { name: /^Actions for/ })
-              .boundingBox()
-            say('phone', number, box, menu)
-            expect(box).not.toBeNull()
-            expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390)
-            expect((menu?.x ?? 0) + (menu?.width ?? 0)).toBeLessThanOrEqual(390)
-          }
-          await inBoth('16-phone')
-        },
-      )
-
-      await step(
-        '17. The question fits on a phone, and Cancel leaves the drawer open.',
-        async () => {
-          const before = wrote().length
-          await act('Merge', 23).click()
-          await expect(question()).toBeVisible()
-          const box = await question().boundingBox()
-          say('phone question', box)
-          expect(box?.x ?? -1).toBeGreaterThanOrEqual(0)
-          expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(390)
-          await expect(inQuestion('Merge')).toBeInViewport()
-          await inBoth('17-phone-question')
-          await cancel()
-          expect(wrote()).toHaveLength(before)
-          await expect(section()).toBeVisible()
-        },
-      )
-
-      await step(
-        '17a. The question in the menu fits on a phone too.',
-        async () => {
-          const before = wrote().length
-          await row(25)
-            .getByRole('button', { name: /^Actions for/ })
-            .tap()
-          await whenReady().tap()
-          await expect(armed()).toBeVisible()
-          await on.waitForTimeout(400)
-          const box = await on.getByRole('menu').boundingBox()
-          say('phone menu', box)
-          await on.screenshot({ path: `${PICS}/17a-phone-asks.png` })
-          expect(box?.x ?? -1).toBeGreaterThanOrEqual(0)
-          expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(390)
-          expect(wrote()).toHaveLength(before)
-        },
-      )
-
-      await step('18. The sections are a sheet on a phone.', async () => {
-        await pane()
-          .getByRole('button', { name: 'Sections', exact: true })
-          .click()
-        await expect(sections()).toBeVisible()
-        await inBoth('18-phone-sections')
-        await on.keyboard.press('Escape')
-        await expect(sections()).toHaveCount(0)
-      })
-    } catch (error) {
-      failed.push('the phone')
-      say('FAILED', 'the phone', String((error as Error).message).slice(0, 900))
-    } finally {
-      on = page
-      phone = false
-      await finger.close()
-    }
-
+// 60 s, about 20 of them for the setup. Estimated at 10: done at about 30.
+// #23 is ready from the start here: 13 does that elsewhere.
+panelTest(
+  'phone',
+  'on a phone (16 to 18)',
+  { phone: true, start: { 23: { isDraft: false, mergeStateStatus: 'CLEAN' } } },
+  async ({
+    step,
+    inBoth,
+    pane,
+    section,
+    row,
+    act,
+    whenReady,
+    armed,
+    question,
+    inQuestion,
+    cancel,
+    sections,
+    say,
+    wrote,
+    on,
+  }) => {
     await step(
-      '19. The panel asked gh for nothing unknown, and the page threw nothing.',
+      '16. On a phone every button is in sight and wide enough for its row.',
       async () => {
-        const kinds = new Map<string, number>()
-        for (const line of calls()) {
-          const kind = line.replace(/\b[0-9a-f]{40}\b/g, 'COMMIT')
-          kinds.set(kind, (kinds.get(kind) ?? 0) + 1)
+        for (const [word, number] of [
+          ['Resolve', 22],
+          ['Merge', 23],
+          ['Fix', 24],
+          ['Merge', 25],
+        ] as const) {
+          const box = await act(word, number).boundingBox()
+          const menu = await row(number)
+            .getByRole('button', { name: /^Actions for/ })
+            .boundingBox()
+          say('phone', number, box, menu)
+          expect(box).not.toBeNull()
+          expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390)
+          expect((menu?.x ?? 0) + (menu?.width ?? 0)).toBeLessThanOrEqual(390)
         }
-        for (const [kind, times] of kinds) say('gh', times, kind)
-        expect(calls().filter((line) => line.startsWith('UNKNOWN'))).toEqual([])
-        expect(problems).toEqual([])
+        await inBoth('16-phone')
       },
     )
-    say('failed steps', failed)
-    expect(failed).toEqual([])
-    say('ALL STEPS DONE')
-  } catch (error) {
-    if (!existsSync(`${PICS}/failed.png`))
-      await page
-        .screenshot({ path: `${PICS}/failed.png` })
-        .catch(() => undefined)
-    throw error
-  } finally {
-    child.kill('SIGTERM')
-  }
-})
+
+    await step(
+      '17. The question fits on a phone, and Cancel leaves the drawer open.',
+      async () => {
+        const before = wrote().length
+        await act('Merge', 23).click()
+        await expect(question()).toBeVisible()
+        const box = await question().boundingBox()
+        say('phone question', box)
+        expect(box?.x ?? -1).toBeGreaterThanOrEqual(0)
+        expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(390)
+        await expect(inQuestion('Merge')).toBeInViewport()
+        await inBoth('17-phone-question')
+        await cancel()
+        expect(wrote()).toHaveLength(before)
+        await expect(section()).toBeVisible()
+      },
+    )
+
+    await step(
+      '17a. The question in the menu fits on a phone too.',
+      async () => {
+        const before = wrote().length
+        await row(25)
+          .getByRole('button', { name: /^Actions for/ })
+          .tap()
+        await whenReady().tap()
+        await expect(armed()).toBeVisible()
+        await on.waitForTimeout(400)
+        const box = await on.getByRole('menu').boundingBox()
+        say('phone menu', box)
+        await on.screenshot({ path: `${PICS}/17a-phone-asks.png` })
+        expect(box?.x ?? -1).toBeGreaterThanOrEqual(0)
+        expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(390)
+        expect(wrote()).toHaveLength(before)
+      },
+    )
+
+    await step('18. The sections are a sheet on a phone.', async () => {
+      await pane()
+        .getByRole('button', { name: 'Sections', exact: true })
+        .click()
+      await expect(sections()).toBeVisible()
+      await inBoth('18-phone-sections')
+      await on.keyboard.press('Escape')
+      await expect(sections()).toHaveCount(0)
+    })
+  },
+)
