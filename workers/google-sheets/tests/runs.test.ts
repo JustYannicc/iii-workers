@@ -260,7 +260,7 @@ test("cells are emptied, and a rule replaced, only by a request that says so", a
   const at = { ...two, startColumnIndex: 1, startRowIndex: 3 };
   const rows = [{ values: [{}, {}] }, { values: [{}, {}] }];
   const endless =
-    /goes on to the end of the tab: give the range its endRowIndex/u;
+    /does not say in whole numbers where it ends: give the range/u;
   for (const [body, why] of [
     [{ range: at }, /wants 2 rows of 2 cells, and rows has 0\./u],
     [{ range: at, rows: rows.slice(1) }, /and rows has 1, the shortest of 2/u],
@@ -276,24 +276,23 @@ test("cells are emptied, and a rule replaced, only by a request that says so", a
     // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
     const { failure, sent } = await batch([cells(body)]);
     assert.match(String(failure), why);
-    assert.match(String(failure), /use google-sheets::values::clear, or/u);
+    assert.match(
+      String(failure),
+      /To empty cells use repeatCell with cell \{\} and the same fields/u
+    );
     assert.equal(sent.length, 0);
   }
-  for (const [place, words] of [
-    [{ index: 2, sheetId: 7 }, "index: 2, sheetId: 7"],
-    [{}, "index: 0, sheetId: 0"],
-  ] as const) {
+  const values = await batch([
+    { updateCells: { fields: "userEnteredValue", range: { sheetId: 0 } } },
+  ]);
+  assert.match(String(values.failure), /google-sheets::values::clear, or/u);
+  for (const wrong of [{}, [null], [{ values: {} }]]) {
     // oxlint-disable-next-line no-await-in-loop -- as above
-    const rule = await batch([
-      { updateConditionalFormatRule: { ...place, rule: {} } },
+    const { failure, sent } = await batch([
+      cells({ rows: wrong, start: { sheetId: 0 } }),
     ]);
-    assert.ok(
-      String(rule.failure).includes(
-        `{ deleteConditionalFormatRule: { ${words} } }, then { addConditionalFormatRule: {`
-      ),
-      String(rule.failure)
-    );
-    assert.equal(rule.sent.length, 0);
+    assert.match(String(failure), /takes rows as a list of rows/u);
+    assert.equal(sent.length, 0);
   }
   for (const body of [
     { rule: {} },
@@ -332,6 +331,63 @@ test("cells are emptied, and a rule replaced, only by a request that says so", a
 /** The status a failure of the worker's own carries. */
 const statusOf = (failure: { readonly _tag: string } | undefined) =>
   failure instanceof ServiceRefused ? failure.status : undefined;
+
+/** Where a rule is, as a request may say it, and what the refusal makes of it. */
+const PLACES = [
+  // Google reads the tab from the rule itself, and leaves the request's own unused.
+  [
+    { index: 1, rule: { ranges: [{ sheetId: 7 }] } },
+    "index: 1, sheetId: 7",
+    undefined,
+  ],
+  [
+    { index: 1, rule: { ranges: [{ sheetId: 7 }] }, sheetId: 0 },
+    "index: 1, sheetId: 7",
+    undefined,
+  ],
+  [{ index: "2", rule: {}, sheetId: "7" }, "index: 2, sheetId: 7", undefined],
+  [{ index: 0, rule: {}, sheetId: 0 }, "index: 0, sheetId: 0", undefined],
+  // Never a 0 that nobody gave.
+  [
+    { index: 1, rule: { ranges: [{ endRowIndex: 4 }] } },
+    "index: 1, sheetId",
+    "the sheetId of the tab it is on",
+  ],
+  [
+    { index: 1, rule: { ranges: [{ sheetId: 7 }, { sheetId: 8 }] } },
+    "index: 1, sheetId",
+    "the sheetId of the tab it is on",
+  ],
+  [{ rule: {}, sheetId: 7 }, "index, sheetId: 7", "the rule's index"],
+  [
+    { index: "Ada", rule: {} },
+    "index, sheetId",
+    "the rule's index and the sheetId of the tab it is on",
+  ],
+] as const;
+
+test.each(PLACES)(
+  "the way to replace a rule names no tab and no place that the call does not: %j",
+  async (body, place, unsaid) => {
+    const { failure, sent } = await batch([
+      { updateConditionalFormatRule: body },
+    ]);
+    const words = String(failure);
+    const [index = ""] = place.split(", ");
+    assert.ok(
+      words.includes(
+        `{ deleteConditionalFormatRule: { ${place} } }, then { addConditionalFormatRule: { ${index}, rule } }`
+      ),
+      words
+    );
+    assert.equal(
+      words.includes("This request does not say"),
+      unsaid !== undefined
+    );
+    assert.ok(unsaid === undefined || words.includes(`say ${unsaid}: `), words);
+    assert.equal(sent.length, 0);
+  }
+);
 
 test("a chart keeps what the call does not say it loses", async () => {
   const domain = { domain: { aggregateType: "SUM" } };

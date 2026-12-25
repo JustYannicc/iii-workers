@@ -44,6 +44,8 @@ export interface There {
   readonly after?: object;
   /** Whether that answer is larger than connect hands on. */
   readonly isTooLarge?: boolean;
+  /** Whether the look at its charts and filters is. */
+  readonly isLookTooLarge?: boolean;
   readonly basicFilter?: object;
   readonly charts?: readonly object[];
   readonly filterViews?: readonly object[];
@@ -158,6 +160,13 @@ const askedFor = (
       : undefined,
   });
 
+/** Whether connect would not hand on Google's answer to this for its size. */
+const isTooMuch = ({ path, query }: Sent, there: There) =>
+  path.endsWith(":batchUpdate")
+    ? there.isTooLarge === true
+    : there.isLookTooLarge === true &&
+      String(query?.fields).startsWith("sheets(charts");
+
 const google = (there: There) => {
   let isDone = false;
   return (sent: Sent): Answer | ConnectFailure => {
@@ -172,7 +181,7 @@ const google = (there: There) => {
       };
     }
     isDone ||= sent.path.endsWith(":batchUpdate");
-    if (there.isTooLarge === true && sent.path.endsWith(":batchUpdate")) {
+    if (isTooMuch(sent, there)) {
       return new AnswerTooLarge({
         bytes: 11_000_000,
         most: 10_485_760,

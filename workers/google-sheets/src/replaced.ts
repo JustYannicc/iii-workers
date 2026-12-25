@@ -1,6 +1,7 @@
 // What a chart, or a tab's one filter, loses when Google puts a new form in its place: updateChartSpec
 // and setBasicFilter have no field mask, so whatever the new form leaves out is gone. The batch is held
-// to what it says of that, read right before it goes out.
+// to what it says of that, read last before it goes out: Sheets has no revision to hold it to, so what
+// somebody changes in between is not seen.
 // https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/request
 import { ServiceRefused } from "connect/service";
 import { Effect, Schema } from "effect";
@@ -83,33 +84,81 @@ const inOneForm = (filter: GoogleThing): GoogleThing => {
   return { ...rest, criteria: byColumn(filter) };
 };
 
-/** The tab a filter is on: its range's, or its table's. */
-const tabOf = ({ range, tableId }: GoogleThing, there: There) =>
-  tableId === undefined
-    ? there.find(
-        ({ properties }) =>
-          idOf(properties?.sheetId) ===
-          idOf(isThing(range) ? range.sheetId : undefined)
-      )
-    : there.find(({ tables = [] }) =>
-        tables.some((table) => table.tableId === tableId)
+/** What a batch does before one of its requests: tabs and tables it makes, and filters it takes off. */
+interface Earlier {
+  readonly cleared: Set<string>;
+  readonly copied: Set<string>;
+  readonly made: Set<string>;
+  /** The tab of each table made, by the table's id. */
+  readonly tables: Map<string, string>;
+}
+const noteEarlier = (request: Request, earlier: Earlier) => {
+  const { addSheet, addTable, clearBasicFilter, duplicateSheet } = request;
+  if (isThing(clearBasicFilter)) {
+    earlier.cleared.add(idOf(clearBasicFilter.sheetId));
+  }
+  if (isThing(addSheet) && isThing(addSheet.properties)) {
+    earlier.made.add(idOf(addSheet.properties.sheetId));
+  }
+  if (isThing(duplicateSheet) && duplicateSheet.newSheetId !== undefined) {
+    earlier.copied.add(idOf(duplicateSheet.newSheetId));
+  }
+  if (isThing(addTable) && isThing(addTable.table)) {
+    const { range, tableId } = addTable.table;
+    if (tableId !== undefined) {
+      earlier.tables.set(
+        idOf(tableId),
+        idOf(isThing(range) ? range.sheetId : undefined)
       );
+    }
+  }
+};
+
+const isOn = (tab: string) => (sheet: There[number]) =>
+  idOf(sheet.properties?.sheetId) === tab;
+
+/** The tab a filter is on: its range's, or its table's; undefined for a table nobody knows. */
+const tabOf = (
+  { range, tableId }: GoogleThing,
+  there: There,
+  { tables: made }: Earlier
+) => {
+  if (tableId === undefined) {
+    return idOf(isThing(range) ? range.sheetId : undefined);
+  }
+  const holder = there.find(({ tables = [] }) =>
+    tables.some((table) => table.tableId === tableId)
+  );
+  return holder === undefined
+    ? made.get(idOf(tableId))
+    : idOf(holder.properties?.sheetId);
+};
 
 const filterLosses = Effect.fnUntraced(function* filterLosses(
   { filter: given }: GoogleThing,
   there: There,
-  cleared: ReadonlySet<string>
+  earlier: Earlier
 ) {
   const filter = isThing(given) ? given : {};
-  const tab = tabOf(filter, there);
+  const id = tabOf(filter, there, earlier);
+  if (id !== undefined && earlier.copied.has(id)) {
+    return yield* refused(
+      "setBasicFilter is for a tab this batch copies first, whose filter is not known before: set it in a call of its own, after this one",
+      409
+    );
+  }
+  if (id !== undefined && (earlier.made.has(id) || earlier.cleared.has(id))) {
+    return [];
+  }
+  const tab = id === undefined ? undefined : there.find(isOn(id));
   if (tab === undefined) {
     return yield* refused(
-      "setBasicFilter names a tab or a table that Google does not show there, so what its filter would lose is not known",
+      "setBasicFilter names a tab or a table that Google does not show there, so what its filter would lose is not known: one that the batch makes first needs its sheetId or tableId in addSheet or addTable",
       404
     );
   }
   const was = tab.basicFilter;
-  if (was === undefined || cleared.has(idOf(tab.properties?.sheetId))) {
+  if (was === undefined) {
     return [];
   }
   const { range, ...ofTable } = inOneForm(was);
@@ -118,7 +167,7 @@ const filterLosses = Effect.fnUntraced(function* filterLosses(
     filter.tableId === undefined && range !== undefined
       ? { ...ofTable, range }
       : ofTable;
-  const whose = `the filter of tab ${idOf(tab.properties?.sheetId)}`;
+  const whose = `the filter of tab ${id}`;
   return lostFrom(now, inOneForm(filter)).map(
     (field) => [`${OF_FILTER}${field}`, whose] as const
   );
@@ -150,19 +199,26 @@ export const keepsTheRest = Effect.fnUntraced(function* keepsTheRest(
       path: SPREADSHEET,
       query: { fields: `sheets(${fields.join(",")})`, includeGridData: false },
     })
-    .pipe(service.as(Sheets));
+    .pipe(
+      service.as(Sheets),
+      Effect.catchTag("AnswerTooLarge", () =>
+        refused(
+          "the charts or filters of this spreadsheet are more than one answer holds, so what the batch would take away is not known",
+          413
+        )
+      )
+    );
   /** What is lost, and by which chart or on which tab. */
   const lost = new Map<string, Set<string>>();
-  // A filter the batch takes off by name has nothing left to lose.
-  const cleared = new Set<string>();
-  for (const {
-    clearBasicFilter,
-    setBasicFilter,
-    updateChartSpec,
-  } of requests) {
-    if (isThing(clearBasicFilter)) {
-      cleared.add(idOf(clearBasicFilter.sheetId));
-    }
+  const earlier: Earlier = {
+    cleared: new Set(),
+    copied: new Set(),
+    made: new Set(),
+    tables: new Map(),
+  };
+  for (const request of requests) {
+    noteEarlier(request, earlier);
+    const { setBasicFilter, updateChartSpec } = request;
     const losses = [
       ...(isThing(updateChartSpec)
         ? (yield* chartLosses(updateChartSpec, there)).map(
@@ -171,7 +227,7 @@ export const keepsTheRest = Effect.fnUntraced(function* keepsTheRest(
           )
         : []),
       ...(isThing(setBasicFilter)
-        ? yield* filterLosses(setBasicFilter, there, cleared)
+        ? yield* filterLosses(setBasicFilter, there, earlier)
         : []),
     ];
     for (const [field, whose] of losses) {
