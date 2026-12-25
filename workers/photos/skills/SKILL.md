@@ -21,13 +21,13 @@ Ids look like `google-photos:google-photos:-:AF1Qip…` (library, backend, accou
 ## Boundaries
 
 - A library may show only part of itself: `partial` on a list or a search says what is left out and how the rest will be reached. Google's API, for one, sees only what this app added.
-- What a library cannot do yet fails with `NotOffered`, naming the route planned (`why`: `not_in_api`, `needs_connect`); what the layer does not carry (`not_in_contract`: originals, trash, deleting, editing, favourites, places, people, memories, shared albums, sharing) names a library's own function. Tell the person; do not retry.
+- What a library cannot do yet fails with `NotOffered`, naming the route planned (`why`: `not_in_api`, `needs_connect`); `photos::originals::get` (`not_in_contract`) names the library's own function that does it. Do not retry.
+- The trash, deleting, editing, favourites, places, people, memories, and renaming or sharing an album are not here: look at the library's own worker, such as `google-photos`.
 - `NeedsPerson` means a person signs in or connects the account first: give them `sign_in_url` when there is one.
 - `LibraryUnavailable` means the library's worker is not running, a read did not answer, or photos has no settings it accepts yet (`photos::on-config-change` says why); nothing changed. Try later; if it lasts, the settings need fixing.
 - `OutcomeUnknown` means a change may or may not have happened (no answer in time, a crash): look (`photos::list`, `photos::albums::list`) before sending it again. `LibraryRefused` means the library said no.
 - Photos of one library cannot go into another's album (`MixedLibraries`); an id from before a library's backend or account changed is `ForeignId`, and a cursor of another list or library `BadCursor`: list again.
 - `BackendFailed` is the library failing for a reason of its own (`code`, such as `quota_exceeded`); after a change, look before sending it again. `ContractMismatch` means the library's worker is on another version than this one: it needs updating, and retrying does not help.
-- `photos::share`, `photos::partner-sharing::update` and joining or leaving a shared album reach other people as the person: once offered, they run only on the person's approval of exactly that call. The other writes change only the person's own library.
 
 ## Functions
 
@@ -42,21 +42,6 @@ Ids look like `google-photos:google-photos:-:AF1Qip…` (library, backend, accou
 - `photos::libraries::list` — the libraries behind the worker, and the default.
 - `photos::on-added` — raised when `photos::add` has added a photo, with its ids; observe it.
 - `photos::originals::get` — a photo's original file into storage; refuses (not_in_contract).
-- `photos::favourites::list` — the person's favourites; refuses (not_in_contract).
-- `photos::places::search` — photos taken at a place; refuses (not_in_contract).
-- `photos::people::list` — the people and pets the library recognises; refuses (not_in_contract).
-- `photos::memories::list` — the library's memories; refuses (not_in_contract).
-- `photos::trash` — move photos to the trash, or restore them; refuses (not_in_contract).
-- `photos::delete` — delete photos for good; refuses (not_in_contract).
-- `photos::trash::empty` — empty the trash; refuses (not_in_contract).
-- `photos::update` — change when, where, a description or favourite; refuses (not_in_contract).
-- `photos::edit` — rotate or crop a photo; refuses (not_in_contract).
-- `photos::albums::rename` — rename an album; refuses (not_in_contract).
-- `photos::albums::delete` — delete an album; refuses (not_in_contract).
-- `photos::shared-albums::join` — join a shared album by its link; refuses (not_in_contract).
-- `photos::shared-albums::leave` — leave a shared album; refuses (not_in_contract).
-- `photos::share` — share photos or an album with people; refuses (not_in_contract).
-- `photos::partner-sharing::update` — invite a partner, or stop; refuses (not_in_contract).
 
 ## Observing events
 

@@ -1,6 +1,6 @@
 /* oxlint-disable no-redeclare, max-classes-per-file -- schemas share names with their types; the layer's own failures live together. */
 // What the layer's contracts share: its own failures, a photo and an album as callers see them,
-// and the fields every list and every id takes. contracts.ts and planned-contracts.ts build on it.
+// and the fields every list and every id takes. contracts.ts builds on it.
 import { Schema } from "effect";
 import { CallFailed } from "iii-effect/contract";
 

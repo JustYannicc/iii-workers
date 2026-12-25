@@ -10,6 +10,7 @@ import {
   BadCursor,
   createAlbum,
   get,
+  getOriginal,
   list,
   listAlbums,
   listLibraries,
@@ -29,7 +30,7 @@ import {
 } from "./ids.ts";
 import { ask, routeTo } from "./route.ts";
 import { settings } from "./settings.ts";
-import { LibraryUnavailable } from "./shapes.ts";
+import { LibraryUnavailable, NotOffered } from "./shapes.ts";
 
 // How many a page holds when the caller names no limit; a backend is always told.
 const PAGE = 50;
@@ -143,6 +144,18 @@ export const getLive = implement(get, ({ id }) =>
       id: own,
     }).pipe(Effect.map(photoIn(route)));
   })
+);
+
+// The backend contract does not carry it: it refuses, reaching no library.
+export const getOriginalLive = implement(getOriginal, () =>
+  Effect.fail(
+    new NotOffered({
+      capability: "a photo's original file",
+      route:
+        "a library's own function, such as google-photos::media::download for Google Photos",
+      why: "not_in_contract",
+    })
+  )
 );
 
 export const listLive = implement(list, (input) =>
