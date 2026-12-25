@@ -81,7 +81,7 @@ test("an answer after a redirect is blanked as that of the path it came from", a
   });
   const read = await run(call(apiGet, { path: "/api/folders" }));
   assert.ok(read._tag === "Success");
-  assert.deepEqual(read.success.body, [{ name: "Shop", password: null }]);
+  assert.deepEqual(read.success.body, [{ name: "Shop", password: "[blank]" }]);
 });
 
 /** Has the nth request redirected, and says how many were sent and how. */

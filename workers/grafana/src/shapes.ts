@@ -11,6 +11,14 @@ export const Labels = Schema.Record(Schema.String, Schema.String);
 /** A query as Grafana's data source takes it, field for field. */
 export const QueryModel = Schema.Record(Schema.String, Schema.Unknown);
 
+/** Beside every answer that carries what people store in Grafana. */
+export const blanked = Schema.optionalKey(
+  Schema.Array(Schema.String).annotate({
+    description:
+      "Where a password, a key or a token was left out, as dotted paths in this answer: [blank] stands there. A text or a model that holds it is not sent back.",
+  })
+);
+
 export const DatasourceRef = Schema.Struct({
   name: Schema.optionalKey(
     Schema.String.annotate({
@@ -93,6 +101,7 @@ export const Variable = Schema.Struct({
 });
 
 export const Dashboard = Schema.Struct({
+  blanked,
   folder: Schema.optionalKey(Folder),
   panels: Schema.Array(Panel),
   tags: Schema.Array(Schema.String),
@@ -167,6 +176,7 @@ export const AlertRuleState = Schema.Struct({
 
 export const AlertRule = Schema.Struct({
   annotations: Labels,
+  blanked,
   condition: Schema.String.annotate({
     description: "The refId of the query whose result decides the alert.",
   }),

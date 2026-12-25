@@ -10,6 +10,7 @@ import {
   getAlertRule,
   listAlertRules,
   listAlerts,
+  listAnnotations,
   SilenceTooLong,
 } from "../src/contracts.ts";
 import { gated, once } from "./gate.ts";
@@ -291,4 +292,75 @@ test("a silence longer than the setting allows is refused and nothing is sent", 
     result._tag === "Failure" && result.failure instanceof SilenceTooLong
   );
   assert.deepEqual(sent, []);
+});
+
+test("rules, alerts and annotations come without a key typed into them, and say where it was", async () => {
+  const link = "https://example.com/x?token=k1";
+  const { run } = grafana({
+    "GET /api/alertmanager/grafana/api/v2/alerts": ok([
+      {
+        annotations: { runbook: link },
+        endsAt: "2026-12-25T10:00:00Z",
+        fingerprint: "f",
+        labels: { alertname: "Slow", password: "k2" },
+        startsAt: "2026-12-25T09:00:00Z",
+        status: { state: "active" },
+      },
+    ]),
+    "GET /api/annotations": ok([{ id: 1, text: link, time: 5 }]),
+    "GET /api/prometheus/grafana/api/v1/rules": ok({
+      data: {
+        groups: [
+          {
+            file: "Platform",
+            name: "api",
+            rules: [
+              {
+                health: "error",
+                lastError: `Get "${link}": refused`,
+                name: "Reset password",
+                query: "up",
+                type: "alerting",
+              },
+            ],
+          },
+        ],
+      },
+    }),
+    "GET /api/v1/provisioning/alert-rules/r1": ok({
+      condition: "A",
+      data: [
+        {
+          datasourceUid: "web",
+          model: { headers: { Authorization: "Bearer k3" }, refId: "A" },
+          refId: "A",
+        },
+      ],
+      folderUID: "f1",
+      for: "5m",
+      ruleGroup: "api",
+      title: "Slow",
+      uid: "r1",
+    }),
+  });
+  const read = [
+    await run(call(getAlertRule, { uid: "r1" })),
+    await run(call(listAlertRules, {})),
+    await run(call(listAlerts, {})),
+    await run(call(listAnnotations, {})),
+  ];
+  assert.deepEqual(
+    read.map((one) =>
+      one._tag === "Success" ? one.success.blanked : one.failure
+    ),
+    [
+      ["queries.0.model.headers.Authorization"],
+      ["rules.0.lastError"],
+      ["alerts.0.annotations.runbook", "alerts.0.labels.password"],
+      ["annotations.0.text"],
+    ]
+  );
+  assert.doesNotMatch(JSON.stringify(read), /k\d/u);
+  // Only a variable's query is as secret as its name.
+  assert.match(JSON.stringify(read[1]), /"query":"up"/u);
 });

@@ -3,6 +3,7 @@
 import { ELSEWHERE, plain, TABLE } from "./api-table.ts";
 import type { Entry, Fields, Kind } from "./api-table.ts";
 import { itemsIn, replacing } from "./lists.ts";
+import { HOLDS_MARK, MARK } from "./secrets.ts";
 import { fieldName, fitted, isShown, listing, whole } from "./words.ts";
 
 export interface ApiWrite {
@@ -153,8 +154,11 @@ const wrongNames = (
 /** What is wrong with a write that no approval helps, or undefined for one that may run. */
 export const wrongWrite = (call: ApiWrite): string | undefined => {
   const found = matched(call);
-  return found === undefined
-    ? unknown(call.path)
+  if (found === undefined) {
+    return unknown(call.path);
+  }
+  return JSON.stringify([call.fields, call.now]).includes(MARK)
+    ? HOLDS_MARK
     : (wrongFields(found.entry, call.fields ?? {}) ??
         wrongNames(namedIn(found, call.fields), call.now ?? {}));
 };

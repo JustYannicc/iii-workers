@@ -20,6 +20,7 @@ import { knownAt } from "./known-answers.ts";
 import { heldBy, heldByPath, lineHolding } from "./query-words.ts";
 import { grafana } from "./service.ts";
 import { between } from "./settings.ts";
+import { blanked } from "./shapes.ts";
 import {
   fitted,
   idBeside,
@@ -130,9 +131,10 @@ const isTextExport = (
   /\/export(?:\/rules)?\/*$/u.test(decoded(path)) && query?.format !== "json";
 const Query = Schema.Record(Schema.String, Schema.String);
 const Answer = Schema.Struct({
+  blanked,
   body: Schema.Unknown.annotate({
     description:
-      "Grafana's answer, parsed, with what is secret in it null or [blank].",
+      "Grafana's answer, parsed, with [blank] in the place of what is secret in it.",
   }),
 });
 
@@ -166,7 +168,7 @@ export const mayRead = (to: Parameters<typeof wrongRead>[0]) =>
   isApiPath(to.path) && wrongRead(to) === undefined;
 
 export const apiGet = defineFunction({
-  description: `Reads what a Grafana itself keeps, by a path of its HTTP API: folders, playlists, teams, users of the org, query history, library panels, a dashboard's JSON and versions, alert rules and policies, silences. Grafana answers what the account's role may see. Changes nothing. A path whose answer is a data source's, a plugin's or grafana.com's, or is not known here, refuses: ${THROUGH} reads the few of those whose answer is known. What is secret in an answer is null or [blank]; the reads that would hand over a credential refuse.`,
+  description: `Reads what a Grafana itself keeps, by a path of its HTTP API: folders, playlists, teams, users of the org, query history, library panels, a dashboard's JSON and versions, alert rules and policies, silences. Grafana answers what the account's role may see. Changes nothing. A path whose answer is a data source's, a plugin's or grafana.com's, or is not known here, refuses: ${THROUGH} reads the few of those whose answer is known. What is secret in an answer is [blank]; the reads that would hand over a credential refuse.`,
   error: Failure,
   id: "grafana::api::get",
   input: Reading.check(Schema.makeFilter(wrongRead)),

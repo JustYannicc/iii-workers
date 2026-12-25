@@ -11,6 +11,8 @@ import {
   apiGet,
   apiGetThrough,
   describeApiGetThrough,
+  describeApiSend,
+  describeRunQuery,
   runQuery,
 } from "../src/contracts.ts";
 import { allowed, lineOf, linesOf } from "./gate.ts";
@@ -186,10 +188,10 @@ test("contact points are read with their own function alone", async () => {
   }
 });
 
-test("a record's secrets are null, and nothing else is", async () => {
+test("a record's secrets are blank, and nothing else is", async () => {
   const kept = { jsonData: { httpMethod: "POST" }, name: "Shop", uid: "pg" };
   const source = { ...kept, basicAuthPassword: "p1", password: "p2" };
-  const blank = { ...kept, basicAuthPassword: null, password: null };
+  const blank = { ...kept, basicAuthPassword: "[blank]", password: "[blank]" };
   assert.deepEqual(await read("/api/datasources", [source]), [blank]);
   assert.deepEqual(await read("/api/datasources/uid/pg", source), blank);
   assert.deepEqual(await read("/api/datasources/name/Shop", source), blank);
@@ -207,17 +209,20 @@ test("a record's secrets are null, and nothing else is", async () => {
     }),
     {
       dashboard: { title: "Shop" },
-      meta: { publicDashboardAccessToken: null, publicDashboardEnabled: true },
+      meta: {
+        publicDashboardAccessToken: "[blank]",
+        publicDashboardEnabled: true,
+      },
     }
   );
   // Wherever it stands, and whichever path answers it.
   assert.deepEqual(
     await read("/api/search", [{ share: [{ accessToken: "k", uid: "p1" }] }]),
-    [{ share: [{ accessToken: null, uid: "p1" }] }]
+    [{ share: [{ accessToken: "[blank]", uid: "p1" }] }]
   );
   assert.deepEqual(
     await read("/api/search", [{ lastNotifyAttemptError: "Post k: timeout" }]),
-    [{ lastNotifyAttemptError: null }]
+    [{ lastNotifyAttemptError: "[blank]" }]
   );
 });
 
@@ -381,13 +386,16 @@ test("a sign-in in an address and a key in a record's settings are blank, by nam
     [
       {
         jsonData: {
-          apiKey: null,
-          connectionString: null,
-          dbPwd: null,
+          apiKey: "[blank]",
+          connectionString: "[blank]",
+          dbPwd: "[blank]",
           httpHeaderName1: "X-Key",
-          httpHeaderValue1: null,
-          keyPassphrase: null,
-          nested: { clientSecret: null, tokenUri: "https://a.example.com" },
+          httpHeaderValue1: "[blank]",
+          keyPassphrase: "[blank]",
+          nested: {
+            clientSecret: "[blank]",
+            tokenUri: "https://a.example.com",
+          },
           tlsSkipVerify: true,
         },
         secureJsonFields: { apiKey: true },
@@ -395,6 +403,18 @@ test("a sign-in in an address and a key in a record's settings are blank, by nam
       },
     ]
   );
+});
+
+test("an answer says where something was left out", async () => {
+  const { run } = answering(() =>
+    ok({ dashboard: { password: "k1", title: "Shop" } })
+  );
+  const result = await run(call(apiGet, { path: "/api/dashboards/uid/d1" }));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    blanked: ["body.dashboard.password"],
+    body: { dashboard: { password: "[blank]", title: "Shop" } },
+  });
 });
 
 test("a key is blank wherever its name says so, and a page's next token is not one", async () => {
@@ -412,14 +432,14 @@ test("a key is blank wherever its name says so, and a page's next token is not o
       ],
     }),
     {
-      headers: { Accept: "text/csv", Authorization: null },
+      headers: { Accept: "text/csv", Authorization: "[blank]" },
       links: [
         { url: "https://example.com/x?var-key=shop&api_key=[blank]&from=now" },
         { url: "https://example.com/?token=[blank]" },
       ],
-      panels: [{ groupKey: "job", password: null, valueKey: "x" }],
+      panels: [{ groupKey: "job", password: "[blank]", valueKey: "x" }],
       targets: [
-        { key: "X-Api-Key", value: null },
+        { key: "X-Api-Key", value: "[blank]" },
         { name: "team", value: "shop" },
       ],
     }
@@ -500,4 +520,28 @@ test("a path longer than any of Grafana's is refused before it is read", async (
   ]);
   assert.deepEqual(sent, []);
   assert.ok(performance.now() - started < 2000);
+});
+
+test("what holds the mark of a secret left out is not sent back, approved or not", async () => {
+  const lines = [
+    await lineOf(describeApiSend, {
+      fields: { text: "See https://[blank]@example.com" },
+      method: "PATCH",
+      now: { annotation: "Deploy" },
+      path: "/api/annotations/7",
+    }),
+    await lineOf(describeApiSend, {
+      method: "DELETE",
+      now: { annotation: "See https://example.com/?key=[blank]" },
+      path: "/api/annotations/7",
+    }),
+    await lineOf(describeRunQuery, {
+      datasource: "pg",
+      datasourceName: "Platform",
+      model: { headers: [{ key: "Authorization", value: "[blank]" }] },
+    }),
+  ];
+  for (const line of lines) {
+    assert.match(line, /^This will be refused: it holds \[blank\]/u);
+  }
 });
