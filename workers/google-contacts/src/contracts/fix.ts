@@ -43,7 +43,7 @@ export const findDuplicates = defineFunction({
         }),
         names: Schema.Array(Called).annotate({
           description:
-            "What each is called, in the order of resource_names, as google-contacts::people::merge takes it: the name, or for a contact without one { known_by } with its email address, phone number or company; null when it has none.",
+            "What each is called, in the order of resource_names, as google-contacts::people::merge takes it: the name, or for a contact without one { known_by } with its email address or phone number, or its company where it has neither; null when it has none.",
         }),
         resource_names: Schema.Array(ContactName),
       })

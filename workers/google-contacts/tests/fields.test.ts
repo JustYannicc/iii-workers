@@ -105,6 +105,11 @@ const PAIR = {
   names: ["Ada", "Bo"],
   resource_names: ["people/c1", "people/c2"],
 };
+const ADA = {
+  known_by: "ada@example.com",
+  name: "Ada",
+  resource_name: "people/c1",
+};
 const PAIRS = {
   account,
   names: [
@@ -184,9 +189,22 @@ const cases: readonly Case[] = [
   fields(
     contracts.deletePeople,
     contracts.describeDeletePeople,
-    PAIR,
-    { names: [LONG, "Bo"] },
-    PAIRS
+    { contacts: [ADA] },
+    { contacts: [{ ...ADA, name: LONG }] },
+    {
+      account,
+      contacts: [
+        { contacts: [{ ...ADA, name: "Bo" }] },
+        { contacts: [{ ...ADA, name: null }] },
+        { contacts: [{ ...ADA, known_by: "cy@example.com" }] },
+        // Known by nothing else, two of one name are told apart by their ids.
+        { contacts: [{ ...ADA, known_by: null }] },
+        {
+          contacts: [{ ...ADA, known_by: null, resource_name: "people/c2" }],
+        },
+        { contacts: [ADA, { ...ADA, resource_name: "people/c2" }] },
+      ],
+    }
   ),
   fields(
     contracts.mergePeople,

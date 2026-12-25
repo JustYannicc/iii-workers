@@ -13,6 +13,7 @@ import { test } from "vitest";
 import {
   copyOtherContact,
   deleteGroup,
+  deletePeople,
   deletePerson,
   deletePhoto,
   exportPeople,
@@ -64,6 +65,14 @@ const group = {
 
 /** Google: a read answers the contact or group, a change answers it changed. */
 const google = (sent: Sent): Answer => {
+  if (sent.path.startsWith("/v1/people:batchGet")) {
+    const names = new URL(sent.path, "https://example.com").searchParams;
+    const responses = names.getAll("resourceNames").map((resourceName) => ({
+      person: saved(resourceName),
+      requestedResourceName: resourceName,
+    }));
+    return { body: { responses }, status: 200 };
+  }
   const person = /^\/v1\/people\/(?<id>[^:/]+)/u.exec(sent.path)?.groups?.id;
   if (sent.path.startsWith("/v1/contactGroups/")) {
     // Of all members Google may leave the count out: then each contact is asked.
@@ -149,6 +158,20 @@ const cases: readonly Case[] = [
     [
       `GET /v1/people/cAb_1-x?${CALLED}`,
       "DELETE /v1/people/cAb_1-x:deleteContact",
+    ],
+  ],
+  [
+    "deleting several contacts",
+    once(deletePeople, {
+      contacts: [PERSON, OTHER].map((each) => ({
+        known_by: null,
+        name: each,
+        resource_name: each,
+      })),
+    }),
+    [
+      `GET /v1/people:batchGet?resourceNames=people%2FcAb_1-x&resourceNames=people%2Fc2&${CALLED}`,
+      "POST /v1/people:batchDeleteContacts",
     ],
   ],
   [

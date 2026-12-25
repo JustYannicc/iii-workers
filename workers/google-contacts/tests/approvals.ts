@@ -16,6 +16,7 @@ import {
   gated,
   once,
   SESSION,
+  signingGate,
 } from "./gate.ts";
 import { functions } from "./support.ts";
 
@@ -77,6 +78,23 @@ export const allowed = async <I, O, E extends Failed>(
   };
 };
 
+/** The same where the person allowed it on a card that need not have shown all of it. */
+export const allowedUnseen = async <I, O, E extends Failed>(
+  contract: FunctionSpec<I, O, E>,
+  input: I,
+  route: Route
+) => {
+  gate.clear();
+  signingGate();
+  gate.allow(contract, input, SESSION);
+  const { run, sent } = worker(route);
+  const result = await run(call(contract, input, fromSession));
+  return {
+    failure: result._tag === "Failure" ? result.failure : undefined,
+    sent,
+  };
+};
+
 /** The same for a call that asks nobody. */
 export const runs = async <I, O, E extends Failed>(
   contract: FunctionSpec<I, O, E>,
@@ -100,6 +118,7 @@ export const denied = async <I, O, E extends Failed>(
   route: Route
 ) => {
   gate.clear();
+  signingGate();
   gate.decide("person_denies", SESSION, contract.id, input);
   const { run, sent } = worker(route);
   const result = await run(call(contract, input, fromSession));

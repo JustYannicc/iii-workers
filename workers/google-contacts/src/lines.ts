@@ -1,7 +1,18 @@
 // The lines a person approves.
 import { Predicate } from "effect";
+import {
+  approvalLine,
+  count as counted,
+  elseTotals,
+  exact,
+  joined,
+  line,
+  named,
+  own,
+} from "person-approval/line";
+import type { ElseTotals } from "person-approval/line";
 
-import type { Called } from "./called.ts";
+import type { Called, KnownAs } from "./called.ts";
 import { whole } from "./words.ts";
 import type { Line } from "./words.ts";
 
@@ -75,22 +86,22 @@ interface Several extends Whose {
   readonly names: readonly Called[];
   readonly resource_names: readonly string[];
 }
-/** The most contacts one line has room for, by names of a few letters. */
-export const MOST = { delete: 5, merge: 3 } as const;
+/** The most contacts the line of a merge has room for, by names of a few letters. */
+const MOST_MERGED = 3;
 
-/** Why a call's contacts are refused whatever they are called; undefined when they are not. */
-export const unfit = (
-  { names, resource_names: ids }: Several,
-  most: number
-): string | undefined => {
+/** Why a merge's contacts are refused whatever they are called; undefined when they are not. */
+export const unfit = ({
+  names,
+  resource_names: ids,
+}: Several): string | undefined => {
   if (new Set(ids).size !== ids.length) {
     return "it names a contact twice";
   }
   if (names.length !== ids.length) {
     return "its names and resource_names do not match, one for one";
   }
-  return ids.length > most
-    ? `it names more than ${most} contacts, which the line has no room for`
+  return ids.length > MOST_MERGED
+    ? `it names more than ${MOST_MERGED} contacts, which the line has no room for`
     : undefined;
 };
 
@@ -108,24 +119,88 @@ const binSaid = (count: number, isAmple: boolean) => {
   return `Google Contacts may keep ${them} in its bin for 30 days, or ${are} gone FOR GOOD`;
 };
 
-export const deletePeopleLine = (input: Several): Line => {
-  const count = input.resource_names.length;
-  const why = unfit(input, MOST.delete);
-  return why === undefined
-    ? {
-        account: input.account,
-        people: allOf(input),
-        says: ({ isAmple, people }) =>
-          `Delete ${count === 1 ? "the contact" : `${count} contacts:`} ${people}. ${binSaid(count, isAmple)}`,
-      }
-    : refusedLine(input, why);
+export const deletePersonLine = (
+  input: Whose & { readonly name: Called; readonly resource_name: string }
+): Line => ({
+  account: input.account,
+  says: ({ isAmple }) =>
+    `Delete the contact ${called(input.name)} (${input.resource_name}). ${binSaid(1, isAmple)}`,
+});
+
+interface Contact extends KnownAs {
+  readonly resource_name: string;
+}
+interface Many extends Whose {
+  readonly contacts: readonly Contact[];
+}
+
+/** The most Google deletes in one request. */
+export const MOST_DELETED = 500;
+
+/** Why no approval helps a call that deletes many; undefined when one does. */
+export const unfitMany = ({ contacts }: Many) => {
+  if (contacts.length === 0) {
+    return "it names no contact";
+  }
+  if (contacts.length > MOST_DELETED) {
+    return "it names more than 500 contacts: delete the others in another call";
+  }
+  return new Set(contacts.map((each) => each.resource_name)).size ===
+    contacts.length
+    ? undefined
+    : "it names a contact twice";
+};
+
+/** One of several by its name and what else tells who it is, or its id where nothing does. */
+const knownAs = ({ known_by, name, resource_name }: Contact) => {
+  if (name !== null) {
+    return line`${exact(name)} (${exact(known_by ?? resource_name)})`;
+  }
+  return known_by === null
+    ? line`WITHOUT NAME, EMAIL, PHONE OR COMPANY (${exact(resource_name)})`
+    : line`WITHOUT A NAME, ${exact(known_by)}`;
+};
+
+export const deletePeopleLine = ({ account, contacts }: Many): ElseTotals => {
+  const isOne = contacts.length === 1;
+  const actsFor = { account };
+  // In both lines: nothing in the call says it.
+  const bin = isOne
+    ? own(
+        "Google Contacts may keep it in its bin for 30 days, or it is gone FOR GOOD"
+      )
+    : own(
+        "Google Contacts may keep them in its bin for 30 days, or they are gone FOR GOOD"
+      );
+  const what = isOne
+    ? own("the contact")
+    : line`${counted(contacts.length, "contact")}:`;
+  return elseTotals(
+    approvalLine(
+      line`Delete ${what} ${joined(contacts.map(knownAs))}. ${bin}`,
+      actsFor
+    ),
+    {
+      actsFor,
+      always: line`Delete ${isOne ? own("it") : own("them")} from your contacts. ${bin}`,
+      parts: [
+        named(
+          contacts.map(
+            ({ known_by, name, resource_name }) =>
+              name ?? known_by ?? resource_name
+          ),
+          "contact"
+        ),
+      ],
+    }
+  );
 };
 
 // What a merge cannot carry over: photos, which connect cannot carry yet, "File as", which Google's
 // API neither gives nor takes, and what a contact has once: "This field is a singleton for contact
 // sources" (https://developers.google.com/people/api/rest/v1/people).
 export const mergeLine = (input: Several): Line => {
-  const why = unfit(input, MOST.merge);
+  const why = unfit(input);
   if (why !== undefined) {
     return refusedLine(input, why);
   }

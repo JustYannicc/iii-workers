@@ -1,12 +1,12 @@
 // The handlers: each asks the People API through connect, decodes what Google answers and shapes
 // it into the function's output. Wide events get counts and ids, never names, addresses or numbers.
-import { Effect, Schema } from "effect";
-import { everyAccount } from "google-suite";
+import { Array as Arr, Effect, Schema } from "effect";
+import { everyAccount, getMany } from "google-suite";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { heldTo } from "./asks.ts";
-import { isCalled } from "./called.ts";
-import type { Called } from "./called.ts";
+import { heldTo, NotWhatWasApproved } from "./asks.ts";
+import { isCalled, isKnownAs } from "./called.ts";
+import type { Called, KnownAs } from "./called.ts";
 import { getPeople, getPerson, listPeople, searchPeople } from "./contracts.ts";
 import {
   DETAIL_FIELDS,
@@ -14,6 +14,7 @@ import {
   GooglePerson,
   LIST_FIELDS,
   personOf,
+  PersonResponse,
   Text,
 } from "./person.ts";
 import { directory, directoryAccount, service } from "./service.ts";
@@ -188,6 +189,57 @@ export const stillCalled = Effect.fnUntraced(function* stillCalled(
   );
 });
 
+// https://developers.google.com/people/api/rest/v1/people/getBatchGet#response-body
+const PeopleResponse = Schema.Struct({
+  responses: Schema.optionalKey(Schema.Array(PersonResponse)),
+});
+
+/** "There is a maximum of 200 resource names": people/getBatchGet, resourceNames[]. */
+const MOST_READ = 200;
+
+/**
+ * Fails with NotWhatWasApproved unless Google gives every one of these contacts and says each is
+ * called and known now as the person read. What Google answers belongs to the name it says was asked
+ * for: nothing says that the answers come in the order of the names. A contact it answers under
+ * another name than asked, or twice, is not taken for the one the person read: "May be different than
+ * the resource name on the returned person" (people/v1/PersonResponse, requestedResourceName).
+ */
+export const stillKnown = Effect.fnUntraced(function* stillKnown(
+  account: string | undefined,
+  contacts: readonly (KnownAs & { readonly resource_name: string })[]
+) {
+  const answers = yield* Effect.forEach(
+    Arr.chunksOf(contacts, MOST_READ),
+    (some) =>
+      getMany(service, {
+        account,
+        name: "resourceNames",
+        path: "/v1/people:batchGet",
+        query: { personFields: CALLED_FIELDS },
+        values: some.map((each) => each.resource_name),
+      }).pipe(service.as(PeopleResponse))
+  );
+  const now = Map.groupBy(
+    answers.flatMap(({ responses = [] }) => responses),
+    ({ requestedResourceName }) => requestedResourceName
+  );
+  const others = contacts.filter((each) => {
+    const [answer, ...more] = now.get(each.resource_name) ?? [];
+    return !(
+      more.length === 0 &&
+      (answer?.status?.code ?? 0) === 0 &&
+      answer?.person?.resourceName === each.resource_name &&
+      isKnownAs(personOf(answer.person), each)
+    );
+  });
+  if (others.length > 0) {
+    return yield* new NotWhatWasApproved({
+      reason: "other_contacts",
+      resource_names: others.map((each) => each.resource_name),
+    });
+  }
+});
+
 export const getPersonLive = implement(getPerson, (input) =>
   Effect.gen(function* get() {
     const log = yield* EvlogLogger;
@@ -197,10 +249,10 @@ export const getPersonLive = implement(getPerson, (input) =>
   })
 );
 
-// Google's people:batchGet takes the names as a repeated query parameter, which connect cannot
-// send yet, so each person is read on its own, a few at a time.
+// Each person is read on its own, a few at a time: some may be the directory's, which has a sign-in
+// of its own, and Google's own refusal says which name it does not know.
 export const getPeopleLive = implement(getPeople, (input) =>
-  Effect.gen(function* getMany() {
+  Effect.gen(function* readSeveral() {
     const log = yield* EvlogLogger;
     const answers = yield* Effect.forEach(
       input.resource_names,
