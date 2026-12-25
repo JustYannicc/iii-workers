@@ -305,7 +305,7 @@ if (args.waitForIndicator) {
     matched = sample();
   }
 }
-if (!args.inspectDocument) return { path: location.pathname, origin: location.origin, matched, status: 0 };
+if (!args.inspectDocument && !args.waitForIndicator) return { path: location.pathname, origin: location.origin, matched, status: 0 };
 const navigation = performance.getEntriesByType("navigation")[0];
 // This document's status, kept when the page rewrites its query or fragment in place.
 const loaded = (() => { try { return new URL(navigation?.name ?? ""); } catch { return null; } })();

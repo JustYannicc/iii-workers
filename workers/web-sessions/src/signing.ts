@@ -3,7 +3,13 @@ import { Clock, Effect, Option, Redacted, Schedule } from "effect";
 import { totp } from "iii-effect-adapters/one-time-code";
 import { resolveSecret } from "iii-effect-adapters/secrets";
 
-import { challenge, checkApp, renewalWindow } from "./app-check.ts";
+import {
+  busy,
+  challenge,
+  checkApp,
+  isBusy,
+  renewalWindow,
+} from "./app-check.ts";
 import { clickable } from "./browser.ts";
 import type { Tab } from "./browser.ts";
 import type { Login, Site } from "./contracts.ts";
@@ -131,6 +137,12 @@ export const isSignedIn = (
       checksFor(site),
       "css" in site.signed_in ? "indicator" : undefined
     );
+    // An error page has no account's element whoever is signed in, here or where the site sent the
+    // tab. One that asks for the person all the same is believed.
+    const isError =
+      "css" in site.signed_in &&
+      isBusy(seen.status) &&
+      !seen.matched.includes("sign_in_form");
     // Off the site, nothing on the page says this account is signed in: an identity provider
     // still showing after a redirect can match the same selector. Nor does another of the site's
     // origins that signs in on its own, or a provider (`sign_in_at`): only the call's origin.
@@ -141,14 +153,17 @@ export const isSignedIn = (
       ) {
         return yield* needsPerson(site, account, "unexpected_redirect");
       }
-      return false;
+      return isError ? yield* busy(site, seen.status) : false;
     }
     const why = challenge(seen);
     if (why !== undefined) {
       return yield* needsPerson(site, account, why);
     }
     if ("css" in site.signed_in) {
-      return seen.matched.includes("signed_in");
+      if (seen.matched.includes("signed_in")) {
+        return true;
+      }
+      return isError ? yield* busy(site, seen.status) : false;
     }
     yield* take;
     return yield* checkPage(

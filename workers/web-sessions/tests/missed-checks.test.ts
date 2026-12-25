@@ -73,6 +73,32 @@ test("checks that cannot finish are said since the first, and made after 1, 2 an
   assert.equal(r.told, 1, "observers hear of the first alone");
 });
 
+test("an error page in place of the account's is a missed check, not a sign-out", async () => {
+  const w = world();
+  const r = ok(
+    await w.h.run(
+      Effect.gen(function* erring() {
+        yield* connected(w);
+        const { state } = (yield* w.row) ?? {};
+        w.site.shows = SHOWS.unsure;
+        w.site.status = 503;
+        yield* hours(w, 12);
+        const during = yield* w.row;
+        w.site.shows = SHOWS.member;
+        delete w.site.status;
+        yield* hours(w, 6);
+        return { after: yield* w.row, during, state };
+      })
+    )
+  );
+  assert.equal(r.state, "connected");
+  assert.equal(r.during?.state, "connected");
+  assert.equal(r.during.why, undefined);
+  assert.ok(r.during.check_missed, "its checks are missed");
+  assert.equal(r.after?.state, "connected");
+  assert.equal(r.after.check_missed, undefined);
+});
+
 test("a pause is never longer than the session check interval", async () => {
   const w = world();
   w.h.change({ keep_alive_hours: 3 });

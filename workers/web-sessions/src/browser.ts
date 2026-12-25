@@ -78,7 +78,7 @@ export interface Requested {
 }
 
 export interface Probe {
-  /** Status of the document navigation, or zero when the browser cannot report it. */
+  /** The document's own status, in a look with a mode; zero without one or when nobody can tell. */
   readonly status: number;
   readonly origin: string;
   readonly path: string;
