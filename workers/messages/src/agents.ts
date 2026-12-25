@@ -11,7 +11,12 @@ import { Effect, Predicate } from "effect";
 import { callerName, CONSOLE_PREFIX, CurrentInvocation } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { NotWhatWasShown, Refused } from "./model.ts";
+import {
+  notSupported,
+  NotSupported,
+  NotWhatWasShown,
+  Refused,
+} from "./model.ts";
 import { settings } from "./settings.ts";
 import type { Settings } from "./settings.ts";
 
@@ -133,4 +138,30 @@ export const hidingFrom =
             )
           )
         : checks;
+    });
+
+/**
+ * For an edit: why a backend does not make it can say what the message is (deleted, not plain
+ * text), its route included. A caller the network is closed to gets one answer for all of them.
+ */
+export const hidingWhy =
+  (network: string) =>
+  <A, E, R>(editing: Effect.Effect<A, E, R>) =>
+    Effect.gen(function* hiding() {
+      const { closed, why } = yield* reader;
+      return yield* closed(network)
+        ? editing.pipe(
+            Effect.mapError((failed) =>
+              failed instanceof NotSupported
+                ? notSupported({
+                    backend: failed.backend,
+                    network,
+                    operation: failed.operation,
+                    route: "another_route",
+                    why: `the person looks at the message in the network's own app; why it is not edited here is not said: ${why(network)}`,
+                  })
+                : failed
+            )
+          )
+        : editing;
     });
