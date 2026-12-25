@@ -12,8 +12,10 @@ import {
   describeMoveAny,
   describeOutOfOffice,
   describeQuickAdd,
+  describeRemoveListEntry,
   describeRespond,
   describeShare,
+  describeUpdateAny,
   describeUpdateRule,
   describeWorkingLocation,
   updateRule,
@@ -102,8 +104,8 @@ const whichOf = (named: Named, repeats: boolean): Facts => [
 const MAILS =
   /Mails non-Google guests|Google mails (?:only )?guests not on Google/u;
 const PUBLIC = /PUBLIC/u;
-const INVITE = /who may (?:change it and )?invite/u;
-const CHANGE = /who may change it and invite/u;
+const INVITE = /(?:who|INVITED,) may (?:change it and )?invite/u;
+const CHANGE = /(?:who|INVITED,) may change it and invite/u;
 
 test("deleting: for whom it goes too, what the bin has, and that guests answer again", () => {
   const calls = NAMED.flatMap((named) =>
@@ -163,6 +165,20 @@ test("deleting: for whom it goes too, what the bin has, and that guests answer a
   assert.ok(holds(describeDeleteAny.line, calls) > 50);
 });
 
+test("taking a calendar off the list: maybe for good, and that its owner may have to share it again", () => {
+  const calls = NAMED.map(
+    ({ account, calendar_id, calendar_name }) =>
+      [
+        { account, calendar_id, name_now: calendar_name },
+        [
+          [true, /maybe FOR GOOD/u],
+          [true, /unless its owner shares it anew|owner may have to share it/u],
+        ],
+      ] as const
+  );
+  assert.ok(holds(describeRemoveListEntry.line, calls) > 1);
+});
+
 const into = { destination: GARDEN_ID, destination_name: "Garden" };
 const THE_GARDEN = /"" \(id …_garden1\)/u;
 
@@ -186,9 +202,15 @@ test("moving: both calendars by their ids, who loses it, who sees it and what ma
                   ...whichOf(named, repeats_now),
                   [true, THE_GARDEN],
                   [true, /which then organizes it|new organizer/u],
-                  [true, /LOSE sight of it|Old viewers LOSE it/u],
+                  [
+                    true,
+                    /LOSE sight of it|Old viewers LOSE it|viewers; old LOSE it/u,
+                  ],
                   // Whoever wants to sees an event of a public calendar.
-                  [true, /then see it|new see it|PUBLIC/u],
+                  [
+                    true,
+                    /then see it|new see it|new organizer and viewers|PUBLIC/u,
+                  ],
                   [public_destination, PUBLIC],
                   [
                     repeats_now,
@@ -232,7 +254,7 @@ test("copying: who is invited, what they may do then, and who sees it", () => {
                     ["destination" in change, THE_GARDEN],
                     [
                       "destination" in change,
-                      /whose people see it|seen there/u,
+                      /whose people see it|seen there|shown in (?:PUBLIC )?"/u,
                     ],
                     [!("destination" in change), /same (?:PUBLIC )?calendar/u],
                     [
@@ -262,6 +284,48 @@ test("copying: who is invited, what they may do then, and who sees it", () => {
       )
   );
   assert.ok(holds(describeDuplicateAny.line, calls) > 100);
+});
+
+test("the hour an event had goes only beside a time in the same offset, or its day could be another", () => {
+  const crowded = {
+    ...eventIn({
+      account: "ada@example.com",
+      calendar_id: TEAM_ID,
+      calendar_name: "Team",
+      title: LONG,
+    }),
+    ...into,
+    ...when,
+    guests_can_invite_others_now: true,
+    guests_can_modify_now: true,
+    guests_now: 14,
+    public_destination: false,
+    public_details: false,
+  };
+  assert.match(
+    describeDuplicateAny.line(crowded),
+    /^Copy "[^"]*" \(\d+\), 2026-12-09, in "Team"/u
+  );
+  // Seven in the evening of the ninth, where the copy's time is said.
+  const elsewhere = { ...crowded, start_now: "2026-12-10T01:00:00Z" };
+  assert.match(
+    describeDuplicateAny.line(elsewhere),
+    /, 2026-12-10 01:00 UTC, in "Team"/u
+  );
+  const invites = {
+    ...elsewhere,
+    add_guests: Array.from({ length: 20 }, (_, at) => `guest${at}@example.com`),
+    calendar_name: "T".repeat(22),
+    public_calendar: false,
+  };
+  const {
+    destination: _to,
+    destination_name: _called,
+    public_destination: _seen,
+    public_details: _shown,
+    ...change
+  } = invites;
+  assert.doesNotMatch(describeUpdateAny.line(change), /, 2026-12-10, in/u);
 });
 
 test("answering and adding from a sentence: who reads the note, who is told, whom Google invites", () => {
@@ -431,24 +495,30 @@ const allows = (
 ): Facts => {
   const isWriter = role === "writer" || role === "writerWithoutPrivateAccess";
   return [
-    [role === "none", /may (?:then )?see nothing/u],
+    [role === "none", /may (?:then |now only )?see nothing/u],
     [
       role === "freeBusyReader",
-      /may (?:then )?see (?:its )?name, description(?: and|,) busy times/u,
+      /may (?:then |now only )?see (?:its )?name, description(?: and|,) busy times/u,
     ],
     [
       role === "freeBusyReader" && calendar_id !== TEAM_ID,
       /working hours and place of work if set|maybe work hours(?: and|,) place/u,
     ],
-    [role === "reader", /may (?:then )?read .*private (?:ones only )?as busy/u],
-    [role === "writer", /may (?:then )?change .*private(?: ones)? too/u],
+    [
+      role === "reader",
+      /may (?:then |now only )?read .*private (?:ones only )?as busy/u,
+    ],
+    [
+      role === "writer",
+      /may (?:then |now only )?change .*private(?: ones)? too/u,
+    ],
     [
       role === "writerWithoutPrivateAccess",
-      /may (?:then )?change .*(?:not private ones|none private)/u,
+      /may (?:then |now only )?change .*(?:not private ones|none private)/u,
     ],
     [isWriter, /empty its bin/u],
     [isWriter, /see who has it/u],
-    [role === "owner", /may (?:then )?change all.*share it/u],
+    [role === "owner", /may (?:then |now only )?change all.*share it/u],
     [isForAll, /EVERYONE/u],
     [isForAll && role !== "none", PUBLIC],
     [
@@ -517,10 +587,13 @@ test("taking away has its way: what somebody had goes first, then the refusal na
   } as const;
   const toBo = {
     ...names,
+    account: "a".repeat(30),
     role: "freeBusyReader",
     rule_id: "user:bo.garden@example.com",
   } as const;
-  assert.doesNotMatch(describeUpdateRule.line(toBo), /refused|was owner/u);
+  // That it is less than before still shows.
+  assert.match(describeUpdateRule.line(toBo), /: may now only see name/u);
+  assert.doesNotMatch(describeUpdateRule.line(toBo), /was owner/u);
   assert.match(
     describeUpdateRule.line({ ...toBo, account: "work" }),
     /\(was owner\)/u

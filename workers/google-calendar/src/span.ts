@@ -39,6 +39,15 @@ export const moment = (time: string) => {
     : line`${bare(day)} ${bare(clock)}${offsetSaid(offset)}`;
 };
 
+/**
+ * A moment by its day alone, beside another whose clock the line says: undefined where the two are not
+ * said in one offset, since the day could then be another than the person's.
+ */
+export const dayBeside = (time: string, other: string | undefined) =>
+  other !== undefined && partsOf(time).offset === partsOf(other).offset
+    ? bare(partsOf(time).day)
+    : undefined;
+
 const dayBefore = (day: string) =>
   new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000)
     .toISOString()

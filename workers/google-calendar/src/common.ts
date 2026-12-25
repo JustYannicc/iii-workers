@@ -51,7 +51,7 @@ export class ChangedMeanwhile extends Schema.TaggedError<ChangedMeanwhile>()(
   }
 }
 
-/** A version as this worker gives it; anything else is refused before anybody is asked. */
+/** A version as this worker gives it; a call with anything else is refused, and nothing changes. */
 export const Version = Schema.String.check(Schema.isPattern(/^[0-9a-f]{32}$/u));
 
 /** The version of an event a change that runs is meant for, when the caller read it. */

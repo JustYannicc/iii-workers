@@ -19,12 +19,14 @@ import {
   AS_IT_IS,
   lineOf,
   linesOf,
+  untyped,
 } from "./approvals.ts";
 import { MET, RIGHTS_NOW, there } from "./there.ts";
 
 const SHOWN = 256;
 const guests = (many: number, domain = "example.com") =>
   Array.from({ length: many }, (_, at) => `firstname.lastname${at}@${domain}`);
+const ROOM = guests(1, "resource.calendar.google.com");
 const party = {
   account: "work",
   attendees: guests(40),
@@ -116,7 +118,7 @@ test("one from elsewhere is named before any other, for which the line says the 
   );
 });
 
-test("that all are at one domain goes before the event's title does", async () => {
+test("a crowded event still says that all are at one domain, and that a private one is read by guests", async () => {
   const line = await lineOf(describeCreateAny, {
     ...party,
     description: wordy.description,
@@ -124,8 +126,14 @@ test("that all are at one domain goes before the event's title does", async () =
     meet: true,
     visibility: "private",
   });
-  assert.match(line, /^40 invited\. Create "Party", /u);
-  assert.match(line, /, place, description, Meet link, /u);
+  assert.match(
+    line,
+    /^40 invited\. All at example\.com\. Create (?:"Party"|an event), /u
+  );
+  assert.match(
+    line,
+    /, place, description, Meet, .*, PRIVATE \(guests, editors read it\)\. /u
+  );
 });
 
 test("two domains with about as many each are both said, whichever is larger", async () => {
@@ -156,6 +164,62 @@ test("two domains with about as many each are both said, whichever is larger", a
   );
 });
 
+test("a room is counted on its own, not as a guest from elsewhere", async () => {
+  assert.match(
+    await lineOf(describeCreateAny, {
+      ...party,
+      attendees: [...ROOM, ...guests(40)],
+    }),
+    /^40 invited, 1 room\. All guests at example\.com\. Create/u
+  );
+  assert.match(
+    await lineOf(describeUpdateAny, {
+      ...change,
+      ...RIGHTS_NOW,
+      add_guests: guests(20),
+      remove_guests: ROOM,
+    }),
+    /^1 room TAKEN OFF, 20 invited\. All guests at example\.com\. Change/u
+  );
+});
+
+test("those taken off never pass for the invited's domain, and those of them from elsewhere are named first", async () => {
+  const swapped = {
+    ...change,
+    ...RIGHTS_NOW,
+    add_guests: [...guests(15), "eve@example.org"],
+    remove_guests: ["cy@example.net", "di@example.net", "bo@example.com"],
+  };
+  const [both = "", off = ""] = await linesOf(describeUpdateAny, [
+    swapped,
+    { ...swapped, add_guests: guests(15) },
+  ]);
+  assert.match(
+    both,
+    /^3 TAKEN OFF, 16 invited\. NOT at example\.com: 2 TAKEN OFF, 1 invited\. Change/u
+  );
+  assert.match(
+    off,
+    /^3 TAKEN OFF, 15 invited\. NOT at example\.com: 2 TAKEN OFF\. Change .* Some of it: TAKEN OFF "cy@example\.net"/u
+  );
+});
+
+test("an address named twice is refused, and nothing is sent", async () => {
+  for (const twice of [
+    { attendees: ["bo@example.com", "Bo@example.com"] },
+    { attendees: ["bo@example.com"], optional_attendees: ["bo@EXAMPLE.com"] },
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one call after the other.
+    const { changes, failure } = await allowed(
+      untyped(createAnyEvent),
+      { ...party, ...twice },
+      there()
+    );
+    assert.match(String(failure), /name each guest once/u);
+    assert.deepEqual(changes, []);
+  }
+});
+
 test("a domain that could pass for the line's own words is in quotes", async () => {
   assert.match(
     await lineOf(describeCreateAny, {
@@ -175,7 +239,7 @@ test("guests added to an event are counted, and those taken off beside them", as
   };
   assert.equal(
     await lineOf(describeUpdateAny, input),
-    '20 invited, 1 TAKEN OFF. All at example.com. Change the event "Plants", 2026-12-09 10:00 UTC-6, calendar "Team", with its 2 guests: guests may invite others. Google mails guests not on Google Calendar. More: open the whole call. As account "work"'
+    '1 TAKEN OFF, 20 invited. All at example.com. Change the event "Plants", 2026-12-09 10:00 UTC-6, calendar "Team", with its 2 guests: guests may invite others. Google mails guests not on Google Calendar. More: open the whole call. As account "work"'
   );
   const unseen = await allowedUnseen(
     updateAnyEvent,
@@ -194,7 +258,7 @@ test("a change of nothing but guests says so, and nothing of invitations when it
   });
   assert.match(
     line,
-    /^30 TAKEN OFF\. Change the event "Plants", .*, with its 40 guests: its guests\. Google mails/u
+    /^30 TAKEN OFF\. All at example\.com\. Change the event "Plants", .*, with its 40 guests: nothing else\. Google mails/u
   );
   assert.doesNotMatch(line, /invited/u);
 });
@@ -265,7 +329,11 @@ const making = (length: number) => ({
 });
 const LENGTHS = Array.from({ length: 60 }, (_, at) => at * 4);
 const MAILS = /ails (?:guests not|non-Google)/u;
-const ALWAYS = [MAILS, /guests may invite/u];
+const ALWAYS = [
+  MAILS,
+  /guests may invite/u,
+  /^(?:20|40) invited\. All at example\.com\. /u,
+];
 const ANSWERS = /answer again|Answers may go/u;
 test.each([
   [
@@ -287,7 +355,87 @@ test.each([
           visibility: "private" as const,
         }))
       ),
-    [...ALWAYS, /PRIVATE \((?:only|but) guests/u],
+    [...ALWAYS, /PRIVATE \((?:only |but )?guests/u],
+  ],
+  [
+    "guests from elsewhere taken off",
+    async () =>
+      await linesOf(
+        describeUpdateAny,
+        LENGTHS.map((length) => ({
+          ...moving(length),
+          remove_guests: guests(3, "client.example"),
+        }))
+      ),
+    [
+      MAILS,
+      ANSWERS,
+      /^3 TAKEN OFF, 20 invited\. NOT at example\.com: 3 TAKEN OFF\. /u,
+    ],
+  ],
+  [
+    "guests from elsewhere made optional",
+    async () =>
+      await linesOf(
+        describeUpdateAny,
+        LENGTHS.map((length) => ({
+          ...change,
+          account: "me",
+          calendar_name: "T".repeat(length + 1),
+          make_optional: [...guests(20), "cy@example.net"],
+          make_required: ["ada@example.com"],
+          remove_guests: ["eve@example.org"],
+        }))
+      ),
+    [MAILS, /^1 TAKEN OFF, 21 made optional, 1 made required\. NOT at \S+: /u],
+  ],
+  [
+    "a room and guests of many domains",
+    async () =>
+      await linesOf(
+        describeCreateAny,
+        LENGTHS.map((length) => ({
+          ...making(length),
+          attendees: [
+            ...ROOM,
+            ...Array.from({ length: 10 }, (_, at) =>
+              guests(4, `d${at}.example`)
+            ).flat(),
+          ],
+        }))
+      ),
+    [
+      MAILS,
+      /guests may invite/u,
+      /^40 invited, 1 room\. (?:They are at|At) 10 domains\. /u,
+    ],
+  ],
+  [
+    "guests of two domains",
+    async () =>
+      await linesOf(
+        describeCreateAny,
+        LENGTHS.map((length) => ({
+          ...making(length),
+          attendees: [...guests(20), ...guests(20, "client.example")],
+        }))
+      ),
+    [
+      MAILS,
+      /^40 invited\. (?:20 at client\.example, 20 at example\.com|(?:They are at|At) 2 domains)\. /u,
+    ],
+  ],
+  [
+    "one from elsewhere",
+    async () =>
+      await linesOf(
+        describeCreateAny,
+        LENGTHS.map((length) => ({
+          ...making(length),
+          attendees: [...guests(39), "eve@example.org"],
+        }))
+      ),
+    [MAILS, /^40 invited\. 39 at example\.com, 1 elsewhere\. /u],
   ],
   [
     "a series moved",

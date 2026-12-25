@@ -47,6 +47,13 @@ import {
 /** What to do about a call that has no room even with its guests counted. */
 const TOO_MUCH =
   "give it fewer other things at once, and the rest in another call";
+/** Whether no address is named twice, however it is written: it would be counted and sent twice. */
+const isEachOnce = (...lists: readonly (readonly string[] | undefined)[]) => {
+  const all = lists.flatMap((emails = []) =>
+    emails.map((email) => email.toLowerCase())
+  );
+  return new Set(all).size === all.length;
+};
 const CREATE = { id: "google-calendar::events::create-any" };
 const CreateInput = Schema.Struct({
   ...onCalendar,
@@ -60,9 +67,16 @@ export const createAnyEvent = defineFunction({
   ...writes,
   ...CREATE,
   approvalDescribe: describeId(CREATE),
-  description: `Creates an event where google-calendar::events::create refuses: with guests, whom Google invites; with its details for everyone who sees the calendar; in somebody else's primary calendar; or in one everyone on the internet can see. ${ASKS} However many guests, the person is shown the whole call before they allow it; everything else it is given has to fit in one line.`,
+  description: `Creates an event where google-calendar::events::create refuses: with guests, whom Google invites; with its details for everyone who sees the calendar; in somebody else's primary calendar; or in one everyone on the internet can see. ${ASKS} However many guests, the person is shown the whole call before they allow it. Many other things at once may leave no room in the line they read first: the call is refused then, and the rest goes in another.`,
   error: Schema.Union([SendFailure, BadTimes]),
-  input: create.input.check(namesItsZone),
+  input: create.input.check(
+    namesItsZone,
+    Schema.makeFilter(
+      ({ attendees, optional_attendees }) =>
+        isEachOnce(attendees, optional_attendees) ||
+        "name each guest once: required or optional"
+    )
+  ),
   onBehalf: "sends",
   output: Event,
 });
@@ -111,7 +125,7 @@ export const updateAnyEvent = defineFunction({
   ...writes,
   ...UPDATE,
   approvalDescribe: describeId(UPDATE),
-  description: `Changes an event where google-calendar::events::update refuses, guests included: they see the change. Only the fields given change, and guests not named stay, with their answers. On a repeating event it changes every occurrence; on an occurrence's id, that one. ${ASKS} However many guests it names, the person is shown the whole call before they allow it; the other changes have to fit in one line.`,
+  description: `Changes an event where google-calendar::events::update refuses, guests included: they see the change. Only the fields given change, and guests not named stay, with their answers. On a repeating event it changes every occurrence; on an occurrence's id, that one. ${ASKS} However many guests it names, the person is shown the whole call before they allow it. Many other changes at once may leave no room in the line they read first: the call is refused then, and the rest goes in another.`,
   error: EventSendFailure,
   input: update.input.check(
     namesItsZone,
@@ -140,18 +154,17 @@ export const updateAnyEvent = defineFunction({
       "time_zone",
       "visibility"
     ),
-    Schema.makeFilter((input) => {
-      const named = [
-        ...(input.add_guests ?? []),
-        ...(input.add_optional_guests ?? []),
-        ...(input.make_optional ?? []),
-        ...(input.make_required ?? []),
-        ...(input.remove_guests ?? []),
-      ].map((email) => email.toLowerCase());
-      return new Set(named).size === named.length
-        ? true
-        : "name each guest once: added, taken off, made optional or made required";
-    }),
+    Schema.makeFilter(
+      (input) =>
+        isEachOnce(
+          input.add_guests,
+          input.add_optional_guests,
+          input.make_optional,
+          input.make_required,
+          input.remove_guests
+        ) ||
+        "name each guest once: added, taken off, made optional or made required"
+    ),
     saysGuestRights(INVITES_OR_RIGHTS, (input) =>
       [
         input.add_guests,
