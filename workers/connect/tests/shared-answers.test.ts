@@ -3,9 +3,15 @@
 // worker's answer, and what a worker needs is asked once for as long as it stays connected.
 import assert from "node:assert/strict";
 
-import { Deferred, Effect, Exit, Fiber, Layer, Option } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { connectionsContract, implement, serve, waitFor } from "iii-effect";
+import {
+  connectionsContract,
+  defineFunction,
+  implement,
+  serve,
+  waitFor,
+} from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { services } from "../src/accounts.ts";
@@ -63,6 +69,20 @@ interface EngineState {
   silent?: ReadonlySet<string>;
 }
 
+/**
+ * The engine's list. A worker checks after each connection that its functions are its own, asking
+ * by `prefix`; connect's lookups give none, and only those are counted.
+ */
+const functionsListed = defineFunction({
+  description: "Lists the functions registered with the engine.",
+  id: functionsList.id,
+  input: Schema.Struct({
+    include_internal: Schema.optionalKey(Schema.Boolean),
+    prefix: Schema.optionalKey(Schema.String),
+  }),
+  output: functionsList.output,
+});
+
 /** The workers the engine lists, and what each was asked, by function id. */
 const makeEngine = () => {
   const asked: string[] = [];
@@ -85,15 +105,18 @@ const makeEngine = () => {
     [webCanSignIn.id, "web-sessions"],
     [webAccountsList.id, "web-sessions"],
   ] as const;
+  const listing = () => ({
+    functions: offered.map(([id, worker]) => ({
+      function_id: id,
+      worker_name: worker,
+    })),
+  });
   const { available } = workerSteps("chats");
   const layer = serve(
-    implement(functionsList, () =>
-      note(functionsList.id, () => ({
-        functions: offered.map(([id, worker]) => ({
-          function_id: id,
-          worker_name: worker,
-        })),
-      }))
+    implement(functionsListed, ({ prefix }) =>
+      prefix === undefined
+        ? note(functionsList.id, listing)
+        : Effect.succeed(listing())
     ),
     implement(workersList, () =>
       note(workersList.id, () => ({
@@ -209,7 +232,7 @@ test("one call answers for 50 services, asking the browser once and each website
       );
       assert.equal(browser, 1);
       // Who serves the browser's functions and the keeper's is looked up once each, not per row.
-      assert.ok(functions <= 5 && workers <= 5, `${functions}, ${workers}`);
+      assert.ok(functions <= 4 && workers <= 4, `${functions}, ${workers}`);
     })
   );
 });
