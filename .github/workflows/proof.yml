@@ -19,7 +19,7 @@ env:
   L10: 9c63fffbc87f8895dcdb00835364e0f3d420c154
   L11: 5bf02d46cdc45245baf2ead0c9e49c69c0b02749
   L12: 5b6722aca4ebae6d302c26c4440f74a3abe7311c
-  L13: 771ada754a650ba8fca0b41d8c3628172433a79a
+  L13: a15795f1fb8007a57b959ba18262bf3d389eb1f5
 
 jobs:
   test:
@@ -37,7 +37,7 @@ jobs:
           - { name: harness-new-chats, layers: "13", kind: harness, pages: harness, engine: true }
           - { name: provider-openai, layers: "1 2 4 7 12", kind: crates, crates: provider-openai, pages: "llm-router provider-openai", engine: true }
           - { name: anthropic-codex, layers: "1 2 3 7 8 12", kind: crates, crates: "provider-anthropic provider-openai-codex", pages: "llm-router provider-anthropic provider-openai-codex", engine: true }
-          - { name: claude-code-acp, layers: "2 6 7 9 10 12", kind: crates, crates: "provider-claude-code acp-client", pages: "llm-router provider-claude-code acp-client", engine: true }
+          - { name: claude-code-acp, layers: "2 6 7 9 10 12 13", kind: crates, crates: "provider-claude-code acp-client", pages: "llm-router provider-claude-code acp-client", engine: true }
           - { name: providers-a, layers: "2 7 10 12", kind: crates, crates: "provider-antigravity provider-command-code provider-deepseek provider-gemini provider-github-copilot provider-kimi", pages: all-providers, engine: true }
           - { name: providers-b, layers: "2 7 10 12", kind: crates, crates: "provider-llamacpp provider-opencode-go provider-openrouter provider-sarvam provider-xai provider-zai", pages: all-providers, engine: true }
           - { name: contracts-a, layers: "1 2 3 4 5 6 7 10 12", kind: contracts, crates: "provider-anthropic provider-claude-code provider-command-code provider-deepseek provider-kimi", pages: all-providers, engine: true }
@@ -157,7 +157,7 @@ jobs:
             for name in $CRATES; do
               # Only what this layer or the shared router under it changed.
               if git diff --quiet "$before" HEAD -- "$name" llm-router/src llm-router/model-manifest.json; then echo "RESULT L$n $name: unchanged, not run"; continue; fi
-              if [ "$name" = acp-client ] && [ "$n" != 9 ] && [ "$n" != 12 ]; then continue; fi
+              if [ "$name" = acp-client ] && [ "$n" != 9 ] && [ "$n" -lt 12 ]; then continue; fi
               lint "$name"
               step "$name tests" crate "$name" cargo test --locked --all-features --no-fail-fast -- --show-output --test-threads=1
             done
