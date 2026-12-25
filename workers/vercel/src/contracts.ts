@@ -7,6 +7,11 @@ import { defineFunction } from "iii-effect/contract";
 
 import { vercel } from "./service.ts";
 
+export {
+  DeploymentChanged,
+  deploymentChanged,
+  onAccountRemoved,
+} from "./event-contracts.ts";
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 
 /** What any Vercel function can fail with. The first two say what a person has to do. */

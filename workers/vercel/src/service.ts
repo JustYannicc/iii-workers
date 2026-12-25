@@ -6,6 +6,8 @@ export const vercel = defineService({
   api: {
     // The only origin the account's key is ever sent to.
     base_url: "https://api.vercel.com",
+    // When Vercel answered, by its own clock: what the events go on from (team-deployments.ts).
+    pass_headers: ["date"],
     // Secrets Vercel puts in its answers, which no function here returns and connect drops
     // before they leave it: environment variable values (`value`, and `vsmValue`, `legacyValue`
     // and `encryptedValue` beside it), deploy hook addresses, which deploy on a bare POST
