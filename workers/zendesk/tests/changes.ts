@@ -535,7 +535,7 @@ export const changes: readonly Change[] = [
     contract: contracts.updateApiToken,
     describe: contracts.describeUpdateApiToken,
     expected: {
-      body: { api_token: { active: false } },
+      body: { api_token: { active: false, description: "Support" } },
       line: 'Change the Zendesk API token "Support" (4): turn it OFF, so whatever uses it is cut off. Off for 60 days, Zendesk deletes it for good. As account "work"',
       paths: [TOKENS, "PUT /api/v2/api_tokens/4.json"],
     },
@@ -559,9 +559,14 @@ export const changes: readonly Change[] = [
     describe: contracts.describeUpdateOAuthClient,
     expected: {
       body: {
-        client: { redirect_uri: ["https://new.example.com/back"] },
+        client: {
+          company: "Acme",
+          name: "Support",
+          redirect_uri: ["https://new.example.com/back"],
+          scope: "tickets:read",
+        },
       },
-      line: 'Change the Zendesk OAuth client "Support" (9): send sign-ins to "https://new.example.com/back" instead of "https://old.example.com/back". As account "work"',
+      line: 'Change the Zendesk OAuth client "Support" (9): send sign-ins to "https://new.example.com/back", NO LONGER to "https://old.example.com/back", where they then fail. As account "work"',
       paths: [
         "GET /api/v2/oauth/clients/9.json",
         "PUT /api/v2/oauth/clients/9.json",

@@ -4,6 +4,16 @@ import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
+import {
+  CHANGEABLE,
+  fieldTo,
+  inPlaceOf,
+  moves,
+  namedTo,
+  peopleTo,
+  plainTo,
+} from "./changed.ts";
+import type { Changeable, Role } from "./changed.ts";
 import { applyMacro, listMacros, previewMacro } from "./contracts.ts";
 import {
   areIncidents,
@@ -60,29 +70,6 @@ export const listMacrosLive = implement(listMacros, ({ account }) =>
     };
   })
 );
-
-// What a macro can change on a ticket, as Zendesk shows the ticket after it. Everything else on
-// that ticket (ids, times, the requester) is left as it is.
-const CHANGEABLE = [
-  "assignee_id",
-  "brand_id",
-  "collaborator_ids",
-  "custom_fields",
-  "custom_status_id",
-  "due_at",
-  // Who the macro copies in (CCs).
-  "email_cc_ids",
-  // Zendesk's other name for custom_fields, which its examples of applied macros use.
-  "fields",
-  "follower_ids",
-  "group_id",
-  "priority",
-  "status",
-  "subject",
-  "tags",
-  "ticket_form_id",
-  "type",
-] as const;
 
 /** What Zendesk works out itself: a difference there is no change of the macro's. */
 const DERIVED: ReadonlySet<string> = new Set([
@@ -193,7 +180,7 @@ const isTexts = Schema.is(Schema.Array(Schema.String));
 const differs = (one: Value, other: Value) =>
   JSON.stringify(one ?? null) !== JSON.stringify(other ?? null);
 
-const PEOPLE = new Map([
+const PEOPLE = new Map<Changeable, Role>([
   ["collaborator_ids", "copied in"],
   ["email_cc_ids", "copied in"],
   ["follower_ids", "followers"],
@@ -201,7 +188,7 @@ const PEOPLE = new Map([
 
 interface Kind {
   readonly by: string;
-  readonly called: string;
+  readonly called: Parameters<typeof namedTo>[0];
   readonly path: string;
   readonly under: string;
 }
@@ -213,7 +200,7 @@ const CUSTOM_STATUS: Kind = {
   under: "custom_status",
 };
 /** What Zendesk gives by number only, and where it says what that is called. */
-const NAMED = new Map<string, Kind>([
+const NAMED = new Map<Changeable, Kind>([
   [
     "brand_id",
     {
@@ -268,48 +255,50 @@ const isSolvedBy = Effect.fnUntraced(function* isSolvedBy(
   return (yield* saidOf(account, category, custom)) === "solved";
 });
 
-const tagWords = (had: readonly string[], then: readonly string[]) => {
-  const added = then.filter((tag) => !had.includes(tag));
-  const gone = had.filter((tag) => !then.includes(tag));
-  return [
-    ...(added.length === 0 ? [] : [`add tags ${added.map(whole).join(", ")}`]),
-    ...(gone.length === 0
-      ? []
-      : [`take off tags ${gone.map(whole).join(", ")}`]),
-  ];
-};
-
 /** One change of a macro, in words, its people, groups and fields by name. */
 const wordsOf = Effect.fnUntraced(function* wordsOf(
   account: string | undefined,
-  key: string,
+  key: Changeable,
   now: Value,
   then: Value
 ) {
   const people = PEOPLE.get(key);
   if (people !== undefined && isIds(then)) {
     const names = yield* peopleOf(account, "macro", then);
-    return [
-      `${people} ${names.length === 0 ? "nobody" : names.map(whole).join(", ")}`,
-    ];
+    const gone = isIds(now) ? now.filter((id) => !then.includes(id)) : [];
+    const left = yield* peopleOf(account, "macro", gone, { withDeleted: true });
+    return [peopleTo(people, names, left)];
   }
   if (key === "assignee_id" && isId(then)) {
     const [email = ""] = yield* peopleOf(account, "macro", [then]);
-    return [`assignee ${whole(email)}`];
+    return [namedTo("assignee", email)];
   }
   if (key === "group_id" && isId(then)) {
-    return [`group ${whole(yield* groupName(account, then))} (${then})`];
+    return [namedTo("group", yield* groupName(account, then), then)];
   }
   const kind = NAMED.get(key);
   if (kind !== undefined && isId(then)) {
     const name = yield* saidOf(account, kind, then);
-    return [`${kind.called} ${whole(name)} (${then})`];
+    return [namedTo(kind.called, name, then)];
   }
   if (key === "tags" && isTexts(then)) {
-    return tagWords(isTexts(now) ? now : [], then);
+    return moves("tags ", isTexts(now) ? now : [], then);
   }
   if ((key === "custom_fields" || key === "fields") && isValues(then)) {
     const had = isValues(now) ? now : [];
+    const told = (id: number, value: Value) => {
+      const held = had.find((one) => one.id === id)?.value;
+      // Several options at once: the list there takes the place of the one before.
+      if (!isTexts(held) || held.length === 0) {
+        return shown(value);
+      }
+      const isNone = value === null || value === undefined;
+      return inPlaceOf(
+        held,
+        isNone || isTexts(value) ? (value ?? null) : undefined,
+        shown(value)
+      );
+    };
     return yield* Effect.all(
       then
         .filter(({ id, value }) =>
@@ -317,12 +306,12 @@ const wordsOf = Effect.fnUntraced(function* wordsOf(
         )
         .map(({ id, value }) =>
           fieldTitle(account, id).pipe(
-            Effect.map((title) => `${whole(title)} (${id}) ${shown(value)}`)
+            Effect.map((title) => fieldTo(title, id, told(id, value)))
           )
         )
     );
   }
-  return [`${key.replaceAll("_", " ")} ${shown(then)}`];
+  return [plainTo(key, shown(then))];
 });
 
 const myId = (account: string | undefined) =>

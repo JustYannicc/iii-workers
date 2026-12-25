@@ -107,6 +107,8 @@ export interface Entry {
     params: Readonly<Record<string, string>>,
     isBrief: boolean
   ) => string;
+  /** A view or a macro: who may use it is sent again as it is with a change, or nothing is changed. */
+  readonly isForSome?: true;
   /** The request's body, from the fields given; left out when it sends none. */
   readonly body?: (fields: Fields) => Json;
 }
@@ -358,23 +360,33 @@ export const TABLE: readonly Entry[] = [
     { description: text, name },
     "All agents see it; Explore reports by an old name go empty"
   ),
-  renamed(
-    "macro",
-    "macros",
-    "title",
-    "business-rules/macros/#update-macro",
-    "It changes for every agent who has it; active false takes it from them",
-    listed
-  ),
+  {
+    ...renamed(
+      "macro",
+      "macros",
+      "title",
+      "business-rules/macros/#update-macro",
+      "It changes for every agent who has it; active false takes it from them",
+      listed
+    ),
+    // For this call https://developer.zendesk.com/zendesk/oas.yaml says nothing of one left out.
+    isForSome: true,
+  },
   deleted("macro", "macros", "title", "business-rules/macros/#delete-macro"),
-  renamed(
-    "view",
-    "views",
-    "title",
-    "business-rules/views/#update-view",
-    "It changes for every agent who has it; active false takes it from them",
-    { active: flag, title: name }
-  ),
+  {
+    ...renamed(
+      "view",
+      "views",
+      "title",
+      "business-rules/views/#update-view",
+      "It changes for every agent who has it; active false takes it from them",
+      { active: flag, title: name }
+    ),
+    // Of one left out https://developer.zendesk.com/zendesk/oas.yaml says both: "leaves the current
+    // restriction untouched" (ViewRestrictionInput), and "To give all agents access to the view, omit
+    // this property" (UpdateView). Sent again, it is right either way.
+    isForSome: true,
+  },
   deleted("view", "views", "title", "business-rules/views/#delete-view"),
   {
     // https://developer.zendesk.com/api-reference/ticketing/tickets/suspended_tickets/#recover-suspended-ticket

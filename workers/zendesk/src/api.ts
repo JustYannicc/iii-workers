@@ -2,12 +2,13 @@
 // whose effect stands in api-table.ts, once the person approved exactly that one. Neither carries a
 // credential: paths of Zendesk's own credentials refuse to be read, no entry of the table takes one,
 // and connect blanks credentials in every answer (see service.ts).
+import { ServiceRefused } from "connect/service";
 import type { RedirectedTo } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
-import type { Named } from "./api-table.ts";
+import type { Entry, Fields, Named } from "./api-table.ts";
 import { plain } from "./api-table.ts";
 import { filesOf, matched, peopleIn } from "./api-writes.ts";
 import { apiRead, apiWrite } from "./contracts.ts";
@@ -22,6 +23,7 @@ import {
 } from "./held.ts";
 import { NotOffered } from "./not-offered.ts";
 import { service } from "./service.ts";
+import { afterwards, whomIn, WhoMayUseIt } from "./who-may-use.ts";
 
 // Path segments of Zendesk's own credentials; each has typed functions that never return one.
 const CREDENTIAL_PATHS = new Set(["api_tokens", "oauth", "signing_secret"]);
@@ -179,6 +181,30 @@ const isNamed = Effect.fnUntraced(function* isNamed(
     : heldTo(what, name === now[thing]);
 });
 
+const NOTHING: Fields = {};
+
+/** Who may use the view or the macro an answer is about, as Zendesk writes it. */
+const restrictionIn = (
+  { named }: Entry,
+  answer: typeof Schema.Json.Type | undefined
+) => {
+  const row = isRow(answer) ? answer[named[0]?.in ?? ""] : undefined;
+  return isRow(row) ? row.restriction : undefined;
+};
+
+/** Who may use a view or a macro, as a change sends it again: nothing for everybody. */
+const sentAgain = Effect.fnUntraced(function* sentAgain(
+  restriction: typeof Schema.Json.Type | undefined
+) {
+  if (restriction === undefined || whomIn(restriction) === undefined) {
+    return yield* new WhoMayUseIt({ reason: "not_said" });
+  }
+  return restriction === null ? {} : { restriction };
+});
+
+/** How Zendesk answers a value it will not take. */
+const NOT_TAKEN: ReadonlySet<number> = new Set([400, 422]);
+
 export const apiWriteLive = implement(apiWrite, (input) =>
   Effect.gen(function* apiWriteHandler() {
     yield* requirePersonApproval(apiWrite);
@@ -211,16 +237,35 @@ export const apiWriteLive = implement(apiWrite, (input) =>
             account,
             method: "GET",
             ...asRaw(at(entry.path, params)),
-          })
+          }).pipe(service.as(Schema.Json))
         : undefined;
+    const whom = restrictionIn(entry, before);
+    const again: Fields =
+      entry.isForSome === true ? yield* sentAgain(whom) : NOTHING;
     const body = yield* exactly({
       account,
-      body: entry.body?.(fields),
+      body: entry.body?.({ ...again, ...fields }),
       method: entry.method,
       ...asRaw(at(entry.path, params)),
-    });
-    return before === undefined
-      ? { body: body ?? null }
-      : { before, body: body ?? null };
+    }).pipe(
+      service.as(Schema.UndefinedOr(Schema.Json)),
+      Effect.mapError((failure) =>
+        failure instanceof ServiceRefused &&
+        Object.hasOwn(again, "restriction") &&
+        NOT_TAKEN.has(failure.status)
+          ? new WhoMayUseIt({ reason: "refused", status: failure.status })
+          : failure
+      )
+    );
+    const answer =
+      before === undefined
+        ? { body: body ?? null }
+        : { before, body: body ?? null };
+    return entry.isForSome === undefined
+      ? answer
+      : {
+          ...answer,
+          who_may_use_it: afterwards(whom, restrictionIn(entry, body)),
+        };
   })
 );
