@@ -1,4 +1,4 @@
-// The Drive fake's labels, shared drives and account: about, apps, changes, operations.
+// The Drive fake's labels, shared drives and account: about, apps, operations.
 import { bodyOf, error, notFound, NOW, ok, userOf } from "./fake-kit.ts";
 import type { Route } from "./fake-kit.ts";
 import { at, fresh, ID, one, patch, remove, stateOf } from "./fake-store.ts";
@@ -148,32 +148,6 @@ export const ACCOUNT: readonly Route[] = [
         : notFound("App"),
     method: "GET",
     pattern: at(`apps/${ID}`),
-  },
-  {
-    answer: () => ok({ kind: "drive#startPageToken", startPageToken: "100" }),
-    method: "GET",
-    pattern: at("changes/startPageToken"),
-  },
-  {
-    answer: (r) =>
-      ok({
-        changes:
-          r.query?.pageToken === "100"
-            ? [
-                {
-                  changeType: "file",
-                  fileId: "1PersonalNotesText000000",
-                  kind: "drive#change",
-                  removed: true,
-                  time: NOW,
-                },
-              ]
-            : [],
-        kind: "drive#changeList",
-        newStartPageToken: "101",
-      }),
-    method: "GET",
-    pattern: at("changes"),
   },
   {
     answer: (_r, [name]) => ok({ done: true, name }),

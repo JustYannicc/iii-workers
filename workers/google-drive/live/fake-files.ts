@@ -8,6 +8,8 @@ export interface Stored {
   readonly mimeType: string;
   modifiedTime: string;
   readonly content: string;
+  /** When it was made; one from before the stand-in started has none. */
+  readonly createdTime?: string;
   readonly target?: string;
   parents?: string[];
   starred?: boolean;

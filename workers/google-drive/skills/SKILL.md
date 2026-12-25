@@ -1,7 +1,7 @@
 ---
 name: google-drive
 description: >-
-  Finds, reads and manages files in a person's Google Drive across all their Google accounts: search, read Docs as Markdown and Sheets as CSV, create, move, copy, trash and share files, answer access requests, run approvals, comment, keep versions and manage shared drives. Use it whenever a person's Drive files are involved.
+  Finds, reads and manages files in a person's Google Drive across all their Google accounts: search, read Docs as Markdown and Sheets as CSV, create, move, copy, trash and share files, answer access requests, run approvals, comment, keep versions and manage shared drives. It reports changed files as an event. Use it whenever a person's Drive files are involved, or something should happen when a file is created, shared, changed or removed.
 ---
 
 # google-drive
@@ -20,7 +20,8 @@ It needs `connect` on the same engine and a Google account with Drive turned on.
 - Drive's own views are `google-drive::files::list` queries: Shared with me `sharedWithMe`, Starred `starred = true`, Trash `trashed = true`; Recent and Storage are `order` `opened` and `largest`.
 - Sharing: `google-drive::permissions::create` with `type` `user` and an email; Drive emails the person unless `notify` is false. `google-drive::access-proposals::list` shows who asked for access.
 - Review: `google-drive::comments::list` for open comments; `google-drive::replies::create` with `action` `resolve` closes one. `google-drive::approvals::start` asks named people to approve a file.
-- Watching without push: `google-drive::changes::start` once, keep the token, then `google-drive::changes::list` with it and keep `new_start_page_token`.
+- Something should happen when a file, Doc, Sheet or folder changes: observe `google-drive::on-file-changed` ([Observing events](#observing-events)).
+- Following one whole shared drive: `google-drive::changes::start` with its `drive_id` once, keep the token, then `google-drive::changes::list` with it and keep `new_start_page_token`.
 - `AccountNotFound` or `SignInRequired`, or an account in a search's `missed` with a `sign_in_url`: give the person that link. If the reason says Drive is not turned on, the link turns it on.
 
 ## Boundaries
@@ -48,5 +49,27 @@ It needs `connect` on the same engine and a Google account with Drive turned on.
 - `google-drive::revisions::list`, `google-drive::revisions::get`, `google-drive::revisions::update`, `google-drive::revisions::delete` — a file's versions: keep, publish, delete.
 - `google-drive::drives::list`, `google-drive::drives::get`, `google-drive::drives::create`, `google-drive::drives::update`, `google-drive::drives::hide`, `google-drive::drives::unhide`, `google-drive::drives::delete` — shared drives.
 - `google-drive::about::get`, `google-drive::apps::list`, `google-drive::apps::get`, `google-drive::changes::start`, `google-drive::changes::list`, `google-drive::operations::get` — the account, its apps, what changed, long operations.
+- `google-drive::on-file-changed` — event: a file or folder created, shared, changed, trashed, brought back or removed.
 - `google-drive::files::download`, `google-drive::files::upload`, `google-drive::files::replace`, `google-drive::revisions::download`, `google-drive::revisions::restore` — files and earlier versions as bytes, both ways; restoring a Google file's version refuses with `NotOffered`.
 - Not possible yet, each failing with `NotOffered`: `google-drive::folders::download`, `google-drive::activity::list`, `google-drive::label-definitions::list`, `google-drive::files::create-app`, `google-drive::access::request`, `google-drive::users::block`, `google-drive::spam::list`, `google-drive::files::report`, `google-drive::settings::get`, `google-drive::settings::update`, `google-drive::computers::list`, `google-drive::signatures::request`, `google-drive::apps::install`.
+
+## Observing events
+
+`google-drive::on-file-changed` is called once per changed file or folder of a connected account, with `account`, `file_id`, `kind` (`created`, `shared`, `changed`, `trashed`, `restored`, `removed`), `at`, `event_id` and, unless it is removed, usually `mime_type`, `modified_at` and `modified_by_me` (the account itself made the last modification: skip those to not react to your own edits). It holds no name: read the file with `google-drive::files::get`; a removed one can't be read. `changed` covers edits, renames, moves, stars and sharing alike. Events come up to `pollSeconds` (60) after the change, at most one per file and look, and can come twice (act once per `event_id`). Files in shared drives are reported only in part. Observe it rather than polling `google-drive::changes::list`.
+
+```ts
+worker.registerFunction("budget::on-sheet", async ({ input }) => {
+  await recalculate(input.account, input.file_id);
+  return null;
+});
+worker.observe(
+  {
+    function_id: "google-drive::on-file-changed",
+    filters: {
+      "input.mime_type": { $eq: "application/vnd.google-apps.spreadsheet" },
+    },
+    capture: ["input"],
+  },
+  "budget::on-sheet"
+);
+```

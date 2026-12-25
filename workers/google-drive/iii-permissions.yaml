@@ -14,3 +14,5 @@ rules:
   # The event: observed, never called. Its poll asks Drive on the worker's own clock.
   - "!google-drive::on-file-changed"
   - "!google-drive::on-file-changed::poll"
+  # Deletes what is kept about accounts removed on Connections; it runs by itself.
+  - "!google-drive::on-account-removed"
