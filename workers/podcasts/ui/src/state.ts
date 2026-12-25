@@ -143,8 +143,8 @@ export const searchWords = Atom.make("");
 /** Looks a name up, when the person asks for it. */
 export const findPodcasts = action(search);
 
-/** Whether the person asked to add a podcast by its address. */
-export const addressAsked = Atom.make(false);
+/** How the address form came to be shown: asked for, or because an address was typed as a name. */
+export const addressAsked = Atom.make<"asked" | "moved" | undefined>(undefined);
 
 /** The most a search takes. */
 const LONGEST_NAME = 200;
@@ -153,10 +153,16 @@ const LONGEST_NAME = 200;
 export const lookUp = Atom.fnSync<undefined>()((_, get) => {
   const words = get(searchWords).trim();
   if (looksLikeAddress(words)) {
-    get.set(typed, { ...get(typed), address: words });
+    // Nothing of an address typed before goes with this one: no sign-in, no word that it is free.
+    get.set(typed, { ...BLANK, address: words });
+    get.set(addTyped, Atom.Reset);
     get.set(searchWords, "");
-    get.set(addressAsked, true);
+    get.set(addressAsked, "moved");
   } else if (words !== "") {
+    // The line about an address that was moved is not about this name. The address stays.
+    if (get(addressAsked) === "moved") {
+      get.set(addressAsked, "asked");
+    }
     get.set(findPodcasts, { limit: 20, query: words.slice(0, LONGEST_NAME) });
   }
 });
@@ -168,7 +174,7 @@ export const adding = Atom.writable(
     Atom.batch(() => {
       ctx.set(typed, BLANK);
       ctx.set(searchWords, "");
-      ctx.set(addressAsked, false);
+      ctx.set(addressAsked, undefined);
       ctx.set(addTyped, Atom.Reset);
       ctx.set(findPodcasts, Atom.Reset);
       ctx.set(said, "");

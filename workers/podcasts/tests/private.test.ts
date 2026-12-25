@@ -417,11 +417,29 @@ test("what looks like an address is not sent to Apple as a podcast's name", () =
     `www.example.com/${KEY}`,
     `shows.example.com/rss/${KEY}`,
     `shows.example.com?auth=${KEY}`,
+    `https%3A%2F%2Fshows.example.com%2F${KEY}`,
+    `127.0.0.1:8080/feed/${KEY}`,
+    `localhost:8080/feed/${KEY}`,
+    `bücher.example/${KEY}`,
+    `हिन्दी.example/${KEY}`,
+    `shows.example.com%2Frss%2F${KEY}`,
+    `https%253A%252F%252Fshows.example.com%252F${KEY}`,
+    `shows.example.com?${KEY}`,
+    `ada:${KEY}@shows.example.com`,
+    `ada:my%20${KEY}@shows.example.com`,
+    `[::1]:8080/feed/${KEY}`,
   ]) {
     assert.equal(looksLikeAddress(address), true, address);
   }
   for (const name of [
     "AC/DC, live",
+    "Podcast: The Ride",
+    "Feed: the show",
+    "R.E.M./U2",
+    // How the page says to write a name that was taken for an address.
+    "Node. js/React",
+    "100% Wild: Bear @ Home",
+    "[Untitled]",
     "Why? Because",
     "Mr. Smith & Co.",
     "3.14: a show",

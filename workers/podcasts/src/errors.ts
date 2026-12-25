@@ -135,7 +135,7 @@ export class DirectoryUnavailable extends Schema.TaggedError<DirectoryUnavailabl
 ) {
   override get message() {
     if (this.reason === "not_a_name") {
-      return "That looks like an address, which can be a listener's key, so it was not sent to Apple. Search by the podcast's name.";
+      return "That looks like an address, which can be a listener's key, so it was not sent to Apple. Search by the podcast's name; if this is one, put a space after its dot or colon.";
     }
     return this.reason === "busy"
       ? "Apple's podcast directory asked to be left alone for a minute."

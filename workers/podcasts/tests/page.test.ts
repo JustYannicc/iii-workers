@@ -153,17 +153,23 @@ test("an address typed as a name goes to its own field, and nowhere else", () =>
   for (const atom of [lookUp, searchWords, typed, addressAsked]) {
     registry.mount<unknown>(atom);
   }
+  registry.set(typed, { ...TYPED, open: true });
   registry.set(searchWords, ` ${ADDRESS} `);
   registry.set(lookUp, undefined);
   assert.deepEqual(console.calls, []);
   assert.deepEqual(
     [
-      registry.get(typed).address,
+      registry.get(typed),
       registry.get(searchWords),
       registry.get(addressAsked),
     ],
-    [ADDRESS, "", true]
+    [{ ...BLANK, address: ADDRESS }, "", "moved"]
   );
+  // The next name is searched for, and the line about the address goes while the address stays.
+  registry.set(searchWords, "night trains");
+  registry.set(lookUp, undefined);
+  assert.equal(registry.get(addressAsked), "asked");
+  assert.equal(registry.get(typed).address, ADDRESS);
 });
 
 test("a podcast the search found is followed by its public address", async () => {

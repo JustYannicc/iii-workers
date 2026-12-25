@@ -14,7 +14,9 @@ import {
   SheetHeader,
   SheetTitle,
 } from "console-blocks/ui/sheet";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
+  LastUpdate,
   useAtom,
   useAtomRefresh,
   useAtomSet,
@@ -59,11 +61,13 @@ const Episodes = ({ id }: { readonly id: string }) => {
   const again = useAtomRefresh(episodes(id));
   const more = useAtomSet(moreEpisodes);
   const last = lastOf(result);
+  const failed = AsyncResult.isFailure(result) && !result.waiting;
   // What was read stays shown when a later read fails.
   const { errorMessage, status } =
     last === undefined ? blockState(result, () => UNREAD) : {};
   return (
     <>
+      <LastUpdate onRetry={again} result={result} />
       <BlockStateProvider
         {...(errorMessage === undefined ? {} : { errorMessage })}
         state={getBlockState(status, last?.value.episodes)}
@@ -84,13 +88,17 @@ const Episodes = ({ id }: { readonly id: string }) => {
         <Button
           disabled={result.waiting}
           onClick={() => {
-            more(id);
+            if (failed) {
+              again();
+            } else {
+              more(id);
+            }
           }}
           size="sm"
           type="button"
           variant="outline"
         >
-          Show more
+          {failed ? "That could not be read. Try again" : "Show more"}
         </Button>
       ) : null}
     </>

@@ -145,6 +145,7 @@ const FoundList = ({ feeds }: { readonly feeds: Feeds }) => {
 const SearchForm = ({ feeds }: { readonly feeds: Feeds }) => {
   const [words, setWords] = useAtom(searchWords);
   const found = useAtomValue(findPodcasts);
+  const added = useAtomValue(addTyped);
   const find = useAtomSet(lookUp);
   return (
     <div className="flex flex-col gap-4">
@@ -167,7 +168,8 @@ const SearchForm = ({ feeds }: { readonly feeds: Feeds }) => {
               value={words}
             />
             <Button
-              disabled={words.trim() === "" || found.waiting}
+              // An address typed here would take the place of the one being added.
+              disabled={words.trim() === "" || found.waiting || added.waiting}
               type="submit"
             >
               Search
@@ -243,10 +245,10 @@ export const AddSheet = ({ feeds }: { readonly feeds: Feeds }) => {
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
           <SearchForm feeds={feeds} />
           <Button
-            aria-expanded={byAddress}
+            aria-expanded={byAddress !== undefined}
             className="self-start"
             onClick={() => {
-              setByAddress(!byAddress);
+              setByAddress(byAddress === undefined ? "asked" : undefined);
             }}
             size="sm"
             type="button"
@@ -254,7 +256,13 @@ export const AddSheet = ({ feeds }: { readonly feeds: Feeds }) => {
           >
             Add it by its address
           </Button>
-          {byAddress ? <AddressForm feeds={feeds} /> : null}
+          {/* Always there, so a screen reader says why the text is gone from the search. */}
+          <output className="text-sm text-pretty empty:sr-only">
+            {byAddress === "moved"
+              ? "This looks like an address, so it was not searched for. Add it here. If it is a name, search for it with a space after the dot or colon."
+              : ""}
+          </output>
+          {byAddress === undefined ? null : <AddressForm feeds={feeds} />}
         </div>
       </SheetContent>
     </Sheet>

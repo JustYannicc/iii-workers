@@ -13,10 +13,11 @@ import {
 } from "iii-effect-ui/react";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { act, createElement } from "react";
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, test, vi } from "vitest";
 
-import { feeds } from "../../ui/src/state.ts";
+import { episodes, feeds } from "../../ui/src/state.ts";
 
 declare global {
   // React's switch for act() outside a test library.
@@ -36,24 +37,43 @@ const FEED = {
   title: "Night Trains",
 };
 
-const Probe = () => {
+const EPISODE = {
+  feed_id: "a",
+  id: "e",
+  private: false,
+  show: "Night Trains",
+  title: "The first",
+};
+
+/** A page of the list, or of one podcast's episodes: the titles, and whether they are fresh. */
+const List = () => {
   const result = useAtomValue(feeds);
   const again = useAtomRefresh(feeds);
-  const { kind } = useStanding(result);
   const titles = Option.match(AsyncResult.value(result), {
     onNone: () => "nothing",
     onSome: (last) => last.feeds.map(({ title }) => title).join(","),
   });
+  const { kind } = useStanding(result);
+  return createElement("button", { onClick: again }, `${titles}, ${kind}`);
+};
+const Episodes = () => {
+  const result = useAtomValue(episodes("a"));
+  const again = useAtomRefresh(episodes("a"));
+  const titles = Option.match(AsyncResult.value(result), {
+    onNone: () => "nothing",
+    onSome: (last) => last.episodes.map(({ title }) => title).join(","),
+  });
+  const { kind } = useStanding(result);
   return createElement("button", { onClick: again }, `${titles}, ${kind}`);
 };
 
-test("the list stays, and is not called fresh, when the database is away for a moment", async () => {
+const stays = async (Page: () => ReactNode, title: string) => {
   let away = false;
   const host = fakeConsole((id) => {
-    if (id === "podcasts::feeds::list" && away) {
+    if (away) {
       throw typedFailure(id, { _tag: "StoreUnavailable", kind: "locked" });
     }
-    return { feeds: [FEED] };
+    return { episodes: [EPISODE], feeds: [FEED], next_cursor: null };
   });
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -71,13 +91,21 @@ test("the list stays, and is not called fresh, when the database is away for a m
   };
   act(() => {
     root.render(
-      createElement(ConsolePage, { children: createElement(Probe), host })
+      createElement(ConsolePage, { children: createElement(Page), host })
     );
   });
-  await until("Night Trains, fresh");
+  await until(`${title}, fresh`);
   away = true;
   act(() => {
     container.querySelector("button")?.click();
   });
-  await until("Night Trains, not_updated");
+  await until(`${title}, not_updated`);
+};
+
+test("the list stays, and is not called fresh, when the database is away for a moment", async () => {
+  await stays(List, "Night Trains");
+});
+
+test("so do a podcast's episodes", async () => {
+  await stays(Episodes, "The first");
 });

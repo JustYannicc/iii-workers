@@ -21,6 +21,15 @@ interface AboutFeed {
   readonly feed: typeof Feed.Type;
 }
 
+/** Why the button is locked, while it is for that. */
+const NotCurrent = ({ current }: Pick<AboutFeed, "current">) => (
+  <output className="text-muted-foreground block text-sm text-pretty empty:sr-only">
+    {current
+      ? ""
+      : "Your list could not be read just now. This waits until it is."}
+  </output>
+);
+
 const MoveDialog = ({ current, feed }: AboutFeed) => {
   const id = useId();
   const [, ask] = useAtom(asked);
@@ -70,6 +79,7 @@ const MoveDialog = ({ current, feed }: AboutFeed) => {
           }
         />
       </form>
+      <NotCurrent current={current} />
     </Dialog>
   );
 };
@@ -112,6 +122,7 @@ const DeleteDialog = ({ current, feed }: AboutFeed) => {
       {AsyncResult.isFailure(deleted) && !deleted.waiting ? (
         <Problem words={failureWords(failureOf(deleted))} />
       ) : null}
+      <NotCurrent current={current} />
     </Dialog>
   );
 };
