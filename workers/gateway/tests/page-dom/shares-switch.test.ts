@@ -130,7 +130,10 @@ test("a lab's shares are used, a second lab's beside them, and stopped one by on
   });
 
   await page.press(STOP);
-  assert.match(question(page.container), /The shares for OpenAI stay in use/u);
+  assert.match(
+    question(page.container),
+    /had weight 0 gets that back by the time every lab is stopped.*The shares for OpenAI stay in use/u
+  );
   await page.sayYes();
   await settle();
   assert.deepEqual(sent(tab).at(-1), {
@@ -144,7 +147,7 @@ test("a lab's shares are used, a second lab's beside them, and stopped one by on
   await page.press(STOP);
   assert.match(
     question(page.container),
-    /routing and the weights it had before, also a weight of 0.*every lab can move to another account once now\./u
+    /routing and the weights it had before.*had weight 0 gets that back.*every lab can move to another account once now\./u
   );
 });
 
@@ -222,7 +225,7 @@ for (const [title, after, said] of [
   [
     "was cut says that the gateway goes on with it",
     { notes: [], providers: [], unfinished: true },
-    /did not go through\. The gateway puts back by itself/u,
+    /did not go through\. The gateway puts the proxy back as it was by itself, for every lab/u,
   ],
 ] as const) {
   test(`a stop that ${title}`, async () => {
@@ -319,7 +322,8 @@ test("shares in use of a lab without accounts can be stopped", async () => {
   const tab = engine();
   explains(tab, ["codex"], { vendors: [vendor("claude")] });
   const page = await tab.visit();
-  assert.match(page.text(), /No shares worked out/u);
+  assert.match(page.text(), /Switched on.*No shares worked out/u);
+  assert.doesNotMatch(page.text(), /In use/u);
   assert.deepEqual(page.locked(STOP), [false]);
 });
 
@@ -371,6 +375,66 @@ test("what was left alone and an unfinished putting back are said", async () => 
     },
   });
   const page = await tab.visit();
-  assert.match(page.text(), /does not have everything back yet/u);
+  assert.match(page.text(), /A switch is not finished/u);
   assert.match(page.text(), /The weight of claude-one was changed outside/u);
+});
+
+test("after a failed read the person can have it read again, and the buttons come back", async () => {
+  const tab = engine();
+  tab.answers(balanceExplain, code("TIMEOUT"));
+  const page = await tab.visit();
+  assert.deepEqual(page.locked(START), []);
+  assert.match(page.text(), /Couldn't read the balancer/u);
+  tab.answersAgain([balanceExplain]);
+  await page.press("Read again");
+  await settle();
+  assert.deepEqual(page.locked(START), [false, false]);
+  assert.doesNotMatch(page.text(), /Couldn't read the balancer/u);
+});
+
+test("a switch nobody answered says that it went through once that is read", async () => {
+  const tab = engine();
+  explains(tab, undefined);
+  const page = await tab.visit();
+  await page.press(START);
+  tab.answers(balanceApply, code("TIMEOUT"));
+  await page.sayYes();
+  await settle();
+  assert.match(page.text(), /may still go through\. These shares are not in/u);
+  explains(tab, ["claude"]);
+  await act(async () => {
+    await tab.host.fire(balanceRun.id);
+  });
+  await settle();
+  assert.match(page.text(), /but it went through\. These shares are still in/u);
+});
+
+test("a failure keeps its words while what is in use is read again", async () => {
+  const tab = engine();
+  tab.answers(balanceApply, refusedWith("InstanceUnreachable"));
+  const page = await tab.visit();
+  await page.press(START);
+  await page.sayYes();
+  await settle();
+  tab.hold([balanceExplain]);
+  await act(async () => {
+    await tab.host.fire(balanceRun.id);
+  });
+  assert.doesNotMatch(page.text(), /could not read what is in use/u);
+});
+
+test("what was left alone at the last stop can be cleared", async () => {
+  const tab = engine();
+  explains(tab, [], {
+    applying: { notes: ["Left alone."], providers: [], unfinished: false },
+  });
+  const page = await tab.visit();
+  assert.match(page.text(), /Left alone\./u);
+  explains(tab, undefined);
+  await page.press("Clear notes");
+  await settle();
+  assert.deepEqual(sent(tab), [
+    { inUse: [], instance: "fixture", on: false, provider: "claude" },
+  ]);
+  assert.doesNotMatch(page.text(), /Left alone\./u);
 });

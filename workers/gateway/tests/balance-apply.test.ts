@@ -902,3 +902,27 @@ test("of two switches at once, one that did not know of the other changes nothin
     "Success",
   ]);
 });
+
+test("switching one provider on leaves the other one's weights alone where a person set them", async () => {
+  await Promise.all(
+    [0, 50].map(async (byHand) => {
+      const stub = twoProviders([]);
+      const state = memoryState();
+      await gateway(stub, state).run(on());
+      await gateway(stub, state).run(run());
+      stub.set(FIRST, byHand);
+      await gateway(stub, state).run(switching("codex", true));
+      const next = gateway(stub, state, later(90));
+      await next.run(run());
+      assert.deepEqual(stub.weights(), [byHand, 100]);
+      assert.deepEqual(await notesOf(next), [changed("claude-aaaaaa")]);
+      // Asked for again on its own provider, the shares take over from what the person set.
+      const again = gateway(stub, state, later(180));
+      await again.run(on());
+      await again.run(run());
+      assert.deepEqual(stub.weights(), [100, 100]);
+      await again.run(off());
+      assert.deepEqual(stub.weights(), [byHand, undefined]);
+    })
+  );
+});

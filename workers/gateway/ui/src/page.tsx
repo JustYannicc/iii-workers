@@ -61,6 +61,8 @@ const Body = ({
     error: string | null;
     /** Not what this visit read last, so nothing may act on it. */
     locked: boolean;
+    handleRetry: () => void;
+    reading: boolean;
   };
   now: number;
   announce: Announce;
@@ -91,6 +93,8 @@ const Body = ({
           error={balance.error}
           explain={balance.data}
           locked={balance.locked}
+          onRetry={balance.handleRetry}
+          reading={balance.reading}
           now={now}
           when={dateText}
         />
@@ -122,6 +126,7 @@ const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
   const handleRefresh = useAtomRefresh(State.accounts);
   const error = readError(list);
   const balance = useAtomValue(State.balance);
+  const handleRefreshBalance = useAtomRefresh(State.balance);
   const usage = useAtomValue(State.usage);
   const handleRefreshUsage = useAtomSet(State.retryUsage);
   const [range, onRange] = useAtom(State.range);
@@ -267,6 +272,8 @@ const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
                   !AsyncResult.isSuccess(balance) ||
                   balance.waiting ||
                   fromBefore(balance, visited),
+                handleRetry: handleRefreshBalance,
+                reading: balance.waiting,
               }}
               data={data}
               error={error}

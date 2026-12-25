@@ -81,14 +81,13 @@ export const switchOn = (
         `weight_0_on_${labelOf(connection.instance, wakes)}`
       );
     }
-    // Switching on again takes over what somebody changed meanwhile, as the value to go back to.
-    // What is not listed now, or no longer named, stays held for the next run to see to.
+    // Switching a provider on again takes over what somebody changed on it meanwhile, as the value to
+    // go back to. What is not listed now, and what is held of another provider, stays as it is: a
+    // weight changed by hand there is still somebody else's.
     const weights = Object.fromEntries(
       Object.entries(held).filter(([index, { kind }]) => {
         const entry = entryOf(entries, index);
-        return (
-          entry === undefined || !providers.includes(kind) || ownsNow(entry)
-        );
+        return entry === undefined || kind !== provider || ownsNow(entry);
       })
     );
     const on: AppliedRecord = {

@@ -1,4 +1,4 @@
-import { Card, useConfirm } from "@iii-dev/console-ui";
+import { Button, Card, useConfirm } from "@iii-dev/console-ui";
 import type { ReactNode } from "react";
 
 // "Where new conversations go": per lab, how it is run, each account's share with the weight the
@@ -16,7 +16,7 @@ import { byLab } from "./enough.ts";
 import type { Announce } from "./focus.ts";
 import { labName, percentText } from "./format.ts";
 import { limitsRead } from "./limits.ts";
-import { useSharesSwitch } from "./shares-switch.tsx";
+import { NotesRead, useSharesSwitch } from "./shares-switch.tsx";
 import type { SharesControls } from "./shares-switch.tsx";
 import { isModeOff, isSharedLab, labsSwitchedOn } from "./shares-words.ts";
 import type { SharedLab } from "./shares-words.ts";
@@ -168,7 +168,7 @@ const Unlisted = ({
           <LabTile lab={lab} name={name} size="small" />
           <span className="gateway-ui-lab-name">{name}</span>
         </div>
-        <ToneChip tone="ok">In use</ToneChip>
+        <ToneChip tone="muted">Switched on</ToneChip>
         <span className="gateway-ui-quiet">No shares worked out</span>
         {button}
       </div>
@@ -177,22 +177,40 @@ const Unlisted = ({
   );
 };
 
-/** What the gateway left alone in the proxy, and a putting back that is not finished. */
-const Applying = ({ explain: { applying } }: { explain: BalanceExplain }) => (
-  <>
-    {applying?.unfinished === true && (
-      <p>
-        The proxy does not have everything back yet. The gateway goes on with it
-        by itself.
-      </p>
-    )}
-    {applying?.notes.map((note) => (
-      <p className="gateway-ui-quiet" key={note}>
-        {note}
-      </p>
-    ))}
-  </>
-);
+/** What the gateway left alone in the proxy, and a switch that is not finished. */
+const Applying = ({
+  controls,
+  explain,
+}: {
+  controls: SharesControls;
+  explain: BalanceExplain;
+}) => {
+  const { applying } = explain;
+  if (applying === undefined) {
+    return null;
+  }
+  const { notes, providers, unfinished } = applying;
+  return (
+    <>
+      {unfinished && (
+        <p>
+          A switch is not finished. The gateway finishes it, or puts the proxy
+          back as it was, by itself.
+        </p>
+      )}
+      {notes.map((note) => (
+        <p className="gateway-ui-quiet" key={note}>
+          {note}
+        </p>
+      ))}
+      {notes.length > 0 && providers.length === 0 && !unfinished && (
+        <div>
+          <NotesRead controls={controls} explain={explain} />
+        </div>
+      )}
+    </>
+  );
+};
 
 const SUBTITLE = "Proposed shares and current proxy weights";
 
@@ -204,6 +222,8 @@ export const BalanceSection = ({
   error,
   locked,
   now,
+  onRetry,
+  reading,
   when,
 }: {
   explain: BalanceExplain | null;
@@ -215,10 +235,13 @@ export const BalanceSection = ({
   /** The shares are not what this visit read last, so nothing may act on them. */
   locked: boolean;
   now: number;
+  onRetry: () => void;
+  /** The shares are being read. */
+  reading: boolean;
   when: When;
 }) => {
   const { confirm, dialog } = useConfirm();
-  const controls = { announce, confirm, locked };
+  const controls = { announce, confirm, locked, unread: error !== null };
   const listed = new Set(explain?.vendors.map(({ kind }) => kind));
   return (
     <section
@@ -229,11 +252,22 @@ export const BalanceSection = ({
         <h2 id="gateway-balance-heading">Where new conversations go</h2>
         <span className="gateway-ui-quiet">{SUBTITLE}</span>
       </div>
-      {explain === null && error !== null && (
-        <InlineError message={`Couldn't read the balancer: ${error}`} />
-      )}
-      {explain !== null && error !== null && (
-        <InlineError message={`Couldn't update the balancer: ${error}`} />
+      {error !== null && (
+        <>
+          <InlineError
+            message={`Couldn't ${explain === null ? "read" : "update"} the balancer: ${error}`}
+          />
+          <div>
+            <Button
+              disabled={reading}
+              onClick={onRetry}
+              size="sm"
+              variant="secondary"
+            >
+              {reading ? "Reading…" : "Read again"}
+            </Button>
+          </div>
+        </>
       )}
       {explain?.issue !== undefined && <InlineError message={explain.issue} />}
       {explain?.issue === undefined && explain?.vendors.length === 0 && (
@@ -241,7 +275,7 @@ export const BalanceSection = ({
           Not worked out yet: the next turn through the front door works it out.
         </p>
       )}
-      {explain !== null && <Applying explain={explain} />}
+      {explain !== null && <Applying controls={controls} explain={explain} />}
       {explain?.vendors
         .toSorted((a, b) => byLab(a.kind, b.kind))
         .map((vendor) => {
