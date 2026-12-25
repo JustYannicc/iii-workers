@@ -3,12 +3,14 @@ import { execFileSync } from "node:child_process";
 import { readFile, symlink, writeFile } from "node:fs/promises";
 import nodePath from "node:path";
 
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { call, waitFor } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 import { test } from "vitest";
 
 import {
   append,
+  appendDaily,
   changes,
   conflicts,
   Conflicted,
@@ -19,6 +21,7 @@ import {
   FileTooLarge,
   hello,
   history,
+  move,
   OperationReused,
   pull,
   push,
@@ -154,6 +157,49 @@ test("an edit on an older revision keeps changes made since; the same lines wait
   );
   const after = await ok(root, call(conflicts, {}));
   assert.deepEqual(after.conflicts, []);
+});
+
+test("a misspelt date is refused by its name, and nothing lands in today's note", async () => {
+  const root = await vault({ "Home.md": "home\n" });
+  const before = await ok(root, call(read, { path: "Home" }));
+  const loose = defineFunction({ ...appendDaily, input: Schema.Unknown });
+  const refused = await no(
+    root,
+    call(loose, { day: "2026-01-02", text: "for that day" })
+  );
+  assert.match(refused.message, /takes no field day/u);
+  const after = await ok(root, call(read, { path: "Home" }));
+  assert.equal(after.revision, before.revision);
+});
+
+test("every write on notes refuses a field it does not take, by its name", () => {
+  const path = "Note";
+  const revision = "0".repeat(40);
+  const choice = { keep: "vault", path: "Note.md" };
+  const decode = Schema.decodeUnknownSync;
+  for (const [asking, field] of [
+    [() => decode(append.input)({ path, text: "a", to: "b" }), "to"],
+    [() => decode(appendDaily.input)({ day: "2026-01-02", text: "a" }), "day"],
+    [() => decode(create.input)({ content: "a", force: true, path }), "force"],
+    [
+      () =>
+        decode(edit.input)({ base: revision, content: "a", path, revision }),
+      "base",
+    ],
+    [() => decode(move.input)({ force: true, path, to: "b" }), "force"],
+    [() => decode(remove.input)({ path, revision }), "revision"],
+    [() => decode(restore.input)({ path, revision, to: "b" }), "to"],
+    [
+      () =>
+        decode(resolve.input)({
+          choices: [{ ...choice, content: "a" }],
+          conflict: "0".repeat(12),
+        }),
+      "choices\\[0\\]\\.content",
+    ],
+  ] as const) {
+    assert.throws(asking, new RegExp(`takes no field ${field}`, "u"));
+  }
 });
 
 test("the side of a conflict that was turned down comes back from the settled change's parents", async () => {

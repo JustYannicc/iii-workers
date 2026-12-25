@@ -1,8 +1,10 @@
 // The writes, the history and the conflicts. Every write is a commit in the vault's history, so
 // an agent may make it without asking: what a note was before stays there, and obsidian::restore
-// brings it back. None is `readOnly`, so the rules can still hold one.
+// brings it back. None is `readOnly`, so the rules can still hold one. Each refuses a field it does
+// not take, by its name: a misspelt date would be today's note.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
   BadPath,
@@ -28,7 +30,7 @@ export const append = defineFunction({
   error: Schema.Union([...VaultFailures, BadPath, NoteNotFound]),
   id: "obsidian::append",
   onBehalf: "nobody_else",
-  input: Schema.Struct({ path: Path, text: Text }),
+  input: takesOnly(Schema.Struct({ path: Path, text: Text })),
   output: Written,
 });
 
@@ -38,15 +40,17 @@ export const appendDaily = defineFunction({
   error: Schema.Union([...VaultFailures, BadPath]),
   id: "obsidian::daily::append",
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    date: Schema.optionalKey(
-      Day.annotate({
-        description:
-          "The day, as YYYY-MM-DD; today in the timeZone setting when absent",
-      })
-    ),
-    text: Text,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      date: Schema.optionalKey(
+        Day.annotate({
+          description:
+            "The day, as YYYY-MM-DD; today in the timeZone setting when absent",
+        })
+      ),
+      text: Text,
+    })
+  ),
   output: Written,
 });
 
@@ -56,10 +60,12 @@ export const create = defineFunction({
   error: Schema.Union([...VaultFailures, BadPath, NoteExists]),
   id: "obsidian::create",
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    content: Schema.String.annotate({ description: "The note's Markdown" }),
-    path: Path,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      content: Schema.String.annotate({ description: "The note's Markdown" }),
+      path: Path,
+    })
+  ),
   output: Written,
 });
 
@@ -75,15 +81,17 @@ export const edit = defineFunction({
   ]),
   id: "obsidian::edit",
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    content: Schema.String.annotate({
-      description: "The note's whole new Markdown",
-    }),
-    path: Path,
-    revision: Commit.annotate({
-      description: "The revision obsidian::read returned with the text",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      content: Schema.String.annotate({
+        description: "The note's whole new Markdown",
+      }),
+      path: Path,
+      revision: Commit.annotate({
+        description: "The revision obsidian::read returned with the text",
+      }),
+    })
+  ),
   output: Written,
 });
 
@@ -93,10 +101,12 @@ export const move = defineFunction({
   error: Schema.Union([...VaultFailures, BadPath, NoteNotFound, NoteExists]),
   id: "obsidian::move",
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    path: Path,
-    to: Path.annotate({ description: "The new path, relative to the vault" }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      path: Path,
+      to: Path.annotate({ description: "The new path, relative to the vault" }),
+    })
+  ),
   output: Written,
 });
 
@@ -108,7 +118,7 @@ export const remove = defineFunction({
   keeps:
     "Every version of the note stays in the vault's history, and obsidian::restore brings it back.",
   onBehalf: "nobody_else",
-  input: Schema.Struct({ path: Path }),
+  input: takesOnly(Schema.Struct({ path: Path })),
   output: Written,
 });
 
@@ -123,12 +133,14 @@ export const restore = defineFunction({
   ]),
   id: "obsidian::restore",
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    path: Path,
-    revision: Commit.annotate({
-      description: "The revision to take the note from",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      path: Path,
+      revision: Commit.annotate({
+        description: "The revision to take the note from",
+      }),
+    })
+  ),
   output: Written,
 });
 
@@ -238,23 +250,25 @@ export const resolve = defineFunction({
   ]),
   id: "obsidian::conflicts::resolve",
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    choices: Schema.Array(
-      Schema.Struct({
-        keep: Schema.Literals(["vault", "write", "text"]).annotate({
-          description:
-            "vault: the vault's version; write: the conflicting change's; text: the given text",
-        }),
-        path: Schema.String,
-        text: Schema.optionalKey(Schema.String),
-      })
-    ),
-    conflict: Schema.String.check(Schema.isPattern(/^[0-9a-f]{12}$/u)).annotate(
-      {
+  input: takesOnly(
+    Schema.Struct({
+      choices: Schema.Array(
+        Schema.Struct({
+          keep: Schema.Literals(["vault", "write", "text"]).annotate({
+            description:
+              "vault: the vault's version; write: the conflicting change's; text: the given text",
+          }),
+          path: Schema.String,
+          text: Schema.optionalKey(Schema.String),
+        })
+      ),
+      conflict: Schema.String.check(
+        Schema.isPattern(/^[0-9a-f]{12}$/u)
+      ).annotate({
         description: "The conflict's id, from obsidian::conflicts::list",
-      }
-    ),
-  }),
+      }),
+    })
+  ),
   output: Schema.Struct({
     commit: Commit,
     paths: Schema.Array(Schema.String).annotate({
