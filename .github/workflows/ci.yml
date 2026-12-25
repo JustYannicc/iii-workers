@@ -320,6 +320,13 @@ jobs:
       - run: pnpm registry-check
       - if: needs.affected.outputs.workers != ''
         uses: ./.github/actions/registry-engine
+      # A marker in failed calls of every kind, then every span and log the engine holds is searched
+      # for it: a new iii-sdk or engine that writes a failure's words in another place fails here.
+      # Before the dry runs, while the engine holds little else.
+      - if: needs.affected.outputs.workers != ''
+        name: No failure's words in the traces of a real engine
+        timeout-minutes: 3
+        run: pnpm --filter iii-effect-workflow live live/failed-calls.ts
       - if: needs.affected.outputs.workers != ''
         name: Registry dry runs
         env:
