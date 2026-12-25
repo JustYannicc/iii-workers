@@ -3,6 +3,7 @@
 import { Clock, Effect, Schema } from "effect";
 import { quotaPerAccount, watching } from "iii-effect-adapters/watch";
 import type { Seen } from "iii-effect-adapters/watch";
+import { ownerOf } from "removed-accounts";
 
 import { eventWatchOne } from "./event-watch-one-contracts.ts";
 import type { EventState, WatchedEvent } from "./event-watch-one-contracts.ts";
@@ -155,7 +156,10 @@ export const eventWatching = watching({
   news: (told, now) => (now.state === "coming" ? eventNews(told, now) : []),
   quota: quotaPerAccount(),
   withAccount: (thing) =>
-    service
-      .find(thing.account)
-      .pipe(Effect.map(({ account }) => ({ ...thing, account }))),
+    service.find(thing.account).pipe(
+      Effect.map((found) => ({
+        owner: ownerOf(found),
+        thing: { ...thing, account: found.account },
+      }))
+    ),
 });

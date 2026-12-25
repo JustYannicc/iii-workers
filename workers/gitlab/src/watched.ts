@@ -5,6 +5,7 @@ import { ServiceRefused } from "connect/service";
 import { Effect, Schema } from "effect";
 import { quotaPerAccount } from "iii-effect-adapters/watch";
 import type { Seen } from "iii-effect-adapters/watch";
+import { ownerOf } from "removed-accounts";
 
 import { fixedAt, get } from "./requests.ts";
 import type { At } from "./requests.ts";
@@ -32,10 +33,11 @@ export const withAccount = <Thing extends { readonly account?: string }>(
   thing: Thing
 ) =>
   service.find(thing.account).pipe(
-    Effect.map(({ account }) => {
+    Effect.map((found) => {
+      const { account } = found;
       // Somebody else may be signed in under this name by now.
       ownIds.delete(account);
-      return { ...thing, account };
+      return { owner: ownerOf(found), thing: { ...thing, account } };
     })
   );
 

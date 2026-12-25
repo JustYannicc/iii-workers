@@ -528,6 +528,14 @@ test.each(all)("$id looks as the account it writes as", async (one) => {
   assert.deepEqual([byDefault.refused, byDefault.as], [null, ["work"]]);
 });
 
+/**
+ * Following one thing for a chat: starting and stopping keep the deployment's default, and the look is
+ * the worker's own. They write only this worker's record, in any project.
+ */
+const WATCH = /::(?:(?:un)?watch|watch-look)$/u;
+const hasNoRule = (id: string) =>
+  /::(?:describe|on-)/u.test(id) || WATCH.test(id);
+
 /** What concerns nobody else in any project, so it has none beside it that asks. */
 const ASKS_NOWHERE = ["gitlab::on-account-removed", "gitlab::todo::done"];
 test("what runs without asking has one beside it that asks, but for a few", () => {
@@ -542,7 +550,9 @@ test("what runs without asking has one beside it that asks, but for a few", () =
   const ids = new Set(specs.map(({ id }) => id));
   assert.deepEqual(
     specs.flatMap(({ id, onBehalf }) =>
-      onBehalf === "nobody_else" && !ids.has(`${id}-any`) ? [id] : []
+      onBehalf === "nobody_else" && !WATCH.test(id) && !ids.has(`${id}-any`)
+        ? [id]
+        : []
     ),
     ASKS_NOWHERE
   );
@@ -563,7 +573,7 @@ test("the permissions let an agent call only what reads or runs without asking",
     ])
   );
   const runsFreely = Object.values(contracts).flatMap((one) =>
-    isOpen(one) && !/::(?:describe|on-)/u.test(one.id) ? [one.id] : []
+    isOpen(one) && !hasNoRule(one.id) ? [one.id] : []
   );
   assert.deepEqual(
     Array.from(allowed, ({ groups }) => groups?.id ?? "").toSorted(),

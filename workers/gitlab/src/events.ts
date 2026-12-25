@@ -22,7 +22,10 @@ import {
 import type { IssueChanged, MergeRequestChanged } from "./contracts/events.ts";
 import { pollFrom, shared } from "./event-poll.ts";
 import type { Who } from "./event-poll.ts";
+import { issueWatching } from "./issue-watch.ts";
+import { mrWatching } from "./mr-watch.ts";
 import { pipelinesKept } from "./pipeline-events.ts";
+import { pipelineWatching } from "./pipeline-watch.ts";
 import { below, fixedAt, get, projectAt } from "./requests.ts";
 import {
   BEFORE_ASKING,
@@ -348,6 +351,13 @@ export { pipelineEvents } from "./pipeline-events.ts";
 /** What is kept about an account goes when the person removes it on Connections. */
 export const forgetting = forgetsRemoved({
   contract: onAccountRemoved,
-  kept: [mergeRequestEvents.kept, issueEvents.kept, pipelinesKept],
+  kept: [
+    mergeRequestEvents.kept,
+    issueEvents.kept,
+    pipelinesKept,
+    mrWatching.kept,
+    issueWatching.kept,
+    pipelineWatching.kept,
+  ],
   service: service.service,
 });

@@ -19,6 +19,7 @@ import type { At } from "./changed-issues.ts";
 import { issueChanged, onAccountRemoved } from "./contracts/events.ts";
 import type { IssueChanged } from "./contracts/events.ts";
 import { happenedTo, isLimit, PAUSE } from "./issue-kinds.ts";
+import { issueWatching } from "./issue-watch.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { preferredSite } from "./site.ts";
@@ -255,7 +256,7 @@ export const issueEvents = changes({
 /** What is kept about an account goes when the person removes it on Connections. */
 const forgetting = forgetsRemoved({
   contract: onAccountRemoved,
-  kept: [issueEvents.kept],
+  kept: [issueEvents.kept, issueWatching.kept],
   service: service.service,
 });
 

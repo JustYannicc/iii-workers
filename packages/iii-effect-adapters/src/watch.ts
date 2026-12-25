@@ -18,9 +18,16 @@ import type {
 } from "./watch-contract.ts";
 import { sorting, waitAfter } from "./watch-due.ts";
 import { attendance } from "./watch-heard.ts";
-import { askingFor, inTime, lookToStart, lookWithin } from "./watch-look.ts";
+import { keptOf } from "./watch-kept.ts";
+import {
+  askingFor,
+  endIn,
+  inTime,
+  lookToStart,
+  lookWithin,
+} from "./watch-look.ts";
 import { isDown } from "./watch-options.ts";
-import type { LookFailure, WatchOptions } from "./watch-options.ts";
+import type { LookFailure, Named, WatchOptions } from "./watch-options.ts";
 import { onePass, reportOf, TICK, ticking, turns } from "./watch-pass.ts";
 import type { Outcome } from "./watch-pass.ts";
 import {
@@ -46,8 +53,6 @@ export type { Judge, Limits, Seen } from "./watch-record.ts";
 const MIN_EVERY = Duration.seconds(30);
 const LOOKS_AT_ONCE = 4;
 const PASS_LIMIT = Duration.minutes(10);
-const MOST_DAYS = 30;
-const DAY_MS = 24 * 60 * 60 * 1000;
 // How often an event that may have gone out is sent again before it is passed over.
 const SENDS = 5;
 
@@ -66,7 +71,6 @@ export const watching = <
   interface Asked {
     readonly asked_at: number;
     readonly expires_at: string;
-    readonly thing: Thing;
     readonly watch_id: string;
   }
   const { contract, look } = options;
@@ -148,9 +152,9 @@ export const watching = <
     );
 
   /** Starts or refreshes the watch of a thing whose account and place are known. */
-  const begin = (input: Asked) =>
+  const begin = (input: Asked & Named<Thing>) =>
     Effect.gen(function* beginWatch() {
-      const { asked_at, expires_at, thing, watch_id } = input;
+      const { asked_at, expires_at, owner, thing, watch_id } = input;
       const key = thingKey(thing);
       const now = yield* Clock.currentTimeMillis;
       const held = yield* store.read(watch_id);
@@ -187,10 +191,11 @@ export const watching = <
         untold: [],
         watch_id,
       };
+      const owned = owner === undefined ? fresh : { ...fresh, owner };
       const next =
         options.done(seen.snapshot) === undefined
-          ? fresh
-          : ended(fresh, "done", now);
+          ? owned
+          : ended(owned, "done", now);
       const untold = [...(stored?.owed?.items ?? []), ...missed.untold];
       if (untold.length > 0) {
         yield* inTime(asked_at);
@@ -207,20 +212,17 @@ export const watching = <
       return yield* answer(next, untold);
     });
 
-  const start = (input: Asked) =>
+  const start = (input: Asked & { readonly thing: Thing }) =>
     Effect.gen(function* startWatch() {
-      const now = yield* Clock.currentTimeMillis;
-      const until = Date.parse(input.expires_at);
-      if (!(until > now && until <= now + MOST_DAYS * DAY_MS)) {
-        return yield* new WatchRefused({
-          // An agent often doesn't know what day it is.
-          reason: `expires_at must be in the future and at most ${MOST_DAYS} days ahead; it is ${new Date(now).toISOString()} now`,
-        });
-      }
+      yield* endIn(input.expires_at);
       // Whose wait it is hangs on the account, so that is named before the service is asked.
-      const naming: Effect.Effect<Thing, LookFailure, R> =
-        options.withAccount?.(input.thing) ?? Effect.succeed(input.thing);
-      const named = yield* naming.pipe(
+      const naming: Effect.Effect<
+        Named<Thing>,
+        LookFailure,
+        R
+      > = options.withAccount?.(input.thing) ??
+      Effect.succeed({ owner: undefined, thing: input.thing });
+      const { owner, thing: named } = yield* naming.pipe(
         Effect.mapError(
           (failure) => new WatchUnreadable({ reason: failure.message })
         )
@@ -229,7 +231,7 @@ export const watching = <
         named,
         options.pin?.(named) ?? Effect.succeed(named)
       );
-      return yield* inTurn(thingKey(thing), begin({ ...input, thing }));
+      return yield* inTurn(thingKey(thing), begin({ ...input, owner, thing }));
     });
 
   const known = (watchId: string) =>
@@ -497,5 +499,5 @@ export const watching = <
   const layer = Layer.effectDiscard(
     Effect.forkScoped(ticking(prefix, tick))
   ).pipe(Layer.provideMerge(functions));
-  return { layer };
+  return { kept: keptOf({ owing, send, store }), layer };
 };

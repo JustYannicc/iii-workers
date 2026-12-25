@@ -27,6 +27,7 @@ const functions = served.pipe(
         event_attempts: 5,
         page_size: 25,
         poll_seconds: 60,
+        watch_seconds: 60,
       }),
       Layer.succeed(
         SiteLookup,

@@ -58,6 +58,15 @@ const FIELDS: Fields = {
   updated: "2026-12-08T10:00:00.000+0000",
 };
 const LATER = "2026-12-08T11:00:00.000+0000";
+const SETTINGS = {
+  default_site: "",
+  due_limit: 1000,
+  event_accounts: [],
+  event_attempts: 5,
+  page_size: 25,
+  poll_seconds: 60,
+  watch_seconds: 60,
+};
 const NOT_FOUND: Answer = { body: {}, status: 404 };
 const ASKS_FOR_TIME = {
   body: {},
@@ -114,9 +123,8 @@ const jiraWith = (
     functions: issueWatching.layer.pipe(
       Layer.provide(
         settings.of({
+          ...SETTINGS,
           default_site: options.token === true ? "private-site" : "",
-          page_size: 25,
-          watch_seconds: 60,
         })
       )
     ),
@@ -270,10 +278,7 @@ test("a look that no longer reaches the site does not name the account's others"
   const look = lookAtIssue({ key: "PROJ-1", site: "cloud-2" }, undefined).pipe(
     Effect.provideService(EvlogLogger, createLogger()),
     Effect.provide(
-      Layer.mergeAll(
-        sitesLayer(service, "jira"),
-        settings.of({ default_site: "", page_size: 25, watch_seconds: 60 })
-      )
+      Layer.mergeAll(sitesLayer(service, "jira"), settings.of(SETTINGS))
     )
   );
   const failure = Result.getOrThrow(Result.flip(await jiraWith().run(look)));

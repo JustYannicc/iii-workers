@@ -1,6 +1,7 @@
 // What a worker gives `watching` about its thing.
 import type { Duration, Effect } from "effect";
 
+import type { Owner } from "./owner.ts";
 import type { WatchContract } from "./watch-contract.ts";
 import type { Judge, Limits, Seen } from "./watch-record.ts";
 import type { Quota } from "./watch-rest.ts";
@@ -23,6 +24,12 @@ export const isDown = ({ _tag, status }: LookFailure) =>
   (_tag !== undefined && NOT_REACHED.has(_tag)) ||
   (status !== undefined && (status >= 500 || ASKS_FOR_TIME.has(status)));
 
+/** A thing with its account named, and which account that is; undefined when connect gives no id. */
+export interface Named<Thing> {
+  readonly owner: Owner | undefined;
+  readonly thing: Thing;
+}
+
 export interface WatchOptions<
   Thing,
   Snapshot,
@@ -43,9 +50,12 @@ export interface WatchOptions<
   /**
    * The thing with its account named, when the watch starts: which one is the default may change
    * later, and the watch must not go on in another. Asks connect alone, never the service: it runs
-   * before the account's wait is looked up.
+   * before the account's wait is looked up. `owner` (`ownerOf` of removed-accounts) says whose the
+   * record is; hand `kept` to `forgetsRemoved`, and it goes with the account.
    */
-  readonly withAccount?: (thing: Thing) => Effect.Effect<Thing, LookFailure, R>;
+  readonly withAccount?: (
+    thing: Thing
+  ) => Effect.Effect<Named<Thing>, LookFailure, R>;
   /** The same for what only the service can say, such as which site: not asked during a wait. */
   readonly pin?: (thing: Thing) => Effect.Effect<Thing, E, R>;
   /** How long between two looks at one thing, read before every look. Never below 30 s. */

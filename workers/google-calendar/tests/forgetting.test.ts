@@ -4,17 +4,21 @@ import assert from "node:assert/strict";
 
 import { request } from "connect/contracts";
 import { asSent } from "connect/testing";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Result, Schema } from "effect";
 import { call, implement, memoryState, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { connectAccounts } from "removed-accounts/testing";
 import { test } from "vitest";
 
 import { eventChanged, onAccountRemoved } from "../src/contracts.ts";
+import { eventWatchOne } from "../src/event-watch-one-contracts.ts";
+import { eventWatching } from "../src/event-watch-one.ts";
 import { eventWatch, forgetting } from "../src/event-watch.ts";
 import { settings } from "../src/settings.ts";
 
 const Listed = Schema.Struct({ keys: Schema.Array(Schema.String) });
+
+const LATER = { dateTime: new Date(Date.now() + 172_800_000).toISOString() };
 
 const world = () => {
   const connected = connectAccounts("google-calendar", "google");
@@ -24,17 +28,29 @@ const world = () => {
     implement(request, (given) =>
       Effect.sync(() => ({
         account: asSent(given).account ?? "work",
-        body: {
-          items: [],
-          nextSyncToken: "s1",
-          updated: "2026-12-10T10:00:00Z",
-        },
+        body: asSent(given).path.endsWith("/events/e1")
+          ? {
+              end: LATER,
+              id: "e1",
+              start: LATER,
+              status: "confirmed",
+              updated: "2026-12-10T10:00:00Z",
+            }
+          : {
+              items: [],
+              nextSyncToken: "s1",
+              updated: "2026-12-10T10:00:00Z",
+            },
         content_type: "application/json",
         status: 200,
       }))
     )
   );
-  const watch = Layer.mergeAll(eventWatch.layer, forgetting).pipe(
+  const watch = Layer.mergeAll(
+    eventWatch.layer,
+    eventWatching.layer,
+    forgetting
+  ).pipe(
     Layer.provide(
       settings.of({
         agendaDays: 7,
@@ -92,4 +108,34 @@ test("a renamed account's stay", async () => {
   at.connected.rename("work", "office");
   await at.run(told);
   assert.equal(at.kept(), 2);
+});
+
+const status = call(eventWatchOne.watchStatus, { watch_id: "w1" });
+const watched = async () => {
+  const at = world();
+  const answer = await at.run(
+    call(eventWatchOne.watch, {
+      expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+      thing: { calendar_event_id: "e1" },
+      watch_id: "w1",
+    })
+  );
+  assert.equal(answer.status, "active");
+  return at;
+};
+
+test("the watch of one event goes with its account", async () => {
+  const at = await watched();
+  at.connected.remove("work");
+  await at.run(told);
+  const gone = await at.run(Effect.result(status));
+  assert.equal(Result.getOrThrow(Result.flip(gone))._tag, "WatchUnknown");
+});
+
+test("it stays when the account is renamed", async () => {
+  const at = await watched();
+  at.connected.rename("work", "office");
+  await at.run(told);
+  const answer = await at.run(status);
+  assert.equal(answer.status, "active");
 });

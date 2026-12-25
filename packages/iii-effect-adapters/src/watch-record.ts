@@ -3,6 +3,7 @@
 import { Schema } from "effect";
 import type { WireSchema } from "iii-effect/contract";
 
+import { Owner } from "./owner.ts";
 import { StoppedBecause, WatchItem, WatchStatus } from "./watch-contract.ts";
 
 /** The thing at one moment: its state, and the service's own change time or version of it. */
@@ -31,6 +32,8 @@ export const recordOf = <Thing, Snapshot, Event>(
     looked_at: Schema.Finite,
     // An event decided on and not known to have gone out: sent again as it is, before any other.
     owed: Schema.optionalKey(event),
+    // The account it reads: its record goes when the person removes that one.
+    owner: Schema.optionalKey(Owner),
     // Events in a row that led nowhere.
     quiet: Schema.Int,
     // Grows by one at every write, so a stale copy never compares equal.
@@ -55,6 +58,7 @@ export interface WatchRecord<Thing, Snapshot, Event = unknown> {
   readonly last_error?: string;
   readonly looked_at: number;
   readonly owed?: Event;
+  readonly owner?: Owner;
   readonly quiet: number;
   readonly revision: number;
   readonly seen: Seen<Snapshot>;
