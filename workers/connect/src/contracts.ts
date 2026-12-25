@@ -3176,6 +3176,9 @@ export const linkNewKey = defineFunction({
  * item itself names.
  */
 export const findVaultKeys = defineFunction({
+  callerBound: {
+    no: "A service only its own worker reads is left out of the answer for everyone else; the names and all other services are the same whoever asks.",
+  },
   description:
     "Finds keys the person keeps in the password vault this server can open, by words of their name or website. Answers names only, never a value, each with the services it can be connected to by connect::vault-keys::use. Website logins and the person's other vaults are not searched, so nothing found does not mean they have no such key.",
   error: SignInFailed,
@@ -3212,6 +3215,9 @@ export const findVaultKeys = defineFunction({
 });
 
 export const useVaultKey = defineFunction({
+  callerBound: {
+    no: "A service only its own worker reads is refused to everyone else; any other is connected the same whoever asks, by what the item says.",
+  },
   description:
     "Connects a service with a key the person keeps in their password vault, named as connect::vault-keys::find answers it. Connect reads the key itself, only when the item names that service by its website or, without one, when its name is the service's, checks it with the service and keeps it. No key is ever answered: from then on the service's own functions work with the account. It adds an account and never replaces the key of one.",
   error: Schema.Union([UnknownService, SignInFailed]),
