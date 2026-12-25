@@ -113,12 +113,14 @@ export const WITHHELD = [
 ];
 
 export const pagingHeaders = ["x-next-page", "x-per-page"];
+/** When GitLab answered, by its own clock: what the events go on from (service-time.ts). */
+const ANSWERED = "date";
 
 /** How GitLab is reached, where its API lives, and what connect withholds from its answers. */
 export const service = defineService({
   api: {
     base_url: "https://{site}",
-    pass_headers: pagingHeaders,
+    pass_headers: [...pagingHeaders, ANSWERED],
     withhold: WITHHELD,
   },
   // A personal access token, sent as a bearer token. GitLab gives an app that registers itself only

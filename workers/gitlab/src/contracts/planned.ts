@@ -58,42 +58,6 @@ const planned = <C extends object>(
     { plan }
   );
 
-export const watchProject = planned(
-  "Tells the engine about a GitLab project's events as they happen: pushes, merge requests, pipelines, comments, issues. Until then gitlab::todo::list and gitlab::event::list read them when asked.",
-  {
-    capability: "Hearing about GitLab events as they happen",
-    reason:
-      "GitLab sends events by webhook to an address it can reach, and the engine has none on the internet.",
-    route:
-      "iii's tunnel worker publishing one http route for GitLab's webhooks, this function creating the project hook with its secret token kept in the secret store, and gitlab::on-event for others to observe.",
-  },
-  (parts) =>
-    defineFunction({
-      ...parts,
-      id: "gitlab::project::watch",
-      input: Schema.Struct({
-        account,
-        events: optional(
-          Schema.Array(
-            Schema.Literals([
-              "push",
-              "merge_requests",
-              "pipeline",
-              "job",
-              "note",
-              "issues",
-              "tag_push",
-              "releases",
-            ])
-          ),
-          "Which events; all of them unless given."
-        ),
-        project: ProjectId,
-      }),
-      output: Schema.Struct({ hook_id: Schema.Int, watching: Schema.Boolean }),
-    })
-);
-
 export const jobTerminal = planned(
   "Opens the web terminal of a running GitLab job, to run commands in it.",
   {

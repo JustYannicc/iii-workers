@@ -6,10 +6,10 @@
 # (create, edit, merge, approve, comment, reply, close, run, retry, cancel, play, upload, commit,
 # branch, to-do done, variable set and delete) acts in the
 # person's name where their colleagues see it, and is left out so it needs approval. gitlab::api
-# can send any request, writes included, and needs approval too. gitlab::project::watch,
-# gitlab::job::terminal and gitlab::token::create refuse today; they will act in the person's name
-# when their routes land, so they need approval already. gitlab::on-config-change is the
-# settings reload hook: the engine calls it, agents may not.
+# can send any request, writes included, and needs approval too. gitlab::job::terminal and
+# gitlab::token::create refuse today; they will act in the person's name when their routes land, so
+# they need approval already. gitlab::on-config-change is the settings reload hook: the engine calls
+# it, agents may not. The events are observed, never called.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -17,6 +17,15 @@ version: 1
 
 rules:
   - "!gitlab::on-config-change"
+  # Deletes what is kept about accounts removed on Connections; it runs by itself.
+  - "!gitlab::on-account-removed"
+  # The events: observed, never called. Their polls ask GitLab on the worker's own clock.
+  - "!gitlab::on-merge-request-changed"
+  - "!gitlab::on-merge-request-changed::poll"
+  - "!gitlab::on-issue-changed"
+  - "!gitlab::on-issue-changed::poll"
+  - "!gitlab::on-pipeline-finished"
+  - "!gitlab::on-pipeline-finished::poll"
   - gitlab::user::view
   - gitlab::repo::list
   - gitlab::repo::view

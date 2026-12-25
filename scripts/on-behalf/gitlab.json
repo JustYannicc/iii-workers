@@ -23,7 +23,6 @@
     "gitlab::branch::create",
     "gitlab::branch::delete",
     "gitlab::job::terminal",
-    "gitlab::project::watch",
     "gitlab::todo::done",
     "gitlab::token::create",
     "gitlab::upload::create",
@@ -32,5 +31,8 @@
     "gitlab::user::two-factor",
     "gitlab::variable::delete",
     "gitlab::variable::set"
+  ],
+  "exits": [
+    {"id":"gitlab::project::watch","to":"deleted","why":"a placeholder that refused every call; the events gitlab::on-merge-request-changed, gitlab::on-issue-changed and gitlab::on-pipeline-finished, which only read, take its place"}
   ]
 }

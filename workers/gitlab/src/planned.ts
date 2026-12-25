@@ -12,7 +12,6 @@ import {
   twoFactor,
   jobTerminal,
   NotOffered,
-  watchProject,
 } from "./contracts.ts";
 import type { Failure, Impossible, Plan, Refusal } from "./contracts.ts";
 import { note } from "./service.ts";
@@ -26,7 +25,6 @@ const refuse = <I, O>(
     )
   );
 
-export const watchProjectLive = refuse(watchProject);
 export const jobTerminalLive = refuse(jobTerminal);
 export const createTokenLive = refuse(createToken);
 

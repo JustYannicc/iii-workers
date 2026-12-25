@@ -109,7 +109,7 @@ export const getPage = <A>(
             service: "GitLab",
           });
         }
-        return { items, next_page };
+        return { headers, items, next_page };
       })
     )
   );
