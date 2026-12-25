@@ -1,8 +1,10 @@
 // Every generated function named in a worker's skill, grouped by the area Atlassian files it
 // under, in a fixed number of lines: an agent reading the skill sees what exists and where, and
 // finds a function's arguments in its contract. scripts/catalog.ts writes the block into
-// skills/SKILL.md between the markers; each worker's test checks it is current.
+// skills/SKILL.md between the markers; each worker's test checks it is current. One that Atlassian
+// takes away is marked there: an agent chooses by this list, before it reads a description.
 import type { OperationTable } from "./api.ts";
+import { deprecationOf } from "./deprecated.ts";
 
 export const CATALOG_START =
   "<!-- generated: every Atlassian operation, by area -->";
@@ -18,7 +20,10 @@ export const catalogLines = (
     const byTag = new Map<string, string[]>();
     for (const operation of table.operations) {
       const ids = byTag.get(operation.tag) ?? [];
-      ids.push(`\`${table.worker}::${table.segment}::${operation.name}\``);
+      const goes = deprecationOf(table, operation) !== undefined;
+      ids.push(
+        `\`${table.worker}::${table.segment}::${operation.name}\`${goes ? " (deprecated)" : ""}`
+      );
       byTag.set(operation.tag, ids);
     }
     for (const [tag, ids] of [...byTag].toSorted(([a], [b]) =>

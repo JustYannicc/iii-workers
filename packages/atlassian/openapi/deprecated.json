@@ -1,0 +1,280 @@
+{
+  "jira": {
+    "GET /rest/api/3/auditing/record": {
+      "other": "Workspace Events API"
+    },
+    "POST /rest/api/3/expression/eval": {
+      "instead": [
+        "jira::api::evaluate-jsis-jira-expression"
+      ],
+      "going": true
+    },
+    "GET /rest/api/3/field/{fieldId}/context/defaultValue": {
+      "until": "2027-07",
+      "instead": [
+        "jira::api::get-context-default-values"
+      ],
+      "note": "It answers only a site in Atlassian's early access program.",
+      "by": "announcement"
+    },
+    "PUT /rest/api/3/field/{fieldId}/context/defaultValue": {
+      "until": "2027-07",
+      "instead": [
+        "jira::api::set-context-default-values"
+      ],
+      "note": "It always refuses here, as this one does.",
+      "by": "announcement"
+    },
+    "GET /rest/api/3/field/{fieldId}/contexts": {
+      "instead": [
+        "jira::api::get-contexts-for-field"
+      ]
+    },
+    "GET /rest/api/3/fieldconfiguration": {
+      "area": "api Field schemes"
+    },
+    "POST /rest/api/3/fieldconfiguration": {
+      "area": "api Field schemes"
+    },
+    "PUT /rest/api/3/fieldconfiguration/{id}": {
+      "area": "api Field schemes"
+    },
+    "DELETE /rest/api/3/fieldconfiguration/{id}": {
+      "area": "api Field schemes"
+    },
+    "GET /rest/api/3/fieldconfiguration/{id}/fields": {
+      "area": "api Field schemes"
+    },
+    "PUT /rest/api/3/fieldconfiguration/{id}/fields": {
+      "area": "api Field schemes"
+    },
+    "GET /rest/api/3/fieldconfigurationscheme": {
+      "area": "api Field schemes"
+    },
+    "POST /rest/api/3/fieldconfigurationscheme": {
+      "area": "api Field schemes"
+    },
+    "GET /rest/api/3/fieldconfigurationscheme/mapping": {
+      "area": "api Field schemes"
+    },
+    "GET /rest/api/3/fieldconfigurationscheme/project": {
+      "area": "api Field schemes"
+    },
+    "PUT /rest/api/3/fieldconfigurationscheme/project": {
+      "area": "api Field schemes"
+    },
+    "PUT /rest/api/3/fieldconfigurationscheme/{id}": {
+      "area": "api Field schemes"
+    },
+    "DELETE /rest/api/3/fieldconfigurationscheme/{id}": {
+      "area": "api Field schemes"
+    },
+    "PUT /rest/api/3/fieldconfigurationscheme/{id}/mapping": {
+      "area": "api Field schemes"
+    },
+    "POST /rest/api/3/fieldconfigurationscheme/{id}/mapping/delete": {
+      "area": "api Field schemes"
+    },
+    "GET /rest/api/3/group": {
+      "instead": [
+        "jira::api::get-users-from-group"
+      ]
+    },
+    "GET /rest/api/3/issue/createmeta": {
+      "instead": [
+        "jira::api::get-create-issue-meta-issue-types",
+        "jira::api::get-create-issue-meta-issue-type-id"
+      ]
+    },
+    "GET /rest/api/3/priority": {
+      "instead": [
+        "jira::api::search-priorities"
+      ]
+    },
+    "GET /rest/api/3/project": {
+      "instead": [
+        "jira::api::search-projects"
+      ]
+    },
+    "GET /rest/api/3/resolution": {},
+    "GET /rest/api/3/search": {
+      "instead": [
+        "jira::api::search-and-reconsile-issues-using-jql"
+      ],
+      "going": true
+    },
+    "POST /rest/api/3/search": {
+      "instead": [
+        "jira::api::search-and-reconsile-issues-using-jql-post"
+      ],
+      "going": true
+    },
+    "DELETE /rest/api/3/version/{id}": {
+      "instead": [
+        "jira::api::delete-and-replace-version"
+      ]
+    },
+    "GET /rest/api/3/workflow/search": {
+      "instead": [
+        "jira::api::search-workflows"
+      ],
+      "until": "2026-06-01",
+      "over": true
+    },
+    "GET /rest/api/3/workflows/defaultEditor": {
+      "by": "changelog",
+      "until": "2027-06-15"
+    }
+  },
+  "jira-software": {
+    "GET /rest/agile/1.0/board/{boardId}/backlog": {
+      "instead": [
+        "jira::agile::get-issues-for-backlog-jsis"
+      ],
+      "until": "2027-01-30"
+    },
+    "GET /rest/agile/1.0/board/{boardId}/epic/none/issue": {
+      "instead": [
+        "jira::agile::get-issues-without-epic-for-board-jsis"
+      ],
+      "until": "2027-01-30"
+    },
+    "GET /rest/agile/1.0/board/{boardId}/epic/{epicId}/issue": {
+      "instead": [
+        "jira::agile::get-board-issues-for-epic-jsis"
+      ],
+      "until": "2027-01-30"
+    },
+    "GET /rest/agile/1.0/board/{boardId}/issue": {
+      "instead": [
+        "jira::agile::get-issues-for-board-jsis"
+      ],
+      "until": "2027-01-30"
+    },
+    "GET /rest/agile/1.0/board/{boardId}/sprint/{sprintId}/issue": {
+      "instead": [
+        "jira::agile::get-board-issues-for-sprint-jsis"
+      ],
+      "until": "2027-01-30"
+    },
+    "GET /rest/agile/1.0/epic/none/issue": {
+      "instead": [
+        "jira::agile::get-issues-without-epic-jsis"
+      ],
+      "until": "2027-01-30"
+    },
+    "GET /rest/agile/1.0/epic/{epicIdOrKey}/issue": {
+      "instead": [
+        "jira::agile::get-issues-for-epic-jsis"
+      ],
+      "until": "2027-01-30"
+    },
+    "GET /rest/agile/1.0/sprint/{sprintId}/issue": {
+      "instead": [
+        "jira::agile::get-issues-for-sprint-jsis"
+      ],
+      "until": "2027-01-30"
+    }
+  },
+  "confluence-v2": {
+    "GET /wiki/api/v2/pages/{id}/children": {}
+  },
+  "confluence-v1": {
+    "GET /wiki/rest/api/content/{id}/descendant": {},
+    "GET /wiki/rest/api/content/{id}/descendant/{type}": {},
+    "GET /wiki/rest/api/content/{id}/restriction": {
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
+    },
+    "POST /wiki/rest/api/content/{id}/restriction": {
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
+    },
+    "PUT /wiki/rest/api/content/{id}/restriction": {
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
+    },
+    "DELETE /wiki/rest/api/content/{id}/restriction": {
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
+    },
+    "GET /wiki/rest/api/content/{id}/restriction/byOperation": {
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
+    },
+    "GET /wiki/rest/api/content/{id}/restriction/byOperation/{operationKey}": {
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
+    },
+    "GET /wiki/rest/api/content/{id}/restriction/byOperation/{operationKey}/byGroupId/{groupId}": {
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
+    },
+    "PUT /wiki/rest/api/content/{id}/restriction/byOperation/{operationKey}/byGroupId/{groupId}": {
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
+    },
+    "DELETE /wiki/rest/api/content/{id}/restriction/byOperation/{operationKey}/byGroupId/{groupId}": {
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
+    },
+    "GET /wiki/rest/api/content/{id}/restriction/byOperation/{operationKey}/user": {
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
+    },
+    "PUT /wiki/rest/api/content/{id}/restriction/byOperation/{operationKey}/user": {
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
+    },
+    "DELETE /wiki/rest/api/content/{id}/restriction/byOperation/{operationKey}/user": {
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
+    }
+  },
+  "jira-service-management": {
+    "GET /rest/servicedeskapi/insight/workspace": {
+      "instead": [
+        "jira-service-management::api::get-assets-workspaces"
+      ]
+    }
+  },
+  "assets": {
+    "GET /jsm/assets/workspace/{workspaceId}/v1/aql/objects": {
+      "instead": [
+        "jira-service-management::assets::objects-by-aql"
+      ],
+      "until": "2024-09-18",
+      "over": true
+    },
+    "GET /jsm/assets/workspace/{workspaceId}/v1/iql/objects": {
+      "instead": [
+        "jira-service-management::assets::objects-by-aql"
+      ],
+      "until": "2024-09-18",
+      "over": true
+    },
+    "POST /jsm/assets/workspace/{workspaceId}/v1/object/navlist/aql": {
+      "instead": [
+        "jira-service-management::assets::objects-by-aql"
+      ]
+    },
+    "POST /jsm/assets/workspace/{workspaceId}/v1/object/navlist/iql": {
+      "instead": [
+        "jira-service-management::assets::objects-by-aql"
+      ]
+    }
+  },
+  "jira-service-management-ops": {}
+}

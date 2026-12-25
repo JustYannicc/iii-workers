@@ -10,6 +10,11 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 import { JsonSchema, SchemaRepresentation } from "effect";
 
+import held from "../openapi/deprecated.json" with { type: "json" };
+import { tables } from "../src/tables.ts";
+import { deprecationOf, knownIn, toTheEnd } from "./deprecated.ts";
+import type { Notice, Said } from "./deprecated.ts";
+
 interface Source {
   readonly document: string;
   readonly worker: string;
@@ -27,6 +32,8 @@ interface Source {
   readonly writes?: readonly string[];
   /** Scope sets where Atlassian's document understates them, by operation id. */
   readonly scopes?: Readonly<Record<string, readonly (readonly string[])[]>>;
+  /** What only a notice of Atlassian's says of a deprecated operation, by `GET /path`. */
+  readonly notices?: Readonly<Record<string, Notice>>;
   /** Fields that may be null by Atlassian's own words though not by their type, as `<schema>.<field>`. */
   readonly nullable?: readonly string[];
   readonly excluded: readonly {
@@ -192,6 +199,8 @@ interface Operation {
     repeat?: boolean;
   }[];
   oauth: boolean;
+  /** Flagged as deprecated in the document this table is made from. */
+  deprecated?: true;
   scopes: string[][];
   file: boolean;
   experimental: boolean;
@@ -664,6 +673,10 @@ const allowNull = (schemas: Node, fields: Source["nullable"] = []) => {
   }
 };
 
+/** Whether the document flags an operation as deprecated, for the table. */
+const flagged = (op: Node): Pick<Operation, "deprecated"> =>
+  op.deprecated === true ? { deprecated: true } : {};
+
 const build = (source: Source, document: string) => {
   const parsed: unknown = JSON.parse(document);
   const spec = isNode(parsed) ? parsed : {};
@@ -717,6 +730,7 @@ const build = (source: Source, document: string) => {
         experimental: op["x-experimental"] === true,
         input: { ...input, type: "object" },
         method: method.toUpperCase(),
+        ...flagged(op),
         file,
         oauth: offersOAuth(op),
         output: file ? FILE_ANSWER : answerOf(op, responses, answerRefs),
@@ -794,10 +808,18 @@ const loosen = (defs: Node, operations: Operation[]) => {
   return loosened;
 };
 
+/** What each document says now of the operations that go, for the tables on disk. */
+const documents = new Map<string, Node>();
+const rebuilt = new Map<string, readonly Operation[]>();
+
 for (const source of sources) {
   // oxlint-disable-next-line no-await-in-loop -- one document at a time, each reported as it is checked
   const text = await fetchDocument(source);
   const sha256 = createHash("sha256").update(text).digest("hex");
+  const parsed: unknown = JSON.parse(text);
+  if (isNode(parsed) && isNode(parsed.paths)) {
+    documents.set(source.document, parsed.paths);
+  }
   if (sha256 !== source.sha256) {
     console.error(
       `${source.document}: Atlassian changed ${source.url} (sha256 ${sha256}, pinned ${source.sha256}). Read the change, then pin the new hash in openapi/sources.json.`
@@ -806,6 +828,7 @@ for (const source of sources) {
     continue;
   }
   const { defs, operations } = build(source, text);
+  rebuilt.set(source.document, operations);
   const loosened = loosen(defs, operations);
   writeFileSync(
     new URL(`${source.document}.json`, here),
@@ -815,3 +838,63 @@ for (const source of sources) {
     `${source.document}: ${operations.length} operations (${operations.filter((op) => op.effect === "read").length} reads), ${source.excluded.length} left out, ${loosened.length} with a loosened input`
   );
 }
+
+/** The tables before the run, for the documents it leaves as they are. */
+const before = new Map(
+  Object.values(tables).map((table) => [table.document, table.operations])
+);
+const known = knownIn(
+  sources.map((source) => ({
+    ...source,
+    operations:
+      rebuilt.get(source.document) ?? before.get(source.document) ?? [],
+  }))
+);
+const today = new Date().toISOString();
+
+/** What the document of `source` says of each operation of its table that goes, by its address. */
+const goingIn = (source: Source, paths: Node) => {
+  const { document } = source;
+  const inTable = new Set(
+    known
+      .filter((each) => each.document === document)
+      .map(({ address }) => address)
+  );
+  return Object.fromEntries(
+    Object.entries(paths).flatMap(([path, item]) =>
+      METHODS.flatMap((each) => {
+        const op = isNode(item) ? item[each] : undefined;
+        const method = each.toUpperCase();
+        const address = `${method} ${source.base}${path}`;
+        if (!isNode(op) || !inTable.has(address)) {
+          return [];
+        }
+        const deprecation = deprecationOf(
+          op,
+          { address, document, method },
+          known,
+          today,
+          source.notices?.[address]
+        );
+        return deprecation === undefined ? [] : [[address, deprecation]];
+      })
+    )
+  );
+};
+
+const deprecatedFile = new URL("deprecated.json", here);
+/** A document that was not read keeps what it said before. */
+const said: Said = { ...held };
+for (const source of sources) {
+  const paths = documents.get(source.document);
+  if (paths !== undefined) {
+    said[source.document] = goingIn(source, paths);
+    console.log(
+      `${source.document}: ${Object.keys(said[source.document] ?? {}).length} operations go`
+    );
+  }
+}
+writeFileSync(
+  deprecatedFile,
+  `${JSON.stringify(toTheEnd(said, known), null, 2)}\n`
+);

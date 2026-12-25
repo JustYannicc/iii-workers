@@ -9,7 +9,7 @@ import { call, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
-import { apiFunctions, multipart } from "../src/api.ts";
+import { apiFunctions, describedBy, multipart } from "../src/api.ts";
 import type { OperationTable } from "../src/api.ts";
 import {
   CATALOG_END,
@@ -293,6 +293,20 @@ test("the skill catalog names every generated function, in the lines it is given
       );
     }
   }
+  // An agent chooses by this list: what Atlassian takes away is marked, and nothing else.
+  const marked = [tables.jira, tables.jiraSoftware].flatMap((table) =>
+    table.operations.flatMap((operation) => {
+      const id = `\`jira::${table.segment}::${operation.name}\``;
+      const isMarked = text.includes(`${id} (deprecated)`);
+      assert.equal(
+        isMarked,
+        describedBy(table, operation).startsWith("Deprecated: "),
+        id
+      );
+      return isMarked ? [id] : [];
+    })
+  );
+  assert.ok(marked.includes("`jira::api::search-for-issues-using-jql`"));
   const skill = `# jira\n\n${CATALOG_START}\nold\n${CATALOG_END}\n`;
   assert.match(withCatalog(skill, [tables.jira], 10), /jira::api::get-issue/u);
 });
