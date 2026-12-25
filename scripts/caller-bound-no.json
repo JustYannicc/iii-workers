@@ -65,6 +65,11 @@
     "why": "google-sheets alone may turn a table with formulas into a Sheet here; everyone else is told the function that asks the person."
   },
   {
+    "worker": "google-drive",
+    "id": "google-drive::files::update",
+    "why": "google-forms alone may put a form in the bin here; everyone else is told its function, which looks who answers it."
+  },
+  {
     "worker": "obsidian",
     "id": "obsidian::conflicts::resolve",
     "why": "Only the name shown in the history depends on it: a choice made in Obsidian is written down as that device's, any other as an agent's, and what the gate runs is an agent's."

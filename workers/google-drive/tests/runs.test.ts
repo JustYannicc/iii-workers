@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 import { refusedWith } from "connect/testing";
 import { untyped } from "google-suite/testing";
+import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
@@ -21,6 +22,7 @@ import {
   updateSettings,
   uploadFile,
 } from "../src/contracts.ts";
+import { FORM } from "../src/drive.ts";
 import { handlers } from "../src/functions.ts";
 import {
   asked,
@@ -30,6 +32,7 @@ import {
   NEW,
   PDF,
   THERE,
+  worker,
 } from "./approvals.ts";
 import type { Said, There } from "./approvals.ts";
 
@@ -81,13 +84,23 @@ test("a file in a bin it can leave again goes there, and the answer says until w
   assert.ok(days >= 30 && days < 30.01, String(days));
 });
 
-/** Files the account can bring back from the bin, by each thing Google may say of one outside it. */
-const RESTORABLE = [
-  ["Google says so", { capabilities: { canUntrash: true }, ownedByMe: false }],
-  ["it is their own", { capabilities: undefined }],
-  ["it is their own, untrashed", { capabilities: { canUntrash: false } }],
+/** Files nobody else has, which the account can bring back from the bin. */
+const THEIR_OWN = [
+  ["Google says it can come back", {}],
+  ["Google does not say", { capabilities: undefined }],
   [
-    "in a shared drive they may put it in the bin",
+    "Google says no of a file in no bin",
+    { capabilities: { canUntrash: false } },
+  ],
+] as const;
+/** Files the account can bring back, and that others lose with it. */
+const OTHERS_HAVE = [
+  ["it is shared", { shared: true }],
+  ["Drive does not say whether it is shared", { shared: undefined }],
+  ["it is somebody else's", { ownedByMe: false }],
+  ["Drive does not say whose it is", { ownedByMe: undefined }],
+  [
+    "it is a shared drive's",
     {
       capabilities: { canTrash: true, canUntrash: false },
       driveId: "sd1",
@@ -96,7 +109,7 @@ const RESTORABLE = [
     },
   ],
   [
-    "the same, without a word about taking it out",
+    "it is a shared drive's, without a word about taking it out",
     {
       capabilities: { canTrash: true },
       driveId: "sd1",
@@ -139,16 +152,16 @@ const binned = {
   trashed: true,
 } as const;
 
-test.each(RESTORABLE)(
-  "a file goes into the bin without asking when %s",
+test.each(THEIR_OWN)(
+  "a file nobody else has goes into the bin without asking: %s",
   async (_, rest) => {
-    const kept = await asked(
+    const { changes, failure } = await asked(
       updateFile,
       { id: "file1", trashed: true },
       own(rest)
     );
-    assert.equal(kept.changes.length, 1, String(kept.failure));
-    // The function that asks is held to the same.
+    assert.equal(changes.length, 1, String(failure));
+    // The function that asks is held to what Drive says of taking it out.
     const said = await asked(
       updateAnyFile,
       { ...binned, restorable: false },
@@ -157,6 +170,156 @@ test.each(RESTORABLE)(
     assert.ok(said.failure instanceof NotWhatWasApproved);
   }
 );
+
+test.each(OTHERS_HAVE)(
+  "the bin asks where others would lose the file: %s",
+  async (_, rest) => {
+    const { changes, failure } = await asked(
+      updateFile,
+      { id: "file1", trashed: true },
+      own(rest)
+    );
+    assert.equal(statusOf(failure), 403);
+    assert.equal(changes.length, 0);
+    // What the refusal says to give is what Drive has, so the person is asked once.
+    const restorable =
+      /files::update-any.*restorable (?<said>true|false)/u.exec(String(failure))
+        ?.groups?.said;
+    const done = await asked(
+      updateAnyFile,
+      { ...binned, restorable: restorable === "true" },
+      own(rest)
+    );
+    assert.equal(done.changes.length, 1, String(done.failure));
+    const wrong = await asked(
+      updateAnyFile,
+      { ...binned, restorable: restorable !== "true" },
+      own(rest)
+    );
+    assert.ok(wrong.failure instanceof NotWhatWasApproved);
+    assert.equal(wrong.changes.length, 0);
+  }
+);
+
+/** A Google Doc nobody was given, by what Drive says of its versions. */
+const published = (versions: Said | undefined) =>
+  own({ mimeType: DOC }, { "files/file1/revisions": versions });
+
+test("a document nobody was given goes into the bin while none of its versions is published", async () => {
+  const { changes, failure } = await asked(
+    updateFile,
+    { id: "file1", trashed: true },
+    published({ revisions: [{ published: false }, {}] })
+  );
+  assert.equal(changes.length, 1, String(failure));
+});
+
+test.each([
+  ["is published", { revisions: [{}, { published: true }] }],
+  ["has more versions than one look shows", { nextPageToken: "more" }],
+  ["does not show its versions", undefined],
+] as const)("a document that %s asks before the bin", async (_, versions) => {
+  const { changes, failure } = await asked(
+    updateFile,
+    { id: "file1", trashed: true },
+    published(versions)
+  );
+  assert.equal(statusOf(failure), 403);
+  assert.match(String(failure), /files::update-any/u);
+  assert.equal(changes.length, 0);
+});
+
+test("of a site Drive does not say whether it is published, so the bin asks", async () => {
+  const { changes, failure } = await asked(
+    updateFile,
+    { id: "file1", trashed: true },
+    own(
+      { mimeType: "application/vnd.google-apps.site" },
+      { "files/file1/revisions": { revisions: [{}] } }
+    )
+  );
+  assert.equal(statusOf(failure), 403);
+  assert.match(String(failure), /files::update-any/u);
+  assert.equal(changes.length, 0);
+});
+
+test("a form goes into the bin for google-forms alone, which looks who answers it", async () => {
+  const form = own({ mimeType: FORM, shared: true }).there;
+  const agent = await asked(
+    updateFile,
+    { id: "file1", trashed: true },
+    { there: form }
+  );
+  assert.equal(statusOf(agent.failure), 403);
+  assert.match(String(agent.failure), /google-forms::forms::trash/u);
+  assert.equal(agent.changes.length, 0);
+  const forms = worker(form, "google-forms");
+  const result = await forms.run(
+    call(updateFile, { id: "file1", trashed: true })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  // Another file has no such way through, nor a form the account could not bring back.
+  const others = [
+    own({ shared: true }),
+    own({ capabilities: undefined, mimeType: FORM, ownedByMe: false }),
+  ];
+  await Promise.all(
+    others.map(async ({ there }) => {
+      const refused = await worker(there, "google-forms").run(
+        call(updateFile, { id: "file1", trashed: true })
+      );
+      assert.ok(refused._tag === "Failure");
+      assert.equal(statusOf(refused.failure), 403);
+    })
+  );
+});
+
+const PART = { mimeType: PDF, ownedByMe: true, shared: false };
+const folderWith = (inside: Said) =>
+  own({ mimeType: FOLDER }, { files: inside });
+
+test.each([
+  ["nothing", { files: [] }],
+  ["only files nobody else has", { files: [PART, PART] }],
+] as const)("a folder with %s goes into the bin", async (_, inside) => {
+  const { changes, failure, sent } = await asked(
+    updateFile,
+    { id: "file1", trashed: true },
+    folderWith(inside)
+  );
+  assert.equal(changes.length, 1, String(failure));
+  const look = sent.find(({ path }) => path === "/drive/v3/files");
+  assert.deepEqual(look?.query, {
+    fields:
+      "nextPageToken,incompleteSearch,files(driveId,mimeType,ownedByMe,shared)",
+    pageSize: "1000",
+    q: "'file1' in parents and trashed = false",
+  });
+});
+
+test.each([
+  ["a file others have", { files: [PART, { ...PART, shared: true }] }],
+  ["a file Drive says nothing of", { files: [{ mimeType: PDF }] }],
+  [
+    "a document, which may be published",
+    { files: [{ ...PART, mimeType: DOC }] },
+  ],
+  [
+    "a folder, which nobody looked into",
+    { files: [{ ...PART, mimeType: FOLDER }] },
+  ],
+  ["more than one look shows", { files: [PART], nextPageToken: "more" }],
+  ["more than Drive looked through", { files: [PART], incompleteSearch: true }],
+] as const)("a folder with %s asks before the bin", async (_, inside) => {
+  const { changes, failure } = await asked(
+    updateFile,
+    { id: "file1", trashed: true },
+    folderWith(inside)
+  );
+  assert.equal(statusOf(failure), 403);
+  assert.match(String(failure), /files::update-any/u);
+  assert.equal(changes.length, 0);
+});
 
 test.each(NOT_RESTORABLE)(
   "a file is left to the function that asks: %s",
@@ -167,7 +330,7 @@ test.each(NOT_RESTORABLE)(
       own(rest)
     );
     assert.equal(statusOf(failure), 403);
-    assert.match(String(failure), /files::update-any/u);
+    assert.match(String(failure), /files::update-any.*restorable false/u);
     assert.equal(changes.length, 0);
     const done = await asked(
       updateAnyFile,
