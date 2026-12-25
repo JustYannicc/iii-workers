@@ -31,6 +31,7 @@ import { chatOf, lastRunShown, rowOf, rowOfEnded, runOfChat } from "./runs.ts";
 import { describeSaveLive, saveLive } from "./save.ts";
 import { sessionOf } from "./session.ts";
 import { Store } from "./store.ts";
+import { tellLive } from "./tell.ts";
 import { startRun } from "./triggers.ts";
 
 const rowFor = (automation: Automation) =>
@@ -221,5 +222,5 @@ const thinkLive = implement(think, ({ answer, prompt }) =>
 
 export const automationFunctions = Layer.mergeAll(
   serve(saveLive, describeSaveLive, listLive, getLive),
-  serve(switchLive, runLive, thinkLive)
+  serve(switchLive, runLive, thinkLive, tellLive)
 );

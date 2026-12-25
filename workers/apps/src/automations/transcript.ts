@@ -151,6 +151,11 @@ export interface Read {
    * answer will come.
    */
   readonly question: "closed" | "none" | "waiting";
+  /**
+   * The call under way: of the last message that made one, with no answer yet. An earlier one without
+   * an answer is lost, and the run went on past it.
+   */
+  readonly open: ReadonlySet<string>;
 }
 
 const callsIn = (message: Message): readonly string[] =>
@@ -162,13 +167,17 @@ const callsIn = (message: Message): readonly string[] =>
 
 /** `messages` in order, as they are when the harness asks for the next one. */
 export const readRun = (messages: readonly Message[]): Read => {
-  const results = new Map<string, Result>(
-    messages.flatMap(callsIn).map((id) => [id, LOST])
-  );
+  const calls = messages.flatMap((message) => {
+    const ids = callsIn(message);
+    return ids.length === 0 ? [] : [ids];
+  });
+  const results = new Map<string, Result>(calls.flat().map((id) => [id, LOST]));
+  const open = new Set(calls.at(-1));
   let question: Read["question"] = "none";
   for (const [index, message] of messages.entries()) {
     const id = message.function_call_id;
     if (message.role === "function_result" && id !== undefined) {
+      open.delete(id);
       const result = resultOf(message);
       const after = messages.slice(index + 1);
       if (message.function_id === ASK && !result.failed) {
@@ -185,5 +194,5 @@ export const readRun = (messages: readonly Message[]): Read => {
       }
     }
   }
-  return { question, results };
+  return { open, question, results };
 };

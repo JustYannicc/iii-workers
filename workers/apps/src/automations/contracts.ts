@@ -76,7 +76,7 @@ export const EXAMPLE = {
 
 export const saveAutomation = defineFunction({
   description:
-    "Makes something happen by itself, as the person described it: every morning at 8, every weekday, on a daily or weekly schedule, or whenever something new arrives. Saves it as an automation: what starts it (a time, an event, or only by hand) and the steps it takes. Use it for this instead of harness::observe or a cron schedule: those are for waking an agent in its own chat, and for a schedule of a worker's own. The person may be asked to confirm it first. Then it works at once, with no deployment, and stays after a restart. Unless this worker's settings allow more, its steps only read, and tell the person with notify::send; a call that sends, spends, deletes for good or changes something at home, where allowed, waits for the person's yes on every run. To change one that exists, give its id and revision and all of it, as apps::automations::get answers it: what is left out is gone.",
+    "Makes something happen by itself, as the person described it: every morning at 8, every weekday, on a daily or weekly schedule, or whenever something new arrives. Saves it as an automation: what starts it (a time, an event, or only by hand) and the steps it takes. Use it for this, when its steps can be written down beforehand, instead of harness::observe or a cron schedule: those are for waking an agent in its own chat, and for a schedule a worker sets or a person saves in cron. The person may be asked to confirm it first. Then it works at once, with no deployment, and stays after a restart. Unless this worker's settings allow more, its steps only read, and tell the person with notify::send; a call that sends, spends, deletes for good or changes something at home, where allowed, waits for the person's yes on every run. To change one that exists, give its id and revision and all of it, as apps::automations::get answers it: what is left out is gone.",
   error: Schema.Union([
     NotSaved,
     NoSuchAutomation,
@@ -133,6 +133,39 @@ export const think = defineFunction({
   }),
   onBehalf: "nobody_else",
   output: Schema.Record(Schema.String, Schema.String),
+});
+
+/** `apps::tell` sent nothing: nobody asked who may, or there is no way to the person. */
+export class NotTold extends Schema.TaggedError<NotTold>()("NotTold", {
+  reason: Schema.String,
+}) {
+  override get message() {
+    return this.reason;
+  }
+}
+
+export const tell = defineFunction({
+  callerBound: true,
+  description:
+    "Sends a running automation's message to the person, under the automation's name. A run calls it where a step says notify::send; what it sends is worked out from that step again, never taken from the caller, and nobody else gets an answer.",
+  error: Schema.Union([NotTold, CallFailed]),
+  id: "apps::tell",
+  input: Schema.Struct({
+    body: Schema.optionalKey(Schema.Json),
+    title: Schema.optionalKey(Schema.Json),
+  }).annotate({
+    description:
+      "What the run's chat shows of it. It decides nothing: the step does.",
+  }),
+  onBehalf: "sends_to_person",
+  output: Schema.Struct({
+    note: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "Why it was not sent, or that it may arrive later.",
+      })
+    ),
+    told: Schema.Boolean,
+  }),
 });
 
 /** Where the engine delivers what automations watch. */

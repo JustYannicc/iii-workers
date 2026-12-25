@@ -1,7 +1,7 @@
 ---
 name: apps
 description: >-
-  Makes things happen by themselves: "every morning at 8, tell me x", "every weekday", "whenever a mail arrives, do y". Use its apps::automations::save for a wish like that when its steps can be written down beforehand, instead of harness::observe or a cron schedule, which are for waking you in your own chat or for a worker's own schedule. Also shows every app on the engine with what it can do and what starts it: reach for it when the person asks what they have installed or running.
+  Makes things happen by themselves: "every morning at 8, tell me x", "every weekday", "whenever a mail arrives, do y". Use its apps::automations::save for a wish like that when its steps can be written down beforehand, instead of harness::observe or a cron schedule, which are for waking you in your own chat, or for a schedule a worker sets or a person saves in cron. Also shows every app on the engine with what it can do and what starts it: reach for it when the person asks what they have installed or running.
 ---
 
 # apps
@@ -21,7 +21,7 @@ To build one: find the event and the functions (`directory::search_functions`, o
 
 ## Boundaries
 
-- Do not add an `ask` step before a call that already asks: the person would be asked twice. Use `ask` for a choice only they can make.
+- Do not add an `ask` step before a call that already asks: the person would be asked twice. Use `ask` for a choice only they can make, or to show a text where `notify::send` cannot deliver.
 - Prefer `if`, `collect` and plain calls over `think`: a `think` step costs tokens on every run.
 - For one message about a list, use `collect` and send its `text`; `each` would send one per item.
 - A run sees an answer whole or not at all: ask functions for few items and few fields, since more than about 250 KB fails the step.
@@ -31,9 +31,10 @@ To build one: find the event and the functions (`directory::search_functions`, o
 - Switching off or removing also stops its runs under way.
 - A run keeps the steps it started with; a change reaches the next run.
 - Events of iii itself (`session`, `state`, `approval`, `harness`, `cron` and the like) cannot start one; for set times use the `schedule` trigger.
-- `apps::think` and `apps::on-trigger` are for running automations, never for you.
+- `apps::think`, `apps::tell` and `apps::on-trigger` are for running automations, never for you. A step that tells the person something says `notify::send`.
 - **Unless the person turned `onlyReads` off in this worker's settings, an automation may only read, and tell the person.** Look at `metadata` in `engine::functions::info`: a step's function has `read_only: true` or `on_behalf: "sends_to_person"` (`notify::send`), and a read takes no link or host. `NotSaved` names each step that does more: say so to the person, and offer one that tells them instead of doing it. Where `notify::send` cannot deliver (a run fails with `NowhereToTell`), show the text in an `ask` step, last, with options such as Seen and Not useful: it stands in the run's own chat, which the Apps page can open. Tell the person that no message comes then, and that each run waits for their answer.
 - A link has its host written in, with a `{{path}}` only after it, or is one `{{path}}` whole. In what you tell the person, write a link out up to its path, as in `https://example.com/`: values that meet in anything else that may be a link are told with spaces between. The same holds for `collect` lines, so put no `{{a}}/{{b}}` there for a search. Links in a `think` step's answer are taken out: give the person one from the event or from what a function answered.
+- A message (`notify::send`) has a `title` and a `body`, and may have an `urgency` and a `link`, which is written out whole, with no `{{path}}`; put one from the event into the body. It arrives headed with the automation's name. One run sends at most three and an automation ten within a day, so say many things in one message, with a `collect` step.
 
 ## Functions
 
@@ -45,6 +46,7 @@ To build one: find the event and the functions (`directory::search_functions`, o
 - `apps::automations::switch` — switch one on or off, or take it out of the list; nothing is deleted for good.
 - `apps::automations::run` — start one now, with an `event` of your own to try it. Fails with `NotStarted` when it ran for that `event_id` before, or too often within an hour.
 - `apps::think` — a running automation's question to a model; refuses every other caller.
+- `apps::tell` — a running automation's message to the person, sent for its `notify::send` step; refuses every other caller.
 - `apps::on-changed` — the event that an app came, went or changed: observe it, never call it.
 
 ## Observing events
