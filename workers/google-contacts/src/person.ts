@@ -205,9 +205,12 @@ const nicknamesOf = ({ nicknames }: GooglePerson) =>
     ];
   });
 
+/** A name of blanks alone is none. */
+const shownName = (name = "") => (name.trim() === "" ? null : name);
+
 export const personOf = (person: GooglePerson): Person => ({
   emails: labelled(person.emailAddresses),
-  name: primaryFirst(person.names)[0]?.displayName ?? null,
+  name: shownName(primaryFirst(person.names)[0]?.displayName),
   organizations: primaryFirst(person.organizations).map((each) => ({
     department: each.department ?? null,
     name: each.name ?? null,

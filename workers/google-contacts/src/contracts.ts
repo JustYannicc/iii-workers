@@ -16,6 +16,8 @@ export {
 export {
   AsksFirst,
   FieldNotTaken,
+  MergedNotDeleted,
+  NotTheirLabel,
   NotWhatWasApproved,
   NoWayBack,
   PartNotKept,

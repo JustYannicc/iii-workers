@@ -7,12 +7,22 @@ import { writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
 
-import { ASKS, SendFailure, showsWhole } from "../asks.ts";
+import {
+  ASKS,
+  MergedNotDeleted,
+  NotTheirLabel,
+  SendFailure,
+  showsWhole,
+} from "../asks.ts";
+import { Called, HOW_CALLED } from "../called.ts";
 import {
   deleteGroupLine,
   deletePeopleLine,
   deletePhotoLine,
   mergeLine,
+  MOST,
+  unfit,
+  unfitLabel,
 } from "../lines.ts";
 import { PersonDetails } from "./person.ts";
 import { account, Changed, ContactName, GroupName } from "./shared.ts";
@@ -22,39 +32,23 @@ const HELD =
 const BIN =
   "Google Contacts keeps what a person deletes there in its bin for 30 days; Google does not say whether what this deletes goes there too.";
 
-const ItsName = Schema.NullOr(Schema.String);
-const name = ItsName.annotate({
-  description: `The contact's name as google-contacts::people::get gives it; null when it has none. ${HELD}`,
+const name = Called.annotate({
+  description: `What the contact is called: ${HOW_CALLED}. ${HELD}`,
 });
 
 /** Contacts by their resource names, and in the same order what each is called. */
-const several = (least: number, most: number) =>
+const several = (least: number) =>
   Schema.Struct({
     account,
-    names: Schema.Array(ItsName).annotate({
-      description: `What each is called, in the order of resource_names, as google-contacts::people::get gives it; null for one without a name. ${HELD}`,
+    names: Schema.Array(Called).annotate({
+      description: `What each is called, in the order of resource_names: ${HOW_CALLED}. ${HELD}`,
     }),
-    resource_names: Schema.Array(ContactName).check(
-      Schema.isMinLength(least),
-      Schema.isMaxLength(most)
-    ),
+    resource_names: Schema.Array(ContactName).check(Schema.isMinLength(least)),
   });
-const eachNamedOnce = Schema.makeFilter(
-  ({
-    names,
-    resource_names: ids,
-  }: {
-    readonly names: readonly (string | null)[];
-    readonly resource_names: readonly string[];
-  }) => {
-    if (new Set(ids).size !== ids.length) {
-      return "Name each contact once.";
-    }
-    return names.length === ids.length
-      ? undefined
-      : "Give one of names for each of resource_names, null for a contact without one.";
-  }
-);
+
+/** Refuses what no line could name, with the words the person would read. */
+const unless = <I>(why: (input: I) => string | undefined) =>
+  Schema.makeFilter((input: I) => why(input));
 
 const PERSON = { id: "google-contacts::people::delete" };
 const PersonInput = Schema.Struct({
@@ -86,14 +80,17 @@ export const describeDeletePerson = describeContract({
 });
 
 const PEOPLE = { id: "google-contacts::people::delete-many" };
-const PeopleInput = several(1, 500);
+const PeopleInput = several(1);
 export const deletePeople = defineFunction({
   ...writes,
   ...PEOPLE,
   approvalDescribe: describeId(PEOPLE),
-  description: `Deletes several saved contacts from a Google account in one request. The person reads every name in one line, which has room for about five; delete more in several calls. ${BIN} ${ASKS}`,
+  description: `Deletes several saved contacts from a Google account in one request. The person reads every name in one line, which has room for about four, at most ${MOST.delete}; delete more in several calls. ${BIN} ${ASKS}`,
   error: SendFailure,
-  input: PeopleInput.check(eachNamedOnce, showsWhole(deletePeopleLine)),
+  input: PeopleInput.check(
+    unless((input) => unfit(input, MOST.delete)),
+    showsWhole(deletePeopleLine)
+  ),
   onBehalf: "deletes_for_good",
   output: Schema.Struct({ deleted: Schema.Array(ContactName) }),
 });
@@ -103,14 +100,17 @@ export const describeDeletePeople = describeContract({
 });
 
 const MERGE = { id: "google-contacts::people::merge" };
-const MergeInput = several(2, 10);
+const MergeInput = several(2);
 export const mergePeople = defineFunction({
   ...writes,
   ...MERGE,
   approvalDescribe: describeId(MERGE),
-  description: `Merges saved contacts of one person into the first one named, as Google Contacts' Merge does: email addresses, phone numbers, addresses, websites, labels and the other lists are combined without repeats, the first contact's name, birthday and gender win where it has them (another's fill in where it has none), notes are joined, and the other contacts are deleted. Photos are not carried over. names and resource_names are as a group of google-contacts::people::duplicates has them. ${BIN} ${ASKS}`,
-  error: Schema.Union([SendFailure, Changed]),
-  input: MergeInput.check(eachNamedOnce, showsWhole(mergeLine)),
+  description: `Merges saved contacts of one person into the first one named, as Google Contacts' Merge does: email addresses, phone numbers, addresses, websites, labels and the other lists are combined without repeats, notes are joined, and the other contacts are deleted. Their photos and "File as" are lost, and so are their name, birthday and gender where the first contact has one (another's fill in where it has none). The line has room for two, or for three with short names: merge more one after another into the same first contact. names and resource_names are as a group of google-contacts::people::duplicates has them. MergedNotDeleted means the first contact is changed already and the others may still be there. ${BIN} ${ASKS}`,
+  error: Schema.Union([SendFailure, Changed, MergedNotDeleted]),
+  input: MergeInput.check(
+    unless((input) => unfit(input, MOST.merge)),
+    showsWhole(mergeLine)
+  ),
   onBehalf: "deletes_for_good",
   output: Schema.Struct({
     deleted: Schema.Array(ContactName),
@@ -153,9 +153,14 @@ const GroupInput = Schema.Struct({
     })
   ),
   member_count: Schema.NullOr(Schema.Int).annotate({
-    description: `How many contacts are in it, as google-contacts::groups::list or ::get gives it. ${HELD}`,
+    description: `How many contacts are in it, as google-contacts::groups::list or ::get gives it; null, when Google does not say, only without delete_contacts. ${HELD}`,
   }),
-  name: ItsName.annotate({
+  members: Schema.optionalKey(
+    Schema.Array(ContactName).annotate({
+      description: `Every contact in it, as google-contacts::groups::get gives them with members_limit 1000: needed with delete_contacts, and only then. Nothing changes when others are in it by then. For a label with more, take contacts out of it first in several calls, or the person deletes it in Google Contacts.`,
+    })
+  ),
+  name: Schema.NullOr(Schema.String).annotate({
     description: `Its name, as google-contacts::groups::list or ::get gives it. ${HELD}`,
   }),
   resource_name: GroupName,
@@ -164,9 +169,9 @@ export const deleteGroup = defineFunction({
   ...writes,
   ...GROUP,
   approvalDescribe: describeId(GROUP),
-  description: `Deletes a contact group the person made, for good: nothing says afterwards who was in it. Its contacts stay saved unless delete_contacts is true, which deletes them too. ${ASKS}`,
-  error: SendFailure,
-  input: GroupInput.check(showsWhole(deleteGroupLine)),
+  description: `Deletes a contact group the person made, for good: nothing says afterwards who was in it. Its contacts stay saved unless delete_contacts is true, which deletes them too. A group of Google's own fails with NotTheirLabel. ${ASKS}`,
+  error: Schema.Union([SendFailure, NotTheirLabel]),
+  input: GroupInput.check(unless(unfitLabel), showsWhole(deleteGroupLine)),
   onBehalf: "deletes_for_good",
   output: Schema.Struct({ deleted: GroupName }),
 });

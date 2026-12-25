@@ -1,4 +1,7 @@
 // The lines a person approves.
+import { Predicate } from "effect";
+
+import type { Called } from "./called.ts";
 import { whole } from "./words.ts";
 import type { Line } from "./words.ts";
 
@@ -6,9 +9,21 @@ interface Whose {
   readonly account?: string | undefined;
 }
 
-/** What a contact or a label is called, whole. */
-const called = (name: string | null) =>
-  name === null ? "WITHOUT A NAME" : whole(name);
+/** What a contact is called, whole; one without a name by what else tells who it is. */
+const called = (name: Called) => {
+  if (name === null) {
+    return "WITHOUT NAME, EMAIL, PHONE OR COMPANY";
+  }
+  return Predicate.isString(name)
+    ? whole(name)
+    : `WITHOUT A NAME, ${whole(name.known_by)}`;
+};
+
+/** The line of a call the contract refuses, whatever else it says. */
+const refusedLine = (whose: Whose, why: string): Line => ({
+  account: whose.account,
+  says: () => `This will be REFUSED and changes nothing: ${why}`,
+});
 
 const KINDS = [
   ["iVBORw0KGgo", "PNG"],
@@ -25,7 +40,7 @@ const imageSaid = (base64: string) => {
 
 export const replacePhotoLine = (
   input: Whose & {
-    readonly name: string | null;
+    readonly name: Called;
     readonly photo: string;
     readonly resource_name: string;
   }
@@ -57,9 +72,28 @@ export const removeDelegateLine = (
 });
 
 interface Several extends Whose {
-  readonly names: readonly (string | null)[];
+  readonly names: readonly Called[];
   readonly resource_names: readonly string[];
 }
+/** The most contacts one line has room for, by names of a few letters. */
+export const MOST = { delete: 5, merge: 3 } as const;
+
+/** Why a call's contacts are refused whatever they are called; undefined when they are not. */
+export const unfit = (
+  { names, resource_names: ids }: Several,
+  most: number
+): string | undefined => {
+  if (new Set(ids).size !== ids.length) {
+    return "it names a contact twice";
+  }
+  if (names.length !== ids.length) {
+    return "its names and resource_names do not match, one for one";
+  }
+  return ids.length > most
+    ? `it names more than ${most} contacts, which the line has no room for`
+    : undefined;
+};
+
 const allOf = ({ names, resource_names: ids }: Several) =>
   ids.map((id, at) => `${called(names[at] ?? null)} (${id})`);
 
@@ -74,26 +108,42 @@ const binSaid = (count: number, isAmple: boolean) => {
   return `Google Contacts may keep ${them} in its bin for 30 days, or ${are} gone FOR GOOD`;
 };
 
-export const deletePeopleLine = (input: Several): Line => ({
-  account: input.account,
-  people: allOf(input),
-  says: ({ isAmple, people }) =>
-    `Delete ${input.resource_names.length === 1 ? "the contact" : `${input.resource_names.length} contacts:`} ${people}. ${binSaid(input.resource_names.length, isAmple)}`,
-});
+export const deletePeopleLine = (input: Several): Line => {
+  const count = input.resource_names.length;
+  const why = unfit(input, MOST.delete);
+  return why === undefined
+    ? {
+        account: input.account,
+        people: allOf(input),
+        says: ({ isAmple, people }) =>
+          `Delete ${count === 1 ? "the contact" : `${count} contacts:`} ${people}. ${binSaid(count, isAmple)}`,
+      }
+    : refusedLine(input, why);
+};
 
+// What a merge cannot carry over: photos, which connect cannot carry yet, "File as", which Google's
+// API neither gives nor takes, and what a contact has once: "This field is a singleton for contact
+// sources" (https://developers.google.com/people/api/rest/v1/people).
 export const mergeLine = (input: Several): Line => {
-  const [kept, ...gone] = allOf(input);
+  const why = unfit(input, MOST.merge);
+  if (why !== undefined) {
+    return refusedLine(input, why);
+  }
+  const [kept = "", ...gone] = allOf(input);
+  const theirs = gone.length === 1 ? "its" : "their";
   return {
     account: input.account,
     people: gone,
     says: ({ isAmple, people }) =>
-      `Merge into the contact ${kept ?? ""} and DELETE ${people}. LOST: photos, and names and birthdays the first has too. ${binSaid(gone.length, isAmple)}`,
+      isAmple
+        ? `Merge into the contact ${kept} and DELETE ${people}. LOST: ${theirs} photo and "File as", and ${theirs} name, birthday and gender where the first has one. ${binSaid(gone.length, isAmple)}`
+        : `Merge into ${kept}, DELETE ${people}. LOST: ${theirs} photo, "File as"; name, birthday, gender if the first has one. ${binSaid(gone.length, isAmple)}`,
   };
 };
 
 export const deletePhotoLine = (
   input: Whose & {
-    readonly name: string | null;
+    readonly name: Called;
     readonly resource_name: string;
   }
 ): Line => ({
@@ -102,27 +152,61 @@ export const deletePhotoLine = (
     `Delete the photo of the contact ${called(input.name)} (${input.resource_name}). Nothing here brings it back${isAmple ? ". Google Contacts may, for 30 days, by undoing ALL changes to contacts since" : ""}`,
 });
 
+interface Label extends Whose {
+  readonly delete_contacts?: boolean;
+  readonly member_count: number | null;
+  readonly members?: readonly string[];
+  readonly name: string | null;
+}
+
+/** The most members google-contacts::groups::get answers. */
+const MOST_MEMBERS = 1000;
+
+/** Why a label's deletion is refused whatever it is called; undefined when it is not. */
+export const unfitLabel = ({
+  delete_contacts: isWithContacts = false,
+  member_count: count,
+  members,
+}: Label): string | undefined => {
+  if (!isWithContacts) {
+    return members === undefined
+      ? undefined
+      : "it names members, which belong to delete_contacts";
+  }
+  if (count === null) {
+    return "nobody can say how many contacts would go";
+  }
+  if (count > MOST_MEMBERS) {
+    return `more than ${MOST_MEMBERS} contacts would go`;
+  }
+  return members === undefined ||
+    members.length !== count ||
+    new Set(members).size !== count
+    ? "it does not name each of the contacts that would go"
+    : undefined;
+};
+
 // "deleteContacts: Set to true to also delete the contacts in the specified group":
 // https://developers.google.com/people/api/rest/v1/contactGroups/delete
-export const deleteGroupLine = (
-  input: Whose & {
-    readonly delete_contacts?: boolean;
-    readonly member_count: number | null;
-    readonly name: string | null;
+export const deleteGroupLine = (input: Label): Line => {
+  const why = unfitLabel(input);
+  if (why !== undefined) {
+    return refusedLine(input, why);
   }
-): Line => ({
-  account: input.account,
-  says: ({ isAmple }) => {
-    const count = input.member_count;
-    const contacts =
-      count === null
-        ? "contacts, Google does not say how many"
-        : `${count} ${count === 1 ? "contact" : "contacts"}`;
-    return input.delete_contacts === true
-      ? `Delete the label ${called(input.name)} AND EVERY CONTACT in it: ${contacts}. ${isAmple ? "Google Contacts may keep the contacts in its bin for 30 days, or they are gone FOR GOOD" : "MAYBE FOR GOOD"}`
-      : `Delete the label ${called(input.name)} FOR GOOD. Its contacts stay (${contacts})${isAmple ? ", but nothing says any more that they were in it" : ""}`;
-  },
-});
+  const { member_count: count } = input;
+  const label = input.name === null ? "WITHOUT A NAME" : whole(input.name);
+  const contacts =
+    count === null
+      ? "contacts, Google does not say how many"
+      : `${count} ${count === 1 ? "contact" : "contacts"}`;
+  return {
+    account: input.account,
+    says: ({ isAmple }) =>
+      input.delete_contacts === true
+        ? `Delete the label ${label} AND EVERY CONTACT in it: ${contacts}. ${isAmple ? "Google Contacts may keep the contacts in its bin for 30 days, or they are gone FOR GOOD" : "MAYBE FOR GOOD"}`
+        : `Delete the label ${label} FOR GOOD. Its contacts stay (${contacts})${isAmple ? ", but nothing says any more that they were in it" : ""}`,
+  };
+};
 
 const idsSaid = (ids: readonly string[], what: string) =>
   `${ids.length} ${ids.length === 1 ? what : `${what}s`}`;
