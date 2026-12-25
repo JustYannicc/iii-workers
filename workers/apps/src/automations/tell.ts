@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 
 import { Clock, Effect, Option, Predicate, Schedule, Schema } from "effect";
-import { CurrentInvocation, call, EvlogLogger, implement } from "iii-effect";
+import { call, EvlogLogger, implement } from "iii-effect";
 import { notify } from "notify/contracts";
 import type { Failure } from "notify/contracts";
 
@@ -17,7 +17,7 @@ import { readable, seen } from "./names.ts";
 import { nextOf, NOTIFY } from "./next.ts";
 import type { NextCall } from "./next.ts";
 import { chatOf, messagesOf, runOfChat, wasStopped } from "./runs.ts";
-import { sessionOf } from "./session.ts";
+import { callersChat } from "./session.ts";
 import { MOST_TOLD, Store } from "./store.ts";
 import type { Run } from "./store.ts";
 import { readRun } from "./transcript.ts";
@@ -29,7 +29,7 @@ const nobody = () =>
 
 /** The run whose step asks: one under way here, in the chat the harness says the call is from. */
 const askingRun = Effect.gen(function* findRun() {
-  const chat = sessionOf(yield* CurrentInvocation);
+  const chat = yield* callersChat;
   const key = chat === undefined ? undefined : runOfChat(chat);
   const run =
     key === undefined ? Option.none<Run>() : yield* (yield* Store).run(key);

@@ -145,6 +145,28 @@ test("a caller that is not the harness is refused, whatever chat it names", asyn
   assert.deepEqual(world.notices, []);
 });
 
+// Another worker under that name, one without a connection, and an engine that does not answer.
+for (const [callerIs, tag] of [
+  ["elsewhere", "NotTold"],
+  ["unidentified", "NotTold"],
+  ["unanswered", "CallFailed"],
+] as const) {
+  test(`a caller that only calls itself the harness is refused (${callerIs})`, async () => {
+    const world = fromHarness();
+    await onWorld(
+      world,
+      Effect.gen(function* refusing() {
+        const { chat } = yield* started([READ, TELL]);
+        world.messages.set(chat, [...read, asked("say")]);
+        world.callerIs = callerIs;
+        const failed = yield* Effect.flip(tellIn(chat));
+        assert.equal(failed._tag, tag);
+      })
+    );
+    assert.deepEqual(world.notices, []);
+  });
+}
+
 test("a message tried again goes out once, and another one has another id", async () => {
   const world = fromHarness();
   const second: Step = { ...TELL, id: "again" };
@@ -568,8 +590,9 @@ test("a text that is mostly blanks is read at once", () => {
 test("one run of millions of blanks is read, not refused", () => {
   // As one match, this many is more than the regex engine's stack holds.
   const many = "\u{205F}".repeat(9_000_000);
-  assert.match(readable(`a${many}b`), /^a +b$/u);
-  assert.match(seen(`a${many}b`), /^a +b$/u);
+  assert.equal(readable(`a${many}b`), "a b");
+  assert.equal(readable(`a${many}\nb`), "a\nb");
+  assert.equal(seen(`a${many}b`), "a b");
 });
 
 test("one switched off while notify is away says nothing once it is back", async () => {
