@@ -5,7 +5,7 @@ import { SiteLookup, sitesLayer } from "atlassian";
 import { Effect, Layer } from "effect";
 import { implement, serve } from "iii-effect";
 
-import { generated } from "./api.ts";
+import { functions as generated } from "./api.ts";
 import { downloadAttachmentLive, uploadAttachmentLive } from "./attachments.ts";
 import {
   createBlogPostLive,
@@ -13,6 +13,7 @@ import {
   listBlogPostsLive,
   updateBlogPostLive,
 } from "./blogposts.ts";
+import { BY_HAND } from "./by-hand.ts";
 import {
   createCommentLive,
   createInlineCommentLive,
@@ -21,7 +22,9 @@ import {
   resolveInlineCommentLive,
 } from "./comments.ts";
 import { listSites } from "./contracts.ts";
+import { generatedHandlers } from "./generated-handlers.ts";
 import { impossible } from "./impossible.ts";
+import { own } from "./own.ts";
 import {
   createPageLive,
   deletePageLive,
@@ -64,9 +67,12 @@ export const implementations = [
   updateBlogPostLive,
   uploadAttachmentLive,
   downloadAttachmentLive,
+  ...own,
   ...routes,
   ...impossible,
-  ...generated,
+  ...Object.values(BY_HAND).map(({ asked }) => asked.describe),
+  ...generated.served,
+  ...generatedHandlers,
 ] as const;
 
 export const served = serve(...implementations);

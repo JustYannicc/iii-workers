@@ -98,6 +98,10 @@ export const bodyInput = {
 
 /** The body of a page or blog post, read both ways. */
 export const bodyOutput = {
+  holds: Schema.NullOr(Schema.Array(Schema.String)).annotate({
+    description:
+      "The macros, elements and hidden words of the body that the line a person approves cannot show. Pass it as names.holds when changing the body; null when the body cannot be read that way.",
+  }),
   storage: Schema.String.annotate({
     description:
       "The body in Confluence's storage format, as kept: write it back changed to keep its formatting.",

@@ -31,24 +31,7 @@ export const listComments = defineFunction({
   readOnly: true,
 });
 
-export const createComment = defineFunction({
-  description:
-    "Adds a footer comment to a Confluence page, in the person's name.",
-  error: Failure,
-  id: "confluence::comments::create",
-  input: Schema.Struct({
-    account,
-    id: ContentId.annotate({ description: "The page's id." }),
-    site,
-    text: Schema.String.check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(32_000)
-    ).annotate({ description: "Plain text; blank lines part paragraphs." }),
-  }),
-  output: Comment,
-});
-
-const CommentText = Schema.String.check(
+export const CommentText = Schema.String.check(
   Schema.isMinLength(1),
   Schema.isMaxLength(32_000)
 ).annotate({ description: "Plain text; blank lines part paragraphs." });
@@ -98,46 +81,4 @@ export const listInlineComments = defineFunction({
     next_cursor: NextCursor,
   }),
   readOnly: true,
-});
-
-export const createInlineComment = defineFunction({
-  description:
-    "Adds an inline comment to a passage of a Confluence page, in the person's name. Name the passage by its words; when they occur more than once, say which occurrence.",
-  error: Failure,
-  id: "confluence::inline-comments::create",
-  input: Schema.Struct({
-    account,
-    id: ContentId.annotate({ description: "The page's id." }),
-    occurrence: Schema.optionalKey(
-      Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
-        description:
-          "Which occurrence of selection to comment on, counting from 1; the first without it.",
-      })
-    ),
-    selection: Schema.String.check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(2000)
-    ).annotate({
-      description: "The words on the page to comment on, as the page reads.",
-    }),
-    site,
-    text: CommentText,
-  }),
-  output: InlineComment,
-});
-
-export const resolveInlineComment = defineFunction({
-  description:
-    "Resolves an inline comment on a Confluence page, or reopens it, keeping what it says.",
-  error: Failure,
-  id: "confluence::inline-comments::resolve",
-  input: Schema.Struct({
-    account,
-    comment_id: ContentId.annotate({ description: "The comment's id." }),
-    resolved: Schema.Boolean.annotate({
-      description: "true resolves it; false reopens it.",
-    }),
-    site,
-  }),
-  output: InlineComment,
 });

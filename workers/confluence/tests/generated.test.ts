@@ -13,7 +13,8 @@ import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
 import { generatedContracts } from "../scripts/contracts.ts";
-import { generated } from "../src/api.ts";
+import { generatedHandlers } from "../scripts/handlers.ts";
+import { functions } from "../src/api.ts";
 import {
   downloadAttachment,
   editWhiteboard,
@@ -38,14 +39,15 @@ import {
 } from "../src/contracts.ts";
 import * as exported from "../src/contracts/generated.ts";
 import { apiV1GetAndConvertMacroBodyByMacroId } from "../src/contracts/generated.ts";
+import { marks } from "../src/marks.ts";
 import { routes } from "../src/routes.ts";
 import { SCOPES, service } from "../src/service.ts";
 import { ok, worker } from "./harness.ts";
 
 const spec = (id: string) => {
-  const found = generated.find((each) => each.spec.id === id);
+  const found = functions.contracts.find((contract) => contract.id === id);
   assert.ok(found, id);
-  return found.spec;
+  return found;
 };
 
 const isNotOffered = (
@@ -57,13 +59,13 @@ test("every operation of both documents is a function, and every one sent is cov
     ...tables.confluenceV2.operations,
     ...tables.confluenceV1.operations,
   ];
-  assert.equal(generated.length, operations.length);
-  assert.equal(new Set(generated.map((each) => each.spec.id)).size, 370);
-  // 50 need a scope left out: app data, site administration and four lookups.
+  assert.equal(functions.contracts.length, operations.length);
+  assert.equal(new Set(functions.contracts.map(({ id }) => id)).size, 378);
+  // 56 need a scope left out: app data, site administration, slides and four lookups.
   const refused = operations.filter(
     (operation) => scopeRefusal(operation, SCOPES, "confluence") !== undefined
   );
-  assert.equal(refused.length, 50);
+  assert.equal(refused.length, 56);
   // What a person consents to, the suite's own two included, stays under Atlassian's 50.
   const { auth } = service.service;
   assert.ok(auth.type === "oauth2" && auth.scopes.length < 50);
@@ -92,33 +94,38 @@ test("a body's media token never reaches a function, and the answer still reads"
   assert.match(text, /"representation":"view"/u);
 });
 
-/** The exports a contracts file writes, name and id, in order. */
-const exportsOf = (text: string) =>
-  [
-    ...text.matchAll(
-      /export const (?<name>\w+) = contractOf\(\s*"(?<id>[^"]+)"/gu
-    ),
-  ].map((match) => `${match.groups?.name}=${match.groups?.id}`);
+const written = (file: string) =>
+  readFileSync(new URL(`../src/${file}`, import.meta.url), "utf-8");
 
-test("confluence/contracts exports every generated contract by name, as scripts/contracts.ts writes them", () => {
-  assert.deepEqual(
-    Object.values(exported)
-      .map((contract) => contract.id)
-      .toSorted(),
-    generated.map((each) => each.spec.id).toSorted()
-  );
+test("the generated files are exactly what their scripts write today", async () => {
+  assert.equal(written("contracts/generated.ts"), await generatedContracts());
+  assert.equal(written("generated-handlers.ts"), await generatedHandlers());
+  const ids = new Set(Object.values(exported).map((contract) => contract.id));
+  for (const { id } of [...functions.contracts, ...functions.lines]) {
+    assert.ok(ids.has(id), id);
+  }
   assert.equal(exported.apiGetPageById.id, "confluence::api::get-page-by-id");
   assert.equal(exported.apiV1MovePage.id, "confluence::api-v1::move-page");
-  // The file on disk is the script's, formatted: the same exports in the same order.
-  assert.deepEqual(
-    exportsOf(
-      readFileSync(
-        new URL("../src/contracts/generated.ts", import.meta.url),
-        "utf-8"
-      )
-    ),
-    exportsOf(generatedContracts())
+});
+
+test("every write is marked: it runs, asks or always refuses, and only a read has no mark", () => {
+  const marked = functions.contracts.filter(
+    ({ readOnly }) => readOnly !== true
   );
+  assert.equal(marked.length, Object.keys(marks).length);
+  for (const { approvalDescribe, id, onBehalf, refuses } of marked) {
+    assert.ok(onBehalf, id);
+    assert.equal(
+      approvalDescribe === undefined,
+      onBehalf === "nobody_else",
+      id
+    );
+    assert.equal(
+      onBehalf === "administers" && refuses === undefined,
+      false,
+      id
+    );
+  }
 });
 
 test("a generated read goes to v2 under the site's prefix and answers Confluence's JSON", async () => {
@@ -146,14 +153,13 @@ test("a generated read goes to v2 under the site's prefix and answers Confluence
 });
 
 test("a generated write labels a page through v1, and v2 reads the label back", async () => {
-  const { run, sent, confluence } = worker();
+  const { approved, confluence, run, sent } = worker();
   ok(
-    await run(
-      call(spec("confluence::api-v1::add-labels-to-content"), {
-        body: [{ name: "release", prefix: "global" }],
-        id: "1001",
-      })
-    )
+    await approved(spec("confluence::api-v1::add-labels-to-content"), {
+      names: { space: "Engineering", title: "Release plan" },
+      body: [{ name: "release", prefix: "global" }],
+      id: "1001",
+    })
   );
   assert.equal(sent.at(-1)?.method, "POST");
   assert.equal(
@@ -165,31 +171,33 @@ test("a generated write labels a page through v1, and v2 reads the label back", 
   );
   assert.match(JSON.stringify(labels), /"name":"release"/u);
   ok(
-    await run(
-      call(spec("confluence::api-v1::archive-pages"), {
-        body: { pages: [{ id: 1001 }] },
-      })
-    )
+    await approved(spec("confluence::api-v1::archive-pages"), {
+      names: {
+        spaces: ["Engineering"],
+        titles: ["Release plan"],
+        under: ["0"],
+      },
+      body: { pages: [{ id: 1001 }] },
+    })
   );
   assert.equal(confluence.pages.get("1001")?.status, "archived");
 });
 
 test("a file is uploaded as multipart bytes, and downloaded through connect, generated and hand-written", async () => {
-  const { run, sent } = worker();
+  const { approved, run, sent } = worker();
   const uploaded = ok(
-    await run(
-      call(spec("confluence::api-v1::create-attachment"), {
-        files: [
-          {
-            base64: Buffer.from("hello").toString("base64"),
-            content_type: "text/plain",
-            name: "notes.txt",
-          },
-        ],
-        form: { minorEdit: "true" },
-        id: "1001",
-      })
-    )
+    await approved(spec("confluence::api-v1::create-attachment"), {
+      names: { space: "Engineering", title: "Release plan" },
+      files: [
+        {
+          base64: Buffer.from("hello").toString("base64"),
+          content_type: "text/plain",
+          name: "notes.txt",
+        },
+      ],
+      form: { minorEdit: "true" },
+      id: "1001",
+    })
   );
   const upload = sent.at(-1);
   assert.equal(

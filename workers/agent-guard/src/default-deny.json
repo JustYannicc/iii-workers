@@ -1826,5 +1826,69 @@
   {
     "glob": "jira-service-management::portal-password::set",
     "why": "It would be somebody else's login. It always refuses."
+  },
+  {
+    "glob": "confluence::account-security::update",
+    "why": "A person does it in Confluence or in their Atlassian account: Atlassian asks for the person's own password or second factor. It always refuses."
+  },
+  {
+    "glob": "confluence::admin-key::set",
+    "why": "A person does it in Confluence or in their Atlassian account: Atlassian offers the admin key to an API token only. It always refuses."
+  },
+  {
+    "glob": "confluence::api-v1::add-user-to-group-by-group-id",
+    "why": "Decides who may do what in many spaces, or on the whole site. It always refuses."
+  },
+  {
+    "glob": "confluence::api-v1::create-audit-record",
+    "why": "Changes the record of who did what on the site. It always refuses."
+  },
+  {
+    "glob": "confluence::api-v1::create-group",
+    "why": "Decides who may do what in many spaces, or on the whole site. It always refuses."
+  },
+  {
+    "glob": "confluence::api-v1::remove-group-by-id",
+    "why": "Decides who may do what in many spaces, or on the whole site. It always refuses."
+  },
+  {
+    "glob": "confluence::api-v1::remove-member-from-group-by-group-id",
+    "why": "Decides who may do what in many spaces, or on the whole site. It always refuses."
+  },
+  {
+    "glob": "confluence::api-v1::reset-look-and-feel-settings",
+    "why": "Changes how the whole site looks to everyone. It always refuses."
+  },
+  {
+    "glob": "confluence::api-v1::set-retention-period",
+    "why": "Changes the record of who did what on the site. It always refuses."
+  },
+  {
+    "glob": "confluence::api-v1::update-look-and-feel-settings",
+    "why": "Changes how the whole site looks to everyone. It always refuses."
+  },
+  {
+    "glob": "confluence::api::bulk-assign-space-permission-roles",
+    "why": "Decides who may do what in many spaces, or on the whole site. It always refuses."
+  },
+  {
+    "glob": "confluence::api::bulk-remove-space-permission-access",
+    "why": "Decides who may do what in many spaces, or on the whole site. It always refuses."
+  },
+  {
+    "glob": "confluence::api::create-space-role",
+    "why": "Decides who may do what in many spaces, or on the whole site. It always refuses."
+  },
+  {
+    "glob": "confluence::api::delete-space-role",
+    "why": "Decides who may do what in many spaces, or on the whole site. It always refuses."
+  },
+  {
+    "glob": "confluence::api::generate-space-permission-combinations",
+    "why": "Decides who may do what in many spaces, or on the whole site. It always refuses."
+  },
+  {
+    "glob": "confluence::api::update-space-role",
+    "why": "Decides who may do what in many spaces, or on the whole site. It always refuses."
   }
 ]

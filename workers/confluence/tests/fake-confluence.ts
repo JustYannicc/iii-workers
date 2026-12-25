@@ -5,6 +5,7 @@
 import type { Answer, Request } from "atlassian/stand-in";
 import { Schema } from "effect";
 
+import { unlisted } from "./documented.ts";
 import { decode, ok, refused } from "./fake-answers.ts";
 import type { Kind, Route, StoredContent } from "./fake-answers.ts";
 import { v1Routes } from "./fake-v1.ts";
@@ -131,14 +132,15 @@ export const fakeConfluence = (
     content: Omit<
       StoredContent,
       "id" | "status" | "version" | "labels" | "attachments"
-    >
+    >,
+    status: StoredContent["status"] = "current"
   ) => {
     const stored: StoredContent = {
       ...content,
       attachments: [],
       id: nextId(),
       labels: [],
-      status: "current",
+      status,
       version: 1,
     };
     pages.set(stored.id, stored);
@@ -159,6 +161,19 @@ export const fakeConfluence = (
   const found = (kind: Kind, id: string) => {
     const content = pages.get(id);
     return content?.kind === kind && content.status === "current"
+      ? content
+      : undefined;
+  };
+  /** One as it is asked for: what is out, or else by the state it is in. */
+  const inState = (
+    kind: Kind,
+    id: string,
+    query: Readonly<Record<string, string>> | undefined
+  ) => {
+    const content = pages.get(id);
+    const asked =
+      query?.["get-draft"] === "true" ? "draft" : (query?.status ?? "current");
+    return content?.kind === kind && content.status === asked
       ? content
       : undefined;
   };
@@ -210,13 +225,16 @@ export const fakeConfluence = (
         ) {
           return refused(400, "One with this title already exists here.");
         }
-        const content = add({
-          body: ask.body?.value ?? "",
-          kind,
-          parentId: ask.parentId ?? null,
-          spaceId: ask.spaceId,
-          title: ask.title,
-        });
+        const content = add(
+          {
+            body: ask.body?.value ?? "",
+            kind,
+            parentId: ask.parentId ?? null,
+            spaceId: ask.spaceId,
+            title: ask.title,
+          },
+          ask.status === "draft" ? "draft" : "current"
+        );
         return ok(view(content, true));
       },
     ],
@@ -224,7 +242,7 @@ export const fakeConfluence = (
       "GET",
       new RegExp(`^/${kind}/(?<id>\\d+)$`, "u"),
       ({ query }, id) => {
-        const content = found(kind, id);
+        const content = inState(kind, id, query);
         return content === undefined
           ? refused(404, "Not found.")
           : ok(view(content, query?.["body-format"] === "storage"));
@@ -242,11 +260,15 @@ export const fakeConfluence = (
         if (ask === undefined || ask.id !== id) {
           return refused(400, "Invalid update.");
         }
-        if (ask.version.number !== content.version + 1) {
+        const wanted = content.status === "draft" ? 1 : content.version + 1;
+        if (ask.version.number !== wanted) {
           return refused(409, "Version must be incremented on update.");
         }
+        const isBack = content.status === "trashed";
         Object.assign(content, {
-          body: ask.body.value,
+          // Atlassian brings back what is in the trash with its old text, whatever is sent.
+          body: isBack ? content.body : ask.body.value,
+          status: ask.status === "draft" ? "draft" : "current",
           title: ask.title,
           version: ask.version.number,
         });
@@ -322,6 +344,39 @@ export const fakeConfluence = (
         }));
         return ok(paged(spaces, "/spaces", query));
       },
+    ],
+    [
+      "GET",
+      /^\/spaces\/(?<id>\d+)$/u,
+      (_, id) => {
+        const space = SPACES.find((each) => each.id === id);
+        return space === undefined ? refused(404, "Not found.") : ok(space);
+      },
+    ],
+    [
+      "POST",
+      /^\/content\/convert-ids-to-types$/u,
+      () =>
+        ok({
+          results: Object.fromEntries(
+            [...pages.values()].map(({ id, kind }) => [
+              id,
+              kind === "pages" ? "page" : "blogpost",
+            ])
+          ),
+        }),
+    ],
+    [
+      "GET",
+      /^\/pages\/(?<id>\d+)\/direct-children$/u,
+      ({ query }, id) =>
+        ok(
+          paged(
+            live("pages").filter(({ parentId }) => parentId === id),
+            `/pages/${id}/direct-children`,
+            query
+          )
+        ),
     ],
     ...contentRoutes("pages"),
     ...contentRoutes("blogposts"),
@@ -466,6 +521,13 @@ export const fakeConfluence = (
     const at = /^\/ex\/confluence\/cloud-1\/wiki(?<rest>\/.*)$/u.exec(
       request.path
     )?.groups?.rest;
+    const wrong = unlisted({ ...request, path: at ?? "" });
+    if (wrong !== undefined) {
+      return refused(
+        400,
+        `Provided value for '${wrong}' is not one of its own.`
+      );
+    }
     const [table, rest] =
       at?.startsWith("/api/v2") === true
         ? [routes, at.slice("/api/v2".length)]

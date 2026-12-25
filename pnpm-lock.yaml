@@ -1403,10 +1403,16 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
+      person-approval:
+        specifier: workspace:*
+        version: link:../../packages/person-approval
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
         version: 24.19.4
+      oxfmt:
+        specifier: ^0.80.0
+        version: 0.80.0
       typescript:
         specifier: 7.0.2
         version: 7.0.2

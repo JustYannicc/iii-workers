@@ -3,6 +3,7 @@
 // than finding nothing; it always fails with NotPossible.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { NeedsPersonApproval } from "person-approval/contract";
 
 import { account, Failure } from "./shared.ts";
 
@@ -27,12 +28,17 @@ const impossible = (spec: {
   readonly does: string;
   readonly capability: string;
   readonly reason: string;
+  readonly refuses: string;
 }) => {
   IMPOSSIBLE.set(spec.id, { capability: spec.capability, reason: spec.reason });
   return {
+    // The one line of everything that always refuses: nobody has anything to approve there.
+    approvalDescribe: "confluence::refused::describe",
     description: `${spec.does} This cannot be done for the person, so it always fails with NotPossible: ${spec.reason}`,
-    error: Schema.Union([Failure, NotPossible]),
+    error: Schema.Union([Failure, NotPossible, NeedsPersonApproval]),
     id: spec.id,
+    onBehalf: "administers" as const,
+    refuses: spec.refuses,
   };
 };
 
@@ -43,6 +49,7 @@ export const updateAccountSecurity = defineFunction({
     id: "confluence::account-security::update",
     reason:
       "Atlassian asks for the person's own password or second factor at each change, which no worker holds and an agent should not. The person does it on their Atlassian account's security page.",
+    refuses: "Atlassian asks for the person's own password or second factor",
   }),
   input: Schema.Struct({
     account,

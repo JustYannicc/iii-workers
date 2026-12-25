@@ -154,6 +154,12 @@ export const v1Routes = (fake: {
     };
 
   return [
+    [
+      "GET",
+      /^\/user$/u,
+      ({ query }) =>
+        ok({ accountId: query?.accountId, displayName: "Ada Example" }),
+    ],
     ["GET", /^\/search$/u, search],
     // A macro's body, converted: as Confluence answers it, with a mediaToken for its files.
     [

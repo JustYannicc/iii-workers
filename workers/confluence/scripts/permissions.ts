@@ -12,11 +12,9 @@ const HEAD = `# Agent permissions for the confluence worker. First match wins. W
 #
 # Reading spaces, pages, blog posts, comments, attachments' details, labels, versions,
 # restrictions, watches, templates, search results, tasks, whiteboards, databases, folders and
-# smart links changes nothing, so an agent may do it without approval. Everything that writes to
-# Confluence (create, edit, publish, move, copy, archive, trash, purge, restore a version,
-# comment, resolve, attach, label, watch, restrict, change a space or its permissions) is left
-# out and needs approval: it acts in the person's name where colleagues see it, and some of it,
-# such as purging a page or deleting a space, cannot be undone.
+# smart links changes nothing, and a few writes touch only what is the person's own, so an agent
+# may do both without approval. Everything else that writes is left out: it asks the person, or
+# always refuses (src/marks.ts says which, and why).
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -25,20 +23,36 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!confluence::on-config-change"
+  # Who may do what in many spaces or on the whole site: no approval of one call says whom it
+  # reaches, so no agent ever calls them, and they always refuse.
 `;
 
 const GENERATED = /^confluence::api(?:-v1)?::/u;
 
 /** The file's text. */
 export const permissionsYaml = () => {
-  const reads = implementations
-    .map((each) => each.spec)
-    .filter((spec) => spec.readOnly === true)
-    .map((spec) => spec.id);
+  const specs = implementations.map((each) => each.spec);
+  const administers = specs
+    .filter((spec) => spec.onBehalf === "administers")
+    .map((spec) => spec.id)
+    .toSorted();
+  // The functions that describe a call to the person asked are the gate's, not an agent's.
+  const reads = specs
+    .filter(({ internal, readOnly }) => readOnly === true && internal !== true)
+    .map(({ id }) => id);
+  const runs = specs
+    .filter(
+      (spec) => spec.onBehalf === "nobody_else" && spec.refuses === undefined
+    )
+    .map((spec) => spec.id)
+    .toSorted();
   const handWritten = reads.filter((id) => !GENERATED.test(id));
   const generated = reads.filter((id) => GENERATED.test(id));
   return [
     HEAD,
+    ...administers.map((id) => `  - "!${id}"\n`),
+    "  # What is the person's own.\n",
+    ...runs.map((id) => `  - ${id}\n`),
     "  # Hand-written reads, and the reads among the functions that name a route.\n",
     ...handWritten.map((id) => `  - ${id}\n`),
     `  # The generated reads: ${generated.length} of Atlassian's documented operations.\n`,

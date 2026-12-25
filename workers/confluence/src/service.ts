@@ -11,7 +11,7 @@ import { defineService } from "connect/service";
  * share with, tasks, whiteboards, databases, folders and smart links. Left out, so the list stays
  * under 50 with room for what a route needs later: what apps keep (custom content, app data on
  * people and files), site administration (audit log, changing groups, look and feel, space
- * roles and permission migrations), and four lookups: v2's user lookup (v1's answers it), who
+ * roles and permission migrations), who sees a slide, and four lookups: v2's user lookup (v1's answers it), who
  * watches a space, a permission check and a person's own page statuses. The generated functions
  * that need one refuse with NotOffered before sending (src/api.ts): Atlassian answers a token
  * without the scope with 401, which connect would take for a revoked sign-in. Adding a scope later

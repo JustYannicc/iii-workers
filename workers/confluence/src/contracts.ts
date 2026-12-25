@@ -7,30 +7,40 @@
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export { SiteNotFound } from "atlassian";
 
+export { downloadAttachment } from "./contracts/attachments.ts";
 export {
-  downloadAttachment,
+  createBlogPost,
+  createComment,
+  createInlineComment,
+  createPage,
+  deletePage,
+  describeCreateBlogPost,
+  describeCreateComment,
+  describeCreateInlineComment,
+  describeCreatePage,
+  describeDeletePage,
+  describeResolveInlineComment,
+  describeUpdateBlogPost,
+  describeUpdatePage,
+  describeUploadAttachment,
+  resolveInlineComment,
+  updateBlogPost,
+  updatePage,
   uploadAttachment,
-} from "./contracts/attachments.ts";
+} from "./contracts/asked.ts";
 export {
   BlogPost,
   BlogPostSummary,
-  createBlogPost,
   getBlogPost,
   listBlogPosts,
-  updateBlogPost,
 } from "./contracts/blogposts.ts";
 export {
   Comment,
-  createComment,
-  createInlineComment,
   InlineComment,
   listComments,
   listInlineComments,
-  resolveInlineComment,
 } from "./contracts/comments.ts";
 export {
-  createPage,
-  deletePage,
   getPage,
   listPages,
   listSites,
@@ -39,8 +49,17 @@ export {
   PageSummary,
   searchContent,
   Space,
-  updatePage,
 } from "./contracts/pages.ts";
+export {
+  createDraft,
+  MadeNotDraft,
+  unwatchLabel,
+  unwatchPage,
+  unwatchSpace,
+  watchLabel,
+  watchPage,
+  watchSpace,
+} from "./contracts/own.ts";
 export {
   editWhiteboard,
   exportPage,

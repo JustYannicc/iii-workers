@@ -1,7 +1,8 @@
-// Written by scripts/contracts.ts (pnpm --filter confluence contracts); do not edit. One export
-// per operation of Atlassian's Confluence v2 and v1 documents, named for its function:
-// confluence::api::get-page-by-id is apiGetPageById, confluence::api-v1::move-page apiV1MovePage.
-import { contractOf } from "../api.ts";
+// Written by scripts/contracts.ts (pnpm --filter confluence contracts); do not edit. One export per
+// operation of Atlassian's Confluence v2 and v1 documents, named for its function:
+// confluence::api::get-page-by-id is apiGetPageById. Then the functions that say what a call
+// would do.
+import { contractOf, lineOf } from "../api.ts";
 
 export const apiGetPageRestrictionState = contractOf(
   "confluence::api::get-page-restriction-state"
@@ -32,6 +33,12 @@ export const apiGetFolderRestrictionState = contractOf(
 );
 export const apiSetFolderRestrictionState = contractOf(
   "confluence::api::set-folder-restriction-state"
+);
+export const apiGetSlideRestrictionState = contractOf(
+  "confluence::api::get-slide-restriction-state"
+);
+export const apiSetSlideRestrictionState = contractOf(
+  "confluence::api::set-slide-restriction-state"
 );
 export const apiGetPagePermissions = contractOf(
   "confluence::api::get-page-permissions"
@@ -92,6 +99,18 @@ export const apiSetFolderPermissions = contractOf(
 );
 export const apiDeleteFolderPermissions = contractOf(
   "confluence::api::delete-folder-permissions"
+);
+export const apiGetSlidePermissions = contractOf(
+  "confluence::api::get-slide-permissions"
+);
+export const apiAddSlidePermissions = contractOf(
+  "confluence::api::add-slide-permissions"
+);
+export const apiSetSlidePermissions = contractOf(
+  "confluence::api::set-slide-permissions"
+);
+export const apiDeleteSlidePermissions = contractOf(
+  "confluence::api::delete-slide-permissions"
 );
 export const apiGetAttachments = contractOf("confluence::api::get-attachments");
 export const apiGetAttachmentById = contractOf(
@@ -357,11 +376,17 @@ export const apiGetDatabaseFields = contractOf(
 export const apiGetDatabaseViews = contractOf(
   "confluence::api::get-database-views"
 );
+export const apiGetDatabaseEntryById = contractOf(
+  "confluence::api::get-database-entry-by-id"
+);
 export const apiGetDatabaseEntries = contractOf(
   "confluence::api::get-database-entries"
 );
-export const apiGetDatabaseEntryById = contractOf(
-  "confluence::api::get-database-entry-by-id"
+export const apiCreateDatabaseEntries = contractOf(
+  "confluence::api::create-database-entries"
+);
+export const apiUpdateDatabaseEntries = contractOf(
+  "confluence::api::update-database-entries"
 );
 export const apiCreateSmartLink = contractOf(
   "confluence::api::create-smart-link"
@@ -1035,3 +1060,338 @@ export const apiV1UpdateUserProperty = contractOf(
 export const apiV1DeleteUserProperty = contractOf(
   "confluence::api-v1::delete-user-property"
 );
+
+export const describeApiV1AddContentWatcher = lineOf(
+  "confluence::api-v1::add-content-watcher::describe"
+);
+export const describeApiV1AddGroupToContentRestrictionByGroupId = lineOf(
+  "confluence::api-v1::add-group-to-content-restriction-by-group-id::describe"
+);
+export const describeApiV1AddLabelWatcher = lineOf(
+  "confluence::api-v1::add-label-watcher::describe"
+);
+export const describeApiV1AddLabelsToContent = lineOf(
+  "confluence::api-v1::add-labels-to-content::describe"
+);
+export const describeApiV1AddLabelsToSpace = lineOf(
+  "confluence::api-v1::add-labels-to-space::describe"
+);
+export const describeApiV1AddPermissionToSpace = lineOf(
+  "confluence::api-v1::add-permission-to-space::describe"
+);
+export const describeApiV1AddRestrictions = lineOf(
+  "confluence::api-v1::add-restrictions::describe"
+);
+export const describeApiV1AddSpaceWatcher = lineOf(
+  "confluence::api-v1::add-space-watcher::describe"
+);
+export const describeApiV1AddUserToContentRestriction = lineOf(
+  "confluence::api-v1::add-user-to-content-restriction::describe"
+);
+export const describeApiV1ArchivePages = lineOf(
+  "confluence::api-v1::archive-pages::describe"
+);
+export const describeApiV1CopyPage = lineOf(
+  "confluence::api-v1::copy-page::describe"
+);
+export const describeApiV1CopyPageHierarchy = lineOf(
+  "confluence::api-v1::copy-page-hierarchy::describe"
+);
+export const describeApiV1CreateAttachment = lineOf(
+  "confluence::api-v1::create-attachment::describe"
+);
+export const describeApiV1CreateContentTemplate = lineOf(
+  "confluence::api-v1::create-content-template::describe"
+);
+export const describeApiV1CreateOrUpdateAttachments = lineOf(
+  "confluence::api-v1::create-or-update-attachments::describe"
+);
+export const describeApiV1CreatePrivateSpace = lineOf(
+  "confluence::api-v1::create-private-space::describe"
+);
+export const describeApiV1CreateSpace = lineOf(
+  "confluence::api-v1::create-space::describe"
+);
+export const describeApiV1DeleteContentVersion = lineOf(
+  "confluence::api-v1::delete-content-version::describe"
+);
+export const describeApiV1DeleteLabelFromSpace = lineOf(
+  "confluence::api-v1::delete-label-from-space::describe"
+);
+export const describeApiV1DeletePageTree = lineOf(
+  "confluence::api-v1::delete-page-tree::describe"
+);
+export const describeApiV1DeleteRestrictions = lineOf(
+  "confluence::api-v1::delete-restrictions::describe"
+);
+export const describeApiV1DeleteSpace = lineOf(
+  "confluence::api-v1::delete-space::describe"
+);
+export const describeApiV1MovePage = lineOf(
+  "confluence::api-v1::move-page::describe"
+);
+export const describeApiV1PublishLegacyDraft = lineOf(
+  "confluence::api-v1::publish-legacy-draft::describe"
+);
+export const describeApiV1PublishSharedDraft = lineOf(
+  "confluence::api-v1::publish-shared-draft::describe"
+);
+export const describeApiV1RemoveContentState = lineOf(
+  "confluence::api-v1::remove-content-state::describe"
+);
+export const describeApiV1RemoveContentWatcher = lineOf(
+  "confluence::api-v1::remove-content-watcher::describe"
+);
+export const describeApiV1RemoveGroupFromContentRestriction = lineOf(
+  "confluence::api-v1::remove-group-from-content-restriction::describe"
+);
+export const describeApiV1RemoveLabelFromContent = lineOf(
+  "confluence::api-v1::remove-label-from-content::describe"
+);
+export const describeApiV1RemoveLabelFromContentUsingQueryParameter = lineOf(
+  "confluence::api-v1::remove-label-from-content-using-query-parameter::describe"
+);
+export const describeApiV1RemoveLabelWatcher = lineOf(
+  "confluence::api-v1::remove-label-watcher::describe"
+);
+export const describeApiV1RemovePermission = lineOf(
+  "confluence::api-v1::remove-permission::describe"
+);
+export const describeApiV1RemoveSpaceWatch = lineOf(
+  "confluence::api-v1::remove-space-watch::describe"
+);
+export const describeApiV1RemoveTemplate = lineOf(
+  "confluence::api-v1::remove-template::describe"
+);
+export const describeApiV1RemoveUserFromContentRestriction = lineOf(
+  "confluence::api-v1::remove-user-from-content-restriction::describe"
+);
+export const describeApiV1ResetSpaceTheme = lineOf(
+  "confluence::api-v1::reset-space-theme::describe"
+);
+export const describeApiV1RestoreContentVersion = lineOf(
+  "confluence::api-v1::restore-content-version::describe"
+);
+export const describeApiV1SetContentState = lineOf(
+  "confluence::api-v1::set-content-state::describe"
+);
+export const describeApiV1SetSpaceTheme = lineOf(
+  "confluence::api-v1::set-space-theme::describe"
+);
+export const describeApiV1UpdateAttachmentData = lineOf(
+  "confluence::api-v1::update-attachment-data::describe"
+);
+export const describeApiV1UpdateAttachmentProperties = lineOf(
+  "confluence::api-v1::update-attachment-properties::describe"
+);
+export const describeApiV1UpdateContentTemplate = lineOf(
+  "confluence::api-v1::update-content-template::describe"
+);
+export const describeApiV1UpdateRestrictions = lineOf(
+  "confluence::api-v1::update-restrictions::describe"
+);
+export const describeApiV1UpdateSpace = lineOf(
+  "confluence::api-v1::update-space::describe"
+);
+export const describeApiV1UpdateSpaceSettings = lineOf(
+  "confluence::api-v1::update-space-settings::describe"
+);
+export const describeApiAddBlogPostPermissions = lineOf(
+  "confluence::api::add-blog-post-permissions::describe"
+);
+export const describeApiAddDatabasePermissions = lineOf(
+  "confluence::api::add-database-permissions::describe"
+);
+export const describeApiAddFolderPermissions = lineOf(
+  "confluence::api::add-folder-permissions::describe"
+);
+export const describeApiAddPagePermissions = lineOf(
+  "confluence::api::add-page-permissions::describe"
+);
+export const describeApiAddWhiteboardPermissions = lineOf(
+  "confluence::api::add-whiteboard-permissions::describe"
+);
+export const describeApiCreateBlogPost = lineOf(
+  "confluence::api::create-blog-post::describe"
+);
+export const describeApiCreateBlogpostProperty = lineOf(
+  "confluence::api::create-blogpost-property::describe"
+);
+export const describeApiCreateDatabase = lineOf(
+  "confluence::api::create-database::describe"
+);
+export const describeApiCreateDatabaseEntries = lineOf(
+  "confluence::api::create-database-entries::describe"
+);
+export const describeApiCreateFolder = lineOf(
+  "confluence::api::create-folder::describe"
+);
+export const describeApiCreateFooterComment = lineOf(
+  "confluence::api::create-footer-comment::describe"
+);
+export const describeApiCreateInlineComment = lineOf(
+  "confluence::api::create-inline-comment::describe"
+);
+export const describeApiCreatePage = lineOf(
+  "confluence::api::create-page::describe"
+);
+export const describeApiCreatePageProperty = lineOf(
+  "confluence::api::create-page-property::describe"
+);
+export const describeApiCreateSmartLink = lineOf(
+  "confluence::api::create-smart-link::describe"
+);
+export const describeApiCreateSpace = lineOf(
+  "confluence::api::create-space::describe"
+);
+export const describeApiCreateWhiteboard = lineOf(
+  "confluence::api::create-whiteboard::describe"
+);
+export const describeApiDeleteAttachment = lineOf(
+  "confluence::api::delete-attachment::describe"
+);
+export const describeApiDeleteBlogPost = lineOf(
+  "confluence::api::delete-blog-post::describe"
+);
+export const describeApiDeleteBlogPostPermissions = lineOf(
+  "confluence::api::delete-blog-post-permissions::describe"
+);
+export const describeApiDeleteBlogpostPropertyById = lineOf(
+  "confluence::api::delete-blogpost-property-by-id::describe"
+);
+export const describeApiDeleteDatabase = lineOf(
+  "confluence::api::delete-database::describe"
+);
+export const describeApiDeleteDatabasePermissions = lineOf(
+  "confluence::api::delete-database-permissions::describe"
+);
+export const describeApiDeleteFolder = lineOf(
+  "confluence::api::delete-folder::describe"
+);
+export const describeApiDeleteFolderPermissions = lineOf(
+  "confluence::api::delete-folder-permissions::describe"
+);
+export const describeApiDeleteFooterComment = lineOf(
+  "confluence::api::delete-footer-comment::describe"
+);
+export const describeApiDeleteInlineComment = lineOf(
+  "confluence::api::delete-inline-comment::describe"
+);
+export const describeApiDeletePage = lineOf(
+  "confluence::api::delete-page::describe"
+);
+export const describeApiDeletePagePermissions = lineOf(
+  "confluence::api::delete-page-permissions::describe"
+);
+export const describeApiDeletePagePropertyById = lineOf(
+  "confluence::api::delete-page-property-by-id::describe"
+);
+export const describeApiDeleteSmartLink = lineOf(
+  "confluence::api::delete-smart-link::describe"
+);
+export const describeApiDeleteSpaceDefaultClassificationLevel = lineOf(
+  "confluence::api::delete-space-default-classification-level::describe"
+);
+export const describeApiDeleteWhiteboard = lineOf(
+  "confluence::api::delete-whiteboard::describe"
+);
+export const describeApiDeleteWhiteboardPermissions = lineOf(
+  "confluence::api::delete-whiteboard-permissions::describe"
+);
+export const describeApiInviteByEmail = lineOf(
+  "confluence::api::invite-by-email::describe"
+);
+export const describeApiPostBlogPostClassificationLevel = lineOf(
+  "confluence::api::post-blog-post-classification-level::describe"
+);
+export const describeApiPostDatabaseClassificationLevel = lineOf(
+  "confluence::api::post-database-classification-level::describe"
+);
+export const describeApiPostPageClassificationLevel = lineOf(
+  "confluence::api::post-page-classification-level::describe"
+);
+export const describeApiPostRedactBlog = lineOf(
+  "confluence::api::post-redact-blog::describe"
+);
+export const describeApiPostRedactPage = lineOf(
+  "confluence::api::post-redact-page::describe"
+);
+export const describeApiPostWhiteboardClassificationLevel = lineOf(
+  "confluence::api::post-whiteboard-classification-level::describe"
+);
+export const describeApiPutBlogPostClassificationLevel = lineOf(
+  "confluence::api::put-blog-post-classification-level::describe"
+);
+export const describeApiPutDatabaseClassificationLevel = lineOf(
+  "confluence::api::put-database-classification-level::describe"
+);
+export const describeApiPutPageClassificationLevel = lineOf(
+  "confluence::api::put-page-classification-level::describe"
+);
+export const describeApiPutSpaceDefaultClassificationLevel = lineOf(
+  "confluence::api::put-space-default-classification-level::describe"
+);
+export const describeApiPutWhiteboardClassificationLevel = lineOf(
+  "confluence::api::put-whiteboard-classification-level::describe"
+);
+export const describeApiSetBlogPostPermissions = lineOf(
+  "confluence::api::set-blog-post-permissions::describe"
+);
+export const describeApiSetBlogPostRestrictionState = lineOf(
+  "confluence::api::set-blog-post-restriction-state::describe"
+);
+export const describeApiSetDatabasePermissions = lineOf(
+  "confluence::api::set-database-permissions::describe"
+);
+export const describeApiSetDatabaseRestrictionState = lineOf(
+  "confluence::api::set-database-restriction-state::describe"
+);
+export const describeApiSetFolderPermissions = lineOf(
+  "confluence::api::set-folder-permissions::describe"
+);
+export const describeApiSetFolderRestrictionState = lineOf(
+  "confluence::api::set-folder-restriction-state::describe"
+);
+export const describeApiSetPagePermissions = lineOf(
+  "confluence::api::set-page-permissions::describe"
+);
+export const describeApiSetPageRestrictionState = lineOf(
+  "confluence::api::set-page-restriction-state::describe"
+);
+export const describeApiSetSpaceRoleAssignments = lineOf(
+  "confluence::api::set-space-role-assignments::describe"
+);
+export const describeApiSetWhiteboardPermissions = lineOf(
+  "confluence::api::set-whiteboard-permissions::describe"
+);
+export const describeApiSetWhiteboardRestrictionState = lineOf(
+  "confluence::api::set-whiteboard-restriction-state::describe"
+);
+export const describeApiUpdateBlogPost = lineOf(
+  "confluence::api::update-blog-post::describe"
+);
+export const describeApiUpdateBlogpostPropertyById = lineOf(
+  "confluence::api::update-blogpost-property-by-id::describe"
+);
+export const describeApiUpdateDatabaseEntries = lineOf(
+  "confluence::api::update-database-entries::describe"
+);
+export const describeApiUpdateFooterComment = lineOf(
+  "confluence::api::update-footer-comment::describe"
+);
+export const describeApiUpdateInlineComment = lineOf(
+  "confluence::api::update-inline-comment::describe"
+);
+export const describeApiUpdatePage = lineOf(
+  "confluence::api::update-page::describe"
+);
+export const describeApiUpdatePagePropertyById = lineOf(
+  "confluence::api::update-page-property-by-id::describe"
+);
+export const describeApiUpdatePageTitle = lineOf(
+  "confluence::api::update-page-title::describe"
+);
+export const describeApiUpdateTask = lineOf(
+  "confluence::api::update-task::describe"
+);
+export const describeRefused = lineOf("confluence::refused::describe");

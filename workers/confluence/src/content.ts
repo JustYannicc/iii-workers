@@ -2,12 +2,15 @@
 // What the handlers share: Confluence's v2 answers as far as they read them, and the helpers that
 // turn a space key into its id, a body into storage format, and a page or blog post into what a
 // function answers. Pages and blog posts are the same shape in v2, under /pages and /blogposts.
+import { NotWhatWasApproved } from "atlassian";
 import { Effect, Schema } from "effect";
 
 import { InputRefused, SpaceNotFound } from "./contracts.ts";
 import { service } from "./service.ts";
 import type { siteOf, Where } from "./site.ts";
 import { storageToText, textToStorage } from "./storage.ts";
+import { holdsOf } from "./texts.ts";
+import { wherever } from "./written.ts";
 
 export type At = Effect.Success<ReturnType<typeof siteOf>>;
 
@@ -73,6 +76,7 @@ export const detailOf = (at: At, content: RawContent) => {
   return {
     ...summaryOf(at, content),
     author_id: content.version?.authorId ?? null,
+    holds: holdsOf(storage) ?? null,
     storage,
     text: storageToText(storage),
     updated: content.version?.createdAt ?? null,
@@ -123,19 +127,43 @@ export const contentPath = (at: At, kind: Kind, id: string): Where => ({
   path: `${at.v2}/{kind}/{id}`,
 });
 
-/** One page or blog post, with its body in storage format. */
+/** One page or blog post with its body in storage format, a draft or one in the trash too. */
 export const readContent = (at: At, kind: Kind, id: string) =>
-  at
-    .send({
-      method: "GET",
-      ...contentPath(at, kind, id),
-      query: { "body-format": "storage" },
-    })
-    .pipe(service.as(RawContent));
+  wherever(kind, (state) =>
+    at
+      .send({
+        method: "GET",
+        ...contentPath(at, kind, id),
+        query: { "body-format": "storage", ...state },
+      })
+      .pipe(service.as(RawContent))
+  );
+
+/**
+ * Fails unless a page still is what the person approved. That was held to an earlier read, and this is
+ * the last one before the change: a draft has no versions by which Confluence would refuse it.
+ */
+const stillAsApproved = (
+  names: Schema.JsonObject | undefined,
+  { body, status }: RawContent
+) => {
+  const now = { status, stored: body?.storage?.value };
+  const other = (["status", "stored"] as const).find(
+    (name) => names?.[name] !== undefined && names[name] !== now[name]
+  );
+  return other === undefined
+    ? Effect.void
+    : Effect.fail(
+        new NotWhatWasApproved({
+          reason: now[other] === undefined ? "unreadable" : "reads_otherwise",
+          what: `names.${other}`,
+        })
+      );
+};
 
 /**
  * Replace a page's or blog post's title or body at its next version. Confluence replaces title and
- * body together, so what the call does not give is read first, as is the version without one.
+ * body together, so what it is now is read first: for what the call does not give, and to hand back.
  */
 export const updateContent = Effect.fn("confluence.updateContent")(
   function* updateContent(
@@ -148,6 +176,7 @@ export const updateContent = Effect.fn("confluence.updateContent")(
       readonly title?: string;
       readonly version?: number;
       readonly message?: string;
+      readonly names?: Schema.JsonObject | undefined;
     }
   ) {
     const body = yield* bodyOf(input);
@@ -156,24 +185,24 @@ export const updateContent = Effect.fn("confluence.updateContent")(
         reason: "Give a new title, a body, or both; nothing would change.",
       });
     }
-    const current =
-      input.version !== undefined &&
-      input.title !== undefined &&
-      body !== undefined
-        ? undefined
-        : yield* readContent(at, kind, input.id);
-    return yield* at
+    const current = yield* readContent(at, kind, input.id);
+    yield* stillAsApproved(input.names, current);
+    const now = yield* at
       .send({
         body: {
           body: {
             representation: "storage",
-            value: body ?? current?.body?.storage?.value ?? "",
+            value: body ?? current.body?.storage?.value ?? "",
           },
           id: input.id,
           status: "current",
-          title: input.title ?? current?.title ?? "",
+          title: input.title ?? current.title,
           version: {
-            number: (input.version ?? current?.version?.number ?? 0) + 1,
+            // A draft never published has no version yet, and Confluence takes only 1 for its first.
+            number:
+              current.status === "draft"
+                ? 1
+                : (input.version ?? current.version?.number ?? 0) + 1,
             ...(input.message === undefined ? {} : { message: input.message }),
           },
         },
@@ -181,5 +210,12 @@ export const updateContent = Effect.fn("confluence.updateContent")(
         ...contentPath(at, kind, input.id),
       })
       .pipe(service.as(RawContent));
+    return {
+      before: {
+        title: current.title,
+        version: current.version?.number ?? null,
+      },
+      now,
+    };
   }
 );

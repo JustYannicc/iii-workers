@@ -4,6 +4,7 @@
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
+import { refusing } from "person-approval";
 
 import {
   editWhiteboard,
@@ -37,7 +38,11 @@ const BROWSER =
 const TOKEN =
   "an API token account of the Atlassian suite, once connect lets a suite take either a sign-in or an API token (api_key with in: basic) per account; connect sends such a token already, but a suite has one sign-in kind and the Atlassian suite's is OAuth";
 
-export const refuse = <I, O>(
+const notOffered = (capability: string, reason: string, route: string) => () =>
+  new NotOffered({ capability, reason, route });
+
+/** A read that refuses; a write is served by person-approval's `refusing`, by its contract. */
+const refuse = <I, O>(
   contract: FunctionSpec<I, O, typeof OfferedFailure.Type>,
   capability: string,
   reason: string,
@@ -64,29 +69,53 @@ export const routes = [
     "Confluence's REST APIs do not export a space.",
     `${BROWSER}: Space settings > Export space, then the file it builds.`
   ),
-  refuse(
+  implement(
     unarchivePage,
-    "restore an archived page",
-    "The API archives pages (api-v1::archive-pages) but documents no way back.",
-    `${BROWSER}: Space > Archived pages > Restore.`
+    refusing(
+      unarchivePage,
+      notOffered(
+        "restore an archived page",
+        "The API archives pages (api-v1::archive-pages) but documents no way back.",
+        `${BROWSER}: Space > Archived pages > Restore.`
+      ),
+      () => Effect.succeed({ not_offered: "restore an archived page" })
+    )
   ),
-  refuse(
+  implement(
     sharePage,
-    "share a page",
-    "Confluence's REST APIs do not offer the Share button's notice. A mention does tell them: an ac:link to the person in a storage-format body, through confluence::api::create-footer-comment or confluence::pages::update with storage.",
-    `${BROWSER}: the page's Share button, people and a note, Share.`
+    refusing(
+      sharePage,
+      notOffered(
+        "share a page",
+        "Confluence's REST APIs do not offer the Share button's notice. A mention does tell them: an ac:link to the person in a storage-format body, through confluence::api::create-footer-comment or confluence::pages::update with storage.",
+        `${BROWSER}: the page's Share button, people and a note, Share.`
+      ),
+      () => Effect.succeed({ not_offered: "share a page" })
+    )
   ),
-  refuse(
+  implement(
     setPublicLink,
-    "a public link",
-    "Confluence's REST APIs do not offer public links.",
-    `${BROWSER}: Share > Public link, where a site admin allows them.`
+    refusing(
+      setPublicLink,
+      notOffered(
+        "a public link",
+        "Confluence's REST APIs do not offer public links.",
+        `${BROWSER}: Share > Public link, where a site admin allows them.`
+      ),
+      () => Effect.succeed({ not_offered: "a public link" })
+    )
   ),
-  refuse(
+  implement(
     setReaction,
-    "likes and reactions",
-    "Confluence's REST APIs say who liked a page, blog post or comment, but do not like or react.",
-    `${BROWSER}: the like button or the emoji picker under the page or comment.`
+    refusing(
+      setReaction,
+      notOffered(
+        "likes and reactions",
+        "Confluence's REST APIs say who liked a page, blog post or comment, but do not like or react.",
+        `${BROWSER}: the like button or the emoji picker under the page or comment.`
+      ),
+      () => Effect.succeed({ not_offered: "likes and reactions" })
+    )
   ),
   refuse(
     listNotifications,
@@ -100,23 +129,41 @@ export const routes = [
     "Confluence's REST APIs keep no list of what a person viewed. Worked on is close through CQL (contributor = currentUser() ORDER BY lastmodified DESC), starred through CQL favourite = currentUser(), drafts through api::get-pages with status draft.",
     `${BROWSER}: Home > Recent, read as the page shows it.`
   ),
-  refuse(
+  implement(
     editWhiteboard,
-    "edit a whiteboard",
-    "Confluence's REST APIs make, read, move and delete whiteboards, but not what is drawn on them.",
-    `${BROWSER}: the whiteboard's canvas, with the change made as a person would.`
+    refusing(
+      editWhiteboard,
+      notOffered(
+        "edit a whiteboard",
+        "Confluence's REST APIs make, read and delete whiteboards, but not what is drawn on them.",
+        `${BROWSER}: the whiteboard's canvas, with the change made as a person would.`
+      ),
+      () => Effect.succeed({ not_offered: "edit a whiteboard" })
+    )
   ),
-  refuse(
+  implement(
     setDatabaseEntry,
-    "change a database's entries",
-    "Confluence's REST APIs read a database's fields, views and entries (still experimental), but do not write entries.",
-    `${BROWSER}: the database's table, a row added or its cells changed.`
+    refusing(
+      setDatabaseEntry,
+      notOffered(
+        "change a database's entries",
+        "Confluence's REST APIs read a database's fields, views and entries (still experimental), and write entries only on sites Atlassian enrolled for that: there api::create-database-entries and api::update-database-entries do it.",
+        `${BROWSER}: the database's table, a row added or its cells changed.`
+      ),
+      () => Effect.succeed({ not_offered: "change a database's entries" })
+    )
   ),
-  refuse(
+  implement(
     updateFolder,
-    "rename or move a folder",
-    "Confluence's REST APIs make, read and delete folders, but offer no update.",
-    `${BROWSER}: the folder's ••• menu in the page tree > Rename, or dragged to its new place.`
+    refusing(
+      updateFolder,
+      notOffered(
+        "rename or move a folder",
+        "Confluence's REST APIs make, read and delete folders, but offer no update.",
+        `${BROWSER}: the folder's ••• menu in the page tree > Rename, or dragged to its new place.`
+      ),
+      () => Effect.succeed({ not_offered: "rename or move a folder" })
+    )
   ),
   refuse(
     spaceAnalytics,
@@ -124,11 +171,17 @@ export const routes = [
     "Confluence's REST APIs count one page's views and viewers (api-v1::get-views, api-v1::get-viewers), not a space's.",
     `${BROWSER}: Space > Analytics, read as the page shows it.`
   ),
-  refuse(
+  implement(
     setPersonalSettings,
-    "personal settings",
-    "Confluence's REST APIs do not offer a person's notification, language, time zone or editor settings.",
-    `${BROWSER}: Profile > Settings.`
+    refusing(
+      setPersonalSettings,
+      notOffered(
+        "personal settings",
+        "Confluence's REST APIs do not offer a person's notification, language, time zone or editor settings.",
+        `${BROWSER}: Profile > Settings.`
+      ),
+      () => Effect.succeed({ not_offered: "personal settings" })
+    )
   ),
   refuse(
     getUserEmails,
@@ -142,10 +195,16 @@ export const routes = [
     "Atlassian offers the admin key to basic authentication only; a signed-in account is refused it.",
     `${TOKEN}: GET /wiki/api/v2/admin-key.`
   ),
-  refuse(
+  implement(
     setAdminKey,
-    "take or give up the admin key",
-    "Atlassian offers the admin key to basic authentication only; a signed-in account is refused it.",
-    `${TOKEN}: POST /wiki/api/v2/admin-key with durationInMinutes, or DELETE it.`
+    refusing(
+      setAdminKey,
+      notOffered(
+        "take or give up the admin key",
+        "Atlassian offers the admin key to basic authentication only; a signed-in account is refused it.",
+        `${TOKEN}: POST /wiki/api/v2/admin-key with durationInMinutes, or DELETE it.`
+      ),
+      () => Effect.succeed({ not_offered: "take or give up the admin key" })
+    )
   ),
 ] as const;

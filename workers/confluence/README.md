@@ -68,7 +68,7 @@ What a person consents to, `src/service.ts`: 44 with `read:me` and `offline_acce
 | `read:confluence-space.summary`, `write:confluence-space` | v1's spaces: settings, theme, labels, archive, delete, permissions |
 | `read:confluence-user`, `read:confluence-groups`, `read:content-details:confluence` | People and groups to share with, restrict to and mention |
 
-Not asked for, so the list stays under Atlassian's 50 with room for what a route needs later: what apps keep (custom content, app data on people and files), site administration (audit log, changing groups, look and feel, space roles and permission migrations), and four lookups (v2's user lookup, which v1's answers; who watches a space; a permission check; a person's own page statuses). Most v1 operations take a classic scope or a granular one, and either suffices. The 50 generated functions that need a scope left out fail with `NotOffered` before sending, naming it: Atlassian answers a token without the scope with 401, which connect would take for a revoked sign-in and ask the person to sign in again.
+Not asked for, so the list stays under Atlassian's 50 with room for what a route needs later: what apps keep (custom content, app data on people and files), site administration (audit log, changing groups, look and feel, space roles and permission migrations), who sees a slide deck, and four lookups (v2's user lookup, which v1's answers; who watches a space; a permission check; a person's own page statuses). Most v1 operations take a classic scope or a granular one, and either suffices. The 56 generated functions that need a scope left out fail with `NotOffered` before sending, naming it: Atlassian answers a token without the scope with 401, which connect would take for a revoked sign-in and ask the person to sign in again.
 
 ### An API token instead of a sign-in
 
@@ -78,9 +78,58 @@ Every function works the same with an account that is a scoped Atlassian API tok
 
 Every function takes `account`, the name of a connected Atlassian account (the default without it), and `site` (above). Functions that change nothing are marked `readOnly`.
 
+### What asks, what runs, what refuses
+
+`src/marks.ts` says for each of the 163 generated writes what it does in the person's name, and why; those written by hand say it in their contracts. What the marks mean is in [person-approval](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval).
+
+|  | Generated | By hand | Which |
+| --- | --- | --- | --- |
+| Runs | 2 | 7 | Starring, the account itself watching, a draft nobody else sees |
+| Asks | 111 | 9 | Pages, posts and how they look, blacking out passages, comments, tasks, files, labels, whiteboards, databases and their rows, folders, smart links, who can see or edit something, classification, making somebody watch, one space and its templates, inviting people |
+| Refuses | 50 | 10 | See below |
+
+Confluence is a team's tool: an edit mails whoever watches the page or its space, and [automation](https://support.atlassian.com/cloud-automation/docs/triggers-in-confluence-automation/) can start from most changes. Atlassian's API has no way to edit a page quietly; only an upload can go without a mail (`minorEdit`), and others still see the file. So nearly every write asks.
+
+**A call that asks carries names.** An id tells the person nothing, so the call says what each thing it names is called now, under `names`, and what is replaced, lost or taken along. Read them first; each function's contract lists the ones it wants:
+
+```sh
+pnpm call confluence::api-v1::add-labels-to-content '{"id":"1001","body":[{"prefix":"global","name":"release"}],"names":{"space":"Engineering","title":"Release plan"}}'
+```
+
+Once the person approved, the worker reads each name from Confluence again. If one is called otherwise by then, or Confluence does not say, the call fails with `NotWhatWasApproved` and nothing is changed.
+
+- A field a function does not take is refused by its name, never dropped.
+- A line holds 256 characters. People, groups, spaces, files, addresses and accounts stand whole; titles and texts may be cut, visibly, with their length. One exception: of a list of who can see or edit something that is replaced or emptied, the line says only how many stand on it (`ALL 6 ENTRIES (read the list first)`) where more than three leave no room; the call has every name under `names.listed`, and the answer the old list. What does not fit is refused: send less at once.
+- approval-gate's card shows a text of a call up to 256 characters. A call with a longer one (most page bodies) needs the gate's receipt key ([signed receipts](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval#signed-receipts)): without it, it fails as `NeedsPersonApproval` even after the person said yes.
+- `<function>::describe` answers the line a call would show, without calling anything.
+- **A text** is taken as `{ representation, value }`, in `storage` or `atlas_doc_format`. The line says its words, where its links lead, whom it mentions and how many pictures it has. `src/storage-known.ts` lists the elements, attributes and macros whose whole effect it can say (`anchor`, `code`, `expand`, `info`, `jira`, `noformat`, `note`, `panel`, `status`, `tip`, `toc`, `warning`). Anything else is named after the words and never cut away: `HOLDS MACROS this line can't show: include, excerpt (2)`. When the names do not fit, their number stands there, and that the page has to be opened first. Words kept from readers (a comment, a placeholder, a style that hides, a colour nobody can tell from what is behind it) are said as `HIDES FROM ITS READERS`.
+- **A change of a page's text** names only what it adds, changes or takes out (`REMOVES THE MACROS: excerpt`). For that the call hands back what the page holds now: `holds` of `confluence::pages::get` or `confluence::blogposts::get`, as `names.holds`.
+- **A mention** is found wherever it stands, inside a macro too, and said by the person's name. A text that mentions somebody without an account id, or a team, or that is not XML, is refused.
+- **A draft and the trash.** A page or post is read the same way everywhere: what is published, else the draft, else what is archived or in the trash. When a call publishes a draft without a text of its own, or brings something back from the trash (always with its old text), the person reads that text and everyone it mentions: the call carries it as `names.stored` (`storage` of `confluence::pages::get`), with their names as `names.mentioned`. A call that gives a draft another text carries the one it replaces under the same name, since a draft has no versions. A draft written anew meanwhile stops either call. What is in the trash comes back with its old text and title: with another title, text, owner or parent, or as a draft, the call is refused. [By hand](https://support.atlassian.com/confluence-cloud/docs/delete-restore-or-purge-a-page/) Atlassian puts a page at the top of its space, without the restrictions it had from its old place; of its API it does not say, so the line says that more people may see it.
+- **How a page looks** (title emoji, header image, width) is kept as properties. Those ask: `emoji-title-published`, `cover-picture-id-published`, `content-appearance-published`, and the same with `draft` for the open draft. Atlassian documents neither keys nor values; the worker takes what Confluence's editor writes. A header image is a file on the page or a picture from `images.unsplash.com`. Any other key is refused by its name.
+- **Rows of a database** (`confluence::api::create-database-entries`, `confluence::api::update-database-entries`): the line says each field by name, what it was and what it gets; where more than three cells do not fit, how many there are and in which fields; where three or fewer do not fit, the call is refused. A field left out of a new row gets the default the database has for it, which Atlassian fills in and the line cannot name; write null to leave it empty. A new row can only be taken away by hand, since Atlassian has no function for it; what a cell held is in the database's [version history](https://support.atlassian.com/confluence-cloud/docs/database-version-history/) for 30 days, which gives it back as a new database. An update answers what the cells held as `before`; plain text written over a formatted one takes the formatting away, and `names.was` says so. Atlassian takes rows only on sites it enrolled and answers 403 on any other. A call whose answer got lost may have been saved: read the database before calling again, or rows stand there twice.
+- **Archiving** mails who made the pages, unless `suppressNotifications` is true; the line says which.
+- **Blacking out** (`confluence::api::post-redact-page`, `confluence::api::post-redact-blog`; the site needs Atlassian Guard Premium) says how many passages and how long each is, never their words. With `cleanHistory` Confluence deletes every old version that holds them, for good, with who wrote it.
+- The seven old functions for restrictions (`confluence::api-v1::…-restriction…`) are for smart links only, for which Atlassian made no newer ones; it marks the old ones as deprecated: `names.kind` says `smart link`, and Confluence has to agree. Atlassian's staff [wrote in October 2026](https://community.developer.atlassian.com/t/new-confluence-v2-content-permissions-rest-apis/103298) that smart links do not support content permissions, so they may do nothing. For everything else there are `confluence::api::add-page-permissions`, `confluence::api::set-page-permissions`, `confluence::api::delete-page-permissions` and `confluence::api::set-page-restriction-state`, and the same for blog posts, whiteboards, databases and folders.
+- A change that puts a new value in place of an old one answers `{ answer, before }`; `confluence::pages::update` and `confluence::blogposts::update` put `before` beside their usual answer. An old text is not in it: the history keeps that, and `confluence::api-v1::restore-content-version` brings it back. `before` is null where Confluence had nothing. There is none for what is added, taken away or deleted (the call and its line name it), nor for blacking out, ticking a task, resolving a comment by `confluence::inline-comments::resolve`, a new version of a file or restoring a version. Of a space's roles it holds the first 250.
+- **Copying and moving can mail.** A copy mails [whoever it mentions](https://jira.atlassian.com/browse/CONFCLOUD-59506); a copy or a move into another space can also mail [watchers and people with tasks](https://jira.atlassian.com/browse/CONFCLOUD-73099) again. The lines say so, whatever room there is: with two very long space names a copy is refused instead. Whether going back to an old version tells whoever that text mentions, Atlassian does not say: the line says that it may.
+- **Who can see it changes with its place.** What is moved takes on the restrictions of its new place; what is archived, or stands under something deleted, loses those it had from above. The line says so, and how many things that concerns. The right to view reaches what is under a page, the right to edit does not.
+- Purging, discarding a draft, deleting a comment, an old version or a template, and `confluence::api-v1::delete-space` have no way back; the line says FOR GOOD. A space deleted by hand in Confluence goes to the trash for 60 days instead.
+- `allow-self-lockout` is not taken: the person cannot shut themselves out.
+
+**What always refuses**, unsent, with `NotOffered` naming another way:
+
+| Refuses | How many | Instead |
+| --- | --- | --- |
+| Data hidden on spaces, files, comments, users and the like (`…-property`): any app can change it, and apps decide by it what is shown | 27 | The app that keeps it |
+| Space roles, permissions of many spaces, user groups, the audit log, the look of the whole site | 14 | A Confluence admin. No agent is ever offered these; agent-guard denies them |
+| An app's own content and its rights | 4 | The app |
+| Who can see or edit slides (`confluence::api::…-slide-…`): the sign-in has no right to them | 4 | The person, in Confluence |
+| `confluence::api-v1::update-look-and-feel` | 1 | A space admin, in the space's settings |
+
 ### Hand-written
 
-A body is written as plain text (blank lines part paragraphs) or as Confluence's storage format (XHTML with `ac:` macros) for formatting, never both; a page or blog post reads back both ways, so an agent can change the storage and keep its formatting. An update without `version` reads the current one first; with it, one changed since is refused with 409. A space is named by its key (`ENG`) or id.
+A body is written as plain text (blank lines part paragraphs) or as Confluence's storage format (XHTML with `ac:` macros) for formatting, never both; a page or blog post reads back both ways, so an agent can change the storage and keep its formatting. An update with a new body needs the `version` it was made from, and one changed since is refused with 409; a new title alone does without. A space is named by its key (`ENG`) or id.
 
 | Function | Does | Writes |
 | --- | --- | --- |
@@ -88,20 +137,24 @@ A body is written as plain text (blank lines part paragraphs) or as Confluence's
 | `confluence::content::search` | Pages, blog posts and more by CQL, with an excerpt |  |
 | `confluence::spaces::list` | Spaces, or those with given keys or ids |  |
 | `confluence::pages::list` | A space's current pages, or the one with a title |  |
-| `confluence::pages::get` | One page, its body as text and in storage format |  |
-| `confluence::pages::create` | Create a page in a space, under a parent or at the top of its page tree | yes |
-| `confluence::pages::update` | Replace a page's title or body, as its next version | yes |
-| `confluence::pages::delete` | Move a page to the space's trash | yes |
+| `confluence::pages::get` | One page, its body as text and in storage format; a draft, or one in the trash, by its `status` |  |
+| `confluence::pages::create` | Create a page in a space, under a parent or at the top of its page tree | asks |
+| `confluence::pages::update` | Replace a page's title or body, as its next version; publish a draft; bring a page back from the trash | asks |
+| `confluence::pages::delete` | Move a page to the space's trash | asks |
 | `confluence::blogposts::list` | A space's current blog posts, newest first |  |
-| `confluence::blogposts::get` | One blog post, its body as text and in storage format |  |
-| `confluence::blogposts::create` | Publish a blog post in a space | yes |
-| `confluence::blogposts::update` | Replace a blog post's title or body, as its next version | yes |
+| `confluence::blogposts::get` | One blog post, its body as text and in storage format; a draft, or one in the trash, by its `status` |  |
+| `confluence::blogposts::create` | Publish a blog post in a space | asks |
+| `confluence::blogposts::update` | Replace a blog post's title or body, as its next version; publish a draft; bring one back from the trash | asks |
 | `confluence::comments::list` | A page's footer comments, as text |  |
-| `confluence::comments::create` | Add a footer comment | yes |
+| `confluence::comments::create` | Add a footer comment | asks |
 | `confluence::inline-comments::list` | A page's inline comments, with the passage each is on and whether it is resolved |  |
-| `confluence::inline-comments::create` | Comment on a passage, named by its words and which occurrence, counted in the page's text as Confluence matches it: a no-break space is not a space, and code and placeholders are not text | yes |
-| `confluence::inline-comments::resolve` | Resolve an inline comment, or reopen it | yes |
-| `confluence::attachments::upload` | Attach a file to a page or blog post, or a new version of one of the same name; watchers are not told unless `minor_edit` is false | yes |
+| `confluence::inline-comments::create` | Comment on a passage, named by its words and which occurrence, counted in the page's text as Confluence matches it: a no-break space is not a space, and code and placeholders are not text | asks |
+| `confluence::inline-comments::resolve` | Resolve an inline comment, or reopen it | asks |
+| `confluence::attachments::upload` | Attach a file to a page or blog post, or a new version of one of the same name; watchers are not told unless `minor_edit` is false | asks |
+| `confluence::pages::watch`, `confluence::pages::unwatch` | The account itself watches a page, blog post or other item, or stops | runs |
+| `confluence::spaces::watch`, `confluence::spaces::unwatch` | The same for a whole space | runs |
+| `confluence::labels::watch`, `confluence::labels::unwatch` | The same for a label | runs |
+| `confluence::drafts::create` | An unpublished draft of a page or blog post, which only the person can find; changing or publishing it asks | runs |
 | `confluence::attachments::download` | A file attached to a page or blog post, at a version, as base64 with that version's name, type and size |  |
 
 ```sh
@@ -111,18 +164,17 @@ pnpm call confluence::pages::get '{"id":"<id from the search>"}'
 
 ### Generated: every documented operation
 
-`confluence::api::<operation>` for each of the 245 operations of the [Confluence REST API v2](https://developer.atlassian.com/cloud/confluence/rest/v2/) (148 reads), and `confluence::api-v1::<operation>` for each of the 125 of [v1](https://developer.atlassian.com/cloud/confluence/rest/v1/) (63 reads). `<operation>` is Atlassian's operationId in kebab case: `getPageById` is `confluence::api::get-page-by-id`, `movePage` is `confluence::api-v1::move-page`. The input is the operation's documented path and query parameters by their documented names, `body` for a JSON body, `files: [{ base64, content_type, name }]` for an upload; the answer is Confluence's JSON as it comes. Reads, and the POSTs that only read, are `readOnly`. 13 v2 and 3 v1 operations are experimental at Atlassian and may change under the worker.
+`confluence::api::<operation>` for each of the 253 operations of the [Confluence REST API v2](https://developer.atlassian.com/cloud/confluence/rest/v2/) (150 reads), and `confluence::api-v1::<operation>` for each of the 125 of [v1](https://developer.atlassian.com/cloud/confluence/rest/v1/) (65 reads). `<operation>` is Atlassian's operationId in kebab case: `getPageById` is `confluence::api::get-page-by-id`, `movePage` is `confluence::api-v1::move-page`. The input of a read is the operation's documented path and query parameters by their documented names; a write takes those of them its contract lists, with `body` for a JSON body, `files: [{ base64, content_type, name }]` for an upload; the answer is Confluence's JSON as it comes. Reads, and the POSTs that only read, are `readOnly`. 15 v2 and 3 v1 operations are experimental at Atlassian and may change under the worker.
 
 Another worker calls one with its contract from `confluence/contracts`, named for its id: `confluence::api::get-page-by-id` is `apiGetPageById`, `confluence::api-v1::move-page` is `apiV1MovePage`. Find one with `engine::functions::list` and filter by prefix, or read Atlassian's reference for the operation's name:
 
 ```sh
 pnpm call engine::functions::list '{}' | grep 'confluence::api.*label'
-pnpm call confluence::api-v1::add-labels-to-content '{"id":"<page id>","body":[{"prefix":"global","name":"release"}]}'
-pnpm call confluence::api-v1::move-page '{"pageId":"<page id>","position":"append","targetId":"<new parent id>"}'
+pnpm call confluence::api::get-page-labels '{"id":<page id>}'
 pnpm call confluence::api::get-page-by-id '{"id":<page id>,"version":3,"body-format":"storage"}'
 ```
 
-320 are sent. 50 fail with `NotOffered` before sending, naming the scope that would send them ([Scopes](#scopes)): custom content an app keeps (18), space roles and permission migrations (6), attachment properties (3) and v2's user lookup in v2; the audit log (6), user properties (5), changing groups (4), look and feel (4), and who watches a space, a permission check and a person's own page statuses (1 each) in v1. Uploads (`confluence::api-v1::create-attachment`, `confluence::api-v1::create-or-update-attachments`, `confluence::api-v1::update-attachment-data`) go as multipart bytes; an answer that is a file (`confluence::api-v1::download-attatchment`, Atlassian's spelling, `confluence::api::get-attachment-thumbnail-by-id`) comes back through connect's download as `{ base64, content_type }`.
+303 can be sent. 75 always fail with `NotOffered` before sending: 19 of the writes that refuse [above](#what-asks-what-runs-what-refuses), and 56 that need a scope left out, which they name ([Scopes](#scopes)): custom content an app keeps (18), slides (6), space roles and permission migrations (6), attachment properties (3) and v2's user lookup in v2; the audit log (6), user properties (5), changing groups (4), look and feel (4), and who watches a space, a permission check and a person's own page statuses (1 each) in v1. Uploads (`confluence::api-v1::create-attachment`, `confluence::api-v1::create-or-update-attachments`, `confluence::api-v1::update-attachment-data`) go as multipart bytes; an answer that is a file (`confluence::api-v1::download-attatchment`, Atlassian's spelling, `confluence::api::get-attachment-thumbnail-by-id`) comes back through connect's download as `{ base64, content_type }`.
 
 ### Not offered yet: their routes
 
@@ -138,8 +190,8 @@ What a person can do in Confluence and Atlassian's OAuth API cannot is a functio
 | `confluence::reactions::set` | yes | Browser worker: like or react. Who liked it reads now through the `…-like-users` functions |
 | `confluence::notifications::list` |  | Browser worker: the bell. Atlassian's notification inbox has no public API |
 | `confluence::content::recent` |  | Browser worker: Home > Recent. CQL `contributor = currentUser()` and `favourite = currentUser()` come close now |
-| `confluence::whiteboards::edit` | yes | Browser worker: the whiteboard's canvas. The API makes, reads, moves and deletes whiteboards, not what is on them |
-| `confluence::database-entries::set` | yes | Browser worker: the database's table. The API reads entries (experimental), not writes |
+| `confluence::whiteboards::edit` | yes | Browser worker: the whiteboard's canvas. The API makes, reads and deletes whiteboards, not what is on them |
+| `confluence::database-entries::set` | yes | Browser worker: the database's table. Atlassian's API writes them only on sites it enrolled: there `confluence::api::create-database-entries` and `confluence::api::update-database-entries` do it |
 | `confluence::folders::update` | yes | Browser worker: rename or move a folder in the page tree. The API makes, reads and deletes folders |
 | `confluence::analytics::space` |  | Browser worker: Space > Analytics. One page's views and viewers read now: `confluence::api-v1::get-views`, `confluence::api-v1::get-viewers` |
 | `confluence::settings::set` | yes | Browser worker: Profile > Settings |
@@ -158,7 +210,7 @@ What no route can do for an agent still has its function, which fails with `NotP
 
 ## Confluence Cloud, measured
 
-What a person does in Confluence Cloud's web app, feature by feature, and how this worker does it: **through the API** (the functions named), **through another route** (the route named, with a function where a person would ask for it), or **not possible** (why). 90 features: 72 through the API, 17 through another route, 1 not possible.
+What a person does in Confluence Cloud's web app, feature by feature, and how this worker does it: **through the API** (the functions named), **through another route** (the route named, with a function where a person would ask for it), or **not possible** (why). 91 features: 73 through the API, 17 through another route, 1 not possible.
 
 ### Spaces
 
@@ -171,11 +223,11 @@ What a person does in Confluence Cloud's web app, feature by feature, and how th
 | Space look: theme, colours | `confluence::api-v1::get-space-theme`, `confluence::api-v1::set-space-theme`, `confluence::api-v1::reset-space-theme`, `confluence::api-v1::update-space-settings` |  |  |
 | Space permissions: see, grant, revoke | `confluence::api::get-space-permissions-assignments`, `confluence::api::get-space-role-assignments`, `confluence::api::set-space-role-assignments`, `confluence::api-v1::add-permission-to-space`, `confluence::api-v1::remove-permission` |  |  |
 | Space labels and categories | `confluence::api::get-space-labels`, `confluence::api-v1::add-labels-to-space`, `confluence::api-v1::delete-label-from-space` |  |  |
-| Space properties, default classification | `confluence::api::create-space-property`, `confluence::api::put-space-default-classification-level` |  |  |
+| Default classification of a space | `confluence::api::put-space-default-classification-level`, `confluence::api::delete-space-default-classification-level` |  |  |
 | Page statuses a space offers | `confluence::api-v1::get-space-content-states`, `confluence::api-v1::get-content-state-settings` |  |  |
 | Archive a space, bring it back | `confluence::api-v1::update-space` (`status: archived` or `current`) |  |  |
 | Delete a space | `confluence::api-v1::delete-space`, `confluence::api-v1::get-task` |  |  |
-| Watch a space | `confluence::api-v1::add-space-watcher`, `confluence::api-v1::remove-space-watch`, `confluence::api-v1::is-watching-space` |  |  |
+| Watch a space, or have somebody watch it | `confluence::spaces::watch`, `confluence::spaces::unwatch`, `confluence::api-v1::add-space-watcher`, `confluence::api-v1::remove-space-watch`, `confluence::api-v1::is-watching-space` |  |  |
 | Export a space |  | `confluence::spaces::export`, browser worker |  |
 | Space analytics |  | `confluence::analytics::space`, browser worker |  |
 
@@ -188,8 +240,8 @@ What a person does in Confluence Cloud's web app, feature by feature, and how th
 | Create from a template | `confluence::api-v1::get-content-templates`, `confluence::api-v1::get-blueprint-templates`, `confluence::api-v1::get-content-template`, then `confluence::pages::create` with its storage |  |  |
 | View a page: as text, as storage, as rendered HTML | `confluence::pages::get`, `confluence::api::get-page-by-id` (`body-format: view`, `export_view` or `atlas_doc_format`) |  |  |
 | Edit a page: title, body, formatting, tables, macros, mentions | `confluence::pages::update` (`storage`), `confluence::api::update-page`, `confluence::api::update-page-title` |  |  |
-| Drafts: save one, see mine, publish | `confluence::api::create-page` and `confluence::api::update-page` (`status: draft`, then `current`), `confluence::api::get-pages` (`status: draft`), `confluence::api-v1::publish-shared-draft`, `confluence::api-v1::publish-legacy-draft` |  |  |
-| Browse the tree: children, ancestors, descendants | `confluence::api::get-page-direct-children`, `confluence::api::get-child-pages`, `confluence::api::get-page-ancestors`, `confluence::api::get-page-descendants` |  |  |
+| Drafts: save one, see mine, publish | `confluence::drafts::create`, `confluence::pages::update` publishes it, `confluence::api::update-page` changes it as a draft (`status: draft`, version 1), `confluence::api::get-pages` (`status: draft`), `confluence::api-v1::publish-shared-draft` for one made from a blueprint |  |  |
+| Browse the tree: children, ancestors, descendants | `confluence::api::get-page-direct-children`, `confluence::api::get-page-ancestors`, `confluence::api::get-page-descendants` |  |  |
 | Move a page, to another parent or space, or reorder | `confluence::api-v1::move-page` (`append`, `before`, `after`), `confluence::api::update-page` (`parentId`) |  |  |
 | Copy a page, with its children | `confluence::api-v1::copy-page`, `confluence::api-v1::copy-page-hierarchy`, `confluence::api-v1::get-task` |  |  |
 | Archive pages | `confluence::api-v1::archive-pages` |  |  |
@@ -198,9 +250,10 @@ What a person does in Confluence Cloud's web app, feature by feature, and how th
 | Restore from the trash | `confluence::api::get-pages` (`status: trashed`), `confluence::api::update-page` (`status: current`) |  |  |
 | Purge from the trash | `confluence::api::delete-page` (`purge: true`) |  |  |
 | Page status: rough draft, in progress, ready for review | `confluence::api-v1::set-content-state`, `confluence::api-v1::get-content-state`, `confluence::api-v1::remove-content-state`, `confluence::api-v1::get-available-content-states` |  |  |
-| Owner, width, title emoji, header image | `confluence::api::update-page` (`ownerId`), `confluence::api::create-page-property` (`content-appearance-published`, `emoji-title-published`, `cover-picture-url-published`) |  |  |
+| Give a page another owner | `confluence::api::update-page` (`ownerId`) |  |  |
+| Width, title emoji, header image | `confluence::api::create-page-property`, `confluence::api::update-page-property-by-id`, `confluence::api::delete-page-property-by-id` (`content-appearance-published`, `emoji-title-published`, `cover-picture-id-published`) |  |  |
 | Classification | `confluence::api::get-classification-levels`, `confluence::api::put-page-classification-level`, `confluence::api::post-page-classification-level` |  |  |
-| Redact a passage (Enterprise) | `confluence::api::post-redact-page` |  |  |
+| Redact a passage (Atlassian Guard Premium) | `confluence::api::post-redact-page` |  |  |
 | Macros: read a macro's body, convert a body between formats | `confluence::api-v1::get-macro-body-by-macro-id`, `confluence::api-v1::async-convert-content-body-request`, `confluence::api-v1::async-convert-content-body-response` |  |  |
 | Folders: create, see, delete | `confluence::api::create-folder`, `confluence::api::get-folder-by-id`, `confluence::api::get-folder-direct-children`, `confluence::api::delete-folder` |  |  |
 | Rename or move a folder |  | `confluence::folders::update`, browser worker |  |
@@ -209,7 +262,7 @@ What a person does in Confluence Cloud's web app, feature by feature, and how th
 | Whiteboards: create, see, delete, place in the tree | `confluence::api::create-whiteboard`, `confluence::api::get-whiteboard-by-id`, `confluence::api::delete-whiteboard`, `confluence::api::get-whiteboard-ancestors` |  |  |
 | Draw on a whiteboard |  | `confluence::whiteboards::edit`, browser worker |  |
 | Databases: create, see fields, views and entries, delete | `confluence::api::create-database`, `confluence::api::get-database-fields`, `confluence::api::get-database-views`, `confluence::api::get-database-entries`, `confluence::api::delete-database` |  |  |
-| Add or change a database's entries |  | `confluence::database-entries::set`, browser worker |  |
+| Add or change a database's entries | On sites Atlassian enrolled: `confluence::api::create-database-entries`, `confluence::api::update-database-entries` | Elsewhere `confluence::database-entries::set`, browser worker |  |
 | Tasks: my tasks, complete one | `confluence::api::get-tasks`, `confluence::api::update-task` |  |  |
 
 ### Blog posts
@@ -219,7 +272,7 @@ What a person does in Confluence Cloud's web app, feature by feature, and how th
 | Write and publish a blog post | `confluence::blogposts::create`, `confluence::api::create-blog-post` |  |  |
 | Read a space's blog | `confluence::blogposts::list`, `confluence::blogposts::get`, `confluence::api::get-blog-posts-in-space` |  |  |
 | Edit, delete a blog post | `confluence::blogposts::update`, `confluence::api::update-blog-post`, `confluence::api::delete-blog-post` |  |  |
-| Draft, or date it back | `confluence::api::create-blog-post` (`status: draft`, `createdAt`) |  |  |
+| Draft, or date it back | `confluence::drafts::create` (`kind: blogpost`), `confluence::api::create-blog-post` (`createdAt`) |  |  |
 
 ### Comments
 
@@ -246,7 +299,7 @@ What a person does in Confluence Cloud's web app, feature by feature, and how th
 | Delete a file | `confluence::api::delete-attachment` |  |  |
 | Add, remove a label | `confluence::api-v1::add-labels-to-content`, `confluence::api-v1::remove-label-from-content` |  |  |
 | Browse by label, popular labels | `confluence::api::get-labels`, `confluence::api::get-label-pages`, `confluence::api-v1::get-all-label-content`, CQL `label = release` |  |  |
-| Watch a label | `confluence::api-v1::add-label-watcher`, `confluence::api-v1::remove-label-watcher` |  |  |
+| Watch a label, or have somebody watch it | `confluence::labels::watch`, `confluence::labels::unwatch`, `confluence::api-v1::add-label-watcher`, `confluence::api-v1::remove-label-watcher` |  |  |
 
 ### History and versions
 
@@ -263,7 +316,7 @@ What a person does in Confluence Cloud's web app, feature by feature, and how th
 
 | Feature | Through the API | Another route | Not possible |
 | --- | --- | --- | --- |
-| Watch, unwatch a page | `confluence::api-v1::add-content-watcher`, `confluence::api-v1::remove-content-watcher`, `confluence::api-v1::get-content-watch-status` |  |  |
+| Watch a page, or have somebody watch it | `confluence::pages::watch`, `confluence::pages::unwatch`, `confluence::api-v1::add-content-watcher`, `confluence::api-v1::remove-content-watcher`, `confluence::api-v1::get-content-watch-status` |  |  |
 | Who watches a page | `confluence::api-v1::get-watches-for-page` |  |  |
 | The notification inbox |  | `confluence::notifications::list`, browser worker |  |
 | Star a page or space, see starred | `confluence::api-v1::create-relationship` (`favourite`, from `user` `current`), `confluence::api-v1::delete-relationship`, CQL `favourite = currentUser()` |  |  |
@@ -271,7 +324,7 @@ What a person does in Confluence Cloud's web app, feature by feature, and how th
 | Copy a page's link | The `url` the page, blog post, space, search and upload functions answer |  |  |
 | Public link |  | `confluence::public-links::set`, browser worker |  |
 | Invite someone to the site by email | `confluence::api::check-access-by-email`, `confluence::api::invite-by-email` |  |  |
-| Restrictions: who may view or edit | `confluence::api-v1::get-restrictions`, `confluence::api-v1::update-restrictions`, `confluence::api-v1::add-user-to-content-restriction`, `confluence::api-v1::add-group-to-content-restriction-by-group-id`, `confluence::api::get-page-restriction-state` |  |  |
+| Restrictions: who may view or edit | `confluence::api::get-page-permissions`, `confluence::api::get-page-restriction-state`, `confluence::api::set-page-restriction-state`, `confluence::api::add-page-permissions`, `confluence::api::set-page-permissions`, `confluence::api::delete-page-permissions` |  |  |
 | Find people and groups | `confluence::api-v1::search-user`, `confluence::api-v1::search-groups`, `confluence::api-v1::get-bulk-user-lookup` |  |  |
 
 ### Templates, search, export and analytics
@@ -319,16 +372,19 @@ Atlassian's Confluence documents have 12 more operations that `openapi/sources.j
 | `UnexpectedAnswer` | Confluence answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `SiteNotFound` | The site named is not one the account reaches, or it reaches several and none was named | Pass `site`, or set `default_site` |
 | `SpaceNotFound` | No space with that key is visible to the account | `confluence::spaces::list` |
-| `InputRefused` | The body was given both as text and as storage, an update changes nothing, or an inline comment's words are not on the page; nothing was sent | Give one body, or a title; copy the words from the page's `text` |
+| `InputRefused` | An inline comment's words are not on the page, or a draft of a blog post names a parent; nothing was sent | Copy the words from the page's `text`; leave `parent_id` out |
+| `NeedsPersonApproval` | The person has not approved exactly this call, or said no | Its `reason`; ask the person |
+| `NotWhatWasApproved` | Something the call names is called otherwise by now (`reads_otherwise`), or Confluence did not say (`unreadable`); nothing was changed | Read what `what` names again, and ask with that |
+| `MadeNotDraft` | Confluence made the draft and did not say that it is one; `id` names it | Look at it; `confluence::pages::delete` puts it in the trash |
 | `AnswerTooLarge` | A file is larger than connect hands on (its `most_answer_megabytes` setting, 10 by default) | Raise the setting, or open the file in Confluence |
 | `NotOffered` | Not offered yet: it names why and the route, a scope, the browser worker or an API token; nothing was sent | Tell the person; see [Not offered yet](#not-offered-yet-their-routes) |
 | `NotPossible` | No route can do it for an agent; it says why and what to do instead; nothing was sent | Tell the person its `reason` |
 
-A generated function's input is checked against Atlassian's documented parameters before anything is sent; one that does not match fails the call without reaching Confluence.
+An input is checked before anything is sent: against Atlassian's documented parameters, for a field the function does not take, a name that is missing, a text no line can show, two bodies at once, or an update that changes nothing. Such a call fails as `invalid_input`, saying which. The gate can still ask about it, since it holds a call before the worker sees it; the line then says that the call will be refused and why, and a yes changes nothing.
 
 ## Permissions
 
-`iii-permissions.yaml` denies the worker's own `on-config-change` hook to agents first, then lists every read: the hand-written ones, the reads among the route functions, and the 211 generated reads. Everything else writes in the person's name, where colleagues see it, and needs approval; some of it, such as `confluence::api::delete-page` with `purge` or `confluence::api-v1::delete-space`, cannot be undone. `scripts/permissions.ts` writes the file from the served functions (`pnpm --filter confluence permissions`), and a test fails when the two disagree.
+`iii-permissions.yaml` denies the worker's own `on-config-change` hook to agents first, then the 16 functions no agent is ever offered (marked `administers`), which agent-guard's default list denies too. Then it lists what runs: the 9 functions that touch only the person's own, and every read, 213 of them generated. Everything else asks the person or always refuses. `scripts/permissions.ts` writes the file and `scripts/deny.ts` this worker's part of agent-guard's list (`pnpm --filter confluence permissions`, `pnpm --filter confluence deny`); a test fails when either disagrees with the code.
 
 ## Needs from Connect
 
@@ -351,13 +407,20 @@ Connect's pull request 20 is in: uploads (`bytes` in `service.send`), downloads 
 | `src/storage.ts` | Storage format to and from plain text |
 | `src/content.ts` | What pages and blog posts share: v2's answers, space keys to ids, bodies, updates at the next version |
 | `src/pages.ts`, `src/blogposts.ts`, `src/comments.ts` | The hand-written handlers |
-| `src/api.ts` | The generated functions of both documents, on the site lookup, and which are refused and why |
+| `src/api.ts`, `src/generated-handlers.ts` | The generated functions of both documents, on the site lookup, and the handler of each that asks or refuses |
+| `src/marks.ts`, `src/marks/` | What each write does in the person's name, and the line of each that asks |
+| `src/names/`, `src/before.ts` | What the things a call names are called now, and what a change replaces |
+| `src/lacks.ts`, `src/shows.ts` | Why a call is refused, and nothing changes; how files, labels, permissions and roles read in a line |
+| `src/texts.ts`, `src/storage-*.ts`, `src/document-says.ts`, `src/holds-said.ts` | What a text says to the person asked, whom it mentions, and how the line names what it cannot show |
+| `src/by-hand.ts`, `src/contracts/asked.ts` | The hand-written functions that ask |
+| `src/own.ts`, `src/contracts/own.ts` | What runs because it is the person's own |
 | `src/attachments.ts` | An attachment's file, through connect's download |
 | `src/routes.ts` | The handlers that refuse with `NotOffered`, and the routes they name |
 | `src/impossible.ts`, `src/contracts/impossible.ts` | What no route can do: the functions that fail with `NotPossible`, and why |
 | `src/functions.ts`, `src/index.ts` | Everything served, and the worker |
-| `scripts/permissions.ts`, `scripts/contracts.ts` | Write `iii-permissions.yaml` from the served functions, and `src/contracts/generated.ts` from the tables |
+| `scripts/` | Write `iii-permissions.yaml`, `src/contracts/generated.ts`, `src/generated-handlers.ts` and this worker's part of agent-guard's deny list |
 | `tests/fake-confluence.ts`, `tests/fake-v1.ts`, `tests/fake-answers.ts` | A stand-in for Confluence's REST APIs, from Atlassian's published shapes |
-| `tests/harness.ts` | The functions on a test worker with connect standing in |
+| `tests/harness.ts`, `tests/confluence-answers.ts` | The functions on a test worker with connect and approval-gate standing in |
+| `tests/examples.ts` | A full call of every function that asks, which the tests change field by field and name by name |
 | `tests/*.test.ts` | The handlers, the generated functions, uploads and downloads, the routes, the skill's catalog and the permissions file |
 | `tests/stand-in.ts` | The fake Confluence and an OAuth server over HTTP, for a proof on an engine |

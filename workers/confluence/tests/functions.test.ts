@@ -8,7 +8,6 @@ import { call, waitFor } from "iii-effect";
 import { test } from "vitest";
 
 import {
-  InputRefused,
   createComment,
   createPage,
   deletePage,
@@ -106,16 +105,15 @@ test("pages are listed by space key, which becomes the space's id", async () => 
 });
 
 test("a page is created from text, updated at the next version, and trashed", async () => {
-  const { run, sent, confluence } = worker();
+  const { approved, confluence, run, sent } = worker();
   const created = ok(
-    await run(
-      call(createPage, {
-        parent_id: "1001",
-        space: "ENG",
-        text: "First\n\nSecond",
-        title: "Notes",
-      })
-    )
+    await approved(createPage, {
+      names: { parent: "Release plan", space: "Engineering" },
+      parent_id: "1001",
+      space: "ENG",
+      text: "First\n\nSecond",
+      title: "Notes",
+    })
   );
   assert.equal(created.version, 1);
   assert.equal(created.parent_id, "1001");
@@ -126,9 +124,13 @@ test("a page is created from text, updated at the next version, and trashed", as
     status: "current",
     title: "Notes",
   });
-  // Only the title: the body is read and sent back as it was.
+  // Only the title: the body is read and sent back as it was, and the old title comes back.
   const renamed = ok(
-    await run(call(updatePage, { id: created.id, title: "Meeting notes" }))
+    await approved(updatePage, {
+      names: { space: "Engineering", status: "current", title: "Notes" },
+      id: created.id,
+      title: "Meeting notes",
+    })
   );
   assert.equal(renamed.version, 2);
   assert.equal(
@@ -136,27 +138,43 @@ test("a page is created from text, updated at the next version, and trashed", as
     "<p>First</p><p>Second</p>"
   );
   // A version the page has moved past is Confluence's 409.
-  const stale = await run(
-    call(updatePage, { id: created.id, text: "x", title: "y", version: 1 })
-  );
+  const stale = await approved(updatePage, {
+    names: { space: "Engineering", status: "current", title: "Meeting notes" },
+    id: created.id,
+    text: "x",
+    title: "y",
+    version: 1,
+  });
   assert.ok(
     stale._tag === "Failure" &&
       stale.failure instanceof ServiceRefused &&
       stale.failure.status === 409
   );
-  ok(await run(call(deletePage, { id: created.id })));
-  const gone = await run(call(getPage, { id: created.id }));
+  ok(
+    await approved(deletePage, {
+      names: { space: "Engineering", title: "Meeting notes", under: "0" },
+      id: created.id,
+    })
+  );
+  // One in the trash still reads, as such: bringing it back shows its text. Nowhere is a 404.
+  const gone = ok(await run(call(getPage, { id: created.id })));
+  assert.equal(gone.status, "trashed");
+  const never = await run(call(getPage, { id: "9999" }));
   assert.ok(
-    gone._tag === "Failure" &&
-      gone.failure instanceof ServiceRefused &&
-      gone.failure.status === 404
+    never._tag === "Failure" &&
+      never.failure instanceof ServiceRefused &&
+      never.failure.status === 404
   );
 });
 
 test("comments are added and read back as text", async () => {
-  const { run } = worker();
+  const { approved, run } = worker();
   const added = ok(
-    await run(call(createComment, { id: "1001", text: "Looks <good>" }))
+    await approved(createComment, {
+      names: { space: "Engineering", title: "Release plan" },
+      id: "1001",
+      text: "Looks <good>",
+    })
   );
   assert.equal(added.text, "Looks <good>");
   const listed = ok(await run(call(listComments, { id: "1001" })));
@@ -177,17 +195,22 @@ test("an API token account reads by site name and never asks for a site list", a
 });
 
 test("wide events carry ids and the site, never a page's title or body", async () => {
-  const { run, events } = worker();
+  const { approved, events } = worker();
   ok(
-    await run(
-      call(createPage, {
-        space: "ENG",
-        text: "Secret body",
-        title: "Private title",
-      })
-    )
+    await approved(createPage, {
+      names: { space: "Engineering" },
+      space: "ENG",
+      text: "Secret body",
+      title: "Private title",
+    })
   );
-  ok(await run(call(createComment, { id: "1001", text: "Hidden words" })));
+  ok(
+    await approved(createComment, {
+      names: { space: "Engineering", title: "Release plan" },
+      id: "1001",
+      text: "Hidden words",
+    })
+  );
   const ours = () =>
     events.filter((event) => String(event.action).startsWith("confluence::"));
   await Effect.runPromise(
@@ -213,15 +236,14 @@ test("code blocks, page links, list items, cells and tasks read as their text", 
 });
 
 test("a page without a parent goes to the top of the tree; storage is sent as given", async () => {
-  const { run, sent } = worker();
+  const { approved, sent } = worker();
   ok(
-    await run(
-      call(createPage, {
-        space: "65537",
-        storage: "<p><strong>Bold</strong></p>",
-        title: "Top",
-      })
-    )
+    await approved(createPage, {
+      names: { space: "Engineering" },
+      space: "65537",
+      storage: "<p><strong>Bold</strong></p>",
+      title: "Top",
+    })
   );
   assert.deepEqual(sent.at(-1)?.query, { "root-level": "true" });
   assert.deepEqual(sent.at(-1)?.body, {
@@ -232,30 +254,38 @@ test("a page without a parent goes to the top of the tree; storage is sent as gi
   });
 });
 
-test("a body as both text and storage, or an update that changes nothing, is refused unsent", async () => {
-  const { run, sent } = worker();
-  const both = await run(
-    call(createPage, {
+test("a body as both text and storage, or an update that changes nothing, is refused and nothing changes", async () => {
+  const { approved, sent } = worker();
+  const names = { space: "Engineering" };
+  await assert.rejects(
+    approved(createPage, {
+      names,
       space: "ENG",
       storage: "<p>a</p>",
       text: "a",
       title: "Both",
-    })
+    }),
+    /not both/u
   );
-  assert.ok(both._tag === "Failure" && both.failure instanceof InputRefused);
-  const nothing = await run(call(updatePage, { id: "1001" }));
-  assert.ok(
-    nothing._tag === "Failure" && nothing.failure instanceof InputRefused
+  await assert.rejects(
+    approved(updatePage, {
+      id: "1001",
+      names: { ...names, status: "current", title: "Release plan" },
+    }),
+    /nothing to change/u
   );
-  assert.ok(sent.every((each) => each.method === "GET"));
+  assert.deepEqual(sent, []);
 });
 
 test("a search reads its next page by the cursor Confluence's next link carries", async () => {
-  const { run, sent } = worker();
+  const { approved, run, sent } = worker();
   ok(
-    await run(
-      call(createPage, { space: "ENG", text: "x", title: "Release notes" })
-    )
+    await approved(createPage, {
+      names: { space: "Engineering" },
+      space: "ENG",
+      text: "x",
+      title: "Release notes",
+    })
   );
   const first = ok(
     await run(call(searchContent, { cql: 'text ~ "release"', limit: 1 }))

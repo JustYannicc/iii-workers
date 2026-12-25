@@ -5,6 +5,7 @@
 // only the handler changes.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { NeedsPersonApproval } from "person-approval/contract";
 
 import {
   account,
@@ -18,6 +19,20 @@ import {
 const refusing = (description: string) => ({
   description: `${description} Not offered yet: fails with NotOffered, which names the route.`,
   error: OfferedFailure,
+});
+
+/** What a refusing write shares beside that: what it would be once its route is built. */
+const refusingWrite = (
+  description: string,
+  refuses: string,
+  onBehalf: "administers" | "sends" = "sends"
+) => ({
+  ...refusing(description),
+  // The one line of everything that always refuses: nobody has anything to approve there.
+  approvalDescribe: "confluence::refused::describe",
+  error: Schema.Union([OfferedFailure, NeedsPersonApproval]),
+  onBehalf,
+  refuses,
 });
 
 const Done = Schema.Struct({ done: Schema.Boolean });
@@ -62,8 +77,9 @@ export const exportSpace = defineFunction({
 });
 
 export const unarchivePage = defineFunction({
-  ...refusing(
-    "Restores an archived page to the page tree (Space > Archived pages > Restore). Archiving is offered: api-v1::archive-pages."
+  ...refusingWrite(
+    "Restores an archived page to the page tree (Space > Archived pages > Restore). Archiving is offered: api-v1::archive-pages.",
+    "the API archives pages and has no way back"
   ),
   id: "confluence::pages::unarchive",
   input: Schema.Struct({ account, id: ContentId, site }),
@@ -71,8 +87,9 @@ export const unarchivePage = defineFunction({
 });
 
 export const sharePage = defineFunction({
-  ...refusing(
-    "Shares a page or blog post with people or teams, with a note, as its Share button does: Confluence tells them by email and in their notifications."
+  ...refusingWrite(
+    "Shares a page or blog post with people or teams, with a note, as its Share button does: Confluence tells them by email and in their notifications.",
+    "the API does not offer the Share button's notice"
   ),
   id: "confluence::pages::share",
   input: Schema.Struct({
@@ -86,8 +103,9 @@ export const sharePage = defineFunction({
 });
 
 export const setPublicLink = defineFunction({
-  ...refusing(
-    "Turns a page's public link on or off, for anyone on the internet to read it (Share > Public link), where the site allows public links."
+  ...refusingWrite(
+    "Turns a page's public link on or off, for anyone on the internet to read it (Share > Public link), where the site allows public links.",
+    "the API does not offer public links"
   ),
   id: "confluence::public-links::set",
   input: Schema.Struct({ account, id: ContentId, on: Schema.Boolean, site }),
@@ -95,8 +113,9 @@ export const setPublicLink = defineFunction({
 });
 
 export const setReaction = defineFunction({
-  ...refusing(
-    "Likes a page, blog post or comment, or adds an emoji reaction to it, or takes either back. Who liked it is read now through the generated likes functions."
+  ...refusingWrite(
+    "Likes a page, blog post or comment, or adds an emoji reaction to it, or takes either back. Who liked it is read now through the generated likes functions.",
+    "the API says who liked something, and does not like"
   ),
   id: "confluence::reactions::set",
   input: Schema.Struct({
@@ -160,8 +179,9 @@ export const listRecent = defineFunction({
 });
 
 export const editWhiteboard = defineFunction({
-  ...refusing(
-    "Adds to a whiteboard: sticky notes, shapes, text, connectors or cards, described in words. Creating, reading, moving and deleting whiteboards is offered through the generated functions."
+  ...refusingWrite(
+    "Adds to a whiteboard: sticky notes, shapes, text, connectors or cards, described in words. Creating, reading and deleting whiteboards is offered through the generated functions.",
+    "the API does not draw on a whiteboard"
   ),
   id: "confluence::whiteboards::edit",
   input: Schema.Struct({
@@ -180,8 +200,9 @@ export const editWhiteboard = defineFunction({
 });
 
 export const setDatabaseEntry = defineFunction({
-  ...refusing(
-    "Adds a row to a Confluence database, or changes one's fields. Reading its fields, views and entries is offered through the generated functions."
+  ...refusingWrite(
+    "Adds a row to a Confluence database, or changes one's fields. Reading its fields, views and entries is offered through the generated functions.",
+    "Atlassian's API writes entries only on sites it enrolled for that; there confluence::api::create-database-entries and confluence::api::update-database-entries do it"
   ),
   id: "confluence::database-entries::set",
   input: Schema.Struct({
@@ -201,8 +222,9 @@ export const setDatabaseEntry = defineFunction({
 });
 
 export const updateFolder = defineFunction({
-  ...refusing(
-    "Renames a folder in a space's page tree, or moves it under another folder or page."
+  ...refusingWrite(
+    "Renames a folder in a space's page tree, or moves it under another folder or page.",
+    "the API offers no change of a folder"
   ),
   id: "confluence::folders::update",
   input: Schema.Struct({
@@ -245,6 +267,8 @@ export const setPersonalSettings = defineFunction({
     "Changes the person's own Confluence settings: email notifications and their frequency, language, time zone, editor and keyboard shortcuts (Profile > Settings)."
   ),
   id: "confluence::settings::set",
+  onBehalf: "nobody_else",
+  refuses: "the API does not offer a person's own settings",
   input: Schema.Struct({
     account,
     setting: Schema.Literals([
@@ -293,8 +317,10 @@ export const getAdminKey = defineFunction({
 });
 
 export const setAdminKey = defineFunction({
-  ...refusing(
-    "Takes an admin key for some minutes, or gives it up. Only a site or organization admin can hold one."
+  ...refusingWrite(
+    "Takes an admin key for some minutes, or gives it up. Only a site or organization admin can hold one.",
+    "Atlassian offers the admin key to an API token only",
+    "administers"
   ),
   id: "confluence::admin-key::set",
   input: Schema.Struct({
