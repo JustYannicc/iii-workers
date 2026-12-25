@@ -1,12 +1,16 @@
 // A merge looks at its merge request first, and GitLab's merge takes neither the target branch nor the
-// title that was read. So nothing this worker does changes the merge request between the two, and merges
-// go one after the other, since one that a person approved may change what another one was judged by. What somebody does in GitLab in that moment, and what
-// GitLab does by itself after another merge, nobody can hold off.
+// title that was read. So nothing this worker does changes the merge request between the two. Merges also
+// go one after the other, since one a person approved may change what another one was judged by. What
+// somebody does in GitLab in that moment, and what GitLab does by itself after another merge, nobody can
+// hold off.
 import { ServiceUnavailable } from "connect/service";
 import { Effect, Semaphore } from "effect";
 
-/** How long one waits, in seconds: a merge that takes longer has a GitLab that hardly answers. */
-export const WAITS = 20;
+/**
+ * How long one waits for each of the two, in seconds. A caller of this worker gives up after 30 by default,
+ * and should not hear that while its merge still waits to go.
+ */
+export const WAITS = 10;
 
 /** Runs this once `lock` is free, and fails without running it when that takes too long. */
 const holding =
@@ -47,4 +51,13 @@ export const alone =
   };
 
 /** Runs this once no other merge runs, whichever project it names, by whatever spelling. */
-export const oneByOne = holding(Semaphore.makeUnsafe(1), "another merge");
+const oneByOne = holding(Semaphore.makeUnsafe(1), "another merge");
+
+/**
+ * For a merge: both. The merge request's own first, so that one which waits behind a slow edit of it holds
+ * up no other merge meanwhile.
+ */
+export const asOneMerge =
+  (mr: { readonly iid: number }) =>
+  <A, E, R>(self: Effect.Effect<A, E, R>) =>
+    self.pipe(oneByOne, alone(mr));

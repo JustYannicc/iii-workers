@@ -65,7 +65,8 @@ const MrThere = Schema.Struct({
 /**
  * The merge request is called what the person read, and merges into the branch they read, if any.
  * Hands on how it is before the change, whether GitLab deletes its branch whatever a merge says,
- * whether it squashes, its newest pipeline, and the versions of its diff, which a comment on a line is pinned to.
+ * whether it squashes, its newest pipeline, and the versions of its diff, which a comment on a line is
+ * pinned to.
  */
 export const isMr = ({
   account,

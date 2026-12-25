@@ -51,12 +51,13 @@ const isTheirs =
         if (mr.author?.id !== own.me.id) {
           return Effect.succeed("somebody else opened this merge request");
         }
-        return mr.force_remove_source_branch === false
-          ? namesNobody([mr.title, mr.description ?? "", merge_commit_message])(
-              own
+        // Where nobody chose, the merge says to keep it, and GitLab does.
+        return mr.force_remove_source_branch === true
+          ? Effect.succeed(
+              "the merge request is set to delete its branch once merged"
             )
-          : Effect.succeed(
-              "the merge request may be set to delete its branch once merged"
+          : namesNobody([mr.title, mr.description ?? "", merge_commit_message])(
+              own
             );
       })
     );

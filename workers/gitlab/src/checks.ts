@@ -92,9 +92,10 @@ const isOfHead = (
   );
 
 /**
- * The newest pipeline of the merge request's own that ran for its head: null for none, undefined when
- * GitLab does not say. One of another branch on the same commit may have run less, so only others are no
- * answer; nor is no pipeline here one of a fork, which runs its own.
+ * The newest pipeline that ran for the merge request's head: its own, as GitLab puts that first, or else
+ * its branch's. Null for none, undefined when GitLab does not say. One of another branch on the same
+ * commit may have run less, so only others are no answer; nor is no pipeline here one of a fork, which
+ * runs its own.
  */
 const newestOf = (asked: Asked, sha: string) => {
   const { account, iid, project, source_branch } = asked;
@@ -105,14 +106,12 @@ const newestOf = (asked: Asked, sha: string) => {
     Schema.Array(HeadPipeline),
     { per_page: 100, sha }
   ).pipe(
-    Effect.map((ran) => {
-      const its = ran.find(
-        ({ ref }) =>
-          ref.startsWith(`refs/merge-requests/${iid}/`) ||
-          (isHere && ref === source_branch)
-      );
-      return its ?? (isHere && ran.length === 0 ? null : undefined);
-    }),
+    Effect.map(
+      (ran) =>
+        ran.find(({ ref }) => ref.startsWith(`refs/merge-requests/${iid}/`)) ??
+        ran.find(({ ref }) => isHere && ref === source_branch) ??
+        (isHere && ran.length === 0 ? null : undefined)
+    ),
     Effect.option,
     Effect.map(Option.getOrUndefined)
   );

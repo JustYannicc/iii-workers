@@ -329,6 +329,12 @@ test.each<[string, Answer, Fields, string]>([
     "passed",
   ],
   ["one of its own after another's", ok([OTHERS, ITS]), {}, "failed"],
+  [
+    "one of its own that failed, and a newer one of its branch that passed",
+    ok([ran("success", { ref: "fix/thing" }), ITS]),
+    {},
+    "failed",
+  ],
   ["only one of another branch", ok([OTHERS]), {}, "unclear"],
   ["only one of another merge request", ok([OF_ANOTHER]), {}, "unclear"],
   ["what GitLab withholds", { body: {}, status: 403 }, {}, "unclear"],

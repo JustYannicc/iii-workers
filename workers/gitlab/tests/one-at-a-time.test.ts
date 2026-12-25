@@ -6,7 +6,7 @@ import { ServiceUnavailable } from "connect/service";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 
-import { alone, oneByOne, WAITS } from "../src/one-at-a-time.ts";
+import { alone, asOneMerge, WAITS } from "../src/one-at-a-time.ts";
 
 const mr = { iid: 12 };
 
@@ -33,22 +33,71 @@ it.effect("one that waits too long fails, and nothing of it ran", () =>
   })
 );
 
-it.effect("merges that ask nobody go one by one, whatever their numbers", () =>
+it.effect("merges go one by one, whatever their numbers", () =>
   Effect.gen(function* each() {
     const order: string[] = [];
-    const merge = (name: string) =>
+    const merge = (iid: number) =>
       Effect.gen(function* one() {
-        order.push(`${name} begins`);
+        order.push(`${iid} begins`);
         yield* Effect.sleep("1 seconds");
-        order.push(`${name} ends`);
-      }).pipe(oneByOne);
+        order.push(`${iid} ends`);
+      }).pipe(asOneMerge({ iid }));
     const both = yield* Effect.forkChild(
-      Effect.all([merge("a"), merge("b")], { concurrency: 2 })
+      Effect.all([merge(12), merge(13)], { concurrency: 2 })
     );
     yield* TestClock.adjust("2 seconds");
     yield* Fiber.join(both);
-    assert.deepEqual(order, ["a begins", "a ends", "b begins", "b ends"]);
+    assert.deepEqual(order, ["12 begins", "12 ends", "13 begins", "13 ends"]);
   })
+);
+
+it.effect(
+  "a merge that waits behind a stuck edit holds up no other merge",
+  () =>
+    Effect.gen(function* behind() {
+      let ran = 0;
+      const act = Effect.sync(() => {
+        ran += 1;
+      });
+      const edit = yield* Effect.forkChild(Effect.never.pipe(alone(mr)));
+      const waiting = yield* Effect.forkChild(
+        Effect.flip(act.pipe(asOneMerge(mr)))
+      );
+      yield* TestClock.adjust("1 seconds");
+      yield* act.pipe(asOneMerge({ iid: 13 }));
+      assert.equal(ran, 1);
+      yield* TestClock.adjust(`${WAITS} seconds`);
+      assert.ok((yield* Fiber.join(waiting)) instanceof ServiceUnavailable);
+      yield* Fiber.interrupt(edit);
+      yield* act.pipe(asOneMerge(mr));
+      assert.equal(ran, 2);
+    })
+);
+
+it.effect(
+  "a merge that waits too long for another one lets its merge request go",
+  () =>
+    Effect.gen(function* behind() {
+      let ran = 0;
+      const act = Effect.sync(() => {
+        ran += 1;
+      });
+      const stuck = yield* Effect.forkChild(
+        Effect.never.pipe(asOneMerge({ iid: 13 }))
+      );
+      const waiting = yield* Effect.forkChild(
+        Effect.flip(act.pipe(asOneMerge(mr)))
+      );
+      yield* TestClock.adjust(`${WAITS} seconds`);
+      const failure = yield* Fiber.join(waiting);
+      assert.ok(failure instanceof ServiceUnavailable);
+      assert.match(failure.reason, /^another merge still runs/u);
+      assert.equal(ran, 0);
+      yield* act.pipe(alone(mr));
+      yield* Fiber.interrupt(stuck);
+      yield* act.pipe(asOneMerge(mr));
+      assert.equal(ran, 2);
+    })
 );
 
 it.effect("one that fails lets the next go on", () =>

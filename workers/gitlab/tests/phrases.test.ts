@@ -265,7 +265,7 @@ const MADE_FOR_A_CALL = {
   ],
   "a merge where CI/CD is off": [
     followsMerge({ ci_off: true, remove_source_branch: false }, 8, ROOM),
-    [...KEEPS_IT, DEPLOYS, /environments|envs/iu, /^(?!.*CI).*$/u],
+    [...KEEPS_IT, DEPLOYS, /^(?!.*(?:CI|env|ENV)).*$/u],
   ],
   "a long text": [
     said.closes("Merging", `Closes #4 ${"x ".repeat(6000)}`),
