@@ -200,8 +200,10 @@ const differing = (was: string, text: string) => {
 // https://developers.google.com/workspace/slides/api/guides/notes
 export const updateNotesLive = implement(
   updateNotes,
-  ({ account, presentation_id, slide_id, text }) =>
+  ({ account, presentation_id, slide_id, text: asked }) =>
     Effect.gen(function* updateNotesHandler() {
+      // Google keeps a line's end as \n alone, so with \r\n every line would read as another one.
+      const text = asked.replaceAll("\r\n", "\n");
       const deck = yield* fetchPresentation(
         account,
         presentation_id,
