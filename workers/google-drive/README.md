@@ -228,11 +228,11 @@ worker.observe(
 
 Google pushes changes only to a public HTTPS address, so the worker reads each account's [change log](https://developers.google.com/workspace/drive/api/guides/about-changes) from the last page token: one request per account every `pollSeconds`, only while something observes. A request costs 100 of the [325,000 quota units](https://developers.google.com/workspace/drive/api/guides/limits) Google gives an account a minute, so the default uses 100 a minute. With more than 25 changes waiting, it reads on a page a second, about 6,000 a minute. `google-drive::on-file-changed::poll` is that look; call it to look now. When Google refuses (403 or 429 for its limits, 5xx), that account waits as long as Google asked, and longer after each refusal in a row, up to 30 minutes; the others go on.
 
-**What `kind` can tell.** The log says how a file stands now, not what was done to it. The kind comes from Google's times and a short memory of the last 200 new and 200 trashed files. When more than 200 new files come at once, some of them can be `changed` instead of `created` or `shared`; each is still reported.
+**What `kind` can tell.** The log says how a file stands now, not what was done to it. The kind comes from Google's times and a short memory of the last 200 new and 200 trashed files. Once more than 200 new files have come, one whose date is older than those remembered comes as `changed` instead of `created` or `shared`; it is still reported.
 
 | Kind | Means | What it can't tell |
 | --- | --- | --- |
-| `created` | Made after the watch began, by anyone, where the account sees it | It goes by the file's own date. One uploaded with a date from before the watch, as sync programs do, or with one in the future, comes as `changed`. One made since the watch began that only now comes into the account's sight, such as by a move, comes as `created` |
+| `created` | Made after the watch began, by anyone, where the account sees it | It goes by the file's own date. One uploaded with a date from before the watch, as sync programs do, or with one in the future, comes as `changed`. One made since the watch began that only now comes into the account's sight, such as by a move, comes as `created`, unless more than 200 newer files have come since |
 | `shared` | Shared with the account after the watch began | Who shared it |
 | `trashed` | It is in the trash. A file that changes while it is there comes as `trashed` again | Who trashed it |
 | `restored` | Back from the trash | One trashed before the watch began, or more than 200 trashed files ago, comes as `changed` |
