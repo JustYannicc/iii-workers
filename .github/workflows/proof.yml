@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  WEB: 8337ae1c281661d3bd727d65ea56ec357ac44f01
+  WEB: b6beedb29247aa9ac3f563f42eab0c0896669291
   III_TELEMETRY_ENABLED: "false"
 jobs:
   page:
