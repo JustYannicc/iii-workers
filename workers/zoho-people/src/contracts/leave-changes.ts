@@ -14,7 +14,7 @@ import {
   text,
 } from "../shapes.ts";
 import { fittedOrBrief } from "../words.ts";
-import { AskFailure, asking } from "./asking.ts";
+import { AskFailure, asking, closed } from "./asking.ts";
 import {
   called,
   days,
@@ -25,16 +25,18 @@ import {
   whose,
 } from "./said.ts";
 
-const PartDay = Schema.Struct({
-  count: optional(Schema.Finite, "1 for a whole day, 0.5 for half."),
-  date: Day,
-  end: optional(Clock, "When it ends, for leave by the hour."),
-  half: optional(
-    Schema.Literals(["first", "second"]),
-    "Which half of the day, for half a day."
-  ),
-  start: optional(Clock, "When it starts, for leave by the hour."),
-}).annotate({ parseOptions: { onExcessProperty: "error" } });
+const PartDay = closed(
+  Schema.Struct({
+    count: optional(Schema.Finite, "1 for a whole day, 0.5 for half."),
+    date: Day,
+    end: optional(Clock, "When it ends, for leave by the hour."),
+    half: optional(
+      Schema.Literals(["first", "second"]),
+      "Which half of the day, for half a day."
+    ),
+    start: optional(Clock, "When it starts, for leave by the hour."),
+  })
+);
 
 /** One day that is no whole day, with all the call says of it. */
 const partly = (day: typeof PartDay.Type) =>

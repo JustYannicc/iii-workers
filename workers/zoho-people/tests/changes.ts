@@ -800,7 +800,7 @@ export const changes: readonly Change[] = [
         },
         id: LOG,
       },
-      line: `Change "grace@example.com"'s time log of 2026-03-05 on "Vacation" in Zoho People (${LOG}): 2:00 hours, no from and to, not billable, described "Audit". The rest stays. As account "work"`,
+      line: `Change "grace@example.com"'s time log of 2026-03-05 on "Vacation" in Zoho People (${LOG}): 2:00 hours, no from and to, not billable, described "Audit". The rest should stay. As account "work"`,
       paths: [
         `GET /people/api/timetracker/gettimelogdetails?timelogId=${LOG}`,
         `POST /people/api/timetracker/edittimelog?billingStatus=non-billable&dateFormat=yyyy-MM-dd&description=Audit&hours=2%3A00&timeLogId=${LOG}&user=grace%40example.com`,

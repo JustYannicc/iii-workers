@@ -13,7 +13,7 @@ import {
   optional,
   text,
 } from "../shapes.ts";
-import { fitted, fittedOrBrief, isShown, listing, whole } from "../words.ts";
+import { fitted, fittedIn, fittedOrBrief, listing, whole } from "../words.ts";
 import { AskFailure, asking, changesNothing } from "./asking.ts";
 import { WebFailure } from "./pages.ts";
 import { forWhom, goesTo, said, saying, whose } from "./said.ts";
@@ -171,6 +171,8 @@ export const {
   description:
     "Changes one attendance entry's check-in or check-out time, or its notes. A time the call leaves out is sent to Zoho again as it was, to the minute. A note cannot stay that way: Zoho gives none back, and does not say whether it keeps one the call leaves out, so ask the person for it and give it again. The times it replaced come back in before.",
   error: AskFailure,
+  helps:
+    "say both notes in fewer words, in the one call, since a note left out may be lost",
   id: "zoho-people::attendance-entries::update",
   input: Schema.Struct({
     account,
@@ -184,7 +186,8 @@ export const {
     employee,
   }),
   line: (input) => {
-    const says = (most: number, isBrief: boolean, isNumbered = true) => {
+    const says = (form: "brief" | "full" | "short") => (most: number) => {
+      const isBrief = form !== "full";
       // A short line says the day once, and leaves out nobody who may read or hear of it.
       const at = (time: string | undefined) =>
         isBrief && time?.startsWith(`${input.date}T`) === true
@@ -194,19 +197,19 @@ export const {
       const what = `${listing(
         input.check_in !== undefined && `in ${at(input.check_in)}`,
         input.check_out !== undefined && `out ${at(input.check_out)}`,
-        said("in note", input.check_in_note, most),
-        said("out note", input.check_out_note, most)
+        said("in note", input.check_in_note, most, form === "short"),
+        said("out note", input.check_out_note, most, form === "short")
       )}${staying(input, isBrief)}. ${notesGone(input, isBrief)}`;
+      // The shortest leaves out the entry's number, which says nothing to a person: the entry is held to
+      // the day, the times and the owner they read.
       return isBrief
-        ? `Change ${whose(input.employee)} Zoho attendance of ${input.date}${isNumbered ? ` (${input.id})` : ""}, now ${now.in} to ${now.out}: ${what}. Payroll and managers may see it`
+        ? `Change ${whose(input.employee)} Zoho attendance of ${input.date}${form === "short" ? "" : ` (${input.id})`}, now ${now.in} to ${now.out}: ${what}. Payroll and managers may see it`
         : `Change ${whose(input.employee)} attendance of ${input.date} in Zoho People (${input.id}; now in ${now.in}, out ${now.out}): ${what}. Payroll may read it; ${TOLD}`;
     };
-    const line = fittedOrBrief(says, input.account);
-    // The entry's number says nothing to a person, and it is held to the day, the times and the owner
-    // they read: it is the first to go.
-    return isShown(line)
-      ? line
-      : fitted((most) => says(most, true, false), input.account);
+    return fittedIn(
+      [says("full"), says("brief"), says("short")],
+      input.account
+    );
   },
   output: ChangedFrom,
   wrong: (input) =>

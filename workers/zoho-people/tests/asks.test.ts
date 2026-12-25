@@ -95,7 +95,7 @@ test("the person's own time functions refuse a field they do not take", async ()
   assert.deepEqual(refused.paths, []);
 });
 
-test("what the person could not read whole is refused before anyone is asked", async () => {
+test("what the person could not read whole is refused", async () => {
   const input = { ...leave, type_name: "V".repeat(240) };
   const refused = await unasked(untyped(contracts.cancelLeave), input, world());
   assert.match(refused.said, /256 characters/u);
