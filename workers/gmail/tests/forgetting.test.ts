@@ -8,6 +8,7 @@ import type { Answer, Sent } from "connect/testing";
 import { Deferred, Effect, Schema } from "effect";
 import { call, CallFailed, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { sweepFunction } from "iii-effect-workflow";
 import { ownerOf } from "removed-accounts";
 import { connectAccounts } from "removed-accounts/testing";
 import { test } from "vitest";
@@ -94,10 +95,28 @@ const world = ({ answer, ...options }: WorldOptions = {}) => {
     const row = asRow(state("state::get", slot)?.value);
     state("state::set", { ...slot, value: { ...row, ...change } });
   };
+  const clocks = () =>
+    [...scopes].flatMap((scope) =>
+      keysIn(scope).flatMap((key) =>
+        key.startsWith("clock/") ? [{ key, scope }] : []
+      )
+    );
   return {
     connected,
     work,
     dispose,
+    /** Makes these runs, planned for later, due now: whatever the time, their clocks fire here. */
+    comeDue: async (waiting: number) => {
+      await Effect.runPromise(
+        waitFor("every run to wait", () => clocks().length === waiting)
+      );
+      for (const slot of clocks()) {
+        const row = asRow(state("state::get", slot)?.value);
+        state("state::set", { ...slot, value: { ...row, wakeUp: 0 } });
+      }
+      const swept = await run(call(sweepFunction("gmail"), {}));
+      assert.ok(swept._tag === "Success");
+    },
     /** Takes one field off a row, as a version without it wrote it. */
     drop: (scope: string, id: string, field: string) => {
       const slot = { key: id, scope };
@@ -525,9 +544,10 @@ const switchable = () => {
 
 test("a mail and a snooze that come due while Gmail is off fail at once, and turning it on again tries neither", async () => {
   const w = switchable();
-  const mail = await w.schedule("work", 600);
-  const snooze = await w.snooze("work", 600);
+  const mail = await w.schedule("work", HOUR);
+  const snooze = await w.snooze("work", HOUR);
   w.turn("off");
+  await w.comeDue(2);
   await Effect.runPromise(
     waitFor(
       "both runs to end",
@@ -555,8 +575,8 @@ test("a mail and a snooze that come due while Gmail is off fail at once, and tur
 
 test("Gmail off and on again before they are due costs nothing: the mail goes out and the conversation comes back", async () => {
   const w = switchable();
-  await w.schedule("work", 1500);
-  await w.snooze("work", 1500);
+  await w.schedule("work", HOUR);
+  await w.snooze("work", HOUR);
   w.turn("off");
   // The account is still there, so nothing of it is deleted while Gmail is off.
   assert.deepEqual(await w.told("work"), {
@@ -565,6 +585,7 @@ test("Gmail off and on again before they are due costs nothing: the mail goes ou
     waiting: 0,
   });
   w.turn("on");
+  await w.comeDue(2);
   const [mail, snooze] = [await ended(w.scheduled), await ended(w.snoozed)];
   assert.equal(mail.status, "sent");
   assert.equal(snooze.status, "back");
