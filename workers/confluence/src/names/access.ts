@@ -15,7 +15,7 @@ import {
   whoItIs,
   text,
 } from "./reads.ts";
-import type { Reads, Site } from "./reads.ts";
+import type { Fails, Needs, Reads, Site } from "./reads.ts";
 import { PLACES, read as readThing } from "./things.ts";
 import type { Kind } from "./things.ts";
 
@@ -89,7 +89,8 @@ const Permissions = Schema.Struct({
     )
   ),
 });
-const MOST = 250;
+/** The most entries of a list that are read; one with more is not changed. */
+export const MOST_LISTED = 250;
 
 /** What one entry of a list says, in words; undefined when Confluence leaves a part out. */
 const entryNow = (
@@ -117,45 +118,164 @@ const entryNow = (
     })
   );
 
+type Entry = NonNullable<
+  NonNullable<(typeof Permissions.Type)["results"]>[number]
+>;
+/** The entries of a thing's own list, those a filter meets; undefined when they are not all there. */
+const entriesOf = (
+  kind: Kind,
+  given: Given,
+  at: Site,
+  filter: Readonly<Record<string, string | undefined>> = {}
+) =>
+  at
+    .send({
+      method: "GET",
+      params: { id: idAt(given, "id"), place: PLACES[kind] },
+      path: `${at.v2}/{place}/{id}/permissions`,
+      query: { limit: MOST_LISTED, ...filter },
+    })
+    .pipe(
+      service.as(Permissions),
+      Effect.map(({ _links, results }): readonly Entry[] | undefined =>
+        known(_links?.next) === undefined ? known(results) : undefined
+      )
+    );
+const inWords = (at: Site, entries: readonly Entry[] | undefined) =>
+  entries === undefined
+    ? Effect.succeed(undefined)
+    : Effect.all(entries.map((entry) => entryNow(at, entry))).pipe(
+        Effect.map(all)
+      );
+
+/** What an entry of such a list says, and where an agent reads it: the list itself has only ids. */
+const entriesFrom = (kind: Kind) =>
+  `Each is there once, as in: Ada Example can edit; the group editors can view. Who and which right from confluence::api::get-${kind}-permissions, which answers ids; a person's name (displayName) from confluence::api-v1::get-user, a group's from confluence::api-v1::get-group-by-group-id.`;
+
 /**
  * Who stands on a thing's own list now. A call that takes entries off by a filter gets only those
  * its filter meets, which are the ones it takes off.
  */
 export const listedNow = (kind: Kind): Reads =>
   several({
-    description: `Who is on its own list now, of those the call replaces or takes off, each as in: Ada Example can edit; the group editors can view. From confluence::api::get-${kind}-permissions; an empty list for nobody.`,
+    description: `Who is on its own list now, of those the call replaces or takes off; an empty list for nobody. ${entriesFrom(kind)}`,
     of: [],
     read: (given, at) =>
-      at
-        .send({
-          method: "GET",
-          params: { id: idAt(given, "id"), place: PLACES[kind] },
-          path: `${at.v2}/{place}/{id}/permissions`,
-          query: {
-            limit: MOST,
-            operation: textAt(given, "operation"),
-            "principal-id": textAt(given, "principal-id"),
-            "principal-type": textAt(given, "principal-type"),
-          },
-        })
-        .pipe(
-          service.as(Permissions),
-          Effect.flatMap(({ _links, results }) =>
-            results === undefined ||
-            results === null ||
-            known(_links?.next) !== undefined
-              ? Effect.succeed(undefined)
-              : Effect.all(results.map((entry) => entryNow(at, entry))).pipe(
-                  Effect.map(all)
-                )
-          )
-        ),
+      entriesOf(kind, given, at, {
+        operation: textAt(given, "operation"),
+        "principal-id": textAt(given, "principal-id"),
+        "principal-type": textAt(given, "principal-type"),
+      }).pipe(Effect.flatMap((entries) => inWords(at, entries))),
   });
 
 const principals = (given: Given) =>
   listAt(given, "body", "permissions").flatMap((permission) =>
     listAt(permission, "principals")
   );
+
+/** One person or group of a list, by kind and id. */
+const keyOf = (type: string | null = "", id: string | null = "") =>
+  `${type?.toLowerCase()} ${id}`;
+/** Who falls off a list that a call replaces: whoever is on it now and not in the call. */
+export const fallsOff = (kind: Kind): Reads =>
+  several({
+    description: `Who falls off the list by this, being on it now and not in the call; [] for nobody. ${entriesFrom(kind)}`,
+    of: [],
+    read: (given, at) =>
+      entriesOf(kind, given, at).pipe(
+        Effect.flatMap((entries) => {
+          const stays = new Set(
+            principals(given).map((each) =>
+              keyOf(textAt(each, "principalType"), textAt(each, "principalId"))
+            )
+          );
+          return inWords(
+            at,
+            entries?.filter(
+              (entry) =>
+                !stays.has(
+                  keyOf(
+                    entry.principal?.principalType,
+                    entry.principal?.principalId
+                  )
+                )
+            )
+          );
+        })
+      ),
+  });
+
+/** What a call has to carry, in these words, when it leaves nobody on a list. */
+export const OPENS = "may open it to the space";
+/** The same when those who stay may only view. What Confluence makes of that, Atlassian does not say. */
+export const NO_EDITOR = "nobody left who may edit by name";
+/** What a call has to carry, in these words, when the one it gives a right is the first on a list. */
+export const SHUTS = "shuts out everyone else";
+/** Words a call has to carry when `holds` says so of what is there; undefined when that cannot be told. */
+export const fixedWords = (
+  words: string,
+  when: string,
+  holds: (
+    given: Given,
+    at: Site
+  ) => Effect.Effect<boolean | undefined, Fails, Needs>
+): Reads =>
+  several<Site, Fails, Needs>({
+    description: `["${words}"], in these words, when ${when}; else [].`,
+    of: [],
+    read: (given, at) =>
+      holds(given, at).pipe(
+        Effect.map((is) => {
+          const said = is === true ? [words] : [];
+          return is === undefined ? undefined : said;
+        })
+      ),
+  });
+/** Whether a call leaves nobody on a list: `ends` says so. */
+export const opening = (
+  ends: Parameters<typeof fixedWords>[2],
+  when: (given: Given) => boolean = () => true
+): Reads => ({
+  ...fixedWords(OPENS, "the call leaves nobody on the list", ends),
+  needs: (given) => (when(given) ? undefined : 0),
+});
+
+const edits = ({ operation }: Entry) => operation === "update";
+/** What those who stay of a list leave of it, in the words a call has to carry. */
+const leftBy = (entries: readonly Entry[], stay: readonly Entry[]) => {
+  if (stay.length === 0) {
+    return [OPENS];
+  }
+  return entries.some(edits) && !stay.some(edits) ? [NO_EDITOR] : [];
+};
+/** What taking off those a filter meets leaves: nobody at all, or nobody who may edit. */
+export const opensByTaking = (kind: Kind): Reads =>
+  several({
+    description: `["${OPENS}"], in these words, when the call leaves nobody on the list; ["${NO_EDITOR}"] when it takes the last who may edit and others stay; else [].`,
+    of: [],
+    read: (given, at) => {
+      const [id, type, operation] = [
+        "principal-id",
+        "principal-type",
+        "operation",
+      ].map((field) => textAt(given, field));
+      const goes = (entry: Entry) =>
+        id === undefined ||
+        (keyOf(type, id) ===
+          keyOf(entry.principal?.principalType, entry.principal?.principalId) &&
+          (operation === undefined || operation === entry.operation));
+      return entriesOf(kind, given, at).pipe(
+        Effect.map((entries) =>
+          entries === undefined
+            ? undefined
+            : leftBy(
+                entries,
+                entries.filter((entry) => !goes(entry))
+              )
+        )
+      );
+    },
+  });
 
 /** The one right in a list of somebody's; undefined when that cannot be told. */
 const rightOf = (results: (typeof Permissions.Type)["results"]) => {

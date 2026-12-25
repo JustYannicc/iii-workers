@@ -211,7 +211,7 @@ export const hung: ConfluenceMarks = {
           params: { id: idAt(given, "attachmentId") },
           path: `${at.v2}/attachments/{id}`,
         }),
-      ["title", "mediaType", "pageId", "blogPostId", "version"]
+      ["title", "mediaType", "comment", "pageId", "blogPostId", "version"]
     ),
     mark: "sends",
     refusedFor: firstOf(

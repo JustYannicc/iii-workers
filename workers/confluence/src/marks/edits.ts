@@ -1,22 +1,34 @@
 // Changes of a page or a post that is there: its text, its title, where it stands and whose it is. An
 // edit can also publish a draft or bring something back from the trash, and then says which text goes out.
-import { exact, quoted, someone, textAt, valueAt, words } from "atlassian";
+import {
+  cut,
+  exact,
+  namesGiven,
+  quoted,
+  someone,
+  textAt,
+  valueAt,
+  words,
+} from "atlassian";
 import type { Given, LineOf, Show } from "atlassian";
 
 import { kept } from "../before.ts";
+import { isFormatting, losing as losingWords, lost } from "../formatting.ts";
 import { firstOf, lacks, sameId } from "../lacks.ts";
 import type { Check } from "../lacks.ts";
 import { asks, has, idAt, known } from "../names/reads.ts";
 import {
+  formattingNow,
   holdsNow,
   storedIn,
   storedNames,
   storedSaid,
+  textNow,
   withStored,
 } from "../names/stored.ts";
 import type { Written } from "../names/stored.ts";
 import { PLACES, parentTitle, read, saying, titled } from "../names/things.ts";
-import { bodyText } from "../texts.ts";
+import { bodyText, formattingIn } from "../texts.ts";
 import { wherever } from "../written.ts";
 import { MAILS, STATUSES, aTitle, oneBody, the } from "./pages.ts";
 import type { ConfluenceMarks } from "./refusing.ts";
@@ -47,7 +59,7 @@ const from = (now: string, given: Given) => {
     return toDraft ? "Change the draft of" : "Publish the draft of";
   }
   return toDraft
-    ? "Turn into a draft, in place of its open one with colleagues' text,"
+    ? "Turn into a draft, DELETING any with others' text,"
     : "Change";
 };
 /** The states a line has words for; a page in any other is not changed. */
@@ -58,20 +70,69 @@ export const statusSaid: Check = (given) => {
     ? undefined
     : `names.status has to be one of ${KNOWN.join(", ")}`;
 };
-const statusNow = (kind: Written) =>
+export const statusNow = (kind: Written) =>
   saying(
     `Its status now, as confluence::${kind === "page" ? "pages" : "blogposts"}::get answers it: current, draft, archived or trashed.`,
     read(kind),
     ({ status }) => known(status)
   );
 
+/** How a call says a new text: whether it has one, and what that has beside paragraphs. */
+interface Texts {
+  readonly has: (given: Given) => boolean;
+  readonly formatting: (given: Given) => readonly string[] | undefined;
+}
 /** The text a call gives, in storage format; undefined when it gives none, or another format. */
-type TextOf = (given: Given) => string | undefined;
-const textOfBody: TextOf = (given) =>
+const textOfBody = (given: Given) =>
   textAt(given, "body", "body", "representation") === "storage"
     ? textAt(given, "body", "body", "value")
     : undefined;
-const hasBody = has("body.body.value");
+export const BODY: Texts = {
+  formatting: (given) => formattingIn(valueAt(given, "body", "body")),
+  has: has("body.body.value"),
+};
+const hasBody = BODY.has;
+
+/** Whether a call puts another text in place of one: not from the trash, whose own comes back. */
+const replacesText = (texts: Texts) => (given: Given) =>
+  texts.has(given) && !IN_THE_TRASH.has(textAt(given, "names", "status") ?? "");
+/** Refuses a new text whose call does not say what the old one had beside paragraphs. */
+export const formattingSaid =
+  (texts: Texts = BODY): Check =>
+  (given) =>
+    replacesText(texts)(given) &&
+    (valueAt(given, "names", "formatting") === undefined ||
+      !isFormatting(namesGiven(given, "formatting")))
+      ? "names.formatting has to be what reading it answers as formatting, [] for nothing: what the new text loses of it is said"
+      : undefined;
+/** What a new text no longer has of the old one, for a line. */
+export const losing = (
+  texts: Texts,
+  call: Pick<LineOf<string>, "counted" | "given" | "most">
+) => {
+  const { given } = call;
+  const gone = replacesText(texts)(given)
+    ? losingWords(
+        lost(namesGiven(given, "formatting"), texts.formatting(given) ?? []),
+        call
+      )
+    : [];
+  return gone.length === 0 ? "" : `, LOSING ${gone.join(", ")}`;
+};
+/** What to do about a change of a text that no line can show. */
+const IN_STEPS =
+  "do less at once: leave out account and site where they are the default, and let a new text that drops many kinds of things go in two steps, some of them in each";
+const ONE_AFTER_THE_OTHER =
+  "do one after the other: first the new owner or place with the text it has, then the new text";
+/** The same for this call: what goes in steps is what it changes. */
+const steps = (given: Given) => {
+  if (IN_THE_TRASH.has(textAt(given, "names", "status") ?? "")) {
+    return "a person brings it back in Confluence, from the space's trash";
+  }
+  return has("body.ownerId")(given) || has("body.parentId")(given)
+    ? ONE_AFTER_THE_OTHER
+    : IN_STEPS;
+};
 
 /**
  * Whether a call puts out the text that is stored: publishing a draft without a text of its own, and
@@ -109,34 +170,48 @@ const isStatusOnly = (given: Given) => {
   );
 };
 /** Refuses an edit whose stored text nobody was shown, or that changes what comes from the trash. */
-export const goesOut = (
-  hasText: (given: Given) => boolean = hasBody,
-  textOf: TextOf = textOfBody
-): Check =>
-  firstOf(storedSaid(holdsStored(hasText), sendsStored(hasText)), (given) =>
+const goesOut: Check = firstOf(
+  storedSaid(holdsStored(hasBody), sendsStored(hasBody)),
+  (given) =>
     IN_THE_TRASH.has(textAt(given, "names", "status") ?? "") &&
-    ((hasText(given) && textOf(given) !== storedIn(given)) ||
+    ((hasBody(given) && textOfBody(given) !== storedIn(given)) ||
       !isStatusOnly(given))
       ? "what is in the trash comes back with its old text and title only: give those, names.stored and names.title, no other owner, parent or date, and change it afterwards. A page may come back at the top of its space, so more people may see it"
       : undefined
-  );
+);
 
-export const edited = (
+/** What every change of a page or a post names, whoever wrote its function. */
+export const changed = (
   kind: Written,
-  ids: readonly string[] = ["body.id", "id"],
-  hasText: (given: Given) => boolean = hasBody
+  ids: readonly string[],
+  texts: Texts
 ) => ({
   ...titled(read(kind), ids),
-  ...storedNames(kind, holdsStored(hasText), sendsStored(hasText)),
-  holds: holdsNow(kind, hasText),
+  formatting: formattingNow(
+    `confluence::${kind === "page" ? "pages" : "blogposts"}::get`,
+    (given, at) => textNow(at, kind, idAt(given, "id")),
+    replacesText(texts)
+  ),
+  holds: holdsNow(kind, texts.has),
   status: statusNow(kind),
 });
+const edited = (kind: Written) => ({
+  ...changed(kind, ["body.id", "id"], BODY),
+  ...storedNames(kind, holdsStored(hasBody)),
+});
+/** Where a page may land that comes back, and whom that lets in; the same in fewer words where it counts. */
+const atTheTop = ({ counted }: Pick<LineOf<string>, "counted">) =>
+  counted
+    ? ", maybe atop its space, seen by more people"
+    : ", maybe at the top of its space, so more people may see it";
 export const editing = (
   what: string,
   said: readonly string[] = ["body.id", "body.status", "id"],
-  hasText: (given: Given) => boolean = hasBody
+  texts: Texts = BODY
 ) => ({
+  counts: true,
   said,
+  tooMuch: steps,
   says: (call: LineOf<string>) => {
     const does = from(call.name("status"), call.given);
     const quiet = textAt(call.given, "body", "status") === "draft";
@@ -145,15 +220,12 @@ export const editing = (
     const over = now === "draft" || isBack ? "" : ", over any open draft";
     // By hand Atlassian puts it there, without what its old place kept from others; of its API it does
     // not say: https://support.atlassian.com/confluence-cloud/docs/delete-restore-or-purge-a-page/
-    const place =
-      isBack && what === PAGE
-        ? ", maybe at the top of its space, so more people may see it"
-        : "";
-    return `${does} ${the(what, call)}${place}${quiet ? "" : `, ${MAILS}${over}`}${withStored(call, sendsStored(hasText)(call.given))}`;
+    const place = isBack && what === PAGE ? atTheTop(call) : "";
+    return `${does} ${the(what, call)}${place}${quiet ? "" : `, ${MAILS}${over}`}${withStored(call, sendsStored(hasBody)(call.given))}${losing(texts, call)}`;
   },
 });
 
-const KEPT = ["title", "status", "parentId", "ownerId", "version"];
+const KEPT = ["title", "status", "parentId", "ownerId", "createdAt", "version"];
 export const contentNow = (kind: Written, field = "id") =>
   kept(
     (at, given) =>
@@ -169,7 +241,7 @@ export const contentNow = (kind: Written, field = "id") =>
   );
 
 /** How a new text or title shows; not of what comes from the trash, whose own the line says already. */
-export const unlessBack =
+const unlessBack =
   (show: Show): Show =>
   (value, call) =>
     IN_THE_TRASH.has(call.name("status")) ? "" : show(value, call);
@@ -196,7 +268,8 @@ const anEdit = firstOf(
   ),
   NEXT_VERSION,
   backAsCurrent,
-  goesOut()
+  goesOut,
+  formattingSaid()
 );
 
 /** A new title alone never publishes a draft, nor brings anything back. */
@@ -204,7 +277,7 @@ const renamed: Check = (given) => {
   const now = textAt(given, "names", "status") ?? "";
   return IN_THE_TRASH.has(now) ||
     (now === "draft" && textAt(given, "body", "status") !== "draft")
-    ? `it is ${now} now, and this changes a title only: confluence::pages::update puts it out, showing its text`
+    ? `it is ${now} now, and this changes a title only: confluence::api::update-page puts it out, showing its text`
     : undefined;
 };
 
@@ -250,7 +323,7 @@ export const edits: ConfluenceMarks = {
       names: { ...titled(read("page")), status: statusNow("page") },
       said: ["body.status", "body.title", "id"],
       says: (call) =>
-        `Rename ${the(call.text("body.status") === "draft" ? "draft of" : `${call.name("status") === "archived" ? "archived " : ""}page`, call)} to ${quoted(call.text("body.title"), call.most)}${call.text("body.status") === "draft" ? "" : `, ${MAILS}`}`,
+        `Rename ${the(call.text("body.status") === "draft" ? "draft of" : `${call.name("status") === "archived" ? "archived " : ""}page`, call)} to ${cut(call.text("body.title"), call.most)}${call.text("body.status") === "draft" ? "" : `, ${MAILS}`}`,
     }),
     before: contentNow("page"),
     mark: "sends",

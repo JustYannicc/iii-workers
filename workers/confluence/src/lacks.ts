@@ -31,6 +31,14 @@ export const lacks =
   (given) =>
     says(given, path) ? undefined : `${path} ${why}`;
 
+/** Refuses a call that leaves `path` out; one that empties it says so. */
+export const hasField =
+  (path: string, why: string): Check =>
+  (call) =>
+    valueAt(call, ...path.split(".")) === undefined
+      ? `${path} ${why}`
+      : undefined;
+
 /** Refuses a change that names none of `paths`. */
 export const changesNothing =
   (...paths: readonly string[]): Check =>
@@ -75,3 +83,11 @@ export const only =
       ? undefined
       : `${path} is taken as ${values.map(String).join(" or ")} only`;
   };
+
+/** Refuses a call without the name `key`: `[]` says there is none, and leaving it out says nothing. */
+export const saidName =
+  (key: string, what: string): Check =>
+  (given) =>
+    valueAt(given, "names", key) === undefined
+      ? `names.${key} has to say ${what}, [] for none`
+      : undefined;

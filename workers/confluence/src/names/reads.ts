@@ -7,6 +7,7 @@ import type { Given, Name } from "atlassian";
 import { Effect, Schema } from "effect";
 
 import type { Failure } from "../contracts/shared.ts";
+import { ANYONE, isAnyone } from "../lists.ts";
 import { service } from "../service.ts";
 import type { siteOf } from "../site.ts";
 import { mentions } from "../texts.ts";
@@ -34,14 +35,22 @@ export const all = (found: readonly (string | undefined)[]) => {
   return there.length === found.length ? there : undefined;
 };
 
-/** What somebody is called, by their account id. */
-export const personName = (at: Site, accountId: string) =>
-  at.send({ method: "GET", path: `${at.v1}/user`, query: { accountId } }).pipe(
-    service.as(Schema.Struct({ displayName: text, publicName: text })),
-    Effect.map(
-      ({ displayName, publicName }) => known(displayName) ?? known(publicName)
-    )
-  );
+/** What somebody is called, by their account id; whoever is not signed in is nobody's name. */
+export const personName = (
+  at: Site,
+  accountId: string
+): Effect.Effect<string | undefined, Fails, Needs> =>
+  isAnyone(accountId)
+    ? Effect.succeed(ANYONE)
+    : at
+        .send({ method: "GET", path: `${at.v1}/user`, query: { accountId } })
+        .pipe(
+          service.as(Schema.Struct({ displayName: text, publicName: text })),
+          Effect.map(
+            ({ displayName, publicName }) =>
+              known(displayName) ?? known(publicName)
+          )
+        );
 
 /** What a group is called, by its id: Confluence takes a name in some places, and here never. */
 export const groupName = (at: Site, id: string) =>
@@ -49,9 +58,6 @@ export const groupName = (at: Site, id: string) =>
     service.as(Schema.Struct({ id: text, name: text })),
     Effect.map((group) => (group.id === id ? known(group.name) : undefined))
   );
-
-/** Everyone who is not signed in, whom Confluence takes for one user of this id. */
-export const ANONYMOUS = "anonymous";
 
 /** What somebody or a group is called, by the kind and the id Confluence gives. */
 export const whoItIs = (
@@ -69,12 +75,7 @@ export const whoItIs = (
       )
     );
   }
-  if (type !== "user") {
-    return Effect.succeed(undefined);
-  }
-  return id === ANONYMOUS
-    ? Effect.succeed("ANYONE ON THE INTERNET")
-    : personName(at, id);
+  return type === "user" ? personName(at, id) : Effect.succeed(undefined);
 };
 
 /** What people are called, by their account ids, in that order. */
@@ -85,6 +86,7 @@ const people = (ids: readonly string[], at: Site) =>
 export const asks = asking<Site, Fails, Needs>({
   mentions,
   people,
+  standsForMany: (id) => (isAnyone(id) ? ANYONE : undefined),
 });
 
 export const path = (field: string) => field.split(".");

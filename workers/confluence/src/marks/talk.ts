@@ -5,12 +5,19 @@ import type { LineOf } from "atlassian";
 import { Predicate } from "effect";
 
 import { kept } from "../before.ts";
-import { changesNothing, exactlyOne, firstOf, lacks, only } from "../lacks.ts";
+import { exactlyOne, firstOf, lacks, only } from "../lacks.ts";
 import { asks, idAt } from "../names/reads.ts";
-import { commentedOn, commentNames, taskNames } from "../names/talk.ts";
+import { formattingNow } from "../names/stored.ts";
+import {
+  commentedOn,
+  commentNames,
+  commentText,
+  taskNames,
+} from "../names/talk.ts";
 import type { Comments } from "../names/talk.ts";
 import { hasOnly } from "../shows.ts";
 import { badText, bodyText } from "../texts.ts";
+import { BODY, formattingSaid, losing } from "./edits.ts";
 import type { ConfluenceMarks } from "./refusing.ts";
 
 const ON = ["body.attachmentId", "body.blogPostId", "body.pageId"];
@@ -33,6 +40,15 @@ const theirNames = (place: Comments, field?: string) => {
   const { author, on, space, text } = commentNames(place, field);
   return { author, on, space, text };
 };
+/** The same of a comment that gets another text, with what the old one has beside paragraphs. */
+const changedNames = (place: Comments, list: string) => ({
+  ...theirNames(place),
+  formatting: formattingNow(
+    `confluence::${list}::list`,
+    commentText(place),
+    BODY.has
+  ),
+});
 /** The same of the comment a call answers, when it answers one. */
 const answered = (place: Comments) => {
   const { author, on, space, text } = theirNames(place, PARENT);
@@ -147,16 +163,18 @@ export const talk: ConfluenceMarks = {
             : undefined;
         },
       },
-      names: theirNames("footer-comments"),
+      names: changedNames("footer-comments", "comments"),
       said: ["comment-id"],
-      says: (call) => `Change, for everyone, ${theComment(call)}`,
+      says: (call) =>
+        `Change, for everyone, ${theComment(call)}${losing(BODY, call)}`,
     }),
     before: commentNow("footer-comments"),
     mark: "sends",
     refusedFor: firstOf(
       lacks("body.body", "has to be the whole new text"),
       lacks("body.version.number", "has to be the next version's number"),
-      badText("body.body")
+      badText("body.body"),
+      formattingSaid()
     ),
     why: "Everyone who reads the page reads it, a colleague's comment too.",
   },
@@ -168,16 +186,21 @@ export const talk: ConfluenceMarks = {
         "body.resolved": (value) =>
           value === true ? "RESOLVED, so it closes" : "open again",
       },
-      names: theirNames("inline-comments"),
+      names: changedNames("inline-comments", "inline-comments"),
       said: ["comment-id"],
-      says: (call) => `Change, for everyone, ${theComment(call)}`,
+      says: (call) =>
+        `Change, for everyone, ${theComment(call)}${losing(BODY, call)}`,
     }),
     before: commentNow("inline-comments"),
     mark: "sends",
     refusedFor: firstOf(
-      changesNothing("body.body", "body.resolved"),
+      lacks(
+        "body.body",
+        "has to be the whole text, the old one to keep it: Atlassian does not say what a comment says without it"
+      ),
       only("body.resolved", true, false),
-      badText("body.body")
+      badText("body.body"),
+      formattingSaid()
     ),
     why: "Everyone who reads the page reads it, a colleague's comment too.",
   },

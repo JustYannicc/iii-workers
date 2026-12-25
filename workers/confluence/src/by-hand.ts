@@ -11,6 +11,10 @@ export const BY_HAND = {
     asked: asked.createBlogPostAsked,
     mark: marks.createBlogPostMark,
   },
+  "blogposts::rename": {
+    asked: asked.renameBlogPostAsked,
+    mark: marks.renameBlogPostMark,
+  },
   "blogposts::update": {
     asked: asked.updateBlogPostAsked,
     mark: marks.updateBlogPostMark,

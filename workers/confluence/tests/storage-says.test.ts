@@ -62,6 +62,7 @@ const line = (
     { representation: "storage", value: storage },
     {
       called,
+      counted: false,
       given: {},
       holder: called,
       most,

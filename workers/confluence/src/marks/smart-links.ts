@@ -1,113 +1,73 @@
 // Who can see or edit a smart link in the page tree. Atlassian retired these functions for the ones in
 // access.ts, which take pages, blog posts, whiteboards, databases and folders, and made none for smart
 // links. So these are for smart links only: a call says that it is one, and Confluence has to agree.
-import { one, several, textAt, valueAt, wholeList } from "atlassian";
-import type { Given, LineOf, Show } from "atlassian";
-import { Effect, Schema } from "effect";
+import { textAt, valueAt, wholeList } from "atlassian";
+import type { LineOf, Show } from "atlassian";
+import { Effect } from "effect";
+import type { Schema } from "effect";
 
 import { whatItIs } from "../before.ts";
-import { firstOf, lacks, only } from "../lacks.ts";
-import { groupNames, listOrResults } from "../names/access.ts";
-import { all, asks, idAt, known, maybe, text } from "../names/reads.ts";
-import type { Fails, Needs, Site } from "../names/reads.ts";
-import { placeOf, readAny, titled } from "../names/things.ts";
-import { service } from "../service.ts";
+import { firstOf, lacks, only, saidName } from "../lacks.ts";
+import type { Check } from "../lacks.ts";
+import { ANYONE, everyoneByRight, numbers } from "../lists.ts";
+import { groupNames, listOrResults, opening } from "../names/access.ts";
+import { all, asks, idAt } from "../names/reads.ts";
+import {
+  RIGHTS,
+  SMART_LINK,
+  fallsOffLists,
+  kind,
+  listedNow,
+  listsNow,
+  opensByReplacing,
+  opensByTakingOne,
+  rightsGiven,
+  shutsByGiving,
+} from "../names/smart-links.ts";
+import { readAny, titled } from "../names/things.ts";
 import { hasOnly, whom } from "../shows.ts";
+import { opensIt, opensSaid } from "./access.ts";
 import { the } from "./pages.ts";
 import { ONLY_THE_ANSWER } from "./refusing.ts";
 import type { ConfluenceMarks } from "./refusing.ts";
 
-const SMART_LINK = "smart link";
 const INSTEAD =
   "names.kind has to be smart link. For a page, blog post, whiteboard, database or folder: confluence::api::add-page-permissions, set-page-permissions, delete-page-permissions, set-page-restriction-state and the same for the others";
-const isSmartLink = (given: Given) =>
+const isSmartLink: Check = (given) =>
   textAt(given, "names", "kind") === SMART_LINK ? undefined : INSTEAD;
-
-const kind = one<Site, Fails, Needs>({
-  description: `What the item is. These functions are for a ${SMART_LINK} only, in these words. Atlassian's staff wrote in October 2026 that smart links do not support content permissions, so Confluence may refuse the change or do nothing.`,
-  of: [],
-  read: (given, at) =>
-    placeOf(at, idAt(given, "id")).pipe(
-      Effect.map((place) =>
-        place === "embeds" ? SMART_LINK : (place ?? "something else")
-      )
-    ),
-});
-
-const Listed = maybe(
-  Schema.Struct({
-    limit: maybe(Schema.Int),
-    results: maybe(
-      Schema.Array(Schema.Struct({ displayName: text, name: text }))
-    ),
-  })
+/** The same where the line says who is on its lists. */
+const isListed = firstOf(
+  isSmartLink,
+  saidName("listed", "who is on its lists")
 );
-const Restriction = maybe(
-  Schema.Struct({
-    restrictions: maybe(Schema.Struct({ group: Listed, user: Listed })),
-  })
-);
-/** Who is on one list; undefined when Confluence leaves it out, or it may go on: it says so by its limit. */
-const everyoneOn = (
-  list: typeof Listed.Type | undefined,
-  says: (one: {
-    displayName?: string | null;
-    name?: string | null;
-  }) => string | undefined
-) => {
-  const found = known(list?.results);
-  const limit = known(list?.limit);
-  return found === undefined || limit === undefined || found.length >= limit
-    ? undefined
-    : all(found.map(says));
+
+const before = whatItIs((at, given) => listsNow(at, idAt(given, "id")));
+
+const itsNames = { ...titled(readAny()), kind };
+const names = { ...itsNames, listed: listedNow };
+/** Some entries of its lists, where who may edit stands on the one for viewing too. */
+const onLists = (
+  call: Pick<LineOf<string>, "counted">,
+  entries: readonly string[]
+) =>
+  everyoneByRight(
+    entries,
+    call,
+    RIGHTS.map(([, can]) => can)
+  );
+const itsList = (call: LineOf<"listed">) => onLists(call, call.names("listed"));
+/** That a first entry shuts out everyone who sees or edits it by its place, for each such right. */
+const closes = (call: LineOf<"listed">, rights: readonly string[]) => {
+  const closed = RIGHTS.flatMap(([right, can]) =>
+    rights.includes(right) &&
+    !call.names("listed").some((entry) => entry.endsWith(can))
+      ? [can]
+      : []
+  );
+  return closed.length === 0
+    ? ""
+    : `, so nobody else ${closed.join(" or ")} it any more`;
 };
-const now = (at: Site, id: string) =>
-  at.send({
-    method: "GET",
-    params: { id },
-    path: `${at.v1}/content/{id}/restriction/byOperation`,
-    query: {
-      expand: "restrictions.user,restrictions.group",
-    },
-  });
-const listedNow = several<Site, Fails, Needs>({
-  description:
-    "Who is on its lists now, each as in: Ada Example can view; the group editors can edit. From confluence::api-v1::get-restrictions-by-operation; an empty list for nobody.",
-  of: [],
-  read: (given, at) =>
-    now(at, idAt(given, "id")).pipe(
-      service.as(Schema.Struct({ read: Restriction, update: Restriction })),
-      Effect.map((found) => {
-        const lists = (
-          [
-            [found.read, "can view"],
-            [found.update, "can edit"],
-          ] as const
-        ).flatMap(([entry, can]) => [
-          everyoneOn(entry?.restrictions?.user, ({ displayName }) => {
-            const name = known(displayName);
-            return name === undefined ? undefined : `${name} ${can}`;
-          }),
-          everyoneOn(entry?.restrictions?.group, ({ name }) => {
-            const group = known(name);
-            return group === undefined
-              ? undefined
-              : `the group ${group} ${can}`;
-          }),
-        ]);
-        return lists.some((list) => list === undefined)
-          ? undefined
-          : lists.flatMap((list) => list ?? []);
-      })
-    ),
-});
-const before = whatItIs((at, given) => now(at, idAt(given, "id")));
-
-const names = { ...titled(readAny()), kind, listed: listedNow };
-const itsList = (call: LineOf<"listed">) =>
-  call.names("listed").length === 0
-    ? "nobody"
-    : wholeList(call.names("listed"));
 const MAY = new Map([
   ["read", "view"],
   ["update", "edit"],
@@ -123,6 +83,11 @@ const listSaid = (
   known_: string
 ) => {
   const list = listOrResults(value);
+  const ids = (list ?? []).map((each) => textAt(each, id));
+  // Somebody named twice would be two in a number.
+  if (new Set(ids).size !== ids.length) {
+    return;
+  }
   const said = list?.map((each) =>
     hasOnly(each, [id, "type"]) &&
     [undefined, known_].includes(textAt(each, "type"))
@@ -130,9 +95,18 @@ const listSaid = (
       : undefined
   );
   const words = said === undefined ? undefined : all(said);
-  return words === undefined
-    ? undefined
-    : words.join(", ") || (type === "user" ? "no people" : "no groups");
+  if (words === undefined) {
+    return;
+  }
+  if (words.length === 0) {
+    return type === "user" ? "no people" : "no groups";
+  }
+  if (!call.counted) {
+    return words.join(", ");
+  }
+  const anyone = words.filter((word) => word === ANYONE);
+  const others = words.length - anyone.length;
+  return type === "user" ? numbers(others, 0, anyone) : numbers(0, others);
 };
 
 /** One right of an old restriction: the people and the groups it names. */
@@ -177,8 +151,14 @@ const OLD_IDS = { key: BY_ID, username: BY_ID };
 
 const ofSomebody = (does: "Give" | "Take", field: "accountId" | "groupId") =>
   ({
-    asks: asks({
-      names: { ...names, groups: groupNames(["groupId"]) },
+    asks: asks<string>({
+      names: {
+        ...itsNames,
+        groups: groupNames(["groupId"]),
+        ...(does === "Take"
+          ? { opens: opensByTakingOne }
+          : { shuts: shutsByGiving }),
+      },
       said: [field, "id", "operationKey"],
       says: (call) => {
         const who =
@@ -188,18 +168,29 @@ const ofSomebody = (does: "Give" | "Take", field: "accountId" | "groupId") =>
             call.text(field)
           ) ?? "";
         const right = `the right to ${may(call.text("operationKey")) ?? ""} ${the(SMART_LINK, call)}`;
-        return `${does === "Give" ? `Give ${who} ${right}` : `Take from ${who} ${right}`}. On its lists now: ${itsList(call)}`;
+        const shuts = call.names("shuts");
+        return does === "Give"
+          ? `Give ${who} ${right}${shuts.length === 0 ? "" : `, which ${wholeList(shuts)}`}`
+          : `Take from ${who} ${right}${opensIt(call)}`;
       },
     }),
     before,
     mark: "sends",
-    refusedFor: firstOf(isSmartLink, lacks(field, "has to say who"), aRight),
+    refusedFor: firstOf(
+      isSmartLink,
+      lacks(field, "has to say who"),
+      aRight,
+      does === "Take"
+        ? saidName("opens", "whether that leaves nobody with the right")
+        : saidName("shuts", "whether that shuts out everyone else")
+    ),
     why,
   }) as const;
 
-const ofLists = (says: string) =>
+const ofLists = (replaces: boolean) =>
   ({
-    asks: asks({
+    asks: asks<string>({
+      counts: true,
       also: { body: restrictions },
       names: {
         ...names,
@@ -207,13 +198,30 @@ const ofLists = (says: string) =>
           "body.restrictions.group.id",
           "body.restrictions.group.results.id",
         ]),
+        ...(replaces
+          ? { loses: fallsOffLists, opens: opensByReplacing }
+          : undefined),
       },
       said: ["id"],
-      says: (call) => `${says} ${the(SMART_LINK, call)} (now ${itsList(call)})`,
+      says: (call) => {
+        const shut = closes(call, rightsGiven(call.given));
+        return replaces
+          ? `Replace these lists of ${the(SMART_LINK, call)}${call.counted ? "" : ` (now ${itsList(call)})`}${opensIt(call)}${shut}. OFF: ${onLists(call, call.names("loses"))}. ON`
+          : `Add to who opens ${the(SMART_LINK, call)} (now ${itsList(call)})${shut}`;
+      },
     }),
     before,
     mark: "sends",
-    refusedFor: firstOf(isSmartLink, lacks("body", "has to be the lists")),
+    refusedFor: firstOf(
+      isListed,
+      lacks("body", "has to be the lists"),
+      ...(replaces
+        ? [
+            saidName("loses", "who falls off the lists"),
+            saidName("opens", "whether that leaves nobody with a right"),
+          ]
+        : [])
+    ),
     why,
     without,
   }) as const;
@@ -223,21 +231,25 @@ export const smartLinks: ConfluenceMarks = {
     "Give",
     "groupId"
   ),
-  "api-v1::add-restrictions": ofLists("Add to who opens"),
+  "api-v1::add-restrictions": ofLists(false),
   "api-v1::add-user-to-content-restriction": {
     ...ofSomebody("Give", "accountId"),
     without: OLD_IDS,
   },
   "api-v1::delete-restrictions": {
     asks: asks({
-      names,
+      counts: true,
+      names: { ...names, opens: opening(() => Effect.succeed(true)) },
       said: ["id"],
       says: (call) =>
-        `Take EVERYONE off the lists of ${the(SMART_LINK, call)}, so whoever sees its place sees it: ${itsList(call)}`,
+        `Take EVERYONE off the lists of ${the(SMART_LINK, call)}${opensIt(call)}: ${itsList(call)}`,
     }),
     before,
     mark: "sends",
-    refusedFor: isSmartLink,
+    refusedFor: firstOf(
+      isListed,
+      opensSaid(() => true)
+    ),
     why,
     without,
   },
@@ -249,7 +261,5 @@ export const smartLinks: ConfluenceMarks = {
     ...ofSomebody("Take", "accountId"),
     without: OLD_IDS,
   },
-  "api-v1::update-restrictions": ofLists(
-    "Set, keeping lists not named, who opens"
-  ),
+  "api-v1::update-restrictions": ofLists(true),
 };

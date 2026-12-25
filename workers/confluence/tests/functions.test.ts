@@ -148,7 +148,12 @@ test("a page is created from text, updated at the next version, and trashed", as
   );
   // A version the page has moved past is Confluence's 409.
   const stale = await approved(updatePage, {
-    names: { space: "Engineering", status: "current", title: "Meeting notes" },
+    names: {
+      formatting: [],
+      space: "Engineering",
+      status: "current",
+      title: "Meeting notes",
+    },
     id: created.id,
     text: "x",
     title: "y",

@@ -101,6 +101,7 @@ const deleting = (kind: Written, what: string) => ({
 const ancestors = (given: Given) => listAt(given, "body", "ancestors");
 const publishing = {
   asks: asks<string>({
+    counts: true,
     also: { "body.version.number": exact("as version") },
     names: {
       parent: one({
@@ -131,6 +132,10 @@ const publishing = {
   mark: "sends",
   refusedFor: firstOf(
     storedSaid(),
+    lacks(
+      "body.space.key",
+      "has to say the space, the one the draft is in to leave it there"
+    ),
     only("body.status", "current"),
     only("body.type", "page"),
     only("status", "draft"),
@@ -152,6 +157,7 @@ export const pages: ConfluenceMarks = {
   "api-v1::publish-shared-draft": publishing,
   "api::create-blog-post": {
     asks: asks({
+      counts: true,
       also: {
         "body.body": bodyText("text"),
         "body.createdAt": exact("dated"),
@@ -166,6 +172,7 @@ export const pages: ConfluenceMarks = {
   },
   "api::create-page": {
     asks: asks({
+      counts: true,
       also: { "body.body": bodyText("text") },
       names: { parent: parentTitle(), space: spaceOfId() },
       said: [

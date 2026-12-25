@@ -11,6 +11,7 @@ import {
   createBlogPostLive,
   getBlogPostLive,
   listBlogPostsLive,
+  renameBlogPostLive,
   updateBlogPostLive,
 } from "./blogposts.ts";
 import { BY_HAND } from "./by-hand.ts";
@@ -64,6 +65,7 @@ export const implementations = [
   listBlogPostsLive,
   getBlogPostLive,
   createBlogPostLive,
+  renameBlogPostLive,
   updateBlogPostLive,
   uploadAttachmentLive,
   downloadAttachmentLive,

@@ -8,13 +8,22 @@ import {
   textAt,
   valueAt,
   whole,
+  wholeList,
   words,
 } from "atlassian";
 import type { LineOf } from "atlassian";
 import { Predicate } from "effect";
 
 import { ofSpace, spaceNow, whatItIs } from "../before.ts";
-import { changesNothing, firstOf, holdsFields, lacks, only } from "../lacks.ts";
+import {
+  changesNothing,
+  firstOf,
+  hasField,
+  holdsFields,
+  lacks,
+  only,
+  saidName,
+} from "../lacks.ts";
 import { groupNames, levelChosen, spaceLevelNow } from "../names/access.ts";
 import { asks, idAt } from "../names/reads.ts";
 import {
@@ -24,6 +33,8 @@ import {
   rolesForAll,
   rolesGiven,
   rolesNow,
+  labelsLost,
+  templateAbout,
   templateNames,
   templateSpace,
   themeNow,
@@ -58,6 +69,9 @@ const SETS_UP =
   "A place on the site others can find, and automation can start from it.";
 
 const spaceOpen = "for everyone the site opens new spaces to";
+
+const BOTH =
+  "has to be there, as confluence::api-v1::get-space-settings answers it when it stays: Atlassian does not say what becomes of one left out";
 
 const levelBefore = whatItIs((at, given) =>
   at.send({
@@ -212,10 +226,15 @@ export const spaces: ConfluenceMarks = {
   "api-v1::update-content-template": {
     asks: asks({
       also: templated,
-      names: { ...templateNames("body.templateId"), key: templateSpace },
+      names: {
+        ...templateNames("body.templateId"),
+        about: templateAbout,
+        key: templateSpace,
+        loses: labelsLost,
+      },
       said: [...TEMPLATE, "body.templateId"],
       says: (call) =>
-        `Replace the template ${quoted(call.name("title"), call.most)} of ${theSpace(call)} by ${quoted(call.text("body.name"), call.most)}, for everyone in it, emptying what is left out`,
+        `Replace the template ${quoted(call.name("title"), call.most)} of ${theSpace(call)} by ${quoted(call.text("body.name"), call.most)}, for everyone in it${call.names("loses").length === 0 ? "" : `, OFF it the labels ${wholeList(call.names("loses"))}`}${call.name("about") === call.text("body.description") ? "" : `, no longer about ${call.name("about") === "" ? "nothing" : quoted(call.name("about"), call.most)}`}`,
     }),
     before: whatItIs((at, given) =>
       at.send({
@@ -226,10 +245,18 @@ export const spaces: ConfluenceMarks = {
       })
     ),
     mark: "sends",
-    refusedFor: firstOf(templateChecks, (given) =>
-      textAt(given, "names", "key") === textAt(given, "body", "space", "key")
-        ? undefined
-        : "body.space.key has to be the space the template is in"
+    refusedFor: firstOf(
+      templateChecks,
+      (given) =>
+        textAt(given, "names", "key") === textAt(given, "body", "space", "key")
+          ? undefined
+          : "body.space.key has to be the space the template is in",
+      hasField(
+        "body.description",
+        'has to be what it is about, "" for nothing'
+      ),
+      hasField("body.labels", "have to be all it gets, [] for none"),
+      saidName("loses", "which labels go off it")
     ),
     why: "Everyone in the space can use it.",
   },
@@ -287,7 +314,10 @@ export const spaces: ConfluenceMarks = {
     }),
     before: whatItIs(ofSpace("settings")),
     mark: "sends",
-    refusedFor: changesNothing("body.contentMode", "body.routeOverrideEnabled"),
+    refusedFor: firstOf(
+      hasField("body.contentMode", BOTH),
+      hasField("body.routeOverrideEnabled", BOTH)
+    ),
     why: "Everyone in the space gets it.",
   },
   "api::create-space": {

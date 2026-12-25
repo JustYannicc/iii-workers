@@ -19,10 +19,12 @@ export {
   describeCreateInlineComment,
   describeCreatePage,
   describeDeletePage,
+  describeRenameBlogPost,
   describeResolveInlineComment,
   describeUpdateBlogPost,
   describeUpdatePage,
   describeUploadAttachment,
+  renameBlogPost,
   resolveInlineComment,
   updateBlogPost,
   updatePage,
@@ -93,4 +95,5 @@ export {
   NotOffered,
   OfferedFailure,
   SpaceNotFound,
+  WouldLoseFormatting,
 } from "./contracts/shared.ts";

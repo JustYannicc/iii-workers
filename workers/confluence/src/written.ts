@@ -18,6 +18,21 @@ const ELSEWHERE = {
 } satisfies Readonly<Record<string, readonly State[]>>;
 export type WrittenPlace = keyof typeof ELSEWHERE;
 
+/** Why the functions written by hand leave something alone that is not published, and what changes it. */
+export const notCurrent = (kind: WrittenPlace, status: string) => {
+  const [what, other] =
+    kind === "pages"
+      ? ["page", "confluence::api::update-page"]
+      : ["blog post", "confluence::api::update-blog-post"];
+  const ways: ReadonlyMap<string, string> = new Map([
+    ["archived", "a person brings it back in Confluence, under Archived pages"],
+    ["deleted", `${other} brings it back, with its old text and title`],
+    ["draft", `${other} publishes a draft or changes it, with its whole text`],
+    ["trashed", `${other} brings it back, with its old text and title`],
+  ]);
+  return `This changes a ${what} that is published only, and this one is ${status}${ways.has(status) ? `: ${ways.get(status) ?? ""}` : ""}.`;
+};
+
 const NOT_FOUND = 404;
 
 /** `read`, and `instead` where there is none, a 404. */

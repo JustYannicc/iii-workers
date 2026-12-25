@@ -38,6 +38,14 @@ const readComment = (at: Site, place: Comments, id: string) =>
     })
     .pipe(service.as(Comment));
 
+/** The text of the comment a call changes, as Confluence stores it. */
+export const commentText =
+  (place: Comments) =>
+  (given: Given, at: Site): Effect.Effect<string | undefined, Fails, Needs> =>
+    readComment(at, place, idAt(given, "comment-id")).pipe(
+      Effect.map(({ body }) => known(body?.storage?.value))
+    );
+
 const Attachment = Schema.Struct({
   blogPostId: text,
   pageId: text,

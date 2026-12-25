@@ -7,6 +7,7 @@ import {
   ContentId,
   cursor,
   Failure,
+  Formatting,
   limit,
   NextCursor,
   site,
@@ -15,6 +16,7 @@ import {
 export const Comment = Schema.Struct({
   author_id: Schema.NullOr(Schema.String),
   created: Schema.NullOr(Schema.String),
+  formatting: Formatting,
   id: Schema.String,
   text: Schema.String,
 });
@@ -47,6 +49,7 @@ const Resolution = Schema.Literals([
 export const InlineComment = Schema.Struct({
   author_id: Schema.NullOr(Schema.String),
   created: Schema.NullOr(Schema.String),
+  formatting: Formatting,
   id: Schema.String,
   resolution: Schema.NullOr(Resolution).annotate({
     description:

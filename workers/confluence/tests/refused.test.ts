@@ -210,6 +210,52 @@ for (const [what, key, asked, why] of [
     /whole site/u,
   ],
   [
+    "settings of a space that leave one out",
+    "api-v1::update-space-settings",
+    { ...inSpace, body: { contentMode: "compact" } },
+    /routeOverrideEnabled has to be there/u,
+  ],
+  [
+    "resolving a comment without its text",
+    "api::update-inline-comment",
+    {
+      body: { resolved: true, version: { number: 5 } },
+      "comment-id": 701,
+      names: {
+        author: "Ada",
+        on: "Roof",
+        space: "Engineering",
+        text: "Looks fine",
+      },
+    },
+    /body\.body has to be the whole text/u,
+  ],
+  [
+    "a comment whose old text nobody counted",
+    "api::update-footer-comment",
+    {
+      body: { body: storage("<p>x</p>"), version: { number: 5 } },
+      "comment-id": 601,
+      names: {
+        author: "Ada",
+        on: "Roof",
+        space: "Engineering",
+        text: "Looks fine",
+      },
+    },
+    /names\.formatting/u,
+  ],
+  [
+    "a list closed without saying who is on it",
+    "api::set-page-restriction-state",
+    {
+      body: { state: "VIEW_RESTRICTED" },
+      id: 101,
+      names: joined(page, { state: "OPEN" }),
+    },
+    /names\.listed has to say/u,
+  ],
+  [
     "a watcher named by nobody",
     "api-v1::add-space-watcher",
     inSpace,
