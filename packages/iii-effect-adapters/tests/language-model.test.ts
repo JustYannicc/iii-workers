@@ -461,7 +461,10 @@ test("the router's failures become AiError reasons a caller can retry on", async
   });
   assert.ok(undated._tag === "QuotaExhaustedError");
   assert.equal(undated.resetAt, undefined);
-  const cooling = async (error: Record<string, unknown>) =>
+  const cooling = async (error: {
+    readonly last_upstream_error: string;
+    readonly reset_seconds: number | string | undefined;
+  }) =>
     await reasonOf({
       answer: message([], {
         error_kind: "rate_limited",
