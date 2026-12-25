@@ -220,10 +220,14 @@ const whoIs = (
     : `${serviceName} (${title})`;
 };
 
-/** When it is due: at once where it stopped, next where it works without a day it ends on. */
+/**
+ * When it is due: at once where it stopped, next where it works for now, or in part without its APIs,
+ * then by the day it ends.
+ */
 const dueOf = ({ ends, needsPerson, wants }: EndsAccount): number => {
   if (wants !== undefined) {
-    return wants.what === "secret" && wants.works === true ? 1 : 0;
+    const works = wants.what === "secret" && wants.works === true;
+    return works || wants.what === "apis" ? 1 : 0;
   }
   return needsPerson || ends === undefined ? 0 : Date.parse(ends.at);
 };

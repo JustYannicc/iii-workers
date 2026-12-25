@@ -188,6 +188,21 @@ test("one whose APIs are switched off says the day it ends too, once that is soo
   }
 });
 
+test("one that only lacks an API comes after those that stopped, before those that end", () => {
+  const wants = { names: "Mail", one: true, what: "apis" } as const;
+  assert.deepEqual(
+    endsLines(
+      [
+        account({ ends }),
+        account({ ends, service: "app", serviceName: "App", wants }),
+        account({ needsPerson: true, service: "zoo", serviceName: "Zoo" }),
+      ],
+      now
+    ).map(({ who }) => who),
+    ["Zoo", "App", "Spotify"]
+  );
+});
+
 test("two accounts never read the same, nor a service twice in one name", () => {
   const ada = account({ needsPerson: true, title: "Ada" });
   assert.deepEqual(
