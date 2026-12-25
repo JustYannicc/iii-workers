@@ -4,10 +4,12 @@ import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
+import * as awsBody from "../../../workers/aws/ui/page-body.tsx";
 import aws from "../../../workers/aws/ui/page.tsx";
 
 import "../../../workers/aws/ui/styles.css";
-import { fakeConsole, typedFailure } from "../src/testing.ts";
+import { fakeConsole, fakeImports, typedFailure } from "../src/testing.ts";
+import { EmptyState, PageHeader, PageShell } from "./console.tsx";
 
 const account = (account_id: string, account_name: string) => ({
   account_id,
@@ -63,10 +65,11 @@ const mount = async (width: number, answers = answer, count = 3) => {
   await page.viewport(width, 520);
   const pages: PageRegistration[] = [];
   const host: Host = {
-    components: {},
+    components: { EmptyState, PageHeader, PageShell },
     configForms: { register: () => unregister },
     functionCalls: { register: () => unregister },
     iii: fakeConsole(answers).iii,
+    importModule: fakeImports(async () => await Promise.resolve(awsBody)),
     pages: {
       register: (entry) => {
         pages.push(entry);

@@ -32,7 +32,9 @@ runMain(
       takenOverAtStart
     ).pipe(Layer.provide(settings.layer), Layer.provide(store)),
     // Its page in iii's console: ui/build.mjs writes ui/dist, which pnpm pack-worker ships.
-    consolePage(new URL("../ui/dist/", import.meta.url)),
+    consolePage(new URL("../ui/dist/", import.meta.url), {
+      modules: ["page-body.js"],
+    }),
     registered
   ).pipe(Layer.provide(worker))
 );

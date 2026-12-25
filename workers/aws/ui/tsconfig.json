@@ -10,5 +10,5 @@
     "verbatimModuleSyntax": true,
     "lib": ["ES2023", "DOM", "DOM.Iterable"]
   },
-  "include": ["page.tsx", "src"]
+  "include": ["page.tsx", "page-body.tsx", "src"]
 }
