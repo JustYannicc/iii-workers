@@ -50,6 +50,7 @@ import {
 } from "./declared-rows.ts";
 import { groupsIn } from "./discovered-bounds.ts";
 import { serviceRejected } from "./failures.ts";
+import { whyNotFiles } from "./file-answers.ts";
 import { askedScopes } from "./grant.ts";
 import { whyNotInputs } from "./inputs.ts";
 import { whyNotKept } from "./kept-declared.ts";
@@ -726,6 +727,7 @@ const whyNotVendor = (service: Service) =>
 const whyNotParts = (service: Service): Said | undefined =>
   whyNotVendor(service) ??
   whyNotSecretAnswers(service) ??
+  whyNotFiles(service) ??
   whyNotMediaOrigins(service) ??
   whyNotHeaders(service) ??
   whyNotHeaderLists(service) ??

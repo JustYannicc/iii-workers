@@ -77,6 +77,7 @@ import {
   requestRefused,
   signInFailed,
 } from "./failures.ts";
+import { saidBlanked } from "./file-answers.ts";
 import { checkSoon } from "./first-checks.ts";
 import { GitHubTokens } from "./github-tokens.ts";
 import { forgetInputs, moveInputs } from "./inputs.ts";
@@ -767,6 +768,7 @@ const requestBody = (
     }
     return {
       account: record.account,
+      ...saidBlanked(response),
       body: response.body,
       ...limitLabel(scope),
       content_type: response.content_type,

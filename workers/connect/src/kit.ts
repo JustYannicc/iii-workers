@@ -239,6 +239,8 @@ export interface WithHeaders {
 /** A file or an image as the service answered it. */
 export interface Download {
   readonly base64: string;
+  /** The account's own credential stood in the file and was blanked: say so where that matters. */
+  readonly blanked?: true;
   readonly content_type: string | null;
   /**
    * The headers connect passes back, as `sendWithHeaders` gives them: link, location, retry-after,
@@ -584,6 +586,7 @@ export const defineService = (service: Service) => {
       Effect.flatMap((response) =>
         typeof response.body === "string"
           ? Effect.succeed<Download>({
+              ...given({ blanked: response.blanked }),
               base64: response.body,
               content_type: response.content_type ?? null,
               headers: response.headers ?? {},
