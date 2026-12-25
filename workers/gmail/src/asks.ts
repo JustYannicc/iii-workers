@@ -103,7 +103,7 @@ export class NotShownWhole extends Schema.TaggedError<NotShownWhole>()(
   { id: Schema.String.annotate({ description: "The draft's id." }) }
 ) {
   override get message() {
-    return `Draft ${this.id} was not sent: on the way agents take to Gmail, Google does not show everything a draft holds, such as its files and its reply address. So it cannot be held against what was approved. The person can send it in Gmail.`;
+    return `Draft ${this.id} was neither sent nor scheduled: on the way agents take to Gmail, Google does not show everything a draft holds, such as its files and its reply address. So it cannot be held against what was approved. The person can send it in Gmail.`;
   }
 }
 

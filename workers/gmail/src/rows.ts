@@ -230,6 +230,8 @@ export const passing = (failure: {
   readonly status?: number;
 }): boolean =>
   LOST.has(failure._tag) ||
+  // connect has not got the worker's new description yet, as right after an update.
+  failure._tag === "ToolNotListed" ||
   // Google's own tools say it so, of a call that did nothing.
   (failure._tag === "ToolRefused" && failure.by === "limit") ||
   (failure._tag === "ServiceRefused" &&
