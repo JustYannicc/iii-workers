@@ -1,14 +1,4 @@
 {
-  "backlog": [
-    "google-contacts::changes::undo",
-    "google-contacts::groups::delete",
-    "google-contacts::other-contacts::delete",
-    "google-contacts::people::delete",
-    "google-contacts::people::delete-many",
-    "google-contacts::people::merge",
-    "google-contacts::photos::delete",
-    "google-contacts::trash::empty"
-  ],
   "exits": [
     {"id":"google-contacts::file-as::update","to":"nobody_else","why":"would change how a contact is filed for the person alone; refuses every call, since Google's API does not offer it"},
     {"id":"google-contacts::group-members::modify","to":"nobody_else","why":"puts the person's own contacts under a label or takes them out, and deletes no contact; refuses to take any out of a group Google could not put them back into; its answer says which of the contacts named were under the label before, when Google gives every member or at most 100 are named"},

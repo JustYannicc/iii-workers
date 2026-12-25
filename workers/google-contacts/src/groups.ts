@@ -2,12 +2,14 @@
 // The handlers for contact groups (labels in Google Contacts) and their members.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
-import { NoWayBack } from "./asks.ts";
+import { heldTo, NoWayBack } from "./asks.ts";
 import {
   Changed,
   createGroup,
   deleteGroup,
+  describeDeleteGroup,
   getGroup,
   getGroups,
   listGroups,
@@ -15,10 +17,11 @@ import {
   updateGroup,
 } from "./contracts.ts";
 import type { Group, GroupWithMembers } from "./contracts.ts";
+import { deleteGroupLine } from "./lines.ts";
 import { personAt } from "./people.ts";
 import { GooglePerson } from "./person.ts";
 import { service } from "./service.ts";
-import { takesAll } from "./takes.ts";
+import { describing, takesAll } from "./takes.ts";
 
 const Text = Schema.optionalKey(Schema.String);
 
@@ -238,8 +241,16 @@ export const updateGroupLive = implement(updateGroup, (input) =>
 
 export const deleteGroupLive = implement(deleteGroup, (input) =>
   Effect.gen(function* remove() {
+    yield* requirePersonApproval(deleteGroup);
     yield* takesAll(deleteGroup, input);
     const log = yield* EvlogLogger;
+    const now = groupOf(
+      yield* readGroup(input.account, input.resource_name, 0)
+    );
+    yield* heldTo(
+      "other_group",
+      now.name === input.name && now.member_count === input.member_count
+    );
     yield* service.send({
       account: input.account,
       method: "DELETE",
@@ -254,6 +265,11 @@ export const deleteGroupLive = implement(deleteGroup, (input) =>
     });
     return { deleted: input.resource_name };
   })
+);
+
+export const describeDeleteGroupLive = describing(
+  describeDeleteGroup,
+  deleteGroupLine
 );
 
 /** How many contacts are asked one by one which groups they are in. */

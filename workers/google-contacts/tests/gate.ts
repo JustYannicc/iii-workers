@@ -1,8 +1,11 @@
 // approval-gate with receipts, standing in: only a person's allow of a call lets it run.
-import { Effect } from "effect";
+import { withConnect } from "connect/testing";
+import { Effect, Layer } from "effect";
 import { call, serve } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { GateStandIn } from "person-approval/testing";
+
+import { functions } from "./support.ts";
 
 export const gate = new GateStandIn();
 export const gated = serve(gate.consume);
@@ -17,4 +20,13 @@ export const once = <I, O, E>(contract: FunctionSpec<I, O, E>, input: I) =>
     gate.clear();
     gate.allow(contract, input, SESSION);
     return call(contract, input, fromSession);
+  });
+
+/** The worker with the gate, called by the agent harness, as a call the person allowed is. */
+export const asking = (
+  answer: Parameters<typeof withConnect>[1],
+  accounts: Parameters<typeof functions>[0] = []
+) =>
+  withConnect(Layer.mergeAll(functions(accounts), gated), answer, {
+    ...FROM_HARNESS,
   });

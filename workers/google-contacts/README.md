@@ -73,24 +73,24 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-contacts::people::create-many` | Saves up to 200 new contacts in one request |
 | `google-contacts::people::update` | Changes a saved contact; a list given is all of that field, and an entry keeps the parts it does not name |
 | `google-contacts::people::update-many` | Changes up to 200 saved contacts in one request |
-| `google-contacts::people::delete` | Deletes a saved contact |
-| `google-contacts::people::delete-many` | Deletes up to 500 saved contacts in one request |
+| `google-contacts::people::delete` | Deletes a saved contact, given its `name` (**asks**) |
+| `google-contacts::people::delete-many` | Deletes several saved contacts in one request, given their `names`: as many as the person can read in one line, about five (**asks**) |
 | `google-contacts::photos::update` | Sets the photo of a saved contact that has none, from base64 image bytes |
 | `google-contacts::photos::replace` | Sets it where there is one already, which this worker cannot bring back (**asks**) |
-| `google-contacts::photos::delete` | Removes a saved contact's photo |
+| `google-contacts::photos::delete` | Removes a saved contact's photo, given its `name` (**asks**) |
 | `google-contacts::groups::list` | Contact groups (labels), the person's own and Google's system groups, with member counts |
 | `google-contacts::groups::get` | One group and its members' resource names |
 | `google-contacts::groups::get-many` | Up to 200 groups at once |
 | `google-contacts::groups::create` | Creates a group |
 | `google-contacts::groups::update` | Renames a group the person made |
-| `google-contacts::groups::delete` | Deletes a group, and its contacts with it only when asked |
+| `google-contacts::groups::delete` | Deletes a group, given its `name` and `member_count`, and its contacts with it only when told to (**asks**) |
 | `google-contacts::group-members::modify` | Adds contacts to a group and removes others |
 | `google-contacts::other-contacts::list` | Other contacts, a page at a time |
 | `google-contacts::other-contacts::copy` | Saves an other contact as a contact |
 | `google-contacts::directory::search` | People of the Workspace directory by the start of a name, email address or phone number |
 | `google-contacts::directory::list` | The Workspace directory, a page at a time |
 | `google-contacts::people::duplicates` | Contacts that look like one person (same email, phone number or name), as Merge & fix suggests |
-| `google-contacts::people::merge` | Merges contacts into the first one named and deletes the rest |
+| `google-contacts::people::merge` | Merges contacts, given their `names`, into the first one and deletes the rest (**asks**) |
 | `google-contacts::people::export` | All, some or one label's contacts as a vCard, Google CSV or Outlook CSV file's text, in parts of 1000 contacts unless asked: `next_page_token` gives the next part |
 | `google-contacts::people::import` | Contacts from a vCard or CSV file's text, under a new label |
 
@@ -121,11 +121,20 @@ pnpm call google-contacts::people::update '{"resource_name":"people/c…","etag"
 
 ### What asks the person first
 
-`google-contacts::photos::replace` loses the old photo, which nothing here brings back, so it asks (`onBehalf: "sends"`): it runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing. Put it in approval-gate's `always_ask`. The call carries the contact's `name`, which the person reads in one line and the worker checks against Google before the change. An image is longer than the 256 characters approval-gate's card shows, so it needs an allow from where the whole call is shown (person-approval's README, "What the person sees"). `google-contacts::photos::update` looks first and fails with `AsksFirst` when there is a photo, or when Google does not say. In Google Contacts a person can [undo all changes](https://support.google.com/contacts/answer/7280886) to their contacts of up to 30 days, all at once; Google does not say whether that brings a photo back. Google takes no etag with a photo, so one that somebody sets between that look and the change, a moment later, is replaced all the same.
+What this worker cannot give back runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing (`onBehalf: "deletes_for_good"`). Put these functions in approval-gate's `always_ask`:
 
-`google-contacts::delegates::add` and `::remove` are marked the same and refuse every call; `google-contacts::trash::restore`, `google-contacts::file-as::update` and `google-contacts::settings::update` are marked as the person's own and refuse every call too, since Google's API does not offer them. Every other marked write runs.
+| Asks | What goes |
+| --- | --- |
+| `google-contacts::people::delete`, `::delete-many` | The contacts. Google Contacts keeps what a person deletes there [in its bin for 30 days](https://support.google.com/contacts/answer/7280886); Google does not say whether a deletion through its API goes there too, so the line says "may" |
+| `google-contacts::people::merge` | The contacts merged into the first, the same way: their photos, and the names and birthdays the first has too, are not carried over |
+| `google-contacts::groups::delete` | The label, and who was in it; with `delete_contacts` its contacts too |
+| `google-contacts::photos::delete`, `::replace` | The old photo, which nothing here brings back |
 
-**Not asking by themselves yet**, though they delete, or may, for good: `google-contacts::people::delete`, `::delete-many` and `::merge` (Google Contacts keeps what a person deletes there in its bin for 30 days, but does not say so of a deletion through its API), `google-contacts::groups::delete` and `google-contacts::photos::delete`. Put them in `always_ask` too.
+The person reads one line that names what goes, so the call carries it: the `name` (or `names`, in the order of `resource_names`), and for a group its `member_count` too, as the reads give them. The worker compares them with Google after the approval and before the change, and fails with `NotWhatWasApproved` when something is otherwise. What does not fit in the line is refused, so delete many contacts in several calls.
+
+An image is longer than the 256 characters approval-gate's card shows, so replacing a photo needs an allow from where the whole call is shown (person-approval's README, "What the person sees"). `google-contacts::photos::update` looks first and fails with `AsksFirst` when there is a photo, or when Google does not say. In Google Contacts a person can [undo all changes](https://support.google.com/contacts/answer/7280886) to their contacts of up to 30 days, all at once; Google does not say whether that brings a photo back. Google takes no etag with a photo, so one that somebody sets between that look and the change, a moment later, is replaced all the same.
+
+`google-contacts::delegates::add` and `::remove` are sends (`onBehalf: "sends"`), and `google-contacts::trash::empty`, `google-contacts::changes::undo` and `google-contacts::other-contacts::delete` deletions for good: they have the lines they will keep and refuse every call, as do `google-contacts::trash::restore`, `google-contacts::file-as::update` and `google-contacts::settings::update`, which are the person's own, since Google's API does not offer them. Every other write runs.
 
 ### How a change works
 
@@ -176,7 +185,7 @@ A search asks both of Google's searches for each account: `people:searchContacts
 | `PartsNotNamed` | The call does not say what becomes of parts the contact has (`entries`: the field, which entry, the parts); nothing was changed | Read the contact and give each part: as it is, changed, or null to take it away |
 | `PartNotKept` | A field to be replaced holds something this worker could not write back (`parts`); nothing was changed | Leave that field out, or the person changes it in Google Contacts |
 | `NeedsPersonApproval` | A function that asks was called without the person's approval of exactly that call; nothing was done | Ask again in a way the person can approve |
-| `NotWhatWasApproved` | The contact is called otherwise than the call says; nothing was changed | Read it again and ask with what it says now |
+| `NotWhatWasApproved` | A contact is called otherwise than the call says, or a group is, or it has another number of contacts; nothing was changed | Read it again and ask with what it says now |
 | `FieldNotTaken` | A write was given a field it does not take, by name in `fields`; nothing was changed | Leave it out |
 | `NotOffered` | Google's API does not offer this yet; the failure names the planned route | Do it in Google Contacts for now |
 
@@ -184,7 +193,7 @@ A search across accounts lists an account that failed, or that waits for a perso
 
 ## Permissions
 
-The reads show other people's names, email addresses, phone numbers, postal addresses, birthdays and notes, and an organization's directory, so none is open to agents without approval until a rule decides what an agent may read unattended. `google-contacts::photos::replace` refuses without the person's approval by itself; the `::describe` functions are the lines the person reads, and change nothing. Whether an agent's call of any other write waits is the deployment's gate to say.
+The reads show other people's names, email addresses, phone numbers, postal addresses, birthdays and notes, and an organization's directory, so none is open to agents without approval until a rule decides what an agent may read unattended. The functions marked **asks** refuse without the person's approval by themselves; the `::describe` functions are the lines the person reads, and change nothing. Whether an agent's call of any other write waits is the deployment's gate to say.
 
 ## Logs
 

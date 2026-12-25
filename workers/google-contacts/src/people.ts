@@ -4,6 +4,7 @@ import { Effect, Schema } from "effect";
 import { everyAccount } from "google-suite";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { heldTo } from "./asks.ts";
 import { getPeople, getPerson, listPeople, searchPeople } from "./contracts.ts";
 import {
   DETAIL_FIELDS,
@@ -154,6 +155,26 @@ export const readPerson = (
         .send({ account, method: "GET", ...person, query })
         .pipe(service.as(GooglePerson));
 };
+
+/**
+ * Fails with NotWhatWasApproved unless each contact is called now what the person read. Read as
+ * google-contacts::people::get does: the name may be the person's profile's.
+ */
+export const stillCalled = Effect.fnUntraced(function* stillCalled(
+  account: string | undefined,
+  resourceNames: readonly string[],
+  names: readonly (string | null)[]
+) {
+  const now = yield* Effect.forEach(
+    resourceNames,
+    (each) => readPerson(account, each, "names"),
+    { concurrency: 8 }
+  );
+  yield* heldTo(
+    "other_name",
+    now.every((person, at) => personOf(person).name === (names[at] ?? null))
+  );
+});
 
 export const getPersonLive = implement(getPerson, (input) =>
   Effect.gen(function* get() {

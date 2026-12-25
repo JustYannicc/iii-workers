@@ -3,13 +3,15 @@
 // other contacts loses nothing a change could have kept.
 import { Effect, Predicate, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
 import { changedSince } from "./changes.ts";
-import { mergePeople } from "./contracts/fix.ts";
-import { personAt } from "./people.ts";
+import { describeMergePeople, mergePeople } from "./contracts/deletes.ts";
+import { mergeLine } from "./lines.ts";
+import { personAt, stillCalled } from "./people.ts";
 import { DETAIL_FIELDS, detailsOf, GooglePerson } from "./person.ts";
 import { service } from "./service.ts";
-import { takesAll } from "./takes.ts";
+import { describing, takesAll } from "./takes.ts";
 
 const Raw = Schema.Record(Schema.String, Schema.Unknown);
 
@@ -176,8 +178,10 @@ const readContact = (account: string | undefined, name: string) =>
 
 export const mergePeopleLive = implement(mergePeople, (input) =>
   Effect.gen(function* merge() {
+    yield* requirePersonApproval(mergePeople);
     yield* takesAll(mergePeople, input);
     const log = yield* EvlogLogger;
+    yield* stillCalled(input.account, input.resource_names, input.names);
     const [keep, ...rest] = input.resource_names;
     const read = yield* Effect.forEach(
       input.resource_names,
@@ -219,4 +223,9 @@ export const mergePeopleLive = implement(mergePeople, (input) =>
     });
     return { deleted: rest, merged: detailsOf(merged) };
   })
+);
+
+export const describeMergePeopleLive = describing(
+  describeMergePeople,
+  mergeLine
 );

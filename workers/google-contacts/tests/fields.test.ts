@@ -99,6 +99,21 @@ const png = (more: string) =>
     Buffer.from(more),
   ]).toString("base64");
 
+const COUNTESS = "Augusta Ada King-Noel, Countess of Lovelace";
+const LONG = Array.from({ length: 3 }, () => COUNTESS).join(" ");
+const PAIR = {
+  names: ["Ada", "Bo"],
+  resource_names: ["people/c1", "people/c2"],
+};
+const PAIRS = {
+  account,
+  names: [{ names: ["Ada", "Cy"] }, { names: ["Cy", "Bo"] }],
+  resource_names: [
+    { resource_names: ["people/c1", "people/c3"] },
+    { resource_names: ["people/c3", "people/c2"] },
+  ],
+};
+
 const cases: readonly Case[] = [
   fields(
     contracts.replacePhoto,
@@ -126,6 +141,93 @@ const cases: readonly Case[] = [
     { email: "bo@example.com" },
     {},
     { account, email: [{ email: "cy@example.com" }] }
+  ),
+  fields(
+    contracts.deletePerson,
+    contracts.describeDeletePerson,
+    { name: "Ada", resource_name: "people/c1" },
+    { name: LONG },
+    {
+      account,
+      name: [{ name: "Bo" }, { name: null }],
+      resource_name: [{ resource_name: "people/c2" }],
+    }
+  ),
+  fields(
+    contracts.deletePhoto,
+    contracts.describeDeletePhoto,
+    { name: "Ada", resource_name: "people/c1" },
+    { name: LONG },
+    {
+      account,
+      name: [{ name: "Bo" }, { name: null }],
+      resource_name: [{ resource_name: "people/c2" }],
+    }
+  ),
+  fields(
+    contracts.deletePeople,
+    contracts.describeDeletePeople,
+    PAIR,
+    { names: [LONG, "Bo"] },
+    PAIRS
+  ),
+  fields(
+    contracts.mergePeople,
+    contracts.describeMergePeople,
+    PAIR,
+    { names: ["Ada", COUNTESS] },
+    PAIRS
+  ),
+  fields(
+    contracts.deleteGroup,
+    contracts.describeDeleteGroup,
+    {
+      member_count: 12,
+      name: "Friends",
+      resource_name: "contactGroups/a1",
+    },
+    { name: LONG },
+    {
+      account,
+      delete_contacts: [{ delete_contacts: true }],
+      member_count: [{ member_count: 1 }, { member_count: null }],
+      name: [{ name: "Family" }, { name: null }],
+      // Google lets no two labels of a person have one name, so it is known by that.
+      resource_name: [],
+    }
+  ),
+  fields(
+    contracts.emptyTrash,
+    contracts.describeEmptyTrash,
+    {},
+    {},
+    {
+      account,
+      resource_names: [
+        { resource_names: ["people/c1"] },
+        { resource_names: ["people/c1", "people/c2"] },
+      ],
+    }
+  ),
+  fields(
+    contracts.undoChanges,
+    contracts.describeUndoChanges,
+    { to: "2026-12-01T09:00:00Z" },
+    {},
+    { account, to: [{ to: "2026-12-02T09:00:00Z" }] }
+  ),
+  fields(
+    contracts.deleteOtherContacts,
+    contracts.describeDeleteOtherContacts,
+    { resource_names: ["otherContacts/c1"] },
+    {},
+    {
+      account,
+      resource_names: [
+        { resource_names: ["otherContacts/c2"] },
+        { resource_names: ["otherContacts/c1", "otherContacts/c2"] },
+      ],
+    }
   ),
 ];
 

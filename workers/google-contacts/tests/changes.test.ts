@@ -18,6 +18,7 @@ import {
   updatePhoto,
 } from "../src/contracts.ts";
 import { DETAIL_FIELDS } from "../src/person.ts";
+import { asking, once } from "./gate.ts";
 import { functions } from "./support.ts";
 
 /** A saved contact as people.get answers it, with its CONTACT source and etag. */
@@ -257,18 +258,28 @@ test("updating many sends one mask for all, each contact keeping what it does no
 });
 
 test("deleting one or many contacts", async () => {
-  const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
-  const one = await run(call(deletePerson, { resource_name: "people/c7" }));
+  const { run, sent } = asking({
+    body: { resourceName: "people/c7" },
+    status: 200,
+  });
+  const one = await run(
+    once(deletePerson, { name: null, resource_name: "people/c7" })
+  );
   const many = await run(
-    call(deletePeople, { resource_names: ["people/c1", "people/c2"] })
+    once(deletePeople, {
+      names: [null, null],
+      resource_names: ["people/c1", "people/c2"],
+    })
   );
   assert.ok(one._tag === "Success" && many._tag === "Success");
   assert.deepEqual(
-    sent.map((each) => ({
-      body: each.body,
-      method: each.method,
-      path: each.path,
-    })),
+    sent
+      .filter(({ method }) => method !== "GET")
+      .map((each) => ({
+        body: each.body,
+        method: each.method,
+        path: each.path,
+      })),
     [
       {
         body: undefined,
@@ -289,7 +300,7 @@ test("setting and removing a photo", async () => {
   const withPhoto = saved("7", "e7", {
     photos: [{ url: "https://example.com/photo.png" }],
   });
-  const { run, sent } = withConnect(functions(), (asked) => ({
+  const { run, sent } = asking((asked) => ({
     body:
       asked.method === "GET"
         ? saved("7", "e7", {
@@ -301,7 +312,9 @@ test("setting and removing a photo", async () => {
   const set = await run(
     call(updatePhoto, { photo: "iVBORw0KGgo=", resource_name: "people/c7" })
   );
-  const removed = await run(call(deletePhoto, { resource_name: "people/c7" }));
+  const removed = await run(
+    once(deletePhoto, { name: "Person 7", resource_name: "people/c7" })
+  );
   assert.ok(set._tag === "Success" && removed._tag === "Success");
   assert.deepEqual(sent[1]?.body, {
     personFields: DETAIL_FIELDS,
@@ -309,15 +322,20 @@ test("setting and removing a photo", async () => {
   });
   assert.equal(sent[1]?.path, "/v1/people/c7:updateContactPhoto");
   assert.equal(set.success.photo_url, "https://example.com/photo.png");
-  assert.equal(sent[2]?.path, "/v1/people/c7:deleteContactPhoto");
+  assert.equal(sent.at(-1)?.path, "/v1/people/c7:deleteContactPhoto");
   assert.equal(removed.success.photo_url, null);
 });
 
 test("names that are not saved contacts, and photos that are not base64, are refused before anything is sent", async () => {
   const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
   const results = await Promise.all([
-    run(call(deletePerson, { resource_name: "people/c1:deleteContact" })),
-    run(call(deletePerson, { resource_name: "people/123" })),
+    run(
+      call(deletePerson, {
+        name: null,
+        resource_name: "people/c1:deleteContact",
+      })
+    ),
+    run(call(deletePerson, { name: null, resource_name: "people/123" })),
     run(call(updatePerson, { resource_name: "people/c1/../me" })),
     run(
       call(updatePhoto, { photo: "not base64!", resource_name: "people/c1" })

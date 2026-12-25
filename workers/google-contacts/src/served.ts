@@ -7,6 +7,8 @@ import {
   createPersonLive,
   deletePeopleLive,
   deletePersonLive,
+  describeDeletePeopleLive,
+  describeDeletePersonLive,
   updatePeopleLive,
   updatePersonLive,
 } from "./changes.ts";
@@ -16,13 +18,14 @@ import { exportPeopleLive, importPeopleLive } from "./files.ts";
 import {
   createGroupLive,
   deleteGroupLive,
+  describeDeleteGroupLive,
   getGroupLive,
   getGroupsLive,
   listGroupsLive,
   modifyMembersLive,
   updateGroupLive,
 } from "./groups.ts";
-import { mergePeopleLive } from "./merge.ts";
+import { describeMergePeopleLive, mergePeopleLive } from "./merge.ts";
 import { copyOtherContactLive, listOtherContactsLive } from "./others.ts";
 import {
   getPeopleLive,
@@ -32,6 +35,7 @@ import {
 } from "./people.ts";
 import {
   deletePhotoLive,
+  describeDeletePhotoLive,
   describeReplacePhotoLive,
   replacePhotoLive,
   updatePhotoLive,
@@ -49,17 +53,21 @@ export const implementations = [
   updatePersonLive,
   updatePeopleLive,
   deletePersonLive,
+  describeDeletePersonLive,
   deletePeopleLive,
+  describeDeletePeopleLive,
   updatePhotoLive,
   replacePhotoLive,
   describeReplacePhotoLive,
   deletePhotoLive,
+  describeDeletePhotoLive,
   listGroupsLive,
   getGroupLive,
   getGroupsLive,
   createGroupLive,
   updateGroupLive,
   deleteGroupLive,
+  describeDeleteGroupLive,
   modifyMembersLive,
   listOtherContactsLive,
   copyOtherContactLive,
@@ -67,6 +75,7 @@ export const implementations = [
   listDirectoryLive,
   findDuplicatesLive,
   mergePeopleLive,
+  describeMergePeopleLive,
   exportPeopleLive,
   importPeopleLive,
   ...plannedLive,

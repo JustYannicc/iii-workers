@@ -1,19 +1,20 @@
-// The handlers for the photo of a saved contact: set where there is none, replaced once the person
-// approved it, and removed.
+// The handlers for the photo of a saved contact: set where there is none, replaced or removed once
+// the person approved it.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
-import { AsksFirst, heldTo } from "./asks.ts";
+import { AsksFirst } from "./asks.ts";
 import {
   deletePhoto,
+  describeDeletePhoto,
   describeReplacePhoto,
   replacePhoto,
   updatePhoto,
 } from "./contracts.ts";
-import { replacePhotoLine } from "./lines.ts";
-import { personAt, readPerson } from "./people.ts";
-import { DETAIL_FIELDS, detailsOf, GooglePerson, personOf } from "./person.ts";
+import { deletePhotoLine, replacePhotoLine } from "./lines.ts";
+import { personAt, stillCalled } from "./people.ts";
+import { DETAIL_FIELDS, detailsOf, GooglePerson } from "./person.ts";
 import { service } from "./service.ts";
 import { describing, takesAll } from "./takes.ts";
 
@@ -78,9 +79,7 @@ export const replacePhotoLive = implement(replacePhoto, (input) =>
   Effect.gen(function* replace() {
     yield* requirePersonApproval(replacePhoto);
     yield* takesAll(replacePhoto, input);
-    // Read as google-contacts::people::get does: the name may be the person's profile's.
-    const now = yield* readPerson(input.account, input.resource_name, "names");
-    yield* heldTo("other_name", personOf(now).name === input.name);
+    yield* stillCalled(input.account, [input.resource_name], [input.name]);
     return yield* sendPhoto(input);
   })
 );
@@ -91,8 +90,10 @@ export const describeReplacePhotoLive = describing(
 
 export const deletePhotoLive = implement(deletePhoto, (input) =>
   Effect.gen(function* removePhoto() {
+    yield* requirePersonApproval(deletePhoto);
     yield* takesAll(deletePhoto, input);
     const log = yield* EvlogLogger;
+    yield* stillCalled(input.account, [input.resource_name], [input.name]);
     const { person } = yield* service
       .send({
         account: input.account,
@@ -104,4 +105,8 @@ export const deletePhotoLive = implement(deletePhoto, (input) =>
     log.set({ people: { resource_name: input.resource_name } });
     return detailsOf(person);
   })
+);
+export const describeDeletePhotoLive = describing(
+  describeDeletePhoto,
+  deletePhotoLine
 );

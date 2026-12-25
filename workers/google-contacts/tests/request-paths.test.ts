@@ -3,7 +3,7 @@
 // (people/, contactGroups/, otherContacts/) is the template's; only the id after it is a value.
 import assert from "node:assert/strict";
 
-import { wentTo, withConnect } from "connect/testing";
+import { wentTo } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import type { Effect } from "effect";
 import { call } from "iii-effect";
@@ -27,7 +27,8 @@ import {
   updatePerson,
   updatePhoto,
 } from "../src/contracts.ts";
-import { account, functions } from "./support.ts";
+import { asking, once } from "./gate.ts";
+import { account } from "./support.ts";
 
 // Ids are letters, digits, _ and - (the contracts' patterns), so nothing in them needs encoding.
 const PERSON = "people/cAb_1-x";
@@ -137,8 +138,11 @@ const cases: readonly Case[] = [
   ],
   [
     "deleting a contact",
-    call(deletePerson, { resource_name: PERSON }),
-    ["DELETE /v1/people/cAb_1-x:deleteContact"],
+    once(deletePerson, { name: PERSON, resource_name: PERSON }),
+    [
+      "GET /v1/people/cAb_1-x?personFields=names",
+      "DELETE /v1/people/cAb_1-x:deleteContact",
+    ],
   ],
   [
     "setting a contact's photo",
@@ -150,13 +154,21 @@ const cases: readonly Case[] = [
   ],
   [
     "removing a contact's photo",
-    call(deletePhoto, { resource_name: PERSON }),
-    [`DELETE /v1/people/cAb_1-x:deleteContactPhoto?${DETAIL}`],
+    once(deletePhoto, { name: PERSON, resource_name: PERSON }),
+    [
+      "GET /v1/people/cAb_1-x?personFields=names",
+      `DELETE /v1/people/cAb_1-x:deleteContactPhoto?${DETAIL}`,
+    ],
   ],
   [
     "merging contacts",
-    call(mergePeople, { resource_names: [PERSON, OTHER] }),
+    once(mergePeople, {
+      names: [PERSON, OTHER],
+      resource_names: [PERSON, OTHER],
+    }),
     [
+      "GET /v1/people/cAb_1-x?personFields=names",
+      "GET /v1/people/c2?personFields=names",
       `GET /v1/people/cAb_1-x?${MERGE}&${CONTACT}`,
       `GET /v1/people/c2?${MERGE}&${CONTACT}`,
       `PATCH /v1/people/cAb_1-x:updateContact?${DETAIL}&updatePersonFields=biographies%2Cnames`,
@@ -189,13 +201,28 @@ const cases: readonly Case[] = [
   ],
   [
     "deleting a group",
-    call(deleteGroup, { resource_name: GROUP }),
-    ["DELETE /v1/contactGroups/Fr_1-a?deleteContacts=false"],
+    once(deleteGroup, {
+      member_count: null,
+      name: "Friends",
+      resource_name: GROUP,
+    }),
+    [
+      `GET /v1/contactGroups/Fr_1-a?${GROUP_FIELDS}&maxMembers=0`,
+      "DELETE /v1/contactGroups/Fr_1-a?deleteContacts=false",
+    ],
   ],
   [
     "deleting a group with its contacts",
-    call(deleteGroup, { delete_contacts: true, resource_name: GROUP }),
-    ["DELETE /v1/contactGroups/Fr_1-a?deleteContacts=true"],
+    once(deleteGroup, {
+      delete_contacts: true,
+      member_count: null,
+      name: "Friends",
+      resource_name: GROUP,
+    }),
+    [
+      `GET /v1/contactGroups/Fr_1-a?${GROUP_FIELDS}&maxMembers=0`,
+      "DELETE /v1/contactGroups/Fr_1-a?deleteContacts=true",
+    ],
   ],
   [
     "changing a group's members",
@@ -216,12 +243,9 @@ const cases: readonly Case[] = [
 
 for (const [name, effect, expected] of cases) {
   test(`${name} sends ${expected.join(", ")}`, async () => {
-    const { run, sent } = withConnect(
-      functions([
-        account("work", ["google-contacts", "google-contacts-directory"]),
-      ]),
-      google
-    );
+    const { run, sent } = asking(google, [
+      account("work", ["google-contacts", "google-contacts-directory"]),
+    ]);
     await run(effect);
     assert.deepEqual(sent.map(wentTo), expected);
   });

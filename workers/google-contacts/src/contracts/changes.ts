@@ -1,4 +1,4 @@
-// Changing saved contacts: create, update and delete, one or many, and the contact's photo. Every
+// Changing saved contacts: create and update, one or many, and set the contact's photo; deletes.ts deletes. Every
 // one is a write. Google asks that writes for one person be sent one after another.
 import { Schema } from "effect";
 import { writes } from "google-suite";
@@ -156,32 +156,6 @@ export const updatePeople = defineFunction({
   }),
 });
 
-export const deletePerson = defineFunction({
-  ...writes,
-  description:
-    "Deletes a saved contact from a Google account. Only the saved contact goes; what Google knows of the person elsewhere, such as their profile, stays.",
-  error: WriteFailure,
-  id: "google-contacts::people::delete",
-  input: Schema.Struct({ account, resource_name: ContactName }),
-  output: Schema.Struct({ deleted: ContactName }),
-});
-
-export const deletePeople = defineFunction({
-  ...writes,
-  description:
-    "Deletes up to 500 saved contacts from a Google account in one request.",
-  error: WriteFailure,
-  id: "google-contacts::people::delete-many",
-  input: Schema.Struct({
-    account,
-    resource_names: Schema.Array(ContactName).check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(500)
-    ),
-  }),
-  output: Schema.Struct({ deleted: Schema.Array(ContactName) }),
-});
-
 const Photo = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9+/]+={0,2}$/u)
 ).annotate({ description: "The image's bytes as standard base64." });
@@ -203,7 +177,7 @@ export const replacePhoto = defineFunction({
   description: `Sets a saved contact's photo where it has one already, which this worker cannot bring back. In Google Contacts a person can undo all changes to their contacts of up to 30 days, all at once; Google does not say whether that brings a photo back. ${ASKS}`,
   error: SendFailure,
   input: ReplaceInput.check(showsWhole(replacePhotoLine)),
-  onBehalf: "sends",
+  onBehalf: "deletes_for_good",
   output: PersonDetails,
 });
 /** What the person approving it reads; approval-gate calls it. It changes nothing. */
@@ -219,15 +193,5 @@ export const updatePhoto = defineFunction({
   id: "google-contacts::photos::update",
   onBehalf: "nobody_else",
   input: Schema.Struct({ account, photo: Photo, resource_name: ContactName }),
-  output: PersonDetails,
-});
-
-export const deletePhoto = defineFunction({
-  ...writes,
-  description:
-    "Removes the photo set for a saved contact, so Google shows its default picture.",
-  error: WriteFailure,
-  id: "google-contacts::photos::delete",
-  input: Schema.Struct({ account, resource_name: ContactName }),
   output: PersonDetails,
 });

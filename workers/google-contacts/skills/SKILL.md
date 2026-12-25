@@ -24,7 +24,7 @@ Google keeps three kinds of people. Saved contacts are the ones the person added
 
 ## Boundaries
 
-- `AsksFirst` means nothing was changed: call the function in `function_id`, which fails with `NeedsPersonApproval` until the person approves exactly that call. `FieldNotTaken` names a field the function does not take.
+- `AsksFirst` means nothing was changed: call the function in `function_id`, which fails with `NeedsPersonApproval` until the person approves exactly that call. `FieldNotTaken` names a field the function does not take. `NotWhatWasApproved`: a contact or group is called otherwise by now; read it again and ask with what it says. The person reads everybody a deletion names in one line, so delete about five contacts at a time.
 - An update's answer hands back what it replaced as `before`, in the fields it takes: give that again to undo it. `PartNotKept` means nothing was changed, since a field to be replaced holds something that could not be put back: leave that field out. `update-many` names under `refused` and `unknown` the contacts that were not, or may not have been, changed; with `batch_failure` any of `unknown` may have been.
 - `NoWayBack`: the contact would leave an old group of Google's own, such as `contactGroups/friends`, which Google lets nobody back into. Nothing was changed; keep that group in `labels`.
 - A list given to a change is all of that field: read the contact first and send every entry that should stay. An entry keeps the parts you do not name, known by its company (a job), its street (an address) or its value; null takes a part away. A new or corrected entry in the place of an old one has to give every part the old one has, such as a number's label, and an address with another city every part too. `PartsNotNamed` means nothing was changed: give each part it names, as it is, changed or null, but `main` as true or false, and a whole text such as `formatted` never as it was. Entries with `from_profile` are no part of a change.
@@ -44,13 +44,13 @@ Google keeps three kinds of people. Saved contacts are the ones the person added
 - `google-contacts::people::list` — every saved contact of one account, a page at a time; pass `next_page_token` back as `page_token` with the same `sort` and `limit`.
 - `google-contacts::people::create`, `google-contacts::people::create-many` — save new contacts.
 - `google-contacts::people::update`, `google-contacts::people::update-many` — change saved contacts, guarded by their etag.
-- `google-contacts::people::delete`, `google-contacts::people::delete-many` — delete saved contacts.
-- `google-contacts::photos::update`, `google-contacts::photos::replace`, `google-contacts::photos::delete` — set a photo from base64 image bytes where there is none; replace one, given the contact's `name` (asks); remove it.
+- `google-contacts::people::delete`, `google-contacts::people::delete-many` — delete saved contacts, given their names (ask).
+- `google-contacts::photos::update`, `google-contacts::photos::replace`, `google-contacts::photos::delete` — set a photo from base64 image bytes where there is none; replace or remove one, given the contact's `name` (both ask).
 - `google-contacts::groups::list`, `google-contacts::groups::get`, `google-contacts::groups::get-many` — contact groups (labels) and their members.
-- `google-contacts::groups::create`, `google-contacts::groups::update`, `google-contacts::groups::delete` — make, rename and delete the person's own groups.
+- `google-contacts::groups::create`, `google-contacts::groups::update`, `google-contacts::groups::delete` — make and rename the person's own groups; delete one, given its `name` and `member_count` (asks).
 - `google-contacts::group-members::modify` — put contacts into a group or take them out.
 - `google-contacts::other-contacts::list`, `google-contacts::other-contacts::copy` — people collected from mail, and saving one as a contact.
 - `google-contacts::directory::search`, `google-contacts::directory::list` — the Workspace organization's people and shared contacts.
-- `google-contacts::people::duplicates`, `google-contacts::people::merge` — find contacts that look like one person, and merge them.
+- `google-contacts::people::duplicates`, `google-contacts::people::merge` — find contacts that look like one person; merge them, given `names` and `resource_names` as found (asks).
 - `google-contacts::people::export`, `google-contacts::people::import` — contacts as a vCard or CSV file's text, and back.
 - `google-contacts::trash::list`, `google-contacts::trash::restore`, `google-contacts::trash::empty`, `google-contacts::changes::undo`, `google-contacts::people::history`, `google-contacts::people::frequent`, `google-contacts::other-contacts::delete`, `google-contacts::settings::get`, `google-contacts::settings::update`, `google-contacts::delegates::list`, `google-contacts::delegates::add`, `google-contacts::delegates::remove`, `google-contacts::file-as::get`, `google-contacts::file-as::update` — not offered by Google's API yet; each fails with `NotOffered` and the planned route.
