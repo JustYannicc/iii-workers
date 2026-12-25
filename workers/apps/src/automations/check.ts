@@ -1,5 +1,6 @@
 // What is wrong with a definition before it is saved, in sentences an agent can act on. It reads
 // what the engine knows of the functions it names; `functions.ts` asks the engine's rules which of them the person is asked about.
+import * as Predicate from "effect/Predicate";
 import type * as Schema from "effect/Schema";
 
 import { everyStep, MOST_STEPS } from "./definition.ts";
@@ -7,7 +8,8 @@ import type { Condition, Definition, Step } from "./definition.ts";
 import { follow, itemOf, placeOf } from "./fields.ts";
 import type { Place } from "./fields.ts";
 import { hasHalfLink } from "./links.ts";
-import { THINK } from "./next.ts";
+import { isNamed } from "./names.ts";
+import { NOTIFY, TELL, THINK } from "./next.ts";
 import { isList, isObject, isOnePath, pathsIn, unreadIn } from "./values.ts";
 import type { Named } from "./values.ts";
 import { saysPlace, saysWhere } from "./where.ts";
@@ -231,6 +233,33 @@ const nameProblems = (steps: readonly Step[]): readonly string[] => {
   ];
 };
 
+const SAID = new Set(["body", "link", "title", "urgency"]);
+const URGENCIES = ["low", "normal", "urgent"];
+
+/** A message to the person goes out as written here or not at all, so what would be dropped is said. */
+export const tellProblems = ({
+  id,
+  with: given = {},
+}: Extract<Step, { kind: "call" }>): readonly string[] => {
+  const others = Object.keys(given).filter((name) => !SAID.has(name));
+  const { link, urgency } = given;
+  return [
+    ...(others.length === 0
+      ? []
+      : [
+          `Step ${id} gives ${NOTIFY} ${others.join(", ")}: a message of an automation has a title and a body, and may have a link and an urgency.`,
+        ]),
+    ...(link === undefined || (Predicate.isString(link) && !link.includes("{{"))
+      ? []
+      : [
+          `Step ${id} fills in the link of its message: write the whole link, so that no text from outside chooses it.`,
+        ]),
+    ...(urgency === undefined || URGENCIES.some((one) => one === urgency)
+      ? []
+      : [`Step ${id} has an urgency that is none of ${URGENCIES.join(", ")}.`]),
+  ];
+};
+
 const callProblems = (
   step: Extract<Step, { kind: "call" }>,
   facts: Facts
@@ -238,7 +267,17 @@ const callProblems = (
   if (step.function === THINK) {
     return [`Step ${step.id} calls ${THINK}: write it as a think step.`];
   }
+  if (step.function === TELL) {
+    return [
+      `Step ${step.id} calls ${TELL}: write ${NOTIFY}, a run does the rest.`,
+    ];
+  }
   const known = facts.get(step.function);
+  if (known?.tellsPerson === true && step.function !== NOTIFY) {
+    return [
+      `Step ${step.id} reaches the person past ${NOTIFY}: write ${NOTIFY}, which says whose message it is.`,
+    ];
+  }
   if (known === undefined) {
     return [
       `Step ${step.id} calls ${step.function}, which is not on this engine. Look the id up with engine::functions::list.`,
@@ -615,6 +654,9 @@ export const problemsOf = (
   facts: Facts
 ): readonly string[] => [
   ...lengthProblems(definition),
+  ...(isNamed(definition.name)
+    ? []
+    : ["Its name has no letter or digit a person can see: give it one."]),
   ...eventProblems(definition.trigger, facts),
   ...nameProblems(definition.steps),
   ...pathProblems(
@@ -630,6 +672,9 @@ export const problemsOf = (
     ...linkProblems(step),
     ...conditionsOf(step).flatMap((each) => conditionProblems(step, each)),
     ...(step.kind === "call" ? callProblems(step, facts) : []),
+    ...(step.kind === "call" && step.function === NOTIFY
+      ? tellProblems(step)
+      : []),
   ]),
 ];
 

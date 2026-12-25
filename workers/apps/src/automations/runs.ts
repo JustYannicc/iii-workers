@@ -31,7 +31,7 @@ import {
   sessionMessages,
 } from "./harness.ts";
 import type { Message } from "./message.ts";
-import { calledBy } from "./next.ts";
+import { calledBy, madeAs } from "./next.ts";
 import { awayNow } from "./only-reads.ts";
 import { Store } from "./store.ts";
 import type { Ended, Run } from "./store.ts";
@@ -97,7 +97,7 @@ const send = (run: Run, message: string, key: string) => {
       model: MODEL,
       options: {
         // What its steps name, and nothing else on the engine.
-        functions: { allow: calledBy(run.steps), deny: [] },
+        functions: { allow: calledBy(run.steps).map(madeAs), deny: [] },
         max_turns: MOST_CALLS,
         system_prompt: "A saved automation runs here. No model reads this.",
         system_prompt_strategy: "override",

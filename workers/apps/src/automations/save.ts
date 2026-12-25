@@ -32,7 +32,7 @@ import { describeSaving } from "./describe-save.ts";
 import { differences } from "./differences.ts";
 import { readFacts } from "./facts.ts";
 import { thinkingModel } from "./model.ts";
-import { calledBy } from "./next.ts";
+import { calledBy, madeAs } from "./next.ts";
 import { notOnlyReads } from "./only-reads.ts";
 import { callersChat } from "./session.ts";
 import { Store } from "./store.ts";
@@ -48,7 +48,7 @@ const askGate = (definition: Definition) =>
           { sessionId: "automation-check" },
           {
             arguments: step.with ?? {},
-            functionId: step.function,
+            functionId: madeAs(step.function),
             id: step.id,
           }
         );

@@ -11,6 +11,7 @@ import { everyStep } from "./definition.ts";
 import type { Step } from "./definition.ts";
 import { readFacts } from "./facts.ts";
 import { isLink } from "./links.ts";
+import { NOTIFY } from "./next.ts";
 import type { NextCall } from "./next.ts";
 import { isList, isObject } from "./values.ts";
 import { saysOpened } from "./where.ts";
@@ -33,6 +34,13 @@ const opens = (value: Schema.Json, isAddress = false): boolean => {
 /** What to do instead, for the agent that wrote it and the person who reads why a run ended. */
 const INSTEAD =
   "For now an automation here may only read, and tell the person with notify::send.";
+
+/**
+ * Whether it is iii's word for telling the person something: a run sends that under the automation's
+ * name and counts it. Another function that reaches the person would do neither.
+ */
+const tellsPerson = (id: string, known: FunctionFacts): boolean =>
+  id === NOTIFY && known.tellsPerson === true;
 
 const notHere = (id: string) => `${id} is not on this engine now.`;
 
@@ -67,7 +75,7 @@ const refusal = (
   { function: called, given, title }: Made,
   known: FunctionFacts | undefined
 ): string | undefined => {
-  if (known === undefined || known.tellsPerson === true) {
+  if (known === undefined || tellsPerson(called, known)) {
     return undefined;
   }
   if (known.onlyReads !== true) {
@@ -134,7 +142,7 @@ export const judgeCall = (steps: readonly Step[], next: NextCall) =>
         ? ({ kind: "fine", payload: next.shown } satisfies Verdict)
         : ({ kind: "unknown", why: notHere(next.function) } satisfies Verdict);
     }
-    if (known.tellsPerson === true) {
+    if (tellsPerson(next.function, known)) {
       return { kind: "fine", payload: next.shown } satisfies Verdict;
     }
     const why = refusal(

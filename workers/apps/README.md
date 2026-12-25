@@ -75,6 +75,7 @@ A run is a conversation of iii's own agent harness (`kind: "automation"`), and t
 - **It goes on after a restart.** The harness keeps the conversation; the next step is worked out again from it, so a step that answered is never made twice. A call whose answer was lost fails the run, saying that it may have happened; it is not made again. Once a minute the worker looks after the runs under way: one the harness gave up on while the router or this worker was away goes on, and one whose conversation is gone is over.
 - **One change, one run.** A run is saved under the event's `event_id` before anything else. An event without one starts a run on every delivery.
 - **A change reaches the next run.** A run keeps the steps it started with.
+- **It tells the person under its own name.** For a step that says `notify::send` a run calls this worker's `apps::tell`. That works the message out again from the step, takes nothing from its caller, heads it with `Automation "<name>"`, and sends a link only where the automation has it written. One run sends at most three messages and one automation ten within a day; the next is one word that there is more in Apps, and the rest stand only in the runs' chats. It answers nobody but a run whose current step is that message. A message is tried once: after a lost answer the run goes on rather than say it twice. Another function that reaches the person is refused at save, since it would neither name nor count. An automation removed and saved anew counts from zero, as does each of two that start one another; the person says yes to every save.
 
 - **A question closed without an answer ends the run.** An answer typed in the chat counts as well as a picked one.
 
@@ -100,6 +101,7 @@ What it does not do: catch up on a schedule missed while the engine was off, or 
 | `apps::automations::switch` | On, off, or out of the list; nothing is deleted for good | `NoSuchAutomation`, `ChangedMeanwhile`, `NotAllowedHere`, `CallFailed` |
 | `apps::automations::run` | Starts one now | `NoSuchAutomation`, `NotAllowedHere`, `NotStarted`, `CallFailed` |
 | `apps::think` | A running automation's question to a model; refuses every other caller | `NoAnswer` |
+| `apps::tell` | A running automation's message to the person; refuses every other caller | `NotTold`, `CallFailed` |
 
 `apps::list` and `apps::get` read the engine's lists of workers, functions and observers, one call each whatever the number of apps. `CallFailed` means one of those lists could not be read. When the automations saved here cannot be read, `apps::list` answers the other apps with `automations_unread: true`, and `apps::get` of an app the engine does not know fails with `CallFailed`, since it may be one of them.
 

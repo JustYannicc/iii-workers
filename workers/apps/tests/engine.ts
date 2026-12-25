@@ -5,6 +5,7 @@ import { Effect, Layer, Schema } from "effect";
 import type { Scope } from "effect";
 import {
   call,
+  CallFailed,
   defineFunction,
   implement,
   memoryState,
@@ -14,6 +15,7 @@ import {
 import type { IIIWorker, MemoryState, ObserveSource } from "iii-effect";
 import { withJournalScopes } from "iii-effect-workflow/testing";
 import { notify } from "notify/contracts";
+import type { Failure } from "notify/contracts";
 
 import { onTrigger } from "../src/automations/contracts.ts";
 import { functionsInfo } from "../src/automations/facts.ts";
@@ -69,6 +71,14 @@ export interface World {
   stopAway: boolean;
   /** What the person was told. */
   readonly told: string[];
+  /** The same as notify got it. */
+  readonly notices: (typeof notify.input.Type)[];
+  /** What happens while a run's conversation is being read. */
+  whileReading: Effect.Effect<void, never, IIIWorker>;
+  /** How often notify is not there before it is. */
+  notifyAway: number;
+  /** What notify fails with, when it does. */
+  notifyFails: typeof Failure.Type | undefined;
   /** The model accounts that are set up. */
   providers: (typeof routerProviders.output.Type)["providers"];
   /** Who the engine says makes the calls of this world. */
@@ -107,6 +117,10 @@ export const makeWorld = (state = withJournalScopes(memoryState())): World => ({
   stopAway: false,
   stopped: [],
   told: [],
+  notices: [],
+  notifyAway: 0,
+  notifyFails: undefined,
+  whileReading: Effect.void,
   sent: [],
   state,
   status: { status: "running" },
@@ -201,9 +215,21 @@ const standIns = (world: World) =>
         return { stopping: true };
       })
     ),
-    implement(notify, ({ body, title }) =>
-      Effect.sync(() => {
-        world.told.push(`${title}: ${body}`);
+    implement(notify, (input) =>
+      Effect.gen(function* telling() {
+        if (world.notifyAway > 0) {
+          world.notifyAway -= 1;
+          return yield* new CallFailed({
+            code: "function_not_found",
+            functionId: notify.id,
+            message: "notify is not there",
+          });
+        }
+        world.notices.push(input);
+        if (world.notifyFails !== undefined) {
+          return yield* Effect.fail(world.notifyFails);
+        }
+        world.told.push(`${input.title}: ${input.body}`);
         return { chat: "own", message: "1" };
       })
     ),
@@ -241,11 +267,14 @@ const standIns = (world: World) =>
       })
     ),
     implement(sessionMessages, ({ session_id }) =>
-      Effect.sync(() => ({
-        messages: (world.messages.get(session_id) ?? []).map((message) => ({
-          message,
-        })),
-      }))
+      Effect.gen(function* reading() {
+        yield* world.whileReading;
+        return {
+          messages: (world.messages.get(session_id) ?? []).map((message) => ({
+            message,
+          })),
+        };
+      })
     ),
     implement(harnessRetry, ({ session_id }) =>
       Effect.sync(() => {
