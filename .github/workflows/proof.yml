@@ -16,12 +16,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "2708 scenario crate", commit: 703f569974668025eeb41ea16e0370fa6dfe7229, folder: harness, run: "cargo fmt --all -- --check && cargo test --locked -p harness-integration && make integration-validate" }
-          - { name: "2746 scenario crate", commit: 681ea792bcc32c29c3b4b2adc6de215a13abab83, folder: harness, run: "cargo fmt --all -- --check && cargo test --locked -p harness-integration && make integration-validate" }
-          - { name: "2753 scenario crate", commit: ebb9d3d4fdc9701ef29f579c6f839cc698788f1e, folder: harness, run: "cargo fmt --all -- --check && cargo test --locked -p harness-integration && make integration-validate" }
-          - { name: "2754 scenario crate", commit: 77c3359dc6e38a91342a32bff07c94c83c53b536, folder: harness, run: "cargo fmt --all -- --check && cargo test --locked -p harness-integration && make integration-validate" }
+          - { name: "2753 harness tests", commit: b6431cf83a1ce81a4fcbd5be4868ac0bc838ea2a, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "2753 harness clippy", commit: b6431cf83a1ce81a4fcbd5be4868ac0bc838ea2a, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "2754 harness tests", commit: b4fc7f3194719a7626445169e3feaa2b9c9a9889, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "2754 harness clippy", commit: b4fc7f3194719a7626445169e3feaa2b9c9a9889, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       SKIP_UI_BUILD: "1"
     steps:
@@ -48,3 +48,122 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
+
+  red-2753:
+    name: "2753: the new cases fail with the rule from before"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SKIP_UI_BUILD: "1"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" b6431cf83a1ce81a4fcbd5be4868ac0bc838ea2a && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 769f50165f7f927a3a7de7177e371b7d027d21d1
+          git show FETCH_HEAD:harness/src/ask_store.rs > harness/src/ask_store.rs
+      - name: Build the worker's pages, if it has any
+        run: |
+          pages=$(ls -d "harness"/ui llm-router/ui 2>/dev/null || true)
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Both must fail
+        working-directory: harness
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --all-features --lib ask_store -- an_answer_with_lines an_answer_that_fits > log 2>&1 && { cat log; echo "they pass without the fix"; exit 1; }
+          tail -60 log
+          grep -q "^test .*an_answer_with_lines_closes_only_the_card_it_answers .*FAILED" log
+          grep -q "^test .*an_answer_that_fits_two_working_cards_closes_neither .*FAILED" log
+
+  red-2754:
+    name: "2754: the attachment tests fail without what they guard"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SKIP_UI_BUILD: "1"
+    steps:
+      - name: Get the commit and take the behaviour out
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" b4fc7f3194719a7626445169e3feaa2b9c9a9889 && git checkout -q FETCH_HEAD
+          python3 - <<'PY'
+          changes = {
+              "harness/src/ask_store.rs": [
+                  ("if entry.deliver_to.is_some() && !entry.takes_files {", "if false {"),
+                  ("    let entries = entries.into_iter().map(Entry::without_image_data).collect();\n", ""),
+                  ("    content.extend(files.into_iter().map(|file| json!(file)));\n", ""),
+                  ("    File {\n        attachment_id: String,", "    File {\n        #[serde(default)]\n        attachment_id: String,"),
+              ],
+              "provider-claude-code/src/cli/ask.rs": [
+                  ("        if !attached.is_empty() {\n            if !said", "        if false {\n            if !said"),
+              ],
+          }
+          for path, pairs in changes.items():
+              text = open(path).read()
+              for old, new in pairs:
+                  assert text.count(old) == 1, (path, old)
+                  text = text.replace(old, new)
+              open(path, "w").write(text)
+          PY
+          git diff
+      - name: Build the worker's pages, if it has any
+        run: |
+          pages=$(ls -d "harness"/ui llm-router/ui 2>/dev/null || true)
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: The harness's five must fail
+        working-directory: harness
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --all-features --lib -- an_answer_takes_only_pictures_and_files files_answer_a_question_that_takes_them a_pictures_bytes_stay_out a_worker_card_that_takes_no_files_stays_open its_files_are_blocks_of_the_message > log 2>&1 && { cat log; echo "they pass"; exit 1; }
+          tail -120 log
+          for t in an_answer_takes_only_pictures_and_files files_answer_a_question_that_takes_them a_pictures_bytes_stay_out_of_listings_and_of_a_deleted_chats_entry a_worker_card_that_takes_no_files_stays_open its_files_are_blocks_of_the_message; do grep -q "^test .*$t .*FAILED" log || { echo "$t did not fail"; bad=1; }; done
+          [ -z "${bad:-}" ]
+      - name: Claude Code's must fail
+        working-directory: provider-claude-code
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --all-features an_answers_files_follow_its_words > log 2>&1 && { cat log; echo "it passes"; exit 1; }
+          tail -40 log; grep -q "^test .*an_answers_files_follow_its_words .*FAILED" log
+
+  scenarios-top:
+    name: question scenarios of the whole stack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" b4fc7f3194719a7626445169e3feaa2b9c9a9889 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Engine
+        run: |
+          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh -s -- --rc
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"; echo "$HOME/.iii/bin" >> "$GITHUB_PATH"
+      - name: Build the stack
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          npm install -g pnpm@11.13.1
+          .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$PWD/target/harness-stack-bin" queue iii-directory session-manager context-manager cron state database harness harness-integration
+      - name: Scenarios
+        run: |
+          for s in INT-037 INT-038 INT-047 INT-063 INT-065; do
+            echo "== $s"; make -C harness integration-run III_BIN="$(command -v iii)" INTEGRATION_BIN_DIR="$PWD/target/harness-stack-bin" INTEGRATION_SCENARIO=$s || bad=1
+          done
+          [ -z "${bad:-}" ]
