@@ -155,7 +155,16 @@ const Actions = ({
               Unfollow
             </Button>
           </>
-        ) : null}
+        ) : (
+          <Button
+            {...shared}
+            onClick={() => {
+              change("follow");
+            }}
+          >
+            Follow again
+          </Button>
+        )}
         <Button
           {...shared}
           onClick={() => {

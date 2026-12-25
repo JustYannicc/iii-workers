@@ -11,14 +11,18 @@ import {
   action,
   consoleRuntime,
   live,
+  noAnswer,
   query,
   requireConnected,
 } from "iii-effect-ui";
 import { call } from "iii-effect/client";
 
+import { looksLikeAddress } from "../../src/address-like.ts";
+import { StoreUnavailable } from "../../src/errors.ts";
 import {
   add,
   follow,
+  importFeeds,
   listEpisodes,
   listFeeds,
   move,
@@ -38,17 +42,27 @@ const READ_DUE = "podcasts::read-due";
 /** A podcast's site may take its time, and the worker reads the feed before it answers. */
 const READING = { timeout: "1 minute" } as const;
 
+/** A database away for a moment says nothing of what was read before it. */
+const unavailable = (failure: Error) =>
+  noAnswer(failure) || failure instanceof StoreUnavailable;
+
 /** Every podcast there is, those no longer followed too; read again whenever one changes. */
-export const feeds = query(listFeeds, { unfollowed: true }, [
-  onFeedsChange,
-  openFeed,
-  follow,
-  refresh,
-  unfollow,
-  resume,
-  remove,
-  READ_DUE,
-]);
+export const feeds = query(
+  listFeeds,
+  { unfollowed: true },
+  [
+    onFeedsChange,
+    openFeed,
+    follow,
+    refresh,
+    unfollow,
+    resume,
+    remove,
+    READ_DUE,
+  ],
+  // Nobody can observe these, which take a typed address.
+  { outdatedBy: [add, move, importFeeds], unavailable }
+);
 
 /** Whether the podcasts no longer followed are shown. */
 export const stoppedShown = Atom.make(false);
@@ -131,6 +145,21 @@ export const findPodcasts = action(search);
 
 /** Whether the person asked to add a podcast by its address. */
 export const addressAsked = Atom.make(false);
+
+/** The most a search takes. */
+const LONGEST_NAME = 200;
+
+/** Looks up what was typed as a name. An address goes to its own field instead, never to Apple. */
+export const lookUp = Atom.fnSync<undefined>()((_, get) => {
+  const words = get(searchWords).trim();
+  if (looksLikeAddress(words)) {
+    get.set(typed, { ...get(typed), address: words });
+    get.set(searchWords, "");
+    get.set(addressAsked, true);
+  } else if (words !== "") {
+    get.set(findPodcasts, { limit: 20, query: words.slice(0, LONGEST_NAME) });
+  }
+});
 
 /** Whether the sheet for adding a podcast is open. Closing it forgets what was typed in it. */
 export const adding = Atom.writable(
@@ -282,6 +311,7 @@ const readEpisodes = (id: string, most: number) =>
 export const episodes = Atom.family((id: string) =>
   live(
     (get) => readEpisodes(id, get(wanted(id))),
-    [refresh, onFeedsChange, openFeed, READ_DUE]
+    [refresh, onFeedsChange, openFeed, READ_DUE],
+    { unavailable }
   )
 );

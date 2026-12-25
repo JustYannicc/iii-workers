@@ -184,7 +184,7 @@ const Podcasts = () => {
       )}
       <AddSheet feeds={all} />
       <ImportDialog />
-      <AskedDialog />
+      <AskedDialog current={current} />
     </>
   );
 };

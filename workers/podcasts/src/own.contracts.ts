@@ -47,7 +47,7 @@ const Reading = Schema.Union([
 
 export const search = defineFunction({
   description:
-    "Finds podcasts by name or maker in Apple's public directory. The words go to Apple. Follow one with podcasts::feeds::follow { address }.",
+    "Finds podcasts by name or maker in Apple's public directory. The words go to Apple, so an address is refused. Follow one with podcasts::feeds::follow { address }.",
   error: DirectoryUnavailable,
   id: "podcasts::search",
   input: Schema.Struct({
@@ -285,7 +285,6 @@ export const remove = defineFunction({
   visibility: ["app"],
 });
 
-/** What the person reads where the deployment asks before a removal; it changes nothing. */
 export const listEpisodes = defineFunction({
   description:
     "Podcast episodes, newest first: of one feed or of all, since a time, or with words in their title, show or description.",

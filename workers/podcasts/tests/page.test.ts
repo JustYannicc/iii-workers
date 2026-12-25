@@ -13,6 +13,7 @@ import { listEpisodes } from "../src/own.contracts.ts";
 import type { Feed } from "../src/own.contracts.ts";
 import { allFree, importFile, importShown } from "../ui/src/import-state.ts";
 import {
+  addressAsked,
   adding,
   addTyped,
   asked,
@@ -22,6 +23,7 @@ import {
   feeds,
   findPodcasts,
   followFound,
+  lookUp,
   moreEpisodes,
   moveTyped,
   opened,
@@ -143,6 +145,25 @@ test("typing a name asks nobody; submitting it searches once", async () => {
   assert.deepEqual(console.calls, [
     { functionId: "podcasts::search", payload: { query: "open" } },
   ]);
+});
+
+test("an address typed as a name goes to its own field, and nowhere else", () => {
+  const console = fakeConsole(() => ({ podcasts: [] }));
+  const registry = console.registry();
+  for (const atom of [lookUp, searchWords, typed, addressAsked]) {
+    registry.mount<unknown>(atom);
+  }
+  registry.set(searchWords, ` ${ADDRESS} `);
+  registry.set(lookUp, undefined);
+  assert.deepEqual(console.calls, []);
+  assert.deepEqual(
+    [
+      registry.get(typed).address,
+      registry.get(searchWords),
+      registry.get(addressAsked),
+    ],
+    [ADDRESS, "", true]
+  );
 });
 
 test("a podcast the search found is followed by its public address", async () => {

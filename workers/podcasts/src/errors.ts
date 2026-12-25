@@ -128,12 +128,15 @@ export class StoreUnavailable extends Schema.TaggedError<StoreUnavailable>()(
   }
 }
 
-/** The public directory did not answer. */
+/** The public directory did not answer, or was not asked. */
 export class DirectoryUnavailable extends Schema.TaggedError<DirectoryUnavailable>()(
   "DirectoryUnavailable",
-  { reason: Schema.Literals(["busy", "no_answer"]) }
+  { reason: Schema.Literals(["busy", "no_answer", "not_a_name"]) }
 ) {
   override get message() {
+    if (this.reason === "not_a_name") {
+      return "That looks like an address, which can be a listener's key, so it was not sent to Apple. Search by the podcast's name.";
+    }
     return this.reason === "busy"
       ? "Apple's podcast directory asked to be left alone for a minute."
       : "Apple's podcast directory did not answer.";

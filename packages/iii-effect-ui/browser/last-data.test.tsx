@@ -16,6 +16,7 @@ import githubRunner from "../../../workers/github-runner/ui/page.tsx";
 import greeter from "../../../workers/greeter/ui/page.tsx";
 import inbox from "../../../workers/inbox/ui/page.tsx";
 import packageUpdates from "../../../workers/package-updates/ui/page.tsx";
+import podcasts from "../../../workers/podcasts/ui/page.tsx";
 import sampleService from "../../../workers/sample-service/ui/page.tsx";
 import { fakeConsole, typedFailure } from "../src/testing.ts";
 
@@ -217,6 +218,21 @@ const examples: readonly Example[] = [
       packages: [{ current: "1.0.0", latest: "1.1.0", name, reason: "New" }],
     })
   ),
+  example("podcasts", podcasts, "podcasts::feeds::list", (title) => ({
+    feeds: [
+      {
+        added_at: "2026-01-01T10:00:00.000Z",
+        description: "",
+        episodes: 1,
+        followed: true,
+        host: "shows.example.com",
+        id: "feed-1",
+        medium: "podcast",
+        private: false,
+        title,
+      },
+    ],
+  })),
   example(
     "sample-service",
     sampleService,
