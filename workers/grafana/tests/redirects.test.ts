@@ -137,6 +137,32 @@ test("neither a GET the person approved nor its data source's name is followed, 
   );
 });
 
+test("after an approved query that failed the kind of its data source is read without following a redirect", async () => {
+  let reads = 0;
+  const ran = await allowed(
+    runQuery,
+    {
+      datasource: "pg",
+      datasourceName: "Platform",
+      model: { rawSql: "select 1" },
+    },
+    (sent) => {
+      if (sent.method === "POST") {
+        const failed = { error: "request with VVV failed", frames: [] };
+        return { body: { results: { A: failed } }, status: 400 };
+      }
+      reads += 1;
+      return reads === 1
+        ? ok({ name: "Platform", type: "prometheus", uid: "pg" })
+        : moved("/api/datasources/uid/other");
+    }
+  );
+  assert.equal(reads, 2);
+  assert.ok(ran.stays);
+  assert.equal(ran.failure, undefined, ran.said);
+  assert.doesNotMatch(JSON.stringify(ran.answer), /VVV/u);
+});
+
 const ELSEWHERE = "https://login.example.com/sign-in";
 
 test("a redirect to another host is an answer to no function: it fails with that host", async () => {

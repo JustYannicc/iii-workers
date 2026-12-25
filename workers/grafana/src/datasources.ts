@@ -8,7 +8,7 @@ import { requirePersonApproval } from "person-approval";
 import { queryOf } from "./change-contracts.ts";
 import type { QueryRange } from "./contracts.ts";
 import { listDatasources, queryDatasource, runQuery } from "./contracts.ts";
-import { isDatasource } from "./held.ts";
+import { exactly, isDatasource } from "./held.ts";
 import { KNOWN_KINDS } from "./query-fields.ts";
 import { errorSaid, textWithout } from "./secret-names.ts";
 import { grafana } from "./service.ts";
@@ -163,21 +163,19 @@ const errorOf = (
   { account, datasource }: typeof QueryRange.Type,
   error: string
 ) =>
-  grafana
-    .send({
-      account,
-      method: "GET",
-      params: { uid: datasource },
-      path: "/api/datasources/uid/{uid}",
+  exactly({
+    account,
+    method: "GET",
+    params: { uid: datasource },
+    path: "/api/datasources/uid/{uid}",
+  }).pipe(
+    grafana.as(Kind),
+    Effect.match({
+      onFailure: () => errorSaid(error),
+      onSuccess: ({ type }) =>
+        KNOWN_KINDS.has(type) ? textWithout(error) : errorSaid(error),
     })
-    .pipe(
-      grafana.as(Kind),
-      Effect.match({
-        onFailure: () => errorSaid(error),
-        onSuccess: ({ type }) =>
-          KNOWN_KINDS.has(type) ? textWithout(error) : errorSaid(error),
-      })
-    );
+  );
 
 const REF = "A";
 
