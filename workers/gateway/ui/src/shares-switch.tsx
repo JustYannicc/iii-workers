@@ -1,6 +1,7 @@
 import { Button } from "@iii-dev/console-ui";
 import { failureOf } from "iii-effect-ui";
 import { useAtom, useAtomValue } from "iii-effect-ui/react";
+import { useState } from "react";
 
 // Using a lab's proposed shares, and stopping: the button on its card, the question before it, and
 // how it went. It works only on what this visit has just read.
@@ -25,6 +26,8 @@ export interface SharesControls {
   readonly confirm: Confirm;
   /** What is in use was not read in this visit, or is being read again. */
   readonly locked: boolean;
+  /** What is in use could not be read the last time. */
+  readonly unread: boolean;
 }
 
 const useSharesBusy = () => {
@@ -34,7 +37,7 @@ const useSharesBusy = () => {
 };
 
 export const useSharesSwitch = ({
-  controls: { announce, confirm, locked },
+  controls: { announce, confirm, locked, unread },
   explain,
   lab,
   vendor,
@@ -46,6 +49,7 @@ export const useSharesSwitch = ({
 }) => {
   const [result, apply] = useAtom(State.applyShares(lab), { mode: "promise" });
   const busy = useSharesBusy();
+  const [asked, setAsked] = useState(false);
   const inUse = labsSwitchedOn(explain);
   const isOn = inUse.includes(lab);
   const name = labName(lab);
@@ -61,6 +65,7 @@ export const useSharesSwitch = ({
     if (!sure) {
       return;
     }
+    setAsked(!isOn);
     try {
       await apply({ inUse, instance: explain.instance, on: !isOn });
       announce(
@@ -70,10 +75,7 @@ export const useSharesSwitch = ({
       );
     } catch {
       // The card words the failure itself.
-      announce(
-        `${name}: that did not go through as asked. The card says why.`,
-        "assertive"
-      );
+      announce(`${name}: that did not go through as asked.`, "assertive");
     }
   };
 
@@ -105,9 +107,46 @@ export const useSharesSwitch = ({
     said: failure !== undefined && (
       <div className="gateway-ui-balance-note">
         <InlineError
-          message={failedText(failure, lab, locked ? undefined : explain)}
+          message={failedText(failure, {
+            lab,
+            now: unread ? undefined : explain,
+            on: asked,
+          })}
         />
       </div>
     ),
   };
+};
+
+/** What was left alone at the last stop, until the person has read it. */
+export const NotesRead = ({
+  controls: { announce, locked },
+  explain: { instance },
+}: {
+  controls: SharesControls;
+  explain: BalanceExplain;
+}) => {
+  // Stopping when nothing is in use only clears what the gateway noted.
+  const [, apply] = useAtom(State.applyShares("claude"), { mode: "promise" });
+  const busy = useSharesBusy();
+  const clear = async () => {
+    try {
+      await apply({ inUse: [], instance, on: false });
+      announce("Notes cleared.");
+    } catch {
+      announce("The notes could not be cleared.", "assertive");
+    }
+  };
+  return (
+    <Button
+      disabled={locked || busy}
+      onClick={() => {
+        void clear();
+      }}
+      size="sm"
+      variant="secondary"
+    >
+      Clear notes
+    </Button>
+  );
 };

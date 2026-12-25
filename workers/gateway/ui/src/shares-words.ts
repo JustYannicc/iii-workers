@@ -40,6 +40,10 @@ export interface Question {
 const moves = (again: string) =>
   `Running conversations of every lab can move to another account once now${again}.`;
 
+// While another lab stays on, a 0 that did nothing before is only given back with the last stop.
+const ZERO =
+  "An account that had weight 0 gets that back by the time every lab is stopped, and its running conversations can then go to another account.";
+
 /** The other lab that is switched on: its shares stay, or only its switch when its mode is off. */
 const stays = (explain: BalanceExplain, other: SharedLab) =>
   isModeOff(vendorOf(explain, other))
@@ -87,11 +91,13 @@ export const stopQuestionText = (
     lines:
       others.length === 0
         ? [
-            "The proxy gets back the routing and the weights it had before, also a weight of 0. What somebody else changed since stays as it is.",
+            "The proxy gets back the routing and the weights it had before. What somebody else changed since stays as it is.",
+            ZERO,
             moves(""),
           ]
         : [
             `The ${name} accounts get back the weights they had before.`,
+            ZERO,
             ...others.map((other) => stays(explain, other)),
           ],
     title: `Stop using these shares for ${name}?`,
@@ -110,7 +116,7 @@ const refusal = (reason: string): string | undefined => {
     return `the balancing mode of ${labName(reason.slice(MODE_OFF.length))} is off in the settings.`;
   }
   if (reason === "changed_meanwhile") {
-    return "somebody switched the shares of a lab meanwhile. This is what is in use now.";
+    return "somebody switched the shares of a lab meanwhile.";
   }
   return reason === "unknown_strategy"
     ? "the proxy’s file names a routing strategy that could not be put back later."
@@ -130,27 +136,37 @@ const standing = (lab: SharedLab, now: BalanceExplain | undefined): string => {
     return "The page could not read what is in use now.";
   }
   if (now.applying?.unfinished === true) {
-    return "The gateway puts back by itself what it had changed.";
+    return "The gateway puts the proxy back as it was by itself, for every lab.";
   }
   return labsSwitchedOn(now).includes(lab)
     ? "These shares are still in use."
     : "These shares are not in use.";
 };
 
-/**
- * A switch that failed, in words that say what became of the proxy: `now` is what this page read
- * after it, undefined while that could not be read.
- */
+/** What was asked of the gateway, and what this page read after it. */
+export interface Asked {
+  readonly lab: SharedLab;
+  /** Undefined when it could not be read. */
+  readonly now: BalanceExplain | undefined;
+  readonly on: boolean;
+}
+
+/** A switch that failed, in words that say what became of the proxy. */
 export const failedText = (
   failure: ApplyFailure,
-  lab: SharedLab,
-  now: BalanceExplain | undefined
+  { lab, now, on }: Asked
 ): string => {
   if (failure instanceof ConsoleNotConnected) {
     return "Nothing was sent: this page is not connected to iii right now.";
   }
   if (failure instanceof CallFailed) {
-    return `The gateway did not answer, so this may still go through. ${standing(lab, now)}`;
+    const wentThrough =
+      now !== undefined &&
+      now.applying?.unfinished !== true &&
+      labsSwitchedOn(now).includes(lab) === on;
+    return wentThrough
+      ? `The gateway did not answer, but it went through. ${standing(lab, now)}`
+      : `The gateway did not answer, so this may still go through. ${standing(lab, now)}`;
   }
   if (failure._tag !== "BalanceFailed") {
     return `Nothing was changed: ${failure.message}`;
