@@ -237,7 +237,11 @@ export const listListItemsLive = implement(
         account,
         entries: entries.map((entry) => ({
           ...entry,
-          item: { ...entry.item, account },
+          // A list kept here holds other services' items: only their own word names their account.
+          item:
+            entry.item.service === service
+              ? { ...entry.item, account }
+              : entry.item,
         })),
         next_cursor,
       })

@@ -20,6 +20,8 @@ It also keeps the person's watch history in the engine. Services record plays in
 - "Where was I?" or "mark it watched": `watching::progress::get` / `set`, `watching::watched::set` (these change the service itself).
 - "What did I watch last week?": `watching::history::list` with `since`, `until`, `service`, `finished`.
 - A play is wrong (wrong film, not finished, never happened): `watching::history::correct` or `forget`.
+- Moving from another tracker: `watching::archives::import` takes its plays, ratings and lists under an archive's name; `dry_run` first, and compare the counts. The same call again adds nothing.
+- An import was a mistake: `watching::archives::remove` is closed to agents, so tell the person to run `node --env-file=../../.env archives/bring.ts undo-dry-run` in the worker's folder, then the same with `undo`. It takes out only what the import brought.
 - A service was just connected: `watching::history::import` with its `service` to bring in its own history once.
 - A `problems` entry or a failure carries `sign_in_url`: hand it to the person; only they can sign in.
 
@@ -31,6 +33,8 @@ It also keeps the person's watch history in the engine. Services record plays in
 - `NotOffered` means the person can do this in the service's own app but the service's backend does not; its `route` says what it needs. `NotPossible` means the service itself does not do it. Retry neither.
 - `NoProvider` means no worker for that service runs on this engine; `watching::services::list` says which do.
 - `watching::watched::set` changes the service; the history here changes only through `record`, `import`, `correct` and `forget`. A corrected or forgotten play is never changed back by a service.
+- The service `watching` in `watching::lists::list` is this layer itself: lists kept here, with items of any service. An item is taken off with `watching::list-items::remove`; `add` only puts back one the list held before, and refuses any other with `NotOffered`. Where several items of the list share an id, both refuse with `NotOffered`: here, do call again, with the item's own `item_service` and `item_account` as the list gives them (no `item_account` for an item that has none); `not_found` then means the list holds no such item.
+- A film or episode two places report at the same time is one play: an archive's copy stands hidden behind the service's.
 - Item ids are each service's own and unique only within a service and account: pass them back as given, with their `service` and `account`.
 - `backend_outdated` means that service's worker speaks an older version of this layer's contract and needs updating; `layer_outdated` means it speaks a newer one and the watching worker needs updating. Neither is worth retrying.
 
@@ -52,6 +56,10 @@ It also keeps the person's watch history in the engine. Services record plays in
 - `watching::history::correct` — change a play's times, position, finished state, item or note.
 - `watching::history::forget` — take a play out of the history for good.
 - `watching::history::import` — read a service's own history into the watch history without doubling plays.
+- `watching::archives::import` — bring another tracker's plays, ratings and lists in, once, or count what that would do.
+- `watching::archives::list` — the archives brought in, and how much each holds.
+- `watching::archives::remove` — delete exactly what an archive brought; a person's, never an agent's.
+- `watching::ratings::list` — the person's own ratings kept here, 0 to 10.
 - `watching::on-watch` — the event raised at most once for each change to the history; observe it, never call it.
 
 ## Observing events

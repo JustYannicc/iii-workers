@@ -23,10 +23,10 @@ import { recordPlay } from "./record.ts";
 import { settings } from "./settings.ts";
 import { ServiceFailed } from "./shapes.ts";
 import {
-  byId,
   correctPlay,
   forgetPlay,
   listPlays,
+  shownById,
   toEvent,
   unavailable,
 } from "./store.ts";
@@ -109,9 +109,9 @@ export const listHistoryLive = implement(listHistory, (input) =>
 );
 
 const found = (id: string) =>
-  byId(id).pipe(
+  shownById(id).pipe(
     Effect.flatMap((row) =>
-      row === undefined || row.forgotten === 1
+      row === undefined
         ? Effect.fail(new NoSuchPlay({ id }))
         : Effect.succeed(row)
     )

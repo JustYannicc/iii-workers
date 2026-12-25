@@ -21,6 +21,7 @@ import { layer as sqlClient } from "iii-effect-adapters/sql-client";
 import { databaseInMemory } from "iii-effect-adapters/testing/database";
 
 import manifest from "../package.json" with { type: "json" };
+import { archiveLive } from "./archive.ts";
 import type { WatchChange } from "./contracts.ts";
 import { onWatch } from "./contracts.ts";
 import {
@@ -65,6 +66,7 @@ export const withWatching = <R = never>(
     correctLive,
     forgetLive,
     importHistoryLive,
+    ...archiveLive,
     implement(onWatch, (change) =>
       Effect.sync(() => {
         raised.push(change);

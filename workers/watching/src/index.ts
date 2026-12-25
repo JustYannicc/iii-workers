@@ -5,7 +5,9 @@ import { layer, runMain, serve } from "iii-effect";
 import { layer as sqlClient } from "iii-effect-adapters/sql-client";
 
 import manifest from "../package.json" with { type: "json" };
+import { archiveLive } from "./archive.ts";
 import { historyLive } from "./history.ts";
+import { ownListsLive } from "./own-lists.ts";
 import { routerLive } from "./router.ts";
 import { settings } from "./settings.ts";
 import { migrate } from "./store.ts";
@@ -24,7 +26,7 @@ const history = Layer.effectDiscard(migrate).pipe(
 );
 
 runMain(
-  serve(...routerLive, ...historyLive).pipe(
+  serve(...routerLive, ...historyLive, ...archiveLive, ...ownListsLive).pipe(
     Layer.provide(history),
     Layer.provide(settings.layer),
     Layer.provide(worker)

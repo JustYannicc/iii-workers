@@ -31,6 +31,7 @@ import {
   Seconds,
   Subscription,
   Item,
+  ServiceId,
 } from "./shapes.ts";
 
 const account = optional(
@@ -46,6 +47,18 @@ const listId = Schema.NonEmptyString.annotate({
   description: "The list's id, from lists.",
 });
 const Done = Schema.Struct({});
+
+/** Which item is meant, on a list holding those of several services: an id alone does not say. */
+export const whoseItem = {
+  item_account: optional(
+    Schema.NonEmptyString,
+    "The item's own account, as the list gives it; leave it out for an item that has none."
+  ),
+  item_service: optional(
+    ServiceId,
+    "The item's own service, as the list gives it, with item_account. Needed only on the lists the watching layer keeps itself, where several items share an id; a service's own lists do not read it."
+  ),
+};
 
 /** The account a backend actually read through: the one asked for, or the service's default. */
 const used = Schema.String.annotate({
@@ -79,7 +92,12 @@ const make = (service: string) => {
       ...shared,
       description: `Puts an item on one of the person's ${service} lists. The watching layer calls it.`,
       id: id("list-items::add"),
-      input: Schema.Struct({ account, item_id: ItemId, list: listId }),
+      input: Schema.Struct({
+        account,
+        ...whoseItem,
+        item_id: ItemId,
+        list: listId,
+      }),
       onBehalf: "nobody_else",
       output: Done,
     }),
@@ -161,7 +179,12 @@ const make = (service: string) => {
       ...shared,
       description: `Takes an item off one of the person's ${service} lists. The watching layer calls it.`,
       id: id("list-items::remove"),
-      input: Schema.Struct({ account, item_id: ItemId, list: listId }),
+      input: Schema.Struct({
+        account,
+        ...whoseItem,
+        item_id: ItemId,
+        list: listId,
+      }),
       onBehalf: "nobody_else",
       output: Done,
     }),

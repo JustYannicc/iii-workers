@@ -11,13 +11,15 @@
 //       the report and stays forgotten.
 // The account a service names is kept but not matched on: one person's plays reported through two
 // names of the same sign-in (a live follower and an import) are still one play.
-// Otherwise it is a new play. The look and the write are one transaction, so two reports of a new
+// Otherwise it is a new play, and an archive's play of the same film or episode at that time is
+// hidden behind it (archive-plays.ts). The look and the write are one transaction, so two reports of a new
 // play arriving together make one row.
 import { randomUUID } from "node:crypto";
 
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { hideArchived } from "./archive-plays.ts";
 import { HistoryUnavailable } from "./contracts.ts";
 import type { Change, Source } from "./contracts.ts";
 import type { Play } from "./shapes.ts";
@@ -64,8 +66,10 @@ const findSame = (
     const sql = yield* SqlClient.SqlClient;
     const { item } = play;
     // A play a person moved to another item still answers to the item its service named.
+    // An archive's play is never moved on: a service's play of the same thing hides it instead.
     const same = sql`service = ${item.service} AND (item_id = ${item.id} OR reported_item_id = ${item.id})
-      AND COALESCE(viewer, '') = ${play.viewer ?? ""}`;
+      AND COALESCE(viewer, '') = ${play.viewer ?? ""}
+      AND id NOT IN (SELECT play_id FROM watching_archive_plays)`;
     if (play.key !== undefined) {
       const keyed = yield* rows(
         sql`SELECT * FROM watching_plays WHERE ${same} AND instr(play_keys, ${`|${play.key}|`}) > 0 LIMIT 1`
@@ -242,8 +246,18 @@ const recordInside = (recording: Recording) =>
       );
     const same = yield* findSame(recording, atMs);
     if (same === undefined) {
-      const row = yield* insertPlay(recording, atMs, finishedNow);
-      const change: Change = finishedNow ? "finished" : "started";
+      const inserted = yield* insertPlay(recording, atMs, finishedNow);
+      const carried = yield* hideArchived(inserted, recording, true);
+      const row = carried ? yield* written(inserted.id) : inserted;
+      if (row.forgotten === 1) {
+        return {
+          change: "unchanged",
+          created: false,
+          forgotten: true,
+          row,
+        } satisfies Recorded;
+      }
+      const change: Change = row.finished === 1 ? "finished" : "started";
       return {
         change,
         created: true,
@@ -272,7 +286,13 @@ const recordInside = (recording: Recording) =>
         Effect.mapError(unavailable)
       );
     }
-    const row = yield* written(same.id);
+    const moved = yield* written(same.id);
+    // A play that went on may only now be the archive's: its end is known.
+    const carried =
+      change === "unchanged"
+        ? false
+        : yield* hideArchived(moved, recording, false);
+    const row = carried ? yield* written(same.id) : moved;
     return { change, created: false, forgotten: false, row } satisfies Recorded;
   });
 
