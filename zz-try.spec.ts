@@ -12,6 +12,9 @@ const PICS = process.env.TRY_PICS as string
 
 test('the IDE terminal runs on the shared terminal', async ({ page, stack }) => {
   mkdirSync(PICS, { recursive: true })
+  // So a click on an element that never appears fails fast instead of hanging
+  // to the test timeout.
+  page.setDefaultTimeout(15_000)
   const dir = mkdtempSync('/tmp/n15-')
   const log = (name: string) => openSync(path.join(PICS, `${name}.log`), 'a')
   const say = (...w: unknown[]) =>
@@ -70,10 +73,16 @@ test('the IDE terminal runs on the shared terminal', async ({ page, stack }) => 
     await page.waitForTimeout(6_000)
     await openSession(page, stack)
 
-    // Open the IDE worker page in place (no reload, so the chat stays selected).
+    // Open the IDE worker page in place (no reload, so the chat stays selected),
+    // then let it mount before reading the window or clicking.
     await page.evaluate(() => {
       window.location.hash = '#/worker/ide'
     })
+    await page
+      .getByRole('heading', { name: 'IDE', level: 1 })
+      .waitFor({ timeout: 30_000 })
+      .catch(() => undefined)
+    await page.waitForTimeout(2_000)
 
     await step('0. this console publishes the shared terminal', async () => {
       const published = await page.evaluate(
@@ -88,8 +97,11 @@ test('the IDE terminal runs on the shared terminal', async ({ page, stack }) => 
     })
 
     await step('1. a terminal opens on the Ghostty engine', async () => {
-      const add = page.getByRole('button', { name: 'New terminal' })
-      if (await add.count()) await add.first().click()
+      // The IDE's welcome screen opens a shell from the "Terminal · A shell in …"
+      // card; the "New terminal" button only exists once one is already open.
+      const opener = page.getByText(/A shell in/i).first()
+      if (await opener.count()) await opener.click()
+      else await page.getByRole('button', { name: 'New terminal' }).first().click()
       await term.waitFor({ state: 'visible', timeout: 30_000 })
       await run('echo "shared terminal: $TERM"; tput colors')
       await shot('1-open')
