@@ -265,6 +265,46 @@ test("a target that lists input paths gets those and the envelope only", () => {
   assert.equal(project(input, undefined), input);
 });
 
+test("a hook that asks for an argument the call lacks is still asked, without it", async () => {
+  const asked: { target: string; payload: unknown }[] = [];
+  const guard = {
+    answer: { decision: "continue" },
+    args: {
+      input: [
+        "call.function_id",
+        "call.arguments.session_id",
+        "call.arguments.parts[].id",
+      ],
+    },
+    target: "agent-guard::pre-call",
+  };
+  const verdict = await chain([guard], asked);
+  assert.equal(verdict.decision, "allow", JSON.stringify(verdict));
+  assert.deepEqual(asked[0]?.payload, {
+    call: { function_id: "weather::forecast" },
+    depth: 0,
+    own_namespace: "default",
+    point: "pre_call",
+    session_id: "effect-ai/run-1",
+    step: 0,
+    turn_id: "effect-ai/run-1/c1",
+  });
+});
+
+test("what is copied for a hook holds nothing that is no JSON", () => {
+  const input = {
+    call: { arguments: { parts: [{ id: "a" }, {}] }, function_id: "f::g" },
+  };
+  const projected = project(input, [
+    "call.arguments.parts[].id",
+    "call.arguments.session_id",
+    "call.nothing.at.all",
+  ]);
+  assert.deepEqual(projected, {
+    call: { arguments: { parts: [{ id: "a" }, null] } },
+  });
+});
+
 test("globs read as the harness reads them", () => {
   assert.equal(globsMatch(["secrets::*"], "secrets::resolve"), true);
   assert.equal(globsMatch(["*"], "a::b::c"), true);
