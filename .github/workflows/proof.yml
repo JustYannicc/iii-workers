@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         run:
-          - cd .. && curl -fsSL -o $RUNNER_TEMP/timing.sh https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/timing.sh && bash $RUNNER_TEMP/timing.sh
+          - cd .. && curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/timing.sh https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/timing.sh && bash $RUNNER_TEMP/timing.sh
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
