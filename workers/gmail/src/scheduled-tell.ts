@@ -2,11 +2,13 @@
 // observes the event. Neither says a subject, a text or an address.
 import { Duration, Effect } from "effect";
 import { call, implement, neverLanded, raise, saidOnce } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
 import { notify, withdraw } from "notify/contracts";
 
 import { passing, throughOutage } from "./rows.ts";
 import type { Scheduled } from "./scheduled-contracts.ts";
 import { onScheduledNotSent } from "./scheduled-event-contracts.ts";
+import { service } from "./service.ts";
 import { momentOf } from "./times.ts";
 
 export const onScheduledNotSentLive = implement(onScheduledNotSent, (sent) =>
@@ -31,8 +33,38 @@ const mayHaveGoneOut = ({
 const AGAIN =
   "The draft is still in Gmail: send it there, or have it scheduled again.";
 
+/** What keeps an account from being used, where a person sees it: connect refuses both the same. */
+type Kept = "off" | "signed_out" | "unknown";
+
+/**
+ * What it is now, by the account's own record at connect: SignInRequired alone does not say whether a
+ * sign-in is needed or Gmail is only turned off for the account. A record that cannot be read keeps no
+ * notice back.
+ */
+const keptNow = (account: string): Effect.Effect<Kept, never, IIIWorker> =>
+  service.find(account).pipe(
+    Effect.map(({ services, status }): Kept => {
+      if (!services.includes(service.service.id)) {
+        return "off";
+      }
+      return status === "needs_sign_in" ? "signed_out" : "unknown";
+    }),
+    // connect may not know Gmail yet, which its kit makes a defect.
+    Effect.catchDefect(() => Effect.succeed("unknown" as const)),
+    Effect.orElseSucceed(() => "unknown" as const)
+  );
+
+const KEPT: Record<Kept, string> = {
+  off: "Gmail is turned off for that account. Turn it on under What it may do in the account's menu, on the Connections page in iii's console.",
+  signed_out:
+    "the account needs you to sign in again, on the Connections page in iii's console.",
+  // It may work again by now.
+  unknown:
+    "Gmail could not be used for that account when the mail was due. The Connections page in iii's console shows how the account stands.",
+};
+
 /** Why it was not sent, and what the person can do. */
-const whyNot = (row: Scheduled) => {
+const whyNot = (row: Scheduled, kept: Kept) => {
   if (row.status === "changed") {
     // One from before the worker kept which draft was approved: nobody can say that it changed.
     return row.draft_message_id === undefined
@@ -40,7 +72,7 @@ const whyNot = (row: Scheduled) => {
       : `its draft changed after you approved it. ${AGAIN}`;
   }
   if (row.failure === "SignInRequired") {
-    return `the account needs you to sign in again, on the Connections page in iii's console. ${AGAIN}`;
+    return `${KEPT[kept]} ${AGAIN}`;
   }
   if (row.failure === "AccountNotFound") {
     return `no account of that name is connected any more. Connect it on the Connections page in iii's console. ${AGAIN}`;
@@ -60,7 +92,7 @@ const whyNot = (row: Scheduled) => {
 /** One notice for each mail, however often it is given: notify sends none twice under the same id. */
 export const noticeIdOf = (id: string) => `scheduled/${id}`;
 
-const noticeOf = (row: Scheduled): typeof notify.input.Type => {
+const noticeOf = (row: Scheduled, kept: Kept): typeof notify.input.Type => {
   const when = momentOf(row.send_at_given ?? row.send_at)?.said ?? row.send_at;
   const mail = `The mail you scheduled for ${when} from the account ${JSON.stringify(row.account)}`;
   const deliveryId = noticeIdOf(row.id);
@@ -74,7 +106,7 @@ const noticeOf = (row: Scheduled): typeof notify.input.Type => {
     : {
         body: "A mail you scheduled in Gmail did not go out. Open Inbox in iii to see why.",
         deliveryId,
-        details: `${mail} was not sent, because ${whyNot(row)}`,
+        details: `${mail} was not sent, because ${whyNot(row, kept)}`,
         title: "A scheduled mail was not sent",
       };
 };
@@ -84,7 +116,11 @@ const noticeOf = (row: Scheduled): typeof notify.input.Type => {
  * chat asked to be left alone, if it did.
  */
 export const tellPerson = (row: Scheduled) =>
-  call(notify, noticeOf(row)).pipe(
+  (row.failure === "SignInRequired"
+    ? keptNow(row.account)
+    : Effect.succeed<Kept>("unknown")
+  ).pipe(
+    Effect.flatMap((kept) => call(notify, noticeOf(row, kept))),
     Effect.as({ told: true as const }),
     // notify has it: it still tries, gave up after a day, or cannot say whether it arrived. iii shows
     // it either way, and under its id it would not be sent again.

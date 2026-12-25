@@ -6,6 +6,7 @@ import type { Answer, Sent } from "connect/testing";
 import { Effect, Predicate, Schema } from "effect";
 import { call, waitFor } from "iii-effect";
 import { Failure as NotifyFailure } from "notify/contracts";
+import { connectAccounts } from "removed-accounts/testing";
 import { test } from "vitest";
 
 import { createScheduled, listScheduled } from "../src/contracts.ts";
@@ -162,16 +163,86 @@ test("a mail Gmail was never asked to send did not go out", async () => {
   assert.match(told[0]?.details ?? "", /Gmail could not be reached/u);
 });
 
-test("an account that is signed out is named as the reason", async () => {
-  let isSignedOut = false;
-  const { row, told } = await scheduled(() => DRAFT, isTold, {
-    isSignedOut: () => isSignedOut,
+/** A mail due while connect refuses the account, whose record then says this; what the person is told. */
+const whileRefused = async (
+  record: Parameters<ReturnType<typeof connectAccounts>["change"]>[1],
+  options: (
+    connected: ReturnType<typeof connectAccounts>
+  ) => Options = () => ({})
+) => {
+  const connected = connectAccounts("gmail", "google");
+  connected.add("work");
+  let isRefused = false;
+  const { row, sends, told } = await scheduled(() => DRAFT, isTold, {
+    connected,
+    isSignedOut: () => isRefused,
     onScheduled: () => {
-      isSignedOut = true;
+      isRefused = true;
+      connected.change("work", record);
     },
+    ...options(connected),
   });
   assert.equal(row.failure, "SignInRequired");
-  assert.match(told[0]?.details ?? "", /needs you to sign in again/u);
+  assert.equal(sends, 0);
+  return told.map(({ details = "" }) => details);
+};
+
+const SIGN_IN = /needs you to sign in again/u;
+const TURN_ON =
+  /Gmail is turned off for that account\. Turn it on under What it may do/u;
+const EITHER =
+  /Gmail could not be used for that account when the mail was due/u;
+
+test("the person is told to sign in again only where that is what the account needs", async () => {
+  for (const [record, says] of [
+    [{ status: "needs_sign_in" }, SIGN_IN],
+    [{ services: ["google-drive"] }, TURN_ON],
+    // Turned off is what keeps Gmail from it, whatever else the account needs.
+    [{ services: [], status: "needs_sign_in" }, TURN_ON],
+    [{}, EITHER],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one worker after the other.
+    const [why = "", ...more] = await whileRefused(record);
+    assert.deepEqual(more, []);
+    assert.deepEqual(
+      [SIGN_IN, TURN_ON, EITHER].filter((each) => each.test(why)),
+      [says],
+      why
+    );
+    assert.match(why, /The draft is still in Gmail/u);
+  }
+});
+
+test("a notice given again says how the account stands by then, or what is true either way", async () => {
+  const away = { _tag: "NowhereToTell", reason: "no chat" };
+  for (const next of [
+    (connected: ReturnType<typeof connectAccounts>) => {
+      connected.change("work", { services: ["gmail"] });
+    },
+    (connected: ReturnType<typeof connectAccounts>) => {
+      connected.setAway(true);
+    },
+    (connected: ReturnType<typeof connectAccounts>) => {
+      connected.setRegistered(false);
+    },
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one worker after the other.
+    const [first = "", second = "", ...more] = await whileRefused(
+      { services: [] },
+      (connected) => ({
+        refusesNotice: (before) => {
+          if (before > 0) {
+            return;
+          }
+          next(connected);
+          return noticeFailure(away);
+        },
+      })
+    );
+    assert.match(first, TURN_ON);
+    assert.match(second, EITHER);
+    assert.deepEqual(more, []);
+  }
 });
 
 test("a notice that did not arrive is given again until it does", async () => {
