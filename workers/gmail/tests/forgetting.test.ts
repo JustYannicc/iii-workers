@@ -510,6 +510,69 @@ test("connect not knowing Gmail yet when they are due, as after its restart, is 
   });
 });
 
+/** A world whose person turns Gmail off and on for "work", as on Connections: the account stays. */
+const switchable = () => {
+  let off = false;
+  const w = world({ isOff: () => off });
+  return {
+    ...w,
+    turn: (to: "off" | "on") => {
+      off = to === "off";
+      w.connected.change("work", { services: off ? [] : ["gmail"] });
+    },
+  };
+};
+
+test("a mail and a snooze that come due while Gmail is off fail at once, and turning it on again tries neither", async () => {
+  const w = switchable();
+  const mail = await w.schedule("work", 600);
+  const snooze = await w.snooze("work", 600);
+  w.turn("off");
+  await Effect.runPromise(
+    waitFor(
+      "both runs to end",
+      () => w.ranTo(mail, "failed") && w.ranTo(snooze, "failed")
+    )
+  );
+  // Both runs are over, so nothing is left that could try again.
+  w.turn("on");
+  const rows = [...(await w.scheduled()), ...(await w.snoozed())];
+  assert.deepEqual(
+    rows.map(({ failure, status }) => ({ failure, status })),
+    [
+      { failure: "SignInRequired", status: "failed" },
+      { failure: "SignInRequired", status: "failed" },
+    ]
+  );
+  assert.equal(w.sends(), 0);
+  assert.equal(w.putBacks(), 0);
+  // The person can still have the conversation back by hand.
+  const cancelled = await w.run(call(cancelSnoozed, { id: snooze }));
+  assert.ok(cancelled._tag === "Success");
+  assert.equal(w.putBacks(), 1);
+  await w.dispose();
+});
+
+test("Gmail off and on again before they are due costs nothing: the mail goes out and the conversation comes back", async () => {
+  const w = switchable();
+  await w.schedule("work", 1500);
+  await w.snooze("work", 1500);
+  w.turn("off");
+  // The account is still there, so nothing of it is deleted while Gmail is off.
+  assert.deepEqual(await w.told("work"), {
+    forgotten: 0,
+    missing: 0,
+    waiting: 0,
+  });
+  w.turn("on");
+  const [mail, snooze] = [await ended(w.scheduled), await ended(w.snoozed)];
+  assert.equal(mail.status, "sent");
+  assert.equal(snooze.status, "back");
+  assert.equal(w.sends(), 1);
+  assert.equal(w.putBacks(), 1);
+  await w.dispose();
+});
+
 test("a mail planned before a rename fails when it is due, whoever has the old name since", async () => {
   const w = world();
   await w.schedule("work", 600);

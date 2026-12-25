@@ -48,6 +48,8 @@ export interface Options {
   readonly settingsUnread?: boolean;
   /** Holds Gmail's answer to a request until this is over, as a slow Gmail does. */
   readonly holding?: (sent: Sent) => Effect.Effect<void>;
+  /** Whether Gmail is off for the account now: connect then refuses the request and sends nothing. */
+  readonly isOff?: () => boolean;
   /** connect with accounts a test renames and removes, instead of `accounts`. */
   readonly connected?: ReturnType<typeof connectAccounts>;
   /** Why a notice does not reach the person, by how many came before it; it does unless given. */
@@ -87,8 +89,16 @@ export const gmail = (
     implement(request, (given) =>
       Effect.gen(function* answered() {
         const input = asSent(given);
-        sent.push(input);
         const named = input.account ?? "personal";
+        if (options.isOff?.() === true) {
+          return yield* new SignInRequired({
+            account: named,
+            reason: "Gmail is not turned on for this account yet.",
+            service: "google",
+            sign_in_url: "https://engine.example.com/connect/start",
+          });
+        }
+        sent.push(input);
         yield* options.holding?.(input) ?? Effect.void;
         if (options.isSignedOut?.() === true) {
           return yield* new SignInRequired({
