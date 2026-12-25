@@ -312,11 +312,12 @@ const reasonOf = (failure: RouterFailure): AiError.AiErrorReason => {
     : failure.message;
   const details = failure.details ?? undefined;
   if (details?.usage_limit === true) {
-    const resetsAt = details.resets_at_ms ?? undefined;
+    // A number that is no date must not hide the refusal itself.
+    const resetAt = Option.getOrUndefined(
+      DateTime.make(details.resets_at_ms ?? Number.NaN)
+    );
     return new AiError.QuotaExhaustedError(
-      resetsAt === undefined
-        ? {}
-        : { resetAt: DateTime.fromDateUnsafe(new Date(resetsAt)) }
+      resetAt === undefined ? {} : { resetAt: DateTime.toUtc(resetAt) }
     );
   }
   switch (failure.kind ?? kindOfCode(failure.code) ?? "") {

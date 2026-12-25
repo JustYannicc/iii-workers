@@ -35,22 +35,12 @@ export const isPending = (status: TranscriptionStatus | undefined) =>
   status === "running" ||
   status === "retrying";
 
-/** Why a transcript is still as it was heard, once a clean-up of it had to wait. */
-export const CleanupWait = Schema.Struct({
-  limited: Schema.Boolean.annotate({
-    description: "The model's usage limit is reached",
-  }),
-  nextAt: Schema.Int.annotate({
-    description: "When Capture asks the model again, in milliseconds",
-  }),
-});
-
 export const DetailSchema = Schema.Struct({
   ...ItemSchema.fields,
-  cleanup: Schema.optionalKey(
-    CleanupWait.annotate({
+  cleanupLimitedUntil: Schema.optionalKey(
+    Schema.Int.annotate({
       description:
-        "The transcript is still as it was heard, because its clean-up is waiting",
+        "The transcript is still as it was heard: the clean-up model's usage limit is reached, and Capture asks again at this time, in milliseconds",
     })
   ),
   marked: Schema.optionalKey(

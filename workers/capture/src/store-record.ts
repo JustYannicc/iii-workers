@@ -35,7 +35,7 @@ export const StoredCapture = Schema.Struct({
   cleanup: Schema.optionalKey(
     Schema.Struct({
       failures: Schema.Int,
-      /** The model whose usage limit is reached. Waiting for it costs no try. */
+      /** The model whose usage limit is reached, while waiting for it. */
       limited: Schema.optionalKey(Schema.String),
       nextAt: Schema.Int,
     })
@@ -80,12 +80,9 @@ export const sameRecord = (a: CaptureRecord, b: CaptureRecord): boolean =>
   sameObject(a.text, b.text) &&
   sameObject(a.wav, b.wav);
 
-/** Why the transcript is still as heard. Before the first try nothing is wrong: it takes a moment. */
-export const cleanupWait = ({ cleanup }: CaptureRecord) =>
-  cleanup === undefined ||
-  (cleanup.failures === 0 && cleanup.limited === undefined)
-    ? undefined
-    : { limited: cleanup.limited !== undefined, nextAt: cleanup.nextAt };
+/** Until when a clean-up waits for the model's usage limit. A try under way is no such wait. */
+export const limitedUntil = ({ cleanup }: CaptureRecord) =>
+  cleanup?.limited === undefined ? undefined : cleanup.nextAt;
 
 /** The object keys a record points at. */
 export const keysOf = (record: CaptureRecord): readonly string[] =>
