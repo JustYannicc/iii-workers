@@ -25,13 +25,16 @@ import { slides } from "./harness.ts";
 const DECK = "deck-work";
 type Request = (typeof batchUpdate.input.Type)["requests"][number];
 /** A batch as a caller without the contract's types sends it, refused ones too. */
-const batch = async (requests: readonly Request[]) => {
+const batch = async (
+  requests: readonly Request[],
+  said: { readonly resets?: readonly string[] } = {}
+) => {
   const { run, sent } = slides({
     body: { presentationId: DECK, replies: [] },
     status: 200,
   });
   const result = await run(
-    call(untyped(batchUpdate), { presentation_id: DECK, requests })
+    call(untyped(batchUpdate), { presentation_id: DECK, requests, ...said })
   );
   return {
     failure: result._tag === "Failure" ? String(result.failure) : "",
@@ -171,4 +174,31 @@ test("each function says whom it acts for, and none that runs reaches others", (
     []
   );
   assert.deepEqual(thatAsk(handlers), []);
+});
+
+test("a batch resets only what it says, and names each field", async () => {
+  const colored = {
+    updateLineProperties: {
+      fields: "lineFill.solidFill.color,weight",
+      lineProperties: {
+        lineFill: { solidFill: { color: { themeColor: "ACCENT1" } } },
+      },
+      objectId: "l1",
+    },
+  };
+  const refused = await batch([colored]);
+  assert.match(
+    refused.failure,
+    /updateLineProperties\.weight would go back to Google's default/u
+  );
+  assert.equal(refused.sent, 0);
+  const all = await batch([
+    { updateTextStyle: { fields: "*", objectId: "s1", style: { bold: true } } },
+  ]);
+  assert.match(all.failure, /updateTextStyle\.italic, .*would go back/u);
+  assert.equal(all.sent, 0);
+  assert.deepEqual(
+    await batch([colored], { resets: ["updateLineProperties.weight"] }),
+    { failure: "", sent: 1 }
+  );
 });
