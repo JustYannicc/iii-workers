@@ -12,20 +12,14 @@ jobs:
       matrix:
         run:
           - >-
-            cd harness && cargo test --locked --all-features --no-fail-fast
+            cd acp-client && cargo test --locked --all-features --no-fail-fast
           - >-
-            cd harness && cargo clippy --locked --all-targets --all-features -- -D warnings
-          - >-
-            cd acp-client && cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings
-          - >-
-            cd code-runner && cargo test --locked --all-features --no-fail-fast && cd ../approval-gate && cargo test --locked --all-features --test repository_permissions
-          - >-
-            git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 45095a78dcace19cdbee12a8b0370c3cc9208e7d && git checkout -q FETCH_HEAD -- harness/src && git checkout -q "$COMMIT" -- harness/src/side_chat/tests.rs harness/src/side_chat/tests && cd harness && if cargo test --locked --all-features --lib side_chat::tests::foreign > ../red.log 2>&1; then echo 'the tests pass without the fix'; exit 1; fi; tail -60 ../red.log; grep -q nothing_to_fork ../red.log
+            cd acp-client && cargo clippy --locked --all-targets --all-features -- -D warnings
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: f1f3e12f4a3079b0c0c08c3769035d390cc6bd66 # the full hash, pushed to the fork
+      COMMIT: 74a0ae415e12589719a048bbf31ac198e4a336eb # the full hash, pushed to the fork
       FOLDER: . # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
