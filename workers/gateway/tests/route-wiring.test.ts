@@ -36,6 +36,7 @@ test("a running writer reports what its route check found, and a slow page only 
         assert.equal(yield* probe, "starting");
         assert.equal(told.at(-1), "office_route");
         vault.route.up = true;
+        yield* elapsed.adjust("3 seconds");
       });
       yield* comeBack;
       yield* scheduler.adjust("1 second");

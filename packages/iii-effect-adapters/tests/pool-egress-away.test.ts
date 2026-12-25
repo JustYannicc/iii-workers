@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 
 import { Deferred, Effect, Fiber } from "effect";
-import { TestClock } from "effect/testing";
 import { test } from "vitest";
 
 import type { egressStatus, egressVerify } from "../src/egress-contracts.ts";
@@ -193,8 +192,6 @@ test("a cut after a slow page and the right address is the page's, after a quick
       await withOffice(({ answer, ready, restart, told }) =>
         Effect.gen(function* cutAtTheEnd() {
           yield* pass(1);
-          // The next look at the line is half a second away.
-          yield* TestClock.adjust("500 millis");
           restart();
           answer.verify = Effect.sleep(took).pipe(
             Effect.map(() => {
