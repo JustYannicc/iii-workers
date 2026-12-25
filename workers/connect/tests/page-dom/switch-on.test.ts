@@ -74,14 +74,21 @@ const mount = async () => {
     [...container.querySelectorAll("li li")].find((item) =>
       item.textContent.startsWith(name)
     ) ?? assert.fail(name);
+  /** "Needs you", at the top of the page: its lines. */
+  const needsYou = () => [
+    ...([...container.querySelectorAll("h2")]
+      .find((title) => title.textContent === "Needs you")
+      ?.closest('[data-slot="card"]')
+      ?.querySelectorAll("li") ?? []),
+  ];
   /** What was asked since the last time, each pair in order of its name. */
   const askedNow = () => {
     const before = asked.toSorted((a, b) => a.localeCompare(b));
     asked = [];
     return before;
   };
-  const press = async (name: string) => {
-    const link = line(name).querySelector("a");
+  const press = async (name: string, within: Element = line(name)) => {
+    const link = within.querySelector("a");
     assert.deepEqual(
       [link?.textContent, link?.href, link?.target],
       ["Switch on", PAGE, "_blank"]
@@ -101,7 +108,7 @@ const mount = async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
   };
-  return { askedNow, failing, line, off, press, redrawn };
+  return { askedNow, failing, line, needsYou, off, press, redrawn };
 };
 
 const goesBy = async (seconds: number) => {
@@ -160,4 +167,24 @@ test("pressing both, and a check that fails, stops nothing; a quarter of an hour
   await goesBy(60);
   await comesBack();
   assert.deepEqual(askedNow(), []);
+});
+
+test("the list at the top has the same link, and pressing it there is followed by the same looks", async () => {
+  const { askedNow, needsYou, off, press } = await mount();
+  assert.deepEqual(
+    needsYou().map((item) => item.querySelector("p")?.textContent),
+    NAMES.map(
+      (name) => `Exa (${name}) can't work yet: its API is switched off.`
+    )
+  );
+  const [first] = needsYou();
+  assert.ok(first);
+  await press("main", first);
+  off.delete("main");
+  await goesBy(20);
+  assert.deepEqual(askedNow(), ["main", "work"]);
+  assert.deepEqual(
+    needsYou().map((item) => item.querySelector("p")?.textContent),
+    ["Exa (work) can't work yet: its API is switched off."]
+  );
 });

@@ -11,6 +11,7 @@ import {
   declaredStanding,
   takesNoKey,
   vouched,
+  waitsForApis,
   waitsOnPage,
 } from "./declared.ts";
 import {
@@ -277,15 +278,20 @@ const accountsInUse = (suite: SuiteRow): readonly AccountRow[] => {
 const works = (suite: SuiteRow): boolean =>
   vouched(suite) && accountsInUse(suite).some(proven);
 
-/** Whether an account waits for its app's client secret: those the list at the top names too. */
-const wantsSecret = (suite: SuiteRow): boolean =>
-  suite.accounts.some((row) => secretPlace(suite, row) !== undefined);
+/**
+ * Whether an account waits for its app's client secret, or for its APIs to be switched on: those the
+ * list at the top names too.
+ */
+const waitsAtProvider = (suite: SuiteRow): boolean =>
+  suite.accounts.some(
+    (row) => secretPlace(suite, row) !== undefined || waitsForApis(suite, row)
+  );
 
 /**
  * Whether a suite needs the person: an account to sign in again, or an input asked for now; a declared row by where it stands (declaredStanding).
  */
 export const needsAttention = (suite: SuiteRow): boolean => {
-  if (wantsSecret(suite)) {
+  if (waitsAtProvider(suite)) {
     return true;
   }
   const standing = declaredStanding(suite);
@@ -302,7 +308,6 @@ export const needsAttention = (suite: SuiteRow): boolean => {
           row.needsPerson ||
           waitsOnPage(row) ||
           failsUntilFixed(row) ||
-          row.apisOff !== undefined ||
           row.inputs.some(wantedNow)
       ))
   );

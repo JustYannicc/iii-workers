@@ -1,7 +1,8 @@
 // Every account on the page as the list at its top takes it (ends-words.ts), whichever way it signs
 // in, each with the row it came from, so that a press there does what that row does. Plain data: it
 // reads nothing, and names no service.
-import { cantCheck } from "./declared.ts";
+import { namesIn } from "./choices.ts";
+import { cantCheck, waitsForApis } from "./declared.ts";
 import { endsLines } from "./ends-words.ts";
 import type { EndsAccount, Wants } from "./ends-words.ts";
 import { accountTitle, secretPlace } from "./look.ts";
@@ -67,6 +68,20 @@ const isStuck = (suite: SuiteRow, row: AccountRow): boolean =>
   suite.notYet !== undefined ||
   cantCheck(suite, row);
 
+const apisWanted = ({
+  names,
+  url,
+}: NonNullable<AccountRow["apisOff"]>): Wants => {
+  const wants = {
+    names: namesIn(names),
+    one: names.length === 1,
+    what: "apis",
+  } as const;
+  return url === undefined
+    ? wants
+    : { ...wants, at: { button: FIX_WORDS["switch-on"], url } };
+};
+
 /**
  * What an account needs that no new sign-in gives it. One that still works while its app's secret is
  * gone is listed too: nothing but the secret renews it, so it stops by itself.
@@ -74,8 +89,11 @@ const isStuck = (suite: SuiteRow, row: AccountRow): boolean =>
 const wantsOf = (suite: SuiteRow, row: AccountRow): Wants | undefined => {
   const place = secretPlace(suite, row);
   if (place === undefined) {
-    return row.proof === "unpaid" && !row.needsPerson && !isStuck(suite, row)
-      ? { what: "payment" }
+    if (row.proof === "unpaid" && !row.needsPerson && !isStuck(suite, row)) {
+      return { what: "payment" };
+    }
+    return row.apisOff !== undefined && waitsForApis(suite, row)
+      ? apisWanted(row.apisOff)
       : undefined;
   }
   const wants: Mutable<Extract<Wants, { what: "secret" }>> = {

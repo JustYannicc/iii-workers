@@ -133,6 +133,37 @@ test("one that works without its app's secret comes after those that stopped, be
   );
 });
 
+test("one whose APIs are switched off says which, and has the page only where it is known", () => {
+  const at = { button: "Switch on", url: "https://example.com/apis" };
+  const google = account({ service: "google", serviceName: "Google" });
+  const mail = { names: "Gmail", one: true, what: "apis" } as const;
+  assert.deepEqual(
+    endsLines([{ ...google, wants: { ...mail, at } }], now).map(
+      ({ button, text, url }) => ({ button, text, url })
+    ),
+    [
+      {
+        button: "Switch on",
+        text: " can't use Gmail yet: its API is switched off.",
+        url: "https://example.com/apis",
+      },
+    ]
+  );
+  assert.deepEqual(
+    said([
+      {
+        ...google,
+        wants: { names: "Gmail and Drive", one: false, what: "apis" },
+      },
+      account({ wants: { ...mail, at, names: "Spotify" } }),
+    ]),
+    [
+      "Google can't use Gmail and Drive yet: their APIs are switched off. Whoever owns its app's project can switch them on.",
+      "Spotify can't work yet: its API is switched off. [Switch on]",
+    ]
+  );
+});
+
 test("two accounts never read the same, nor a service twice in one name", () => {
   const ada = account({ needsPerson: true, title: "Ada" });
   assert.deepEqual(

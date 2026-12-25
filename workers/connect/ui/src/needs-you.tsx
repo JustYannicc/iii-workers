@@ -9,6 +9,7 @@ import type { ListedEnd } from "./ends-accounts.ts";
 import { EndsList } from "./ends-list.tsx";
 import type { EndsAccount } from "./ends-words.ts";
 import { appOf } from "./look.ts";
+import { statusFrom } from "./one-flow/account-status.ts";
 import { EditApp } from "./one-flow/edit-app.tsx";
 import { usePressRow } from "./row-presses.tsx";
 import type { SuiteRow } from "./suites.ts";
@@ -145,7 +146,14 @@ export const NeedsYou = ({
           settlePress();
           setPressed(account);
           const at = all.find(({ shown }) => endKey(shown) === endKey(account));
-          if (at === undefined) {
+          // A link opens its page either way. Its row then asks whether the account works, where that
+          // is the row's own button too.
+          if (
+            at === undefined ||
+            (at.from === "suite" &&
+              account.wants?.what === "apis" &&
+              statusFrom(at.suite, at.row).fix?.does !== "switch-on")
+          ) {
             return;
           }
           // The row first, so that closing its dialog leaves the person there.

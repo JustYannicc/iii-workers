@@ -55,6 +55,15 @@ export const worksUntil = (
 export type Wants =
   | { readonly what: "payment" }
   | {
+      /** The APIs of its services, switched off at the provider. */
+      readonly what: "apis";
+      /** Those services, as one list in words. */
+      readonly names: string;
+      readonly one: boolean;
+      /** The page that switches them on, and the words on the link to it. */
+      readonly at?: { readonly button: string; readonly url: string };
+    }
+  | {
       /** The client secret of the OAuth app it signs in through. */
       readonly what: "secret";
       /** The words on the button that leads to its form, or the service it is given for. */
@@ -87,6 +96,8 @@ export interface EndsLine {
   readonly account: EndsAccount;
   /** The words on its button; none where nothing pressed here helps. */
   readonly button?: string;
+  /** Where its button leads, when that is a page of the provider's. */
+  readonly url?: string;
   readonly text: string;
   readonly who: string;
 }
@@ -98,6 +109,24 @@ export const NEEDS: Readonly<Record<RenewKind, string>> = {
   sign_in: " needs you to sign in again.",
 };
 
+const apisLine = (
+  account: EndsAccount,
+  { at, names, one }: Extract<Wants, { what: "apis" }>,
+  who: string
+): EndsLine => {
+  const [its, it] = one ? ["its API is", "it"] : ["their APIs are", "them"];
+  // A service of its own is named already.
+  const work = names === account.serviceName ? "work" : `use ${names}`;
+  const text = ` can't ${work} yet: ${its} switched off.`;
+  return at === undefined
+    ? {
+        account,
+        text: `${text} Whoever owns its app's project can switch ${it} on.`,
+        who,
+      }
+    : { account, ...at, text, who };
+};
+
 const wantsLine = (
   account: EndsAccount,
   wants: Wants,
@@ -105,6 +134,9 @@ const wantsLine = (
 ): EndsLine => {
   if (wants.what === "payment") {
     return { account, text: " wants a payment before it works again.", who };
+  }
+  if (wants.what === "apis") {
+    return apisLine(account, wants, who);
   }
   const { give, works } = wants;
   const needs =

@@ -10,7 +10,39 @@ import {
 } from "console-blocks/ui/card";
 
 import { endsLines } from "./ends-words.ts";
-import type { EndsAccount } from "./ends-words.ts";
+import type { EndsAccount, EndsLine } from "./ends-words.ts";
+
+/** The button of a line: a link where it leads to a page of the provider's. */
+const LineButton = ({
+  line: { button, url, who },
+  onPress,
+}: {
+  readonly line: EndsLine;
+  readonly onPress: () => void;
+}) =>
+  button === undefined ? null : (
+    <Button
+      aria-label={`${button}: ${who}`}
+      onClick={onPress}
+      size="sm"
+      variant="outline"
+      {...(url === undefined
+        ? {}
+        : {
+            nativeButton: false,
+            render: (
+              <a
+                aria-label={`${button}: ${who}`}
+                href={url}
+                rel="noopener noreferrer"
+                target="_blank"
+              />
+            ),
+          })}
+    >
+      {button}
+    </Button>
+  );
 
 /** The lines shown before the rest is only counted. */
 const MOST = 5;
@@ -43,35 +75,29 @@ export const EndsList = ({
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <ul className="flex flex-col gap-3">
-          {lines.slice(0, MOST).map(({ account, button, text, who }) => (
+          {lines.slice(0, MOST).map((line) => (
             <li
               className="flex flex-wrap items-center justify-between gap-2"
-              key={JSON.stringify([account.service, account.account])}
+              key={JSON.stringify([line.account.service, line.account.account])}
             >
               <p className="min-w-0 flex-1 basis-48 text-sm text-pretty wrap-anywhere">
                 <button
                   className="cursor-pointer text-left font-medium underline-offset-4 hover:underline"
                   onClick={() => {
-                    onShow(account);
+                    onShow(line.account);
                   }}
                   type="button"
                 >
-                  {who}
+                  {line.who}
                 </button>
-                {text}
+                {line.text}
               </p>
-              {button !== undefined && (
-                <Button
-                  aria-label={`${button}: ${who}`}
-                  onClick={() => {
-                    onRenew(account);
-                  }}
-                  size="sm"
-                  variant="outline"
-                >
-                  {button}
-                </Button>
-              )}
+              <LineButton
+                line={line}
+                onPress={() => {
+                  onRenew(line.account);
+                }}
+              />
             </li>
           ))}
         </ul>
