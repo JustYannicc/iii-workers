@@ -95,7 +95,7 @@ These wait for another route and fail with `NeedsAnotherRoute { capability, rout
 
 ### The writes grafana::api::send sends
 
-Only these, since a person can agree only to a write whose effect somebody knows. `fields` are named as here; `now` says what each id stands for, and nothing changes when Grafana has it otherwise. Bold fields are needed. Each part of a path is written as `encodeURIComponent` gives it, and no other way. A rule or a contact point that is changed keeps all the call does not name. Grafana marks what comes in through its provisioning API, and nobody can then edit it on its pages. So the worker sends `X-Disable-Provenance` where Grafana has no such mark yet, and the rule, contact point or mute timing stays as editable as it was; one that is marked already is sent without it, since Grafana refuses it otherwise. When Grafana does not say, nothing is changed. This is from [Grafana's source](https://github.com/grafana/grafana/blob/v12.0.0/pkg/services/ngalert/api/api_provisioning.go) (11.6, 12.0 and main), and was not tried on a Grafana.
+Only these, since a person can agree only to a write whose effect somebody knows. `fields` are named as here; `now` says what each id stands for, and nothing changes when Grafana has it otherwise. Bold fields are needed. Each part of a path is written as `encodeURIComponent` gives it, and no other way. A rule or a contact point that is changed keeps all the call does not name. Grafana marks what comes in through its provisioning API, and nobody can then edit it on its pages. So the worker sends `X-Disable-Provenance` where Grafana has no such mark yet, and the rule, contact point or mute timing stays as editable as it was; one that is marked already is sent without it, and stays marked. One that comes from a file on Grafana's server is not changed (`NotWhatWasApproved` with `comes_from_a_file`), since Grafana would write the file over the change later. When Grafana does not say, nothing is changed. This is from [Grafana's source](https://github.com/grafana/grafana/blob/v12.0.0/pkg/services/ngalert/api/api_provisioning.go) (11.6, 12.0 and main), and was not tried on a Grafana.
 
 | Write | `fields` | `now` | What follows |
 | --- | --- | --- | --- |
@@ -109,13 +109,13 @@ Only these, since a person can agree only to a write whose effect somebody knows
 | `DELETE /api/library-elements/{uid}` |  | `library panel`: its name | It is gone for good, for everyone |
 | `DELETE /api/playlists/{uid}` |  | `playlist`: its name | It is gone for good, for everyone |
 | `PATCH /api/org/preferences` | `theme`, `timezone`, `weekStart` |  | It changes for everyone in the organisation who chose nothing else |
-| `PUT /api/v1/provisioning/alert-rules/{uid}` | **`isPaused`** | `alert rule`: its title | While isPaused is true NOBODY hears this alarm. |
+| `PUT /api/v1/provisioning/alert-rules/{uid}` | **`isPaused`** | `alert rule`: its title | While isPaused is true NOBODY hears this alarm |
 | `DELETE /api/v1/provisioning/alert-rules/{uid}` |  | `alert rule`: its title | NOBODY hears this alarm any more. It is gone for good |
-| `POST /api/v1/provisioning/contact-points` | **`addresses`**, `disableResolveMessage`, **`name`** |  | They are mailed the alarms that notification policies send to it. |
-| `PUT /api/v1/provisioning/contact-points/{uid}` | **`addresses`**, `disableResolveMessage` | `contact point`: its name; `its addresses`: its settings.addresses | Anyone left out hears its alarms NO LONGER. |
+| `POST /api/v1/provisioning/contact-points` | **`addresses`**, `disableResolveMessage`, **`name`** |  | They are mailed the alarms that notification policies send to it |
+| `PUT /api/v1/provisioning/contact-points/{uid}` | **`addresses`**, `disableResolveMessage` | `contact point`: its name; `its addresses`: its settings.addresses | Anyone left out hears its alarms NO LONGER |
 | `DELETE /api/v1/provisioning/contact-points/{uid}` |  | `contact point`: its name | Whoever hears alarms through it hears them NO LONGER. It is gone for good |
-| `POST /api/v1/provisioning/mute-timings` | **`name`**, **`time_intervals`** |  | Policies can then use it to hold alarms back at those times, or to send them ONLY then. |
-| `PUT /api/v1/provisioning/mute-timings/{name}` | **`time_intervals`** | `its time intervals`: its time_intervals | Policies that mute by it: NOBODY hears their alarms then. Policies active by it: alarms go out ONLY then. |
+| `POST /api/v1/provisioning/mute-timings` | **`name`**, **`time_intervals`** |  | Policies can then use it to hold alarms back at those times, or to send them ONLY then |
+| `PUT /api/v1/provisioning/mute-timings/{name}` | **`time_intervals`** | `its time intervals`: its time_intervals | Policies that mute by it: NOBODY hears their alarms then. Policies active by it: alarms go out ONLY then |
 | `DELETE /api/v1/provisioning/mute-timings/{name}` |  |  | Alarms it held back are sent, and what was sent only then may go out at any time. It is gone for good |
 
 A field that holds a list takes the place of all that was there. `now` then takes the old list whole, as a JSON text such as `["deploy"]`, or a contact point's addresses as Grafana writes them; the line names what falls out, and nothing changes when Grafana has another list by then. Where there is little room it counts those that stay (`4 stay`), and names everybody who is new or gone. A time interval is said in words, `monday:friday 12:00-13:00 Europe/Lisbon`, in UTC where it names no zone, and as JSON when it holds anything the worker does not know. `time` and `timeEnd` of an annotation go together, the same twice for a moment: with one alone Grafana keeps the other end, and a moment becomes a range.
@@ -248,7 +248,7 @@ Start the worker before registering the stand-in: the worker registers its own d
 | `SilenceTooLong` | A silence longer than `longestSilenceHours` | Ask for a shorter one, or change the setting |
 | `AnswerTooLarge` | A drawn dashboard larger than connect hands on | A smaller `width` and `height`, or one panel |
 | `NeedsPersonApproval` | The person has not approved exactly this call | Ask through the approval gate; do not retry it unasked |
-| `NotWhatWasApproved` | What the call names reads otherwise in Grafana or was not found (`what`, `reason`); nothing was changed | Read it again, and ask with what it says now |
+| `NotWhatWasApproved` | What the call names reads otherwise in Grafana, was not found, or comes from a file on Grafana's server (`what`, `reason`); nothing was changed | Read it again, and ask with what it says now; what comes from a file, a person changes there |
 | `NeedsAnotherRoute` | Grafana's HTTP API does not offer this | Its `route` says what will; nothing was sent |
 
 ## Permissions

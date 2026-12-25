@@ -61,7 +61,10 @@ export const world = (called = "Platform"): Has => {
       "/api/folders/f1",
       ok({
         parentUid: "f0",
-        parents: [{ title: "Top" }, { title: "Above", uid: "f0" }],
+        parents: [
+          { title: "Top", uid: "t0" },
+          { title: "Above", uid: "f0" },
+        ],
         title: called,
         uid: "f1",
         version: 2,

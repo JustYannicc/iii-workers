@@ -314,6 +314,18 @@ test("one end of an annotation alone is refused, and a moment is given twice", a
     "This will be refused: time and timeEnd go together: give both, the same twice for a moment";
   assert.deepEqual([start, end], [alone, alone]);
   assert.doesNotMatch(both ?? "", /refused/u);
+  // Grafana takes a 0 for none.
+  const none = await linesOf(describeApiSend, [
+    annotated({ time: 0, timeEnd: moment }),
+    annotated({ time: moment, timeEnd: 0 }),
+  ]);
+  assert.deepEqual(
+    none,
+    ["time", "timeEnd"].map(
+      (name) =>
+        `This will be refused: its field ${name} takes a time in epoch milliseconds, above 0`
+    )
+  );
 });
 
 test("everything `now` lacks is asked for at once", async () => {
@@ -352,7 +364,10 @@ const movedFrom = async (
 test("a folder is moved from where the person read it is, and that is handed back", async () => {
   const inside = {
     parentUid: "f0",
-    parents: [{ title: "Top" }, { title: "Above" }],
+    parents: [
+      { title: "Top", uid: "t0" },
+      { title: "Above", uid: "f0" },
+    ],
   };
   assert.deepEqual(await movedFrom(inside, "Above"), {
     title: "Platform",
@@ -367,10 +382,20 @@ test("a folder is moved from where the person read it is, and that is handed bac
   });
   // One that is called so is not no folder, and one Grafana does not name is not known.
   assert.equal(
-    await movedFrom({ parentUid: "f0", parents: [{ title: "none" }] }, "none"),
+    await movedFrom(
+      { parentUid: "f0", parents: [{ title: "none", uid: "f0" }] },
+      "none"
+    ),
     "reads_otherwise"
   );
   assert.equal(await movedFrom({ parentUid: "f0" }, "none"), "not_found");
+  // Grafana left out the one it is in: the last it gives is another.
+  const [top] = inside.parents;
+  assert.ok(top !== undefined);
+  assert.equal(
+    await movedFrom({ parentUid: "f0", parents: [top] }, "Top"),
+    "not_found"
+  );
   assert.match(
     await lineOf(describeApiSend, {
       fields: { parentUid: "f2" },

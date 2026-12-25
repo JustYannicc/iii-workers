@@ -10,7 +10,7 @@ import { datasourceIn, decoded } from "./api-reads.ts";
 import { plain } from "./api-table.ts";
 import type { Entry, Named } from "./api-table.ts";
 import { matched, namedIn } from "./api-writes.ts";
-import { exactly, heldTo, isDatasource, notFound } from "./held.ts";
+import { exactly, fromAFile, heldTo, isDatasource, notFound } from "./held.ts";
 import { isListed } from "./lists.ts";
 import {
   apiGet,
@@ -155,8 +155,9 @@ const isTextOrNone = Schema.is(Schema.UndefinedOr(Schema.String));
 
 /**
  * The header a write of alerting carries. Without it Grafana marks what is changed as provisioned, and
- * nobody can edit it on its pages any more; with it Grafana refuses to change what is marked already. So
- * it goes along exactly where nothing is marked, which Grafana says by leaving `provenance` out:
+ * nobody can edit it on its pages any more. So it goes along where nothing is marked, which Grafana says
+ * by leaving `provenance` out; what is marked is sent without it, and stays marked. What comes from a
+ * file is left alone, since the file is written over a change:
  * https://github.com/grafana/grafana/blob/v12.0.0/pkg/services/ngalert/api/api_provisioning.go
  */
 const markedAs = Effect.fnUntraced(function* markedAs(
@@ -173,6 +174,9 @@ const markedAs = Effect.fnUntraced(function* markedAs(
   const provenance = fieldAt(before, "provenance");
   if (!isRow(before) || !isTextOrNone(provenance)) {
     return yield* notFound("thing its path names");
+  }
+  if (provenance === "file") {
+    return yield* fromAFile("thing its path names");
   }
   return (provenance ?? "") === "" ? UNLOCKED : undefined;
 });
