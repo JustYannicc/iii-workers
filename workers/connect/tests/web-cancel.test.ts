@@ -201,6 +201,7 @@ const asCaller =
       functionId: "connect::web-sessions::session",
       invocationId: "test",
       observer: undefined,
+      recognised: Effect.succeed("recognised" as const),
       within: undefined,
     });
 
