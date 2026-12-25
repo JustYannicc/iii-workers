@@ -9,7 +9,8 @@ const PICS = process.env.TRY_PICS as string
 
 // The console in a real browser, in front of a real engine, session manager and harness. The browser's
 // connection runs through this test, which counts what arrives and can cut it.
-test('a running answer, and coming back after a break', async ({ page, stack: given }) => {
+// The stack stops itself a minute after it is ready, so each group of steps gets a stack of its own.
+for (const only of ['123', '4', '5', '6', '7']) test(`a running answer, and coming back after a break, ${only}`, async ({ page, stack: given }) => {
   mkdirSync(PICS, { recursive: true })
   const say = (...words: unknown[]) => console.log('TRY', ...words.map((w) => (typeof w === 'string' ? w : JSON.stringify(w))))
   // The browser reaches the console through this line only. It counts what arrives, and a break is a
@@ -65,6 +66,7 @@ test('a running answer, and coming back after a break', async ({ page, stack: gi
   const call = async (id: string, payload: Record<string, unknown>) => (await stack.invoke(id, payload)) as Record<string, any>
   const failed: string[] = []
   const step = async (name: string, run: () => Promise<void>) => {
+    if (!only.includes(name[0] as string)) return
     try { await run(); say('OK', name) } catch (error) {
       failed.push(name)
       say('FAILED', name, String((error as Error).message).slice(0, 700))
@@ -154,7 +156,7 @@ test('a running answer, and coming back after a break', async ({ page, stack: gi
     for (let i = 1; i <= steps; i++) {
       const done = i === steps
       await call('session::update-message', { session_id: mine, entry_id, content: [{ type: 'text', text: parts.slice(0, i * 48).join('') }], ...(done ? { stop_reason: 'end' } : { streaming: true }), origin: { turn_id: `t_${seed}` } })
-      await page.waitForTimeout(60)
+      await page.waitForTimeout(40)
       await at?.[Math.round((i / steps) * 100)]?.()
     }
     return steps
