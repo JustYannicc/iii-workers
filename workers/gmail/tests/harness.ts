@@ -15,7 +15,7 @@ import type { WideEvent } from "evlog";
 import { implement, memoryState, serve, testLayer, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { withJournalScopes } from "iii-effect-workflow/testing";
-import { notify } from "notify/contracts";
+import { notify, withdraw } from "notify/contracts";
 import type { Failure as NotifyFailure } from "notify/contracts";
 import type { connectAccounts } from "removed-accounts/testing";
 
@@ -79,6 +79,8 @@ export const gmail = (
   const sent: Sent[] = [];
   const events: WideEvent[] = [];
   const told: (typeof notify.input.Type)[] = [];
+  /** The ids of the notices taken back. */
+  const takenBack: string[] = [];
   let speaking = FROM_HARNESS.caller.worker;
   const state = memoryState();
   const journalState = withJournalScopes(state);
@@ -157,6 +159,12 @@ export const gmail = (
             ? Effect.succeed({ chat: "own", message: "n1" })
             : Effect.fail(why);
         })
+      ),
+      implement(withdraw, ({ deliveryId }) =>
+        Effect.sync(() => {
+          takenBack.push(deliveryId);
+          return { status: "withdrawn" as const };
+        })
       )
     )
   ).pipe(
@@ -226,6 +234,8 @@ export const gmail = (
     speakAs: (worker: string) => {
       speaking = worker;
     },
+    /** What notify::withdraw was given. */
+    takenBack,
     /** What notify::send was given, whether or not it reached the person. */
     told,
   };

@@ -18,6 +18,7 @@ import { AlertCircle, Inbox as InboxIcon } from "lucide-react";
 
 import { ItemList } from "./inbox-item.tsx";
 import { emptyStateFor, errorStateFor } from "./list-state.ts";
+import { Notices } from "./notices.tsx";
 import { drafts, queue, showHistory } from "./state.ts";
 
 type ConsoleHost = Pick<Host, "chat">;
@@ -134,7 +135,7 @@ export const Page = ({
   return (
     <PageShell>
       <PageHeader
-        description="Questions, held calls, and their saved outcomes"
+        description="Questions, held calls, and what iii told you"
         icon={<InboxIcon size={16} />}
         onClose={onRequestClose}
         title="Inbox"
@@ -144,7 +145,10 @@ export const Page = ({
           <LastUpdate onRetry={refresh} result={result} />
           <Blocks>
             <div className="@container">
-              <div className="mx-auto w-full max-w-4xl p-4 @md:p-6">{body}</div>
+              <div className="mx-auto w-full max-w-4xl p-4 @md:p-6">
+                <Notices />
+                {body}
+              </div>
             </div>
           </Blocks>
         </PageScroll>

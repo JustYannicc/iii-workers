@@ -71,6 +71,47 @@ export const Failure = Schema.Union([
 
 const said = (description: string) => Schema.String.annotate({ description });
 
+const links = Schema.Array(
+  Schema.Struct({ label: Schema.String, link: Schema.String })
+);
+export const NotForCaller = deliveryFailure("NotForCaller");
+
+/** The notices iii shows until they are over: whole, with what a device never gets. */
+export const notices = defineFunction({
+  callerBound: true,
+  id: "notify::notices",
+  readOnly: true,
+  description:
+    "The notices of the last 14 days that nobody took back, newest first and at most 100, with what became of each on the device. For the inbox worker's page alone.",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    left_out: Schema.Int.annotate({
+      description: "How many older ones the list leaves out.",
+    }),
+    notices: Schema.Array(
+      Schema.Struct({
+        at: Schema.Int.annotate({ description: "Unix milliseconds." }),
+        body: Schema.String,
+        details: Schema.optionalKey(Schema.String),
+        device: Schema.Literals([
+          "sent",
+          "waiting",
+          "unsure",
+          "failed",
+        ]).annotate({
+          description:
+            "sent: the service took it. waiting: refused so far, tried again. unsure: it may have arrived. failed: a day of refusals, not tried again.",
+        }),
+        from: Schema.String.annotate({ description: "The worker that told." }),
+        id: Schema.String,
+        links,
+        title: Schema.String,
+      })
+    ),
+  }),
+  error: Schema.Union([NotForCaller, OutboxUnavailable]),
+});
+
 /**
  * The destination belongs to the operator. Device callers reuse one ID per notice, even when
  * different notices open the same page.
@@ -95,7 +136,12 @@ export const notify = defineFunction({
         description: "Choices, each a label and the link that does it.",
       })
     ),
-    body: said("What happened, in a sentence or two."),
+    body: said("What happened and what to do, in a sentence or two."),
+    details: Schema.optionalKey(
+      said(
+        "More, such as which account it is about: for iii's own page and the personal chat, never for the device."
+      )
+    ),
     link: Schema.optionalKey(said("Where the person sees or does the thing.")),
     title: said("A few words."),
     urgency: Schema.optionalKey(
@@ -125,13 +171,13 @@ export const delivery = defineFunction({
   error: OutboxUnavailable,
 });
 
-/** Only Inbox can retract a notice it previously sent. This never resolves the item. */
+/** A worker takes back its own notice once it is over. This never resolves what it was about. */
 export const withdraw = defineFunction({
   callerBound: true,
   id: "notify::withdraw",
   onBehalf: "nobody_else",
   description:
-    "Ask the personal device to dismiss one settled Inbox notice. Acknowledgement does not prove that the device received the request.",
+    "Take back one of the calling worker's own notices once it is over: iii stops showing it and the device is asked to dismiss it. Acknowledgement does not prove that the device received the request.",
   input: Schema.Struct({ deliveryId: Schema.String }),
   output: Schema.Struct({
     status: Schema.Literals(["withdrawn", "unknown_id", "unconfirmed"]),

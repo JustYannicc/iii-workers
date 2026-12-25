@@ -1,7 +1,8 @@
 // notify::send: the notification as a plain text in the person's own chat, through
 // messages::notes::send, which picks the chat (the first named in MESSAGES_OWN_CHATS, in the
 // messages hub's environment, that holds nobody but the account when it is sent). It reaches only
-// the person, so it asks nobody first.
+// the person, so it asks nobody first. With NOTIFY_BACKEND=ntfy every notice goes to the device
+// instead and is kept for iii's own page (outbox.ts), and no chat is needed.
 import { Effect } from "effect";
 import { CurrentInvocation, call, EvlogLogger, implement } from "iii-effect";
 import { notesSend } from "messages/contracts";
@@ -11,11 +12,12 @@ import { enqueue } from "./outbox.ts";
 
 const MARK = { low: "", normal: "", urgent: "‼️ " } as const;
 
-/** The message's text: title, body, link, then each action with its link. */
+/** The message's text: title, body, details, link, then each action with its link. */
 export const textOf = (input: typeof notify.input.Type) =>
   [
     `${MARK[input.urgency ?? "normal"]}${input.title}`,
     input.body,
+    ...(input.details === undefined ? [] : [input.details]),
     ...(input.link === undefined ? [] : [input.link]),
     ...(input.actions ?? []).map(
       (action) => `→ ${action.label}: ${action.link}`
@@ -33,14 +35,7 @@ export const notifyLive = implement(notify, (input) =>
     });
     if (process.env.NOTIFY_BACKEND === "ntfy") {
       const caller = (yield* CurrentInvocation)?.caller?.worker;
-      // Google Cloud, and Connect's notices without an ID, still use personal chat. Choose once,
-      // before any dispatch.
-      const chat =
-        caller === "google-cloud" ||
-        (caller === "connect" && input.deliveryId === undefined);
-      if (!chat) {
-        return yield* enqueue(caller ?? "", input);
-      }
+      return yield* enqueue(caller ?? "", input);
     }
     return yield* call(notesSend, { text: textOf(input) }).pipe(
       Effect.catchTag("NoOwnChat", (failure) =>

@@ -4,6 +4,7 @@ import { Effect, Layer, Schedule } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { noticesLive } from "./notices.ts";
 import { decisionOrigin } from "./ntfy.ts";
 import { report, statusLive, sweep } from "./outbox.ts";
 import { receiptLive, withdrawLive } from "./receipts.ts";
@@ -36,7 +37,8 @@ const phone = () =>
           statusLive,
           statusChangedLive,
           receiptLive,
-          withdrawLive
+          withdrawLive,
+          noticesLive
         ),
         sweep().layer
       ).pipe(Layer.provide(statusUpdates(report)));
@@ -50,7 +52,8 @@ runMain(
         statusLive,
         statusChangedLive,
         receiptLive,
-        withdrawLive
+        withdrawLive,
+        noticesLive
       )
   ).pipe(Layer.provide(worker))
 );

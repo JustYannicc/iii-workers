@@ -1,9 +1,13 @@
 // Tells the person, through iii's notify worker, what only they can do about their sign-ins: one
-// that ends soon, one that stopped working, and a website's that could not be checked for long.
-// Everything new since the last look goes in one message, each once: again only when the account
-// worked in between, or on the last day of one told about earlier. An attempt is written down before
-// it is made: one that surely reached nobody is made again at the next look, one that may have
-// arrived once more a day later, and then no more.
+// that ends soon, one that stopped working, and a website's that could not be checked for long. Each
+// account and reason has a notice of its own, told once: again only when the account worked in
+// between, or on the last day of one told about earlier, and taken back once it is over. An attempt
+// is written down before it is made: one that surely reached nobody is made again at the next look,
+// or hours later where there is nobody to tell. One without an answer goes again each day under the
+// id it had, by which notify knows it. One that notify cannot say has arrived goes once more a day
+// later as a new one, and then no more.
+import { randomUUID } from "node:crypto";
+
 import {
   Clock,
   Effect,
@@ -13,15 +17,21 @@ import {
   Semaphore,
   Struct,
 } from "effect";
-import { call, sayOnChange } from "iii-effect";
+import { call, saidOnce, sayOnChange } from "iii-effect";
 
 import { accountsOf, keyOf } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
-import { notifyPerson } from "./callees.ts";
+import { notifyPerson, withdrawNotice } from "./callees.ts";
 import { connectionsAt, consolesFrom } from "./consoles.ts";
 import type { Ends } from "./contracts.ts";
 import { dayNamed } from "./ends.ts";
-import { surelyNotTold } from "./nowhere-to-tell.ts";
+import {
+  isUnsure,
+  isWithNotify,
+  mayGoAgain,
+  nobodyToTell,
+} from "./nowhere-to-tell.ts";
+import type { NotTold } from "./nowhere-to-tell.ts";
 import { collection } from "./records.ts";
 import { settings } from "./settings.ts";
 import { accountsIncludingSteps } from "./steps-accounts.ts";
@@ -38,6 +48,8 @@ const SETTLES = 9 * MINUTE;
 const LOOKS_AGAIN = 6 * 60 * MINUTE;
 /** A sign-in that keeps dropping (some sites end one twice a day) is told of once a week. */
 const AGAIN = 7 * DAY;
+/** Where there was nobody to tell, ten minutes later there is nobody either. */
+const NOBODY = 6 * 60 * MINUTE;
 
 const attempt = {
   /** When this was first seen (epoch ms). */
@@ -46,6 +58,14 @@ const attempt = {
   told_at: Schema.optionalKey(Schema.Finite),
   /** Whether that message arrived is not known. */
   unsure: Schema.optionalKey(Schema.Boolean),
+  /** The id its notice goes out under, written down before it does: to try it again and take it back by. */
+  notice: Schema.optionalKey(Schema.String),
+  /** No answer has come to that one. */
+  unanswered: Schema.optionalKey(Schema.Boolean),
+  /** notify could not say of an earlier one whether it arrived. */
+  doubted: Schema.optionalKey(Schema.Literal(true)),
+  /** When there was nobody to tell (epoch ms). */
+  nobody_at: Schema.optionalKey(Schema.Finite),
 };
 /** What was told of an end, `at` which day, and whether that was the word on its last day. */
 const EndNote = Schema.Struct({
@@ -74,6 +94,14 @@ const Notes = Schema.Struct({
 });
 type Note = typeof Notes.Type;
 const told = collection("connect.told", Notes);
+/**
+ * The ids of notices that are over and still to be taken back. Apart from the accounts' notes, so
+ * that nothing an account does meanwhile (removed, added again, renamed) can lose one or be held up.
+ */
+const over = collection(
+  "connect.told-over",
+  Schema.Struct({ id: Schema.String })
+);
 
 /**
  * Why an account needs its person right after something they did on the page themselves, which
@@ -131,12 +159,20 @@ export const signedOutNow = (
       ? before
       : { seen_at: now };
   }
+  if (row.status !== "connected") {
+    // Still broken, though only the page says why: what was told stands.
+    return before?.told_at === undefined ? undefined : before;
+  }
   // Back after a sign-out that might pass: that one was false, and must not keep a later one quiet.
-  const wasFalse = before?.may_pass === true && row.status === "connected";
-  if (!recently || wasFalse) {
+  if (!recently || before.may_pass === true) {
     return undefined;
   }
-  return before.worked === true ? before : { ...before, worked: true };
+  if (before.worked === true && before.notice === undefined) {
+    return before;
+  }
+  // It works, so its notice is over; that it was told stays.
+  const { notice: _over, ...rest } = before;
+  return { ...rest, worked: true };
 };
 
 /** The same of its end. A signed-out account shows none, which says nothing of the one told. */
@@ -210,31 +246,98 @@ const noteNow = (
   return note;
 };
 
-type Topic = keyof Note;
+type Topic = "ends" | "signed_out" | "unchecked";
 
-/** The note after an attempt to tell the person of `topic`. */
-const attempted = (
+const withAbout = (
   note: Note,
   topic: Topic,
-  row: Watched,
-  now: number,
-  unsure: boolean
-): Note => {
-  const tried = { told_at: now, unsure };
-  const { ends, signed_out: signedOut, unchecked } = note;
-  if (topic === "ends") {
-    return ends === undefined ? note : { ...note, ends: { ...ends, ...tried } };
-  }
-  if (topic === "unchecked") {
-    return unchecked === undefined
-      ? note
-      : { ...note, unchecked: { ...unchecked, ...tried } };
-  }
-  const passing = row.looks_again === true ? { may_pass: true as const } : {};
-  return signedOut === undefined
+  change: Partial<SignedOutTold>
+): Note =>
+  note[topic] === undefined
     ? note
-    : { ...note, signed_out: { ...signedOut, ...tried, ...passing } };
+    : { ...note, [topic]: { ...note[topic], ...change } };
+
+const TOPICS = ["ends", "signed_out", "unchecked"] as const;
+
+/** The notices that told of what is no longer so. */
+const overNow = (before: Note, after: Note): readonly string[] =>
+  TOPICS.flatMap((topic) => {
+    const notice = before[topic]?.notice;
+    return notice === undefined || notice === after[topic]?.notice
+      ? []
+      : [notice];
+  });
+
+/** What was told, as if it had not been where its notice still stands: the notice goes. */
+const untold = <A extends Partial<SignedOutTold>>(about: A) => {
+  if (about.notice === undefined) {
+    return about;
+  }
+  const {
+    doubted: _doubted,
+    may_pass: _passing,
+    notice: _notice,
+    told_at: _told,
+    unanswered: _unanswered,
+    unsure: _unsure,
+    ...kept
+  } = about;
+  return kept;
 };
+
+/** The note of a person who wants no notices: one that is wanted again is told of what is broken. */
+const withoutNotices = ({ ends, signed_out, unchecked }: Note): Note => ({
+  ...(ends !== undefined && { ends: untold(ends) }),
+  ...(signed_out !== undefined && { signed_out: untold(signed_out) }),
+  ...(unchecked !== undefined && { unchecked: untold(unchecked) }),
+});
+
+/** A stop before the note was saved left it saying that a notice stands which is to be taken back. */
+const withoutTaken = (note: Note, taken: ReadonlySet<string>): Note => {
+  const isTaken = ({ notice }: { readonly notice?: string }) =>
+    notice !== undefined && taken.has(notice);
+  const { ends, signed_out, unchecked } = note;
+  return [ends, signed_out, unchecked].some(
+    (about) => about !== undefined && isTaken(about)
+  )
+    ? {
+        ...(ends !== undefined && {
+          ends: isTaken(ends) ? untold(ends) : ends,
+        }),
+        ...(signed_out !== undefined && {
+          signed_out: isTaken(signed_out) ? untold(signed_out) : signed_out,
+        }),
+        ...(unchecked !== undefined && {
+          unchecked: isTaken(unchecked) ? untold(unchecked) : unchecked,
+        }),
+      }
+    : note;
+};
+
+/** Written down before anything else changes, so that a crash leaves none standing. */
+const toTakeBack = (notices: readonly string[]) =>
+  Effect.forEach(notices, (id) => over.set(id, { id }), { discard: true });
+
+/** Takes these back. What notify does not take in now stays for the next look. */
+const takeBack = (ids: readonly string[]) =>
+  Effect.gen(function* takingBack() {
+    for (const id of ids) {
+      const answer = yield* call(
+        withdrawNotice,
+        { deliveryId: id },
+        { timeout: "10 seconds" }
+      ).pipe(saidOnce("taking back a notice about a sign-in", { say: "kind" }));
+      if (Option.isNone(answer)) {
+        return;
+      }
+      yield* over.remove(id);
+    }
+  });
+
+/** Every one that is over: for a look alone, which has seen to the notes that name them. */
+const takeAllBack = over.list.pipe(
+  Effect.flatMap((all) => takeBack(all.map(({ id }) => id)))
+);
 
 /** The account beside its service; one numbered after its service (Spotify 2) says both already. */
 const whoIs = (service: string, name: string | undefined): string => {
@@ -335,6 +438,9 @@ const dueNow = (row: Watched, note: Note, now: number): Topic | undefined =>
     if (about === undefined) {
       return false;
     }
+    if (about.nobody_at !== undefined && now - about.nobody_at < NOBODY) {
+      return false;
+    }
     if (about.told_at !== undefined) {
       return about.unsure === true && now - about.told_at >= DAY;
     }
@@ -349,18 +455,37 @@ interface Due {
   readonly topic: Topic;
 }
 
-/** What the message is about: one that could not be checked is not said to need its person. */
-const titleOf = (due: readonly Due[]): string => {
-  const one = due.length === 1;
-  if (due.every(({ topic }) => topic === "unchecked")) {
-    return one
-      ? "A connection couldn't be checked"
-      : `${due.length} connections couldn't be checked`;
+/** What to do about it, for a locked screen: nothing that says whose account it is. */
+const toDo = ({ row, topic }: Due, service: string): string => {
+  const { by_key: byKey, ends } = row;
+  if (topic === "unchecked") {
+    return "It may still work. If it doesn't, sign in again in iii, under Connections.";
   }
-  if (due.some(({ topic }) => topic === "unchecked")) {
-    return `${due.length} connections need a look`;
+  const again = byKey === true ? "Paste a new key" : "Sign in again";
+  if (topic === "signed_out" || ends === undefined) {
+    return `It stopped working. ${again} in iii, under Connections.`;
   }
-  return one ? "A connection needs you" : `${due.length} connections need you`;
+  const day = dayNamed(ends.at);
+  if (ends.open_app === true) {
+    return `It stops around ${day}. Open ${service} on your phone to keep it.`;
+  }
+  if (ends.final === true) {
+    return `It ends on ${day}, and so does a new one. Open Connections in iii to see what to do.`;
+  }
+  return `It ends ${ends.latest ? "by" : "on"} ${day}. ${again} before then in iii, under Connections.`;
+};
+
+/** The notice about one account and one reason. Which account it is stays in iii. */
+const noticeOf = (due: Due, service: string) => {
+  const { row, topic } = due;
+  const unchecked = topic === "unchecked";
+  return {
+    body: toDo(due, service),
+    details: unchecked ? uncheckedLine(row, service) : lineFor(row, service),
+    title: unchecked
+      ? `${service} couldn't be checked`
+      : `${service} needs you`,
+  };
 };
 
 const NOTHING: Note = {};
@@ -368,6 +493,89 @@ const NOTHING: Note = {};
 // Two looks at once (the schedule's and a check a person asked for) would each send a message.
 const looks = Semaphore.makeUnsafe(1);
 const TELLING = "telling the person about their sign-ins";
+const codeOf = (failure: typeof NotTold.Type) =>
+  failure._tag === "CallFailed" ? failure.code : failure._tag;
+
+/** Tells of one, and says whether to go on with the next: told, notify's to finish, or removed. */
+const tellOne = Effect.fnUntraced(function* tellOne(
+  due: Due,
+  service: string,
+  now: number
+) {
+  const { key, note, row, topic } = due;
+  const about = note[topic];
+  // The one that had no answer goes again as itself: had it arrived, notify sends nothing.
+  const same = about?.unanswered === true ? about.notice : undefined;
+  // A new one is like no other, so that none already taken back can come again.
+  const deliveryId = same ?? randomUUID();
+  const passing =
+    topic === "signed_out" && row.looks_again === true
+      ? { may_pass: true as const }
+      : {};
+  /** Over the note that is there, and never one of its own: whether the account still has one. */
+  const keep = (change: Partial<SignedOutTold>) =>
+    told
+      .modify(key, () => Option.some(withAbout(note, topic, change)))
+      .pipe(Effect.map(Option.isSome));
+  const tried = { notice: deliveryId, told_at: now, ...passing };
+  if (same === undefined && about?.notice !== undefined) {
+    // The second one takes the place of the first, which may be on the device.
+    yield* toTakeBack([about.notice]);
+  }
+  if (!(yield* keep({ ...tried, unanswered: true, unsure: true }))) {
+    // Removed since this look began.
+    return true;
+  }
+  const [home] = consolesFrom(process.env.CONNECT_CONSOLE_URLS).consoles;
+  const link = home === undefined ? {} : { link: connectionsAt(home) };
+  const sent = yield* call(
+    notifyPerson,
+    { ...link, ...noticeOf(due, service), deliveryId },
+    { timeout: "40 seconds" }
+  ).pipe(Effect.result);
+  const isDone = Result.isSuccess(sent) || isWithNotify(sent.failure);
+  const after = (): Partial<SignedOutTold> => {
+    if (Result.isSuccess(sent) || isWithNotify(sent.failure)) {
+      return { ...tried, unanswered: false, unsure: false };
+    }
+    const { failure } = sent;
+    if (isUnsure(failure)) {
+      return {
+        ...tried,
+        doubted: true,
+        unanswered: false,
+        unsure: about?.doubted !== true,
+      };
+    }
+    if (mayGoAgain(failure)) {
+      // As it was before, but for the id: it may stand all the same.
+      return {
+        notice: deliveryId,
+        unanswered: true,
+        ...(nobodyToTell(failure) && { nobody_at: now }),
+      };
+    }
+    return { ...tried, unanswered: true, unsure: true };
+  };
+  if (!(yield* keep(after()))) {
+    // Removed while it was on its way: what it told of is over.
+    yield* toTakeBack([deliveryId]);
+  }
+  yield* sayOnChange(TELLING, isDone ? undefined : codeOf(sent.failure));
+  return isDone;
+});
+
+/** The person wants no notices any more: those that stand go. */
+const wantsNone = Effect.gen(function* takingAllBack() {
+  for (const { key } of yield* watched) {
+    const note = Option.getOrElse(yield* told.get(key), () => NOTHING);
+    const standing = overNow(note, NOTHING);
+    if (standing.length > 0) {
+      yield* toTakeBack(standing);
+      yield* told.modify(key, (stored) => Option.some(withoutNotices(stored)));
+    }
+  }
+});
 
 /** Look at every account, and tell the person what is new. `nameOf` names a service for them. */
 export const tellPerson = Effect.fnUntraced(
@@ -375,14 +583,19 @@ export const tellPerson = Effect.fnUntraced(
     const { tell_person: wanted, tell_unchecked_hours: hours } =
       yield* settings.get;
     if (!wanted) {
+      yield* wantsNone;
+      yield* takeAllBack;
       return 0;
     }
     const now = yield* Clock.currentTimeMillis;
     const due: Due[] = [];
+    const taken = new Set((yield* over.list).map(({ id }) => id));
     for (const { key, row } of yield* watched) {
-      const before = Option.getOrElse(yield* told.get(key), () => NOTHING);
+      const stored = Option.getOrElse(yield* told.get(key), () => NOTHING);
+      const before = withoutTaken(stored, taken);
       const note = noteNow(row, before, now, hours * 3_600_000);
-      if (note !== before) {
+      if (note !== stored) {
+        yield* toTakeBack(overNow(before, note));
         yield* Struct.keys(note).length === 0
           ? told.remove(key)
           : told.set(key, note);
@@ -392,50 +605,16 @@ export const tellPerson = Effect.fnUntraced(
         due.push({ key, note, row, topic });
       }
     }
-    if (due.length === 0) {
-      return 0;
+    let count = 0;
+    for (const each of due) {
+      if (!(yield* tellOne(each, nameOf(each.row.service), now))) {
+        // The others would fare no better now: the next look goes on with them.
+        break;
+      }
+      count += 1;
     }
-    // Until its answer is here, a message may have arrived. The second one is the last.
-    const keep = (noteOf: (about: Due) => Note) =>
-      Effect.forEach(due, (about) => told.set(about.key, noteOf(about)), {
-        discard: true,
-      });
-    yield* keep(({ note, row, topic }) =>
-      attempted(note, topic, row, now, note[topic]?.unsure !== true)
-    );
-    const [home] = consolesFrom(process.env.CONNECT_CONSOLE_URLS).consoles;
-    const link = home === undefined ? {} : { link: connectionsAt(home) };
-    const sent = yield* call(
-      notifyPerson,
-      {
-        ...link,
-        body: `${due
-          .map(({ row, topic }) =>
-            topic === "unchecked"
-              ? uncheckedLine(row, nameOf(row.service))
-              : lineFor(row, nameOf(row.service))
-          )
-          .join("\n")}\nIn iii: Connections.`,
-        title: titleOf(due),
-      },
-      { timeout: "40 seconds" }
-    ).pipe(Effect.result);
-    if (Result.isSuccess(sent)) {
-      yield* sayOnChange(TELLING, undefined);
-      yield* keep(({ note, row, topic }) =>
-        attempted(note, topic, row, now, false)
-      );
-      return due.length;
-    }
-    const { failure } = sent;
-    yield* sayOnChange(
-      TELLING,
-      failure._tag === "CallFailed" ? failure.code : failure._tag
-    );
-    if (surelyNotTold(failure)) {
-      yield* keep(({ note }) => note);
-    }
-    return 0;
+    yield* takeAllBack;
+    return count;
   },
   Semaphore.withPermits(looks, 1)
 );
@@ -453,8 +632,13 @@ export const moveTold = Effect.fnUntraced(
     }
     if (to !== undefined) {
       yield* told.set(keyOf(service, to), note.value);
+      yield* told.remove(key);
+      return;
     }
+    const standing = overNow(note.value, NOTHING);
+    yield* toTakeBack(standing);
     yield* told.remove(key);
+    yield* takeBack(standing);
   },
   Effect.catchCause((cause) =>
     Effect.logWarning("what its person was told of it was not moved", cause)

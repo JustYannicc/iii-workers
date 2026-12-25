@@ -26,6 +26,7 @@ Inbox saves automation questions and shows them beside the harness's questions a
 - `inbox::list` — list your own questions, with includeClosed for outcomes. Only queue readers and the console page can request scope "all", and the page without a grant gets session items alone (onlyChats). In that scope stockAvailable false means the list may be incomplete.
 - `inbox::get` — read your own item by id, even after it closes. Other workers’ ids return missing.
 - `inbox::take` — claim one outcome as the asking worker. A repeated claim fails.
+- `inbox::notices` — the console page only: what iii's workers told the person and that is not over.
 - `inbox::answer` — the console page only. A question from an automation needs both reader and answer grants. A second or late answer fails.
 - `inbox::refresh` — internal observer of the harness index.
 - `inbox::on-raised` — observe new automation questions.

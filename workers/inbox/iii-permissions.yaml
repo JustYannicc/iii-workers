@@ -9,6 +9,7 @@ rules:
   - "!inbox::on-settled"
   - "!inbox::raise"
   - "!inbox::list"
+  - "!inbox::notices"
   - "!inbox::get"
   - "!inbox::take"
   - inbox::ui-content

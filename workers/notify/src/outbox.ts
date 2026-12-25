@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { Clock, Effect } from "effect";
 import { implement } from "iii-effect";
 import { schedule } from "iii-effect-adapters/schedule";
@@ -12,19 +14,47 @@ import {
   deliveryStatus,
 } from "./contracts.ts";
 import type { notify } from "./contracts.ts";
-import { prepare, publish } from "./ntfy.ts";
-import { generation, receiptKey, route } from "./receipts.ts";
+import { noticeFor, prepare, publish } from "./ntfy.ts";
+import { generation, receiptKey, retract, route } from "./receipts.ts";
 import { refreshStatus } from "./status-change.ts";
 import { lookup, replace, rows } from "./store.ts";
 import type { Payload, Row } from "./store.ts";
 
 const day = 86_400_000;
+/** How long iii shows a notice nobody took back. */
+export const SHOWN_MS = 14 * day;
+/** How long the device is asked to dismiss one that is over, once a minute. */
+const RETRACT_MS = 3_600_000;
+/** What stays with a notice through every state of its delivery. */
+const kept = ({ notice }: Row) => (notice === undefined ? {} : { notice });
 let storageFailure = false;
 let failures = 0;
 const failed = () =>
   Effect.sync(() => {
     storageFailure = true;
     failures += 1;
+  });
+
+/** It was taken back while it was on its way: what came of the attempt decides how. */
+const settleOver = (sent: Row, send: typeof publish) =>
+  Effect.gen(function* takeBackSent() {
+    const current = yield* lookup(sent.key);
+    if (current?.over === undefined) {
+      return;
+    }
+    const { generation: instance, receipt } = sent;
+    const settled: Row =
+      sent.state === "accepted"
+        ? {
+            ...current,
+            ...(instance !== undefined && { generation: instance }),
+            receipt,
+            state: "accepted",
+          }
+        : { ...current, state: "withdrawn" };
+    if ((yield* replace(settled, current)) && settled.state === "accepted") {
+      yield* retract(settled, send);
+    }
   });
 
 const attempt = (
@@ -44,6 +74,7 @@ const attempt = (
       receipt: "",
       state: "unknown",
       retry: 0,
+      ...kept(row),
     };
     if (!(yield* replace(claim, previous))) {
       return yield* new DeliveryUnknown({});
@@ -80,6 +111,7 @@ const attempt = (
       next = row.retry === -1 ? pending : { ...pending, payload };
     }
     if (!(yield* replace(next, claim))) {
+      yield* settleOver(next, send);
       return yield* new DeliveryUnknown({});
     }
     return next;
@@ -104,6 +136,7 @@ const resume = (
         state: "expired",
         receipt: "",
         retry: 0,
+        ...kept(row),
       };
       if (!(yield* replace(expired, row))) {
         return yield* new DeliveryUnknown({});
@@ -138,7 +171,9 @@ export const enqueue = (
     if (!payload) {
       return yield* new NotificationLinkRefused({});
     }
-    const id = input.deliveryId;
+    // `apps` tells of a pause once and has nothing to try again with: each of its notices is a new one.
+    const made = caller === "apps" && input.deliveryId === undefined;
+    const id = made ? randomUUID() : input.deliveryId;
     if (id === undefined || id.trim() === "" || id.length > 512) {
       return yield* new NotificationIdRequired({});
     }
@@ -156,6 +191,7 @@ export const enqueue = (
             attempts: 0,
             retry: caller === "inbox" ? -1 : 0,
             expires: caller === "inbox" ? Number.MAX_SAFE_INTEGER : now + day,
+            ...(caller !== "inbox" && { notice: noticeFor(caller, input) }),
           },
           payload,
           now,
@@ -171,7 +207,10 @@ export const enqueue = (
     if (row.state === "expired") {
       return yield* new DeliveryExpired({});
     }
-    return yield* new DeliveryPending({});
+    // Nobody can ask again under an id only notify knows, and it sends this one itself.
+    return made
+      ? { chat: "device", message: "queued" }
+      : yield* new DeliveryPending({});
   }).pipe(
     Effect.tapErrorTag("OutboxUnavailable", failed),
     Effect.ensuring(refreshStatus)
@@ -188,6 +227,15 @@ export const drain = (send = publish) =>
           // Swallowed on purpose: the winning reservation owns the outcome shown by status.
           Effect.catchTag("DeliveryUnknown", () => Effect.void)
         );
+      } else if (
+        row.state === "accepted" &&
+        row.over !== undefined &&
+        row.over > now - RETRACT_MS
+      ) {
+        yield* retract(row, send);
+      } else if (row.notice !== undefined && row.created <= now - SHOWN_MS) {
+        const { notice: _old, ...rest } = row;
+        yield* replace(rest, row);
       }
     }
     if (before === failures) {
@@ -216,7 +264,7 @@ export const report = Effect.gen(function* summary() {
       return row.payload !== undefined || row.retry > now - day;
     }
     if (row.state === "unknown") {
-      return row.created > now - 2 * day;
+      return row.over === undefined && row.created > now - 2 * day;
     }
     return row.state === "expired" && row.expires > now - day;
   });

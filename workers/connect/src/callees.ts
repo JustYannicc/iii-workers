@@ -17,16 +17,26 @@ const LoginServer = Schema.Union([
   ManualServer,
 ]);
 
-/** iii-workers' notify: tells the person something, and reaches nobody but them. */
+/** iii-workers' notify: tells the person something, and reaches nobody but them. `details` stay in iii. */
 export const notifyPerson = defineFunction({
   description: "Tells the person something.",
   error: NotTold,
   id: "notify::send",
   input: Schema.Struct({
     body: Schema.String,
+    deliveryId: Schema.String,
+    details: Schema.String,
     link: Schema.optionalKey(Schema.String),
     title: Schema.String,
   }),
+  output: Schema.Unknown,
+});
+
+/** The same worker: takes back a notice of connect's own once what it was about is over. */
+export const withdrawNotice = defineFunction({
+  description: "Takes back one of the calling worker's own notices.",
+  id: "notify::withdraw",
+  input: Schema.Struct({ deliveryId: Schema.String }),
   output: Schema.Unknown,
 });
 

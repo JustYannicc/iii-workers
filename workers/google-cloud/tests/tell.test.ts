@@ -21,18 +21,29 @@ test("the owner is asked for once, not again after a restart, and again after it
   google.its.may = [];
   await google.run(start.pipe(Effect.andThen(look)), true);
   await google.run(start, true);
+  const [first] = google.told;
   assert.deepEqual(google.told, [
     {
-      body: `Our Google services need APIs switched on in Google Cloud project ${NUMBER}, and no connected account may do that. Connect the Google account that owns the project on Connections. The link shows who that is. If that account is connected already, switch on the Service Usage API in the project once: https://console.cloud.google.com/apis/library/serviceusage.googleapis.com?project=${NUMBER}`,
+      actions: [
+        {
+          label: "Switch on the Service Usage API",
+          link: `https://console.cloud.google.com/apis/library/serviceusage.googleapis.com?project=${NUMBER}`,
+        },
+      ],
+      body: "Our Google services need the Google account that owns your Google Cloud project. Open Inbox in iii to see what to do.",
+      deliveryId: first?.deliveryId,
+      details: `Our Google services need APIs switched on in Google Cloud project ${NUMBER}, and no connected account may do that. Connect the Google account that owns the project on Connections. The link shows who that is. If that account is connected already, switch on the Service Usage API in the project once.`,
       link: `https://console.cloud.google.com/iam-admin/iam?project=${NUMBER}`,
-      title: "Connect the owner of your Google Cloud project",
+      title: "Google Cloud needs you",
     },
   ]);
+  assert.deepEqual(google.takenBack, []);
   await google.run(
     Effect.gen(function* rightThenWrong() {
       google.its.may = ["work"];
       yield* start;
       assert.equal(google.told.length, 1);
+      assert.deepEqual(google.takenBack, [first?.deliveryId]);
       google.its.may = [];
       google.its.services.push("google-meet");
       yield* look;
@@ -40,6 +51,40 @@ test("the owner is asked for once, not again after a restart, and again after it
     true
   );
   assert.equal(google.told.length, 2);
+  assert.notEqual(google.told[1]?.deliveryId, first?.deliveryId);
+});
+
+test("trouble that comes back after another is told again", async () => {
+  const google = world();
+  google.its.refuses.set(CALENDAR, REFUSED);
+  await google.run(
+    Effect.gen(function* backAndForth() {
+      yield* start;
+      google.its.on.delete(GMAIL);
+      google.its.refuses.set(GMAIL, REFUSED);
+      google.its.waits = false;
+      google.its.notifies = false;
+      yield* look;
+      google.its.notifies = true;
+      yield* look;
+      google.its.refuses.delete(GMAIL);
+      yield* look;
+    }),
+    true
+  );
+  const ids = google.told.map((each) => each.deliveryId);
+  assert.equal(ids.length, 3);
+  assert.equal(new Set(ids).size, 3);
+  assert.deepEqual(google.takenBack, ids.slice(0, 2));
+});
+
+test("a notice notify still tries to deliver is not sent a second time", async () => {
+  const google = world();
+  google.its.may = [];
+  google.its.waits = true;
+  await google.run(start.pipe(Effect.andThen(look)), true);
+  await google.run(start, true);
+  assert.equal(google.told.length, 1);
 });
 
 test("refused APIs are named with a link for exactly those, and told again only when they change", async () => {
@@ -51,9 +96,11 @@ test("refused APIs are named with a link for exactly those, and told again only 
       yield* look;
       assert.deepEqual(google.told, [
         {
-          body: `Google would not switch on Google Calendar API in Google Cloud project ${NUMBER}. Open the link to switch on what is missing.`,
+          body: "Google did not switch on something our Google services need. Open Inbox in iii to switch it on.",
+          deliveryId: google.told[0]?.deliveryId,
+          details: `Google would not switch on Google Calendar API in Google Cloud project ${NUMBER}. Open the link to switch on what is missing.`,
           link: `https://console.cloud.google.com/apis/enableflow?apiid=${CALENDAR}&project=${NUMBER}`,
-          title: "Switch on Google APIs by hand",
+          title: "Google Cloud needs you",
         },
       ]);
       google.its.on.delete(GMAIL);
@@ -64,10 +111,15 @@ test("refused APIs are named with a link for exactly those, and told again only 
     true
   );
   assert.equal(google.told.length, 2);
+  assert.deepEqual(google.takenBack, [google.told[0]?.deliveryId]);
   assert.ok(
     google.told[1]?.link?.includes(`apiid=${CALENDAR},${GMAIL}&`) === true
   );
-  assert.ok(google.told[1]?.body.includes("Google Calendar API and Gmail API"));
+  assert.ok(
+    (google.told[1]?.details ?? "").includes(
+      "Google Calendar API and Gmail API"
+    )
+  );
 });
 
 test("nothing is told while no account has Google Cloud on, or while one that may be the owner has to sign in again", async () => {

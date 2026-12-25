@@ -21,7 +21,7 @@ import {
   testLayer,
 } from "iii-effect";
 import type { IIIWorker, ObserveOptions, ObserveSource } from "iii-effect";
-import { notify } from "notify/contracts";
+import { DeliveryPending, notify, withdraw } from "notify/contracts";
 
 import { keeping, tick } from "../src/apis-when.ts";
 import { Looks } from "../src/apis.ts";
@@ -89,6 +89,8 @@ interface Its {
   down: boolean;
   /** Whether the notify worker is there. */
   notifies: boolean;
+  /** The person's device does not take a notice yet, and notify keeps trying. */
+  waits: boolean;
   /** Accounts Google lets change the project; every one unless given. */
   may?: readonly string[];
   on: Set<string>;
@@ -114,12 +116,15 @@ export const world = () => {
     refuses: new Map<string, { code: string; status: number }>(),
     services: ["gmail", "google-calendar", "google-cloud-enable"],
     unread: false,
+    waits: false,
   };
   const sent: Sent[] = [];
   const events: WideEvent[] = [];
   const said: string[] = [];
   /** What reached the person. */
   const told: (typeof notify.input.Type)[] = [];
+  /** The notices taken back, by their id. */
+  const takenBack: string[] = [];
   // One state for every run, as a restart finds it.
   const state = memoryState();
   const observed: {
@@ -211,6 +216,17 @@ export const world = () => {
       Effect.sync(() => {
         told.push(message);
         return { chat: "own", message: String(told.length) };
+      }).pipe(
+        Effect.filterOrFail(
+          () => !its.waits,
+          () => new DeliveryPending({})
+        )
+      )
+    ),
+    implement(withdraw, ({ deliveryId }) =>
+      Effect.sync(() => {
+        takenBack.push(deliveryId);
+        return { status: "withdrawn" as const };
       })
     ),
     implement(listAccounts, () => Effect.succeed({ accounts: its.accounts })),
@@ -240,7 +256,8 @@ export const world = () => {
       Layer.provideMerge(
         testLayer({
           intercept: ({ functionId }, proceed) =>
-            functionId === notify.id && !its.notifies
+            (functionId === notify.id || functionId === withdraw.id) &&
+            !its.notifies
               ? Effect.fail(
                   new CallFailed({
                     code: "function_not_found",
@@ -274,6 +291,7 @@ export const world = () => {
       await Effect.runPromise(effect.pipe(Effect.provide(layerOf(byItself)))),
     said,
     sent,
+    takenBack,
     told,
     /** Each request as one line, with the APIs a batch names. */
     asked: () =>
