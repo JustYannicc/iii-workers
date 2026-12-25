@@ -454,6 +454,19 @@ test("a number is a transition's id, never another one's name", async () => {
   assert.match(failure.message, /31 \(5, to Closed\)/u);
 });
 
+test("transitions that cannot be read stop the move, which says that nothing was changed", async () => {
+  const [failure] = await stopped([
+    {
+      contract: taking(transitionIssue),
+      input: moveTo("31", "Approve"),
+      there: { [`${API}/issue/PROJ-1/transitions`]: { transitions: "none" } },
+    },
+  ]);
+  assert.ok(failure instanceof NotWhatWasApproved);
+  assert.equal(failure.what, "names.transition");
+  assert.match(failure.message, /^Nothing was changed: /u);
+});
+
 const putUnder = (parent: string) => ({
   fields: { parent: { key: "PROJ-5" } },
   key: "PROJ-1",
@@ -865,7 +878,12 @@ test("who may change a filter is read from Jira's search, by its id, and comes b
   const editors = [{ group: { name: "editors" }, id: 1, type: "group" }];
   // Asked for by its id, Jira leaves the editors out.
   const mute = {
-    [FILTER]: { id: "10001", jql: "project = WEB", name: "All of it" },
+    [FILTER]: {
+      id: "10001",
+      jql: "project = WEB",
+      name: "All of it",
+      sharePermissions: [],
+    },
   };
   const listing = (...values: readonly Schema.Json[]) => ({
     ...THERE,
@@ -890,6 +908,7 @@ test("who may change a filter is read from Jira's search, by its id, and comes b
       editPermissions: editors,
       jql: "project = WEB",
       name: "All of it",
+      sharePermissions: [],
     },
   });
   assert.ok(

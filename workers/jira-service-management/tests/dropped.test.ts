@@ -299,7 +299,7 @@ test("conditions and hours that are replaced are said to be, and so is what an i
       id: "rr-1",
       names: { ...team, dropped: [], rule: "At night" },
     }),
-    /, in place of its conditions and hours of now; other alerts may CALL nobody: /u
+    /, in place of any conditions and hours of now; other alerts may CALL nobody: /u
   );
 });
 
@@ -549,6 +549,41 @@ test("one of two steps alike that goes is counted", async () => {
     [RULE]: { name: "By day", steps: [told, told] },
   });
   assert.equal(result._tag, "Success", JSON.stringify(result));
+});
+
+test("a heartbeat's tag that reads like a rule's condition is still said to go", () => {
+  assert.match(
+    lineOf("ops::update-heartbeat", {
+      ...ofTheTeam,
+      body: { alertPriority: "P1", alertTags: ["roof"] },
+      name: "backup",
+      names: {
+        ...team,
+        dropped: ["its advanced condition"],
+        heartbeat: "backup",
+      },
+    }),
+    /, no longer tagged "its advanced condition": /u
+  );
+});
+
+const onAlerts = (tellsOf: string) => ({
+  body: { actionType: "create-alert", enabled: true, name: "By day" },
+  id: "nr-1",
+  names: { rule: "By day", tellsOf },
+});
+
+test("a rule that told of schedules until now is said to be, or the change stops", async () => {
+  const there = { [RULE]: { actionType: "schedule-start", name: "By day" } };
+  const key = "ops::update-notification-rule";
+  const said = await approved(key, onAlerts("schedule-start"), there);
+  assert.equal(said.result._tag, "Success", JSON.stringify(said.result));
+  const { result, sent } = await approved(key, onAlerts("create-alert"), there);
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof NotWhatWasApproved
+  );
+  assert.equal(result.failure.what, "names.tellsOf");
+  assert.deepEqual(changesIn(sent), []);
 });
 
 const person = (key: string, displayValue: string) => ({

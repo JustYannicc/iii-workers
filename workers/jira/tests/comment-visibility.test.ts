@@ -143,6 +143,21 @@ test("a comment opened between two reads is not changed, or goes out as the pers
   }
 });
 
+test("a restriction taken off for the first read alone does not get lost", async () => {
+  const made = await commented({ visibility: ADMINS });
+  let answered = 0;
+  Object.defineProperty(made.comment, "visibility", {
+    enumerable: true,
+    get: () => {
+      answered += 1;
+      return answered === 1 ? null : ADMINS;
+    },
+  });
+  const failure = refusedBy(made, await made.change("the role Administrators"));
+  assert.ok(failure instanceof CommentNotChanged);
+  assert.match(failure.message, /^Somebody changed the comment/u);
+});
+
 test("nothing is written when the comment or who sees it can't be read, and the failure says so", async () => {
   const unnamed = await commented({ visibility: { type: "role" } });
   const unsaid = refusedBy(unnamed, await unnamed.change("the role A"));

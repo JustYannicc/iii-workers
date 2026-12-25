@@ -14,7 +14,7 @@ import type { Given, Show } from "atlassian";
 import { Effect, Schema } from "effect";
 
 import { idOf, kept, keptOf, whatItIs } from "../before.ts";
-import { sameDashboard } from "../filled.ts";
+import { sameDashboard, sameFilter } from "../filled.ts";
 import { changesNothing } from "../lacks.ts";
 import { columnsDropped, unsaidColumns } from "../names/dropped.ts";
 import { fieldNames } from "../names/issues.ts";
@@ -81,18 +81,19 @@ const filterNow = kept(
     }),
   ["jql", ...SHARES]
 );
-/** The same with its editors from Jira's search, for a change that replaces them. */
+/** The same with its editors from Jira's search, which go back when a change leaves them out. */
 const filterWithEditors = (given: Given, at: Site) =>
   Effect.gen(function* readsFilter() {
     const filter = yield* filterNow(given, at);
-    if (!has("editPermissions")(given)) {
-      return filter;
-    }
     const { editPermissions } = yield* listedWithEditors(
       at,
       idOf(given) ?? ""
     ).pipe(
-      service.as(Schema.Struct({ editPermissions: Schema.Array(Schema.Json) }))
+      service.as(
+        Schema.Struct({
+          editPermissions: Schema.NullOr(Schema.Array(Schema.Json)),
+        })
+      )
     );
     return { ...filter, editPermissions };
   });
@@ -106,6 +107,11 @@ const sharedNow = kept(
     }),
   ["sharePermissions"]
 );
+
+/** Below this much room for each text a line says the same in fewer words. */
+const ROOM = 24;
+/** What a change of a filter can leave out, and then leaves as it is. */
+const RESTS = ["description", "jql", "sharePermissions", "editPermissions"];
 
 /** What each kind of share says of whom it is for, by Atlassian's own fields. */
 const SHARE_FIELDS = new Map<string, readonly string[]>([
@@ -529,13 +535,18 @@ export const sharedViews: JiraMarks = {
           has("editPermissions")(given) &&
             `changed by ${nobody(names("editedBy"))}`,
         ].filter((part) => part !== false);
+        const keepsRest = RESTS.some((field) => !has(field)(given));
+        const isShort = most < ROOM;
+        const rest = isShort ? "rest kept" : "keeping the rest";
         return [
-          `Change the filter ${withId({ most, name, text }, "filter", "id")} for everyone, named ${whole(text("body.name"))}`,
+          `Change ${isShort ? "filter" : "the filter"} ${withId({ most, name, text }, "filter", "id")} for ${isShort ? "all" : "everyone"}, named ${whole(text("body.name"))}`,
           ...now,
+          ...(keepsRest ? [rest] : []),
         ].join(", ");
       },
     }),
     before: filterWithEditors,
+    filled: sameFilter,
     mark: "sends",
     why: "Changes it for everyone who uses it, and who that is.",
     without: {

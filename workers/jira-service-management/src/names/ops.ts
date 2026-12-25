@@ -1,6 +1,6 @@
 // What Operations' things are called now: alerts, teams, schedules, everything that is called or
 // calls, and what stands in the place a call changes.
-import { one, several, textAt, textsAt } from "atlassian";
+import { one, several, textAt, textsAt, valueAt } from "atlassian";
 import type { Given } from "atlassian";
 import { Effect, Schema } from "effect";
 
@@ -296,6 +296,30 @@ export const ownRuleName = (field = "id"): Reads =>
     "/notification-rules/{rule}",
     { rule: field }
   );
+/** Of whom is on call, not of alerts: such a rule has schedules, and no criteria. */
+export const OF_SCHEDULES = new Set(["schedule-end", "schedule-start"]);
+/** Whether a call puts an own alarm rule on alerts and says nothing of which. */
+export const alertsUnsaid = (given: Given) =>
+  valueAt(given, "body", "criteria") === undefined &&
+  !OF_SCHEDULES.has(textAt(given, "body", "actionType") ?? "");
+/** What an own alarm rule tells of now: one of schedules has no conditions a change could keep. */
+export const ruleTellsOf: Reads = one({
+  description:
+    "What the notification rule tells of now, its actionType as in: create-alert (jira-service-management::ops::get-notification-rule). Only for a call that gives an actionType of alerts and no criteria: one that told of schedules until now has no conditions to keep.",
+  of: [],
+  read: (given, at) =>
+    at
+      .send({
+        method: "GET",
+        params: { rule: idAt(given, "id") },
+        path: `${OPS}/notification-rules/{rule}`,
+      })
+      .pipe(
+        service.as(Schema.Struct({ actionType: text })),
+        Effect.map(({ actionType }) => known(actionType))
+      ),
+  when: alertsUnsaid,
+});
 export const integrationName = (field: string): Reads =>
   thing(
     "The integration's name (jira-service-management::ops::integrations-list).",

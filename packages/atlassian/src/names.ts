@@ -3,7 +3,7 @@
 // once they approved, and before anything is sent, each is read from Atlassian and the call is
 // refused when one differs or cannot be read. A failure says which name, never what either read:
 // failures end up in traces.
-import { Effect, Option, Predicate, Schema } from "effect";
+import { Effect, Equal, Option, Predicate, Schema } from "effect";
 
 import { textAt, textsAt } from "./given.ts";
 import type { Given } from "./given.ts";
@@ -36,7 +36,9 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
       return `Nothing was changed: ${this.what} cannot be sent back as it is now, and Atlassian may empty what a change leaves out.${instead}`;
     }
     if (this.what === BEFORE) {
-      return `Nothing was changed: Atlassian did not say what is there now, which the change replaces.${instead}`;
+      return this.reason === "unreadable"
+        ? `Nothing was changed: Atlassian did not say what is there now, which the change replaces.${instead}`
+        : "Nothing was changed: what is there was changed by somebody meanwhile. Read it again and ask with that.";
     }
     return this.reason === "unreadable"
       ? `Nothing was changed: Atlassian did not say what ${this.what} is called, so it cannot be held to what the person approved.${instead}`
@@ -62,6 +64,34 @@ export const looked = <A, F, R>(look: Effect.Effect<A, F, R>) =>
 
 /** What `NotWhatWasApproved` names when it is not a name but what the change replaces. */
 export const BEFORE = "before";
+
+/**
+ * The same for a function that asks, which fails when it cannot be read: `what` is the name it is
+ * for, or what the change replaces.
+ */
+export const readable = <A, F, R>(
+  look: Effect.Effect<A, F, R>,
+  what: string = BEFORE
+) =>
+  looked(look).pipe(
+    Effect.flatMap((there) =>
+      Option.isNone(there)
+        ? Effect.fail(new NotWhatWasApproved({ reason: "unreadable", what }))
+        : Effect.succeed(there.value)
+    )
+  );
+
+/**
+ * Fails unless the same would go back by what was read before and after the names were held: one
+ * change there and back between the reads would otherwise be neither what the person approved nor
+ * what is there.
+ */
+export const unchanged = <A>(there: A, again: A) =>
+  Equal.equals(there, again)
+    ? Effect.void
+    : Effect.fail(
+        new NotWhatWasApproved({ reason: "reads_otherwise", what: BEFORE })
+      );
 
 /** One of a call's names: what it is, how many the call needs, and how to read it now. */
 export interface Name<S, F, R> {
