@@ -2,7 +2,8 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
-import { AskFailure, asking } from "./asking.ts";
+import { AskFailure, asking, closed } from "./asking.ts";
+import { isWorded } from "./changed.ts";
 import {
   about,
   copied,
@@ -19,13 +20,6 @@ import { fittedOrBrief, listing, whole } from "./words.ts";
 const { account } = service;
 const Said = Schema.String.check(Schema.isMinLength(1));
 
-/** What zendesk::macros::preview says of a change outside of quotes: a label, numbers, and nothing. */
-const LABELS =
-  /^(?:add tags|assignee(?: id)?|brand(?: id)?|collaborator ids|copied in|custom fields|custom status(?: id)?|due at|email cc ids|fields|follower ids|followers|form|group(?: id)?|priority|status|subject|tags|take off tags|ticket form id|type)?(?:[\s,:[\]{}()\d.-]|false|nobody|nothing|null|true)*$/u;
-/** A change in the preview's own words, so nobody's words but its stand in the line without quotes. */
-const isWorded = (change: string) =>
-  LABELS.test(change.replaceAll(/"(?:[^"\\]|\\.)*"/gu, ""));
-
 /** What a macro would do to a ticket, as a person reads it. */
 const planned = {
   ...onTicket,
@@ -34,29 +28,29 @@ const planned = {
       "What the macro changes on the ticket, one entry each, as zendesk::macros::preview words them.",
   }),
   comment: Schema.NullOr(
-    Schema.Struct({
-      files: Schema.Array(
-        Schema.Struct({ id: ZendeskId, name: Said }).annotate({
-          parseOptions: { onExcessProperty: "error" },
-        })
-      ).annotate({
-        description: "The files the macro attaches, as Zendesk keeps them.",
-      }),
-      formatted: Schema.Boolean.annotate({
-        description: "Whether text is HTML, which Zendesk sends formatted.",
-      }),
-      public: Schema.NullOr(Schema.Boolean).annotate({
-        description:
-          "true for a reply the requester sees, false for an internal note, null when Zendesk does not say, and zendesk::macros::apply then refuses.",
-      }),
-      text: Schema.String.annotate({
-        description: "What it says, as it is sent: HTML when formatted.",
-      }),
-      uploads: Schema.Array(Said).annotate({
-        description:
-          "What Zendesk hands out to attach those files with. Nothing is saved when it would hand out others; the person reads the files.",
-      }),
-    }).annotate({ parseOptions: { onExcessProperty: "error" } })
+    closed(
+      Schema.Struct({
+        files: Schema.Array(
+          closed(Schema.Struct({ id: ZendeskId, name: Said }))
+        ).annotate({
+          description: "The files the macro attaches, as Zendesk keeps them.",
+        }),
+        formatted: Schema.Boolean.annotate({
+          description: "Whether text is HTML, which Zendesk sends formatted.",
+        }),
+        public: Schema.NullOr(Schema.Boolean).annotate({
+          description:
+            "true for a reply the requester sees, false for an internal note, null when Zendesk does not say, and zendesk::macros::apply then refuses.",
+        }),
+        text: Schema.String.annotate({
+          description: "What it says, as it is sent: HTML when formatted.",
+        }),
+        uploads: Schema.Array(Said).annotate({
+          description:
+            "What Zendesk hands out to attach those files with. Nothing is saved when it would hand out others; the person reads the files.",
+        }),
+      })
+    )
   ).annotate({
     description: "The comment the macro adds; null when it adds none.",
   }),

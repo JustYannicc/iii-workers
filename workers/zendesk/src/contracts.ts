@@ -22,6 +22,7 @@ import {
   View,
   ZendeskId,
 } from "./shapes.ts";
+import { WhomAfter, WhoMayUseIt } from "./who-may-use.ts";
 
 export {
   Attachment,
@@ -38,6 +39,7 @@ export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export { NeedsPersonApproval } from "person-approval/contract";
 export { NotWhatWasApproved } from "./asking.ts";
 export { NotOffered } from "./not-offered.ts";
+export { WhoMayUseIt } from "./who-may-use.ts";
 export {
   applyMacro,
   describeApplyMacro,
@@ -330,7 +332,7 @@ export const apiRead = defineFunction({
 export const { contract: apiWrite, describe: describeApiWrite } = asking({
   description:
     "Sends one write to Zendesk's Support API v2 that no other function covers: merging and deleting tickets, bringing a deleted one back, side conversations, organizations, groups' names, macros' and views' titles, suspended tickets. Only the writes its README lists go out, since a person can only agree to an effect somebody knows; any other fails, saying what to do instead.",
-  error: AskFailure,
+  error: Schema.Union([...AskFailure.members, WhoMayUseIt]),
   id: "zendesk::api::write",
   input: Schema.Struct({
     account,
@@ -351,6 +353,10 @@ export const { contract: apiWrite, describe: describeApiWrite } = asking({
     before: optional(
       Schema.Unknown,
       "What was changed or deleted, as Zendesk had it just before."
+    ),
+    who_may_use_it: optional(
+      WhomAfter,
+      "For a view or a macro that was changed: as_before; changed when Zendesk now lets others use it than before, whom before.view.restriction or before.macro.restriction names, so tell the person, who sets it right in Zendesk; not_said when Zendesk does not tell."
     ),
   }),
   wrong: wrongWrite,

@@ -214,13 +214,39 @@ export const listOAuthTokensLive = implement(
 const OneClient = Schema.Struct({
   client: Schema.Struct({
     company: maybe(Schema.String),
+    description: maybe(Schema.String),
+    enforce_token_expiration: maybe(Schema.Boolean),
     id: Schema.Int,
     identifier: Schema.String,
     name: Schema.String,
     redirect_uri: maybe(Schema.Array(Schema.String)),
+    scope: maybe(Schema.String),
+    scopes: maybe(Schema.Array(Schema.String)),
     user_id: maybe(Schema.Int),
   }),
 });
+
+/**
+ * What a client is, but for its name and addresses, as a change sends it again: Zendesk does not say
+ * that it keeps what is left out, and one without `scope` or `scopes`, which its pages name both, may ask
+ * for every right. Nor does it say what a change of `kind` does, so that is not sent.
+ * https://developer.zendesk.com/api-reference/ticketing/oauth/oauth_clients/
+ */
+const restOf = ({
+  company,
+  description,
+  enforce_token_expiration: expires,
+  scope,
+  scopes,
+}: (typeof OneClient.Type)["client"]) =>
+  given({
+    company: company ?? undefined,
+    description: description ?? undefined,
+    enforce_token_expiration: expires ?? undefined,
+    scope: scope === "" ? undefined : (scope ?? undefined),
+    // None is a client that is not limited.
+    scopes: (scopes ?? []).length === 0 ? undefined : (scopes ?? undefined),
+  });
 
 const clientNow = (account: string | undefined, id: number) =>
   exactly({
@@ -317,14 +343,15 @@ export const updateApiTokenLive = implement(updateApiToken, (input) =>
     yield* requirePersonApproval(updateApiToken);
     const log = yield* EvlogLogger;
     log.set({ zendesk: { api_token: input.id } });
-    yield* apiTokenNow(input);
+    const now = yield* apiTokenNow(input);
     const { api_token: token } = yield* service
       .send({
         account: input.account,
         body: {
           api_token: given({
-            active: input.active,
-            description: input.description,
+            // Zendesk does not say that it keeps the one left out.
+            active: input.active ?? now.active ?? undefined,
+            description: input.description ?? now.description ?? undefined,
           }),
         },
         method: "PUT",
@@ -357,10 +384,14 @@ export const updateOAuthClientLive = implement(updateOAuthClient, (input) =>
       .send({
         account: input.account,
         body: {
-          client: given({
-            name: input.name,
-            redirect_uri: input.redirect_uris,
-          }),
+          client: {
+            ...restOf(now),
+            name: input.name ?? now.name,
+            ...given({
+              redirect_uri:
+                input.redirect_uris ?? now.redirect_uri ?? undefined,
+            }),
+          },
         },
         method: "PUT",
         params: { id: input.id },

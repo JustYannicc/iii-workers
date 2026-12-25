@@ -3,7 +3,8 @@
 // what is sent, on which ticket, and whom it can reach.
 import { Schema } from "effect";
 
-import { AskFailure, asking, changesNothing } from "./asking.ts";
+import { AskFailure, asking, changesNothing, closed } from "./asking.ts";
+import { inPlaceOf } from "./changed.ts";
 import {
   READS,
   about,
@@ -38,17 +39,27 @@ const FieldValue = Schema.Union([
   Schema.Null,
   Schema.Array(Schema.String),
 ]);
-const CustomFields = Schema.Array(
-  Schema.Struct({
-    id: ZendeskId,
-    title: Said.annotate({
-      description: `What the field is called, from zendesk::ticket-fields::list. ${READS}`,
-    }),
-    value: FieldValue.annotate({
-      description:
-        "Text, a number, true or false, a drop-down option's value, a list of values for a multi-select, or null to clear it.",
-    }),
-  }).annotate({ parseOptions: { onExcessProperty: "error" } })
+const fieldSet = {
+  id: ZendeskId,
+  title: Said.annotate({
+    description: `What the field is called, from zendesk::ticket-fields::list. ${READS}`,
+  }),
+  value: FieldValue.annotate({
+    description:
+      "Text, a number, true or false, a drop-down option's value, a list of values for a multi-select, or null to clear it.",
+  }),
+};
+const CustomFields = Schema.Array(closed(Schema.Struct(fieldSet)));
+const ChangedFields = Schema.Array(
+  closed(
+    Schema.Struct({
+      ...fieldSet,
+      value_now: optional(
+        Schema.Array(Schema.String),
+        `For a multi-select that holds something: every value it holds now, as zendesk::tickets::get gives it, since the list given takes the place of all of them. ${READS}`
+      ),
+    })
+  )
 );
 
 /** Whom the ticket is assigned to, by id and by what the person reads. */
@@ -66,7 +77,7 @@ const assigned = {
 interface Set {
   readonly assignee_email?: string | undefined;
   readonly assignee_id?: number | null | undefined;
-  readonly custom_fields?: typeof CustomFields.Type | undefined;
+  readonly custom_fields?: typeof ChangedFields.Type | undefined;
   readonly group_id?: number | null | undefined;
   readonly group_name?: string | undefined;
   readonly priority?: string | undefined;
@@ -120,8 +131,8 @@ const setting = (input: Set, most: number) =>
     ),
     standsFor(input.group_id, input.group_name, "group", "no group"),
     ...(input.custom_fields ?? []).map(
-      ({ id, title, value }) =>
-        `${whole(title)} (${id}) ${valueOf(value, most)}`
+      ({ id, title, value, value_now: now = [] }) =>
+        `${whole(title)} (${id}) ${now.length === 0 ? valueOf(value, most) : inPlaceOf(now, value === null || isList(value) ? value : undefined, valueOf(value, most))}`
     )
   );
 
@@ -136,16 +147,20 @@ const together = (input: Set) => {
 };
 
 const Requester = Schema.Union([
-  Schema.Struct({
-    email: Email,
-    name: Schema.optionalKey(Said),
-  }).annotate({ parseOptions: { onExcessProperty: "error" } }),
-  Schema.Struct({
-    called: Said.annotate({
-      description: `Their email address, or their name when Zendesk has none. ${READS}`,
-    }),
-    id: ZendeskId,
-  }).annotate({ parseOptions: { onExcessProperty: "error" } }),
+  closed(
+    Schema.Struct({
+      email: Email,
+      name: Schema.optionalKey(Said),
+    })
+  ),
+  closed(
+    Schema.Struct({
+      called: Said.annotate({
+        description: `Their email address, or their name when Zendesk has none. ${READS}`,
+      }),
+      id: ZendeskId,
+    })
+  ),
 ]);
 
 const requesterOf = (
@@ -226,7 +241,7 @@ export const { contract: updateTicket, describe: describeUpdateTicket } =
       ),
       ...assigned,
       ...onTicket,
-      custom_fields: optional(CustomFields, "Custom fields to set."),
+      custom_fields: optional(ChangedFields, "Custom fields to set."),
       due_at: optional(
         Schema.NullOr(Schema.String),
         "When a task is due, as an ISO 8601 time; null to clear."
@@ -307,16 +322,18 @@ export const { contract: createComment, describe: describeCreateComment } =
       ticket_id: ticketId,
       uploads: optional(
         Schema.Array(
-          Schema.Struct({
-            file_name: Said.annotate({
-              description:
-                "The file's name, as zendesk::uploads::create answered it. The person reads it when approving, and nothing is sent when that upload was called otherwise.",
-            }),
-            upload: Said.annotate({
-              description:
-                "The token zendesk::uploads::create gave for it. One this worker did not upload since it started, or longer than an hour ago, is refused: upload the file again.",
-            }),
-          }).annotate({ parseOptions: { onExcessProperty: "error" } })
+          closed(
+            Schema.Struct({
+              file_name: Said.annotate({
+                description:
+                  "The file's name, as zendesk::uploads::create answered it. The person reads it when approving, and nothing is sent when that upload was called otherwise.",
+              }),
+              upload: Said.annotate({
+                description:
+                  "The token zendesk::uploads::create gave for it. One this worker did not upload since it started, or longer than an hour ago, is refused: upload the file again.",
+              }),
+            })
+          )
         ),
         "Files to attach, each with its token from zendesk::uploads::create."
       ),
