@@ -1,6 +1,6 @@
 // What connect makes of the answer a test gives in a service's place, by connect's own functions: a file
-// or a text is read as it is on the way through, so a worker's test meets what its worker would. The one
-// thing missing is the account's credential, which no test's answer holds.
+// or a text is read as it is on the way through, so a worker's test meets what its worker would. What
+// is missing is a credential to blank, which no test's answer holds: a test says `blanked` itself.
 import { Effect, Option } from "effect";
 import { isString } from "effect/Predicate";
 

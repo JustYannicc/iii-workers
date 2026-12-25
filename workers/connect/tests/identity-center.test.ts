@@ -848,6 +848,41 @@ test("only a signed API request for JSON reads a token refusal in a 200", async 
   assert.deepEqual(exit.value, [401, 200, 200, 200]);
 });
 
+test("a signed answer in bytes says that something in it was changed", async () => {
+  const { aws, run } = await setUp();
+  const ask = requestLive.handler({
+    answer: "base64",
+    method: "GET",
+    path: "/refusal",
+    service: aws.id,
+    sign: {
+      account_id: "123456789012",
+      origin: "mcp",
+      role: "ReadOnly",
+      wait_seconds: 30,
+    },
+  });
+  const exit = await run(
+    Effect.gen(function* signedBytes() {
+      yield* signIn(aws);
+      const plain = yield* ask;
+      yield* services.set(aws.id, {
+        ...aws,
+        api: { ...aws.api, withhold: ["error"] },
+      });
+      return { changed: yield* ask, plain };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { changed, plain } = exit.value;
+  assert.equal("blanked" in plain, false);
+  assert.equal(changed.blanked, true);
+  assert.match(
+    Buffer.from(String(changed.body), "base64").toString(),
+    /\[withheld\]/u
+  );
+});
+
 /** Every request as a machine without a network answers it. */
 const offline: typeof fetch = async () => {
   await Promise.resolve();

@@ -83,7 +83,7 @@ export interface ApiResponse {
   /** Parsed JSON, or text, or null when the response was empty; base64 when asked for. */
   readonly body: unknown;
   readonly content_type: string | null;
-  /** For a file: the account's own credential stood in it and was blanked. */
+  /** For bytes: something in them was changed, so they are not those the service sent. */
   readonly blanked?: true;
   /** The answer's headers a caller may need: paging, redirects, rate limits. */
   readonly headers: Readonly<Record<string, string>>;
@@ -1486,7 +1486,10 @@ const toldWithin = (
 const readInstead = (becameRead: boolean): Pick<ApiResponse, "became_read"> =>
   becameRead ? { became_read: true } : {};
 
-/** What the caller gets as the body: what was read, or the bytes, a file's but for the credential. */
+/**
+ * What the caller gets as the body: what was read, or the bytes, a file's but for the credential.
+ * `blanked` whenever those are not the bytes that `came`, once any Content-Encoding was undone.
+ */
 export const bodyOf = (
   request: ApiRequest,
   read: Answered,
@@ -1497,12 +1500,10 @@ export const bodyOf = (
     return { body: read.body };
   }
   // A refusal is no file, whatever says so: the service's status, or its body.
-  if (!(isFile && isSuccess(status))) {
-    return { body: (read.rewritten ?? bytes).toString("base64") };
-  }
-  const body = bytes.toString("base64");
-  // The same buffer unless something was blanked in it.
-  return bytes === came ? { body } : { blanked: true, body };
+  const isWhole = isFile && isSuccess(status);
+  const handedOn = isWhole ? bytes : (read.rewritten ?? bytes);
+  const body = handedOn.toString("base64");
+  return handedOn.equals(came) ? { body } : { blanked: true, body };
 };
 
 /** Send one request with the given token. Any HTTP status is an answer; only transport fails. */

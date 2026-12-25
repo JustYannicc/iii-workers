@@ -239,7 +239,7 @@ export interface WithHeaders {
 /** A file or an image as the service answered it. */
 export interface Download {
   readonly base64: string;
-  /** The account's own credential stood in the file and was blanked: say so where that matters. */
+  /** Something in the file was changed, so it is not byte for byte what the service sent: say so. */
   readonly blanked?: true;
   readonly content_type: string | null;
   /**
