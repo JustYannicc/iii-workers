@@ -5,6 +5,7 @@
 // shape is a failure that names the query, never an empty history.
 import { ServiceRefused, UnexpectedAnswer } from "connect/service";
 import { Effect, Option, Schema } from "effect";
+import { Instant } from "watching/backend";
 import type { Play } from "watching/backend";
 
 import { toDiscoverItem } from "./plex.ts";
@@ -22,7 +23,8 @@ export const Sync = Schema.Struct({ consent: Schema.Boolean });
 export const User = Schema.Struct({ uuid: Schema.String });
 
 const Watched = Schema.Struct({
-  date: Schema.String,
+  // One that does not read is an answer of another shape: every reader goes by it.
+  date: Instant,
   id: Schema.String,
   metadataItem: Schema.Struct({
     grandparent: Schema.optionalKey(
@@ -69,7 +71,6 @@ const GraphErrors = Schema.Struct({
           retryAfter: Schema.optionalKey(Schema.Finite),
         })
       ),
-      message: Schema.String,
     })
   ),
 });
@@ -108,17 +109,18 @@ const notAPage = (errors: (typeof GraphErrors.Type)["errors"]) => {
   return new UnexpectedAnswer({
     reason:
       errors.length > 0
-        ? `plex.tv refused the watch history query (GetWatchHistoryHub): ${errors.map(({ message }) => message).join("; ")}`
+        ? "plex.tv refused the watch history query (GetWatchHistoryHub)"
         : "plex.tv answered the watch history query (GetWatchHistoryHub) in a shape this worker does not know",
     service: community.id,
   });
 };
 
 /** One page of the account's watch history, newest first, after `cursor` when given. */
-export const historyPage = (
+const historyPage = (
   account: string | undefined,
   uuid: string,
-  cursor: string | undefined
+  cursor: string | undefined,
+  size: number
 ) =>
   community
     .send({
@@ -128,8 +130,8 @@ export const historyPage = (
         query: WATCH_HISTORY_QUERY,
         variables:
           cursor === undefined
-            ? { first: PAGE, uuid }
-            : { after: cursor, first: PAGE, uuid },
+            ? { first: size, uuid }
+            : { after: cursor, first: size, uuid },
       },
       method: "POST",
       path: "/api",
@@ -208,6 +210,73 @@ export const playOf = (entry: Entry): Play => {
   };
 };
 
+/** Refuses while plex.tv keeps no history for the account, which it would answer as an empty one. */
+const mustSync = (account: string | undefined) =>
+  Effect.flatMap(watchStateSync(account), (synced) =>
+    synced
+      ? Effect.void
+      : Effect.fail(
+          new ServiceRefused({
+            reason:
+              "Plex keeps no watch history for this account: turn on Sync My Watch State and Ratings in Plex's settings, and plays on a server shared with it are followed from then on",
+            service: plexTv.id,
+            status: 409,
+          })
+        )
+  );
+
+/** The plays of one page at or after `since`, and where the next page starts, null after the last. */
+const playsOf = (
+  account: string | undefined,
+  uuid: string,
+  {
+    cursor,
+    since,
+    size = PAGE,
+  }: {
+    readonly cursor: string | undefined;
+    readonly since: string | undefined;
+    readonly size?: number;
+  }
+) =>
+  Effect.map(
+    historyPage(account, uuid, cursor, size),
+    ({ nodes, pageInfo }) => {
+      const from =
+        since === undefined ? Number.NEGATIVE_INFINITY : Date.parse(since);
+      const isFresh = ({ date }: Entry) => Date.parse(date) >= from;
+      // Newest first: a page that ends before `since`, or holds nothing, is the last.
+      const oldest = nodes.at(-1);
+      const goesOn =
+        pageInfo.hasNextPage && oldest !== undefined && isFresh(oldest);
+      return {
+        next_cursor: goesOn ? pageInfo.endCursor : null,
+        plays: nodes.filter(isFresh).map(playOf),
+      };
+    }
+  );
+
+/** One page of the account's plays, newest first, for watching::history::import. */
+export const accountPlaysPage = (
+  account: string | undefined,
+  page: {
+    readonly cursor: string | undefined;
+    readonly limit: number;
+    readonly since: string | undefined;
+  }
+) =>
+  Effect.gen(function* playsPage() {
+    if (page.cursor === undefined) {
+      yield* mustSync(account);
+    }
+    const uuid = yield* uuidOf(account);
+    return yield* playsOf(account, uuid, {
+      cursor: page.cursor,
+      since: page.since,
+      size: Math.min(page.limit, PAGE),
+    });
+  });
+
 /**
  * The account's plays since `since`, newest first, at most `pages` pages: what the history holds,
  * and whether there was more than that. The account must have watch state syncing on.
@@ -218,30 +287,17 @@ export const accountPlaysSince = (
   pages: number
 ) =>
   Effect.gen(function* plays() {
-    if (!(yield* watchStateSync(account))) {
-      return yield* new ServiceRefused({
-        reason:
-          "Plex keeps no watch history for this account: turn on Sync My Watch State and Ratings in Plex's settings, and plays on a server shared with it are followed from then on",
-        service: plexTv.id,
-        status: 409,
-      });
-    }
+    yield* mustSync(account);
     const uuid = yield* uuidOf(account);
-    const from = Date.parse(since);
     const found: Play[] = [];
     let cursor: string | undefined;
     for (let page = 0; page < pages; page += 1) {
-      const { nodes, pageInfo } = yield* historyPage(account, uuid, cursor);
-      const fresh = nodes.filter(({ date }) => Date.parse(date) >= from);
-      found.push(...fresh.map(playOf));
-      if (
-        fresh.length < nodes.length ||
-        !pageInfo.hasNextPage ||
-        pageInfo.endCursor === null
-      ) {
+      const read = yield* playsOf(account, uuid, { cursor, since });
+      found.push(...read.plays);
+      if (read.next_cursor === null) {
         return { more: false, plays: found };
       }
-      cursor = pageInfo.endCursor;
+      cursor = read.next_cursor;
     }
     return { more: true, plays: found };
   });

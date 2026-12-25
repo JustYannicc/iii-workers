@@ -1,9 +1,11 @@
 // Plex behind the watching layer, besides its lists (lists.ts): what was added since a moment,
-// progress and watched state, and the server's play history.
+// progress and watched state, and the play history: the server's, or on a server shared with the
+// account the account's own at plex.tv (account-history.ts).
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { NotPossible, providerContracts, versionLive } from "watching/backend";
 
+import { accountPlaysPage } from "./account-history.ts";
 import { plexId, watchingFailures } from "./failures.ts";
 import { historyPage } from "./history.ts";
 import {
@@ -15,7 +17,7 @@ import {
 import { accountUsed, metadataOf, nextOf, paging, who } from "./paging.ts";
 import { iso, Page, toItem } from "./plex.ts";
 import type { Metadata } from "./plex.ts";
-import { machineId, server, toServer } from "./server.ts";
+import { machineId, server, serverFor, toServer } from "./server.ts";
 
 const watching = providerContracts("plex");
 const LIBRARY = "com.plexapp.plugins.library";
@@ -156,7 +158,12 @@ export const historyLive = implement(
   watching.history,
   ({ account, cursor, limit, since }) =>
     watchingFailures(
-      historyPage(account, Number(cursor ?? 0) || 0, limit ?? 50, since).pipe(
+      Effect.flatMap(serverFor(account), ({ owned }) =>
+        // A server shared with the account keeps its history for its owner.
+        owned
+          ? historyPage(account, Number(cursor ?? 0) || 0, limit ?? 50, since)
+          : accountPlaysPage(account, { cursor, limit: limit ?? 50, since })
+      ).pipe(
         Effect.tap(({ plays }) => note({ history: plays.length })),
         Effect.flatMap((page) =>
           Effect.map(accountUsed(account, server), (used) => ({

@@ -26,7 +26,7 @@ It is a backend of the `watching` layer, so On Deck, the watchlist, playlists, w
 
 - It follows only the users in its `users` setting (the server's owner unless set); other people's plays on the server are not recorded.
 - Plex has no subscriptions and fills On Deck by itself; both answer `NotPossible`.
-- On a server shared with the account, Plex keeps some things for the server's owner (everyone's plays now, the server's history, changing libraries): those calls refuse with a reason saying so, and `plex::on-play` is not raised there. Do not retry them. Plays there are followed from the account's own watch history at plex.tv, finished ones only, while Plex's **Sync My Watch State and Ratings** is on; `plex::servers::list` (`watch_history`) says when it is off.
+- On a server shared with the account, Plex keeps some things for the server's owner (everyone's plays now, everyone's history, changing libraries): those calls refuse with a reason saying so, and `plex::on-play` is not raised there. Do not retry them. Plays there are followed from the account's own watch history at plex.tv, finished ones only, and `watching::history::import` with `service: "plex"` reads that history further back (it holds plays on every server: give a `since` after any followed on a server of the person's own, or those are kept twice), while Plex's **Sync My Watch State and Ratings** is on; `plex::servers::list` (`watch_history`) says when it is off.
 - Item ids are the server's (digits); watchlist items have plex.tv's 24-character ids. Pass them back as given.
 
 ## Functions

@@ -7,10 +7,10 @@ import assert from "node:assert/strict";
 
 import { withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { call, implement, serve } from "iii-effect";
 import { test } from "vitest";
-import { record } from "watching/contracts";
+import { providerContracts, record, ServiceFailed } from "watching/contracts";
 import type { Play } from "watching/contracts";
 
 import { playOf, WATCH_HISTORY_QUERY } from "../src/account-history.ts";
@@ -25,6 +25,7 @@ import { functionsLive } from "../src/functions.ts";
 import { externalIds } from "../src/plex.ts";
 import { plexTv } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
+import { watchingLive } from "../src/watching.ts";
 import { reaching, SETTINGS } from "./servers.ts";
 import type { Listed } from "./servers.ts";
 
@@ -133,7 +134,7 @@ const onSharedServer = (
 ) => {
   const { checkLive } = makeFollower();
   return withConnect(
-    serve(...functionsLive, checkLive).pipe(
+    serve(...functionsLive, ...watchingLive, checkLive).pipe(
       Layer.provideMerge(keeping),
       Layer.provide(settings.of({ ...SETTINGS, catch_up_hours: 72 }))
     ),
@@ -252,5 +253,149 @@ test("an id only one server knows is no catalogue's", () => {
   assert.deepEqual(
     externalIds({ Guid: [{ id: "imdb://tt0000001" }], guid: "local://8" }),
     { imdb: "tt0000001" }
+  );
+});
+
+const asked = Schema.decodeUnknownSync(
+  Schema.Struct({
+    variables: Schema.Struct({
+      after: Schema.optionalKey(Schema.String),
+      first: Schema.Int,
+    }),
+  })
+);
+
+/** The account's history a page at a time, as plex.tv gives it: what `after` and `first` ask for. */
+const paged = (count: number) => (sent: Sent) => {
+  if (sent.service !== "plex-community") {
+    return plexTvAnswers(true)(sent);
+  }
+  const { variables } = asked(sent.body);
+  const from = Number(variables.after ?? 0);
+  const to = Math.min(count, from + variables.first);
+  const [film] = PAGE.data.user.watchHistory.nodes.slice(1);
+  return {
+    body: {
+      data: {
+        user: {
+          watchHistory: {
+            nodes: Array.from({ length: to - from }, (_, index) => ({
+              ...film,
+              date: hoursAgo(from + index + 1),
+              id: `activity-${from + index + 1}`,
+            })),
+            pageInfo: { endCursor: String(to), hasNextPage: to < count },
+          },
+        },
+      },
+    },
+    status: 200,
+  };
+};
+
+const { history } = providerContracts("plex");
+
+test("an import on a shared server reads the account's own history page by page, back to since, under the follower's keys", async () => {
+  const { run, sent } = onSharedServer(paged(9));
+  const input = { account: "import-a", limit: 3, since: hoursAgo(5.5) };
+  const first = await run(call(history, input));
+  assert.ok(first._tag === "Success", JSON.stringify(first));
+  assert.deepEqual(
+    first.success.plays.map(({ finished, key }) => `${key} ${finished}`),
+    [1, 2, 3].map((entry) => `account-history:activity-${entry} true`)
+  );
+  assert.equal(first.success.account, "import-a");
+  assert.equal(first.success.next_cursor, "3");
+  const second = await run(call(history, { ...input, cursor: "3" }));
+  assert.ok(second._tag === "Success", JSON.stringify(second));
+  assert.deepEqual(
+    second.success.plays.map(({ key }) => key),
+    ["account-history:activity-4", "account-history:activity-5"]
+  );
+  assert.equal(second.success.next_cursor, null);
+  assert.equal(
+    sent.some(({ target }) => target !== undefined),
+    false
+  );
+  const whole = await run(
+    call(history, { account: "import-a", cursor: "6", limit: 200 })
+  );
+  assert.ok(whole._tag === "Success", JSON.stringify(whole));
+  assert.equal(whole.success.plays.length, 3);
+  assert.equal(whole.success.next_cursor, null);
+});
+
+/** plex.tv's answer with one film at each of these dates, and more to come. */
+const filmsAt = (dates: readonly string[]) => {
+  const [, film] = PAGE.data.user.watchHistory.nodes;
+  return {
+    data: {
+      user: {
+        watchHistory: {
+          nodes: dates.map((date, index) => ({
+            ...film,
+            date,
+            id: `activity-${index + 1}`,
+          })),
+          pageInfo: { endCursor: "next", hasNextPage: true },
+        },
+      },
+    },
+  };
+};
+
+/** Both readers of the history fail on this answer, naming the query. */
+const bothFailOn = async (account: string, answer: Answer["body"]) => {
+  const { run } = onSharedServer(plexTvAnswers(true, answer));
+  const imported = await run(call(history, { account }));
+  assert.ok(
+    imported._tag === "Failure" && imported.failure instanceof ServiceFailed,
+    JSON.stringify(imported)
+  );
+  assert.match(imported.failure.reason, /GetWatchHistoryHub/u);
+  const looked = await run(call(checkPlays, { account }));
+  assert.ok(
+    looked._tag === "Failure" && looked.failure instanceof UnexpectedAnswer,
+    JSON.stringify(looked)
+  );
+  return imported.failure.reason;
+};
+
+test("a date that does not read fails the look and the import, never as the end of the history", async () => {
+  await bothFailOn("import-c", filmsAt([hoursAgo(1), "1766600000"]));
+});
+
+test("a query plex.tv refuses fails without plex.tv's own words", async () => {
+  const reason = await bothFailOn("import-d", {
+    errors: [{ message: "no history for person-uuid" }],
+  });
+  assert.doesNotMatch(reason, /person-uuid/u);
+});
+
+test("one play out of order is left out and does not end the reading", async () => {
+  const dates = [hoursAgo(1), hoursAgo(90), hoursAgo(2)];
+  const { run } = onSharedServer(plexTvAnswers(true, filmsAt(dates)));
+  const result = await run(
+    call(history, { account: "import-e", since: hoursAgo(50) })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(
+    result.success.plays.map(({ key }) => key),
+    ["account-history:activity-1", "account-history:activity-3"]
+  );
+  assert.equal(result.success.next_cursor, "next");
+});
+
+test("an import while watch state sync is off is refused with what to turn on, never an empty history", async () => {
+  const { run, sent } = onSharedServer(plexTvAnswers(false));
+  const result = await run(call(history, { account: "import-b" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceFailed,
+    JSON.stringify(result)
+  );
+  assert.match(result.failure.reason, /Sync My Watch State and Ratings/u);
+  assert.equal(
+    sent.some(({ service }) => service === "plex-community"),
+    false
   );
 });
