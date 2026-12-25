@@ -12,7 +12,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ab7e9d5c9d8c7ba14979d69034028a03d6e0b12c && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 788f7b00505135d821fc8b4d4090d94dc542ab5e && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts && git show FETCH_HEAD:made-up-gh.py > ade/web/e2e/made-up-gh.py
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: 51724960513, github-token: "${{ github.token }}", path: got }

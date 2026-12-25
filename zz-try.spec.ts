@@ -12,6 +12,7 @@ import {
 } from 'node:fs'
 import path from 'node:path'
 import type { Locator, Page } from '@playwright/test'
+import { sureLabel } from '../src/lib/merge-button'
 import { expect, openSession, test } from './harness-stack'
 
 test.use({
@@ -294,6 +295,21 @@ test('the side panel in a running console', async ({
   }
   const whenReady = () =>
     on.getByRole('menuitemcheckbox', { name: 'Merge when ready', exact: true })
+  /** The same item after the first click: its name is the question then. */
+  const armed = () =>
+    on.getByRole('menuitemcheckbox', {
+      name: sureLabel(
+        'turn-on-auto-merge',
+        read(25).headRefOid,
+        'main',
+        'github',
+      ),
+      exact: true,
+    })
+  /** A second click counts half a second after the first, not sooner. */
+  const readIt = () => on.waitForTimeout(700)
+  const menuButton = (number: number) =>
+    `button Actions for acme/shop#${number}`
   const question = () => on.getByRole('alertdialog')
   const inQuestion = (name: string | RegExp) =>
     question().getByRole('button', { name, exact: true })
@@ -631,59 +647,157 @@ test('the side panel in a running console', async ({
 
     const waiting = read(25).headRefOid
     await step(
-      '10. "Merge when ready" makes the menu go and asks; Cancel changes nothing.',
+      '10. The first click on "Merge when ready" asks in the item, and merges nothing.',
       async () => {
         const before = wrote().length
         await menuOf(25)
         await on.screenshot({ path: `${PICS}/10-menu.png` })
         await whenReady().click()
-        await expect(question()).toBeVisible()
-        await expect(on.getByRole('menu')).toHaveCount(0)
-        for (const part of [
-          'Merge acme/shop#25 when it is ready?',
-          `commit ${waiting.slice(0, 7)}`,
-          'into main',
-        ])
-          await expect(question()).toContainText(part)
-        await inBoth('10-when-ready')
-        await cancel()
-        await on.waitForTimeout(400)
-        const after = await focused()
-        say('focus after "Merge when ready" was cancelled', after)
-        expect(wrote()).toHaveLength(before)
-        expect(after).not.toBe('body')
-      },
-    )
-
-    await step(
-      '11. A push while it asks stops "Merge when ready" as well.',
-      async () => {
-        const before = wrote().length
-        await menuOf(25)
-        await whenReady().click()
-        await expect(question()).toContainText(waiting.slice(0, 7))
-        change(25, { headRefOid: NO_HEAD })
-        await inQuestion('Merge when ready').click()
-        await expect(question().getByRole('alert')).toContainText(
-          'A newer commit',
-          {
-            timeout: 20_000,
-          },
+        await expect(armed()).toBeVisible()
+        await expect(armed()).toContainText(
+          `Now at ${waiting.slice(0, 7)}, squashed.`,
         )
+        await expect(armed()).toHaveAccessibleDescription(
+          new RegExp(`acme/shop#25, commit ${waiting.slice(0, 7)} into main`),
+        )
+        await expect(
+          on.getByRole('status').filter({ hasText: 'Press again to confirm.' }),
+        ).toHaveCount(1)
+        await expect(question()).toHaveCount(0)
+        const box = await armed().boundingBox()
+        say('armed item', box)
+        await on.screenshot({ path: `${PICS}/10-asks-light.png` })
+        // Escape is for the question; the second one is for the menu.
+        await on.keyboard.press('Escape')
+        await expect(whenReady()).toBeVisible()
+        await on.keyboard.press('Escape')
+        await expect(on.getByRole('menu')).toHaveCount(0)
+        // Left alone, it is as before after three seconds.
+        await menuOf(25)
+        await whenReady().click()
+        await expect(armed()).toBeVisible()
+        await expect(whenReady()).toBeVisible({ timeout: 5_000 })
+        // A click elsewhere takes it back, and the menu with it.
+        await whenReady().click()
+        await expect(armed()).toBeVisible()
+        await on
+          .getByRole('textbox', { name: 'message composer', exact: true })
+          .click({ force: true })
+        await expect(on.getByRole('menu')).toHaveCount(0)
+        await menuOf(25)
+        await expect(whenReady()).toBeVisible()
         expect(wrote()).toHaveLength(before)
-        await cancel()
       },
     )
-    change(25, { headRefOid: waiting })
 
     await step(
-      '12. A yes hands that commit to GitHub, and it can be turned off again.',
+      '11. A double click counts once, and the menu stays with the question.',
+      async () => {
+        const before = wrote().length
+        await menuOf(25)
+        await whenReady().dblclick()
+        await expect(armed()).toBeVisible()
+        await on.waitForTimeout(700)
+        await expect(armed()).toBeVisible()
+        expect(wrote()).toHaveLength(before)
+      },
+    )
+
+    for (const [name, over, words] of [
+      [
+        '11a. A push between the two clicks stops it, and the row can be tried again.',
+        { headRefOid: NO_HEAD },
+        'A newer commit, c0ffee0, was pushed meanwhile. Nothing was merged.',
+      ],
+      [
+        '11b. So does another branch to go into.',
+        { baseRefName: 'release' },
+        'It goes into release now, no longer into main. Nothing was merged.',
+      ],
+    ] as const)
+      await step(name, async () => {
+        try {
+          await reread()
+          const before = wrote().length
+          await menuOf(25)
+          await whenReady().click()
+          await expect(armed()).toBeVisible()
+          const item = armed()
+          await readIt()
+          change(25, over)
+          await item.click()
+          await expect(on.getByRole('menu')).toHaveCount(0)
+          await expect(section().getByRole('alert')).toContainText(
+            `#25: ${words}`,
+            { timeout: 20_000 },
+          )
+          await inBoth(`${name.split('.')[0]}-refused`)
+          expect(wrote()).toHaveLength(before)
+          // The list was read again: the item is about what is there now.
+          await on.waitForTimeout(1_500)
+          await menuOf(25)
+          await expect(whenReady()).toHaveAccessibleDescription(
+            'headRefOid' in over ? /commit c0ffee0 into main/ : /into release/,
+          )
+          await on.keyboard.press('Escape')
+          await section()
+            .getByRole('button', { name: 'Dismiss', exact: true })
+            .click()
+        } finally {
+          change(25, { headRefOid: waiting, baseRefName: 'main' })
+          await reread()
+        }
+      })
+
+    await step(
+      '11c. With nothing missing the item is grey and points at Merge.',
+      async () => {
+        try {
+          change(25, { mergeStateStatus: 'CLEAN', reviewDecision: 'APPROVED' })
+          await reread()
+          await expect(act('Merge', 25)).not.toHaveAttribute(
+            'aria-disabled',
+            'true',
+          )
+          const before = wrote().length
+          await menuOf(25)
+          await expect(whenReady()).toHaveAttribute('aria-disabled', 'true')
+          await expect(whenReady()).toHaveAccessibleDescription(
+            'ready: use Merge',
+          )
+          await on.screenshot({ path: `${PICS}/11c-ready.png` })
+          await whenReady().click({ force: true })
+          await on.waitForTimeout(500)
+          await expect(armed()).toHaveCount(0)
+          expect(wrote()).toHaveLength(before)
+          await on.keyboard.press('Escape')
+          // Checks that are not required still run: there is no Merge to name.
+          await menuOf(27)
+          await expect(whenReady()).toHaveAccessibleDescription(
+            'would merge now',
+          )
+        } finally {
+          change(25, {
+            mergeStateStatus: 'BLOCKED',
+            reviewDecision: 'REVIEW_REQUIRED',
+          })
+          await on.keyboard.press('Escape')
+          await reread()
+        }
+      },
+    )
+
+    await step(
+      '12. The second click hands that commit to GitHub, and one click turns it off again.',
       async () => {
         const before = wrote().length
         await menuOf(25)
         await whenReady().click()
-        await inQuestion('Merge when ready').click()
-        await expect(question()).toHaveCount(0, { timeout: 20_000 })
+        await expect(armed()).toBeVisible()
+        await readIt()
+        await armed().click()
+        await expect(on.getByRole('menu')).toHaveCount(0)
+        await expect(question()).toHaveCount(0)
         await expect(row(25)).toContainText('merge when ready', {
           timeout: 20_000,
         })
@@ -692,7 +806,6 @@ test('the side panel in a running console', async ({
         await menuOf(25)
         await expect(whenReady()).toHaveAttribute('aria-checked', 'true')
         await whenReady().click()
-        await expect(question()).toHaveCount(0)
         await expect(row(25)).not.toContainText('merge when ready', {
           timeout: 20_000,
         })
@@ -703,6 +816,58 @@ test('the side panel in a running console', async ({
         ])
         expect(read(25).autoMergeRequest).toBeNull()
         expect(read(25).state).toBe('OPEN')
+      },
+    )
+
+    await step(
+      '12a. The same with the keyboard alone: a held key and two quick presses count once, and the focus comes back.',
+      async () => {
+        const before = wrote().length
+        await row(25)
+          .getByRole('button', { name: /^Actions for/ })
+          .focus()
+        await on.keyboard.press('Enter')
+        await expect(on.getByRole('menu')).toBeVisible()
+        for (let i = 0; i < 12; i += 1) {
+          if ((await focused()).includes('Merge when ready')) break
+          await on.keyboard.press('ArrowDown')
+          await on.waitForTimeout(60)
+        }
+        expect(await focused()).toContain('Merge when ready')
+        // Down twice without up is what a held key sends.
+        await on.keyboard.down('Enter')
+        await on.keyboard.down('Enter')
+        await on.keyboard.down('Enter')
+        await on.keyboard.up('Enter')
+        await expect(armed()).toBeVisible()
+        await expect(armed()).toBeFocused()
+        expect(wrote()).toHaveLength(before)
+        await on.keyboard.press('Escape')
+        await expect(whenReady()).toBeFocused()
+        // Two quick presses merge nothing.
+        await on.keyboard.press('Enter')
+        await on.keyboard.press('Enter')
+        await expect(armed()).toBeVisible()
+        await on.waitForTimeout(300)
+        expect(wrote()).toHaveLength(before)
+        await on.keyboard.press('Escape')
+        await expect(whenReady()).toBeFocused()
+        await on.keyboard.press('Space')
+        await expect(armed()).toBeVisible()
+        await readIt()
+        await on.keyboard.press('Enter')
+        await expect(on.getByRole('menu')).toHaveCount(0)
+        await expect(row(25)).toContainText('merge when ready', {
+          timeout: 20_000,
+        })
+        const after = await focused()
+        say('focus after "Merge when ready"', after)
+        expect(wrote().slice(before)).toEqual([
+          `pr merge 25 -R acme/shop --auto --squash --match-head-commit ${waiting}`,
+        ])
+        expect(after).toBe(menuButton(25))
+        change(25, { autoMergeRequest: null })
+        await reread()
       },
     )
 
@@ -876,6 +1041,25 @@ test('the side panel in a running console', async ({
           await cancel()
           expect(wrote()).toHaveLength(before)
           await expect(section()).toBeVisible()
+        },
+      )
+
+      await step(
+        '17a. The question in the menu fits on a phone too.',
+        async () => {
+          const before = wrote().length
+          await row(25)
+            .getByRole('button', { name: /^Actions for/ })
+            .tap()
+          await whenReady().tap()
+          await expect(armed()).toBeVisible()
+          await on.waitForTimeout(400)
+          const box = await on.getByRole('menu').boundingBox()
+          say('phone menu', box)
+          await on.screenshot({ path: `${PICS}/17a-phone-asks.png` })
+          expect(box?.x ?? -1).toBeGreaterThanOrEqual(0)
+          expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(390)
+          expect(wrote()).toHaveLength(before)
         },
       )
 
