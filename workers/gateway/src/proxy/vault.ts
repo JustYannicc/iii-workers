@@ -500,9 +500,13 @@ const authorizeRead = (
       return yield* Effect.fail(denied());
     }
     // A failed audit query still closes readiness. A successful query
-    // reporting a busy or quarantined slot only blocks normal operations.
-    yield* options.audit.isAvailable(account);
-    return "probe" as const;
+    // reporting a busy or quarantined slot only blocks normal operations, and
+    // such a slot is none that can serve.
+    // A metered slot needs its key too, so it never speaks for the pool.
+    return (yield* options.audit.isAvailable(account)) &&
+      options.serviceAccounts?.includes(account) !== true
+      ? ("probe" as const)
+      : ("closed" as const);
   });
 
 const retryHeader = "x-pool-final-retry";
@@ -634,7 +638,12 @@ const answerRead = (
   account: string,
   service: boolean,
   known: string | undefined,
-  asked: { readonly heldEmpty: boolean; readonly probe: boolean }
+  asked: {
+    readonly heldEmpty: boolean;
+    readonly probe: boolean;
+    /** Told when a readiness check finds a record that requests can use. */
+    readonly serving: () => void;
+  }
 ) =>
   Effect.gen(function* readSlot() {
     const { kind, value } = yield* readUnlessKnown(
@@ -649,7 +658,15 @@ const answerRead = (
       return yield* Effect.fail(denied());
     }
     yield* options.check;
-    return value === undefined ? unchanged : Redacted.value(value);
+    const raw = value === undefined ? undefined : Redacted.value(value);
+    const vacant =
+      raw === undefined
+        ? options.marks?.digest("empty") === known
+        : raw === "empty";
+    if (kind === "record" && !vacant) {
+      asked.serving();
+    }
+    return raw ?? unchanged;
   });
 
 // While the store would not take the claim, it would fail after the drain too,
@@ -687,14 +704,13 @@ const respond = (
     yield* options.check;
     // The journal checks the open claim under its generation fence.
     // No probe ticket can authorize a write.
-    let held = false;
+    let state: "disconnected" | "probe" | "closed" | undefined;
     if (step !== "commit" || request.headers["x-pool-probe"] !== undefined) {
-      held =
-        (yield* authorizeRead(options, probes, request, response, {
-          account,
-          expected,
-          value,
-        })) === "disconnected";
+      state = yield* authorizeRead(options, probes, request, response, {
+        account,
+        expected,
+        value,
+      });
     }
     if (
       options.inactiveAccounts?.includes(account) === true &&
@@ -709,8 +725,13 @@ const respond = (
         value === "key",
         yield* knownRecord(request),
         {
-          heldEmpty: held,
+          heldEmpty: state === "disconnected",
           probe: request.headers["x-pool-probe"] !== undefined,
+          serving: () => {
+            if (state === "probe") {
+              probes.note(request, "serving");
+            }
+          },
         }
       );
     }
@@ -916,16 +937,21 @@ export const serveVault = (supplied: Options) =>
                   (error) => error instanceof ClaimNotSent,
                   () => Effect.succeed<typeof notSent>(notSent)
                 ),
-                // After one full proof, an account the store can't be asked
-                // about is out alone. Before it, or for a plain read, this is
-                // a refusal like any other.
+                // After one full proof, an account whose record can't be read
+                // is out alone. Before it, or for a plain read, this is a
+                // refusal like any other. Unless the store is at its limit,
+                // another account has to be left that can serve.
                 Effect.catchIf(
                   (error) =>
                     error instanceof RecordUnread &&
-                    error.limited &&
                     proven &&
                     req.headers["x-pool-probe"] !== undefined,
-                  () => Effect.succeed<typeof limited>(limited)
+                  (error) => {
+                    if (!(error instanceof RecordUnread && error.limited)) {
+                      probes.note(req, "doubted");
+                    }
+                    return Effect.succeed<typeof limited>(limited);
+                  }
                 ),
                 Effect.catchIf(
                   (error) =>

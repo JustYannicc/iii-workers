@@ -384,6 +384,10 @@ const standInProxy = (
         reply.status === 204 || (reply.status === 200 && reply.body === have)
       );
     },
+    forget(account: string) {
+      held.delete(account);
+      found.delete(account);
+    },
     async claim(account: string, value: string) {
       const reply = await change(account, value, {
         "x-pool-operation": "refresh",
@@ -454,7 +458,8 @@ export const openWriter = (accounts: readonly string[], store: Store) =>
               signedOut.has(account) ? ("disconnected" as const) : undefined
             );
       },
-      isAvailable: () => Effect.succeed(true),
+      isAvailable: (account) =>
+        Effect.succeed(!(blocked.has(account) || busy.has(account))),
       perform: (account, operation, swap) =>
         Effect.gen(function* journal() {
           if (streaming.has(account)) {
@@ -524,6 +529,11 @@ export const openWriter = (accounts: readonly string[], store: Store) =>
       mark: markWith(key),
       blocked,
       signedOut,
+      /** A sign-out whose record the store does not clear yet. */
+      signOut: (account: string) => {
+        blocked.add(account);
+        proxy.forget(account);
+      },
       busy,
       streaming,
       claim: (account: string, value = sealed()) =>
