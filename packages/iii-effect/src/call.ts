@@ -13,6 +13,7 @@ import { failureDetail } from "./failure-detail-contract.ts";
 import * as FailureIdentifiers from "./failure-identifiers.ts";
 import { CallFailed } from "./failures.ts";
 import type { ObserveFailed } from "./failures.ts";
+import { ownerOfId } from "./owner-of-id.ts";
 import { CurrentInvocation, IIIWorker } from "./service.ts";
 import type { ObserveOptions, ObserveSource } from "./service.ts";
 import { callFailure, decodeOutput, encodeInput } from "./wire-call.ts";
@@ -176,15 +177,6 @@ const failureOf =
       return yield* callFailure(spec, error, resolveDetail, detailTimeout);
     });
   };
-
-/**
- * The worker serving `id`, whose failure-detail route holds its failures: a model provider's
- * `provider::<id>::…` is served by `provider-<id>`, any other id by its first segment's worker.
- */
-const ownerOfId = (id: string): string => {
-  const [first = id, second = ""] = id.split("::");
-  return first === "provider" && second !== "" ? `provider-${second}` : first;
-};
 
 /**
  * Call a function by its contract: input encoded, result decoded, its typed failures kept. While

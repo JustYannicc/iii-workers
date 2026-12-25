@@ -39,6 +39,10 @@ const VALUE = "s3cr3t-value-never-logged";
 const SECRETS = "conn-secrets";
 const OTHER = "conn-router";
 const FOREIGN = "conn-foreign-secrets";
+/** A call from the connection with that id, which the engine would write into its payload. */
+const from = (connection: string) => ({
+  metadata: { __test_connection: connection },
+});
 const WORKERS = [
   { id: SECRETS, name: "secrets", namespace: "default", pid: 1 },
   { id: OTHER, name: "llm-router", namespace: "default", pid: 1 },
@@ -211,7 +215,6 @@ test.each(["legacy", "redacted"])(
     const mismatched = defineFunction({
       ...put,
       input: Schema.Struct({
-        _caller_worker_id: Schema.String,
         name: Schema.String,
         value: Schema.Struct({ text: Schema.String }),
       }),
@@ -220,11 +223,14 @@ test.each(["legacy", "redacted"])(
     vi.stubEnv("III_EFFECT_FAILURE_WIRE_MODE", format);
     try {
       const { events, lookups, result } = await run(
-        call(mismatched, {
-          _caller_worker_id: SECRETS,
-          name: "synthetic-slot",
-          value: { text: VALUE },
-        }),
+        call(
+          mismatched,
+          {
+            name: "synthetic-slot",
+            value: { text: VALUE },
+          },
+          from(SECRETS)
+        ),
         { caller: "secrets", port }
       );
       assert.ok(
@@ -259,30 +265,58 @@ test.each(names)("rotate %s without logging it", async (name) => {
   const { items, port } = standIn();
   const { events, result } = await run(
     Effect.gen(function* roundTrip() {
-      const ask = { _caller_worker_id: SECRETS, name };
-      const created = yield* call(put, { ...ask, value: VALUE });
+      const ask = { name };
+      const created = yield* call(put, { ...ask, value: VALUE }, from(SECRETS));
       assert.ok("reference" in created);
-      const read = yield* call(get, { ...ask, reference: created.reference });
+      const read = yield* call(
+        get,
+        { ...ask, reference: created.reference },
+        from(SECRETS)
+      );
       // A rotation: a new item, while the old one stays readable until it is dropped.
-      const rotated = yield* call(put, { ...ask, value: "rotated" });
+      const rotated = yield* call(
+        put,
+        { ...ask, value: "rotated" },
+        from(SECRETS)
+      );
       assert.ok("reference" in rotated);
-      const old = yield* call(get, { ...ask, reference: created.reference });
-      const reread = yield* call(get, {
-        ...ask,
-        reference: rotated.reference,
-      });
-      const dropped = yield* call(remove, {
-        ...ask,
-        reference: created.reference,
-      });
-      const deleted = yield* call(remove, {
-        ...ask,
-        reference: rotated.reference,
-      });
-      const again = yield* call(remove, {
-        ...ask,
-        reference: rotated.reference,
-      });
+      const old = yield* call(
+        get,
+        { ...ask, reference: created.reference },
+        from(SECRETS)
+      );
+      const reread = yield* call(
+        get,
+        {
+          ...ask,
+          reference: rotated.reference,
+        },
+        from(SECRETS)
+      );
+      const dropped = yield* call(
+        remove,
+        {
+          ...ask,
+          reference: created.reference,
+        },
+        from(SECRETS)
+      );
+      const deleted = yield* call(
+        remove,
+        {
+          ...ask,
+          reference: rotated.reference,
+        },
+        from(SECRETS)
+      );
+      const again = yield* call(
+        remove,
+        {
+          ...ask,
+          reference: rotated.reference,
+        },
+        from(SECRETS)
+      );
       return { again, created, deleted, dropped, old, read, reread, rotated };
     }),
     { port }
@@ -327,12 +361,12 @@ test.each(names)("rotate %s without logging it", async (name) => {
 
 const attempts = (name: string, caller: string) =>
   Effect.gen(function* tryEach() {
-    const ask = { _caller_worker_id: caller, name };
+    const ask = { name };
     const at = { ...ask, reference: "vaultCanary/itemCanary" };
     return [
-      yield* call(put, { ...ask, value: VALUE }),
-      yield* call(get, at),
-      yield* call(remove, at),
+      yield* call(put, { ...ask, value: VALUE }, from(caller)),
+      yield* call(get, at, from(caller)),
+      yield* call(remove, at, from(caller)),
     ];
   });
 
@@ -416,7 +450,7 @@ test("a new item goes to the vault the setting names, by name or by id, titled a
     const { items, port } = standIn(vaults);
     // oxlint-disable-next-line no-await-in-loop -- one run at a time: wide events go to the run that is current
     const { result } = await run(
-      call(put, { _caller_worker_id: SECRETS, name: "A", value: VALUE }),
+      call(put, { name: "A", value: VALUE }, from(SECRETS)),
       { port, vault }
     );
     assert.deepEqual(success(result), { reference: "v2/i1" });
@@ -437,11 +471,14 @@ test("only the secrets worker of this namespace is answered", async () => {
     const { result } = await run(
       caller === undefined
         ? call(get, { name: "A", reference: "v1/i1" })
-        : call(get, {
-            _caller_worker_id: caller,
-            name: "A",
-            reference: "v1/i1",
-          }),
+        : call(
+            get,
+            {
+              name: "A",
+              reference: "v1/i1",
+            },
+            from(caller)
+          ),
       { port }
     );
     assert.deepEqual(success(result), {
@@ -458,16 +495,22 @@ test("a caller the engine cannot name is refused, and the engine is asked again 
   const { port } = standIn();
   const { lookups, result } = await run(
     Effect.gen(function* twice() {
-      const first = yield* call(put, {
-        _caller_worker_id: SECRETS,
-        name: "A",
-        value: VALUE,
-      });
-      const second = yield* call(put, {
-        _caller_worker_id: SECRETS,
-        name: "A",
-        value: VALUE,
-      });
+      const first = yield* call(
+        put,
+        {
+          name: "A",
+          value: VALUE,
+        },
+        from(SECRETS)
+      );
+      const second = yield* call(
+        put,
+        {
+          name: "A",
+          value: VALUE,
+        },
+        from(SECRETS)
+      );
       return [first, second];
     }),
     {
@@ -492,11 +535,14 @@ test("a credential is read while the engine cannot list its workers", async () =
   const { items, port } = standIn();
   items.set("i1", { tags: [TAG], title: "A", value: VALUE, vaultId: "v1" });
   const { result } = await run(
-    call(get, {
-      _caller_worker_id: SECRETS,
-      name: "A",
-      reference: "v1/i1",
-    }),
+    call(
+      get,
+      {
+        name: "A",
+        reference: "v1/i1",
+      },
+      from(SECRETS)
+    ),
     { port }
   );
   assert.deepEqual(success(result), { value: VALUE });
@@ -505,7 +551,7 @@ test("a credential is read while the engine cannot list its workers", async () =
 test("while no secrets worker is connected every caller is refused, not left unknown", async () => {
   const { port, state } = standIn();
   const { result } = await run(
-    call(get, { _caller_worker_id: OTHER, name: "A", reference: "v1/i1" }),
+    call(get, { name: "A", reference: "v1/i1" }, from(OTHER)),
     { lookup: infoOver([], { name: "secrets", namespace: "default" }), port }
   );
   const answer = success(result);
@@ -518,12 +564,15 @@ test("a known caller is looked up once", async () => {
   const { port } = standIn();
   const { lookups, result } = await run(
     Effect.gen(function* twice() {
-      yield* call(put, { _caller_worker_id: SECRETS, name: "A", value: VALUE });
-      return yield* call(put, {
-        _caller_worker_id: SECRETS,
-        name: "B",
-        value: VALUE,
-      });
+      yield* call(put, { name: "A", value: VALUE }, from(SECRETS));
+      return yield* call(
+        put,
+        {
+          name: "B",
+          value: VALUE,
+        },
+        from(SECRETS)
+      );
     }),
     { port }
   );
@@ -536,16 +585,22 @@ test("an item this worker did not create is not read or deleted", async () => {
   items.set("i9", { tags: [], title: "Bank", value: VALUE, vaultId: "v1" });
   const { result } = await run(
     Effect.gen(function* foreign() {
-      const read = yield* call(get, {
-        _caller_worker_id: SECRETS,
-        name: "A",
-        reference: "v1/i9",
-      });
-      const deleted = yield* call(remove, {
-        _caller_worker_id: SECRETS,
-        name: "A",
-        reference: "v1/i9",
-      });
+      const read = yield* call(
+        get,
+        {
+          name: "A",
+          reference: "v1/i9",
+        },
+        from(SECRETS)
+      );
+      const deleted = yield* call(
+        remove,
+        {
+          name: "A",
+          reference: "v1/i9",
+        },
+        from(SECRETS)
+      );
       return { deleted, read };
     }),
     { port }
@@ -560,11 +615,14 @@ test("an item this worker did not create is not read or deleted", async () => {
 test("a reference this worker did not give out is refused before 1Password is asked", async () => {
   const { port, state } = standIn();
   const { result } = await run(
-    call(get, {
-      _caller_worker_id: SECRETS,
-      name: "A",
-      reference: "../../etc",
-    }),
+    call(
+      get,
+      {
+        name: "A",
+        reference: "../../etc",
+      },
+      from(SECRETS)
+    ),
     { port }
   );
   const answer = success(result);
@@ -593,11 +651,14 @@ test("1Password's failures become fixed codes, and its message goes nowhere", as
     state.fail = thrown;
     // oxlint-disable-next-line no-await-in-loop -- one run at a time: wide events go to the run that is current
     const { events, result } = await run(
-      call(get, {
-        _caller_worker_id: SECRETS,
-        name: "A",
-        reference: "v1/i1",
-      }),
+      call(
+        get,
+        {
+          name: "A",
+          reference: "v1/i1",
+        },
+        from(SECRETS)
+      ),
       { port }
     );
     const answer = success(result);
@@ -613,11 +674,14 @@ test("1Password's failures become fixed codes, and its message goes nowhere", as
 test("without a token every call says so, and status names why", async () => {
   const { result } = await run(
     Effect.gen(function* noToken() {
-      const stored = yield* call(put, {
-        _caller_worker_id: SECRETS,
-        name: "A",
-        value: VALUE,
-      });
+      const stored = yield* call(
+        put,
+        {
+          name: "A",
+          value: VALUE,
+        },
+        from(SECRETS)
+      );
       const seen = yield* call(status, {});
       return { seen, stored };
     })
@@ -694,7 +758,7 @@ test("a status asked again soon is answered without asking 1Password again", asy
 test("put without a vault setting stores nothing and says which setting is missing", async () => {
   const { items, port } = standIn();
   const { result } = await run(
-    call(put, { _caller_worker_id: SECRETS, name: "A", value: VALUE }),
+    call(put, { name: "A", value: VALUE }, from(SECRETS)),
     { port, vault: "" }
   );
   const answer = success(result);
@@ -721,16 +785,22 @@ test("a reference into another vault is neither read nor deleted", async () => {
   items.set("i1", { tags: [TAG], title: "A", value: VALUE, vaultId: "v2" });
   const { result } = await run(
     Effect.gen(function* elsewhere() {
-      const read = yield* call(get, {
-        _caller_worker_id: SECRETS,
-        name: "A",
-        reference: "v2/i1",
-      });
-      const dropped = yield* call(remove, {
-        _caller_worker_id: SECRETS,
-        name: "A",
-        reference: "v2/i1",
-      });
+      const read = yield* call(
+        get,
+        {
+          name: "A",
+          reference: "v2/i1",
+        },
+        from(SECRETS)
+      );
+      const dropped = yield* call(
+        remove,
+        {
+          name: "A",
+          reference: "v2/i1",
+        },
+        from(SECRETS)
+      );
       return { dropped, read };
     }),
     { port, vault: "Secrets" }
@@ -747,9 +817,9 @@ test("the vault is looked up once, not at every put", async () => {
   const { port, state } = standIn();
   const { result } = await run(
     Effect.gen(function* twoPuts() {
-      yield* call(put, { _caller_worker_id: SECRETS, name: "A", value: VALUE });
+      yield* call(put, { name: "A", value: VALUE }, from(SECRETS));
       const afterFirst = state.calls;
-      yield* call(put, { _caller_worker_id: SECRETS, name: "B", value: VALUE });
+      yield* call(put, { name: "B", value: VALUE }, from(SECRETS));
       return state.calls - afterFirst;
     }),
     { port }
@@ -763,11 +833,14 @@ test("a token 1Password refuses is not answered from what status remembered", as
     Effect.gen(function* refusedLater() {
       const first = yield* call(status, { fresh: true });
       state.fail = new Error("invalid service account token");
-      yield* call(get, {
-        _caller_worker_id: SECRETS,
-        name: "A",
-        reference: "v1/i1",
-      });
+      yield* call(
+        get,
+        {
+          name: "A",
+          reference: "v1/i1",
+        },
+        from(SECRETS)
+      );
       const second = yield* call(status, { fresh: true });
       const third = yield* call(status, { fresh: true });
       const plain = yield* call(status, {});
@@ -889,7 +962,7 @@ test("1Password's request limit is answered as such", async () => {
     "(429) Too Many Requests: You've reached the maximum number of this type of requests this service account is allowed to make"
   );
   const { result } = await run(
-    call(get, { _caller_worker_id: SECRETS, name: "A", reference: "v1/i1" }),
+    call(get, { name: "A", reference: "v1/i1" }, from(SECRETS)),
     { port }
   );
   const answer = success(result);
@@ -915,15 +988,18 @@ test("a read limit overrides cached status across vault changes without hiding c
     Effect.gen(function* reads() {
       const before = yield* call(status, { fresh: true });
       state.fail = new RateLimitExceededError(VALUE);
-      const refused = yield* call(get, { ...ask, _caller_worker_id: SECRETS });
+      const refused = yield* call(get, { ...ask }, from(SECRETS));
       state.fail = undefined;
       const held = yield* call(status, {});
       const fresh = yield* call(status, { fresh: true });
-      const foreign = yield* call(get, { ...ask, _caller_worker_id: FOREIGN });
-      const dropped = yield* call(remove, {
-        ...ask,
-        _caller_worker_id: SECRETS,
-      });
+      const foreign = yield* call(get, { ...ask }, from(FOREIGN));
+      const dropped = yield* call(
+        remove,
+        {
+          ...ask,
+        },
+        from(SECRETS)
+      );
       return { before, refused, held, fresh, foreign, dropped };
     }),
     { store }

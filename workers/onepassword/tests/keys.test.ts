@@ -23,6 +23,10 @@ const VAULT = "keysvaultaaaaaaaaaaaaaaaaa";
 const TOKEN = "connect-token-canary";
 const VALUE = "k-value-canary-0123456789";
 const CONNECT = "conn-connect";
+/** A call from the connection with that id, which the engine would write into its payload. */
+const from = (connection: string) => ({
+  metadata: { __test_connection: connection },
+});
 
 interface Stored {
   readonly category: string;
@@ -183,10 +187,9 @@ const run = async <A, E>(
   return { answer, asked: server.asked, line: JSON.stringify(events) };
 };
 
-const list = (caller = CONNECT) =>
-  call(listKeys, { _caller_worker_id: caller });
+const list = (caller = CONNECT) => call(listKeys, {}, from(caller));
 const release = (id: string, caller = CONNECT) =>
-  call(releaseKey, { _caller_worker_id: caller, id });
+  call(releaseKey, { id }, from(caller));
 
 type Answer = typeof listKeys.output.Type | typeof releaseKey.output.Type;
 const codeOf = (answer: Answer) =>

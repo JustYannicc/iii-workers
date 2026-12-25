@@ -1007,7 +1007,12 @@ test("each call asks agent-guard, then approval-gate's probe, under the door's o
     namespace: "default",
   });
   assert.match(guard.session_id, /^mcp-apps:[0-9a-f-]{36}$/u);
-  assert.deepEqual(asked[1]?.payload, {
+  // With the door's connection beside it, which the engine writes into every payload.
+  const { _caller_worker_id: connection, ...probe } = Schema.decodeUnknownSync(
+    Schema.Record(Schema.String, Schema.Json)
+  )(asked[1]?.payload);
+  assert.notEqual(connection, undefined);
+  assert.deepEqual(probe, {
     arguments: { message: "hi" },
     exact: true,
     function_id: "shop::shout",

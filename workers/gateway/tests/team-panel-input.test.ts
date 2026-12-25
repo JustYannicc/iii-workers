@@ -5,7 +5,7 @@ import {
   reportClients,
   unavailableWeek,
 } from "@iii-workers/pools-tools/report";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Schema, Result } from "effect";
 import type { WideEvent } from "evlog";
 import { claudeWeeks } from "health-contract/claude-weeks-source";
 import { forecast } from "health-contract/forecast";
@@ -127,10 +127,7 @@ for (const { panel, source, input, answer } of panels) {
     output: Schema.Unknown,
     readOnly: true,
   });
-  const dispatch = async (
-    worker: string,
-    extra: { extra?: string; _caller_worker_id?: { marker: string } } = {}
-  ) => {
+  const dispatch = async (worker: string, extra: { extra?: string } = {}) => {
     const events: WideEvent[] = [];
     const asked: unknown[] = [];
     const gateway = serve(
@@ -163,10 +160,12 @@ for (const { panel, source, input, answer } of panels) {
       )
     );
     const result = await Effect.runPromise(
-      call(wire, { ...input, _caller_worker_id: marker, ...extra }).pipe(
-        Effect.result,
-        Effect.provide(gateway)
-      )
+      call(
+        wire,
+        { ...input, ...extra },
+        // The engine writes the connection's id into the payload.
+        { metadata: { __test_connection: marker } }
+      ).pipe(Effect.result, Effect.provide(gateway))
     );
     assert.equal(events.length, 1);
     for (const text of [
@@ -210,15 +209,13 @@ for (const { panel, source, input, answer } of panels) {
       assert.deepEqual(decode({ ...input, _caller_worker_id: marker }), input);
     });
 
-    test(`${panel.id} refuses malformed metadata without echoing it`, async () => {
-      const { result, asked } = await dispatch("browser:panel", {
+    test(`${panel.id} refuses malformed metadata without echoing it`, () => {
+      const read = Schema.decodeUnknownResult(panel.json.input)({
+        ...input,
         _caller_worker_id: { marker },
       });
-      assert.ok(
-        result._tag === "Failure" && result.failure instanceof CallFailed
-      );
-      assert.equal(result.failure.code, "invalid_input");
-      assert.deepEqual(asked, []);
+      assert.ok(Result.isFailure(read));
+      assert.ok(!String(read.failure).includes(marker));
     });
 
     test(`${panel.id} refuses a second extra field before calling the source`, async () => {

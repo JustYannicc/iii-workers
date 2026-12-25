@@ -22,6 +22,10 @@ import { PASSWORD } from "./support/account.ts";
 
 const SHOP = "https://shop.example.com";
 const BROWSER = "conn-browser";
+/** A call from the connection with that id, which the engine would write into its payload. */
+const from = (connection: string) => ({
+  metadata: { __test_connection: connection },
+});
 
 interface Options {
   readonly account?: string;
@@ -95,13 +99,12 @@ const run = async <A, E>(
 };
 
 const find = (unlock: boolean, origin = SHOP, caller = BROWSER) =>
-  call(findLogins, { _caller_worker_id: caller, origin, unlock });
+  call(findLogins, { origin, unlock }, from(caller));
 const release = (
   parts: readonly ("code" | "password" | "username")[],
   origin = SHOP,
   caller = BROWSER
-) =>
-  call(releaseLogin, { _caller_worker_id: caller, id: "sam", origin, parts });
+) => call(releaseLogin, { id: "sam", origin, parts }, from(caller));
 
 const codeOf = (
   answer: typeof findLogins.output.Type | typeof releaseLogin.output.Type
@@ -196,8 +199,7 @@ const BANK = "https://bank.example.net";
 const releaseOf = (
   id: string,
   parts: readonly ("code" | "password" | "username")[]
-) =>
-  call(releaseLogin, { _caller_worker_id: BROWSER, id, origin: BANK, parts });
+) => call(releaseLogin, { id, origin: BANK, parts }, from(BROWSER));
 
 test("an answer that comes too late is nobody's, and ends the sign-in", async () => {
   const { answer } = await run(

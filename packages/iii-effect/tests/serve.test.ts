@@ -373,8 +373,13 @@ test("a handler sees the call's payload as it arrived, and the wide event never 
     serve(countedLive)
   );
   assert.ok(result._tag === "Success");
-  // As it arrived: the wire form, before the contract decoded it to a number.
-  assert.deepEqual(result.success, { payload: { count: "41237" } });
+  // As it arrived: the wire form, before the contract decoded it to a number, with the id of the
+  // connection that called.
+  const { _caller_worker_id: connection, ...sent } = Schema.decodeUnknownSync(
+    Schema.Record(Schema.String, Schema.String)
+  )(result.success.payload);
+  assert.deepEqual(sent, { count: "41237" });
+  assert.notEqual(connection, undefined);
   assert.equal(eventText(events).includes("41237"), false);
 });
 
