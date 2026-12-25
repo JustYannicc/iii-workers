@@ -2,6 +2,7 @@
   "form": 26,
   "opened": {
     "aws": 520,
+    "dictionary": 400,
     "inbox": 430,
     "package-updates": 470
   },
@@ -10,7 +11,7 @@
     "aws": 80,
     "capture": 310,
     "connect": 1260,
-    "dictionary": 400,
+    "dictionary": 90,
     "gateway": 510,
     "github-runner": 300,
     "greeter": 450,
