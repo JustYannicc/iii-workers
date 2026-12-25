@@ -51,23 +51,35 @@ type Kit = Pick<ReturnType<typeof defineService>, "find" | "id">;
  * Holds a call that needs one of the service's `more_scopes` to what its account was granted, by
  * connect's record of the sign-in, before anything is sent: an account signed in before they were
  * asked for is told to sign in again, and stays as it is. Sending it would answer 401, and two of
- * those make connect mark the sign-in broken.
+ * those make connect mark the sign-in broken. `lookUps` says which scopes what is read for an
+ * operation needs beside its own: they are held the same way, since a look-up can answer 401 too.
  */
 export const grantedLater =
-  (kit: Kit) => (named: string | undefined, operation: Callable) =>
+  <O extends Callable = Callable>(
+    kit: Kit,
+    lookUps: (operation: O) => readonly string[] = () => []
+  ) =>
+  (named: string | undefined, operation: O) =>
     kit.find(named).pipe(
       // An API token has no scopes on connect's record: Atlassian itself says what it may do.
-      Effect.flatMap(({ account, scopes, secret, sign_in_url }) =>
-        secret !== undefined ||
-        scopeRefusal(operation, scopes, kit.id) === undefined
+      Effect.flatMap(({ account, scopes, secret, sign_in_url }) => {
+        const own =
+          scopeRefusal(operation, scopes, kit.id) === undefined
+            ? []
+            : missingOf(operation, scopes);
+        const missing = new Set([
+          ...own,
+          ...lookUps(operation).filter((scope) => !scopes.includes(scope)),
+        ]);
+        return secret !== undefined || missing.size === 0
           ? Effect.void
           : Effect.fail(
               new SignInRequired({
                 account,
-                reason: `the sign-in did not grant ${missingOf(operation, scopes).join(" and ")}, which this needs; signing in again asks for it.`,
+                reason: `the sign-in did not grant ${[...missing].join(" and ")}, which this needs; signing in again asks for it.`,
                 service: kit.id,
                 sign_in_url,
               })
-            )
-      )
+            );
+      })
     );
