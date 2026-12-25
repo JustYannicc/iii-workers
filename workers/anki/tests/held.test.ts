@@ -21,19 +21,11 @@ import {
 } from "../src/held.ts";
 import { machine, pythonCommand } from "../src/machine.ts";
 import { needs, pythonMissing } from "./python-env.ts";
+import { serverPort } from "./server-port.ts";
 
 const Bound = Schema.Struct({ port: Schema.Int });
 const portOf = (server: Server) =>
   Schema.decodeUnknownSync(Bound)(server.address()).port;
-
-const freePort = async () => {
-  const probe = createServer().listen(0, "127.0.0.1");
-  await once(probe, "listening");
-  const port = portOf(probe);
-  probe.close();
-  await once(probe, "close");
-  return port;
-};
 
 const alive = (pid: number) => {
   try {
@@ -89,7 +81,7 @@ test("a listener on every interface holds the port for loopback too", async () =
 /** A sync server started the way the worker starts one, then left behind, its pid kept. */
 const leftoverServer = async () => {
   const folder = mkdtempSync(path.join(tmpdir(), "anki-leftover-"));
-  const port = await freePort();
+  const port = await serverPort();
   const [command, args] = pythonCommand(machine().python, [
     "-m",
     "anki.syncserver",
