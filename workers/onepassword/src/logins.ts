@@ -2,7 +2,7 @@
 // looking at, and the parts of the one they picked. The wide event gets counts and codes, never a
 // site, a title, a username or a value.
 import { Clock, Effect } from "effect";
-import { EvlogLogger, implement } from "iii-effect";
+import { callerConnection, EvlogLogger, implement } from "iii-effect";
 
 import { PersonsLogins } from "./access.ts";
 import { vaultNamed } from "./backend.ts";
@@ -41,9 +41,10 @@ const answer = <A, R>(
     log.set({ logins: { op } });
     const { ownToken, store } = yield* PersonsLogins;
     return yield* Effect.gen(function* admitted() {
+      const connection = yield* callerConnection;
       const callers = yield* Callers;
       const isBrowser = yield* callers
-        .isWorker(BROWSER_WORKER)
+        .isWorker(BROWSER_WORKER, connection)
         .pipe(
           Effect.mapError(() => new Refused({ problem: "caller_unknown" }))
         );

@@ -2,7 +2,7 @@
 // failure as a reply `{ error: { code, message } }` with a fixed message: never a value, never
 // what the SDK said. The wide event gets only the operation and its outcome.
 import { Clock, Effect, Option, Redacted } from "effect";
-import { EvlogLogger, implement } from "iii-effect";
+import { callerConnection, EvlogLogger, implement } from "iii-effect";
 
 import { Callers } from "./callers.ts";
 import type { ErrorReply, StatusReason } from "./contracts.ts";
@@ -156,9 +156,10 @@ const answer = <A, R>(
   Effect.gen(function* backendCall() {
     const log = yield* EvlogLogger;
     log.set({ backend: { op } });
+    const connection = yield* callerConnection;
     const callers = yield* Callers;
     const admitted = yield* callers
-      .isWorker(SECRETS_WORKER)
+      .isWorker(SECRETS_WORKER, connection)
       .pipe(Effect.mapError(() => new Refused({ problem: "caller_unknown" })));
     if (!admitted) {
       return yield* new Refused({ problem: "forbidden" });

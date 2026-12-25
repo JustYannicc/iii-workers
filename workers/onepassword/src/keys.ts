@@ -2,7 +2,7 @@
 // value of the one it is about to connect. The wide event gets counts and codes, never a title, a
 // website or a value.
 import { Effect } from "effect";
-import { EvlogLogger, implement } from "iii-effect";
+import { callerConnection, EvlogLogger, implement } from "iii-effect";
 
 import { refusal, vaultNamed } from "./backend.ts";
 import { Callers } from "./callers.ts";
@@ -23,9 +23,10 @@ const answer = <A, R>(
   Effect.gen(function* keysCall() {
     const log = yield* EvlogLogger;
     log.set({ keys: { op } });
+    const connection = yield* callerConnection;
     const callers = yield* Callers;
     const isConnect = yield* callers
-      .isWorker(CONNECT_WORKER)
+      .isWorker(CONNECT_WORKER, connection)
       .pipe(Effect.mapError(() => new Refused({ problem: "caller_unknown" })));
     if (!isConnect) {
       return yield* new Refused({ problem: "keys_forbidden" });
