@@ -75,8 +75,8 @@ const fromConnect = {
     ),
   CallFailed: ({ message }: { message: string }) =>
     Effect.fail(unavailable(`connect did not answer: ${message}`)),
-  // Connect refuses this only for a service only its own worker reads (auth.read_by: owner),
-  // which this one is not: a fault, as in connect's kit.
+  // Connect refuses this to a worker that may not send for the service, and this one is the
+  // service's own: a fault, as in connect's kit.
   NotOwner: Effect.die,
   RequestRefused: Effect.die,
   ServiceUnavailable: ({ reason }: { readonly reason: string }) =>
@@ -142,6 +142,9 @@ const NOT_SENT = new Set([
   "rules_unavailable",
 ]);
 
+/** Connect's phrase for a request it did not send, since the engine did not say who asks. */
+const CALLER_UNKNOWN = "owner-only.caller-unknown";
+
 /**
  * A tool call that got no answer may have reached AWS: a script may have run. Said so, so nobody
  * asks again blindly; only a call refused before it went out says otherwise.
@@ -184,8 +187,14 @@ export const send = Effect.fn("aws.send")(function* send(
           ...fromConnect,
           CallFailed: unanswered(minutes),
           // Connect's own wait for AWS ran out, or AWS went away mid-call.
-          ServiceUnavailable: ({ reason }) =>
-            Effect.fail(unavailable(`${reason}. ${MAY_HAVE_RUN}`)),
+          ServiceUnavailable: ({ reason, said }) =>
+            Effect.fail(
+              unavailable(
+                said?.id === CALLER_UNKNOWN
+                  ? reason
+                  : `${reason}. ${MAY_HAVE_RUN}`
+              )
+            ),
         })
       );
   const reply = yield* readReply(answer);

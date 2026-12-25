@@ -80,6 +80,8 @@ export interface Fake {
   unavailableAt: string | undefined;
   /** The reason connect gives when it answers ServiceUnavailable. */
   unavailableReason: string;
+  /** The id of connect's phrase for that reason. */
+  unavailableSaid: string;
   /** The status Connect reports even when the listing is cached. */
   needsSignIn: boolean;
   /** The reason connect gives when every request needs the person to sign in again, if it does. */
@@ -298,6 +300,7 @@ export const standIn = (
     whenAsked: undefined,
     unavailableAt: undefined,
     unavailableReason: "aws did not answer in time",
+    unavailableSaid: "api.not-answered",
     signInAgain: undefined,
     needsSignIn: false,
     toolCallFails: undefined,
@@ -394,6 +397,7 @@ export const standIn = (
         ) {
           return yield* new ServiceUnavailable({
             reason: fake.unavailableReason,
+            said: { args: {}, id: fake.unavailableSaid },
             service: "aws",
           });
         }
