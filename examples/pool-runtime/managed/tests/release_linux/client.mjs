@@ -131,6 +131,9 @@ await delay((started.body.interval + 0.1) * 1000);
 const login = await post("/access/v1/device/poll", {
   deviceCode: started.body.deviceCode,
 });
+// A caller that expects this person to be refused reads the reason from the exit code.
+if (login.status === 400 && login.body.error === "access_denied")
+  process.exit(4);
 assert.equal(login.status, 200);
 const issued = await post(
   "/access/v1/keys/issue",

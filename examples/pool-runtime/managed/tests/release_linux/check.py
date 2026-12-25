@@ -61,7 +61,7 @@ def wait_ready(child, task, log, *, supervised_front=False):
 
 @contextmanager
 def supervise(host, release, task, mode, *, inputs=None, expected_result=0, diagnose=True, timing=None, previous=None,
-              supervised_front=False, console=False, stop_phase=None, slack=False):
+              supervised_front=False, console=False, provisioning=False, stop_phase=None, slack=False):
     log = host / (task.name + ".log")
     action = "upgrade" if previous else "start"
     command = [sys.executable, "-IBSu", "managed/installed.py", action, "--engine", host / "engine",
@@ -74,6 +74,8 @@ def supervise(host, release, task, mode, *, inputs=None, expected_result=0, diag
         assert timing is None and not stop_phase
         command[2:3] = [HERE / "slack_loopback.py"]
         command.append("--slack")
+    if provisioning:
+        command.append("--provisioning")
     if stop_phase:
         assert supervised_front and timing is None
         command[2:3] = [HERE / "stop_front.py", stop_phase]
@@ -386,6 +388,7 @@ HOST_MODES = {
     "--build-first-start": "--host-first-start",
     "--build-supervised-front": "--host-supervised-front",
     "--build-supervised-front-console": "--host-supervised-front-console",
+    "--build-supervised-front-provisioning": "--host-supervised-front-provisioning",
     "--build-supervised-front-weeks": "--host-supervised-front-weeks",
     **{f"--build-outside-{crash}": f"--host-outside-{crash}" for crash in ("engine", "proxy", "supervisor")},
     **{f"--build-watch-{phase}-{code}": f"--host-watch-{phase}-{code}"
@@ -408,7 +411,8 @@ def exercise_host(mode, work, host, tasks):
         import inside
         inside.exercise(work, host, tasks, install, node_trust, supervise, wait_ready,
                         seeded=mode == "--host-supervised-front-weeks",
-                        console=mode == "--host-supervised-front-console")
+                        console=mode == "--host-supervised-front-console",
+                        provisioning=mode == "--host-supervised-front-provisioning")
     elif mode == "--host-slack":
         import slack_delivery
         slack_delivery.exercise(work, host, tasks, install, node_trust, supervise, wait_ready)

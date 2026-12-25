@@ -14,6 +14,7 @@ import gateway
 import installation
 import inside
 import inside_console
+import inside_provisioning
 import outside
 import seeded_weeks
 import slack_delivery
@@ -55,6 +56,7 @@ class ReleaseModes(unittest.TestCase):
         modes = {"--host": [1, 2, 1], "--host-restarts": [1, 2, 1],
                  "--host-gateway": [1, 2, 1], "--host-supervised-front": [1, 2, 1],
                  "--host-supervised-front-weeks": [1, 2], "--host-supervised-front-console": [1, 2],
+                 "--host-supervised-front-provisioning": [1, 2, 1],
                  "--host-slack": [1, 2], "--grace": [2], "--host-first-start": [2]}
         for code in (81, 82):
             modes[f"--host-watch-before-{code}"] = [1]
@@ -140,6 +142,13 @@ class ReleaseModes(unittest.TestCase):
         console = stub(inside_console, "exercise")
         first = stub(first_start, "scenario")
 
+        def provisioned(root, paths, candidate, previous, cluster, supervise, wait_ready, rollback, check_routes):
+            self.assertEqual((root, paths, previous), (host, tasks, approvals[0]))
+            self.assertEqual((candidate.directory, candidate.images), (host / "unpacked-2", images(2)))
+            self.assertEqual(rollback().directory, host / "unpacked-3")
+
+        provisioning = stub(inside_provisioning, "exercise", side_effect=provisioned)
+
         def ready(child, task, log):
             token = next(tokens)
             task.mkdir()
@@ -187,6 +196,9 @@ class ReleaseModes(unittest.TestCase):
             self.assertEqual(slack.call_args.args[2].directory, host / "unpacked-2")
             self.assertEqual(slack.call_args.args[3], approvals[0])
             self.assertEqual(slack.call_args.args[-1], {"processes": []})
+        elif mode == "--host-supervised-front-provisioning":
+            provisioning.assert_called_once()
+            supervised.assert_not_called()
         elif mode == "--host-supervised-front":
             seeded.assert_not_called()
             supervised.assert_called_once()
