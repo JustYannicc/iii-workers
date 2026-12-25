@@ -528,6 +528,34 @@ test("a renewal the store refuses is not recorded under the account's name", asy
   assert.ok(!recorded.includes("other"), recorded);
 });
 
+test("a file that held the account's credential says that it was blanked", async () => {
+  const { run } = world();
+  const exit = await run(
+    Effect.gen(function* blankedFile() {
+      const ids = yield* two;
+      yield* services.set(SERVICE, {
+        ...provider.service,
+        api: {
+          ...provider.service.api,
+          files: [{ method: "GET", path: "/api/echo" }],
+        },
+      });
+      const file = {
+        account: exactly(ids.main),
+        answer: "base64",
+        service: SERVICE,
+      } as const;
+      return {
+        held: yield* call(requestExact, { ...file, path: "/api/echo" }),
+        plain: yield* call(requestExact, { ...file, path: "/api/file" }),
+      };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.held.blanked, true);
+  assert.equal("blanked" in exit.value.plain, false);
+});
+
 test("a redirect within the service is refused, not followed, and says nothing of where it led", async () => {
   const { run } = world();
   const exit = await run(

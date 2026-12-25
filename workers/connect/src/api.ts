@@ -45,6 +45,7 @@ import {
   signInRequired,
   unavailable,
 } from "./failures.ts";
+import { answersFile, isSuccess } from "./file-answers.ts";
 import { safeIdentity } from "./identity-filter.ts";
 import { afterAnswer, fillInputs } from "./inputs.ts";
 import { rateLimitObserver } from "./limits.ts";
@@ -102,6 +103,8 @@ export interface ApiResponse {
   /** Parsed JSON, or text, or null when the response was empty; base64 when asked for. */
   readonly body: unknown;
   readonly content_type: string | null;
+  /** For a file: the account's own credential stood in it and was blanked. */
+  readonly blanked?: true;
   /** The answer's headers a caller may need: paging, redirects, rate limits. */
   readonly headers: Readonly<Record<string, string>>;
   /** Whether the credentialed request was answered directly, without a redirect. */
@@ -1482,6 +1485,25 @@ const toldWithin = (
   return request.redirects === "away" ? { redirect: null } : {};
 };
 
+/** What the caller gets as the body: what was read, or the bytes, a file's but for the credential. */
+const bodyOf = (
+  request: ApiRequest,
+  read: Answered,
+  { bytes, came }: { readonly bytes: Buffer; readonly came: Buffer },
+  { isFile, status }: { readonly isFile: boolean; readonly status: number }
+): Pick<SentAnswer, "blanked" | "body"> => {
+  if (request.answer !== "base64") {
+    return { body: read.body };
+  }
+  // A refusal is no file, whatever says so: the service's status, or its body.
+  if (!(isFile && isSuccess(status))) {
+    return { body: (read.rewritten ?? bytes).toString("base64") };
+  }
+  const body = bytes.toString("base64");
+  // The same buffer unless something was blanked in it.
+  return bytes === came ? { body } : { blanked: true, body };
+};
+
 /** Send one request with the given token. Any HTTP status is an answer; only transport fails. */
 export const send = Effect.fn("connect.send")(function* send(
   service: Service,
@@ -1566,11 +1588,8 @@ export const send = Effect.fn("connect.send")(function* send(
     if (announced > most) {
       return yield* tooLarge(announced);
     }
-    const bytes = scrubAll(
-      yield* readCapped(response, most, tooLarge),
-      secrets,
-      filled
-    );
+    const came = yield* readCapped(response, most, tooLarge);
+    const bytes = scrubAll(came, secrets, filled);
     const read = answerOf(
       service,
       [sentPath, `${at.pathname}${at.search}`],
@@ -1578,7 +1597,16 @@ export const send = Effect.fn("connect.send")(function* send(
       type,
       Option.getOrUndefined(yield* AnswerNamesTrusted)
     );
-    if (read.untrusted === true) {
+    // A file the description names goes on as it came, unless a redirect within the service ended
+    // somewhere it does not name.
+    const isFile = answersFile(service, request, {
+      ended: at,
+      isPlain: from === "request" && filled.length === 0,
+      sent: url,
+      status: response.status,
+      untrusted: read.untrusted === true,
+    });
+    if (!isFile && read.untrusted === true) {
       return yield* untrustedAnswer(service);
     }
     // What a caller fetched that is not the API's own JSON is never read as the token refused.
@@ -1604,10 +1632,7 @@ export const send = Effect.fn("connect.send")(function* send(
         }
       : {};
     const answer = {
-      body:
-        request.answer === "base64"
-          ? (read.rewritten ?? bytes).toString("base64")
-          : read.body,
+      ...bodyOf(request, read, { bytes, came }, { isFile, status }),
       content_type: type,
       headers,
       // Only a direct answer, which a redirect never is, speaks for the credential.

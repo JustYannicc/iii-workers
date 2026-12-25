@@ -15,6 +15,7 @@ import {
 } from "./contracts.ts";
 import type { ExactAccount, Service } from "./contracts.ts";
 import { requestRefused } from "./failures.ts";
+import { saidBlanked } from "./file-answers.ts";
 import { observeAnswer } from "./limits.ts";
 import { shownTemplate } from "./path-template.ts";
 import { wrongDoor } from "./secret-answers.ts";
@@ -106,6 +107,7 @@ export const requestExactLive = implement(requestExact, (input) =>
     yield* observeAnswer(record, service.id, response, false);
     log.set({ connect: { status: response.status } });
     return {
+      ...saidBlanked(response),
       body: response.body,
       content_type: response.content_type,
       headers: response.headers,
