@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import type { Server } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -15,10 +16,16 @@ import {
 } from "iii-effect-adapters/generation";
 import { beforeAll, describe, test } from "vitest";
 
-import { verify } from "../src/keys.ts";
+import { digest, secret, verify } from "../src/keys.ts";
 import { listeners } from "../src/server.ts";
 import { postgres } from "./postgres.ts";
 import { policy, prepared, snapshot } from "./write-fixture.ts";
+
+const bound = (server: Server) => {
+  const address = server.address();
+  assert.ok(address !== null && !Predicate.isString(address));
+  return address;
+};
 
 describe.each([
   ["1", 100],
@@ -54,14 +61,85 @@ describe.each([
   });
 });
 
+describe("a provisioning address nobody planned for", () => {
+  let status: number | null;
+  beforeAll(() => {
+    const root = mkdtempSync(path.join(tmpdir(), "access-"));
+    try {
+      const file = path.join(root, "config");
+      const owner = path.join(root, "owner");
+      const settings = {
+        databaseUrl: "postgresql://example@127.0.0.1:1/example",
+        policy,
+        scimDigest: "0".repeat(64),
+      };
+      writeFileSync(file, JSON.stringify(settings), { mode: 0o600 });
+      writeFileSync(owner, "example", { mode: 0o600 });
+      ({ status } = spawnSync(process.execPath, ["src/index.ts"], {
+        env: {
+          ACCESS_CONFIG_FILE: file,
+          ACCESS_MANAGED_EXITS: "1",
+          ACCESS_SCIM_HOST: "::",
+          // Nothing listens at either address, so a start that got past the settings ends otherwise or not at all.
+          III_URL: "ws://127.0.0.1:1",
+          POOL_NAME: "example",
+          POOL_OWNER_FILE: owner,
+        },
+        timeout: 10_000,
+      }));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  test("is refused as configuration although every file is valid", () => {
+    assert.equal(status, 100);
+  });
+});
+
+test("only the provisioning listener can leave loopback, and only when told to", async () => {
+  const bearer = secret();
+  await Effect.runPromise(
+    Effect.gen(function* addresses() {
+      yield* createLeaseTable;
+      const token = yield* acquire("example", "first", 60_000);
+      const settings = {
+        policy,
+        databaseUrl: "unused",
+        scimDigest: digest(bearer),
+      };
+      const closed = yield* listeners(token, settings, 0, 0);
+      assert.equal(bound(closed.api).address, "127.0.0.1");
+      assert.equal(bound(closed.directory).address, "127.0.0.1");
+      const open = yield* listeners(token, settings, 0, 0, "0.0.0.0");
+      assert.equal(bound(open.api).address, "127.0.0.1");
+      const { address, port } = bound(open.directory);
+      assert.equal(address, "0.0.0.0");
+      const answer = (target: string, headers: Record<string, string>) =>
+        Effect.promise(async () => {
+          const reply = await fetch(`http://127.0.0.1:${port}${target}`, {
+            headers,
+          });
+          return reply.status;
+        });
+      const own = { authorization: `Bearer ${bearer}` };
+      const users = "/scim/v2/Users";
+      for (const target of [users, "/scim/v2/Other", "/internal/keys", "/"]) {
+        for (const wrong of [{}, { authorization: `Bearer ${secret()}` }]) {
+          assert.equal(yield* answer(target, wrong), 401, target);
+        }
+        assert.equal(yield* answer(target, own), target === users ? 200 : 404);
+      }
+    }).pipe(Effect.scoped, Effect.provide(postgres))
+  );
+});
+
 test("a new generation distinguishes the two busy listeners from a directory failure", async (t) => {
   const busy = createServer().listen(0, "127.0.0.1");
   t.onTestFinished(() => {
     busy.close();
   });
   await once(busy, "listening");
-  const address = busy.address();
-  assert.ok(address !== null && !Predicate.isString(address));
+  const address = bound(busy);
   const settings = {
     policy,
     databaseUrl: "unused",

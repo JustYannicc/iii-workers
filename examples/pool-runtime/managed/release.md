@@ -137,11 +137,11 @@ Record the project and generation. Read the [private host history](supervisor.md
 
 ### Opt in to a supervised Gateway
 
-Add `--profile supervised-front` to the installed `start` or `upgrade` command only on a dedicated, trusted host. The verified manifest must declare `"managedGateway": true`. Without this option the supervisor starts six services and publishes no ports. Rehearse the exact release, including the two shutdown replies below, before routing traffic.
+Add `--profile supervised-front` to the installed `start` or `upgrade` command only on a dedicated, trusted host. The verified manifest must declare `"managedGateway": true`. Without this option the supervisor starts six services and publishes no ports, except the [provisioning port](#publish-the-provisioning-port) if you ask for it. Rehearse the exact release, including the two shutdown replies below, before routing traffic.
 
 **Trust Gateway with the entire pool.** It connects to the same trusted iii engine as the vault backend. A faulty or compromised Gateway can read plaintext metered keys and read, replace or delete every credential record. Its separate UID and read-only socket mount do not restrict calls on that engine. Keep both managers and the console private to administrators.
 
-The engine owns the network namespace. Docker publishes only `127.0.0.1:18317` on the host to TCP port 8317 there, and with `--console` the [console port](#publish-the-console-port). Keep unrelated containers off the project bridge and restrict host and bridge access. A listener bound to all task interfaces can be reached directly on the bridge. Supply TLS and authentication at the intended boundary. Do not publish the other two managers or expose port 8317 publicly.
+The engine owns the network namespace. Docker publishes only `127.0.0.1:18317` on the host to TCP port 8317 there, with `--console` the [console port](#publish-the-console-port), and with `--provisioning` the [provisioning port](#publish-the-provisioning-port). Keep unrelated containers off the project bridge and restrict host and bridge access. A listener bound to all task interfaces can be reached directly on the bridge. Supply TLS and authentication at the intended boundary. Do not publish the other two managers or expose port 8317 publicly.
 
 1. Wait for `Gateway supervised separately.` after writer readiness. An unconfigured Gateway listens on task loopback at `127.0.0.1:8317`. Its private readiness check can pass while host requests still fail.
 2. Through the trusted engine's configuration interface, review the `gateway` entry. Keep `instances` and `caps` empty. Set `listen` to `0.0.0.0:8317` and persist the change for replacements. A live listener on task loopback waits in `awaiting_configuration` until you configure it. Other startup problems have a 90-second limit. Never start a second Gateway alongside it.
@@ -242,6 +242,54 @@ docker exec "$engine" iii --no-update-check call slack::chat::post-message \
 **Only a start reads the token,** an automatic replacement included. To change it, replace the file, then stop and start. Leave the `slack` folder itself in place while the pool runs. To turn Slack off, set `delivery` to `null`, stop cleanly, start without `--slack` and delete the token. Revoke it in Slack too. A release from before this option refuses `--slack`. Leave it out for such a rollback.
 
 **What this adds.** One more process in the engine container holds the token and reaches `slack.com`. The token is in that process's environment and in the file, not in settings, arguments, logs or task files. The worker is the complete stock one. Everything trusted on the engine can call all its functions, but only with the rights the token has. That is why the app gets one right and is used for nothing else. Members, the console port and Gateway's routes do not reach it. Nothing comes in from Slack: each start with `--slack` drops the worker's stored settings and blanks everything that could let messages in. Keep the engine's settings closed to others, because a caller already trusted there could set them again until the next start. Messages say what the Watch guide describes. The request to Slack also carries the random ID of Watch's connection, which the message does not show.
+
+### Publish the provisioning port
+
+A directory can create people and teams in the pool, change them and take them out over SCIM. Access answers it on a port of its own, 39872, which listens on task loopback only. Add `--provisioning` to `start` or `upgrade` to publish it at `127.0.0.1:18372` on the host. The option needs neither the supervised Gateway nor the console and works beside both. Without it nothing changes and the port stays private.
+
+Only this one listener moves. Access's internal API on port 39871 stays on task loopback, also with the option. The port knows `/scim/v2/Users` and `/scim/v2/Groups`. Without the right bearer every request gets 401, whatever its path. With it, any other path gets 404. The guide `guides/access.md` describes the requests.
+
+**Whoever holds the bearer decides who gets access,** administrators included. Generate it as that guide says and store only its digest in `access.json`. Changing it takes a stop and a start.
+
+**The port speaks plain HTTP and has no limits of its own.** Any process on the host can connect, and so can a container on the project bridge. While the pool is stopped or being replaced nothing holds the port, and any process on the host could take it and collect the bearer from the next request. It would also keep the pool from starting. **Publish it only where you trust every process on the host.** If anything else ever held the port, change the bearer and check the administrator group.
+
+The launcher refuses the option below Docker Engine 28 and from 28.2.0 to 28.3.2. The older versions let other hosts on the same network segment reach a port published on `127.0.0.1`. The others do so [after a firewalld reload](https://github.com/moby/moby/security/advisories/GHSA-x4rx-4gw3-53p4). Some Docker settings let other hosts in again, and the launcher does not see them. Leave `allow-direct-routing` off, `DOCKER_INSECURE_NO_IPTABLES_RAW` unset and `iptables` on. In `default-network-opts` set neither the gateway mode `nat-unprotected` or `routed` nor `trusted_host_interfaces`.
+
+Put a trusted ingress in front of the port before a directory uses it:
+
+- Terminate TLS there and forward to `http://127.0.0.1:18372`. Never publish the port on another address.
+- Forward only `/scim/v2/Users` and `/scim/v2/Groups` with everything below them, unchanged. Use a different name or address than for models.
+- Admit only the directory's own connector, by network rule or client certificate. Limit connections, request rate and size. Access accepts bodies up to 1 MiB. Too many open connections would also hold up its internal API, and with it model requests.
+- Let the connector send one request at a time, or a few. Every request with the bearer, reads included, waits for the same lock as the check of a model key.
+- **Log neither headers nor bodies.** The header carries the bearer, the body names people. The query of a read can name a person too, so leave it out as well.
+- Do not let the ingress repeat a request that writes.
+- Stop forwarding while the pool is stopped on purpose.
+
+Every generation of that supervisor uses the same address, so the connector needs no change after an automatic replacement. Until the new Access runs, connections are refused or cut. A write cut off there may still have been committed, and so may one answered with 500. Let the connector read the person or group before it repeats the write.
+
+Test it on the host with a made-up person. Set `SCIM_BEARER_FILE` to the private file with the bearer, so that it reaches neither the shell history nor the process list, and `TASK_PARENT` to a private directory outside the task.
+
+```sh
+umask 077
+: "${SCIM_BEARER_FILE:?}" "${TASK_PARENT:?}" &&
+  bearer=$(cat "$SCIM_BEARER_FILE") && [ -n "$bearer" ] &&
+  printf 'header = "Authorization: Bearer %s"\n' "$bearer" > "$TASK_PARENT/scim.curl"
+unset bearer
+scim() { curl -sS -K "$TASK_PARENT/scim.curl" -H 'Content-Type: application/scim+json' "$@"; }
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18372/scim/v2/Users
+scim -w '\n%{http_code}\n' http://127.0.0.1:18372/scim/v2/Users -d '{
+  "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
+  "externalId": "made-up-person", "userName": "made-up-person", "active": true}'
+```
+
+Expect 401 from the first request and 201 with an `id` from the second. Set `ID` to it, delete the person and expect 204, then remove the file with the bearer.
+
+```sh
+scim -o /dev/null -w '%{http_code}\n' -X DELETE "http://127.0.0.1:18372/scim/v2/Users/${ID:?}"
+rm "$TASK_PARENT/scim.curl"
+```
+
+The option applies to one start. To close the port, stop cleanly and start without `--provisioning`. A release from before the option refuses it, so leave it out for a rollback. The port is then gone and the directory cannot reach the pool, but the people and teams it created stay as they were. **Nobody is taken out while the port is closed.**
 
 ### Turn on minute sampling
 

@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from managed import console_host, console_port, launch, slack_alarms
+from managed import console_host, console_port, launch, provisioning_port, slack_alarms
 from managed.trace_policy import InstalledPolicy, POLICY
 from managed.task_files import RESERVATION, RESERVED_PORTS, UID, bind, require
 from supervise import unique_fields
@@ -85,8 +85,9 @@ def check_origin(origin):
         require(origin == f"{url.scheme}://{url.hostname}{port}" and url.port != 0)
 
 
-def base(images, backend, root, origin, limits, *, supervised_front=False, console=False, slack=False):
-    require(all(type(option) is bool for option in (supervised_front, console, slack))
+def base(images, backend, root, origin, limits, *, supervised_front=False, console=False, provisioning=False,
+         slack=False):
+    require(all(type(option) is bool for option in (supervised_front, console, provisioning, slack))
             and (supervised_front or not console))
     check_origin(origin)
     with checking("limits_invalid"):
@@ -133,7 +134,27 @@ def base(images, backend, root, origin, limits, *, supervised_front=False, conso
         services["engine"]["ports"].append(dict(console_port.PUBLISHED))
         services["engine"].setdefault("environment", {}).update(console_port.ENGINE_ENV)
         services["gateway"]["environment"].update(console_port.GATEWAY_ENV)
+    if provisioning:
+        services["engine"].setdefault("ports", []).append(dict(provisioning_port.PUBLISHED))
+        services["access"]["environment"] = dict(provisioning_port.ACCESS_ENV)
     return {"services": services}
+
+
+def loopback_enforced():
+    """Whether this Docker keeps other hosts away from ports published on loopback.
+
+    Before 28.0.0 hosts on the same network segment could reach them. 28.2.0 to 28.3.2 open them after a
+    firewalld reload (CVE-2025-54388).
+    """
+    # The same Docker as the launcher asks later, which gets no other variables either.
+    version = subprocess.check_output(["docker", "version", "--format", "{{.Server.Version}}"],
+                                      env={name: os.environ[name] for name in ("PATH", "HOME")},
+                                      timeout=10, stderr=subprocess.DEVNULL).decode("ascii")
+    match = re.match(r"([0-9]+)\.([0-9]+)\.([0-9]+)", version)
+    if match is None:
+        return False
+    number = tuple(map(int, match.groups()))
+    return number >= (28, 0, 0) and not (28, 2, 0) <= number < (28, 3, 3)
 
 
 def draft_inventory(args, image):
@@ -217,6 +238,8 @@ def main():
                        help="with supervised-front, publish the restricted console port on host loopback")
     start.add_argument("--slack", action="store_true",
                        help="let Watch post its alarms and digests through the packaged Slack worker")
+    start.add_argument("--provisioning", action="store_true",
+                       help="publish Access's provisioning (SCIM) port on host loopback")
     launch.sampling_options(start)
     explicit = commands.add_parser("start", parents=[start])
     explicit.add_argument("--new-engine", action="store_true",
@@ -269,11 +292,14 @@ def main():
         supervised_front = profile_enabled(args.profile, manifest)
     with checking("console requires --profile supervised-front"):
         require(supervised_front or not args.console)
+    with checking("provisioning requires Docker Engine 28 or newer, but not 28.2.0 to 28.3.2"):
+        require(not args.provisioning or loopback_enforced())
     previous = (partial(legacy_archive, args.previous_archive, args.previous_sha256)
                 if args.action == "upgrade" else None)
     try:
         plan = base(images, backend, args.engine, args.origin, limits,
-                    supervised_front=supervised_front, console=args.console, slack=args.slack)
+                    supervised_front=supervised_front, console=args.console,
+                    provisioning=args.provisioning, slack=args.slack)
     except InvalidStart:
         raise
     except (OSError, ValueError):
@@ -290,10 +316,9 @@ def main():
                        *(["--snapshot-only"] if args.snapshot_only else []),
                        *(["--sampling-inputs"] if args.sampling_inputs else [])]
         policy = InstalledPolicy(args.engine, previous, getattr(args, "new_engine", False))
-        if supervised_front:
-            return launch.main(launch_args, backend=backend, trace_policy=policy, supervised_front=True,
-                               **({"console": True} if args.console else {}))
-        return launch.main(launch_args, backend=backend, trace_policy=policy)
+        options = {"supervised_front": supervised_front, "console": args.console, "provisioning": args.provisioning}
+        return launch.main(launch_args, backend=backend, trace_policy=policy,
+                           **{name: True for name, chosen in options.items() if chosen})
 
 
 if __name__ == "__main__":

@@ -29,6 +29,7 @@ HOST_FILES = ("restart.py", "restart_files.py", "restart_loop.py", "restart_stop
               "console_port.py",
               "console_host.py",
               "slack_alarms.py",
+              "provisioning_port.py",
               "front_control.py",
               "front_dispatch.py",
               "front_history.py",

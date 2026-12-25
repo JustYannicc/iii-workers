@@ -78,7 +78,7 @@ def command(*args, env=None, timeout=5, stopping=None):
 class DockerTask:
     def __init__(self, base, inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *,
                  release_backend=None, trace_policy=None):
-        self.supervised_front = self.console = False
+        self.supervised_front = self.console = self.provisioning = False
         self.gateway = self.gateway_plan = None
         self.trace_policy = trace_policy
         self.expected_observability = None
@@ -183,7 +183,8 @@ class DockerTask:
             plan = json.loads(self.dc("config", "--format", "json", timeout=COMPOSE_CONFIG_SECONDS))
             step, cause = "service identities, mounts and socket layout", "service_layout_invalid"
             self.backend = check_plan(plan, additions, self.task, self.release_backend,
-                                      supervised_front=self.supervised_front, console=self.console)
+                                      supervised_front=self.supervised_front, console=self.console,
+                                      provisioning=self.provisioning)
             if self.supervised_front:
                 self.gateway_plan = plan["services"]["gateway"]
             env = plan["services"]["pools"]["environment"]

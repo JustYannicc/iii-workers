@@ -9,7 +9,7 @@ import subprocess
 from threading import Event
 import time
 
-from managed import console_port
+from managed import console_port, provisioning_port
 from managed.check_layout import volume_holders
 from managed.docker_task import EXIT_STATE, command
 from managed.front_peer import require
@@ -20,7 +20,6 @@ from supervise import unique_fields
 PROJECT = "com.docker.compose.project"
 SERVICE = "com.docker.compose.service"
 PUBLISH = {"8317/tcp": [{"HostIp": "127.0.0.1", "HostPort": "18317"}]}
-CONSOLE = {f"{console_port.PORT}/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(console_port.HOST_PORT)}]}
 PANELS = {"gateway::team::" + name for name in console_port.PANELS}
 ID = re.compile("[0-9a-f]{64}")
 
@@ -30,6 +29,11 @@ class Reading(Enum):
     UNREADY = "unavailable"
     UNKNOWN = "probe_unknown"
     UNCONFIGURED = "awaiting_configuration"
+
+
+def loopback(port):
+    """A published port as Docker reports it on the engine container."""
+    return {f"{port.PORT}/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(port.HOST_PORT)}]}
 
 
 def ready(deadline):
@@ -57,7 +61,8 @@ class GatewayContainer:
         self.engine = self.core["engine"]
         self.plan = driver.gateway_plan
         self.console = driver.console
-        self.publish = {**PUBLISH, **CONSOLE} if self.console else PUBLISH
+        self.publish = {**PUBLISH, **(loopback(console_port) if self.console else {}),
+                        **(loopback(provisioning_port) if driver.provisioning else {})}
         self.volume = driver.project + "_managed-socket"
         self.cancelled = Event()
         self.fault = Event()

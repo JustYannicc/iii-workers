@@ -185,7 +185,7 @@ class Supervision(unittest.TestCase):
         started = {name: str(index) * 64 for index, name in enumerate(sorted(gateway_container.EXPECTED))}
         for console in (False, True):
             driver = SimpleNamespace(started=started, project="managed-example", host={}, console=console,
-                                     gateway_plan={})
+                                     provisioning=False, gateway_plan={})
             expected = both if console else gateway_container.PUBLISH
             with self.subTest(console=console):
                 self.assertEqual(gateway_container.GatewayContainer(driver).publish, expected)

@@ -329,15 +329,15 @@ def check_worker_modes(services):
             raise FailureModeError(role)
 
 
-def check_plan(plan, additions, task, release_backend=None, *, supervised_front=False, console=False):
-    require(type(supervised_front) is bool and type(console) is bool)
+def check_plan(plan, additions, task, release_backend=None, *, supervised_front=False, console=False,
+               provisioning=False):
     check_worker_modes(additions)
     check_worker_modes(plan["services"])
     check_children(additions, release_backend)
     backend = plan["services"]["pools"]["environment"]["POOL_SECRETS_BACKEND"]
     require(release_backend is None or backend == release_backend)
     check_children(plan["services"], backend)
-    validate(plan, supervised_front=supervised_front, console=console)
+    validate(plan, supervised_front=supervised_front, console=console, provisioning=provisioning)
     check_storage(plan, task)
     services = plan["services"]
     require(set(services) == {*UID, "gateway"})

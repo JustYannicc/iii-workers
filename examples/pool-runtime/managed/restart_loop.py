@@ -39,6 +39,7 @@ def successor(driver, run, stopping, recovery):
                        trace_policy=driver.trace_policy)
     child.supervised_front = driver.supervised_front
     child.console = driver.console
+    child.provisioning = driver.provisioning
     child.run_files = files
     child.observer = driver.observer
     child.probe_stop = stopping
