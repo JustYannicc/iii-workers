@@ -16,7 +16,10 @@ interface Seen {
 }
 
 // The mark of an internal note, as Jira Service Management keeps it.
-const INTERNAL = { key: "sd.public.comment", value: { internal: true } };
+export const INTERNAL_NOTE = {
+  key: "sd.public.comment",
+  value: { internal: true },
+};
 
 const Name = Schema.optionalKey(Schema.NullOr(Schema.String));
 const readRestriction = Schema.decodeUnknownOption(
@@ -54,6 +57,6 @@ export const visibleTo = (comment: Seen): { readonly visible_to?: string } =>
 /** What the update sends beside the text so that the same people see the comment afterwards. */
 export const sameReaders = (comment: Seen) =>
   given({
-    properties: comment.jsdPublic === false ? [INTERNAL] : undefined,
+    properties: comment.jsdPublic === false ? [INTERNAL_NOTE] : undefined,
     visibility: isRestricted(comment) ? comment.visibility : undefined,
   });

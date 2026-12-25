@@ -231,7 +231,11 @@ export const THERE = {
   [`${API}/project/WEB`]: PROJECT,
   [`${API}/project/WEB/role/10002`]: {
     actors: [
-      { displayName: "Bentley Cook", type: "atlassian-user-role-actor" },
+      {
+        actorUser: { accountId: BENTLEY.accountId },
+        displayName: "Bentley Cook",
+        type: "atlassian-user-role-actor",
+      },
       {
         actorGroup: { displayName: "editors", name: "editors" },
         displayName: "editors",

@@ -14,6 +14,7 @@ import {
 import type { LineOf, Show } from "atlassian";
 
 import { idOf, kept, keptOf, plannedNow } from "../before.ts";
+import { sameSprint } from "../filled.ts";
 import { changesNothing, lacks } from "../lacks.ts";
 import { issueTitle, issueTitles } from "../names/issues.ts";
 import {
@@ -413,12 +414,13 @@ export const planning: JiraMarks = {
       names: { sprint: sprintName("sprintId") },
       said: ["sprintId"],
       says: ({ most, name, text }) =>
-        `Replace all of the sprint ${withId({ most, name, text }, "sprint", "sprintId")} for its team, EMPTYING what is left out`,
+        `Change the sprint ${withId({ most, name, text }, "sprint", "sprintId")} for its team and keep its rest`,
     }),
     before: sprintNow,
+    filled: sameSprint,
     mark: "sends",
     refusedFor: changesNothing(SPRINT_CHANGES),
-    why: "Starting or completing it starts automation, and what is left out is lost.",
+    why: "Starting or completing it starts automation.",
   },
   "api::create-component": {
     asks: asks({

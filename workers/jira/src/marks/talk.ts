@@ -14,6 +14,7 @@ import type { Given, Show } from "atlassian";
 import { Effect, Predicate } from "effect";
 
 import { idOf, kept, orNone } from "../before.ts";
+import { sameComment, sameLink, sameLinkOrNew, sameWork } from "../filled.ts";
 import { changesNothing, lacks } from "../lacks.ts";
 import {
   commentAuthor,
@@ -33,7 +34,7 @@ import { files } from "../shows/things.ts";
 import { API } from "../site.ts";
 import {
   halfVisible,
-  opensUp,
+  readersFrom,
   theComment,
   toCustomer,
   wrongReaders,
@@ -53,6 +54,19 @@ const visibility = {
       : undefined,
   // Said beside its kind: `halfVisible` refuses the one without the other.
   "body.visibility.value": () => "",
+} satisfies Readonly<Record<string, Show>>;
+/** Below this much room for each text a line has no word to spare. */
+const FULL = 24;
+/** The same of one that is there: it had other readers, or the same. */
+const newVisibility = {
+  ...visibility,
+  "body.visibility.type": (value, call) => {
+    const said = visibility["body.visibility.type"](value, call);
+    // In a full line "until now", beside who sees it, says as much.
+    return said === undefined || call.most < FULL
+      ? said
+      : `from now on ${said}`;
+  },
 } satisfies Readonly<Record<string, Show>>;
 
 const ESTIMATE = {
@@ -84,7 +98,7 @@ const commentNow = kept(
       params: { comment: idOf(given), issue: idOf(given, "issueIdOrKey") },
       path: `${API}/issue/{issue}/comment/{comment}`,
     }),
-  ["body", ...VISIBLE]
+  ["body", "jsdPublic", ...VISIBLE]
 );
 
 /** A logged time as it is, to put back. */
@@ -134,7 +148,7 @@ const linkNow = kept(
     }),
   LINK
 );
-const sameLink = kept(
+const linkKnownAs = kept(
   (at, given) =>
     at.send({
       method: "GET",
@@ -144,6 +158,14 @@ const sameLink = kept(
     }),
   LINK
 );
+/** What Jira does where a call does not say: whether there is one already, only its globalId tells. */
+const newLink = (given: Given) => {
+  const isNamed = valueAt(given, "body", "relationship") !== undefined;
+  if (valueAt(given, "body", "globalId") === undefined) {
+    return isNamed ? "" : ', which "links to"';
+  }
+  return `, or change the one of this globalId and keep its rest${isNamed ? "" : '; a new one "links to"'}`;
+};
 const LINK_WITHOUT = {
   "body.application": UNSHOWN,
   "body.object.icon": "a line cannot show a picture",
@@ -263,12 +285,13 @@ export const talk: JiraMarks = {
       names: { issue: issueTitle() },
       said: ["issueIdOrKey"],
       says: (call) =>
-        `Put a web link on ${theIssue(call)}, replacing one with the same globalId${valueAt(call.given, "body", "relationship") === undefined ? ', which "links to"' : ""}`,
+        `Put a web link on ${theIssue(call)}${newLink(call.given)}`,
     }),
     before: (given, at) =>
       textAt(given, "body", "globalId") === undefined
         ? Effect.succeed(null)
-        : orNone(sameLink(given, at)),
+        : orNone(linkKnownAs(given, at)),
+    filled: sameLinkOrNew,
     mark: "sends",
     refusedFor: lacks("body.object.url", "has to say where it leads"),
     why: "Everyone who sees the issue sees the link.",
@@ -392,7 +415,7 @@ export const talk: JiraMarks = {
   "api::update-comment": {
     asks: asks({
       also: {
-        ...visibility,
+        ...newVisibility,
         "body.body": richText("to say"),
       },
       names: {
@@ -403,14 +426,15 @@ export const talk: JiraMarks = {
       },
       said: ["id", "issueIdOrKey", "notifyUsers"],
       says: (call) =>
-        `${toCustomer(call.given)}Change ${theComment(call.name("author"), call.name("seenBy"))} on ${theIssue(call)}, ${mailing(call)}, from ${quoted(call.name("text"), call.most)}`,
+        `${toCustomer(call.given)}Change ${theComment(call.name("author"), call.name("seenBy"), readersFrom(call.given, call.name("seenBy")))} on ${theIssue(call)}, ${mailing(call)}, from ${quoted(call.name("text"), call.most)}`,
     }),
     before: commentNow,
+    filled: sameComment,
     mark: "sends",
     refusedFor: (given) =>
       valueAt(given, "body", "body") === undefined
         ? "body.body has to be the whole new text"
-        : opensUp(given),
+        : halfVisible()(given),
     why: "Everyone who sees the issue reads it, and they are mailed.",
     without: {
       ...NO_PROPERTIES,
@@ -424,9 +448,10 @@ export const talk: JiraMarks = {
       names: { issue: issueTitle(), link: webLink("linkId") },
       said: ["issueIdOrKey", "linkId"],
       says: (call) =>
-        `Replace the web link ${call.names("link").map(whole).join(", ")} on ${theIssue(call)}, emptying what is left out`,
+        `Change the web link ${call.names("link").map(whole).join(", ")} on ${theIssue(call)} and keep its rest`,
     }),
     before: linkNow,
+    filled: sameLink,
     mark: "sends",
     refusedFor: changesNothing(link),
     why: "Everyone who sees the issue sees the link.",
@@ -434,15 +459,16 @@ export const talk: JiraMarks = {
   },
   "api::update-worklog": {
     asks: asks({
-      also: work,
+      also: { ...work, ...newVisibility },
       names: { issue: issueTitle(), seenBy: workSeenBy, work: workNow },
       said: ["id", "issueIdOrKey", "notifyUsers"],
       says: (call) =>
-        `Change the logged time ${whole(call.name("work"))} (${call.text("id")}), read by ${whole(call.name("seenBy"))}, on ${theIssue(call)}, ${mailing(call)}${timeLeft(call)}`,
+        `Change the logged time ${whole(call.name("work"))} (${call.text("id")})${readersFrom(call.given, call.name("seenBy"))} on ${theIssue(call)}, ${mailing(call)}${timeLeft(call)}`,
     }),
     before: worklogNow,
+    filled: sameWork,
     mark: "sends",
-    refusedFor: (given) => changesNothing(work)(given) ?? opensUp(given),
+    refusedFor: (given) => changesNothing(work)(given) ?? halfVisible()(given),
     why: "Others see it, and its watchers are mailed.",
     without: {
       ...NO_PROPERTIES,

@@ -1,6 +1,6 @@
 // Whom a call reaches, as the line a person reads says it: whom a filter or a dashboard is opened
 // to, who gets a mail, who is in a role. A kind of recipient it does not know refuses the call.
-import { listAt, textAt, textsAt, whole } from "atlassian";
+import { listAt, shownId, textAt, textsAt, whole } from "atlassian";
 import type { Given, LineOf, Show } from "atlassian";
 import { Predicate } from "effect";
 import type { Schema } from "effect";
@@ -128,4 +128,19 @@ export const actors = ({
     ...held(GROUPS_OF_A_ROLE).map(theGroup),
   ];
   return everyone.length === 0 ? "nobody" : everyone.join(", ");
+};
+
+/** Those of `now`, everyone in a role by name and id, whom the call does not put in again. */
+export const leaving = (given: Given, now: readonly string[]) => {
+  const held = (kind: string) =>
+    textsAt(given, "body", "categorisedActors", kind);
+  const people = held(PEOPLE_OF_A_ROLE).map((id) => ` (id ${shownId(id)})`);
+  const groups = new Set(
+    held(GROUPS_OF_A_ROLE).map((name) => `the group ${name}`)
+  );
+  return now.filter((each) =>
+    each.startsWith("the group ")
+      ? !groups.has(each)
+      : !people.some((person) => each.endsWith(person))
+  );
 };

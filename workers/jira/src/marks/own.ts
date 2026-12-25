@@ -1,12 +1,14 @@
 // What is the person's alone: stars, their own preferences and columns, what they watch. These run.
-import { textAt } from "atlassian";
+import { textAt, textsAt } from "atlassian";
 import type { Given } from "atlassian";
 
 import { whatItIs } from "../before.ts";
+import { lacks } from "../lacks.ts";
 import { API } from "../site.ts";
 import type { JiraMarks } from "./refusing.ts";
 
 const PRIVATE = "user.default.share.private";
+const PUTS_BACK = "jira::api::reset-user-columns puts them back to Jira's own";
 
 /** The one preference that shows others something: whether new filters start out private. */
 const notTheSharing = (given: Given) =>
@@ -83,6 +85,12 @@ export const own: JiraMarks = {
   "api::set-user-columns": {
     before: columnsNow,
     mark: "nobody_else",
+    // Jira takes every column away for a call that names none.
+    refusedFor: (given) =>
+      lacks("form.columns", `has to name a column; ${PUTS_BACK}`)(given) ??
+      (textsAt(given, "form", "columns").some((name) => name.trim() === "")
+        ? `form.columns has to name each column; ${PUTS_BACK}`
+        : undefined),
     takes: ["form.columns"],
     why: "Only the columns of the person's own lists.",
     without: { accountId: NOBODY_ELSES },

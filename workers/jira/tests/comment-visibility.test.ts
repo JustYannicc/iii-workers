@@ -12,9 +12,11 @@ import {
   createComment,
   listComments,
   ServiceRefused,
+  UnexpectedAnswer,
   updateComment,
 } from "../src/contracts.ts";
 import { textToAdf } from "../src/rich-text.ts";
+import { unread as unreadFailure } from "../src/unread.ts";
 import { ok, worker } from "./worker.ts";
 
 const EVERYONE = "everyone who sees the issue";
@@ -150,8 +152,16 @@ test("nothing is written when the comment or who sees it can't be read, and the 
   const odd = await commented();
   Object.assign(odd.comment, { jsdPublic: "false" });
   const unread = refusedBy(odd, await odd.change());
-  assert.ok(unread instanceof CommentNotChanged);
-  assert.match(unread.message, /could not be read first.*not changed/u);
+  assert.ok(unread instanceof NotWhatWasApproved);
+  assert.equal(unread.reason, "unreadable");
+
+  // A failure that says the request may have taken effect is untrue of a look.
+  const noJson = unreadFailure(
+    "comment",
+    (reason) => new CommentNotChanged({ reason })
+  )(new UnexpectedAnswer({ reason: "no JSON", service: "Jira" }));
+  assert.ok(noJson instanceof CommentNotChanged);
+  assert.match(noJson.message, /could not be read first.*not changed/u);
 
   const gone = await commented();
   gone.jira.issues.get("PROJ-1")?.comments.pop();
