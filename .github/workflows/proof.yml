@@ -1,0 +1,43 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: 3a9d78bc2bec2dac7bcb360ee682a5c3017728e8
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 12 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+      - name: The page
+        run: |
+          cd code && npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts --filter @iii-workers/devices-ui... --filter @iii-workers/ios-simulator-ui...
+          pnpm --dir devices/ui build && pnpm --dir devices/ui test
+      - name: What pipes and agents are denied
+        if: always()
+        run: cd code/fp && cargo test --locked --lib pipe
+      - name: The new worker and the shared crate
+        if: always()
+        run: |
+          cd code; failed=
+          for w in devices crates/device-control; do
+            (cd $w && cargo test --locked --no-fail-fast) || failed="$failed $w-tests"
+            (cd $w && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings) || failed="$failed $w-clippy"
+          done
+          [ -z "$failed" ] || { echo "::error::failed:$failed"; exit 1; }
+      - name: The simulator worker with the shared crate
+        if: always()
+        run: |
+          cd code && pnpm --dir ios-simulator/ui build
+          cd ios-simulator && cargo test --locked --no-fail-fast && cargo clippy --locked --all-targets -- -D warnings
