@@ -1,5 +1,5 @@
 import { mkdirSync, mkdtempSync } from 'node:fs'
-import type { WebSocketRoute } from '@playwright/test'
+import net from 'node:net'
 import { expect, openSession, test } from './harness-stack'
 
 test.use({ scenario: 'streamed-text', viewport: { width: 1440, height: 900 } })
@@ -9,27 +9,40 @@ const PICS = process.env.TRY_PICS as string
 
 // The console in a real browser, in front of a real engine, session manager and harness. The browser's
 // connection runs through this test, which counts what arrives and can cut it.
-test('a running answer, and coming back after a break', async ({ page, stack }) => {
+test('a running answer, and coming back after a break', async ({ page, stack: given }) => {
   mkdirSync(PICS, { recursive: true })
   const say = (...words: unknown[]) => console.log('TRY', ...words.map((w) => (typeof w === 'string' ? w : JSON.stringify(w))))
-  // What arrives, by the function it belongs to: the traces beside the chat are far more than the chat.
-  const wire = { by: new Map<string, number>(), away: false, sockets: new Set<WebSocketRoute>() }
-  const count = (data: string | Buffer) => {
-    const id = /"function_id":"([^"]+)"/.exec(String(data).slice(0, 4_000))?.[1] ?? 'other'
-    const name = id.replace(/^(?:user::|iii::)?/, '').replace(/_live_\d+.*|::[0-9a-f-]{8,}.*$/, '')
-    wire.by.set(name, (wire.by.get(name) ?? 0) + Buffer.byteLength(data))
-  }
-  /** Bytes that carry chats: reads of the session manager and its events. */
-  const chats = () => [...wire.by].filter(([id]) => id.includes('session')).reduce((sum, [, n]) => sum + n, 0)
-  const most = () => [...wire.by].filter(([id]) => id.includes('session')).sort((a, b) => b[1] - a[1]).slice(0, 8)
-  await page.routeWebSocket(/\/ws(\?|$)/, (socket) => {
-    if (wire.away) return void socket.close({ code: 1011, reason: 'away' })
-    const server = socket.connectToServer()
-    wire.sockets.add(socket).add(server)
-    server.onMessage((data) => { count(data); if (!wire.away) socket.send(data) })
-    socket.onMessage((data) => { if (!wire.away) server.send(data) })
+  // The browser reaches the console through this line only. It counts what arrives, and a break is a
+  // real one: both ends are gone and nobody gets through until `back`.
+  const wire = { bytes: 0, by: new Map<string, number>(), away: false, sockets: new Set<net.Socket>(), loseAnswerTo: '', lost: 0 }
+  const to = new URL(given.consoleUrl)
+  const cut = () => { wire.away = true; for (const s of wire.sockets) s.destroy(); wire.sockets.clear() }
+  const line = net.createServer((browser) => {
+    if (wire.away) return void browser.destroy()
+    const ade = net.connect(Number(to.port), to.hostname)
+    wire.sockets.add(browser).add(ade)
+    browser.on('data', (data) => ade.write(data))
+    ade.on('data', (data) => {
+      wire.bytes += data.length
+      if (wire.loseAnswerTo && data.includes('"invocationresult"') && data.includes(`"${wire.loseAnswerTo}"`)) {
+        // The engine has answered; the page never hears it.
+        wire.loseAnswerTo = ''
+        wire.lost += 1
+        cut()
+        return
+      }
+      const id = data.includes('session') ? /"function_id":"([^"]*session[^"]*)"/.exec(data.toString('latin1'))?.[1] : undefined
+      if (id) { const name = id.replace(/_live_\d+.*|::[0-9a-f-]{8,}.*$/, ''); wire.by.set(name, (wire.by.get(name) ?? 0) + data.length) }
+      browser.write(data)
+    })
+    for (const end of [browser, ade]) for (const event of ['error', 'close'] as const) end.on(event, () => { browser.destroy(); ade.destroy(); wire.sockets.delete(browser); wire.sockets.delete(ade) })
   })
-  const leave = async () => { await mark(); wire.away = true; for (const s of wire.sockets) await s.close({ code: 1011, reason: 'away' }).catch(() => undefined); wire.sockets.clear(); await page.waitForTimeout(500) }
+  await new Promise<void>((done) => line.listen(0, '127.0.0.1', done))
+  const stack = { ...given, consoleUrl: `http://127.0.0.1:${(line.address() as net.AddressInfo).port}` }
+  /** Roughly: a piece of the stream counts for the first chat function in it. */
+  const chats = () => [...wire.by].reduce((sum, [, n]) => sum + n, 0)
+  const most = () => [...wire.by].sort((a, b) => b[1] - a[1]).slice(0, 8)
+  const leave = async () => { await mark(); cut(); await page.waitForTimeout(500) }
   const back = () => { wire.away = false; wire.by.clear() }
 
   /** The console reloads the page after a break of a second or more: then the chat is opened again. */
@@ -187,12 +200,13 @@ test('a running answer, and coming back after a break', async ({ page, stack }) 
       const steps = Math.ceil([...full].length / 48)
       const middle = Math.round((Math.round(steps * 0.4) / steps) * 100)
       let once = false
-      await write(full, { [middle]: async () => { if (once) return; once = true; await mark(); for (const s of wire.sockets) await s.close({ code: 1011, reason: 'blink' }).catch(() => undefined); wire.sockets.clear() } })
+      await write(full, { [middle]: async () => { if (once) return; once = true; await mark(); cut(); wire.away = false } })
       say(' ', await settle())
       await expect.poll(() => onScreen(full), { timeout: 20_000 }).toBe(true)
     }
   })
 
+  line.close()
   say(failed.length ? `${failed.length} FAILED` : 'ALL OK')
   expect(failed).toEqual([])
 })
