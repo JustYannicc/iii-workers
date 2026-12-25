@@ -46,7 +46,13 @@ interface Asked {
   readonly functionId: string;
   readonly payload: unknown;
 }
-type Trouble = "limited" | "no_writes" | "unreachable" | "auth_failed";
+/** `no_answer`: it takes a write, and finishes it after everyone gave up. */
+type Trouble =
+  | "limited"
+  | "no_writes"
+  | "no_answer"
+  | "unreachable"
+  | "auth_failed";
 interface Cooldown {
   readonly until: number;
   readonly wait: number;
@@ -101,6 +107,12 @@ export const countingStore = (accounts: readonly string[]) => {
         return yield* fail(functionId, "BACKEND_ERROR");
       }
       count[kind] += 1;
+      if (trouble === "no_answer") {
+        if (budget === "write") {
+          return yield* fail(functionId, "SECRET_BACKEND_UNAVAILABLE");
+        }
+        return;
+      }
       if (
         trouble === "limited" ||
         (trouble === "no_writes" && budget === "write")

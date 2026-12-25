@@ -224,6 +224,7 @@ func (s *store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 		}
 		s.mu.Lock()
+		old = s.data[account]
 	}
 	if s.unsent.Load() && r.Header.Get("X-Pool-Step") == "claim" {
 		w.WriteHeader(409)

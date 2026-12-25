@@ -186,9 +186,16 @@ What the pool does depends on the state of its store alone. `answers` in `vault-
 
 A writer that starts while the store does not answer has read nothing yet and is not ready until it does: do not restart one to get past a limit. After the store answers again, allow up to 5 minutes, and with 1Password up to an hour, which is the longest its worker waits between tries. At a limit, an account whose record changed is out alone.
 
-A renewal has two writes. If the store refuses the second one before saving it, at its limit for example, the writer keeps the sealed credential in memory and tries again for up to 65 minutes, at most a minute apart. The account is out meanwhile. A daily limit lasts longer, and a writer that stops or is replaced loses the credential. The account is then `uncertain` and stays out until it is [signed out and in again](#reconciling-a-held-slot).
+A renewal has two writes. If the store does not take the second one, the writer keeps the sealed credential in memory and tries again for up to 65 minutes. The account is out meanwhile.
 
-A renewal the provider did not decide costs the same 10 requests as one that succeeds, because the old credential goes back into the store. While a provider gives no decision, one account tries for all: about 70 requests in the first hour and 480 in a day for each provider, whatever the number of accounts.
+- **The store refuses the write,** at its limit for example: the next try comes after a second, then ever later, at most a minute apart.
+- **The store does not answer:** the next try comes after 5 minutes, then after 10 and 20. A store that hangs may finish such a write later. That changes nothing, also after a sign-out: `secrets` keeps its own pointer to the item that counts and never moves it for a write it gave up on. The late item stays behind in the store, up to four for each account in an hour. Each holds a sealed sign-in, and nothing deletes it. With 1Password, `iii call onepassword::items` [lists such items](../onepassword/README.md#items-left-behind).
+- **A sign-out** wins over a waiting write.
+- **A planned stop** gives the write one last try. A pause of the lease is waited out.
+
+If the store still does not take it, or the writer is killed or replaced, the credential is lost. The account is `uncertain` and stays out until it is [signed out and in again](#reconciling-a-held-slot).
+
+A renewal the provider did not decide costs the same 10 requests as one that succeeds, because the old credential goes back into the store. Fourteen accounts of a provider that gives no decision cost about 150 requests in the first hour and 550 in a day.
 
 The operator report shows the state as `secretStore`.
 

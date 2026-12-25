@@ -146,23 +146,7 @@ func judge(status int, body []byte) (verdict, string) {
 	case status < 400:
 		return undecided, providerBlocks
 	}
-	var said struct {
-		Error json.RawMessage `json:"error"`
-		Code  string          `json:"code"`
-	}
-	if json.Unmarshal(body, &said) != nil {
-		return undecided, providerBlocks
-	}
-	var word string
-	var nested struct {
-		Code string `json:"code"`
-		Type string `json:"type"`
-	}
-	// The standard has a word here, the Codex token host an object.
-	if json.Unmarshal(said.Error, &word) != nil {
-		json.Unmarshal(said.Error, &nested)
-	}
-	codes := []string{word, said.Code, nested.Code, nested.Type}
+	codes := errorCodes(body)
 	for _, code := range codes {
 		if grantRefusals[code] {
 			return refusedGrant, signInRefused
@@ -174,6 +158,34 @@ func judge(status int, body []byte) (verdict, string) {
 		}
 	}
 	return undecided, providerBlocks
+}
+
+// errorCodes finds the words of an OAuth error. The standard has one in error,
+// the Codex token host an object there, with its code. Each field is read by
+// itself: one of an unexpected type must not hide a refusal beside it.
+func errorCodes(body []byte) []string {
+	var codes []string
+	read := func(raw json.RawMessage, names ...string) {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(raw, &fields) != nil {
+			return
+		}
+		for _, name := range names {
+			var word string
+			if json.Unmarshal(fields[name], &word) == nil {
+				codes = append(codes, word)
+			}
+		}
+	}
+	body = bytes.TrimPrefix(body, []byte("\xef\xbb\xbf"))
+	read(body, "error", "code")
+	var outer struct {
+		Error json.RawMessage `json:"error"`
+	}
+	if json.Unmarshal(body, &outer) == nil {
+		read(outer.Error, "code", "type")
+	}
+	return codes
 }
 
 // The Claude request names the encodings it takes, so Go leaves them in place.
@@ -217,8 +229,9 @@ func retryAfter(raw string) time.Duration {
 	return min(max(wait, 0), longestDeferral)
 }
 
-// lookCap bounds the look at the token host, which holds the slot.
-const lookCap = 5 * time.Second
+// lookCap bounds the look at the token host. It holds the slot, so it is no
+// longer than a probe's read, and long enough for a slow route.
+const lookCap = 12 * time.Second
 
 // reachable opens a connection to the token host and closes it again, without
 // a request. It comes before a claim, so a closed route costs neither a write
@@ -253,7 +266,7 @@ func (a *slot) unrenewed(ctx context.Context, claim string, c credential, e *exc
 	v := e.settle()
 	switch v {
 	case refusedGrant:
-		a.renewals.decided()
+		a.renewals.refused(a.Account)
 		a.tell("the provider ended this sign-in: sign in again")
 		return "", credential{}, unavailable
 	case unknown:

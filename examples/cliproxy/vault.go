@@ -283,6 +283,7 @@ func (a *slot) swap(ctx context.Context, expected string, c credential, operatio
 	}
 	if operation == signIn {
 		a.claimAfter, a.tries = time.Time{}, 0
+		a.renewals.forget(a.Account)
 	}
 	a.unconfirmedReplacement.Store(nil)
 	a.reading = reading{}
@@ -333,7 +334,7 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 		}
 		return raw, c, nil
 	}
-	if !rotate || !refreshDue(c, now.Add(-stagger(a.Account, c))) || now.Before(a.claimAfter) || !a.renewals.begin(now, !usable()) {
+	if !rotate || !refreshDue(c, now.Add(-stagger(a.Account, c))) || now.Before(a.claimAfter) || !a.renewals.begin(a.Account, now) {
 		return keep()
 	}
 	defer a.renewals.done()
@@ -342,11 +343,6 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	}
 	defer a.rotations.done()
 	detached := context.WithoutCancel(ctx)
-	if !a.reachable(detached) {
-		a.postpone(routeClosed, c, 0)
-		a.refused, a.failed = raw, ""
-		return keep()
-	}
 	// Read the provider on the credential still in force, never reusing an
 	// older reading: other probes report this one while the refresh holds the
 	// slot (pending.go).
@@ -368,6 +364,12 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	}
 	a.gate.rotatingAs(view)
 	announce(ctx, a.Account, view)
+	if !a.reachable(detached) {
+		a.answered(detached, view, notRotated)
+		a.postpone(routeClosed, c, 0)
+		a.refused, a.failed = raw, ""
+		return keep()
+	}
 	claim, err := a.claim(detached, raw, c, view)
 	if errors.Is(err, notRotated) {
 		// Nothing was written. The old credential serves while it is above the
@@ -397,7 +399,7 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	if err != nil {
 		return a.unrenewed(detached, claim, c, trial)
 	}
-	a.renewals.decided()
+	a.renewals.renewed()
 	a.tries = 0
 	version, err := a.commit(ctx, claim, c, fresh, refreshCommit)
 	if err == nil {

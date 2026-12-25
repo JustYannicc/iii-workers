@@ -162,11 +162,16 @@ const parse = async (req: IncomingMessage, token: Buffer) => {
 const claimKey = (account: string) => `claim.${account}`;
 // The secrets worker answers these only before it saves a swap, when it
 // could not read or write the value's store. Its other failures prove nothing.
+// With the last one the store may still finish the write, but into an item no
+// record will ever point at (tests/late-write-live.ts).
+const unanswered = "SECRET_BACKEND_UNAVAILABLE";
 const beforeSaving = new Set([
   "BACKEND_ERROR",
   "BACKEND_AUTH_FAILED",
-  "SECRET_BACKEND_UNAVAILABLE",
+  unanswered,
 ]);
+/** Nothing was saved, and whether the store said so or did not answer. */
+type Untouched = (answered: boolean) => void;
 
 /** Sends one swap, its checks done, and tells the marks how it ended. */
 const sendReplacement = (
@@ -180,7 +185,7 @@ const sendReplacement = (
   },
   step: "claim" | "commit" | "clear" | undefined,
   asked: bigint,
-  onUntouched: (() => void) | undefined
+  onUntouched: Untouched | undefined
 ) =>
   Effect.gen(function* sendOnce() {
     const { marks } = options;
@@ -192,7 +197,7 @@ const sendReplacement = (
       Effect.undefined
     );
     if (marks && !settle) {
-      onUntouched?.();
+      onUntouched?.(true);
       return "denied" as const;
     }
     const restoreMark = marks?.drop(`pool.${account}`);
@@ -219,7 +224,7 @@ const sendReplacement = (
               if ((yield* marks.lookSince(asked)) === "ok") {
                 yield* marks.wrote(false);
               }
-              onUntouched?.();
+              onUntouched?.(code !== unanswered);
               return "denied" as const;
             }
           }
@@ -241,7 +246,7 @@ const checkedSwap = (
   value: string,
   step?: "claim" | "commit" | "clear",
   disconnected?: AbortSignal,
-  onUntouched?: () => void
+  onUntouched?: Untouched
 ) =>
   Effect.gen(function* sendSwap() {
     const admitted = yield* Effect.option(verifySlot(options, account));
@@ -304,39 +309,54 @@ const checkedSwap = (
 // Every try checks the lease and the record again, and still replaces only its
 // own claim: a sign-out meanwhile wins. An hourly limit ends within the hour.
 const commitPatienceMs = 65 * 60_000;
+// A store that did not answer may still be busy with the write, and finishes
+// it into an item nobody uses. So the next one comes late, then ever later:
+// at most four such items however long it hangs.
+const unansweredWaitMs = 5 * 60_000;
 const patientCommit = <E, R>(
   options: Options,
   attempt: Effect.Effect<"applied" | "failed" | "denied" | "abandoned", E, R>,
-  untouched: () => boolean
+  untouched: () => "answered" | "unanswered" | undefined
 ) =>
   Effect.gen(function* commitPatiently() {
-    const started = yield* Clock.currentTimeMillis;
-    let waitMs = 1000;
+    const now = Clock.currentTimeMillis;
+    const deadline = (yield* now) + commitPatienceMs;
+    let refusedMs = 1000;
+    let unansweredMs = unansweredWaitMs;
     let waited = false;
     while (true) {
       const result = yield* attempt;
-      // Only the store's own refusal starts the wait. After that, a check
+      const ended = untouched();
+      // Only the store's own trouble starts the wait. After that, a check
       // that fails before a try is sent costs that try alone.
-      if (result !== "denied" || !(waited || untouched())) {
+      if (
+        result !== "denied" ||
+        !(waited || ended) ||
+        options.consumer !== "pools" ||
+        (yield* now) > deadline
+      ) {
         return result;
       }
       waited = true;
-      // In short steps, so a planned stop never waits for the store.
-      const until = (yield* Clock.currentTimeMillis) + waitMs;
-      while ((yield* Clock.currentTimeMillis) < until) {
-        if (
-          options.consumer !== "pools" ||
-          options.stopping() ||
-          options.fresh?.() === false
-        ) {
+      let until = yield* now;
+      if (ended === "unanswered") {
+        until += unansweredMs;
+        unansweredMs *= 2;
+      } else {
+        until += refusedMs;
+        refusedMs = Math.min(refusedMs * 2, 60_000);
+      }
+      // In short steps. A pause of the lease is waited out. A planned stop is
+      // not: it gets one last try.
+      while ((yield* now) < until || options.fresh?.() === false) {
+        if (options.stopping()) {
+          return yield* attempt;
+        }
+        if ((yield* now) > deadline) {
           return result;
         }
         yield* Effect.sleep(1000);
       }
-      if ((yield* Clock.currentTimeMillis) - started > commitPatienceMs) {
-        return result;
-      }
-      waitMs = Math.min(waitMs * 2, 60_000);
     }
   });
 
@@ -351,11 +371,11 @@ const auditedSwap = (
 ) =>
   Effect.gen(function* performSwap() {
     yield* verifySlot(options, account);
-    let untouched = false;
+    let untouched: "answered" | "unanswered" | undefined;
     // Stock CAS checks the calling consumer, but cannot atomically require
     // the exact grant set or backend. Recheck inside the durable intent.
     const once = Effect.suspend(() => {
-      untouched = false;
+      untouched = undefined;
       return checkedSwap(
         options,
         account,
@@ -363,8 +383,8 @@ const auditedSwap = (
         value,
         step,
         disconnected,
-        () => {
-          untouched = true;
+        (answered) => {
+          untouched = answered ? "answered" : "unanswered";
         }
       );
     });

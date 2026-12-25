@@ -348,6 +348,53 @@ test("a sign-out while a commit waits for the store is never undone by that comm
   );
 });
 
+// What the commit carries exists nowhere else, so neither a pause of the lease
+// nor a planned stop gives it up while the store would take it.
+test.each(["pause", "stop"])(
+  "a commit that waits for the store survives a %s",
+  async (event) => {
+    await Effect.runPromise(
+      Effect.gen(function* interrupted() {
+        const { backend, config, confirm, stop, suspend } = yield* setup;
+        const claim = envelope();
+        const value = envelope();
+        assert.equal(
+          yield* post(
+            config,
+            { expected: backend.current(), value: claim },
+            "claim"
+          ),
+          200
+        );
+        backend.limit(true);
+        const commit = yield* Effect.forkScoped(
+          post(config, { expected: claim, value }, "commit")
+        );
+        const swaps = () =>
+          backend.calls.filter((id) => id === "secrets::compare-and-set")
+            .length;
+        // The claim, and two tries: the next one is two seconds away.
+        while (swaps() < 3) {
+          yield* Effect.sleep(5);
+        }
+        yield* Effect.sleep(50);
+        backend.limit(false);
+        if (event === "stop") {
+          stop();
+        } else {
+          suspend();
+          yield* Effect.sleep(2200);
+          assert.equal(swaps(), 3);
+          assert.equal(backend.current(), claim);
+          yield* confirm;
+        }
+        assert.equal(yield* Fiber.join(commit), 200);
+        assert.equal(backend.current(), value);
+      }).pipe(Effect.scoped, Effect.provide(postgres))
+    );
+  }
+);
+
 // An account whose renewal nobody can judge gets a new sign-in while the pool
 // runs on: signed out, then signed in, by the same writer or the next one.
 test.each(["this writer", "the next writer"])(

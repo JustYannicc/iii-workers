@@ -71,6 +71,7 @@ func (a *slot) forget(ctx context.Context) bool {
 			a.found.Store(nil)
 			a.refused, a.failed = "", ""
 			a.claimAfter, a.tries = time.Time{}, 0
+			a.renewals.forget(a.Account)
 			if o := g.observer; o != nil {
 				o.latest = evidence{}
 			}
