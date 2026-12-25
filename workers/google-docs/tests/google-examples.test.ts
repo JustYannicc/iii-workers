@@ -113,6 +113,35 @@ for (const [what, request] of Object.entries(EXAMPLES)) {
   });
 }
 
+test("a heading's look with empty styles resets all of it, so the call says it", async () => {
+  const batch = {
+    document_id: "doc1",
+    requests: [
+      {
+        updateNamedStyle: {
+          fields: "namedStyleType,textStyle,paragraphStyle",
+          namedStyle: {
+            namedStyleType: "HEADING_1",
+            paragraphStyle: {},
+            textStyle: {},
+          },
+        },
+      },
+    ],
+  };
+  const refused = await asked(untyped(batchUpdate), batch);
+  assert.match(
+    String(refused.failure),
+    /updateNamedStyle\.textStyle, updateNamedStyle\.paragraphStyle would go back/u
+  );
+  assert.equal(refused.sent.length, 0);
+  const said = await asked(untyped(batchUpdate), {
+    ...batch,
+    resets: ["updateNamedStyle.paragraphStyle", "updateNamedStyle.textStyle"],
+  });
+  assert.equal(said.changes.length, 1, String(said.failure));
+});
+
 test("a row's height with * resets the row's other settings, so the call says them", async () => {
   const batch = { document_id: "doc1", requests: [LOW_ROW] };
   const refused = await asked(untyped(batchUpdate), batch);

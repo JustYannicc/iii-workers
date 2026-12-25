@@ -14,7 +14,7 @@ import {
   requiredRevisionId,
   TabNotFound,
 } from "./fields.ts";
-import { saysResets, whyNotRequest } from "./google-fields.ts";
+import { resetBy, saysResets, whyNotRequest } from "./google-fields.ts";
 
 /**
  * What can be suggested: the requests this worker's own content and formatting edits send. Not a
@@ -163,13 +163,15 @@ export const suggestionLine = (input: {
   readonly account?: string;
   readonly document_title: string;
   readonly requests: readonly Readonly<Record<string, Schema.Json>>[];
-  readonly resets?: readonly string[];
 }) => {
-  const { requests, resets: back = [] } = input;
+  const { requests } = input;
+  const reset = resetBy(requests);
+  // A call whose mask is not taken is refused before its line matters.
+  const back = isText(reset) ? [] : [...reset];
   const resetting =
     back.length === 0
       ? ""
-      : `. RESETS to the default ${back.map(whole).join(", ")}`;
+      : `. RESETS to the default ${back.map(([field, many]) => `${whole(field)}${many === 1 ? "" : ` in ${many} edits`}`).join(", ")}`;
   const lineOf = (shown: number) =>
     fitted(
       (most) =>

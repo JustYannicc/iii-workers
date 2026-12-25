@@ -681,6 +681,18 @@ test("a suggestion says what it resets, of edits it does not show too", async ()
     line
   );
   assert.ok(line.length <= SHOWN, line);
+  const bare = { updateTextStyle: { fields: "link", textStyle: {} } };
+  const [thrice = ""] = await linesOf(contracts.describeSuggestion, [
+    {
+      ...input,
+      requests: [...input.requests, bare, bare],
+      resets: ["updateTextStyle.link", "updateTextStyle.link"],
+    },
+  ]);
+  assert.match(
+    thrice,
+    /\. RESETS to the default "updateTextStyle\.link" in 3 edits\. As/u
+  );
 });
 
 test("a suggestion says every address it leads to whole, of edits it does not show too", async () => {
