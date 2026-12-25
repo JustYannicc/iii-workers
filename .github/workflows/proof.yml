@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 2978afd39d295e268108db67c3dac14fb3f18d5c # the full hash, pushed to the fork
+      COMMIT: d51b14559c3a1147178b3f28d2d682afc29e11be # the full hash, pushed to the fork
       FOLDER: session-manager # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
@@ -46,4 +46,10 @@ jobs:
         working-directory: ${{ env.FOLDER }}
         run: |
           rustup show active-toolchain || rustup toolchain install
+          # A bare engine for the @engine scenarios, which skip without one.
+          printf 'workers:\n  - name: iii-worker-manager\n    config:\n      host: 127.0.0.1\n      port: 49611\n' > "$RUNNER_TEMP/engine.yaml"
+          (cd "$RUNNER_TEMP" && exec "$III_ENGINE_BIN" --config engine.yaml) > "$RUNNER_TEMP/engine.log" 2>&1 &
+          for _ in $(seq 60); do (exec 3<>/dev/tcp/127.0.0.1/49611) 2>/dev/null && break; sleep 1; done
+          tail -5 "$RUNNER_TEMP/engine.log"
+          export III_ENGINE_WS_URL=ws://127.0.0.1:49611
           ${{ matrix.run }}
