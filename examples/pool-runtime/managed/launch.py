@@ -153,6 +153,7 @@ class Task:
                     self.proof = ShutdownProof(self.driver, self.stopping, self.token)
                     if not self.proof.retry_readiness(serving, writer):
                         raise
+                    serving.resumed()
                     self.proof = None
                     if self.decisions and not self.stopping.is_set():
                         self.decisions.resume(self.token)

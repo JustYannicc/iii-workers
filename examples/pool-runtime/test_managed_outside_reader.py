@@ -14,7 +14,7 @@ import unittest
 import uuid
 from unittest.mock import patch
 
-from managed import front_history, host_control, host_signals, host_store, launch, outside_reader, release
+from managed import front_history, host_control, host_schema, host_signals, host_store, launch, outside_reader, release
 from managed import reader_rules as rules
 
 START = 1_800_000_000_000
@@ -274,6 +274,73 @@ class OutsideReader(unittest.TestCase):
         self.replace(600)
         self.pass_time(900)
         self.expect("waiting", "recovered")
+
+    def wait_for(self, name):
+        self.observer.record(*host_schema.OUTSIDE[name])
+        self.publish()
+
+    def said(self):
+        """The names of the messages, without the time that a wait adds."""
+        texts = [text.split(" Waiting since ")[0] for text in self.sent]
+        self.sent.clear()
+        return [next(name for name, sentence in rules.SENTENCES.items() if sentence == text) for text in texts]
+
+    def test_a_wait_for_the_outside_is_said_reminded_and_cleared(self):
+        for name in host_schema.OUTSIDE:
+            with self.subTest(name=name):
+                self.start()
+                self.ready()
+                self.pass_time(300)
+                self.wait_for(name)
+                self.pass_time(35)
+                self.expect()
+                self.pass_time(10)
+                self.assertRegex(self.sent[0], r" Waiting since 20[0-9-]{8} [0-9:]{5} UTC\.$")
+                self.assertEqual(self.said(), [name])
+                self.pass_time(3570)
+                self.expect()
+                # The reminder does not depend on the reader's memory.
+                self.reader = self.fresh()
+                self.pass_time(90)
+                self.assertEqual(self.said(), [name])
+                self.pass_time(86_280)
+                self.expect()
+                self.pass_time(180)
+                self.assertEqual(self.said(), [name])
+                self.ready()
+                self.pass_time(600)
+                self.expect("cleared")
+                self.end(clean=True)
+                self.pass_time(300)
+                self.expect()
+
+    def test_a_wait_that_ends_in_a_fault_a_stop_or_a_silent_supervisor(self):
+        for end, name in ((lambda: self.end(clean=False), "blocked"), (lambda: self.end(clean=True), None),
+                          (self.crash_supervisor, "silent")):
+            with self.subTest(name=name):
+                self.start()
+                self.ready()
+                self.pass_time(300)
+                self.sent.clear()
+                self.wait_for("office_route")
+                self.pass_time(60)
+                self.assertEqual(self.said(), ["office_route"])
+                end()
+                self.pass_time(4500)
+                self.assertEqual(self.said(), [name] if name else [])
+                if name:
+                    host_control.acknowledge(PROJECT)
+                self.pass_time(60)
+
+    def test_a_record_from_before_the_reminders_is_kept(self):
+        self.pass_time(5)
+        path = outside_reader.ROOT / "state.json"
+        old = {key: value for key, value in rules.Rules().state.items() if key != "remind"}
+        path.write_text(json.dumps({**old, "recovered": 4}))
+        path.chmod(0o600)
+        self.assertEqual(outside_reader.remembered(), {**rules.Rules().state, "recovered": 4})
+        path.write_text(json.dumps({**rules.Rules().state, "remind": "soon"}))
+        self.assertIsNone(outside_reader.remembered())
 
     def test_exhausted_replacements_are_distinct_from_a_block(self):
         self.start()

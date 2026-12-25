@@ -13,6 +13,7 @@ export const signalPublisher = (
         writer: Snapshot;
         availability?: string;
         secretStore?: string;
+        outside?: string;
         usageCheck?: string;
       }
     | undefined,
@@ -55,6 +56,9 @@ export const signalPublisher = (
           current.secretStore,
           signal
         );
+      }
+      if (written && current.outside !== undefined && !signal.aborted) {
+        await writeSignalFile(`${file}.outside`, current.outside, signal);
       }
       if (written && current.usageCheck !== undefined && !signal.aborted) {
         await writeSignalFile(

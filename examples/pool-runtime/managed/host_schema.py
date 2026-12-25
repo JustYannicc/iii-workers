@@ -93,6 +93,11 @@ VOLUME_CLEANUP = {
 
 
 # Reserved v1 combinations keep the same history readable after rollback.
+# The pool waits, closed, for what the writer found away outside it.
+OUTSIDE = {
+    "office_route": ("stage", "checking", "serving", "proxy"),
+    "address_check": ("stage", "checking", "serving", "engine"),
+}
 MIGRATION_INTENT = ("stage", "checking", "engine", "engine")
 MIGRATION_DONE = ("stage", "checking", "inspect", "engine")
 TRACE_EVENTS = {

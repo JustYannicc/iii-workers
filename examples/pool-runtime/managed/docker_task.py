@@ -523,6 +523,9 @@ class DockerTask:
             raise ValueError
         return int(raw)
 
+    def outside(self):
+        return self.writer_evidence.outside() if self.writer_evidence else None
+
     def grant(self, action):
         role = ROLES[action]
         try:

@@ -8,6 +8,8 @@ from managed import signals
 
 TARGET = "/identity/supervision.json"
 TOLERANCE_NS = 1_000_000_000
+# The writer publishes every five seconds. Two missed ones prove nothing about now.
+OUTSIDE_MAX_AGE_MS = 12_000
 NS_PER_MS = 1_000_000
 
 
@@ -169,6 +171,20 @@ class WriterEvidence:
         if serving and current["firstFault"] is None and not current["stopRequested"]:
             self.baseline = True
         return current
+
+    def outside(self):
+        """What a live writer without a fault says is away outside the pool, or None."""
+        for _ in range(3):
+            current = self.observe(serving=False)
+            if (not current or current["firstFault"] or current["stopRequested"]
+                    or now_ms() - current["checkedAt"] > OUTSIDE_MAX_AGE_MS):
+                return None
+            found = signals.dated_state(self.directory, "outside", signals.OUTSIDE_STATES, current)["state"]
+            if found != "unknown":
+                return found
+            # The two files are replaced one after the other.
+            time.sleep(0.05)
+        return None
 
     def terminal(self, container):
         # Call only after Docker confirms exit for the original container.

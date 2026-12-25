@@ -1,5 +1,8 @@
 """Decide what the outside reader says. No message holds anything but these sentences."""
 from dataclasses import dataclass, field
+import time
+
+from managed import host_schema
 
 GUIDE = "Follow \"Restart by hand after a crash\" in the supervisor guide."
 SENTENCES = {
@@ -11,6 +14,10 @@ SENTENCES = {
     "unreadable": "The pool's host records cannot be read. Check the host. Nothing here can confirm the pool's state.",
     "rebooted": "The host restarted and the pool is not running. Nothing starts it by itself. " + GUIDE,
     "waiting": "The pool has not been serving for several minutes. Its supervisor is still working on it.",
+    "office_route": ("The pool waits for the office route and refuses requests. "
+                     "It serves again by itself once the route is back. Nothing needs a restart."),
+    "address_check": ("The pool waits for its address check, which gets no answer in time, through the office route "
+                      "or directly from this host. It serves again by itself once the answer is back. Nothing needs a restart."),
     # A serving pool that needs attention.
     "watch_silent": "Watch has not reported for 120 seconds. Capacity alarms may be missing.",
     "unhealthy": "Watch reports that the pool needs attention. Check capacity and quota readings.",
@@ -34,7 +41,12 @@ SETTLE_MS = 180_000
 # The supervisor needs a moment to notice a dead service. Without this a crash
 # would be reported by its side effects first and then again as a block.
 HOLD_MS = 15_000
+# The supervisor records the wait after 20 seconds. Say it after a minute, then remind.
+AWAY = host_schema.OUTSIDE.keys()
+REMIND_FIRST_MS = 3_600_000
+REMIND_MS = 86_400_000
 HOLDS = {
+    "office_route": 40_000, "address_check": 40_000,
     "blocked": 0, "exhausted": 0,
     "silent": 30_000, "unreadable": 30_000, "unfound": 30_000,
     # A service manager may be about to start the pool again.
@@ -56,6 +68,7 @@ class View:
     down: str | None = None
     service: str | None = None
     hold: int | None = None
+    since: str | None = None
     ready: int | None = None
     # False while Watch's first readings after a start cannot show a problem yet.
     judged: bool = False
@@ -89,6 +102,10 @@ def host(control, snapshot, now):
     known["beat"] = snapshot["checkedAt"]
     ready = ready_at(snapshot)
     if ready is None:
+        last = [row for row in snapshot["history"] if row["state"] == "stage"][-1]
+        for name, key in host_schema.OUTSIDE.items():
+            if key == tuple(last[part] for part in ("state", "cause", "stage", "service")):
+                return View(**known, down=name, since=time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(last["at"] / 1000)))
         served = any(row["cause"] == "task_ready" for row in snapshot["history"])
         return View(**known, down="waiting", hold=REPLACE_MS if served else START_MS)
     return View(**known, ready=ready)
@@ -115,7 +132,7 @@ class Rules:
         # `boot` is the host boot in which a supervisor was last seen at work,
         # `down` the outages already said and `reported` what still needs a "cleared".
         self.state = state or {"version": 1, "recovered": None, "down": [], "open": [],
-                               "reported": "", "boot": None, "queue": []}
+                               "reported": "", "boot": None, "queue": [], "remind": None}
         self.looked = self.began = self.up = None
         self.awake = 0
         self.seen = {}
@@ -146,6 +163,8 @@ class Rules:
             text = SENTENCES[name]
             if view.service and name in ("blocked", "exhausted"):
                 text += f" First fault: {view.service}."
+            if view.since:
+                text += f" Waiting since {view.since}."
             said.append(text)
 
         down = view.down
@@ -178,8 +197,13 @@ class Rules:
         if down is not None:
             self.absent.clear()
             outage = [down, state["boot"] if down == "rebooted" else view.run]
-            if self.held({down}, now, view.hold) and outage not in state["down"]:
+            held = self.held({down}, now, view.hold)
+            if held and outage in state["down"] and down in AWAY and state["remind"] and now >= state["remind"]:
                 say(down)
+                state["remind"] = now + REMIND_MS
+            elif held and outage not in state["down"]:
+                say(down)
+                state["remind"] = now + REMIND_FIRST_MS if down in AWAY else None
                 # "waiting" says that the supervisor is back, so it can be lost again.
                 state["down"] = [outage] if down == "waiting" else [*state["down"], outage]
                 state["reported"] = "outage"

@@ -39,6 +39,7 @@ import { inventorySkipped, ScheduledProbe } from "./idle-probe.ts";
 import { adminJournal } from "./managed-admin-audit.ts";
 import { openOutbox } from "./outbox.ts";
 import { matchesInventory, serviceProbe, vaultProbe } from "./readiness.ts";
+import { routeReport } from "./route-report.ts";
 import { UsageStorageMismatch } from "./usage-storage.ts";
 import { WriterSignals } from "./writer-signals.ts";
 import type { WriterCondition } from "./writer-signals.ts";
@@ -261,10 +262,14 @@ export const recover = (
     yield* grants.recover;
     yield* router.recover;
     yield* commits.recover;
+    const route = routeReport(signals?.outside);
     const egress = yield* serveEgress({
       ...config.egress,
       check: local,
       ...(fresh && { fresh }),
+      onAway: (what) => {
+        route.checked(what);
+      },
       socket: config.socksSocket,
     }).pipe(
       Effect.tapError((failure) =>
@@ -399,6 +404,7 @@ export const recover = (
         lastSuccessAt: inventory.lastSuccessAt,
       },
       router,
+      route,
       outbox,
       activate,
       access,

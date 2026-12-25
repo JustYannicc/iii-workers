@@ -111,13 +111,14 @@ def save(name, value):
 def remembered():
     """What was already said. Without it the reader repeats an open problem once."""
     try:
-        state = load("state.json")
+        # A record from before the reminders has none due.
+        state = {"remind": None, **load("state.json")}
         fresh = rules.Rules().state
         down, queue, names = state["down"], state["queue"], state["open"]
         if (state.keys() != fresh.keys() or state["version"] != 1 or state["reported"] not in ("", "problem", "outage")
                 or type(down) is not list or not all(
                     type(item) is list and len(item) == 2 and item[0] in rules.SENTENCES for item in down)
-                or not (state["recovered"] is None or type(state["recovered"]) is int)
+                or any(state[key] is not None and type(state[key]) is not int for key in ("recovered", "remind"))
                 or type(names) is not list or not set(names) <= rules.SENTENCES.keys()
                 or type(queue) is not list or not all(type(text) is str for text in queue)):
             raise ValueError
