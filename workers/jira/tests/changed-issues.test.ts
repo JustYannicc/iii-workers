@@ -62,8 +62,11 @@ test("more changes than a page holds are read on by their time, one search a loo
     idsOf(take()),
     made.map(({ id }) => id)
   );
+  // By page only once it reaches the last minutes, where an issue's time says little of its place.
   assert.ok(
-    searchesIn(sent).every(({ nextPageToken }) => nextPageToken === undefined)
+    searchesIn(sent)
+      .slice(0, 6)
+      .every(({ nextPageToken }) => nextPageToken === undefined)
   );
   await look();
   assert.deepEqual(take(), []);
@@ -167,6 +170,52 @@ test("an issue the search shows newer than where it stands skips none after it",
     [...new Set(idsOf(take()))],
     made.map(({ id }) => id)
   );
+});
+
+test("a page whose last issues all changed just now skips none after them", async () => {
+  const { add, clock, look, lookOn, take } = world();
+  const { first: jira } = add("work");
+  await look();
+  const made = range(120).map(() => {
+    clock.later(MINUTE);
+    return jira.issue();
+  });
+  clock.later(HOUR);
+  jira.searchBehind(true);
+  for (const each of made.slice(18, 25)) {
+    jira.touch(each);
+    jira.showsAlready(each);
+  }
+  await lookOn();
+  assert.deepEqual(
+    [...new Set(idsOf(take()))],
+    made.map(({ id }) => id)
+  );
+});
+
+test("what was told while a long absence is read on is not told again", async () => {
+  const { add, clock, look, lookOn, take } = world();
+  const { first: jira } = add("work");
+  const old = jira.issue();
+  clock.later(HOUR);
+  await look();
+  clock.later(MINUTE);
+  jira.move(old, "done", "bob");
+  const early = jira.issue();
+  for (const _ of range(120)) {
+    clock.later(MINUTE);
+    jira.issue();
+  }
+  await look();
+  await look();
+  jira.touch(old);
+  jira.touch(early);
+  await lookOn();
+  const kindsOf = (id: string) =>
+    told.filter(({ issue_id }) => issue_id === id).map(({ kind }) => kind);
+  const told = take().map((event) => eventIn(event));
+  assert.deepEqual(kindsOf(old.id), ["done", "changed"]);
+  assert.deepEqual(kindsOf(early.id), ["created", "changed"]);
 });
 
 test("a page token Jira no longer takes, or that leads to itself, starts the walk again at the next tick", async () => {

@@ -167,6 +167,113 @@ test("what happened between two looks is one event, for the most of it", async (
   ]);
 });
 
+test("a move the search does not show yet is told by the look that finds it", async () => {
+  const { add, clock, look, take } = world();
+  const { first: jira } = add("work");
+  const old = jira.issue();
+  clock.later(HOUR);
+  await look();
+  clock.later(MINUTE);
+  jira.touch(old);
+  const fresh = jira.issue();
+  jira.searchBehind(true);
+  clock.later(5);
+  jira.move(old, "done", "bob");
+  jira.move(fresh, "done", "bob");
+  await look();
+  assert.deepEqual(kindsOf(take()), [
+    { by_account: undefined, issue_id: old.id, kind: "changed" },
+    { by_account: true, issue_id: fresh.id, kind: "created" },
+  ]);
+  jira.searchBehind(false);
+  clock.later(MINUTE);
+  await look();
+  assert.deepEqual(kindsOf(take()), [
+    { by_account: false, issue_id: old.id, kind: "done" },
+    { by_account: false, issue_id: fresh.id, kind: "done" },
+  ]);
+});
+
+test("a comment told before the search showed the one after it is not told again", async () => {
+  const { add, clock, look, take } = world();
+  const { first: jira } = add("work");
+  const issue = jira.issue();
+  clock.later(HOUR);
+  await look();
+  clock.later(MINUTE);
+  jira.touch(issue);
+  jira.searchBehind(true);
+  clock.later(5);
+  const theirs = jira.comment(issue, "bob");
+  clock.later(5);
+  jira.comment(issue, "ada");
+  await look();
+  jira.searchBehind(false);
+  clock.later(MINUTE);
+  await look();
+  assert.deepEqual(
+    take()
+      .map((event) => eventIn(event))
+      .map(({ comment_id, kind }) => [kind, comment_id]),
+    [
+      ["commented", theirs],
+      ["changed", undefined],
+    ]
+  );
+});
+
+test("status moves Jira could not give once are asked for again, and an odd entry costs only itself", async () => {
+  let failing = 1;
+  const { add, clock, look, take } = world({
+    instead: ({ path }) => {
+      if (!path.endsWith("/bulkfetch") || failing === 0) {
+        return;
+      }
+      failing -= 1;
+      return { body: null, status: 503 };
+    },
+  });
+  const { first: jira } = add("work");
+  jira.oddChangelog();
+  const issue = jira.issue();
+  clock.later(HOUR);
+  await look();
+  clock.later(MINUTE);
+  jira.move(issue, "done", "bob");
+  await look();
+  assert.equal(failing, 0);
+  assert.deepEqual(kindsOf(take()), [
+    { by_account: false, issue_id: issue.id, kind: "done" },
+  ]);
+});
+
+test("a slow Jira gives its status moves for a while, never past the look's time", async () => {
+  let ahead = 0;
+  const { add, clock, look, sent, take } = world({
+    ahead: () => ahead,
+    instead: ({ path }) => {
+      ahead += path.endsWith("/bulkfetch") ? 29_000 : 0;
+    },
+  });
+  const { first: jira } = add("work");
+  jira.shortChangelogs(1);
+  const issue = jira.issue();
+  for (const to of ["indeterminate", "new", "indeterminate"] as const) {
+    clock.later(HOUR);
+    jira.move(issue, to, "ada");
+  }
+  clock.later(HOUR);
+  await look();
+  clock.later(MINUTE);
+  jira.touch(issue);
+  await look();
+  assert.equal(
+    sent.filter(({ path }) => path.endsWith("/bulkfetch")).length,
+    2
+  );
+  assert.equal(take().length, 1);
+});
+
 test("old moves and comments are not told as new, in whatever order Jira gives them", async () => {
   const { add, clock, look, take } = world();
   const { first: jira } = add("work");
@@ -284,7 +391,7 @@ test("an issue Jira always fails on is changed and holds up no other, and its wo
   assert.ok(!kept().includes(WORDS));
 });
 
-test("a slow Jira is asked about comments for a minute, and the rest is changed", async () => {
+test("a slow Jira is asked about comments for a while, and the rest is changed", async () => {
   let ahead = 0;
   // Jira's own answers, late.
   const comments: undefined[] = [];
@@ -307,10 +414,10 @@ test("a slow Jira is asked about comments for a minute, and the rest is changed"
     jira.comment(issue, "bob");
   }
   await look();
-  assert.equal(sent.filter(({ path }) => path.endsWith("/comment")).length, 3);
+  assert.equal(sent.filter(({ path }) => path.endsWith("/comment")).length, 2);
   assert.deepEqual(
     take().map((event) => eventIn(event).kind),
-    ["commented", "commented", "commented", "changed", "changed", "changed"]
+    ["commented", "commented", "changed", "changed", "changed", "changed"]
   );
 });
 
@@ -406,6 +513,72 @@ test("every site of an account is looked at, and one that fails holds up no othe
   assert.deepEqual(
     take().map((event) => eventIn(event).site),
     ["cloud-1"]
+  );
+});
+
+test("sites that never answer keep no other from its turn", async () => {
+  let ahead = 0;
+  let hanging = false;
+  const { add, clock, look, take } = world({
+    ahead: () => ahead,
+    instead: ({ path }) => {
+      const { rest, site } = placeOf(path);
+      if (!hanging || site === "cloud-3" || rest !== "/search/jql") {
+        return;
+      }
+      ahead += 30_000;
+      return { body: null, status: 504 };
+    },
+  });
+  const { sites } = add("work", "ada", ["cloud-1", "cloud-2", "cloud-3"]);
+  await look();
+  hanging = true;
+  clock.later(MINUTE);
+  const made = sites.get("cloud-3")?.issue();
+  const { looks } = await look();
+  assert.deepEqual(looks?.[0]?.said, ["site_failed", "sites_left"]);
+  await look();
+  assert.deepEqual(
+    take().map((event) => eventIn(event).issue_id),
+    [made?.id]
+  );
+});
+
+test("sites with much to tell are asked once for it", async () => {
+  const { add, clock, look, sent, take } = world();
+  const { sites } = add("work", "ada", ["cloud-1", "cloud-2"]);
+  await look();
+  clock.later(MINUTE);
+  for (const site of sites.values()) {
+    for (let made = 0; made < 24; made += 1) {
+      site.issue();
+    }
+  }
+  sent.splice(0);
+  await look();
+  assert.equal(take().length, 48);
+  await look();
+  assert.deepEqual(take(), []);
+  // A search each and the moves, then a search each.
+  assert.equal(
+    sent.filter(({ path }) => path.startsWith("/ex/jira/")).length,
+    6
+  );
+});
+
+test("a list of sites that cannot be had fails the look in words of its own", async () => {
+  const { add, run } = world({
+    instead: ({ path }) =>
+      path === "/oauth/token/accessible-resources"
+        ? { body: { message: WORDS }, status: 503 }
+        : undefined,
+  });
+  add("work");
+  const failure = await run(Effect.flip(call(issueEvents.spec, {})));
+  assert.ok(failure._tag === "PollFailed");
+  assert.match(
+    failure.reason,
+    /^the account's Jira sites could not be listed \([A-Za-z]+\)$/u
   );
 });
 

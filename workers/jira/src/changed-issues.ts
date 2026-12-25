@@ -28,14 +28,14 @@ import { service } from "./service.ts";
 export const OVERLAP_MS = 600_000;
 // As many as one look raises: what is over would have the same page, and each of its comments, asked
 // for again before the place moves on.
-const PAGE = 25;
+export const PAGE = 25;
 // How many of a page's last issues say how far it reaches (reachOf).
 const LAST_FEW = 5;
 const NOT_VALID = 400;
 
 const Seen = Schema.Struct({
   at: Schema.String,
-  // The status move or comment last told of it, which must not be told again.
+  // What was last told of it, which must not be told again: a status move, a comment, its creation.
   told: Schema.optionalKey(Schema.String),
 });
 
@@ -120,7 +120,7 @@ const mineOr = (unwatched: boolean) =>
 /**
  * How far a page reaches. The search orders by what its index holds, while an issue changed this
  * moment may already show its new time: going on from that one's would skip all that lies between.
- * The earliest of the last few does not.
+ * The earliest of the last few seldom does (goOn has the rest).
  */
 const reachOf = (read: readonly { readonly at: string }[]) =>
   read
@@ -235,10 +235,14 @@ const goOn = (
   fresh: boolean
 ): Pick<Place, "behind" | "found" | "from" | "token"> => {
   const foundAny = fresh || found === true;
+  // A page with more behind it that reaches the last minutes can be one of issues changed just now
+  // and shown so at their old places: its time would skip all that lies between.
   const passed =
-    page.last !== undefined && minuteOf(page.last) > minuteOf(from);
+    page.last !== undefined &&
+    minuteOf(page.last) > minuteOf(from) &&
+    page.last < earlierBy(page.answered, OVERLAP_MS);
   if (page.next !== undefined && !passed) {
-    // A whole page of one minute, as after a bulk change: only the page's token leads on.
+    // That, or a whole page of one minute, as after a bulk change: only the page's token leads on.
     return { behind: true, found: foundAny, from, token: page.next };
   }
   if (token !== undefined && foundAny) {
@@ -306,13 +310,15 @@ export const changedSince = (at: At, place: Place | undefined) =>
     const next: ReturnType<typeof goOn> = leadsNowhere
       ? { from }
       : goOn(place, page, changed.length > 0);
-    const known = {
+    const known: Place["seen"] = {
       ...seen,
       ...Object.fromEntries(
         changed.map((issue) => [issue.id, { at: issue.at }])
       ),
     };
-    // Kept a little longer than read again: a site that caught up goes back by the overlap.
+    // Kept a little longer than read again: a site that caught up goes back by the overlap. Until it
+    // did, what was told is kept too, since an issue not seen is measured by `since`.
+    const isNow = new Set(changed.map(({ id }) => id));
     const oldest = earlierBy(next.from, OVERLAP_MS);
     return {
       changed,
@@ -320,7 +326,12 @@ export const changedSince = (at: At, place: Place | undefined) =>
         ...next,
         unwatched: next.behind === true && unwatched,
         seen: Object.fromEntries(
-          Object.entries(known).filter(([, last]) => last.at >= oldest)
+          Object.entries(known).filter(
+            ([id, last]) =>
+              last.at >= oldest ||
+              (next.behind === true &&
+                (last.told !== undefined || isNow.has(id)))
+          )
         ),
         since: next.behind === true || leadsNowhere ? since : next.from,
       },

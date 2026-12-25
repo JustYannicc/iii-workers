@@ -102,6 +102,7 @@ export const fakeSite = (clock: FakeClock, firstId = 10_000) => {
   let watching = true;
   let made = 0;
   let movesAPage = Number.POSITIVE_INFINITY;
+  let odd = false;
   const nextId = () => {
     made += 1;
     return String(firstId + made);
@@ -168,32 +169,35 @@ export const fakeSite = (clock: FakeClock, firstId = 10_000) => {
       );
     return {
       body: {
-        issueChangeLogs: asked.issueIdsOrKeys.map((issueId) => ({
-          changeHistories: all
-            .slice(start, end)
-            .flatMap((each) =>
-              each.issueId === issueId
-                ? [
-                    {
-                      author: person(each.move.by),
-                      created: each.move.at,
-                      id: each.move.id,
-                      items: [
-                        {
-                          field: "status",
-                          fieldId: "status",
-                          fromString: WORDS,
-                          to: each.move.to,
-                          toString: WORDS,
-                        },
-                      ],
-                    },
-                  ]
-                : []
-            )
-            .toReversed(),
-          issueId,
-        })),
+        issueChangeLogs: [
+          ...(odd ? [{ issueId: 7 }] : []),
+          ...asked.issueIdsOrKeys.map((issueId) => ({
+            changeHistories: all
+              .slice(start, end)
+              .flatMap((each) =>
+                each.issueId === issueId
+                  ? [
+                      {
+                        author: person(each.move.by),
+                        created: each.move.at,
+                        id: each.move.id,
+                        items: [
+                          {
+                            field: "status",
+                            fieldId: "status",
+                            fromString: WORDS,
+                            to: each.move.to,
+                            toString: WORDS,
+                          },
+                        ],
+                      },
+                    ]
+                  : []
+              )
+              .toReversed(),
+            issueId,
+          })),
+        ],
         nextPageToken: end < all.length ? String(end) : null,
       },
       status: 200,
@@ -281,6 +285,10 @@ export const fakeSite = (clock: FakeClock, firstId = 10_000) => {
     /** The search still orders this issue by what it knew, but shows it as it is now. */
     showsAlready: (issue: FakeIssue) => {
       ahead.set(issue.id, issue);
+    },
+    /** The changelog holds an entry that is not as documented. */
+    oddChangelog: () => {
+      odd = true;
     },
     shortChangelogs: (size: number) => {
       movesAPage = size;

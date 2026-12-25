@@ -33,7 +33,7 @@ export const IssueChanged = Schema.Struct({
   }),
   issue_id: NumericId.annotate({
     description:
-      "The issue's numeric id, which every function takes as its key too, and which stays when it moves to another project.",
+      "The issue's numeric id, which jira::issues::get takes as its key too, and which stays when it moves to another project.",
   }),
   kind: Schema.Literals([
     "created",
@@ -47,7 +47,7 @@ export const IssueChanged = Schema.Struct({
   }),
   site: Schema.String.annotate({
     description:
-      "The cloud id of its Jira site, which every function takes as site.",
+      "The cloud id of its Jira site, for the site argument of the worker's functions.",
   }),
 });
 export type IssueChanged = typeof IssueChanged.Type;
