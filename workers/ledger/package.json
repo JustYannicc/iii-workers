@@ -28,6 +28,7 @@
     "pool-restore": "workspace:*"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
     "@types/node": "^24.10.0",
     "typescript": "7.0.2"
   },

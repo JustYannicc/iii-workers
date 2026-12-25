@@ -2601,6 +2601,9 @@ importers:
         specifier: workspace:*
         version: link:../../packages/pool-restore
     devDependencies:
+      '@electric-sql/pglite':
+        specifier: 0.6.1
+        version: 0.6.1
       '@types/node':
         specifier: ^24.10.0
         version: 24.19.4
