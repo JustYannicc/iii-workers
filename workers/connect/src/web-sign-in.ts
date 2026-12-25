@@ -37,6 +37,7 @@ import { signInFailed } from "./failures.ts";
 import { say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { mayStart, notYet, findForStart } from "./start-service.ts";
+import { noteStart } from "./web-cancelling.ts";
 import { askListing, homesOf, keeperLists } from "./web-homes.ts";
 import { servedByKeeper } from "./web-keepers.ts";
 import {
@@ -209,6 +210,7 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
       return yield* signInFailed("service", say("web-sign-in.wrong-app"));
     }
     const accountId = yield* accountIdOf(kept);
+    noteStart(accountId);
     const attempts = yield* Attempts;
     const opening = yield* attempts.opening(site, accountId, readOnHint(site));
     const started = yield* openWebsite(
