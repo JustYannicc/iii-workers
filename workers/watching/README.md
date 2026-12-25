@@ -51,8 +51,8 @@ Entry `default-watching` in the default Compose namespace (`watching` when start
 | `watching::list-items::add`, `watching::list-items::remove` | Change a list in the service itself | `NotOffered`, `NotPossible`, `ServiceFailed`, `NoProvider` |
 | `watching::subscriptions::list` | Channels, streamers, creators and memberships, across services |  |
 | `watching::releases::list` | What came out since a moment from everything followed, newest first |  |
-| `watching::progress::get`, `watching::progress::set` | Where the person stands in items, in the service | `NotOffered`, `NotPossible`, `ServiceFailed`, `NoProvider` |
-| `watching::watched::set` | Marks an item watched or not in the service | `NotOffered`, `NotPossible`, `ServiceFailed`, `NoProvider` |
+| `watching::progress::get`, `watching::progress::set` | Where the person stands in items, in the service; a change is read back (see [What a service was told](#what-a-service-was-told)) | `NotOffered`, `NotPossible`, `ServiceFailed`, `NoProvider` |
+| `watching::watched::set` | Marks an item watched or not in the service, and reads it back | `NotOffered`, `NotPossible`, `ServiceFailed`, `NoProvider` |
 | `watching::history::record` | Keeps a play, or moves one on | `HistoryUnavailable` |
 | `watching::history::list`, `watching::history::get` | The history, newest first, filtered; one play | `NoSuchPlay`, `HistoryUnavailable` |
 | `watching::history::correct`, `watching::history::forget` | Change a play; leave it out of every read (it stays on disk: see [Forgetting a play](#forgetting-a-play)) | `NoSuchPlay`, `HistoryUnavailable` |
@@ -70,11 +70,19 @@ Entry `default-watching` in the default Compose namespace (`watching` when start
 
 ## The shapes
 
-- **Item**: `service`, `account` (the default's name when the call named none), `id` (the service's own, passed back as it is), `kind` (movie, episode, show, season, video, stream, clip, post, other), `title`, `url` that opens it in the service's app or site, `plays_in`, and what is known of `channel`, `show` (title, season, episode), `duration_seconds`, `published_at`, `thumbnail`, `live`, and `external_ids` (imdb, tmdb, tvdb, …) to tell the same film apart across services.
+- **Item**: `service`, `account` (the default's name when the call named none), `id` (the service's own, passed back as it is), `kind` (movie, episode, show, season, video, stream, clip, audiobook, article, post, other), `title`, `url` that opens it in the service's app or site, `plays_in`, and what is known of `channel`, `show` (title, season, episode), `duration_seconds`, `published_at`, `thumbnail`, `live`, and `external_ids` (imdb, tmdb, tvdb, …) to tell the same film apart across services.
 - **List**: `service`, `account`, `id`, `kind` (watch_later, watchlist, playlist, continue, liked, other), `name`, `editable`, `count`.
 - **Subscription**: `service`, `account`, `id`, `kind` (channel, show, creator, membership, other), `name`, `url`, `paid`, `tier`, `live`, `since`.
 - **Progress**: `service`, `item_id`, `position_seconds`, `duration_seconds`, `finished`, `updated_at`.
-- **Play** (what a service reports) and **WatchEvent** (what the history keeps): the item, `started_at`, `at`, `position_seconds`, `fraction`, `finished`, `device`, `viewer`, the service's `key` for the play, `source` (live, import, manual), `corrected`, `note`. Times carry their offset (`Z` or `+01:00`).
+- **Play** (what a service reports) and **WatchEvent** (what the history keeps): the item, `started_at`, `at`, `position_seconds`, `fraction`, `finished`, `began`, `intent`, `device`, `viewer`, the service's `key` for the play, `source` (live, import, manual), `corrected`, `corrected_fields`, `note`. Times carry their offset (`Z` or `+01:00`).
+
+## What a service was told
+
+`watching::progress::set` and `watching::watched::set` change the service, and then ask it where the person stands now. `check.holds` says what came back:
+
+- `yes`: it is as asked, within 15 seconds (or half the position, near the start). A position in the last part of an item may come back as finished.
+- `no`: the service took the call and says otherwise, also a second later where it answered again in time; `progress` is what it said.
+- `unknown`: it could not be read back, and `why` says whether the service cannot say it at all, or failed or was too slow this time. The change itself went through, so look before making it again.
 
 ## How the history keeps plays
 
@@ -92,10 +100,19 @@ A forgotten play resumed in a new session stays forgotten: the rest of it is the
 Otherwise it is a new play. The look and the write are one transaction, so two reports of a new play arriving together make one play.
 
 - A play is finished when the service says so, or when it reached `finished_fraction`. Once finished it stays finished.
-- What a person corrected (`at`, `started_at`, `finished`, `position_seconds`, `item`) is locked: later reports change the rest, never those. A note locks nothing.
+- What a person corrected (`at`, `started_at`, `finished`, `position_seconds`, `item`, `began`, `intent`) is locked: later reports change the rest, never those. A note locks nothing.
 - `viewer` keeps people apart: a service whose plays of more than one person reach the engine sets it uniquely per person (Plex: server id and user id). Plays without one are the engine owner's.
 - A correction that moves a play to another service, or its times to another day while it is still being reported, can leave later reports of it unmatched: correct a play once it has ended.
 - It lives in one table, `watching_plays`, made at start if missing. What archives brought is told apart in `watching_archive_plays`; ratings and the lists kept here are in `watching_ratings`, `watching_own_lists` and `watching_own_list_items`, and why a thing was saved in `watching_saved`.
+
+### How it began, and whether it was meant
+
+Two facts, kept apart:
+
+- `began`: `picked`, `resumed`, `autoplay` or `automation`, as whoever reports the play knows it. The first report that knows is kept.
+- `intent`: `deliberate` or `incidental`. A report may guess, the newest guess counts, and what the person says with `watching::history::correct` stands over every guess. `null` there says that nobody can tell.
+
+Neither is worked out from the other here: something that began by itself may have been watched on purpose. What nobody has said yet is `watching::history::list` with `intent: "unknown"`, to ask the person about; one they answered with `null` is not in it, and `corrected_fields` names what they said themselves. A new guess alone raises no `watching::on-watch`. An archive's guess stays with the archive's copy when a service's play stands before it.
 
 ### Forgetting a play
 
@@ -141,7 +158,7 @@ The archive's lists are kept here and show in `watching::lists::list` under the 
 
 ### From Ryot
 
-[`archives/`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching/archives) moves a person's [Ryot](https://github.com/IgnisDa/ryot) (version 10) over: films and episodes with their times, whether they were finished and how far, ratings, and every list but the three Ryot fills by itself from the plays (Completed, In Progress, Monitoring). Books, games and the rest have no kind here: they are counted under `left_out`, not moved. Items are named in TMDB. Ryot must hold one person.
+[`archives/`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching/archives) moves a person's [Ryot](https://github.com/IgnisDa/ryot) (version 10) over: films and episodes with their times, whether they were finished and how far, ratings, and every list but the three Ryot fills by itself from the plays (Completed, In Progress, Monitoring). Books, games and the rest are counted under `left_out`, not moved. Items are named in TMDB. Ryot must hold one person.
 
 ```sh
 # 1. Ryot's database, read only, into one private file.
@@ -210,7 +227,7 @@ A backend with a console page of its own imports its contracts from `watching/ba
 
 **Versions.** `CONTRACT_VERSION` is 1, the contract as first published (every read naming its `account` included). An addition a backend may ignore (a new optional input or output field, a new operation) keeps it; anything else raises it. The layer asks only backends that answer `<service>::watching::version` with its own version, on every call: one on an older version (or none) is reported as `backend_outdated`, one on a newer version as `layer_outdated` (a problem, or a `ServiceFailed` with that code for a call to one service), and neither is called, so a mismatch degrades to a named problem rather than a wrong answer or a change it misreads. A version is read once a minute at most, so for up to a minute after a backend is updated to another version the layer still calls it as before.
 
-**Deadlines.** Each service gets `service_timeout_seconds` for its part of a call, asking its version included: asking the version may take at most a quarter of it, and the service's calls get whatever is left (all of it when its version was already known). In a call to several services each runs on its own deadline, so a slow one never shortens another's. An import gives each page the remainder left after the version, so an import of many pages takes longer than the setting in all. A version that does not come in time is `timed_out`, not outdated.
+**Deadlines.** Each service gets `service_timeout_seconds` for its part of a call, asking its version included: asking the version may take at most a quarter of it, and the service's calls get whatever is left (all of it when its version was already known). In a call to several services each runs on its own deadline, so a slow one never shortens another's. An import gives each page the remainder left after the version, so an import of many pages takes longer than the setting in all. A version that does not come in time is `timed_out`, not outdated. `watching::progress::set` and `watching::watched::set` take up to 4 seconds more to read the change back.
 
 **Events.** A backend that raises events about content in the service (a new release, a change to a list) follows the nine rules for events in [iii-effect-adapters' Changes](https://github.com/JustYannicc/iii-workers/blob/main/packages/iii-effect-adapters/README.md#changes), the one place they are written: at least once, an `event_id` that depends only on the change, a starting point and then only what was raised, nothing lost silently, raising again bounded by what a failure proves, giving up being final, a full due list holding the look, an unreadable record stopping the look, and what an event carries. A backend that polls gets all nine from `changes()`.
 

@@ -3,7 +3,7 @@
 // contract version. A call to several services asks each named account of each, answers with what
 // each gave, where each with more stopped (next_cursors), and a problem for each that did not, or
 // was cut short.
-import { Clock, Duration, Effect } from "effect";
+import { Clock, Duration, Effect, Result } from "effect";
 import type { Types } from "effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
 import { call, EvlogLogger, implement } from "iii-effect";
@@ -21,10 +21,11 @@ import {
   setProgress,
   setWatched,
 } from "./contracts.ts";
+import type { WriteCheck } from "./contracts.ts";
 import { fanOut, stamped } from "./fan-out.ts";
 import { providerContracts } from "./provider.ts";
 import { settings } from "./settings.ts";
-import type { NotOffered, NotPossible, Problem } from "./shapes.ts";
+import type { NotOffered, NotPossible, Problem, Progress } from "./shapes.ts";
 import { ServiceFailed } from "./shapes.ts";
 import {
   budgets,
@@ -279,21 +280,112 @@ export const getProgressLive = implement(getProgress, ({ service, ...rest }) =>
     })
   )
 );
-export const setProgressLive = implement(setProgress, ({ service, ...rest }) =>
-  one(
+/** How long a service has to say that a change is there, beside its time for making it. */
+const CHECK_WITHIN = Duration.seconds(4);
+/** Some services take a moment before they answer with what they were just told. */
+const LOOK_AGAIN = Duration.seconds(1);
+
+const holdsAs = (
+  progress: Progress | undefined,
+  asked: (progress: Progress | undefined) => boolean
+): WriteCheck => {
+  const holds = asked(progress) ? "yes" : "no";
+  return progress === undefined ? { holds } : { holds, progress };
+};
+
+const unknown = (why: string): WriteCheck => ({ holds: "unknown", why });
+
+/** Reads an item's progress back from the service that was just told to change it. */
+const checked = (
+  {
+    account,
+    item_id,
     service,
-    contractsOf(service).setProgress.id,
-    true,
-    call(contractsOf(service).setProgress, rest)
-  )
+  }: Pick<typeof setWatched.input.Type, "account" | "item_id" | "service">,
+  changed: string,
+  asked: (progress: Progress | undefined) => boolean
+) =>
+  Effect.gen(function* checking() {
+    const contract = contractsOf(service).progress;
+    const input = { item_ids: [item_id] };
+    const look = one(
+      service,
+      contract.id,
+      false,
+      call(contract, account === undefined ? input : { ...input, account })
+    ).pipe(
+      Effect.map(({ account: used, progress }) => {
+        const found = progress.find((each) => each.item_id === item_id);
+        return holdsAs(
+          found === undefined ? undefined : { ...found, account: used },
+          asked
+        );
+      })
+    );
+    let said: WriteCheck | undefined;
+    const twice = Effect.gen(function* lookingTwice() {
+      said = yield* look;
+      if (said.holds !== "yes") {
+        said = yield* Effect.delay(look, LOOK_AGAIN);
+      }
+    });
+    const read = yield* Effect.result(
+      Effect.timeoutOption(twice, CHECK_WITHIN)
+    );
+    const check =
+      said ??
+      unknown(
+        Result.isFailure(read)
+          ? read.failure.message
+          : `${service} took the change and did not say in time where it stands now.`
+      );
+    // Named for the change again, which the look had taken over.
+    const event = { function: changed, holds: check.holds };
+    (yield* EvlogLogger).set({
+      watching: Result.isFailure(read)
+        ? { ...event, not_read: read.failure._tag }
+        : event,
+    });
+    return { check };
+  });
+
+/**
+ * A service rounds a position, or steps back a little so the person hears where they were. Near the
+ * start less is near: a service that stayed at 0 did not take 12 seconds.
+ */
+const CLOSE_SECONDS = 15;
+
+export const setProgressLive = implement(setProgress, ({ service, ...rest }) =>
+  Effect.gen(function* setting() {
+    const { finished_fraction: fraction } = yield* settings.get;
+    const contract = contractsOf(service).setProgress;
+    yield* one(service, contract.id, true, call(contract, rest));
+    const { position_seconds: position } = rest;
+    return yield* checked({ ...rest, service }, contract.id, (progress) => {
+      if (progress === undefined) {
+        return position === 0;
+      }
+      const length = progress.duration_seconds ?? 0;
+      // Near its end a service calls it watched and starts it over.
+      const isEnd = length > 0 && position / length >= fraction;
+      return (
+        Math.abs(progress.position_seconds - position) <=
+          Math.min(CLOSE_SECONDS, position / 2) ||
+        (isEnd && progress.finished)
+      );
+    });
+  })
 );
 export const setWatchedLive = implement(setWatched, ({ service, ...rest }) =>
-  one(
-    service,
-    contractsOf(service).setWatched.id,
-    true,
-    call(contractsOf(service).setWatched, rest)
-  )
+  Effect.gen(function* setting() {
+    const contract = contractsOf(service).setWatched;
+    yield* one(service, contract.id, true, call(contract, rest));
+    return yield* checked(
+      { ...rest, service },
+      contract.id,
+      (progress) => (progress?.finished ?? false) === rest.watched
+    );
+  })
 );
 
 export const routerLive = [

@@ -20,9 +20,11 @@ It also keeps the person's watch history in the engine. Services record plays in
 - "What have I saved?": `watching::later::list`, every service's Watch Later and watchlists included, each thing once.
 - "What should I watch now?": `watching::next::list`, with `most_seconds` for the time they have and `item_kinds`; choose from the facts it gives and say why.
 - Put something on Watch Later or a watchlist in the service itself, or take it off: `watching::list-items::add` / `remove` with the list's id.
-- "Where was I?" or "mark it watched": `watching::progress::get` / `set`, `watching::watched::set` (these change the service itself).
+- "Where was I?" or "mark it watched": `watching::progress::get` / `set`, `watching::watched::set` (these change the service itself). Say it is done only when `check.holds` is `yes`: `no` means the service has it otherwise, `unknown` that it could not be read back.
 - "What did I watch last week?": `watching::history::list` with `since`, `until`, `service`, `finished`.
 - A play is wrong (wrong film, not finished, never happened): `watching::history::correct` or `forget`.
+- "I didn't mean to watch that": `watching::history::correct` with `intent: "incidental"`. Plays nobody has said it of are `watching::history::list` with `intent: "unknown"`; ask, never guess for the person.
+- An audiobook or an article they finished elsewhere: `watching::history::record` with an item of kind `audiobook` or `article`.
 - Moving from another tracker: `watching::archives::import` takes its plays, ratings and lists under an archive's name; `dry_run` first, and compare the counts. The same call again adds nothing.
 - An import was a mistake: `watching::archives::remove` is closed to agents, so tell the person to run `node --env-file=../../.env archives/bring.ts undo-dry-run` in the worker's folder, then the same with `undo`. It takes out only what the import brought.
 - A service was just connected: `watching::history::import` with its `service` to bring in its own history once.
@@ -55,9 +57,9 @@ It also keeps the person's watch history in the engine. Services record plays in
 - `watching::progress::set` — set where the person stands in an item, in the service.
 - `watching::watched::set` — mark an item watched or not in the service.
 - `watching::history::record` — keep a play in the watch history, or move one on; services call it.
-- `watching::history::list` — the watch history, newest first, by service, item, viewer, time and finished.
+- `watching::history::list` — the watch history, newest first, by service, item, viewer, time, finished and intent.
 - `watching::history::get` — one play from the watch history.
-- `watching::history::correct` — change a play's times, position, finished state, item or note.
+- `watching::history::correct` — change a play's times, position, finished state, item, how it began, whether it was meant, or a note.
 - `watching::history::forget` — take a play out of the history for good.
 - `watching::history::import` — read a service's own history into the watch history without doubling plays.
 - `watching::archives::import` — bring another tracker's plays, ratings and lists in, once, or count what that would do.

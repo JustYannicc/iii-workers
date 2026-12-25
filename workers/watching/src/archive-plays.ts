@@ -63,6 +63,8 @@ const contentOf = (play: ArchivePlay, finishedFraction: number) => {
     ),
     item: play.item,
     item_id: play.item.id,
+    began: play.began ?? null,
+    intent: play.intent ?? null,
     position_seconds: play.position_seconds ?? null,
     reported_item_id: play.item.id,
     service: play.item.service,
@@ -84,6 +86,8 @@ const differs = (row: Row, content: Content) =>
       row.device,
       row.viewer,
       row.item,
+      row.began,
+      row.intent,
     ],
     [
       content.at,
@@ -93,6 +97,8 @@ const differs = (row: Row, content: Content) =>
       content.device,
       content.viewer,
       content.item,
+      content.began,
+      content.intent,
     ]
   );
 
@@ -409,7 +415,9 @@ const carriedOver = (from: ArchiveRow, to: Row, fresh: boolean) => {
   return {
     at,
     at_ms,
+    began: source("began").began,
     finished: source("finished").finished,
+    intent: source("intent").intent,
     forgotten: fresh ? from.forgotten : to.forgotten,
     // What the person said it was, still answering to the service's own id and link.
     item: JSON.stringify(

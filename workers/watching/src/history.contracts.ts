@@ -6,8 +6,10 @@ import { defineFunction } from "iii-effect/contract";
 
 import { HistoryUnavailable, NoProvider, NoSuchPlay } from "./errors.ts";
 import {
+  Began,
   Fraction,
   Instant,
+  Intent,
   Item,
   ItemId,
   NextCursor,
@@ -31,20 +33,37 @@ const limit = optional(
 
 export const Source = Schema.Literals(["live", "import", "manual"]);
 
+/** What a person can correct in a play, and no later report changes then. */
+export const Correctable = Schema.Literals([
+  "at",
+  "started_at",
+  "finished",
+  "position_seconds",
+  "item",
+  "began",
+  "intent",
+]);
+
 /** One play as the history keeps it. */
 export const WatchEvent = Schema.Struct({
   account: Schema.optionalKey(Schema.String),
   at: Instant.annotate({
     description: "When it was last seen moving, or ended.",
   }),
+  began: Schema.optionalKey(Began),
   corrected: Schema.Boolean.annotate({
     description:
       "True once a person changed it with watching::history::correct.",
   }),
+  corrected_fields: optional(
+    Schema.Array(Correctable),
+    "What the person said themselves: began or intent among them, and absent above, means that nobody can tell."
+  ),
   device: Schema.optionalKey(Schema.String),
   finished: Schema.Boolean,
   fraction: Schema.optionalKey(Fraction),
   id: Schema.String.annotate({ description: "The history's id for the play." }),
+  intent: Schema.optionalKey(Intent),
   item: Item,
   key: Schema.optionalKey(Schema.String),
   note: Schema.optionalKey(Schema.String),
@@ -101,7 +120,7 @@ const HistoryCursor = Schema.String.check(
 
 export const listHistory = defineFunction({
   description:
-    "The person's watch history across every service, newest first, filtered by service, item, time and whether it was finished.",
+    "The person's watch history across every service, newest first, filtered by service, item, time, whether it was finished and whether the person meant it.",
   error: HistoryUnavailable,
   id: "watching::history::list",
   input: Schema.Struct({
@@ -117,6 +136,10 @@ export const listHistory = defineFunction({
     item_id: optional(
       ItemId,
       "Only plays of this item; give service, and account where the service has several, too."
+    ),
+    intent: optional(
+      Schema.Literals([...Intent.literals, "unknown"]),
+      "Only plays the person meant, only those that ran along, or only those nobody has said it of yet."
     ),
     limit,
     service: optional(ServiceId, "Only this service."),
@@ -145,13 +168,21 @@ export const getPlay = defineFunction({
 
 export const correct = defineFunction({
   description:
-    "Corrects a play in the watch history: its times, position, whether it was finished, what it was, or a note. The service itself is not changed.",
+    "Corrects a play in the watch history: its times, position, whether it was finished, what it was, how it began, whether they meant to, or a note. The service itself is not changed.",
   error: Schema.Union([NoSuchPlay, HistoryUnavailable]),
   id: "watching::history::correct",
   input: Schema.Struct({
     at: optional(Instant, "When it ended or was last seen."),
+    began: optional(
+      Schema.NullOr(Began),
+      "How it began; null when nobody can say."
+    ),
     finished: optional(Schema.Boolean, "Whether it was watched to the end."),
     id: Schema.String,
+    intent: optional(
+      Schema.NullOr(Intent),
+      "Whether the person meant to; null when they cannot say. It stands over every guess."
+    ),
     item: optional(
       Item,
       "What it really was, when the service named the wrong thing."
@@ -215,7 +246,7 @@ export const importHistory = defineFunction({
 
 export const onWatch = defineFunction({
   description:
-    "Raised at most once for each change to the watch history: a play started, moved, finished, was corrected or forgotten. Observe it; never call it.",
+    "Raised at most once for each change to the watch history: a play started, moved, finished, was corrected or forgotten. A new guess at how it began or whether it was meant is kept without it. Observe it; never call it.",
   id: "watching::on-watch",
   input: WatchChange,
   output: WatchChange,

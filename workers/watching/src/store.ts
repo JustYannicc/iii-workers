@@ -8,9 +8,23 @@ import { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql";
 
 import { migrateArchives } from "./archive-tables.ts";
-import { HistoryUnavailable, WatchEvent } from "./contracts.ts";
+import { Correctable, HistoryUnavailable, WatchEvent } from "./contracts.ts";
 import { migrateLater } from "./later-tables.ts";
-import { Item } from "./shapes.ts";
+import { Began, Intent, Item } from "./shapes.ts";
+
+/** Columns a table from before them does not have yet. */
+const ADDED = ["began", "intent"] as const;
+
+const addColumns = Effect.gen(function* addColumns() {
+  const sql = yield* SqlClient.SqlClient;
+  const there = yield* sql<{
+    readonly name: string;
+  }>`SELECT name FROM pragma_table_info('watching_plays')`;
+  const names = new Set(there.map(({ name }) => name));
+  for (const column of ADDED.filter((each) => !names.has(each))) {
+    yield* sql`ALTER TABLE watching_plays ADD COLUMN ${sql.literal(column)} TEXT`;
+  }
+});
 
 export const migrate = Effect.gen(function* migrateHistory() {
   const sql = yield* SqlClient.SqlClient;
@@ -35,8 +49,11 @@ export const migrate = Effect.gen(function* migrateHistory() {
     device TEXT,
     note TEXT,
     locked TEXT NOT NULL DEFAULT '',
-    forgotten INTEGER NOT NULL DEFAULT 0
+    forgotten INTEGER NOT NULL DEFAULT 0,
+    began TEXT,
+    intent TEXT
   )`;
+  yield* addColumns;
   yield* sql`CREATE INDEX IF NOT EXISTS watching_plays_at ON watching_plays (at_ms, id)`;
   yield* sql`CREATE INDEX IF NOT EXISTS watching_plays_item ON watching_plays (service, item_id, at_ms)`;
   yield* migrateArchives;
@@ -47,10 +64,12 @@ export const Row = Schema.Struct({
   account: Schema.NullOr(Schema.String),
   at: Schema.String,
   at_ms: Schema.Finite,
+  began: Schema.NullOr(Began),
   device: Schema.NullOr(Schema.String),
   finished: Schema.Finite,
   forgotten: Schema.Finite,
   id: Schema.String,
+  intent: Schema.NullOr(Intent),
   // The database worker parses a JSON column on some reads and not others.
   item: Schema.Union([Item, Schema.fromJsonString(Item)]),
   item_id: Schema.String,
@@ -90,6 +109,17 @@ export const bit = (value: boolean) => (value ? 1 : 0);
 export const keysOf = (row: Row) =>
   row.play_keys.split("|").filter((key) => key !== "");
 
+/** The fields that hold something else than `nothing`. */
+const besides = (
+  nothing: null | undefined,
+  fields: Readonly<
+    Record<string, string | readonly string[] | null | undefined>
+  >
+) =>
+  Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value !== nothing)
+  );
+
 /** A row as the play the contracts speak of. */
 export const toEvent = (row: Row) => {
   const { item } = row;
@@ -100,6 +130,11 @@ export const toEvent = (row: Row) => {
     ...(row.account === null ? {} : { account: row.account }),
     at: row.at,
     corrected: row.locked !== "" || row.note !== null,
+    ...besides(null, {
+      began: row.began,
+      corrected_fields: row.locked === "" ? null : row.locked.split(","),
+      intent: row.intent,
+    }),
     ...(row.device === null ? {} : { device: row.device }),
     finished: row.finished === 1,
     ...(position !== undefined && duration !== undefined && duration > 0
@@ -170,6 +205,7 @@ export interface Filter {
   readonly account?: string;
   readonly cursor?: string;
   readonly finished?: boolean;
+  readonly intent?: Intent | "unknown";
   readonly itemId?: string;
   readonly limit: number;
   readonly service?: string;
@@ -191,6 +227,14 @@ export const listPlays = (filter: Filter) =>
     }
     if (filter.finished !== undefined) {
       where.push(sql`finished = ${bit(filter.finished)}`);
+    }
+    // One the person said nobody can tell of is answered: it is not asked about again.
+    if (filter.intent === "unknown") {
+      where.push(
+        sql`intent IS NULL AND instr(',' || locked || ',', ',intent,') = 0`
+      );
+    } else if (filter.intent !== undefined) {
+      where.push(sql`intent = ${filter.intent}`);
     }
     if (filter.since !== undefined) {
       where.push(sql`at_ms >= ${Date.parse(filter.since)}`);
@@ -222,20 +266,16 @@ export const listPlays = (filter: Filter) =>
 
 export interface Correction {
   readonly at?: string;
+  readonly began?: Began | null;
   readonly finished?: boolean;
+  readonly intent?: Intent | null;
   readonly item?: Item;
   readonly note?: string | null;
   readonly position_seconds?: number;
   readonly started_at?: string;
 }
 
-const LOCKABLE = [
-  "at",
-  "started_at",
-  "finished",
-  "position_seconds",
-  "item",
-] as const;
+const LOCKABLE = Correctable.literals;
 
 /** A person's correction: only the fields given are set, and they are locked against later reports. */
 export const correctPlay = (row: Row, correction: Correction) =>
@@ -249,11 +289,20 @@ export const correctPlay = (row: Row, correction: Correction) =>
         locked.add(field);
       }
     }
-    const { at, finished, item, note, position_seconds, started_at } =
-      correction;
+    const {
+      at,
+      began,
+      finished,
+      intent,
+      item,
+      note,
+      position_seconds,
+      started_at,
+    } = correction;
     const fields = {
       locked: [...locked].join(","),
       ...(at === undefined ? {} : { at, at_ms: Date.parse(at) }),
+      ...besides(undefined, { began, intent }),
       ...(finished === undefined ? {} : { finished: bit(finished) }),
       ...(item === undefined
         ? {}

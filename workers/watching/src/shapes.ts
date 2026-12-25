@@ -45,6 +45,8 @@ export const ItemKind = Schema.Literals([
   "video",
   "stream",
   "clip",
+  "audiobook",
+  "article",
   "post",
   "other",
 ]);
@@ -173,16 +175,37 @@ export const Progress = Schema.Struct({
 });
 export type Progress = typeof Progress.Type;
 
+/** How a play began: what whoever reports it knows, not what it means. */
+export const Began = Schema.Literals([
+  "picked",
+  "resumed",
+  "autoplay",
+  "automation",
+]).annotate({
+  description:
+    "How it began: picked by the person, resumed where they were, autoplay after something else, or started by an automation. Absent when nobody knows.",
+});
+export type Began = typeof Began.Type;
+
+/** Whether the person meant to: a guess until they say so. */
+export const Intent = Schema.Literals(["deliberate", "incidental"]).annotate({
+  description:
+    "Whether the person meant to watch, hear or read it, or it only ran along. Absent when nobody knows.",
+});
+export type Intent = typeof Intent.Type;
+
 /** One play as a service reports it, before it is kept. */
 export const Play = Schema.Struct({
   at: Instant.annotate({
     description: "When the play was last seen moving, or ended.",
   }),
+  began: Schema.optionalKey(Began),
   device: optional(Schema.String, "What it played on, in the service's words."),
   finished: optional(
     Schema.Boolean,
     "True when the service says it was watched to the end."
   ),
+  intent: Schema.optionalKey(Intent),
   item: Item,
   key: optional(
     Schema.NonEmptyString.check(Schema.isPattern(/^[^|]+$/u)),
