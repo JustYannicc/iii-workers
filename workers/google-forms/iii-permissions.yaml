@@ -12,9 +12,10 @@
 # does and asks for, and those that wait for a route and would do such a thing refuse every call:
 # they need no place there. The ::describe functions are what the person reads; they change nothing.
 #
-# Every other write reaches nobody, so it runs without asking, and hands back what it replaced: old
-# words without formatting or links, and not the rule a question's answers must meet, since Google's
-# API shows neither. Whether an agent's call of one waits is up to the deployment's gate and its mode.
+# Every other write reaches nobody, so it runs without asking, and hands back all it replaced. What
+# Google's API does not show, and so could not be handed back, is left to the function that asks: the
+# formatting and links of a text, and the rule a question's answers must meet. Whether an agent's
+# call of one waits is up to the deployment's gate and its mode.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.

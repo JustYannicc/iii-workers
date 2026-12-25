@@ -40,7 +40,7 @@ const isNobody = (who: MayAnswer | null) =>
 /** Who can open a published form and answer it. */
 const whoAnswers = (who: MayAnswer | null, isAmple: boolean) => {
   if (who === null) {
-    return "whoever has responder access, which Google did not say,";
+    return "whoever it is shared with, which Google did not say,";
   }
   if (who.anyone) {
     return "ANYONE with its link";

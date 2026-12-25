@@ -15,6 +15,7 @@ import type {
 import {
   canGiveBack,
   CHANGEABLE,
+  HAVE_RULES,
   namedIn,
   otherKind,
   QUESTION,
@@ -104,7 +105,12 @@ const changedBy = (from: Json, changes: Json, fields: readonly string[]) => {
 /** What a request finds, as the requests before it leave the form. */
 interface Found {
   /** Why a draft does not get it without the person's approval, if it does not. */
-  readonly asks?: "leads_there" | "other_question" | undefined;
+  readonly asks?:
+    | "answer_rule"
+    | "leads_there"
+    | "other_question"
+    | "text_format"
+    | undefined;
   readonly before: Before;
   /** The item it names, if it names one that is there. */
   readonly item?: ItemNow;
@@ -143,8 +149,56 @@ const refusal = (item: ItemNow, field: string) => {
 const isText = Schema.is(Schema.String);
 const idOf = ({ itemId = null }: ItemNow) => (isText(itemId) ? itemId : null);
 
+/** What the requests of a batch so far wrote themselves: nothing of it can be lost. */
+interface Own {
+  readonly fields: ReadonlySet<string>;
+  /** Whether the batch added the item itself. */
+  readonly isAdded: boolean;
+}
+const NOTHING_OWN: Own = { fields: new Set(), isAdded: false };
+
+/** Whether one of these fields is a text there now: only titles and descriptions have formatting. */
+const isTextThere = (from: Json, fields: readonly string[]) =>
+  ["title", "description"].some(
+    (field) =>
+      fields.includes(field) &&
+      valueAt(from, field) !== null &&
+      valueAt(from, field) !== ""
+  );
+
+/**
+ * Why a draft does not get an update of an item without the person's approval, if it does not. What
+ * Google's API does not show counts as there: nobody could hand it back.
+ * https://support.google.com/docs/answer/3378864
+ * https://support.google.com/docs/answer/12262228
+ */
+const asksFor = (
+  item: ItemNow,
+  changes: ChangedItem,
+  mask: string,
+  own: Own
+) => {
+  if (own.isAdded) {
+    return;
+  }
+  const fields = namedIn(mask).filter((field) => !own.fields.has(field));
+  const kind = asksOf(item);
+  if (otherKind(changes, kind) !== undefined) {
+    return "other_question" as const;
+  }
+  if (fields.some(isAsked) && kind !== null && HAVE_RULES.has(kind)) {
+    return "answer_rule" as const;
+  }
+  return isTextThere(item, fields) ? ("text_format" as const) : undefined;
+};
+
 /** What an update of an item replaces, and the item after it. */
-const update = (item: ItemNow, changes: ChangedItem, mask: string) => {
+const update = (
+  item: ItemNow,
+  changes: ChangedItem,
+  mask: string,
+  own: Own
+) => {
   const fields = namedIn(mask);
   const asked = fields.filter(isAsked);
   const now = asked.length === 0 ? [] : askedNow(item);
@@ -164,10 +218,7 @@ const update = (item: ItemNow, changes: ChangedItem, mask: string) => {
   );
   return {
     after: changedBy(item, changes, [...new Set([...fields, ...now])]),
-    asks:
-      otherKind(changes, asksOf(item)) === undefined
-        ? undefined
-        : ("other_question" as const),
+    asks: asksFor(item, changes, mask, own),
     before: { item: values, item_id: idOf(item), updateMask },
   };
 };
@@ -176,6 +227,9 @@ const update = (item: ItemNow, changes: ChangedItem, mask: string) => {
 interface Now {
   info: Json;
   items: readonly ItemNow[];
+  /** What the batch wrote itself of the form's own texts, and of each item as it is now. */
+  readonly ownInfo: Set<string>;
+  readonly ownItems: Map<ItemNow, Own>;
   settings: Json;
 }
 
@@ -193,7 +247,10 @@ const findOne = Effect.fnUntraced(function* findOne(
 ) {
   if ("createItem" in request) {
     const { item, location } = request.createItem;
-    now.items = now.items.toSpliced(location.index, 0, item);
+    // Its own object, since a caller may add the same item twice.
+    const added = { ...item };
+    now.ownItems.set(added, { fields: new Set(), isAdded: true });
+    now.items = now.items.toSpliced(location.index, 0, added);
     return { before: null };
   }
   if ("moveItem" in request) {
@@ -223,7 +280,12 @@ const findOne = Effect.fnUntraced(function* findOne(
     if (reason !== undefined) {
       return yield* new CannotChange({ reason, request: at });
     }
-    const { after, asks, before } = update(item, changes, updateMask);
+    const own = now.ownItems.get(item) ?? NOTHING_OWN;
+    const { after, asks, before } = update(item, changes, updateMask, own);
+    now.ownItems.set(after, {
+      ...own,
+      fields: new Set([...own.fields, ...namedIn(updateMask)]),
+    });
     now.items = now.items.with(location.index, after);
     return { asks, before, item };
   }
@@ -231,8 +293,17 @@ const findOne = Effect.fnUntraced(function* findOne(
     const { info, updateMask } = request.updateFormInfo;
     const fields = namedIn(updateMask);
     const { values, ...mask } = masked(now.info, fields);
+    const asks = isTextThere(
+      now.info,
+      fields.filter((field) => !now.ownInfo.has(field))
+    )
+      ? ("text_format" as const)
+      : undefined;
+    for (const field of fields) {
+      now.ownInfo.add(field);
+    }
     now.info = changedBy(now.info, info, fields);
-    return { before: { info: values, ...mask } };
+    return { asks, before: { info: values, ...mask } };
   }
   if ("updateSettings" in request) {
     const { settings, updateMask } = request.updateSettings;
@@ -256,6 +327,8 @@ export const foundBy = (
     const now: Now = {
       info: form.info,
       items: form.items ?? [],
+      ownInfo: new Set(),
+      ownItems: new Map(),
       settings: form.settings ?? null,
     };
     return Effect.gen(function* inOrder() {

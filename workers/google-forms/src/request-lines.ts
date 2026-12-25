@@ -17,6 +17,7 @@ import type {
 } from "./contracts/requests.ts";
 import {
   CHANGEABLE,
+  HAVE_RULES,
   namedIn,
   otherKind,
   QUESTION,
@@ -369,12 +370,40 @@ const KINDS = {
 /** A question's kind in words. */
 const kindSaid = (kind: Asked) => kind.replaceAll("_", " ");
 
-/** What a question may lose as another kind; a grading the call gives is in the line already. */
-const mayLose = (isGraded: boolean, isAmple: boolean) => {
-  if (!isAmple) {
-    return `may lose ${isGraded ? "" : "its grading and "}answer rule; given answers may not fit`;
+/** What may go that Google's API does not show, or that it does not say what becomes of. */
+const mayLose = (
+  {
+    hasRule = false,
+    hasText = false,
+    isGraded = false,
+    isOther = false,
+  }: {
+    /** Whether the question may have a rule its answers must meet. */
+    readonly hasRule?: boolean;
+    /** Whether a title or description that may have formatting is replaced. */
+    readonly hasText?: boolean;
+    /** Whether the call gives the grading, which is in the line then. */
+    readonly isGraded?: boolean;
+    readonly isOther?: boolean;
+  },
+  isAmple: boolean
+) => {
+  const grading = isAmple
+    ? ["points", "right answers", "feedback"]
+    : ["grading"];
+  const things = [
+    ...(isOther && !isGraded ? grading : []),
+    ...(isOther || hasRule ? ["answer rule"] : []),
+    ...(hasText ? ["formatting", "links"] : []),
+  ];
+  if (things.length === 0) {
+    return "";
   }
-  return `may lose its ${isGraded ? "" : "points, right answers, feedback and "}answer rule; given answers may not fit`;
+  const its = isAmple || !isGraded ? "its " : "";
+  const all = [things.slice(0, -1).join(", "), things.at(-1)]
+    .filter((each) => each !== "")
+    .join(" and ");
+  return ` (may lose ${its}${all}${isOther ? "; given answers may not fit" : ""})`;
 };
 
 /**
@@ -389,15 +418,69 @@ const GONE = {
 const thereCalled = (title: string | null, index: number, most: number) =>
   `${nth(index)} ${title === null ? "(untitled)" : quoted(title, most)}`;
 
+type Update = Extract<NamedRequest, { readonly updateItem: object }>;
+
+interface Saying extends Pick<Room, "isAmple" | "most"> {
+  /** Whether a long list is said by what is new in it. */
+  readonly isListed: boolean;
+}
+
+const updateSaid = (
+  request: Update,
+  { isAmple, isListed, most }: Saying,
+  sections: Sections
+) => {
+  const { item, location, updateMask } = request.updateItem;
+  const { asks_now, gone = {}, item_kind_now, item_title_now } = request;
+  const there = thereCalled(item_title_now, location.index, most);
+  // What goes is said first: what comes in its place the call has anyway.
+  const goes = goneSaid(gone, { isAmple, most });
+  const changes = changesSaid(
+    item,
+    updateMask,
+    most,
+    sections,
+    isListed ? request.long_list : request.long_list && "whole"
+  );
+  const told = goes === undefined ? changes : `${goes}; now ${changes}`;
+  const other = otherKind(item, asks_now);
+  const named = namedIn(updateMask);
+  const loses = mayLose(
+    {
+      hasRule:
+        asks_now !== null &&
+        HAVE_RULES.has(asks_now) &&
+        named.some((field) => field.endsWith("Question")),
+      // Whether there is a description now, the call does not say.
+      hasText:
+        named.includes("description") ||
+        (named.includes("title") && (item_title_now ?? "") !== ""),
+      isGraded: named.includes(`${QUESTION}grading`),
+      isOther: other !== undefined,
+    },
+    isAmple
+  );
+  if (other !== undefined) {
+    const from = asks_now === null ? "an unknown kind" : kindSaid(asks_now);
+    return `change ${there} FROM ${from} TO ${kindSaid(other)}: ${told}${loses}`;
+  }
+  const kind =
+    asks_now === null
+      ? KINDS[item_kind_now]
+      : `the ${kindSaid(asks_now)} question`;
+  return `change ${isAmple ? kind : kind.replace(/^the /u, "")} ${there}${goes === undefined ? " to" : ""}: ${told}${loses}`;
+};
+
 const requestSaid = (
   request: NamedRequest,
   {
     isAmple,
     isListed,
     most,
-  }: Pick<Room, "isAmple" | "most"> & {
-    /** Whether a long list is said by what is new in it. */
-    readonly isListed: boolean;
+    title_now,
+  }: Saying & {
+    /** The form's title now. */
+    readonly title_now: string;
   },
   sections: Sections
 ): string => {
@@ -415,29 +498,7 @@ const requestSaid = (
     return `move ${KINDS[item_kind_now]} ${thereCalled(item_title_now, originalLocation.index, most)} to ${nth(newLocation.index)}${after}`;
   }
   if ("updateItem" in request) {
-    const { item, location, updateMask } = request.updateItem;
-    const { asks_now, gone = {}, item_kind_now, item_title_now } = request;
-    const there = thereCalled(item_title_now, location.index, most);
-    // What goes is said first: what comes in its place the call has anyway.
-    const goes = goneSaid(gone, { isAmple, most });
-    const changes = changesSaid(
-      item,
-      updateMask,
-      most,
-      sections,
-      isListed ? request.long_list : request.long_list && "whole"
-    );
-    const told = goes === undefined ? changes : `${goes}; now ${changes}`;
-    const other = otherKind(item, asks_now);
-    if (other !== undefined) {
-      const from = asks_now === null ? "an unknown kind" : kindSaid(asks_now);
-      return `change ${there} FROM ${from} TO ${kindSaid(other)}: ${told} (${mayLose(namedIn(updateMask).includes(`${QUESTION}grading`), isAmple)})`;
-    }
-    const kind =
-      asks_now === null
-        ? KINDS[item_kind_now]
-        : `the ${kindSaid(asks_now)} question`;
-    return `change ${isAmple ? kind : kind.replace(/^the /u, "")} ${there}${goes === undefined ? " to" : ""}: ${told}`;
+    return updateSaid(request, { isAmple, isListed, most }, sections);
   }
   if ("updateFormInfo" in request) {
     const { info, updateMask } = request.updateFormInfo;
@@ -447,7 +508,16 @@ const requestSaid = (
         : undefined;
     const parts = [said("title"), said("description")];
     // What follows from no title does not run on into the description.
-    return `the form gets ${said("title") === GONE.title ? parts.filter((part) => part !== undefined).join("; ") : joined(parts)}`;
+    const named = namedIn(updateMask);
+    const loses = mayLose(
+      {
+        hasText:
+          named.includes("description") ||
+          (named.includes("title") && title_now !== ""),
+      },
+      isAmple
+    );
+    return `the form gets ${said("title") === GONE.title ? parts.filter((part) => part !== undefined).join("; ") : joined(parts)}${loses}`;
   }
   // https://support.google.com/a/users/answer/13344425: grades are released at once by default, and
   // those given by hand do not come back with the quiz.
@@ -497,7 +567,7 @@ export const changeLine = ({
   const saying = (isListed: boolean): Line => ({
     account,
     says: ({ isAmple, most }) =>
-      `Change ${formCalled(form, most)} (${seenBy(published_now, isAmple)}): ${requests.map((request) => requestSaid(request, { isAmple, isListed, most }, sections)).join("; ")}`,
+      `Change ${formCalled(form, most)} (${seenBy(published_now, isAmple)}): ${requests.map((request) => requestSaid(request, { isAmple, isListed, most, title_now: form.title_now }, sections)).join("; ")}`,
   });
   const all = saying(false);
   return isWhole(all) ? all : saying(true);

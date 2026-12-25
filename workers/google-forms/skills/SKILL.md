@@ -13,9 +13,9 @@ A form's id is the one in its edit link (`docs.google.com/forms/d/<id>/edit`), n
 ## When to Use
 
 - A person asks whether a form is live, or where people answer it: `google-forms::forms::get`.
-- A person wants a form published, closed for answers but still visible (`published` true, `accepting_responses` false) or taken down (`published` false): `google-forms::forms::set-publish-settings`. It asks them. `may_answer_now` comes from `google-drive::permissions::list` with `published_view` true.
+- A person wants a form published, closed for answers but still visible (`published` true, `accepting_responses` false) or taken down (`published` false): `google-forms::forms::set-publish-settings`. It asks them. `may_answer_now` comes from `google-drive::permissions::list` with `published_view` true, ordinary sharing included.
 - A person wants a new form: `google-forms::forms::create` with the title, then `google-forms::questions::create` for each question.
-- A person wants questions added, moved or removed: `google-forms::questions::create`, `google-forms::items::move`, `google-forms::items::delete`; anything else, such as rewording, grids or branching, `google-forms::forms::batch-update` with Google's requests.
+- A person wants questions added, moved or removed: `google-forms::questions::create`, `google-forms::items::move`, `google-forms::items::delete`; anything else, such as grids or branching, `google-forms::forms::batch-update` with Google's requests. Rewording a text that is there: `google-forms::forms::batch-update-any`, which asks.
 - A person wants a quiz, or addresses collected: `google-forms::forms::set-settings`.
 - A person asks what people answered, or how many: `google-forms::responses::list`; an automation that checks for new ones passes the latest `submitted_at` it has seen as `submitted_after`; Google promises no order.
 - Google should notify a Cloud Pub/Sub topic of new answers or changes: `google-forms::watches::create`, and `google-forms::watches::renew` within seven days.
@@ -23,7 +23,7 @@ A form's id is the one in its edit link (`docs.google.com/forms/d/<id>/edit`), n
 
 ## Boundaries
 
-- What people who answer a form see waits for the person's approval, and so does what is lost for good. A form is made as a draft; on a draft, changes run and answer `before`: give it back to the same function to undo them, a batch from last to first. Old words come back without formatting or links, and the rule a question's answers must meet never does. On a published form they fail with `AsksFirst`, whose `function_id` does it once the person approved exactly that call.
+- What people who answer a form see waits for the person's approval, and so does what is lost for good. A form is made as a draft; on a draft, changes run and answer `before`: give it back to undo them, a batch from last to first, through `google-forms::forms::batch-update-any` where the same function refuses. What Google's API does not show cannot be handed back: a title or description that has text now, and a short answer, paragraph or checkboxes question given anew, wait for the person on a draft too, so get the words right when you add them. On a published form they fail with `AsksFirst`, whose `function_id` does it once the person approved exactly that call.
 - A function that asks takes what the form says now (`title_now`, `published_now`; beside each request that names an item `item_id`, `item_kind_now`, `item_title_now` and, for `updateItem`, `asks_now`; `sections_now` for the sections choices lead to): read the form first. When it says otherwise by then, it fails with `NotWhatWasApproved`. The person reads every field in one line, so change little per call.
 - Google replaces choices, a grading, a scale, a date and a video whole. Give all that should stay. `google-forms::forms::batch-update-any` always needs `gone` beside such an `updateItem`, and beside one that turns a question with choices into another kind, on a draft too: exactly what goes (`{}` for nothing), from `content` in `google-forms::forms::get`: `choices`, `leads`, `right_answers` (one whose choice goes too), `links`, `parts`. For choices too many for one line add `long_list`.
 - Google takes only a title and a Drive name when a form is made; everything else comes with `google-forms::forms::batch-update`, whose requests are Google's own JSON. A batch is applied whole or not at all.
@@ -37,9 +37,9 @@ A form's id is the one in its edit link (`docs.google.com/forms/d/<id>/edit`), n
 ## Functions
 
 - `google-forms::forms::get` — a form's title, description, publish state, responder link, and its questions, sections and other items with what is in them, right answers too.
-- `google-forms::forms::create` — a new form with a title, as a draft.
+- `google-forms::forms::create` — a new form with a title, as a draft only its owner can open; needs the `google-drive` worker. `NotCreated` names what it left behind: tell the person of a form that is not in the bin or is `still_in`.
 - `google-forms::forms::batch-update` — change a draft with Google's batchUpdate requests.
-- `google-forms::forms::batch-update-any` — asks: change a published form, add an image, turn a quiz off, make a question one of another kind (multiple choice to checkboxes, short to long text), or move a section that choices lead to.
+- `google-forms::forms::batch-update-any` — asks: change a published form, add an image, turn a quiz off, reword or remove a title or description that is there, give a short answer, paragraph or checkboxes anew, make a question one of another kind (multiple choice to checkboxes, short to long text), or move a section that choices lead to.
 - `google-forms::forms::set-publish-settings` — asks: publish or unpublish a form, and open or close it for answers.
 - `google-forms::forms::copy`, `google-forms::forms::rename`, `google-forms::forms::trash` — the form as a file in Drive, through the `google-drive` worker; the copy is a draft, and the bin takes the account's own drafts.
 - `google-forms::forms::trash-any` — asks: a published form, or one that is not the account's own, into the bin or out. Others can maybe open and answer it there until it is deleted after 30 days; to stop answers, unpublish it first.

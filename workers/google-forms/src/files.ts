@@ -30,9 +30,10 @@ import { describing, takesAll } from "./takes.ts";
 const editLink = (id: string) =>
   `https://docs.google.com/forms/d/${encodeURIComponent(id)}/edit`;
 
-/** Makes sure a copy takes no answers: Google does not say whether one of a published form does. */
-const unpublished = (account: string, id: string) =>
+/** Closes a new copy if need be; false when nobody can say that it takes no answers. */
+export const isClosed = (account: string, id: string) =>
   Effect.gen(function* close() {
+    // Google does not say whether a copy of a published form is published.
     const state = stateOf((yield* readForm(account, id)).publishSettings);
     const now =
       state?.published === true
@@ -40,14 +41,10 @@ const unpublished = (account: string, id: string) =>
         : state;
     return now?.published === false;
   }).pipe(
-    // Whatever went wrong, the copy is there, and the caller has to know that.
     Effect.tapError(({ _tag }) =>
       Effect.annotateCurrentSpan({ copy_not_closed: _tag })
     ),
-    Effect.orElseSucceed(() => false),
-    Effect.flatMap((closed) =>
-      closed ? Effect.void : Effect.fail(new CopyMayBePublished({ id }))
-    )
+    Effect.orElseSucceed(() => false)
   );
 
 export const copyFormLive = implement(copyForm, (input) =>
@@ -65,7 +62,10 @@ export const copyFormLive = implement(copyForm, (input) =>
       ...(input.name === undefined ? {} : { name: input.name }),
       ...(input.folder_id === undefined ? {} : { parent_id: input.folder_id }),
     });
-    yield* unpublished(file.account, made.id);
+    if (!(yield* isClosed(file.account, made.id))) {
+      // The copy is there whatever went wrong, and the caller has to know that.
+      return yield* new CopyMayBePublished({ id: made.id });
+    }
     return { edit_link: made.web_link ?? editLink(made.id), id: made.id };
   })
 );

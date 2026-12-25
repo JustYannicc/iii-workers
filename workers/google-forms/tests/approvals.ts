@@ -2,6 +2,7 @@
 // nobody, one the person allowed, one they said no to, and the line they read.
 import assert from "node:assert/strict";
 
+import { ServiceUnavailable } from "connect/service";
 import { withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Effect, Layer, Schema } from "effect";
@@ -67,13 +68,35 @@ export const permission = (
 export interface There {
   readonly answer?: (sent: Sent) => Answer;
   readonly copy?: string;
+  /**
+   * Who can open a file, by its id, how often it was looked at before and the page asked for; or
+   * that Drive does not answer.
+   */
+  readonly openTo?: (
+    id: string,
+    look: number,
+    page_token: string | undefined
+  ) => Listed | "silent";
+  /** Whether Drive answers this change of a file; it does unless this says no. */
+  readonly takes?: (input: typeof updateFile.input.Type) => boolean;
+  /** Whether google-drive is not running. */
+  readonly noDrive?: boolean;
+  /** Called with the id of a file that is copied, before the answer; gives the copy's. */
+  readonly onCopy?: (id: string) => string;
   /** Pages of who may do what with the form, in order; none when Drive is not turned on. */
   readonly permissions?: readonly (readonly Listed["permissions"][number][])[];
   readonly file?: File;
 }
 
+export const OWNER = [permission("user", { role: "owner", view: null })];
 export const ANYONE = [[permission("anyone")]];
 export const ANYONE_NOW = { anyone: true, domains: [], named: 0 };
+
+/** What google-drive fails with when Drive does not answer. */
+const SILENT = new ServiceUnavailable({
+  reason: "Drive did not answer in time",
+  service: "Google Drive",
+});
 
 type Asked =
   | typeof copyFile.input.Type
@@ -88,12 +111,27 @@ const drive = (there: There, asked: { id: string; input: Asked }[]) => {
       return answer;
     });
   const pages = there.permissions;
+  /** The names files were given here. */
+  const names = new Map<string, string>();
   return serve(
     implement(getFile, (input) =>
-      did(getFile.id, input, { ...FILE, id: input.id, ...there.file })
+      did(getFile.id, input, {
+        ...FILE,
+        id: input.id,
+        ...there.file,
+        name: names.get(input.id) ?? there.file?.name ?? FILE.name,
+      })
     ),
-    implement(updateFile, (input) =>
-      did(updateFile.id, input, {
+    implement(updateFile, (input) => {
+      if (there.takes?.(input) === false) {
+        return did(updateFile.id, input, null).pipe(
+          Effect.andThen(Effect.fail(SILENT))
+        );
+      }
+      if (input.name !== undefined) {
+        names.set(input.id, input.name);
+      }
+      return did(updateFile.id, input, {
         ...FILE,
         ...there.file,
         before: {},
@@ -102,15 +140,35 @@ const drive = (there: There, asked: { id: string; input: Asked }[]) => {
         restorable_until:
           input.trashed === true ? "2027-01-23T09:00:00.000Z" : null,
         trashed: input.trashed ?? false,
-      })
-    ),
+      });
+    }),
     implement(copyFile, (input) =>
       did(copyFile.id, input, {
         ...FILE,
-        id: there.copy ?? "form2",
+        id: there.onCopy?.(input.id) ?? there.copy ?? "form2",
         web_link: null,
       })
     ),
+    ...(there.openTo === undefined
+      ? []
+      : [
+          implement(listPermissions, (input) => {
+            const look = asked.filter(
+              (each) =>
+                each.id === listPermissions.id &&
+                "file_id" in each.input &&
+                each.input.file_id === input.file_id &&
+                each.input.page_token === undefined
+            ).length;
+            const answer =
+              there.openTo?.(input.file_id, look, input.page_token) ?? "silent";
+            return answer === "silent"
+              ? did(listPermissions.id, input, answer).pipe(
+                  Effect.andThen(Effect.fail(SILENT))
+                )
+              : did(listPermissions.id, input, answer);
+          }),
+        ]),
     ...(pages === undefined
       ? []
       : [
@@ -134,7 +192,11 @@ const fromSession = { metadata: { __harness_session: SESSION } };
 const worker = (there: There) => {
   const asked: { id: string; input: Asked }[] = [];
   const { run, sent } = withConnect(
-    Layer.mergeAll(functions, drive(there, asked), serve(gate.consume)),
+    Layer.mergeAll(
+      functions,
+      there.noDrive === true ? Layer.empty : drive(there, asked),
+      serve(gate.consume)
+    ),
     there.answer ?? google,
     { caller: { worker: "harness" } }
   );

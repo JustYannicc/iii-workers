@@ -9,7 +9,6 @@ import { test } from "vitest";
 
 import {
   batchUpdate,
-  createForm,
   getForm,
   NeedsAnotherRoute,
   prefilledLink,
@@ -260,48 +259,6 @@ test("an id that would change the address is refused before anything is sent", a
   assert.equal(sent.length, 0);
 });
 
-test("a form is made with its title and Drive name only, and Google is always asked for a draft", async () => {
-  const { run, sent } = withConnect(functions, google);
-  const made = await run(
-    call(createForm, {
-      account: "e",
-      document_title: "Party (2026)",
-      title: "Summer party",
-    })
-  );
-  const draft = await run(
-    call(createForm, { account: "e", published: false, title: "Draft" })
-  );
-  assert.deepEqual(
-    sent.map((each) => [each.method, each.path, each.query, each.body]),
-    [
-      [
-        "POST",
-        "/v1/forms",
-        { unpublished: "true" },
-        { info: { documentTitle: "Party (2026)", title: "Summer party" } },
-      ],
-      [
-        "POST",
-        "/v1/forms",
-        { unpublished: "true" },
-        { info: { title: "Draft" } },
-      ],
-    ]
-  );
-  assert.ok(made._tag === "Success" && draft._tag === "Success");
-  assert.equal(made.success.title, "Summer party");
-  assert.equal(made.success.document_title, "Party (2026)");
-  assert.deepEqual(made.success.publish_state, {
-    accepting_responses: false,
-    published: false,
-  });
-  assert.equal(
-    made.success.edit_link,
-    `https://docs.google.com/forms/d/${made.success.id}/edit`
-  );
-});
-
 test("a batch of Google's requests is passed on at the revision read, and says what each replaced", async () => {
   const { run, sent } = withConnect(functions, google);
   const item = {
@@ -315,12 +272,17 @@ test("a batch of Google's requests is passed on at the revision read, and says w
     },
     {
       updateItem: {
-        item: { title: "How many?" },
+        item: { description: "With you" },
         location: { index: 1 },
-        updateMask: "title",
+        updateMask: "description",
       },
     },
-    { updateFormInfo: { info: { title: "Party" }, updateMask: "title" } },
+    {
+      updateFormInfo: {
+        info: { description: "A party" },
+        updateMask: "description",
+      },
+    },
   ];
   const draft = { account: "f", id: "f-draft" };
   const result = await run(
@@ -338,15 +300,15 @@ test("a batch of Google's requests is passed on at the revision read, and says w
     null,
     { index: 3, item_id: "3c4d5e6f" },
     {
-      item: { title: "How many people?" },
+      item: {},
       item_id: "3c4d5e6f",
-      updateMask: "title",
+      updateMask: "description",
     },
-    { info: { title: "Draft survey" }, updateMask: "title" },
+    { info: {}, updateMask: "description" },
   ]);
   assert.deepEqual(
     result.success.form?.items.map((each) => each.title),
-    ["Any allergies?", "How many?", "Which day suits you?", "About you"]
+    ["Any allergies?", "How many people?", "Which day suits you?", "About you"]
   );
   // The item keeps its question's id, by which its answers go.
   assert.deepEqual(result.success.form?.items[1]?.question_ids, ["0a1b2c02"]);
@@ -361,7 +323,7 @@ test("a batch of Google's requests is passed on at the revision read, and says w
     call(batchUpdate, {
       ...draft,
       required_revision_id: "00000001",
-      requests,
+      requests: requests.slice(0, 1),
     })
   );
   assert.ok(

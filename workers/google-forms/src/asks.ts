@@ -19,6 +19,8 @@ export const ASKING = {
 } as const;
 
 const WHY = {
+  answer_rule:
+    "the question may have a rule its answers must meet, which Google's API does not show and which could not be put back",
   deletes_item: "a deleted item cannot be brought back",
   image_address:
     "Google fetches an image from the address given, so whoever runs that address is told",
@@ -34,6 +36,8 @@ const WHY = {
   other_question:
     "the question would be of another kind: its points, right answers, feedback and the rule its answers must meet may be lost, and answers already given may no longer fit",
   publishes: "a published form can be opened and answered by others",
+  text_format:
+    "the text that is there may have formatting and links, which Google's API does not show and which could not be put back",
   quiz_off:
     "turning a quiz off deletes the points, right answers and feedback of every question for good",
   untitled:
@@ -47,6 +51,7 @@ export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
       "The function that does it, once the person approved exactly that call.",
   }),
   reason: Schema.Literals([
+    "answer_rule",
     "deletes_item",
     "image_address",
     "leads_there",
@@ -57,6 +62,7 @@ export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
     "published",
     "publishes",
     "quiz_off",
+    "text_format",
     "untitled",
   ]),
 }) {
@@ -186,6 +192,71 @@ export class CopyMayBePublished extends Schema.TaggedError<CopyMayBePublished>()
   }
 }
 
+/** What became of a form that a call made and did not keep. */
+const Became = Schema.Struct({
+  id: Schema.String,
+  in_bin: Schema.Boolean.annotate({
+    description:
+      "Whether Google Drive said that it is in the bin; else it may still be where it was made.",
+  }),
+  title: Schema.Literals(["never_in", "still_in", "taken_out"]).annotate({
+    description:
+      "never_in: it is empty. taken_out: it had its title or name for a moment, and was read to be empty since. still_in: it may still have them, also in the bin, where whoever could open it still can.",
+  }),
+});
+export type FormMade = typeof Became.Type;
+
+const WHY_NONE = {
+  drive_silent:
+    "Google Drive did not say who could open the new form. Nothing is wrong with the form asked for: try again",
+  not_closed:
+    "Google did not say that the new form is closed to answers. Try again",
+  others_can_open:
+    "others could open the new form, or Google Drive names nobody who can. No function here makes one then: a person makes it in Google Forms",
+  stopped: "it stopped on the way",
+} as const;
+
+const BECAME = {
+  never_in: "is empty",
+  still_in: "may still have the title or the name asked for",
+  taken_out: "had the title for a moment and is empty again",
+} as const;
+
+/** No form came of the call. Whatever it made is named, with what became of it. */
+export class NotCreated extends Schema.TaggedError<NotCreated>()("NotCreated", {
+  because: Schema.optionalKey(Schema.String).annotate({
+    description: "What Google, Google Drive or connect said, in our words.",
+  }),
+  forms: Schema.Array(Became).annotate({
+    description: "Each form the call made; empty when it made none.",
+  }),
+  maybe_another: Schema.Boolean.annotate({
+    description:
+      'Whether Google may have made one more without saying so: an empty "Untitled form" in Drive, whose id is not known.',
+  }),
+  reason: Schema.Literals([
+    "drive_silent",
+    "not_closed",
+    "others_can_open",
+    "stopped",
+  ]),
+}) {
+  override get message() {
+    const why =
+      this.because === undefined
+        ? WHY_NONE[this.reason]
+        : `${WHY_NONE[this.reason]} (${this.because})`;
+    const left = this.forms.map(
+      ({ id, in_bin, title }) =>
+        `The form ${id} ${BECAME[title]}, and ${in_bin ? "is in the bin" : "may not be in the bin"}${title === "still_in" ? ": whoever could open it still can until it is deleted for good" : ""}.`
+    );
+    const another = this.maybe_another
+      ? ['There may be one more, an empty "Untitled form" in Drive.']
+      : [];
+    return [`No form was made: ${why}.`, ...left, ...another].join(" ");
+  }
+}
+
 /** What a change can fail with. */
 export const WriteFailure = Schema.Union([service.Failure, FieldNotTaken]);
 
@@ -207,10 +278,13 @@ export const ASKS = "It runs only after the person approves exactly this call.";
 
 /** What a change that runs says of what it replaces. */
 export const HANDS_BACK =
-  "What it replaces comes back as before: give that back to undo it. Old words come back without formatting or links, and the rule a question's answers must meet does not come back: Google's API shows neither. Google Forms keeps no older version, and an answer that is lost loses before too, so read the form first when it matters.";
+  "All it replaces comes back as before: give that back to undo it, through the function that asks where this one refuses. Google Forms keeps no older version, and an answer that is lost loses before too, so read the form first when it matters.";
 
 /** What a change that runs only on an unpublished form says of the others. */
 export const ON_A_DRAFT = `Only on a form that is not published: on a published one it fails with AsksFirst, changing nothing, and ${ASKING.change} does it once the person approved it.`;
+
+/** What of a text or a question Google's API does not show, so that nobody could put it back. */
+export const UNSEEN = `Google's API does not show the formatting and links of a title or description, nor the rule a question's answers must meet, so nobody could put them back: a title or description that has text now, and a short answer, a paragraph or checkboxes given anew, fail with AsksFirst too, and ${ASKING.change} changes them.`;
 
 /** Refuses a call whose line would not show whole whom or what it must. */
 export const showsWhole = <I>(
