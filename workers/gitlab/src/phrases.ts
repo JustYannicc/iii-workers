@@ -134,3 +134,108 @@ export const UNUSED: Phrase = {
   brief: "ALL NEXT PIPELINES TAKE ANOTHER OF THAT NAME, OR NONE",
   full: "Everyone's next pipelines do without it, or take another of that name",
 };
+
+/**
+ * What somebody can do in a project in each role, the most of it that matters: who reads the code, who
+ * changes it, who reads its secrets, who lets others in.
+ * https://docs.gitlab.com/user/permissions/#project-permissions
+ */
+export const GUEST: Phrase = {
+  brief: "SEES ISSUES",
+  full: "They can see its issues and comment",
+  spare: "Can see its issues, comment",
+};
+export const PLANNER: Phrase = {
+  brief: "READS CODE+CONFIDENTIAL ISSUES, MANAGES ISSUES",
+  full: "They can read its code and all its issues, confidential ones too, and change and delete issues and wiki pages",
+  small: "Can read code, confidential issues, manage issues",
+  spare: "Can read its code and confidential issues, change and delete issues",
+};
+export const REPORTER: Phrase = {
+  brief: "READS CODE+CONFIDENTIAL ISSUES",
+  full: "They can read all its code and issues, confidential ones too",
+  small: "Can read code, confidential issues",
+  spare: "Can read its code and confidential issues",
+};
+export const SECURITY_MANAGER: Phrase = {
+  brief: "READS CODE+CONFIDENTIAL ISSUES, MANAGES SECURITY",
+  full: "They can read all its code and issues, confidential ones too, and manage its security findings and scans",
+  small: "Can read code, confidential issues, manage security",
+  spare: "Can read its code and confidential issues, manage its security scans",
+};
+export const DEVELOPER: Phrase = {
+  brief: "READS CODE+CONFIDENTIAL ISSUES, PUSHES, RUNS CI",
+  full: "They can read all its code and issues, confidential ones too, push to unprotected branches, run pipelines",
+  small: "Can read code, confidential issues, push, run CI",
+  spare: "Can read its code and confidential issues, push, run pipelines",
+};
+export const MAINTAINER: Phrase = {
+  brief: "LETS OTHERS IN, CI SECRETS, SETTINGS, ALL PUSHES",
+  full: "They can let others in themselves, read and change its CI/CD variables, change its settings, push to protected branches",
+  small: "Can let others in, read CI secrets, change settings, push anywhere",
+  spare:
+    "Can let others in, read its CI/CD variables, change settings, push to protected branches",
+};
+export const OWNER: Phrase = {
+  brief: "LETS OTHERS IN, CI SECRETS, PUBLISHES+DELETES IT",
+  full: "They can let others in themselves, read and change its CI/CD variables, make it public, move it and delete it",
+  small: "Can let others in, read CI secrets, make it public, delete it",
+  spare:
+    "Can let others in, read its CI/CD variables, make it public, delete it",
+};
+/** Who may change members may change their own end date too. */
+export const MOVES_END: Phrase = {
+  brief: "MOVES THAT DATE",
+  full: "They can move that date themselves",
+  spare: "Can move that date",
+};
+/** A role lowered in the project leaves what a group invited to it gives. */
+export const GROUP_MORE: Phrase = {
+  brief: "A GROUP MAY GIVE MORE",
+  full: "A group may still give them more",
+  spare: "A group may give more",
+};
+/** What a seat costs, and whether one is taken, GitLab does not say beforehand. */
+export const SEAT: Phrase = {
+  brief: "MAY TAKE A PAID SEAT",
+  full: "May take a paid seat",
+};
+/** Not to who turned such mails off. */
+export const MAILS_THEM: Phrase = {
+  brief: "MAY MAIL THEM",
+  full: "GitLab may mail them",
+  spare: "May mail them",
+};
+
+/** Whether somebody removed still gets in, which only a group or an open project lets them. */
+export const SHUT_OUT: Phrase = {
+  brief: "NO LONGER IN AS A MEMBER",
+  full: "As a member they can no longer open it: no group lets them in",
+  spare: "As a member they can no longer open it",
+};
+/** The same of somebody GitLab had not let in yet. */
+export const STAYS_OUT: Phrase = {
+  brief: "STAYS OUT AS A MEMBER",
+  full: "As a member they stay out: no group lets them in",
+  spare: "As a member they stay out",
+};
+export const MAY_STAY: Phrase = {
+  brief: "A GROUP MAY LET THEM IN",
+  full: "A group may still let them in",
+};
+export const STILL_PUBLIC: Phrase = {
+  brief: "STILL READ IT: PUBLIC",
+  full: "It is public: they can still read it, as anybody can",
+  spare: "They can still read it: it is public",
+};
+export const STILL_INTERNAL: Phrase = {
+  brief: "MAY STILL READ IT: INTERNAL",
+  full: "It is internal: they may still read it, as others signed in can",
+  spare: "They may still read it: it is internal",
+};
+/** What goes with somebody removed. On-call rotations and escalation rules are on paid plans. */
+export const ENDS_THEIRS: Phrase = {
+  brief: "ENDS INVITATIONS THEY SENT+ON-CALL+ESCALATIONS",
+  full: "Ends invitations they sent, their on-call shifts and escalation rules that call them",
+  spare: "Ends invitations they sent, on-call shifts, escalations to them",
+};

@@ -1,7 +1,7 @@
 # Agent permissions for the gitlab worker. First match wins.
 #
-# Reading changes nothing, so an agent may read merge requests, pipelines, job logs, issues, files
-# and search without approval; gitlab::api::get only sends GET, and what holds a credential or a CI/CD
+# Reading changes nothing, so an agent may read merge requests, pipelines, job logs, issues, files,
+# who is in a project and search without approval; gitlab::api::get only sends GET, and what holds a credential or a CI/CD
 # variable's value comes back blanked or is refused. Marking one to-do done changes only what the
 # person sees, and GitLab's Undo puts it back, so it runs too. So do the changes listed last: their
 # handlers read from GitLab whose project it is and refuse, before anything is written, whatever is
@@ -73,6 +73,7 @@ rules:
   - gitlab::todo::list
   - gitlab::todo::done
   - gitlab::event::list
+  - gitlab::member::view
   - gitlab::variable::list
   - gitlab::mr::create
   - gitlab::mr::edit

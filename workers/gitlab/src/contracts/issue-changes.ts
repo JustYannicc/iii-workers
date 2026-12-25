@@ -19,6 +19,7 @@ import { changesNothing, noCommandIn, split } from "./asking.ts";
 import { Issue } from "./issues.ts";
 import {
   account,
+  Day,
   Iid,
   Labels,
   NamedProject,
@@ -54,7 +55,6 @@ const issueOf = (
     small: `${project}#${iid} ${quoted(title_now, most)}`,
   });
 
-const DueDate = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u));
 const assignees = optional(
   Usernames,
   "Who it is assigned to, by username without the @; replaces the ones it has, empty for nobody."
@@ -83,7 +83,7 @@ export const {
       Schema.String,
       "The description, Markdown, without /commands. Without one GitLab takes the project's default template, if it has one, and runs the /commands in it."
     ),
-    due_date: optional(DueDate, "When it is due, as YYYY-MM-DD."),
+    due_date: optional(Day, "When it is due, as YYYY-MM-DD."),
     labels: optional(
       Labels,
       "Labels to put on it. GitLab makes one the project does not have yet."
@@ -148,7 +148,7 @@ const EditInput = Schema.Struct({
     "The new description, Markdown, without /commands."
   ),
   due_date: optional(
-    Schema.NullOr(DueDate),
+    Schema.NullOr(Day),
     "When it is due, as YYYY-MM-DD; null clears it."
   ),
   milestone: optional(

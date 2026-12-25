@@ -116,3 +116,15 @@ export const describeTwoFactorLive = implementDescription(
   contracts.describeTwoFactor,
   contracts.describeTwoFactor.line
 );
+export const describeAddMemberLive = implementDescription(
+  contracts.describeAddMember,
+  contracts.describeAddMember.line
+);
+export const describeChangeMemberLive = implementDescription(
+  contracts.describeChangeMember,
+  contracts.describeChangeMember.line
+);
+export const describeRemoveMemberLive = implementDescription(
+  contracts.describeRemoveMember,
+  contracts.describeRemoveMember.line
+);

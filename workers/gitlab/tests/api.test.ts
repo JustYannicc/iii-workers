@@ -329,9 +329,9 @@ const REFUSED: readonly (readonly [string, Write, RegExp])[] = [
       ["a deleted project", "DELETE", P],
       ["a project's settings", "PUT", P],
       ["a group's variable", "POST", `${G}/variables`],
-      ["a member", "POST", `${P}/members`],
+      ["a group's member", "POST", "/api/v4/groups/team/members"],
       ["a member with a format after it", "POST", `${P}/members.json`],
-      ["an endpoint behind an encoded /", "DELETE", `${P}/members%2F7`],
+      ["an endpoint behind an encoded /", "DELETE", `${P}/hooks%2F7`],
       ["an endpoint in capitals", "DELETE", `${P}/Labels/bug`],
       ["a protected branch", "DELETE", `${P}/protected_branches/main`],
       ["a webhook", "POST", `${P}/hooks`],
@@ -460,6 +460,16 @@ const REFUSED: readonly (readonly [string, Write, RegExp])[] = [
     "a name for nothing",
     { method: "DELETE", now: { milestone: "a" }, path: `${P}/wikis/home` },
     /now takes nothing for this write/u,
+  ],
+  [
+    "somebody let into a project",
+    { body: { user_id: 8 }, method: "POST", path: `${P}/members` },
+    /gitlab::member::add/u,
+  ],
+  [
+    "somebody taken out of a project",
+    { method: "DELETE", path: `${P}/members/8` },
+    /gitlab::member::update or gitlab::member::remove/u,
   ],
   [
     "a command in a comment",

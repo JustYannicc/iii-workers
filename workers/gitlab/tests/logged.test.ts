@@ -135,6 +135,32 @@ const CALLS = [
     { ...named, into: WORD, remove_source_branch: true },
     { ...mergeRequest, target_branch: WORD, title: WORD }
   ),
+  logged(contracts.viewMember, { ...at, username: WORD }, []),
+  logged(
+    contracts.addMember,
+    {
+      ...at,
+      expires_at: null,
+      name_now: WORD,
+      role: "guest",
+      user_id: 8,
+      username: WORD,
+    },
+    [{ id: 8, name: WORD, username: WORD, web_url: WORD }]
+  ),
+  logged(
+    contracts.removeMember,
+    {
+      ...at,
+      name_now: WORD,
+      role_now: "guest",
+      through_groups: "none",
+      user_id: 8,
+      username: WORD,
+      visibility: "private",
+    },
+    [{ id: 8, name: `Other ${WORD}`, username: WORD, web_url: WORD }]
+  ),
   logged(contracts.runPipeline, { ...at, ref: WORD }, {}),
   logged(contracts.listPipelines, { ...at, ref: WORD }, []),
   logged(contracts.jobArtifact, { ...at, job_id: 1, path: WORD }, {}),

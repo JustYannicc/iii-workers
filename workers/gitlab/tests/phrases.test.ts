@@ -16,6 +16,9 @@ const isPhrase = (value: unknown): value is Phrase =>
   "brief" in value &&
   "full" in value;
 
+const CONFIDENTIAL = /confidential/iu;
+const LETS_IN = /lets? others in/iu;
+const SECRETS_READ = /CI\/CD variables|CI secrets/iu;
 const DEPLOYS = /deploy/iu;
 const PAID = /paid CI/iu;
 const STOPS_OLDER = /stop (?:older pipelines|old CI|CI)/iu;
@@ -26,6 +29,28 @@ const CLUSTER = /cluster resources/iu;
 
 /** Every phrase that never changes, by its name or its full words, with what it has to say. */
 const FACTS = {
+  DEVELOPER: [/code/iu, CONFIDENTIAL, /push/iu, /run(?:s)? (?:pipelines|CI)/iu],
+  ENDS_THEIRS: [
+    /ends/iu,
+    /invitations they sent/iu,
+    /on-call/iu,
+    /escalation/iu,
+  ],
+  GROUP_MORE: [/group may/iu, /give .*more/iu],
+  GUEST: [/issues/iu],
+  MAILS_THEM: [/may mail them/iu],
+  MAINTAINER: [LETS_IN, SECRETS_READ, /settings/iu, /push/iu],
+  MAY_STAY: [/group may/iu, /let them in/iu],
+  MOVES_END: [/moves? that date/iu],
+  OWNER: [LETS_IN, SECRETS_READ, /make it public|publishes/iu, /delete/iu],
+  PLANNER: [/code/iu, CONFIDENTIAL, /change|manage/iu],
+  REPORTER: [/code/iu, CONFIDENTIAL],
+  SEAT: [/may take a paid seat/iu],
+  SECURITY_MANAGER: [/code/iu, CONFIDENTIAL, /manages?/iu, /security/iu],
+  SHUT_OUT: [/as a member/iu, /no longer/iu],
+  STAYS_OUT: [/as a member/iu, /stays? out/iu],
+  STILL_INTERNAL: [/may still read it/iu, /internal/iu],
+  STILL_PUBLIC: [/still read it/iu, /public/iu],
   "All who see its page see it, a group's on every project in it, and load its image":
     [/all who see its pages? see it/iu, /load its image/iu],
   ASKS_OWNERS: [/code owners/iu],

@@ -15,6 +15,12 @@ const title = "Make it start faster";
 const onMr = { iid: 1234, project, title_now: title };
 const merge = { ...onMr, into: branch, remove_source_branch: true };
 const onIssue = { iid: 1234, project, title_now: title };
+const onMember = {
+  name_now: "Grace Hopper",
+  project,
+  user_id: 12_345_678,
+  username: "grace.hopper",
+};
 const onPipeline = { pipeline_id: 1_234_567_890, project, ref: branch };
 const onJob = {
   job_id: 12_345_678_901,
@@ -40,6 +46,30 @@ interface As {
   readonly account?: string;
 }
 const LINES = {
+  "add somebody": async (as: As) =>
+    await lineOf(contracts.describeAddMember, {
+      ...as,
+      ...onMember,
+      expires_at: "2099-01-31",
+      role: "maintainer",
+    }),
+  "change somebody's role": async (as: As) =>
+    await lineOf(contracts.describeChangeMember, {
+      ...as,
+      ...onMember,
+      expires_at: null,
+      expires_at_now: null,
+      role: "maintainer",
+      role_now: "developer",
+    }),
+  "remove somebody": async (as: As) =>
+    await lineOf(contracts.describeRemoveMember, {
+      ...as,
+      ...onMember,
+      role_now: "developer",
+      through_groups: "unknown",
+      visibility: "internal",
+    }),
   approve: async (as: As) =>
     await lineOf(contracts.describeApproveMrAny, { ...as, ...onMr }),
   "cancel a job": async (as: As) =>
