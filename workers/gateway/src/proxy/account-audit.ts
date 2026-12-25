@@ -276,9 +276,7 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
       );
 
     const isAvailable = (account: string) =>
-      access(account).pipe(
-        Effect.map((state) => state !== "blocked" && state !== "busy")
-      );
+      access(account).pipe(Effect.map((state) => state === "available"));
     const available = (account: string) =>
       access(account).pipe(
         Effect.flatMap(

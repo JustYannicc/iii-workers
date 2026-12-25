@@ -2,11 +2,14 @@
 // minutes after their last read, however the store fails.
 import "iii-effect/private";
 import assert from "node:assert/strict";
+import { IncomingMessage } from "node:http";
+import { Socket } from "node:net";
 
 import { Effect, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { test } from "vitest";
 
+import { probeReads } from "../src/proxy/vault-probes.ts";
 import {
   accountsNamed,
   countingStore,
@@ -17,14 +20,15 @@ import {
 } from "./vault-store-fixture.ts";
 
 const minute = 60_000;
-const accounts = accountsNamed(14);
-const [doubtful = "", ...others] = accounts;
+const everyone = accountsNamed(14);
+const [doubtful = "", ...others] = everyone;
 
 type Store = ReturnType<typeof countingStore>;
 type Pool = Effect.Success<ReturnType<typeof openWriter>>;
 
 const exercise = async (
-  body: (pool: Pool, store: Store) => Effect.Effect<void>
+  body: (pool: Pool, store: Store) => Effect.Effect<void>,
+  accounts: readonly string[] = everyone
 ) => {
   await run(
     Effect.gen(function* serve() {
@@ -195,6 +199,109 @@ test("a pool in which no other account can serve is not ready, as before", async
   );
 });
 
+test("a metered account never speaks for the pool", async () => {
+  await run(
+    Effect.gen(function* serve() {
+      const pair = [doubtful, "metered"];
+      const store = countingStore(pair);
+      store.addKey("metered");
+      const pool = yield* openWriter(pair, store, ["metered"]);
+      assert.equal(yield* pool.ready, true);
+      yield* pool.inventory;
+      yield* renewUnclear(pool, store);
+      store.miss(doubtful);
+      assert.equal(yield* pool.ready, false);
+      store.miss(undefined);
+      yield* pass(minute);
+      assert.equal(yield* pool.ready, true);
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  );
+});
+
+test("a record that no account can hold puts only its own out, at every look", async () => {
+  await exercise((pool, store) =>
+    Effect.gen(function* spoil() {
+      store.rotate(doubtful, "not a record", 1);
+      for (let look = 0; look < 12; look += 1) {
+        assert.equal(yield* pool.ready, true);
+        assert.equal(yield* pool.use(doubtful), false);
+        yield* pass(5000);
+      }
+    })
+  );
+});
+
+const requestWith = (ticket: string) => {
+  const req = new IncomingMessage(new Socket());
+  req.headers["x-pool-probe"] = ticket;
+  return req;
+};
+
+test("overlapping checks keep what they found to themselves", async () => {
+  const both = Promise.withResolvers<undefined>();
+  const found: ("doubted" | "serving")[] = ["doubted", "serving"];
+  const probes = probeReads({
+    accounts: everyone,
+    expectedBackend: "counted",
+    readiness: async (_signal, ticket) => {
+      const mine = found.shift();
+      assert.ok(mine);
+      probes.note(requestWith(ticket), mine);
+      if (found.length === 0) {
+        both.resolve(undefined);
+      }
+      await both.promise;
+      return true;
+    },
+  });
+  const check = Effect.isSuccess(probes.verify);
+  assert.deepEqual(await run(Effect.all([check, check], { concurrency: 2 })), [
+    false,
+    true,
+  ]);
+});
+
+test("many checks at once pass although the store is slow to say how it is", async () => {
+  await exercise(
+    (pool, store) =>
+      Effect.gen(function* crowd() {
+        store.rotate(doubtful, sealed(), 1);
+        // One record alone fails, so nobody knows yet that it is the store.
+        store.miss(doubtful);
+        // Its worker says nothing for two seconds, then fails.
+        store.loseStatus();
+        store.slow(0, 2000);
+        yield* pass(6 * minute);
+        const before = store.looks();
+        const checks = yield* Effect.all(
+          Array.from({ length: 12 }, () => pool.ready),
+          { concurrency: 12 }
+        ).pipe(Effect.timeoutOption(5000), Effect.forkChild);
+        yield* Effect.yieldNow.pipe(
+          Effect.repeat({
+            until: () =>
+              checks.pollUnsafe() !== undefined || store.looks() > before,
+          })
+        );
+        for (let second = 0; second < 5; second += 1) {
+          yield* pass(1000);
+          yield* Effect.yieldNow.pipe(
+            Effect.repeat({
+              times: 2000,
+              until: () => checks.pollUnsafe() !== undefined,
+            })
+          );
+        }
+        assert.deepEqual(
+          yield* Fiber.join(checks),
+          Option.some(Array.from({ length: 12 }, () => true))
+        );
+        // Few enough accounts for one socket's queue of connections.
+      }),
+    everyone.slice(0, 4)
+  );
+});
+
 test("a store that refuses the pool closes it for every account", async () => {
   await exercise((pool, store) =>
     Effect.gen(function* refuse() {
@@ -210,9 +317,9 @@ test("a store that refuses the pool closes it for every account", async () => {
 test("a new writer still has to read every record before it is ready", async () => {
   await run(
     Effect.gen(function* start() {
-      const store = countingStore(accounts);
+      const store = countingStore(everyone);
       store.miss(doubtful);
-      const pool = yield* openWriter(accounts, store);
+      const pool = yield* openWriter(everyone, store);
       assert.equal(yield* pool.ready, false);
       store.miss(undefined);
       yield* pass(minute);

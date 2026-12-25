@@ -19,7 +19,8 @@ export const heldNanos = 60n * minute;
 // A daily limit lasts up to 24 hours, and the round before it up to one more.
 /** The same, only while the store itself says it is over its limit. */
 export const limitedNanos = 25n * 60n * minute;
-const lookNanos = 15n * second;
+/** How long the store's word is taken as it was. */
+export const lookNanos = 15n * second;
 const longestLookNanos = 5n * minute;
 const steadyNanos = 10n * minute;
 const firstWaitNanos = 5n * second;
