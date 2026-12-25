@@ -7,7 +7,10 @@ import type { FunctionSpec } from "iii-effect/contract";
 import type { Owner } from "./owner.ts";
 import type { Slot } from "./schedule.ts";
 
-/** The poll could not read the service now. The next tick waits at least `retry_after_ms`. */
+/**
+ * The poll could not read the service now. The next tick waits at least `retry_after_ms`, a day at
+ * most.
+ */
 export class PollFailed extends Schema.TaggedError<PollFailed>()("PollFailed", {
   reason: Schema.String,
   retry_after_ms: Schema.optionalKey(

@@ -479,6 +479,21 @@ test("a key that is reset, or back, while another reads on is looked at at once"
   assert.ok(waited.back <= 3, `${waited.back} seconds`);
 });
 
+test("a key told to wait for years is asked again after a day", async () => {
+  const { run, service } = setup(new Set([onUpload.id]));
+  service.refusing.add("work");
+  service.asks.set("work", 90_000_000);
+  await run(
+    advanceUntil(
+      "a second look at work",
+      () => service.asked.filter((key) => key === "work").length >= 2,
+      "10 minutes"
+    )
+  );
+  const [waited = 0] = gapsOf(service, "work");
+  assert.ok(waited >= 86_400 && waited <= 87_600, `${waited} seconds`);
+});
+
 test("a wait that ends while another key is looked at does not have the others asked early", async () => {
   const { run, service } = setup(new Set([onUpload.id]));
   const looks = (key: string) =>
