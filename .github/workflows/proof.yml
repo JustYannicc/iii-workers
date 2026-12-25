@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 # checks (1 to 12), web and clients are green on these commits in run 51731733557.
-# A stack of thirteen commits, each on top of the one before; L0 is main.
+# A stack of commits, each on top of the one before; L0 is main. L13 goes on L9.
 env:
   L0: 853b8350d842bf8a126a52f2640b1584e6daa84c
   L1: 4dd701ffc39159398957d296f17b17bdb2341c1e
@@ -20,7 +20,7 @@ env:
   L10: 6a994ccab0b45d7d945453c72b580f005e334dfe
   L11: ac635617ee904d51bd3925489e421ea45f6ec4ed
   L12: dcc665800f854b9f1cbaa4457179f27c3363334e
-  L13: be358e0096920db96e283b7ddb284e57c86cbe03
+  L13: 3d71445e8aaad1edcc79c35ea8397f770a250492
 
 jobs:
   test:
@@ -58,9 +58,9 @@ jobs:
       - name: Get the commits
         run: |
           sudo sysctl -qw net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
-          git init -q . && git fetch -q --depth 90 https://github.com/JustYannicc/workers.git "$L13"
+          git init -q . && git fetch -q --depth 90 https://github.com/JustYannicc/workers.git "$L12" "$L13"
           first="L${LAYERS%% *}"; git checkout -q --detach "${!first}"
-          git cat-file -e "$L0^{commit}"; git log --oneline "$L0..$L13"
+          git cat-file -e "$L0^{commit}"; git log --oneline "$L0..$L12"; git log --oneline "$L9..$L13"
       - name: Build the pages the crates carry
         if: matrix.pages
         run: |
@@ -206,7 +206,7 @@ jobs:
             curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz | tar -xz -C /tmp actionlint
           fi
           for n in $LAYERS; do
-            this="L$n"; prev="L$((n - 1))"; before="${!prev}"
+            this="L$n"; prev="L$((n - 1))"; [ "$n" = 13 ] && prev=L9; before="${!prev}"
             git checkout -q -f --detach "${!this}"
             "$KIND"
           done
