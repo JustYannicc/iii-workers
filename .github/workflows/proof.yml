@@ -1,0 +1,40 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        run:
+          - cargo test --locked -p iii -p iii-sandbox-contract --all-features --no-fail-fast
+          - cargo clippy --locked -p iii --all-targets --all-features
+          - npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile && pnpm --filter @iii-dev/observability build && pnpm --filter @iii-dev/helpers build && pnpm --filter @iii-dev/helpers type-check && pnpm --filter @iii-dev/helpers test && pnpm --filter iii-browser-sdk exec tsc --noEmit
+          - cargo fmt --all -- --check && cargo clippy --locked -p iii-sdk -p iii-helpers --all-targets --all-features -- -D warnings && cargo test --locked -p iii-helpers --all-features && cargo test --locked -p iii-sdk --all-features --no-run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      REPOSITORY: JustYannicc/iii
+      COMMIT: "aabecf8c2995a76940fe8dbf6f3889de82bb7386"
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /opt/hostedtoolcache/CodeQL /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/microsoft
+          sudo apt-get install -y lld || { sudo apt-get update && sudo apt-get install -y lld; }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Run it
+        run: |
+          rustup show active-toolchain || rustup toolchain install stable
+          ${{ matrix.run }}
