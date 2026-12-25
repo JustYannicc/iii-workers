@@ -2536,7 +2536,9 @@ export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
       call(linkNewKey, input, { timeout: WRITE_TIMEOUT }).pipe(
         Effect.tap(() =>
           Effect.gen(function* readAgain() {
-            (yield* AtomRegistry).refresh(snapshot);
+            const registry = yield* AtomRegistry;
+            registry.refresh(snapshot);
+            registry.refresh(vaultAccounts);
           })
         )
       ),
