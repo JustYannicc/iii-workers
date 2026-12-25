@@ -1,5 +1,5 @@
 // Rename on an MCP server's account: only the title on connect's record changes. The entry in
-// mcp-client, its sign-in and any agent access stay, and the title outlives a new sign-in.
+// mcp-client and its sign-in stay, and the title outlives a new sign-in.
 import assert from "node:assert/strict";
 
 import { setUpByHand } from "connect/testing";

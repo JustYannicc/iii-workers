@@ -3730,7 +3730,6 @@ const ShownTitle = Schema.String.check(
 /** Why connect did not do what the page asked of an MCP account (`connect::mcp-accounts::*`). */
 export const McpAccountWhy = Schema.Literals([
   "not_mcp_client",
-  "grant_changed",
   "label_invalid",
   "label_taken",
   "set_up_by_hand",
@@ -3762,8 +3761,6 @@ const MCP_ACCOUNT_WORDS: Readonly<Record<McpAccountWhy, string>> = {
     "Could not check mcp-client. Check the account before trying again.",
   changed:
     "The account's entry in mcp-client is not the one connect added, so connect leaves it alone.",
-  grant_changed:
-    "The sign-in or agent access changed. Check the account before allowing access.",
   guard_missing:
     "agent-guard does not hold agents back from this server's tools yet, so connect approves nothing.",
   label_invalid:
@@ -3819,91 +3816,9 @@ const McpSignInInput = Schema.Struct({
   console: Schema.optionalKey(ConsoleAddress),
 });
 
-export const McpGeneration = Schema.String.check(
-  Schema.isPattern(/^[0-9a-f]{32}$/u)
-);
 export const McpFingerprint = Schema.String.check(
   Schema.isPattern(/^[0-9a-f]{64}$/u)
 );
-export const McpBinding = Schema.Struct({
-  fingerprint: McpFingerprint,
-  generation: McpGeneration,
-  identity: Schema.NullOr(
-    Schema.Struct({
-      issuer: Schema.String,
-      subject: Schema.String,
-      account_id: Schema.String,
-      zone_ids: Schema.Array(Schema.String),
-    })
-  ),
-});
-
-export const mcpGrantsList = defineFunction({
-  callerBound: true,
-  id: "connect::mcp-grants::list",
-  description:
-    "Recorded grants for mcp-access alone. Check the binding against the current sign-in before every read.",
-  error: Schema.Union([NotOwnerOf]),
-  input: Schema.Struct({}),
-  internal: true,
-  observable: false,
-  readOnly: true,
-  output: Schema.Struct({
-    grants: Schema.Array(
-      Schema.Struct({
-        server: Schema.String,
-        service: Schema.String,
-        label: Schema.String,
-        binding: McpBinding,
-        agents: Schema.Tuple([Schema.Literal("*")]),
-        granted_at: Schema.Finite,
-      })
-    ),
-  }),
-});
-
-export const mcpGrantsGrant = defineFunction({
-  id: "connect::mcp-grants::grant",
-  description:
-    "Let all agents use reviewed reads on the Cloudflare sign-in confirmed on the Connections page.",
-  callers: "app",
-  internal: true,
-  observable: false,
-  visibility: ["app"],
-  onBehalf: "nobody_else",
-  input: Schema.Struct({
-    service: Schema.Literal("cloudflare"),
-    label: McpLabel,
-    generation: McpGeneration,
-    revision: Schema.String,
-  }),
-  error: Schema.Union([UnknownService, McpAccountRefused, SignInFailed]),
-  output: Schema.Struct({ granted: Schema.Literal(true) }),
-});
-
-export const mcpGrantsStop = defineFunction({
-  id: "connect::mcp-grants::stop",
-  description:
-    "Withdraw the agent reads the person allowed on this Cloudflare account, without ending their sign-in. Tools that agent-guard's settings open stay open.",
-  callers: "app",
-  internal: true,
-  observable: false,
-  visibility: ["app"],
-  onBehalf: "nobody_else",
-  input: Schema.Struct({
-    service: Schema.Literal("cloudflare"),
-    label: McpLabel,
-  }),
-  error: Schema.Union([McpAccountRefused]),
-  output: Schema.Struct({ stopped: Schema.Literal(true) }),
-});
-
-export const McpAccess = Schema.Struct({
-  state: Schema.Literals(["off", "granted", "previous", "unknown"]),
-  generation: Schema.optionalKey(McpGeneration),
-  revision: Schema.String,
-});
-
 /** An MCP account's state, from mcp-client's own, said plainly. */
 export const McpAccountState = Schema.Literals([
   "connected",
@@ -3918,6 +3833,17 @@ export const McpAccountState = Schema.Literals([
   "unknown",
 ]);
 export type McpAccountState = typeof McpAccountState.Type;
+
+/** What agents can do with a service's accounts, as agent-guard is set. */
+export const McpAgents = Schema.Literals([
+  "nothing",
+  "opened",
+  "depends",
+]).annotate({
+  description:
+    "nothing: agent-guard denies them every tool. opened: they read what agent-guard's settings or the person opened, and anything not marked read-only waits for approval or is refused. depends: agent-guard is set in neither of these ways. Absent when agent-guard or mcp-client did not answer.",
+});
+export type McpAgents = typeof McpAgents.Type;
 
 export const McpManualAction = Schema.Literals([
   "sign_in",
@@ -4027,6 +3953,7 @@ export const mcpAccountsList = defineFunction({
             "ready: agent-guard denies agents the server's tools (guard_glob), or, in mode default_deny with mcp::* in readOnlyOnly, every one nobody opened to them. missing: it does neither, and connect approves nothing. unknown: agent-guard did not answer.",
         }),
         guard_glob: Schema.String,
+        agents: Schema.optionalKey(McpAgents),
         mcp_client: Schema.Literals([
           "ready",
           "cant_check",
@@ -4051,7 +3978,6 @@ export const mcpAccountsList = defineFunction({
               description:
                 "connect: added here. hand: set up by hand in mcp-client, shown and never changed. conflict: added here, but an entry set up by hand has its name; never acted on.",
             }),
-            access: Schema.optionalKey(McpAccess),
             state: McpAccountState,
             ...McpProof.fields,
             removal_incomplete: Schema.optionalKey(McpRemovalStep),

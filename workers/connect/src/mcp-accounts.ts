@@ -3,9 +3,9 @@
 // one on the Connections page; connect asks mcp-client to keep the entry <service>-<label> for it,
 // approves exactly that entry, by its name and fingerprint, once agent-guard holds agents back
 // from its tools, and hands the page the sign-in's address. mcp-client keeps the session and every
-// credential. Connect records the entry and any grant for its sign-in (mcp-account-records.ts) and
-// never calls an mcp::* tool, a secrets::* function or configuration::*. Each step can stop and be
-// tried again. Only an operator template change can replace a stale sign-in.
+// credential. Connect records the entry (mcp-account-records.ts) and never calls an mcp::* tool, a
+// secrets::* function or configuration::*. Each step can stop and be tried again. Only an operator
+// template change can replace a stale sign-in.
 import { Effect, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
@@ -51,11 +51,6 @@ import {
   signOut,
   validated,
 } from "./mcp-client-calls.ts";
-import {
-  clearGrant,
-  currentForGrant,
-  withoutGrant,
-} from "./mcp-grant-state.ts";
 import { guardCovers, guardGlob } from "./mcp-guard.ts";
 import { labelFits, nameCollides, serverName, stateOf } from "./mcp-names.ts";
 import { matchesSignIn, templateProblem } from "./mcp-oauth.ts";
@@ -87,7 +82,7 @@ const signInAddress = Effect.fn("connect.mcpSignInAddress")(
 );
 
 /** Approve nothing until agent-guard holds agents back from this service's entries (mcp-guard.ts). */
-export const guarded = Effect.fn("connect.mcpGuarded")(function* guarded(
+const guarded = Effect.fn("connect.mcpGuarded")(function* guarded(
   service: string
 ) {
   const answer = yield* guardAnswer;
@@ -180,16 +175,15 @@ const recordFor = Effect.fn("connect.mcpRecordFor")(function* recordFor(
 });
 
 /** Check ownership again on every action. A local record can outlive the managed entry. */
-export const owned = Effect.fn("connect.mcpOwned")(function* owned(
+const owned = Effect.fn("connect.mcpOwned")(function* owned(
   service: McpService,
   label: string,
-  action: "sign_out" | "remove" | "grant"
+  action: "sign_out" | "remove"
 ) {
   const server = yield* nameFor(service, label);
   const record = yield* recordFor(service, server, label);
   const listed = yield* serversList;
-  const snapshot = yield* managedSnapshot;
-  const { servers, templates } = snapshot;
+  const { servers, templates } = yield* managedSnapshot;
   const mine = findManaged(servers, server);
   if (mine === undefined) {
     if (record === undefined) {
@@ -206,14 +200,6 @@ export const owned = Effect.fn("connect.mcpOwned")(function* owned(
   }
   if (mine.conflict) {
     return yield* refused("set_up_by_hand");
-  }
-  if (
-    action === "grant" &&
-    (record === undefined ||
-      listed.get(server) !== "ready" ||
-      !currentForGrant(service, record, snapshot))
-  ) {
-    return yield* refused("changed");
   }
   // A stale first put or a known unfinished replacement can only be removed.
   if (interruptedPut(record, mine)) {
@@ -242,7 +228,6 @@ export const mcpAccountsSignOutLive = implement(mcpAccountsSignOut, (input) =>
     log.set({ connect: { mcp_account: input.label, service: service.id } });
     const record = yield* owned(service, input.label, "sign_out");
     const result = yield* Effect.result(signOut(record.server));
-    yield* clearGrant(record.server);
     yield* mcpForget(record.server);
     return { state: stateOf(yield* Effect.fromResult(result)) };
   })
@@ -255,7 +240,7 @@ const incomplete = Effect.fn("connect.mcpIncomplete")(function* incomplete(
   code: McpAccountRefused["code"] = "removal_incomplete"
 ) {
   yield* mcpAccounts.modify(server, (kept) =>
-    Option.some({ ...withoutGrant(kept), removing: step })
+    Option.some({ ...kept, removing: step })
   );
   return yield* refused(code, step);
 });
@@ -291,7 +276,6 @@ export const mcpAccountsRemoveLive = implement(mcpAccountsRemove, (input) =>
         }
         log.set({ connect: { mcp_step: "signed_out" } });
       }
-      yield* clearGrant(server);
       yield* removeManaged(server, mine.fingerprint).pipe(
         Effect.catchTag("McpAccountRefused", ({ code }) =>
           incomplete(server, "remove", code)

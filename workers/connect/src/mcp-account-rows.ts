@@ -1,14 +1,9 @@
-// Read one snapshot for both kinds of account. Only managed entries can carry grants.
+// Read one snapshot for both kinds of account.
 import { Effect, Option, Struct } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { mcpAccountsList, STOCK_READ_TIMEOUT_MS } from "./contracts.ts";
-import type {
-  McpAccess,
-  McpAccountState,
-  McpProof,
-  McpRemovalStep,
-} from "./contracts.ts";
+import { mcpAccountsList } from "./contracts.ts";
+import type { McpAccountState, McpProof, McpRemovalStep } from "./contracts.ts";
 import {
   entryOf,
   findManaged,
@@ -22,15 +17,13 @@ import type {
 } from "./mcp-account-records.ts";
 import { mcpChecks, proofFields, whyAt, whyByHand } from "./mcp-checks.ts";
 import type { guardAnswer, Managed } from "./mcp-client-calls.ts";
-import { accessForPage, revisionOf } from "./mcp-grant-state.ts";
-import { guardCovers, guardGlob } from "./mcp-guard.ts";
+import { agentsMay, guardCovers, guardGlob } from "./mcp-guard.ts";
 import { inventory } from "./mcp-inventory.ts";
 import { labelOf, ofService, stateOf } from "./mcp-names.ts";
 import { templateProblem } from "./mcp-oauth.ts";
 
 /** One account as the page draws it. */
 interface Shown extends Partial<typeof McpProof.Type> {
-  readonly access?: typeof McpAccess.Type;
   readonly label: string;
   readonly title?: string;
   readonly server: string;
@@ -108,16 +101,9 @@ export const accountsOf = (
         shown.by === "hand" || record?.title === undefined
           ? shown
           : { ...shown, title: record.title };
-      const withRemoval =
-        shown.by !== "connect" || record?.removing === undefined
-          ? named
-          : { ...named, removal_incomplete: record.removing };
-      return record?.grant === undefined
-        ? withRemoval
-        : {
-            ...withRemoval,
-            access: { state: "unknown", revision: revisionOf(record) },
-          };
+      return shown.by !== "connect" || record?.removing === undefined
+        ? named
+        : { ...named, removal_incomplete: record.removing };
     });
 };
 
@@ -160,7 +146,7 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
       );
       const issue = problem === "changed" ? "not_managing" : problem;
       const local = records.filter((record) => record.service === service.id);
-      const shown = accountsOf(
+      const accounts = accountsOf(
         service,
         ids,
         local,
@@ -179,35 +165,20 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
                 )),
             }
       );
-      // Bound the entire batch. Slow binding reads must leave sign-in and Stop available.
-      const checked = yield* Effect.forEach(
-        shown,
-        (row) =>
-          Effect.gen(function* withAccess() {
-            const record = local.find(({ server }) => server === row.server);
-            if (
-              !record ||
-              !snapshot ||
-              row.by !== "connect" ||
-              row.state !== "connected"
-            ) {
-              return row;
-            }
-            const access = yield* accessForPage(service, record, snapshot);
-            return access === undefined ? row : { ...row, access };
-          }),
-        { concurrency: 4 }
-      ).pipe(Effect.timeoutOption(STOCK_READ_TIMEOUT_MS));
       const row = {
-        accounts: Option.getOrElse(checked, () => shown),
+        accounts,
         guard: guardOf(guard, service.id),
         guard_glob: guardGlob(service.id),
         mcp_client: reach === "ready" ? (issue ?? reach) : reach,
         service: service.id,
+        ...(reach !== "cant_check" &&
+          Option.isSome(guard) && {
+            agents: agentsMay(guard.value, service.id),
+          }),
       };
       rows.push(row);
       if (row.guard !== "ready" || row.mcp_client !== "ready") {
-        blocked.push(Struct.omit(row, ["accounts"]));
+        blocked.push(Struct.omit(row, ["accounts", "agents"]));
       }
     }
     const held = [...manual.values()].flatMap(({ row }) =>

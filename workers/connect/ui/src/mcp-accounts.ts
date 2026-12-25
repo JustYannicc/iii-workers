@@ -201,8 +201,6 @@ const REFUSAL_WORDS: Readonly<
 > = {
   cant_check: CANT_CHECK,
   changed: "This account was changed outside this page, so it's left alone.",
-  grant_changed:
-    "The sign-in or agent access changed. Check the account and confirm again.",
   guard_missing: "You can't sign in here yet.",
   label_invalid: "This account couldn't be added.",
   label_taken:

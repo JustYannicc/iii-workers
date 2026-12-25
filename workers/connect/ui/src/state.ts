@@ -48,8 +48,6 @@ import {
   listSiteIcons,
   siteIconsChanged,
   McpAccountRefused,
-  mcpGrantsGrant,
-  mcpGrantsStop,
   mcpAccountsAdd,
   mcpAccountsChanged,
   mcpAccountsCheck,
@@ -3207,37 +3205,5 @@ export const removeMcpAccount = consoleRuntime.fn<McpAsked>()((asked) =>
       )
     ),
     Effect.tap(() => mcpLeft(asked))
-  )
-);
-
-/** A yes to agents reading through one account, bound to the sign-in the person was asked about. */
-interface GrantAsked
-  extends McpAsked, Pick<typeof mcpGrantsGrant.input.Type, "generation"> {
-  readonly revision: string;
-}
-
-// Which services take a grant is connect's to say: the page asks for whichever row carries one, and
-// the contract refuses any other before it is sent.
-const refusedHere = () => new SaidHere({ message: GENERIC });
-
-export const grantMcpAccess = consoleRuntime.fn<GrantAsked>()((asked) =>
-  mcpCall(
-    Schema.decodeUnknownEffect(mcpGrantsGrant.input)(asked).pipe(
-      Effect.mapError(refusedHere),
-      Effect.andThen((input) =>
-        call(mcpGrantsGrant, input, { timeout: WRITE_TIMEOUT })
-      )
-    )
-  )
-);
-
-export const stopMcpAccess = consoleRuntime.fn<McpAsked>()((asked) =>
-  mcpCall(
-    Schema.decodeUnknownEffect(mcpGrantsStop.input)(asked).pipe(
-      Effect.mapError(refusedHere),
-      Effect.andThen((input) =>
-        call(mcpGrantsStop, input, { timeout: WRITE_TIMEOUT })
-      )
-    )
   )
 );

@@ -11,7 +11,6 @@ import {
   mcpConfigValidate,
   mcpLoginSignOut,
   mcpLoginStart,
-  mcpManagedBinding,
   mcpManagedList,
   mcpManagedPut,
   mcpManagedRemove,
@@ -77,26 +76,6 @@ export const managedSnapshot = call(mcpManagedList, {}).pipe(
 export const managedList = managedSnapshot.pipe(
   Effect.map(({ servers }): readonly Managed[] => servers)
 );
-
-/** The current sign-in belongs to the exact entry connect added. */
-export const signedBinding = (server: string, fingerprint: string) =>
-  call(mcpManagedBinding, { server }).pipe(
-    Effect.mapError(unanswered(true)),
-    Effect.flatMap(answered),
-    Effect.flatMap((live) =>
-      live.signed_in &&
-      live.server === server &&
-      live.fingerprint === fingerprint &&
-      live.generation !== undefined &&
-      live.generation !== null
-        ? Effect.succeed({
-            fingerprint: live.fingerprint,
-            generation: live.generation,
-            identity: live.identity,
-          })
-        : Effect.fail(refused("grant_changed"))
-    )
-  );
 
 /** Every server mcp-client has, by name, with its state. */
 export const serversList = call(mcpServersList, {}).pipe(

@@ -1,27 +1,28 @@
-// Connect records the entries it added to mcp-client and any agent grant or
-// unfinished removal on each one. Only mcp-client holds the credentials.
+// Connect records the entries it added to mcp-client and any unfinished removal
+// on each one. Only mcp-client holds the credentials.
 import { Effect, Option, Schema, Struct } from "effect";
 
 import { services } from "./accounts.ts";
 import { McpEntry } from "./callees.ts";
-import { McpBinding, McpRemovalStep, UnknownService } from "./contracts.ts";
+import { McpRemovalStep, UnknownService } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { acceptedFor, Declared } from "./declared-entries.ts";
 import { refused } from "./mcp-client-calls.ts";
 import type { Managed } from "./mcp-client-calls.ts";
 import { collection } from "./records.ts";
 
-/** What connect keeps of an account it added: that it added it, and exactly what. */
+/**
+ * What connect keeps of an account it added: that it added it, and exactly what. A record of an
+ * earlier connect may also hold a `grant`, which is not read and goes at the record's next write.
+ */
 export const KeptMcpAccount = Schema.Struct({
   // Earlier records were always bare OAuth.
   auth: Schema.optionalKey(McpEntry.fields.auth),
   fingerprint: Schema.String,
-  // Recovery only. Never grants access or authorizes a sign-in.
+  // Recovery only. Never authorizes a sign-in.
   pending_fingerprint: Schema.optionalKey(Schema.String),
   label: Schema.String,
-  grant: Schema.optionalKey(
-    Schema.Struct({ binding: McpBinding, granted_at: Schema.Finite })
-  ),
+  // Written by an earlier connect, and kept for one: nothing here reads it.
   revision: Schema.optionalKey(Schema.String),
   removing: Schema.optionalKey(McpRemovalStep),
   server: Schema.String,

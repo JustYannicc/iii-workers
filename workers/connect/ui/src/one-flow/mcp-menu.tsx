@@ -4,17 +4,9 @@ import type { ReactNode } from "react";
 
 import { whyNotMcpTitle } from "../mcp-accounts.ts";
 import type { McpServiceShown } from "../mcp-accounts.ts";
-import {
-  announce,
-  grantMcpAccess,
-  removeMcpAccount,
-  renameMcpAccount,
-  stopMcpAccess,
-} from "../state.ts";
+import { announce, removeMcpAccount, renameMcpAccount } from "../state.ts";
 import { tidyTitle } from "../steps.ts";
 import { AccountUses } from "./account-uses.tsx";
-import type { AgentReads } from "./account-uses.tsx";
-import { canSignIn } from "./from-mcp.ts";
 import type { Calls } from "./mcp-sign-in.ts";
 import { AccountMenu, noLimits } from "./menu-dialog.tsx";
 import type { AccountMenuEntry } from "./menu-dialog.tsx";
@@ -40,42 +32,14 @@ export const McpMenu = ({
 }) => {
   const rename = useAtomSet(renameMcpAccount, { mode: "promise" });
   const remove = useAtomSet(removeMcpAccount, { mode: "promise" });
-  const grant = useAtomSet(grantMcpAccess, { mode: "promise" });
-  const stop = useAtomSet(stopMcpAccess, { mode: "promise" });
   const say = useAtomSet(announce);
   const row = shown.row?.accounts.find(({ server }) => server === picked?.id);
   if (picked === undefined || row === undefined) {
     return null;
   }
   const { name } = picked;
-  const { access, label } = row;
+  const { label } = row;
   const account = { label, service: service.id };
-  const agents: AgentReads | undefined =
-    access === undefined
-      ? undefined
-      : {
-          access,
-          busy: calls.busy,
-          canAllow:
-            canSignIn(shown) &&
-            row.by === "connect" &&
-            row.state === "connected" &&
-            row.removal_incomplete === undefined,
-          onAllow: (bound) => {
-            void calls.run(async () => {
-              await grant({ ...account, ...bound });
-              say(`Allowed agent reads for ${name}.`);
-            });
-          },
-          onStop: () => {
-            void calls.run(async () => {
-              await stop(account);
-              say(`You no longer allow agent reads for ${name}.`);
-            });
-          },
-          said: calls.said,
-          signedOut: row.state === "sign_in_again",
-        };
   return (
     <AccountMenu
       entry={entry}
@@ -110,13 +74,10 @@ export const McpMenu = ({
       }}
       uses={
         <AccountUses
-          agents={agents}
+          agents={shown.row?.agents ?? "unknown"}
           logo={logo}
           name={name}
-          onClose={() => {
-            calls.forget();
-            onClose();
-          }}
+          onClose={onClose}
           service={service}
         />
       }
