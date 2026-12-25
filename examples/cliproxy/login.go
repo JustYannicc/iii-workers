@@ -23,10 +23,18 @@ type login struct {
 	exchange                func(context.Context, string) (credential, error)
 }
 
-func (a *slot) grants() *http.Client {
+// grants reaches only the sign-in hosts. A renewal passes the exchange that
+// judges its token request; a sign-in has none.
+func (a *slot) grants(e *exchange) *http.Client {
 	return &http.Client{Timeout: 25 * time.Second, CheckRedirect: noRedirect, Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
 		if a.Provider == "codex" && exact(r, "POST", "auth.openai.com/oauth/token") ||
-			a.Provider == "claude" && (exact(r, "POST", "platform.claude.com/v1/oauth/token") || exact(r, "GET", "api.anthropic.com/api/oauth/profile") || exact(r, "GET", "api.anthropic.com/api/oauth/claude_cli/roles")) {
+			a.Provider == "claude" && exact(r, "POST", "platform.claude.com/v1/oauth/token") {
+			if e != nil {
+				return e.send(a.transport, r)
+			}
+			return a.transport.RoundTrip(r)
+		}
+		if a.Provider == "claude" && (exact(r, "GET", "api.anthropic.com/api/oauth/profile") || exact(r, "GET", "api.anthropic.com/api/oauth/claude_cli/roles")) {
 			return a.transport.RoundTrip(r)
 		}
 		return nil, unavailable
@@ -43,9 +51,9 @@ func fromClaude(t claude.ClaudeTokenData) (credential, error) {
 	}
 	return credential{Access: t.AccessToken, Refresh: t.RefreshToken, Subject: t.AccountUUID, Organization: t.OrganizationUUID, Expires: until}, err
 }
-func (a *slot) refresh(ctx context.Context, c credential) (credential, error) {
+func (a *slot) refresh(ctx context.Context, c credential, e *exchange) (credential, error) {
 	if a.Provider == "codex" {
-		t, err := sdk.NewCodexGrantClient(nil, "", a.grants()).RefreshTokens(sdk.WithCodexRefreshJournal(ctx, &acquisition{}), c.Refresh)
+		t, err := sdk.NewCodexGrantClient(nil, "", a.grants(e)).RefreshTokens(sdk.WithCodexRefreshJournal(ctx, &acquisition{}), c.Refresh)
 		if err != nil {
 			return credential{}, unavailable
 		}
@@ -54,7 +62,7 @@ func (a *slot) refresh(ctx context.Context, c credential) (credential, error) {
 		}
 		return fromCodex(*t)
 	}
-	t, err := sdk.NewClaudeGrantClient(nil, "", a.grants()).RefreshTokens(ctx, c.Refresh)
+	t, err := sdk.NewClaudeGrantClient(nil, "", a.grants(e)).RefreshTokens(ctx, c.Refresh)
 	if err != nil {
 		return credential{}, unavailable
 	}
@@ -111,7 +119,7 @@ func (a *slot) start(ctx context.Context, session string) (string, error) {
 		if e != nil {
 			return "", blocked
 		}
-		client := sdk.NewCodexGrantClient(nil, "", a.grants())
+		client := sdk.NewCodexGrantClient(nil, "", a.grants(nil))
 		link, err = client.GenerateAuthURL(p.state, pkce)
 		p.exchange = func(ctx context.Context, code string) (credential, error) {
 			bundle, e := client.ExchangeCodeForTokens(ctx, code, pkce)
@@ -125,7 +133,7 @@ func (a *slot) start(ctx context.Context, session string) (string, error) {
 		if e != nil {
 			return "", blocked
 		}
-		client := sdk.NewClaudeGrantClient(nil, "", a.grants())
+		client := sdk.NewClaudeGrantClient(nil, "", a.grants(nil))
 		link, _, err = client.GenerateAuthURL(p.state, pkce)
 		p.exchange = func(ctx context.Context, code string) (credential, error) {
 			bundle, e := client.ExchangeCodeForTokens(ctx, code, p.state, pkce)

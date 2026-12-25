@@ -516,6 +516,8 @@ export const openWriter = (accounts: readonly string[], store: Store) =>
       streaming,
       claim: (account: string, value = sealed()) =>
         wait(async () => await proxy.claim(account, value)),
+      commit: (account: string, value: string) =>
+        wait(async () => await proxy.commit(account, value)),
       held: proxy.held,
       inventory,
       outcomes,

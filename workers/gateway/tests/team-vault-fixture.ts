@@ -1,7 +1,7 @@
 // A real vault socket and router journal. The secrets worker and the admission
 // probe are local stand-ins. No request reaches a provider or a shared engine.
 import "iii-effect/private";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request } from "node:http";
 
@@ -177,6 +177,13 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
             store: "vault",
             backend: drift ? "other" : "fixture",
             consumers: ["pools"],
+            // As the secrets worker does, never the value itself.
+            fingerprint: createHash("sha256")
+              .update(current)
+              .digest("hex")
+              .slice(0, 16),
+            created_at: "2026-01-01T00:00:00.000Z",
+            updated_at: "2026-01-01T00:00:00.000Z",
           });
           drift = false;
           metadataUntilPause -= 1;

@@ -210,8 +210,9 @@ func ordinaryCase(t *testing.T, source, variant string) {
 		p.later(variant, false)
 		cached = a.probe(ctx)
 	case "rotation":
-		// Half of the one-hour grant has elapsed, so a probe claims a refresh.
-		time.Sleep(30 * time.Minute)
+		// Half of the one-hour grant and the longest stagger have elapsed, so a
+		// probe claims a refresh.
+		time.Sleep(34 * time.Minute)
 		drain := make(chan struct{})
 		f.store.hold, f.store.drain = drain, drainRefusal
 		claim := probe(a)
