@@ -110,6 +110,8 @@ export interface Service {
   readonly blocked?: string;
   /** What an account may be used for, when it is more than one thing. */
   readonly uses?: readonly Use[];
+  /** Some of it is on already and stays on here: the account's own menu is where it goes off. */
+  readonly offInMenu?: true;
   /** What checking a key costs the account, in the service's words. */
   readonly checkCosts?: string;
   /** What a sign-in gives iii where that is everything: read before every approval. */

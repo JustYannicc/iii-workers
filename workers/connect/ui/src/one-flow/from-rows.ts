@@ -27,7 +27,7 @@ import type {
 } from "../suites.ts";
 import { statusFrom } from "./account-status.ts";
 import { withEnd } from "./ends.ts";
-import type { Account, App, Asked, Kind, Service } from "./service.ts";
+import type { Account, App, Asked, Kind, Service, Use } from "./service.ts";
 import type { Status } from "./status.ts";
 import { offLine, usesFrom } from "./uses.ts";
 import { freeApps, websiteHomes } from "./website.ts";
@@ -290,6 +290,23 @@ const rightsOf = ({ actsAsPerson, name }: SuiteRow): string | undefined => {
 };
 
 /**
+ * What a sign-in can ask for. It only adds: what is on keeps its tick, since taking it out here
+ * would do nothing.
+ */
+const usesPartOf = (
+  suite: SuiteRow,
+  row: AccountRow | undefined
+): Partial<Service> => {
+  const uses = usesFrom(suite, row).map((use): Use =>
+    use.on === true ? { ...use, fixed: "on" } : use
+  );
+  // Where there is no list of what is left out, the menu cannot turn one off either.
+  return suite.choices !== undefined && uses.some(({ on }) => on === true)
+    ? { offInMenu: true, uses }
+    : { uses };
+};
+
+/**
  * A service as the dialog asks for it: for a new account, or for `row`, which signs in again for
  * what it has, or to add to it (`adds`).
  */
@@ -321,7 +338,7 @@ export const serviceFrom = (
     service.keepsApp = true;
   }
   if (adds || (row === undefined && suite.choices !== undefined)) {
-    service.uses = usesFrom(suite, row);
+    Object.assign(service, usesPartOf(suite, row));
   }
   if (suite.signInWith !== undefined) {
     service.approver = suite.signInWith;
