@@ -24,7 +24,7 @@ jobs:
         shell: bash
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: dcd8064b01a435314a60a87eeebd37cba7e95a09
+      COMMIT: c11c2926ca2179277d31491c519d8e22191f4c78
       FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
