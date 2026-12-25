@@ -68,6 +68,13 @@ export const settle = async (milliseconds = 0) => {
   });
 };
 
+const click = async (button: HTMLButtonElement) => {
+  await act(async () => {
+    button.click();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+};
+
 /** What a visit shows. */
 const seen = (container: HTMLElement) => {
   const text = () => container.textContent;
@@ -83,10 +90,15 @@ const seen = (container: HTMLElement) => {
     press: async (name: string) => {
       const [button] = buttons(name);
       assert.ok(button, `no button ${name} in ${text()}`);
-      await act(async () => {
-        button.click();
-        await vi.advanceTimersByTimeAsync(0);
-      });
+      await click(button);
+    },
+    /** Answers the open question with yes. */
+    sayYes: async () => {
+      const [, yes] = container.querySelectorAll<HTMLButtonElement>(
+        '[role="alertdialog"] button'
+      );
+      assert.ok(yes, `no question in ${text()}`);
+      await click(yes);
     },
     row: (name: string) =>
       container.querySelector(`li[aria-label="${name}"]`)?.textContent ?? "",
