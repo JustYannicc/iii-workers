@@ -100,6 +100,8 @@ export interface ServiceChoice {
   readonly sendsTo?: string;
   /** The mail domains whose accounts can never use it. */
   readonly notFor?: readonly string[];
+  /** Something may be planned with it, which connect is asked about before it is turned off. */
+  readonly asksBeforeOff?: true;
   /** The provider is asked for it on a page of its own, in the same press: what it is, and why. */
   readonly apart?: {
     readonly suite: string;
@@ -857,6 +859,9 @@ const choicesOf = (
     }
     if (member.not_for !== undefined) {
       choice.notFor = member.not_for;
+    }
+    if (member.asks_before_off === true) {
+      choice.asksBeforeOff = true;
     }
     if (member.apart !== undefined && member.suite !== row.id) {
       choice.apart = {

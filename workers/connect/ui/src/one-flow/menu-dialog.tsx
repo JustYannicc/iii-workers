@@ -21,6 +21,7 @@ import { tidyName } from "../suites.ts";
 import { Said } from "./app-form.tsx";
 import { MENU_WORDS } from "./flow.ts";
 import type { MenuEntry } from "./flow.ts";
+import { GoesTooLine } from "./goes-too.tsx";
 import type { Reviewed } from "./review.tsx";
 import type { App, Given } from "./service.ts";
 import { typed } from "./typed.ts";
@@ -142,7 +143,7 @@ const Ask = ({
   readonly risky?: boolean;
   readonly title: string;
 }) => {
-  const { asking, says } = useAtomValue(goes);
+  const goesToo = useAtomValue(goes);
   return (
     <Dialog
       footer={
@@ -162,7 +163,7 @@ const Ask = ({
             </Button>
           )}
           <Button
-            disabled={asking}
+            disabled={goesToo.asking}
             onClick={() => {
               onYes();
               onClose();
@@ -179,15 +180,7 @@ const Ask = ({
       title={title}
     >
       <p className="text-pretty">{children}</p>
-      {/* Always there and a box of its own, so what comes into it is announced. While it waits only
-          a screen reader is told so; the button just rests. */}
-      <div
-        className={says === undefined ? "sr-only" : undefined}
-        aria-live="polite"
-      >
-        {asking && "Checking what else goes with it."}
-        {says !== undefined && <p className="text-pretty">{says}</p>}
-      </div>
+      <GoesTooLine {...goesToo} />
       {instead !== undefined && (
         <p className="text-muted-foreground text-pretty">{instead.said}</p>
       )}

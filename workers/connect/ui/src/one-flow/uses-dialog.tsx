@@ -9,9 +9,11 @@ import type { ReactNode } from "react";
 import { namesIn } from "../choices.ts";
 import { nameOnRow } from "../look.ts";
 import type { Manage } from "../manage.ts";
+import { endsWhenOff, nothingElse } from "../removal.ts";
 import { askedLast } from "../state.ts";
 import type { AccountRow, Mutable, SuiteRow } from "../suites.ts";
 import { MENU_WORDS } from "./flow.ts";
+import { GoesTooLine } from "./goes-too.tsx";
 import { ReviewLines, useReview } from "./review.tsx";
 import type { Reviewed } from "./review.tsx";
 import { SavedInputs, useDeleteInput } from "./saved-inputs.tsx";
@@ -95,6 +97,16 @@ export const UsesDialog = ({
   const adds = turnsOn.length > 0 && off.length === 0;
   const none = nothingOn(suite, uses, leftOut);
   const kept = adds ? undefined : leftOutNow(suite, row, leftOut);
+  // With nothing left on it cannot be saved, so there is nothing to ask.
+  const goesToo = useAtomValue(
+    none
+      ? nothingElse
+      : endsWhenOff(
+          suite,
+          row,
+          off.map(({ id }) => id)
+        )
+  );
   const reviewed = useReview(
     suite,
     adds ? signInFrom(suite, row, given).input : undefined
@@ -124,7 +136,7 @@ export const UsesDialog = ({
             </Button>
           ) : (
             <Button
-              disabled={none}
+              disabled={none || goesToo.asking}
               onClick={() => {
                 if (kept !== undefined) {
                   manage.leaveOut(suite, row, kept);
@@ -167,6 +179,7 @@ export const UsesDialog = ({
         off={off}
         service={suite.name}
       />
+      <GoesTooLine {...goesToo} />
       {row.saved !== undefined && (
         <SavedInputs inputs={row.saved} onDelete={onDelete} suite={suite} />
       )}

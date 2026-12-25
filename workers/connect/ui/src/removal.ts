@@ -1,5 +1,6 @@
-// What goes with an account beside its sign-in, for the dialog that asks before it is removed. The
-// words are connect's answer: nothing here knows a service or what it keeps.
+// What goes with an account beside its sign-in, for the dialog that asks before it is removed, and
+// what ends when only some of its services are turned off. The words are connect's answer: nothing
+// here knows a service or what it keeps.
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -18,7 +19,7 @@ export interface GoesToo {
   readonly says?: string;
 }
 
-/** The longest Remove waits. */
+/** The longest Remove or Save waits. */
 const WITHIN = "3 seconds";
 
 const UNKNOWN = "iii couldn't find out whether something planned goes with it.";
@@ -38,11 +39,15 @@ const goesToo = ({
 };
 
 const asked = Atom.family((key: string) => {
-  const [service = "", account = ""] = key.split(" ");
+  const [service = "", account = "", ...off] = key.split(" ");
+  const about = { account, service };
   return consoleRuntime
     .atom(
-      call(accountRemovalCosts, { account, service }).pipe(
-        // The page's own clock: Remove never waits longer, whatever the connection does.
+      call(
+        accountRemovalCosts,
+        off.length === 0 ? about : { ...about, turning_off: off }
+      ).pipe(
+        // The page's own clock: no button waits longer, whatever the connection does.
         Effect.timeout(WITHIN),
         Effect.orElseSucceed(() => ({ complete: false, says: [] })),
         Effect.map(goesToo)
@@ -54,10 +59,25 @@ const asked = Atom.family((key: string) => {
           asking: true,
         }))
       ),
-      // Asked afresh each time the dialog opens, and only once while it is.
+      // Asked afresh each time the dialog opens or its choice changes, and only once while it stays.
       Atom.setIdleTTL(0)
     );
 });
 
 export const goesWith = (suite: SuiteRow, row: AccountRow) =>
   asked(`${suite.id} ${row.account}`);
+
+/**
+ * What ends when these services of the account are turned off and it stays. Each choice is a
+ * question of its own, so an answer to an older one is never shown for it.
+ */
+export const endsWhenOff = (
+  suite: SuiteRow,
+  row: AccountRow,
+  off: readonly string[]
+) =>
+  (suite.choices ?? []).some(
+    ({ asksBeforeOff, id }) => asksBeforeOff === true && off.includes(id)
+  )
+    ? asked([suite.id, row.account, ...off].join(" "))
+    : nothingElse;
