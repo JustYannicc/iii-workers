@@ -1,6 +1,6 @@
 // The writes, the history and the conflicts. Every write is a commit in the vault's history, so
-// each can be undone with obsidian::restore; none is `readOnly`, so MCP hosts ask first and the
-// rules can hold them.
+// an agent may make it without asking: what a note was before stays there, and obsidian::restore
+// brings it back. None is `readOnly`, so the rules can still hold one.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -27,6 +27,7 @@ export const append = defineFunction({
     "Writes: adds text to the end of an existing note, on a new line. Takes the note's exact path.",
   error: Schema.Union([...VaultFailures, BadPath, NoteNotFound]),
   id: "obsidian::append",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ path: Path, text: Text }),
   output: Written,
 });
@@ -36,6 +37,7 @@ export const appendDaily = defineFunction({
     "Writes: adds text to the end of a day's daily note, today's when no date is given, creating the note when it does not exist.",
   error: Schema.Union([...VaultFailures, BadPath]),
   id: "obsidian::daily::append",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     date: Schema.optionalKey(
       Day.annotate({
@@ -53,6 +55,7 @@ export const create = defineFunction({
     "Writes: creates a new note, and its folders when they do not exist. Fails when a note of that path exists.",
   error: Schema.Union([...VaultFailures, BadPath, NoteExists]),
   id: "obsidian::create",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     content: Schema.String.annotate({ description: "The note's Markdown" }),
     path: Path,
@@ -71,6 +74,7 @@ export const edit = defineFunction({
     Conflicted,
   ]),
   id: "obsidian::edit",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     content: Schema.String.annotate({
       description: "The note's whole new Markdown",
@@ -88,6 +92,7 @@ export const move = defineFunction({
     "Writes: renames or moves a note. Links to it are not rewritten. Fails when a note is at the new path.",
   error: Schema.Union([...VaultFailures, BadPath, NoteNotFound, NoteExists]),
   id: "obsidian::move",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     path: Path,
     to: Path.annotate({ description: "The new path, relative to the vault" }),
@@ -100,6 +105,9 @@ export const remove = defineFunction({
     "Writes: deletes a note. Its history keeps it; obsidian::restore brings it back.",
   error: Schema.Union([...VaultFailures, BadPath, NoteNotFound]),
   id: "obsidian::delete",
+  keeps:
+    "Every version of the note stays in the vault's history, and obsidian::restore brings it back.",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ path: Path }),
   output: Written,
 });
@@ -114,6 +122,7 @@ export const restore = defineFunction({
     RevisionNotFound,
   ]),
   id: "obsidian::restore",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     path: Path,
     revision: Commit.annotate({
@@ -220,7 +229,7 @@ export const resolve = defineFunction({
     no: "Only the name shown in the history depends on it: a choice made in Obsidian is written down as that device's, any other as an agent's, and what the gate runs is an agent's.",
   },
   description:
-    "Writes: settles a conflict, per note keeping the vault's version, the conflicting change's, or new text. A note whose name is a folder on the other side is kept beside that folder, under the name the answer gives. Both sides stay in history.",
+    "Writes: settles a conflict, per note keeping the vault's version, the conflicting change's, or new text. A note whose name is a folder on the other side is kept beside that folder, under the name the answer gives. Both sides stay in history, as the two parents of the settled change, from where obsidian::restore brings a note back.",
   error: Schema.Union([
     ...VaultFailures,
     BadPath,
@@ -228,6 +237,7 @@ export const resolve = defineFunction({
     ChoicesIncomplete,
   ]),
   id: "obsidian::conflicts::resolve",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     choices: Schema.Array(
       Schema.Struct({

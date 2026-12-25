@@ -44,6 +44,7 @@ export const hello = defineFunction({
     "Device sync: a device announces itself; returns the vault's revision.",
   error: Schema.Union([...VaultFailures]),
   id: "obsidian::sync::hello",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     device: Device,
     name: Schema.NonEmptyString.annotate({
@@ -126,6 +127,7 @@ export const push = defineFunction({
     RevisionNotFound,
   ]),
   id: "obsidian::sync::push",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     base: Schema.NullOr(Commit).annotate({
       description: "The revision the edits were made on; null for none",

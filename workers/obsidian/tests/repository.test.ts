@@ -156,6 +156,31 @@ test("an edit on an older revision keeps changes made since; the same lines wait
   assert.deepEqual(after.conflicts, []);
 });
 
+test("the side of a conflict that was turned down comes back from the settled change's parents", async () => {
+  const root = await vault({ "Note.md": "a\n" });
+  const { revision } = await ok(root, call(read, { path: "Note" }));
+  await ok(root, call(edit, { content: "ours\n", path: "Note", revision }));
+  const clash = await no(
+    root,
+    call(edit, { content: "theirs\n", path: "Note", revision })
+  );
+  assert.ok(clash instanceof Conflicted);
+  await ok(
+    root,
+    call(resolve, {
+      choices: [{ keep: "vault", path: "Note.md" }],
+      conflict: clash.conflict,
+    })
+  );
+  const { entries } = await ok(root, call(history, { limit: 1 }));
+  const [ours = "", theirs = ""] = entries[0]?.parents ?? [];
+  const note = nodePath.join(root, "Note.md");
+  await ok(root, call(restore, { path: "Note", revision: theirs }));
+  assert.equal(await readFile(note, "utf-8"), "theirs\n");
+  await ok(root, call(restore, { path: "Note", revision: ours }));
+  assert.equal(await readFile(note, "utf-8"), "ours\n");
+});
+
 test("a device pushes once per operation, pulls what changed, and reads files in parts", async () => {
   const root = await vault({ "Home.md": "home\n" });
   const { head } = await ok(

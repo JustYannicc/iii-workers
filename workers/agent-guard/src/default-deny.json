@@ -424,6 +424,10 @@
     "why": "How often the rules stopped an agent and what the person answered: it tells an agent how close it may go."
   },
   {
+    "glob": "obsidian::sync::*",
+    "why": "The person's own devices sync their notes through these: called by an agent, a push would land under a device's name, and a pull reads the whole vault past the functions agents have for it."
+  },
+  {
     "glob": "agent-activity::list",
     "why": "Activity across sessions includes other sessions' pending approvals."
   },
