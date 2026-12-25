@@ -30,6 +30,7 @@ export const ADDRESS_OPENERS = [
   "google-slides::*",
   "linkedin::profile::featured::add::preview",
   "media::*",
+  "podcasts::feeds::*",
   "reader::read",
   "trello::attachments::create*",
   "web::fetch",
@@ -41,6 +42,7 @@ export const ADDRESS_OPENERS = [
  * `image_url` stands for `imageUrl` too: Google takes both.
  */
 export const ADDRESS_FIELDS = [
+  "address",
   "cdp_url",
   "content_url",
   "header_image_url",
