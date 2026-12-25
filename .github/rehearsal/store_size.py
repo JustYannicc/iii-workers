@@ -1,0 +1,240 @@
+"""The pilot's size on ARM64: fourteen accounts with 68 limits. Start, declaration, figures, load and store requests."""
+from collections import Counter
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import threading
+import time
+
+import database
+import gateway
+import inside_panels
+import observe
+import pool14
+import routes
+import sampling
+from cases import case, finish
+from pool14 import SLOTS, WINDOWS, every_account, key, once, provider_of, total
+from store_states import MINUTE, Table
+
+DAY = 86_400_000
+CHECKOUT = Path(__file__).resolve().parents[5]
+
+
+class Load(threading.Thread):
+    """Memory and processor use of every part, as the kernel counts them."""
+
+    def __init__(self, project, limits):
+        super().__init__(daemon=True)
+        self.limits, self.stop, self.began = limits, threading.Event(), time.monotonic()
+        self.groups = {role: Path(f"/sys/fs/cgroup/system.slice/docker-{row['Id']}.scope")
+                       for role, row in observe.processes(project).items()}
+        self.own, self.busy, self.last = Counter(), Counter(), {}
+        self.first = {role: self.cpu(role) for role in self.groups}
+        self.start()
+
+    def cpu(self, role):
+        return {name: int(value) for name, value in
+                (line.split() for line in (self.groups[role] / "cpu.stat").read_text().splitlines())}
+
+    def run(self):
+        while not self.stop.wait(2):
+            for role, group in self.groups.items():
+                try:
+                    anon = re.search(r"^anon (\d+)$", (group / "memory.stat").read_text(), re.M)
+                    used, now = self.cpu(role)["usage_usec"], time.monotonic()
+                except OSError:
+                    continue
+                self.own[role] = max(self.own[role], int(anon[1]) >> 20)
+                if role in self.last:
+                    before, at = self.last[role]
+                    self.busy[role] = max(self.busy[role], round((used - before) / (now - at) / 1e6, 2))
+                self.last[role] = (used, now)
+
+    def finish(self, table):
+        self.stop.set()
+        self.join(timeout=10)
+        seconds = time.monotonic() - self.began
+        for role in sorted(self.groups):
+            now, limit = self.cpu(role), self.limits[role]
+            peak = int((self.groups[role] / "memory.peak").read_text()) >> 20
+            held = now.get("nr_throttled", 0) - self.first[role].get("nr_throttled", 0)
+            average = (now["usage_usec"] - self.first[role]["usage_usec"]) / seconds / 1e6
+            table.cell(f"{role} within its limits", self.own[role] < 0.8 * limit["memoryMiB"],
+                       f"own memory at most {self.own[role]} of {limit['memoryMiB']} MiB, with file cache {peak}. "
+                       f"Processor at most {self.busy[role]} of {limit['cpus']}, on average {average:.2f}, "
+                       f"slowed down {held} times")
+
+
+def cutoff_now():
+    now = time.time_ns() // 1_000_000
+    return (now - DAY // 4) // DAY * DAY
+
+
+def declare(host, pool, table):
+    """The guide's draft, compared with a list written here, then installed."""
+    start = time.time_ns() // 1_000_000
+    end = start + 30 * DAY
+    line = sampling.draft_command(pool.project, start, end)
+    began, until = time.time(), time.monotonic() + 200
+    while True:
+        try:
+            sampling.check_draft(pool.release, line)
+            break
+        except subprocess.CalledProcessError:
+            assert time.monotonic() < until, "The packaged draft check never passed"
+            time.sleep(3)
+    draft = host / "inputs/draft.json"
+    subprocess.run([*line, "--output", draft], cwd=pool.release, capture_output=True, check=True, timeout=60)
+    rows = {row["account"]: row for row in json.loads(draft.read_bytes())["accounts"]}
+    good = set(rows) == set(SLOTS) and all(
+        row["bucket"] == "quota-" + slot and row["provider"] == provider_of(slot)
+        and [model["model"] for model in row["models"]] == pool14.MODELS[provider_of(slot)]
+        and (sorted(row["claudeWindows"]) == WINDOWS if provider_of(slot) == "claude" else "codexWindows" not in row)
+        for slot, row in rows.items())
+    table.cell("draft and declaration of 14 accounts and 68 limits", good, f"{round(time.time() - began)} s")
+    draft.rename(host / "inputs/expected-inventory.json")
+    (host / "provision/sampler.dsn").rename(host / "inputs/sampler.dsn")
+
+
+def seed(host, cutoff):
+    began = time.monotonic()
+    source = (Path(__file__).with_name("seed14.mjs")).read_bytes()
+
+    def step(name):
+        env = dict(os.environ, POOL_NAME=database.POOL, POOL_WATCH_ALIAS_FILE=str(host / "inputs/watch-alias.key"),
+                   PROOF_INPUTS=str(host / "inputs"), PROOF_CUTOFF=str(cutoff), PROOF_STEP=name)
+        child = subprocess.Popen(["node", "--input-type=module", "-"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, cwd=CHECKOUT / "workers/pools", env=env)
+        child.stdin.write(source)
+        child.stdin.close()
+        return name, child
+
+    def done(rows):
+        for name, child in rows:
+            out = child.stdout.read()
+            assert child.wait(timeout=600) == 0 and f"SEEDED {name}".encode() in out, "Seeding failed: " + name
+
+    done([step("people")])
+    done([step(name) for name in ("usage", "0", "1", "2", "3")])
+    print("Four weeks for 14 accounts written in seconds", round(time.monotonic() - began))
+
+
+def figures(pool, table, name):
+    line = inside_panels.command(pool.project)
+    line[-1] = Path(__file__).with_name("panels14.mjs")
+    result = subprocess.run(line, stdin=subprocess.DEVNULL, capture_output=True, timeout=400)
+    rows = [json.loads(row.removeprefix("FIGURES ")) for row in result.stdout.decode("utf-8", "replace").splitlines()
+            if row.startswith("FIGURES ")]
+    for row in rows:
+        if row["name"] == "planning status":
+            table.note(f"{name}: planning status", row.get("answer", row.get("error")))
+            continue
+        # Watch gives a page 20 seconds and its own minute plan 25.
+        worked = "answer" in row and "learning" not in json.dumps(row["answer"])
+        table.cell(f"{name}: {row['name']}", worked and row["seconds"] < 20,
+                   f"{row['seconds']} s, tries {row['tries']}, {row.get('answer', row.get('error'))}")
+    assert result.returncode == 0 and len(rows) == 6, "The questions did not all get an answer"
+
+
+def settled_start(host, pool, check, candidate, table, *, seeded):
+    """The first start of a pool whose fourteen sign-ins are all due."""
+    number = len(SLOTS)
+    table.note("first start: seconds to ready", round(pool.ready(), 1))
+    check(pool.project, candidate.images, directory_only=True, seeded=seeded)
+    pool.front()
+    end = time.time() + 5 * MINUTE
+    while len({row["slot"] for row in pool.provider.events("renewal")}) < number and time.time() < end:
+        time.sleep(2)
+    time.sleep(20)
+    renewals = Counter(row["slot"] for row in pool.provider.events("renewal"))
+    table.cell("all fourteen sign-ins renewed once", renewals == {slot: 1 for slot in SLOTS}
+               and not pool.provider.events("reused"), f"accounts {len(renewals)}, renewals {total(renewals)}")
+    asked = pool.store.count(pool.began)
+    table.cell("requests of a start in which all renew", total(asked) <= 14 * number + 5,
+               f"{total(asked)}, the guide's rule gives {12 * number + 2 * number + 1}. {dict(asked)}")
+
+
+def setting(work, host, installer, node_trust):
+    ca, candidate = pool14.install(work, host, installer, node_trust)
+    print("Machine", os.cpu_count(), "processors", os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") >> 20, "MiB")
+    return ca, candidate, candidate.directory, []
+
+
+def size(work, host, tasks, installer, node_trust):
+    """The short part: starts, declaration, dial and forecast, load."""
+    ca, candidate, release, failures = setting(work, host, installer, node_trust)
+    table, store, cutoff = Table("size", failures), pool14.Store(host), cutoff_now()
+    limits = json.loads((host / "limits.json").read_bytes())
+    number = len(SLOTS)
+    with database.provision(host, release, ca) as (dsn, _), routes.issuer(host, ca, dsn) as check:
+        pool14.prepare(host, ca, lifetimes={slot: 100 * MINUTE for slot in SLOTS},
+                       week_starts_on=(time.gmtime(cutoff // 1000).tm_wday + 1) % 7)
+        with case(failures, "first start, renewals and declaration", release=release), \
+                pool14.started(host, release, tasks / "first") as pool:
+            settled_start(host, pool, check, candidate, table, seeded=True)
+            declare(host, pool, table)
+            every_account(pool, key(host))
+        seed(host, cutoff)
+
+        with case(failures, "pool in the pilot's size", release=release), \
+                pool14.started(host, release, tasks / "pilot", "--sampling-inputs") as pool:
+            table.note("start with readings: seconds to ready", round(pool.ready(), 1))
+            pool.front()
+            load = Load(pool.project, limits)
+            at = gateway.sample(release, pool.task, int((pool.task / "ready").stat().st_mtime * 1000))
+            inside_panels.wait_for_tick(pool.task, at)
+            asked = store.count(pool.began)
+            table.cell("requests of one start", total(asked) <= 2 * number + 3,
+                       f"{total(asked)}, the guide's rule gives {2 * number + 1}. {dict(asked)}")
+            with case(failures, "request on each account"):
+                every_account(pool, key(host))
+            with case(failures, "requests in the same moment"):
+                for number in (1, 5, 14, 28, 56):
+                    table.note("requests in the same moment", pool14.burst(pool, key(host), number))
+                    time.sleep(3)
+            for turn in ("first", "second", "third"):
+                with case(failures, f"figures, {turn} time"):
+                    figures(pool, table, turn)
+            with case(failures, "figures while every account answers"):
+                held = pool14.fill(pool, key(host), name="busy")
+                figures(pool, table, "all accounts busy")
+                _, complete, ending = pool14.end_answers(pool, held)
+                table.cell("answers during the figures", complete == ending, f"{complete} of {ending} complete")
+            report = pool.report()
+            shape = report.get("usageShape", {})
+            table.cell("operator report", report.get("inventoryEvidence", {}).get("state") == "available"
+                       and sorted(shape.get("checked", [])) == ["claude", "codex"] and not shape.get("codes"),
+                       (shape, report.get("secretStore")))
+            table.cell("readings go on", sampling.status(release, pool.task).startswith("Sampling recorded"),
+                       "last reading recorded")
+            load.finish(table)
+    table.sign_ins()
+    finish(failures)
+
+
+def hour(work, host, tasks, installer, node_trust):
+    """What an ordinary hour with fourteen accounts asks of the store. It really takes an hour."""
+    ca, candidate, release, failures = setting(work, host, installer, node_trust)
+    table, number = Table("hour", failures), len(SLOTS)
+    with database.provision(host, release, ca) as (dsn, _), routes.issuer(host, ca, dsn) as check:
+        pool14.prepare(host, ca, lifetimes={slot: 100 * MINUTE for slot in SLOTS})
+        with case(failures, "an ordinary hour", release=release), \
+                pool14.started(host, release, tasks / "hour") as pool:
+            settled_start(host, pool, check, candidate, table, seeded=False)
+            began = time.time()
+            bearer, taken, statuses = key(host), time.time(), Counter()
+            while time.time() < began + 60 * MINUTE:
+                if time.time() - taken > 10 * MINUTE:
+                    bearer, taken = key(host), time.time()
+                statuses.update(once(provider, bearer) for provider in pool14.MODELS)
+                time.sleep(28)
+            asked = pool.store.count(began, began + 60 * MINUTE)
+            # Six vault lookups, and each record once or twice: it is read again after 45 minutes.
+            table.cell("requests of an ordinary hour", 6 <= total(asked) <= 2 * number + 8,
+                       f"{total(asked)}. {dict(asked)}. The guide says 16 to 26 for 10 accounts, 25 to 44 for 19")
+            table.cell("requests of members in that hour", set(statuses) == {200}, dict(statuses))
+    table.sign_ins()
+    finish(failures)
