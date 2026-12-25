@@ -1,35 +1,37 @@
-import { ServiceRefused } from "connect/service";
 // Drafts: created, replaced, read, listed, sent and deleted. A draft's message is composed in
 // compose.ts; a 404 on a draft is DraftNotFound, so a caller can tell "gone" from a refusal.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
+import { filesOf, htmlOf, isReadWhole, textAsWritten } from "./body.ts";
 import type { Compose } from "./compose-contracts.ts";
 import { prepare } from "./compose.ts";
 import {
   createDraft,
   deleteDraft,
+  describeSendDraft,
   DraftNotFound,
   getDraft,
+  HasHiddenParts,
   listDrafts,
+  NotHandedBack,
   sendDraft,
   updateDraft,
 } from "./contracts.ts";
-import { AT_ONCE, Draft, DraftList, ME, Message } from "./google.ts";
+import { sendLine } from "./draft-send-contracts.ts";
+import { AT_ONCE, Draft, DraftList, header, ME } from "./google.ts";
+import { hiddenIn, TOO_MUCH } from "./hidden-parts.ts";
+import { readHtml } from "./html-text.ts";
 import { readOf, summaryOf } from "./messages.ts";
+import { alone, gone, sendApproved } from "./send-approved.ts";
+import { sendableOf } from "./sendable-now.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
+import { describing, takesAll } from "./takes.ts";
 import { messageRequest } from "./upload.ts";
 
 const DRAFT = `${ME}/drafts/{id}`;
-
-/** Gmail's 404 for a draft is the draft being gone; every other refusal stays what it is. */
-const gone =
-  (id: string) =>
-  <E>(error: E): E | DraftNotFound =>
-    error instanceof ServiceRefused && error.status === 404
-      ? new DraftNotFound({ id })
-      : error;
 
 export const listDraftsLive = implement(listDrafts, (input) =>
   Effect.gen(function* list() {
@@ -69,21 +71,26 @@ export const listDraftsLive = implement(listDrafts, (input) =>
   })
 );
 
-const sent = (message: typeof Message.Type) => ({
-  id: message.id,
-  label_ids: message.labelIds ?? [],
-  thread_id: message.threadId,
-});
-
 const noted = (fields: Record<string, string>) =>
   Effect.gen(function* note() {
     const log = yield* EvlogLogger;
     log.set({ gmail: fields });
   });
 
+/** Fails with HasHiddenParts for HTML nobody could send from here, before anything is asked. */
+const withoutHidden = ({ html = "" }: Compose) => {
+  const places = hiddenIn(html);
+  const parts =
+    places.length === 0 && readHtml(html).isTooMuch ? [TOO_MUCH] : places;
+  return parts.length === 0
+    ? Effect.void
+    : Effect.fail(new HasHiddenParts({ parts }));
+};
+
 /** A new draft of the composed message. */
-export const newDraft = (input: Compose) =>
+const newDraft = (input: Compose) =>
   Effect.gen(function* create() {
+    yield* withoutHidden(input);
     const message = yield* prepare(input);
     const thread =
       message.threadId === undefined ? {} : { threadId: message.threadId };
@@ -107,49 +114,87 @@ export const newDraft = (input: Compose) =>
     };
   });
 
-/** The draft, as far as telling that it is there: DraftNotFound when it is gone. */
-export const draftThere = (account: string | undefined, id: string) =>
-  service
+export const createDraftLive = implement(createDraft, (input) =>
+  takesAll(createDraft, input).pipe(Effect.andThen(newDraft(input)))
+);
+
+export const sendDraftLive = implement(sendDraft, (input) =>
+  Effect.gen(function* send() {
+    yield* requirePersonApproval(sendDraft);
+    yield* takesAll(sendDraft, input);
+    const { account, id } = input;
+    const answer = yield* sendApproved({
+      account,
+      approved: { sendable: input },
+      id,
+    });
+    if (answer.result === "sent") {
+      return answer.message;
+    }
+    return yield* Effect.fail(
+      answer.result === "draft_gone" ? new DraftNotFound({ id }) : answer.why
+    );
+  })
+);
+export const describeSendDraftLive = describing(describeSendDraft, sendLine);
+
+export const deleteDraftLive = implement(deleteDraft, (input) =>
+  Effect.gen(function* remove() {
+    yield* takesAll(deleteDraft, input);
+    const { account, id } = input;
+    return yield* service
+      .send({
+        account,
+        method: "DELETE",
+        params: { id },
+        path: DRAFT,
+      })
+      .pipe(
+        Effect.mapError(gone(id)),
+        Effect.tap(() => noted({ draft_id: id })),
+        Effect.as({ id })
+      );
+  })
+);
+
+/** The message a change is about to destroy, or a refusal when Gmail does not give all of it. */
+const beforeOf = Effect.fnUntraced(function* beforeOf(
+  account: string | undefined,
+  id: string
+) {
+  const { message } = yield* service
     .send({
       account,
       method: "GET",
       params: { id },
       path: DRAFT,
-      query: { format: "minimal" },
+      query: { format: "full" },
     })
-    .pipe(Effect.mapError(gone(id)), Effect.asVoid);
+    .pipe(Effect.mapError(gone(id)), service.as(Draft));
+  const { payload } = message;
+  if (!isReadWhole(payload)) {
+    return yield* new NotHandedBack({ id });
+  }
+  const written = (name: string) => header(payload?.headers ?? [], name);
+  return {
+    bcc: written("Bcc"),
+    cc: written("Cc"),
+    files: filesOf(payload),
+    from: written("From"),
+    headers: payload?.headers ?? [],
+    html: htmlOf(payload),
+    subject: written("Subject"),
+    text: textAsWritten(payload),
+    to: written("To"),
+  };
+});
 
-export const createDraftLive = implement(createDraft, newDraft);
-
-export const sendDraftLive = implement(sendDraft, ({ account, id }) =>
-  service
-    // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.drafts/send
-    .send({ account, body: { id }, method: "POST", path: `${ME}/drafts/send` })
-    .pipe(
-      Effect.mapError(gone(id)),
-      service.as(Message),
-      Effect.tap((message) => noted({ draft_id: id, message_id: message.id })),
-      Effect.map(sent)
-    )
-);
-
-export const deleteDraftLive = implement(deleteDraft, ({ account, id }) =>
-  service
-    .send({
-      account,
-      method: "DELETE",
-      params: { id },
-      path: DRAFT,
-    })
-    .pipe(
-      Effect.mapError(gone(id)),
-      Effect.tap(() => noted({ draft_id: id })),
-      Effect.as({ id })
-    )
-);
-
-export const updateDraftLive = implement(updateDraft, ({ id, ...input }) =>
+export const updateDraftLive = implement(updateDraft, (given) =>
   Effect.gen(function* update() {
+    yield* takesAll(updateDraft, given);
+    const { id, ...input } = given;
+    yield* withoutHidden(input);
+    const before = yield* beforeOf(input.account, id);
     const message = yield* prepare(input);
     const thread =
       message.threadId === undefined ? {} : { threadId: message.threadId };
@@ -169,11 +214,12 @@ export const updateDraftLive = implement(updateDraft, ({ id, ...input }) =>
       .pipe(Effect.mapError(gone(id)), service.as(Draft));
     yield* noted({ draft_id: draft.id, message_id: draft.message.id });
     return {
+      before,
       id: draft.id,
       message_id: draft.message.id,
       thread_id: draft.message.threadId,
     };
-  })
+  }).pipe(alone)
 );
 
 export const getDraftLive = implement(getDraft, ({ account, id }) =>
@@ -188,6 +234,13 @@ export const getDraftLive = implement(getDraft, ({ account, id }) =>
         query: { format: "full" },
       })
       .pipe(Effect.mapError(gone(id)), service.as(Draft));
-    return { id: draft.id, message: readOf(draft.message, maxBodyChars) };
+    const said = sendableOf(draft.message);
+    return {
+      hidden_parts: "hidden" in said ? (said.hidden ?? []) : [],
+      id: draft.id,
+      message: readOf(draft.message, maxBodyChars),
+      not_sendable: said.why_not,
+      sendable: said.sendable,
+    };
   })
 );

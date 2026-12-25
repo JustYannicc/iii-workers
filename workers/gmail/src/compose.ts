@@ -3,12 +3,12 @@
 import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
 
-import { htmlToText } from "./body.ts";
 import { InvalidMessage, TooLarge } from "./compose-contracts.ts";
 import type { Compose } from "./compose-contracts.ts";
 import { forwardOf } from "./forward.ts";
 import { header, ME, Message, SendAsList } from "./google.ts";
 import type { SendAs } from "./google.ts";
+import { readHtml } from "./html-text.ts";
 import {
   compose,
   parseAddress,
@@ -169,14 +169,18 @@ const senderOf = (written: string, own: readonly SendAs[]) => {
   return Effect.succeed(addressOf(alias, wanted?.name));
 };
 
-/** The message's text and files: the caller's, and a forwarded message's below them. */
-const escapeHtml = (text: string) =>
+/** Text as HTML that shows it line by line with its blanks, and without a style to do so. */
+const asHtml = (text: string) =>
   text
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
+    .replaceAll('"', "&quot;")
+    .replaceAll("\t", "    ")
+    .replaceAll(/^ | (?= )/gmu, "&nbsp;")
+    .replaceAll(/\r?\n/gu, "<br>");
 
+/** The message's text and files: the caller's, and a forwarded message's below them. */
 const contentOf = (input: Compose) =>
   Effect.gen(function* content() {
     if (
@@ -192,7 +196,7 @@ const contentOf = (input: Compose) =>
         ? undefined
         : yield* forwardOf(input.account, input.forward_message_id);
     const own =
-      input.body ?? (input.html === undefined ? "" : htmlToText(input.html));
+      input.body ?? (input.html === undefined ? "" : readHtml(input.html).text);
     return {
       attachments: [
         ...(yield* files(input.attachments)),
@@ -203,7 +207,7 @@ const contentOf = (input: Compose) =>
       html:
         input.html === undefined || forwarded === undefined
           ? input.html
-          : `${input.html}<br><br><div style="white-space:pre-wrap">${escapeHtml(forwarded.text)}</div>`,
+          : `${input.html}<br><br><div>${asHtml(forwarded.text)}</div>`,
       text:
         forwarded === undefined
           ? own

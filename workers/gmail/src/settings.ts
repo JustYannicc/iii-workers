@@ -53,7 +53,7 @@ export const settings = defineSettings({
         {
           title: "Keep finished sends and snoozes (days)",
           description:
-            "Scheduled mail that was sent, cancelled or failed, and snoozes that came back or were cancelled, leave the worker's lists after this many days, while a snooze that failed stays until you cancel it.",
+            "Scheduled mail that was sent, cancelled, changed or failed, and snoozes that came back or were cancelled, leave the worker's lists after this many days, while mail that did not go out stays until you were told, for about a month if no notice reaches you, and a snooze that failed stays until you cancel it.",
         }
       ),
       30

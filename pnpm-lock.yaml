@@ -1784,9 +1784,12 @@ importers:
       iii-sdk:
         specifier: 0.28.0
         version: 0.28.0
-      linkedom:
-        specifier: 0.18.15
-        version: 0.18.15
+      notify:
+        specifier: workspace:*
+        version: link:../notify
+      parse5:
+        specifier: 8.1.1
+        version: 8.1.1
       person-approval:
         specifier: workspace:*
         version: link:../../packages/person-approval
@@ -6478,6 +6481,9 @@ packages:
     resolution: {integrity: sha512-TXfryirbmq34y8QBwgqCVLi+8oA3oWx2eAnSn62ITyEhEYaWRlVZ2DvMM9eZbMs/RfxPu/PK/aBLyGj4IrqMHw==}
     engines: {node: '>=18'}
 
+  parse5@8.1.1:
+    resolution: {integrity: sha512-EcR/6WDcU7b2N3vQSxKALCk9lXGtUMQxXio008OEMBE0kavu/7JLfBEeFPzi43nMqVDSbEn3QCK+BMCc9zO//w==}
+
   path-expression-matcher@1.6.2:
     resolution: {integrity: sha512-enSlaiat05iasnzmgNxRj8reFdj3puY2QpNgP1aPIaVfT6nn9ICuPoFlKHk8EN22HcwewshO+mN2DGbkCEOtqQ==}
     engines: {node: '>=14.0.0'}
@@ -8945,6 +8951,10 @@ snapshots:
       '@oxlint/binding-win32-x64-msvc': 1.96.0
 
   parse-ms@4.0.0: {}
+
+  parse5@8.1.1:
+    dependencies:
+      entities: 9.0.0
 
   path-expression-matcher@1.6.2: {}
 

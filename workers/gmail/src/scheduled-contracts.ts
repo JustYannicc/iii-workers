@@ -1,19 +1,15 @@
 /* oxlint-disable max-classes-per-file, no-redeclare -- the failures are one-line tagged classes; a schema and its type share a name. */
 // Sending later. Gmail's API cannot schedule a message, so the worker keeps the draft in Gmail
 // and waits itself, durably (iii-effect-workflow: the wait survives restarts), then sends the
-// draft with gmail::drafts::send.
+// draft, unless it was changed since the person approved it. draft-send-contracts.ts has the
+// function that schedules one.
 import { AccountLabel } from "connect/contracts";
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
-import {
-  Compose,
-  DraftNotFound,
-  InvalidMessage,
-  TooLarge,
-} from "./compose-contracts.ts";
+import { WriteFailure } from "./asks.ts";
 import { service } from "./service.ts";
 
 const { Failure } = service;
@@ -44,20 +40,27 @@ export const Status = Schema.Literals([
   "sending",
   "sent",
   "gone",
+  "changed",
   "failed",
   "cancelled",
 ]).annotate({
   description:
-    "waiting until send_at; sending: Gmail is being asked now, too late to cancel (a send still sending ten minutes after it began, left there by an outage, may be dismissed: it may have gone out); sent; gone: the draft was sent or deleted by hand before the time, so nothing was sent; failed: Gmail refused (the draft is still there), or its answers kept getting lost (it may have gone out: gmail::drafts::get answers DraftNotFound if it did); cancelled.",
+    "waiting until send_at; sending: Gmail is being asked now, too late to cancel (a send still sending ten minutes after it began, left there by an outage, may be dismissed: it may have gone out); sent; gone: the draft was sent or deleted by hand before the time, so nothing was sent; changed: the draft is not the one the person approved any more, or was scheduled before the worker kept which one that was, so nothing was sent and it is still there: schedule it again; failed: it did not go out (the draft is still there), or with may_have_gone_out nobody knows, and it is not sent again: gmail::drafts::get answers DraftNotFound if it did; cancelled.",
 });
 
 export const Scheduled = Schema.Struct({
   account: Schema.String,
   draft_id: Schema.String,
+  draft_message_id: opt(
+    Schema.String.annotate({
+      description:
+        "The draft's message the person approved; only that one is sent.",
+    })
+  ),
   failure: opt(
     Schema.String.annotate({
       description:
-        "When failed: the failure's tag, such as ServiceRefused, or AccountChanged when the name is another Google account's by now, so nothing was sent.",
+        "When failed: the failure's tag, such as ServiceRefused; AccountChanged when the name is another Google account's by now, so nothing was sent, or OutcomeUnknown when the worker was stopped in the middle of it.",
     })
   ),
   finished_at: opt(Schema.String),
@@ -65,7 +68,22 @@ export const Scheduled = Schema.Struct({
     Schema.Int.annotate({ description: "When failed: Gmail's HTTP status." })
   ),
   id: Schema.String,
+  may_have_gone_out: opt(
+    Schema.Boolean.annotate({
+      description:
+        "true while Gmail is asked to send it, and when failed with nobody knowing whether it went out.",
+    })
+  ),
   message_id: opt(Schema.String.annotate({ description: "When sent." })),
+  notices: opt(
+    Schema.Int.annotate({
+      description:
+        "When changed or failed: how many notices of it were given, whether or not one arrived.",
+    })
+  ),
+  noticed_at: opt(
+    Schema.String.annotate({ description: "When the last of them was given." })
+  ),
   scheduled_at: Schema.String,
   sending_since: opt(
     Schema.String.annotate({ description: "When the run began to send it." })
@@ -75,47 +93,24 @@ export const Scheduled = Schema.Struct({
       description: "How many times Gmail was asked to send it.",
     })
   ),
+  person_told: opt(
+    Schema.Boolean.annotate({
+      description:
+        "When changed or failed: whether notify::send is known to have told the person. While false they are told again, less and less often, for a month.",
+    })
+  ),
   send_at: Schema.String,
+  send_at_given: opt(
+    Schema.String.annotate({ description: "send_at with the offset given." })
+  ),
   status: Status,
 });
 export type Scheduled = typeof Scheduled.Type;
 
-export const createScheduled = defineFunction({
-  ...writes,
-  description:
-    "Sends an email from a Gmail account at a time: an existing draft (draft_id), or a new one composed from the same fields as gmail::drafts::create. The draft stays in Gmail until then, and the person may still change it there; if they send or delete it first, nothing is sent.",
-  error: Schema.Union([
-    Failure,
-    InvalidMessage,
-    TooLarge,
-    DraftNotFound,
-    InvalidTime,
-  ]),
-  id: "gmail::scheduled::create",
-  input: Schema.Struct({
-    ...Compose.fields,
-    account: AccountLabel.annotate({
-      description:
-        "Which connected Google account sends it, such as work. Named, so a later change of the default account does not move the send.",
-    }),
-    draft_id: opt(
-      Id.annotate({
-        description:
-          "Send this draft; without it, a draft is made from the other fields.",
-      })
-    ),
-    send_at: Schema.String.annotate({
-      description:
-        "When to send, as an ISO 8601 time with its offset, such as 2026-12-24T08:00:00+01:00. A time already past sends at once.",
-    }),
-  }),
-  output: Scheduled,
-});
-
 export const listScheduled = defineFunction({
   ...reads,
   description:
-    "Lists scheduled sends, soonest first: the ones waiting, being sent and failed, or with all the finished ones too, for as many days as keepFinishedDays says.",
+    "Lists scheduled sends, soonest first: the ones waiting, being sent, failed and changed, or with all the finished ones too, sent and cancelled, for as many days as keepFinishedDays says. One that did not go out stays until the person is known to have been told, or for the month in which they are told again and again.",
   error: Failure,
   id: "gmail::scheduled::list",
   input: Schema.Struct({
@@ -128,9 +123,10 @@ export const listScheduled = defineFunction({
 export const cancelScheduled = defineFunction({
   ...writes,
   description:
-    "Cancels a scheduled send that is still waiting, or dismisses a failed one, or one left sending ten minutes after it began (which may have gone out). The draft stays in Gmail. One being sent cannot be stopped: the answer says sending, sent or gone.",
-  error: Schema.Union([Failure, ScheduleNotFound]),
+    "Cancels a scheduled send that is still waiting, or dismisses a failed or changed one, or one left sending ten minutes after it began (which may have gone out). The draft stays in Gmail. One being sent cannot be stopped: the answer says sending, sent or gone.",
+  error: Schema.Union([WriteFailure, ScheduleNotFound]),
   id: "gmail::scheduled::cancel",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ id: Id }),
   output: Scheduled,
 });

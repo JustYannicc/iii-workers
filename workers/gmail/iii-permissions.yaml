@@ -1,7 +1,7 @@
 # Agent permissions for the gmail worker. First match wins.
 #
-# What the reads return is a person's mail and settings, and every other function sends,
-# deletes or changes them, so no function is open: each call needs approval. A rule may later
+# What the reads return is a person's mail and settings, so none is open: each call needs approval
+# until a rule decides what an agent may read. A rule may later
 # let an agent read unattended. The settings hook is denied. The sweep that wakes scheduled sends
 # and snoozes (gmail::workflow::sweep) is registered by iii-effect-workflow, not by a contract
 # here, so this file cannot name it. Deny it with the agent-guard worker on the engine: add the
@@ -9,9 +9,21 @@
 # (<namespace>-agent-guard under Compose; workers/agent-guard/README.md, "Settings"), keeping its
 # defaults. Only cron and the worker's own clocks need to call it.
 #
-# gmail::spam::report refuses by itself without the person's approval of exactly that call (package
-# person-approval): Google gets a copy of the mail. Keep it in approval-gate's always_ask, where no
-# mode or grant lifts it. Its ::describe is the line the person reads there; it changes nothing.
+# The worker itself holds these to the person's approval of exactly that call (package
+# person-approval), and refuses without it, since they send mail, decide who gets it or lose it
+# later: gmail::drafts::send, gmail::scheduled::create, gmail::messages::unsubscribe and ::import,
+# gmail::spam::report, gmail::settings::vacation::update, gmail::send-as::update,
+# gmail::filters::create-any and ::delete-forwarding, gmail::settings::imap::update-any,
+# gmail::settings::pop::update-any, gmail::cse::identities::create and ::update, and
+# gmail::watch::start. Keep them in approval-gate's
+# always_ask, where no mode or grant lifts it. The ::describe functions are what the person reads
+# there; they change nothing.
+#
+# gmail::drafts::delete, gmail::labels::delete, gmail::senders::block, gmail::send-as::smime::delete
+# and gmail::cse::keypairs::obliterate delete for good, or lose mail later, and do not ask by
+# themselves yet: keep them in always_ask too. Every other write can be taken back and reaches
+# nobody, so it runs without asking; whether an agent's call of one waits is up to the deployment's
+# gate and its mode.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -32,4 +44,29 @@ rules:
   - "!gmail::on-account-removed"
   # What would end with an account, for connect's Remove dialog; it refuses every other caller.
   - "!gmail::accounts::removal-costs"
+  # The event: observed, never called.
+  - "!gmail::on-scheduled-not-sent"
+  - gmail::cse::identities::create::describe
+  - gmail::cse::identities::update::describe
+  - gmail::drafts::send::describe
+  - gmail::filters::create-any::describe
+  - gmail::filters::delete-forwarding::describe
+  - gmail::messages::import::describe
+  - gmail::messages::report-phishing::describe
+  - gmail::messages::send-confidential::describe
+  - gmail::messages::unsubscribe::describe
+  - gmail::scheduled::create::describe
+  - gmail::send-as::create::describe
+  - gmail::send-as::update::describe
+  - gmail::send-as::verify::describe
+  - gmail::settings::accounts::check-mail-from::describe
+  - gmail::settings::auto-forwarding::update::describe
+  - gmail::settings::delegates::create::describe
+  - gmail::settings::delegates::delete::describe
+  - gmail::settings::forwarding-addresses::create::describe
+  - gmail::settings::forwarding-addresses::delete::describe
+  - gmail::settings::imap::update-any::describe
+  - gmail::settings::pop::update-any::describe
+  - gmail::settings::vacation::update::describe
   - gmail::spam::report::describe
+  - gmail::watch::start::describe

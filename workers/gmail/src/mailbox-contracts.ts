@@ -4,9 +4,19 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
+import { describeContract, describeId } from "person-approval/contract";
 
+import {
+  ASKS,
+  RunFailure,
+  SendFailure,
+  showsWhole,
+  WriteFailure,
+} from "./asks.ts";
 import { InvalidMessage, TooLarge } from "./compose-contracts.ts";
+import { LabelNotFound } from "./label-failures.ts";
 import { service } from "./service.ts";
+import { importLine, watchLine } from "./setting-lines.ts";
 
 const { account, Failure } = service;
 const opt = Schema.optionalKey;
@@ -130,9 +140,6 @@ const Placed = {
         "Date the message by when Gmail took it (receivedTime, the default) or by its Date header.",
     })
   ),
-  label_ids: opt(
-    Schema.Array(Id).annotate({ description: "Such as INBOX and UNREAD." })
-  ),
   raw: Schema.String.annotate({
     description:
       "The whole message as RFC 5322 text, base64 (standard or URL-safe). At most 25 MB; one over 5 MiB encoded travels by Gmail's upload endpoint.",
@@ -143,59 +150,91 @@ const Put = Schema.Struct({
   label_ids: Schema.Array(Schema.String),
   thread_id: Schema.String,
 });
-const PutFailure = Schema.Union([Failure, InvalidMessage, TooLarge]);
 
+const Names = (what: string) =>
+  opt(
+    Schema.Array(Schema.String).annotate({
+      description: `${what}, each by its name as Gmail shows it (INBOX and UNREAD are names too), never by an id such as Label_12, which the person approving could not read.`,
+    })
+  );
+
+const IMPORT = { id: "gmail::messages::import" };
+const ImportInput = Schema.Struct({
+  ...Placed,
+  labels: Names("Labels it gets"),
+  never_mark_spam: opt(Schema.Boolean),
+  process_for_calendar: opt(
+    Schema.Boolean.annotate({
+      description:
+        "Add the meetings of calendar invitations to Google Calendar.",
+    })
+  ),
+});
 export const importMessage = defineFunction({
   ...writes,
-  description:
-    "Puts a message into a Gmail account as if it had arrived by mail, with spam and other checks, without sending it: for moving mail in from elsewhere.",
-  error: PutFailure,
-  id: "gmail::messages::import",
-  input: Schema.Struct({
-    ...Placed,
-    never_mark_spam: opt(Schema.Boolean),
-    process_for_calendar: opt(
-      Schema.Boolean.annotate({
-        description:
-          "Add the meetings of calendar invitations to Google Calendar.",
-      })
-    ),
-  }),
+  ...IMPORT,
+  approvalDescribe: describeId(IMPORT),
+  description: `Puts a message into a Gmail account as if it had arrived by mail, with spam and other checks, without sending it: for moving mail in from elsewhere. Google does not say whether filters that forward, or the vacation reply, act on it. ${ASKS}`,
+  error: Schema.Union([SendFailure, InvalidMessage, TooLarge, LabelNotFound]),
+  input: ImportInput.check(showsWhole(importLine)),
+  onBehalf: "sends",
   output: Put,
+});
+export const describeImportMessage = describeContract({
+  ...importMessage,
+  input: ImportInput,
 });
 
 export const insertMessage = defineFunction({
   ...writes,
-  description:
-    "Puts a message straight into a Gmail account, like IMAP APPEND: no checks, no sending.",
-  error: PutFailure,
+  description: `Puts a message straight into a Gmail account, like IMAP APPEND: no checks, no sending. One that goes to Spam fails with AsksFirst, putting nothing in: ${importMessage.id} takes it.`,
+  error: Schema.Union([RunFailure, InvalidMessage, TooLarge]),
   id: "gmail::messages::insert",
-  input: Schema.Struct(Placed),
+  input: Schema.Struct({
+    ...Placed,
+    label_ids: opt(
+      Schema.Array(Id).annotate({ description: "Such as INBOX and UNREAD." })
+    ),
+  }),
+  onBehalf: "nobody_else",
   output: Put,
 });
 
+const WATCH = { id: "gmail::watch::start" };
+const WatchInput = Schema.Struct({
+  account,
+  labelFilterBehavior: opt(
+    Schema.Literals(["include", "exclude"]).annotate({
+      description: "Only changes to these labels, or all but those.",
+    })
+  ),
+  labels: Names("Labels the notices are about"),
+  topicName: Schema.String.check(
+    Schema.isPattern(/^projects\/[^/]+\/topics\/[^/]+$/u)
+  ).annotate({ description: "projects/<project>/topics/<topic>" }),
+});
 export const startWatch = defineFunction({
   ...writes,
-  description:
-    "Has Gmail publish a notice to a Google Cloud Pub/Sub topic whenever the mailbox changes, for about a week (call again before expiration). The topic must exist and let Gmail publish. Reading the notices is Pub/Sub's, not this worker's.",
-  error: Failure,
-  id: "gmail::watch::start",
-  input: Schema.Struct({
-    account,
-    labelFilterBehavior: opt(Schema.Literals(["include", "exclude"])),
-    labelIds: opt(Schema.Array(Schema.String)),
-    topicName: Schema.String.check(
-      Schema.isPattern(/^projects\/[^/]+\/topics\/[^/]+$/u)
-    ).annotate({ description: "projects/<project>/topics/<topic>" }),
-  }),
+  ...WATCH,
+  approvalDescribe: describeId(WATCH),
+  description: `Has Gmail publish a notice to a Google Cloud Pub/Sub topic whenever the mailbox changes, for about a week (call again before expiration). A notice has the account's address and a history id, never mail. The topic must exist and let Gmail publish. Reading the notices is Pub/Sub's, not this worker's. ${ASKS}`,
+  error: Schema.Union([SendFailure, LabelNotFound]),
+  input: WatchInput.check(showsWhole(watchLine)),
+  onBehalf: "sends",
   output: Watching,
+});
+export const describeStartWatch = describeContract({
+  ...startWatch,
+  input: WatchInput,
 });
 
 export const stopWatch = defineFunction({
   ...writes,
-  description: "Stops the Pub/Sub notices of a Gmail account.",
-  error: Failure,
+  description:
+    "Stops the Pub/Sub notices of a Gmail account, whoever started them. Starting them again is gmail::watch::start, which asks the person.",
+  error: WriteFailure,
   id: "gmail::watch::stop",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ account }),
   output: Schema.Struct({ done: Schema.Literal(true) }),
 });

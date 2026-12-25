@@ -4,9 +4,10 @@
 import assert from "node:assert/strict";
 
 import { NotConnect } from "connect/removal-costs";
-import type { Sent } from "connect/testing";
+import type { Answer, Sent } from "connect/testing";
 import { Deferred, Effect, Schema } from "effect";
-import { call, waitFor } from "iii-effect";
+import { call, CallFailed, waitFor } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
 import { ownerOf } from "removed-accounts";
 import { connectAccounts } from "removed-accounts/testing";
 import { test } from "vitest";
@@ -25,13 +26,14 @@ import {
   onAccountRemoved,
 } from "../src/contracts.ts";
 import { service } from "../src/service.ts";
+import { DRAFT, SENDABLE } from "./drafts-there.ts";
+import { once } from "./gate.ts";
 import { gmail, ok, refused } from "./harness.ts";
 import type { Options } from "./harness.ts";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const at = (ms: number) => new Date(Date.now() + ms).toISOString();
-const DRAFT = ok({ id: "r1", message: { id: "m9", threadId: "t9" } });
 const SENT = ok({ id: "m9", threadId: "t9" });
 
 const Listed = Schema.Struct({ keys: Schema.Array(Schema.String) });
@@ -40,7 +42,17 @@ const asRow = Schema.decodeUnknownSync(
 );
 
 const isPutBack = ({ body, path }: Sent) =>
-  path.endsWith("/modify") && JSON.stringify(body).includes("UNREAD");
+  path.endsWith("/batchModify") && JSON.stringify(body).includes("UNREAD");
+/** The one conversation there is. */
+const THREAD = ok({ id: "t1", messages: [{ id: "m1", threadId: "t1" }] });
+
+/** What Gmail answers a request nobody asked anything special of. */
+const usual = ({ path }: Sent) => {
+  if (path.endsWith("/drafts/send")) {
+    return SENT;
+  }
+  return path.includes("/threads/") ? THREAD : DRAFT;
+};
 
 interface WorldOptions extends Omit<Options, "connected"> {
   /** Gmail's answer to a request; none given, it takes it. */
@@ -60,9 +72,7 @@ const world = ({ answer, ...options }: WorldOptions = {}) => {
   const work = connected.add("work");
   const home = connected.add("home");
   const harness = gmail(
-    (request: Sent) =>
-      answer?.(request) ??
-      (request.path.endsWith("/drafts/send") ? SENT : DRAFT),
+    (request: Sent) => answer?.(request) ?? usual(request),
     { ...options, connected }
   );
   // Every scope the worker wrote, so a run's history is seen wherever the journal put it.
@@ -78,7 +88,7 @@ const world = ({ answer, ...options }: WorldOptions = {}) => {
   const edit = (
     scope: string,
     id: string,
-    change: Readonly<Record<string, string>>
+    change: Readonly<Record<string, typeof Schema.Json.Type>>
   ) => {
     const slot = { key: id, scope };
     const row = asRow(state("state::get", slot)?.value);
@@ -125,10 +135,22 @@ const world = ({ answer, ...options }: WorldOptions = {}) => {
         keysIn(scope).map((key) => `${scope} ${key}`)
       ),
     run,
+    /** What connect gets, the one worker that may ask some things. */
+    asConnect: async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) => {
+      harness.speakAs("connect");
+      const result = await run(effect);
+      harness.speakAs("harness");
+      return result;
+    },
     /** A send of `account`, begun long enough ago that its creation is over. */
     schedule: async (account: string, ms: number) => {
       const made = await run(
-        call(createScheduled, { account, draft_id: "r1", send_at: at(ms) })
+        once(createScheduled, {
+          ...SENDABLE,
+          account,
+          id: "r1",
+          send_at: at(ms),
+        })
       );
       assert.ok(made._tag === "Success");
       edit("gmail.scheduled", made.success.id, { scheduled_at: at(-HOUR) });
@@ -136,6 +158,8 @@ const world = ({ answer, ...options }: WorldOptions = {}) => {
     },
     sends: () =>
       sent.filter(({ path }) => path.endsWith("/drafts/send")).length,
+    /** What the person was told, whether or not it arrived. */
+    notices: () => harness.told.map(({ body }) => body),
     /** How often Gmail was asked to put a conversation back. */
     putBacks: () => sent.filter(isPutBack).length,
     /** What the lists show without being asked for all. */
@@ -458,7 +482,7 @@ const dueInSilence = async (
     on: boolean
   ) => void
 ) => {
-  const w = world();
+  const w = world({ betweenTries: 1000 });
   await w.schedule("work", 300);
   await w.snooze("work", 300);
   silence(w.connected, true);
@@ -529,6 +553,370 @@ test("a cancel Gmail refuses leaves the snooze listed as failed, to be cancelled
   await w.dispose();
 });
 
+test("a cancel nobody knows the end of is not said to be done, and stays listed", async () => {
+  let isLost = true;
+  const w = world({
+    answer: (sent) =>
+      isLost && isPutBack(sent) ? refused(503, "Try later") : undefined,
+  });
+  const id = await w.snooze("work", HOUR);
+  const first = await w.run(call(cancelSnoozed, { id }));
+  assert.ok(first._tag === "Failure");
+  assert.equal(first.failure._tag, "ServiceUnavailable");
+  const [listed] = await w.open();
+  assert.equal(listed?.status, "failed");
+  // However old it gets, it stays until it is put back.
+  w.edit("gmail.snoozed", id, { finished_at: at(-400 * DAY) });
+  await w.run(call(onAccountRemoved, {}));
+  const still = await w.open();
+  assert.equal(still.length, 1);
+  isLost = false;
+  const again = await w.run(call(cancelSnoozed, { id }));
+  assert.ok(again._tag === "Success", JSON.stringify(again));
+  assert.equal(again.success.status, "cancelled");
+  assert.equal(w.putBacks(), 2);
+  await w.dispose();
+});
+
+const NOT_FOUND = refused(404, "Requested entity was not found.");
+const FORBIDDEN = refused(403, "Not here");
+/**
+ * A world in which `work` becomes another Google account right before Gmail gets the request counted
+ * `nth` from when `begin` is called; that account has none of the drafts and conversations here, and
+ * its mailbox answers so.
+ */
+const handedOver = (
+  nth: number,
+  { theirs = NOT_FOUND, ...options }: WorldOptions & { theirs?: Answer } = {}
+) => {
+  let count: number | undefined;
+  const w = world({
+    ...options,
+    answer: (sent) => {
+      if (count === undefined) {
+        return options.answer?.(sent);
+      }
+      count += 1;
+      if (count === nth) {
+        w.connected.remove("work");
+        w.connected.add("work");
+      }
+      return count >= nth ? theirs : options.answer?.(sent);
+    },
+  });
+  return {
+    ...w,
+    begin: () => {
+      count = 0;
+    },
+    seen: () => count ?? 0,
+  };
+};
+
+const LOST = refused(503, "Try later");
+const isSend = ({ path }: Sent) => path.endsWith("/drafts/send");
+test.each([
+  // The look at the draft, then the send.
+  [1, false, false],
+  [2, false, false],
+  // The send's answer is lost: then the four looks at the draft.
+  [3, true, true],
+  [4, true, true],
+  [5, true, true],
+  [6, true, true],
+])(
+  "a name that changes hands right before request %i makes no mail sent or gone that nobody knows of",
+  async (nth, isLost, mayHaveGoneOut) => {
+    const w = handedOver(nth, {
+      answer: (sent) => (isLost && isSend(sent) ? LOST : undefined),
+    });
+    await w.schedule("work", 300);
+    w.begin();
+    const mail = await ended(w.scheduled);
+    assert.ok(w.seen() >= nth);
+    assert.equal(mail.status, "failed");
+    assert.equal(mail.may_have_gone_out, mayHaveGoneOut);
+    assert.equal(
+      mail.failure,
+      isLost ? "ServiceRefused" : "AccountChanged",
+      JSON.stringify(mail)
+    );
+    await Effect.runPromise(
+      waitFor("the person to be told", () => w.notices().length === 1)
+    );
+    const [notice = ""] = w.notices();
+    assert.match(
+      notice,
+      mayHaveGoneOut
+        ? /may have gone out: Gmail did not say/u
+        : /because another Google account is connected under that name now/u
+    );
+    assert.doesNotMatch(notice, /refused/u);
+    await w.dispose();
+  }
+);
+
+test.each([1, 2])(
+  "a refusal by the mailbox that has the name since request %i is not Gmail refusing the mail",
+  async (nth) => {
+    const w = handedOver(nth, { theirs: FORBIDDEN });
+    await w.schedule("work", 300);
+    w.begin();
+    const mail = await ended(w.scheduled);
+    assert.equal(w.seen(), nth);
+    assert.equal(mail.failure, "AccountChanged");
+    assert.equal(mail.gmail_status, undefined);
+    assert.equal(mail.may_have_gone_out, false);
+    await w.dispose();
+  }
+);
+
+/** What another mailbox may answer when it is asked to put this conversation back. */
+const THEIRS = [
+  [1, NOT_FOUND],
+  [1, FORBIDDEN],
+  [2, NOT_FOUND],
+  [2, FORBIDDEN],
+  // Nothing on Google's page says that it refuses ids it does not have.
+  [2, ok({})],
+] as const;
+
+test.each(THEIRS)(
+  "a name that changes hands right before request %i of a snooze's end is not said to be back: %o",
+  async (nth, theirs) => {
+    const w = handedOver(nth, { theirs });
+    await w.snooze("work", 600);
+    w.begin();
+    const row = await ended(w.snoozed);
+    assert.equal(w.seen(), nth);
+    assert.equal(row.status, "failed");
+    assert.equal(row.failure, "AccountChanged");
+    await w.dispose();
+  }
+);
+
+test.each(THEIRS)(
+  "a name that changes hands right before request %i of a cancel leaves the snooze listed: %o",
+  async (nth, theirs) => {
+    const w = handedOver(nth, { theirs });
+    const id = await w.snooze("work", HOUR);
+    w.begin();
+    const cancelled = await w.run(call(cancelSnoozed, { id }));
+    assert.ok(cancelled._tag === "Failure", JSON.stringify(cancelled));
+    assert.ok(cancelled.failure instanceof AccountChanged);
+    assert.equal(w.seen(), nth);
+    const [listed] = await w.open();
+    assert.equal(listed?.status, "failed");
+    assert.equal(listed.failure, "AccountChanged");
+    await w.dispose();
+  }
+);
+
+test("the notice says why: the account was removed, or another one has its name", async () => {
+  for (const [isTaken, why] of [
+    [false, /because no account of that name is connected any more/u],
+    [true, /because another Google account is connected under that name now/u],
+  ] as const) {
+    const w = world();
+    // oxlint-disable-next-line no-await-in-loop -- one world after the other.
+    await w.schedule("work", 300);
+    w.connected.remove("work");
+    if (isTaken) {
+      w.connected.add("work");
+    }
+    // oxlint-disable-next-line no-await-in-loop -- one world after the other.
+    await Effect.runPromise(
+      waitFor("the person to be told", () => w.notices().length === 1)
+    );
+    assert.match(w.notices()[0] ?? "", why);
+    assert.doesNotMatch(w.notices()[0] ?? "", /refused/u);
+    // oxlint-disable-next-line no-await-in-loop -- one world after the other.
+    await w.dispose();
+  }
+});
+
+const NO_ANSWER = new CallFailed({
+  code: "timeout",
+  functionId: "notify::send",
+  message: "No answer.",
+});
+const REFUSES = (sent: Sent) =>
+  isSend(sent) ? refused(403, "Off") : undefined;
+
+test("a send whose notices did not arrive goes only after all of them were given", async () => {
+  const w = world({
+    answer: REFUSES,
+    keepFinishedDays: 1,
+    refusesNotice: () => NO_ANSWER,
+  });
+  const id = await w.schedule("work", 300);
+  await Effect.runPromise(
+    waitFor("the notices to end", () => w.ranTo(id, "failed"))
+  );
+  assert.equal(w.notices().length, 5);
+  w.edit("gmail.scheduled", id, { finished_at: at(-2 * DAY) });
+  await w.run(call(onAccountRemoved, {}));
+  assert.deepEqual(await w.scheduled(), []);
+  assert.deepEqual(w.left(), []);
+  await w.dispose();
+});
+
+test("a send still to be told of stays, and after a long time off the person hears of it before it goes", async () => {
+  let isAway = true;
+  const w = world({
+    answer: REFUSES,
+    betweenNotices: HOUR,
+    keepFinishedDays: 1,
+    refusesNotice: () => (isAway ? NO_ANSWER : undefined),
+  });
+  const id = await w.schedule("work", 300);
+  await Effect.runPromise(
+    waitFor("the first notice", () => w.notices().length === 1)
+  );
+  await ended(w.scheduled);
+  const look = async (change: Parameters<typeof w.edit>[2]) => {
+    w.edit("gmail.scheduled", id, change);
+    await w.run(call(onAccountRemoved, {}));
+    const rows = await w.scheduled();
+    return [rows.length, w.notices().length];
+  };
+  await Effect.runPromise(
+    waitFor(
+      "the first notice to be noted",
+      Effect.promise(async () => {
+        const [row] = await w.scheduled();
+        return row?.notices === 1;
+      })
+    )
+  );
+  // Its next notice is on its way.
+  assert.deepEqual(await look({ finished_at: at(-2 * DAY) }), [1, 1]);
+  // The worker was off for longer than every wait: the look gives the notice, which may fail again.
+  const off = { finished_at: at(-40 * DAY), noticed_at: at(-40 * DAY) };
+  assert.deepEqual(await look(off), [1, 2]);
+  isAway = false;
+  assert.deepEqual(await look(off), [0, 3]);
+  assert.deepEqual(w.left(), []);
+  await w.dispose();
+});
+
+test("a send whose notices were all given is told of no more, however long it is kept", async () => {
+  const w = world({
+    answer: REFUSES,
+    keepFinishedDays: 90,
+    refusesNotice: () => NO_ANSWER,
+  });
+  const id = await w.schedule("work", 300);
+  await Effect.runPromise(
+    waitFor("the notices to end", () => w.ranTo(id, "failed"))
+  );
+  for (let look = 0; look < 3; look += 1) {
+    w.edit("gmail.scheduled", id, { noticed_at: at(-2 * DAY) });
+    // oxlint-disable-next-line no-await-in-loop -- one look after the other.
+    await w.run(call(onAccountRemoved, {}));
+  }
+  assert.equal(w.notices().length, 5);
+  const [row] = await w.scheduled();
+  assert.equal(row?.notices, 5);
+  await w.dispose();
+});
+
+test("a notice that arrived stays so when another one, still on its way then, does not", async () => {
+  const planned: string[] = [];
+  const w = world({
+    refusesNotice: () => {
+      // The other one arrives, and is noted, before this one fails.
+      for (const id of planned) {
+        w.edit("gmail.scheduled", id, { notices: 1, person_told: true });
+      }
+      return NO_ANSWER;
+    },
+  });
+  const id = await w.schedule("work", HOUR);
+  planned.push(id);
+  w.edit("gmail.scheduled", id, {
+    failure: "ServiceRefused",
+    finished_at: at(-HOUR),
+    status: "failed",
+  });
+  await w.run(call(onAccountRemoved, {}));
+  const [row] = await w.scheduled();
+  assert.equal(row?.notices, 2);
+  assert.equal(row.person_told, true);
+  await w.dispose();
+});
+
+const MAYBE = /may have gone out: Gmail did not say/u;
+test.each([
+  // Its answers were lost: that version did not know.
+  [{ failure: "ServiceUnavailable", send_attempts: 5 }, MAYBE],
+  [{ failure: "ServiceRefused", gmail_status: 503, send_attempts: 5 }, MAYBE],
+  // The first answer was lost, and the account was gone before the second try.
+  [{ failure: "AccountNotFound", send_attempts: 1 }, MAYBE],
+  // Gmail itself refused the draft, so it was still there.
+  [
+    { failure: "ServiceRefused", gmail_status: 400, send_attempts: 2 },
+    /was not sent, because Gmail refused it/u,
+  ],
+  // Gmail was never asked.
+  [{ failure: "ServiceUnavailable" }, /was not sent, because Gmail could not/u],
+  [{ failure: "AccountNotFound" }, /was not sent, because no account/u],
+])(
+  "of a send an earlier version left as failed the person hears what is known: %o",
+  async (left, says) => {
+    const w = world();
+    const id = await w.schedule("work", HOUR);
+    w.edit("gmail.scheduled", id, {
+      ...left,
+      finished_at: at(-3 * DAY),
+      status: "failed",
+    });
+    await w.run(call(onAccountRemoved, {}));
+    assert.equal(w.notices().length, 1);
+    assert.match(w.notices()[0] ?? "", says);
+    await w.dispose();
+  }
+);
+
+test.each([
+  [true, /may have gone out: Gmail did not say/u],
+  [false, /because it was cut short before Gmail was asked/u],
+])(
+  "a send cut short with nobody to end it is told of before it goes, asked of Gmail: %s",
+  async (wasAsked, says) => {
+    const w = world({ keepFinishedDays: 1 });
+    const id = await w.schedule("work", HOUR);
+    // As a worker leaves it that died while it sent, and whose run nobody takes up again.
+    w.edit("gmail.scheduled", id, {
+      may_have_gone_out: wasAsked,
+      sending_since: at(-40 * DAY),
+      status: "sending",
+    });
+    // Its run has to come to rest first: one under way ends by itself.
+    await Effect.runPromise(
+      waitFor(
+        "the send to be ended",
+        Effect.promise(async () => {
+          await w.run(call(onAccountRemoved, {}));
+          const [found] = await w.scheduled();
+          return found?.status === "failed";
+        })
+      )
+    );
+    const [row] = await w.scheduled();
+    assert.equal(row?.failure, "OutcomeUnknown");
+    assert.equal(row.may_have_gone_out, wasAsked);
+    assert.deepEqual(w.notices(), []);
+    w.edit("gmail.scheduled", id, { finished_at: at(-2 * DAY) });
+    await w.run(call(onAccountRemoved, {}));
+    assert.equal(w.notices().length, 1);
+    assert.match(w.notices()[0] ?? "", says);
+    assert.deepEqual(await w.scheduled(), []);
+    assert.equal(w.sends(), 0);
+    await w.dispose();
+  }
+);
+
 test("a snooze stuck while it was put back is listed as failed after ten minutes, and never expires", async () => {
   const w = world();
   const id = await w.snooze("work", HOUR);
@@ -584,13 +972,15 @@ test("a failed snooze being put back by a cancel is not deleted with its account
 });
 
 test("a snooze whose conversation Gmail no longer has can be dismissed", async () => {
+  let isThere = true;
   const w = world({
-    answer: (sent) =>
-      isPutBack(sent)
+    answer: ({ path }) =>
+      path.includes("/threads/") && !isThere
         ? refused(404, "Requested entity was not found.")
         : undefined,
   });
   const id = await w.snooze("work", 300);
+  isThere = false;
   const failed = await ended(w.snoozed);
   assert.equal(failed.status, "failed");
   assert.equal(failed.gmail_status, 404);
@@ -633,7 +1023,7 @@ test("a run that finds its own earlier claim goes on, one from before claims wer
 });
 
 test("connect is told what removing an account would stop, only what waits and only that account's; nobody else is", async () => {
-  const w = world({ caller: "connect" });
+  const w = world();
   await w.schedule("work", HOUR);
   await w.schedule("work", 2 * HOUR);
   const done = await w.schedule("work", HOUR);
@@ -657,10 +1047,15 @@ test("connect is told what removing an account would stop, only what waits and o
   w.edit("gmail.snoozed", await w.snooze("home", HOUR), { status: "failed" });
   const { account_id, connected_at } = w.work;
   const about = { account_id, connected_at };
-  const costs = await w.run(call(accountRemovalCosts, about));
+  const costs = await w.asConnect(call(accountRemovalCosts, about));
   assert.ok(costs._tag === "Success");
   const { counts } = costs.success;
-  assert.deepEqual(counts, { conversations: 1, mails: 2, not_put_back: 3 });
+  assert.deepEqual(counts, {
+    conversations: 1,
+    mails: 2,
+    not_put_back: 3,
+    untold: 0,
+  });
   assert.deepEqual(
     service.service.removal_costs?.map(({ id }) => id).toSorted(),
     Object.keys(counts).toSorted(),
@@ -670,7 +1065,7 @@ test("connect is told what removing an account would stop, only what waits and o
   assert.equal(rows.length, 4, "asking changes nothing");
   await w.dispose();
 
-  const other = world({ caller: "harness" });
+  const other = world();
   const denied = await other.run(call(accountRemovalCosts, about));
   assert.ok(denied._tag === "Failure");
   assert.ok(denied.failure instanceof NotConnect);
@@ -684,7 +1079,7 @@ const aboutWork = ({ work }: ReturnType<typeof world>) => ({
 });
 
 test("an old failed snooze that does not say whose it is hides nothing, since no removal ends it", async () => {
-  const w = world({ caller: "connect" });
+  const w = world();
   const old = await w.snooze("home", HOUR);
   const stuck = await w.snooze("home", HOUR);
   w.edit("gmail.snoozed", old, { status: "failed" });
@@ -692,20 +1087,21 @@ test("an old failed snooze that does not say whose it is hides nothing, since no
   w.drop("gmail.snoozed", old, "owner");
   w.drop("gmail.snoozed", stuck, "owner");
   w.edit("gmail.snoozed", await w.snooze("work", HOUR), { status: "failed" });
-  const costs = await w.run(call(accountRemovalCosts, aboutWork(w)));
+  const costs = await w.asConnect(call(accountRemovalCosts, aboutWork(w)));
   assert.ok(costs._tag === "Success");
   assert.deepEqual(costs.success.counts, {
     conversations: 0,
     mails: 0,
     not_put_back: 1,
+    untold: 0,
   });
   await w.dispose();
 });
 
 test("an account whose id connect had to make again is known by when it was connected", async () => {
-  const w = world({ caller: "connect" });
+  const w = world();
   await w.schedule("work", HOUR);
-  const costs = await w.run(
+  const costs = await w.asConnect(
     call(accountRemovalCosts, {
       ...aboutWork(w),
       account_id: "00000000-0000-4000-8000-00000000ffff",
@@ -717,18 +1113,54 @@ test("an account whose id connect had to make again is known by when it was conn
 });
 
 test("a kind with a row that does not say whose it is is not counted, and the others are", async () => {
-  const w = world({ caller: "connect" });
+  const w = world();
   const mail = await w.schedule("home", HOUR);
   await w.schedule("work", HOUR);
   await w.snooze("work", HOUR);
   w.drop("gmail.scheduled", mail, "owner");
-  const costs = await w.run(call(accountRemovalCosts, aboutWork(w)));
+  const costs = await w.asConnect(call(accountRemovalCosts, aboutWork(w)));
   assert.ok(costs._tag === "Success");
-  assert.deepEqual(costs.success.counts, { conversations: 1, not_put_back: 0 });
+  assert.deepEqual(costs.success.counts, {
+    conversations: 1,
+    not_put_back: 0,
+    untold: 0,
+  });
   // Once it is over it ends with no account, and hides nothing.
   w.edit("gmail.scheduled", mail, { status: "sent" });
-  const after = await w.run(call(accountRemovalCosts, aboutWork(w)));
+  const after = await w.asConnect(call(accountRemovalCosts, aboutWork(w)));
   assert.ok(after._tag === "Success");
   assert.equal(after.success.counts.mails, 1);
+  await w.dispose();
+});
+
+test("connect is told of mails that did not go out and that the person has not heard of", async () => {
+  const w = world();
+  const make = async (
+    account: string,
+    change: Parameters<typeof w.edit>[2]
+  ) => {
+    const id = await w.schedule(account, HOUR);
+    w.edit("gmail.scheduled", id, change);
+    return id;
+  };
+  const failed = { finished_at: at(0), status: "failed" };
+  await make("work", { ...failed, person_told: false });
+  await make("work", { finished_at: at(0), status: "changed" });
+  // Cut short while it was sent, and one Gmail is asked for right now.
+  await make("work", { sending_since: at(-HOUR), status: "sending" });
+  await make("work", { sending_since: at(0), status: "sending" });
+  // The person knows, dismissed it, or it is another account's, or nobody's a removal would end.
+  await make("work", { ...failed, person_told: true });
+  await make("work", { finished_at: at(0), status: "cancelled" });
+  await make("home", failed);
+  w.drop("gmail.scheduled", await make("work", failed), "owner");
+  const costs = await w.asConnect(call(accountRemovalCosts, aboutWork(w)));
+  assert.ok(costs._tag === "Success", JSON.stringify(costs));
+  assert.deepEqual(costs.success.counts, {
+    conversations: 0,
+    mails: 0,
+    not_put_back: 0,
+    untold: 3,
+  });
   await w.dispose();
 });

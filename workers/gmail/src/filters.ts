@@ -2,16 +2,27 @@
 // Filters, as users.settings.filters keeps them.
 // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.settings.filters
 import { given } from "connect/service";
-import { Effect, Schema } from "effect";
+import { Effect, Equal, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
+import { heldTo, leftTo } from "./asks.ts";
+import {
+  createAnyFilter,
+  deleteForwardingFilter,
+  describeCreateAnyFilter,
+  describeDeleteForwardingFilter,
+} from "./filter-asks-contracts.ts";
 import { createFilter, deleteFilter, listFilters } from "./filter-contracts.ts";
+import { createFilterLine, deleteFilterLine } from "./filter-lines.ts";
 import { ME } from "./google.ts";
-import { labelChanges } from "./modify.ts";
+import { labelsOf } from "./labels.ts";
+import { labelChanges, SPAM } from "./modify.ts";
 import { service } from "./service.ts";
+import { describing, takesAll } from "./takes.ts";
 
 // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.settings.filters#Filter
-const GmailFilter = Schema.Struct({
+export const GmailFilter = Schema.Struct({
   action: Schema.optionalKey(
     Schema.Struct({
       addLabelIds: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -34,9 +45,9 @@ const GmailFilter = Schema.Struct({
   ),
   id: Schema.String,
 });
-type GmailFilter = typeof GmailFilter.Type;
+export type GmailFilter = typeof GmailFilter.Type;
 
-const shaped = (filter: GmailFilter) => {
+const asListed = (filter: GmailFilter) => {
   const criteria = filter.criteria ?? {};
   return {
     add_label_ids: filter.action?.addLabelIds ?? [],
@@ -59,57 +70,100 @@ const shaped = (filter: GmailFilter) => {
 
 const PATH = `${ME}/settings/filters`;
 
-export const listFiltersLive = implement(listFilters, ({ account }) =>
+/** The account's filters as Gmail keeps them. */
+export const filtersOf = (account: string | undefined) =>
   service.send({ account, method: "GET", path: PATH }).pipe(
     service.as(
       Schema.Struct({ filter: Schema.optionalKey(Schema.Array(GmailFilter)) })
     ),
-    Effect.map((list) => ({ filters: (list.filter ?? []).map(shaped) }))
+    Effect.map((list) => list.filter ?? [])
+  );
+
+export const listFiltersLive = implement(listFilters, ({ account }) =>
+  filtersOf(account).pipe(
+    Effect.map((filters) => ({ filters: filters.map(asListed) }))
   )
 );
 
-export const createFilterLive = implement(createFilter, (input) =>
-  Effect.gen(function* create() {
-    const log = yield* EvlogLogger;
-    const { add, remove } = yield* labelChanges({
+const TRASH = "TRASH";
+
+/** The labels a filter puts on and takes off, by id. */
+const labelsFor = (input: typeof createFilter.input.Type, by: "any" | "name") =>
+  labelChanges(
+    {
       account: input.account,
       add_labels: input.add_labels,
       archive: input.archive,
       read: input.mark_read,
       remove_labels: input.remove_labels,
       starred: input.star,
-    });
-    const filter = yield* service
-      .send({
-        account: input.account,
-        body: {
-          action: given({
-            addLabelIds: add,
-            forward: input.forward,
-            removeLabelIds: remove,
-          }),
-          criteria: given({
-            excludeChats: input.exclude_chats,
-            from: input.from,
-            hasAttachment: input.has_attachment,
-            negatedQuery: input.negated_query,
-            query: input.query,
-            size: input.size,
-            sizeComparison: input.size_comparison,
-            subject: input.subject,
-            to: input.to,
-          }),
-        },
-        method: "POST",
-        path: PATH,
-      })
-      .pipe(service.as(GmailFilter));
-    log.set({ gmail: { filter_id: filter.id } });
-    return shaped(filter);
+    },
+    by
+  );
+
+const addFilter = Effect.fnUntraced(function* addFilter(
+  input: typeof createFilter.input.Type,
+  { add, remove }: { readonly add: string[]; readonly remove: string[] }
+) {
+  const log = yield* EvlogLogger;
+  const filter = yield* service
+    .send({
+      account: input.account,
+      body: {
+        action: given({
+          addLabelIds: add,
+          forward: input.forward,
+          removeLabelIds: remove,
+        }),
+        criteria: given({
+          excludeChats: input.exclude_chats,
+          from: input.from,
+          hasAttachment: input.has_attachment,
+          negatedQuery: input.negated_query,
+          query: input.query,
+          size: input.size,
+          sizeComparison: input.size_comparison,
+          subject: input.subject,
+          to: input.to,
+        }),
+      },
+      method: "POST",
+      path: PATH,
+    })
+    .pipe(service.as(GmailFilter));
+  log.set({ gmail: { filter_id: filter.id } });
+  return asListed(filter);
+});
+
+export const createFilterLive = implement(createFilter, (input) =>
+  Effect.gen(function* create() {
+    yield* takesAll(createFilter, input);
+    yield* leftTo(createAnyFilter, "forwards", input.forward !== undefined);
+    const labels = yield* labelsFor(input, "any");
+    yield* leftTo(createAnyFilter, "bins", labels.add.includes(TRASH));
+    yield* leftTo(createAnyFilter, "spam", labels.add.includes(SPAM));
+    return yield* addFilter(input, labels);
   })
 );
 
-export const deleteFilterLive = implement(deleteFilter, ({ account, id }) =>
+export const createAnyFilterLive = implement(createAnyFilter, (input) =>
+  Effect.gen(function* createAny() {
+    yield* requirePersonApproval(createAnyFilter);
+    yield* takesAll(createAnyFilter, input);
+    return yield* addFilter(input, yield* labelsFor(input, "name"));
+  })
+);
+
+const readFilter = (account: string | undefined, id: string) =>
+  service
+    .send({ account, method: "GET", params: { id }, path: `${PATH}/{id}` })
+    .pipe(service.as(GmailFilter));
+
+const removeFilter = (
+  account: string | undefined,
+  id: string,
+  filter: GmailFilter
+) =>
   service
     .send({
       account,
@@ -117,5 +171,58 @@ export const deleteFilterLive = implement(deleteFilter, ({ account, id }) =>
       params: { id },
       path: `${PATH}/{id}`,
     })
-    .pipe(Effect.as({ id }))
+    .pipe(Effect.as({ before: asListed(filter), id }));
+
+export const deleteFilterLive = implement(deleteFilter, (input) =>
+  Effect.gen(function* remove() {
+    yield* takesAll(deleteFilter, input);
+    const { account, id } = input;
+    const filter = yield* readFilter(account, id);
+    // A filter always does something: an answer without its action does not say it forwards none.
+    yield* leftTo(
+      deleteForwardingFilter,
+      "forwards",
+      filter.action === undefined || filter.action.forward !== undefined
+    );
+    return yield* removeFilter(account, id, filter);
+  })
 );
+
+export const deleteForwardingFilterLive = implement(
+  deleteForwardingFilter,
+  (input) =>
+    Effect.gen(function* removeForwarding() {
+      yield* requirePersonApproval(deleteForwardingFilter);
+      yield* takesAll(deleteForwardingFilter, input);
+      const { account, add_labels, criteria, forward, id, remove_labels } =
+        input;
+      const filter = yield* readFilter(account, id);
+      const labels = yield* labelsOf(account);
+      const now = asListed(filter);
+      const named = (ids: readonly string[]) =>
+        ids.map((each) => labels.find((label) => label.id === each)?.name);
+      yield* heldTo(
+        "other_filter",
+        Equal.equals(
+          {
+            add: named(now.add_label_ids),
+            criteria: now.criteria,
+            forward: now.forward,
+            remove: named(now.remove_label_ids),
+          },
+          { add: add_labels, criteria, forward, remove: remove_labels }
+        )
+      );
+      return yield* removeFilter(account, id, filter);
+    })
+);
+
+export const filterFunctions = [
+  listFiltersLive,
+  createFilterLive,
+  createAnyFilterLive,
+  describing(describeCreateAnyFilter, createFilterLine),
+  deleteFilterLive,
+  deleteForwardingFilterLive,
+  describing(describeDeleteForwardingFilter, deleteFilterLine),
+] as const;

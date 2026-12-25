@@ -8,8 +8,9 @@ import { EvlogLogger, implement } from "iii-effect";
 import { listLabels } from "./contracts.ts";
 import { AT_ONCE, Label, LabelList, ME } from "./google.ts";
 import { createLabel, deleteLabel, updateLabel } from "./label-contracts.ts";
+import { LabelNotFound } from "./label-failures.ts";
 import { service } from "./service.ts";
-import { thin } from "./thin.ts";
+import { replacing, thinWrite } from "./thin.ts";
 
 /** The labels of one account, as labels.list answers: no counts. */
 export const labelsOf = (account: string | undefined) =>
@@ -17,6 +18,16 @@ export const labelsOf = (account: string | undefined) =>
     service.as(LabelList),
     Effect.map((list) => list.labels ?? [])
   );
+
+/** The id of the label with that name, in any case. */
+export const labelNamed = (known: readonly Label[], name: string) => {
+  const found = known.find(
+    (each) => each.name.toLowerCase() === name.toLowerCase()
+  );
+  return found === undefined
+    ? Effect.fail(new LabelNotFound({ label: name }))
+    : Effect.succeed(found.id);
+};
 
 // Counts come only from labels.get, one label at a time.
 // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.labels/get
@@ -93,6 +104,19 @@ const labelBody = (input: Looks) => ({
       }),
 });
 
+/** A label with how it shows. */
+const LooksNow = Schema.Struct({
+  color: Schema.optionalKey(
+    Schema.Struct({
+      backgroundColor: Schema.optionalKey(Schema.String),
+      textColor: Schema.optionalKey(Schema.String),
+    })
+  ),
+  labelListVisibility: Schema.optionalKey(Schema.String),
+  messageListVisibility: Schema.optionalKey(Schema.String),
+  name: Schema.String,
+});
+
 const made = (label: typeof Label.Type) => ({
   id: label.id,
   name: label.name,
@@ -100,7 +124,7 @@ const made = (label: typeof Label.Type) => ({
 });
 
 export const labelFunctions = [
-  thin(
+  thinWrite(
     createLabel,
     (input) => ({
       body: labelBody(input),
@@ -110,8 +134,14 @@ export const labelFunctions = [
     Label,
     made
   ),
-  thin(
+  replacing(
     updateLabel,
+    ({ id }) => ({
+      method: "GET",
+      params: { id },
+      path: `${ME}/labels/{id}`,
+    }),
+    LooksNow,
     (input) => ({
       body: labelBody(input),
       method: "PATCH",
@@ -119,9 +149,18 @@ export const labelFunctions = [
       path: `${ME}/labels/{id}`,
     }),
     Label,
-    made
+    (label, before) => ({
+      ...made(label),
+      before: {
+        background_color: before.color?.backgroundColor ?? null,
+        label_list_visibility: before.labelListVisibility ?? null,
+        message_list_visibility: before.messageListVisibility ?? null,
+        name: before.name,
+        text_color: before.color?.textColor ?? null,
+      },
+    })
   ),
-  thin(
+  thinWrite(
     deleteLabel,
     ({ id }) => ({
       method: "DELETE",

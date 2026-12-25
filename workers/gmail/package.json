@@ -21,7 +21,8 @@
     "iii-effect-adapters": "workspace:*",
     "iii-effect-workflow": "workspace:*",
     "iii-sdk": "0.28.0",
-    "linkedom": "0.18.15",
+    "notify": "workspace:*",
+    "parse5": "8.1.1",
     "person-approval": "workspace:*",
     "removed-accounts": "workspace:*"
   },

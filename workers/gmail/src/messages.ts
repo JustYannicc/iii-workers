@@ -25,6 +25,7 @@ import {
 } from "./google.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
+import { startOf } from "./words.ts";
 
 /** A message as a person scans it in a list. */
 export const summaryOf = (message: GmailMessage): Message => {
@@ -49,7 +50,7 @@ export const readOf = (message: GmailMessage, most: number): ReadMessage => {
     ...summaryOf(message),
     attachments,
     cc: header(message.payload?.headers ?? [], "Cc"),
-    text: text.slice(0, most),
+    text: startOf(text, most),
     truncated: text.length > most,
   };
 };
@@ -224,7 +225,7 @@ export const getAttachmentLive = implement(getAttachment, (input) =>
         ? null
         : `The file is ${bytes.length} bytes, more than the maxAttachmentMegabytes setting (${maxAttachmentMegabytes}).`,
       size: bytes.length,
-      text: decoded === null ? null : decoded.slice(0, maxBodyChars),
+      text: decoded === null ? null : startOf(decoded, maxBodyChars),
       truncated: decoded !== null && decoded.length > maxBodyChars,
     };
   })
@@ -246,7 +247,7 @@ export const getOriginalLive = implement(getOriginal, ({ account, id }) =>
     const bytes = Buffer.from(message.raw, "base64url");
     const text = bytes.toString("utf-8");
     return {
-      raw: text.slice(0, maxBodyChars),
+      raw: startOf(text, maxBodyChars),
       size: bytes.length,
       truncated: text.length > maxBodyChars,
     };

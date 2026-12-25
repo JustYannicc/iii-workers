@@ -25,7 +25,8 @@ import {
   listSnoozed,
   Snoozed,
 } from "./snooze-contracts.ts";
-import { stillOwned } from "./whose.ts";
+import { takesAll } from "./takes.ts";
+import { askedOfOwner } from "./whose.ts";
 
 const SCOPE = "gmail.snoozed";
 export const rows = rowsIn(SCOPE, Snoozed);
@@ -35,7 +36,19 @@ const relabel = (
   account: string,
   threadId: string,
   change: { archive: boolean; read?: boolean }
-) => call(modifyThreads, { account, ids: [threadId], ...change });
+) =>
+  call(modifyThreads, { account, ids: [threadId], ...change }).pipe(
+    Effect.flatMap(({ unknown: [failed] }) =>
+      failed === undefined
+        ? Effect.void
+        : Effect.fail(
+            new ServiceUnavailable({
+              reason: `the conversation may not have changed: ${failed.failure}`,
+              service: "gmail",
+            })
+          )
+    )
+  );
 
 const unanswered = (failure: CallFailed) =>
   new ServiceUnavailable({
@@ -114,8 +127,11 @@ export const SnoozeLive = Snooze.toLayer((payload) =>
     // Putting a conversation back is safe to repeat, so the activity retries on its own.
     const outcome = yield* Activity.make({
       execute: rows.ownerOf(payload.id).pipe(
-        Effect.flatMap((owner) => stillOwned(owner, payload.account)),
-        Effect.andThen(backInInbox(payload.account, payload.thread_id)),
+        Effect.flatMap((owner) =>
+          backInInbox(payload.account, payload.thread_id).pipe(
+            askedOfOwner(owner, payload.account)
+          )
+        ),
         Effect.retry({ schedule: throughGmail, while: passing }),
         Effect.match({
           onFailure: notBack,
@@ -160,12 +176,14 @@ const put = (
     Effect.catchTags({
       AsksFirst: Effect.die,
       ConflictingChanges: Effect.die,
+      FieldNotTaken: Effect.die,
       LabelNotFound: Effect.die,
     })
   );
 
 export const createSnoozedLive = implement(createSnoozed, (input) =>
   Effect.gen(function* create() {
+    yield* takesAll(createSnoozed, input);
     const log = yield* EvlogLogger;
     const until = yield* timeOf("until", input.until);
     const owner = ownerOf(yield* service.find(input.account));
@@ -184,10 +202,11 @@ export const createSnoozedLive = implement(createSnoozed, (input) =>
       // Refused by Gmail (a 4xx other than 429): nothing was archived, so there is no snooze.
       // Anything else may have archived it: the row stays, failed, and a cancel puts it back.
       Effect.tapError((failure) =>
+        (failure._tag === "OnlyDrafts" ||
         (failure._tag === "ServiceRefused" &&
-        failure.status >= 400 &&
-        failure.status < 500 &&
-        failure.status !== 429
+          failure.status >= 400 &&
+          failure.status < 500 &&
+          failure.status !== 429)
           ? rows.remove(row.id)
           : rows
               .move(row.id, (current) =>
@@ -252,8 +271,10 @@ const endBack = (id: string, end: Partial<Snoozed>) =>
     )
     .pipe(Effect.mapError(unavailable));
 
-export const cancelSnoozedLive = implement(cancelSnoozed, ({ id }) =>
+export const cancelSnoozedLive = implement(cancelSnoozed, (input) =>
   Effect.gen(function* cancel() {
+    yield* takesAll(cancelSnoozed, input);
+    const { id } = input;
     // Said to be cancelled only once the conversation is back: cut short before, the row is found
     // as one stuck in returning and listed as failed (forgetting.ts).
     const { moved, row } = yield* rows
@@ -267,10 +288,11 @@ export const cancelSnoozedLive = implement(cancelSnoozed, ({ id }) =>
     }
     yield* Snooze.interrupt(yield* Snooze.executionId(payloadOf(row)));
     const owner = yield* rows.ownerOf(id).pipe(Effect.mapError(unavailable));
-    yield* stillOwned(owner, row.account).pipe(
-      Effect.andThen(
-        put(row.account, row.thread_id, { archive: false, read: false })
-      ),
+    yield* put(row.account, row.thread_id, {
+      archive: false,
+      read: false,
+    }).pipe(
+      askedOfOwner(owner, row.account),
       // Gmail no longer has the conversation: there is nothing to put back.
       Effect.catchIf(isGone, () => Effect.void),
       // It stays archived, so its row stays listed and can be cancelled again.

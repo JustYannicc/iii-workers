@@ -6,9 +6,18 @@
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
+import { describeContract, describeId } from "person-approval/contract";
 
+import {
+  LOOK_FIRST,
+  ASKS,
+  SendFailure,
+  showsWhole,
+  WriteFailure,
+} from "./asks.ts";
 import { NotOffered } from "./not-offered.ts";
 import { service } from "./service.ts";
+import { sendAsLine } from "./setting-lines.ts";
 import { AddressInPath, KeyInPath } from "./thin.ts";
 
 const { account, Failure } = service;
@@ -60,26 +69,39 @@ export const getSendAs = defineFunction({
   output: SendAs,
 });
 
+const UPDATE = { id: "gmail::send-as::update" };
+const UpdateInput = Schema.Struct({
+  ...alias,
+  displayName: opt(Schema.String),
+  isDefault: opt(
+    Schema.Literal(true).annotate({
+      description: "Make it the default; the previous default stops being one.",
+    })
+  ),
+  replyToAddress: opt(Schema.String),
+  signature: opt(Schema.String),
+  treatAsAlias: opt(Schema.Boolean),
+});
 export const updateSendAs = defineFunction({
   ...writes,
-  description:
-    "Changes the account's own address in Gmail's send-as settings: its name, reply-to address, signature (HTML), whether it is the default. Only the fields given change. Google lets only an administrator's service account change other send-as addresses: for those it refuses with NotOffered.",
-  error: Schema.Union([Failure, NotOffered]),
-  id: "gmail::send-as::update",
-  input: Schema.Struct({
-    ...alias,
-    displayName: opt(Schema.String),
-    isDefault: opt(
-      Schema.Literal(true).annotate({
-        description:
-          "Make it the default; the previous default stops being one.",
-      })
-    ),
-    replyToAddress: opt(Schema.String),
-    signature: opt(Schema.String),
-    treatAsAlias: opt(Schema.Boolean),
+  ...UPDATE,
+  approvalDescribe: describeId(UPDATE),
+  description: `Changes the account's own address in Gmail's send-as settings: its name, reply-to address (where other people's answers go), signature (HTML), whether it is the default. Only the fields given change; what it was comes back as before. ${ASKS} Google lets only an administrator's service account change other send-as addresses: for those it refuses with NotOffered.`,
+  error: Schema.Union([SendFailure, NotOffered]),
+  input: UpdateInput.check(showsWhole(sendAsLine)),
+  onBehalf: "sends",
+  output: Schema.Struct({
+    ...SendAs.fields,
+    before: SendAs,
+    default_before: Schema.NullOr(Schema.String).annotate({
+      description:
+        "With isDefault: the address that was the default. This worker cannot make another address than the account's own the default again; the person does in Gmail.",
+    }),
   }),
-  output: SendAs,
+});
+export const describeUpdateSendAs = describeContract({
+  ...updateSendAs,
+  input: UpdateInput,
 });
 
 export const listSmime = defineFunction({
@@ -104,8 +126,9 @@ export const insertSmime = defineFunction({
   ...writes,
   description:
     "Adds an S/MIME certificate with its private key to a send-as address, so Gmail can sign and decrypt with it. The .p12 file, and its password if it has one, are what the person gives on the Connections page under the account; connect puts them in the upload and forgets them after it. Until they are given it fails with RequestRefused saying so.",
-  error: Failure,
+  error: WriteFailure,
   id: "gmail::send-as::smime::insert",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     ...alias,
     key_has_password: opt(
@@ -121,7 +144,7 @@ export const insertSmime = defineFunction({
 export const deleteSmime = defineFunction({
   ...writes,
   description: "Removes an S/MIME certificate from a send-as address.",
-  error: Failure,
+  error: WriteFailure,
   id: "gmail::send-as::smime::delete",
   input: Schema.Struct(certificate),
   output: Schema.Struct({ id: Schema.String }),
@@ -129,9 +152,15 @@ export const deleteSmime = defineFunction({
 
 export const setDefaultSmime = defineFunction({
   ...writes,
-  description: "Makes an S/MIME certificate the one a send-as address uses.",
-  error: Failure,
+  description: `Makes an S/MIME certificate the one a send-as address uses. The one it used comes back as default_before once Gmail confirms the change: make that the default to undo it. ${LOOK_FIRST}`,
+  error: WriteFailure,
   id: "gmail::send-as::smime::set-default",
   input: Schema.Struct(certificate),
-  output: Schema.Struct({ id: Schema.String }),
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    default_before: Schema.NullOr(Schema.String).annotate({
+      description: "The certificate's id; null when Gmail names none.",
+    }),
+    id: Schema.String,
+  }),
 });

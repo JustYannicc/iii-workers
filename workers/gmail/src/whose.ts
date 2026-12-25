@@ -43,3 +43,22 @@ export const stillOwned = (owner: Owner | undefined, account: string) =>
         ),
         Effect.asVoid
       );
+
+/**
+ * Asks something of the owner's mailbox, and takes its answer only when the name was the owner's
+ * before and is nobody else's after: what another mailbox answers, a success included, says nothing
+ * about what was planned in this one. A name that is gone by then was still the owner's when Gmail
+ * was asked.
+ */
+export const askedOfOwner =
+  (owner: Owner | undefined, account: string) =>
+  <A, E, R>(ask: Effect.Effect<A, E, R>) =>
+    stillOwned(owner, account).pipe(
+      Effect.andThen(Effect.result(ask)),
+      Effect.tap(() =>
+        stillOwned(owner, account).pipe(
+          Effect.catchTag("AccountNotFound", () => Effect.void)
+        )
+      ),
+      Effect.flatMap(Effect.fromResult)
+    );

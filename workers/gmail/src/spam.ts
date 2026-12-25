@@ -6,8 +6,9 @@ import { requirePersonApproval } from "person-approval";
 
 import { heldTo } from "./asks.ts";
 import { AT_ONCE, header, ME, Message, Thread } from "./google.ts";
-import { parseAddress, splitAddresses } from "./mime.ts";
-import { relabel, spam } from "./modify.ts";
+import { addressesIn } from "./mime.ts";
+import { isNoDraft, relabelMessages, spam } from "./modify.ts";
+import { outcomeOf, outcomesIn } from "./outcomes.ts";
 import { service } from "./service.ts";
 import {
   describeReportSpam,
@@ -25,11 +26,11 @@ const FROM = { format: "metadata", metadataHeaders: "From" } as const;
  */
 const senderOf = (message: Message) => {
   const from = header(message.payload?.headers ?? [], "From")?.trim() ?? "";
-  const one = splitAddresses(from).length === 1 ? parseAddress(from) : null;
-  return (one?.email ?? (from === "" ? UNKNOWN : from)).toLowerCase();
+  const [one = UNKNOWN, ...more] = addressesIn(from);
+  return (more.length === 0 ? one : from).toLowerCase();
 };
 
-const sendersOfMessage = (account: string | undefined, id: string) =>
+const mailOf = (account: string | undefined, id: string) =>
   service
     .send({
       account,
@@ -40,10 +41,10 @@ const sendersOfMessage = (account: string | undefined, id: string) =>
     })
     .pipe(
       service.as(Message),
-      Effect.map((message) => [senderOf(message)])
+      Effect.map((message) => [message])
     );
 
-const sendersOfThread = (account: string | undefined, id: string) =>
+const mailsOf = (account: string | undefined, id: string) =>
   service
     .send({
       account,
@@ -58,8 +59,29 @@ const sendersOfThread = (account: string | undefined, id: string) =>
       Effect.tap(({ messages = [] }) =>
         heldTo("other_senders", messages.length > 0)
       ),
-      Effect.map(({ messages = [] }) => messages.map(senderOf))
+      Effect.map(({ messages = [] }) => messages)
     );
+
+/** Gmail takes so many messages in one request. */
+const MOST = 1000;
+
+/** Moves them to Spam, and says of each whether Gmail took it: one request may fail after another. */
+const reported = (account: string | undefined, ids: readonly string[]) =>
+  Effect.forEach(
+    Array.from({ length: Math.ceil(ids.length / MOST) }, (_, at) =>
+      ids.slice(at * MOST, (at + 1) * MOST)
+    ),
+    (some) =>
+      outcomeOf("", relabelMessages(account, some, spam(true))).pipe(
+        Effect.map((outcome) => some.map((id) => ({ ...outcome, id })))
+      )
+  ).pipe(
+    Effect.flatMap((all) => outcomesIn(all.flat())),
+    Effect.map(({ changed, ...others }) => ({
+      ...others,
+      message_ids: changed,
+    }))
+  );
 
 export const reportSpamLive = implement(reportSpam, (input) =>
   Effect.gen(function* report() {
@@ -71,24 +93,42 @@ export const reportSpamLive = implement(reportSpam, (input) =>
       gmail: { conversations: thread_ids.length, messages: message_ids.length },
     });
     if (senders !== undefined) {
-      const found = yield* Effect.all(
+      const found = (yield* Effect.all(
         [
-          ...message_ids.map((id) => sendersOfMessage(account, id)),
-          ...thread_ids.map((id) => sendersOfThread(account, id)),
+          ...message_ids.map((id) => mailOf(account, id)),
+          ...thread_ids.map((id) => mailsOf(account, id)),
         ],
         { concurrency: AT_ONCE }
-      );
-      const from = new Set(found.flat());
+      ))
+        .flat()
+        .filter(isNoDraft);
+      const from = new Set(found.map(senderOf));
       const read = new Set(senders.map((each) => each.toLowerCase()));
       yield* heldTo(
         "other_senders",
         from.size === senders.length &&
           [...from].every((each) => read.has(each))
       );
+      // The mails just read and no others: one that came into a conversation since stays.
+      const ids = [...new Set(found.map(({ id }) => id))];
+      return { ...(yield* reported(account, ids)), thread_ids };
     }
-    yield* relabel("messages", account, message_ids, spam(true));
-    yield* relabel("threads", account, thread_ids, spam(true));
-    return { message_ids, thread_ids };
+    // Conversations are read for their messages, since drafts take no labels.
+    const held = yield* Effect.forEach(
+      thread_ids,
+      (id) => mailsOf(account, id),
+      { concurrency: AT_ONCE }
+    );
+    const ids = [
+      ...new Set([
+        ...message_ids,
+        ...held
+          .flat()
+          .filter(isNoDraft)
+          .map(({ id }) => id),
+      ]),
+    ];
+    return { ...(yield* reported(account, ids)), thread_ids };
   })
 );
 

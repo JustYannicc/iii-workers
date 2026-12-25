@@ -2,10 +2,9 @@
 // every part's content base64url-encoded, in the character set the part names, nested as the
 // message's MIME tree is. Within each multipart/alternative the plain text is preferred, else the
 // HTML is turned into readable text; the parts of a mixed message are read in order.
-import { parseHTML } from "linkedom";
-
 import { header } from "./google.ts";
 import type { Part } from "./google.ts";
+import { readHtml } from "./html-text.ts";
 
 /** A file attached to a message, enough to read it with gmail::attachments::get. */
 export interface Attachment {
@@ -32,11 +31,20 @@ export const textOf = (bytes: Uint8Array, charset: string): string => {
   }
 };
 
+/** Whether a part's text can be read in the character set it names. */
+export const isLegible = (part: Part): boolean => {
+  try {
+    return new TextDecoder(charsetOf(part)).encoding !== "";
+  } catch {
+    return false;
+  }
+};
+
 /** A part's content as text, decoded from base64url and from its character set. */
-const decoded = (part: Part): string =>
+export const decoded = (part: Part): string =>
   textOf(Buffer.from(part.body?.data ?? "", "base64url"), charsetOf(part));
 
-const isAttachment = (part: Part): boolean =>
+export const isAttachment = (part: Part): boolean =>
   (part.filename ?? "") !== "" ||
   /^\s*attachment/iu.test(
     header(part.headers ?? [], "Content-Disposition") ?? ""
@@ -75,7 +83,7 @@ const attachmentsOf = (part: Part, depth = 0): Attachment[] => {
     : [];
 };
 
-const typeOf = (part: Part) => (part.mimeType ?? "").toLowerCase();
+export const typeOf = (part: Part) => (part.mimeType ?? "").toLowerCase();
 
 /** The readable text of a part: one alternative of each multipart/alternative, every part of others. */
 const textsOf = (part: Part, depth = 0): string[] => {
@@ -104,141 +112,95 @@ const textsOf = (part: Part, depth = 0): string[] => {
   if (typeOf(part) === "text/plain") {
     return [decoded(part)];
   }
-  return typeOf(part) === "text/html" ? [htmlToText(decoded(part))] : [];
+  return typeOf(part) === "text/html" ? [readHtml(decoded(part)).text] : [];
 };
 
-const SKIP = new Set([
-  "HEAD",
-  "NOSCRIPT",
-  "SCRIPT",
-  "STYLE",
-  "TEMPLATE",
-  "TITLE",
-]);
-const BLOCK = new Set([
-  "ADDRESS",
-  "ARTICLE",
-  "ASIDE",
-  "BLOCKQUOTE",
-  "DIV",
-  "DL",
-  "FOOTER",
-  "FORM",
-  "H1",
-  "H2",
-  "H3",
-  "H4",
-  "H5",
-  "H6",
-  "HEADER",
-  "HR",
-  "MAIN",
-  "NAV",
-  "OL",
-  "P",
-  "SECTION",
-  "TABLE",
-  "TR",
-  "UL",
-]);
+export const joined = (texts: readonly string[]) =>
+  texts
+    .filter((each) => each.trim() !== "")
+    .join("\n\n")
+    .replaceAll("\r\n", "\n");
 
-// The nodes linkedom gives, as far as this walk reads them. linkedom's types lean on TypeScript's
-// DOM library, which a worker does not load.
-interface Node {
-  readonly nodeType: number;
-  readonly textContent: string | null;
-  readonly childNodes: Iterable<Node>;
-  readonly tagName?: string;
-  readonly getAttribute?: (name: string) => string | null;
-}
+/** A part that is a file to whoever gets the mail: named, attached, or a mail in the mail. */
+const isFile = (part: Part) =>
+  isAttachment(part) || typeOf(part).startsWith("message/");
 
-const isNode = (value: unknown): value is Node =>
-  typeof value === "object" &&
-  value !== null &&
-  typeof Reflect.get(value, "nodeType") === "number";
+/** The parts inside one, none for a file: whatever Gmail gives of its inside is still one file. */
+export const partsOf = (part: Part): readonly Part[] =>
+  isFile(part) ? [] : (part.parts ?? []);
 
-const TEXT = 3;
-const ELEMENT = 1;
-
-/** What goes before an element's text and after it. */
-const around = (tag: string): readonly [string, string] => {
-  if (tag === "LI") {
-    return ["\n- ", ""];
-  }
-  if (BLOCK.has(tag)) {
-    return ["\n", "\n"];
-  }
-  if (tag === "TD" || tag === "TH") {
-    return ["", " "];
-  }
-  return ["", ""];
-};
-
-/** A link's target, when its text does not already show it. */
-const target = (link: Node): string => {
-  const href = link.getAttribute?.("href") ?? "";
-  const text = (link.textContent ?? "").trim();
-  return /^(?:https?|mailto):/iu.test(href) && !text.includes(href)
-    ? ` (${href.replace(/^mailto:/iu, "")})`
-    : "";
-};
-
-/**
- * The text of a tree of nodes, walked with a stack of its own: mail can nest elements deeper than
- * the call stack goes.
- */
-const render = (root: Node): string[] => {
-  const out: string[] = [];
-  const pending: (Node | string)[] = [...root.childNodes].toReversed();
-  for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
-    if (typeof item === "string") {
-      out.push(item);
-      continue;
+/** Every part that holds no others. */
+export const leavesOf = (part: Part): readonly Part[] => {
+  const leaves: Part[] = [];
+  const pending: Part[] = [part];
+  for (let each = pending.pop(); each !== undefined; each = pending.pop()) {
+    const children = partsOf(each);
+    if (children.length === 0) {
+      leaves.push(each);
     }
-    if (item.nodeType === TEXT) {
-      out.push((item.textContent ?? "").replaceAll(/\s+/gu, " "));
-      continue;
-    }
-    const tag = item.nodeType === ELEMENT ? (item.tagName ?? "") : "";
-    if (tag === "BR") {
-      out.push("\n");
-    } else if (tag === "PRE") {
-      out.push("\n", item.textContent ?? "", "\n");
-    } else if (tag !== "" && !SKIP.has(tag)) {
-      const [before, after] = around(tag);
-      out.push(before);
-      pending.push(
-        `${tag === "A" ? target(item) : ""}${after}`,
-        ...[...item.childNodes].toReversed()
-      );
-    }
+    pending.push(...children.toReversed());
   }
-  return out;
+  return leaves;
 };
 
-/** HTML as the text a person would read in it: paragraphs, lists, line breaks, link targets. */
-export const htmlToText = (html: string): string => {
-  const parsed: unknown = parseHTML(
-    `<!doctype html><html><body>${html}</body></html>`
+export const isText = (part: Part) =>
+  !isAttachment(part) && ["text/html", "text/plain"].includes(typeOf(part));
+
+/** The HTML of a message as it is written; null when it has none. */
+export const htmlOf = (payload: Part | undefined): string | null => {
+  const html = (payload === undefined ? [] : leavesOf(payload)).filter(
+    (part) => isText(part) && typeOf(part) === "text/html"
   );
-  const document: unknown =
-    typeof parsed === "object" && parsed !== null
-      ? Reflect.get(parsed, "document")
-      : undefined;
-  const body: unknown =
-    typeof document === "object" && document !== null
-      ? Reflect.get(document, "body")
-      : undefined;
-  if (!isNode(body)) {
-    return "";
-  }
-  return render(body)
-    .join("")
-    .replaceAll(/[ \t]+\n/gu, "\n")
-    .replaceAll(/\n[ \t]+/gu, "\n")
-    .replaceAll(/\n{3,}/gu, "\n\n")
-    .trim();
+  return html.length === 0 ? null : html.map(decoded).join("\n");
 };
+
+/** The plain text of a message, each part of it in order; empty when it has only HTML. */
+export const textAsWritten = (payload: Part | undefined): string =>
+  joined(
+    (payload === undefined ? [] : leavesOf(payload))
+      .filter((part) => isText(part) && typeOf(part) === "text/plain")
+      .map(decoded)
+  );
+
+const isMultipart = (part: Part) => typeOf(part).startsWith("multipart/");
+
+/** A file by its name, or its type where it has none, and its size; one of several parts, by them. */
+const fileSaid = (part: Part): string => {
+  const name = part.filename ?? "";
+  const called = name === "" ? (part.mimeType ?? "a file") : name;
+  const size = part.body?.size ?? 0;
+  const inside = isMultipart(part) ? (part.parts ?? []).map(fileSaid) : [];
+  const more = [
+    size === 0 ? "" : `${size} bytes`,
+    inside.length === 0 ? "" : `holds ${inside.join(", ")}`,
+  ].filter((each) => each !== "");
+  return more.length === 0 ? called : `${called} (${more.join(", ")})`;
+};
+
+/** Everything in a message beside its text. */
+export const filesOf = (payload: Part | undefined): readonly string[] =>
+  (payload === undefined ? [] : leavesOf(payload)).flatMap((part) =>
+    isText(part) || (isMultipart(part) && !isFile(part)) ? [] : [fileSaid(part)]
+  );
+
+/** Whether Gmail says what is in everything made of several parts. */
+export const areFilesClear = (payload: Part): boolean => {
+  const isClear = (part: Part): boolean =>
+    !isMultipart(part) ||
+    ((part.parts ?? []).length > 0 && (part.parts ?? []).every(isClear));
+  return leavesOf(payload).every(isClear);
+};
+
+const depthOf = (part: Part): number =>
+  1 + Math.max(0, ...partsOf(part).map(depthOf));
+
+/** Whether all of the text could be read: Gmail leaves a very long one out of its answer. */
+export const isReadWhole = (payload: Part | undefined): boolean =>
+  payload !== undefined &&
+  depthOf(payload) <= MOST_DEPTH &&
+  leavesOf(payload)
+    .filter(isText)
+    .every(({ body }) => body?.data !== undefined || (body?.size ?? 0) === 0);
 
 /** A message's readable text and its attachments. */
 export const bodyOf = (
@@ -248,8 +210,5 @@ export const bodyOf = (
     ? { attachments: [], text: "" }
     : {
         attachments: attachmentsOf(payload),
-        text: textsOf(payload)
-          .filter((each) => each.trim() !== "")
-          .join("\n\n")
-          .replaceAll("\r\n", "\n"),
+        text: joined(textsOf(payload)),
       };

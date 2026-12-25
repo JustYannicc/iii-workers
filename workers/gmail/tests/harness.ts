@@ -1,21 +1,30 @@
-import { getAccount, listAccounts, request } from "connect/contracts";
+import {
+  getAccount,
+  listAccounts,
+  request,
+  SignInRequired,
+} from "connect/contracts";
 import type { Account } from "connect/contracts";
 import { asSent } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 // The worker's functions on a test worker, with stand-ins for connect::request (answering as
 // Gmail would) and connect::accounts::list, and the wide events kept. No engine, no connect, no
 // Google.
-import { Effect, Layer, ManagedRuntime, Predicate } from "effect";
+import { Duration, Effect, Layer, ManagedRuntime, Predicate } from "effect";
 import type { WideEvent } from "evlog";
 import { implement, memoryState, serve, testLayer, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { withJournalScopes } from "iii-effect-workflow/testing";
+import { notify } from "notify/contracts";
+import type { Failure as NotifyFailure } from "notify/contracts";
 import type { connectAccounts } from "removed-accounts/testing";
 
 import { forgetting } from "../src/forgetting.ts";
 import { functions } from "../src/functions.ts";
+import { Waits } from "../src/scheduled-send.ts";
 import { settings } from "../src/settings.ts";
 import { workflowLayer } from "../src/workflows.ts";
+import { FROM_HARNESS, gated } from "./gate.ts";
 
 export const account = (name: string, services = ["gmail"]): Account => ({
   account: name,
@@ -37,13 +46,31 @@ export interface Options {
   readonly keepFinishedDays?: number;
   /** As a worker is before the configuration worker answered it: on the defaults. */
   readonly settingsUnread?: boolean;
-  /** The worker the calls come from; none unless given. */
-  readonly caller?: string;
   /** Holds Gmail's answer to a request until this is over, as a slow Gmail does. */
   readonly holding?: (sent: Sent) => Effect.Effect<void>;
   /** connect with accounts a test renames and removes, instead of `accounts`. */
   readonly connected?: ReturnType<typeof connectAccounts>;
+  /** Why a notice does not reach the person, by how many came before it; it does unless given. */
+  readonly refusesNotice?: (
+    before: number
+  ) => typeof NotifyFailure.Type | undefined;
+  /** Whether iii's state is away for the rows of the scheduled sends. */
+  readonly isStateAway?: () => boolean;
+  /** Milliseconds between the five notices of a mail that did not go out; 50 unless given. */
+  readonly betweenNotices?: number;
+  /** Milliseconds between the four tries of a scheduled send; 30 unless given. */
+  readonly betweenTries?: number;
+  /** Whether the account has to be signed in again. */
+  readonly isSignedOut?: () => boolean;
 }
+
+/** The waits of the scheduled sends, short enough for a test. */
+const quick = ({ betweenNotices = 50, betweenTries = 30 }: Options) =>
+  Layer.succeed(Waits, {
+    notices: Array.from({ length: 5 }, () => Duration.millis(betweenNotices)),
+    state: Duration.millis(50),
+    tries: Array.from({ length: 4 }, () => Duration.millis(betweenTries)),
+  });
 
 export const gmail = (
   answer: (sent: Sent & { readonly account: string }) => Answer,
@@ -51,6 +78,8 @@ export const gmail = (
 ) => {
   const sent: Sent[] = [];
   const events: WideEvent[] = [];
+  const told: (typeof notify.input.Type)[] = [];
+  let speaking = FROM_HARNESS.caller.worker;
   const state = memoryState();
   const journalState = withJournalScopes(state);
   let onScope: ((scope: string) => void) | undefined;
@@ -61,6 +90,14 @@ export const gmail = (
         sent.push(input);
         const named = input.account ?? "personal";
         yield* options.holding?.(input) ?? Effect.void;
+        if (options.isSignedOut?.() === true) {
+          return yield* new SignInRequired({
+            account: named,
+            reason: "Google ended it.",
+            service: "gmail",
+            sign_in_url: "https://engine.example.com/connect/start",
+          });
+        }
         return { account: named, ...answer({ ...input, account: named }) };
       })
     )
@@ -102,16 +139,43 @@ export const gmail = (
     Layer.mergeAll(functions, forgetting).pipe(
       Layer.provide(configured),
       // No cron here: a clock's own timer calls the sweep when it is due.
-      Layer.provide(workflowLayer({ sweep: false, worker: "gmail" }))
+      Layer.provide(
+        workflowLayer({ sweep: false, worker: "gmail" }).pipe(
+          Layer.provideMerge(quick(options))
+        )
+      )
     ),
     connect,
-    accounts
+    accounts,
+    gated,
+    serve(
+      implement(notify, (notice) =>
+        Effect.suspend(() => {
+          told.push(notice);
+          const why = options.refusesNotice?.(told.length - 1);
+          return why === undefined
+            ? Effect.succeed({ chat: "own", message: "n1" })
+            : Effect.fail(why);
+        })
+      )
+    )
   ).pipe(
     Layer.provideMerge(
       testLayer({
-        caller: { worker: options.caller ?? "test" },
+        // Read at each call, so that a test can speak as another worker for one of them.
+        caller: {
+          get worker() {
+            return speaking;
+          },
+        },
         state: (id, payload) => {
           if (Predicate.hasProperty(payload, "scope")) {
+            if (
+              payload.scope === "gmail.scheduled" &&
+              options.isStateAway?.() === true
+            ) {
+              throw new Error("state is away");
+            }
             onScope?.(String(payload.scope));
           }
           return journalState(id, payload);
@@ -158,6 +222,12 @@ export const gmail = (
     },
     sent,
     state,
+    /** Which worker the calls after this come from: the agent harness until then. */
+    speakAs: (worker: string) => {
+      speaking = worker;
+    },
+    /** What notify::send was given, whether or not it reached the person. */
+    told,
   };
 };
 

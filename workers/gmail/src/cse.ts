@@ -1,11 +1,9 @@
 // Client-side encryption identities and key pairs: each one Gmail method.
 import { Schema } from "effect";
 
+import { cseAskingFunctions } from "./cse-asks.ts";
 import {
-  createCseIdentity,
   createCseKeyPair,
-  CseIdentity,
-  CseKeyPair,
   deleteCseIdentity,
   disableCseKeyPair,
   enableCseKeyPair,
@@ -14,10 +12,10 @@ import {
   listCseIdentities,
   listCseKeyPairs,
   obliterateCseKeyPair,
-  updateCseIdentity,
 } from "./cse-contracts.ts";
+import { CseIdentity, CseKeyPair } from "./cse-shapes.ts";
 import { ME } from "./google.ts";
-import { asIs, thin } from "./thin.ts";
+import { asIs, replacing, thin, thinWrite } from "./thin.ts";
 
 const IDENTITIES = `${ME}/settings/cse/identities`;
 const KEYPAIRS = `${ME}/settings/cse/keypairs`;
@@ -34,7 +32,7 @@ const page = ({
 });
 
 const action = (verb: string) =>
-  thin(
+  thinWrite(
     verb === "enable" ? enableCseKeyPair : disableCseKeyPair,
     ({ keyPairId }) => ({
       method: "POST",
@@ -65,32 +63,22 @@ export const cseFunctions = [
     CseIdentity,
     asIs
   ),
-  thin(
-    createCseIdentity,
-    ({ account: _, ...body }) => ({ body, method: "POST", path: IDENTITIES }),
-    CseIdentity,
-    asIs
-  ),
-  thin(
-    updateCseIdentity,
-    ({ account: _, ...body }) => ({
-      body,
-      method: "PATCH",
-      params: { emailAddress: body.emailAddress },
+  ...cseAskingFunctions,
+  replacing(
+    deleteCseIdentity,
+    ({ emailAddress }) => ({
+      method: "GET",
+      params: { emailAddress },
       path: `${IDENTITIES}/{emailAddress}`,
     }),
     CseIdentity,
-    asIs
-  ),
-  thin(
-    deleteCseIdentity,
     ({ emailAddress }) => ({
       method: "DELETE",
       params: { emailAddress },
       path: `${IDENTITIES}/{emailAddress}`,
     }),
     Schema.Unknown,
-    (_, { emailAddress }) => ({ emailAddress })
+    (_, before, { emailAddress }) => ({ before, emailAddress })
   ),
   thin(
     listCseKeyPairs,
@@ -111,7 +99,7 @@ export const cseFunctions = [
     CseKeyPair,
     asIs
   ),
-  thin(
+  thinWrite(
     createCseKeyPair,
     ({ account: _, ...body }) => ({ body, method: "POST", path: KEYPAIRS }),
     CseKeyPair,
@@ -119,7 +107,7 @@ export const cseFunctions = [
   ),
   action("enable"),
   action("disable"),
-  thin(
+  thinWrite(
     obliterateCseKeyPair,
     ({ keyPairId }) => ({
       method: "POST",

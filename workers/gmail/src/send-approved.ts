@@ -1,0 +1,121 @@
+// The one door through which a draft goes out. It holds the draft to what the person approved and
+// asks to send it only then, with no other call of this worker in between; how it is sent is an
+// argument, so that every way there is runs behind the same check. One call sends one way: after an
+// answer that leaves open whether the mail went out, no other way is tried, since that could send it
+// twice.
+import { ServiceRefused } from "connect/service";
+import { Effect, Semaphore } from "effect";
+import { EvlogLogger } from "iii-effect";
+
+import { DraftNotFound } from "./compose-contracts.ts";
+import { ME, Message } from "./google.ts";
+import { mayHaveChanged } from "./outcomes.ts";
+import type { Approved } from "./sendable-now.ts";
+import { isStill } from "./sendable-now.ts";
+import { service } from "./service.ts";
+
+type Failure = (typeof service.Failure)["Type"];
+
+interface DraftOf {
+  readonly account: string | undefined;
+  readonly id: string;
+}
+
+/** What came of asking to send. Every way has to tell these four apart. */
+export type SendResult =
+  | {
+      readonly message: {
+        readonly id: string;
+        readonly label_ids: readonly string[];
+        readonly thread_id: string;
+      };
+      readonly result: "sent";
+    }
+  /** The draft was not there any more: sent or deleted before. */
+  | { readonly result: "draft_gone" }
+  /** Nobody knows: an error of the service's own, or its answer was lost. */
+  | { readonly result: "may_have_gone_out"; readonly why: Failure }
+  /** Refused for certain. */
+  | { readonly result: "not_sent"; readonly why: Failure };
+
+/** A way to send a draft. It is only ever run by sendApproved. */
+export type Way<R> = (draft: DraftOf) => Effect.Effect<SendResult, never, R>;
+
+/** Gmail's 404 for a draft is the draft being gone; every other refusal stays what it is. */
+export const gone =
+  (id: string) =>
+  <E>(error: E): E | DraftNotFound =>
+    error instanceof ServiceRefused && error.status === 404
+      ? new DraftNotFound({ id })
+      : error;
+
+/**
+ * Held from the look at a draft to its send, and while one is replaced, so that no other call of
+ * this worker changes a draft in between.
+ */
+const oneAtATime = Semaphore.makeUnsafe(1);
+export const alone = <A, E, R>(change: Effect.Effect<A, E, R>) =>
+  oneAtATime.withPermits(1)(change);
+
+/** By Gmail itself: https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.drafts/send */
+const byGmail = ({ account, id }: DraftOf) =>
+  service
+    .send({ account, body: { id }, method: "POST", path: `${ME}/drafts/send` })
+    .pipe(
+      service.as(Message),
+      Effect.match({
+        onFailure: (why): SendResult => {
+          if (why._tag === "ServiceRefused" && why.status === 404) {
+            return { result: "draft_gone" };
+          }
+          return {
+            result: mayHaveChanged(why) ? "may_have_gone_out" : "not_sent",
+            why,
+          };
+        },
+        onSuccess: (message): SendResult => ({
+          message: {
+            id: message.id,
+            label_ids: message.labelIds ?? [],
+            thread_id: message.threadId,
+          },
+          result: "sent",
+        }),
+      })
+    );
+
+/**
+ * Sends a draft, once it is, right now, what the person approved. It fails when it is not, or when
+ * that could not be looked up, and nothing was sent then; what came of the sending is its answer.
+ * `justBefore` runs between the check and the sending, and stops it by failing. A draft the person
+ * edits in Gmail in the moment between the look and the send goes out changed: Gmail takes no
+ * condition with a send.
+ */
+export const sendApproved = <E = never, R = never, W = never>({
+  account,
+  approved,
+  id,
+  justBefore = Effect.void,
+  way,
+}: DraftOf & {
+  readonly approved: Approved;
+  readonly justBefore?: Effect.Effect<void, E, R>;
+  /** Gmail's own drafts.send unless given. */
+  readonly way?: Way<W>;
+}) =>
+  Effect.gen(function* send() {
+    yield* isStill(account, id, approved).pipe(Effect.mapError(gone(id)));
+    yield* justBefore;
+    const answer = yield* way === undefined
+      ? byGmail({ account, id })
+      : way({ account, id });
+    const log = yield* EvlogLogger;
+    log.set({
+      gmail: {
+        draft_id: id,
+        send: answer.result,
+        ...(answer.result === "sent" && { message_id: answer.message.id }),
+      },
+    });
+    return answer;
+  }).pipe(alone);

@@ -4,7 +4,7 @@
 // history goes, then the row, which is what says there is more to delete: cut short anywhere, the
 // next look finds the row and goes on.
 import { fromConnect } from "connect/removal-costs";
-import { Effect, Layer, Schedule } from "effect";
+import { Duration, Effect, Layer, Schedule } from "effect";
 import { EvlogLogger, implement, saidOnce, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { isSameAccount } from "iii-effect-adapters/owner";
@@ -18,6 +18,8 @@ import type { Kept } from "removed-accounts";
 import { accountRemovalCosts, onAccountRemoved } from "./contracts.ts";
 import { watchesKept } from "./events.ts";
 import type { Scheduled } from "./scheduled-contracts.ts";
+import { mayBeOut, STEPS } from "./scheduled-send.ts";
+import { raiseNotSent } from "./scheduled-tell.ts";
 import * as scheduled from "./scheduled.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -50,10 +52,6 @@ const forgetRun = (executionId: string, steps: StepNames) =>
     )
   );
 
-const SEND_STEPS = {
-  activities: ["claim", "send", "record"],
-  clocks: ["send-at"],
-};
 const SNOOZE_STEPS = {
   activities: ["claim", "back", "record"],
   clocks: ["until"],
@@ -93,10 +91,78 @@ const deleteSend = ({ id }: Scheduled) =>
       scheduled.payloadOf(row)
     );
     yield* scheduled.ScheduledSend.interrupt(run);
-    if (yield* forgetRun(run, SEND_STEPS)) {
+    if (yield* forgetRun(run, STEPS)) {
       yield* scheduled.rows.remove(id);
     }
   });
+
+/** What is done with one row by itself: a failure, a bad record's included, is said and holds up no other. */
+const byItself = <E, R>(
+  what: string,
+  id: string,
+  done: Effect.Effect<void, E, R>
+) => done.pipe(saidOnce(`${what} ${id}`), Effect.asVoid);
+
+/** Longer than any wait between two notices: after it, nobody gives the next one. */
+const NOTICE_OVERDUE_MS = 1.5 * DAY_MS;
+
+/** A send left in the middle of being sent, by an outage longer than its run's retries. */
+const isCutShort = (row: Scheduled) =>
+  row.status === "sending" && sendEnded(row) !== undefined;
+
+/** Whether the next notice is not coming by itself: its run ended early, or never gave any. */
+const isOverdue = ({ finished_at, noticed_at }: Scheduled) =>
+  noticed_at === undefined
+    ? finished_at !== undefined && olderThan(finished_at, scheduled.STALE_MS)
+    : olderThan(noticed_at, NOTICE_OVERDUE_MS);
+
+/**
+ * Ends a send left in the middle of being sent, with no run that would: whether it went out is what
+ * its row says, and the person is told from the next look on.
+ */
+const settleSending = (found: Scheduled) =>
+  Effect.gen(function* settleCutShort() {
+    const run = yield* scheduled.ScheduledSend.executionId(
+      scheduled.payloadOf(found)
+    );
+    if (yield* History.use((history) => history.isRunning(run))) {
+      return;
+    }
+    const { moved, row } = yield* scheduled.rows.move(found.id, (each) =>
+      each.status === "sending" && each.sending_since === found.sending_since
+        ? {
+            ...each,
+            failure: "OutcomeUnknown",
+            finished_at: new Date().toISOString(),
+            may_have_gone_out: mayBeOut(each),
+            status: "failed",
+          }
+        : undefined
+    );
+    if (moved && row !== undefined) {
+      yield* raiseNotSent(row);
+    }
+  });
+
+/**
+ * Sees to the sends the person has to hear of: ends one that was cut short, and gives the notice
+ * nobody else gives. None is deleted before that, unless its account is removed.
+ */
+const seeToSends = Effect.gen(function* seeToAll() {
+  const isToTell = yield* scheduled.toTell;
+  for (const { row } of yield* scheduled.rows.entries) {
+    if (isCutShort(row)) {
+      yield* byItself("settling scheduled send", row.id, settleSending(row));
+    }
+    if (isToTell(row) && isOverdue(row)) {
+      yield* byItself(
+        "telling of scheduled send",
+        row.id,
+        scheduled.tell(row.id, Duration.zero).pipe(Effect.asVoid)
+      );
+    }
+  }
+});
 
 /** A waiting snooze stopped; any other is left as it is. */
 const stopWaiting = (row: Snoozed): Snoozed | undefined =>
@@ -155,13 +221,6 @@ const settleReturning = (found: Snoozed) =>
     });
   });
 
-/** What is done with one row by itself: a failure, a bad record's included, is said and holds up no other. */
-const byItself = <E, R>(
-  what: string,
-  id: string,
-  done: Effect.Effect<void, E, R>
-) => done.pipe(saidOnce(`${what} ${id}`), Effect.asVoid);
-
 /** One kind of row as something kept about accounts. */
 const keptIn = <A extends { readonly id: string }, E, R1, R2>(
   what: string,
@@ -192,7 +251,8 @@ const keptIn = <A extends { readonly id: string }, E, R1, R2>(
 });
 
 /**
- * Settles the snoozes stuck while they were put back, then deletes what ended more than
+ * Settles the snoozes stuck while they were put back, sees to the sends the person has to hear of,
+ * then deletes what ended more than
  * keepFinishedDays ago, once that setting has been read: until then it is the default, which may be
  * shorter than what the person chose. A failed snooze stays: its row is the only sign that a
  * conversation may still be archived.
@@ -204,14 +264,16 @@ const expire = Effect.gen(function* expireFinished() {
       yield* byItself("settling snooze", row.id, settleReturning(row));
     }
   }
+  yield* seeToSends;
   if (!(yield* settings.loaded)) {
     return;
   }
+  const isToTell = yield* scheduled.toTell;
   const { keepFinishedDays } = yield* settings.get;
   const expired = (ended: string | undefined) =>
     ended !== undefined && olderThan(ended, keepFinishedDays * DAY_MS);
   for (const { row } of yield* scheduled.rows.entries) {
-    if (expired(sendEnded(row))) {
+    if (expired(row.finished_at) && !isToTell(row)) {
       yield* byItself("deleting scheduled send", row.id, deleteSend(row));
     }
   }
@@ -270,6 +332,11 @@ const accountRemovalCostsLive = implement(accountRemovalCosts, (account) =>
       // One that does not say whose it is stays listed whatever is removed, so it is not counted.
       not_put_back: countOf(
         snoozes.filter(({ row }) => isNotPutBack(row)),
+        account
+      ),
+      // Nobody tells the person of these once the account is gone. The same goes for an old row.
+      untold: countOf(
+        sends.filter(({ row }) => scheduled.isUntold(row) || isCutShort(row)),
         account
       ),
     };
