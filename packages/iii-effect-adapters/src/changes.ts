@@ -426,7 +426,8 @@ export const changes = <C extends Change, R = never, RE = never>(
         restartedKeys.clear();
         return lookAll(true);
       });
-      // A key started afresh while a poll by hand ran woke the clock in vain: it is woken again.
+      // A key started afresh while a poll ran that is not the clock's woke it in vain: it is woken
+      // again. Only a poll that ran does, or a tick that finds one running would wake the next.
       const wakeForRestarted = Effect.suspend(() =>
         restartedKeys.size === 0
           ? Effect.void
@@ -436,12 +437,15 @@ export const changes = <C extends Change, R = never, RE = never>(
       // One poll at a time in this process: a call by hand while the clock's poll runs is skipped.
       const handler = ({ due_only }: { readonly due_only?: boolean }) =>
         Effect.gen(function* pollUnlessPolling() {
-          const isTick = due_only === true;
           const ran = yield* Semaphore.withPermitsIfAvailable(
             polling,
             1
-          )(isTick ? tick : lookAll(false)).pipe(
-            Effect.ensuring(isTick ? Effect.void : wakeForRestarted)
+          )(due_only === true ? tick : lookAll(false)).pipe(
+            Effect.onExit((exit) =>
+              exit._tag === "Success" && exit.value._tag === "None"
+                ? Effect.void
+                : wakeForRestarted
+            )
           );
           if (ran._tag === "Some") {
             return ran.value;
