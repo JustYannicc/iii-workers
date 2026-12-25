@@ -15,6 +15,7 @@ import {
   takesOf,
 } from "./accounts.ts";
 import { publicHost, safeAddress } from "./addresses.ts";
+import { agreed } from "./agreed.ts";
 import { whyNotAmazon } from "./amazon-sites.ts";
 import { apartOf, appSuite } from "./apart.ts";
 import { GOOGLE_APP_FROM } from "./callback-words.ts";
@@ -1109,6 +1110,19 @@ const saysWhereAppIsMade = (service: Service): Service["connecting"] =>
         app_from: { ...service.connecting?.app_from, ...GOOGLE_APP_FROM },
       }
     : service.connecting;
+
+/** Where the app of a service's suite is registered, as the page shows it: only what all of them say. */
+export const appFromOf = Effect.fnUntraced(function* appFromOf(
+  service: Service
+) {
+  const suite = suiteOf(service);
+  const known = yield* services.list;
+  return agreed(
+    known
+      .filter((each) => suiteOf(each) === suite)
+      .map((each) => saysWhereAppIsMade(each)?.app_from)
+  );
+});
 
 /**
  * With the address of a new app's page finished: one app serves its suite and those kept apart from

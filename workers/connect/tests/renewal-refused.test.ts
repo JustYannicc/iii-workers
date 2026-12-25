@@ -206,3 +206,25 @@ test("after a restart a renewal may be asked again, and sooner than five minutes
     })
   );
 });
+
+test("a renewal refused for a scope ends no sign-in: the account stays connected and its tokens as they were", async () => {
+  const { answers, run, tokensAsked, world } = stage();
+  answers.tokenLasts = 3600;
+  await run(
+    Effect.gen(function* scope() {
+      yield* signIn();
+      yield* TestClock.adjust("2 hours");
+      const before = tokensAsked();
+      const kept = new Map(world.secrets);
+      assert.ok(kept.size > 0);
+      answers.tokenRefusal = { body: { error: "invalid_scope" }, status: 400 };
+      assert.equal(yield* ask(signsIn), "ServiceUnavailable");
+      assert.equal(tokensAsked(), before + 1);
+      assert.equal((yield* row).status, "connected");
+      assert.deepEqual(world.secrets, kept);
+      answers.tokenRefusal = undefined;
+      yield* TestClock.adjust("5 minutes");
+      assert.equal(yield* ask(signsIn), "200");
+    })
+  );
+});

@@ -790,10 +790,21 @@ test("the choice of one account leaves another's waiting sign-in alone", async (
   assert.match(page.container.textContent, /likely reason/u);
 });
 
-test.for(["sign-in.not-completed", "sign-in.app-lacks-rights"])(
+test.for([
+  ["sign-in.not-completed", true],
+  ["sign-in.app-lacks-rights", false],
+] as const)(
   "a refusal (%s) is offered with less when the page learns of it before the panel's ending",
-  async (reason) => {
+  async ([reason, guesses]) => {
     const page = await mount();
+    /** Where connect said why, the form names no other reason beside it. */
+    const offered = () => {
+      assert.match(sheet().textContent, /Take out Google Admin/u);
+      assert.equal(
+        /likely reason is Google Admin/u.test(sheet().textContent),
+        guesses
+      );
+    };
     await page.press("Add account for Google");
     await page.settled(callback);
     await page.submit();
@@ -806,9 +817,9 @@ test.for(["sign-in.not-completed", "sign-in.app-lacks-rights"])(
       });
       assert.doesNotMatch(document.body.textContent, /in the tab that opened/u);
     });
-    assert.match(sheet().textContent, /likely reason is Google Admin/u);
+    offered();
     await page.ended("failed", true);
-    assert.match(sheet().textContent, /likely reason is Google Admin/u);
+    offered();
   }
 );
 

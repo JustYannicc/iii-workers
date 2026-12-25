@@ -152,6 +152,14 @@ test("one through the app a service registers by itself says nothing of an app w
   assert.doesNotMatch(document.body.textContent, APP_HINT);
 });
 
+test("the row says nothing of an app where the service makes one by itself", async () => {
+  const { container, render } = draw(withAppPage("todoist"));
+  await waitLong(() => {
+    render({ wait: { name: "Todoist", suite: "todoist" } });
+  });
+  assert.doesNotMatch(container.textContent, APP_HINT);
+});
+
 test("a sign-in refused for a right leads to the app, and its sentence is not said twice", () => {
   const google = withAppPage("google");
   for (const account of [undefined, "ada@example.com"]) {

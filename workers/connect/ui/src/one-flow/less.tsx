@@ -25,10 +25,12 @@ const Offer = ({
   readonly children?: ReactNode;
   readonly onPress: () => void;
   readonly press: string;
-  readonly said: string;
+  readonly said?: string | undefined;
 }) => (
   <div className="flex flex-col items-start gap-2 border-t pt-3">
-    <p className="text-muted-foreground text-pretty">{said}</p>
+    {said !== undefined && (
+      <p className="text-muted-foreground text-pretty">{said}</p>
+    )}
     {children}
     <Button onClick={onPress} size="sm" type="button" variant="outline">
       {press}
@@ -72,10 +74,13 @@ export const LessWhileWaiting = ({
 
 /** In the form after a refusal: takes out what may be why. Nothing once it is out. */
 export const LessInForm = ({
+  known,
   likely,
   onTakeOut,
   suite,
 }: {
+  /** Whether the form says already why it was refused: then it names no other reason. */
+  readonly known: boolean;
   /** What may be why and is still ticked. */
   readonly likely: readonly ServiceChoice[];
   readonly onTakeOut: () => void;
@@ -85,6 +90,6 @@ export const LessInForm = ({
     <Offer
       onPress={onTakeOut}
       press={`Take out ${namesIn(likely.map(({ name }) => name))}`}
-      said={reasonFor(suite, likely)}
+      said={known ? undefined : reasonFor(suite, likely)}
     />
   );

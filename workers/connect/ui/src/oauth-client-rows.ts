@@ -1,3 +1,4 @@
+import { agreed } from "../../src/agreed.ts";
 import type {
   AppRedirects,
   ClientEntry,
@@ -17,16 +18,8 @@ type AppFrom = GetItRow & { readonly new_url?: string };
 const agreedFrom = (
   own: readonly ServiceEntry[],
   field: "app_from" | "site_from"
-): AppFrom | undefined => {
-  const said = own.flatMap(({ connecting }) =>
-    connecting?.[field] === undefined ? [] : [connecting[field]]
-  );
-  const [one] = said;
-  return one !== undefined &&
-    said.every((each) => JSON.stringify(each) === JSON.stringify(one))
-    ? one
-    : undefined;
-};
+): AppFrom | undefined =>
+  agreed(own.map(({ connecting }) => connecting?.[field]));
 
 /** Where a new app is made: the service's own form, filled in, when it can be opened so. */
 const newAppFrom = ({
