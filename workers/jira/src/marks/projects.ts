@@ -15,6 +15,7 @@ import {
 } from "atlassian";
 import type { Given, LineOf, Show } from "atlassian";
 import { Effect, Schema } from "effect";
+import { addressed } from "person-approval/line";
 
 import { idOf, kept, keptOf } from "../before.ts";
 import { changesNothing, lacks } from "../lacks.ts";
@@ -365,7 +366,7 @@ export const projects: JiraMarks = {
       also: { "body.webhooks": hooks },
       said: ["body.url"],
       says: ({ text }) =>
-        `Send Jira's events for 30 days to the outside address ${whole(text("body.url"))}`,
+        `Send Jira's events for 30 days to the outside address ${addressed(text("body.url"))}`,
     }),
     mark: "sends",
     refusedFor: lacks("body.webhooks", "has to say which events"),

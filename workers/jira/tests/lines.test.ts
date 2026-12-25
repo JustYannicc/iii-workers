@@ -29,3 +29,14 @@ test("every field a function written by hand takes shows in the line too", () =>
     []
   );
 });
+
+test("the address Jira's events go to is said with what is odd about it", () => {
+  const { call } = examples["api::register-dynamic-webhooks"];
+  assert.match(
+    functions.lineOf("jira::api::register-dynamic-webhooks", {
+      ...call,
+      body: { ...call.body, url: "https://ex\u0430mple.com/h" },
+    }) ?? "",
+    /the outside address "https:\/\/ex\u0430mple\.com\/h" \(CYRILLIC \u0430\)/u
+  );
+});
