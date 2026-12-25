@@ -57,7 +57,7 @@ const ROLES = {
 export const { contract: createInvite, describe: describeCreateInvite } =
   asking({
     description:
-      "Invites someone to the organisation with a role: Grafana emails them a link to join, or adds a Grafana user with that address at once. Needs Grafana to be able to send email: without it Grafana keeps the invitation unsent and refuses, and this fails saying so.",
+      "Invites someone to the organisation with a role: Grafana emails them a link to join, or adds a Grafana user with that address at once. Grafana does that before it sends the email, and needs to be able to send one: when the email fails, this fails too, although they may be in the organisation with the role, or the invitation be kept unsent. The failure then says where to look.",
     error: AskFailure,
     id: "grafana::invites::create",
     input: Schema.Struct({

@@ -1,7 +1,7 @@
 import { ServiceRefused } from "connect/service";
 // The handlers of keep.ts. An invitation's code never passes through here: the list drops it, and
 // revoking, which would put it in a path connect logs, waits for connect.
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { refusing, requirePersonApproval } from "person-approval";
 
@@ -60,6 +60,27 @@ export const listInvitesLive = implement(listInvites, ({ account }) =>
   })
 );
 
+const LOOK =
+  "Look at the organisation's users (grafana::api::get of /api/org/users) and at its open invitations (grafana::invites::list) before asking again; an invitation is withdrawn on Grafana's page";
+
+/**
+ * What a refused invitation may have left behind: Grafana adds somebody who has a user, or keeps the
+ * invitation, before it sends the mail.
+ * https://github.com/grafana/grafana/blob/main/pkg/api/org_invite.go
+ */
+const whatIsLeft = (status: number): Option.Option<string> => {
+  if (status === 412) {
+    return Option.some(
+      `Either they are in the organisation already, with the role they had, or Grafana cannot send mail and kept the invitation unsent. ${LOOK}`
+    );
+  }
+  return status === 500
+    ? Option.some(
+        `The mail may be all that failed: they may be in the organisation now, with this role, or the invitation may be kept unsent. ${LOOK}`
+      )
+    : Option.none();
+};
+
 export const createInviteLive = implement(
   createInvite,
   ({ account, email, name, role }) =>
@@ -79,16 +100,16 @@ export const createInviteLive = implement(
         path: INVITES,
       }).pipe(
         Effect.catchTag("ServiceRefused", (refused) =>
-          // Grafana keeps the invitation before it emails it, so a mail that cannot go out
-          // leaves it pending and unsent.
           Effect.fail(
-            refused.status === 412 || refused.status === 500
-              ? new ServiceRefused({
+            Option.match(whatIsLeft(refused.status), {
+              onNone: () => refused,
+              onSome: (left) =>
+                new ServiceRefused({
                   service: refused.service,
                   status: refused.status,
-                  reason: `${refused.reason}. Grafana may have kept the invitation unsent: see grafana::invites::list, and withdraw it on Grafana's page`,
-                })
-              : refused
+                  reason: `${refused.reason}. ${left}`,
+                }),
+            })
           )
         ),
         grafana.as(Schema.Struct({ message: Schema.String }))

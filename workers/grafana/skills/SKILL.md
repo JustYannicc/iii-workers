@@ -56,7 +56,7 @@ It needs `connect` running on the same engine and at least one connected Grafana
 - `grafana::silences::create` — silence alerts matching labels for some minutes. A write.
 - `grafana::silences::expire` — end a silence now. A write.
 - `grafana::invites::list` — pending invitations, without their codes or links.
-- `grafana::invites::create` — invite someone by email with a role. A write.
+- `grafana::invites::create` — invite someone by email with a role. A write; when it fails with 412 or 500 they may be in all the same, or the invitation be kept: look where its `reason` says before asking again.
 - `grafana::contact-points::list` — contact points and their settings, secrets blanked and named.
 - `grafana::api::get` — read what Grafana itself keeps, by a path of its HTTP API.
 - `grafana::api::get-through` — a known answer of a data source, an outside ruler or the SLO app. Asks the person.

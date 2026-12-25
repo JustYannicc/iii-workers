@@ -64,17 +64,10 @@ test("withdrawing an invitation waits for connect to mask its code, and sends no
   assert.deepEqual(sent, []);
 });
 
-test("an invitation Grafana could not email fails saying it may be kept unsent", async () => {
+/** Why inviting somebody failed that Grafana answers with this status. */
+const refusedInvite = async (status: number, message: string) => {
   const { run } = grafana(
-    {
-      "POST /api/org/invites": {
-        body: {
-          message:
-            "SMTP not configured, check your grafana.ini config file's [smtp] section",
-        },
-        status: 412,
-      },
-    },
+    { "POST /api/org/invites": { body: { message }, status } },
     gated
   );
   const result = await run(
@@ -83,12 +76,30 @@ test("an invitation Grafana could not email fails saying it may be kept unsent",
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.deepEqual(refusedWith(result.failure), {
-    code: "other",
-    status: 412,
-  });
-  assert.match(result.failure.reason, /kept the invitation unsent/u);
-  assert.ok(!result.failure.message.includes("SMTP"));
+  assert.deepEqual(refusedWith(result.failure), { code: "other", status });
+  assert.ok(!result.failure.message.includes(message));
+  return result.failure.reason;
+};
+const LOOK =
+  /the organisation's users \(grafana::api::get of \/api\/org\/users\) and at its open invitations \(grafana::invites::list\)/u;
+
+test("an invitation refused with 412 says that they may be a member already, or the invitation kept", async () => {
+  const reason = await refusedInvite(412, "SMTP not configured");
+  assert.match(reason, /in the organisation already, with the role they had/u);
+  assert.match(reason, /kept the invitation unsent/u);
+  assert.match(reason, LOOK);
+});
+
+test("an invitation refused with 500 says that they may be in the organisation with this role", async () => {
+  const reason = await refusedInvite(500, "Failed to send email");
+  assert.match(reason, /may be in the organisation now, with this role/u);
+  assert.match(reason, /the invitation may be kept unsent/u);
+  assert.match(reason, LOOK);
+});
+
+test("an invitation refused for the account's role says nothing of what is left", async () => {
+  const reason = await refusedInvite(403, "Permission denied");
+  assert.doesNotMatch(reason, /invitation/u);
 });
 
 test("only an email address can be invited, so nothing is made that could not be sent", async () => {
