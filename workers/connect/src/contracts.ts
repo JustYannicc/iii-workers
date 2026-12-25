@@ -1112,7 +1112,24 @@ export const Service = Schema.Struct({
     withhold: Schema.optionalKey(
       Schema.Array(Withheld).annotate({
         description:
-          "Fields removed from answers wherever they appear, for an API that hands out a credential of its own, such as a permanent token in a profile. A name is removed from every answer; { path, fields } only from the answers of the endpoints the path names.",
+          "Fields removed from answers wherever they appear, for an API that hands out a credential of its own, such as a permanent token in a profile. A name is removed from every answer but a file's (files); { path, fields } only from the answers of the endpoints the path names.",
+      })
+    ),
+    files: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          method: Schema.Literal("GET"),
+          path: Schema.String,
+          slashes: Schema.optionalKey(
+            Schema.Array(Schema.String).annotate({
+              description:
+                "Placeholders {name} of the path whose value may hold an encoded slash, because the service takes it for a part of the name, as GitLab does in a project's path. A value with one anywhere else asks for no file.",
+            })
+          ),
+        })
+      ).annotate({
+        description:
+          "Endpoints that answer with a file, such as an archive or an attachment: a download of one (answer base64) is handed on as it came, whatever the file holds, unless failed reads it as a failure. Only the account's own credential is blanked in it. Each is the path template a request uses, exactly (/files/{name}, {name*} for several segments), and never one under withhold, secret_answers or captures. Not for a service that lists discovered items.",
       })
     ),
     secret_answers: Schema.optionalKey(
@@ -5144,6 +5161,12 @@ export const request = defineFunction({
       description:
         "Parsed JSON, or text, or null when the response was empty. With answer base64, the bytes base64-encoded.",
     }),
+    blanked: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          "For a file (api.files): the account's own credential stood in it and was blanked, so it is not quite as the service has it.",
+      })
+    ),
     // Optional so a stand-in written before they existed still answers: connect always fills them.
     content_type: Schema.optionalKey(
       Schema.NullOr(Schema.String).annotate({
@@ -5219,6 +5242,7 @@ export const requestExact = defineFunction({
   observable: false,
   // Neither the account's name nor its labels: the caller named it by its id.
   output: Schema.Struct({
+    blanked: Schema.optionalKey(Schema.Literal(true)),
     body: Schema.Unknown,
     content_type: Schema.NullOr(Schema.String),
     headers: Schema.Record(Schema.String, Schema.String),

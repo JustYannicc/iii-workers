@@ -251,6 +251,8 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
   [
     "Description checks when a worker registers a service.",
     [
+      "file-answers.kept-back",
+      "file-answers.paths",
       "inputs.bad-capture",
       "inputs.fill-bad-pointer",
       "inputs.fill-no-place",

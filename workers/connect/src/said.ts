@@ -27,6 +27,7 @@ import { declaredPhrases } from "./phrases/declared.ts";
 import { deviceSignInPhrases } from "./phrases/device-sign-in.ts";
 import { discoveredAnswersPhrases } from "./phrases/discovered-answers.ts";
 import { discoveredPhrases } from "./phrases/discovered.ts";
+import { fileAnswersPhrases } from "./phrases/file-answers.ts";
 import { functionsPhrases } from "./phrases/functions.ts";
 import { identityCenterPhrases } from "./phrases/identity-center.ts";
 import { importerPhrases } from "./phrases/importer.ts";
@@ -176,6 +177,7 @@ const PHRASES = {
   ...suiteReplacedPhrases,
   ...reportPhrases,
   ...requestHeadersPhrases,
+  ...fileAnswersPhrases,
   ...secretAnswersPhrases,
   ...serviceOwnersPhrases,
   ...servicesPhrases,
