@@ -2,12 +2,12 @@ import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import {
-  CONSOLE_NAMESPACE,
   consoleAdmit,
   consoleObserve,
   ConsoleRefused,
   consoleRegister,
 } from "./console-contract.ts";
+import { CONSOLE_NAMESPACE, POOL_NAMESPACE } from "./namespaces.ts";
 
 // The engine allows these on every port, whatever its list says. The console needs none of them.
 const ALWAYS_ALLOWED = [
@@ -32,6 +32,10 @@ const LARGEST_DETAILS = 16_384;
 
 // The SDKs name an observer with a UUID. Fixed names are left to the pool's workers.
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/u;
+
+// The console's tabs run the scripts offered here. Sessions may offer none. The console goes without
+// its own extra pages, which need what the port refuses.
+const TAB_SCRIPTS = "ade::ui::asset";
 
 const own = (namespace: string, id: string) =>
   namespace === CONSOLE_NAMESPACE && id.length <= LONGEST_ID && OWN.test(id);
@@ -79,8 +83,8 @@ const observe = implement(
     decide(
       UUID.test(observer_id) &&
         own(target_namespace, target_function_id) &&
-        (own(namespace, function_id) ||
-          (namespace === "default" &&
+        ((own(namespace, function_id) && function_id !== TAB_SCRIPTS) ||
+          (namespace === POOL_NAMESPACE &&
             function_id === "engine::on-workers-changed")),
       { function_id }
     )

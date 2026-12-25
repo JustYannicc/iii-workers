@@ -33,17 +33,8 @@ import { visibleAccounts } from "./pool/visible-accounts.ts";
 import { AddAccount } from "./sign-in-panel.tsx";
 import { signedInDetail } from "./signed-in.ts";
 import * as State from "./state.ts";
-import { WeeksPanel } from "./team/claude-weeks.tsx";
-import { ForecastPanel } from "./team/forecast-panel.tsx";
-import { GaugePanel } from "./team/gauge-panel.tsx";
-import { HealthPanel } from "./team/health-panel.tsx";
-import { TeamLimits } from "./team/live-limits.tsx";
-import { pageFor, teamPanelsFor } from "./team/mount.ts";
-import { OperatorPage } from "./team/page.tsx";
-import { PlanningPanel } from "./team/planning-status.tsx";
-import { PoolStatus } from "./team/pool-status.tsx";
-import { ToolsPanel } from "./team/tools-panel.tsx";
-import { UsagePanel } from "./team/usage-panel.tsx";
+import { pageFor } from "./team/mount.ts";
+import { TeamPanels } from "./team/page.tsx";
 import type { AccountList, BalanceExplain, SignInProvider } from "./types.ts";
 import { weeklyReservePercent } from "./verdict.ts";
 import { dateText } from "./when.ts";
@@ -291,18 +282,7 @@ export const GatewayPage = (props: PageRenderProps) => {
       <PageMain className="gateway-ui-main">
         <div className="gateway-ui-content">
           {page === "team" ? (
-            <>
-              {teamPanelsFor(page).includes("pool") && <PoolStatus />}
-              {teamPanelsFor(page).includes("planning") && <PlanningPanel />}
-              {teamPanelsFor(page).includes("limits") && <TeamLimits />}
-              {teamPanelsFor(page).includes("gauges") && <GaugePanel />}
-              {teamPanelsFor(page).includes("health") && <HealthPanel />}
-              {teamPanelsFor(page).includes("weeks") && <WeeksPanel />}
-              {teamPanelsFor(page).includes("usage") && <UsagePanel />}
-              {teamPanelsFor(page).includes("tools") && <ToolsPanel />}
-              {teamPanelsFor(page).includes("forecast") && <ForecastPanel />}
-              <OperatorPage />
-            </>
+            <TeamPanels page={page} />
           ) : (
             <Freshness
               failed={AsyncResult.isFailure(mode)}

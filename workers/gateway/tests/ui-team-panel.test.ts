@@ -166,6 +166,17 @@ test("an incident names what and where in fixed words, with no time, and each ha
   );
 });
 
+/** Why `page`'s source could draw a team panel outside the team branch, or none of that. */
+const teamPanelsProblems = (page: string): string[] => {
+  const uses = page.split("<TeamPanels").length - 1;
+  if (uses !== 1) {
+    return [`<TeamPanels appears ${uses} times, not once`];
+  }
+  return /page === "team" \? \(\s*<TeamPanels page=\{page\} \/>/u.test(page)
+    ? []
+    : ["<TeamPanels is not behind the team branch's guard"];
+};
+
 test("only a gateway reporting team mode mounts a team panel", () => {
   const personal = pageFor(AsyncResult.success({ mode: "personal" } as const));
   const team = pageFor(AsyncResult.success({ mode: "team" } as const));
@@ -210,7 +221,8 @@ test("the personal page's own source names no team panel", () => {
     "UsagePanel",
     "ToolsPanel",
     "ForecastPanel",
-    "teamPanelsFor",
+    "WeeksPanel",
+    "TeamPanels",
     "team/",
   ]) {
     // A string, not a set: `split` counts occurrences of the whole name.
@@ -220,7 +232,7 @@ test("the personal page's own source names no team panel", () => {
       `the personal page names ${name}`
     );
   }
-  assert.match(page.slice(end), /teamPanelsFor\(page\)/u);
+  assert.deepEqual(teamPanelsProblems(page), []);
 });
 
 test("the Health panel's component draws only its model: two labels and no capacity slot", () => {
@@ -246,38 +258,22 @@ test("the Health panel's component draws only its model: two labels and no capac
   );
 });
 
-/** Why `page`'s source could draw the Health panel outside the team branch, or none of that. */
-const healthPanelProblems = (page: string): string[] => {
-  const uses = page.split("<HealthPanel").length - 1;
-  if (uses !== 1) {
-    return [`<HealthPanel appears ${uses} times, not once`];
-  }
-  return page.includes(
-    '{teamPanelsFor(page).includes("health") && <HealthPanel />}'
-  )
-    ? []
-    : ["<HealthPanel is not behind the team branch's guard"];
-};
-
-test("the page draws the Health panel exactly once, behind the team branch's guard", () => {
+test("the page draws the team panels exactly once, behind the team branch's guard", () => {
   const page = readFileSync(
     new URL("../ui/src/page.tsx", import.meta.url),
     "utf-8"
   );
-  assert.deepEqual(healthPanelProblems(page), []);
-  // The change this guard is for: the panel drawn in the personal branch of the routing.
+  assert.deepEqual(teamPanelsProblems(page), []);
+  // The change this guard is for: the panels drawn in the personal branch of the routing.
   const personal = page.replace(
     "return <PersonalPage {...props} />;",
-    "return (<><PersonalPage {...props} /><HealthPanel /></>);"
+    "return (<><PersonalPage {...props} /><TeamPanels page={page} /></>);"
   );
   assert.notEqual(personal, page, "the personal branch moved");
-  assert.notDeepEqual(healthPanelProblems(personal), []);
-  // And moved there from behind its guard.
-  const moved = personal.replace(
-    '{teamPanelsFor(page).includes("health") && <HealthPanel />}',
-    ""
-  );
-  assert.notDeepEqual(healthPanelProblems(moved), []);
+  assert.notDeepEqual(teamPanelsProblems(personal), []);
+  // And moved there from behind their guard.
+  const moved = personal.replace("            <TeamPanels page={page} />", "");
+  assert.notDeepEqual(teamPanelsProblems(moved), []);
 });
 
 test("a provider that lost an account on purpose says so, without naming or counting it", () => {

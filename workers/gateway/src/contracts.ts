@@ -2,27 +2,10 @@
 // writes, the turns its front door records, and the balancer. A worker that calls them imports this file
 // (`import { accountsList } from "gateway/contracts"`).
 import * as Schema from "effect/Schema";
-import { UsageView, UsageWindow } from "health-contract/usage";
-import { CallFailed, defineFunction } from "iii-effect/contract";
+import { defineFunction } from "iii-effect/contract";
 
 import { ReadFailure } from "./failures.ts";
 import { Instant, Limits } from "./limits-contract.ts";
-import {
-  TeamNotConfigured,
-  UnexpectedTeamAnswer,
-} from "./team/panels-contract.ts";
-
-export const teamUsage = defineFunction({
-  callers: "app",
-  description:
-    "Read published pool tokens, tokens per person per day and available team totals for full local days.",
-  error: Schema.Union([TeamNotConfigured, UnexpectedTeamAnswer, CallFailed]),
-  id: "gateway::team::usage",
-  input: UsageWindow,
-  internal: true,
-  output: UsageView,
-  readOnly: true,
-});
 
 export { CapReadFailure, capsList } from "./cap-contract.ts";
 export { DestinationNotAllowed } from "./destination-error.ts";
@@ -62,6 +45,7 @@ export {
   teamPlanningStatus,
   teamPool,
   teamTools,
+  teamUsage,
   UnexpectedTeamAnswer,
 } from "./team/panels-contract.ts";
 export { Turn, turn } from "./turn-contract.ts";

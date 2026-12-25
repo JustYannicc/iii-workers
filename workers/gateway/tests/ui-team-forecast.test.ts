@@ -353,30 +353,3 @@ test("a failed or busy read clears the forecast, Try again reads afresh, and not
   assert.deepEqual(await settled(), { kind: "unavailable" });
   assert.equal(host.calls.length, 4);
 });
-
-/** Why `page`'s source could draw the Forecast panel outside the team branch, or none of that. */
-const forecastPanelProblems = (page: string): string[] => {
-  const uses = page.split("<ForecastPanel").length - 1;
-  if (uses !== 1) {
-    return [`<ForecastPanel appears ${uses} times, not once`];
-  }
-  return page.includes(
-    '{teamPanelsFor(page).includes("forecast") && <ForecastPanel />}'
-  )
-    ? []
-    : ["<ForecastPanel is not behind the team branch's guard"];
-};
-
-test("the page draws the Forecast panel exactly once, behind the team branch's guard", () => {
-  const page = readFileSync(
-    new URL("../ui/src/page.tsx", import.meta.url),
-    "utf-8"
-  );
-  assert.deepEqual(forecastPanelProblems(page), []);
-  const personal = page.replace(
-    "return <PersonalPage {...props} />;",
-    "return (<><PersonalPage {...props} /><ForecastPanel /></>);"
-  );
-  assert.notEqual(personal, page, "the personal branch moved");
-  assert.notDeepEqual(forecastPanelProblems(personal), []);
-});

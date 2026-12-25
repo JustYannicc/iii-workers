@@ -20,6 +20,7 @@ import { frontDoorLayer } from "./front-door.ts";
 import { consoleChecks } from "./managed/console.ts";
 import { managedDoor } from "./managed/door.ts";
 import { managedShutdown } from "./managed/drain.ts";
+import { CONSOLE_NAMESPACE } from "./managed/namespaces.ts";
 import { startup } from "./managed/transport.ts";
 import { ManagementKeys } from "./management.ts";
 import { managedFunctions, personalFunctions } from "./served.ts";
@@ -47,7 +48,13 @@ if (isMainThread) {
     config.page === "team" ? { ...options, ...managedShutdown } : options
   );
 
-  const page = consolePage(new URL("../ui/dist/", import.meta.url));
+  // A console on the restricted port is in a namespace of its own and gets the page made for it.
+  const page = consolePage(
+    new URL("../ui/dist/", import.meta.url),
+    config.page === "team" && config.console
+      ? { namespace: CONSOLE_NAMESPACE, script: "pool.js" }
+      : {}
+  );
   const services =
     config.page === "team"
       ? managedDoor(

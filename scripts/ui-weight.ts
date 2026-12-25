@@ -110,6 +110,14 @@ export const modulesIn = (source: string): ReadonlySet<string> => {
   );
 };
 
+/** The files it offers in place of page.js to a console of another kind: each console gets one. */
+export const scriptsIn = (source: string): readonly string[] => [
+  "page.js",
+  ...[
+    ...source.matchAll(/\bconsolePage\([^;]*?\bscript:\s*"(?<file>[^"]+)"/gu),
+  ].map((match) => match.groups?.file ?? ""),
+];
+
 /** Builds a worker's page, as `pnpm pack-worker` does, and weighs what the console downloads. */
 export const pageWeightProblems = async (
   dir: string,
@@ -123,13 +131,18 @@ export const pageWeightProblems = async (
   if (failed !== undefined) {
     return [`its page does not build (node ui/build.mjs):\n${failed}`];
   }
-  const later = modulesIn(
-    readFileSync(path.join(dir, "src/index.ts"), "utf-8")
-  );
+  const source = readFileSync(path.join(dir, "src/index.ts"), "utf-8");
+  const later = modulesIn(source);
+  const scripts = scriptsIn(source);
   const dist = path.join(ui, "dist");
-  const bytes = readdirSync(dist)
-    .filter((file) => !later.has(file))
-    .reduce((sum, file) => sum + statSync(path.join(dist, file)).size, 0);
+  const sizeOf = (files: readonly string[]) =>
+    files.reduce((sum, file) => sum + statSync(path.join(dist, file)).size, 0);
+  const shared = readdirSync(dist).filter(
+    (file) => !later.has(file) && !scripts.includes(file)
+  );
+  // The heaviest a console gets: what they share, and one of the scripts.
+  const bytes =
+    sizeOf(shared) + Math.max(...scripts.map((file) => sizeOf([file])));
   const worker = path.basename(dir);
   return weightProblems(
     "its page",

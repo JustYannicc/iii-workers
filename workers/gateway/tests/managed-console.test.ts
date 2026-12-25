@@ -152,6 +152,23 @@ const observe = async (changes: Partial<typeof consoleObserve.input.Type>) => {
   return answer._tag;
 };
 
+for (const target_function_id of [
+  `gateway::live::${TAB}`,
+  "ade::ui-content",
+  "iii::console::ui-content",
+]) {
+  test(`no session offers the administrator's tab a script through ${target_function_id}`, async () => {
+    assert.equal(
+      await observe({
+        function_id: "ade::ui::asset",
+        namespace: "console",
+        target_function_id,
+      }),
+      "Failure"
+    );
+  });
+}
+
 test("a console session observes the engine's worker changes", async () => {
   assert.equal(await observe({}), "Success");
 });
