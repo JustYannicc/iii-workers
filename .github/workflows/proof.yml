@@ -12,10 +12,10 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: github read tests, commit: e35dedfa105bec2a964e1d01c00ffaff5f48f920, folder: github, pages: github, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: github read clippy, commit: e35dedfa105bec2a964e1d01c00ffaff5f48f920, folder: github, pages: github, run: "cargo fmt --all --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: github find tests, commit: 23af367697e7c89672e002943fb06daacd61d007, folder: github, pages: github, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: github find clippy, commit: 23af367697e7c89672e002943fb06daacd61d007, folder: github, pages: github, run: "cargo fmt --all --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: github read tests, commit: a813da6255801d609a8358e9be545b3be5a163f7, folder: github, pages: github, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: github read clippy, commit: a813da6255801d609a8358e9be545b3be5a163f7, folder: github, pages: github, run: "cargo fmt --all --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: github find tests, commit: 2cb22605531699b39d8fdc941caf1da6fc82ade1, folder: github, pages: github, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: github find clippy, commit: 2cb22605531699b39d8fdc941caf1da6fc82ade1, folder: github, pages: github, run: "cargo fmt --all --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
