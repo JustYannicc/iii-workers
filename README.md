@@ -67,6 +67,7 @@ Layers and tools beside iii's own workers.
 | [onepassword-app](workers/onepassword-app) | Offers the person's website logins from the 1Password app on their own computer to iii's browser, unlocked by them for each sign-in. |
 | [package-updates](workers/package-updates) | Explains pending registry and engine updates from a deployment's update report. |
 | [photos](workers/photos) | One photo library for every caller, whatever library is behind it. |
+| [podcasts](workers/podcasts) | Follows podcast feeds, public and private, keeps their episodes, and says when a new one is out. |
 | [pools](workers/pools) | Serves team model traffic for Account Pools on a private socket, behind the ordinary Gateway. |
 | [provider-edge](workers/provider-edge) | Microsoft Edge's online read-aloud voices as a speech provider behind llm-router's router::speak. |
 | [provider-nemo](workers/provider-nemo) | Transcribe speech with a local NeMo-Speech.cpp recognizer. |
