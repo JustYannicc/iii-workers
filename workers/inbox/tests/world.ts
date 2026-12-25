@@ -21,6 +21,7 @@ import {
 import { onTestFinished } from "vitest";
 
 import { Access } from "../src/access.ts";
+import { ChatNotice } from "../src/chat-notice.ts";
 import { raised, refresh, settled } from "../src/contracts.ts";
 import { OpenPage } from "../src/decide/place.ts";
 import { handlers } from "../src/functions.ts";
@@ -79,6 +80,8 @@ export const world = (items: readonly unknown[] = []) => {
     beforeWrite: (): Effect.Effect<void> => Effect.void,
     nowhere: false,
     questionMessages: true,
+    /** The operator says that chats tell of their own cards. */
+    chatNotice: false,
     reminderMinutes: 5,
     /** The stored settings have not been read yet, so the defaults hold. */
     settingsUnread: false,
@@ -207,6 +210,7 @@ export const world = (items: readonly unknown[] = []) => {
                   })
                 : Layer.empty
             ),
+            Layer.provide(Layer.succeed(ChatNotice, mode.chatNotice)),
             Layer.provide(
               Layer.succeed(
                 OpenPage,

@@ -3,9 +3,10 @@
 import { Clock, Effect, Option } from "effect";
 import { call, EvlogLogger, saidOnce } from "iii-effect";
 import { withdraw } from "notify/contracts";
+import { inboxDeliveryIds } from "notify/inbox-ids";
 
 import type { Item } from "./contracts.ts";
-import { idsOf, noticeKey } from "./delivery.ts";
+import { noticeKey } from "./delivery.ts";
 import { isGone } from "./stock-lookup.ts";
 import { mark } from "./store.ts";
 import type { Receipt } from "./store.ts";
@@ -44,7 +45,7 @@ const takeBack = (receipt: Receipt) =>
     if (!(yield* mark({ key, status }, receipt))) {
       return;
     }
-    for (const deliveryId of idsOf(key)) {
+    for (const deliveryId of inboxDeliveryIds(key)) {
       yield* call(withdraw, { deliveryId }, { timeout: "10 seconds" }).pipe(
         saidOnce("inbox taking back a message", { say: "kind" })
       );

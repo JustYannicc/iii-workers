@@ -41,6 +41,8 @@ A durable reservation prevents duplicate dispatch across restarts. Service accep
 
 `notify::status` says in `device` whether notices go to the device. It is false while they go to personal chat, so a producer that must never use chat reads it before sending. Read `notify::status` on opening and reconnecting. Observe the private `notify::on-status-change` event for a snapshot on the first observed update and then on changes. It carries only `pending`, `retrying`, `unknown`, `expired` and `storageFailure`. Updates can coalesce. Only the `retrying` subset of pending notices is retried automatically by notify. Expired notices went unsent for a day and retries stopped. A storage failure means iii had trouble saving or checking alerts. Counts may be incomplete. Check Inbox. A healthy sweep clears the warning.
 
+`notify/inbox-ids` holds the formula of Inbox's delivery IDs. Inbox sends with it. A function of notify that also tells the person of held calls takes `heldCallDeliveryIds` from there to look up whether Inbox already told of one, in the receipts kept for `inbox`. There are receipts on the device route only, so on the chat route the answer is always no. Another worker cannot ask that: `notify::delivery` answers each worker about its own notices only.
+
 For a settled item Inbox can ask for withdrawal by delivery ID. The publisher receives `{"withdraw":"<receipt>"}` and sends a native ntfy delete event for that sequence. The original remains in the cache until it expires. A device may still sound before it receives the deletion. Opening a decision link must never decide anything.
 
 ## How it stays the person's

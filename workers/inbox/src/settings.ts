@@ -9,7 +9,7 @@ export const settings = defineSettings({
     questionMessages: Schema.Boolean.annotate({
       title: "Messages about questions",
       description:
-        "Send a message when an agent or an automation asks a question, while requests for approval and items Inbox cannot read always send one.",
+        "Send a message when an agent or an automation asks a question, while requests for approval always send one.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
     reminderMinutes: Schema.Int.check(
       Schema.isBetween({ minimum: 2, maximum: 30 })
