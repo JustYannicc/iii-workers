@@ -134,8 +134,11 @@ export interface Line {
   readonly account?: string | undefined;
   /** Whom the call adds or takes off, each as the line names them, whole. */
   readonly people?: readonly string[];
-  /** Whether it may name only as many of them as fit, and say how many more there are. */
-  readonly namesSome?: boolean;
+  /**
+   * That it may name only as many of them as fit, and say how many more there are: `entries` when one
+   * of them may hold several people, who are more than are counted then.
+   */
+  readonly namesSome?: "entries" | "people";
   /** The same by their addresses alone, for a line without room for their names. */
   readonly bare?: readonly string[] | undefined;
   /** Why the call will be refused whatever the person answers, when that is known already. */
@@ -187,13 +190,16 @@ const complete = (line: Line) => {
     (line.people ?? []).join(", "),
     line.bare?.join(", ")
   );
-  const some =
-    line.namesSome === true && !isShown(all)
-      ? shorterOf(line, (left, of) =>
-          left === of ? `${left} who do not fit here` : `and ${left} more`
-        ).find(isShown)
-      : undefined;
-  return some ?? all;
+  if (line.namesSome === undefined || isShown(all)) {
+    return all;
+  }
+  const least = line.namesSome === "entries" ? "at least " : "";
+  const some = shorterOf(line, (left, of) =>
+    left === of
+      ? `${least}${left} who do not fit here`
+      : `and ${least}${left} more`
+  );
+  return some.find(isShown) ?? all;
 };
 
 /** Whether the person can read everyone and everything the line must name whole. */

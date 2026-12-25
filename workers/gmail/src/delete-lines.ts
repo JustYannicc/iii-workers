@@ -1,5 +1,5 @@
 // The lines of what takes something from the person that nothing gives back.
-import { addressesIn } from "./mime.ts";
+import { addressOf, isCountable } from "./people.ts";
 import { listing } from "./setting-lines.ts";
 import { addressed, quoted, whole } from "./words.ts";
 import type { Line } from "./words.ts";
@@ -44,9 +44,9 @@ export const draftLine = (
   const people = named(addressed);
   return {
     account: input.account,
-    bare: named((who) => addressed(addressesIn(who).join(", "))),
+    bare: named((who) => addressed(addressOf(who))),
     // It reaches none of them, and a draft to many has to stay deletable.
-    namesSome: true,
+    namesSome: isCountable(input) ? "people" : "entries",
     people,
     says: ({ isAmple, most, people: who }) => {
       // One to nobody cannot be scheduled.

@@ -4,6 +4,8 @@
 // https://developers.google.com/workspace/gmail/api/guides/sending
 import { randomBytes } from "node:crypto";
 
+import { addressOf } from "./people.ts";
+
 /** What a message could not be built from, said to the caller. */
 export class UnbuildableError extends Error {
   override name = "UnbuildableError";
@@ -96,11 +98,11 @@ export const parseAddress = (written: string): Address | null => {
 };
 
 /**
- * Each address of a header such as To, without its name; what holds no address stays as it is
- * written, so that nobody is left out.
+ * Each address of a header such as To, without its name; what is not surely one address stays as it
+ * is written, so that nobody is left out.
  */
 export const addressesIn = (value: string | null): string[] =>
-  splitAddresses(value ?? "").map((each) => parseAddress(each)?.email ?? each);
+  splitAddresses(value ?? "").map(addressOf);
 
 /** Each address of a header with the name it gives, as the person reads it. */
 export const writtenIn = (value: string | null): string[] =>
