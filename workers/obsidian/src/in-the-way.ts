@@ -168,13 +168,15 @@ const comesBack = (
 /**
  * Fails with BadPath, naming the first path in the way, when bringing the folder from `from`, which
  * it holds, to `to` (a commit or a tree) would destroy something the history does not hold, or stop
- * halfway.
+ * halfway. A note that is gone from the folder though the vault has it is in the way too, unless
+ * `followed`: main has the change then, and the folder only comes after.
  */
 export const nothingInTheWay = (
   dir: string,
   from: string,
   to: string,
-  returning: Returning = "its own text"
+  returning: Returning = "its own text",
+  followed = false
 ) =>
   Effect.gen(function* nothingInTheWayEffect() {
     const changed = yield* gitFields(dir, [
@@ -205,6 +207,13 @@ export const nothingInTheWay = (
     for (const path of held) {
       const found = yield* at(dir, path);
       if (found.is === "nothing") {
+        if (followed) {
+          // The folders it goes into may be something else by now, such as a symlink.
+          if (!leaves.has(path)) {
+            yield* foldersLetIt(dir, path, leaves);
+          }
+          continue;
+        }
         return yield* refuse(path, GONE);
       }
       if (unread.has(path) || found.is === "unknown") {

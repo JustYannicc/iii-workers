@@ -122,6 +122,74 @@ const besides = (path: string, conflict: string, taken: readonly string[]) => {
   return free;
 };
 
+/** The choices that say nothing clear by themselves, each with why: none is dropped or guessed. */
+const unclear = (choices: readonly Choice[]) => {
+  const first = new Map<string, Choice>();
+  return choices.flatMap((choice) => {
+    const { keep, path, text } = choice;
+    const before = first.get(bareName(path)) ?? choice;
+    first.set(bareName(path), before);
+    if (keep === "text" && text === undefined) {
+      return [{ path, reason: 'keep is "text", but there is no text' }];
+    }
+    if (keep !== "text" && text !== undefined) {
+      return [{ path, reason: 'a text goes only with keep "text"' }];
+    }
+    return before.keep === keep && before.text === text
+      ? []
+      : [{ path, reason: "chosen twice, not the same" }];
+  });
+};
+
+/** Whether `path` is a folder's name among the paths `taken`, as the disk compares names. */
+const isFolder = (path: string, taken: readonly string[]) =>
+  taken.some((other) => same(other).startsWith(`${same(path)}/`));
+
+/** Whether one of the folders `path` is in has the name of a note among the paths `taken`. */
+const isInANote = (path: string, taken: readonly string[]) =>
+  taken.some((other) => same(path).startsWith(`${same(other)}/`));
+
+/**
+ * The choices that ask for something this conflict cannot give, each with why. To leave a note as
+ * the vault has it asks for nothing, also where nothing clashes any more.
+ */
+const notPossible = (
+  choices: readonly Choice[],
+  conflict: {
+    /** The notes that clash now, after what was turned down, and those that did before. */
+    readonly clashing: ReadonlySet<string>;
+    readonly listed: ReadonlySet<string>;
+    /** What the change has, and what the vault has once it lands. */
+    readonly files: ReadonlySet<string>;
+    readonly taken: readonly string[];
+  }
+) =>
+  choices.flatMap(({ keep, path }) => {
+    const bare = bareName(path);
+    if (
+      keep === "vault" ||
+      conflict.clashing.has(bare) ||
+      (keep === "write" && conflict.files.has(bare))
+    ) {
+      return [];
+    }
+    if (!conflict.files.has(bare) && !conflict.listed.has(bare)) {
+      return [{ path, reason: "not in this conflict" }];
+    }
+    if (keep === "write") {
+      return [
+        {
+          path,
+          reason:
+            "the change has nothing there without the files that were turned down",
+        },
+      ];
+    }
+    return isInANote(bare, conflict.taken)
+      ? [{ path, reason: "a note has the name of its folder" }]
+      : [];
+  });
+
 /**
  * Lands a conflict with a choice per conflicting path: the merge of main and the write, with
  * each conflicting path set as chosen. A note whose name is a folder on the other side is kept
@@ -152,9 +220,11 @@ export const resolveConflict = (
     );
     const unanswered = (paths: readonly string[]) =>
       paths.filter((path) => !chosen.has(bareName(path)));
-    if (unanswered(listed.paths).length > 0) {
+    const wrong = unclear(choices);
+    if (unanswered(listed.paths).length > 0 || wrong.length > 0) {
       return yield* new ChoicesIncomplete({
         missing: unanswered(listed.paths),
+        wrong,
       });
     }
     // Where the vault's version stays, the change is made without that file, whatever became of the
@@ -172,9 +242,18 @@ export const resolveConflict = (
       part === head
         ? { paths: nothing, tree: yield* treeOf(dir, head) }
         : yield* mergeOf(dir, head, part);
-    if (unanswered(merged.paths).length > 0) {
+    const taken = yield* pathsAt(dir, merged.tree);
+    const clashing = new Set(merged.paths.map(bareName));
+    const wrongNow = notPossible(choices, {
+      clashing,
+      files: new Set(files),
+      listed: new Set(listed.paths.map(bareName)),
+      taken,
+    });
+    if (unanswered(merged.paths).length > 0 || wrongNow.length > 0) {
       return yield* new ChoicesIncomplete({
         missing: unanswered(merged.paths),
+        wrong: wrongNow,
       });
     }
     const index = nodePath.join(dir, ".git", `obsidian-index-${randomUUID()}`);
@@ -184,19 +263,19 @@ export const resolveConflict = (
       yield* git(dir, ["read-tree", merged.tree], { env });
       const lines: string[] = [];
       // A text given for a note that stopped clashing still is what the person wants there.
-      const texts = rest.filter(
-        (file) =>
-          !merged.paths.includes(file) && chosen.get(file)?.keep === "text"
+      const texts = [...chosen].flatMap(([path, { keep }]) =>
+        keep === "text" && !clashing.has(path) ? [path] : []
       );
       for (const path of [...merged.paths, ...texts]) {
         const choice = chosen.get(bareName(path));
         const side = choice?.keep === "vault" ? head : part;
         const ours = displaced(path, side);
-        const from = ours ?? displaced(path, head) ?? displaced(path, part);
-        const to =
-          from === undefined
-            ? path
-            : besides(from, conflict, yield* pathsAt(dir, merged.tree));
+        const from =
+          ours ??
+          displaced(path, head) ??
+          displaced(path, part) ??
+          (isFolder(path, taken) ? path : undefined);
+        const to = from === undefined ? path : besides(from, conflict, taken);
         // Nothing when the side chosen has the folder, or deleted the note.
         const blob =
           choice?.keep === "text"

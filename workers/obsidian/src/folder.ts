@@ -20,6 +20,7 @@ import { git, GitFailed, gitText, gitUnavailable } from "./git.ts";
 import { nothingInTheWay, rulesAreKnown } from "./in-the-way.ts";
 import {
   commitTree,
+  FOLDER,
   exclusively,
   headOf,
   isAncestor,
@@ -32,7 +33,6 @@ import {
 import type { Author, Landing } from "./repository.ts";
 import { folderTree, keepBytes, keepsBytes } from "./staged.ts";
 
-const FOLDER = "refs/obsidian/folder";
 const MARK = "obsidian.vault";
 const SERVER: Author = {
   // check-public: allow-next-line a placeholder under .invalid, the domain reserved for exactly that
@@ -55,7 +55,8 @@ const follow = (dir: string, from: string, to: string) =>
       Followed,
       BadPath | GitFailed
     > {
-      yield* nothingInTheWay(dir, from, to);
+      // What main has landed already comes, also to a note that is gone by hand: nothing is there.
+      yield* nothingInTheWay(dir, from, to, "its own text", true);
       const read = yield* git(dir, ["read-tree", "-m", "-u", from, to], {
         accept: [1, 128],
       });

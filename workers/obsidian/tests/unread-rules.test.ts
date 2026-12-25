@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   chmod,
   readFile,
+  readlink,
   rename,
   rm,
   symlink,
@@ -174,6 +175,89 @@ test("while the rules cannot be read, a note renamed or deleted by hand keeps it
   await chmod(at(root, "Sub/.gitignore"), 0o644);
   assert.deepEqual(await inTheVault(root), ["Folder", "Home.md", "Sub/b.md"]);
   assert.equal(await readFile(at(root, "Sub/p.md"), "utf-8"), "note\n");
+});
+
+test("a call cut off after it took a note out of the index does not take it out of the vault", async () => {
+  const root = await vault({
+    "Gone.md": "gone\n",
+    "Home.md": "home\n",
+    "Sub/b.md": "b\n",
+  });
+  const before = await inTheVault(root);
+  await writeFile(at(root, "Sub/.gitignore"), "p.md\n");
+  await chmod(at(root, "Sub/.gitignore"), 0o000);
+  await rename(at(root, "Gone.md"), at(root, "Sub/p.md"));
+  // As far as the call came: the index has let go of the note, main has not.
+  gitIn(root, "update-index", "--remove", "Gone.md");
+  assert.deepEqual(await inTheVault(root), before);
+
+  await chmod(at(root, "Sub/.gitignore"), 0o644);
+  assert.deepEqual(await inTheVault(root), ["Home.md", "Sub/b.md"]);
+});
+
+test("a note removed by hand before the folder had a device's edit of it holds up no write", async () => {
+  const root = await vault({
+    "Home.md": "home\n",
+    "Note.md": "note\n",
+    "Sub/b.md": "b\n",
+  });
+  const { head } = await ok(
+    root,
+    call(hello, { device: "phone", name: "Phone" })
+  );
+  assert.ok(head !== null);
+  await ok(
+    root,
+    call(push, {
+      base: head,
+      device: "phone",
+      edits: [{ content: "edited\n", path: "Note.md" }],
+      operation: "op-94000002",
+    })
+  );
+  // The worker stopped before the folder followed, and the note went by hand meanwhile.
+  gitIn(root, "update-ref", "refs/obsidian/folder", head);
+  gitIn(root, "read-tree", head);
+  await rm(at(root, "Note.md"));
+  await writeFile(at(root, "Sub/.gitignore"), "p.md\n");
+  await chmod(at(root, "Sub/.gitignore"), 0o000);
+  assert.deepEqual(await inTheVault(root), ["Home.md", "Note.md", "Sub/b.md"]);
+  assert.equal(await readFile(at(root, "Note.md"), "utf-8"), "edited\n");
+});
+
+test("the folder does not follow through a symlink that a person put in a folder's place", async () => {
+  const root = await vault({
+    "Folder/a.md": "a\n",
+    "Home.md": "home\n",
+    "Sub/b.md": "b\n",
+  });
+  const { head } = await ok(
+    root,
+    call(hello, { device: "phone", name: "Phone" })
+  );
+  assert.ok(head !== null);
+  await ok(
+    root,
+    call(push, {
+      base: head,
+      device: "phone",
+      edits: [{ content: "edited\n", path: "Folder/a.md" }],
+      operation: "op-94000003",
+    })
+  );
+  gitIn(root, "update-ref", "refs/obsidian/folder", head);
+  gitIn(root, "read-tree", head);
+  await rm(at(root, "Folder"), { recursive: true });
+  await symlink("Sub", at(root, "Folder"));
+  await writeFile(at(root, "Sub/.gitignore"), "p.md\n");
+  await chmod(at(root, "Sub/.gitignore"), 0o000);
+  const { result } = await run(
+    root,
+    call(append, { path: "Home", text: "more" })
+  );
+  assert.equal(await readlink(at(root, "Folder")), "Sub");
+  assert.ok(result._tag === "Failure");
+  assert.match(JSON.stringify(result.failure), /Folder/u);
 });
 
 test("rules for the whole vault that cannot be read keep new files out too", async () => {
