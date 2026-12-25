@@ -189,3 +189,11 @@ export const storageToText = (storage: string) => {
     .replaceAll(/\n{3,}/gu, "\n\n")
     .trim();
 };
+
+/** What a search answers, as text: Confluence marks the words that matched, and the marks are none. */
+export const foundText = (found: string) =>
+  storageToText(found.replaceAll(/@@@(?:end)?hl@@@/gu, ""));
+
+/** A title a search answers: nothing in it is markup but those marks, so a bare `<…>` stays. */
+export const foundTitle = (found: string) =>
+  decode(found.replaceAll(/@@@(?:end)?hl@@@/gu, ""));

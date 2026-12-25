@@ -34,7 +34,7 @@ import {
 } from "./contracts/asked.ts";
 import { service } from "./service.ts";
 import { cursorOf, pageOf, siteOf } from "./site.ts";
-import { storageToText } from "./storage.ts";
+import { foundText, foundTitle } from "./storage.ts";
 
 /** A page as a list shows it: a blog post's summary and its parent. */
 const pageSummaryOf = (at: At, page: RawContent) => ({
@@ -89,14 +89,11 @@ export const searchContentLive = implement(searchContent, (input) =>
     return {
       next_cursor: cursorOf(found._links?.next),
       results: found.results.map((result) => ({
-        // Confluence marks the words that matched; the marks are not text.
-        excerpt: storageToText(
-          (result.excerpt ?? "").replaceAll(/@@@(?:end)?hl@@@/gu, "")
-        ),
+        excerpt: foundText(result.excerpt ?? ""),
         id: result.content?.id ?? null,
         last_modified: result.lastModified ?? null,
         space: result.resultGlobalContainer?.title ?? null,
-        title: storageToText(result.title.replaceAll(/@@@(?:end)?hl@@@/gu, "")),
+        title: foundTitle(result.title),
         type: result.content?.type ?? null,
         url: at.web(result.url),
       })),

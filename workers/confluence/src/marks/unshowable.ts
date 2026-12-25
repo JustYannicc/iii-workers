@@ -57,21 +57,6 @@ export const unshowable: ConfluenceMarks = {
     route: "The app it belongs to.",
     why: "Gives people rights to an app's content in a space.",
   },
-  ...refusing(
-    {
-      mark: "sends",
-      refuses: NO_RIGHT,
-      route:
-        "The person, in Confluence: Share or restrict on the slides themselves.",
-      why: "Somebody sees or edits it who could not, or no longer does who could.",
-    },
-    [
-      "api::add-slide-permissions",
-      "api::delete-slide-permissions",
-      "api::set-slide-permissions",
-      "api::set-slide-restriction-state",
-    ]
-  ),
   "api-v1::update-look-and-feel": {
     mark: "sends",
     refuses: NO_RIGHT,

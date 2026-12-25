@@ -8,10 +8,10 @@ import { defineService } from "connect/service";
  * classic ones it names, and granular ones where it names no classic scope. Together they cover
  * what a person does in Confluence: spaces and their permissions, pages, blog posts, comments,
  * attachments, labels, versions, restrictions, watching, templates, search, people and groups to
- * share with, tasks, whiteboards, databases, folders and smart links. Left out, so the list stays
+ * share with, tasks, whiteboards, databases, folders and smart links. Left out, so Confluence's own list stays
  * under 50 with room for what a route needs later: what apps keep (custom content, app data on
  * people and files), site administration (audit log, changing groups, look and feel, space
- * roles and permission migrations), who sees a slide, and four lookups: v2's user lookup (v1's answers it), who
+ * roles and permission migrations), and four lookups: v2's user lookup (v1's answers it), who
  * watches a space, a permission check and a person's own page statuses. The generated functions
  * that need one refuse with NotOffered before sending (src/api.ts): Atlassian answers a token
  * without the scope with 401, which connect would take for a revoked sign-in. Adding a scope later
@@ -66,10 +66,22 @@ export const SCOPES: readonly string[] = [
   "read:content-details:confluence",
 ];
 
+/**
+ * Asked for beside those, for accounts that sign in from now on: one signed in before goes on
+ * working, and what needs one of these asks its person to sign in again. Atlassian's app has to
+ * have every one of them: by Atlassian's guide a sign-in may only ask for scopes its app has.
+ */
+export const MORE_SCOPES: readonly string[] = [
+  // Who can see or edit a slide deck, and changing it.
+  "read:slide:confluence",
+  "write:slide:confluence",
+];
+
 const description = atlassian({
   about: "Read, write and search pages",
   id: "confluence",
   name: "Confluence",
+  more_scopes: MORE_SCOPES,
   scopes: SCOPES,
 });
 

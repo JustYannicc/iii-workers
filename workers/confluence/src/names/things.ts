@@ -5,6 +5,7 @@ import type { Given } from "atlassian";
 import { Effect, Schema } from "effect";
 
 import { service } from "../service.ts";
+import { foundTitle } from "../storage.ts";
 import { DRAFT, TRASHED, wherever } from "../written.ts";
 import type { WrittenPlace } from "../written.ts";
 import { all, has, idAt, known, maybe, oneOf, text } from "./reads.ts";
@@ -16,6 +17,7 @@ export const PLACES = {
   database: "databases",
   folder: "folders",
   page: "pages",
+  slide: "slides",
   "smart-link": "embeds",
   whiteboard: "whiteboards",
 } as const;
@@ -136,6 +138,61 @@ export const read =
     kind === "page" || kind === "blog-post"
       ? readWritten(at, given, kind, field)
       : get(at, PLACES[kind], idAt(given, field));
+
+const Found = Schema.Struct({
+  results: maybe(
+    Schema.Array(
+      Schema.Struct({
+        content: maybe(Schema.Struct({ id: text })),
+        resultGlobalContainer: maybe(Schema.Struct({ title: text })),
+        title: text,
+      })
+    )
+  ),
+});
+const AN_ID = /^\d+$/u;
+/** What the search says of a thing: the one place that has a slide deck's title and its space. */
+const searched = (at: Site, given: Given) => {
+  const id = idAt(given, "id");
+  return AN_ID.test(id)
+    ? at
+        .send({
+          method: "GET",
+          path: `${at.v1}/search`,
+          query: { cql: `id = ${id}` },
+        })
+        .pipe(
+          service.as(Found),
+          Effect.map(({ results }) =>
+            results?.find(({ content }) => content?.id === id)
+          )
+        )
+    : Effect.succeed(undefined);
+};
+const BY_SEARCH =
+  "as confluence::content::search answers it for the cql id = <its id>. Atlassian's API has no other way to read it; what the search does not find is not changed.";
+/** The two names of a slide deck. */
+export const slideNames: Readonly<Record<"space" | "title", Reads>> = {
+  space: one({
+    description: `The name of the space it is in now, ${BY_SEARCH}`,
+    of: [],
+    read: (given, at) =>
+      searched(at, given).pipe(
+        Effect.map((found) => known(found?.resultGlobalContainer?.title))
+      ),
+  }),
+  title: one({
+    description: `What it is called now, ${BY_SEARCH}`,
+    of: ["id"],
+    read: (given, at) =>
+      searched(at, given).pipe(
+        Effect.map((found) => {
+          const title = known(found?.title);
+          return title === undefined ? undefined : foundTitle(title);
+        })
+      ),
+  }),
+};
 
 /** The open draft of a page, where the call can mean nothing else. */
 export const readDraft =

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 import type { Given } from "atlassian";
 import { NotWhatWasApproved, scopeRefusal, textAt, textsAt } from "atlassian";
+import { SignInRequired } from "connect/service";
 import { Predicate } from "effect";
 import type { Schema } from "effect";
 import type { FunctionSpec } from "iii-effect/contract";
@@ -12,7 +13,7 @@ import { test } from "vitest";
 
 import { functions, TABLES } from "../src/api.ts";
 import { BY_HAND } from "../src/by-hand.ts";
-import { SCOPES } from "../src/service.ts";
+import { MORE_SCOPES, SCOPES } from "../src/service.ts";
 import { changes, MADE, make, PAGE, THERE } from "./confluence-answers.ts";
 import {
   byHand,
@@ -212,7 +213,8 @@ const isDocumented = ({
           `^${operation.path.replace("/wiki", "").replaceAll(/\{[^}]+\}/gu, "[^/]+")}$`,
           "u"
         ).test(path) &&
-        scopeRefusal(operation, SCOPES, "confluence") === undefined &&
+        scopeRefusal(operation, [...SCOPES, ...MORE_SCOPES], "confluence") ===
+          undefined &&
         Object.keys(query).every((name) =>
           operation.params.some(
             (param) => param.in === "query" && param.name === name
@@ -300,6 +302,91 @@ test("a published page is told from the open draft beside it, and from one never
   assert.ok(wrong?.result._tag === "Failure");
   assert.ok(wrong.result.failure instanceof NotWhatWasApproved);
   assert.deepEqual(changes(wrong.sent), []);
+});
+
+test("an account signed in before the right to slides goes on working, and is asked to sign in again for them", async () => {
+  const slides = cases.filter(({ name }) => name.includes("-slide-"));
+  assert.equal(slides.length, 6);
+  const others = cases.filter(({ name }) => name.includes("-page-"));
+  const allowed = [...slides, ...others].map((each) => ({
+    ...each,
+    allowed: true,
+    there: THERE,
+  }));
+  const made = await make(allowed, SCOPES);
+  for (const [at, { result, sent }] of made.entries()) {
+    if (at < slides.length) {
+      assert.ok(result._tag === "Failure");
+      assert.ok(result.failure instanceof SignInRequired);
+      assert.match(result.failure.reason, /write:slide:confluence/u);
+      // Neither the change nor a look-up: two of Atlassian's 401s would end the sign-in.
+      assert.deepEqual(sent, []);
+    } else {
+      assert.equal(result._tag, "Success", JSON.stringify(result));
+    }
+  }
+});
+
+test("an account with only one of the two rights to slides is asked to sign in, not sent to a look-up", async () => {
+  const slides = cases.flatMap((each) =>
+    each.name.includes("-slide-")
+      ? [{ ...each, allowed: true, there: THERE }]
+      : []
+  );
+  const [read = "", write = ""] = MORE_SCOPES;
+  const [withoutRead, withoutWrite] = await Promise.all([
+    make(slides, [...SCOPES, write]),
+    make(slides, [...SCOPES, read]),
+  ]);
+  for (const [made, lacks] of [
+    [withoutRead, read],
+    [withoutWrite, write],
+  ] as const) {
+    for (const { result, sent } of made) {
+      assert.ok(result._tag === "Failure");
+      assert.ok(result.failure instanceof SignInRequired);
+      assert.ok(result.failure.reason.includes(`did not grant ${lacks},`));
+      assert.deepEqual(sent, []);
+    }
+  }
+});
+
+test("who can see a slide deck is read with the right to it, and asked to sign in without", async () => {
+  const reads = ["permissions", "restriction-state"].map((what) => ({
+    allowed: false,
+    contract:
+      functions.contracts.find(
+        ({ id }) => id === `confluence::api::get-slide-${what}`
+      ) ?? assert.fail(what),
+    input: { id: 1101 },
+    there: THERE,
+  }));
+  const [since, before] = [await make(reads), await make(reads, SCOPES)];
+  assert.deepEqual(
+    since.map(({ result }) => result._tag),
+    ["Success", "Success"]
+  );
+  for (const { result, sent } of before) {
+    assert.ok(result._tag === "Failure");
+    assert.ok(result.failure instanceof SignInRequired);
+    assert.deepEqual(sent, []);
+  }
+});
+
+test("a slide deck the search does not find is not changed", async () => {
+  const slide = cases.find(({ name }) => name.includes("-slide-"));
+  assert.ok(slide);
+  const [made] = await make([
+    {
+      ...slide,
+      allowed: true,
+      there: { ...THERE, "/rest/api/search": { results: [] } },
+    },
+  ]);
+  assert.ok(made?.result._tag === "Failure");
+  assert.ok(made.result.failure instanceof NotWhatWasApproved);
+  assert.equal(made.result.failure.reason, "unreadable");
+  assert.deepEqual(changes(made.sent), []);
 });
 
 test("a smart link's list that does not say how long it may be is not taken for whole", async () => {

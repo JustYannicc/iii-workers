@@ -8,14 +8,15 @@
 //
 // The package refuses, unsent, an operation none of whose scope sets the service asks for:
 // Atlassian answers such a token with 401, and two in a row make connect mark the sign-in broken.
-// The refusal is NotOffered, naming the scope to add.
-import { markedFunctions } from "atlassian";
+// The refusal is NotOffered, naming the scope to add. One that needs a scope asked for only later
+// (MORE_SCOPES) fails with SignInRequired, unsent, for an account signed in before.
+import { grantedLater, markedFunctions } from "atlassian";
 import type { Operation, Refusal } from "atlassian";
 import { tables } from "atlassian/tables";
 
 import { NotOffered, OfferedFailure } from "./contracts/shared.ts";
 import { marks } from "./marks.ts";
-import { service } from "./service.ts";
+import { MORE_SCOPES, service } from "./service.ts";
 import { siteOf } from "./site.ts";
 
 const scopes =
@@ -28,6 +29,10 @@ const refuse = (operation: Operation, refusal: Refusal) =>
     route: refusal.route,
   });
 
+/** What a change of a slide deck reads first, its state and its list, has a right of its own. */
+const lookUps = ({ path }: Operation) =>
+  path.includes("/slides/") ? ["read:slide:confluence"] : [];
+
 /** The documents: Confluence's REST API v2, and what only v1 has. */
 export const TABLES = [tables.confluenceV2, tables.confluenceV1] as const;
 
@@ -35,6 +40,7 @@ export const TABLES = [tables.confluenceV2, tables.confluenceV1] as const;
 export const functions = markedFunctions({
   at: siteOf,
   failure: OfferedFailure,
+  later: { granted: grantedLater(service, lookUps), scopes: MORE_SCOPES },
   marks,
   refuse,
   scopes,

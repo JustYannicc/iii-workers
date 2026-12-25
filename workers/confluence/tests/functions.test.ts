@@ -73,6 +73,15 @@ test("a search answers titles and excerpts without Confluence's highlight marks"
   });
 });
 
+test("a title a search answers keeps what looks like a tag, since it is part of the name", async () => {
+  const { confluence, run } = worker();
+  const page = confluence.pages.get("1001");
+  assert.ok(page);
+  page.title = "Plan <draft> &amp; budget";
+  const { results } = ok(await run(call(searchContent, { cql: "id = 1001" })));
+  assert.equal(results[0]?.title, "Plan <draft> & budget");
+});
+
 test("a page reads with its body as text and as storage", async () => {
   const { run } = worker();
   const page = ok(await run(call(getPage, { id: "1001" })));

@@ -34,11 +34,9 @@ export const generatedHandlers = [
       Effect.flatMap(act)
     )
   ),
-  implement(
-    contracts.apiSetSlideRestrictionState,
-    refusing(
-      contracts.apiSetSlideRestrictionState,
-      refusalOf(contracts.apiSetSlideRestrictionState)
+  implement(contracts.apiSetSlideRestrictionState, () =>
+    requirePersonApproval(contracts.apiSetSlideRestrictionState).pipe(
+      Effect.flatMap(act)
     )
   ),
   implement(contracts.apiAddPagePermissions, () =>
@@ -116,25 +114,19 @@ export const generatedHandlers = [
       Effect.flatMap(act)
     )
   ),
-  implement(
-    contracts.apiAddSlidePermissions,
-    refusing(
-      contracts.apiAddSlidePermissions,
-      refusalOf(contracts.apiAddSlidePermissions)
+  implement(contracts.apiAddSlidePermissions, () =>
+    requirePersonApproval(contracts.apiAddSlidePermissions).pipe(
+      Effect.flatMap(act)
     )
   ),
-  implement(
-    contracts.apiSetSlidePermissions,
-    refusing(
-      contracts.apiSetSlidePermissions,
-      refusalOf(contracts.apiSetSlidePermissions)
+  implement(contracts.apiSetSlidePermissions, () =>
+    requirePersonApproval(contracts.apiSetSlidePermissions).pipe(
+      Effect.flatMap(act)
     )
   ),
-  implement(
-    contracts.apiDeleteSlidePermissions,
-    refusing(
-      contracts.apiDeleteSlidePermissions,
-      refusalOf(contracts.apiDeleteSlidePermissions)
+  implement(contracts.apiDeleteSlidePermissions, () =>
+    requirePersonApproval(contracts.apiDeleteSlidePermissions).pipe(
+      Effect.flatMap(act)
     )
   ),
   implement(contracts.apiDeleteAttachment, () =>

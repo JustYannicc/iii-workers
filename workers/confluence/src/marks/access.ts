@@ -16,7 +16,7 @@ import {
   stateNow,
 } from "../names/access.ts";
 import { asks } from "../names/reads.ts";
-import { read, titled } from "../names/things.ts";
+import { read, slideNames, titled } from "../names/things.ts";
 import type { Kind } from "../names/things.ts";
 import { permissions, whom } from "../shows.ts";
 import { the } from "./pages.ts";
@@ -82,8 +82,12 @@ const itsList = (call: LineOf<"listed">) => {
     : wholeList(listed);
 };
 
-const accessOf = (kind: Kind, what: string): ConfluenceMarks => {
-  const names = { ...titled(read(kind)), state: stateNow(kind) };
+const accessOf = (
+  kind: Kind,
+  what: string,
+  called = titled(read(kind))
+): ConfluenceMarks => {
+  const names = { ...called, state: stateNow(kind) };
   const groups = groupNames([PRINCIPALS]);
   const why =
     "Somebody sees or edits it who could not, or no longer does who could.";
@@ -171,7 +175,7 @@ const accessOf = (kind: Kind, what: string): ConfluenceMarks => {
 };
 
 const confidentialityOf = (
-  kind: Exclude<Kind, "folder" | "smart-link">,
+  kind: Exclude<Kind, "folder" | "slide" | "smart-link">,
   what: string
 ): ConfluenceMarks => {
   const names = { ...titled(read(kind)), now: levelNow(kind) };
@@ -216,6 +220,7 @@ export const access: ConfluenceMarks = {
   ...accessOf("database", "database"),
   ...accessOf("folder", "folder"),
   ...accessOf("page", "page"),
+  ...accessOf("slide", "slide deck", slideNames),
   ...accessOf("whiteboard", "whiteboard"),
   ...confidentialityOf("blog-post", "blog post"),
   ...confidentialityOf("database", "database"),

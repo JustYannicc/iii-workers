@@ -1208,6 +1208,9 @@ export const describeApiAddFolderPermissions = lineOf(
 export const describeApiAddPagePermissions = lineOf(
   "confluence::api::add-page-permissions::describe"
 );
+export const describeApiAddSlidePermissions = lineOf(
+  "confluence::api::add-slide-permissions::describe"
+);
 export const describeApiAddWhiteboardPermissions = lineOf(
   "confluence::api::add-whiteboard-permissions::describe"
 );
@@ -1286,6 +1289,9 @@ export const describeApiDeletePagePermissions = lineOf(
 export const describeApiDeletePagePropertyById = lineOf(
   "confluence::api::delete-page-property-by-id::describe"
 );
+export const describeApiDeleteSlidePermissions = lineOf(
+  "confluence::api::delete-slide-permissions::describe"
+);
 export const describeApiDeleteSmartLink = lineOf(
   "confluence::api::delete-smart-link::describe"
 );
@@ -1357,6 +1363,12 @@ export const describeApiSetPagePermissions = lineOf(
 );
 export const describeApiSetPageRestrictionState = lineOf(
   "confluence::api::set-page-restriction-state::describe"
+);
+export const describeApiSetSlidePermissions = lineOf(
+  "confluence::api::set-slide-permissions::describe"
+);
+export const describeApiSetSlideRestrictionState = lineOf(
+  "confluence::api::set-slide-restriction-state::describe"
 );
 export const describeApiSetSpaceRoleAssignments = lineOf(
   "confluence::api::set-space-role-assignments::describe"

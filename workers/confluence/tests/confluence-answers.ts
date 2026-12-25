@@ -14,6 +14,7 @@ import type { FunctionSpec } from "iii-effect/contract";
 import { GateStandIn } from "person-approval/testing";
 
 import { served } from "../src/functions.ts";
+import { MORE_SCOPES, SCOPES } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 import { unlisted } from "./documented.ts";
 import {
@@ -167,6 +168,7 @@ export const THERE = {
   ...about("embeds", "901", 0),
   ...about("folders", "501", 3),
   ...about("pages", "101", 3),
+  ...about("slides", "1101", 0),
   ...about("whiteboards", "301", 0),
   [`${V1}/content/101/state`]: {
     contentState: { color: "#ff7452", id: 1, name: "Rough draft" },
@@ -176,7 +178,18 @@ export const THERE = {
     update: restricted([{ accountId: "u-2", displayName: "Bentley" }], []),
   },
   [`${V1}/group/by-id`]: { id: "g-1", name: "editors", type: "group" },
-  [`${V1}/search`]: { results: [], totalSize: 42 },
+  [`${V1}/search`]: ({ cql }: Query): Schema.Json =>
+    cql === "id = 1101"
+      ? {
+          results: [
+            {
+              content: { id: "1101", type: "slide" },
+              resultGlobalContainer: { title: "Engineering" },
+              title: "Roof",
+            },
+          ],
+        }
+      : { results: [], totalSize: 42 },
   [`${V1}/space/ENG/settings`]: { contentMode: "standard" },
   [`${V1}/space/ENG/theme`]: { themeKey: "dark" },
   [`${V1}/template/t-1`]: {
@@ -308,9 +321,12 @@ const isAsked = (held: Held): held is (query: Query) => Schema.Json =>
   Predicate.isFunction(held);
 
 /**
- * Makes each call in turn on one worker, and gives what came of it and what was sent. A path Confluence does not hold is its 404.
+ * Makes each call in turn on one worker, for an account that was `granted` everything unless given, and gives what came of it and what was sent. A path Confluence does not hold is its 404.
  */
-export const make = async (calls: readonly Asked[]) => {
+export const make = async (
+  calls: readonly Asked[],
+  granted?: readonly string[]
+) => {
   const gate = new GateStandIn();
   let there: Asked["there"] = {};
   let answers: Schema.Json = null;
@@ -336,7 +352,10 @@ export const make = async (calls: readonly Asked[]) => {
   const { run } = withConnect(
     Layer.mergeAll(served.pipe(Layer.provide(sites)), serve(gate.consume)),
     answer,
-    { caller: { worker: "harness" } }
+    {
+      account: { scopes: [...(granted ?? [...SCOPES, ...MORE_SCOPES])] },
+      caller: { worker: "harness" },
+    }
   );
   const all = await run(
     Effect.all(
