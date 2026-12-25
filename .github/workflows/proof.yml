@@ -1,0 +1,134 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: mail ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { crate: email, part: 4, commit: 92895ea63a3a862ec2396cc1bed0e950fd9df20f }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      REPOSITORY: JustYannicc/workers
+      III_TELEMETRY_ENABLED: "false"
+      III_E2E_REQUIRE: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      RUST_TEST_THREADS: "4"
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ matrix.crate }}
+    steps:
+      - name: Get the commit
+        working-directory: .
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        if: true
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Build the worker's pages
+        if: matrix.crate != 'email' && matrix.crate != 'slack'
+        run: |
+          npm install -g pnpm@11.13.1
+          for page in ui native-ui; do [ ! -d $page ] || (cd $page && pnpm install --frozen-lockfile && pnpm build); done
+      - name: Engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          III_RELEASE_TAG: ${{ matrix.crate == 'harness' && 'iii/v0.28.0' || 'iii/v0.27.0' }}
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+          sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+          dirname "$(command -v iii)" >> "$GITHUB_PATH"
+          iii --version
+      - name: Toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: State, for the tests on a real engine
+        run: |
+          npm install -g pnpm@11.13.1
+          (cd ../state/ui && pnpm install --frozen-lockfile && pnpm build)
+          cargo build --locked --manifest-path ../state/Cargo.toml --bin state
+          echo "III_STATE_BIN=$GITHUB_WORKSPACE/state/target/debug/state" >> "$GITHUB_ENV"
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --all-features --no-fail-fast 2>&1 | tee /tmp/tests.out
+      - name: State, and the tests of the website watch that need it
+        if: ${{ !cancelled() && matrix.crate == 'web' }}
+        run: |
+          (cd ../state/ui && pnpm install --frozen-lockfile && pnpm build)
+          cargo build --locked --manifest-path ../state/Cargo.toml --bin state
+          bash tests/run-page-reader-engine.sh 2>&1 | tee /tmp/engine.out
+          ! grep -q skipping /tmp/engine.out
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --keep-going --locked --all-targets --all-features -- -D warnings 2>&1 | tee /tmp/clippy.out
+      # Readable over GraphQL, also when the logs are not.
+      - name: The polling tests ten times
+        if: ${{ !cancelled() && matrix.part >= 2 }}
+        run: |
+          bad=0; for n in $(seq 10); do timeout 300 cargo test --locked --all-features --test poll > /tmp/again.out 2>&1 || { bad=$((bad+1)); grep -E -A5 'panicked at|FAILED' /tmp/again.out | head -30; }; done
+          echo "failed: $bad of 10"; [ $bad = 0 ]
+      - name: Each rule taken out makes exactly its tests fail
+        if: ${{ !cancelled() && matrix.part == 4 }}
+        run: |
+          set +e; wrong=0
+          cat > /tmp/rule-out.py <<'PYTHON'
+          """Takes one rule out of email/src/provider/imap/poll.rs; `cargo test --test poll` then has to fail in exactly the tests listed.
+          email-rule-out.py CHECKOUT RULE   (no RULE: checks that every replacement still fits, changes nothing)"""
+          import pathlib, sys
+          SILENT='a_silent_connection_costs_a_returning_observer_only_seconds'
+          OUTAGE='an_observer_back_during_an_outage_gets_what_the_limit_says'
+          SLEPT='mail_from_while_the_machine_slept_is_a_catch_up'
+          RULES={
+           'prompt':('tokio::time::timeout(PROMPT, idle::still_there(session))','tokio::time::timeout(PASS_TIMEOUT, idle::still_there(session))',[SILENT]),
+           'undated':('&& age.is_some_and(|age| age > PROMPT)','&& age.is_some_and(|age| age > Duration::MAX)',[SILENT,OUTAGE]),
+           'undated-only-with-catch-up':('&& feed.max_catch_up.load(Ordering::Relaxed) > 0;','&& feed.max_catch_up.load(Ordering::Relaxed) < usize::MAX;',[SILENT]),
+           'wall-clock':('then.0.elapsed().max(by_the_wall.unwrap_or_default())','then.0.elapsed().max(by_the_wall.unwrap_or_default().min(Duration::ZERO))',[SLEPT]),
+           'sleep-seen-while-waiting':('if seen.age(before) > MAX_LATE {','if seen.age(before) > Duration::MAX {',[SLEPT]),
+           'renumbered':('        seen.unobserved.clear();\n','',['a_renumbered_folder_forgets_the_times_nothing_observed']),
+           'live-over-a-new-connection':('Some(age) if age <= MAX_LATE && !undated => high_water.nothing_missed(),','Some(age) if age <= MAX_LATE && !undated => {}',[SILENT,
+             'a_look_over_a_new_connection_still_finds_live_mail','a_message_that_ends_every_session_does_not_take_the_next_with_it',
+             'mail_from_before_the_observer_left_is_announced_when_one_is_back','mail_that_arrives_while_the_server_is_down_is_announced_after',
+             'a_connection_that_ends_at_any_command_replays_and_loses_nothing','mail_that_waits_for_an_observer_is_no_catch_up_until_a_restart']),
+          }
+          root=pathlib.Path(sys.argv[1]); p=root/'email/src/provider/imap/poll.rs'; s=p.read_text(); t=(root/'email/tests/poll.rs').read_text()
+          for name,(old,new,tests) in RULES.items():
+              assert s.count(old)==1,(name,s.count(old))
+              for test in tests: assert f'async fn {test}(' in t,(name,test)
+          if len(sys.argv)>2:
+              old,new,tests=RULES[sys.argv[2]]; p.write_text(s.replace(old,new)); print('\n'.join(tests))
+          else: print(len(RULES),'rules fit')
+          PYTHON
+          for rule in prompt undated undated-only-with-catch-up wall-clock sleep-seen-while-waiting renumbered live-over-a-new-connection; do
+            python3 /tmp/rule-out.py .. $rule | sort > /tmp/expected || wrong=1
+            timeout 600 cargo test --locked --all-features --no-fail-fast --test poll > /tmp/rule.out 2>&1
+            grep -oE '^test .* FAILED' /tmp/rule.out | awk '{print $2}' | sort > /tmp/failed
+            if diff /tmp/expected /tmp/failed > /tmp/rule.diff; then echo "$rule: as expected"; else wrong=1; echo "$rule: DIFFERENT"; cat /tmp/rule.diff; grep -E '^error' -A5 /tmp/rule.out | head -10; fi
+            git checkout -q -- .
+          done
+          exit $wrong
+      - name: Say what failed
+        if: ${{ failure() }}
+        run: |
+          grep -hE -A9 '^error|panicked at|^test .*FAILED|^failures:' /tmp/*.out | head -c 40000 | split -b 3500 - /tmp/part. || true
+          for part in $(ls /tmp/part.* 2>/dev/null | head -9); do
+            echo "::error::$(sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g' "$part")"
+          done
+      - name: Golden files as the code makes them
+        if: ${{ failure() }}
+        run: |
+          UPDATE_GOLDENS=1 cargo test --locked --all-features > /dev/null 2>&1 || true
+          git diff -- . | head -c 60000
