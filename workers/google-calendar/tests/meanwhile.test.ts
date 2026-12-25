@@ -231,7 +231,7 @@ test("an event changed while the person decided is left alone, whatever they app
   }
 });
 
-test("a version that cannot be one is refused before anybody is asked", async () => {
+test("a call with a version that cannot be one is refused, and nothing changes", async () => {
   const plain = { ...met, status_now: null };
   // Without one, an empty one, and Google's own with its quotes.
   for (const input of [
