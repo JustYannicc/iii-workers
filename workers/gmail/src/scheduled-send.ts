@@ -3,6 +3,7 @@
 // its own, its answer was lost, the worker died meanwhile) is never sent again: the draft is looked
 // at instead, since sending uses it up. Gone means that the mail went out; still there after a
 // while means that nobody can say, and the person is told so.
+import { asRun } from "connect/tools";
 import { Context, Duration, Effect, Option, Schema } from "effect";
 import { asUnit } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
@@ -13,6 +14,7 @@ import type { ScheduleJournal } from "./rows.ts";
 import { passing, rowsIn } from "./rows.ts";
 import { Scheduled } from "./scheduled-contracts.ts";
 import { gone, sendApproved } from "./send-approved.ts";
+import { onRoute, stillThere } from "./send-by-tools.ts";
 import { service } from "./service.ts";
 import { stillOwned } from "./whose.ts";
 
@@ -109,8 +111,13 @@ const whatBecameOf = Effect.fnUntraced(function* whatBecameOf(
     yield* Effect.sleep(wait);
     const look = yield* Effect.result(
       stillOwned(owner, payload.account).pipe(
-        Effect.andThen(draftNow(payload)),
+        Effect.andThen(
+          stillThere({ account: payload.account, id: payload.draft_id }, () =>
+            draftNow(payload)
+          )
+        ),
         Effect.mapError(gone(payload.draft_id)),
+        asRun,
         asUnit("gmail.scheduled.look", { scheduled_id: payload.id })
       )
     );
@@ -179,8 +186,10 @@ export const sendNow = (
               approved: { message_id: row.draft_message_id },
               id: payload.draft_id,
               justBefore: isTheirs.pipe(Effect.andThen(justBefore)),
+              ...(yield* onRoute),
             })
           ),
+          asRun,
           asUnit("gmail.scheduled.send", { scheduled_id: payload.id })
         )
       );
