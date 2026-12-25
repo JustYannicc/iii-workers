@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 
 import { Effect, Exit, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { memoryState, waitFor } from "iii-effect";
+import { call, defineFunction, memoryState, waitFor } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { callTool } from "../src/contracts.ts";
@@ -18,6 +18,7 @@ import { CALL_DEADLINE } from "../src/tool-call.ts";
 import { whyNotTools } from "../src/tool-rules.ts";
 import { PLEX, recordingTracer } from "./listed-world.ts";
 import {
+  ACCOUNT,
   BLOCKED,
   changeAccount,
   DECLINED,
@@ -734,5 +735,39 @@ test("a description whose tools connect cannot hold to is not registered", () =>
       site: { example: "acme", kind: "label", name: "Your address" },
     })?.text ?? "",
     /^api\.tools/u
+  );
+});
+
+test("a call is taken with the field the engine adds to it, which goes no further", async () => {
+  const { events, provided, server } = world({
+    answer: () => toolReply.answers({ id: "m1" }),
+  });
+  // Sent as the engine hands it over: whatever its caller gave, and the caller's own id at the top.
+  const stamped = defineFunction({
+    description: "connect::call-tool, given any payload.",
+    error: callTool.error,
+    id: callTool.id,
+    input: Schema.Record(Schema.String, Schema.Json),
+    output: callTool.output,
+    readOnly: true,
+  });
+  const taken = await Effect.runPromise(
+    provided(
+      call(stamped, {
+        _caller_worker_id: "id-of-the-calling-connection",
+        account: ACCOUNT,
+        arguments: { id: "d1" },
+        service: "notes",
+        tool: "send",
+      })
+    )
+  );
+  assert.deepEqual(taken.structured, { id: "m1" });
+  assert.deepEqual(server.faults, []);
+  assert.equal(server.seen.length, 1);
+  assert.deepEqual(server.seen[0]?.arguments, { id: "d1" });
+  assert.doesNotMatch(
+    JSON.stringify([server.seen, events]),
+    /id-of-the-calling-connection/u
   );
 });
