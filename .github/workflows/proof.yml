@@ -12,15 +12,15 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: "ide #2695: clippy and all tests", os: ubuntu-24.04, commit: "344861726bd55946e710094b031ad15a5e34261d", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast" }
-          - { name: "ide #2695: end to end, real engine", os: ubuntu-24.04, commit: "344861726bd55946e710094b031ad15a5e34261d", folder: ide, run: "e2e" }
-          - { name: "ide fast checkout: clippy and all tests", os: ubuntu-24.04, commit: "4258d7200ab1179cd37d78a08d8b0e8cb9e11a5e", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast" }
-          - { name: "ide clean-up: clippy and all tests", os: ubuntu-24.04, commit: "bb84fb0587547838110c61665e8be97b2a8264d9", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast" }
-          - { name: "ide disk room: all tests", os: ubuntu-24.04, commit: "7157eccbcf284b8215041841e46e1817a32c7518", folder: ide, run: "cargo test --locked --no-fail-fast" }
-          - { name: "ide disk room: clippy", os: ubuntu-24.04, commit: "7157eccbcf284b8215041841e46e1817a32c7518", folder: ide, run: "lint && cargo fmt --all -- --check" }
-          - { name: "ide worktrees on Btrfs", os: ubuntu-24.04, commit: "7157eccbcf284b8215041841e46e1817a32c7518", folder: ide, run: "on_btrfs cargo test --locked --no-fail-fast --lib --test worktree_fast_checkout -- worktree --nocapture" }
-          - { name: "ide worktrees on a Mac", os: macos-15, commit: "7157eccbcf284b8215041841e46e1817a32c7518", folder: ide, run: "cargo test --locked --no-fail-fast --lib --test worktree_fast_checkout -- --nocapture --skip pty::" }
-          - { name: "ide top (clone): clippy and all tests", os: ubuntu-24.04, commit: "0cb0a954b7fe9594fe0549a12961e3b1c411bc60", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast" }
+          - { name: "ide #2695: clippy and all tests", os: ubuntu-24.04, commit: "3a4c5af945d09c9cb86be3de7c681eac771ae8c2", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast" }
+          - { name: "ide #2695: end to end, real engine", os: ubuntu-24.04, commit: "3a4c5af945d09c9cb86be3de7c681eac771ae8c2", folder: ide, run: "e2e" }
+          - { name: "ide fast checkout: clippy and all tests", os: ubuntu-24.04, commit: "1678dca6ca39bcdd64135108aaf4b981bb1be218", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast" }
+          - { name: "ide clean-up: clippy and all tests", os: ubuntu-24.04, commit: "b94594647345d37a972068cbd216478e7e7cc073", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast" }
+          - { name: "ide disk room: all tests", os: ubuntu-24.04, commit: "e3b0991f1fa6df2ee08ff1200ecd2bedeb1038b7", folder: ide, run: "cargo test --locked --no-fail-fast" }
+          - { name: "ide disk room: clippy", os: ubuntu-24.04, commit: "e3b0991f1fa6df2ee08ff1200ecd2bedeb1038b7", folder: ide, run: "lint && cargo fmt --all -- --check" }
+          - { name: "ide worktrees on Btrfs", os: ubuntu-24.04, commit: "e3b0991f1fa6df2ee08ff1200ecd2bedeb1038b7", folder: ide, run: "on_btrfs cargo test --locked --no-fail-fast --lib --test worktree_fast_checkout -- worktree --nocapture" }
+          - { name: "ide worktrees on a Mac", os: macos-15, commit: "e3b0991f1fa6df2ee08ff1200ecd2bedeb1038b7", folder: ide, run: "cargo test --locked --no-fail-fast --lib --test worktree_fast_checkout -- --nocapture --skip pty::" }
+          - { name: "ide top (clone): clippy and all tests", os: ubuntu-24.04, commit: "7a53ff0f068ccd649635ec5719a2fcb89a3aa3c0", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast" }
           - { name: "console asks for the project", os: ubuntu-24.04, commit: "b405047233ffbad7182d577a4d3d79cf1455116a", folder: ade/web, run: "console_checks" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
