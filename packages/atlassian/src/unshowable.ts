@@ -6,6 +6,7 @@ import { listAt, textAt, valueAt } from "./given.ts";
 import type { Given } from "./given.ts";
 import type { LineOf } from "./marks.ts";
 import type { Show } from "./shows.ts";
+import { SHOWN } from "./words.ts";
 
 /** Why a call is refused that has something at `path` a line cannot show. */
 export const cannotShow = (path: string) =>
@@ -44,11 +45,13 @@ const writtenNames = (
 /**
  * The first field of `also` that shows nothing though everybody is called what its own mentions call
  * them; undefined where there is none, or where the field looked at another name of the call, which
- * may be what is wrong.
+ * may be what is wrong. With `counts`, only one that a line with numbers in place of names cannot
+ * show either.
  */
 export const unshowableField = (
   given: Given,
-  also: readonly (readonly [string, Show])[]
+  also: readonly (readonly [string, Show])[],
+  counts: boolean
 ): string | undefined => {
   let hasAsked = false;
   const asked = <A>(value: A) => {
@@ -66,17 +69,21 @@ export const unshowableField = (
     }
     const written = new Map(writtenNames(value));
     const called = (id: string) => written.get(id) ?? "Somebody";
-    const line: LineOf<string> = {
+    const line = (counted: boolean): LineOf<string> => ({
       called,
+      counted,
       given: call,
       holder: called,
-      most: 1,
+      most: SHOWN,
       name: () => asked(""),
       names: () => asked([]),
       person: called,
       text: (at) => textAt(rest, ...at.split(".")) ?? "",
-    };
+    });
     hasAsked = false;
-    return show(value, line) === undefined && !hasAsked;
+    const isUnshown = (counts ? [false, true] : [false]).every(
+      (counted) => show(value, line(counted)) === undefined
+    );
+    return isUnshown && !hasAsked;
   })?.[0];
 };

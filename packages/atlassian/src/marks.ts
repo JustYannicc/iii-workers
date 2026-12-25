@@ -1,8 +1,9 @@
 // What each generated write does in a person's name: a worker's marks.ts names every one, a line
 // each, for a reader to check against Atlassian's documentation. Nothing is derived from a name or
 // a method, and a write without an entry stops the worker, its tests and `pnpm check:worker`.
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import type { Schema } from "effect";
+import { constUndefined } from "effect/Function";
 
 import type { Operation, OperationTable, Refusal } from "./api.ts";
 import { textAt, valueAt } from "./given.ts";
@@ -22,6 +23,11 @@ export interface LineOf<K extends string> {
   readonly given: Given;
   /** How long a text of the person's may be; people and addresses are never shortened. */
   readonly most: number;
+  /**
+   * Whether the line says how many there are of a list, since their names do not fit: only for a
+   * function with `counts`, whose person was shown the whole call.
+   */
+  readonly counted: boolean;
   /** The one name under `key`; empty when this call has none. */
   readonly name: (key: K) => string;
   /** The several names under `key`. */
@@ -44,10 +50,17 @@ export interface Asking<S, F, R> {
   readonly names: Names<S, F, R>;
   /** Every field it takes. Each shows in the line; anything else is refused. */
   readonly takes: readonly string[];
-  readonly line: (given: Given, most: number) => Line;
+  readonly line: (given: Given, most: number, counted?: boolean) => Line;
+  /** Whether its line may count names that do not fit, so that each call has to be shown whole. */
+  readonly counts: boolean;
+  /** What to do about a call that no line can show. */
+  readonly tooMuch: (given: Given) => string;
   /** Why the call is refused whatever its names say; undefined when one of them may be what is wrong. */
   readonly unshowable: (given: Given) => string | undefined;
 }
+
+/** What tells the person that the line is not all of it. */
+const MORE = "More: open the whole call";
 
 /** A line, or why the call has none and is refused. */
 export type Line = { readonly says: string } | { readonly refused: string };
@@ -68,6 +81,12 @@ export const asking =
       at: S
     ) => Effect.Effect<readonly string[] | undefined, F, R>;
     readonly mentions?: (call: Given) => readonly string[] | undefined;
+    /**
+     * What an account that stands for many is called, by its id; undefined for anybody else.
+     * Whatever Atlassian answers for it, nobody looks it up, and a line that counts still says it in
+     * these words.
+     */
+    readonly standsForMany?: (id: string) => string | undefined;
   }) =>
   <K extends string = never>(how: {
     /** What the things it names by id are called; people are looked up by themselves. */
@@ -78,6 +97,14 @@ export const asking =
     readonly says: (call: LineOf<K>) => string;
     /** The fields `says` shows, and no other: a test holds each to it. */
     readonly said: readonly string[];
+    /**
+     * Whether its line may say how many instead of whom, where the names do not fit. For a call
+     * that cannot be made smaller, such as a list that is replaced as a whole. Every call of the
+     * function then runs only when the person was shown the whole call, one that fits too.
+     */
+    readonly counts?: boolean;
+    /** What to do about a call that no line can show, when that is not to do less at once. */
+    readonly tooMuch?: string | ((given: Given) => string | undefined);
     /** Every other field it takes, and how it shows after that. */
     readonly also?: Readonly<Record<string, Show>>;
     /**
@@ -103,10 +130,15 @@ export const asking =
           stays.includes(field) ? partedIn(value).shown : value,
         ])
       );
-    const everyone = (given: Given) =>
+    const many = reads.standsForMany ?? constUndefined;
+    const allOf = (given: Given) =>
       peopleIn(shownOf(given), how.people ?? [], reads.mentions);
+    /** Those with a name of their own, which is looked up. */
+    const everyone = (given: Given) =>
+      allOf(given)?.filter((id) => many(id) === undefined);
     return {
-      line: (given, most) => {
+      counts: how.counts ?? false,
+      line: (given, most, counted = false) => {
         const ids = everyone(given);
         if (ids === undefined) {
           return { refused: "nobody can tell whom it mentions" };
@@ -115,6 +147,10 @@ export const asking =
         const shown = new Set<string>();
         let isCounted = true;
         const called = (id: string) => {
+          const words = many(id);
+          if (words !== undefined) {
+            return words;
+          }
           const at = ids.indexOf(id);
           isCounted &&= at !== -1;
           return people[at] ?? id;
@@ -126,8 +162,13 @@ export const asking =
         };
         const call: LineOf<string> = {
           called,
+          counted,
           given,
-          holder: (id) => `${whole(person(id))} (id ${shownId(id)})`,
+          // One that stands for many is told by its words alone: there is no other of that name.
+          holder: (id) =>
+            many(id) === undefined
+              ? `${whole(person(id))} (id ${shownId(id)})`
+              : person(id),
           most,
           name: (key) => namesGiven(given, key)[0] ?? "",
           names: (key) => namesGiven(given, key),
@@ -164,11 +205,18 @@ export const asking =
         if (!isCounted) {
           return { refused: "it names somebody whose name was not looked up" };
         }
+        const isNumber = counted && unnamed.length > 0;
+        const some = unnamed.length === 1 ? "person" : "people";
+        const who = listing(
+          ...(allOf(given) ?? [])
+            .filter((id) => many(id) !== undefined && !shown.has(id))
+            .map(called),
+          isNumber
+            ? `${unnamed.length} ${some}`
+            : wholeList(unnamed) || undefined
+        );
         return {
-          says:
-            unnamed.length === 0
-              ? says
-              : `${says}. It names ${wholeList(unnamed)}`,
+          says: `${says}${who === "" ? "" : `. It names ${who}`}${counted ? `. ${MORE}` : ""}`,
         };
       },
       names: {
@@ -197,8 +245,17 @@ export const asking =
         }),
       },
       takes: [...how.said, ...also.map(([path]) => path)],
+      tooMuch: (given) => {
+        const { tooMuch } = how;
+        const says = Predicate.isFunction(tooMuch) ? tooMuch(given) : tooMuch;
+        return says ?? "do less at once";
+      },
       unshowable: (given) => {
-        const field = unshowableField(shownOf(given), also);
+        const field = unshowableField(
+          shownOf(given),
+          also,
+          how.counts ?? false
+        );
         return field === undefined ? undefined : cannotShow(field);
       },
     };
@@ -243,8 +300,6 @@ interface Runs<S, F, R> extends Acts<S, F, R>, Marked, Keeps {
 export interface Asks<S, F, R> extends Acts<S, F, R>, Marked {
   readonly mark: "deletes_for_good" | "sends";
   readonly asks: Asking<S, F, R>;
-  /** What does it in smaller steps, for the refusal of a call no line can hold; undefined for none. */
-  readonly inSteps?: (given: Given) => string | undefined;
   /**
    * The call to send, for an operation that empties what a call leaves out: `given` over what is
    * there, `now`, as `before` read it. Undefined when that cannot be told, or the

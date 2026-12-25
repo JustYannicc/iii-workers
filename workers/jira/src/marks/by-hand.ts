@@ -18,6 +18,7 @@ import {
   byDocument,
   commentFormattingDropped,
   oneByOne,
+  orInSteps,
   unsaidFormatting,
   unsaidValues,
   valuesDropped,
@@ -148,6 +149,7 @@ export const createIssueMark: JiraAsks = {
 
 export const updateIssueMark: JiraAsks = {
   asks: asks({
+    tooMuch: orInSteps(oneByOne),
     also: {
       ...CHANGES,
       summary: words("titled"),
@@ -167,7 +169,6 @@ export const updateIssueMark: JiraAsks = {
       return `Change ${theIssue(call)}, mailing its watchers${newAssignee(call)}${parent === "" ? "" : `, putting it under ${quoted(parent, call.most)}`}${takingFormatting("description", call)}`;
     },
   }),
-  inSteps: oneByOne,
   mark: "sends",
   refusedFor: (given) =>
     changesNothing(CHANGES)(given) !== undefined &&
@@ -204,6 +205,7 @@ export const deleteIssueMark: JiraAsks = {
 
 export const transitionIssueMark: JiraAsks = {
   asks: asks({
+    tooMuch: orInSteps(oneByOne),
     also: { comment: richText("commenting"), fields: issueFields(customOf) },
     names: {
       fields,
@@ -218,7 +220,6 @@ export const transitionIssueMark: JiraAsks = {
       return `${toCustomer(call.given, "THE COMMENT")}Move ${theIssue(call)} ${taking(call.name("status"), call.name("transition"), isId(to) ? to : "")}, mailing its watchers${takingAway(call)}`;
     },
   }),
-  inSteps: oneByOne,
   mark: "sends",
   refusedFor: (given) =>
     (spelt(valueAt(given, "fields"), "description") === undefined
@@ -252,6 +253,7 @@ export const createCommentMark: JiraAsks = {
 
 export const updateCommentMark: JiraAsks = {
   asks: asks({
+    tooMuch: orInSteps(byDocument("text")),
     also: { text: richText("to say"), text_adf: richText("to say") },
     stays: ["text_adf"],
     names: {
@@ -265,7 +267,6 @@ export const updateCommentMark: JiraAsks = {
     says: (call) =>
       `${toCustomer(call.given)}Change ${theComment(call.name("author"), call.name("seenBy"))} on ${theIssue(call)}, mailing its watchers${takingFormatting("text", call)}${isShortest(call.most) ? "" : `, from ${quoted(call.name("text"), call.most)}`}`,
   }),
-  inSteps: byDocument("text"),
   mark: "sends",
   refusedFor: (given) =>
     oneText(given, "text") ??

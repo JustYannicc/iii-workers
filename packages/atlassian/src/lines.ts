@@ -2,6 +2,8 @@
 // has a field the function does not take, lacks a name, or its line would not show all of it. The
 // gate asks about such a call all the same, so its line says that it will be refused; a yes then
 // changes nothing.
+import { leavesNamesOut } from "person-approval/line";
+
 import type { Given } from "./given.ts";
 import { takenBy } from "./marks.ts";
 import type { Asks, Mark } from "./marks.ts";
@@ -9,7 +11,7 @@ import { namesProblem } from "./names.ts";
 import { strangersIn } from "./narrow.ts";
 import { fitted, isShown, quoted, SHOWN } from "./words.ts";
 
-const TOO_LONG = `the person could not read all of it in the ${SHOWN} characters they are shown; do less at once`;
+const TOO_LONG = `the person could not read all of it in the ${SHOWN} characters they are shown`;
 
 /** How much of a field's name a refusal repeats: it is the caller's word. */
 const MOST_OF_A_NAME = 60;
@@ -18,23 +20,34 @@ type Acting<S, F, R> = Exclude<Mark<S, F, R>, { readonly refuses: string }>;
 
 /** The line for a call that asks, or why it has none. */
 const lineOf = <S, F, R>(
-  { asks, inSteps }: Pick<Asks<S, F, R>, "asks" | "inSteps">,
+  { asks }: Pick<Asks<S, F, R>, "asks">,
   given: Given
 ) => {
-  const unshown = asks.line(given, SHOWN);
-  if ("refused" in unshown) {
-    return { problem: unshown.refused };
+  let refused: string | undefined;
+  let isLong = false;
+  // Numbers in place of names only where the line with the names does not do, and only for a
+  // function whose every call was shown whole.
+  for (const counted of asks.counts ? [false, true] : [false]) {
+    const line = asks.line(given, SHOWN, counted);
+    if ("refused" in line) {
+      refused ??= line.refused;
+    } else {
+      const says = fitted((most) => {
+        const shorter = asks.line(given, most, counted);
+        // What cannot be said shorter stays as long as it is.
+        return "says" in shorter ? shorter.says : line.says;
+      }, given);
+      if (isShown(says)) {
+        return { says };
+      }
+      isLong = true;
+    }
   }
-  const says = fitted((most) => {
-    const line = asks.line(given, most);
-    return "says" in line ? line.says : "";
-  }, given);
-  if (isShown(says)) {
-    return { says };
-  }
-  const steps = inSteps?.(given);
   return {
-    problem: steps === undefined ? TOO_LONG : `${TOO_LONG}, or ${steps}`,
+    problem:
+      isLong || refused === undefined
+        ? `${TOO_LONG}; ${asks.tooMuch(given)}`
+        : refused,
   };
 };
 
@@ -85,3 +98,7 @@ export const shownFor = <S, F, R>(
     ? (lineOf(mark, given).says ?? "")
     : refusedBecause(problem);
 };
+
+/** What the check of an input tells `requirePersonApproval` whose line can count instead of naming. */
+export const shownWhole = <S, F, R>(mark: Asks<S, F, R>) =>
+  mark.asks.counts ? leavesNamesOut : undefined;

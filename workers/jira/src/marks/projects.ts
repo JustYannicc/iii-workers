@@ -18,6 +18,7 @@ import { Effect, Schema } from "effect";
 
 import { idOf, kept, keptOf } from "../before.ts";
 import { changesNothing, lacks } from "../lacks.ts";
+import { orInSteps } from "../names/dropped.ts";
 import {
   categoryName,
   issueCount,
@@ -404,10 +405,12 @@ export const projects: JiraMarks = {
         const goes = leaving(call.given, call.names("now"));
         return `Replace everyone in ${theRole(call)}: out ${goes.length === 0 ? "nobody" : wholeList(goes)}, in from now on ${actors(call)}`;
       },
+      tooMuch: orInSteps(
+        () =>
+          "let one in alone by jira::api::add-actor-users, and take one out by jira::api::delete-actor"
+      ),
     }),
     before: roleNow,
-    inSteps: () =>
-      "let one in alone by jira::api::add-actor-users, and take one out by jira::api::delete-actor",
     mark: "sends",
     refusedFor: lacks(
       "body.categorisedActors",

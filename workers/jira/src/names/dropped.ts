@@ -409,6 +409,12 @@ export const oneByOne = (given: Given) =>
   formattingSaid(given, "description").length
     ? byDocument("description")(given)
     : "take single values away by remove in body.update of jira::api::edit-issue";
+/** What to do about a call no line can hold: less at once, or what does it in smaller steps. */
+export const orInSteps =
+  (steps: (given: Given) => string | undefined) => (given: Given) => {
+    const instead = steps(given);
+    return instead === undefined ? undefined : `do less at once, or ${instead}`;
+  };
 
 const Column = Schema.Struct({ label: text, value: text });
 /** The columns a filter shows now and no longer shows then; one that had none of its own loses none. */

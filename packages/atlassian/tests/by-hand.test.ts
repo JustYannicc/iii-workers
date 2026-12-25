@@ -10,6 +10,7 @@ import { test } from "vitest";
 
 import { askedByHand, namesField, openInput } from "../src/by-hand.ts";
 import type { Given } from "../src/given.ts";
+import { textsAt } from "../src/given.ts";
 import { asking } from "../src/marks.ts";
 import type { Asks } from "../src/marks.ts";
 import { NotWhatWasApproved, one } from "../src/names.ts";
@@ -137,5 +138,102 @@ test("every field shows, a no as well as a yes", () => {
   assert.deepEqual(
     unshownFields(functions, { "comments::create": { call: CALL } }),
     ["comments::create: no example has loud"]
+  );
+});
+
+/** People who only stand in a text, and are named where there is room for them. */
+const people = (count: number) =>
+  Array.from({ length: count }, (_, at) => `Bartholomew Cumberbatch ${at}`);
+const telling = (counts: boolean): Asks<string, never, never> => ({
+  asks: asking<string, never, never>({
+    mentions: (given) => textsAt(given, "tells"),
+    people: () => Effect.succeed([]),
+    standsForMany: (id) => (id === "all" ? "EVERYONE" : undefined),
+  })({
+    counts,
+    said: ["tells"],
+    says: ({ counted }) => (counted ? "Tell them all" : "Tell"),
+    tooMuch: (given) => `tell fewer than ${textsAt(given, "tells").length}`,
+  }),
+  mark: "sends",
+  why: "They are mailed.",
+});
+const told = (counts: boolean) => {
+  const entry = telling(counts);
+  return askedByHand(
+    {
+      description: "Tells people.",
+      error: Schema.Never,
+      id: "jira::people::tell",
+      input: openInput({
+        names: namesField(entry),
+        tells: Schema.Array(Schema.String),
+      }),
+      output: Schema.Null,
+    },
+    entry
+  );
+};
+const tell = (count: number) => ({
+  names: { people: people(count) },
+  tells: Array.from({ length: count }, (_, at) => `u-${at}`),
+});
+
+/** Two people told, allowed by somebody who saw the gate's card alone. */
+const toldByTheCard = async (counts: boolean) => {
+  const { contract: spec, describe } = told(counts);
+  gate.clear();
+  gate.allow(spec, tell(2), "s_1");
+  return await Effect.runPromise(
+    Effect.result(
+      call(spec, tell(2), { metadata: { __harness_session: "s_1" } })
+    ).pipe(
+      Effect.provide(
+        serve(
+          implement(spec, () =>
+            requirePersonApproval(spec).pipe(Effect.as(null))
+          ),
+          describe,
+          gate.consume
+        ).pipe(Layer.provideMerge(testLayer({ caller: { worker: "harness" } })))
+      )
+    )
+  );
+};
+
+test("a line that may count names everyone where they fit, says how many where not, and asks for the whole call", async () => {
+  const counting = told(true);
+  assert.equal(
+    counting.shown(tell(2)),
+    'Tell. It names "Bartholomew Cumberbatch 0", "Bartholomew Cumberbatch 1". As default account'
+  );
+  assert.equal(
+    counting.shown(tell(12)),
+    "Tell them all. It names 12 people. More: open the whole call. As default account"
+  );
+  assert.equal(
+    told(false).shown(tell(12)),
+    "This will be refused: the person could not read all of it in the 256 characters they are shown; tell fewer than 12"
+  );
+  // Every call of such a function needs it, one that fits too.
+  const unseen = await toldByTheCard(true);
+  assert.ok(unseen._tag === "Failure");
+  assert.ok(unseen.failure instanceof NeedsPersonApproval);
+  assert.equal(unseen.failure.reason, "not_shown_in_full");
+  const plain = await toldByTheCard(false);
+  assert.equal(plain._tag, "Success");
+});
+
+test("an account that stands for many is said in its own words, by its id, and is never one of a number", () => {
+  const { shown } = told(true);
+  const { names, tells } = tell(12);
+  assert.equal(
+    shown({ names, tells: ["all", ...tells] }),
+    "Tell them all. It names EVERYONE, 12 people. More: open the whole call. As default account"
+  );
+  // Nobody has to look it up, so the call has no name for it.
+  assert.equal(
+    shown({ tells: ["all"] }),
+    "Tell. It names EVERYONE. As default account"
   );
 });

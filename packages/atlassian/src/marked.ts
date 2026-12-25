@@ -31,7 +31,7 @@ import type {
 import { callOperation, neverSent } from "./call.ts";
 import type { Calling } from "./call.ts";
 import type { Given } from "./given.ts";
-import { problemOf, refusedBecause, shownFor } from "./lines.ts";
+import { problemOf, refusedBecause, shownFor, shownWhole } from "./lines.ts";
 import { markKey, marksProblems, takenBy } from "./marks.ts";
 import type { Acts, Asks, Mark, Marks } from "./marks.ts";
 import {
@@ -227,7 +227,8 @@ export const markedFunctions = <
     const checked = input.check(
       Schema.makeFilter(
         (given: Given) =>
-          problemOf(mark, given, dotSegment(operation, given)?.reason) ?? true
+          problemOf(mark, given, dotSegment(operation, given)?.reason) ?? true,
+        "asks" in mark ? shownWhole(mark) : undefined
       )
     );
     if (mark.mark === "nobody_else") {

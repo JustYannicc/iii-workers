@@ -22,12 +22,20 @@ const group: Show = (_value, { names }) => names("groups")[0];
 const groupInCall: Show = (_value, { given }) =>
   textAt(given, "names", "groups");
 
-const markWith = (show: Show, stays: readonly string[] = []) =>
+/** Several people, whom no line of this function can name, but count. */
+const threePeople: Show = (value, { counted }) =>
+  counted && Array.isArray(value) ? `for ${value.length} people` : undefined;
+/** What takes more room than a shortened line has. */
+const needsRoom: Show = (_value, { most }) =>
+  most < 100 ? undefined : "in full";
+
+const markWith = (show: Show, stays: readonly string[] = [], counts = false) =>
   ({
     asks: asking<undefined, never, never>({
       people: (ids) => Effect.succeed(ids),
     })({
       also: { body: text, group: show },
+      counts,
       names: {
         groups: several({
           count: (given) => (given.group === undefined ? 0 : 1),
@@ -110,5 +118,44 @@ test("what stays in a text is no reason, and a name in it is held to the call's"
       names: { people: ["Bentley Cook"] },
     }),
     /calls somebody "@Ada", who has another name now/u
+  );
+});
+
+test("what only a line with numbers shows is not said to be something no line can show", () => {
+  const people = ["u-1", "u-2", "u-3"];
+  const call = { group: people, id: "7" };
+  const counting = markWith(threePeople, [], true);
+  assert.equal(
+    shownFor(counting, { ...call, names: {} }),
+    "This will be refused: names.groups needs one name, in the order of the call"
+  );
+  assert.equal(
+    shownFor(counting, { ...call, names: { groups: ["editors"] } }),
+    "Change 7: for 3 people. More: open the whole call. As default account"
+  );
+  // A function that never counts has no such line, and what neither shows stays the reason.
+  assert.equal(
+    shownFor(markWith(threePeople), { ...call, names: {} }),
+    "This will be refused: group holds something no line can show the person"
+  );
+  assert.equal(
+    shownFor(counting, { ...call, body: body(PICTURE), names: {} }),
+    NOT_SHOWN
+  );
+});
+
+test("a field is looked at with all the room a line has", () => {
+  assert.equal(
+    shownFor(markWith(needsRoom), { group: "g-1", id: "7", names: {} }),
+    "This will be refused: names.groups needs one name, in the order of the call"
+  );
+  // A shorter line that cannot say it is never taken for one that says all.
+  assert.equal(
+    shownFor(markWith(needsRoom), {
+      group: "g-1",
+      id: "7",
+      names: { groups: ["editors"] },
+    }),
+    "Change 7: in full. As default account"
   );
 });
