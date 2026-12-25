@@ -6,7 +6,7 @@ import { test } from "vitest";
 import { routeReport } from "../src/team/route-report.ts";
 
 const recorded = () => {
-  const told: (RouteAway | undefined)[] = [];
+  const told: (RouteAway | "checking" | undefined)[] = [];
   const report = routeReport((what) => {
     told.push(what);
   });

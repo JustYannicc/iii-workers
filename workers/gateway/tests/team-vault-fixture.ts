@@ -124,6 +124,8 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
   let limited = false;
   let reason = "rate_limited";
   let metadataUntilPause = 0;
+  /** The office route, and what happens while its page is fetched. */
+  const route = { up: true, fetching: Effect.void };
   const calls: string[] = [];
   const events: unknown[] = [];
   const backend = testLayer({
@@ -138,14 +140,15 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
           return Effect.succeed({
             route: "test",
             since: 1,
-            up: true,
+            up: route.up,
+            daemon: true,
             listening: { socks: true, http: null },
             proxy: "socks5h://127.0.0.1:9878",
             exit_node: { name: "test", online: true, in_use: true },
           });
         }
         case "tailscale::egress::verify": {
-          return Effect.succeed({
+          return Effect.as(route.fetching, {
             route: "test",
             ok: true,
             exit_node: "test",
@@ -237,6 +240,7 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
     backend,
     calls,
     events,
+    route,
     resolving,
     readInterrupted,
     stallRead: (now = true) => {

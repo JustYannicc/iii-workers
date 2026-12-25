@@ -15,7 +15,8 @@ SENTENCES = {
     "rebooted": "The host restarted and the pool is not running. Nothing starts it by itself. " + GUIDE,
     "waiting": "The pool has not been serving for several minutes. Its supervisor is still working on it.",
     "office_route": ("The pool waits for the office route and refuses requests. "
-                     "It serves again by itself once the route is back. Nothing needs a restart."),
+                     "It serves again by itself once the route is back. Nothing needs a restart. "
+                     "If the line works, check that the route's Tailscale node is signed in."),
     "address_check": ("The pool waits for its address check, which gets no answer in time, through the office route "
                       "or directly from this host. It serves again by itself once the answer is back. Nothing needs a restart."),
     # A serving pool that needs attention.
@@ -194,18 +195,22 @@ class Rules:
         self.up = None if down is not None else self.up or now
         if self.up is not None and now - self.up >= SETTLE_MS:
             state["down"] = []
+        if not any(name in AWAY for name, _ in state["down"]):
+            state["remind"] = None
         if down is not None:
             self.absent.clear()
             outage = [down, state["boot"] if down == "rebooted" else view.run]
             held = self.held({down}, now, view.hold)
-            if held and outage in state["down"] and down in AWAY and state["remind"] and now >= state["remind"]:
+            # A wait that goes on after another outage was said is said again.
+            known = outage in (state["down"][-1:] if down in AWAY else state["down"])
+            if held and known and down in AWAY and now >= (state["remind"] or now):
                 say(down)
                 state["remind"] = now + REMIND_MS
-            elif held and outage not in state["down"]:
+            elif held and not known:
                 say(down)
                 state["remind"] = now + REMIND_FIRST_MS if down in AWAY else None
                 # "waiting" says that the supervisor is back, so it can be lost again.
-                state["down"] = [outage] if down == "waiting" else [*state["down"], outage]
+                state["down"] = [outage] if down == "waiting" or down in AWAY else [*state["down"], outage]
                 state["reported"] = "outage"
                 if down in ("blocked", "exhausted", "rebooted"):
                     state["open"] = []

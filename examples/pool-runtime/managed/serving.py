@@ -11,6 +11,9 @@ WAITING_SECONDS = 5
 # Between two looks that both found something outside away, a quarter of the time
 # is given back to the grace. All other time is spent from it.
 REFILL = 4
+# The route worker needs up to 15 seconds to find that a line swallows everything.
+# Not spent from the grace while its answer is still to come, and never given back.
+ANSWER_SECONDS = 15
 
 
 class Failed(Exception):
@@ -128,6 +131,7 @@ class Serving:
 
     def check(self):
         left, start, known = SERVING_GRACE, time.monotonic(), False
+        patience = ANSWER_SECONDS
         try:
             while not self.stopping.is_set():
                 # Time after a look that found something away is settled by the
@@ -157,6 +161,11 @@ class Serving:
                             self.decisions.resume(self.token)
                     return
                 spent = now - start
+                if away == "checking":
+                    away = None
+                    excused = min(patience, spent)
+                    patience -= excused
+                    spent -= excused
                 left = min(SERVING_GRACE, left + spent / REFILL) if known and away else left - spent
                 start, known = now, away is not None
                 if left <= 0:

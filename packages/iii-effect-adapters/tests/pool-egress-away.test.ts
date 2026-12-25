@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import path from "node:path";
 
-import { Clock, Deferred, Effect, Fiber, Layer } from "effect";
+import { Clock, Deferred, Effect, Fiber, Layer, Option } from "effect";
 import { implement, serve } from "iii-effect";
 import { test } from "vitest";
 
@@ -39,7 +39,7 @@ const exercise = async (
       lease: Effect.Effect<void, string>;
     };
     readonly ready: Effect.Effect<boolean>;
-    readonly told: (RouteAway | "slow" | undefined)[];
+    readonly told: (RouteAway | "slow" | "checking" | undefined)[];
     readonly skip: (nanos: bigint) => void;
   }) => Effect.Effect<void>
 ) => {
@@ -69,7 +69,7 @@ const exercise = async (
           monotonicTimeNanos: Effect.sync(monotonic),
           sleep: (duration) => real.sleep(duration),
         };
-        const told: (RouteAway | "slow" | undefined)[] = [];
+        const told: (RouteAway | "slow" | "checking" | undefined)[] = [];
         const { ready } = yield* serveEgress({
           socket: path.join(directory, "gate"),
           route,
@@ -199,18 +199,59 @@ test("a failing route worker or lease says nothing about the outside", async () 
   );
 });
 
-test("a page that hangs is named before readiness is cut after five seconds", async () => {
-  await exercise(({ answer, ready, told }) =>
-    Effect.gen(function* hang() {
-      answer.verify = Effect.never;
-      assert.equal(
-        yield* ready.pipe(
-          Effect.timeout(5000),
-          Effect.orElseSucceed(() => "cut" as const)
-        ),
-        false
+const wrong = { ...seen, ok: false, address_seen: "192.0.2.77" };
+const own = { ...seen, ok: false, direct_address: "192.0.2.1" };
+
+test("a check that is cut names nothing until the route worker has answered", async () => {
+  const late: readonly [
+    string,
+    Effect.Effect<typeof seen>,
+    RouteAway | undefined,
+  ][] = [
+    ["no page", Effect.succeed(silent), "address_check"],
+    ["the right address, late", Effect.succeed(seen), "address_check"],
+    ["a wrong address", Effect.succeed(wrong), undefined],
+    ["this machine's own", Effect.succeed(own), undefined],
+    ["a worker that fails", Effect.die("broken"), undefined],
+  ];
+  await Promise.all(
+    late.map(async ([name, end, expected]) => {
+      await exercise(({ answer, ready, told }) =>
+        Effect.gen(function* answerLate() {
+          const release = yield* Deferred.make<undefined>();
+          const answered = yield* Deferred.make<undefined>();
+          answer.verify = Deferred.await(release).pipe(
+            Effect.andThen(end),
+            Effect.ensuring(Deferred.succeed(answered, undefined))
+          );
+          // Readiness itself is cut after five seconds. Two checks overlap.
+          const open = yield* Effect.all([ready, ready], {
+            concurrency: 2,
+          }).pipe(Effect.timeoutOption(5000));
+          assert.deepEqual(open, Option.some([false, false]), name);
+          assert.deepEqual(told, ["checking", "checking"], name);
+          yield* Deferred.succeed(release, undefined);
+          yield* Deferred.await(answered);
+          yield* Effect.yieldNow.pipe(
+            Effect.repeat({ until: () => told.length > 2, times: 1000 })
+          );
+          assert.deepEqual(told.slice(2), [expected], name);
+        })
       );
-      assert.deepEqual(told, ["address_check"]);
+    })
+  );
+});
+
+test("a cut before the worker was asked says nothing about the outside", async () => {
+  await Promise.all(
+    (["lease", "status"] as const).map(async (step) => {
+      await exercise(({ answer, ready, told }) =>
+        Effect.gen(function* hang() {
+          answer[step] = Effect.never;
+          assert.equal(yield* ready, false);
+          assert.deepEqual(told, [undefined], step);
+        })
+      );
     })
   );
 });

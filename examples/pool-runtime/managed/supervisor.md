@@ -75,13 +75,14 @@ A paused stream can stall until confirmation. While suspended the writer refuses
 
 When the office route or its address check is away, the pool refuses requests, stays up and serves again by itself within seconds of the return. It needs no restart, no replacement and no new sign-in, however long that takes. After 20 seconds the launcher prints `Waiting for something outside the pool` and the host history records `checking` at stage `serving`, with an explanation in the checker’s output.
 
-The pool waits only while everything else is in order. Every look, about five seconds apart, checks the containers, the registrations, the lease and its generation, Access, Ledger and the writer’s own fault report as before. A failure there acts at once or after the ordinary 20 seconds. The writer’s answer counts only when it comes from its current, fault-free report. Time without that answer uses up the 20 seconds. Only time between two answers in a row gives a quarter of itself back, so an answer that comes and goes cannot keep a broken pool waiting. A stop works at any moment.
+The pool waits only while everything else is in order. Every look, about five seconds apart, checks the containers, the registrations, the lease and its generation, Access, Ledger and the writer’s own fault report as before. A failure there acts at once or after the ordinary 20 seconds. The writer’s answer counts only when it is at most 12 seconds old, from this launch and generation, and the writer has reported no fault. Time without that answer uses up the 20 seconds. Only time between two answers in a row gives a quarter of itself back, so an answer that comes and goes cannot keep a broken pool waiting. While the Tailscale worker is still fetching the page, up to 15 seconds are not counted, once until the pool serves again. A pool that is broken in just that moment therefore stops after about 35 seconds instead of 20. A stop works at any moment.
 
 - **The writer fails during the wait** (exit 81 or 82), or the database is away for about 20 seconds: the pool is [replaced](#automatic-replacement-after-a-serving-fault) as usual. The new writer cannot become ready without the route. If the route does not return within the three minutes a start has, the launcher records `restart_exhausted` with `startup_timeout` and stops. Restore the route, then [restart by hand](#restart-by-hand-after-a-crash).
-- **Name lookups fail on the host:** the address check gets no answer, which the pool would wait for, but the lease check cannot find the database by its name either, and that wins. The task ends at the first such look, without the 20 seconds, and waits for a [restart by hand](#restart-by-hand-after-a-crash). A resolver on the host that keeps answers bridges short failures.
+- **Name lookups fail on the host:** the address check gets no answer, which the pool would wait for, but the lease check cannot find the database by its name either, and that wins. The task ends at the first such look or after about 20 seconds, and waits for a [restart by hand](#restart-by-hand-after-a-crash). A resolver on the host that keeps answers bridges short failures.
 - **A start without the route** fails after three minutes, as before.
 - **With `POOL_DB_PAUSE_MS=0`** the pool does not wait. It stops at the first failed check.
-- **A route daemon that hangs without ending** looks like a route that is down. If the office line works and the message stays, stop the pool and start it again.
+- **A route node that is signed out of Tailscale, or a route daemon that hangs without ending,** looks like a route that is down. If the office line works and the message stays, check the node’s sign-in first. Otherwise stop the pool and start it again.
+- **The host’s clock is set** during the wait: the wait goes on. As at any other time, the writer’s report ends if the clock goes back, and without it the pool is not replaced automatically. Let the time service slew the clock.
 
 ### Optional sampler inputs
 
@@ -230,10 +231,11 @@ Read `outside` in the same private report. It names what the last route check fo
 
 | State | Meaning | What to do |
 | --- | --- | --- |
-| `office_route` | The Tailscale worker says that the route is down. | Check the exit node and the line at the office. |
+| `office_route` | The Tailscale worker says that the route is down. | Check the exit node and the line at the office, then whether the route’s own node is still signed in to Tailscale. |
 | `address_check` | The route is up, but the page at `check_url` gives no answer through it, or takes longer than a second, or gives none directly. A line that has just gone often looks like this first. | Check the line, then that page. |
+| `checking` | The Tailscale worker says that the route is up and has not finished fetching that page. A line that swallows everything takes it 15 seconds. | Read again. |
 
-The pool [waits for these two](#wait-for-the-office-route) instead of stopping. A wrong address, the host’s own address, a daemon that has ended or a Tailscale worker that does not answer is never named here.
+The pool [waits for the first two](#wait-for-the-office-route) instead of stopping. A wrong address, the host’s own address, a daemon that has ended or a Tailscale worker that does not answer is never named here.
 
 Read `usageShape` in the same private report. `checked` lists each provider whose inventory included a parsed usage response for every active subscription with an account. Empty or retired slots do not count. Require the provider in `checked` and no relevant warning in `codes` before relying on a clean check. Missing evidence, an older proxy or an unmatched `operator.json.usage-shape` file leaves the check unconfirmed. `counts` increases once per code until a complete check clears it. A writer restart resets the counts. The Gateway adds the `invalid_usage` code, and takes the provider out of `checked`, when the scheduled read brings a reading that the proxy accepted and the Gateway cannot use. These signals never control readiness or admission.
 

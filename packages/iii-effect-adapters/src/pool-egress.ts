@@ -4,7 +4,7 @@ import { chmodSync } from "node:fs";
 import { createServer, isIP, Socket } from "node:net";
 import path from "node:path";
 
-import { Clock, Effect, Schema } from "effect";
+import { Clock, Effect, Exit, Fiber, Schema } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
@@ -24,9 +24,10 @@ export interface EgressOptions<R = never> {
   readonly check: Effect.Effect<void, unknown, R>;
   readonly fresh?: () => boolean;
   /** Told after each finished check what is away, `slow` where the check passed
-   * late, or `undefined` where the route worker named nothing outside. */
+   * late, or `undefined` where the route worker named nothing outside.
+   * `checking`: readiness was cut and the worker's answer is still to come. */
   readonly onAway?:
-    | ((what: RouteAway | "slow" | undefined) => void)
+    | ((what: RouteAway | "slow" | "checking" | undefined) => void)
     | undefined;
 }
 
@@ -37,8 +38,11 @@ export class EgressUnavailable extends Schema.TaggedError<EgressUnavailable>()(
 const denied = Effect.fail(new EgressUnavailable());
 // Inside this file a check that found something away fails with its name.
 const away = (what: RouteAway) => Effect.fail(what);
-// Readiness is cut after five seconds. Name the check before that.
+// Readiness is cut after five seconds. End the whole check before that.
 const checkMs = 4000;
+// The worker fetches the page through the route and then directly, and gives
+// each fifteen seconds. Only its answer says whether something is away.
+const answerMs = 35_000;
 // The writer's status is cut after 1.5 seconds, so a slower check that passes
 // still leaves the pool not ready.
 const slowNanos = 1_000_000_000n;
@@ -130,46 +134,38 @@ const unanswered = (
   );
 };
 
+const proven = (
+  o: Pick<EgressOptions, "route" | "exits">,
+  exit: string,
+  result: typeof egressVerify.output.Type
+) =>
+  result.ok &&
+  result.route === o.route &&
+  result.exit_node === exit &&
+  result.expected_by === "list" &&
+  result.address_seen !== null &&
+  result.address_seen !== undefined &&
+  result.direct_address !== null &&
+  result.direct_address !== undefined &&
+  isIP(result.direct_address) !== 0 &&
+  result.direct_address !== result.address_seen &&
+  o.exits[exit]?.includes(result.address_seen) === true;
+
+const ask = (route: string, timeout: number) =>
+  call(egressVerify, { route }, { timeout });
+
 const verify = <R>(
   o: EgressOptions<R>,
-  limitMs = 8000,
-  answered?: (nanos: bigint) => void
+  answer: (exit: string) => ReturnType<typeof ask> = () => ask(o.route, 8000)
 ) =>
   Effect.gen(function* prove() {
     yield* o.check;
     const exit = yield* status(o);
-    const began = yield* Clock.monotonicTimeNanos;
-    // The worker has just said that the route is up. Only the page is left
-    // to wait for, and the worker itself gives that fifteen seconds.
-    const result = yield* call(
-      egressVerify,
-      { route: o.route },
-      { timeout: 8000 }
-    ).pipe(
-      Effect.timeoutOrElse({
-        duration: limitMs,
-        orElse: () => away("address_check"),
-      })
-    );
-    answered?.((yield* Clock.monotonicTimeNanos) - began);
+    const result = yield* answer(exit.name);
     if (unanswered(o, exit.name, result)) {
       return yield* away("address_check");
     }
-    if (
-      !(
-        result.ok &&
-        result.route === o.route &&
-        result.exit_node === exit.name &&
-        result.expected_by === "list" &&
-        result.address_seen !== null &&
-        result.address_seen !== undefined &&
-        result.direct_address !== null &&
-        result.direct_address !== undefined &&
-        isIP(result.direct_address) !== 0 &&
-        result.direct_address !== result.address_seen &&
-        o.exits[exit.name]?.includes(result.address_seen) === true
-      )
-    ) {
+    if (!proven(o, exit.name, result)) {
       return yield* denied;
     }
     return Effect.gen(function* unchanged() {
@@ -315,12 +311,13 @@ export const serveEgress = <R>(o: EgressOptions<R>) =>
         );
       });
     });
+    const scope = yield* Effect.scope;
     let checks = 0;
     let settled = 0;
+    let listening = false;
     const ready = Effect.suspend(() => {
       checks += 1;
       const order = checks;
-      let slow = false;
       // Checks overlap. An older one never replaces what a newer one found.
       const settle = (what: RouteAway | "slow" | undefined) => {
         if (order > settled) {
@@ -328,14 +325,40 @@ export const serveEgress = <R>(o: EgressOptions<R>) =>
           o.onAway?.(what);
         }
       };
+      let slow = false;
+      let late = false;
+      let asked: Fiber.Fiber<unknown, unknown> | undefined;
+      const answer = (exit: string) =>
+        Effect.gen(function* fetchPage() {
+          const began = yield* Clock.monotonicTimeNanos;
+          const fiber = yield* ask(o.route, answerMs).pipe(
+            Effect.onExit((end) =>
+              Effect.sync(() => {
+                if (!late) {
+                  return;
+                }
+                listening = false;
+                // The right address after all, only too late, is an outage too.
+                const outage =
+                  Exit.isSuccess(end) &&
+                  (unanswered(o, exit, end.value) ||
+                    proven(o, exit, end.value));
+                settle(outage ? "address_check" : undefined);
+              })
+            ),
+            Effect.forkIn(scope, { startImmediately: true })
+          );
+          asked = fiber;
+          const result = yield* Fiber.join(fiber);
+          asked = undefined;
+          slow = (yield* Clock.monotonicTimeNanos) - began >= slowNanos;
+          return result;
+        });
       return Effect.gen(function* probe() {
         if (!server.listening) {
           return yield* denied;
         }
-        const unchanged = yield* verify(o, checkMs, (nanos) => {
-          slow = nanos >= slowNanos;
-        });
-        yield* unchanged;
+        yield* yield* verify(o, answer);
         settle(slow ? "slow" : undefined);
         return server.listening;
       }).pipe(
@@ -343,10 +366,31 @@ export const serveEgress = <R>(o: EgressOptions<R>) =>
           Effect.sync(() => {
             settle(isAway(failure) ? failure : undefined);
           })
+        ),
+        // Readiness ends here. One question at a time stays open for its answer.
+        Effect.timeoutOrElse({
+          duration: checkMs,
+          orElse: () =>
+            Effect.suspend(() => {
+              if (asked === undefined) {
+                settle(undefined);
+              } else {
+                late = !listening;
+                listening = true;
+                if (order > settled) {
+                  o.onAway?.("checking");
+                }
+              }
+              return denied;
+            }),
+        }),
+        Effect.ensuring(
+          Effect.suspend(() =>
+            asked === undefined || late ? Effect.void : Fiber.interrupt(asked)
+          )
         )
       );
     }).pipe(
-      Effect.timeout(15_000),
       Effect.orElseSucceed(() => false),
       Effect.provide(context)
     );

@@ -5,11 +5,11 @@ import type { RouteAway } from "iii-effect-adapters/pool-egress";
  * counts as away only once everything else has passed too. Otherwise a slow page
  * would hide a fault of the pool's own. */
 export const routeReport = (
-  tell: ((what: RouteAway | undefined) => void) | undefined
+  tell: ((what: RouteAway | "checking" | undefined) => void) | undefined
 ) => {
   let slow = false;
   return {
-    checked(what: RouteAway | "slow" | undefined) {
+    checked(what: RouteAway | "slow" | "checking" | undefined) {
       slow = what === "slow";
       if (what !== "slow") {
         tell?.(what);

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 import uuid
@@ -188,41 +189,37 @@ class WriterEvidence(unittest.TestCase):
             self.write({**self.end, "sequence": 3, "stopRequested": True, **change})
             self.assertIsNone(evidence.terminal(CONTAINER))
 
-    def test_only_a_live_writer_without_a_fault_can_say_what_is_away(self):
-        evidence = self.serving()
+    def test_only_the_writer_of_this_launch_without_a_fault_can_say_what_is_away(self):
         live = dict(self.end, firstFault=None)
 
-        def away(snapshot=live, **changes):
-            self.write(snapshot)
+        def away(evidence, **changes):
             path = self.directory / "operator.json.outside"
             path.write_text(json.dumps({
-                **{key: snapshot[key] for key in ("version", "runSequence", "launchOrdinal", "generation",
-                                                  "startedAt", "sequence", "checkedAt")},
-                "state": "office_route", "since": 101_000, **changes}))
+                "version": 1, "runSequence": 4, "launchOrdinal": 2, "generation": 8, "state": "office_route",
+                "since": 101_000, "at": time.monotonic_ns() // 1_000_000, **changes}))
             path.chmod(0o600)
             return evidence.outside()
 
-        with patch.object(signals.dated_state, "__kwdefaults__", {"expected_uid": os.geteuid()}), \
-                patch.object(supervision.time, "sleep"):
+        with patch.object(signals.outside, "__kwdefaults__", {"expected_uid": os.geteuid()}):
+            evidence = self.serving()
             self.write(live)
+            evidence.observe()
             self.assertIsNone(evidence.outside())
-            self.assertEqual(away(), "office_route")
-            self.assertEqual(away(state="address_check"), "address_check")
-            for change in ({"generation": 9}, {"runSequence": 3}, {"sequence": 9}, {"state": "database"}):
-                self.assertIsNone(away(**change), change)
-            self.now = 101_500 + 12_001
-            self.assertIsNone(away())
-            self.now = 102_000
-            self.assertEqual(away(), "office_route")
-            self.assertIsNone(away(dict(live, sequence=3, stopRequested=True)))
-        with patch.object(signals.dated_state, "__kwdefaults__", {"expected_uid": os.geteuid()}), \
-                patch.object(supervision.time, "sleep"):
-            evidence = self.serving()
-            self.assertIsNone(away(self.end))
-            # A snapshot of another writer ends its word for good.
-            evidence = self.serving()
-            self.assertIsNone(away(dict(live, generation=9)))
-            self.assertIsNone(away())
+            self.assertEqual(away(evidence), "office_route")
+            self.assertEqual(away(evidence, state="checking"), "checking")
+            for change in ({"generation": 9}, {"runSequence": 3}, {"launchOrdinal": 1}, {"state": "clear"}):
+                self.assertIsNone(away(evidence, **change), change)
+            # Setting the host's clock ends the snapshots. It must not end the wait.
+            for now in (95_000, 900_000):
+                self.now = now
+                evidence.observe()
+                self.assertTrue(evidence.invalid)
+                self.assertEqual(away(evidence), "office_route")
+            for end in (self.end, dict(live, stopRequested=True)):
+                evidence = self.serving()
+                self.write(end)
+                evidence.observe()
+                self.assertIsNone(away(evidence))
 
     def test_no_serving_sample_means_no_terminal_proof(self):
         evidence = supervision.WriterEvidence(self.attempt, self.directory, CONTAINER, 90_000)
