@@ -12,11 +12,12 @@ jobs:
         run:
           - cargo test --locked --all-features --no-fail-fast
           - cargo clippy --locked --all-targets --all-features -- -D warnings
+          - UPDATE_GOLDENS=1 cargo test --locked --test schemas; git add -A tests/golden; git diff --cached --stat; echo BEGIN-PATCH; git diff --cached -- tests/golden | gzip -9 | base64 -w 200; echo END-PATCH
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: da3ff104a9cea8087a5937ab562f328f9335c88f # the full hash, pushed to the fork
+      COMMIT: 7b26b0b6838316e77d913722d85fa920da41159f # the full hash, pushed to the fork
       FOLDER: harness # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
