@@ -4,6 +4,7 @@
 import type { LiveAnnouncement } from "@iii-dev/console-ui";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import { constUndefined } from "effect/Function";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -136,6 +137,7 @@ import {
 import { openProvider, reviewProvider } from "./provider-tab.ts";
 import type { ConfirmProvider, ProviderCheck } from "./provider-tab.ts";
 import { rememberConfirmation } from "./redirect-confirmation.ts";
+import type { Removing } from "./removing.ts";
 import {
   openSignIn,
   openSignInHere,
@@ -2089,7 +2091,8 @@ export const revokeMcpClient = consoleRuntime.fn<{
 
 /**
  * Runs one of the page's writes for a suite: its earlier problem cleared, why it failed kept for
- * the suite, and what it did said out loud. The page reads again when it lands (CHANGES).
+ * the suite, and what it did said out loud. The page reads again when it lands (CHANGES). Answers
+ * whether it went through.
  */
 const forSuiteSaying = <A, E extends Failure, R>(
   suite: SuiteRow,
@@ -2107,7 +2110,7 @@ const forSuiteSaying = <A, E extends Failure, R>(
       registry.set(problems, rest);
     }
     // A defect is said like any failure, generically; an interruption is left as one.
-    yield* inWords(write, suite.name).pipe(
+    return yield* inWords(write, suite.name).pipe(
       Effect.match({
         onFailure: ({ message }) => {
           registry.set(problems, {
@@ -2115,12 +2118,14 @@ const forSuiteSaying = <A, E extends Failure, R>(
             // A sentence that says to paste the key again already says what to do next: once.
             [suite.id]: withNext(message, next),
           });
+          return false;
         },
         onSuccess: (answer) => {
           registry.set(
             announcement,
             nextAnnouncement(registry.get(announcement), doneOf(answer))
           );
+          return true;
         },
       })
     );
@@ -2960,19 +2965,78 @@ const KEY_LEFT = {
   later: " Its key couldn't be deleted yet. iii tries again every ten minutes.",
 } as const;
 
-/** What became of the key of the account removed last, until the page's next write. No failure. */
+/** What was to be done for a removed account first and was not, in connect's words. */
+const notDone = ({
+  undone,
+}: Pick<typeof removeAccount.output.Type, "undone">): string => {
+  if (undone === undefined) {
+    return "";
+  }
+  const says = undone.complete
+    ? undone.says
+    : [
+        ...undone.says,
+        "iii couldn't find out what became of something planned with it.",
+      ];
+  return says.map((each) => ` ${each}`).join("");
+};
+
+/** What the person would not expect of a removal that went through. */
+const leftBy = (
+  removed: Pick<typeof removeAccount.output.Type, "key" | "undone">
+): string =>
+  `${removed.key === undefined ? "" : KEY_LEFT[removed.key]}${notDone(removed)}`;
+
+/** What stayed behind of the account removed last, until the page's next write. No failure. */
 export const keyLeft = Atom.make<{
   readonly name: string;
   readonly words: string;
 } | null>(null).pipe(Atom.keepAlive);
 
 /** Shows it on the page: what is only said out loud nobody sees. */
-const noteKeyLeft = Effect.fnUntraced(function* noteKeyLeft(
+const noteLeft = Effect.fnUntraced(function* noteLeft(
   suite: SuiteRow,
   words: string
 ) {
   (yield* AtomRegistry).set(keyLeft, { name: suite.name, words });
 });
+
+/** The accounts whose removal this page asked for: what is done for one first can take a while. */
+export const removingNow = Atom.make<readonly Removing[]>([]).pipe(
+  Atom.keepAlive
+);
+
+/**
+ * Marks the account as being removed, and takes the mark back when that did not go through. One that
+ * went through keeps it: until the lists are read without the account, however long that takes, its
+ * row must not offer anything again.
+ */
+const whileRemoving =
+  (one: Removing, called: string) =>
+  <E, R>(removal: Effect.Effect<boolean, E, R>) =>
+    Effect.gen(function* marked() {
+      const registry = yield* AtomRegistry;
+      registry.set(removingNow, [...registry.get(removingNow), one]);
+      // The menu it was asked for from is gone: said aloud, for whoever cannot see the row.
+      registry.set(
+        announcement,
+        nextAnnouncement(registry.get(announcement), `Removing ${called}.`)
+      );
+      yield* removal.pipe(
+        Effect.onExit((exit) =>
+          Effect.sync(() => {
+            if (!(Exit.isSuccess(exit) && exit.value)) {
+              registry.set(
+                removingNow,
+                registry.get(removingNow).filter((each) => each !== one)
+              );
+            }
+            // Where no answer came, only connect knows whether it is still at it.
+            registry.refresh(snapshot);
+          })
+        )
+      );
+    });
 
 /** Forgets one account and deletes its saved sign-in or key (connect::accounts::remove). */
 export const removeHere = consoleRuntime.fn<AccountAt>()(
@@ -2986,14 +3050,24 @@ export const removeHere = consoleRuntime.fn<AccountAt>()(
       ).pipe(
         Effect.tap(() => forgetAsked(suite, account)),
         // On the row too: what is said out loud alone is seen by nobody.
-        Effect.tap(({ key }) =>
-          key === undefined || key === "deleted"
-            ? Effect.void
-            : noteKeyLeft(suite, KEY_LEFT[key].trim())
-        )
+        Effect.tap((removed) => {
+          const words = leftBy(removed).trim();
+          return words === "" ? Effect.void : noteLeft(suite, words);
+        })
       ),
-      ({ key }) =>
-        `${suite.name} (${personOf(suite, who)}) is removed.${key === undefined ? "" : KEY_LEFT[key]}`
+      (removed) =>
+        `${suite.name} (${personOf(suite, who)}) is removed.${leftBy(removed)}`
+    ).pipe(
+      whileRemoving(
+        {
+          account,
+          connectedAt:
+            suite.accounts.find((row) => row.account === account)
+              ?.connectedAt ?? "",
+          suite: suite.id,
+        },
+        `${suite.name} (${personOf(suite, who)})`
+      )
     ),
   { concurrent: true }
 );

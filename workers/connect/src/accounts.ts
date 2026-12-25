@@ -30,6 +30,7 @@ import {
 import type { Customer } from "./amazon-identity.ts";
 import { apartOf, appSuite } from "./apart.ts";
 import { switchOnAt } from "./api-off.ts";
+import { isBeingRemoved } from "./being-removed.ts";
 import { CheckRetry, missedRead } from "./check-retry.ts";
 import { canConnect } from "./connection-status.ts";
 import {
@@ -2255,6 +2256,7 @@ const shown = (
     ...apisOffShown(record, registered, peers),
     ...unconfirmedShown(record),
     ...(ends === undefined ? undefined : { ends }),
+    ...(isBeingRemoved(record) ? { removing: true as const } : undefined),
     status,
     default: isDefault,
     display_name: displayName(record, peers, suite, placeholder),

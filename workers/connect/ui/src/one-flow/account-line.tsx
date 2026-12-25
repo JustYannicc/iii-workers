@@ -28,21 +28,25 @@ import type { Account, Service } from "./service.ts";
 import { FIX_WORDS, STATE_WORDS, workedWords } from "./status.ts";
 import type { Fix, State } from "./status.ts";
 
+/** Something goes on that the row waits for. */
+const BUSY = {
+  icon: (
+    <Loader2Icon
+      aria-hidden
+      className="animate-spin motion-reduce:animate-none"
+    />
+  ),
+  tone: "neutral",
+} as const;
+
 const LOOKS: Readonly<
   Record<State, { readonly icon: ReactNode; readonly tone: StatusTone }>
 > = {
-  checking: {
-    icon: (
-      <Loader2Icon
-        aria-hidden
-        className="animate-spin motion-reduce:animate-none"
-      />
-    ),
-    tone: "neutral",
-  },
+  checking: BUSY,
   connected: { icon: <CircleCheckIcon aria-hidden />, tone: "good" },
   error: { icon: <CircleAlertIcon aria-hidden />, tone: "bad" },
   needs_sign_in: { icon: <LogInIcon aria-hidden />, tone: "warning" },
+  removing: BUSY,
 };
 
 const StateLabel = ({ state }: { readonly state: State }) => (

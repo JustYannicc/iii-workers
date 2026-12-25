@@ -32,15 +32,25 @@ const remove = async () => {
 
 test("a key that stays after Remove is said on the page, quietly, until the next action", async () => {
   let key = "kept";
+  // Each time it is removed, another key is connected under its name.
+  let removals = 0;
   const reply = answers([{ worker: "exa", needs: ["account"] }]);
   const client = fakeConsole((id, payload) => {
     if (id === "connect::services::list") {
       return { services: [service("exa", "Exa", "key")] };
     }
     if (id === "connect::accounts::list") {
-      return { accounts: [keyAccount("exa")] };
+      return {
+        accounts: [
+          {
+            ...keyAccount("exa"),
+            connected_at: `2026-01-0${removals + 1}T00:00:00Z`,
+          },
+        ],
+      };
     }
     if (id === "connect::accounts::remove") {
+      removals += 1;
       return { account: "main", key, service: "exa" };
     }
     return reply(id, payload);
@@ -57,6 +67,9 @@ test("a key that stays after Remove is said on the page, quietly, until the next
   });
   assert.equal(container.querySelector("[role=alert]"), null);
   key = "deleted";
+  await vi.waitFor(() => {
+    assert.doesNotMatch(container.textContent, /Removing…/u);
+  });
   await remove();
   await vi.waitFor(() => {
     assert.equal(note(), null);

@@ -19,6 +19,7 @@ import { notify, withdraw } from "notify/contracts";
 import type { Failure as NotifyFailure } from "notify/contracts";
 import type { connectAccounts } from "removed-accounts/testing";
 
+import { Within } from "../src/before-removal.ts";
 import { forgetting } from "../src/forgetting.ts";
 import { functions } from "../src/functions.ts";
 import { Waits } from "../src/scheduled-send.ts";
@@ -60,6 +61,8 @@ export interface Options {
   readonly betweenNotices?: number;
   /** Milliseconds between the four tries of a scheduled send; 30 unless given. */
   readonly betweenTries?: number;
+  /** How long gmail::accounts::before-removal may take, for a test that would wait it out. */
+  readonly within?: Duration.Input;
   /** Whether the account has to be signed in again, or has Gmail off: connect refuses both alike. */
   readonly isSignedOut?: () => boolean;
 }
@@ -140,6 +143,11 @@ export const gmail = (
   const layer = Layer.mergeAll(
     Layer.mergeAll(functions, forgetting).pipe(
       Layer.provide(configured),
+      Layer.provide(
+        options.within === undefined
+          ? Layer.empty
+          : Layer.succeed(Within, options.within)
+      ),
       // No cron here: a clock's own timer calls the sweep when it is due.
       Layer.provide(
         workflowLayer({ sweep: false, worker: "gmail" }).pipe(

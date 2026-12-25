@@ -226,12 +226,13 @@ const areBothPlain = ({
   // As the person reads it; a second place for the number leaves its braces, which fail.
   isPlain(several.replace("{count}", "2"));
 
-/** What a removal ends, or being off: each kind once, in words as plain as the rest. */
+/** What a removal ends, being off, or was left undone: each kind once, in words as plain as the rest. */
 const areCostsPlain = (kinds: NonNullable<Service["removal_costs"]>) =>
   new Set(kinds.map(({ id }) => id)).size === kinds.length &&
-  kinds.every(
-    (kind) =>
-      areBothPlain(kind) && (kind.off === undefined || areBothPlain(kind.off))
+  kinds.every((kind) =>
+    [kind, kind.off, kind.undone].every(
+      (words) => words === undefined || areBothPlain(words)
+    )
   );
 
 /** Why the words a service is described with cannot be taken, if they cannot. */

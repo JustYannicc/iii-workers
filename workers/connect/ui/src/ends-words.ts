@@ -86,6 +86,8 @@ export interface EndsAccount {
   readonly serviceName: string;
   /** A sign-in of it is open right now. */
   readonly signingIn?: boolean | undefined;
+  /** It is being removed right now. */
+  readonly leaving?: boolean | undefined;
   /** What its row calls it. */
   readonly title: string;
   readonly wants?: Wants | undefined;
@@ -243,8 +245,9 @@ export const endsLines = (
 ): readonly EndsLine[] =>
   accounts
     .filter(
-      ({ ends, needsPerson, signingIn, wants }) =>
+      ({ ends, leaving, needsPerson, signingIn, wants }) =>
         signingIn !== true &&
+        leaving !== true &&
         (needsPerson || wants !== undefined || endsSoon(ends, now))
     )
     .toSorted(

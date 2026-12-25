@@ -3,7 +3,7 @@ import { ServiceUnavailable } from "connect/contracts";
 // in the inbox, unread. Rows in the state scope `gmail.snoozed` are what gmail::snoozed::list reads.
 import { Duration, Effect, Schema } from "effect";
 import { Activity, DurableClock, Workflow } from "effect/workflow";
-import { call, CallFailed, EvlogLogger, implement } from "iii-effect";
+import { call, CallFailed, EvlogLogger, implement, saidOnce } from "iii-effect";
 import { ownerOf } from "removed-accounts";
 
 import { modifyThreads } from "./modify-contracts.ts";
@@ -18,6 +18,7 @@ import {
   untilTime,
 } from "./rows.ts";
 import { ScheduleNotFound } from "./scheduled-contracts.ts";
+import { STALE_MS } from "./scheduled.ts";
 import { service } from "./service.ts";
 import {
   cancelSnoozed,
@@ -223,9 +224,21 @@ export const createSnoozedLive = implement(createSnoozed, (input) =>
         ).pipe(Effect.ignore)
       )
     );
+    // From here on the conversation is one to put back, should the account be removed right now. A
+    // mark that is not kept must not leave the conversation without its run.
+    const made = yield* rows
+      .move(row.id, (current) =>
+        current.status === "waiting"
+          ? { ...current, archived_at: new Date().toISOString() }
+          : undefined
+      )
+      .pipe(
+        Effect.map((marked) => marked.row ?? row),
+        Effect.orElseSucceed(() => row)
+      );
     yield* Snooze.execute(payloadOf(row), { discard: true });
     log.set({ gmail: { snooze_id: row.id, thread_id: row.thread_id } });
-    return row;
+    return made;
   })
 );
 
@@ -271,6 +284,100 @@ const endBack = (id: string, end: Partial<Snoozed>) =>
     )
     .pipe(Effect.mapError(unavailable));
 
+/** Puts the conversation of a claimed snooze back in the inbox, under the name its account has now. */
+const inInbox = (row: Snoozed, account: string) =>
+  Effect.gen(function* backInTheInbox() {
+    // Tidying up only: a run that wakes all the same finds the claim, and leaves it alone. So one
+    // whose history cannot be read keeps no conversation out of the inbox.
+    yield* Snooze.executionId(payloadOf(row)).pipe(
+      Effect.flatMap(Snooze.interrupt),
+      saidOnce(`stopping the run of snooze ${row.id}`, { say: "kind" })
+    );
+    const owner = yield* rows
+      .ownerOf(row.id)
+      .pipe(Effect.mapError(unavailable));
+    yield* put(account, row.thread_id, {
+      archive: false,
+      read: false,
+    }).pipe(
+      askedOfOwner(owner, account),
+      // Gmail no longer has the conversation: there is nothing to put back.
+      Effect.catchIf(isGone, () => Effect.void)
+    );
+  });
+
+/** Whether a row still being put back was left there by a run or a cancel that was cut short. */
+export const isStuck = ({ returning_since: since, status }: Snoozed) =>
+  status === "returning" &&
+  (since === undefined || Date.now() - Date.parse(since) > STALE_MS);
+
+/** Whether its conversation may still be archived: failed, or stuck and about to be found so. */
+export const isNotPutBack = (row: Snoozed) =>
+  row.status === "failed" || isStuck(row);
+
+/** Something else has the conversation in hand this moment: to be looked at again. */
+export class UnderWay extends Schema.TaggedError<UnderWay>()("UnderWay", {
+  id: Schema.String,
+}) {}
+
+/** How long `create` may take to have the conversation archived; one that takes longer broke off. */
+const CREATING_MS = 60 * 1000;
+
+const isBeingCreated = (row: Snoozed) =>
+  row.status === "waiting" &&
+  row.archived_at === undefined &&
+  Date.now() - Date.parse(row.snoozed_at) < CREATING_MS;
+
+/**
+ * Tries once to put one conversation back for an account that is about to go, unless it is back
+ * already: one that failed or was left stuck too. Not one that its run or a cancel is putting back,
+ * nor one still being created, whose conversation is archived only after its row is there: those
+ * are UnderWay. `mine` holds the claims made here, by id, so that one whose end was not kept is
+ * taken up again.
+ */
+export const putBackOnce = (
+  id: string,
+  account: string,
+  mine: Map<string, string | undefined>
+) =>
+  Effect.gen(function* putBack() {
+    let isNew = false;
+    const { moved, row } = yield* rows.move(id, (each) => {
+      isNew = isBeingCreated(each);
+      const isLeft =
+        isStuck(each) ||
+        (each.status === "returning" &&
+          // The run signs its own claim, which may be of the same moment.
+          each.returning_by === "cancel" &&
+          mine.has(id) &&
+          mine.get(id) === each.returning_since);
+      const claimed = isNew
+        ? undefined
+        : claimBack(isLeft ? { ...each, status: "failed" } : each);
+      if (claimed !== undefined) {
+        // Before it is stored: the answer to that may be lost, and the claim is made all the same.
+        mine.set(id, claimed.returning_since);
+      }
+      return claimed;
+    });
+    if (isNew || (row?.status === "returning" && !moved)) {
+      return yield* new UnderWay({ id });
+    }
+    if (row === undefined || !moved) {
+      return;
+    }
+    yield* inInbox(row, account).pipe(
+      Effect.tapError((failure) => endBack(id, notBack(failure))),
+      // Cut short, nobody knows whether it is back: listed, and to be tried again.
+      Effect.onInterrupt(() =>
+        endBack(id, { failure: "OutcomeUnknown", status: "failed" }).pipe(
+          Effect.ignore
+        )
+      )
+    );
+    yield* endBack(id, { status: "cancelled" });
+  });
+
 export const cancelSnoozedLive = implement(cancelSnoozed, (input) =>
   Effect.gen(function* cancel() {
     yield* takesAll(cancelSnoozed, input);
@@ -286,15 +393,7 @@ export const cancelSnoozedLive = implement(cancelSnoozed, (input) =>
     if (!moved) {
       return row;
     }
-    yield* Snooze.interrupt(yield* Snooze.executionId(payloadOf(row)));
-    const owner = yield* rows.ownerOf(id).pipe(Effect.mapError(unavailable));
-    yield* put(row.account, row.thread_id, {
-      archive: false,
-      read: false,
-    }).pipe(
-      askedOfOwner(owner, row.account),
-      // Gmail no longer has the conversation: there is nothing to put back.
-      Effect.catchIf(isGone, () => Effect.void),
+    yield* inInbox(row, row.account).pipe(
       // It stays archived, so its row stays listed and can be cancelled again.
       Effect.tapError((failure) => endBack(id, notBack(failure)))
     );

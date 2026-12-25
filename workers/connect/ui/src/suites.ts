@@ -149,6 +149,10 @@ export interface AccountRow {
    */
   readonly nameless?: { readonly addedAt: string; readonly name: string };
   readonly account: string;
+  /** When it was first connected, which no other account of the name shares. */
+  readonly connectedAt: string;
+  /** connect says that its removal goes on. */
+  readonly removing?: true;
   /**
    * Whether the person chose the name: until then it is connect's tag (main, or a label taken from
    * whom the service says it is), which the page does not show as a name.
@@ -741,6 +745,7 @@ const accountRow = (
   const row: Mutable<AccountRow> = {
     account: account.account,
     again: againOf(account, firstOn),
+    connectedAt: account.connected_at,
     isDefault: account.default,
     labels: account.labels,
     ...accountNames(
@@ -769,6 +774,9 @@ const accountRow = (
     ...givenWithKey(account, members),
     inputs: inputRows(account, on),
   };
+  if (account.removing === true) {
+    row.removing = true;
+  }
   const saved = inputRows(account, members).filter(({ given }) => given);
   if (saved.length > 0) {
     row.saved = saved;

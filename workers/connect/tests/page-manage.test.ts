@@ -11,6 +11,7 @@ import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { test } from "vitest";
 
 import { AccountNotFound } from "../src/contracts.ts";
+import type { removeAccount } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
 import {
   announcement,
@@ -78,7 +79,11 @@ test("an account's actions call connect's own functions with exactly what was as
     registry.get(announcement)?.text,
     "Google (ada.work@example.com) is removed."
   );
-  assert.deepEqual(asked, [
+  // The lists are read once more after a removal, and nothing else is called.
+  const writes = asked.filter(
+    ({ functionId }) => !functionId.endsWith("::list")
+  );
+  assert.deepEqual(writes, [
     {
       functionId: "connect::accounts::set-default",
       payload: { account: "work", service: "google" },
@@ -137,11 +142,15 @@ test("an action connect refuses keeps the page's sentence for it, never the fail
 });
 
 /** What the page says after Remove, by what connect answers of the key. */
-const saidOfKey = async (key: string) => {
+const saidOfKey = async (
+  key: string,
+  more: Partial<typeof removeAccount.output.Type> = {}
+) => {
   const { console } = connect(() => ({
     account: "work",
     key,
     service: "google",
+    ...more,
   }));
   const registry = console.registry();
   registry.set(removeHere, { account: "work", suite: google(), who: "Ada" });
@@ -169,4 +178,24 @@ test("Remove says when the account's key stays or goes later, on the page too, a
     assert.match(noted ?? "", words);
     assert.equal(failed, undefined);
   }
+});
+
+test("Remove says what was to be done first and was not, and that iii couldn't find out", async () => {
+  const STAYS = "1 snoozed conversation stays archived in Gmail.";
+  const known = await saidOfKey("deleted", {
+    undone: { complete: true, says: [STAYS] },
+  });
+  assert.deepEqual(known, {
+    failed: undefined,
+    noted: STAYS,
+    said: `Google (Ada) is removed. ${STAYS}`,
+  });
+  const unknown = await saidOfKey("later", {
+    undone: { complete: false, says: [] },
+  });
+  assert.match(
+    unknown.noted ?? "",
+    /every ten minutes\. iii couldn't find out what became of something planned with it\.$/u
+  );
+  assert.equal(unknown.failed, undefined);
 });

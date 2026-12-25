@@ -1,4 +1,4 @@
-// What connect's last real check of an MCP account shows, in the four states every account has: its
+// What connect's last real check of an MCP account shows, in the states every account has: its
 // server lists its tools for the sign-in, and that is what Connected means here too.
 import { refuses } from "../mcp-accounts.ts";
 import type { McpAccountRow } from "../mcp-accounts.ts";

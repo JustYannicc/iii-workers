@@ -16,6 +16,8 @@ import {
 import type { McpAccountRow, McpRow, McpServiceShown } from "./mcp-accounts.ts";
 import { statusFrom } from "./one-flow/account-status.ts";
 import { FIX_WORDS } from "./one-flow/status.ts";
+import { removingIn } from "./removing.ts";
+import type { Removing } from "./removing.ts";
 import type { ServiceRow } from "./service-list.ts";
 import { accountCalled, IDLE, inProgress } from "./steps.ts";
 import type { Phase, StepAccountRow, StepRow } from "./steps.ts";
@@ -117,10 +119,12 @@ const opensForm = (suite: SuiteRow, row: AccountRow): boolean =>
 const ofSuite = (
   suite: SuiteRow,
   accounts: readonly Account[],
-  waiting: readonly Waiting[]
+  waiting: readonly Waiting[],
+  removing: readonly Removing[]
 ): readonly ListedEnd[] => {
   const waits = waiting.filter((wait) => wait.suite === suite.id);
   const checking = waits.some((wait) => wait.checking === true);
+  const going = removingIn(suite, removing);
   return suite.accounts.map((row) => ({
     checking,
     from: "suite",
@@ -145,6 +149,8 @@ const ofSuite = (
       signingIn:
         row.openSignIn !== undefined ||
         waits.some((wait) => wait.account === row.account),
+      // Nothing is asked of the person for an account they are removing.
+      leaving: going.includes(row.account),
       title: accountTitle(row).title,
       wants: wantsOf(suite, row),
     },
@@ -204,23 +210,28 @@ const ofMcp = (
   }));
 };
 
+const NONE: readonly Removing[] = [];
+
 /** Every account of the page's rows. When one ends is in connect's own list of the accounts. */
 export const listedEnds = (
   rows: readonly ServiceRow[],
   {
     accounts,
     phases,
+    removing = NONE,
     waiting,
   }: {
     readonly accounts: readonly Account[];
     readonly phases: Readonly<Record<string, Phase>>;
+    /** Those the person is removing now. */
+    readonly removing?: readonly Removing[];
     readonly waiting: readonly Waiting[];
   }
 ): readonly ListedEnd[] =>
   rows.flatMap((row) => [
     ...row.suites
       .flatMap(waysOf)
-      .flatMap((suite) => ofSuite(suite, accounts, waiting)),
+      .flatMap((suite) => ofSuite(suite, accounts, waiting, removing)),
     ...row.steps.flatMap((step) => ofStep(step, phases[step.id] ?? IDLE)),
     ...row.mcp.flatMap((service) => ofMcp(service, waiting)),
   ]);
