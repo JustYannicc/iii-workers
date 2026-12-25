@@ -241,12 +241,14 @@ const didIt = (did: boolean | undefined) =>
 const isUser = (person: string | undefined, user: string) =>
   person === undefined ? undefined : person === user;
 
-/** Whether it is what was told last, or a comment from before that one: their ids only grow. */
+/** What is kept of what was told last: a move by its id, a comment by when it was written. */
+const MOVE = "move-";
+const COMMENT = "comment-";
+/** Whether it is the move told last, or a comment no later than the one told last. */
 const wasTold = (act: Act, what: "comment" | "move", told: string) =>
-  told === `${what}-${act.id}` ||
-  (what === "comment" &&
-    told.startsWith("comment-") &&
-    Number(act.id) <= Number(told.slice("comment-".length)));
+  what === "move"
+    ? told === `${MOVE}${act.id}`
+    : told.startsWith(COMMENT) && act.at <= told.slice(COMMENT.length);
 
 /** Whether something was done since the issue was last seen, or the site last read, and not told. */
 const isNew = (
@@ -271,7 +273,7 @@ const createdOrMoved = (
 ): Happened | undefined => {
   const { creator, status } = issue.fields;
   const moved = isNew(move, "move", issue, since) ? move : undefined;
-  const act = moved === undefined ? undefined : `move-${moved.id}`;
+  const act = moved === undefined ? undefined : `${MOVE}${moved.id}`;
   if (moved !== undefined && status?.statusCategory.key === DONE) {
     return { act, told: { ...didIt(isUser(moved.by, user)), kind: "done" } };
   }
@@ -312,7 +314,7 @@ const commentedOrChanged = (at: At, issue: Changed, asking: Asking) =>
     );
     const shown = others ?? newest;
     return {
-      act: `comment-${newest.id}`,
+      act: `${COMMENT}${newest.at}`,
       told: {
         ...didIt(isUser(shown.by, asking.user)),
         comment_id: shown.id,

@@ -240,8 +240,7 @@ export const fakeSite = (clock: FakeClock, firstId = 10_000) => {
       ...answerOf(user, path, body),
     }),
     /** Somebody writes a comment. */
-    comment: (issue: FakeIssue, by: string) => {
-      const id = nextId();
+    comment: (issue: FakeIssue, by: string, id = nextId()) => {
       issue.comments.push({ at: time(), by, id, to: null });
       changed(issue);
       return id;

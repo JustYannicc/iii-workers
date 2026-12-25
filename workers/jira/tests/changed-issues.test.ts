@@ -193,6 +193,45 @@ test("a page whose last issues all changed just now skips none after them", asyn
   );
 });
 
+test("a site where something always changes is read to its end, and the others have their turn", async () => {
+  let isBusy = false;
+  let turn = 0;
+  const { add, clock, look, lookOn, take } = world({
+    instead: ({ path }) => {
+      if (isBusy && path === "/ex/jira/cloud-1/rest/api/3/search/jql") {
+        change();
+      }
+    },
+  });
+  const { first: busy, sites } = add("work", "ada", ["cloud-1", "cloud-2"]);
+  const issues = range(100).map(() => busy.issue());
+  const change = () => {
+    clock.later(3);
+    for (const next of issues.slice(turn % 100, (turn % 100) + 1)) {
+      busy.touch(next);
+    }
+    turn += 1;
+  };
+  clock.later(HOUR);
+  await look();
+  for (const _ of range(100)) {
+    change();
+  }
+  // From here on, one more changes at every search.
+  isBusy = true;
+  await lookOn();
+  take();
+  sites.get("cloud-2")?.issue();
+  assert.ok((await lookOn()) <= 12);
+  assert.ok(take().some((event) => eventIn(event).site === "cloud-2"));
+  // Many of one minute, which only the page's token leads through.
+  clock.later(MINUTE);
+  for (const each of issues) {
+    busy.touch(each);
+  }
+  assert.ok((await lookOn()) <= 25);
+});
+
 test("what was told while a long absence is read on is not told again", async () => {
   const { add, clock, look, lookOn, take } = world();
   const { first: jira } = add("work");

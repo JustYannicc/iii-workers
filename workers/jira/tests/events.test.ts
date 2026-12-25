@@ -222,6 +222,24 @@ test("a comment told before the search showed the one after it is not told again
   );
 });
 
+test("a later comment counts whatever its id is", async () => {
+  const { add, clock, look, take } = world();
+  const { first: jira } = add("work");
+  const issue = jira.issue();
+  clock.later(HOUR);
+  await look();
+  clock.later(MINUTE);
+  jira.comment(issue, "bob");
+  await look();
+  clock.later(MINUTE);
+  jira.comment(issue, "bob", "5");
+  await look();
+  assert.deepEqual(
+    take().map((event) => eventIn(event).kind),
+    ["commented", "commented"]
+  );
+});
+
 test("status moves Jira could not give once are asked for again, and an odd entry costs only itself", async () => {
   let failing = 1;
   const { add, clock, look, take } = world({

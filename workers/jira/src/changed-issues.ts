@@ -26,8 +26,8 @@ import { service } from "./service.ts";
 
 /** How far before its last answer a look reads again. */
 export const OVERLAP_MS = 600_000;
-// As many as one look raises: what is over would have the same page, and each of its comments, asked
-// for again before the place moves on.
+// The issues one search gives. Each can take a request of its own for its comments, so a page is what
+// a look can tell of in its time.
 export const PAGE = 25;
 // How many of a page's last issues say how far it reaches (reachOf).
 const LAST_FEW = 5;
@@ -43,8 +43,9 @@ const Seen = Schema.Struct({
 export const Place = Schema.Struct({
   // The site has more than was read: the next look goes on with it at once.
   behind: Schema.optionalKey(Schema.Boolean),
-  // Only while more issues changed in one minute than a page holds: the page to ask for next, and
-  // whether this walk from page to page found anything new.
+  // Only while a page's times do not lead on (goOn): the page to ask for next, whether this walk from
+  // page to page found anything new, and whether it is the second.
+  again: Schema.optionalKey(Schema.Boolean),
   found: Schema.optionalKey(Schema.Boolean),
   token: Schema.optionalKey(Schema.String),
   // Only while behind: the site refuses to be asked for watched issues.
@@ -230,28 +231,32 @@ const startNow = (at: At) =>
 
 /** Where to go on after a page. */
 const goOn = (
-  { found, from, since, token }: Place,
+  { again = false, found, from, since, token }: Place,
   page: Page,
   fresh: boolean
-): Pick<Place, "behind" | "found" | "from" | "token"> => {
+): Pick<Place, "again" | "behind" | "found" | "from" | "token"> => {
   const foundAny = fresh || found === true;
-  // A page with more behind it that reaches the last minutes can be one of issues changed just now
-  // and shown so at their old places: its time would skip all that lies between.
-  const passed =
+  // After an absence, a page with more behind it that reaches the last minutes can be one of issues
+  // changed just now and shown so at their old places: its time would skip all that lies between.
+  // Without one, what it skipped is read again at the next tick, as all of the last minutes is.
+  const recent = earlierBy(page.answered, OVERLAP_MS);
+  const skips =
+    from < earlierBy(recent, OVERLAP_MS) &&
     page.last !== undefined &&
-    minuteOf(page.last) > minuteOf(from) &&
-    page.last < earlierBy(page.answered, OVERLAP_MS);
+    page.last >= recent;
+  const passed =
+    page.last !== undefined && minuteOf(page.last) > minuteOf(from) && !skips;
   if (page.next !== undefined && !passed) {
     // That, or a whole page of one minute, as after a bulk change: only the page's token leads on.
-    return { behind: true, found: foundAny, from, token: page.next };
+    return { again, behind: true, found: foundAny, from, token: page.next };
   }
-  if (token !== undefined && foundAny) {
+  if (token !== undefined && foundAny && !again) {
     // One of them changing meanwhile could move the others past the walk: from the first page again,
-    // until a walk finds nothing new.
-    return { behind: true, from };
+    // once. On a busy site every walk finds something new, and none would be the last.
+    return { again: true, behind: true, from };
   }
   return page.next === undefined || page.last === undefined
-    ? { from: later(since, earlierBy(page.answered, OVERLAP_MS)) }
+    ? { from: later(since, recent) }
     : { behind: true, from: page.last };
 };
 
