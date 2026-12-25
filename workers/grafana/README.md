@@ -95,13 +95,13 @@ These wait for another route and fail with `NeedsAnotherRoute { capability, rout
 
 ### The writes grafana::api::send sends
 
-Only these, since a person can agree only to a write whose effect somebody knows. `fields` are named as here; `now` says what each id stands for, and nothing changes when Grafana has it otherwise. Bold fields are needed. Each part of a path is written as `encodeURIComponent` gives it, and no other way. A rule or a contact point that is changed keeps all the call does not name. Grafana marks what comes in through this part of its API as provisioned: “locks it on its pages” means a person can then change it only through the API, until it is made anew.
+Only these, since a person can agree only to a write whose effect somebody knows. `fields` are named as here; `now` says what each id stands for, and nothing changes when Grafana has it otherwise. Bold fields are needed. Each part of a path is written as `encodeURIComponent` gives it, and no other way. A rule or a contact point that is changed keeps all the call does not name. Grafana marks what comes in through its provisioning API, and nobody can then edit it on its pages. So the worker sends `X-Disable-Provenance` where Grafana has no such mark yet, and the rule, contact point or mute timing stays as editable as it was; one that is marked already is sent without it, since Grafana refuses it otherwise. When Grafana does not say, nothing is changed. This is from [Grafana's source](https://github.com/grafana/grafana/blob/v12.0.0/pkg/services/ngalert/api/api_provisioning.go) (11.6, 12.0 and main), and was not tried on a Grafana.
 
 | Write | `fields` | `now` | What follows |
 | --- | --- | --- | --- |
 | `POST /api/folders` | `description`, `parentUid`, **`title`** | `parent folder`: its title | Everyone who sees where it goes sees it |
-| `PUT /api/folders/{folder_uid}` | `description`, **`title`** | `folder`: its title | Everyone sees that. Its alerts carry the new title: notification policies and silences that match the old one NO LONGER do |
-| `POST /api/folders/{folder_uid}/move` | **`parentUid`** | `folder`: its title; `new parent`: its title | Who can see and change all in it changes with that, and policies or silences that match its place may not match its alerts |
+| `PUT /api/folders/{folder_uid}` | `description`, **`title`** | `folder`: its title | Everyone sees that. Its alerts carry the new title: notification policies and silences that match the old one NO LONGER do. A new description takes the place of the old one, which Grafana does not give back |
+| `POST /api/folders/{folder_uid}/move` | **`parentUid`** | `folder`: its title; `old parent`: the title of the folder it is in, the last of its `parents`, or `none`; `new parent`: its title | Who can see and change all in it changes with that, and policies or silences that match its place may not match its alerts |
 | `DELETE /api/dashboards/uid/{uid}` |  | `dashboard`: its title | Everyone loses it, with its versions, notes and permissions; this Grafana may not be able to bring it back |
 | `POST /api/dashboards/uid/{uid}/restore` | **`version`** | `dashboard`: its title | It changes for everyone who sees it |
 | `PATCH /api/annotations/{annotation_id}` | `tags`, `text`, `time`, `timeEnd` | `annotation`: its text; with `tags`, `its tags`: its tags | Everyone who sees the graphs reads it |
@@ -109,16 +109,16 @@ Only these, since a person can agree only to a write whose effect somebody knows
 | `DELETE /api/library-elements/{uid}` |  | `library panel`: its name | It is gone for good, for everyone |
 | `DELETE /api/playlists/{uid}` |  | `playlist`: its name | It is gone for good, for everyone |
 | `PATCH /api/org/preferences` | `theme`, `timezone`, `weekStart` |  | It changes for everyone in the organisation who chose nothing else |
-| `PUT /api/v1/provisioning/alert-rules/{uid}` | **`isPaused`** | `alert rule`: its title | While isPaused is true NOBODY hears this alarm. Grafana then locks it on its pages |
+| `PUT /api/v1/provisioning/alert-rules/{uid}` | **`isPaused`** | `alert rule`: its title | While isPaused is true NOBODY hears this alarm. |
 | `DELETE /api/v1/provisioning/alert-rules/{uid}` |  | `alert rule`: its title | NOBODY hears this alarm any more. It is gone for good |
-| `POST /api/v1/provisioning/contact-points` | **`addresses`**, `disableResolveMessage`, **`name`** |  | They are mailed the alarms that notification policies send to it. Grafana then locks it on its pages |
-| `PUT /api/v1/provisioning/contact-points/{uid}` | **`addresses`**, `disableResolveMessage` | `contact point`: its name; `its addresses`: its settings.addresses | Anyone left out hears its alarms NO LONGER. Grafana then locks it on its pages |
+| `POST /api/v1/provisioning/contact-points` | **`addresses`**, `disableResolveMessage`, **`name`** |  | They are mailed the alarms that notification policies send to it. |
+| `PUT /api/v1/provisioning/contact-points/{uid}` | **`addresses`**, `disableResolveMessage` | `contact point`: its name; `its addresses`: its settings.addresses | Anyone left out hears its alarms NO LONGER. |
 | `DELETE /api/v1/provisioning/contact-points/{uid}` |  | `contact point`: its name | Whoever hears alarms through it hears them NO LONGER. It is gone for good |
-| `POST /api/v1/provisioning/mute-timings` | **`name`**, **`time_intervals`** |  | Policies can then use it to hold alarms back at those times, or to send them ONLY then. Grafana then locks it on its pages |
-| `PUT /api/v1/provisioning/mute-timings/{name}` | **`time_intervals`** | `its time intervals`: its time_intervals | Policies that mute by it: NOBODY hears their alarms then. Policies active by it: alarms go out ONLY then. Grafana then locks it on its pages |
+| `POST /api/v1/provisioning/mute-timings` | **`name`**, **`time_intervals`** |  | Policies can then use it to hold alarms back at those times, or to send them ONLY then. |
+| `PUT /api/v1/provisioning/mute-timings/{name}` | **`time_intervals`** | `its time intervals`: its time_intervals | Policies that mute by it: NOBODY hears their alarms then. Policies active by it: alarms go out ONLY then. |
 | `DELETE /api/v1/provisioning/mute-timings/{name}` |  |  | Alarms it held back are sent, and what was sent only then may go out at any time. It is gone for good |
 
-A field that holds a list takes the place of all that was there. `now` then takes the old list whole, as JSON such as `["deploy"]`, or a contact point's addresses as Grafana writes them; the line names what falls out, and nothing changes when Grafana has another list by then.
+A field that holds a list takes the place of all that was there. `now` then takes the old list whole, as a JSON text such as `["deploy"]`, or a contact point's addresses as Grafana writes them; the line names what falls out, and nothing changes when Grafana has another list by then. Where there is little room it counts those that stay (`4 stay`), and names everybody who is new or gone. A time interval is said in words, `monday:friday 12:00-13:00 Europe/Lisbon`, in UTC where it names no zone, and as JSON when it holds anything the worker does not know. `time` and `timeEnd` of an annotation go together, the same twice for a moment: with one alone Grafana keeps the other end, and a moment becomes a range.
 
 Left to a person in Grafana, because one line cannot show them whole or because they decide who may see or do what: saving a dashboard's JSON or a rule's queries, deleting a folder with all that is in it, the tree of notification policies, contact points other than mail (their settings hold secrets), sharing a dashboard or a snapshot, permissions, users, teams, service accounts, data sources, plugins and sign-in settings.
 

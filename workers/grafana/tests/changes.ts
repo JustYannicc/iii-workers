@@ -325,7 +325,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeApiSend,
     expected: {
       body: { parentUid: "f2" },
-      line: 'Grafana: Move the folder "Platform" (f1) into the folder "Platform" (f2). Who can see and change all in it changes with that, and policies or silences that match its place may not match its alerts. As account "ops"',
+      line: 'Grafana: Move the folder "Platform" (f1) from "Above" into the folder "Platform" (f2). Who can see and change all in it changes with that, and policies or silences that match its place may not match its alerts. As account "ops"',
       paths: [
         "GET /api/folders/f1",
         "GET /api/folders/f2",
@@ -353,7 +353,11 @@ export const changes: readonly Change[] = [
       account: "ops",
       fields: { parentUid: "f2" },
       method: "POST",
-      now: { folder: "Platform", "new parent": "Platform" },
+      now: {
+        folder: "Platform",
+        "new parent": "Platform",
+        "old parent": "Above",
+      },
       path: "/api/folders/f1/move",
     },
     names: true,

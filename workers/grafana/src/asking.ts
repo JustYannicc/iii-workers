@@ -85,7 +85,7 @@ const open = <F extends Fields>(fields: F) =>
   Schema.StructWithRest(Schema.Struct(fields), [Rest]);
 
 /** An input that refuses a field it does not take, by its name. */
-const closed = <I>(input: Fielded<I>) =>
+export const closed = <I>(input: Fielded<I>) =>
   open(input.fields)
     .check(
       Schema.makeFilter(

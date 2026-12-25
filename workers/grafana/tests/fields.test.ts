@@ -3,10 +3,13 @@
 import assert from "node:assert/strict";
 
 import { Schema } from "effect";
+import { call } from "iii-effect";
 import { test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
 import { changes } from "./changes.ts";
+import { untyped } from "./gate.ts";
+import { answering, ok } from "./harness.ts";
 
 const Asking = Schema.Struct({
   approvalDescribe: Schema.String,
@@ -43,3 +46,20 @@ for (const one of changes) {
     }
   });
 }
+
+test("a misspelt name inside a matcher of a silence is refused by that name", async () => {
+  const { run, sent } = answering(() => ok({}));
+  const result = await run(
+    call(untyped(contracts.createSilence), {
+      comment: "Upgrade",
+      matchers: [{ is_regx: true, name: "alertname", value: "Disk.*" }],
+      minutes: 30,
+    })
+  );
+  assert.ok(result._tag === "Failure");
+  assert.match(
+    JSON.stringify(result.failure),
+    /it takes no field is_regx, only/u
+  );
+  assert.equal(sent.length, 0);
+});

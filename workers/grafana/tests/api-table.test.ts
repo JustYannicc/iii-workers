@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 
 import { wentTo } from "connect/testing";
-import type { Schema } from "effect";
+import { Schema } from "effect";
 import { test } from "vitest";
 
 import { plain, TABLE } from "../src/api-table.ts";
@@ -17,19 +17,27 @@ import { world } from "./there.ts";
 
 type Call = typeof apiSend.input.Type;
 
+const isTexts = Schema.is(Schema.Array(Schema.String));
 /** How a line writes what a field holds. */
 const shownOf = (value: typeof Schema.Json.Type): readonly string[] => {
   if (value === 1000) {
     return ["1970-01-01T00:00:01.000Z"];
   }
-  return Array.isArray(value) ? value.map(plain) : [plain(value)];
+  if (isTexts(value)) {
+    return value;
+  }
+  // The one list of anything else: a mute timing's intervals, said in words.
+  if (Array.isArray(value)) {
+    return ["saturday UTC"];
+  }
+  return [plain(value)];
 };
 
 /** What falls out of each list of there.ts when the fullest call takes its place. */
 const GONE = new Map([
   ["its addresses", 'NO LONGER "bo@example.com"'],
   ["its tags", 'NO LONGER "old"'],
-  ["its time intervals", 'NO LONGER {"weekdays":["sunday"]}'],
+  ["its time intervals", "NO LONGER sunday UTC"],
 ]);
 
 const changing = async (entry: Entry, call: Call, called?: string) => {
@@ -68,7 +76,10 @@ for (const entry of TABLE) {
     const ran = await changing(entry, call);
     assert.equal(ran.failure, undefined, ran.said);
     assert.deepEqual(ran.changes.map(wentTo), [`${entry.method} ${call.path}`]);
-    assert.ok(ran.paths.length > entry.named.length);
+    // Each thing is read once: what is compared is what the change is laid over.
+    const reads = ran.paths.slice(0, -1);
+    assert.equal(new Set(reads).size, reads.length);
+    assert.ok(entry.named.length === 0 || reads.length > 0);
     // What a list answers beside the one thing is not handed back.
     assert.doesNotMatch(JSON.stringify(ran.answer), /cp0/u);
   });
@@ -132,12 +143,14 @@ test("a rule is paused with the rest of it as it was, and a contact point mails 
   });
 });
 
+const ONE_MOMENT = { time: 1_796_720_400_000, timeEnd: 1_796_720_400_000 };
+
 test("fields are told in the table's order, whatever the caller's", async () => {
   const entry = entryAt("PATCH", "/api/annotations/{annotation_id}");
   const call = { ...callOf(entry), now: { annotation: "Platform" } };
   const [one = "", other] = await linesOf(describeApiSend, [
-    { ...call, fields: { text: "v2", time: 1_796_720_400_000 } },
-    { ...call, fields: { time: 1_796_720_400_000, text: "v2" } },
+    { ...call, fields: { text: "v2", ...ONE_MOMENT } },
+    { ...call, fields: { ...ONE_MOMENT, text: "v2" } },
   ]);
   assert.match(one, /text "v2".*time/u);
   assert.equal(one, other);
