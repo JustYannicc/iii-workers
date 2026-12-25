@@ -163,6 +163,23 @@ const changeOf = (newlyFinished: boolean, moved: boolean): Change => {
   return moved ? "progress" : "unchanged";
 };
 
+/** How it began and whether it was meant, moved only where a person did not say. */
+const meaningOf = (
+  same: Row,
+  play: Play,
+  newer: boolean,
+  free: (field: string) => boolean
+) => {
+  const [last, before] = newer
+    ? [play.intent, same.intent]
+    : [same.intent, play.intent];
+  return {
+    // How it began does not change: the first to know it is right.
+    began: free("began") ? (same.began ?? play.began ?? null) : same.began,
+    intent: free("intent") ? (last ?? before ?? null) : same.intent,
+  };
+};
+
 /** What a report changes in a play already kept; fields a person corrected stay as they are. */
 const merged = (same: Row, play: Play, atMs: number, finishedNow: boolean) => {
   const locked = new Set(same.locked.split(","));
@@ -179,8 +196,10 @@ const merged = (same: Row, play: Play, atMs: number, finishedNow: boolean) => {
   const item = JSON.stringify(
     newer && free("item") ? { ...same.item, ...play.item } : same.item
   );
+  const meaning = meaningOf(same, play, newer, free);
   const fields = {
     ...when,
+    ...meaning,
     device: play.device ?? same.device,
     finished: bit(finished),
     item,
@@ -195,6 +214,8 @@ const merged = (same: Row, play: Play, atMs: number, finishedNow: boolean) => {
     change !== "unchanged" ||
     earlier ||
     described ||
+    meaning.began !== same.began ||
+    meaning.intent !== same.intent ||
     fields.play_keys !== same.play_keys;
   return { change, fields, touched };
 };
@@ -212,10 +233,12 @@ const insertPlay = (
       account: account ?? null,
       at: play.at,
       at_ms: atMs,
+      began: play.began ?? null,
       device: play.device ?? null,
       finished: bit(finished),
       forgotten: 0,
       id,
+      intent: play.intent ?? null,
       item: JSON.stringify(play.item),
       item_id: play.item.id,
       locked: "",

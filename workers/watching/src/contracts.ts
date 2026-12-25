@@ -30,9 +30,11 @@ import {
 } from "./shapes.ts";
 
 export {
+  Began,
   Entry,
   Fraction,
   Instant,
+  Intent,
   Item,
   ItemId,
   ItemKind,
@@ -59,6 +61,7 @@ export { asServiceFailed, providerFailures } from "./failures.ts";
 export {
   Change,
   correct,
+  Correctable,
   forget,
   getPlay,
   importHistory,
@@ -141,6 +144,17 @@ const problems = Schema.Array(Problem).annotate({
   description:
     "Services that could not answer, and why; the rest of the answer is still good.",
 });
+
+/** What the service says once it was asked to change something. */
+export const WriteCheck = Schema.Struct({
+  holds: Schema.Literals(["yes", "no", "unknown"]).annotate({
+    description:
+      "Whether the service has it as asked: yes, no (it answered something else, see progress), or unknown when it could not be read back, see why.",
+  }),
+  progress: optional(Progress, "What the service answered."),
+  why: optional(Schema.String, "Why it could not be read back."),
+});
+export type WriteCheck = typeof WriteCheck.Type;
 
 export const listServices = defineFunction({
   description:
@@ -278,7 +292,7 @@ export const getProgress = defineFunction({
 
 export const setProgress = defineFunction({
   description:
-    "Sets where the person stands in an item, in the service itself.",
+    "Sets where the person stands in an item, in the service itself, and reads it back to say whether the service has it so.",
   error: One,
   id: "watching::progress::set",
   input: Schema.Struct({
@@ -288,12 +302,12 @@ export const setProgress = defineFunction({
     service: ServiceId,
   }),
   onBehalf: "nobody_else",
-  output: Schema.Struct({}),
+  output: Schema.Struct({ check: WriteCheck }),
 });
 
 export const setWatched = defineFunction({
   description:
-    "Marks an item watched or not watched in the service itself. The history here is changed with watching::history::record or correct.",
+    "Marks an item watched or not watched in the service itself, and reads it back to say whether the service has it so. The history here is changed with watching::history::record or correct.",
   error: One,
   id: "watching::watched::set",
   input: Schema.Struct({
@@ -303,5 +317,5 @@ export const setWatched = defineFunction({
     watched: Schema.Boolean,
   }),
   onBehalf: "nobody_else",
-  output: Schema.Struct({}),
+  output: Schema.Struct({ check: WriteCheck }),
 });
