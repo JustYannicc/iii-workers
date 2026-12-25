@@ -23,7 +23,8 @@ import { listConnections } from "../src/contracts.ts";
 import { operatorLayer } from "../src/operator.ts";
 import { sharedAnswersLayer } from "../src/shared-answers.ts";
 import { stockConnectionsLayer } from "../src/stock-connections.ts";
-import { fromConnect, MOST_TOOLS, workerTools } from "../src/worker-tools.ts";
+import { fromConnect } from "../src/worker-steps.ts";
+import { MOST_TOOLS, workerTools } from "../src/worker-tools.ts";
 import type { Tool } from "../src/worker-tools.ts";
 
 const RUNNER = "runner";

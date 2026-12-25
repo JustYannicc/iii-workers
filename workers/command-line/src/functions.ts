@@ -1,4 +1,4 @@
-import { fromConnect } from "connect/worker-tools";
+import { fromConnect } from "connect/worker-steps";
 import { Effect, Ref } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
