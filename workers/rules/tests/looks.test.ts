@@ -428,6 +428,51 @@ test("a page that is watched is judged as one that is fetched", async () => {
   );
 });
 
+const noteAt = (n: number) =>
+  `https://notes.example.com/${"plain-words-".repeat(3)}${"abcdefghijklmnopqrst".charAt(n)}`;
+
+test("an address opened on a simulator counts with those of its site, and an app's own link asks", async () => {
+  const spent = Array.from({ length: 20 }, (_, n) =>
+    gave(`c${n}`, "browser::navigate", { url: noteAt(n) }, "a page")
+  ).flat();
+  const asked = async (urls: string[], entries: typeof spent = []) => {
+    const { value } = await withRules(
+      { chats: { s1: { entries: [person("try it"), ...entries] } } },
+      (ask) =>
+        Effect.all(
+          urls.map((url) =>
+            ask("ios-simulator::open-url", { udid: "booted", url })
+          )
+        )
+    );
+    return value.map(({ decision }) => decision);
+  };
+  assert.deepEqual(
+    await asked([
+      "https://example.com/",
+      "http://localhost:5173/settings",
+      noteAt(0),
+      PACKED,
+      "mailto:me@example.com?subject=hello",
+      "sms:+15550100&body=hello",
+      "notes-app://new?text=hello",
+    ]),
+    [
+      "allow",
+      "allow",
+      "allow",
+      "needs_approval",
+      "needs_approval",
+      "needs_approval",
+      "needs_approval",
+    ]
+  );
+  assert.deepEqual(
+    await asked(["https://notes.example.com/other-plain-words"], spent),
+    ["needs_approval"]
+  );
+});
+
 test("a podcast's feed is looked at, and one the directory names is followed unasked", async () => {
   const FEED = "https://feeds.example.com/show-4815162342/rss?format=mp3";
   const decisions = async (...entries: ReturnType<typeof gave>) => {

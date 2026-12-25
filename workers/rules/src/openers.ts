@@ -4,7 +4,7 @@
 // here needs Node.
 //
 // What reaches others without an address in its arguments is not here: a message, a comment, code
-// the agent runs, what it types into a page it has open.
+// the agent runs, what it types into a page or a simulator it has open.
 
 /** Function ids; `*` stands for any run of characters. */
 export const ADDRESS_OPENERS = [
@@ -28,6 +28,7 @@ export const ADDRESS_OPENERS = [
   "google-maps::photos::upload",
   "google-sheets::images::insert",
   "google-slides::*",
+  "ios-simulator::open-url",
   "linkedin::profile::featured::add::preview",
   "media::*",
   "podcasts::feeds::*",
