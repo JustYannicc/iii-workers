@@ -1,0 +1,55 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMMIT: 40ed077d285072a7ca38c917914d20026a81e34e
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the pages the browser worker carries
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for pages in browser/ui browser/native-ui; do pnpm --dir "$pages" build; done
+      - name: Install the engine that iii's own browser job uses
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          III_RELEASE_TAG: iii/v0.27.0
+        run: |
+          curl --retry 5 --retry-delay 2 -fsSL https://install.iii.dev/iii/main/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/iii" --version
+          google-chrome --version
+      - name: Format and clippy
+        working-directory: browser
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal -c rustfmt -c clippy && rustup default 1.97.1
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+      - name: The one test, 20 times
+        working-directory: browser
+        env:
+          BROWSER_TEST_REQUIRE_ENGINE: "1"
+        run: |
+          cargo test --locked --no-run --test integration
+          failed=0
+          for i in $(seq 20); do
+            if timeout 300 cargo test --locked --test integration -- --exact a_chromium_provider_supplies_the_launch_and_its_absence_falls_back --nocapture > run.log 2>&1 && grep -q "1 passed" run.log; then
+              echo "run $i passed, $(grep -o 'finished in .*' run.log | tail -1)"
+            else
+              failed=$((failed + 1)); echo "::error::run $i failed"; tail -40 run.log
+            fi
+          done
+          echo "$failed of 20 failed"; [ "$failed" = 0 ]
