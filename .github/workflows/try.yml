@@ -49,4 +49,4 @@ jobs:
           pnpm exec playwright test e2e/zz-try.spec.ts --reporter=line --workers=1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
-        with: { name: "pics-${{ matrix.commit }}", path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
+        with: { name: "pics-${{ matrix.commit }}", path: "pics/\ntarget/console-e2e/**/logs/", retention-days: 3, if-no-files-found: ignore }

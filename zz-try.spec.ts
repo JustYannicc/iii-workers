@@ -9,7 +9,8 @@ const PICS = process.env.TRY_PICS as string
 
 // The console in a real browser, in front of a real engine, session manager and harness. The browser's
 // connection runs through this test, which counts what arrives and can cut it.
-test('coming back after a break without loading the page again', async ({ page, stack: given }) => {
+// The stack stops itself a minute after it is ready, so each group of steps gets a stack of its own.
+for (const only of ['123', '4', '5', '6', '7', '8']) test(`coming back after a break without loading the page again, ${only}`, async ({ page, stack: given }) => {
   mkdirSync(PICS, { recursive: true })
   const say = (...words: unknown[]) => console.log('TRY', ...words.map((w) => (typeof w === 'string' ? w : JSON.stringify(w))))
   // The browser reaches the console through this line only. It counts what arrives, and a break is a
@@ -65,6 +66,7 @@ test('coming back after a break without loading the page again', async ({ page, 
   const call = async (id: string, payload: Record<string, unknown>) => (await stack.invoke(id, payload)) as Record<string, any>
   const failed: string[] = []
   const step = async (name: string, run: () => Promise<void>) => {
+    if (!only.includes(name[0] as string)) return
     try { await run(); say('OK', name) } catch (error) {
       failed.push(name)
       say('FAILED', name, String((error as Error).message).slice(0, 700))
@@ -154,7 +156,7 @@ test('coming back after a break without loading the page again', async ({ page, 
     for (let i = 1; i <= steps; i++) {
       const done = i === steps
       await call('session::update-message', { session_id: mine, entry_id, content: [{ type: 'text', text: parts.slice(0, i * 48).join('') }], ...(done ? { stop_reason: 'end' } : { streaming: true }), origin: { turn_id: `t_${seed}` } })
-      await page.waitForTimeout(60)
+      await page.waitForTimeout(40)
       await at?.[Math.round((i / steps) * 100)]?.()
     }
     return steps
@@ -163,17 +165,23 @@ test('coming back after a break without loading the page again', async ({ page, 
   const onScreen = async (part: string) => flat(await page.locator(`[data-chat-session-id="${mine}"]`).innerText()).includes(flat(part))
 
   await step('4 Written text, a file, the place in the chat and an open dialog stay', async () => {
-    await write(text(9_000))
+    await write(Array.from({ length: 24 }, (_, i) => `${i + 1}. ${text(330)}`).join('\n\n'))
     const box = page.locator('[data-chat-composer] [contenteditable=true], [data-chat-composer] textarea, [contenteditable=true][role=textbox], textarea').last()
     await box.click()
     await page.keyboard.type('Half a thought about the beans')
     await page.locator('input[type=file]').first().setInputFiles({ name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('beds and paths') })
     await expect(page.getByText('plan.txt').first()).toBeVisible({ timeout: 10_000 })
     // A place in the middle of the chat.
+    // How far it is scrolled, the height of it all, and the words in the middle of the screen: the words must stay.
     const place = () => page.evaluate((id) => {
-      let e = document.querySelector(`[data-chat-session-id="${id}"] .chat-message-stack`) as HTMLElement | null
+      const stack = document.querySelector(`[data-chat-session-id="${id}"] .chat-message-stack`) as HTMLElement
+      let e = stack as HTMLElement | null
       while (e && !(e.scrollHeight > e.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement
-      return e ? Math.round(e.scrollTop) : -1
+      if (!e) return { top: -1, height: -1, view: -1, row: '', at: -1 }
+      const box = e.getBoundingClientRect()
+      const rows = [...stack.querySelectorAll('p, li, pre')].map((el) => [el, el.getBoundingClientRect()] as const)
+      const hit = rows.find(([, r]) => r.top <= box.top + box.height / 2 && r.bottom >= box.top + box.height / 2)
+      return { top: Math.round(e.scrollTop), height: e.scrollHeight, view: e.clientHeight, row: hit?.[0].textContent?.slice(0, 40) ?? '', at: hit ? Math.round(hit[1].top - box.top) : -1 }
     }, mine)
     await page.evaluate((id) => {
       let e = document.querySelector(`[data-chat-session-id="${id}"] .chat-message-stack`) as HTMLElement | null
@@ -184,11 +192,14 @@ test('coming back after a break without loading the page again', async ({ page, 
     const before = await place()
     await page.keyboard.press('Control+k')
     await expect(page.getByRole('dialog').first()).toBeVisible({ timeout: 5_000 })
+    const open = await place()
     await leave()
     await page.waitForTimeout(3_000)
+    const away = await place()
     await page.screenshot({ path: `${PICS}/4-away.png` })
     back()
     { const how = await settle(); say(' ', how); expect(how).toBe('the page stayed') }
+    const came = await place()
     await page.waitForTimeout(2_500)
     await page.screenshot({ path: `${PICS}/4-back.png` })
     const dialog = await page.getByRole('dialog').first().isVisible()
@@ -196,12 +207,13 @@ test('coming back after a break without loading the page again', async ({ page, 
     const after = await place()
     const words = await page.getByText('Half a thought about the beans').count()
     const file = await page.getByText('plan.txt').count()
-    say('  dialog open:', dialog, 'place before and after:', [before, after], 'text:', words, 'file:', file)
+    say('  dialog open:', dialog, 'place before, with the dialog, away, back, after:', [before, open, away, came, after], 'text:', words, 'file:', file)
     expect(words).toBeGreaterThan(0)
     expect(file).toBeGreaterThan(0)
     expect(dialog).toBe(true)
-    expect(before).toBeGreaterThan(0)
-    expect(Math.abs(after - before)).toBeLessThan(40)
+    expect(before.top).toBeGreaterThan(0)
+    expect(after.row).toBe(before.row)
+    expect(Math.abs(after.at - before.at)).toBeLessThan(40)
   })
 
   await step('5 A worker page beside the chat reads again', async () => {
