@@ -1,0 +1,29 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/n30-web-suites"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  page:
+    name: "${{ matrix.commit.name }} ${{ matrix.run }}"
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        commit:
+          - { name: "question panel", hash: 8afd5ebc09f4b3089689f367a0ce4970bf0977a9 }
+          - { name: "folder row", hash: 3d368e4fadaff46be390dab2b00e50ba7599f3ef }
+        run:
+          - pnpm typecheck && pnpm lint:design && pnpm exec vitest run --shard=1/3
+          - pnpm exec vitest run --shard=2/3
+          - pnpm exec vitest run --shard=3/3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit.hash }}" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs
+      - working-directory: ade/web
+        run: ${{ matrix.run }}
