@@ -92,7 +92,8 @@ const needsLater = (
 
 /**
  * One call of `operation` with `given`, its answer Atlassian's. `ready` runs once everything that
- * can be refused without Atlassian was, and before the request is sent: its failure stops it.
+ * can be refused without Atlassian was, and before the request is sent: its failure stops it, and a
+ * call it answers is sent in place of `given`.
  */
 export const callOperation = <
   S extends Sender<F, R>,
@@ -105,7 +106,8 @@ export const callOperation = <
   table: OperationTable,
   operation: Operation,
   given: Given,
-  ready: (at: S) => Effect.Effect<void, F2, R2> = () => Effect.void
+  ready: (at: S) => Effect.Effect<Given | undefined, F2, R2> = () =>
+    Effect.succeed(undefined)
 ) =>
   Effect.gen(function* callsOperation() {
     const log = yield* EvlogLogger;
@@ -135,15 +137,17 @@ export const callOperation = <
       // that one was granted says nothing of the one the request goes out as.
       yield* options.later.granted(at.account, operation);
     }
-    const request = requestOf(table, operation, given, at.root);
-    // The request is built but not sent: a credential in its body, or a file with no download.
-    const late =
-      bodyRefusal(request, options.withhold) ??
-      (operation.file && at.download === undefined ? NO_DOWNLOAD : undefined);
-    if (late !== undefined) {
-      return yield* refuseWith(late);
-    }
-    yield* ready(at);
+    /** The request `call` becomes, unsent: refused with a credential in its body, or no download. */
+    const built = (call: Given) => {
+      const request = requestOf(table, operation, call, at.root);
+      const late =
+        bodyRefusal(request, options.withhold) ??
+        (operation.file && at.download === undefined ? NO_DOWNLOAD : undefined);
+      return late === undefined ? Effect.succeed(request) : refuseWith(late);
+    };
+    const asGiven = yield* built(given);
+    const filled = yield* ready(at);
+    const request = filled === undefined ? asGiven : yield* built(filled);
     if (operation.file && at.download !== undefined) {
       // The file as the operation answers it: its bytes and type, not the answer's headers.
       const { base64, content_type } = yield* at.download(request);

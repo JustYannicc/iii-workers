@@ -3,6 +3,7 @@
 // Atlassian: the sender records what it is asked, and approval-gate stands in.
 import assert from "node:assert/strict";
 
+import { UnexpectedAnswer } from "connect/service-contract";
 import { Effect, Layer, Schema } from "effect";
 import { call, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -33,7 +34,7 @@ class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
 
 /** What the tests change of Atlassian as it is now. */
 interface Now {
-  readonly issues: ReadonlyMap<string, string>;
+  readonly issues: Map<string, string>;
   readonly people: ReadonlyMap<string, string>;
   preference: string | null;
   role: readonly string[] | undefined;
@@ -71,7 +72,8 @@ const siteOf = () =>
   });
 type At = Effect.Success<ReturnType<typeof siteOf>>;
 
-const asks = asking<At, NotOffered, never>({
+type Fails = NotOffered | UnexpectedAnswer;
+const asks = asking<At, Fails, never>({
   people: (ids) =>
     Effect.succeed(
       ids.flatMap((id) => {
@@ -87,7 +89,7 @@ const issue = one({
     at.titleOf(textAt(given, "issueIdOrKey") ?? ""),
 });
 
-const marks: Marks<At, NotOffered, never> = {
+const marks: Marks<At, Fails, never> = {
   "agile::delete-build-by-key": {
     mark: "sends",
     refuses: "only a provider's app may",
@@ -248,7 +250,7 @@ const small = [
 ];
 
 const build = (
-  with_: Marks<At, NotOffered, never> = marks,
+  with_: Marks<At, Fails, never> = marks,
   scopes: readonly string[] = [
     "read:jira-work",
     "write:jira-work",
@@ -258,7 +260,7 @@ const build = (
 ) =>
   markedFunctions({
     at: siteOf,
-    failure: NotOffered,
+    failure: Schema.Union([NotOffered, UnexpectedAnswer]),
     marks: with_,
     refuse: (_operation: Operation, { reason }: Refusal) =>
       new NotOffered({ reason }),
@@ -1006,6 +1008,126 @@ test("an approved change hands back what it replaced, never in a failure", async
   const other = await change({ ...COMMENT, names: { issue: "Another" } });
   assert.equal(other._tag, "Failure");
   assert.doesNotMatch(JSON.stringify(other), /old words|roof|Another/u);
+});
+
+/** What a restricted comment would lose, put back; undefined when there is nothing to tell it by. */
+const filled = (given: Given, there: Schema.Json) =>
+  there === null
+    ? undefined
+    : Object.fromEntries([
+        ...Object.entries(given),
+        ["body", { ...COMMENT.body, visibility: there }],
+      ]);
+
+const { "api::add-comment": comments } = marks;
+/** The approved comment, sent by a function that puts back what `before` reads. */
+const keeping = async (
+  before: () => Schema.Json,
+  unread?: UnexpectedAnswer
+) => {
+  assert.ok(comments && "asks" in comments);
+  const kept = build({
+    ...marks,
+    "api::add-comment": {
+      ...comments,
+      before: () =>
+        Effect.sync(before).pipe(
+          Effect.andThen((there) =>
+            unread === undefined ? Effect.succeed(there) : Effect.fail(unread)
+          )
+        ),
+      filled,
+    },
+  });
+  const contract =
+    kept.contracts.find(({ id }) => id === comment.id) ??
+    assert.fail(comment.id);
+  gate.allow(contract, COMMENT, "s_1");
+  return await Effect.runPromise(
+    Effect.result(call(contract, COMMENT, fromSession)).pipe(
+      Effect.provide(
+        serve(
+          implement(contract, () =>
+            requirePersonApproval(contract).pipe(Effect.flatMap(kept.act))
+          ),
+          gate.consume
+        ).pipe(Layer.provideMerge(testLayer({ caller: { worker: "harness" } })))
+      )
+    )
+  );
+};
+const DEVELOPERS = { type: "role", value: "Developers" };
+
+test("what a change would empty goes back as it is, and nothing is sent when that cannot be read", async () => {
+  assert.ok(comments && "asks" in comments);
+  assert.throws(
+    () => build({ ...marks, "api::add-comment": { ...comments, filled } }),
+    /add-comment cannot fill in what is there without before/u
+  );
+  fresh();
+  const kept = await keeping(() => DEVELOPERS);
+  assert.equal(kept._tag, "Success", JSON.stringify(kept));
+  assert.deepEqual(
+    sent.map((each) => ("body" in each ? each.body : undefined)),
+    [{ ...COMMENT.body, visibility: DEVELOPERS }]
+  );
+
+  fresh();
+  const unread = await keeping(() => null);
+  assert.ok(
+    unread._tag === "Failure" && unread.failure instanceof NotWhatWasApproved
+  );
+  assert.equal(unread.failure.reason, "rest_unreadable");
+  assert.match(
+    unread.failure.message,
+    /^Nothing was changed: the rest of what is there cannot be sent back/u
+  );
+  assert.deepEqual(sent, []);
+});
+
+test("what goes back is read before the names are held, so it is no newer than what was approved", async () => {
+  fresh();
+  onTestFinished(() => {
+    now.issues.set("PROJ-1", "Fix the roof");
+  });
+  const result = await keeping(() => {
+    // Changed by somebody as soon as it was read.
+    now.issues.set("PROJ-1", "Another title");
+    return DEVELOPERS;
+  });
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof NotWhatWasApproved
+  );
+  assert.equal(result.failure.what, "names.issue");
+  assert.deepEqual(sent, []);
+});
+
+test("a look that cannot be read says that nothing was changed, and a name that differs comes first", async () => {
+  const unread = new UnexpectedAnswer({ reason: "no JSON", service: "Jira" });
+  const said = async (before: () => Schema.Json) => {
+    const result = await keeping(before, unread);
+    assert.deepEqual(sent, []);
+    return result._tag === "Failure" &&
+      result.failure instanceof NotWhatWasApproved
+      ? result.failure.message
+      : assert.fail(JSON.stringify(result));
+  };
+  fresh();
+  assert.equal(
+    await said(() => null),
+    "Nothing was changed: Atlassian did not say what is there now, which the change replaces."
+  );
+  onTestFinished(() => {
+    now.issues.set("PROJ-1", "Fix the roof");
+  });
+  fresh();
+  assert.match(
+    await said(() => {
+      now.issues.set("PROJ-1", "Another title");
+      return null;
+    }),
+    /names\.issue is not what it is called now/u
+  );
 });
 
 test("what always refuses answers why, asks nobody and sends nothing", async () => {

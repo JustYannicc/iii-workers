@@ -33,13 +33,48 @@ import type { Calling } from "./call.ts";
 import type { Given } from "./given.ts";
 import { problemOf, refusedBecause, shownFor } from "./lines.ts";
 import { markKey, marksProblems, takenBy } from "./marks.ts";
-import type { Acts, Mark, Marks } from "./marks.ts";
-import { heldToNames, namesSchema, NotWhatWasApproved } from "./names.ts";
+import type { Acts, Asks, Mark, Marks } from "./marks.ts";
+import {
+  BEFORE,
+  heldToNames,
+  looked,
+  namesSchema,
+  NotWhatWasApproved,
+} from "./names.ts";
 import { narrowed, openDefinitions } from "./narrow.ts";
 import { dotSegment } from "./request.ts";
 import { leftOut, refusedLine, withBefore } from "./said-in-contracts.ts";
 import { schemasOf } from "./schemas.ts";
 import type { WithSchemas } from "./schemas.ts";
+
+/** What was there, and the call to send in place of the one given, when it is another. */
+interface Looked {
+  readonly call: Given | undefined;
+  readonly now: Schema.Json;
+}
+
+/** The call to send, with what Atlassian would empty as it is; undefined when it goes as given. */
+const keeping = <S, F, R>(
+  { filled }: Asks<S, F, R>,
+  given: Given,
+  now: Schema.Json
+) => {
+  if (filled === undefined) {
+    return Effect.succeed(undefined);
+  }
+  const whole = filled(given, now);
+  if (whole === undefined) {
+    return Effect.fail(
+      new NotWhatWasApproved({
+        reason: "rest_unreadable",
+        what: "the rest of what is there",
+      })
+    );
+  }
+  return whole instanceof NotWhatWasApproved
+    ? Effect.fail(whole)
+    : Effect.succeed(whole);
+};
 
 /**
  * The functions of `tables`, marked as `marks` says. Throws, naming each, when a write has no
@@ -89,31 +124,39 @@ export const markedFunctions = <
   const shows = new Map<string, (given: Given) => string>();
   const refused = refusedLine(worker);
 
-  /** One call, once `ready` holds, handing back what it replaced where its mark reads that. */
+  /**
+   * One call. `held` runs the look at what it replaces, says what that was, and may give another
+   * call to send in its place; its failure stops the call. The answer has `before` where the mark
+   * reads it.
+   */
   const acting = <F2 = never, R2 = never>(
     table: OperationTable,
     operation: Operation,
     { before }: Pick<Acts<S, F, R>, "before">,
     given: Given,
-    ready: (at: S) => Effect.Effect<void, F2, R2> = () => Effect.void
+    held: (
+      at: S,
+      look: Effect.Effect<Schema.Json, F, R>
+    ) => Effect.Effect<Looked, F | F2, R | R2> = (_, look) =>
+      look.pipe(Effect.map((now) => ({ call: undefined, now })))
   ) =>
-    before === undefined
-      ? callOperation(options, table, operation, given, ready)
-      : Effect.gen(function* replaces() {
-          const replaced = yield* Ref.make<Schema.Json>(null);
-          const answer = yield* callOperation(
-            options,
-            table,
-            operation,
-            given,
-            (at) =>
-              ready(at).pipe(
-                Effect.andThen(before(given, at)),
-                Effect.flatMap((now) => Ref.set(replaced, now))
-              )
-          );
-          return { answer, before: yield* Ref.get(replaced) };
-        });
+    Effect.gen(function* acts() {
+      const replaced = yield* Ref.make<Schema.Json>(null);
+      const answer = yield* callOperation(
+        options,
+        table,
+        operation,
+        given,
+        (at) =>
+          held(at, before?.(given, at) ?? Effect.succeed(null)).pipe(
+            Effect.tap(({ now }) => Ref.set(replaced, now)),
+            Effect.map(({ call }) => call)
+          )
+      );
+      return before === undefined
+        ? answer
+        : { answer, before: yield* Ref.get(replaced) };
+    });
 
   const inputOf =
     (table: OperationTable) =>
@@ -258,8 +301,21 @@ export const markedFunctions = <
           proven.value.arguments
         ).pipe(Effect.orDie);
         const { mark, operation, table } = found;
-        return yield* acting(table, operation, mark, given, (at) =>
-          heldToNames(mark.asks.names, given, at)
+        // What is there is read before the names are held to what the person approved: what goes
+        // back is no newer than that.
+        return yield* acting(table, operation, mark, given, (at, look) =>
+          Effect.gen(function* heldToApproval() {
+            const there = yield* looked(look);
+            yield* heldToNames(mark.asks.names, given, at);
+            if (Option.isNone(there)) {
+              return yield* new NotWhatWasApproved({
+                reason: "unreadable",
+                what: BEFORE,
+              });
+            }
+            const now = there.value;
+            return { call: yield* keeping(mark, given, now), now };
+          })
         );
       }),
     /** Every operation's contract, in the order of the tables. */

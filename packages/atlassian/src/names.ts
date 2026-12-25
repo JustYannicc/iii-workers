@@ -3,7 +3,7 @@
 // once they approved, and before anything is sent, each is read from Atlassian and the call is
 // refused when one differs or cannot be read. A failure says which name, never what either read:
 // failures end up in traces.
-import { Effect, Predicate, Schema } from "effect";
+import { Effect, Option, Predicate, Schema } from "effect";
 
 import { textAt, textsAt } from "./given.ts";
 import type { Given } from "./given.ts";
@@ -13,25 +13,55 @@ import { quoted } from "./words.ts";
 export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()(
   "NotWhatWasApproved",
   {
-    reason: Schema.Literals(["reads_otherwise", "unreadable"]),
+    reason: Schema.Literals([
+      "reads_otherwise",
+      "rest_unreadable",
+      "unreadable",
+    ]),
     instead: Schema.optionalKey(
       Schema.String.annotate({
         description: "What does it where Atlassian does not say.",
       })
     ),
     what: Schema.String.annotate({
-      description: "Which of the call's names, such as names.issue.",
+      description:
+        "Which of the call's names, such as names.issue; before for what the change replaces; for rest_unreadable, what of the thing.",
     }),
   }
 ) {
   override get message() {
     const instead =
       this.instead === undefined ? "" : ` Instead: ${this.instead}.`;
+    if (this.reason === "rest_unreadable") {
+      return `Nothing was changed: ${this.what} cannot be sent back as it is now, and Atlassian may empty what a change leaves out.${instead}`;
+    }
+    if (this.what === BEFORE) {
+      return `Nothing was changed: Atlassian did not say what is there now, which the change replaces.${instead}`;
+    }
     return this.reason === "unreadable"
       ? `Nothing was changed: Atlassian did not say what ${this.what} is called, so it cannot be held to what the person approved.${instead}`
       : `Nothing was changed: ${this.what} is not what it is called now. Read it again and ask with that.`;
   }
 }
+
+/** What failures say of a request that may have taken effect: true of a change, not of a look. */
+const MAY_HAVE_RUN = ["AnswerTooLarge", "UnexpectedAnswer"];
+
+/**
+ * A look before a change; none when its answer cannot be read. The service's failure for that says
+ * that the request may have taken effect, and whoever reads it would look for a change nobody made.
+ */
+export const looked = <A, F, R>(look: Effect.Effect<A, F, R>) =>
+  look.pipe(
+    Effect.map(Option.some),
+    Effect.catchIf(
+      (failure) => MAY_HAVE_RUN.some((tag) => Predicate.isTagged(failure, tag)),
+      () => Effect.succeed(Option.none<A>())
+    )
+  );
+
+/** What `NotWhatWasApproved` names when it is not a name but what the change replaces. */
+export const BEFORE = "before";
 
 /** One of a call's names: what it is, how many the call needs, and how to read it now. */
 export interface Name<S, F, R> {
@@ -177,7 +207,7 @@ export const heldToNames = <S, F, R>(
       Effect.gen(function* heldToName() {
         const what = `names.${key}`;
         const needs = name.needs(given);
-        const now = yield* name.read(given, at);
+        const now = Option.getOrUndefined(yield* looked(name.read(given, at)));
         if (
           now === undefined ||
           (needs !== undefined && now.length !== needs)
