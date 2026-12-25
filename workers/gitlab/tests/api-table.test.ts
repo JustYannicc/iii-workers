@@ -159,6 +159,33 @@ test("every write fits the line with a long project, long names and an account o
   assert.deepEqual(tooLong, []);
 });
 
+const LINKS = TABLE.flatMap((entry) =>
+  Object.entries(entry.fields)
+    .filter(([, { takes }]) => takes.startsWith("a web address"))
+    .map(([name]) => ({ entry, name }))
+);
+
+test.each(LINKS)(
+  "$entry.method $entry.path says what is odd about $name",
+  ({ entry, name }) => {
+    const withLink = (link: string) =>
+      said(withField(writeOf(entry), name, link));
+    assert.match(
+      withLink("https://ex\u0430mple.com/a"),
+      /"https:\/\/ex\u0430mple\.com\/a" \(CYRILLIC \u0430\)/u
+    );
+    assert.match(
+      // check-public: allow-next-line example.com with an umlaut, nobody's host
+      withLink("https://xn--exmple-cua.com/a"),
+      / \(READS AS "ex\u00E4mple\.com", with \u00E4\)/u
+    );
+  }
+);
+
+test("the table has fields that hold a link", () => {
+  assert.ok(LINKS.length >= 6, `${LINKS.length}`);
+});
+
 test("the table names one entry for a path, and a field it does not have is refused by name", () => {
   const places = TABLE.map(({ method, path }) => `${method} ${path}`);
   assert.equal(new Set(places).size, places.length);
