@@ -565,6 +565,13 @@ test("a text that is mostly blanks is read at once", () => {
   assert.equal(readable("one  \t \n\n two"), "one\n\n two");
 });
 
+test("one run of millions of blanks is read, not refused", () => {
+  // As one match, this many is more than the regex engine's stack holds.
+  const many = "\u{205F}".repeat(9_000_000);
+  assert.match(readable(`a${many}b`), /^a +b$/u);
+  assert.match(seen(`a${many}b`), /^a +b$/u);
+});
+
 test("one switched off while notify is away says nothing once it is back", async () => {
   const world = fromHarness();
   await onWorld(
