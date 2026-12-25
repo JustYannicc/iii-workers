@@ -18,8 +18,36 @@ import type { Account } from "./records.ts";
 import { noteAccount } from "./registry.ts";
 import { withSessionLock } from "./session-lock.ts";
 import { FIX } from "./session.ts";
-import { retireWait } from "./sign-in-ready.ts";
+import { backOf, retireWait } from "./sign-in-ready.ts";
 import { Sessions } from "./store.ts";
+
+/**
+ * What an account is again when its new sign-in is ended before it connects: as it was, its session
+ * untouched. One that signs in again and again goes back to before the first of them, which the
+ * wait it retires remembers; after a restart nothing does, and undefined says so.
+ */
+const backTo = (
+  site: string,
+  account: string,
+  before: Option.Option<Account>
+) =>
+  Effect.gen(function* back() {
+    if (Option.isNone(before)) {
+      return {
+        account,
+        checked_at: yield* now,
+        fix: FIX.never_signed_in,
+        site,
+        state: "needs_person",
+        why: "never_signed_in",
+      } satisfies Account;
+    }
+    const { value } = before;
+    if (value.state === "signing_in") {
+      return backOf(value);
+    }
+    return value.state === "connected" ? stillConnected(value) : value;
+  });
 
 export const beginSignIn = (
   site: Site,
@@ -60,6 +88,8 @@ export const beginSignIn = (
         ? { ...stillConnected(previous), state: "connected", attempt }
         : { ...withoutReason(previous), state: "signing_in", attempt };
     const rec = login === undefined ? pending : { ...pending, login };
+    // Read before the swap below retires the wait that may remember it.
+    const back = yield* backTo(id, account, before);
     // Once the swap succeeds, finish the retired tab before observers read the new state.
     const replaced = Option.getOrUndefined(before)?.attempt;
     yield* saveAccount(
@@ -67,7 +97,7 @@ export const beginSignIn = (
       before,
       replaced === undefined ? undefined : () => retireWait(before, "replaced")
     );
-    return { rec, before };
+    return { back, before, rec };
   }).pipe(withSessionLock(site.id, account));
 
 /**

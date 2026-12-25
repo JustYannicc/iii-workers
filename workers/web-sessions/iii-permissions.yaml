@@ -25,6 +25,7 @@ rules:
   - "!web-sessions::accounts::sign-in"
   - "!web-sessions::accounts::check"
   - "!web-sessions::accounts::discard"
+  - "!web-sessions::accounts::end-sign-in"
   - "!web-sessions::accounts::forget"
   - "!web-sessions::discover"
   - "!web-sessions::discoveries::get"

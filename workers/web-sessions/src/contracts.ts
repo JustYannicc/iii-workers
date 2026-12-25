@@ -40,6 +40,7 @@ export {
   discard,
   discover,
   discoveries,
+  endSignIn,
   listAccounts,
   Login,
   Seen,

@@ -28,6 +28,7 @@ import { downloadLive, jsonLive } from "./calls.ts";
 import { registrationContract, register } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
 import { discoverLive, discoveriesLive } from "./discovery.ts";
+import { endSignInLive } from "./end-sign-in.ts";
 import { registerLive, runLive } from "./functions.ts";
 import { OriginAlias } from "./origin.ts";
 import { Operator } from "./owners.ts";
@@ -202,6 +203,7 @@ export const withWebSessions = async (
     signInLive,
     canSignInLive,
     continueSignInLive,
+    endSignInLive,
     checkLive,
     forgetLive,
     discardLive,
