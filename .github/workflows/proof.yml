@@ -1,0 +1,27 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: rust helpers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      COMMIT: 74a03b577d29b163876ee64c2cdd4e02a86985ed
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/iii.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -2
+          rustup toolchain install stable --profile minimal -c clippy -c rustfmt && rustup default stable
+      - name: Test it
+        run: |
+          cargo fmt -p iii-helpers -- --check
+          cargo clippy --locked -p iii-helpers --all-targets --all-features -- -D warnings
+          cargo test --locked -p iii-helpers --all-features --no-fail-fast
+          cargo check --locked -p iii-sdk --all-targets --all-features
