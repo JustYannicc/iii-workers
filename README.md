@@ -119,6 +119,7 @@ One outside product each, reached as the accounts a person connected through `co
 | [aws](workers/aws) | AWS accounts through IAM Identity Center, with the account and role picker, production marks and AWS's managed MCP server, for a sign-in connected through Connect. |
 | [client-auth](workers/client-auth) | Checks a client's key for rbac-proxy and says which functions it may call. |
 | [cloakbrowser](workers/cloakbrowser) | Supplies CloakBrowser, CloakHQ's patched Chromium, to iii's browser worker as its Chromium provider. |
+| [command-line](workers/command-line) | Runs vendors' own command-line tools as accounts already connected in iii, without giving a tool the sign-in. |
 | [dropout](workers/dropout) | Read My List and Continue Watching for connected Dropout accounts through watching. |
 | [exa](workers/exa) | Exa's web search, answers with citations and page contents as functions, for any Exa key connected through connect. |
 | [firecrawl](workers/firecrawl) | Searches the web, maps and crawls whole sites, and pulls structured data out of pages, through Firecrawl, for any Firecrawl key connected through connect. |
