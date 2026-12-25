@@ -17,7 +17,7 @@ jobs:
           - { what: a chat in its own window, commit: 315e8b0b366713777049ba4ce116ecb7d8bc3b1d }
           - { what: rows arranged in settings, commit: 80cd84973b1c9a005611fc859a0af9f37ef8d32e }
           - { what: linked items on rows, commit: bab8c9228bafcff19dfc6713ab653b034d00530a }
-          - { what: archive in the list, commit: 5d2a1a6a1f48cb91a143cbbd542957f1e78b3af9 }
+          - { what: archive in the list, commit: b01f774158d1531ceec57b69ae29e04c77adb742 }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
