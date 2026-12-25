@@ -39,6 +39,7 @@ const MASKED: ReadonlyMap<string, readonly [type: string, ...at: string[]]> =
 const ITS_OWN: ReadonlySet<string> = new Set([
   "updateBanding.bandedRangeId",
   "updateDeveloperMetadata.metadataId",
+  "updateDimensionProperties.hiddenByFilter",
   "updateFilterView.filterViewId",
   "updateNamedRange.namedRangeId",
   "updateSheetProperties.sheetId",
@@ -92,36 +93,66 @@ const maskedIn = (
 
 const isEmptyCell = (type: string, thing: Json | undefined) =>
   type === "CellData" && isObject(thing) && Object.keys(thing).length === 0;
-const CELL_FIELDS = [...(FIELDS.get("CellData")?.keys() ?? [])].join(", ");
 
-/** The fields a request resets without a value, by its kind and theirs, or why its mask is not taken. */
+/**
+ * Kinds whose * also covers what this worker does not take: a cell's chips and connected table, and the
+ * spreadsheet's setting that lets formulas reach outside. Each with Google's type of what it is about.
+ */
+const NO_STAR: ReadonlyMap<string, string> = new Map([
+  ["repeatCell", "CellData"],
+  ["updateCells", "CellData"],
+  ["updateSpreadsheetProperties", "SpreadsheetProperties"],
+]);
+/** Far more than every field of any kind takes. */
+const LONGEST = 4000;
+
+const whyNotMask = (kind: string, mask: string) => {
+  if (mask.length > LONGEST) {
+    return `${kind}: fields is longer than ${LONGEST} characters`;
+  }
+  const type = NO_STAR.get(kind);
+  const isStarred = mask.split(",").some((path) => path.trim() === "*");
+  return type !== undefined && isStarred
+    ? `${kind}: name the fields in place of *, which also covers what this worker does not take: ${[...(FIELDS.get(type)?.keys() ?? [])].filter((name) => name !== "defaultFormat").join(", ")}`
+    : undefined;
+};
+
+/**
+ * What a request resets, by its kind and the field: `unsaid` what its mask names without a value, and
+ * `emptied` what an empty cell says itself. Or why its mask is not taken.
+ */
 export const resetIn = (
   kind: string,
   body: Json | undefined
-): readonly string[] | string => {
+):
+  | string
+  | {
+      readonly emptied: readonly string[];
+      readonly unsaid: readonly string[];
+    } => {
   if (!isObject(body) || body.fields === undefined) {
-    return [];
+    return { emptied: [], unsaid: [] };
   }
-  const mask = isText(body.fields) ? spelledOut(body.fields) : body.fields;
+  const { fields } = body;
+  const why = isText(fields) ? whyNotMask(kind, fields) : undefined;
+  if (why !== undefined) {
+    return why;
+  }
+  const mask = isText(fields) ? spelledOut(fields) : fields;
   const reset = new Set<string>();
+  const emptied = new Set<string>();
   for (const [type, thing] of maskedIn(kind, body)) {
     const unset = unsetBy(FIELDS, type, thing, mask, twinOf);
     if (isText(unset)) {
       return `${kind}: ${unset}`;
     }
-    // An empty cell says itself that it is emptied, of what the mask names one by one.
-    if (isEmptyCell(type, thing)) {
-      if (isText(mask) && mask.split(",").some((path) => path.trim() === "*")) {
-        return `${kind}: an empty cell is emptied of the fields that fields names, so name them in place of *: ${CELL_FIELDS}`;
-      }
-      continue;
-    }
+    const into = isEmptyCell(type, thing) ? emptied : reset;
     for (const path of unset) {
-      reset.add(`${kind}.${path}`);
+      into.add(`${kind}.${path}`);
     }
   }
   // Of two names for one thing, one is enough.
-  return [...reset].filter(
+  const unsaid = [...reset].filter(
     (path) =>
       !ITS_OWN.has(path) &&
       !(path.endsWith("Style") && reset.has(path.slice(0, -"Style".length))) &&
@@ -130,6 +161,7 @@ export const resetIn = (
         reset.has(path.replace(/criteria$/u, "filterSpecs"))
       )
   );
+  return { emptied: [...emptied], unsaid };
 };
 
 /** What a call says that Google has under that name, which a message may repeat. */

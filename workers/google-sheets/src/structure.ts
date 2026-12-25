@@ -96,11 +96,11 @@ export const batchUpdateSpreadsheetLive = implement(
   (input) =>
     Effect.gen(function* batchUpdateHandler() {
       const { account, requests, spreadsheet_id } = input;
-      yield* keepsTheRest(account, spreadsheet_id, requests, input.resets);
       const look = yield* lookBefore(account, spreadsheet_id, requests);
       if (requests.some(movesAName)) {
         yield* withoutProtection(account, spreadsheet_id);
       }
+      yield* keepsTheRest(account, spreadsheet_id, requests, input.resets);
       const answer = yield* batchUpdate(
         account,
         spreadsheet_id,

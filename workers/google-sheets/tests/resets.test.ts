@@ -163,6 +163,21 @@ test("a value under its other name, an empty cell and a thing's own id reset not
   }
 });
 
+test("an empty cell may be said in resets too, and black is a color", async () => {
+  const emptied = [written([{}], "note")];
+  assert.deepEqual(await send(emptied, ["updateCells.note"]), {
+    failure: "",
+    sent: 1,
+  });
+  const black = {
+    updateSheetProperties: {
+      fields: "tabColorStyle",
+      properties: { tabColorStyle: { rgbColor: {} } },
+    },
+  };
+  assert.deepEqual(await send([black]), { failure: "", sent: 1 });
+});
+
 test("a mask that names no field, and a request in a list, are refused", async () => {
   for (const [request, why] of [
     [
@@ -175,9 +190,25 @@ test("a mask that names no field, and a request in a list, are refused", async (
     ],
     [
       { repeatCell: { cell: {}, fields: "*", range: { sheetId: 0 } } },
-      /repeatCell: an empty cell .* in place of \*: dataValidation, note, pivotTable, textFormatRuns, userEnteredFormat, userEnteredValue/u,
+      /repeatCell: name the fields in place of \*, .*: dataValidation, note, pivotTable, textFormatRuns, userEnteredFormat, userEnteredValue/u,
     ],
-    [written([{ note: "x" }, {}], "*"), /in place of \*: dataValidation/u],
+    [
+      written([{ note: "x" }], "note, *"),
+      /updateCells: name the fields in place of \*/u,
+    ],
+    [
+      {
+        updateSpreadsheetProperties: {
+          fields: "*",
+          properties: { title: "Plan" },
+        },
+      },
+      /updateSpreadsheetProperties: name the fields .*: autoRecalc, iterativeCalculationSettings, locale, spreadsheetTheme, timeZone, title/u,
+    ],
+    [
+      { repeatCell: { cell: {}, fields: "note,".repeat(1000) } },
+      /fields is longer than 4000 characters/u,
+    ],
     [
       written([{}], "note,colour"),
       /updateCells: fields names no field colour of Google's CellData/u,
@@ -281,4 +312,53 @@ test("a table's filter is found by its table, and one Google does not show is re
   const unknown = await over(there, on("t9"));
   assert.match(unknown.failure, /a table that Google does not show there/u);
   assert.equal(unknown.sent + bare.sent, 0);
+});
+
+const onTab = (sheetId: number) => ({
+  setBasicFilter: { filter: { range: { sheetId } } },
+});
+
+test("a filter on a tab or table made first loses nothing, and one on a copied tab waits", async () => {
+  const there = { basicFilter: FILTER };
+  for (const requests of [
+    [{ addSheet: { properties: { sheetId: 555 } } }, onTab(555)],
+    [
+      { addSheet: { properties: { sheetId: 555 } } },
+      { addTable: { table: { range: { sheetId: 555 }, tableId: "t5" } } },
+      ...on("t5"),
+    ],
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
+    const made = await over(there, requests);
+    assert.deepEqual(made, { failure: "", sent: 1 });
+  }
+  // A table made on a tab that has a filter is on that tab.
+  const old = await over(there, [
+    { addTable: { table: { range: { sheetId: 0 }, tableId: "t5" } } },
+    ...on("t5"),
+  ]);
+  assert.match(
+    old.failure,
+    /setBasicFilter\.sortSpecs \(the filter of tab 0\)/u
+  );
+  const copied = await over(there, [
+    { duplicateSheet: { newSheetId: 556, sourceSheetId: 0 } },
+    onTab(556),
+  ]);
+  assert.match(copied.failure, /in a call of its own, after this one/u);
+  // Only what stands before it counts.
+  const late = await over(there, [
+    onTab(555),
+    { addSheet: { properties: { sheetId: 555 } } },
+  ]);
+  assert.match(late.failure, /needs its sheetId or tableId in addSheet/u);
+  assert.equal(old.sent + copied.sent + late.sent, 0);
+});
+
+test("charts too many for one answer stop the batch, and it says that nothing was changed", async () => {
+  const { failure, sent } = await over({ isLookTooLarge: true }, [
+    { updateChartSpec: { chartId: 3, spec: {} } },
+  ]);
+  assert.match(failure, /more than one answer holds.*nothing was changed/u);
+  assert.equal(sent, 0);
 });
