@@ -1,5 +1,7 @@
 // A handler that reads who called it needs its contract to say whether that binds it to its caller.
 import assert from "node:assert/strict";
+import { globSync, readFileSync } from "node:fs";
+import nodePath from "node:path";
 
 import { Schema } from "effect";
 import { test } from "vitest";
@@ -9,6 +11,7 @@ import type { CallerBound } from "../packages/iii-effect/src/contract.ts";
 import {
   callerBoundProblems,
   callerReaders,
+  GUARDS,
   malformedUnbound,
   unboundProblems,
 } from "./caller-bound.ts";
@@ -96,6 +99,18 @@ test("a helper in another of the worker's files is followed, and so is a handler
   );
 });
 
+const Manifest = Schema.Struct({
+  exports: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  name: Schema.String,
+});
+
+/** A source that exports `guard`: its own, or passed on from another file. */
+const offers = (guard: string) =>
+  new RegExp(
+    `export (?:const ${guard}\\b|\\{[^}]*\\b${guard}\\b[^}]*\\})`,
+    "u"
+  );
+
 /** A handler that starts with `fromHub`, imported from `from`. */
 const guarded = (from: string) =>
   handler('yield* fromHub("mail");', `import { fromHub } from "${from}";`);
@@ -103,6 +118,29 @@ const guarded = (from: string) =>
 test("another worker's guard is a read of the caller, only from the entry that exports it", () => {
   assert.deepEqual(reads(guarded("messages/hub-only")), ["fromHub"]);
   assert.deepEqual(reads(guarded("elsewhere")), []);
+});
+
+test("every entry a worker offers a guard from is listed", () => {
+  const offered = globSync("workers/*/package.json").flatMap((manifest) => {
+    const { exports = {}, name } = Schema.decodeUnknownSync(Manifest)(
+      JSON.parse(readFileSync(manifest, "utf-8"))
+    );
+    return Object.entries(exports).flatMap(([entry, source]) => {
+      const text = readFileSync(
+        nodePath.join(nodePath.dirname(manifest), source),
+        "utf-8"
+      );
+      return [...GUARDS.keys()].flatMap((guard) =>
+        offers(guard).test(text)
+          ? [`${guard} ${nodePath.posix.join(name, entry)}`]
+          : []
+      );
+    });
+  });
+  const listed = [...GUARDS].flatMap(([guard, entries]) =>
+    entries.map((entry) => `${guard} ${entry}`)
+  );
+  assert.deepEqual(offered.toSorted(), listed.toSorted());
 });
 
 test("what is no read of this call's caller passes", () => {
