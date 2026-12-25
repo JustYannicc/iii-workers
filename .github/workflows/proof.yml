@@ -4,7 +4,7 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-# checks, web and clients are green on these commits in run 51731733557.
+# checks (1 to 12), web and clients are green on these commits in run 51731733557.
 # A stack of thirteen commits, each on top of the one before; L0 is main.
 env:
   L0: 853b8350d842bf8a126a52f2640b1584e6daa84c
@@ -20,7 +20,7 @@ env:
   L10: 9c63fffbc87f8895dcdb00835364e0f3d420c154
   L11: 5bf02d46cdc45245baf2ead0c9e49c69c0b02749
   L12: 5b6722aca4ebae6d302c26c4440f74a3abe7311c
-  L13: 92ed69997a4763f9f8f41c497c5d165866886458
+  L13: 1e1932230f4517a2d50928dce58e92fc42986614
 
 jobs:
   test:
@@ -30,6 +30,7 @@ jobs:
       max-parallel: 2
       matrix:
         include:
+          - { name: checks, layers: "13", kind: checks }
           - { name: fails-first, layers: "3 4", kind: fails_first, pages: "llm-router provider-openai", engine: true }
           - { name: llm-router, layers: "1 2 3 4 5 7 12", kind: router, pages: llm-router, engine: true }
           - { name: harness, layers: "2 5", kind: harness, pages: harness, engine: true }
