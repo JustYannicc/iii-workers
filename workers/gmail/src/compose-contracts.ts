@@ -84,7 +84,7 @@ export class DraftNotFound extends Schema.TaggedError<DraftNotFound>()(
 const Addresses = (what: string) =>
   Schema.optionalKey(
     Schema.Array(Schema.String).annotate({
-      description: `${what}, each as ada@example.com or Ada Lovelace <ada@example.com>.`,
+      description: `${what}, one entry for each person, as ada@example.com or Ada Lovelace <ada@example.com>.`,
     })
   );
 

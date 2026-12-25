@@ -4,7 +4,7 @@
 // https://developers.google.com/workspace/gmail/api/guides/sending
 import { randomBytes } from "node:crypto";
 
-import { addressOf } from "./people.ts";
+import { onePerson } from "./people.ts";
 
 /** What a message could not be built from, said to the caller. */
 export class UnbuildableError extends Error {
@@ -97,21 +97,26 @@ export const parseAddress = (written: string): Address | null => {
   return { email, name: name === "" ? null : name };
 };
 
+/** An entry of a header with the name it gives, without the quotes around that. */
+const written = (entry: string) => {
+  const address = parseAddress(entry);
+  return address === null || address.name === null
+    ? (address?.email ?? entry)
+    : `${address.name} <${address.email}>`;
+};
+
 /**
  * Each address of a header such as To, without its name; what is not surely one address stays as it
  * is written, so that nobody is left out.
  */
 export const addressesIn = (value: string | null): string[] =>
-  splitAddresses(value ?? "").map(addressOf);
+  splitAddresses(value ?? "").map(
+    (each) => onePerson(written(each))?.address ?? each
+  );
 
 /** Each address of a header with the name it gives, as the person reads it. */
 export const writtenIn = (value: string | null): string[] =>
-  splitAddresses(value ?? "").map((each) => {
-    const address = parseAddress(each);
-    return address === null || address.name === null
-      ? (address?.email ?? each)
-      : `${address.name} <${address.email}>`;
-  });
+  splitAddresses(value ?? "").map(written);
 
 /** RFC 2047 encoded words of at most 64 characters each, cut between characters. */
 export const encodedWords = (text: string): string[] => {

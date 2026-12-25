@@ -9,6 +9,7 @@ import { AT_ONCE, header, ME, Message, Thread } from "./google.ts";
 import { addressesIn } from "./mime.ts";
 import { isNoDraft, relabelMessages, spam } from "./modify.ts";
 import { outcomeOf, outcomesIn } from "./outcomes.ts";
+import { lower } from "./people.ts";
 import { service } from "./service.ts";
 import {
   describeReportSpam,
@@ -27,7 +28,7 @@ const FROM = { format: "metadata", metadataHeaders: "From" } as const;
 const senderOf = (message: Message) => {
   const from = header(message.payload?.headers ?? [], "From")?.trim() ?? "";
   const [one = UNKNOWN, ...more] = addressesIn(from);
-  return (more.length === 0 ? one : from).toLowerCase();
+  return lower(more.length === 0 ? one : from);
 };
 
 const mailOf = (account: string | undefined, id: string) =>
@@ -103,7 +104,7 @@ export const reportSpamLive = implement(reportSpam, (input) =>
         .flat()
         .filter(isNoDraft);
       const from = new Set(found.map(senderOf));
-      const read = new Set(senders.map((each) => each.toLowerCase()));
+      const read = new Set(senders.map(lower));
       yield* heldTo(
         "other_senders",
         from.size === senders.length &&
