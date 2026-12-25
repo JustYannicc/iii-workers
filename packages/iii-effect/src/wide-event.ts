@@ -1,14 +1,10 @@
 // One wide event per unit of work, built by evlog: an invocation, or a session. The unit owns
 // its outcome; event-record.ts makes it safe and sends it to the engine.
-import { Cause, Effect, Exit, Option, Schema } from "effect";
+import { Cause, Effect, Exit, Option } from "effect";
 import type { RequestLogger } from "evlog";
 import { EvlogLogger, withLogger } from "evlog/effect";
 
-import {
-  expectedError,
-  FailureIdentitySourceSchema,
-  messageOf,
-} from "./errors.ts";
+import { expectedError, identitySource, messageOf } from "./errors.ts";
 import { jsonSafe, prepareEvent } from "./event-safe.ts";
 import type { Invocation } from "./service.ts";
 import { defectOf } from "./wire.ts";
@@ -34,10 +30,7 @@ const recordExit = (
   }
   const failure = Cause.findErrorOption(exit.cause);
   if (Option.isSome(failure)) {
-    const source = Option.getOrUndefined(
-      Schema.decodeUnknownOption(FailureIdentitySourceSchema)(failure.value)
-    );
-    const error = expectedError(source);
+    const error = expectedError(identitySource(failure.value));
     logger.set({ failure: error.name, outcome: "failure" });
     logger.error(error);
     return;

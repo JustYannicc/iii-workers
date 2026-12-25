@@ -18,6 +18,7 @@ import { appOnlyGuard } from "./caller.ts";
 import { registration } from "./contract.ts";
 import type { AnySpec, FunctionSpec } from "./contract.ts";
 import { engineName } from "./engine-name.ts";
+import { isTraceId } from "./event-record.ts";
 import { failureDetail, isFailureDetailId } from "./failure-detail-contract.ts";
 import {
   failureCallerOf,
@@ -438,6 +439,9 @@ export function serve(
           }
           if (reference !== undefined) {
             wireOptions.reference = reference;
+          }
+          if (isTraceId(incoming.parent?.traceId)) {
+            wireOptions.trace = incoming.parent.traceId;
           }
           throw wireError(servable.spec, exit.cause, wireOptions);
         };

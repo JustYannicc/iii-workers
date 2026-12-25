@@ -9,6 +9,7 @@ import { CallAction } from "iii-sdk";
 
 import type { NameGate } from "./connection-name.ts";
 import { codeOf, messageOf } from "./errors.ts";
+import { namingFailures } from "./execute-span.ts";
 import { CallFailed, ObserveFailed, WorkerStopped } from "./failures.ts";
 import { CurrentInvocation } from "./service.ts";
 import type {
@@ -240,18 +241,28 @@ export const fromClient = (
           id,
           async (payload, metadata) => {
             // The SDK calls this inside the invocation's async context and its span.
-            const span = trace.getActiveSpan()?.spanContext();
-            return await handler(payload, {
-              invocation: invocationOf(client, metadata),
-              parent:
-                span === undefined
-                  ? undefined
-                  : {
-                      sampled: span.traceFlags % 2 === 1,
-                      spanId: span.spanId,
-                      traceId: span.traceId,
-                    },
-            });
+            const executing = trace.getActiveSpan();
+            const failedWith =
+              executing === undefined ? undefined : namingFailures(executing);
+            const span = executing?.spanContext();
+            try {
+              return await handler(payload, {
+                invocation: invocationOf(client, metadata),
+                parent:
+                  span === undefined
+                    ? undefined
+                    : {
+                        sampled: span.traceFlags % 2 === 1,
+                        spanId: span.spanId,
+                        traceId: span.traceId,
+                      },
+              });
+            } catch (error) {
+              if (error instanceof Error) {
+                failedWith?.(error);
+              }
+              throw error;
+            }
           },
           registration
         )

@@ -22,6 +22,9 @@ export interface LogCall {
   readonly payload: Record<string, unknown>;
 }
 
+/** What the SDK puts before each frame of spans on its telemetry socket. */
+const SPANS = "OTLP";
+
 const send = (socket: WebSocket | undefined, message: unknown) => {
   socket?.send(JSON.stringify(message));
 };
@@ -44,6 +47,10 @@ export const engineStandIn = async (options: StandInOptions = {}) => {
   const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   await once(server, "listening");
   const logs: LogCall[] = [];
+  /** Each batch of spans the SDK exported, as its JSON. */
+  const spans: string[] = [];
+  /** Every frame the SDK sent as telemetry, whatever it holds: spans, logs, metrics. */
+  const telemetry: string[] = [];
   const registered = new Set<string>();
   const answers = new Map<string, (result: unknown) => void>();
   let worker: WebSocket | undefined;
@@ -129,13 +136,21 @@ export const engineStandIn = async (options: StandInOptions = {}) => {
       type === "invocationresult" &&
       typeof invocationId === "string"
     ) {
-      answers.get(invocationId)?.(message.result);
+      answers.get(invocationId)?.(message.result ?? { error: message.error });
     }
   };
 
   server.on("connection", (socket, request) => {
-    // Telemetry arrives on its own socket; nothing here reads it.
+    // Telemetry arrives on its own socket and is kept as sent, the spans once more by themselves.
     if (request.url?.startsWith("/otel") === true) {
+      socket.on("message", (raw: Buffer) => {
+        const frame = raw.toString();
+        telemetry.push(frame);
+        if (frame.startsWith(SPANS)) {
+          spans.push(frame.slice(SPANS.length));
+          handled.dispatchEvent(new Event("message"));
+        }
+      });
       return;
     }
     worker = socket;
@@ -204,6 +219,8 @@ export const engineStandIn = async (options: StandInOptions = {}) => {
     releaseName: () => {
       released = true;
     },
+    spans,
+    telemetry,
     url: `ws://127.0.0.1:${address.port}`,
     when,
   };

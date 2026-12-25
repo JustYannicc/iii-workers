@@ -66,16 +66,21 @@ const branchForTag = (
     return undefined;
   }
   const { _tag } = record;
-  return union.types.find((member) => {
-    const object = typeAst(member);
-    if (!SchemaAST.isObjects(object)) {
-      return false;
+  for (const member of union.types) {
+    // A union within the union: contracts put a service's shared failures in as one.
+    const nested = branchForTag(member, value);
+    if (nested !== undefined) {
+      return nested;
     }
-    const tag = object.propertySignatures.find(
-      (property) => property.name === "_tag"
-    );
-    return tag !== undefined && literalValue(tag.type, _tag);
-  });
+    const object = typeAst(member);
+    const tag = SchemaAST.isObjects(object)
+      ? object.propertySignatures.find((property) => property.name === "_tag")
+      : undefined;
+    if (tag !== undefined && literalValue(tag.type, _tag)) {
+      return member;
+    }
+  }
+  return undefined;
 };
 
 type RedactValue = (

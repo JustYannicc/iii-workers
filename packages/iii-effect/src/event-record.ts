@@ -50,7 +50,7 @@ const ATTRIBUTE_KEYS = ["action", "failure", "iii", "outcome", "session"];
 
 // W3C ids: lowercase hex, never all zeros. Effect's tracer gives all-zero ids when the SDK runs
 // without OpenTelemetry, and the engine would file every such event under that one trace.
-const isTraceId = (value: unknown): value is string =>
+export const isTraceId = (value: unknown): value is string =>
   typeof value === "string" && /^(?!0+$)[0-9a-f]{32}$/u.test(value);
 const isSpanId = (value: unknown): value is string =>
   typeof value === "string" && /^(?!0+$)[0-9a-f]{16}$/u.test(value);

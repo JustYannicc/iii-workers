@@ -4,13 +4,9 @@
 // a handler's own `Effect.withSpan`: an expected failure keeps only its tag. A defect keeps
 // its diagnostics without host paths only with payloads on.
 import * as OtelTracer from "@effect/opentelemetry/OtelTracer";
-import { Cause, Effect, Exit, Layer, Option, Schema, Tracer } from "effect";
+import { Cause, Effect, Exit, Layer, Tracer } from "effect";
 
-import {
-  expectedError,
-  failureIdentity,
-  FailureIdentitySourceSchema,
-} from "./errors.ts";
+import { expectedError, failureIdentity, identitySource } from "./errors.ts";
 import { cleanPaths } from "./host-paths.ts";
 import { defectOf } from "./wire.ts";
 
@@ -38,10 +34,7 @@ export const cleanExit = (
   }
   const reasons = exit.cause.reasons.flatMap((reason) => {
     if (Cause.isFailReason(reason)) {
-      const source = Option.getOrUndefined(
-        Schema.decodeUnknownOption(FailureIdentitySourceSchema)(reason.error)
-      );
-      const error = expectedError(source);
+      const error = expectedError(identitySource(reason.error));
       return [Cause.fail(error)];
     }
     if (Cause.isDieReason(reason)) {
@@ -78,12 +71,7 @@ export const cleaning = (inner: Tracer.Tracer): Tracer.Tracer =>
         if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) {
           for (const reason of exit.cause.reasons) {
             if (Cause.isFailReason(reason)) {
-              const source = Option.getOrUndefined(
-                Schema.decodeUnknownOption(FailureIdentitySourceSchema)(
-                  reason.error
-                )
-              );
-              const identity = failureIdentity(source);
+              const identity = failureIdentity(identitySource(reason.error));
               attribute("error.type", identity.tag);
               attribute("error.code", identity.code);
             }

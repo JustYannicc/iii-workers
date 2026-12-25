@@ -15,7 +15,11 @@ import {
 } from "./backslash-keys.ts";
 import type { AnySpec, FunctionSpec } from "./contract.ts";
 import { messageOf, nameOf, stackOf } from "./errors.ts";
-import { isSafeFailureCode } from "./failure-identifiers.ts";
+import { named } from "./execute-span.ts";
+import {
+  isRecordedCallCode,
+  isSafeFailureCode,
+} from "./failure-identifiers.ts";
 import {
   redactedFailureFields,
   redactedFailureIsComplete,
@@ -111,8 +115,29 @@ const stackless = (message: string): Error => {
   return error;
 };
 
-const envelope = (origin: string, body: Record<string, unknown>) =>
-  stackless(JSON.stringify({ [ENVELOPE_KEY]: FORMAT, origin, ...body }));
+/** Which call failed: the function, and the trace a person finds its record under. */
+interface FailedAt {
+  readonly origin: string;
+  readonly trace: string | undefined;
+}
+
+/** The error an envelope travels in, and the name a trace may give it. */
+const envelope = (
+  { origin, trace }: FailedAt,
+  body: Record<string, unknown>,
+  name: string
+) =>
+  named(
+    stackless(
+      // `trace` last, and left out where there is none.
+      JSON.stringify({ [ENVELOPE_KEY]: FORMAT, origin, ...body, trace })
+    ),
+    name
+  );
+
+/** One of this package's own failures, named by its code. */
+const ownEnvelope = (at: FailedAt, code: string, message: string) =>
+  envelope(at, { error: { code, message } }, code);
 
 const JsonRecord = Schema.Record(Schema.String, Schema.Json);
 const tagOfJson = (value: Schema.Json | undefined): string => {
@@ -136,8 +161,16 @@ const redactedCodeOf = (failure: Schema.JsonObject): string => {
   return isSafeFailureCode(tag) ? tag : "Failure";
 };
 
+/** A typed failure's name, from its redacted fields: its literal tag, and a known call's code. */
+const nameOfFields = (fields: Schema.JsonObject): string => {
+  const tag = tagOfJson(fields);
+  return tag === "CallFailed" && isRecordedCallCode(fields.code)
+    ? `${tag} (${fields.code})`
+    : tag;
+};
+
 const redactedEnvelope = (
-  origin: string,
+  at: FailedAt,
   code: string,
   failure: Schema.JsonObject,
   complete: boolean,
@@ -149,17 +182,17 @@ const redactedEnvelope = (
     failure,
     redacted: true,
   } satisfies Record<string, Schema.Json>;
-  return reference === undefined
-    ? envelope(origin, body)
-    : envelope(origin, { ...body, reference });
+  return envelope(
+    at,
+    reference === undefined ? body : { ...body, reference },
+    nameOfFields(failure)
+  );
 };
 
 const WITHHELD = "[redacted]";
 
-const redactedUnknownFailure = (origin: string): Error =>
-  envelope(origin, {
-    error: { code: "invocation_failed", message: WITHHELD },
-  });
+const unknownFailure = (at: FailedAt): Error =>
+  ownEnvelope(at, "invocation_failed", WITHHELD);
 
 /** The declared failure as JSON, when the contract can encode it. */
 export const encodedDeclaredFailure = (
@@ -221,6 +254,8 @@ export interface WireErrorOptions {
   encodedFailure?: Schema.Json;
   format?: FailureWireMode;
   reference?: string;
+  /** The id of the trace the call ran in, which the answer carries. */
+  trace?: string;
 }
 
 /**
@@ -234,72 +269,62 @@ export const wireError = (
   options: WireErrorOptions = {}
 ): Error => {
   const format = options.format ?? currentFailureWireMode();
+  const at = { origin: spec.id, trace: options.trace };
   const failure = Cause.findErrorOption(cause);
   if (Option.isSome(failure)) {
     const { value } = failure;
     if (value instanceof InvalidInput) {
-      if (format === "redacted") {
-        return envelope(spec.id, {
-          error: {
-            code: "invalid_input",
-            message: redactedBuiltInMessage("invalid_input"),
-          },
-        });
-      }
-      return envelope(spec.id, {
-        error: { code: "invalid_input", message: value.message },
-      });
+      return ownEnvelope(
+        at,
+        "invalid_input",
+        format === "redacted"
+          ? redactedBuiltInMessage("invalid_input")
+          : value.message
+      );
     }
     const refused = refusal(value);
     if (refused !== undefined) {
-      if (format === "redacted") {
-        return envelope(spec.id, {
-          error: {
-            code: refused.code,
-            message: redactedBuiltInMessage(refused.code),
-          },
-        });
-      }
-      return envelope(spec.id, {
-        error: { code: refused.code, message: refused.message },
-      });
+      return ownEnvelope(
+        at,
+        refused.code,
+        format === "redacted"
+          ? redactedBuiltInMessage(refused.code)
+          : refused.message
+      );
     }
     const encoded =
       options.encodedFailure === undefined
         ? encodedDeclaredFailure(spec, cause)
         : options.encodedFailure;
     if (encoded !== undefined) {
+      const fields = redactedFailureFields(spec, encoded);
       if (format === "redacted") {
-        const fields = redactedFailureFields(spec, encoded);
         return redactedEnvelope(
-          spec.id,
+          at,
           redactedCodeOf(fields),
           fields,
           redactedFailureIsComplete(encoded, fields),
           options.reference
         );
       }
-      return envelope(spec.id, { failure: encoded });
+      return envelope(at, { failure: encoded }, nameOfFields(fields));
     }
     if (format === "redacted") {
-      return redactedUnknownFailure(spec.id);
+      return unknownFailure(at);
     }
   }
   if (Cause.hasInterruptsOnly(cause)) {
-    if (format === "redacted") {
-      return envelope(spec.id, {
-        error: {
-          code: "interrupted",
-          message: redactedBuiltInMessage("interrupted"),
-        },
-      });
-    }
-    return envelope(spec.id, {
-      error: { code: "interrupted", message: `${spec.id} was interrupted` },
-    });
+    return ownEnvelope(
+      at,
+      "interrupted",
+      format === "redacted"
+        ? redactedBuiltInMessage("interrupted")
+        : `${spec.id} was interrupted`
+    );
   }
-  if (format === "redacted") {
-    return redactedUnknownFailure(spec.id);
+  // With payloads off a defect says nothing of itself, so its answer says where its record is.
+  if (format === "redacted" || payloadsOffTraces()) {
+    return unknownFailure(at);
   }
   return wireDefect(Cause.squash(cause));
 };

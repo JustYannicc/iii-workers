@@ -1,7 +1,11 @@
 import { Predicate, Schema } from "effect";
+import type { Cause } from "effect";
 import * as ErrorReporter from "effect/ErrorReporter";
 
-import { isSafeFailureCode } from "./failure-identifiers.ts";
+import {
+  isRecordedCallCode,
+  isSafeFailureCode,
+} from "./failure-identifiers.ts";
 
 /** iii's error code of a rejected SDK promise, or `UNKNOWN`. */
 export const codeOf = (error: unknown): string => {
@@ -81,6 +85,14 @@ export const FailureIdentitySourceSchema = Schema.Struct({
 export type FailureIdentitySource = typeof FailureIdentitySourceSchema.Type;
 
 const EMPTY_FAILURE: FailureIdentitySource = {};
+
+type Raised = Cause.Fail<unknown>["error"];
+
+/** What a failure's identity is read from: the failure itself, since its class says its tag. */
+export const identitySource = (
+  failure: Raised
+): FailureIdentitySource | undefined =>
+  Predicate.isObject(failure) ? failure : undefined;
 const expectedErrors = new WeakMap<object, Error>();
 const reportedErrors = new WeakMap<object, Error>();
 const safeExpectedErrors = new WeakSet<object>();
@@ -126,30 +138,63 @@ export const reporterAnnotationsOf = (
   }
 };
 
+type Made = Error["constructor"];
+
+/** The literal in the `_tag` field of a class made with `Schema.TaggedError`. */
+const tagField = (made: Made): string | undefined => {
+  const at = ["fields", "_tag", "ast", "literal"] as const;
+  let value: unknown = made;
+  for (const key of at) {
+    if (!Predicate.hasProperty(value, key)) {
+      return undefined;
+    }
+    value = value[key];
+  }
+  return Predicate.isString(value) ? value : undefined;
+};
+
+/**
+ * The tag a failure's class declares: the literal in a schema class's fields, whatever identifier
+ * the class has, else the `name` Effect gives a tagged error's prototype. A tag set while the
+ * worker runs, on a plain error or an object, is text like any other.
+ */
+const declaredTag = (failure: FailureIdentitySource): string | undefined => {
+  const { _tag } = failure;
+  if (!(failure instanceof Error) || !isSafeFailureCode(_tag)) {
+    return undefined;
+  }
+  // The class that names itself is the nearest one with a tag or a `name` of its own.
+  for (
+    let owner = Reflect.getPrototypeOf(failure);
+    owner !== null && owner !== Error.prototype;
+    owner = Reflect.getPrototypeOf(owner)
+  ) {
+    const declared = tagField(owner.constructor);
+    if (declared !== undefined) {
+      return declared === _tag ? _tag : undefined;
+    }
+    const name = Object.getOwnPropertyDescriptor(owner, "name");
+    if (name !== undefined) {
+      return name.value === _tag ? _tag : undefined;
+    }
+  }
+  return undefined;
+};
+
 /** A failure's observable identity, without reading its message or domain fields. */
 export const failureIdentity = (
   failure: FailureIdentitySource = EMPTY_FAILURE
 ): FailureIdentity => {
-  let tag = "Failure";
-  let code = tag;
   try {
-    if (Predicate.hasProperty(failure, "_tag")) {
-      const { _tag } = failure;
-      if (typeof _tag === "string") {
-        tag = isSafeFailureCode(_tag) ? _tag : "Failure";
-        code = tag;
-      }
-    }
-    if (tag === "CallFailed" && Predicate.hasProperty(failure, "code")) {
-      const { code: failureCode } = failure;
-      if (isSafeFailureCode(failureCode)) {
-        code = failureCode;
-      }
-    }
+    const tag = declaredTag(failure) ?? "Failure";
+    const code =
+      tag === "CallFailed" && Predicate.hasProperty(failure, "code")
+        ? failure.code
+        : undefined;
+    return { code: isRecordedCallCode(code) ? code : tag, tag };
   } catch {
     return { code: "Failure", tag: "Failure" };
   }
-  return { code, tag };
 };
 
 const cached = (

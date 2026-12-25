@@ -37,6 +37,15 @@ const Typed = Schema.fromJsonString(
   })
 );
 const readTyped = Schema.decodeUnknownOption(Typed);
+/** What one of them says of a crash or a refused input, as it travels the same way. */
+const readOwn = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      error: Schema.Struct({ message: Schema.String }),
+      "iii-effect": Schema.Int,
+    })
+  )
+);
 
 /** How an error's text says which function it came through; the step's title says that already. */
 const TRAVELLED = /^(?:[\w-]+(?:::[\w-]+)+: )?remote error \([\w/.-]+\): /u;
@@ -44,7 +53,12 @@ const TRAVELLED = /^(?:[\w-]+(?:::[\w-]+)+: )?remote error \([\w/.-]+\): /u;
 /** An error's text for a person: what a typed failure says of itself, without how it travelled. */
 const inWords = (text: string): string => {
   const at = text.indexOf("{");
-  const typed = at === -1 ? Option.none() : readTyped(text.slice(at));
+  const travelled = at === -1 ? "" : text.slice(at);
+  const own = readOwn(travelled);
+  if (Option.isSome(own)) {
+    return own.value.error.message;
+  }
+  const typed = readTyped(travelled);
   if (Option.isNone(typed)) {
     const plain = text.replace(TRAVELLED, "").trim();
     return plain === "" ? text : plain;

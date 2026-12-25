@@ -23,6 +23,7 @@ import { isRecord } from "./is-record.ts";
 
 // `{"iii-effect": FORMAT, "origin": <function id>, "failure": <typed failure>}` or
 // `{"iii-effect": FORMAT, "origin": <function id>, "error": {code, message}}`.
+// Either also carries `"trace"`, the id of the trace the failed call ran in, for a person to look up.
 export const FORMAT = 1;
 export const ENVELOPE_KEY = "iii-effect";
 // Every envelope starts with this, and no other message this package sends does.
