@@ -20,13 +20,14 @@ jobs:
           - { name: "ide step 1 alone", os: ubuntu-24.04, commit: "62019e06ad48094d5a260f9b54ccc0c5482fab05", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast" }
           - { name: "ide steps alone", os: ubuntu-24.04, commit: "1aa7810f87cc6e7b2ddecdb928af11b53e3d5202", folder: ide, run: "each_alone 62b9b9cece856683feb8068fd7985b8b5603a1e1" }
           - { name: "ide clone: clippy and tests", os: ubuntu-24.04, commit: "d29c9d7ea200f894f0cf2e479a0e9216808252c8", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast repository" }
-          - { name: "harness tests", os: ubuntu-24.04, commit: "2267096cfe5a83247eb97a9558f80e11e3ae680a", folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness tests", os: ubuntu-24.04, commit: "e8ec77ad1cf7be7be8a43fa26a87156f8a9097f3", folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness top: tests", os: ubuntu-24.04, commit: "9cf57c4f637ef98c86bf953d148a2a7bb9d06586", folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
           - { name: "harness to spawn: tests", os: ubuntu-24.04, commit: "f07d1616071c33a723330a8a8d6145d9a0cb7135", folder: harness, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness clippy", os: ubuntu-24.04, commit: "2267096cfe5a83247eb97a9558f80e11e3ae680a", folder: harness, run: "lint && cargo fmt --all -- --check" }
-          - { name: "harness steps alone", os: ubuntu-24.04, commit: "7093fbc95c0ba7923b7da32542709d3bfa1f9a65", folder: harness, run: "each_alone 4d907de963dd3138141f0581124b12333bee70b5 f07d1616071c33a723330a8a8d6145d9a0cb7135 12ebd22fc6ab73ee225b542af040e9ff0aae5b8f" }
-          - { name: "agents may not change projects", os: ubuntu-24.04, commit: "2267096cfe5a83247eb97a9558f80e11e3ae680a", folder: approval-gate, run: "cargo test --locked --test repository_permissions" }
+          - { name: "harness clippy", os: ubuntu-24.04, commit: "e8ec77ad1cf7be7be8a43fa26a87156f8a9097f3", folder: harness, run: "lint && cargo fmt --all -- --check" }
+          - { name: "harness steps alone", os: ubuntu-24.04, commit: "7093fbc95c0ba7923b7da32542709d3bfa1f9a65", folder: harness, run: "each_alone 4d907de963dd3138141f0581124b12333bee70b5 f07d1616071c33a723330a8a8d6145d9a0cb7135 e8ec77ad1cf7be7be8a43fa26a87156f8a9097f3 9cf57c4f637ef98c86bf953d148a2a7bb9d06586" }
+          - { name: "agents may not change projects", os: ubuntu-24.04, commit: "e8ec77ad1cf7be7be8a43fa26a87156f8a9097f3", folder: approval-gate, run: "cargo test --locked --test repository_permissions" }
           - { name: "console types and tests", os: ubuntu-24.04, commit: "b4c600764a37b6ee72a8c09abceecd7f0c868652", folder: ade/web, run: "console_checks" }
-          - { name: "console asks for the project", os: ubuntu-24.04, commit: "2a30de5897a0560c82f6ee31961d54d20092bfdd", folder: ade/web, run: "console_checks" }
+          - { name: "console asks for the project", os: ubuntu-24.04, commit: "a96c75d28844de4918f7ef83ef2aa2dc9fa1a94d", folder: ade/web, run: "console_checks" }
           - { name: "the Stop test on main, 60 times", os: ubuntu-24.04, commit: "45095a78dcace19cdbee12a8b0370c3cc9208e7d", folder: harness, run: "many_times a_stop_during_the_summary_leaves_the_queued_message_its_turn" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
