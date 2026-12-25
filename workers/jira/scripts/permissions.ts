@@ -5,6 +5,7 @@
 //   pnpm --filter jira permissions
 import { writeFileSync } from "node:fs";
 
+import { issueChanged, onAccountRemoved } from "../src/contracts/events.ts";
 import { implementations } from "../src/functions.ts";
 
 const HEAD = `# Agent permissions for the jira worker. First match wins. Written by scripts/permissions.ts
@@ -27,6 +28,13 @@ rules:
   - "!jira::on-config-change"
 `;
 
+const EVENTS = `  # Deletes what is kept about accounts removed on Connections; it runs by itself.
+  - "!${onAccountRemoved.id}"
+  # The event: observed, never called. Its poll asks Jira on the worker's own clock.
+  - "!${issueChanged.id}"
+  - "!${issueChanged.id}::poll"
+`;
+
 /** The file's text. */
 export const permissionsYaml = () => {
   const reads = implementations
@@ -37,6 +45,7 @@ export const permissionsYaml = () => {
   const generated = reads.filter((id) => /^jira::(?:api|agile)::/u.test(id));
   return [
     HEAD,
+    EVENTS,
     "  # Hand-written reads, and the reads among the functions that name a route.\n",
     ...handWritten.map((id) => `  - ${id}\n`),
     `  # The generated reads: ${generated.length} of Atlassian's documented operations.\n`,

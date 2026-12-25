@@ -31,6 +31,10 @@ Entry `default-jira` in the default Compose namespace (`jira` when started direc
 | --- | --- | --- |
 | `default_site` | empty | The site a call uses when it names none and the account reaches several, or always for an API token account (by name or address, not cloud id) |
 | `page_size` | `25` | How many a hand-written list answers when the call does not say (1 to 100) |
+| `poll_seconds` | `60` | Seconds between two looks at an account while something observes its [event](#events) (30 to 3600) |
+| `event_accounts` | empty | The accounts that are looked at, by their names on the Connections page; empty for every connected Jira account |
+| `due_limit` | `1000` | Changes that may wait to go out before a look is held |
+| `event_attempts` | `5` | Tries at a change whose delivery may have landed, before it is passed over |
 
 `pnpm call configuration::set '{"id":"default-jira","value":{"default_site":"example","page_size":25}}'`
 
@@ -159,6 +163,55 @@ What a person can do in Jira and Atlassian's OAuth API cannot is a function all 
 | `jira::automation::rules::list`, `jira::automation::rules::run`, `jira::automation::rules::set-enabled` | run and set-enabled | An API token account on Atlassian's [Automation REST API](https://developer.atlassian.com/cloud/automation/rest/), which refuses OAuth 2.0 and Forge apps |
 
 An API token route needs connect to hold a token account in the Atlassian suite beside the sign-ins ([Needs from Connect](#needs-from-connect)). A browser route needs the account signed in to Atlassian in the browser worker's profile, once, by a person; nothing here signs in.
+
+## Events
+
+| Event | Reports |
+| --- | --- |
+| `jira::on-issue-changed` | An issue the account reported, is assigned or watches, on any of its sites. `kind` is `created`, `done` (moved to a status in Jira's done category), `status_changed` (moved to any other, reopening included), `commented`, or `changed` for anything else that moves Jira's change time, such as a field, a worklog or an edited comment |
+
+It carries `account`, `site` (the cloud id), `issue_id` (numeric; it stays when the issue moves to another project, which its key does not), `at` (Jira's time of the change, in UTC) and `event_id`. `by_account` says whether the account itself created or last moved the issue, or wrote every new comment; it is left out for `changed`, since Jira's search does not say who did. `commented` comes with `comment_id`, the newest new comment, by somebody else if any of them is. No event carries a key, a summary, a text, a status name or a person: `jira::issues::get` takes `issue_id` as its `key`, with `site` and `account`.
+
+```ts
+worker.registerFunction("triage::on-comment", async ({ input }) => {
+  await triage(input.account, input.site, input.issue_id, input.comment_id);
+  return null;
+});
+worker.observe(
+  {
+    function_id: "jira::on-issue-changed",
+    filters: {
+      "input.kind": { $eq: "commented" },
+      "input.by_account": { $eq: false },
+    },
+    capture: ["input"],
+  },
+  "triage::on-comment"
+);
+```
+
+Jira's [webhooks](https://developer.atlassian.com/cloud/jira/platform/webhooks/) need an address Jira can reach, so the worker asks every `poll_seconds`, only while something observes the event. `jira::on-issue-changed::poll` is that look; call it to look now.
+
+| Requests a look | When | [Points](https://developer.atlassian.com/cloud/jira/platform/rate-limiting/) |
+| --- | --- | --- |
+| 1 search per site: `reporter`, `assignee` or `watcher` is `currentUser()`, 25 issues at most | always | 1, and 1 for each issue changed in the last ten minutes |
+| 1 for the status moves of all issues found, up to 3 where there are more than 1,000 moves | something changed | 1, and what Jira counts for the moves |
+| 1 for the newest comments of each issue that was neither created nor moved | such an issue | 1, and 1 for each of up to 5 comments |
+
+A quiet site takes 60 points an hour at 60 seconds, and a changed issue about 20 more in all, of the 65,000 an hour Atlassian gives an app for all its accounts and sites together. Beside that, the list of the account's sites is asked for about once a minute. After an absence the issues are read on page by page, oldest change first, about 65 requests a minute while it lasts. When Jira refuses with 429, that account waits as long as its `Retry-After` asks, and longer after each refusal in a row, up to 30 minutes; the others go on. Any other failure of one site holds up only that site, which goes on from where it stood (`site_failed` on the look's wide event).
+
+What a subscriber may rely on:
+
+- **At least once.** The place in `state` moves only after every change behind it was sent: act once per `event_id`. It is the account, the site, the issue and Jira's own time of the change, the same in every copy of the worker.
+- **One event for what happened between two looks.** `kind` is the most of it, in the order `done`, `created`, `status_changed`, `commented`, `changed`: an issue moved and commented on within the minute comes once, as `status_changed`, and one that was done and taken back as `status_changed` too. Moved from one done status to another, it is `done` again. A move or a comment Jira would not tell about comes as `changed`, and so does a comment a look had no time left to ask for: it asks for a minute.
+- **It can be minutes late.** Jira's search shows a change after ["a few seconds to minutes"](https://developer.atlassian.com/cloud/jira/platform/search-and-reconcile/), later after a bulk change, so every look reads the last ten minutes again. A change that takes Jira longer than that to show is missed when nothing else happens to the issue.
+- **What is not reported.** A first look starts from now, and so does a site the account comes to reach. An issue that was deleted, archived with its project or taken out of the account's sight, or that it no longer reports, is assigned or watches, leaves Jira's search without a word. What moves no change time is not seen, which includes coming to watch an issue. Mentions alone do not count. Where a site refuses the question about watched issues, those are left out (`watched_left_out`) and the others are reported.
+- **While nothing observes, nothing is lost:** the first subscriber back gets each issue's last change since. While others observe, one that is away misses what they got.
+- **An account is a person at Atlassian.** When its name is given to another, the event starts from now there (`account_changed`). Renamed, it starts from now under its new name. One that needs a person to sign in is left out until they did, then goes on from where it stood. An API token account is looked at on the `default_site` alone.
+- **Gone with the account.** The places and what is due behind them are deleted from `state` when the person removes the account on Connections, through [`removed-accounts`](https://github.com/JustYannicc/iii-workers/tree/main/packages/removed-accounts). They hold ids and times.
+- **Bounded.** A change the engine refused stays due until it goes out; one that may have been sent is tried `event_attempts` times, then passed over with `gave_up`. While `due_limit` changes wait, the look is held and says `due_full`. An issue that cannot be read is named under `unreadable` and passed over. An account on so many sites that a minute does not do for them has the rest looked at next time (`sites_left`).
+
+`live/events.ts` proves it on a scratch engine against Jira sites in memory: changes in two accounts and at three sites, and around a restart of the worker, each once, with no word of theirs in an event, the engine's logs or what is kept. How Jira behaves is from Atlassian's documentation and, for the times of a bulk changelog (milliseconds, where the documentation has a date), from what other projects report; no connected account was used.
 
 ## Jira Cloud, measured
 
@@ -323,7 +376,7 @@ A generated function's input is checked against Atlassian's documented parameter
 
 ## Permissions
 
-`iii-permissions.yaml` denies the worker's own `on-config-change` hook to agents first, then lists every read: the hand-written ones, the reads among the route functions, and the 350 generated reads. Everything else writes in the person's name, where colleagues see it, and needs approval; some of it, such as `jira::api::delete-project-asynchronously` or a bulk delete, cannot be undone. `scripts/permissions.ts` writes the file from the served functions (`pnpm --filter jira permissions`), and a test fails when the two disagree.
+`iii-permissions.yaml` denies agents the worker's own `on-config-change` hook, the event with its poll, and `jira::on-account-removed`, which deletes what is kept about a removed account. Then it lists every read: the hand-written ones, the reads among the route functions, and the 350 generated reads. Everything else writes in the person's name, where colleagues see it, and needs approval; some of it, such as `jira::api::delete-project-asynchronously` or a bulk delete, cannot be undone. `scripts/permissions.ts` writes the file from the served functions (`pnpm --filter jira permissions`), and a test fails when the two disagree.
 
 ## Needs from Connect
 
@@ -357,12 +410,16 @@ pnpm call jira::api::get-issue-watchers '{"account":"proof","issueIdOrKey":"PROJ
 | `src/site.ts`, `src/settings.ts` | Which site a call goes to; the settings |
 | `src/issues.ts`, `src/comments.ts`, `src/worklogs.ts`, `src/meta.ts` | The hand-written handlers |
 | `src/comment-visibility.ts` | Who sees a comment, kept while its text changes |
+| `src/events.ts`, `src/contracts/events.ts` | The event: whose a place is, which sites are asked, and what it says |
+| `src/changed-issues.ts`, `src/jira-time.ts` | What changed at a site since the last look: the search, its paging, Jira's clock |
+| `src/issue-kinds.ts` | What happened to an issue: created, moved, commented on |
 | `src/rich-text.ts` | Plain text to Atlassian Document Format, with mentions |
 | `src/api.ts` | The generated functions of both documents, on the site lookup |
 | `src/routes.ts` | The handlers that refuse with `NotOffered` and a route |
 | `src/functions.ts`, `src/index.ts` | Everything served, and the worker |
 | `scripts/permissions.ts` | Writes `iii-permissions.yaml` from the served functions |
 | `tests/fake-jira.ts`, `tests/fake-jira-more.ts` | A stand-in for Jira's REST APIs, from Atlassian's published shapes |
+| `tests/fake-issues.ts`, `tests/events-world.ts`, `live/` | Jira sites in memory for the event, its test worker, and its proof on an engine |
 | `tests/worker.ts` | The functions on a test worker with connect standing in |
 | `tests/*.test.ts` | The handlers, the generated functions, the routes and the permissions file |
 | `tests/stand-in.ts` | The fake Jira and an OAuth server over HTTP, for a proof on an engine |

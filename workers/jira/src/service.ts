@@ -57,5 +57,7 @@ export const service = defineService({
     // Atlassian takes an upload only with X-Atlassian-Token: no-check, its guard against forms
     // posted from other sites, and ignores it on every other request.
     headers: { "X-Atlassian-Token": "no-check" },
+    // When Jira answered, by its own clock: what the event goes on from (jira-time.ts).
+    pass_headers: ["date"],
   },
 });

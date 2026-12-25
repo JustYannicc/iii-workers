@@ -47,7 +47,14 @@ const SITE = {
 const functions = served.pipe(
   Layer.provide(
     Layer.mergeAll(
-      settings.of({ default_site: "", page_size: 25 }),
+      settings.of({
+        default_site: "",
+        due_limit: 1000,
+        event_accounts: [],
+        event_attempts: 5,
+        page_size: 25,
+        poll_seconds: 60,
+      }),
       Layer.succeed(
         SiteLookup,
         SiteLookup.of({

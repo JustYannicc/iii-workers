@@ -16,6 +16,11 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!jira::on-config-change"
+  # Deletes what is kept about accounts removed on Connections; it runs by itself.
+  - "!jira::on-account-removed"
+  # The event: observed, never called. Its poll asks Jira on the worker's own clock.
+  - "!jira::on-issue-changed"
+  - "!jira::on-issue-changed::poll"
   # Hand-written reads, and the reads among the functions that name a route.
   - jira::sites::list
   - jira::issues::search
