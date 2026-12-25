@@ -1,0 +1,69 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+  actions: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: 162366ae396faf93c160b282e78fe9525b41cafa
+  TAG: 4699c5b3de33fca498fbcaf96cb0f7737b261c7e
+  III_TELEMETRY_ENABLED: "false"
+  SKIP_UI_BUILD: "1"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: clippy, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: page and permissions, run: "pnpm --dir ui test && pnpm --dir ../harness/ui build && cd ../approval-gate && cargo test --locked --test repository_permissions" }
+          - { name: both ways, run: "cargo build --locked && chmod +x $GITHUB_WORKSPACE/../old/voice && python3 -I $GITHUB_WORKSPACE/../proof/both_ways.py $III_027 $GITHUB_WORKSPACE/../old/voice target/debug/voice $GITHUB_WORKSPACE/../proof/stand_in.mjs" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Get the commit, and what lies between it and the release tag
+        run: |
+          git init -q ../proof && git -C ../proof fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git -C ../proof checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 20 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          test "$(git ls-remote https://github.com/iii-hq/workers.git 'refs/tags/voice/v0.3.15^{}' 'refs/tags/voice/v0.3.15' | tail -1 | cut -f1)" = "$TAG"
+          git merge-base --is-ancestor "$TAG" HEAD
+          git log --format='%H %an | %s' "$TAG..HEAD"
+      - name: Tools and engines
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq cmake g++ libvulkan-dev glslc spirv-headers strace
+          get() { curl -fsSL -o /tmp/iii.tgz "https://github.com/iii-hq/iii/releases/download/iii%2Fv$1/iii-x86_64-unknown-linux-gnu.tar.gz"; echo "$2  /tmp/iii.tgz" | sha256sum -c -; mkdir -p "/tmp/iii-$1"; tar -xzf /tmp/iii.tgz -C "/tmp/iii-$1"; find "/tmp/iii-$1" -name iii -type f | head -1; }
+          a=$(get 0.28.0 f9bd3e80f133c7b7904bb63eccb4da77b6fe91f9ae047a8f55ee6deac5d2eb75 | tail -1)
+          b=$(get 0.27.1 367b80be42f07d682e9ac247b6671de565e81969133ff23fc107f2512a4207ac | tail -1)
+          chmod +x "$a" "$b"; echo "III_ENGINE_BIN=$a" >> "$GITHUB_ENV"; echo "III_027=$b" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Build the page
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --dir voice/ui build
+      - name: The version before, built from 316684954933e47889c51b3eddb8e9efb1d12671 in an earlier run
+        if: matrix.name == 'both ways'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh run download 51711345975 -R "$GITHUB_REPOSITORY" -n voice-both -D ../both && mkdir ../old && cp ../both/voice-0.3.12 ../old/voice && echo "10f5d751d4e4a31276afe6753a0d37c687c5976b00537927858e4936aeccb544  ../old/voice" | sha256sum -c - && cp ../old/voice voice-0.3.12
+      - name: Run it
+        working-directory: voice
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+          ${{ matrix.run }}
+      - name: Keep both versions, for the next proof
+        if: always() && matrix.name == 'both ways'
+        uses: actions/upload-artifact@v4
+        with:
+          name: voice-both
+          path: |
+            ${{ github.workspace }}/voice/target/debug/voice
+            ${{ github.workspace }}/voice-0.3.12
+          if-no-files-found: warn
+          retention-days: 7
