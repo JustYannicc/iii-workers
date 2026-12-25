@@ -127,6 +127,16 @@ On a development machine, `node examples/pool-runtime/managed/tests/console_page
 
 On a development machine, prove the same access list and all three checks against the pinned engine with `node examples/pool-runtime/managed/tests/console_engine.mjs`. It takes the frozen engine entry, moves it to free loopback ports in a temporary home and runs Gateway's real checks and the supervisor's own reading of the engine. It needs Python 3.10 (`PYTHON` names one). The pool's workers are stand-ins and no container is involved.
 
+### Check the provisioning port
+
+```sh
+python3 -IBSu examples/pool-runtime/managed/tests/release_linux/check.py --build-supervised-front-provisioning "$EARLIER_SHA" "$LATER_SHA"
+```
+
+Allow 45 minutes on a fresh hosted ARM64 runner with the same release pair as `--build-supervised-front`. The harness upgrades with `--profile supervised-front --console --provisioning`, checks the exact three published ports and connects from the host to `127.0.0.1:18372`. Every path must give 401 without the bearer or with a wrong one, and 404 with it outside Users and Groups. The harness then deletes the synthetic person and groups, creates them anew and changes each. That person signs in and completes one synthetic turn. After a deactivation through the port their key must be refused without a turn, also once they are active again. Access's port 39871 must be closed to the host, on loopback and on the project bridge.
+
+The writer then exits with 81. All checks repeat on the replacement at the same address with the same bearer. Three more starts follow: six services with `--provisioning` alone, the same release without the option, and the earlier release. The last two must publish nothing.
+
 ### Check capacity after four complete UTC weeks
 
 Run these commands on **separate fresh hosted ARM64 runners** with the same release pair. The first exercises supervision and shutdown. The second exercises the figures, one automatic writer replacement and a missing quarter. Allow 45 minutes per runner.

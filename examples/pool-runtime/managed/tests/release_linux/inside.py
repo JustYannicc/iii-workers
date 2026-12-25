@@ -52,7 +52,7 @@ def reachable(address, port):
         return probe.connect_ex((address, port)) == 0
 
 
-def private_only(project, child, token, *, console=False):
+def private_only(project, child, token, *, console=False, provisioning=False):
     wait_front(child, token, phase="awaiting_configuration")
     members = observe.processes(project)
     assert set(members) == {*observe.IDENTITIES, "gateway"}
@@ -60,6 +60,8 @@ def private_only(project, child, token, *, console=False):
     published = {"8317/tcp": [{"HostIp": "127.0.0.1", "HostPort": "18317"}]}
     if console:
         published["39875/tcp"] = [{"HostIp": "127.0.0.1", "HostPort": "18375"}]
+    if provisioning:
+        published["39872/tcp"] = [{"HostIp": "127.0.0.1", "HostPort": "18372"}]
     assert engine["HostConfig"]["PortBindings"] == published
     assert reachable("127.0.0.1", 18375) is console
     for network in engine["NetworkSettings"]["Networks"].values():
@@ -241,7 +243,8 @@ def scenarios(host, tasks, candidate, previous, cluster, supervise, wait_ready, 
         raise AssertionError
 
 
-def exercise(work, host, tasks, install, node_trust, supervise, wait_ready, *, seeded=False, console=False):
+def exercise(work, host, tasks, install, node_trust, supervise, wait_ready, *, seeded=False, console=False,
+             provisioning=False):
     ca = work / "ca"
     node_trust(host, ca)
     one, two = json.loads((work / "approved.json").read_bytes())
@@ -273,5 +276,9 @@ def exercise(work, host, tasks, install, node_trust, supervise, wait_ready, *, s
         if console:
             import inside_console
             inside_console.exercise(host, tasks, candidate, one, cluster, supervise, wait_ready, rollback)
+            return
+        if provisioning:
+            import inside_provisioning
+            inside_provisioning.exercise(host, tasks, candidate, one, cluster, supervise, wait_ready, rollback, check)
             return
         scenarios(host, tasks, candidate, one, cluster, supervise, wait_ready, rollback, check)

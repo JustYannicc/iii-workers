@@ -25,7 +25,7 @@ def processes(project):
             for row in json.loads(run("docker", "inspect", *ids))}
 
 
-def verify(project, images, task, revision, engine, sampling):
+def verify(project, images, task, revision, engine, sampling, *, published=None):
     active = processes(project)
     assert set(active) == set(IDENTITIES) and len(containers(project)) == len(active)
     overlay = json.loads((task / "task.json").read_bytes())["services"]
@@ -36,7 +36,8 @@ def verify(project, images, task, revision, engine, sampling):
         assert config["User"] == expected and row["State"]["Running"] and not row["RestartCount"]
         assert config["Image"] == images[role] and host["ReadonlyRootfs"] and not host["Privileged"]
         assert row["Image"] == run("docker", "image", "inspect", "-f", "{{.Id}}", images[role])
-        assert not host["GroupAdd"] and host["CapDrop"] == ["ALL"] and not host["PortBindings"]
+        assert not host["GroupAdd"] and host["CapDrop"] == ["ALL"]
+        assert (host["PortBindings"] or {}) == (published or {} if role == "engine" else {})
         assert set(host["SecurityOpt"]) & {"no-new-privileges", "no-new-privileges:true"}
         assert not row["State"]["OOMKilled"]
         execute = ["docker", "exec", row["Id"]]
