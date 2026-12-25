@@ -7,6 +7,7 @@
 // and outputs iii's `state` worker, which is handed a workflow's result, copies onto its own spans.
 // That process's III_DISABLE_TRACE_PAYLOADS turns them off.
 //   pnpm engine && pnpm --filter iii-effect-workflow live live/failed-calls.ts
+// CI runs it in the `registry` job, on every pull request that can reach a worker.
 import "iii-effect/private";
 import { Effect, Exit, Layer, Schedule, Schema } from "effect";
 import { Activity, Workflow } from "effect/workflow";
