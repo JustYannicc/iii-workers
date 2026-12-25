@@ -118,7 +118,16 @@ test('snooze, groups and notices with the real workers', async ({ browser, stack
 
   const failed: string[] = []
   // Each stands on its own, so that one run shows everything that is wrong.
+  let gone = false
   const step = async (name: string, run: () => Promise<unknown>) => {
+    if (gone) return
+    const alive = await Promise.race([call('session::list', { limit: 1 }).then(() => true, () => false), pause(15_000).then(() => false)])
+    if (!alive) {
+      gone = true
+      failed.push(`the engine is gone before: ${name}`)
+      say('ENGINE GONE before', name)
+      return
+    }
     try {
       say('OK', name, (await run()) ?? '')
     } catch (error) {
