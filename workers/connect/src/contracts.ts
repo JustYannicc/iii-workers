@@ -5107,6 +5107,12 @@ export const signInHereFn = defineFunction({
  */
 export const SignInEnded = Schema.Struct({
   redirect_mismatch: Schema.optionalKey(Schema.Literal(true)),
+  app_lacks_rights: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "The service refused the rights the sign-in asks for, which its OAuth app may lack.",
+    })
+  ),
   not_completed: Schema.optionalKey(
     Schema.Literal(true).annotate({
       description:

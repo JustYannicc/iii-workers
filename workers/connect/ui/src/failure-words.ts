@@ -866,6 +866,9 @@ export const inWords = <A, E extends Failure, R>(
     Effect.catchDefect(() => Effect.fail(new SaidHere({ message: GENERIC })))
   );
 
+/** connect's reason for a sign-in whose OAuth app may lack rights it asks for. */
+export const APP_LACKS_RIGHTS = "sign-in.app-lacks-rights";
+
 // The tab can fail without an account event. Only use local sentences and the name on
 // the row. The rendered reason from the attempt never reaches the page.
 const ATTEMPT = new Map<string, string>([
@@ -886,6 +889,10 @@ const ATTEMPT = new Map<string, string>([
   [
     "sign-in.declined",
     "Access to {{suite}} was declined. Try again to allow access.",
+  ],
+  [
+    APP_LACKS_RIGHTS,
+    "{{suite}} refused the rights this sign-in asks for. Its OAuth app may lack some of them: add them to the app, then try again.",
   ],
   [
     "sign-in.redirect-mismatch",
@@ -995,6 +1002,10 @@ export const saysOldWorks = (problem: string) =>
 export const saysRanOut = (problem: string, name: string) =>
   // With several accounts the message begins with which.
   problem.endsWith(signInExpired(name));
+
+/** Whether a sentence says that the sign-in's OAuth app may lack rights. */
+export const saysAppLacksRights = (problem: string, name: string) =>
+  problem.endsWith(sentenceOf(APP_LACKS_RIGHTS, name));
 
 export const attemptWords = (
   key: string,

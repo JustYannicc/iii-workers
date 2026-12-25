@@ -6,7 +6,12 @@ import { fakeConsole } from "iii-effect-ui/testing";
 import { onTestFinished, test, vi } from "vitest";
 
 import { accountAttempt, listAccounts } from "../src/contracts.ts";
-import { attemptWords, GENERIC } from "../ui/src/failure-words.ts";
+import {
+  APP_LACKS_RIGHTS,
+  attemptWords,
+  GENERIC,
+  saysAppLacksRights,
+} from "../ui/src/failure-words.ts";
 import {
   announcement,
   problems,
@@ -125,6 +130,19 @@ test("the mismatch on the row names the attempted callback without repeating pro
   await settled();
   const message = registry.get(problems).aws ?? "";
   assert.ok(message.includes(sent));
+  assert.ok(!message.includes("never show this"));
+});
+
+test("a sign-in whose app may lack rights says so on the row, in the page's own words", async () => {
+  const { registry, start, settled } = page(() => ({
+    ...failed,
+    reason: { key: APP_LACKS_RIGHTS, text: "never show this" },
+  }));
+  start("first");
+  await settled();
+  const message = registry.get(problems).aws ?? "";
+  assert.match(message, /^AWS refused the rights this sign-in asks for\./u);
+  assert.ok(saysAppLacksRights(message, "AWS"));
   assert.ok(!message.includes("never show this"));
 });
 

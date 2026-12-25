@@ -354,6 +354,7 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
     "Connect's own sign-in callback and /connect/start pages, never the console page.",
     [
       "sign-in.already-connected",
+      "sign-in.app-lacks-rights",
       "sign-in.declined",
       "sign-in.expired",
       "sign-in.no-identity",

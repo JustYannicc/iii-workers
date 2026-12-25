@@ -517,12 +517,21 @@ const finalChallenge = ({
         .find((code) => FINAL.has(codeOf(code)))
     : undefined;
 
+/**
+ * The codes that end a sign-in at its callback. The last two say nothing about a refresh grant: the
+ * callback is not one of the app's, or a right asked for is refused.
+ */
+const ENDS_ATTEMPT = new Set<string>([
+  ...FINAL,
+  "redirect_uri_mismatch",
+  "invalid_scope",
+]);
+
 const classify = (error: unknown): OAuthRejected | OAuthUnavailable => {
   if (error instanceof oauth.AuthorizationResponseError) {
     const code = codeOf(error.error);
     const reason = codeSaid(code);
-    // A callback mismatch ends this attempt. It says nothing about a refresh grant.
-    return FINAL.has(code) || code === "redirect_uri_mismatch"
+    return ENDS_ATTEMPT.has(code)
       ? oauthRejected(code, reason)
       : oauthUnavailable(say("oauth.coded", { code, reason }));
   }

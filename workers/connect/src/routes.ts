@@ -35,7 +35,7 @@ import {
   isCenter,
   isPin,
 } from "./contracts.ts";
-import type { Service } from "./contracts.ts";
+import type { Service, SignInFailed } from "./contracts.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
 import {
   BegunOnPage,
@@ -55,7 +55,7 @@ import { ownPlace } from "./place.ts";
 import { mayRedirect, originOf, servedBy } from "./redirects.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
 import { fromItsTab, isHere, SignInTabs } from "./sign-in-here.ts";
-import { refusedRedirect, SignIns } from "./sign-in.ts";
+import { appPageOf, refusedRedirect, SignIns } from "./sign-in.ts";
 import type { Finished } from "./sign-in.ts";
 import { atSite, isSite } from "./sites.ts";
 import { findForStart, mayStart } from "./start-service.ts";
@@ -883,6 +883,32 @@ const savedPage = Effect.fnUntraced(function* savedPage({
   );
 });
 
+/** What the event of an ended sign-in says besides its outcome, for the page to go on from. */
+const howItEnded = (failure: SignInFailed) => {
+  if (refusedRedirect(failure) !== undefined) {
+    return { redirect_mismatch: true } as const;
+  }
+  const why = failure.said?.id;
+  if (why === "sign-in.app-lacks-rights") {
+    return { app_lacks_rights: true } as const;
+  }
+  return why === "sign-in.not-completed"
+    ? ({ not_completed: true } as const)
+    : {};
+};
+
+/** Why a sign-in was refused, with the callback it sent or the app's page where that helps. */
+const refusalPage = (failure: SignInFailed): pages.PageResponse => {
+  const { reason } = failure;
+  const sent = refusedRedirect(failure);
+  const app = appPageOf(failure);
+  return pages.failedPage(
+    400,
+    sent === undefined ? reason : `${reason} This sign-in sent ${sent}`,
+    app === undefined ? undefined : { href: app, label: "Where to get the app" }
+  );
+};
+
 export const callbackPageLive = implement(
   callbackPage,
   ({ headers, query_params }) =>
@@ -949,17 +975,8 @@ export const callbackPageLive = implement(
         // The page waiting for a sign-in in iii's browser hears that it ended, and how, in a word.
         // Said with the tab it was in, so the page ends that attempt's wait and no other.
         if (Option.isSome(ended) && ended.value.tab !== undefined) {
-          const mismatch =
-            refusedRedirect(finished.failure) === undefined
-              ? undefined
-              : { redirect_mismatch: true as const };
-          const unfinished =
-            finished.failure.said?.id === "sign-in.not-completed"
-              ? { not_completed: true as const }
-              : undefined;
           yield* raise(signInEnded, {
-            ...mismatch,
-            ...unfinished,
+            ...howItEnded(finished.failure),
             account: ended.value.account,
             tab: ended.value.tab,
             outcome:
@@ -973,14 +990,7 @@ export const callbackPageLive = implement(
             Effect.ignore
           );
         }
-        const { reason } = finished.failure;
-        const sent = refusedRedirect(finished.failure);
-        return yield* shown(
-          pages.failedPage(
-            400,
-            sent === undefined ? reason : `${reason} This sign-in sent ${sent}`
-          )
-        );
+        return yield* shown(refusalPage(finished.failure));
       }
       // The same address again (a reload): it already finished, and nothing is done twice.
       if (finished.success.again === true) {

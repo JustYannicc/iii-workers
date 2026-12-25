@@ -11,7 +11,7 @@ import { AppForm, Said } from "./app-form.tsx";
 import { Ask } from "./ask.tsx";
 import { Footer } from "./dialog-footer.tsx";
 import type { Retry } from "./dialog-footer.tsx";
-import { appNow } from "./flow.ts";
+import { appNow, isOwnApp } from "./flow.ts";
 import type { Flow, Happened, Step } from "./flow.ts";
 import { signsInWithApp } from "./service.ts";
 import type { App, AppGiven, Given, Service } from "./service.ts";
@@ -252,6 +252,7 @@ export const AccountDialog = ({
             code={step.code}
             key={attempt}
             openTab={openTab}
+            ownApp={isOwnApp(appNow(service, apps, flow))}
             service={service}
           >
             {shows}

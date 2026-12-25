@@ -4,10 +4,10 @@
 import assert from "node:assert/strict";
 
 import { act } from "react";
-import { test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
 import { sample } from "../../ui/fixtures/sample.ts";
-import { attemptWords } from "../../ui/src/failure-words.ts";
+import { APP_LACKS_RIGHTS, attemptWords } from "../../ui/src/failure-words.ts";
 import { accountTitle } from "../../ui/src/look.ts";
 import type { AccountRow, SuiteRow } from "../../ui/src/suites.ts";
 import {
@@ -95,19 +95,81 @@ const endedWith = (row: SuiteRow, problem: string) => {
 };
 const APP_HINT = /said something about permissions \("scopes"\) or the app/u;
 
+const APPS = "https://example.com/apps";
+/** A service whose description says where its app is registered. */
+const withAppPage = (id: string): SuiteRow => ({
+  ...suite(id),
+  givenApp: { from: { url: APPS }, redirect: "https://example.com/callback" },
+});
+
+/** Until the page says what to do about a sign-in nobody came back from. */
+const waitLong = async (show: () => void) => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  show();
+  assert.doesNotMatch(document.body.textContent, /Still waiting/u);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(31_000);
+  });
+  assert.match(document.body.textContent, /Still waiting/u);
+};
+
+test("a sign-in through the person's own app nobody comes back from says to look at the app, with its page", async () => {
+  const google = withAppPage("google");
+  const wait = { name: "Google", suite: "google" };
+  const { container, render } = draw(google);
+  press(container, "Add account for Google");
+  submit();
+  await waitLong(() => {
+    render({ wait });
+  });
+  assert.match(dialog().textContent, APP_HINT);
+  assert.deepEqual(linksOf(dialog()), [["Where to get the app", APPS]]);
+});
+
+test("the row says it too once the page was drawn anew", async () => {
+  const { container, render } = draw(withAppPage("google"));
+  await waitLong(() => {
+    render({ wait: { name: "Google", suite: "google" } });
+  });
+  assert.match(container.textContent, APP_HINT);
+  assert.deepEqual(linksOf(container), [["Where to get the app", APPS]]);
+});
+
+test("one through the app a service registers by itself says nothing of an app while it waits", async () => {
+  const { container, render } = draw(withAppPage("todoist"));
+  press(container, "Add account for Todoist");
+  submit();
+  await waitLong(() => {
+    render({ wait: { name: "Todoist", suite: "todoist" } });
+  });
+  assert.doesNotMatch(document.body.textContent, APP_HINT);
+});
+
+test("a sign-in refused for a right leads to the app, and its sentence is not said twice", () => {
+  const google = withAppPage("google");
+  for (const account of [undefined, "ada@example.com"]) {
+    const shown = endedWith(
+      google,
+      attemptWords(APP_LACKS_RIGHTS, "Google", account)
+    );
+    assert.deepEqual(linksOf(shown), [["Where to get the app", APPS]]);
+    assert.doesNotMatch(shown.textContent, APP_HINT);
+    press(shown, "Cancel");
+  }
+});
+
 test("a sign-in through the person's own app that ran out says to look at the app first, with its page", () => {
-  const url = "https://example.com/apps";
-  const google: SuiteRow = {
-    ...suite("google"),
-    newApp: { from: { url }, redirect: "https://example.com/callback" },
-  };
+  const google = withAppPage("google");
   for (const account of [undefined, "ada@example.com"]) {
     const shown = endedWith(
       google,
       attemptWords("sign-in.expired", "Google", account)
     );
     assert.match(shown.textContent, APP_HINT);
-    assert.deepEqual(linksOf(shown), [["Where to get the app", url]]);
+    assert.deepEqual(linksOf(shown), [["Where to get the app", APPS]]);
     press(shown, "Cancel");
   }
   // Refused, it says so itself.

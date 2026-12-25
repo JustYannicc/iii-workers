@@ -13,6 +13,8 @@ import type { AccountRow, Action, SuiteRow } from "../suites.ts";
 import type { Waiting } from "../waiting.ts";
 import type { Entrance } from "./entrance.ts";
 import { serviceFrom } from "./from-rows.ts";
+import { signsInWithApp } from "./service.ts";
+import type { Service } from "./service.ts";
 import { StripButtons } from "./strip-buttons.tsx";
 import { Checking, WaitingStep } from "./waiting-step.tsx";
 
@@ -63,6 +65,10 @@ const usePrivately = (
     onStart(suite, same, "private");
   };
 };
+
+/** Which app it went through is not known here: a service that makes one by itself may have used that. */
+const surelyOwnApp = (service: Service): boolean =>
+  signsInWithApp(service) && service.automatic !== true;
 
 /** Starts the sign-in over, where it can be. */
 const startOver = (
@@ -154,6 +160,7 @@ const Strip = ({
           code={wait?.code}
           key={wait?.attempt}
           openTab={page.openTab}
+          ownApp={surelyOwnApp(service)}
           service={service}
         />
       )}

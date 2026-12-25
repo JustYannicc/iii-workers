@@ -97,6 +97,7 @@ import {
   signInOver,
   signInLost,
   signInUnread,
+  APP_LACKS_RIGHTS,
   GENERIC,
   inWords,
   NOT_CONNECTED,
@@ -912,7 +913,11 @@ const markRefused = (before: AskedBySuite, suite: string): AskedBySuite => {
 };
 
 /** The endings that leave a provider's refusal possible: it may show its own page for one. */
-const MAYBE_REFUSED = new Set(["sign-in.expired", "sign-in.not-completed"]);
+const MAYBE_REFUSED = new Set([
+  APP_LACKS_RIGHTS,
+  "sign-in.expired",
+  "sign-in.not-completed",
+]);
 
 /**
  * Whether a sign-in's account has any service on that it asked for. It asks only for services that
@@ -1026,8 +1031,11 @@ const signInEndings = consoleRuntime.atom((get) =>
   events(signInEnded).pipe(
     Stream.runForEach((ended) =>
       Effect.sync(() => {
-        // The private attempt read names the refused callback. Keep following it.
-        if (ended.redirect_mismatch === true) {
+        // The private attempt read says why, and names a refused callback. Keep following it.
+        if (
+          ended.redirect_mismatch === true ||
+          ended.app_lacks_rights === true
+        ) {
           return;
         }
         const suite = ended.service;

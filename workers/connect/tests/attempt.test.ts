@@ -5,10 +5,11 @@ import { TestClock } from "effect/testing";
 import { call, serve } from "iii-effect";
 import { test } from "vitest";
 
-import { services } from "../src/accounts.ts";
+import { findAccount, services } from "../src/accounts.ts";
 import { accountAttemptLive } from "../src/attempts.ts";
 import { accountAttempt } from "../src/contracts.ts";
 import { signInLive } from "../src/functions.ts";
+import { operatorClients } from "../src/oauth-clients.ts";
 import { callbackPageLive, startPageLive } from "../src/routes.ts";
 import { expectEnded, posted, expectWaiting } from "./attempt-checks.ts";
 import { makeWorld, open, POSTED } from "./harness.ts";
@@ -92,6 +93,50 @@ for (const decline of [false, true]) {
     assert.ok(Exit.isSuccess(result), String(result));
   });
 }
+
+const APPS = "https://example.com/apps";
+
+test.for([true, false])(
+  "a refused right leads to the app where a person registered it (%s), in connect's words alone",
+  async (registered) => {
+    const { close, run } = open(makeWorld());
+    const result = await run(
+      Effect.gen(function* refused() {
+        yield* services.set(service, {
+          ...provider.service,
+          connecting: { app_from: { url: APPS } },
+        });
+        if (registered) {
+          yield* operatorClients.set(service, { client_id: "given" });
+        }
+        const { attempt, page } = yield* posted({ account: "work", service });
+        const { state = "" } = provider.consent(page.headers?.location ?? "");
+        const back = yield* callbackPageLive.handler({
+          headers: {},
+          query_params: {
+            error: "invalid_scope",
+            error_description: "vendor-words",
+            state,
+          },
+        });
+        assert.equal(back.status_code, 400);
+        assert.equal(back.body.includes(`href="${APPS}"`), registered);
+        assert.equal(back.body.includes("may lack some of them"), registered);
+        const answer = yield* expectEnded(attempt, service, {
+          key: registered
+            ? "sign-in.app-lacks-rights"
+            : "sign-in.not-completed",
+        });
+        assert.ok(!JSON.stringify([back, answer]).includes("vendor-words"));
+        assert.ok(
+          Exit.isFailure(yield* Effect.exit(findAccount(service, "work")))
+        );
+      })
+    );
+    await close();
+    assert.ok(Exit.isSuccess(result), String(result));
+  }
+);
 
 test("a removed service ends its link on the first 404", async () => {
   const { run, close } = open(makeWorld());

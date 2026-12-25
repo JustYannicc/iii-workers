@@ -136,23 +136,28 @@ const ownAppWords = ({ appFrom, name }: Service): string =>
     ? "Where to get the app"
     : `Find your app at ${name}`;
 
+/** A link to where the service says its apps are, for what to change in the person's own. */
+export const WhereTheApp = ({ service }: { readonly service: Service }) => (
+  <GetIt
+    from={
+      service.appFrom?.url === undefined
+        ? undefined
+        : { url: service.appFrom.url }
+    }
+    words={ownAppWords(service)}
+  />
+);
+
 /**
- * For a sign-in through the person's own app that ran out: a service that refuses for the app's sake
- * says so on its own page alone, and sends nobody back.
+ * For a sign-in through the person's own app that nobody came back from, or that ran out: a service
+ * that refuses for the app's sake can say so on its own page alone, and send nobody back.
  */
 export const CheckTheApp = ({ service }: { readonly service: Service }) => (
   <>
     <p className="text-pretty">
       {`If ${service.name}'s page said something about permissions ("scopes") or the app, change that in the app's settings first.`}
     </p>
-    <GetIt
-      from={
-        service.appFrom?.url === undefined
-          ? undefined
-          : { url: service.appFrom.url }
-      }
-      words={ownAppWords(service)}
-    />
+    <WhereTheApp service={service} />
   </>
 );
 
