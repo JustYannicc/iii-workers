@@ -32,7 +32,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 
 import { Schema } from "effect";
 
-import { short } from "./land-decision.ts";
+import { PINS, short } from "./land-decision.ts";
 import type {
   Job,
   MergeAnswer,
@@ -111,7 +111,7 @@ import {
   verdictStep,
   windowStart,
 } from "./lander-queue.ts";
-import { isRefused, rebase, refusedReason } from "./lander-rebase.ts";
+import { isRefused, named, rebase, refusedReason } from "./lander-rebase.ts";
 import type { Refused } from "./lander-rebase.ts";
 import {
   earlierRuns,
@@ -819,7 +819,19 @@ const stack = (
     verdict(
       number,
       head,
-      `it changes GitHub workflows (${rebased.files.map(quoted).join(", ")}), which the lander's token can neither push nor merge: the maintainer merges it`
+      `it changes GitHub workflows${named(rebased.files)}, which the lander's token can neither push nor merge: the maintainer merges it`
+    );
+    return undefined;
+  }
+  if (rebased.kind === "pins") {
+    const what =
+      rebased.files.length === 0
+        ? `its ${quoted(PINS)} is gone or cannot be read`
+        : `it adds or changes a pin in ${quoted(PINS)}${named(rebased.files)}`;
+    verdict(
+      number,
+      head,
+      `${what}, which the lander does not land: send its number and head for an independent read and merge it by hand`
     );
     return undefined;
   }
