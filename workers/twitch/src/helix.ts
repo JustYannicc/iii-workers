@@ -42,7 +42,7 @@ const resetOf = (headers: Readonly<Record<string, string>>, now: number) => {
     ([name]) => name.toLowerCase() === "ratelimit-reset"
   )?.[1];
   const seconds = Number(value);
-  return value === undefined || !Number.isFinite(seconds)
+  return value === undefined || !Number.isSafeInteger(seconds) || seconds < 0
     ? undefined
     : Math.min(seconds * 1000, now + MOST_HOLD_MS);
 };

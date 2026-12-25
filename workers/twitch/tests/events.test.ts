@@ -186,6 +186,20 @@ test("a Ratelimit-Reset years away holds the account for ten minutes", async () 
   assert.ok(again > 0);
 });
 
+test("a Ratelimit-Reset that is no whole number of seconds is a refusal without a time", async () => {
+  const { look, run, world } = harness();
+  const result = await run(
+    Effect.gen(function* limited() {
+      yield* look();
+      world.limitedUntil = world.now + 2 * MINUTE + 0.5;
+      return yield* look().pipe(Effect.flip);
+    })
+  );
+  assert.ok(result._tag === "Success", String(result));
+  assert.ok(result.success._tag === "PollFailed", String(result.success));
+  assert.equal(result.success.retry_after_ms, undefined);
+});
+
 test("a held cursor asked again finds the same changes under the same ids, plus what happened since", async () => {
   const { engine, look, run, world } = harness();
   const result = await run(
