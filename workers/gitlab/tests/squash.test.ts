@@ -8,8 +8,8 @@ import { test } from "vitest";
 
 import {
   createMrAny,
-  describeMergeMr,
-  mergeMr,
+  describeMergeMrAny,
+  mergeMrAny,
   NotWhatWasApproved,
 } from "../src/contracts.ts";
 import { lineOf } from "./change.ts";
@@ -24,6 +24,7 @@ import {
 } from "./fixtures.ts";
 
 const MERGES = {
+  checks: "none",
   iid: 12,
   into: "main",
   project: "team/engine",
@@ -55,7 +56,7 @@ const SQUASHES: readonly {
   {
     asked: false,
     mr: { squash_on_merge: false },
-    reads: 1,
+    reads: 5,
     runs: true,
     when: "it is not squashed",
   },
@@ -63,7 +64,7 @@ const SQUASHES: readonly {
     asked: true,
     mr: { squash_on_merge: false },
     option: "never",
-    reads: 2,
+    reads: 3,
     runs: false,
     when: "the project never squashes",
   },
@@ -71,7 +72,7 @@ const SQUASHES: readonly {
     asked: true,
     mr: { squash_on_merge: false },
     option: "default_off",
-    reads: 2,
+    reads: 5,
     runs: true,
     when: "the project leaves it open",
   },
@@ -79,7 +80,7 @@ const SQUASHES: readonly {
     asked: true,
     mr: { squash_on_merge: true },
     option: "always",
-    reads: 1,
+    reads: 5,
     runs: true,
     when: "it is squashed as it is",
   },
@@ -88,18 +89,21 @@ for (const { asked, mr, option, reads, runs, when } of SQUASHES) {
   test(`a merge approved ${asked ? "" : "not "}squashed ${runs ? "goes" : "is refused"} when ${when}`, async () => {
     const input = { ...MERGES, squash: asked };
     assert.match(
-      await lineOf(describeMergeMr, input),
+      await lineOf(describeMergeMrAny, input),
       asked ? /, squash on\?\. /u : /, no squash\. /u
     );
-    gate.allow(mergeMr, input, SESSION);
-    const { run, sent } = gitlab((one) =>
-      ok(
+    gate.allow(mergeMrAny, input, SESSION);
+    const { run, sent } = gitlab((one) => {
+      if (one.path.endsWith("/pipelines")) {
+        return ok([]);
+      }
+      return ok(
         wentTo(one).endsWith("/merge_requests/12") || one.method !== "GET"
           ? { ...mergeRequest, title: "Fix", ...mr }
-          : { ...project, squash_option: option }
-      )
-    );
-    const result = await run(call(mergeMr, input, fromSession));
+          : { ...project, squash_option: option ?? "default_off" }
+      );
+    });
+    const result = await run(call(mergeMrAny, input, fromSession));
     assert.equal(sent.filter(({ method }) => method === "GET").length, reads);
     assert.equal(sent.length, runs ? reads + 1 : reads);
     if (!runs) {

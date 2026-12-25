@@ -97,7 +97,7 @@ export const refSaid = (say: Say, ref: string) => {
 export interface Room {
   /** How long a branch the call's id already settles may be. */
   readonly names: number;
-  /** Whether what is written into files is shown. */
+  /** Whether what is written into files, and the name of an environment, is shown. */
   readonly texts: boolean;
 }
 

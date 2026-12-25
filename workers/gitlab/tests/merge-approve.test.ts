@@ -6,7 +6,7 @@ import type { Answer, Sent } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
-import { approveMrAny, mergeMr, ServiceRefused } from "../src/contracts.ts";
+import { approveMrAny, mergeMrAny, ServiceRefused } from "../src/contracts.ts";
 import { reworded } from "../src/requests.ts";
 import {
   fromSession,
@@ -15,12 +15,18 @@ import {
   headOf,
   mergeRequest,
   ok,
+  project,
   SESSION,
   versionOf,
 } from "./fixtures.ts";
 
 const mr = { iid: 12, project: "team/engine", title_now: "Fix the thing" };
-const MERGE = { ...mr, into: "main", remove_source_branch: true };
+const MERGE = {
+  ...mr,
+  checks: "none",
+  into: "main",
+  remove_source_branch: true,
+};
 
 type Answered = Readonly<Record<string, boolean | string>>;
 const reads = ({ method }: Sent) => method === "GET";
@@ -29,11 +35,11 @@ const methods = (sent: readonly Sent[]) => sent.map(({ method }) => method);
 /** The merge sent once the person approved it. */
 const merge = async (
   { run }: ReturnType<typeof gitlab>,
-  more: Partial<typeof mergeMr.input.Type> = {}
+  more: Partial<typeof mergeMrAny.input.Type> = {}
 ) => {
   const input = { ...MERGE, ...more };
-  gate.allow(mergeMr, input, SESSION);
-  return await run(call(mergeMr, input, fromSession));
+  gate.allow(mergeMrAny, input, SESSION);
+  return await run(call(mergeMrAny, input, fromSession));
 };
 /** The same for an approval. */
 const approve = async (
@@ -47,7 +53,15 @@ const approve = async (
 
 /** GitLab with the merge request as `now` says, answering `answer` to what changes it. */
 const refusing = (answer: Answer, now: Answered = {}) =>
-  gitlab((sent) => (reads(sent) ? ok({ ...mergeRequest, ...now }) : answer));
+  gitlab((sent) => {
+    if (sent.path.endsWith("/projects/team%2Fengine")) {
+      return ok(project);
+    }
+    if (sent.path.endsWith("/pipelines")) {
+      return ok([]);
+    }
+    return reads(sent) ? ok({ ...mergeRequest, ...now }) : answer;
+  });
 
 /** Why a merge GitLab refused with this status was refused, the merge request being as `now` says. */
 const refusedMerge = async (status: number, now: Answered, sha?: string) => {
@@ -57,7 +71,15 @@ const refusedMerge = async (status: number, now: Answered, sha?: string) => {
   assert.ok(result.failure instanceof ServiceRefused);
   assert.equal(result.failure.status, status);
   // One try and one look after it: a refused merge is never sent again.
-  assert.deepEqual(methods(worker.sent), ["GET", "PUT", "GET"]);
+  assert.deepEqual(methods(worker.sent), [
+    "GET",
+    "GET",
+    "GET",
+    "GET",
+    "GET",
+    "PUT",
+    "GET",
+  ]);
   return result.failure.reason;
 };
 
@@ -89,7 +111,13 @@ test("a refused merge says why, with the status it had", async () => {
 });
 
 test("a refusal stays as it came when the merge request can't be read, or when it is about something else", async () => {
-  const looks = [ok(mergeRequest)];
+  const looks = [
+    ok(mergeRequest),
+    ok([]),
+    { body: {}, status: 403 },
+    ok(project),
+    ok(mergeRequest),
+  ];
   const unread = await merge(
     gitlab((sent) =>
       reads(sent)
@@ -106,12 +134,19 @@ test("a refusal stays as it came when the merge request can't be read, or when i
     code: "other",
     status: 429,
   });
-  assert.deepEqual(methods(busy.sent), ["GET", "PUT"]);
+  assert.deepEqual(methods(busy.sent), [
+    "GET",
+    "GET",
+    "GET",
+    "GET",
+    "GET",
+    "PUT",
+  ]);
 });
 
 /** What a merge answers when GitLab answers it with this. */
 const merging = async (answered: Answered, when_pipeline_succeeds: boolean) => {
-  const result = await merge(gitlab(ok({ ...mergeRequest, ...answered })), {
+  const result = await merge(refusing(ok({ ...mergeRequest, ...answered })), {
     sha: headOf(1),
     when_pipeline_succeeds,
   });

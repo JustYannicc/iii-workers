@@ -77,6 +77,7 @@ rules:
   - gitlab::variable::list
   - gitlab::mr::create
   - gitlab::mr::edit
+  - gitlab::mr::merge
   - gitlab::mr::approve
   - gitlab::mr::comment
   - gitlab::mr::reply

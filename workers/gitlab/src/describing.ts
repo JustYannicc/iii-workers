@@ -80,9 +80,9 @@ export const describeJobTerminalLive = implementDescription(
   contracts.describeJobTerminal,
   contracts.describeJobTerminal.line
 );
-export const describeMergeMrLive = implementDescription(
-  contracts.describeMergeMr,
-  contracts.describeMergeMr.line
+export const describeMergeMrAnyLive = implementDescription(
+  contracts.describeMergeMrAny,
+  contracts.describeMergeMrAny.line
 );
 export const describePlayJobLive = implementDescription(
   contracts.describePlayJob,

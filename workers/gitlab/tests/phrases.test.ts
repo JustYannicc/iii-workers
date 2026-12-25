@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { TABLE } from "../src/api-table.ts";
+import { followsMerge } from "../src/follows-merge.ts";
 import * as follows from "../src/follows.ts";
 import * as phrases from "../src/phrases.ts";
 import * as said from "../src/said.ts";
@@ -55,20 +56,6 @@ const FACTS = {
     [/all who see its pages? see it/iu, /load its image/iu],
   ASKS_OWNERS: [/code owners/iu],
   CANCELS: [/cancels a? ?set merge/iu],
-  DELETES: [
-    /deletes|ends branch/iu,
-    /retargets|moves/iu,
-    /cancels/iu,
-    /issues/iu,
-    /environments|envs/iu,
-  ],
-  DELETES_TIGHT: [
-    /deletes|ends branch/iu,
-    /retargets|moves/iu,
-    /cancels/iu,
-    /issues/iu,
-    /environments|envs/iu,
-  ],
   DRAFTED: [/a draft then/iu, /cannot merge/iu],
   EXPANDED: [/expand/iu, /\$/u],
   FOLLOWS: [SETS_OFF],
@@ -99,12 +86,12 @@ const FACTS = {
     /runs?/iu,
     CLUSTER,
   ],
-  KEEPS: [/keeps/iu, /issues/iu, /environments|envs/iu],
   KEPT: [/kept|keeps/iu, /\$/u],
   LOGGED: [/shown in (?:job )?logs/iu],
   LOST: [/from it close/iu, /lose (?:their )?target/iu, /environments|envs/iu],
   MADE: [/missing|new/iu],
   MAKES_DRAFTS: [/makes its mrs drafts/iu],
+  MAY_REBASE: [/may rebase|rebase\?/iu],
   MAY_RUN: [DEPLOYS, PAID],
   MAY_SQUASH: [/may squash|squash\?/iu],
   MAY_START: [DEPLOYS, PAID, STOPS_OLDER],
@@ -123,7 +110,6 @@ const FACTS = {
     /tells? .*mrs/iu,
   ],
   PUSHES_NEW: [SETS_OFF, DEPLOYS, PAID],
-  PUSHES_ON: [/others?/iu, CANCELS, DEPLOYS, PAID, STOPS_OLDER],
   READY: [/no (?:longer a )?draft/iu, /can merge/iu],
   REMINDS: [/mails/iu, /before/iu, /due/iu],
   REPLACED: [/replaces/iu, /for good/iu],
@@ -211,11 +197,75 @@ for (const [name, phrase] of ALL) {
   );
 }
 
+const ENDS_IT = [
+  /deletes|ends branch/iu,
+  /retargets|move/iu,
+  /cancel/iu,
+  /may go|merge\/cancel others|merge mrs/iu,
+  /issues/iu,
+];
+const KEEPS_IT = [/keeps/iu, /issues/iu, /others?/iu, CANCELS];
+const RUNS_CI = [DEPLOYS, PAID, STOPS_OLDER];
+const UP = ["production", "review/*", "staging"];
+const ROOM = { names: 60, texts: true };
 /** Those made for a call, each of one that has all of it. */
 const MADE_FOR_A_CALL = {
   "a label in the place of another": [
     follows.replacesLabels(["workflow::done"]),
     [/may/iu, /take off|replace/iu, /"workflow::"/u],
+  ],
+  "a merge that deletes its branch": [
+    followsMerge({ remove_source_branch: true }, 8, ROOM),
+    [...ENDS_IT, ...RUNS_CI, /environments|envs/iu],
+  ],
+  "a merge that keeps its branch": [
+    followsMerge({ remove_source_branch: false }, 8, ROOM),
+    [...KEEPS_IT, ...RUNS_CI, /environments|envs/iu],
+  ],
+  "a merge where environments are up": [
+    followsMerge({ deploys_to: UP, remove_source_branch: true }, 8, ROOM),
+    [
+      ...ENDS_IT,
+      ...RUNS_CI,
+      /deploy to "production" or others,/iu,
+      /environments|envs/iu,
+    ],
+  ],
+  "a merge where one is up": [
+    followsMerge(
+      { deploys_to: ["production"], remove_source_branch: false },
+      8,
+      ROOM
+    ),
+    [...KEEPS_IT, ...RUNS_CI, /deploy to "production" or others,/iu],
+  ],
+  "a merge where none is up": [
+    followsMerge({ deploys_to: [], remove_source_branch: true }, 8, ROOM),
+    [...ENDS_IT, ...RUNS_CI, /^(?!.*env).*$/iu],
+  ],
+  "a merge without room for the name": [
+    followsMerge({ deploys_to: UP, remove_source_branch: true }, 8, {
+      ...ROOM,
+      texts: false,
+    }),
+    [...ENDS_IT, ...RUNS_CI, /^(?!.*production).*$/iu],
+  ],
+  "a merge set for later, whatever holds now": [
+    followsMerge(
+      {
+        ci_off: true,
+        deploys_to: [],
+        is_later: true,
+        remove_source_branch: true,
+      },
+      8,
+      ROOM
+    ),
+    [...ENDS_IT, ...RUNS_CI, /environments|envs/iu],
+  ],
+  "a merge where CI/CD is off": [
+    followsMerge({ ci_off: true, remove_source_branch: false }, 8, ROOM),
+    [...KEEPS_IT, DEPLOYS, /environments|envs/iu, /^(?!.*CI).*$/u],
   ],
   "a long text": [
     said.closes("Merging", `Closes #4 ${"x ".repeat(6000)}`),

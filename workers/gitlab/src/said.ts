@@ -191,13 +191,6 @@ export const PUSHES_NEW = {
   full: "A set merge into it may go. May deploy, use paid CI",
   spare: "May merge, deploy, use paid CI",
 } as const satisfies Phrase;
-/** The same for a merge, which pushes to its target. */
-export const PUSHES_ON: Phrase = {
-  brief: "MAY MERGE/CANCEL OTHERS, DEPLOY, PAID CI, STOP CI",
-  full: "Other set merges into it may go or stop. May deploy, use paid CI, stop older pipelines",
-  small: "May merge/cancel others, deploy, use paid CI, stop CI",
-  spare: "May merge/cancel others, deploy, use paid CI, stop old CI",
-};
 export const CANCELS: Phrase = {
   brief: "CANCELS SET MERGE",
   full: "Cancels a set merge",

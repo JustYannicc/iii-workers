@@ -131,8 +131,8 @@ const CALLS = [
     mergeRequest
   ),
   logged(
-    contracts.mergeMr,
-    { ...named, into: WORD, remove_source_branch: true },
+    contracts.mergeMrAny,
+    { ...named, checks: "none", into: WORD, remove_source_branch: true },
     { ...mergeRequest, target_branch: WORD, title: WORD }
   ),
   logged(contracts.viewMember, { ...at, username: WORD }, []),

@@ -1,8 +1,8 @@
 // Merge requests opened, changed, merged and reviewed. GitLab tells those who follow one of each,
-// so a merge asks first, and the others are two functions: one for the person's own projects, one that
-// asks first (split).
+// so each is two functions: one for the person's own projects, one that asks first (split).
 import { Schema } from "effect";
 
+import { followsMerge } from "../follows-merge.ts";
 import {
   ASKS_OWNERS,
   drafted,
@@ -14,9 +14,7 @@ import {
   who,
 } from "../follows.ts";
 import {
-  DELETES,
-  DELETES_TIGHT,
-  KEEPS,
+  MAY_REBASE,
   MAY_SQUASH,
   NOT_SQUASHED,
   NOT_TO_SQUASH,
@@ -38,7 +36,6 @@ import {
   MAY_RUN,
   MERGES,
   people,
-  PUSHES_ON,
   putOn,
   SECRETS,
   told,
@@ -55,13 +52,12 @@ import {
 } from "../words.ts";
 import type { Phrase, Say } from "../words.ts";
 import {
-  asking,
-  AskFailure,
   changesNothing,
   noCommandIn,
   split,
   STARTS_NOTHING,
 } from "./asking.ts";
+import { Checks, CHECKS, checksSaid } from "./checks.ts";
 import { LineNotPlaced } from "./line-not-placed.ts";
 import { Discussion, MergeRequest } from "./mrs.ts";
 import {
@@ -117,7 +113,7 @@ const asOf = (say: Say, sha: string | undefined, tight = false) =>
         spare: ` at ${sha.slice(0, 7)}`,
       });
 
-/** Short of room, that it may squash is said with the rest that may follow (`pushesOn`). */
+/** Short of room, that it may squash is said with the rest that may follow (followsMerge). */
 const squashed = (squash: boolean | undefined): Phrase => {
   if (squash === undefined) {
     return { ...MAY_SQUASH, spare: "" };
@@ -342,27 +338,36 @@ const mergesWhen = (say: Say, passes: boolean | undefined) =>
     ? say({ brief: " after CI", full: " once CI passes", spare: " after CI" })
     : " now";
 
-const pushesOn = (squash: boolean | undefined): Phrase =>
-  squash === undefined
-    ? {
-        ...PUSHES_ON,
-        small: "May squash, merge/cancel others, deploy, use paid CI, stop CI",
-        spare:
-          "May squash, merge/cancel others, deploy, use paid CI, stop old CI",
-      }
-    : PUSHES_ON;
-
-export const { contract: mergeMr, describe: describeMergeMr } = asking({
+export const {
+  contract: mergeMrAny,
+  describe: describeMergeMrAny,
+  own: mergeMr,
+} = split({
+  when: `sha is given and still the head, neither when_pipeline_succeeds nor remove_source_branch is true and the merge request itself keeps its branch, its checks passed or it has none, the person opened it from a branch of the project, ${STARTS_NOTHING}, no environment is up, GitLab never rebases it first, no other open merge request is set to merge by itself or has its head among these commits, the person opened every issue it closes, the project has no template for the message, and neither it nor its commits name anybody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)`,
   description:
-    "Merges a GitLab merge request now, or once its pipeline succeeds with when_pipeline_succeeds. Always give sha, the head that was read. It is merged only when the answer's merged is true, otherwise why_not says what GitLab tells of why not; a refusal says why.",
-  error: AskFailure,
+    "Merges a GitLab merge request now, or once its pipeline succeeds with when_pipeline_succeeds. In a project with other people, merging asks. Always give sha, the head that was read. It is merged only when the answer's merged is true, otherwise why_not says what GitLab tells of why not; a refusal says why.",
   id: "gitlab::mr::merge",
   input: Schema.Struct({
     ...mr,
+    checks: Checks.annotate({
+      description: `What its checks say, word for word as gitlab::mr::view answers it in checks: ${CHECKS} The person reads it when approving, and nothing is merged when they say something else by then, unless they passed.`,
+    }),
+    ci_off: optional(
+      Schema.Boolean,
+      "true where CI/CD is off for the project, so that no pipeline can start, as gitlab::mr::view answers it; false unless given."
+    ),
+    deploys_to: optional(
+      Schema.Array(Schema.NonEmptyString),
+      "The environments that are up, which a pipeline of the merge may deploy to, exactly as gitlab::mr::view answers them; left out where it does. The person reads the first when approving, and nothing is merged when others are up by then."
+    ),
     into: PlainRef.annotate({
       description:
         "The branch it merges into (target_branch of gitlab::mr::view). The person reads it when approving, and nothing is merged when it is another.",
     }),
+    may_rebase: optional(
+      Schema.Boolean,
+      "Whether GitLab may rebase its commits onto the target before it merges them, as gitlab::mr::view answers it in may_rebase; false unless given. The person reads it when approving, and nothing is merged when the project says otherwise."
+    ),
     merge_commit_message: optional(
       Schema.NonEmptyString,
       "The merge commit's message."
@@ -386,7 +391,11 @@ export const { contract: mergeMr, describe: describeMergeMr } = asking({
   }),
   line: ({
     account: as,
+    checks,
+    ci_off,
+    deploys_to,
     into,
+    may_rebase,
     merge_commit_message,
     remove_source_branch,
     sha,
@@ -395,23 +404,28 @@ export const { contract: mergeMr, describe: describeMergeMr } = asking({
     ...which
   }) => {
     const closing = closes("It", merge_commit_message);
-    const rest = [
-      pushesOn(squash),
-      told([...who("followers"), TARGETS_MRS], merge_commit_message),
-    ];
-    return fitted((most, say, room) => {
-      const deletes = isTight(room) ? DELETES_TIGHT : DELETES;
-      const follows = [
-        closing,
-        remove_source_branch ? deletes : KEEPS,
-        ...rest,
-      ];
-      return `Merge ${say({ brief: `${mrOf(which, most, say)}${asOf(say, sha, isTight(room))}`, full: mrOf(which, most, say), spare: mrBy(which, most) })} into ${settledRef(say, into, room)}${mergesWhen(say, when_pipeline_succeeds)}${say({ brief: "", full: asOf(say, sha) })}${after(
-        say(squashed(squash)),
-        merge_commit_message !== undefined &&
-          `with the message ${quoted(merge_commit_message, most)}`
-      )}${ending(say, ...follows)}`;
-    }, as);
+    const tells = told(
+      [...who("followers"), TARGETS_MRS],
+      merge_commit_message
+    );
+    const merges = {
+      ci_off,
+      deploys_to,
+      is_later: when_pipeline_succeeds,
+      remove_source_branch,
+      squash,
+    };
+    return fitted(
+      (most, say, room) =>
+        `Merge ${say({ brief: `${mrOf(which, most, say)}${asOf(say, sha, isTight(room))}`, full: mrOf(which, most, say), spare: mrBy(which, most) })} into ${settledRef(say, into, room)}${mergesWhen(say, when_pipeline_succeeds)}${say({ brief: "", full: asOf(say, sha) })}${after(
+          say(checksSaid(checks, when_pipeline_succeeds)),
+          may_rebase === true && say(MAY_REBASE),
+          say(squashed(squash)),
+          merge_commit_message !== undefined &&
+            `with the message ${quoted(merge_commit_message, most)}`
+        )}${ending(say, closing, followsMerge(merges, most, room), tells)}`,
+      as
+    );
   },
   output: Schema.Struct({
     ...MergeRequest.fields,

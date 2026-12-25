@@ -5,6 +5,7 @@ import { ServiceUnavailable } from "connect/service";
 import { Effect, Schema } from "effect";
 import { isString } from "effect/Predicate";
 
+import { HeadPipeline } from "./checks.ts";
 import type { Failure, Project } from "./contracts.ts";
 import {
   Discussion,
@@ -56,13 +57,15 @@ const MrThere = Schema.Struct({
     })
   ),
   force_remove_source_branch: maybe(Schema.Boolean),
+  head_pipeline: maybe(HeadPipeline),
+  source_project_id: maybe(Schema.Int),
   squash_on_merge: maybe(Schema.Boolean),
 });
 
 /**
  * The merge request is called what the person read, and merges into the branch they read, if any.
  * Hands on how it is before the change, whether GitLab deletes its branch whatever a merge says,
- * whether it squashes, and the versions of its diff, which a comment on a line is pinned to.
+ * whether it squashes, its newest pipeline, and the versions of its diff, which a comment on a line is pinned to.
  */
 export const isMr = ({
   account,
@@ -82,12 +85,16 @@ export const isMr = ({
       ({
         diff_refs,
         force_remove_source_branch,
+        head_pipeline,
+        source_project_id,
         squash_on_merge,
         ...before
       }) => ({
         before,
         diff_refs,
         force_remove_source_branch,
+        head_pipeline,
+        source_project_id,
         squash_on_merge,
       })
     )
@@ -103,6 +110,22 @@ export const squashesAs = (
     isString(squash_option) && squash_option !== (squash ? "never" : "always"),
     "squashes_otherwise"
   );
+
+/** What of a project says whether GitLab rebases a merge request by itself when it merges it. */
+export const Rebases = Schema.Struct({
+  automatic_rebase_enabled: maybe(Schema.Boolean),
+  merge_method: maybe(Schema.String),
+});
+/**
+ * Whether it may, onto a target that is ahead, without a new pipeline. GitLab does so from 18.0 on, but
+ * tells it only from 19.4 on, and never where it makes a merge commit of every merge.
+ * https://docs.gitlab.com/user/project/merge_requests/methods/#automatic-rebase-before-merge
+ */
+export const mayRebase = ({
+  automatic_rebase_enabled,
+  merge_method,
+}: typeof Rebases.Type) =>
+  merge_method !== "merge" && automatic_rebase_enabled !== false;
 
 /** How much of a thread's first comment tells the person which one it is, in characters. */
 const ENOUGH = 200;

@@ -175,12 +175,16 @@ const HELD: readonly Held[] = [
     }
   ),
   held(
-    contracts.mergeMr,
-    contracts.describeMergeMr,
-    { ...onIssue, into: "main", remove_source_branch: true },
+    contracts.mergeMrAny,
+    contracts.describeMergeMrAny,
+    { ...onIssue, checks: "passed", into: "main", remove_source_branch: true },
     {
       ...toIssue,
+      checks: [{ checks: "2 failed" }],
+      ci_off: [{ ci_off: true }],
+      deploys_to: [{ deploys_to: ["production"] }],
       into: [{ into: "next" }],
+      may_rebase: [{ may_rebase: true }],
       merge_commit_message: [{ merge_commit_message: "x" }],
       remove_source_branch: [{ remove_source_branch: false }],
       sha: [{ sha }],
