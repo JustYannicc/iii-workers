@@ -14,7 +14,7 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target/all
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 65bf4b72f0c4237f10e743833dcc485aea25df2c && git checkout -q FETCH_HEAD && git log -1 --format='%H %s'
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fd95dd2f979e343d881edaf2ed720b57fee10377 && git checkout -q FETCH_HEAD && git log -1 --format='%H %s'
       - name: Build their pages
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -35,7 +35,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 65bf4b72f0c4237f10e743833dcc485aea25df2c && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fd95dd2f979e343d881edaf2ed720b57fee10377 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:try.mjs > ade/web/n32-try.mjs
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, path: got }
