@@ -5,7 +5,6 @@ import { Schema } from "effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
 import type { Owner } from "./owner.ts";
-import type { Slot } from "./schedule.ts";
 
 /**
  * The poll could not read the service now. The next tick waits at least `retry_after_ms`, a day at
@@ -131,7 +130,7 @@ export interface ChangesOptions<C extends Change, R, RE> {
    */
   readonly whileObserved?: boolean;
   /** Where the cursor is kept in `state`; scope `changes` and the event's id unless given. */
-  readonly slot?: Slot;
+  readonly slot?: { readonly key?: string; readonly scope: string };
 }
 
 export const SkipReason = Schema.Literals([

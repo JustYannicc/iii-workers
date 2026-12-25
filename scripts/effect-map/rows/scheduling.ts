@@ -25,8 +25,7 @@ export const area: Area = {
       capability: "`Cron`, `Schedule.cron` run by the engine",
       onIii:
         "A served function observing `cron::on-tick`. Each fire is an invocation with its own wide event, and a call with `{}` runs it now.",
-      backedBy:
-        "`cron::on-tick`, `engine::observers::list`, `state::compare-and-set` (with `claim`)",
+      backedBy: "`cron::on-tick`, `engine::observers::list`",
       adapter:
         "`iii-effect-adapters/schedule` `schedule({ id, cron, description }, run)`",
       status: "adapter",

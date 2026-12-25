@@ -12,7 +12,7 @@ iii call compose::add worker=cron
 iii call compose::add worker=health
 ```
 
-It needs iii's `database` worker with a SQLite connection named `health`, and `cron` and `state` for its schedule:
+It needs iii's `database` worker with a SQLite connection named `health`, and `cron` for its schedule:
 
 ```yaml
 # the database worker's configuration

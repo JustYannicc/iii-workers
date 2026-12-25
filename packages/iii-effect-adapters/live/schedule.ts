@@ -1,11 +1,8 @@
-// Proof on the engine in III_URL: a job every 2 seconds runs from cron, by hand, ignores a repeated
-// tick, refuses a stray copy, and catches up once after its worker was stopped; a job every 20 seconds
-// whose worker was down across one fire catches it up as soon as the worker is back, well before its
-// next fire. Nothing is left behind.
+// Proof on the engine in III_URL: a job every 2 seconds runs from cron and by hand, refuses a
+// tick a caller sends, and refuses a stray copy. Nothing is left behind.
 import { Cron, Effect, Exit, Layer, Schema } from "effect";
 import type { Duration } from "effect";
 import { call, defineFunction, layer } from "iii-effect";
-import { stateGet, stateTake } from "iii-effect/state";
 
 import { schedule } from "../src/schedule.ts";
 import type { Run } from "../src/schedule.ts";
@@ -54,14 +51,13 @@ const functionInfo = defineFunction({
   output: Schema.Json,
 });
 
-const memory = { key: `${prefix}::tick`, scope: prefix };
 const runs: Run[] = [];
 const job = schedule(
   {
     cron: "*/2 * * * * *",
     description: "Live check: every 2 seconds.",
     id: `${prefix}::tick`,
-    missed: { run: "once", scope: memory.scope },
+    manual: "allow",
   },
   (run) =>
     Effect.sync(() => {
@@ -85,29 +81,9 @@ const zoned = schedule(
   },
   () => Effect.void
 );
-// Slow enough to tell a catch-up at start from one at the next fire.
-const slowMemory = { key: `${prefix}::every20`, scope: prefix };
-const slowRuns: { run: Run; received: number }[] = [];
-const slow = schedule(
-  {
-    cron: "*/20 * * * * *",
-    description: "Live check: every 20 seconds.",
-    id: slowMemory.key,
-    missed: { run: "once", scope: slowMemory.scope },
-  },
-  (run) =>
-    Effect.sync(() => {
-      slowRuns.push({ received: Date.now(), run });
-    })
-);
-const ours = new Set([
-  job.spec.id,
-  slow.spec.id,
-  weekdays.spec.id,
-  zoned.spec.id,
-]);
+const ours = new Set([job.spec.id, weekdays.spec.id, zoned.spec.id]);
 
-const fromCron = () => runs.filter((run) => !run.manual && !run.missed);
+const fromCron = () => runs.filter((run) => !run.manual);
 
 const waitFor = (done: () => boolean, within: Duration.Input = "12 seconds") =>
   Effect.sleep("200 millis").pipe(
@@ -122,11 +98,9 @@ const ourObservers = call(listObservers, { function_id: "cron::on-tick" }).pipe(
   )
 );
 
-const firstProcess = Effect.gen(function* firstProcess() {
-  yield* Layer.build(
-    Layer.mergeAll(job.layer, slow.layer, weekdays.layer, zoned.layer)
-  );
-  for (const each of [job, slow, weekdays, zoned]) {
+const whileObserving = Effect.gen(function* whileObserving() {
+  yield* Layer.build(Layer.mergeAll(job.layer, weekdays.layer, zoned.layer));
+  for (const each of [job, weekdays, zoned]) {
     console.log(`observing ${each.conversion.expression} for ${each.spec.id}`);
   }
   yield* waitFor(() => fromCron().length >= 3);
@@ -148,7 +122,6 @@ const firstProcess = Effect.gen(function* firstProcess() {
             2000
       )
   );
-  check("no catch-up on the first fire", !runs.some((run) => run.missed));
 
   const manual = yield* call(job.spec, {});
   check("a call with {} runs the job now", manual.ran, JSON.stringify(manual));
@@ -163,8 +136,8 @@ const firstProcess = Effect.gen(function* firstProcess() {
       },
     });
     check(
-      "a repeated tick is ignored",
-      again.skipped === "duplicate tick",
+      "a tick a caller sends is refused",
+      again.skipped === "not delivered",
       JSON.stringify(again)
     );
   }
@@ -176,8 +149,8 @@ const firstProcess = Effect.gen(function* firstProcess() {
     );
   }
   check(
-    "engine::observers::list shows the four jobs under their stable ids",
-    listed.length === 4 &&
+    "engine::observers::list shows the three jobs under their stable ids",
+    listed.length === 3 &&
       listed.every(
         (observer) =>
           observer.id === `${observer.target.function_id}@cron::on-tick`
@@ -198,76 +171,9 @@ const firstProcess = Effect.gen(function* firstProcess() {
     why?.includes("owned by another connection") === true,
     why
   );
-  yield* waitFor(() => slowRuns.length > 0, "25 seconds");
-  check(
-    "the 20 s job ran from cron",
-    slowRuns.length > 0 && slowRuns.every(({ run }) => !run.missed)
-  );
 });
 
-const secondProcess = (stoppedAt: Date, slowLast: Date) =>
-  Effect.gen(function* afterRestart() {
-    const started = Date.now();
-    yield* Layer.build(Layer.merge(job.layer, slow.layer));
-    const missedFire = slowLast.getTime() + 20_000;
-    const nextFire = missedFire + 20_000;
-    yield* waitFor(
-      () => slowRuns.some(({ run }) => run.scheduled.getTime() === nextFire),
-      "25 seconds"
-    );
-    const after = runs.filter(
-      (run) => !run.manual && run.scheduled > stoppedAt
-    );
-    for (const run of after.slice(0, 2)) {
-      console.log(
-        `2 s job after restart: scheduled=${run.scheduled.toISOString()} missed=${run.missed}`
-      );
-    }
-    const [catchUp, next] = after;
-    check(
-      "the 2 s job catches up once, then runs its own fires",
-      catchUp?.missed === true &&
-        next?.missed === false &&
-        catchUp.scheduled < next.scheduled &&
-        after.filter((run) => run.missed).length === 1
-    );
-    const slowAfter = slowRuns.filter(
-      ({ run }) => run.scheduled.getTime() > slowLast.getTime()
-    );
-    for (const { received, run } of slowAfter) {
-      console.log(
-        `20 s job after restart: scheduled=${run.scheduled.toISOString()} missed=${run.missed} arrived ${received - started} ms after the start`
-      );
-    }
-    const [slowCatchUp, slowNext] = slowAfter;
-    check(
-      "the 20 s job catches its missed fire up at start, well before the next fire",
-      slowCatchUp?.run.missed === true &&
-        slowCatchUp.run.scheduled.getTime() === missedFire &&
-        slowCatchUp.received - started < 2000 &&
-        nextFire - slowCatchUp.received > 10_000,
-      slowCatchUp === undefined
-        ? "no catch-up"
-        : `${nextFire - slowCatchUp.received} ms before the next fire`
-    );
-    check(
-      "then its next fire runs from cron, once",
-      slowAfter.length === 2 &&
-        slowNext?.run.missed === false &&
-        slowNext.run.scheduled.getTime() === nextFire
-    );
-  });
-
 const leftovers = Effect.gen(function* leftovers() {
-  // The jobs' memory, removed here so a failed check above does not leave it behind.
-  for (const slot of [memory, slowMemory]) {
-    yield* call(stateTake, slot);
-  }
-  check(
-    "the jobs' state keys are removed",
-    (yield* call(stateGet, memory)) === null &&
-      (yield* call(stateGet, slowMemory)) === null
-  );
   const left = yield* ourObservers;
   check(
     "no observer left once the worker stopped",
@@ -285,24 +191,7 @@ const leftovers = Effect.gen(function* leftovers() {
 });
 
 const main = Effect.gen(function* liveSchedule() {
-  yield* firstProcess.pipe(Effect.scoped, Effect.provide(worker()));
-  let lastBefore = new Date(0);
-  for (const run of runs) {
-    if (!run.manual && run.scheduled > lastBefore) {
-      lastBefore = run.scheduled;
-    }
-  }
-  const slowLast = slowRuns.at(-1)?.run.scheduled ?? new Date(0);
-  // Down across the 20 s job's next fire, back 3 s after it.
-  const down = Math.max(0, slowLast.getTime() + 23_000 - Date.now());
-  console.log(
-    `worker stopped after the fires at ${lastBefore.toISOString()} (2 s) and ${slowLast.toISOString()} (20 s); down for ${down} ms`
-  );
-  yield* Effect.sleep(down);
-  yield* secondProcess(lastBefore, slowLast).pipe(
-    Effect.scoped,
-    Effect.provide(worker())
-  );
+  yield* whileObserving.pipe(Effect.scoped, Effect.provide(worker()));
 }).pipe(
   Effect.ensuring(
     leftovers.pipe(

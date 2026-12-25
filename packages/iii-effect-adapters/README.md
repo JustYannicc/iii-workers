@@ -11,7 +11,7 @@ Parts of [Effect](https://effect.website) 4.2.1 that run on an iii engine: each 
 | `KeyValueStore`, and on it `Persistence`, `PersistedCache` | `iii-effect-adapters/key-value-store` | `state`: `get`, `set`, `delete`, `list_keys`, `compare-and-set` | `modify` loses no concurrent update to its key | `clear` and `size` are O(n) and not atomic; no TTL; a write with no answer may have landed |
 | `RateLimiterStore` for `RateLimiter` | `iii-effect-adapters/rate-limiter-store` | `state`: `get`, `compare-and-set` | a limit holds across every worker on the engine whose clocks agree | not fair under contention; no adaptive limiting |
 | A lock across workers (`withLock`) | `iii-effect-adapters/lock` | `state`: `compare-and-set`; `get` when a waiter gives up | one holder at a time while the lease runs | the lease is the only guarantee: no fencing, no renewal while held |
-| A job on a `Cron` (`schedule`) | `iii-effect-adapters/schedule` | `cron`: observes `cron::on-tick`; `state` for `claim` and `missed` | each fire is one invocation with its own wide event; with `missed`, run once if this worker's clock is within `grace` of the engine host's | fires missed while nobody observed are lost, or run once with `missed` |
+| A job on a `Cron` (`schedule`) | `iii-effect-adapters/schedule` | `cron`: observes `cron::on-tick` | each fire is one invocation with its own wide event | fires missed while nobody observed are lost |
 | A service's changes as an event (`changes`) | `iii-effect-adapters/changes` | the event's own observers (`isObserved`); `state`: `get`, `compare-and-set` for the cursor | while observed, each change emitted at least once, in the service's order within a poll; nothing polled while nobody observes | delivery to each observer is iii's: at most once, nothing kept for one that is away |
 | A work queue (`defineQueue`) | `iii-effect-adapters/queue` | `queue`: `queue::define` | journaled once enqueued (not fsynced), delivered at least once | no dedup, no delay, unordered unless `fifo` |
 | A `Stream` in a payload or result | `iii-effect-adapters/stream` | the engine's streams, through the SDK | backpressure reaches the writer; an early stop cancels it, late | read once; a writer's typed failure arrives as `STREAM_ABORTED` |
@@ -185,11 +185,8 @@ const sweep = schedule(
     id: "shop::sweep",
     cron: Result.getOrThrow(cronForInterval("5 minutes")),
     description: "Releases stale reservations.",
-    // Fires nobody observed (worker, cron worker or engine down): run once.
-    missed: { run: "once", scope: "shop-jobs" },
   },
-  ({ missed, scheduled }) =>
-    Effect.log(`sweep for ${scheduled.toISOString()}, catch-up: ${missed}`)
+  ({ scheduled }) => Effect.log(`sweep for ${scheduled.toISOString()}`)
 );
 
 runMain(sweep.layer.pipe(Layer.provide(worker)));
@@ -198,31 +195,24 @@ runMain(sweep.layer.pipe(Layer.provide(worker)));
 **What it guarantees**
 
 - `cron` is an Effect `Cron` or a 5- or 6-field string, in UTC unless the `Cron` has a zone. A UTC `Cron` that does not restrict both day-of-month and weekday converts exactly; anything else observes a wider UTC expression and checks each tick with Effect's `Cron.next`, so DST behaves as in Effect (`job.conversion` says which). On an engine, a job every 2 seconds ran 1 to 3 ms after its scheduled time.
-- The wide event carries `cron.expression`, `cron.scheduled`, `cron.actual`, `cron.manual`, and `cron.skipped` with the reason. `overlap`: `"skip"` (default) skips a fire while the last run runs, `"allow"` runs both, `"queue"` has the engine hold fires and run them back to back.
-- **Only the engine runs a job.** A tick counts only when the invocation names the job's own observer, `<id>@cron::on-tick`, which only the engine sets and only the cron worker activates: a call with a tick of the caller's own making, or naming another observer, is skipped as `"not delivered"`, and so is a run by hand (`{}`) unless the job says `manual: "allow"`, for a job an early run of which is harmless. Anyone who can reach a job's function (an agent among them) cannot run it at will. A catch-up call (`{ catchUp: true }`) stays open: it runs only a fire the record says was missed, which the next check runs anyway. A worker's tests fire a job as the engine would with `fire(job, at?)` from `iii-effect-adapters/testing/schedule`. Such a job is registered as `caller_bound`, unless it says `manual: "allow"`.
+- The wide event carries `cron.expression`, `cron.scheduled`, `cron.actual`, `cron.manual`, and `cron.skipped` with the reason. `overlap`: `"skip"` (default) skips a fire while the last run runs, `"allow"` runs both.
+- **Only the engine runs a job.** A tick counts only when the invocation names the job's own observer, `<id>@cron::on-tick`, which only the engine sets and only the cron worker activates: a call with a tick of the caller's own making, or naming another observer, is skipped as `"not delivered"`, and so is a run by hand (`{}`) unless the job says `manual: "allow"`, for a job an early run of which is harmless. Anyone who can reach a job's function (an agent among them) cannot run it at will. A worker's tests fire a job as the engine would with `fire(job, at?)` from `iii-effect-adapters/testing/schedule`. Such a job is registered as `caller_bound`, unless it says `manual: "allow"`.
 - `onBehalf: "nobody_else"` puts that mark on the job's function, as on any contract. A job carries no other, since nobody is there at a tick to approve anything.
 - One observer per job, id `<id>@cron::on-tick`: a second copy under another worker name fails to start (`OBSERVER_ID_CONFLICT`), a restart under the same name takes the observer over at once, and a tick for a scheduled time already seen is skipped.
-- `missed: { run: "once", scope, key?, every?, grace? }` keeps the last fire handled in state, moved by compare-and-set before each run. A fire of the `Cron` after the recorded one is missed once no tick can still come for it: it is older than `grace` (5 s), or older than the moment the observer became active. The job then runs once, with `missed: true` and the latest missed fire, as an invocation of its own function with `{ catchUp: true }`: when the layer starts, on a check every `every` (1 minute), and before a tick that finds fires missed before it. A tick a catch-up already ran is skipped, so the catch-up and the tick do not both run it. In `"skip"` mode a missed fire that meets a running run waits for it and then runs (a tick that takes the freed gate first runs before it), whether a check or a tick found it; only one waits, moved to the latest fire claimed meanwhile, so checks made during a long run add one catch-up, not one each. On an engine, a job whose worker was down across a fire caught it up as soon as the worker was back.
-- `claim: { scope }` lets one copy in each namespace race for a fire with `state::compare-and-set`; only the winner runs. `claim` and `missed` may not share a slot, `missed.every` must be positive and `missed.grace` not negative: `schedule` throws otherwise.
 - `cronForInterval` turns "every N" into cron when N divides a minute, an hour or a day, and fails with `IntervalNotExpressible` and the reason otherwise (90 s, 7 h).
 
 **What it does not**
 
-- Without `missed`, fires missed while the worker, the cron worker or the engine was down are lost. With it they run once, not once each, and the very first fire has nothing to compare with. When state cannot be reached the fire runs without catching up (`cron.missed_error`); a failed check is logged at debug and tried the next round.
-- A write to the job's record whose answer was lost is read back once. A claim is recognised by its id, also when it lands after that read, so it counts as won and the fire runs once. The missed-fire record holds only a time, so in rare cases a lost or late answer runs a fire twice or not at all: another run recording the same fire at that moment is taken for this one and the fire runs twice, and a record that lands after its read-back is taken for another run's, so the fires it covered do not run. If the read-back fails too, a claim fails the fire; if another copy claimed a later fire before the read-back, this copy takes the fire as lost and it does not run.
-- The missed-fire check compares this worker's clock with the times the cron worker sends: a worker whose clock runs more than `grace` ahead of the engine host's claims fires still to come, runs the latest early as a catch-up, and their ticks then skip as already handled (measured once on a test clock 30 s ahead: 24 per-second fires became one run; no kept test covers it). Keep the clocks in sync, or raise `grace` above the skew.
-- The record is written before the run, so a crash during it does not run it again, and a catch-up still waiting for a run when the worker shuts down is lost; but the state worker saves every 5 seconds, so a hard kill of the state worker can roll the record back and run a fire twice.
-- `overlap: "queue"` lets lag grow without bound: a 3 s job every 2 s started 1, 2, 3 s late, until the observer's queue (1024) drops fires as `OVERFLOW`.
+- Fires missed while the worker, the cron worker or the engine was down are lost. A schedule that must make up for missed fires, or queue, is one of iii's saved schedules: `cron::schedules::create` with `missed: "run_once"` or `overlap: "queue"` (iii's `cron` 0.23 or later).
 - A new worker name within about 30 seconds of a crash fails to start. The duplicate-tick guard is per process and remembers 64 ticks.
 - A zoned or both-days job runs an invocation for every tick of its superset: a daily America/Chicago job gets 730 ticks a year for 365 runs. Zone offsets are sampled for 24 months at start, so new zone rules need a restart. Inside a daylight-saving gap that does not end on the hour (Lord Howe, Chatham) or a skipped calendar day (Apia, 2011), a job due in or just after the gap can differ from Effect's own `Cron` by a fire or two: five of 3,200 random crons in a year-long comparison.
 
 **What proves it**
 
-- Proven on a real engine: `live/schedule.ts`, on the engine the workers run on: a job every 2 seconds runs from cron and by hand, ignores a repeated tick, refuses a stray copy, and catches up once after its worker was stopped; a job whose worker was down across a fire catches it up when the worker is back.
-- Proven only in tests: `claim` between two copies; lost answers on a claim, on the record at a tick and at a check; a claim that lands after its read-back; a claim or record write that timed out without landing; a catch-up by the minute check while the worker stayed connected (an engine restart with the worker connected was never run); `every` and `grace` refused; DST and zone behaviour (compared with Effect's `Cron` over a year); a tick while the last run runs; a state worker away; an unreadable record; the grace and observer-start rules.
-- Not done: running each missed fire (a catch-up runs once for all of them); a record of fires kept by the engine; durability of the record beyond the state worker's 5-second flush.
+- Proven on a real engine: `live/schedule.ts`, on the engine the workers run on: a job every 2 seconds runs from cron and by hand, and refuses a stray copy.
+- Proven only in tests: a repeated tick ignored; a tick a caller sends refused; DST and zone behaviour (compared with Effect's `Cron` over a year); a tick while the last run runs, skipped or run beside it.
 
-**iii functions:** observes `cron::on-tick` with `args: { expression }`; `state::compare-and-set` with `claim`; `state::get` and `state::compare-and-set` with `missed`, and its own function for each check. **Live script:** `live/schedule.ts` needs the `cron` and `state` workers; it stops and restarts its workers to show a catch-up at a tick and at start, removes its state keys, and checks no observer or function is left.
+**iii functions:** observes `cron::on-tick` with `args: { expression }`. **Live script:** `live/schedule.ts` needs the `cron` worker and checks no observer or function is left.
 
 ### Changes
 
@@ -1066,9 +1056,7 @@ What they create is named `signalbox-live-…` (`signalbox_live_…` for tables 
 | `src/key-value-store.ts` | `KeyValueStore` on one state scope |
 | `src/rate-limiter-store.ts` | `RateLimiterStore` on state: fixed window and token bucket |
 | `src/lock.ts` | `withLock` and `LockTimeout`: a lease claim in state |
-| `src/schedule.ts` | `schedule`: a job observing `cron::on-tick`, with `overlap`, `claim` and `missed` |
-| `src/schedule-missed.ts` | The job's records in state: the fire claimed across copies, the last fire handled, the missed-fire check |
-| `src/schedule-owed.ts` | The catch-up owed in `"skip"` mode: one missed fire, run once the run in progress ends |
+| `src/schedule.ts` | `schedule`: a job observing `cron::on-tick`, with `overlap` and `manual` |
 | `src/cron-expression.ts` | `Cron` to iii's expression, the superset guard, `cronForInterval`; re-exported by `schedule` |
 | `src/changes.ts` | `changes`, `PollFailed`: a service's changes as an event, polled while observed |
 | `src/queue.ts` | `defineQueue`, `QueueConfig` and the `queue::define` contract |

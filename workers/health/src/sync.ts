@@ -202,7 +202,6 @@ export const syncSchedule = schedule(
     description:
       "Pulls each health source whose sync_every_minutes has passed.",
     id: "health::sync::tick",
-    missed: { run: "once", scope: "health" },
   },
   () =>
     run(undefined, true).pipe(
