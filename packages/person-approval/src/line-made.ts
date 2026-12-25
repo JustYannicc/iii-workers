@@ -11,6 +11,13 @@ import { partsAt } from "./line-loses.ts";
 /** What the check of an input is annotated with whose line can leave names out. */
 export const CAN_LEAVE_OUT = "person-approval/canLeaveOut";
 
+/**
+ * What a check of an input is annotated with whose line is not one of `asked`, and can leave names
+ * out: each call of its function then runs only on an allow by someone who was shown all of it, as
+ * with `askedWithTotals`. Such a line says how many there are and that there is more to read.
+ */
+export const leavesNamesOut = { [CAN_LEAVE_OUT]: true } as const;
+
 /** How many parts are looked at: a schema that contains itself, built anew each time, has no end. */
 const MOST_PARTS = 10_000;
 

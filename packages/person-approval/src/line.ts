@@ -2,6 +2,7 @@
 // Node, so a contract can import it.
 export { asked, askedWithTotals, REFUSED, takesOnly } from "./line-asked.ts";
 export type { LineOf } from "./line-asked.ts";
+export { leavesNamesOut } from "./line-made.ts";
 export { elseTotals, named } from "./line-totals.ts";
 export type { ElseTotals, Part, Totals } from "./line-totals.ts";
 export {
