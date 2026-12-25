@@ -97,6 +97,18 @@ export const elseTotals = (full: Said, totals: Totals): ElseTotals => ({
 
 /** What tells the person that the line is not all of it. */
 const MORE = "More: open the whole call";
+/** Each name once, sorted: those to read first under `true`, the others under `false`. */
+const sortedBy = (
+  names: readonly string[],
+  isFirst: (name: string) => boolean
+) => {
+  const sorted = [...new Set(names)].toSorted();
+  return new Map([
+    [true, sorted.filter((name) => isFirst(name))],
+    [false, sorted.filter((name) => !isFirst(name))],
+  ]);
+};
+
 /** How long one name may be, so that no long one keeps the others out. */
 const NAME = 60;
 /** What a text that may be cut leaves free for names, where it can. */
@@ -107,7 +119,7 @@ const inOrder = (parts: readonly Part[]) => {
   const all = parts.map(({ [PART]: { isFirst, kind, names } }) => ({
     kind,
     // The same one many times over keeps no other out.
-    sorted: Map.groupBy([...new Set(names)].toSorted(), isFirst),
+    sorted: sortedBy(names, isFirst),
   }));
   return [true, false].flatMap((isFirst) =>
     all.flatMap(({ kind, sorted }) =>
