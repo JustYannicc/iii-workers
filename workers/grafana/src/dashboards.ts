@@ -6,6 +6,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { getDashboard, searchDashboards } from "./contracts.ts";
 import { exprOf, folderOf, text } from "./fields.ts";
+import { handedOver } from "./handed-over.ts";
 import { exactly } from "./held.ts";
 import { grafana } from "./service.ts";
 import type { DatasourceRef, Panel } from "./shapes.ts";
@@ -245,7 +246,7 @@ export const getDashboardLive = implement(
           version: dashboard.version,
         },
       });
-      return {
+      return yield* handedOver(getDashboard, {
         ...folderOf(meta.folderTitle, meta.folderUid),
         panels,
         tags: dashboard.tags ?? [],
@@ -255,6 +256,6 @@ export const getDashboardLive = implement(
         url: meta.url ?? `/d/${dashboard.uid}`,
         variables: (dashboard.templating?.list ?? []).map(variableOf),
         version: dashboard.version ?? 0,
-      };
+      });
     })
 );

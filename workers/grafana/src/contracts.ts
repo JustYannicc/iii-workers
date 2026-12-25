@@ -12,6 +12,7 @@ import {
   AlertRule,
   AlertRuleState,
   Annotation,
+  blanked,
   Dashboard,
   DashboardHit,
   Datasource,
@@ -151,7 +152,7 @@ export const listAlertRules = defineFunction({
       "Only rules in this state."
     ),
   }),
-  output: Schema.Struct({ rules: Schema.Array(AlertRuleState) }),
+  output: Schema.Struct({ blanked, rules: Schema.Array(AlertRuleState) }),
   readOnly: true,
 });
 
@@ -184,7 +185,7 @@ export const listAlerts = defineFunction({
       "Include silenced alerts. true unless given."
     ),
   }),
-  output: Schema.Struct({ alerts: Schema.Array(Alert) }),
+  output: Schema.Struct({ alerts: Schema.Array(Alert), blanked }),
   readOnly: true,
 });
 
@@ -202,6 +203,6 @@ export const listAnnotations = defineFunction({
     tag: optional(Schema.String, "Only those with this tag."),
     to: epoch("Only up to this time"),
   }),
-  output: Schema.Struct({ annotations: Schema.Array(Annotation) }),
+  output: Schema.Struct({ annotations: Schema.Array(Annotation), blanked }),
   readOnly: true,
 });

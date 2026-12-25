@@ -6,6 +6,7 @@ import { requirePersonApproval } from "person-approval";
 
 import { createAnnotation, listAnnotations } from "./contracts.ts";
 import { readDashboard } from "./dashboards.ts";
+import { handedOver } from "./handed-over.ts";
 import { exactly, heldTo, notFound } from "./held.ts";
 import { grafana } from "./service.ts";
 
@@ -47,7 +48,7 @@ export const listAnnotationsLive = implement(listAnnotations, (input) =>
       })
       .pipe(grafana.as(Schema.Array(RawAnnotation)));
     log.set({ grafana: { annotations: found.length } });
-    return {
+    return yield* handedOver(listAnnotations, {
       annotations: found.map((raw) => ({
         ...(raw.dashboardUID === undefined ||
         raw.dashboardUID === null ||
@@ -71,7 +72,7 @@ export const listAnnotationsLive = implement(listAnnotations, (input) =>
           ? {}
           : { timeEnd: raw.timeEnd }),
       })),
-    };
+    });
   })
 );
 

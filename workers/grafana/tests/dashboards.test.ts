@@ -275,3 +275,75 @@ test("a dashboard at the top has no folder, a library panel says so, and old row
     ]
   );
 });
+
+test("a dashboard comes without the keys typed into its queries and variables, and says where they were", async () => {
+  const { run } = grafana({
+    "GET /api/dashboards/uid/shop": ok({
+      dashboard: {
+        panels: [
+          {
+            description: "See https://ada:k1@example.com/runbook",
+            id: 1,
+            targets: [
+              {
+                headers: [
+                  { key: "Accept", value: "text/csv" },
+                  { key: "Authorization", value: "Bearer k2" },
+                ],
+                refId: "A",
+                url: "https://example.com/orders?api_key=k3&max=5",
+              },
+            ],
+            title: "Orders",
+          },
+        ],
+        templating: {
+          list: [
+            {
+              current: { text: "k4", value: "k4" },
+              name: "apiToken",
+              query: "k4",
+              type: "constant",
+            },
+            { current: { text: "eu" }, name: "region", type: "custom" },
+          ],
+        },
+        title: "Shop",
+        uid: "shop",
+      },
+      meta: {},
+    }),
+  });
+  const result = await run(call(getDashboard, { uid: "shop" }));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { blanked, panels, variables } = result.success;
+  assert.equal(
+    panels[0]?.description,
+    "See https://[blank]@example.com/runbook"
+  );
+  assert.deepEqual(panels[0].queries[0]?.model, {
+    headers: [
+      { key: "Accept", value: "text/csv" },
+      { key: "Authorization", value: "[blank]" },
+    ],
+    refId: "A",
+    url: "https://example.com/orders?api_key=[blank]&max=5",
+  });
+  assert.deepEqual(variables, [
+    {
+      current: "[blank]",
+      name: "apiToken",
+      query: "[blank]",
+      type: "constant",
+    },
+    { current: "eu", name: "region", type: "custom" },
+  ]);
+  assert.deepEqual(blanked?.toSorted(), [
+    "panels.0.description",
+    "panels.0.queries.0.model.headers.1.value",
+    "panels.0.queries.0.model.url",
+    "variables.0.current",
+    "variables.0.query",
+  ]);
+  assert.doesNotMatch(JSON.stringify(result.success), /k\d/u);
+});

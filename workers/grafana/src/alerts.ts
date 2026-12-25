@@ -14,6 +14,7 @@ import {
   SilenceTooLong,
 } from "./contracts.ts";
 import { exprOf, text } from "./fields.ts";
+import { handedOver } from "./handed-over.ts";
 import { exactly, heldTo } from "./held.ts";
 import { grafana } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -106,7 +107,7 @@ export const listAlertRulesLive = implement(
           .filter((rule) => state === undefined || rule.state === state)
       );
       log.set({ grafana: { rules: rules.length, state } });
-      return { rules };
+      return yield* handedOver(listAlertRules, { rules });
     })
 );
 
@@ -141,7 +142,7 @@ export const getAlertRuleLive = implement(getAlertRule, ({ account, uid }) =>
       })
       .pipe(grafana.as(RawRuleDefinition));
     log.set({ grafana: { rule: uid } });
-    return {
+    return yield* handedOver(getAlertRule, {
       annotations: rule.annotations ?? {},
       condition: rule.condition,
       folderUid: rule.folderUID,
@@ -160,7 +161,7 @@ export const getAlertRuleLive = implement(getAlertRule, ({ account, uid }) =>
       }),
       title: rule.title,
       uid: rule.uid,
-    };
+    });
   })
 );
 
@@ -210,7 +211,7 @@ export const listAlertsLive = implement(
           };
         });
       log.set({ grafana: { alerts: alerts.length } });
-      return { alerts };
+      return yield* handedOver(listAlerts, { alerts });
     })
 );
 

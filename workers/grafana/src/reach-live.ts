@@ -10,6 +10,7 @@ import { datasourceIn } from "./api-reads.ts";
 import { plain } from "./api-table.ts";
 import type { Entry, Named } from "./api-table.ts";
 import { matched, namedIn } from "./api-writes.ts";
+import { handedOver } from "./handed-over.ts";
 import { exactly, fromAFile, heldTo, isDatasource, notFound } from "./held.ts";
 import { knownAt } from "./known-answers.ts";
 import type { Kept } from "./known-answers.ts";
@@ -31,7 +32,7 @@ import {
   whoIsOnCall,
   askAssistant,
 } from "./reach.ts";
-import { contactPointWithout, isList, isRow, withoutKeys } from "./secrets.ts";
+import { contactPointWithout, isList, isRow } from "./secrets.ts";
 import { grafana } from "./service.ts";
 
 const API = "/api/";
@@ -82,7 +83,7 @@ const answerOf = Effect.fnUntraced(function* answerOf(
       (to) => (mayGo(to) ? asRaw(to.path) : undefined)
     )
     .pipe(grafana.as(keeps));
-  return { body: withoutKeys(answer) };
+  return yield* handedOver(apiGet, { body: answer });
 });
 
 export const apiGetLive = implement(apiGet, (input) =>
@@ -240,12 +241,12 @@ export const apiSendLive = implement(apiSend, (input) =>
       ...asRaw(input.path),
     });
     // The write takes what is there whole; what is handed back leaves its secrets out.
-    return before === undefined
-      ? { body }
-      : {
-          before: contactPointWithout(withoutKeys(before)),
-          body,
-        };
+    return yield* handedOver(
+      apiSend,
+      before === undefined
+        ? { body }
+        : { before: contactPointWithout(before), body }
+    );
   })
 );
 
