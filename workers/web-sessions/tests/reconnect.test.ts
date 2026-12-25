@@ -15,7 +15,7 @@ import {
 import { findAccount, saveAccount } from "../src/records.ts";
 import { hostsOf } from "../src/rules.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
-import { harness, until } from "./harness.ts";
+import { harness, missing, until } from "./harness.ts";
 import { describeStandIn } from "./stand-in/site.ts";
 
 const who = { site: "stand-in", account: "personal" };
@@ -201,7 +201,10 @@ test("an unavailable check after a failed retry leaves the last verified status 
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.equal(result.success.failure, "SiteUnavailable");
   assert.equal(result.success.after.accounts[0]?.state, "connected");
-  assert.deepEqual(result.success.listed, result.success.after);
+  assert.deepEqual(
+    result.success.listed.accounts.map(missing),
+    result.success.after.accounts
+  );
 });
 
 test("the previous keeper's interrupted tab stays unavailable until a check verifies the saved session", async () => {

@@ -28,7 +28,7 @@ import {
   workersList,
 } from "../src/callees.ts";
 import type { WebState } from "../src/callees.ts";
-import { webSignInFn } from "../src/contracts.ts";
+import { checksFinished, webSignInFn } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import {
   checkAccountsLive,
@@ -62,7 +62,7 @@ import {
 import { webSignInLive } from "../src/web-sign-in.ts";
 import { noteOf } from "../ui/src/look.ts";
 import { snapshot, startSignIn, waitState } from "../ui/src/state.ts";
-import { suitesOf } from "../ui/src/suites.ts";
+import { proven, suitesOf } from "../ui/src/suites.ts";
 import { expectEnded, posted, expectWaiting } from "./attempt-checks.ts";
 import { inScope, makeWorld, open, POSTED } from "./harness.ts";
 
@@ -265,6 +265,163 @@ test("a sign-in that cannot renew itself says when it ends, until one that can t
   assert.equal(exit.value.said.ends.soon, false);
   assert.equal(exit.value.renewed?.status, "connected");
   assert.equal(exit.value.renewed.ends, undefined);
+});
+
+test("checks web-sessions could not finish show as connect's own do, tell an open page, and go with the next that finishes", async () => {
+  let reread = 0;
+  const world = makeWorld({}, ({ functionId }, proceed) => {
+    reread += functionId === checksFinished.id ? 1 : 0;
+    return proceed;
+  });
+  const { close, run } = open(world);
+  const at = "2026-01-01T00:00:00.000Z";
+  const since = "2026-01-02T00:00:00.000Z";
+  const row = Effect.gen(function* listed() {
+    return (yield* listAccountsLive.handler({})).accounts[0];
+  });
+  const keptSince = accountsOf().pipe(
+    Effect.map(([record]) => record?.web_missed_since)
+  );
+  const exit = await run(
+    Effect.gen(function* missed() {
+      yield* services.set(network.id, network);
+      yield* keep("work");
+      const says = (more: Partial<WebState>, said = "connected" as const) =>
+        applyWebState(state("work", said, { checked_at: at, ...more }));
+      yield* says({});
+      const fine = yield* row;
+      yield* says({ check_missed: { since } });
+      const away = yield* row;
+      const kept = yield* keptSince;
+      // Read again over the day, every ten minutes: nothing new, so no page reads again.
+      yield* Effect.repeat(says({ check_missed: { since } }), { times: 143 });
+      const day = reread;
+      // Listed again by a web-sessions from before the field, or once a check finished.
+      yield* says({});
+      const back = yield* row;
+      yield* says({ check_missed: { since } });
+      yield* applyWebState(
+        state("work", "needs_person", { checked_at: since, why: "signed_out" })
+      );
+      return {
+        away,
+        back,
+        day,
+        fine,
+        kept,
+        last: yield* keptSince,
+        out: yield* row,
+      };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { away, back, day, fine, kept, last, out } = exit.value;
+  assert.equal(day, 1, "a day of missed checks has every open page read once");
+  assert.equal(fine?.proof, "proved");
+  assert.equal(away?.status, "connected");
+  assert.equal(away.check_pending, true);
+  assert.equal(away.proof, "unreachable");
+  assert.equal(away.proved_at, at, "when a check last finished");
+  assert.equal(kept, since);
+  assert.equal(reread, 3, "each time they began or stopped being missed");
+  assert.equal(JSON.stringify(away).includes(since), false);
+  assert.deepEqual(back, fine);
+  assert.equal(out?.status, "needs_sign_in");
+  assert.equal(out.check_pending, undefined);
+  assert.equal(last, undefined);
+  assert.deepEqual(
+    world.events.map((event) => event.status),
+    ["connected", "needs_sign_in"],
+    "nobody is told that the account changed"
+  );
+});
+
+const once: Pick<WebState, "checked_at"> = {
+  checked_at: "2026-01-01T00:00:00.000Z",
+};
+const never: typeof once = {};
+for (const [when, finished, isProven] of [
+  ["never had a finished check", never, false],
+  ["had one", once, true],
+] as const) {
+  test(`a website account that ${when} and misses one ${isProven ? "stays" : "is not called"} Connected`, async () => {
+    const { close, run } = open(makeWorld());
+    const exit = await run(
+      Effect.gen(function* missing() {
+        yield* services.set(network.id, network);
+        yield* keep("work");
+        yield* applyWebState(
+          state("work", "connected", {
+            ...finished,
+            check_missed: { since: "2026-01-02T00:00:00.000Z" },
+          })
+        );
+        const { accounts } = yield* listAccountsLive.handler({});
+        const listed = yield* listServicesLive.handler({});
+        return { accounts, suites: suitesOf(listed.services, accounts) };
+      })
+    );
+    await close();
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    const [account] = exit.value.accounts;
+    assert.equal(account?.status, "connected");
+    assert.equal(account.proof, "unreachable");
+    assert.equal(account.proved_at, finished.checked_at);
+    const [row] =
+      exit.value.suites.find(({ id }) => id === network.id)?.accounts ?? [];
+    assert.ok(row !== undefined);
+    assert.equal(proven(row), isProven);
+  });
+}
+
+test("that web-sessions still looks at a signed-out account again is kept until it says no more, and announces nothing", async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const at = "2026-01-02T00:00:00.000Z";
+  const kept = accountsOf().pipe(
+    Effect.map(([record]) => record?.web_looks_again)
+  );
+  const exit = await run(
+    Effect.gen(function* looking() {
+      yield* services.set(network.id, network);
+      yield* keep("work");
+      const out = (more: Partial<WebState>) =>
+        applyWebState(
+          state("work", "needs_person", {
+            checked_at: at,
+            why: "signed_out",
+            ...more,
+          })
+        );
+      yield* applyWebState(
+        state("work", "connected", { checked_at: "2026-01-01T00:00:00.000Z" })
+      );
+      yield* out({ looks_again: true });
+      const first = yield* kept;
+      const { accounts } = yield* listAccountsLive.handler({});
+      // No look is left: the same sign-out, without the field an older web-sessions never sends.
+      yield* out({});
+      const over = yield* kept;
+      yield* out({ looks_again: true });
+      yield* applyWebState(
+        state("work", "connected", { checked_at: "2026-01-03T00:00:00.000Z" })
+      );
+      return { accounts, back: yield* kept, first, over };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { accounts, back, first, over } = exit.value;
+  assert.equal(first, true);
+  assert.equal(accounts[0]?.status, "needs_sign_in", "at once, as ever");
+  assert.equal(JSON.stringify(accounts).includes("looks_again"), false);
+  assert.equal(over, undefined);
+  assert.equal(back, undefined);
+  assert.deepEqual(
+    world.events.map((event) => event.status),
+    ["connected", "needs_sign_in", "connected"]
+  );
 });
 
 test("a state never makes an account, an older one changes nothing, and a removed account stays removed", async () => {

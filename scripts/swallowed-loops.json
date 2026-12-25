@@ -7,6 +7,5 @@
   "workers/photos/src/versions.ts": 1,
   "workers/photos/src/watch-record.ts": 1,
   "workers/photos/src/watch.ts": 1,
-  "workers/web-sessions/src/account-functions.ts": 1,
   "workers/youtube/src/watch.ts": 1
 }

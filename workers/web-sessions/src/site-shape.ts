@@ -256,6 +256,13 @@ export const Site = Schema.Struct({
         "The person has more to do in the tab once they are signed in, such as choosing a profile: web-sessions never ends the sign-in by itself, and waits for their button or for the tab to be closed",
     })
   ),
+  // No contract bump: a web-sessions that ignores it asks the person at once, as before.
+  signed_out_may_pass: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "The site sometimes says for a while that an account is signed out though it is not. web-sessions then opens the saved session again a few times over the next hours and looks, without typing or pressing anything; a yes connects the account again",
+    })
+  ),
   // No contract bump: a web-sessions that ignores it opens the site's home, as before.
   sign_in_start: Schema.optionalKey(
     Schema.Struct({

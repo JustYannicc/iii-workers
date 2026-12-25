@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 
 import { Effect, Schema } from "effect";
 import { call, SecretRef } from "iii-effect";
-import { stateGet, stateSwap } from "iii-effect/state";
+import { stateGet, stateSet, stateSwap } from "iii-effect/state";
 import { test } from "vitest";
 
-import { listAccounts } from "../src/contracts.ts";
+import { listAccounts, register } from "../src/contracts.ts";
+import { noteMissed } from "../src/missed.ts";
 import { saveAccount } from "../src/records.ts";
 import { FIX } from "../src/session.ts";
-import { harness } from "./harness.ts";
+import { harness, missing } from "./harness.ts";
+import { describeStandIn } from "./stand-in/site.ts";
 
 // Frozen fixture from 50101059f, including its Login and Why schemas.
 const PreviousAccount = Schema.Struct({
@@ -119,4 +121,69 @@ test("the previous worker can replace a pending sign-in and the current list hid
     "Sign-in in progress. Reference pending"
   );
   assert.equal(result.success.swapped, true);
+});
+
+test("missed checks leave the account's record as the previous worker wrote it, and its next check ends them", async () => {
+  const connected = {
+    ...who,
+    checked_at: "2026-01-01T00:00:00.000Z",
+    state: "connected" as const,
+  };
+  const result = await harness().run(
+    Effect.gen(function* missed() {
+      yield* saveAccount(connected);
+      yield* noteMissed(connected, "hand");
+      const listed = yield* call(listAccounts, {});
+      const stored = yield* call(stateGet, slot);
+      // The previous worker checks the account, knowing nothing of what is kept beside it.
+      const { swapped } = yield* call(stateSwap, {
+        ...slot,
+        expected: decode(stored),
+        value: { ...connected, checked_at: "2026-01-02T00:00:00.000Z" },
+      });
+      return {
+        listed,
+        stored,
+        swapped,
+        upgraded: yield* call(listAccounts, {}),
+      };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { listed, stored, swapped, upgraded } = result.success;
+  assert.deepEqual(listed.accounts.map(missing), [connected]);
+  assert.deepEqual(stored, connected);
+  assert.equal(swapped, true);
+  assert.deepEqual(upgraded.accounts, [
+    { ...connected, checked_at: "2026-01-02T00:00:00.000Z" },
+  ]);
+});
+
+test("what cannot be read of missed checks says nothing of them", async () => {
+  const connected = { ...who, state: "connected" as const };
+  const result = await harness().run(
+    Effect.gen(function* unreadable() {
+      yield* saveAccount(connected);
+      yield* call(stateSet, {
+        key: slot.key,
+        scope: "web-sessions.missed",
+        value: { later: "another version's" },
+      });
+      const listed = yield* call(listAccounts, {});
+      yield* noteMissed(connected, "hand");
+      return { listed, noted: yield* call(listAccounts, {}) };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.listed.accounts, [connected]);
+  assert.deepEqual(result.success.noted.accounts.map(missing), [connected]);
+});
+
+test("a site registered with an option this worker does not know is taken without it", async () => {
+  const later = {
+    ...describeStandIn("https://shop.example.com"),
+    an_option_of_a_later_version: true,
+  };
+  const result = await harness().run(call(register, later));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
 });

@@ -504,6 +504,10 @@ export const WebAccountState = Schema.Struct({
   active_tab: Schema.optionalKey(Schema.String),
   active_until: Schema.optionalKey(Schema.String),
   check_status: Schema.optionalKey(Schema.Int),
+  // Its checks since then could not finish. An older web-sessions does not say so.
+  check_missed: Schema.optionalKey(Schema.Struct({ since: Schema.String })),
+  // Called signed out, and still looked at again by itself. An older web-sessions does not say so.
+  looks_again: Schema.optionalKey(Schema.Boolean),
   account: Schema.String,
   checked_at: Schema.optionalKey(Schema.String),
   // Only for a connected account whose sign-in cannot renew itself.

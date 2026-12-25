@@ -209,14 +209,33 @@ const onCurrentEvent = (fields: Parameters<RequestLogger["set"]>[0]) =>
     )
   );
 
+const notRaised = (why: string) =>
+  onCurrentEvent({ web: { changed_not_raised: why } });
+
 /**
- * Store an account's new state, and tell observers when its state or reason changed. The
- * event is best effort: an account is never left unsaved because nobody listened.
+ * Raised once. When it is refused or fails (a new connection's first calls arrive without the
+ * engine naming their caller), the call's wide event says why: observers reconcile from
+ * web-sessions::accounts::list, which carries the same fields.
+ */
+export const announce = (state: typeof changed.input.Type) =>
+  call(changed, state).pipe(
+    Effect.asVoid,
+    Effect.catchTags({
+      CallFailed: ({ code }) => notRaised(code),
+      NotAllowed: ({ _tag }) => notRaised(_tag),
+    })
+  );
+
+/**
+ * Store an account's new state, and tell observers when its state or reason changed, with `also`
+ * what the event says beside the account's own state. The event is best effort: an account is
+ * never left unsaved because nobody listened.
  */
 export const saveAccount = (
   next: Account,
   expected?: Option.Option<Account>,
-  finished?: SignInFinished
+  finished?: SignInFinished,
+  also: Pick<typeof changed.input.Type, "looks_again"> = {}
 ) =>
   Effect.gen(function* save() {
     const before = expected ?? (yield* findAccount(next.site, next.account));
@@ -263,20 +282,8 @@ export const saveAccount = (
         b.fix !== next.fix ||
         b.check_status !== next.check_status,
     });
-    // Raised once. When it is refused or fails (a new connection's first calls arrive without
-    // the engine naming their caller), the call's wide event says why: observers reconcile from
-    // web-sessions::accounts::list, which carries the same fields.
     if (moved || finished !== undefined) {
-      yield* call(changed, publicState(next)).pipe(
-        Effect.catch((error) =>
-          onCurrentEvent({
-            web: {
-              changed_not_raised:
-                error._tag === "CallFailed" ? error.code : error._tag,
-            },
-          })
-        )
-      );
+      yield* announce({ ...publicState(next), ...also });
     }
   });
 

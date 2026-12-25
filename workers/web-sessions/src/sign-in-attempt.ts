@@ -6,6 +6,7 @@ import { now } from "./account-of.ts";
 import { NotAllowed } from "./contracts.ts";
 import type { Login, Site } from "./contracts.ts";
 import { loginAllowed, releaseUnused } from "./logins.ts";
+import { looksLeft } from "./looks-again.ts";
 import {
   findAccount,
   saveAccount,
@@ -119,7 +120,8 @@ export const putBack = (
         before.value.state === "connected"
           ? stillConnected(before.value)
           : before.value;
-      yield* saveAccount(previousAccount, Option.some(rec));
+      const looks = yield* looksLeft(previousAccount);
+      yield* saveAccount(previousAccount, Option.some(rec), undefined, looks);
     }
     yield* releaseUnused(site, account, login, [previous]);
   }).pipe(withSessionLock(rec.site, rec.account));

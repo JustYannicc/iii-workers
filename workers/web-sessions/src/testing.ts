@@ -91,11 +91,15 @@ export interface Options {
 const defaults: Settings = {
   keep_alive_hours: 12,
   max_steps: 60,
+  missed_check_hours: 1,
+  missed_check_most_hours: 6,
   most_download_megabytes: 10,
   most_wait_ms: 30_000,
   pace_ms: 1000,
   routes: {},
   sign_in_minutes: 1,
+  signed_out_tries: 4,
+  signed_out_tries_hours: 24,
 };
 
 /** The description with each origin it names replaced by `at` of it. */

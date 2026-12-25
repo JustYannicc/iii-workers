@@ -15,7 +15,7 @@ import {
 } from "../src/contracts.ts";
 import { saveAccount } from "../src/records.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
-import { harness, until } from "./harness.ts";
+import { harness, missing, until } from "./harness.ts";
 
 const app = "https://app.example.com";
 const login = "https://login.example.com";
@@ -113,7 +113,10 @@ for (const operation of ["check", "orders"] as const) {
   for (const scenario of ["silent", "lost", "opaque"] as const) {
     test(`${operation} cannot infer sign-out from the browser (${scenario})`, async () => {
       const r = await revisit(operation, scenario);
-      assert.deepEqual(r.account, connected);
+      assert.deepEqual(
+        operation === "check" ? missing(r.account) : r.account,
+        connected
+      );
       assert.ok(r.looks > 2);
       assert.equal(r.stored, saved);
       assert.equal(r.checks, 0);

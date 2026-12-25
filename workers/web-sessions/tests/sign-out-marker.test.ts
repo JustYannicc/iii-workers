@@ -14,7 +14,7 @@ import {
 } from "../src/contracts.ts";
 import { saveAccount } from "../src/records.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
-import { harness, sweepNow, until } from "./harness.ts";
+import { harness, missing, sweepNow, until } from "./harness.ts";
 
 const home = "https://app.example.com";
 const login = "https://login.example.com";
@@ -169,7 +169,7 @@ for (const replies of [["waiting"], [500, "waiting"], ["outside"]] as const) {
     const result = await trip(replies);
     assert.ok("outcome" in result && result.outcome._tag === "Failure");
     assert.equal(result.outcome.failure._tag, "SiteUnavailable");
-    assert.deepEqual(result.account, connected);
+    assert.deepEqual(missing(result.account), connected);
     assert.equal(result.stored, saved);
     assert.equal(result.homes, replies.length);
     if (replies[0] !== "outside") {
@@ -180,7 +180,7 @@ for (const replies of [["waiting"], [500, "waiting"], ["outside"]] as const) {
 
 test("an inconclusive keep-alive counts as unavailable", async () => {
   const result = await trip(["waiting"], "sweep");
-  assert.deepEqual(result.account, connected);
+  assert.deepEqual(missing(result.account), connected);
   assert.equal(result.stored, saved);
   const event = result.events.find((e) => e.action === sweepNow.id);
   assert.partialDeepStrictEqual(event, {

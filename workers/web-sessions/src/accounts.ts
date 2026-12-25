@@ -18,6 +18,7 @@ import { SiteUnavailable } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
 import { openTab } from "./gate.ts";
 import { loginAllowed } from "./logins.ts";
+import { renewalWorked } from "./missed.ts";
 import { signedInHere, signInBase } from "./origin.ts";
 import { Pace } from "./pace.ts";
 import type { Account, SignInFinished } from "./records.ts";
@@ -394,6 +395,7 @@ export const refresh = (site: Site, rec: Account, saved: Saved, turn: Turn) =>
     if (!checked.value) {
       return yield* needsPerson(site, rec.account, "signed_out");
     }
+    yield* renewalWorked(rec);
     const sessions = yield* Sessions;
     const after = yield* sessions.read(site.id, rec.account);
     return Option.getOrElse(after, () => saved);

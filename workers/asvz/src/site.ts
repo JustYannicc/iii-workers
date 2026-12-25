@@ -74,6 +74,9 @@ const description = {
   // Pages a read may load, none of which changes anything by being loaded. The worker itself
   // loads none: every call it makes is one of the endpoints above.
   pages: ["/tn", "/tn/lessons/*"],
+  // Its login choice can show for a session that still works, longer than the two visits of a check
+  // tell apart. The saved session is looked at again a few times before that is taken as final.
+  signed_out_may_pass: true,
   signed_in: {
     endpoint: `${API}/MemberPerson`,
     // From the login page's script, still unverified in a browser. A failed session

@@ -30,7 +30,14 @@ export const settings = defineSettings({
   sections: [
     {
       title: "Sign-in and sessions",
-      fields: ["sign_in_minutes", "keep_alive_hours"],
+      fields: [
+        "sign_in_minutes",
+        "keep_alive_hours",
+        "missed_check_hours",
+        "missed_check_most_hours",
+        "signed_out_tries",
+        "signed_out_tries_hours",
+      ],
     },
     { title: "Network routes", fields: ["routes"] },
     {
@@ -80,6 +87,24 @@ export const settings = defineSettings({
           "Reject a run before it starts if it asks for more than this many steps.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(60))),
+    missed_check_hours: Schema.Int.check(
+      Schema.isBetween({ maximum: 24, minimum: 1 })
+    )
+      .annotate({
+        title: "First pause after a missed check (hours)",
+        description:
+          "How long to wait before checking an account again when a check could not finish, with the pause doubling each time that happens in a row.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(1))),
+    missed_check_most_hours: Schema.Int.check(
+      Schema.isBetween({ maximum: 168, minimum: 1 })
+    )
+      .annotate({
+        title: "Longest pause after missed checks (hours)",
+        description:
+          "How long the pause between checks that cannot finish may grow, though never past the session check interval.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(6))),
     most_download_megabytes: Schema.Int.check(
       Schema.isBetween({ maximum: 50, minimum: 1 })
     )
@@ -123,6 +148,24 @@ export const settings = defineSettings({
           "How long the browser tab waits for the person to finish signing in.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(15))),
+    signed_out_tries: Schema.Int.check(
+      Schema.isBetween({ maximum: 6, minimum: 0 })
+    )
+      .annotate({
+        title: "Tries after a sign-out",
+        description:
+          "How many times to look again by itself when a site known to report sign-outs wrongly says an account is signed out, with 0 leaving it to you at once.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(4))),
+    signed_out_tries_hours: Schema.Int.check(
+      Schema.isBetween({ maximum: 168, minimum: 1 })
+    )
+      .annotate({
+        title: "Time for tries after a sign-out (hours)",
+        description:
+          "How long after the sign-out the last of those tries is made, with the pauses between them growing and never under about an hour.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(24))),
   }),
 });
 export type Settings = typeof settings.schema.Type;

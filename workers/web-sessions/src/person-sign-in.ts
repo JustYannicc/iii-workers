@@ -16,6 +16,7 @@ import { expiryOf, noteExpiry } from "./expiry.ts";
 import { openTab } from "./gate.ts";
 import { keepSignIn, onceMore } from "./keep-sign-in.ts";
 import { attemptFailed } from "./marking.ts";
+import { noteMissed } from "./missed.ts";
 import { signedInHere, signInBase } from "./origin.ts";
 import { Pace } from "./pace.ts";
 import type { Account, SignInFinished } from "./records.ts";
@@ -99,11 +100,33 @@ export const byPerson = (
   opened: Deferred.Deferred<string, RouteUnavailable | "closed">,
   finished: SignInFinished
 ) => {
+  /** Whether the last check made in the tab got no answer. */
+  const lastCheck = { unanswered: false };
+  const noteCheck = (verdict: Verdict) => {
+    // One that was not made leaves what the check before it said.
+    if (verdict.answer === "yes" || verdict.checked !== "not_made") {
+      lastCheck.unanswered =
+        verdict.answer === "unknown" && verdict.checked === "unanswered";
+    }
+  };
+  /**
+   * Such a Reconnect says nothing of a connected account, which stays so: a check of it is missed.
+   * Never judged by the reason the sign-in ends with, which also stands for a session that was not
+   * saved. Nor is one missed when the browser fails before any check: the site was asked nothing
+   * about the account, whose saved session the hourly check opens in a tab of its own.
+   */
+  const noteUnanswered = Effect.suspend(() =>
+    lastCheck.unanswered ? noteMissed(rec, "hand") : Effect.void
+  );
   const failed = (
     why: NonNullable<Account["why"]>,
     fix?: string,
     status?: number
-  ) => attemptFailed(site, rec, why, fix, status, finished);
+  ) =>
+    Effect.andThen(
+      noteUnanswered,
+      attemptFailed(site, rec, why, fix, status, finished)
+    );
   return Effect.gen(function* person() {
     const s = yield* settings.get;
     const turn = turnOf(site, s);
@@ -152,6 +175,10 @@ export const byPerson = (
     const closed = Effect.gen(function* afterClosing() {
       yield* tabIsGone(rec);
       const left = notice.held();
+      if (left !== undefined) {
+        // Asked about once more below, and what comes of that does not say whether the site answered.
+        lastCheck.unanswered = false;
+      }
       const settled =
         left !== undefined &&
         (yield* savedOnceClosed(
@@ -178,6 +205,7 @@ export const byPerson = (
       }
       const before = yield* readApp(tab, site);
       const verdict = yield* verdictOf(tab, site, rec.account, turn);
+      noteCheck(verdict);
       if (verdict.answer === "yes") {
         log.set({ web: { ended_by: end === "noticed" ? "itself" : "person" } });
         const { renewal } = verdict;
@@ -210,6 +238,7 @@ export const byPerson = (
         take
       );
       if (session !== undefined) {
+        yield* noteUnanswered;
         return yield* keepSignIn(site, rec, session, finished).pipe(onceMore);
       }
       if (end === "over") {
@@ -223,11 +252,21 @@ export const byPerson = (
     }
   }).pipe(
     // Refused by the gate before the tab opened: the caller hears why and puts the record back.
-    // After the tab opened the sign-in has started, and fails as any other would.
+    // After the tab opened the sign-in has started, and fails as any other would, though a route
+    // that went down says nothing of the site: no check of it was missed.
     Effect.catchTag("RouteUnavailable", (refused) =>
       Deferred.fail(opened, refused).pipe(
         Effect.flatMap((first) =>
-          first ? Effect.void : failed("sign_in_unavailable")
+          first
+            ? Effect.void
+            : attemptFailed(
+                site,
+                rec,
+                "sign_in_unavailable",
+                undefined,
+                undefined,
+                finished
+              )
         )
       )
     ),

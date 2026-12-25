@@ -9,6 +9,7 @@ import type { NeedsPerson, Site, Why } from "./contracts.ts";
 import { leaveFor } from "./egress.ts";
 import type { RouteUse } from "./egress.ts";
 import { endStill } from "./expiry.ts";
+import { looksLeft } from "./looks-again.ts";
 import { authorise } from "./owners.ts";
 import {
   accountKey,
@@ -192,17 +193,16 @@ export const markNeeds = (site: Site, rec: Account) => (failure: NeedsPerson) =>
         const { fix, why } = kept
           ? { fix: FIX.not_confirmed, why: "not_confirmed" as const }
           : failure;
-        yield* saveAccount(
-          {
-            ...withoutReason(current.value),
-            ...checkStatus(failure.check_status),
-            checked_at: yield* now,
-            fix,
-            state: "needs_person",
-            why,
-          },
-          current
-        );
+        const next: Account = {
+          ...withoutReason(current.value),
+          ...checkStatus(failure.check_status),
+          checked_at: yield* now,
+          fix,
+          state: "needs_person",
+          why,
+        };
+        const looks = yield* looksLeft(next);
+        yield* saveAccount(next, current, undefined, looks);
       }).pipe(Effect.ignore, Effect.andThen(Effect.fail(failure)));
 
 // What each account's last connect replaced, and with what: a call whose renewal connected its
