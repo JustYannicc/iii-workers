@@ -51,6 +51,28 @@ interface As {
   readonly account?: string;
 }
 const LINES = {
+  "invite somebody": async (as: As) =>
+    await lineOf(contracts.describeCreateInvitation, {
+      ...as,
+      email: "grace.hopper@example.com",
+      expires_at: "2099-01-31",
+      project,
+      role: "developer",
+    }),
+  "invite a maintainer": async (as: As) =>
+    await lineOf(contracts.describeCreateInvitation, {
+      ...as,
+      email: "ada@example.com",
+      expires_at: null,
+      project,
+      role: "maintainer",
+    }),
+  "let in who asked": async (as: As) =>
+    await lineOf(contracts.describeApproveRequest, {
+      ...as,
+      ...onMember,
+      role: "developer",
+    }),
   "add somebody": async (as: As) =>
     await lineOf(contracts.describeAddMember, {
       ...as,

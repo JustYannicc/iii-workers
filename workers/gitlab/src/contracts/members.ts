@@ -43,7 +43,7 @@ import {
 } from "./shapes.ts";
 
 /** GitLab's own roles: its number for each, how a person reads it, and what it lets somebody do. */
-const ROLES = {
+export const ROLES = {
   developer: { can: DEVELOPER, level: 30, name: "Developer" },
   guest: { can: GUEST, level: 10, name: "Guest" },
   maintainer: { can: MAINTAINER, level: 40, name: "Maintainer" },
@@ -79,7 +79,7 @@ export const levelOf = (role: Role) => ROLES[role].level;
 export const roleOf = (level: number) =>
   Role.literals.find((role) => levelOf(role) === level);
 
-const Ends = Schema.NullOr(Day);
+export const Ends = Schema.NullOr(Day);
 
 export const Member = Schema.Struct({
   ...User.fields,
@@ -134,7 +134,7 @@ export const viewMember = defineFunction({
 
 const MemberFailure = Schema.Union([AskFailure, NotOffered]);
 
-const who = {
+export const who = {
   account,
   name_now: nameNow("person's full name"),
   project: NamedProject,
@@ -150,7 +150,7 @@ const inRole = {
       "Their own role in the project now (gitlab::member::view). The person reads it when approving, and nothing changes when it is another.",
   }),
 };
-const until = {
+export const until = {
   expires_at: Ends.annotate({
     description:
       "The day their access ends, YYYY-MM-DD: from then on they cannot open it. null for no end.",
@@ -163,20 +163,20 @@ interface Person {
   readonly username: string;
 }
 /** Somebody by username and id, whole, and by the name they gave themselves, which may be cut. */
-const whom = ({ name_now, user_id, username }: Person, most: number) =>
+export const whom = ({ name_now, user_id, username }: Person, most: number) =>
   `@${username} (${quoted(name_now, most)}, id ${user_id})`;
 
 /** The day access ends does not count any more, which a short line leaves to the README. */
 const untilSaid = (say: Say, day: string) =>
   say({ brief: day, full: `the start of ${day}`, small: day, spare: day });
-const endSaid = (say: Say, expires_at: string | null) =>
+export const endSaid = (say: Say, expires_at: string | null) =>
   expires_at === null ? "with no end" : `until ${untilSaid(say, expires_at)}`;
 
 /** Whoever changes members can move the day their own access ends. */
-const movesEnd = (role: Role, expires_at: string | null) =>
+export const movesEnd = (role: Role, expires_at: string | null) =>
   expires_at !== null && levelOf(role) >= levelOf("maintainer") && MOVES_END;
 
-const notDone = optional(
+export const notDone = optional(
   Schema.String,
   "Why it is not, in words, when it is not."
 );

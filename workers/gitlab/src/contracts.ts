@@ -53,6 +53,16 @@ export {
   type ThroughGroups,
 } from "./contracts/members.ts";
 export {
+  approveRequest,
+  createInvitation,
+  deleteInvitation,
+  denyRequest,
+  describeApproveRequest,
+  describeCreateInvitation,
+  describeDeleteInvitation,
+  describeDenyRequest,
+} from "./contracts/letting-in.ts";
+export {
   approveMr,
   approveMrAny,
   commentMr,
