@@ -24,6 +24,7 @@ import { AT_ONCE, Draft, DraftList, ME } from "./google.ts";
 import { hiddenIn, TOO_MUCH } from "./hidden-parts.ts";
 import { readOf, summaryOf } from "./messages.ts";
 import { gone, lookFirst, sendApproved } from "./send-approved.ts";
+import { onRoute } from "./send-by-tools.ts";
 import { sendableOf } from "./sendable-now.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -126,6 +127,7 @@ export const sendDraftLive = implement(sendDraft, (input) =>
       account,
       approved: { sendable: input },
       id,
+      ...(yield* onRoute),
     });
     if (answer.result === "sent") {
       return answer.message;
