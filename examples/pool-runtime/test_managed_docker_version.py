@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -10,6 +11,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from managed import docker_version, installed  # noqa: E402
+from managed.task_files import UID  # noqa: E402
 from test_managed_console_port import COMMON, UPGRADE  # noqa: E402
 from test_managed_gateway_plan import images, limits  # noqa: E402
 
@@ -70,6 +72,16 @@ class DockerVersion(unittest.TestCase):
                             self.refused(action, *COMMON, *extra, *flags, docker=version.encode() + b"\n"),
                             f"Docker Engine {version} can let other machines on the network reach a port "
                             f"published on 127.0.0.1, and a pool that publishes one needs {NEEDS}")
+
+    def test_a_refused_start_leaves_the_engine_directory_as_it_was(self):
+        for action, extra in ACTIONS:
+            with self.subTest(action=action), tempfile.TemporaryDirectory() as engine, \
+                    patch.dict(UID, engine=os.geteuid()):
+                argv = [engine if value == "/engine" else value for value in COMMON]
+                self.refused(action, *argv, *extra, *FRONT, "--slack", docker=b"27.5.1\n")
+                self.assertEqual(os.listdir(engine), [])
+                self.assertEqual(self.run_installed(action, *argv, *extra, *FRONT, "--slack"), 0)
+                self.assertEqual(os.listdir(engine), ["slack"])
 
     def test_a_version_that_cannot_be_read_is_refused(self):
         for answer in (b"", b"\n", b"dev\n", b"28\n", b"28.3\n", b"v29.1.2\n", b"\xff29.1.2\n", b"99999.0.0\n",

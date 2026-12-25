@@ -133,7 +133,13 @@ class Option(unittest.TestCase):
         self.assertEqual(services["engine"].pop("environment"), {"POOL_SLACK": "1"})
         plain["engine"].pop("volumes")
         self.assertEqual(services, plain)
-        self.assertEqual(self.folder.stat().st_mode & 0o777, 0o700)
+
+    def test_the_folder_is_made_once_and_only_after_planning(self):
+        self.base(slack=True)
+        self.assertFalse(self.folder.exists())
+        for _ in range(2):
+            slack_alarms.prepare(self.root)
+            self.assertEqual(self.folder.stat().st_mode & 0o777, 0o700)
 
     def test_slack_and_the_console_port_can_be_on_together(self):
         engine = self.base(supervised_front=True, console=True, slack=True)["services"]["engine"]
@@ -143,16 +149,18 @@ class Option(unittest.TestCase):
         self.folder.mkdir()
         self.folder.chmod(0o755)
         with self.assertRaises(Refusal):
-            self.base(slack=True)
+            slack_alarms.prepare(self.root)
         self.folder.rmdir()
         (self.root / "elsewhere").mkdir(mode=0o700)
         self.folder.symlink_to(self.root / "elsewhere")
         with self.assertRaises(Refusal):
-            self.base(slack=True)
+            slack_alarms.prepare(self.root)
+        with self.assertRaisesRegex(installed.InvalidStart, "^engine_layout_invalid$"):
+            self.run_installed("start", *COMMON, "--slack")
 
     def test_a_token_the_engine_cannot_use_is_noticed(self):
         self.assertFalse(slack_alarms.token_readable(self.root))
-        self.base(slack=True)
+        slack_alarms.prepare(self.root)
         self.assertFalse(slack_alarms.token_readable(self.root))
         self.token()
         self.assertTrue(slack_alarms.token_readable(self.root))
@@ -169,6 +177,7 @@ class Option(unittest.TestCase):
         def digest():
             return restart_files.plan_digest(plan, "managed-a", self.root / "task")
 
+        slack_alarms.prepare(self.root)
         before = digest()
         self.token()
         self.assertEqual(digest(), before)

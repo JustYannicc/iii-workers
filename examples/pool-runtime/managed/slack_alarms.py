@@ -48,6 +48,11 @@ def project(compose):
 
 def mount(root):
     """Bind the folder, not the file: a missing or replaced token never changes the task's layout."""
+    return bind(root / FOLDER, TARGET)
+
+
+def prepare(root):
+    """Make the folder if it is missing. Not while planning, so a start refused for its Docker leaves none behind."""
     folder = root / FOLDER
     try:
         folder.mkdir(mode=0o700)
@@ -57,7 +62,6 @@ def mount(root):
     info = folder.lstat()
     require(stat.S_ISDIR(info.st_mode) and info.st_uid == UID["engine"]
             and stat.S_IMODE(info.st_mode) == 0o700)
-    return bind(folder, TARGET)
 
 
 def token_readable(root):
