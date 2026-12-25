@@ -315,6 +315,30 @@ export const continueSignIn = defineFunction({
   }),
 });
 
+export const endSignIn = defineFunction({
+  // Ends the person's own open sign-in; nothing saved is lost, and nobody else is reached.
+  onBehalf: "nobody_else",
+  description:
+    "Ends one open sign-in of an account and closes its tab, because the person chose to stop. The account and its saved session stay as they were before it, and no failure is recorded. For an account manager's page only.",
+  error: Schema.Union([UnknownSite, SiteUnavailable, NotAllowed, CallFailed]),
+  guard: { facts: ({ account }) => ({ account, effect: "write" }) },
+  id: "web-sessions::accounts::end-sign-in",
+  input: Schema.Struct({
+    account: AccountName,
+    sign_in: Schema.NonEmptyString.annotate({
+      description:
+        "The sign-in to end: the sign_in_id accounts::sign-in answered, which accounts::list gives as active_sign_in",
+    }),
+    site: SiteId,
+  }),
+  output: Schema.Struct({
+    ended: Schema.Boolean.annotate({
+      description:
+        "False, with nothing changed, unless the tab of exactly that sign-in was waiting for the person: its tab may still be opening, the site may be being asked whether it worked, or it was replaced or is over. Read the account again then",
+    }),
+  }),
+});
+
 export const discard = defineFunction({
   callerBound: true,
   // Drops the person's own unfinished sign-in; it reaches nobody else.

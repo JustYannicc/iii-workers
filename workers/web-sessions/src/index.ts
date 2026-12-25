@@ -17,6 +17,7 @@ import { downloadLive, jsonLive } from "./calls.ts";
 import { connectSessions } from "./connect-store.ts";
 import { discoverLive, discoveriesLive } from "./discovery.ts";
 import { forHostLive } from "./egress.ts";
+import { endSignInLive } from "./end-sign-in.ts";
 import { registerLive, runLive } from "./functions.ts";
 import {
   handOverCancelLive,
@@ -53,6 +54,7 @@ runMain(
       signInLive,
       canSignInLive,
       continueSignInLive,
+      endSignInLive,
       checkLive,
       forgetLive,
       discardLive,

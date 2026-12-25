@@ -29,6 +29,7 @@ import { downloadLive, jsonLive } from "../src/calls.ts";
 import type { Step } from "../src/contracts.ts";
 import { discoverLive, discoveriesLive } from "../src/discovery.ts";
 import { forHostLive } from "../src/egress.ts";
+import { endSignInLive } from "../src/end-sign-in.ts";
 import { registerLive, runLive } from "../src/functions.ts";
 import {
   handOverCancelLive,
@@ -231,6 +232,7 @@ export const harness = (
     signInLive,
     canSignInLive,
     continueSignInLive,
+    endSignInLive,
     checkLive,
     forgetLive,
     discardLive,

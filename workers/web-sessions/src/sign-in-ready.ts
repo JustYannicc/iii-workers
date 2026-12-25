@@ -24,10 +24,21 @@ export interface OpenTab {
   readonly until: string;
 }
 
+/**
+ * Whether the tab waits for its person, is being ended by a manager, or is past the wait: what it
+ * holds is asked about and may be saved. Ending is decided before the sign-in goes on.
+ */
+interface Phase {
+  now: "checking" | "ending" | "waiting";
+  decided?: Deferred.Deferred<"decided">;
+}
+
 // A tab may open after a later call has already started or even finished.
 // Look up Continue by the persisted attempt, never by tab opening order.
 interface Wait {
   readonly open?: OpenTab | undefined;
+  readonly back?: Account | undefined;
+  readonly phase: Phase;
   readonly onReplace: Effect.Effect<void>;
   readonly confirm: Effect.Effect<boolean, BrowserFailed>;
   readonly replaced: Deferred.Deferred<"replaced">;
@@ -79,7 +90,7 @@ export const afterLastTab = <A, E, R>(
 /** Called under the account lock after replacing or removing the record. */
 export const retireWait = (
   before: Option.Option<Account>,
-  reason: "replaced" | "forgotten"
+  reason: "ended" | "forgotten" | "replaced"
 ) =>
   Effect.gen(function* retire() {
     const attempt = Option.getOrUndefined(before)?.attempt;
@@ -95,11 +106,77 @@ export const retireWait = (
     }
   });
 
+/** What an account is again once its open sign-in is ended, where that is known. */
+export const backOf = ({ attempt }: Account) =>
+  attempt === undefined ? undefined : waiting.get(attempt)?.back;
+
+const phaseOf = ({ attempt }: Account) =>
+  attempt === undefined ? undefined : waiting.get(attempt)?.phase;
+
+/**
+ * Whether a sign-in whose wait is over goes on to its check. Not once it was replaced, forgotten or
+ * ended, though its person was noticed in the same moment. From here on a manager cannot end it.
+ */
+const goesOn = (rec: Account) =>
+  Effect.gen(function* going() {
+    const ending = phaseOf(rec);
+    if (ending?.now === "ending" && ending.decided !== undefined) {
+      yield* Deferred.await(ending.decided);
+    }
+    const phase = phaseOf(rec);
+    if (phase === undefined) {
+      return false;
+    }
+    phase.now = "checking";
+    return true;
+  });
+
+/** How one wait for the person ends, "replaced" too when a manager ended the sign-in meanwhile. */
+export const waitOnce = <A, E, R>(rec: Account, wait: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* once() {
+    const phase = phaseOf(rec);
+    // The check before this wait did not end the sign-in: a manager may end it again.
+    if (phase?.now === "checking") {
+      phase.now = "waiting";
+    }
+    const end = yield* wait;
+    return (yield* goesOn(rec)) ? end : ("replaced" as const);
+  });
+
+/**
+ * Ends the wait of `rec`'s sign-in with `putBack`, which saves the account and retires the wait.
+ * False, with nothing done, unless its tab waits for the person now. When the account cannot be
+ * saved the sign-in goes on. Called under the account's lock.
+ */
+export const endWait = <E, R>(
+  rec: Account,
+  putBack: Effect.Effect<void, E, R>
+) =>
+  Effect.suspend((): Effect.Effect<boolean, E, R> => {
+    const phase = phaseOf(rec);
+    if (phase?.now !== "waiting") {
+      return Effect.succeed(false);
+    }
+    const decided = Deferred.makeUnsafe<"decided">();
+    phase.now = "ending";
+    phase.decided = decided;
+    return putBack.pipe(
+      Effect.as(true),
+      Effect.ensuring(
+        Effect.suspend(() => {
+          phase.now = "waiting";
+          return Deferred.succeed(decided, "decided");
+        })
+      )
+    );
+  });
+
 export const waitsForPerson = (
   rec: Account,
   confirm: Effect.Effect<boolean, BrowserFailed>,
   onReplace: Effect.Effect<void> = Effect.void,
-  open?: OpenTab
+  open?: OpenTab,
+  back?: Account
 ) =>
   Effect.acquireRelease(
     Effect.gen(function* register() {
@@ -107,7 +184,14 @@ export const waitsForPerson = (
         return;
       }
       const replaced = yield* Deferred.make<"replaced">();
-      waiting.set(rec.attempt, { confirm, onReplace, open, replaced });
+      waiting.set(rec.attempt, {
+        back,
+        confirm,
+        onReplace,
+        open,
+        phase: { now: "waiting" },
+        replaced,
+      });
       return Deferred.await(replaced);
     }).pipe(withSessionLock(rec.site, rec.account)),
     () =>

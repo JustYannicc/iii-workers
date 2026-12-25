@@ -31,7 +31,12 @@ import {
 } from "./sign-in-banner.ts";
 import { noticing } from "./sign-in-notice.ts";
 import { openSignIn } from "./sign-in-page.ts";
-import { afterLastTab, tabIsGone, waitsForPerson } from "./sign-in-ready.ts";
+import {
+  afterLastTab,
+  tabIsGone,
+  waitOnce,
+  waitsForPerson,
+} from "./sign-in-ready.ts";
 import { isOpen, pressable, waitForEnd } from "./sign-in-wait.ts";
 import { Sessions } from "./store.ts";
 import { verdictOf } from "./verdict.ts";
@@ -93,12 +98,16 @@ const failedAt = (step: string) =>
     log.set({ web: { failed_at: step } });
   });
 
-/** The call that started it has returned long before this ends. */
+/**
+ * The call that started it has returned long before this ends. `back` is what the account is again
+ * when a manager ends the sign-in.
+ */
 export const byPerson = (
   site: Site,
   rec: Account,
   opened: Deferred.Deferred<string, RouteUnavailable | "closed">,
-  finished: SignInFinished
+  finished: SignInFinished,
+  back?: Account
 ) => {
   /** Whether the last check made in the tab got no answer. */
   const lastCheck = { unanswered: false };
@@ -149,7 +158,8 @@ export const byPerson = (
         state: "needs_person",
         why: "sign_in_incomplete",
       }),
-      { tab: tab.id, until: new Date(deadline).toISOString() }
+      { tab: tab.id, until: new Date(deadline).toISOString() },
+      back
     );
     if (replaced === undefined) {
       log.set({ web: { replaced: true } });
@@ -190,7 +200,7 @@ export const byPerson = (
       return yield* settled ? Effect.void : failed("sign_in_incomplete");
     });
     for (;;) {
-      const end = yield* waits(words);
+      const end = yield* waitOnce(rec, waits(words));
       if (end === "replaced") {
         log.set({ web: { replaced: true } });
         return;
