@@ -18,6 +18,7 @@ import type { Seal, Turn } from "ledger/contracts";
 import { day, record, retentionTime } from "ledger/ingest";
 
 import { openOutbox } from "../src/team/outbox.ts";
+import { proveDatabaseRestarts } from "./live-database-restart.ts";
 import { proveTakeover } from "./live-takeover.ts";
 
 const port = Number(process.env.OUTBOX_TEST_PORT);
@@ -277,3 +278,4 @@ await Effect.runPromise(
     )
   )
 );
+await proveDatabaseRestarts();

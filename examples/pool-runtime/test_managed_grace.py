@@ -211,6 +211,14 @@ class ServingGrace(unittest.TestCase):
                 self.assertEqual(driver.bounds[-1], 1)
                 self.assertEqual(driver.trace.count("ready"), 1)
 
+    def test_a_database_without_a_free_connection_gets_the_grace_and_is_named_once(self):
+        driver, errors = self.exercise([{"generation": 76}] * 3 + [{}], 0)
+        self.assertEqual(errors.count("no free connection for the pool's login"), 1)
+        self.assertEqual(driver.trace.count("ready"), 2)
+        driver, errors = self.exercise([{"generation": 76}] * 20, 1)
+        self.assertEqual(driver.serving_failure, "database_grace_expired")
+        self.assertEqual(driver.now, 22)
+
     def test_late_positive_generation_does_not_restore_marker(self):
         driver, errors = self.exercise([{"generation": 75}] * 19 + [{"elapsed": 1}], 1)
         self.assertIn("readiness grace expired", errors)

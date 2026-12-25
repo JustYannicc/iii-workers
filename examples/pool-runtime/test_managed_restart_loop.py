@@ -105,11 +105,11 @@ class Loop(Fixture):
 
     def test_connection_failure_waits_but_an_inconclusive_predecessor_check_blocks(self):
         # These are generation command results, separate from writer exit codes.
-        replies = [subprocess.CalledProcessError(code, "generation") for code in (75, 74)]
+        replies = [subprocess.CalledProcessError(code, "generation") for code in (75, 76, 74)]
         with patch.object(self, "answer", side_effect=replies) as probe:
             self.execute()
-        self.assertEqual(probe.call_count, 2)
-        self.assertEqual(self.clock.now, 32)
+        self.assertEqual(probe.call_count, 3)
+        self.assertEqual(self.clock.now, 36)
         self.assertEqual(self.observer.events[-2][:2], ("restart_waiting", "database_unavailable"))
         self.assertEqual(self.observer.events[-1][:2], ("restart_blocked", "lease_inconsistent"))
         self.assertEqual([event[3]["exitCode"] for event in self.observer.events[-2:]], [81, 81])

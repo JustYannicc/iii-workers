@@ -10,28 +10,67 @@ import { generationFailure } from "../src/setup/generation-failure.ts";
 const sqlFailure = (reason: SqlError.SqlError["reason"]) =>
   Cause.fail(new SqlError.SqlError({ reason }));
 
-test("only a refused or timed-out connection identifies database unavailability", () => {
-  const offline = sqlFailure(
+const connecting = (
+  code: string | undefined,
+  message = "PgConnection: Failed to connect"
+) =>
+  sqlFailure(
     new SqlError.ConnectionError({
       operation: "connect",
-      cause: Object.assign(new Error("refused"), { code: "ECONNREFUSED" }),
+      message,
+      cause: Object.assign(new Error("private detail"), { code }),
     })
   );
-  assert.equal(generationFailure(offline), 75);
-  assert.equal(
-    generationFailure(
-      sqlFailure(
-        new SqlError.ConnectionError({
-          operation: "connect",
-          message: "PgConnection: Connection timed out",
-          cause: new Error("Connection timed out"),
-        })
-      )
-    ),
-    75
+const answered = (code: string, operation = "connect") =>
+  sqlFailure(
+    new SqlError.UnknownError({ operation, cause: { code, severity: "FATAL" } })
   );
+
+test.each([
+  ["refused", connecting("ECONNREFUSED"), 75],
+  ["no route to the host", connecting("EHOSTUNREACH"), 75],
+  ["line reset", connecting("ECONNRESET"), 75],
+  ["broken pipe", connecting("EPIPE"), 75],
+  ["resolver without an answer", connecting("EAI_AGAIN"), 75],
+  [
+    "driver's own timeout",
+    connecting(undefined, "PgConnection: Connection timed out"),
+    75,
+  ],
+  [
+    "cut during the login",
+    connecting(undefined, "PgConnection: Connection closed during startup"),
+    75,
+  ],
+  ["shutting down", answered("57P01"), 75],
+  ["starting up", answered("57P03"), 75],
+  ["no connection left", answered("53300"), 76],
+  ["ended during the query", answered("57P01", "query"), 74],
+  ["name that does not exist", connecting("ENOTFOUND"), 1],
+  ["untrusted certificate", connecting("DEPTH_ZERO_SELF_SIGNED_CERT"), 1],
+  [
+    "wrong name in the certificate",
+    connecting("ERR_TLS_CERT_ALTNAME_INVALID"),
+    1,
+  ],
+  [
+    "server without TLS",
+    connecting(undefined, "PgConnection: Server refused TLS"),
+    1,
+  ],
+  ["database that does not exist", answered("3D000"), 1],
+] as const)("%s", (_, cause, code) => {
+  assert.equal(generationFailure(cause), code);
+});
+
+test("a lost lease stays lost, and mixed causes stop the check", () => {
+  const offline = connecting("ECONNREFUSED");
   assert.equal(
     generationFailure(Cause.combine(offline, Cause.die("defect"))),
+    1
+  );
+  assert.equal(
+    generationFailure(Cause.combine(Cause.fail(new LeaseLost()), offline)),
     1
   );
   assert.equal(generationFailure(Cause.fail(new LeaseLost())), 3);
