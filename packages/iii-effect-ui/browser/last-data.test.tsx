@@ -18,6 +18,7 @@ import * as dictionaryBody from "../../../workers/dictionary/ui/page-body.tsx";
 import dictionary from "../../../workers/dictionary/ui/page.tsx";
 import * as githubRunnerBody from "../../../workers/github-runner/ui/page-body.tsx";
 import githubRunner from "../../../workers/github-runner/ui/page.tsx";
+import * as greeterBody from "../../../workers/greeter/ui/page-body.tsx";
 import greeter from "../../../workers/greeter/ui/page.tsx";
 import * as inboxBody from "../../../workers/inbox/ui/page-body.tsx";
 import inbox from "../../../workers/inbox/ui/page.tsx";
@@ -256,6 +257,7 @@ const bodies = new Map<string, object>([
   ["capture/page-body.js", captureBody],
   ["dictionary/page-body.js", dictionaryBody],
   ["github-runner/page-body.js", githubRunnerBody],
+  ["greeter/page-body.js", greeterBody],
   ["inbox/page-body.js", inboxBody],
   ["package-updates/page-body.js", packageUpdatesBody],
 ]);
