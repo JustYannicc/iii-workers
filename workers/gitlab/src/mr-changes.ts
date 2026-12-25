@@ -1,4 +1,4 @@
-// Merge requests opened, changed, merged and reviewed. All but the merge are two functions: one
+// Merge requests opened, changed, merged and reviewed. Each is two functions: one
 // looks first and runs only where it concerns nobody else (own.ts), the other once the person
 // approved exactly this call. Either way the merge request has to be called what the call says.
 import { given, ServiceRefused, UnexpectedAnswer } from "connect/service";
@@ -6,6 +6,7 @@ import { Effect } from "effect";
 import { implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
+import { checksOf } from "./checks.ts";
 import {
   approveMr,
   approveMrAny,
@@ -18,11 +19,13 @@ import {
   editMrAny,
   LineNotPlaced,
   mergeMr,
+  mergeMrAny,
   MergeRequest,
   Project,
   replyMr,
   replyMrAny,
 } from "./contracts.ts";
+import { environmentsUp, Merges, startsBy } from "./deploys.ts";
 import { pinnedTo, versionDuring } from "./heads.ts";
 import type { Pinned } from "./heads.ts";
 import {
@@ -31,9 +34,12 @@ import {
   idsOf,
   isMr,
   isThread,
+  mayRebase,
   squashesAs,
 } from "./held.ts";
 import { branchAt, startsNothing } from "./no-pipeline.ts";
+import { alone, oneByOne } from "./one-at-a-time.ts";
+import { mergesAlone } from "./own-merge.ts";
 import {
   comesFromHere,
   inOwn,
@@ -192,80 +198,117 @@ export const editMrLive = implement(editMr, (input) =>
       input.assignees,
       input.reviewers
     )
-  ).pipe(Effect.flatMap(editing))
+  ).pipe(Effect.flatMap(editing), alone(input))
 );
 export const editMrAnyLive = implement(editMrAny, (input) =>
   Effect.gen(function* any() {
     yield* requirePersonApproval(editMrAny);
-    return yield* editing(input);
+    return yield* editing(input).pipe(alone(input));
   })
 );
 
-export const mergeMrLive = implement(
-  mergeMr,
-  ({
-    account,
-    iid,
-    into,
-    project,
-    remove_source_branch,
-    squash,
-    title_now,
-    when_pipeline_succeeds,
-    ...fields
-  }) =>
-    Effect.gen(function* merge() {
-      yield* requirePersonApproval(mergeMr);
-      yield* note({ iid, project, when_pipeline_succeeds });
-      const { force_remove_source_branch, squash_on_merge } = yield* isMr({
-        account,
-        iid,
-        into,
-        project,
-        title_now,
-      });
-      // GitLab deletes the branch when the merge or the merge request says so.
-      yield* heldTo(
-        "merge request",
-        remove_source_branch || force_remove_source_branch === false,
-        "also_deletes_its_branch"
-      );
-      // GitLab passes over a merge's own false. What the merge request says here has the project's
-      // rule in it, and the target branch's.
-      yield* heldTo(
-        "merge request",
-        squash !== false || squash_on_merge === false,
-        "squashes_otherwise"
-      );
-      // It passes over true where the project never squashes, or a rule of the target branch forbids
-      // it. The second its API does not tell, so the line says it may be so.
-      if (squash === true && squash_on_merge !== true) {
-        yield* squashesAs(
-          squash,
-          yield* get(account, projectAt(project), Project)
-        );
+const merging = ({
+  account,
+  checks,
+  ci_off = false,
+  deploys_to,
+  iid,
+  into,
+  may_rebase = false,
+  project,
+  remove_source_branch,
+  squash,
+  title_now,
+  when_pipeline_succeeds,
+  ...fields
+}: typeof mergeMr.input.Type) =>
+  Effect.gen(function* merge() {
+    yield* note({ iid, project, when_pipeline_succeeds });
+    const {
+      before,
+      force_remove_source_branch,
+      head_pipeline,
+      source_project_id,
+      squash_on_merge,
+    } = yield* isMr({ account, iid, into, project, title_now });
+    // Told to keep it GitLab does, also where nobody chose when it was opened. One set to delete it is not
+    // merged against that.
+    yield* heldTo(
+      "merge request",
+      remove_source_branch || force_remove_source_branch !== true,
+      "also_deletes_its_branch"
+    );
+    // GitLab passes over a merge's own false. What the merge request says here has the project's
+    // rule in it, and the target branch's.
+    yield* heldTo(
+      "merge request",
+      squash !== false || squash_on_merge === false,
+      "squashes_otherwise"
+    );
+    const there = yield* get(account, projectAt(project), Merges);
+    yield* heldTo("project", mayRebase(there) === may_rebase, "may_rebase");
+    const starts = startsBy(there, yield* environmentsUp(account, project));
+    yield* heldTo(
+      "project",
+      (starts.ci_off ?? false) === ci_off &&
+        starts.deploys_to?.join("\n") === deploys_to?.join("\n") &&
+        starts.deploys_to?.length === deploys_to?.length,
+      "other_deploys"
+    );
+    // It passes over true where the project never squashes, or a rule of the target branch forbids
+    // it. The second its API does not tell, so the line says it may be so.
+    if (squash === true && squash_on_merge !== true) {
+      yield* squashesAs(squash, there);
+    }
+    // Checks that passed meanwhile are no news anybody has to be asked about again.
+    const now = yield* checksOf({
+      ...before,
+      account,
+      head_pipeline,
+      project,
+      source_project_id,
+    });
+    yield* heldTo(
+      "merge request",
+      now === checks || now === "passed",
+      "other_checks"
+    );
+    // Once more with nothing in between: GitLab's merge takes neither the title nor the target.
+    yield* isMr({ account, iid, into, project, title_now });
+    const answered = yield* write(
+      account,
+      "PUT",
+      below(mrAt(project, iid), "/merge"),
+      Merging,
+      {
+        ...fields,
+        // auto_merge from GitLab 17.11; older instances know only the first name.
+        auto_merge: when_pipeline_succeeds,
+        merge_when_pipeline_succeeds: when_pipeline_succeeds,
+        should_remove_source_branch: remove_source_branch,
+        squash,
       }
-      const answered = yield* write(
-        account,
-        "PUT",
-        below(mrAt(project, iid), "/merge"),
-        Merging,
-        {
-          ...fields,
-          // auto_merge from GitLab 17.11; older instances know only the first name.
-          auto_merge: when_pipeline_succeeds,
-          merge_when_pipeline_succeeds: when_pipeline_succeeds,
-          should_remove_source_branch: remove_source_branch,
-          squash,
-        }
-      ).pipe(
-        sayingWhy({ account, iid, project }, { sha: fields.sha, verb: "merge" })
-      );
-      return {
-        ...answered,
-        ...outcomeOf(answered, when_pipeline_succeeds === true),
-      };
-    })
+    ).pipe(
+      sayingWhy({ account, iid, project }, { sha: fields.sha, verb: "merge" })
+    );
+    return {
+      ...answered,
+      ...outcomeOf(answered, when_pipeline_succeeds === true),
+    };
+  });
+
+export const mergeMrLive = implement(mergeMr, (input) =>
+  inOwn(mergeMrAny, input, ...mergesAlone(input)).pipe(
+    Effect.flatMap(merging),
+    alone(input),
+    oneByOne
+  )
+);
+export const mergeMrAnyLive = implement(mergeMrAny, (input) =>
+  Effect.gen(function* any() {
+    yield* requirePersonApproval(mergeMrAny);
+    return yield* merging(input).pipe(alone(input), oneByOne);
+  })
 );
 
 const approving = ({ revoke, sha, ...mr }: typeof approveMr.input.Type) =>

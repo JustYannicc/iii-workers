@@ -18,7 +18,7 @@ const commit = {
 };
 const opened = { project, source_branch: "fix", title: "Fix" };
 const onJob = { job_id: 5, name: "test", project };
-const merge = { ...onMr, remove_source_branch: true };
+const merge = { ...onMr, checks: "none", remove_source_branch: true };
 
 /** Every place a change takes a branch in, as the call with that branch in it. */
 const TAKES: readonly (readonly [
@@ -54,7 +54,7 @@ const TAKES: readonly (readonly [
     contracts.editMrAny,
     (target_branch) => ({ ...onMr, target_branch }),
   ],
-  ["into", contracts.mergeMr, (into) => ({ ...merge, into })],
+  ["into", contracts.mergeMrAny, (into) => ({ ...merge, into })],
   ["ref", contracts.runPipeline, (ref) => ({ project, ref })],
   ["ref", contracts.retryPipeline, (ref) => ({ pipeline_id: 9, project, ref })],
   [

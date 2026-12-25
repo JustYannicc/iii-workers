@@ -27,27 +27,14 @@ export const NOT_TO_SQUASH: Phrase = {
   full: "not to be squashed unless a rule says so",
 };
 
-/**
- * What a merge ends and moves: its branch, the issues it closes, its environments, and the merge
- * requests that were to go into the deleted branch.
- */
-export const DELETES: Phrase = {
-  brief: "ENDS BRANCH+ISSUES+ENVS, RETARGETS+CANCELS OTHER MRS",
-  full: "Deletes its branch, retargets up to 4 MRs into that, cancels set merges into it. Closes issues, stops environments",
-  small: "Ends branch, issues, envs, moves/cancels MRs",
-  spare:
-    "Deletes branch, retargets MRs, cancels set merges. Closes issues, stops environments",
+/** GitLab puts the commits onto a target that is ahead before it merges them, and runs no pipeline again. */
+export const MAY_REBASE: Phrase = {
+  brief: "REBASE?",
+  full: "GitLab may rebase it first",
+  small: "rebase?",
+  spare: "may rebase first",
 };
-/** The same where even that has no room. */
-export const DELETES_TIGHT: Phrase = {
-  ...DELETES,
-  brief: "ENDS BRANCH+ISSUES+ENVS, MOVES+CANCELS MRS",
-};
-export const KEEPS: Phrase = {
-  brief: "KEEPS BRANCH, ENDS ISSUES+ENVS",
-  full: "Keeps its branch. Closes issues, stops environments",
-  small: "Keeps branch, ends issues, envs",
-};
+
 /** What becomes of the branch of one that is only opened. */
 export const THEN_DELETES: Phrase = {
   brief: "MERGE DELETES BRANCH",

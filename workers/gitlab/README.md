@@ -74,6 +74,12 @@ When GitLab fails while it takes a comment (500 and above), or no answer comes, 
 
 `gitlab::mr::merge` and `gitlab::mr::approve` take `sha`, the head that was read, and refuse when it is no longer the head. It is optional, but without it whatever was pushed last goes in. An approval answers with the `sha` that was approved; without `sha` given that costs two small requests more, and it says nothing when somebody pushed meanwhile.
 
+A merge also takes `checks`: what the checks say of the head that was read, as `gitlab::mr::view` answers it. It is `passed`, `running`, `none`, `unclear`, or `failed` with how many where GitLab says (`2 failed`), those other services report included and those that may fail left out. Only a pipeline of the head there is now counts, so `none` can stand where a commit before it had one, and only one of the merge request itself or of its branch: another branch on the same commit may have run less, so then it is `unclear`, as it is for a fork whose pipeline the merge request does not name yet; one of the merged result counts when its commit has that head as a parent. `unclear` stands for a pipeline that was cancelled or skipped or waits for a person, and for one GitLab does not show. The person reads it in the line, right after the commit. When the checks say something else by the time of the merge, nothing is merged and `NotWhatWasApproved` says `other_checks`, unless they passed: checks that passed meanwhile do not stop the merge. Counting the failed ones, or looking at a merged result's commit, costs one request more.
+
+`may_rebase` says whether GitLab may put the commits onto the target before it merges them, which it does without a new pipeline where the target is ahead ([automatic rebase](https://docs.gitlab.com/user/project/merge_requests/methods/#automatic-rebase-before-merge)). `gitlab::mr::view` answers it. A merge gives it when it is true, the line then says "may rebase first", and one that says otherwise than the project fails with `may_rebase`. It is never so in a project that makes a merge commit of every merge. In others GitLab says it from 19.4 on; before, it counts as true.
+
+`deploys_to` names the environments that are up in the project: production first, then by the tier GitLab has them in, and those of one folder as one (`review/*`). `ci_off` is true where CI/CD is off for the project. `gitlab::mr::view` answers both, and a merge takes them as they stand there. The person reads `deploy to "production" or others`: the first of them, and that a pipeline may go to another one too, also one that is not up. Where the line has no room for the name it says "deploy" alone, as it does where none is up or GitLab does not give all of them. With an empty `deploys_to` it says nothing of environments that stop, and with `ci_off` nothing of CI, but still "deploy", since another service may deploy what is pushed. Of a merge set for later it says all of it, whatever holds now. When others are up by the time of the merge, or CI/CD is on or off otherwise, nothing is merged and `NotWhatWasApproved` says `other_deploys`.
+
 A merge answers with the merge request, and with `merged`, which is true only when GitLab says it is merged. Otherwise `why_not` says what GitLab's answer tells: that it is merging right now, that it is set to merge by itself later, that it was not set to although that was asked, or the error GitLab names. An error can be from an earlier try when it is set to merge later. The answer's `sha` is the head of the source branch; the commit that lands on the target branch is another one after a squash or a merge commit.
 
 GitLab refuses with a status alone, so the worker reads the merge request once more and puts what it finds in the `reason` of `ServiceRefused`: the new head, a conflict, a missing approval, a pipeline that still runs, no right to merge. That is how it stands at the second look, a moment after the refusal. The status, `code` and `retry_after` are those of the refusal. An approval of a head that is still the head can be refused too: the diff changed under it, as after a change of the target branch. The same `sha` then fails every time; the way on is to read the current diff, ask the person, and approve without `sha`.
@@ -93,10 +99,10 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `gitlab::branch::list` | Branches with their last commit |
 | `gitlab::branch::create`, `gitlab::branch::delete` | Make one, which runs in the person's own; delete one for good, answering the commit it ended at, which asks |
 | `gitlab::commit::list`, `gitlab::commit::view` | History; one commit with its diff and any per-file `too_large` and `collapsed` flags |
-| `gitlab::mr::list`, `gitlab::mr::view` | Merge requests by creation or update time; one with merge status, pipeline, approvals and `changes_count` when available (always text, ending in `+` if capped) |
+| `gitlab::mr::list`, `gitlab::mr::view` | Merge requests by creation or update time; one with merge status, pipeline, what its checks say (`checks`), whether GitLab may rebase it first (`may_rebase`), what a merge may deploy to (`deploys_to`, `ci_off`), approvals and `changes_count` when available (always text, ending in `+` if capped) |
 | `gitlab::mr::diff`, `gitlab::mr::discussions` | Its changes, a page of files at a time, with any per-file `too_large` and `collapsed` flags and the diff they belong to (`sha`, `version`); its comments and review threads |
 | `gitlab::mr::commits` | Its commits, a page at a time. Each has a `committed_date`. If GitLab omits it or leaves it blank, the worker uses `created_at`. If both are missing or blank, the page fails with `UnexpectedAnswer`. |
-| `gitlab::mr::create`, `gitlab::mr::edit`, `gitlab::mr::merge` | Open; change, close or reopen; merge now or once the pipeline passes, with `merged` saying whether it is. The first two run in the person's own, a merge asks |
+| `gitlab::mr::create`, `gitlab::mr::edit`, `gitlab::mr::merge` | Open; change, close or reopen; merge now or once the pipeline passes, with `merged` saying whether it is. All run in the person's own; in a project with other people, merging asks |
 | `gitlab::mr::approve` | Approve, or take the approval back; says which head was approved (`sha`). Runs in the person's own |
 | `gitlab::mr::comment`, `gitlab::mr::reply` | Comment, on a line of the diff that was read (`sha`, `version`; `line` added, `old_line` removed, both unchanged) or in general; answer or resolve a thread. Both run in the person's own |
 | `gitlab::issue::list`, `gitlab::issue::view`, `gitlab::issue::notes` | Issues by creation or update time; one issue; its comments |
@@ -161,6 +167,7 @@ What else has to hold. Those marked * can start a pipeline, so they also run onl
 | `gitlab::issue::create` | the same, when it has a description that is not blank: without one GitLab puts in the project's default template, which may tell people and run commands |
 | `gitlab::issue::close`, `gitlab::issue::comment` | when it names nobody and the person opened the issue: GitLab mails whoever sent one in by Service Desk |
 | `gitlab::issue::edit` | the same, when it takes nobody else off and leaves out `confidential` |
+| `gitlab::mr::merge` * | when only what was read goes in, and it is all the person's ([below](#a-merge)) |
 | `gitlab::mr::approve` | when the merge request is not set to merge by itself |
 | `gitlab::mr::reply` | the same, when it names nobody |
 | `gitlab::mr::edit` | the same, when it takes nobody else off and does not close it, which would run its environments' stop jobs. A new title, target or `state: "reopen"` can start a pipeline, so then it is one of those marked * |
@@ -178,11 +185,24 @@ Both also refuse a path with a file mode of Git's and a blank in it (`100644 `),
 
 It names somebody when a text holds an `@`, any character written as its number or name (`&#64;`, `&commat;`), or a `%` with two characters, as in a link's `%20`, or when an assignee or reviewer is not the person. Every YAML file counts because GitLab includes only `.yml` and `.yaml` files, by patterns and from included files too; the file the project's settings name for its pipelines counts as well. So does a path below such a file (`.gitlab-ci.yml/x`).
 
+#### A merge
+
+`gitlab::mr::merge` runs without asking when all of this holds, and names `gitlab::mr::merge-any` otherwise:
+
+- **The commit that was read goes in, now.** `sha` is given, `when_pipeline_succeeds` is not true, and GitLab never rebases it first (`may_rebase` is false). When the head is another one, it fails with status 409, and what came since has to be read first. GitLab's merge takes no target branch, so the worker reads the merge request once more right before.
+- **Its checks passed, or it has none.**
+- **The branch stays.** `remove_source_branch` is false, and the merge request is not set to delete it. GitLab has no way to restore a deleted branch.
+- **It is the person's.** They opened it, from a branch of the project, and they opened every issue it closes, in the same project. Its title, its description, `merge_commit_message` and the messages of its commits name nobody, and close no issue that GitLab does not list yet. The project has no template for the message of a merge or a squash.
+- **No other merge request goes along.** None is set to merge by itself, which the push to the target could set off or cancel. None into the same target has its head among these commits, since GitLab then marks it as merged too.
+- **Nothing can start after it,** as [below](#where-nothing-can-start), with both branches concerned. The merge puts no configuration on its target either: no file called `.gitlab-ci.yml` is among those of the merge request, in a folder either, and none is moved to the top, where Git could take along one the other side added. With CI/CD on, no environment is up, since GitLab stops a merge request's environments with it, which runs their jobs.
+
+Merges and edits of one merge request wait for each other in the worker, `-any` ones too, and merges go one after the other, whichever they are: within one running worker, since a second one knows nothing of the first. One waits 40 seconds at most, 20 for each of the two, then it fails and nothing was done; for one with `-any` that comes after the person's yes, which is used up, so they are asked again. Not held off is what changes in the very moment of the merge: a push to its target, what somebody does in GitLab itself, and another target GitLab gives the merge request by itself after a merge that deleted the branch it was to go into.
+
 #### Where nothing can start
 
 A pipeline's job can deploy by a plain script on a runner of the person's own, and a server can pull what is pushed. Nobody can see that from outside, so what can start a pipeline runs without asking only where none can start and nobody is known to pull:
 
-- **No pipeline can start.** CI/CD is off in the project. Or there is no `.gitlab-ci.yml` on the branches concerned, the project names no other configuration, Auto DevOps is off, and no pipeline ever ran in the project, as one of a policy does without any configuration. The branches are the one a commit goes to or starts from, what a new branch starts from, and both of a merge request. For a commit and a new branch also the target of every open merge request from a branch of that name: GitLab looks at those after a push, and with merged results it runs what the target says.
+- **No pipeline can start.** CI/CD is off in the project. Or there is no `.gitlab-ci.yml` on the branches concerned, the project names no other configuration, Auto DevOps is off, and no pipeline ever ran in the project, as one of a policy does without any configuration. The branches are the one a commit goes to or starts from, what a new branch starts from, and both of a merge request, also when it is merged. For a commit, a new branch and a merge also the target of every open merge request from the branch that is pushed to: GitLab looks at those after a push, and with merged results it runs what the target says.
 - **Nobody pulls from it.** The project has no fork, no deploy key, no active deploy token and no agent for Kubernetes.
 
 For a new title, target or state the merge request also has to come from this project: another target starts a pipeline of a fork's code.
@@ -199,6 +219,8 @@ A retry and a cancel always ask. They exist only where pipelines run, a cancelle
 - a policy that was set after the last push: it has never run here;
 - an agent for Kubernetes of another project that watches this one;
 - webhooks of a whole GitLab, which only its administrator can list;
+- closing words of a GitLab's own (`gitlab_issue_closing_pattern`), which can close an issue the usual ones do not name;
+- an automation of GitLab's paid plans that starts by itself on a merge, without a configuration file;
 - people added to an issue by mail alone, on an issue the person opened;
 - where a reference leads: `team/engine#4`, or the address of an issue or merge request, in a text or a commit message leaves a note there that it was mentioned, in another project too.
 
@@ -208,7 +230,7 @@ GitLab is where a team works, so a change that may give anybody a notice, show t
 
 | Function | Why it asks |
 | --- | --- |
-| `gitlab::mr::merge`, and issues and merge requests with `-any` | GitLab mails those who follow them |
+| Issues and merge requests with `-any` | GitLab mails those who follow them |
 | `gitlab::pipeline::run`, `gitlab::job::play`, `gitlab::pipeline::retry`, `gitlab::job::retry` | What starts can deploy or message somebody, and may use CI minutes somebody pays for |
 | `gitlab::pipeline::cancel`, `gitlab::job::cancel` | It can stop a deploy halfway, let the next stage start, or be the last thing a merge waited for |
 | `gitlab::branch::delete`, `gitlab::repo::commit-any`, `gitlab::branch::create-any` | A push can start a pipeline. The worker cannot tell when none starts: Auto DevOps and execution policies need no `.gitlab-ci.yml`, and a policy overrules `[skip ci]`. Deleting a branch also closes its merge requests |
@@ -223,19 +245,20 @@ The person reads one line of at most 256 characters. A number says nothing to th
 - `title_now` for an issue or merge request, `into` for a merge, `name` and `ref` for a job, `ref` for a pipeline, `thread_author` and `thread_starts_with` for a reply.
 - People go by username (`assignees`, `reviewers`) and a milestone by title.
 - `name_now` and `user_id` for a member, beside their `username`, with `role_now` and `expires_at_now` as they are; for a removal `through_groups` and `visibility`, which say whether they still get in.
-- `can_open` for an upload, `replaces` for a variable (whether it exists already), and `remove_source_branch` for a merge: `false` fails when the merge request itself is set to delete its branch, or does not say.
+- `can_open` for an upload, `replaces` for a variable (whether it exists already), and `remove_source_branch` for a merge: `false` fails when the merge request itself is set to delete its branch. `checks` for a merge: what they say now.
 - `now` for `gitlab::api`: what each number in its path stands for.
 
 The line names every field a call sends, with its value, what GitLab takes for one that is left out where that matters (a new issue all can read, a new variable for every branch, an active schedule), and everything it takes away. A long text is cut where that shows; people, projects, labels, addresses, files and accounts never are, and a branch only as said below. A call naming more than fits is refused, except [a commit](#a-commit-of-many-files). What GitLab does along with a change is said too: a push (a commit, a new branch, a merge, a rebase) makes it look again at every merge set to wait that goes into that branch, and cancels one from it; a new title or a finished pipeline can let a set merge go, a cancelled job or pipeline can do that too or let a later stage start, a deployment among them, closing a merge request stops its environments, and a merge that deletes its branch gives up to four merge requests that were to go into it its own target ("retargets") and cancels the merges set to go into it. Whether a merge squashes is decided by the project, a rule of the target branch and the merge request together. GitLab passes over `squash: false` when they squash anyway, so such a merge is refused with `squashes_otherwise`. It also passes over `true` where one of them forbids it: refused where the project never squashes, but GitLab's API does not tell a target branch's own rule, so the line says "squashed unless a rule forbids it", as for a merge request that is opened. Without `squash` it says "may squash". Whether a merge request being opened keeps its branch is always said and always sent, whatever the project's setting; an issue opened without a description gets the project's default template, if it has one, with the people it mentions and the commands in it. A label that does not exist yet is made by putting it on something, and the line says so. Mentions and `closes #4` are read from the title, the description and the comment, and said also when the text itself is cut. A field a function does not take is refused by name.
 
 Names and issues are looked for in the first 10,000 characters of a call's texts; of a longer one the line says that it may tell or close more.
 
-Where that has no room, the line says it in fewer words, still plain ones. It leaves out nothing a call sets off and nobody it reaches, since that is not in the call and nobody could see that it is missing. It names the merge request a merge is about as `team/engine!12`, and says a folder several files of a commit share once, whole (`in src/engine: update start.ts, stop.ts`). Where that has no room either, it uses the fewest small words: `Ends branch, issues, envs, moves/cancels MRs` for what a merge takes along, `label followers, former` for whom a change tells. Each means what its capitals mean in the table below. For long names or many fields it says the rest in capitals, with a commit as `@` and its first seven characters, an issue as `team/engine#3`, and a merge request being opened as `team/engine: fix to main`. One `MAY` stands for all that follow it: `MAY MERGE, DEPLOY, PAID CI`. Then a branch may lose its middle (`feature/PLAT-1…start-faster`), only where the call's own number settles which one it is and GitLab is asked again before anything changes: the branch a merge request merges into, and the one a pipeline or a job runs on. A new target, a branch committed to and a merge request's branches when it is opened stay whole.
+Where that has no room, the line says it in fewer words, still plain ones. It leaves out nothing a call sets off and nobody it reaches, since that is not in the call and nobody could see that it is missing. It names the merge request a merge is about as `team/engine!12`, and says a folder several files of a commit share once, whole (`in src/engine: update start.ts, stop.ts`). Where that has no room either, it uses the fewest small words: `Ends branch, issues, envs` for what a merge takes along, `label followers, former` for whom a change tells. Each means what its capitals mean in the table below. For long names or many fields it says the rest in capitals, with a commit as `@` and its first seven characters, an issue as `team/engine#3`, and a merge request being opened as `team/engine: fix to main`. One `MAY` stands for all that follow it: `MAY MERGE, DEPLOY, PAID CI`. Then a branch may lose its middle (`feature/PLAT-1…start-faster`), only where the call's own number settles which one it is and GitLab is asked again before anything changes: the branch a merge request merges into, and the one a pipeline or a job runs on. A new target, a branch committed to and a merge request's branches when it is opened stay whole.
 
 At the very end a commit leaves out how its files begin, then its message, and says `More: open the whole call`. What still does not fit is refused, or, for a commit, said by its numbers.
 
 | In a short line | Means |
 | --- | --- |
+| `DEPLOY TO "production" OR OTHERS` | The same as `MAY DEPLOY`, with the first of the environments that are up |
 | `MAY DEPLOY`, `PAID CI` | A pipeline may start. It can deploy or message somebody, and use CI minutes somebody pays for |
 | `STOP CI` | A new pipeline of a branch may cancel what older ones still have to do |
 | `NO CI UNLESS FORCED` | No pipeline starts, unless a policy of the group forces one |
@@ -260,10 +283,12 @@ At the very end a commit leaves out how its files begin, then its message, and s
 | `NO DRAFT NOW`, `CAN MERGE`, `A DRAFT THEN`, `CANNOT MERGE`, `MAKES ITS MRS DRAFTS` | A draft cannot merge. A title makes one or ends it, and a commit whose message begins with `Draft:` or `fixup!` makes the merge requests from its branch drafts |
 | `ALL NEXT PIPELINES TAKE ANOTHER OF THAT NAME`, `OR NONE` | Without this variable a job gets one of the same name for all environments, the group's, the instance's or that of `.gitlab-ci.yml` |
 | `NO SQUASH` | Its commits stay as they are |
+| `REBASE?` | GitLab may put its commits onto the target before it merges them, without a new pipeline |
 | `MAY CLOSE ISSUES`, `MAY TELL PEOPLE`, `MAYBE OTHERS` | A text longer than is searched may close issues, or name people |
 | `SQUASH?`, `SQUASH ON?`, `SQUASH OFF?` | The project, the target branch or the merge request decides whether the commits become one; on or off unless a rule says otherwise |
-| `RETARGETS+CANCELS OTHER MRS`, `MOVES+CANCELS MRS` | Up to four open merge requests that were to go into the deleted branch get the merge's own target, and merges set to go into it are cancelled |
-| `ENDS BRANCH+ISSUES+ENVS`, `ENDS ISSUES+ENVS` | The branch is deleted, the issues the merge request closes are closed, and the environments of its branch stop; without `BRANCH` it is kept |
+| `MAY MOVE/CANCEL/MERGE MRS` | Up to four open merge requests that were to go into the deleted branch get the merge's own target, and merges set to go into it are cancelled; and what `MAY MERGE/CANCEL OTHERS` says |
+| `CHECKS PASSED`, `CHECKS RUNNING`, `CHECKS FAILED`, `2 CHECKS FAILED`, `NO CHECKS`, `CHECKS UNCLEAR` | What the pipeline of the merge request's head says, a commit before it aside; unclear when it was cancelled or skipped, waits for a person, or GitLab does not show it. With `after CI` it is how they stand so far |
+| `ENDS BRANCH+ISSUES+ENVS`, `ENDS ISSUES+ENVS` | The branch is deleted, the issues the merge request closes are closed, and the environments of its branch stop; without `BRANCH` it is kept, without `ENVS` none is up |
 | `SEES ISSUES` | A guest sees a project's issues and comments; in a private project no code |
 | `READS CODE+CONFIDENTIAL ISSUES` | Every role above guest |
 | `MANAGES ISSUES`, `MANAGES SECURITY`, `PUSHES`, `RUNS CI` | What a planner, a security manager and a developer do besides |
@@ -518,6 +543,9 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | `src/planned.ts`, `src/contracts/planned.ts`, `src/contracts/impossible.ts` | What cannot be done: functions that refuse |
 | `src/heads.ts`, `src/posted.ts` | Which diff of a merge request was read, commented or approved; where a comment ended up |
 | `src/members.ts`, `src/through-groups.ts` | Who is in a project, and what its groups give somebody |
+| `src/own-merge.ts`, `src/one-at-a-time.ts` | When a merge runs without asking; merges and edits that wait for each other |
+| `src/checks.ts` | What a merge request's checks say |
+| `src/deploys.ts`, `src/follows-merge.ts` | Where a merge may deploy to; what follows it, in words |
 | `src/refusals.ts` | Why a merge request is not merged or approved, in words |
 | `src/requests.ts` | Paths, pages, text or bytes, a job log made readable |
 | `src/events.ts`, `src/pipeline-events.ts`, `src/event-poll.ts` | The events: what each reports, and whose a cursor is |

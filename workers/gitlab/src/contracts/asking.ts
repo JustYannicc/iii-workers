@@ -16,14 +16,19 @@ import { Failure } from "./shapes.ts";
 
 const WHY = {
   also_deletes_its_branch:
-    "is set to delete its branch once merged, or does not say, where this call says it keeps it",
+    "is set to delete its branch once merged, where this call says it keeps it",
   ambiguous: "is the name of more than one there",
+  may_rebase:
+    "may rebase its merge requests first, or does not, where this call says otherwise",
   not_found: "was not found under the name this call gives",
   not_its_own:
     "belongs to the group above it, whose every project would change: name that group in the path",
   other_access:
     "keeps other access through a group than this call says, or GitLab does not show all of it",
   other_audience: "can be opened by others than this call says",
+  other_checks: "has other checks by now than this call says",
+  other_deploys:
+    "may deploy to other environments than this call says, or has CI/CD on or off otherwise",
   other_state:
     "exists already, or does not exist, where this call says otherwise",
   reads_otherwise: "reads otherwise than this call says",
@@ -56,16 +61,19 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
     reason: Schema.Literals([
       "also_deletes_its_branch",
       "ambiguous",
+      "may_rebase",
       "not_found",
       "not_its_own",
       "other_access",
       "other_audience",
+      "other_checks",
+      "other_deploys",
       "other_state",
       "reads_otherwise",
       "squashes_otherwise",
     ]).annotate({
       description:
-        "reads_otherwise: its title, name, branch or first words are not the ones given. not_found: nobody or nothing by that name. not_its_own: a group's, not the project's the path names. ambiguous: several by that name. other_audience: others than the call says can open the file, or the project. other_access: a group gives the member something else than through_groups says. other_state: replaces says whether the variable exists, and it is the other way round. also_deletes_its_branch: the merge request itself is set to delete its branch, so remove_source_branch: false would not keep it. squashes_otherwise: the project or the merge request settles whether commits are squashed, against what squash says: ask without squash.",
+        "reads_otherwise: its title, name, branch or first words are not the ones given. not_found: nobody or nothing by that name. not_its_own: a group's, not the project's the path names. ambiguous: several by that name. other_audience: others than the call says can open the file, or the project. other_access: a group gives the member something else than through_groups says. other_checks: the merge request's checks say something else by now than checks, and have not passed. other_deploys: other environments are up by now than deploys_to names, or CI/CD is not off or on as ci_off says: give both as gitlab::mr::view answers them. other_state: replaces says whether the variable exists, and it is the other way round. also_deletes_its_branch: the merge request itself is set to delete its branch, so remove_source_branch: false would not keep it. may_rebase: GitLab may rebase the commits before it merges them, or never does here: give may_rebase as gitlab::mr::view answers it. squashes_otherwise: the project or the merge request settles whether commits are squashed, against what squash says: ask without squash.",
     }),
     what: What,
   }

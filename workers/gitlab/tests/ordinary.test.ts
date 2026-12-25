@@ -13,7 +13,12 @@ const branch = "feature/faster-start";
 const title = "Make it start faster";
 
 const onMr = { iid: 1234, project, title_now: title };
-const merge = { ...onMr, into: branch, remove_source_branch: true };
+const merge = {
+  ...onMr,
+  checks: "passed",
+  into: branch,
+  remove_source_branch: true,
+};
 const onIssue = { iid: 1234, project, title_now: title };
 const onMember = {
   name_now: "Grace Hopper",
@@ -121,26 +126,34 @@ const LINES = {
       ref: "main",
     }),
   merge: async (as: As) =>
-    await lineOf(contracts.describeMergeMr, { ...as, ...merge }),
+    await lineOf(contracts.describeMergeMrAny, { ...as, ...merge }),
   "merge a commit after CI": async (as: As) =>
-    await lineOf(contracts.describeMergeMr, {
+    await lineOf(contracts.describeMergeMrAny, {
       ...as,
       ...merge,
       sha,
       when_pipeline_succeeds: true,
     }),
   "merge and keep the branch": async (as: As) =>
-    await lineOf(contracts.describeMergeMr, {
+    await lineOf(contracts.describeMergeMrAny, {
       ...as,
       ...merge,
       remove_source_branch: false,
     }),
   "merge squashed": async (as: As) =>
-    await lineOf(contracts.describeMergeMr, { ...as, ...merge, squash: true }),
+    await lineOf(contracts.describeMergeMrAny, {
+      ...as,
+      ...merge,
+      squash: true,
+    }),
   "merge unsquashed": async (as: As) =>
-    await lineOf(contracts.describeMergeMr, { ...as, ...merge, squash: false }),
+    await lineOf(contracts.describeMergeMrAny, {
+      ...as,
+      ...merge,
+      squash: false,
+    }),
   "merge unsquashed after CI": async (as: As) =>
-    await lineOf(contracts.describeMergeMr, {
+    await lineOf(contracts.describeMergeMrAny, {
       ...as,
       ...merge,
       sha,
@@ -236,7 +249,7 @@ test("a merge, an approval, a retried and a started pipeline say all they set of
   for (const line of [merged, started]) {
     assert.match(line, /stop (?:older pipelines|old CI|CI)/iu);
   }
-  assert.match(merged, /merge\/cancel others/u);
+  assert.match(merged, /May squash, move\/cancel\/merge MRs/u);
   for (const line of [approved, merged]) {
     assert.match(line, /tells followers/iu);
   }

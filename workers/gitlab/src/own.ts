@@ -6,7 +6,7 @@ import { AnswerTooLarge } from "connect/service";
 import { Effect, Schema } from "effect";
 
 import { maybe, ServiceRefused, UnexpectedAnswer } from "./contracts.ts";
-import { issueAt } from "./held.ts";
+import { issueAt, Rebases } from "./held.ts";
 import { beginningsOf, inGit } from "./paths.ts";
 import { below, everyPage, fixedAt, get, mrAt, projectAt } from "./requests.ts";
 import type { At } from "./requests.ts";
@@ -23,6 +23,7 @@ const Me = Schema.Struct({ id: Schema.Int, username: Schema.String });
  * has the two about one, and the second stays when GitLab withholds which project it is a fork of.
  */
 const Place = Schema.Struct({
+  ...Rebases.fields,
   auto_devops_enabled: maybe(Schema.Boolean),
   builds_access_level: maybe(Schema.String),
   ci_config_path: maybe(Schema.String),
@@ -30,9 +31,11 @@ const Place = Schema.Struct({
   forks_count: maybe(Schema.Int),
   forked_from_project: Schema.optionalKey(Schema.Unknown),
   id: Schema.Int,
+  merge_commit_template: maybe(Schema.String),
   mr_default_target_self: Schema.optionalKey(Schema.Unknown),
   namespace: maybe(Schema.Struct({ kind: maybe(Schema.String) })),
   owner: maybe(WithId),
+  squash_commit_template: maybe(Schema.String),
   shared_with_groups: maybe(Schema.Array(Schema.Unknown)),
   visibility: maybe(Schema.String),
 });
@@ -59,17 +62,25 @@ export const orUnknown = <A, E, R>(self: Effect.Effect<A, E | Unknown, R>) =>
     )
   );
 
+type Query = Parameters<typeof everyPage>[3];
 /** The whole list, or undefined when GitLab does not give all of it. */
+export const wholeAt = <A>(
+  account: string,
+  at: At,
+  item: Schema.Codec<A, unknown>,
+  query?: Query
+) =>
+  everyPage(account, at, item, query).pipe(
+    Effect.map(({ items, more }) => (more ? undefined : items)),
+    orUnknown
+  );
+/** The same for a list of the project's. */
 export const wholeList = <A>(
   { account, id }: Own,
   list: string,
   item: Schema.Codec<A, unknown>,
-  query?: Parameters<typeof everyPage>[3]
-) =>
-  everyPage(account, below(projectAt(id), list), item, query).pipe(
-    Effect.map(({ items, more }) => (more ? undefined : items)),
-    orUnknown
-  );
+  query?: Query
+) => wholeAt(account, below(projectAt(id), list), item, query);
 
 type Asked = ReturnType<typeof get<unknown>>;
 /** Something a change needs to run without asking: why it does not hold, or undefined. */

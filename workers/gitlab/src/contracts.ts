@@ -63,11 +63,12 @@ export {
   describeCommentMrAny,
   describeCreateMrAny,
   describeEditMrAny,
-  describeMergeMr,
+  describeMergeMrAny,
   describeReplyMrAny,
   editMr,
   editMrAny,
   mergeMr,
+  mergeMrAny,
   replyMr,
   replyMrAny,
 } from "./contracts/mr-changes.ts";

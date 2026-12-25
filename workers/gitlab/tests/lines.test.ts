@@ -29,10 +29,10 @@ import {
   describeCreateMrAny,
   describeEditIssueAny,
   describeEditMrAny,
-  describeMergeMr,
+  describeMergeMrAny,
   describeSetVariable,
   editIssueAny,
-  mergeMr,
+  mergeMrAny,
   NotWhatWasApproved,
   setVariable,
 } from "../src/contracts.ts";
@@ -46,6 +46,7 @@ import {
   issue,
   mergeRequest,
   ok,
+  project as engine,
   SESSION,
   variable,
 } from "./fixtures.ts";
@@ -257,27 +258,46 @@ test("a merge request's title closes and tells as its description does, cut or n
   );
 });
 
-const KEEPS = { ...onMr, into: "main", remove_source_branch: false };
-const silent = { ...mergeRequest, title: "Fix" };
-for (const [what, there] of [
-  ["is set to delete it", { ...silent, force_remove_source_branch: true }],
-  ["does not say", silent],
-] as const) {
-  test(`a merge that keeps the branch is refused when the merge request ${what}`, async () => {
-    assert.match(
-      await lineOf(describeMergeMr, KEEPS),
-      / now, later pushes\. Keeps its branch\. .* May squash, /u
-    );
-    gate.allow(mergeMr, KEEPS, SESSION);
-    const { run, sent } = gitlab(ok(there));
-    const result = await run(call(mergeMr, KEEPS, fromSession));
-    assert.ok(
-      result._tag === "Failure" && result.failure instanceof NotWhatWasApproved
-    );
-    assert.equal(result.failure.reason, "also_deletes_its_branch");
-    assert.equal(sent.length, 1);
+const KEEPS = {
+  ...onMr,
+  checks: "none",
+  into: "main",
+  remove_source_branch: false,
+};
+const keeping = (force_remove_source_branch: boolean | null) =>
+  gitlab(({ method, path }) => {
+    if (path.endsWith("/pipelines") || path.endsWith("/environments")) {
+      return path.endsWith("/pipelines") ? ok([]) : { body: {}, status: 403 };
+    }
+    return method === "GET" && path.endsWith("/projects/team%2Fengine")
+      ? ok(engine)
+      : ok({ ...mergeRequest, force_remove_source_branch, title: "Fix" });
   });
-}
+test("a merge that keeps the branch is refused when the merge request is set to delete it", async () => {
+  assert.match(
+    await lineOf(describeMergeMrAny, KEEPS),
+    / now, later pushes, no checks(?: for it)?\. Keeps its branch\. .* May squash, /u
+  );
+  gate.allow(mergeMrAny, KEEPS, SESSION);
+  const { run, sent } = keeping(true);
+  const result = await run(call(mergeMrAny, KEEPS, fromSession));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof NotWhatWasApproved
+  );
+  assert.equal(result.failure.reason, "also_deletes_its_branch");
+  assert.equal(sent.length, 1);
+});
+
+test.each([false, null])(
+  "and tells GitLab to keep it, also where nobody chose: %s",
+  async (chosen) => {
+    gate.allow(mergeMrAny, KEEPS, SESSION);
+    const { run, sent } = keeping(chosen);
+    const result = await run(call(mergeMrAny, KEEPS, fromSession));
+    assert.equal(result._tag, "Success", JSON.stringify(result));
+    assert.deepEqual(sent.at(-1)?.body, { should_remove_source_branch: false });
+  }
+);
 
 test("a variable's protection taken away is said in words, and how it was comes back without its value", async () => {
   const input = {
@@ -340,12 +360,13 @@ test("a project is GitLab's full path on one line, never a number", async () => 
 
 test("a merge or an approval without a commit says it covers what is pushed later", async () => {
   assert.match(
-    await lineOf(describeMergeMr, {
+    await lineOf(describeMergeMrAny, {
       ...onMr,
+      checks: "none",
       into: "main",
       remove_source_branch: true,
     }),
-    /into "main" now, later pushes\. Deletes branch, retargets MRs, cancels set merges\. .* May squash, /u
+    /into "main" now, later pushes, no checks(?: for it)?\. (?:Deletes branch, retargets MRs, cancels set merges\. .*|Ends branch, issues, envs\.) May squash, /u
   );
   assert.match(
     await lineOf(describeApproveMrAny, onMr),
@@ -586,16 +607,17 @@ test("a short line says all that a full one does", async () => {
   const merge = {
     ...onLongMr,
     ...COMPANY,
+    checks: "2 failed",
     into: LONG_BRANCH,
     project: MERGED,
     remove_source_branch: true,
     when_pipeline_succeeds: true,
   };
   assert.equal(
-    await lineOf(describeMergeMr, { ...merge, sha: "ab12".repeat(10) }),
-    `Merge ${MERGED}!12345 "Make …"@ab12ab1 into feature/PLAT…-much-faste after CI, SQUASH?. ENDS BRANCH+ISSUES+ENVS, MOVES+CANCELS MRS, MAY MERGE/CANCEL OTHERS, DEPLOY, PAID CI, STOP CI, TELLS FOLLOWERS, MRS. As company`
+    await lineOf(describeMergeMrAny, { ...merge, sha: "ab12".repeat(10) }),
+    `Merge ${MERGED}!12345 "Make …"@ab12ab1 into feature/PLAT…-much-faste after CI, 2 CHECKS FAILED, SQUASH?. ENDS BRANCH+ISSUES+ENVS, MAY MOVE/CANCEL/MERGE MRS, DEPLOY, PAID CI, STOP CI, TELLS FOLLOWERS, MRS. As company`
   );
-  assert.match(await lineOf(describeMergeMr, merge), /LATER PUSHES into /u);
+  assert.match(await lineOf(describeMergeMrAny, merge), /LATER PUSHES into /u);
   assert.equal(
     await lineOf(describeEditMrAny, {
       ...onLongMr,
@@ -607,16 +629,21 @@ test("a short line says all that a full one does", async () => {
 });
 
 test("a merge says its branch whole while there is room, and a branch no id settles is never cut", async () => {
-  const ROOMY = LONG_BRANCH.slice(0, 30);
+  const ROOMY = LONG_BRANCH.slice(0, 17);
   const merge = {
     ...onLongMr,
+    checks: "passed",
     into: ROOMY,
     project: MERGED,
     remove_source_branch: false,
     squash: false,
   };
-  const said = await lineOf(describeMergeMr, merge);
-  assert.ok(said.includes(` into ${ROOMY} now, NO SQUASH. KEEPS BRANCH, `));
+  const said = await lineOf(describeMergeMrAny, merge);
+  assert.ok(
+    said.includes(
+      ` into ${ROOMY} now, CHECKS PASSED, NO SQUASH. KEEPS BRANCH, `
+    )
+  );
   const target_branch = `${LONG_BRANCH}-${"and-on".repeat(6)}`;
   assert.match(
     await lineOf(describeEditMrAny, { ...onLongMr, target_branch }),
@@ -629,9 +656,10 @@ const called = (as: { readonly account?: string }) =>
 for (const as of ACCOUNTS) {
   for (const squash of [true, false]) {
     test(`a merge with every option fits with long names, ${squash ? "" : "not "}squashed, as ${called(as)}`, async () => {
-      const said = await lineOf(describeMergeMr, {
+      const said = await lineOf(describeMergeMrAny, {
         ...as,
         ...onLongMr,
+        checks: "unclear",
         into: LONG_BRANCH,
         project: MERGED,
         remove_source_branch: true,
@@ -640,7 +668,12 @@ for (const as of ACCOUNTS) {
         when_pipeline_succeeds: true,
       });
       assert.doesNotMatch(said, /^This will be refused/u);
-      assert.match(said, squash ? /, SQUASH ON\?\. /u : /, NO SQUASH\. /u);
+      assert.match(
+        said,
+        squash
+          ? /, CHECKS UNCLEAR, SQUASH ON\?\. /u
+          : /, CHECKS UNCLEAR, NO SQUASH\. /u
+      );
     });
   }
 
@@ -757,7 +790,8 @@ test("every write that pushes says that a merge may follow, with long names too"
         start_branch: "develop",
       }),
       lineOf(describeCreateBranchAny, { name: branch, project, ref: "main" }),
-      lineOf(describeMergeMr, {
+      lineOf(describeMergeMrAny, {
+        checks: "12 failed",
         iid: 12_345,
         into: branch,
         project: merged,
@@ -784,7 +818,7 @@ test("every write that pushes says that a merge may follow, with long names too"
     assert.doesNotMatch(line, /^This will be refused/u);
     assert.match(
       line,
-      /may merge|May squash, merge\/cancel others|set merges? (?:may follow|into it may go)/iu
+      /may merge|move\/cancel\/merge MRs|May squash, merge\/cancel others|set merges? (?:may follow|into it may go)/iu
     );
   }
 });
@@ -889,7 +923,7 @@ test("a commit that starts a branch from itself is refused, since it would go to
 
 test("a merge that keeps the branch moves no other merge requests", async () => {
   assert.doesNotMatch(
-    await lineOf(describeMergeMr, KEEPS),
-    /retargets|RETARGETS/u
+    await lineOf(describeMergeMrAny, KEEPS),
+    /retargets|moves|MOVE/iu
   );
 });

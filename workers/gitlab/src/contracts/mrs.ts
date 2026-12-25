@@ -3,6 +3,7 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
+import { Checks, CHECKS } from "./checks.ts";
 import { PipelineSummary } from "./ci.ts";
 import {
   account,
@@ -110,7 +111,7 @@ export const listMrs = defineFunction({
 
 export const viewMr = defineFunction({
   description:
-    "Reads one GitLab merge request: its state, whether it can be merged, its latest pipeline and who approved it.",
+    "Reads one GitLab merge request: its state, whether it can be merged, its latest pipeline, what its checks say and who approved it.",
   error: Failure,
   id: "gitlab::mr::view",
   input: Schema.Struct(mr),
@@ -122,7 +123,23 @@ export const viewMr = defineFunction({
       Schema.String,
       "Number of changes as text. It can end in + when GitLab caps the count, for example 1000+."
     ),
+    checks: optional(
+      Checks,
+      `What its checks say, to give gitlab::mr::merge as it stands here: ${CHECKS} An older worker leaves it out.`
+    ),
+    ci_off: optional(
+      Schema.Literal(true),
+      "CI/CD is off for the project, so a merge starts no pipeline. To give gitlab::mr::merge as it stands here."
+    ),
+    deploys_to: optional(
+      Schema.Array(Schema.String),
+      "The environments of the project that are up, production first, those of one folder as one, such as review/*: what a pipeline of a merge may deploy to. To give gitlab::mr::merge as it stands here. Missing where CI/CD is off, and where GitLab does not give them all."
+    ),
     head_pipeline: Schema.NullOr(PipelineSummary),
+    may_rebase: optional(
+      Schema.Boolean,
+      "Whether GitLab may rebase its commits onto the target before it merges them, to give gitlab::mr::merge as it stands here. GitLab before 19.4 does not say, so there it is true for every project that merges without a merge commit, or with a semi-linear history. Missing when the project could not be read."
+    ),
   }),
   readOnly: true,
 });

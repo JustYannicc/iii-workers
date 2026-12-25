@@ -1,8 +1,10 @@
 // Merge requests found and read. Most are one request; a view adds who approved it. Changing,
 // merging and reviewing them is in mr-changes.ts.
+import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 
+import { checksOf } from "./checks.ts";
 import {
   Commit,
   Diff,
@@ -18,7 +20,9 @@ import {
   User,
   viewMr,
 } from "./contracts.ts";
+import { environmentsUp, Merges, startsBy } from "./deploys.ts";
 import { versionDuring } from "./heads.ts";
+import { mayRebase } from "./held.ts";
 import {
   below,
   get,
@@ -27,6 +31,7 @@ import {
   listAt,
   mrAt,
   pageOf,
+  projectAt,
 } from "./requests.ts";
 import { note } from "./service.ts";
 
@@ -93,7 +98,7 @@ export const viewMrLive = implement(viewMr, ({ account, iid, project }) =>
   Effect.gen(function* view() {
     yield* note({ iid, project });
     const at = mrAt(project, iid);
-    const [found, approvals] = yield* Effect.all(
+    const [found, approvals, there, up] = yield* Effect.all(
       [
         get(
           account,
@@ -102,20 +107,37 @@ export const viewMrLive = implement(viewMr, ({ account, iid, project }) =>
             ...MergeRequest.fields,
             changes_count: maybe(Schema.Union([Schema.String, Schema.Finite])),
             head_pipeline: maybe(PipelineSummary),
+            source_project_id: maybe(Schema.Int),
           })
         ),
         get(account, below(at, "/approvals"), Approvals),
+        // Only says what a merge would do: never a reason to fail the view.
+        get(account, projectAt(project), Merges).pipe(Effect.option),
+        environmentsUp(account, project),
       ],
-      { concurrency: 2 }
+      { concurrency: 4 }
     );
-    const { changes_count, ...details } = found;
+    const { changes_count, source_project_id, ...details } = found;
+    const checks = yield* checksOf({
+      ...details,
+      account,
+      project,
+      source_project_id,
+    });
     const result = {
       ...details,
+      checks,
       approved_by: approvals.approved_by.map(({ user }) => user),
       ...(approvals.approvals_left === undefined
         ? {}
         : { approvals_left: approvals.approvals_left }),
       head_pipeline: found.head_pipeline ?? null,
+      ...(there._tag === "Some"
+        ? {
+            may_rebase: mayRebase(there.value),
+            ...given(startsBy(there.value, up)),
+          }
+        : {}),
     };
     return changes_count === null || changes_count === undefined
       ? result

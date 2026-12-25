@@ -15,6 +15,7 @@ import {
   commit,
   discussion,
   gitlab,
+  headOf,
   issue,
   mergeRequest,
   note,
@@ -25,21 +26,28 @@ import {
 
 export const NAMED = "/api/v4/projects/ada%2Fengine";
 export const P = "/api/v4/projects/42";
+/** The head of the merge request, as somebody read it. */
+export const HEAD = headOf(1);
 export const mine = {
   ...project,
   forks_count: 0,
   auto_devops_enabled: false,
   builds_access_level: "enabled",
   ci_config_path: null,
+  merge_commit_template: null,
   namespace: { id: 70, kind: "user", path: "ada" },
   owner: { id: user.id, name: user.name, username: user.username },
   path_with_namespace: "ada/engine",
   shared_with_groups: [],
+  squash_commit_template: null,
 };
 export const there = {
   ...mergeRequest,
+  changes_count: "1",
+  force_remove_source_branch: false,
   merge_when_pipeline_succeeds: false,
   reviewers: [user],
+  sha: HEAD,
   source_project_id: 42,
 };
 export const refusal = (status: number): Answer => ({ body: {}, status });
@@ -132,7 +140,15 @@ export const THEIRS = {
   [`${P}/members/all`]: ok([user]),
   [`${P}/remote_mirrors`]: ok([]),
   [`${P}/merge_requests/12`]: ok(there),
+  [`${P}/merge_requests/12/closes_issues`]: ok([{ ...issue, author: user }]),
+  [`${P}/merge_requests/12/commits`]: ok([
+    { id: HEAD, message: "Fix the thing" },
+  ]),
   [`${P}/merge_requests/12/discussions/6a9c`]: ok(discussion),
+  [`${P}/environments`]: ok([]),
+  [`${P}/merge_requests/12/diffs`]: ok([
+    { new_path: "src/a.ts", old_path: "src/a.ts" },
+  ]),
   [`${P}/pipelines`]: ok([]),
   [`${P}/deploy_keys`]: ok([]),
   [`${P}/deploy_tokens`]: ok([]),
@@ -143,7 +159,8 @@ export const THEIRS = {
 /** What it was not asked for as it has to be, it does not say. */
 const rightly = ({ path, query }: Sent) =>
   (path !== `${P}/merge_requests` || query?.state === "opened") &&
-  (path !== `${P}/deploy_tokens` || query?.active === "true");
+  (path !== `${P}/deploy_tokens` || query?.active === "true") &&
+  (path !== `${P}/environments` || query?.states === "available");
 
 /** GitLab with these answers in place of its own, and `answer` to every write but the refused. */
 export const answering = (
@@ -306,6 +323,19 @@ export const editMr = open(
   `PUT ${P}/merge_requests/12`,
   mergeRequest
 );
+export const mergeMr = open(
+  contracts.mergeMr,
+  {
+    ...onMr,
+    checks: "none",
+    deploys_to: [],
+    into: "main",
+    remove_source_branch: false,
+    sha: HEAD,
+  },
+  `PUT ${P}/merge_requests/12/merge`,
+  { ...there, state: "merged" }
+);
 export const approveMr = open(
   contracts.approveMr,
   onMr,
@@ -356,6 +386,7 @@ export const all = [
   commentIssue,
   createMr,
   editMr,
+  mergeMr,
   approveMr,
   commentMr,
   replyMr,

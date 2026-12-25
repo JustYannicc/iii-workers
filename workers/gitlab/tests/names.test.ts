@@ -6,7 +6,7 @@ import { test } from "vitest";
 import {
   describeCommitFilesAny,
   describeCreateIssueAny,
-  describeMergeMr,
+  describeMergeMrAny,
 } from "../src/contracts.ts";
 import { quoted, whole } from "../src/words.ts";
 import { lineOf } from "./change.ts";
@@ -64,7 +64,8 @@ test("emoji in a text stay whole, and what they are made of is shown anywhere el
 });
 
 test("a name that ends like a sentence keeps its quotes", async () => {
-  const line = await lineOf(describeMergeMr, {
+  const line = await lineOf(describeMergeMrAny, {
+    checks: "passed",
     iid: 12,
     into: "now.",
     project: "team/engine",
@@ -87,7 +88,8 @@ test("a name of one word keeps its quotes, so it is no word of the line", async 
   });
   assert.match(commit, /delete a\.ts, b\.ts, "everything", "nothing"\. /u);
   assert.match(commit, /@"now" in |to "now" of /u);
-  const merge = await lineOf(describeMergeMr, {
+  const merge = await lineOf(describeMergeMrAny, {
+    checks: "passed",
     iid: 12,
     into: "now",
     project: "team/engine",

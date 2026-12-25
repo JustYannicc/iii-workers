@@ -50,6 +50,9 @@ const there = ({ path, query }: Sent): Answer => {
     const id = PEOPLE.get(query?.username ?? "");
     return ok(id === undefined ? [] : [{ id, username: query?.username }]);
   }
+  if (path.endsWith("/pipelines")) {
+    return ok([]);
+  }
   if (path.endsWith("/milestones")) {
     return ok([{ id: 21, title: "Q3 plan" }]);
   }
@@ -264,8 +267,8 @@ export const changes: readonly Change[] = [
   }),
   change({
     answers: mergeRequest,
-    contract: contracts.mergeMr,
-    describe: contracts.describeMergeMr,
+    contract: contracts.mergeMrAny,
+    describe: contracts.describeMergeMrAny,
     expected: {
       bodies: [
         {
@@ -275,12 +278,20 @@ export const changes: readonly Change[] = [
           should_remove_source_branch: true,
         },
       ],
-      line: 'Merge team/engine!12 "Fix the thing" into "main" after CI at ab12ab1. Deletes branch, retargets MRs, cancels set merges. Closes issues, stops environments. May squash, merge/cancel others, deploy, use paid CI, stop old CI. Tells followers, MRs. As "work"',
-      paths: [`GET ${P}/merge_requests/12`, `PUT ${P}/merge_requests/12/merge`],
+      line: 'Merge team/engine!12 "Fix the thing" into "main" after CI at ab12ab1, no checks. Ends branch, issues, envs. May squash, move/cancel/merge MRs, deploy, use paid CI, stop CI. Tells followers, MRs. As work',
+      paths: [
+        `GET ${P}/merge_requests/12`,
+        `GET ${P}`,
+        `GET ${P}/environments?page=1&per_page=100&states=available`,
+        `GET ${P}/pipelines?per_page=100&sha=abc123`,
+        `GET ${P}/merge_requests/12`,
+        `PUT ${P}/merge_requests/12/merge`,
+      ],
     },
     has: there,
     input: {
       ...onMr,
+      checks: "none",
       into: "main",
       remove_source_branch: true,
       sha: HEAD,

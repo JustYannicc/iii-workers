@@ -185,7 +185,13 @@ const cases: readonly (readonly [
   [
     "viewing a merge request and its approvals",
     call(viewMr, { iid: 12, project: PROJECT }),
-    [`GET ${P}/merge_requests/12`, `GET ${P}/merge_requests/12/approvals`],
+    [
+      `GET ${P}/merge_requests/12`,
+      `GET ${P}/merge_requests/12/approvals`,
+      `GET ${P}`,
+      `GET ${P}/environments?page=1&per_page=100&states=available`,
+      `GET ${P}/pipelines?per_page=100&sha=abc123`,
+    ],
     (sent: Sent) =>
       sent.path.endsWith("/approvals")
         ? ok({ approved_by: [] })
