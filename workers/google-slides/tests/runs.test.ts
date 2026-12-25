@@ -202,3 +202,26 @@ test("a batch resets only what it says, and names each field", async () => {
     { failure: "", sent: 1 }
   );
 });
+
+test("an empty outline or link is said to be reset", async () => {
+  const requests = [
+    {
+      updateImageProperties: {
+        fields: "outline,link",
+        imageProperties: { link: {}, outline: {} },
+        objectId: "i1",
+      },
+    },
+  ];
+  const refused = await batch(requests);
+  assert.match(
+    refused.failure,
+    /updateImageProperties\.outline, updateImageProperties\.link would go back/u
+  );
+  assert.equal(refused.sent, 0);
+  const resets = [
+    "updateImageProperties.link",
+    "updateImageProperties.outline",
+  ];
+  assert.deepEqual(await batch(requests, { resets }), { failure: "", sent: 1 });
+});
