@@ -206,7 +206,7 @@ export const GaugeCard = ({
   name: string;
   dial?: Dial | undefined;
   status: string;
-  statusTone?: Dial["tone"] | undefined;
+  statusTone?: Dial["tone"] | "neutral" | undefined;
   details?: readonly GaugeDetail[];
   onOpen: (element: HTMLButtonElement) => void;
   link: string;

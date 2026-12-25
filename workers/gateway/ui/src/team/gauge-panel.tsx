@@ -273,14 +273,16 @@ export const ProviderGauge = ({
     },
     speedDetail(speedUnavailable)
   );
+  const line =
+    row.speed === undefined
+      ? status(row)
+      : `${row.speed}×${row.speed === 10 ? " or more" : ""} faster than usual`;
   return (
     <GaugeCard
       {...shared}
-      status={
-        row.speed === undefined
-          ? status(row)
-          : `${row.speed}×${row.speed === 10 ? " or more" : ""} faster than usual`
-      }
+      status={line}
+      // A missing account is neither good nor bad news, whatever the dial shows.
+      statusTone={line === notMeasured(row) ? "neutral" : undefined}
       dial={dial}
       details={details}
     />
