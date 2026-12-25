@@ -12,7 +12,7 @@ import { displayTitle, readTitle, wordTimes } from "./history.ts";
 import { openPrivateFile, responseDirectory } from "./response-store.ts";
 import { prefix } from "./sample.ts";
 import { writeVerifiedText } from "./store-objects.ts";
-import { cleanupWait } from "./store-record.ts";
+import { limitedUntil } from "./store-record.ts";
 import type { CaptureRecord, ObjectRef } from "./store-record.ts";
 
 const unavailable = new CaptureError({ reason: "unavailable" });
@@ -224,7 +224,7 @@ export const sendDetail = (
       const status =
         record.transcript === undefined ? transcription?.status : undefined;
       const more = JSON.stringify({
-        cleanup: cleanupWait(record),
+        cleanupLimitedUntil: limitedUntil(record),
         marks,
         seconds,
         transcription: status,

@@ -11,17 +11,19 @@ import { cleanUp, dictionary } from "../src/cleanup.ts";
 import { rememberTranscript, titleOne } from "../src/enrichment.ts";
 import { keepMarks } from "../src/marks.ts";
 import { savePolicy, settings } from "../src/settings.ts";
-import { keysOf } from "../src/store-record.ts";
+import { keysOf, limitedUntil } from "../src/store-record.ts";
 import { detail, save } from "../src/store.ts";
 import { heardWords, wordsIn } from "../src/words.ts";
 import { storageServer, storeWorld } from "./store-stand-ins.ts";
 import type { ModelFailure } from "./store-stand-ins.ts";
 
 const id = "12345678-aaaa-4321-8000-000000000000";
+const OTHER = "12345678-aaaa-4321-8000-000000000001";
 const HEARD = "um call the garage about the motor cycle no wait about the clip";
 const CLEAN = "Call the garage about the Clip.";
 
 const nobody = () => "";
+const usual = () => "test";
 
 const setup = async (
   chat: (sent: string) => string,
@@ -62,13 +64,16 @@ const setup = async (
         Effect.provide(context)
       )
     );
-  const clean = async (cleanupModel = "test") => {
+  /** `chosen` can change its answer while a clean-up runs. */
+  const clean = async (chosen = usual) => {
     await run(
       fillCleanups.pipe(
         Effect.provide(
           settings.of({
             cleanupInstructions: "Never use the letter ß.",
-            cleanupModel,
+            get cleanupModel() {
+              return chosen();
+            },
             maxStoredMib: 1,
             titleModel: "",
             titleOlderNotes: false,
@@ -206,15 +211,12 @@ test("a used-up limit waits for its reset, costs no try and is said with the not
   assert.equal(record().cleanup?.failures, 0);
   const waiting = await run(detail(id));
   assert.equal(waiting.transcript, HEARD);
-  assert.deepEqual(waiting.cleanup, {
-    limited: true,
-    nextAt: 9 * 90 * 60_000,
-  });
+  assert.equal(waiting.cleanupLimitedUntil, 9 * 90 * 60_000);
   delete stop.failed;
   await clean();
   const shown = await run(detail(id));
   assert.equal(shown.transcript, CLEAN);
-  assert.equal(shown.cleanup, undefined);
+  assert.equal(shown.cleanupLimitedUntil, undefined);
 });
 
 test("a limit nobody dates is asked about once an hour, and another model at once", async () => {
@@ -230,21 +232,104 @@ test("a limit nobody dates is asked about once an hour, and another model at onc
   delete stop.failed;
   await clean();
   assert.equal(asked().length, 2);
-  await clean("other");
+  await clean(() => "other");
   const shown = await run(detail(id));
   assert.equal(shown.transcript, CLEAN);
 });
 
-test("one refusal makes every waiting transcript wait", async () => {
-  const { asked, clean, records, run, stop } = await setup(() => CLEAN);
-  const second = "12345678-aaaa-4321-8000-000000000001";
+test("a clean-up under way, or one that failed, is not called a limit", async () => {
+  let look = nobody;
+  const { clean, failures, record, run } = await setup(() => {
+    look();
+    return CLEAN;
+  });
+  const during: (number | undefined)[] = [];
+  look = () => {
+    during.push(limitedUntil(record()));
+    return "";
+  };
+  failures.set("router::complete", "provider_unavailable");
+  await clean();
+  const failed = await run(detail(id));
+  assert.equal(failed.cleanupLimitedUntil, undefined);
+  failures.clear();
+  await run(TestClock.adjust("15 minutes"));
+  await clean();
+  assert.deepEqual(during, [undefined]);
+});
+
+/** Three stretches for the model. */
+const LONG = Array.from({ length: 1500 }, (_, at) => `word${at}`).join(" ");
+
+test("a long transcript that uses the limit up by itself ends, and the others come first", async () => {
+  let left = 0;
+  const { asked, clean, records, run, stop } = await setup(() => {
+    left -= 1;
+    if (left < 0) {
+      stop.failed = LIMITED;
+    }
+    return CLEAN;
+  });
   await run(
     save(
-      { audio: "wav", createdAt: 2, id: second, source: "clip", text: "" },
+      { audio: "wav", createdAt: 2, id: OTHER, source: "clip", text: "" },
       new Uint8Array([3, 4])
     )
   );
-  await run(rememberTranscript(second, HEARD, undefined, []));
+  await run(rememberTranscript(OTHER, LONG, undefined, []));
+  for (let window = 0; window < 12; window += 1) {
+    left = 2;
+    delete stop.failed;
+    // eslint-disable-next-line no-await-in-loop -- one window after the other
+    await clean();
+    // eslint-disable-next-line no-await-in-loop -- one window after the other
+    await run(TestClock.adjust("9 days"));
+    if (window === 1) {
+      // eslint-disable-next-line no-await-in-loop -- one window after the other
+      const short = await run(detail(id));
+      assert.equal(short.transcript, CLEAN);
+    }
+  }
+  assert.equal(records.get(OTHER)?.cleanup, undefined);
+  assert.ok(asked().length < 30, String(asked().length));
+});
+
+test("another model chosen in the middle of a transcript starts at once and costs no try", async () => {
+  let model = "test";
+  const { asked, clean, records, run } = await setup(() => {
+    model = "other";
+    return CLEAN;
+  });
+  await run(
+    save(
+      { audio: "wav", createdAt: 2, id: OTHER, source: "clip", text: "" },
+      new Uint8Array([3, 4])
+    )
+  );
+  await run(rememberTranscript(OTHER, LONG, undefined, []));
+  records.delete(id);
+  const long = records.get(OTHER);
+  assert.ok(long);
+  // The last try it has.
+  const last = { failures: 7, nextAt: 0 };
+  records.set(OTHER, { ...long, cleanup: last });
+  await clean(() => model);
+  assert.equal(asked().length, 1);
+  assert.deepEqual(records.get(OTHER)?.cleanup, last);
+  await clean(() => model);
+  assert.equal(asked().length, 4);
+  assert.equal(records.get(OTHER)?.cleanup, undefined);
+});
+
+test("one refusal makes every waiting transcript wait", async () => {
+  const { asked, clean, records, run, stop } = await setup(() => CLEAN);
+  await run(
+    save(
+      { audio: "wav", createdAt: 2, id: OTHER, source: "clip", text: "" },
+      new Uint8Array([3, 4])
+    )
+  );
+  await run(rememberTranscript(OTHER, HEARD, undefined, []));
   stop.failed = LIMITED;
   await clean();
   assert.equal(asked().length, 1);
@@ -262,7 +347,7 @@ test("nothing goes to a model while clean-up is off, also not later", async () =
   await off.clean();
   assert.equal(off.asked().length, 0);
   const switchedOff = await setup(() => CLEAN);
-  await switchedOff.clean("");
+  await switchedOff.clean(nobody);
   assert.equal(switchedOff.asked().length, 0);
   assert.equal(switchedOff.record().cleanup?.failures, 0);
 });
