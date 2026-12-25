@@ -25,6 +25,7 @@ jobs:
           - { name: "harness steps alone", os: ubuntu-24.04, commit: "7093fbc95c0ba7923b7da32542709d3bfa1f9a65", folder: harness, run: "each_alone 493ae2e4985405aeef7424d89178155cffb7cdcc 004c877bdf776e47729f717c22e8d87d222a425a 2837955de1c09be05a922ee937fa66f41bdd47dd" }
           - { name: "agents may not change projects", os: ubuntu-24.04, commit: "3535c69db784cd72ace9346a5d02f6b13a80dfbe", folder: approval-gate, run: "cargo test --locked --test repository_permissions" }
           - { name: "console types and tests", os: ubuntu-24.04, commit: "b4c600764a37b6ee72a8c09abceecd7f0c868652", folder: ade/web, run: "console_checks" }
+          - { name: "console asks for the project", os: ubuntu-24.04, commit: "d35b4cd5d80202796d87dd7261ec6afc7c982127", folder: ade/web, run: "console_checks" }
           - { name: "console steps alone", os: ubuntu-24.04, commit: "b4c600764a37b6ee72a8c09abceecd7f0c868652", folder: ade/web, run: "console_steps d6d0b41257d7b86d8f1890971d3055dffd070d65 6a4c2c2a484ed3d6d3fc857cd39493eefd2ba0d0 880c38ca6aee98caef2c12a92d8b1b47cb2362a1 f2b165458c0424299a59153b69b5f5c4e64e6ac0 c54748da31f1cec3cce28e6426c2e40615fafa81" }
           - { name: "the Stop test on main, 60 times", os: ubuntu-24.04, commit: "45095a78dcace19cdbee12a8b0370c3cc9208e7d", folder: harness, run: "many_times a_stop_during_the_summary_leaves_the_queued_message_its_turn" }
     runs-on: ${{ matrix.os }}
