@@ -194,7 +194,7 @@ Jira's [webhooks](https://developer.atlassian.com/cloud/jira/platform/webhooks/)
 
 | Requests a look | When | [Points](https://developer.atlassian.com/cloud/jira/platform/rate-limiting/) |
 | --- | --- | --- |
-| 1 search per site: `reporter`, `assignee` or `watcher` is `currentUser()`, 25 issues at most | always | 1, and 1 for each issue changed in the last ten minutes |
+| 1 search per site: `reporter`, `assignee` or `watcher` is `currentUser()`; and 1 more for each further 25 issues changed in the last ten minutes | always | 1, and 1 for each issue changed in the last ten minutes |
 | 1 for the status moves of all issues found, up to 3 where there are more than 10,000 moves, and once more when Jira could not answer | something changed | 1, and what Jira counts for the moves |
 | 1 for the newest comments of each issue that was neither created nor moved | such an issue | 1, and 1 for each of up to 5 comments |
 
