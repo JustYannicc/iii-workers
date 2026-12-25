@@ -139,9 +139,9 @@ const placeIsFree = (dir: string, path: string, leaves: ReadonlySet<string>) =>
 export type Returning = "its own text" | "any text";
 
 /**
- * Whether a write brings back a note the vault had: the path was in main's history, and so was the
- * text, wherever it stood. A rule keeps new files out, never this, or a deletion could not be
- * undone.
+ * Whether a write brings back a note the vault had: the path was in main itself, not only on a side
+ * of a conflict that was turned down (`--first-parent`), and the text is in the history, wherever it
+ * stood. A rule keeps new files out, never this, or a deletion could not be undone.
  */
 const comesBack = (
   dir: string,
@@ -151,7 +151,8 @@ const comesBack = (
 ) =>
   Effect.gen(function* comesBackEffect() {
     const history = ["log", "-1", "--format=%H", "--full-history", "-m"];
-    if ((yield* gitText(dir, [...history, MAIN, "--", path])) === "") {
+    const held = [...history, "--first-parent", MAIN, "--", path];
+    if ((yield* gitText(dir, held)) === "") {
       return false;
     }
     if (returning === "any text") {

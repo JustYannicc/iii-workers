@@ -260,6 +260,49 @@ test("a deletion is undone through a conflict too, where nothing is in the way",
   assert.deepEqual(await onDevice(root), ["Home.md", "Private/a.md"]);
 });
 
+test("a path the vault only ever turned down in a conflict is none it had", async () => {
+  const root = await vault({ "Home.md": "home\n" });
+  const { revision: base } = await ok(root, call(read, { path: "Home" }));
+  const inside = [{ content: "inside\n", path: "Private/X.md/in.md" }];
+  await ok(
+    root,
+    pushed(base, "op-72000001", [{ content: "a note\n", path: "Private/X.md" }])
+  );
+  const { conflict } = await ok(root, pushed(base, "op-72000002", inside));
+  assert.ok(conflict);
+  await ok(
+    root,
+    call(resolve, {
+      choices: ["Private/X.md", "Private/X.md/in.md"].map((path) => ({
+        keep: "vault" as const,
+        path,
+      })),
+      conflict: conflict.conflict,
+    })
+  );
+  const { commit } = await ok(root, call(remove, { path: "Private/X" }));
+  assert.match(
+    gitIn(
+      root,
+      "log",
+      "--full-history",
+      "-m",
+      "--format=%H",
+      "main",
+      "--",
+      "Private/X.md/in.md"
+    ),
+    /./u,
+    "the history has it, on the side that was turned down"
+  );
+  await writeFile(at(root, ".gitignore"), "Private/\n");
+  refusedWith(
+    await refusals(root, [pushed(commit, "op-72000003", inside)]),
+    /ignore rule/u
+  );
+  assert.deepEqual(await onDevice(root), ["Home.md"]);
+});
+
 test("a conflict is not settled onto a path a rule keeps out", async () => {
   const root = await vault({ "Home.md": "home\n", "Private/a.md": "old\n" });
   const { revision } = await ok(root, call(read, { path: "Private/a" }));
