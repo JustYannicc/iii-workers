@@ -57,11 +57,8 @@ const inUsualLetters = (address: string) => {
   );
 };
 
-/**
- * Whom a mail goes to or is from, whole: with the letters of an address said another way too when
- * some of them are unusual, since they may look like others.
- */
-export const addressed = (words: string) => {
+/** The addresses in some words that have unusual letters, in usual ones. */
+export const unusualIn = (words: string) => {
   const pieces = words.split(/[\s<>,;"()]+/u);
   const addresses = pieces.filter((each) => each.includes("@"));
   // Without an address beside it, a name with a dot in it may be a part of one.
@@ -70,9 +67,18 @@ export const addressed = (words: string) => {
       ? addresses
       : pieces.filter((each) => /\.\p{L}{2}/u.test(each))
   ).filter((each) => UNUSUAL.test(each));
+  return unusual.map(inUsualLetters);
+};
+
+/**
+ * Whom a mail goes to or is from, whole: with the letters of an address said another way too when
+ * some of them are unusual, since they may look like others.
+ */
+export const addressed = (words: string) => {
+  const unusual = unusualIn(words);
   return unusual.length === 0
     ? whole(words)
-    : `${whole(words)} (ADDRESS WITH UNUSUAL LETTERS: ${unusual.map(inUsualLetters).join(", ")})`;
+    : `${whole(words)} (ADDRESS WITH UNUSUAL LETTERS: ${unusual.join(", ")})`;
 };
 
 /** Whether all of a text shows in `most` characters. */
