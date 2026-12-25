@@ -161,7 +161,9 @@ test.each(["claim", "uncertain"])(
           [{ outcome: "applied" }]
         );
         assert.deepEqual(recorded, [actor]);
-        assert.equal(yield* audit.isAvailable(account), true);
+        // The hold is gone and the slot is empty: no request can use it.
+        assert.equal(yield* audit.available(account), "disconnected");
+        assert.equal(yield* audit.isAvailable(account), false);
       })
     );
   }
