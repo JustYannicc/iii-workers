@@ -21,6 +21,7 @@ import { UsesList } from "./uses-list.tsx";
 import {
   leftOutNow,
   nothingOn,
+  signInsGone,
   turnedOff,
   turnedOn,
   untickedFor,
@@ -29,10 +30,13 @@ import {
 
 /** What taking out something the account has does, said before it is saved. */
 const TakenOut = ({
+  gone,
   none,
   off,
   service,
 }: {
+  /** The separate sign-ins that are deleted with it, by name. */
+  readonly gone: readonly string[];
   readonly none: boolean;
   readonly off: readonly Use[];
   readonly service: string;
@@ -41,11 +45,17 @@ const TakenOut = ({
     return null;
   }
   const names = namesIn(off.map(({ name }) => name));
+  const [signIns, are] =
+    gone.length === 1 ? ["sign-in", "is"] : ["sign-ins", "are"];
+  const deleted =
+    gone.length === 0
+      ? ""
+      : ` The separate ${signIns} for ${namesIn(gone)} ${are} deleted here too.`;
   return (
     <output className="text-pretty">
       {none
         ? "One thing has to stay on. To stop them all, remove the account."
-        : `${names} ${off.length === 1 ? "stops" : "stop"} here as soon as you save. ${service} may still list iii as allowed. You can change that there.`}
+        : `${names} ${off.length === 1 ? "stops" : "stop"} here as soon as you save.${deleted} ${service} may still list iii as allowed. You can change that there.`}
     </output>
   );
 };
@@ -151,7 +161,12 @@ export const UsesDialog = ({
         }}
         uses={uses}
       />
-      <TakenOut none={none} off={off} service={suite.name} />
+      <TakenOut
+        gone={signInsGone(row, leftOut)}
+        none={none}
+        off={off}
+        service={suite.name}
+      />
       {row.saved !== undefined && (
         <SavedInputs inputs={row.saved} onDelete={onDelete} suite={suite} />
       )}

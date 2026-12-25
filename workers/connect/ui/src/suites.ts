@@ -131,6 +131,11 @@ export interface AccountRow {
     readonly withheld: readonly string[];
     /** Those this account can never use. */
     readonly cannot: readonly string[];
+    /** The person's sign-ins kept apart from this one: what each is called, and what it has on. */
+    readonly apart?: readonly {
+      readonly name: string;
+      readonly on: readonly string[];
+    }[];
   };
   /** The name the person gave a website account, whose stored name calls go on using. */
   readonly title?: string;
@@ -879,15 +884,17 @@ const withChoice = (
   hasApp: boolean
 ): AccountRow => {
   const apart = new Set(beside.map(({ id }) => id));
-  const suites = new Set(beside.map(({ suite }) => suite));
+  const names = new Map(beside.map((each) => [each.suite, each.suite_name]));
+  const kept = accounts.flatMap(({ identity, service, services }) => {
+    const name = names.get(service);
+    return name !== undefined && identity.id === own?.identity.id
+      ? [{ name, on: services }]
+      : [];
+  });
   const on = [
     // One turned on before it was kept apart is on no more: its access is in its own suite.
     ...(own?.services ?? []).filter((service) => !apart.has(service)),
-    ...accounts.flatMap((each) =>
-      suites.has(each.service) && each.identity.id === own?.identity.id
-        ? each.services
-        : []
-    ),
+    ...kept.flatMap((each) => each.on),
   ];
   const domain = own?.identity.name.split("@").at(-1)?.toLowerCase() ?? "";
   const cannot = choices.flatMap(({ id, notFor }) =>
@@ -903,6 +910,7 @@ const withChoice = (
   return {
     ...row,
     choice: {
+      apart: kept,
       cannot,
       leftOut: own?.left_out ?? [],
       on,

@@ -156,7 +156,7 @@ Some access would end or spoil the rest of a sign-in. A Google Workspace can end
 - **One name, one person.** A name in one of these suites is never someone else's in another: "main" in Google Cloud is who "main" is in Google. A new account whose name is taken that way gets the name the person has in another of them, or a free one; a rename or an import to such a name is refused.
 - **Nothing is taken back.** A page the person refuses, or where someone else signs in, connects nothing there; what came before stays, the press goes on, and the row says what is off.
 - **Adding only what is kept apart** asks the provider for that alone and leaves the suite's own sign-in as it is.
-- **On the page** a suite kept apart has a row of its own once it has an account, since its sign-in can end by itself. **Sign in again** there renews it alone.
+- **On the page** a suite kept apart has a row of its own once it has an account, since its sign-in can end by itself. **Sign in again** there renews it alone. Unticking the last service it has on deletes it, which **What it may do** says before **Save**.
 - **The app** is set, listed and removed under the other suite, and counts the accounts of both. While none of that suite's services run here, the row of the suite kept apart offers the app's form.
 - **One address.** All of them sign in at the same addresses with the same app: a service that signs in elsewhere is not registered into a suite kept apart, and no page of a press goes anywhere but the provider's page the person confirmed. A service whose address changed is confirmed on its own row, never in passing.
 

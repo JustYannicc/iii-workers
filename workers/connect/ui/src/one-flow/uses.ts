@@ -164,6 +164,15 @@ export const turnedOff = (
 ): readonly Use[] =>
   uses.filter(({ id, on }) => on === true && leftOut.includes(id));
 
+/** The sign-ins kept apart that go with this: connect deletes one once nothing it has on is left. */
+export const signInsGone = (
+  { choice }: AccountRow,
+  leftOut: readonly string[]
+): readonly string[] =>
+  (choice?.apart ?? []).flatMap(({ name, on }) =>
+    on.length > 0 && on.every((id) => leftOut.includes(id)) ? [name] : []
+  );
+
 /** Whether the account would have nothing left of what it signed in for itself. */
 export const nothingOn = (
   suite: SuiteRow,
