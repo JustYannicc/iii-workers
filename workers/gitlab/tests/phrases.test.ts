@@ -30,6 +30,17 @@ const CLUSTER = /cluster resources/iu;
 
 /** Every phrase that never changes, by its name or its full words, with what it has to say. */
 const FACTS = {
+  ASK_AGAIN: [/can ask again/iu],
+  BY_LINK: [
+    /link/iu,
+    /gets in|lets anybody in/iu,
+    /that address/iu,
+    /role/iu,
+    /end/iu,
+    /resets|(?:in place|instead) of its own/iu,
+  ],
+  UNTOLD: [/not (?:tell|told)/iu],
+  LINK_ENDS: [/link (?:.*stops|ends)/iu],
   DEVELOPER: [/code/iu, CONFIDENTIAL, /push/iu, /run(?:s)? (?:pipelines|CI)/iu],
   ENDS_THEIRS: [
     /ends/iu,

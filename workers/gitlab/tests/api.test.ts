@@ -510,6 +510,26 @@ const REFUSED: readonly (readonly [string, Write, RegExp])[] = [
     /gitlab::member::add/u,
   ],
   [
+    "somebody invited",
+    { method: "POST", path: `${P}/invitations` },
+    /gitlab::invitation::create/u,
+  ],
+  [
+    "an invitation taken back",
+    { method: "DELETE", path: `${P}/invitations/a%40example.com` },
+    /gitlab::invitation::delete/u,
+  ],
+  [
+    "a request let in",
+    { method: "PUT", path: `${P}/access_requests/8/approve` },
+    /gitlab::access-request::approve/u,
+  ],
+  [
+    "a request turned down",
+    { method: "DELETE", path: `${P}/access_requests/8` },
+    /gitlab::access-request::deny/u,
+  ],
+  [
     "somebody taken out of a project",
     { method: "DELETE", path: `${P}/members/8` },
     /gitlab::member::update or gitlab::member::remove/u,

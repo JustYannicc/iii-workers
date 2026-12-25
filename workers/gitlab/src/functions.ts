@@ -12,6 +12,7 @@ import * as inbox from "./inbox.ts";
 import * as issueChanges from "./issue-changes.ts";
 import { issueWatching } from "./issue-watch.ts";
 import * as issues from "./issues.ts";
+import * as lettingIn from "./letting-in.ts";
 import * as linked from "./linked.ts";
 import * as members from "./members.ts";
 import * as mrChanges from "./mr-changes.ts";
@@ -42,6 +43,7 @@ export const functions = serve(
   ...Object.values(repoChanges),
   ...Object.values(variableChanges),
   ...Object.values(members),
+  ...Object.values(lettingIn),
   ...Object.values(describing)
 );
 
