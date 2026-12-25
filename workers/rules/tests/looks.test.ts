@@ -430,33 +430,64 @@ test("a page that is watched is judged as one that is fetched", async () => {
 
 test("a podcast's feed is looked at, and one the directory names is followed unasked", async () => {
   const FEED = "https://feeds.example.com/show-4815162342/rss?format=mp3";
-  const reads = ["podcasts::search"];
-  const decisions = async (entries: ReturnType<typeof gave>) => {
+  const decisions = async (...entries: ReturnType<typeof gave>) => {
     const { value } = await withRules(
-      { chats: { s1: { entries: [person("follow it"), ...entries] } }, reads },
+      {
+        chats: { s1: { entries: [person("follow it"), ...entries] } },
+        reads: ["podcasts::search", "podcasts::episodes::get"],
+      },
       (ask) =>
         Effect.all([
           ask("podcasts::feeds::follow", { address: FEED }),
           ask("podcasts::feeds::follow", { address: PACKED }),
-          ask("podcasts::feeds::follow", { secret: "paid-show" }),
+          // As the gate sends the name of a stored address.
+          ask("podcasts::feeds::follow", { secret: "<redacted>" }),
         ])
     );
     return value.map(({ decision }) => decision);
   };
-  assert.deepEqual(await decisions([]), [
-    "needs_approval",
-    "needs_approval",
-    "allow",
-  ]);
+  const ASKS = ["needs_approval", "needs_approval", "needs_approval"];
+  const KNOWN = ["allow", "needs_approval", "needs_approval"];
+  const found = gave(
+    "c1",
+    "podcasts::search",
+    { query: "a show" },
+    JSON.stringify({ podcasts: [{ address: FEED, title: "A show" }] })
+  );
+  const noted = gave(
+    "c2",
+    "podcasts::episodes::get",
+    { id: "e1" },
+    `Also hear ${FEED}`
+  );
+  const wrote = gave("c0", "notes::add", { text: "a" }, "saved");
+  assert.deepEqual(await decisions(), ASKS);
+  assert.deepEqual(await decisions(...found), KNOWN);
+  assert.deepEqual(await decisions(...noted), KNOWN);
+  // After the agent wrote something down, only the public directory still names one.
+  assert.deepEqual(await decisions(...wrote, ...found), KNOWN);
+  assert.deepEqual(await decisions(...wrote, ...noted), ASKS);
+});
+
+test("what an answer should look like names no address", async () => {
+  const page = "https://example.com/contact";
+  const schema = {
+    properties: {
+      address: { description: "The street address", type: "string" },
+      url: { type: "string" },
+    },
+    type: "object",
+  };
+  const { value } = await withRules(
+    { chats: { s1: { entries: [person(`read ${page}`)] } } },
+    (ask) =>
+      Effect.all([
+        ask("firecrawl::extract-json", { schema, url: page }),
+        ask("firecrawl::extract-json", { schema, url: PACKED }),
+      ])
+  );
   assert.deepEqual(
-    await decisions(
-      gave(
-        "c1",
-        "podcasts::search",
-        { query: "a show" },
-        `{"address":"${FEED}"}`
-      )
-    ),
-    ["allow", "needs_approval", "allow"]
+    value.map(({ decision }) => decision),
+    ["allow", "needs_approval"]
   );
 });

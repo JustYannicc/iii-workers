@@ -95,7 +95,7 @@ What a function answers proves an address only when the function reads what othe
 - Any other function proves nothing, since it may put text together, keep it for a later call or spell it otherwise: a shell, a model, a log, the browser's tools for HTML. Neither do the few that only reshape text (`notSources`), a deep Exa search, a call that writes, an error, a sub-agent's task or report, another agent's message and the first message of an automation's run.
 - Once an agent wrote something down anywhere, in the chat or one it started, only what is read from the public web proves an address (`publicSources`, and no page whose name or number shows that it is of this machine or its network). In a chat an agent started this holds from the beginning. A long link from a mail read after that asks. A call counts as writing unless its function marks itself read-only or stands in `reads`.
 
-Which functions open an address, and the names of the arguments that hold one, are the lists in `src/openers.ts`, which other workers import as `rules/addresses`. A deployment changes its own copy in the settings `functions` and `fields`; a function on neither list is not looked at.
+Which functions open an address, and the names of the arguments that hold one, are the lists in `src/openers.ts`, which other workers import as `rules/addresses`. A deployment changes its own copy in the settings `functions` and `fields`; a function on neither list is not looked at. What stands inside an argument named `schema` only describes the answer a caller wants, so no address is looked for there.
 
 The call waits for a person when
 
