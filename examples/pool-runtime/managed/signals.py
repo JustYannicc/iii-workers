@@ -374,6 +374,25 @@ def _secret_store(directory, uid, snapshot, report):
     return {"state": item["state"], "since": item["since"]}
 
 
+RENEWAL_REASONS = frozenset(
+    "route_closed provider_busy provider_blocks client_refused account_busy secret_store waits_for_others".split())
+
+
+def _renewals(directory, uid, snapshot, report, now):
+    """Accounts that serve but could not be renewed yet, or None while nobody can say."""
+    item, _ = _observation(directory, uid, snapshot, report, now, "renewals", {"accounts"})
+    rows = item["accounts"] if item is not None else None
+    if type(rows) is not list or len(rows) > 512:
+        return None
+    for row in rows:
+        if (type(row) is not dict or row.keys() != {"position", "provider", "reason", "until"}
+                or not _safe_integer(row["position"]) or not _safe_integer(row["until"])
+                or type(row["provider"]) is not str or row["provider"] not in ("claude", "codex")
+                or type(row["reason"]) is not str or row["reason"] not in RENEWAL_REASONS):
+            return None
+    return sorted(rows, key=lambda row: row["until"])
+
+
 OUTSIDE_STATES = frozenset("office_route address_check checking".split())
 # The writer publishes every five seconds. Two missed ones prove nothing about now.
 OUTSIDE_MAX_AGE_MS = 12_000
@@ -463,6 +482,7 @@ def check_writer(
     )
     result["usageShape"] = _usage_shape(health_directory, expected_uid, snapshot, result, now_ms)
     result["secretStore"] = _secret_store(health_directory, expected_uid, snapshot, result)
+    result["renewals"] = _renewals(health_directory, expected_uid, snapshot, result, now_ms)
     result["outside"] = outside(health_directory, snapshot, expected_uid=expected_uid)
     result["teamAvailability"] = _team_availability(
         health_directory, expected_uid, snapshot, result, now_ms)

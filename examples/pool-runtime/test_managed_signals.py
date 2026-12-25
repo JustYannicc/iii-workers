@@ -106,6 +106,29 @@ class ManagedSignals(unittest.TestCase):
         self.write({**writer, "stopRequested": True})
         self.assertEqual(read(), empty)
 
+    def test_renewals_are_closed_and_join_only_their_own_inventory(self):
+        writer = sample(freshnessDeadlineAt=NOW + 25_000)
+        self.write(writer)
+        self.assertIsNone(self.check()[0]["renewals"])
+        companion = self.health / "operator.json.renewals"
+        fields = "version runSequence launchOrdinal generation startedAt sequence checkedAt".split()
+        binding = {**{key: writer[key] for key in fields}, "observedAt": NOW - 1000}
+        late = {"position": 2, "provider": "claude", "reason": "provider_busy", "until": NOW + 9_000_000}
+        soon = {"position": 1, "provider": "codex", "reason": "route_closed", "until": NOW - 5_000}
+
+        def read(rows, **changes):
+            companion.write_text(json.dumps({**binding, "accounts": rows, **changes}))
+            companion.chmod(0o600)
+            return self.check()[0]["renewals"]
+
+        self.assertEqual(read([]), [])
+        self.assertEqual(read([late, soon]), [soon, late])
+        for change in ({"position": 0}, {"position": True}, {"until": "soon"}, {"provider": "private"},
+                       {"reason": "private words"}, {"reason": []}, {"account": "private"}):
+            self.assertIsNone(read([{**late, **change}]))
+        for change in ({"sequence": 18}, {"generation": 8}, {"observedAt": NOW}, {"accounts": {}}, {"extra": 1}):
+            self.assertIsNone(read([late], **change))
+
     def test_secret_store_state_is_closed_and_joins_only_its_own_snapshot(self):
         value = sample()
         self.write(value)

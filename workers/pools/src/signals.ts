@@ -1,5 +1,6 @@
 import { writerConditions, writerFaults } from "gateway/managed";
 import type {
+  RenewalTrouble,
   StoreState,
   TeamAvailability,
   UsageCheck,
@@ -104,6 +105,20 @@ const outsideMs = 40_000;
 const clocksAgree = (at: number) =>
   Math.abs(at - (performance.timeOrigin + performance.now())) <= 1000;
 
+// What a companion file must share with the snapshot it belongs to.
+interface Binding extends Pick<
+  Snapshot,
+  | "runSequence"
+  | "launchOrdinal"
+  | "generation"
+  | "startedAt"
+  | "sequence"
+  | "checkedAt"
+> {
+  readonly version: number;
+  readonly observedAt: number | undefined;
+}
+
 /** Records a bounded private status snapshot without doing I/O in callers. */
 export const writerSignals = (
   file: string | undefined,
@@ -176,6 +191,7 @@ export const writerSignals = (
         readonly told: number;
       }
     | undefined;
+  let renewals: readonly RenewalTrouble[] | undefined;
   const usage = usageHistory();
   let observation = 0;
   let sample:
@@ -205,6 +221,16 @@ export const writerSignals = (
       at: Number(process.hrtime.bigint() / 1_000_000n),
     });
   };
+  // What only holds together with the inventory it came from.
+  const observed = (binding: Binding) => {
+    const check = usage.snapshot();
+    return {
+      ...(check && { usageCheck: JSON.stringify({ ...binding, ...check }) }),
+      ...(renewals && {
+        renewals: JSON.stringify({ ...binding, accounts: renewals }),
+      }),
+    };
+  };
   const publication = () => {
     const away = publishedOutside();
     const named = away === undefined ? undefined : { outside: away };
@@ -223,7 +249,6 @@ export const writerSignals = (
       checkedAt: writer.checkedAt,
       observedAt: row?.observedAt,
     };
-    const check = usage.snapshot();
     const { observedAt: _observedAt, ...publicationId } = binding;
     const files = {
       writer,
@@ -231,10 +256,7 @@ export const writerSignals = (
         secretStore: JSON.stringify({ ...publicationId, ...store }),
       }),
       ...named,
-      ...(check &&
-        row?.current === true && {
-          usageCheck: JSON.stringify({ ...binding, ...check }),
-        }),
+      ...(row?.current === true && observed(binding)),
     };
     if (
       !sample ||
@@ -350,6 +372,10 @@ export const writerSignals = (
       }
       store = { state, since: time() };
       changed();
+    },
+    // Told right before the inventory is recorded, which publishes it.
+    renewals(accounts: readonly RenewalTrouble[] | undefined) {
+      renewals = accounts;
     },
     outside(what: RouteAway | "checking" | undefined) {
       if (closePromise || (what === undefined && outside === undefined)) {

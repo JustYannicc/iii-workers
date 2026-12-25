@@ -284,6 +284,7 @@ func (a *slot) swap(ctx context.Context, expected string, c credential, operatio
 	if operation == signIn {
 		a.claimAfter, a.tries, a.looks = time.Time{}, 0, 0
 		a.renewals.forget(a.Account)
+		a.trouble.Store(nil)
 	}
 	a.unconfirmedReplacement.Store(nil)
 	a.reading = reading{}
@@ -334,7 +335,11 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 		}
 		return raw, c, nil
 	}
-	if !rotate || !refreshDue(c, now.Add(-stagger(a.Account, c))) || now.Before(a.claimAfter) || !a.renewals.begin(a.tries, c.Expires, now) {
+	if !rotate || !refreshDue(c, now.Add(-stagger(a.Account, c))) || now.Before(a.claimAfter) {
+		return keep()
+	}
+	if !a.renewals.begin(a.tries, c.Expires, now) {
+		a.trouble.CompareAndSwap(nil, &trouble{othersFirst, c.Expires})
 		return keep()
 	}
 	defer a.renewals.done()
@@ -376,6 +381,11 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 		// Nothing was written. The old credential serves while it is above the
 		// floor; probes report the rotation's reading until the gate opens.
 		a.failed = ""
+		reason := accountBusy
+		if errors.Is(err, notSent) {
+			reason = storeRefuses
+		}
+		a.trouble.Store(&trouble{reason, c.Expires})
 		a.claimAfter = time.Now().Add(min(claimBackoff, time.Until(c.Expires)/4))
 		if _, offered := errors.AsType[retryOffer](err); offered || a.liveCount() > 0 && !errors.Is(err, notSent) {
 			a.limitBackoff(c.Expires)
@@ -390,6 +400,7 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 		return "", credential{}, unavailable
 	}
 	if err != nil {
+		a.trouble.Store(nil)
 		a.failed = raw
 		return "", credential{}, unavailable
 	}
@@ -402,6 +413,7 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	}
 	a.renewals.renewed()
 	a.tries = 0
+	a.trouble.Store(nil)
 	version, err := a.commit(ctx, claim, c, fresh, refreshCommit)
 	if err == nil {
 		// As above: the new credential's first reading, on our own budget.

@@ -27,6 +27,7 @@ import {
   refusalHeader,
 } from "../proxy/client.ts";
 import { refreshCommits } from "../proxy/refresh-recovery.ts";
+import { renewalTroubles } from "../proxy/renewal-trouble.ts";
 import { usageCheck } from "../proxy/usage-shape.ts";
 import { serveVault } from "../proxy/vault.ts";
 import { liveHolds } from "../routing/drain.ts";
@@ -478,6 +479,7 @@ export const recover = (
       inventory: {
         read: inventory.current,
         usageCheck,
+        renewalTroubles,
         ...(signals?.availabilityEntry && {
           assess: assessInventory(
             signals.availabilityEntry,

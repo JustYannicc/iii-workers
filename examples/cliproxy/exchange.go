@@ -264,6 +264,8 @@ func (a *slot) reachable(ctx context.Context) bool {
 // since then refuses that commit, and the account stays out.
 func (a *slot) unrenewed(ctx context.Context, claim string, c credential, e *exchange) (string, credential, error) {
 	v := e.settle()
+	// Without a sign-in to go back to, it is out, not merely late.
+	a.trouble.Store(nil)
 	switch v {
 	case refusedGrant:
 		a.renewals.refused(a.Account)
@@ -280,6 +282,7 @@ func (a *slot) unrenewed(ctx context.Context, claim string, c credential, e *exc
 	defer cancel()
 	version, err := a.swap(back, claim, c, refreshCommit)
 	if err != nil {
+		a.trouble.Store(nil)
 		return "", credential{}, unavailable
 	}
 	a.refused, a.failed = version, ""

@@ -11,6 +11,7 @@ export {
   writerFaults,
   WriterSignals,
 } from "./writer-signals.ts";
+export type { RenewalTrouble } from "../proxy/renewal-trouble.ts";
 export type { UsageCheck } from "../proxy/usage-shape.ts";
 export type { StoreState } from "../proxy/vault-marks.ts";
 export type {
