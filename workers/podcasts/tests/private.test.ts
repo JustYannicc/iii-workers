@@ -12,6 +12,7 @@ import { looksLikeAddress } from "../src/address-like.ts";
 import { holdsKey, sameness, siteOf } from "../src/addresses.ts";
 import {
   add,
+  episodeItem,
   follow,
   getEpisode,
   importFeeds,
@@ -19,6 +20,7 @@ import {
   listFeeds,
   move,
   openFeed,
+  refresh,
   remove,
   resume,
   search,
@@ -266,6 +268,146 @@ test("a moved private feed keeps its episodes, and its new address replaces the 
   assertNoKey(written(database), "the database");
 });
 
+const itemOf = (feed_id: string) =>
+  Effect.gen(function* reading() {
+    const { episodes } = yield* call(listEpisodes, { feed_id });
+    return yield* call(episodeItem, { id: episodes[0]?.id ?? "" });
+  });
+
+test("a feed read once as a free one is hidden as soon as somebody calls it private", async () => {
+  const host = await podcastHost();
+  const { database, run, vault } = podcasts();
+  host.pages.set("/show.xml", { body: rss([{ guid: "one" }]) });
+  const address = host.at("/show.xml");
+  const seen = Result.getOrThrow(
+    await run(
+      Effect.gen(function* calling() {
+        const free = yield* call(follow, { address, once: true, public: true });
+        const hidden = yield* call(follow, { address, once: true });
+        const { item } = yield* itemOf(hidden.id);
+        // Kept under a name of the person's, and then under another.
+        vault.set("OLD", host.at("/other.xml"));
+        host.pages.set("/other.xml", {
+          body: rss([{ guid: "x" }], { title: "Other" }),
+        });
+        const old = yield* call(follow, { once: true, secret: "OLD" });
+        vault.delete("OLD");
+        vault.set("NEW", host.at("/other.xml"));
+        const renamed = yield* call(follow, { once: true, secret: "NEW" });
+        const before = host.asked.length;
+        yield* call(follow, { once: true, secret: "NEW" });
+        // The same secret says nothing new, so a feed read just now is left alone.
+        assert.equal(host.asked.length, before);
+        return { free, hidden, item, old, renamed };
+      })
+    )
+  );
+  assert.equal(seen.free.address, address);
+  assert.deepEqual(
+    [seen.hidden.id, seen.hidden.private, seen.hidden.followed],
+    [seen.free.id, true, false]
+  );
+  assert.equal(seen.hidden.address, undefined);
+  assert.doesNotMatch(JSON.stringify(seen.item), /show\.xml|cdn\.example/u);
+  assert.doesNotMatch(written(database), /show\.xml/u);
+  assert.deepEqual(
+    [seen.renamed.id, seen.renamed.problem, seen.renamed.followed],
+    [seen.old.id, undefined, false]
+  );
+});
+
+test("a feed called private is hidden, also when it is then refused as a show followed already", async () => {
+  const host = await podcastHost();
+  const { database, run } = podcasts();
+  const body = rss([{ guid: "one" }], {
+    channel:
+      "<podcast:guid>917393e3-1b1e-5cef-ace4-edaa54e1f810</podcast:guid>",
+  });
+  for (const path of ["/paid.xml", "/copy.xml", "/free.xml", "/mine.xml"]) {
+    host.pages.set(path, { body });
+  }
+  const seen = Result.getOrThrow(
+    await run(
+      Effect.gen(function* refusing() {
+        yield* call(add, { address: host.at("/paid.xml") });
+        const copy = { address: host.at("/copy.xml") };
+        yield* call(follow, { ...copy, once: true, public: true });
+        const refused = yield* Effect.flip(call(add, copy));
+        const { feeds } = yield* call(listFeeds, { unfollowed: true });
+        return { feeds, refused };
+      })
+    )
+  );
+  assert.equal(seen.refused._tag, "AlreadyFollowed");
+  assert.deepEqual(
+    seen.feeds.map(({ address }) => address),
+    [undefined, undefined]
+  );
+  assert.doesNotMatch(written(database), /copy\.xml/u);
+  // The paid and the free edition are two: a private one stays so, whatever is said of it later.
+  const other = podcasts();
+  const editions = Result.getOrThrow(
+    await other.run(
+      Effect.gen(function* editions() {
+        const address = host.at("/mine.xml");
+        yield* call(follow, { address, once: true });
+        yield* call(follow, { address: host.at("/free.xml"), public: true });
+        return yield* call(follow, { address, public: true });
+      })
+    )
+  );
+  assert.deepEqual([editions.private, editions.followed], [true, true]);
+});
+
+test("following a kept feed that is refused leaves its address and what is wrong with it as they were", async () => {
+  const host = await podcastHost();
+  const { run, vault } = podcasts();
+  const body = rss([{ guid: "one" }], {
+    channel:
+      "<podcast:guid>917393e3-1b1e-5cef-ace4-edaa54e1f810</podcast:guid>",
+  });
+  for (const path of ["/kept.xml", "/now.xml", "/listed.xml", "/open.xml"]) {
+    host.pages.set(path, { body });
+  }
+  const seen = Result.getOrThrow(
+    await run(
+      Effect.gen(function* refusing() {
+        const kept = yield* call(add, { address: host.at("/kept.xml") });
+        yield* call(unfollow, { id: kept.id });
+        yield* call(add, { address: host.at("/now.xml") });
+        vault.set("MINE", host.at("/kept.xml"));
+        const secret = yield* Effect.flip(call(follow, { secret: "MINE" }));
+        // An imported one that stopped as another feed of a followed show.
+        yield* call(follow, { address: host.at("/open.xml"), public: true });
+        const address = host.at("/listed.xml");
+        yield* call(importFeeds, {
+          opml: `<opml version="2.0"><body><outline text="A" xmlUrl="${address}"/></body></opml>`,
+          public: true,
+        });
+        yield* fire(readDue);
+        const open = yield* Effect.flip(
+          call(follow, { address, public: true })
+        );
+        const { feeds } = yield* call(listFeeds, { unfollowed: true });
+        const listed = feeds.find((feed) => feed.address === address);
+        // Nobody follows it, so reading it by hand gives its episodes beside the other.
+        const read = yield* call(refresh, { id: listed?.id ?? "" });
+        return { kept, listed, open, read, secret };
+      })
+    )
+  );
+  assert.deepEqual(
+    [seen.secret._tag, seen.open._tag],
+    ["AlreadyFollowed", "AlreadyFollowed"]
+  );
+  assert.ok(vault.has(`podcasts.feed.${seen.kept.id}`));
+  assert.equal(seen.listed?.problem?.reason, "same_show");
+  assert.deepEqual(
+    [seen.read.feed.episodes, seen.read.feed.problem, seen.read.feed.followed],
+    [1, undefined, false]
+  );
+});
+
 test("an app's exported list is followed, private feeds among it as private", async () => {
   const host = await podcastHost();
   const { database, run, vault } = podcasts();
@@ -286,8 +428,8 @@ test("an app's exported list is followed, private feeds among it as private", as
     )
   );
   assert.deepEqual(counts, [
-    { added: 2, already: 0, unusable: 1 },
-    { added: 0, already: 2, unusable: 1 },
+    { added: 2, already: 0, stopped: 0, unusable: 1 },
+    { added: 0, already: 2, stopped: 0, unusable: 1 },
   ]);
   assert.deepEqual(
     feeds

@@ -160,10 +160,16 @@ export const importFailureWords = (failure: Failed | undefined) => {
 export const importWords = ({
   added,
   already,
+  stopped,
   unusable,
 }: typeof importFeeds.output.Type) => [
   `${formatCount(added)} added.${added === 0 ? "" : " Their episodes appear within minutes."}`,
   `${formatCount(already)} already in your list.`,
+  ...(stopped === 0
+    ? []
+    : [
+        `${formatCount(stopped)} kept and not followed, under Show unfollowed.`,
+      ]),
   `${formatCount(unusable)} could not be used.`,
 ];
 

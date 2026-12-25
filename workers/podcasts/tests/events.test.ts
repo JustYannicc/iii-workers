@@ -27,6 +27,30 @@ import { day, podcastHost, podcasts, rss } from "./harness.ts";
 const recent = (daysAgo: number) =>
   new Date(Date.now() - daysAgo * 86_400_000).toUTCString();
 
+test("a feed read once reports nothing, however often it is read", async () => {
+  const host = await podcastHost();
+  const { database, run, store } = podcasts();
+  const once = call(follow, {
+    address: host.at("/feed.xml"),
+    once: true,
+    public: true,
+  });
+  const start = await store(newSince(undefined));
+  host.pages.set("/feed.xml", { body: rss([{ at: recent(3), guid: "one" }]) });
+  await run(once);
+  host.pages.set("/feed.xml", {
+    body: rss([
+      { at: recent(1), guid: "two" },
+      { at: recent(3), guid: "one" },
+    ]),
+  });
+  database.exec("UPDATE podcasts_feeds SET checked_ms = 1");
+  const again = Result.getOrThrow(await run(once));
+  assert.equal(again.episodes, 2);
+  const { changes } = await store(newSince(start.cursor));
+  assert.deepEqual(changes, []);
+});
+
 test("only what comes out after a feed was followed is new, oldest first, and an old one added late is not", async () => {
   const host = await podcastHost();
   const { database, run, store } = podcasts({ new_within_days: 30 });

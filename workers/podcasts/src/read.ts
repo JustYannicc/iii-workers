@@ -166,9 +166,13 @@ const readKept = (asKept: FeedRow) =>
         if (alike !== row.alike) {
           return;
         }
-        // One of the two is enough, or each episode would be reported twice.
+        // One of the two is enough, or each episode would be reported twice. One that nobody follows
+        // reports nothing, so it is read beside the other.
         const claim = claimOf(writing, marks, feed);
-        const problem = yield* doubled(row, addresses, claim);
+        const problem =
+          row.followed === 1
+            ? yield* doubled(row, addresses, claim)
+            : undefined;
         if (problem !== undefined) {
           yield* updateFeed(row.id, {
             followed: 0,
@@ -249,3 +253,17 @@ export const refreshed = (row: FeedRow) =>
           }).pipe(Effect.ignore)
     )
   );
+
+/** A feed asked again within this is not asked: a person pressing twice, an agent in a loop. */
+const JUST_READ_MS = 60_000;
+
+/** Reads one feed, unless it was read just now or its host asked to be left alone for longer. */
+export const refreshedOnce = (row: FeedRow) =>
+  Effect.gen(function* refreshingOnce() {
+    const nowMs = yield* Clock.currentTimeMillis;
+    const leftAlone =
+      row.problem === "busy"
+        ? nowMs < row.next_ms
+        : row.problem === null && nowMs - (row.checked_ms ?? 0) < JUST_READ_MS;
+    return leftAlone ? NOTHING : yield* refreshed(row);
+  });

@@ -11,6 +11,7 @@ import type { Item, Subscription } from "watching/backend";
 import { episodeOf, feedOf, iso } from "./answers.ts";
 import {
   addToList,
+  episodeItem,
   listItems,
   lists,
   plays,
@@ -270,7 +271,15 @@ const playsLive = implement(plays, ({ account }) =>
   )
 );
 
+const episodeItemLive = implement(episodeItem, ({ id }) =>
+  Effect.gen(function* itemHandler() {
+    (yield* EvlogLogger).set({ podcasts: { episode: id } });
+    return { item: itemOf(yield* store.episodeById(id)) };
+  })
+);
+
 export const backendLive = [
+  episodeItemLive,
   versionLive(service),
   releasesLive,
   subscriptionsLive,

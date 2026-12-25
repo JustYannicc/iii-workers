@@ -46,7 +46,7 @@ export const Feed = Schema.Struct({
   episodes: Count.annotate({ description: "How many episodes are kept." }),
   followed: Schema.Boolean.annotate({
     description:
-      "False once unfollowed: its episodes are kept and it is not read any more.",
+      "False once unfollowed, or when it was only read once: its episodes are kept and it is not read by itself.",
   }),
   host: Schema.String.annotate({ description: "The site it is read from." }),
   id: FeedId,

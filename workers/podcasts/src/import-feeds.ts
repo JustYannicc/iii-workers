@@ -64,12 +64,14 @@ export const importFeedsLive = implement(
       const counts = {
         added: 0,
         already: 0,
+        stopped: 0,
         unusable: found.length - feeds.length,
       };
       for (const { address, isPrivate, title } of feeds) {
         const alikes = alikesOf(marks, [address.url]);
-        if ((yield* feedAt(alikes)) !== undefined) {
-          counts.already += 1;
+        const kept = yield* feedAt(alikes);
+        if (kept !== undefined) {
+          counts[kept.followed === 1 ? "already" : "stopped"] += 1;
           continue;
         }
         const shown = plain(

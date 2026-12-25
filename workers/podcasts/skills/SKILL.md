@@ -13,8 +13,9 @@ A paid show's feed address is the person's key to it. This worker keeps such an 
 ## When to Use
 
 - "Follow this podcast": `podcasts::search` with its name, then `podcasts::feeds::follow` with the result's `address` and `public: true`.
+- One episode, without following its show: `podcasts::feeds::follow` with the `address` and `public: true` as above, and `once: true`; find it with `podcasts::episodes::list` and the answer's `id` as `feed_id`, then `podcasts::episodes::item` and hand that item to `watching::later::save`.
 - The person has a feed address: `podcasts::feeds::follow` with `address`, and `public: true` when anyone can have it; without that the feed is private and its links stay hidden. On `PrivateAddress`, stop: ask them to add it on the Podcasts page in iii's console. Never ask for it in the chat.
-- "What's new?": `podcasts::episodes::list` with `since`; across podcasts and video services, `watching::releases::list`.
+- "What's new?": `watching::releases::list` with `since`, for podcasts alone with `services: ["podcasts"]`. `podcasts::episodes::list` with `since` also has shows that are not followed.
 - "Find the episode where they talk about …": `podcasts::episodes::list` with `search`, which looks for the words as written in title, show and notes. Then `podcasts::episodes::get`.
 - What was said in an episode: `podcasts::episodes::get`, then read a `transcripts` link of a public feed.
 - "Where was I?": `watching::progress::get` with service `podcasts`.
@@ -31,7 +32,7 @@ A paid show's feed address is the person's key to it. This worker keeps such an 
 ## Functions
 
 - `podcasts::search` — find shows by name in Apple's public directory.
-- `podcasts::feeds::follow` — follow a feed by public address or by the name of a secret holding a private one.
+- `podcasts::feeds::follow` — follow a feed by public address or by the name of a secret holding a private one, or with `once` only read it now.
 - `podcasts::feeds::list` — the feeds followed, with any problem reading them.
 - `podcasts::feeds::get` — one feed.
 - `podcasts::feeds::refresh` — read one feed now.
@@ -44,6 +45,7 @@ A paid show's feed address is the person's key to it. This worker keeps such an 
 - `podcasts::feeds::import` — the console page's own way to take over another app's list.
 - `podcasts::episodes::list` — episodes, newest first, by feed, time or words.
 - `podcasts::episodes::get` — one episode with its recording, chapters and transcripts.
+- `podcasts::episodes::item` — one episode as the item the `watching` functions take.
 - `podcasts::on-episode` — the event raised for each new episode; observe it, never call it.
 - `podcasts::on-feeds-change` — raised when the console page added, moved or imported feeds; observe it, never call it.
 

@@ -8,14 +8,17 @@ import { fire } from "iii-effect-adapters/testing/schedule";
 import { test } from "vitest";
 
 import {
+  episodeItem,
   follow,
   getEpisode,
   getFeed,
+  importFeeds,
   listEpisodes,
   listFeeds,
   refresh,
   remove,
   resume,
+  subscriptions,
   unfollow,
 } from "../src/contracts.ts";
 import { readDue } from "../src/feeds.ts";
@@ -114,6 +117,154 @@ test("the same feed under another spelling, its own address or its show's id is 
     Result.getOrThrow(again).map(({ _tag }) => _tag),
     ["AlreadyFollowed", "AlreadyFollowed", "AlreadyFollowed"]
   );
+});
+
+test("a feed read once has its episodes and is not followed, until somebody follows it", async () => {
+  const host = await podcastHost();
+  const { database, run } = podcasts();
+  const address = host.at("/feed.xml");
+  const publish = (...guids: string[]) => {
+    host.pages.set("/feed.xml", {
+      body: rss(guids.map((guid, n) => ({ at: day(n + 1), guid }))),
+    });
+  };
+  publish("one");
+  const seen = Result.getOrThrow(
+    await run(
+      Effect.gen(function* looking() {
+        const once = yield* call(follow, { address, once: true, public: true });
+        const { episodes } = yield* call(listEpisodes, { feed_id: once.id });
+        const { item } = yield* call(episodeItem, {
+          id: episodes[0]?.id ?? "",
+        });
+        publish("one", "two");
+        // Its turn never comes, and it is nobody's subscription.
+        database.exec(due);
+        yield* fire(readDue);
+        const { episodes: later } = yield* call(getFeed, { id: once.id });
+        const { subscriptions: shows } = yield* call(subscriptions, {});
+        const { feeds } = yield* call(listFeeds, {});
+        // Asked at once again it is left alone, and after a while it is read anew.
+        const soon = yield* call(follow, { address, once: true, public: true });
+        database.exec("UPDATE podcasts_feeds SET checked_ms = 1");
+        const again = yield* call(follow, {
+          address,
+          once: true,
+          public: true,
+        });
+        const followed = yield* call(follow, { address, public: true });
+        const refused = yield* Effect.flip(
+          call(follow, { address, once: true, public: true })
+        );
+        return {
+          again,
+          feeds,
+          followed,
+          item,
+          later,
+          once,
+          refused,
+          shows,
+          soon,
+        };
+      })
+    )
+  );
+  assert.deepEqual([seen.once.followed, seen.once.episodes], [false, 1]);
+  assert.deepEqual([seen.later, seen.shows, seen.feeds], [1, [], []]);
+  assert.deepEqual([seen.soon.episodes, seen.again.episodes], [1, 2]);
+  assert.equal(seen.again.followed, false);
+  assert.deepEqual(
+    [seen.followed.id, seen.followed.followed],
+    [seen.once.id, true]
+  );
+  assert.equal(seen.refused._tag, "AlreadyFollowed");
+  assert.deepEqual(
+    [seen.item.service, seen.item.kind, seen.item.title, seen.item.show?.title],
+    ["podcasts", "episode", "one", "Night Trains"]
+  );
+});
+
+test("a feed read once may look like a followed show, and says when it cannot be read", async () => {
+  const host = await podcastHost();
+  const { run } = podcasts();
+  const body = rss([{ guid: "one" }], {
+    channel:
+      "<podcast:guid>917393e3-1b1e-5cef-ace4-edaa54e1f810</podcast:guid>",
+  });
+  host.pages.set("/feed.xml", { body });
+  host.pages.set("/copy.xml", { body });
+  const seen = Result.getOrThrow(
+    await run(
+      Effect.gen(function* looking() {
+        yield* call(follow, { address: host.at("/feed.xml"), public: true });
+        const copy = { address: host.at("/copy.xml"), public: true };
+        const refused = yield* Effect.flip(call(follow, copy));
+        const once = yield* call(follow, { ...copy, once: true });
+        // Following it for good asks what following it at once would have asked.
+        const asks = yield* Effect.flip(call(follow, copy));
+        const both = yield* call(follow, { ...copy, anyway: true });
+        const missing = yield* Effect.flip(
+          call(follow, { ...copy, address: host.at("/none.xml"), once: true })
+        );
+        return { asks, both, missing, once, refused };
+      })
+    )
+  );
+  assert.deepEqual(
+    [seen.refused._tag, seen.once.followed, seen.missing._tag],
+    ["AlreadyFollowed", false, "FeedRefused"]
+  );
+  assert.deepEqual(
+    [seen.asks._tag, seen.both.followed, seen.both.id],
+    ["AlreadyFollowed", true, seen.once.id]
+  );
+});
+
+test("following a feed counts, also while another call reads it once", async () => {
+  const host = await podcastHost();
+  // The database answers late, so both have read the feed before either writes it.
+  const { run } = podcasts({}, { slowDatabase: true });
+  host.pages.set("/feed.xml", { body: rss([{ guid: "one" }]) });
+  const address = host.at("/feed.xml");
+  const { answers, feeds } = Result.getOrThrow(
+    await run(
+      Effect.gen(function* both() {
+        const answered = yield* Effect.all(
+          [
+            call(follow, { address, once: true, public: true }),
+            call(follow, { address, public: true }),
+          ].map((each) => Effect.result(each)),
+          { concurrency: 2 }
+        );
+        return { answers: answered, ...(yield* call(listFeeds, {})) };
+      })
+    )
+  );
+  assert.deepEqual(
+    feeds.map(({ followed }) => followed),
+    [true]
+  );
+  assert.ok(answers[1] !== undefined && Result.isSuccess(answers[1]));
+});
+
+test("an imported list says which of its shows are kept and not followed", async () => {
+  const host = await podcastHost();
+  const { run } = podcasts();
+  host.pages.set("/feed.xml", { body: rss([{ guid: "one" }]) });
+  const address = host.at("/feed.xml");
+  const counts = Result.getOrThrow(
+    await run(
+      Effect.andThen(
+        call(follow, { address, once: true, public: true }),
+        call(importFeeds, {
+          opml: `<opml version="2.0"><body><outline text="A" xmlUrl="${address}"/></body></opml>`,
+          public: true,
+        })
+      )
+    )
+  );
+  assert.deepEqual(counts, { added: 0, already: 0, stopped: 1, unusable: 0 });
 });
 
 test("a public feed is followed and read without the secrets worker", async () => {
