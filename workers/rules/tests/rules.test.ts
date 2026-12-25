@@ -16,14 +16,18 @@ import {
 } from "iii-effect";
 import { test } from "vitest";
 
-import { checkLive, functionInfo, readOnlyMarks } from "../src/check.ts";
+import { checkLive } from "../src/check.ts";
 import { check, list } from "../src/contracts.ts";
+import { conversations } from "../src/conversations.ts";
 import { decideLive, listLive, rulesLive } from "../src/decide.ts";
 import { kindOf, RULES } from "../src/evaluate.ts";
-import type { CallerKind } from "../src/rule.ts";
+import { functionInfo, readOnlyMarks } from "../src/marks.ts";
+import type { CallerKind, Looked } from "../src/rule.ts";
 import {
   heldAccountWrites,
+  madeUpAddresses,
   neverRun,
+  outsideDocuments,
   playsFromOwnStorage,
   readsGoAhead,
 } from "../src/rules/index.ts";
@@ -50,9 +54,17 @@ const withSettings = (
       ...DEFAULTS.rules["held-account-writes"],
       ...changes.rules?.["held-account-writes"],
     },
+    "made-up-addresses": {
+      ...DEFAULTS.rules["made-up-addresses"],
+      ...changes.rules?.["made-up-addresses"],
+    },
     "never-run": {
       ...DEFAULTS.rules["never-run"],
       ...changes.rules?.["never-run"],
+    },
+    "outside-documents": {
+      ...DEFAULTS.rules["outside-documents"],
+      ...changes.rules?.["outside-documents"],
     },
     "plays-from-own-storage": {
       ...DEFAULTS.rules["plays-from-own-storage"],
@@ -87,7 +99,22 @@ const examples = [
     example,
     id: playsFromOwnStorage.id,
   })),
+  ...madeUpAddresses.examples.map((example) => ({
+    example,
+    id: madeUpAddresses.id,
+  })),
+  ...outsideDocuments.examples.map((example) => ({
+    example,
+    id: outsideDocuments.id,
+  })),
 ];
+/** What an example says was looked up, as rules::check hands it to a rule. */
+const lookedOf = ({ address, document }: Looked): Looked => {
+  if (address !== undefined) {
+    return { address };
+  }
+  return document === undefined ? {} : { document };
+};
 for (const { example, id } of examples) {
   test(`${id}: ${example.says}`, () => {
     const rule = RULES.find((each) => each.id === id);
@@ -106,6 +133,7 @@ for (const { example, id } of examples) {
         },
         function: example.call.function,
         input: example.call.input ?? {},
+        looked: lookedOf(example.call),
       },
       all
     );
@@ -119,6 +147,8 @@ test("every rule has a sentence and at least one example of each answer it can g
     heldAccountWrites,
     readsGoAhead,
     playsFromOwnStorage,
+    madeUpAddresses,
+    outsideDocuments,
   ]) {
     assert.ok(rule.sentence.endsWith("."));
     assert.ok(rule.examples.length >= 2);
@@ -351,6 +381,16 @@ test("rules::list gives each rule's sentence and whether it is on", async () => 
         mode: "on",
         sentence: playsFromOwnStorage.sentence,
       },
+      {
+        id: "made-up-addresses",
+        mode: "on",
+        sentence: madeUpAddresses.sentence,
+      },
+      {
+        id: "outside-documents",
+        mode: "on",
+        sentence: outsideDocuments.sentence,
+      },
     ]
   );
   assert.equal(listed.whenNoRuleApplies.agent, "hold");
@@ -472,7 +512,9 @@ const gateAsks = async (
   current: RulesSettings = configured
 ) => {
   const live = serve(checkLive, ...rulesLive, engineSays(readOnly)).pipe(
-    Layer.provide(Layer.mergeAll(settings.of(current), readOnlyMarks)),
+    Layer.provide(
+      Layer.mergeAll(settings.of(current), readOnlyMarks, conversations)
+    ),
     Layer.provideMerge(testLayer({ name: "rules" }))
   );
   return await Effect.runPromise(
@@ -486,8 +528,8 @@ const agentCall = (
 ): typeof check.input.Type => ({ args, function_id: fn, session_id: "s-1" });
 
 test("rules::check: a function the engine lists as read-only is allowed; a never-run one is denied with its rule", async () => {
-  const read = await gateAsks(agentCall("reader::read", { url: "x" }), [
-    "reader::read",
+  const read = await gateAsks(agentCall("notes::read", { id: "x" }), [
+    "notes::read",
   ]);
   assert.ok(read._tag === "Success");
   assert.equal(read.success.decision, "allow");
@@ -512,7 +554,7 @@ test("rules::check: a write from a held account needs approval; an unmarked func
 
 test("rules::check before the settings are read fails, so the gate denies", async () => {
   const live = serve(checkLive, ...rulesLive, engineSays([])).pipe(
-    Layer.provide(Layer.mergeAll(settings.layer, readOnlyMarks)),
+    Layer.provide(Layer.mergeAll(settings.layer, readOnlyMarks, conversations)),
     Layer.provideMerge(testLayer({ name: "rules" }))
   );
   const answer = await Effect.runPromise(

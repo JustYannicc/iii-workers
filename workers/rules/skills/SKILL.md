@@ -33,4 +33,6 @@ A call the guard refuses fails with code `denied`, `held` or `rules_unavailable`
 - `rules::never-run` — the rule "Nobody may run the functions on this list, whoever asks."
 - `rules::held-account-writes` — the rule "Sending, changing or deleting in a held account is stopped for a person, whoever asks, and so is a write that leaves the account out while any account is held. Reads of an open account go ahead."
 - `rules::reads-go-ahead` — the rule "Anything that only reads goes ahead, whoever asks, unless another rule refuses or holds it."
+- `rules::made-up-addresses` — the rule that stops an agent's call for a person when it would open a web address with the agent's own text packed into it. Use an address from the conversation or from a search result instead.
+- `rules::outside-documents` — the rule that stops an agent's call for a person when it would write into a Google document strangers can read, or into one that is not the account's own and it never edited.
 - `rules::plays-from-own-storage` — the rule "A file from one of these storage buckets may be played on these media players without a person, whoever asks; any other bucket or player is refused."

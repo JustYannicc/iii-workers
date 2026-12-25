@@ -175,6 +175,31 @@ export const getFile = defineFunction({
   output: FileDetails,
 });
 
+export const fileReaders = defineFunction({
+  ...reads,
+  description:
+    "Says who can read one file of a Google Drive account, as far as Google tells: whether anyone with the link can, whose it is, and whether this account edited it before. For deciding whether writing into it tells strangers something.",
+  error: Failure,
+  id: "google-drive::files::readers",
+  input: Schema.Struct({ account, id: FileId }),
+  output: Schema.Struct({
+    anyone: Schema.NullOr(Schema.Boolean).annotate({
+      description:
+        "Whether strangers can read it: anyone with the link, anyone at all, or through Publish to web. Null when Google does not say.",
+    }),
+    drive_member: Schema.Boolean.annotate({
+      description:
+        "It is in a shared drive whose content this account can read.",
+    }),
+    edited_by_me: Schema.Boolean.annotate({
+      description:
+        "This account changed it before, through an agent or by hand.",
+    }),
+    name: Schema.String,
+    owned_by_me: Schema.Boolean,
+  }),
+});
+
 /** A file's id, or the link Drive, Docs, Sheets or Slides shows for it. */
 export const FileOrLink = Schema.Union([
   Schema.String.check(Schema.isPattern(ID)),

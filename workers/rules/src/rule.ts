@@ -65,6 +65,49 @@ export const WHO: Record<CallerKind, string> = {
   worker: "another of our apps",
 };
 
+/** What the conversation says of the web addresses a call would open. */
+export const AddressFindingSchema = Schema.Literals([
+  "fine",
+  "body",
+  "chat",
+  "code",
+  "encoded",
+  "hidden",
+  "long",
+  "outside",
+  "run",
+  "scheme",
+  "site",
+  "unread",
+]);
+export type AddressFinding = typeof AddressFindingSchema.Type;
+
+/** What Google says of who reads the document a call would write into. */
+export const DocumentFindingSchema = Schema.Literals([
+  "fine",
+  "anyone",
+  "stranger",
+  "unsaid",
+]);
+export type DocumentFinding = typeof DocumentFindingSchema.Type;
+
+/** What was looked up about an agent's call before the rules were asked. */
+export const LookedSchema = Schema.Struct({
+  address: Schema.optionalKey(
+    AddressFindingSchema.annotate({
+      description:
+        "fine: the agent packed nothing into the address. body: the request sends more than an address. code, encoded, long, run: what it packed in. site: much made up on one site. chat: much made up in all. hidden: a credential stands in the request, and the rules never see one. outside: the call comes from no conversation iii has. scheme: no web address. unread: the conversation could not be read.",
+    })
+  ),
+  document: Schema.optionalKey(
+    DocumentFindingSchema.annotate({
+      description:
+        "fine: the account's own, or one it edited before. anyone: open to anyone with the link. stranger: somebody else's or a shared drive's, never edited. unsaid: Google does not say who reads it.",
+    })
+  ),
+});
+export type Looked = typeof LookedSchema.Type;
+
 /** What a rule is told about one call. */
 export const RuleCallSchema = Schema.Struct({
   caller: Schema.Struct({
@@ -78,6 +121,12 @@ export const RuleCallSchema = Schema.Struct({
   input: Schema.Json.annotate({
     description: "The call's input, every credential replaced by [REDACTED].",
   }),
+  looked: Schema.optionalKey(
+    LookedSchema.annotate({
+      description:
+        "What was looked up about an agent's call; absent when nothing was, as for any other caller.",
+    })
+  ),
 });
 export type RuleCall = typeof RuleCallSchema.Type;
 
@@ -143,7 +192,8 @@ export interface Example<P> {
     readonly kind: CallerKind;
     /** The call's input, for a rule that reads it; `{}` when absent. */
     readonly input?: Schema.Json;
-  } & GuardFacts;
+  } & GuardFacts &
+    Looked;
   /** Parameters the example sets; the rest keep their defaults. */
   readonly settings?: Partial<P>;
   readonly expect: RuleAnswer["answer"];

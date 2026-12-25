@@ -28,6 +28,7 @@ Entry `rules` in iii's configuration worker (under Compose, `default-rules`). Ch
 
 | Setting | Default | What it does |
 | --- | --- | --- |
+| `lookupMilliseconds` | `1200` | How long everything looked up about one call may take together before a person is asked instead; 3500 at most. |
 | `mode` | `on` | `on`: the rules decide. `watch`: every call the guard asks about continues and the reason says what would have happened. `off`: the same, with no rule asked. In both, `approval-gate` asks a person about every agent's call it leaves to the rules. In every mode, while the rules are not running, the guard runs only `runWhenRulesAway`, and the gate denies what it would have asked. |
 | `decidedByGate` | `harness` calling from `harness::*` | Calls approval-gate decided before they were made. A rule that refuses still refuses them; what a rule or a default would hold goes ahead, because the gate decided it: it asked a person, or let the call through by its own mode, grants or patterns. Emptied, an agent's call a person approved there is refused by the guard when a rule holds it. The name is a claim: any connection can register as `harness`, and then gets past every hold, though not a deny (see "The harness's name is a claim" above). With approval-gate down the harness does not wait for it either: then such calls get only the refusals. |
 | `callerKinds` | `harness`, `mcp-server`, and any worker calling from `mcp-apps::mcp` (what mcp-apps forwards for an MCP host): agent. `http`: web. `queue`, `cron`, and `iii-engine` calling from `cron::*`: schedule. `iii-workers-call-*`: program. | Which kind each caller name is, first match first. A call no line fits that `approval-gate` runs itself after a person's yes is `approved` (see "A call a person approved" below), so a list stored before this kind needs no new line. A line of yours that fits the gate's name comes first: `{ "worker": "*", "kind": "unknown" }`, or one that makes `approval-gate` an `agent`, holds the approved call. A line that says `approved` fits only a call that carries the gate's session. A name no line matches is `unknown`; a call with no caller name is `unidentified`. |
@@ -73,11 +74,58 @@ Each rule is one file in `src/rules/`: a sentence, the functions it looks at, it
 | `never-run` | Nobody may run the functions on this list, whoever asks. | `functions`: the list. Empty by default. |
 | `held-account-writes` | Sending, changing or deleting in a held account is stopped for a person, whoever asks, and so is a write that leaves the account out while any account is held. Reads of an open account go ahead. | `heldAccounts`, `openAccounts`: account names exactly as the app names them (capitals count, `*` does not work), empty by default; a name that matches no account protects nothing. `functions`: which functions it checks, `mail::*` by default; a held account is not protected from any other function. |
 | `reads-go-ahead` | Anything that only reads goes ahead, whoever asks, unless another rule refuses or holds it. Only reads means the function marks itself read-only. | `functions`: which functions it lets through when they only read, every one (`*`) by default. |
+| `made-up-addresses` | An AI agent that opens a web address with text of its own packed into it is stopped for a person, since the site gets that text; an address from the person or from something the agent read is left alone. | `addressCharacters` (100), `siteCharacters` (600), `chatCharacters` (2000), `afterYes` (2000), `outsideConversations` (`hold` or `continue`), `fields`, `sources`, `notSources`, `publicSources`, `reads`, `functions`. See [Web addresses](#web-addresses). |
+| `outside-documents` | An AI agent that writes into a Google document strangers can read, or into somebody else's that this account never edited, is stopped for a person; one strangers can read stops it every time. | `functions`: Google Docs, Sheets and Slides by default. `fields`: where they take a document's id. See [Documents](#documents). |
 | `plays-from-own-storage` | A file from one of these storage buckets may be played on these media players without a person, whoever asks; any other bucket or player is refused. | `buckets`: storage bucket names, `players`: home's player ids (`ha:media_player.kitchen`), exact, both empty by default. `functions`: `home::media::play-from-storage`, the only function it answers for. |
 
 With `reads-go-ahead` on, every read goes ahead, a held account's included: holding an account stops its writes, not its reads. `openAccounts` matters only for functions `reads-go-ahead` does not cover, or with it off.
 
 Whether a call only reads is the function's own word: its contract's `readOnly`. The guard reads it from the contract; `rules::check` reads it from the engine, where `iii-effect` registers it as `read_only` metadata. A function that does not say it only reads counts as a write. The account is the call's `account` argument, where the function has one; a write that leaves it out goes to the service's default account, so while any account is held `held-account-writes` holds it too.
+
+### Web addresses
+
+Opening an address tells its site everything written in it, so an agent tricked by a page it read can pass on what it knows in one. `made-up-addresses` compares each address with the conversation the call comes from and measures the part that is the agent's own:
+
+- **Not its own:** an address the person wrote or a function read, the parts of its path, and what a site was told before.
+- **Its own:** everything else, the host, a name before it, the query, what follows `#` and unusual `headers` included.
+
+What a function answers proves an address only when the function reads what others wrote (`sources`: the web, mail, messages, documents, tickets), and only while it cannot be the agent's words coming back:
+
+- A function that hands back what it was asked: on a site the call itself named, however spelled, only plain words the agent did not give it are the function's, and what it holds of other scripts beyond what the agent gave in them.
+- Any other function proves nothing, since it may put text together, keep it for a later call or spell it otherwise: a shell, a model, a log, the browser's tools for HTML. Neither do the few that only reshape text (`notSources`), a deep Exa search, a call that writes, an error, a sub-agent's task or report, another agent's message and the first message of an automation's run.
+- Once an agent wrote something down anywhere, in the chat or one it started, only what is read from the public web proves an address (`publicSources`, and no page whose name or number shows that it is of this machine or its network). In a chat an agent started this holds from the beginning. A long link from a mail read after that asks. A call counts as writing unless its function marks itself read-only or stands in `reads`.
+
+Which functions open an address, and the names of the arguments that hold one, are the lists in `src/openers.ts`, which other workers import as `rules/addresses`. A deployment changes its own copy in the settings `functions` and `fields`; a function on neither list is not looked at.
+
+The call waits for a person when
+
+- more than `addressCharacters` of one address are its own, more than `siteCharacters` over one site, or more than `chatCharacters` over all sites. The chats an agent starts count together with the chat they came from. A refused address does not count, one that failed does;
+- its own part holds a code or a number of six digits or more (a day and a time aside), also one the person had typed, since that may be a secret, a long run of letters and digits, or text in base64 or hex, whatever its length;
+- the request sends more than an address: a body, cookies or parameters of its own, or another method than GET or HEAD;
+- a credential stands in it, which the gate takes out before anyone sees it;
+- it is no web address, the conversation cannot be read, or the call comes from outside iii's conversations, unless `outsideConversations` is `continue`.
+
+Once a person lets an address through that this rule stopped, that host may get `afterYes` characters more in that chat before the next question.
+
+**What it does not stop:** plain words below the limits, up to 2000 characters in one chat as shipped; short codes, such as four digits or `hunter2`, and longer ones with letters, words or dates between their digits; an address picked from many on a page or among those already opened, or one of the usual header values picked at each request, to spell something out; text that one of the `sources` gives back in another form, such as decoded or without its accents, or keeps from an earlier call that did not count as writing; an address inside a Sheets formula, such as `=IMAGE("…")` in `google-sheets::spreadsheets::batch-update` (the other writing functions of `google-sheets` refuse such formulas themselves); and text an agent wrote down in an earlier chat, before it set up an automation that reads it, or in a chat it started that never opened an address. When a chat is read again because a message in it was edited, a yes to a call that waited then gives its site no more room; a restart forgets every yes, and the count goes on with each chat's own addresses, and with those of the chats its agent started once one of them opens an address again.
+
+It reads the conversation with `session::messages`, asks the engine which of the functions it called only read, and keeps the addresses in memory, for the 256 conversations asked about last. No event carries an address or a word of the conversation. Only a question from `approval-gate` is looked up; for any other caller the answer is as for a conversation that cannot be read.
+
+### Documents
+
+`outside-documents` asks Google Drive who can read the document (`google-drive::files::readers`) at every write, since a document can be opened up between two edits. The write waits for a person when
+
+- strangers can read the document, through its link or because it is published to the web: every time, also when it is the person's own;
+- it is not the person's own and this account never edited it. The question says that agents may write there afterwards, since an edit by an agent counts as one by the account. A shared drive makes no difference: anybody can add an account to theirs;
+- Google says too little about it, or the `google-drive` worker does not answer in time.
+
+Reads are not its business. The reason the person reads names the document; events do not.
+
+### Nothing found is no permission
+
+Both rules only ever stop a call; "nothing found" says nothing about the rest of it, such as sharing the document. The gate asks about a function in mode `full` only when its `always_judge` list names it, and says so with `judged: true`. Then `rules::check` answers `allow` when something was looked up and nothing was found, and the gate goes on as if the function were not on that list. For any other question the default for an agent decides, as before.
+
+All lookups of one call together take at most `lookupMilliseconds` (1200). Keep that below the time the gate waits for its policy (2000 as shipped), or the gate decides without an answer.
 
 `rules::list` gives each rule's sentence with its examples, so a person can check that the rule means what it says. Each example states what happens to the call with the other settings at their defaults.
 
@@ -104,12 +152,12 @@ A rule protects something without asking who calls: every write to a held accoun
 
 | Function | Input | Returns |
 | --- | --- | --- |
-| `rules::check` | `{ function_id, namespace?, session_id, args }`, as approval-gate sends it, arguments redacted | `{ decision: allow \| deny \| needs_approval, reason?, rule_id? }` |
+| `rules::check` | `{ function_id, namespace?, session_id, args, judged? }`, as approval-gate sends it, arguments redacted | `{ decision: allow \| deny \| needs_approval, reason?, rule_id? }` |
 | `rules::decide` | `{ function, input, caller: { worker?, function?, observer? }, facts: { effect?, account? }, metadata? }` | `{ decision, reason, rule?, sentence?, evaluated }` |
 | `rules::list` | `{}` | `{ mode, rules: [{ id, sentence, examples, function, functions, mode }], whenNoRuleApplies, runWhenRulesAway }` |
-| `rules::never-run`, `rules::held-account-writes`, `rules::reads-go-ahead`, `rules::plays-from-own-storage` | the call as the rules saw it, with its caller's kind | `{ answer, reason }` |
+| `rules::never-run`, `rules::held-account-writes`, `rules::reads-go-ahead`, `rules::plays-from-own-storage`, `rules::made-up-addresses`, `rules::outside-documents` | the call as the rules saw it, with its caller's kind | `{ answer, reason }` |
 
-`rules::decide` is iii-effect's `decide` contract; the guard is its caller. `rules::check` answers `needs_approval` while the rules are in `watch` or `off`, so the gate asks the person, as it does with no policy, rather than letting the call through. It looks up whether a function only reads once per function and namespace for ten seconds. Until this worker has read its stored settings once since it started, `rules::decide`, `rules::check` and `rules::list` fail with `RulesNotReady` instead of answering on their defaults, which are looser than what a person set: the guard treats that as the rules being away, and the gate denies the call. Each rule is a function of this worker, asked in-process; each has its own wide event in the same trace.
+`rules::decide` is iii-effect's `decide` contract; the guard is its caller. While the rules are in `watch` or `off`, `rules::check` answers `needs_approval`, so the gate asks the person, as it does with no policy, rather than letting the call through; a call the gate only wants judged (`judged: true`) gets `allow`, and the gate goes on without them. It looks up whether a function only reads once per function and namespace for ten seconds. Until this worker has read its stored settings once since it started, `rules::decide`, `rules::check` and `rules::list` fail with `RulesNotReady` instead of answering on their defaults, which are looser than what a person set: the guard treats that as the rules being away, and the gate denies the call. Each rule is a function of this worker, asked in-process; each has its own wide event in the same trace.
 
 ## A new rule
 
@@ -127,7 +175,7 @@ Each decision is one wide event: `action: "rules::decide"` in the trace of the g
 
 ## What proves it
 
-- Tests: `tests/rules.test.ts` (every rule's examples, the combining, the defaults, watch and off, a failing rule, refusing before the settings are read, `rules::check` with the engine's read-only mark, the harness's calls left to the gate), `tests/approved.test.ts` (a call approval-gate runs after a person's yes, against a guarded function: held calls run, refused ones stay refused, by a rule or by a default that refuses strangers or agents, the name or the session alone changes nothing) and `packages/iii-effect/tests/guard.test.ts` (the guard, the redaction, the away and unreadable cases).
+- Tests: `tests/addresses.test.ts` (what counts as made up), `tests/looks.test.ts`, `tests/sources.test.ts`, `tests/limits.test.ts` and `tests/documents.test.ts` (the lookups through `rules::check`, with a stand-in conversation and stand-in answers from Drive), `tests/rules.test.ts` (every rule's examples, the combining, the defaults, watch and off, a failing rule, refusing before the settings are read, `rules::check` with the engine's read-only mark, the harness's calls left to the gate), `tests/approved.test.ts` (a call approval-gate runs after a person's yes, against a guarded function: held calls run, refused ones stay refused, by a rule or by a default that refuses strangers or agents, the name or the session alone changes nothing) and `packages/iii-effect/tests/guard.test.ts` (the guard, the redaction, the away and unreadable cases).
 - On the engine: `live/guard.ts` starts this worker and a throwaway guarded worker and shows, each with its wide events:
   - `never-run` refuses a program, another worker, a queued delivery, a cron tick and a web request;
   - through the harness, an agent's call on the `never-run` list is still denied, and a send the rules would hold goes ahead, the gate having asked;

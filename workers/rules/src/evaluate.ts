@@ -17,7 +17,9 @@ import type {
 } from "./rule.ts";
 import {
   heldAccountWrites,
+  madeUpAddresses,
   neverRun,
+  outsideDocuments,
   playsFromOwnStorage,
   readsGoAhead,
 } from "./rules/index.ts";
@@ -65,6 +67,8 @@ export const RULES: readonly Bound[] = [
   bind(heldAccountWrites, (all) => all.rules["held-account-writes"]),
   bind(readsGoAhead, (all) => all.rules["reads-go-ahead"]),
   bind(playsFromOwnStorage, (all) => all.rules["plays-from-own-storage"]),
+  bind(madeUpAddresses, (all) => all.rules["made-up-addresses"]),
+  bind(outsideDocuments, (all) => all.rules["outside-documents"]),
 ];
 
 /** Whether a settings line naming a worker, and maybe the function it calls from, fits a caller. */

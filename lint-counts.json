@@ -249,7 +249,7 @@
     "workers/reader/src/media.ts": 1,
     "workers/reader/src/upstream.ts": 1,
     "workers/reader/tests/harness.ts": 1,
-    "workers/rules/src/check.ts": 5,
+    "workers/rules/src/check.ts": 4,
     "workers/rules/src/decide.ts": 1,
     "workers/rules/src/evaluate.ts": 1,
     "workers/rules/tests/rules.test.ts": 4,

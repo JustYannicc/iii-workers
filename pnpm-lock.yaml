@@ -3226,6 +3226,9 @@ importers:
       evlog:
         specifier: 2.39.0
         version: 2.39.0(effect@4.2.1)(react@19.3.1)(vite@8.4.2(@types/node@24.19.4)(esbuild@0.27.7)(jiti@2.7.0)(yaml@2.9.1))
+      google-drive:
+        specifier: workspace:*
+        version: link:../google-drive
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
