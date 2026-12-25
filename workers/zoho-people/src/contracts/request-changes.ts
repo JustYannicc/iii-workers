@@ -111,7 +111,7 @@ export const { contract: createOnDuty, describe: describeCreateOnDuty } =
   asking({
     description: `Asks to be on duty away from the office over a range, as whole, half or quarter days, or between two times each day. ${COUNTS}`,
     error: AskFailure,
-    id: "zoho-people::on-duty::create",
+    id: "zoho-people::duty-requests::create",
     input: Schema.Struct({
       account,
       ...range,
@@ -132,7 +132,8 @@ export const { contract: createOnDuty, describe: describeCreateOnDuty } =
         "When it starts each day, with end, for on duty by the hour."
       ),
       type_id: Id.annotate({
-        description: "The on-duty type, from zoho-people::on-duty::types.",
+        description:
+          "The on-duty type, from zoho-people::duty-requests::types.",
       }),
       type_name: nameNow("on-duty type"),
     }),
@@ -170,7 +171,7 @@ export const { contract: cancelOnDuty, describe: describeCancelOnDuty } =
   asking({
     description: `Cancels an on-duty request. ${HELD}`,
     error: AskFailure,
-    id: "zoho-people::on-duty::cancel",
+    id: "zoho-people::duty-requests::cancel",
     input: Schema.Struct({
       ...byForm,
       ...range,

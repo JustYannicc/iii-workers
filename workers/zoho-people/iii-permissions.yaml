@@ -32,14 +32,14 @@ rules:
   - zoho-people::attendance::list
   - zoho-people::clients::list
   - zoho-people::comp-off::list
+  - zoho-people::duty-requests::list
+  - zoho-people::duty-requests::types
   - zoho-people::employees::get
   - zoho-people::holidays::list
   - zoho-people::jobs::list
   - zoho-people::leave-grants::list
   - zoho-people::leave::balance
   - zoho-people::leave::list
-  - zoho-people::on-duty::list
-  - zoho-people::on-duty::types
   - zoho-people::pages::read
   - zoho-people::permissions::list
   - zoho-people::permissions::types
@@ -60,13 +60,13 @@ rules:
   - zoho-people::attendance::regularize::describe
   - zoho-people::comp-off::cancel::describe
   - zoho-people::comp-off::create::describe
+  - zoho-people::duty-requests::cancel::describe
+  - zoho-people::duty-requests::create::describe
   - zoho-people::leave-grants::cancel::describe
   - zoho-people::leave-grants::create::describe
   - zoho-people::leave::cancel::describe
   - zoho-people::leave::cancel-days::describe
   - zoho-people::leave::create::describe
-  - zoho-people::on-duty::cancel::describe
-  - zoho-people::on-duty::create::describe
   - zoho-people::permissions::cancel::describe
   - zoho-people::permissions::create::describe
   - zoho-people::remote-work::cancel::describe

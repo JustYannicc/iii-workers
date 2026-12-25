@@ -44,8 +44,8 @@ test("Zoho People offers regional sign-in with an operator app", () => {
 const WRITES = new Set([
   "zoho-people::remote-work::create",
   "zoho-people::remote-work::cancel",
-  "zoho-people::on-duty::create",
-  "zoho-people::on-duty::cancel",
+  "zoho-people::duty-requests::create",
+  "zoho-people::duty-requests::cancel",
   "zoho-people::permissions::create",
   "zoho-people::permissions::cancel",
   "zoho-people::comp-off::create",
@@ -109,6 +109,8 @@ test("exactly the functions that change nothing are read-only, and only those ar
       !WRITES.has(contract.id),
       contract.id
     );
+    // A name that begins with on- is an event's, which no agent calls.
+    assert.doesNotMatch(contract.id, /::on-/u);
   }
   assert.deepEqual(
     open.filter((id) => !id.endsWith("::describe")).toSorted(),

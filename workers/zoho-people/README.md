@@ -92,7 +92,7 @@ Of the 28 things below, 21 go through Zoho's API, 7 through another route (2 bui
 | See leave balances | `leave::balance` |  |  |
 | See holidays | `holidays::list` |  |  |
 | Ask to work from home, see and cancel such requests | `remote-work::create`, `::list`, `::cancel` |  |  |
-| Ask to be on duty away from the office, see and cancel such requests | `on-duty::types`, `::create`, `::list`, `::cancel` |  |  |
+| Ask to be on duty away from the office, see and cancel such requests | `duty-requests::types`, `::create`, `::list`, `::cancel` |  |  |
 | Apply for an hourly permission, see and cancel such requests | `permissions::types`, `::create`, `::list`, `::cancel` |  |  |
 | Ask for compensatory off for a day worked, see and cancel such requests | `comp-off::create`, `::list`, `::cancel` |  |  |
 | Ask for a leave grant, see and cancel such requests | `leave-grants::create`, `::list`, `::cancel` |  |  |
@@ -135,7 +135,7 @@ Every function takes `account`; most take `employee`, another employee's email, 
 | `zoho-people::approvals::decide` | Approve or reject a leave, regularization, permission, comp-off or grant request (refuses until its route is built) |
 | `zoho-people::holidays::list` | The organisation's holidays |
 | `zoho-people::remote-work::list`, `::create`, `::cancel` | Work-from-home requests |
-| `zoho-people::on-duty::types`, `::list`, `::create`, `::cancel` | On-duty requests: time working away from the office |
+| `zoho-people::duty-requests::types`, `::list`, `::create`, `::cancel` | On-duty requests (On Duty in Zoho People): time working away from the office |
 | `zoho-people::permissions::types`, `::list`, `::create`, `::cancel` | Hourly permissions: short absences within a day |
 | `zoho-people::comp-off::list`, `::create`, `::cancel` | Compensatory off for days worked |
 | `zoho-people::leave-grants::list`, `::create`, `::cancel` | Leave grants: extra leave of a grant type |
@@ -177,7 +177,7 @@ As Zoho's own pages say it. A line without room for all of it leaves some of it 
 
 | Call | What follows |
 | --- | --- |
-| Any request (`leave::create`, `remote-work::create`, `on-duty::create`, `permissions::create`, `comp-off::create`, `leave-grants::create`, `attendance::regularize`) | It goes to the approver, or may count at once where the organisation set none: Zoho says so of [a corrected day and an hourly permission](https://help.zoho.com/portal/en/kb/people/zoho-people-4-0/employee-handbook-zoho-people-4-0/employee-attendance/articles/zoho-people-employee-attendance) and of [leave and leave grants](https://help.zoho.com/portal/en/kb/people/employee-guide/employee-leave/articles/zoho-people-employee-leave). A short line says "to the approver, if any" alone |
+| Any request (`leave::create`, `remote-work::create`, `duty-requests::create`, `permissions::create`, `comp-off::create`, `leave-grants::create`, `attendance::regularize`) | It goes to the approver, or may count at once where the organisation set none: Zoho says so of [a corrected day and an hourly permission](https://help.zoho.com/portal/en/kb/people/zoho-people-4-0/employee-handbook-zoho-people-4-0/employee-attendance/articles/zoho-people-employee-attendance) and of [leave and leave grants](https://help.zoho.com/portal/en/kb/people/employee-guide/employee-leave/articles/zoho-people-employee-leave). A short line says "to the approver, if any" alone |
 | Any `::cancel` | [Cancelling something approved](https://help.zoho.com/portal/en/kb/people/administrator-guide/common-settings/articles/approvals-overview-use-cases) may wait for the approver to agree, as the organisation set; it is then not cancelled yet. A short line leaves out that this is of something approved |
 | `leave::create` | [What exceeds the balance](https://help.zoho.com/portal/en/kb/people/administrator-guide/leave/settings/articles/setting-up-leave-policies-in-zoho-people) is unpaid, or taken off later credits, and a type of leave may be unpaid as a whole (the line says only that all or part may go unpaid, a short one that it may). Colleagues on the team can see who is on leave. Weekends and holidays in or beside the leave may count as leave, as the type is set (never in the line) |
 | `attendance::regularize` | The times are [added as an entry of their own, or replace the day's first check-in and last check-out](https://help.zoho.com/portal/en/kb/people/administrator-guide/attendance-management/settings/articles/attendance-regularization-zp), as the organisation set (a short line says only that it adds to or replaces the day's entries) |
