@@ -340,7 +340,7 @@ const patientCommit = <E, R>(
         result !== "denied" ||
         !(waited || ended) ||
         options.consumer !== "pools" ||
-        (yield* now) > deadline
+        (yield* now) >= deadline
       ) {
         return result;
       }
@@ -353,6 +353,8 @@ const patientCommit = <E, R>(
         until += refusedMs;
         refusedMs = Math.min(refusedMs * 4, 10 * 60_000);
       }
+      // The last try comes at the deadline itself, after an hourly limit.
+      until = Math.min(until, deadline);
       // In short steps. A pause of the lease is waited out. A planned stop is
       // not: it gets one last try.
       while ((yield* now) < until || options.fresh?.() === false) {

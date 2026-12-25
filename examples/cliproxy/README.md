@@ -185,11 +185,11 @@ The line between the first and the last row is Go's `GotConn`: the HTTP client r
 
 A 5xx can hide a token the provider did replace. Trying the old one again can then end that sign-in, and a provider may end everything issued from it. Nobody holds the replacement in that case, so the account would have needed a new sign-in anyway.
 
-An account tries again after 30 seconds, then twice as long each time, up to 30 minutes plus up to a quarter that differs from account to account. While the token host can't be reached, the longest wait is about 5 minutes, since the look costs nothing. Unless the rules below hold it back, it tries once more 8 minutes 30 seconds before its access runs out. One whose access has run out is out until a try succeeds, then comes back by itself.
+An account tries again after 30 seconds, then twice as long each time, up to 30 minutes plus up to a quarter that differs from account to account. When the look before the claim fails, the longest wait is about 5 minutes, since nothing was written. Unless the rules below hold it back, it tries once more 8 minutes 30 seconds before its access runs out. One whose access has run out is out until a try succeeds, then comes back by itself.
 
 Accounts of one provider learn from each other until one of them gets a new sign-in:
 
-- **Two or more got no decision:** one account at a time tries, ever more rarely. One that has failed at most twice in a row waits no longer than 5 minutes behind the others, because they may be the trouble and not the provider.
+- **Two or more got no decision:** one account at a time tries, ever more rarely. One that has failed at most twice in a row waits 5 to 7 minutes after the last try of another, because they may be the trouble and not the provider. One that has not failed yet and has 9 minutes or less left does not wait for them. One that failed three times in a row waits its full turn, and beside others that always fail its access can run out before it gets one.
 - **An answer was lost:** each try can cost an account, so the next one comes after 2 minutes, then 4, 8, 16 and at last 30 after each further loss.
 - **A second account was refused** with none renewed between: the same, because something else may be answering for the provider.
 

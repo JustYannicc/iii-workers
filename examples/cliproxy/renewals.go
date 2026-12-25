@@ -52,9 +52,10 @@ type renewals struct {
 const (
 	// Renewals of one provider at the same time.
 	togetherAtMost = 4
-	// An account waits no longer than this behind others without a decision
-	// until it has itself failed more than fewTries times in a row: they may
-	// be the trouble, not the provider.
+	// An account waits no longer than this after the last try of others without
+	// a decision, and a minute more for each failure of its own, until it has
+	// failed more than fewTries times in a row: they may be the trouble, not
+	// the provider.
 	behindOthers = 5 * time.Minute
 	fewTries     = 2
 )
@@ -66,9 +67,9 @@ func (r *renewals) losses() int {
 	return len(r.lostBy) + max(0, len(r.refusedBy)-1)
 }
 
-// begin reports whether an account that failed this many times in a row may
-// renew now; done must follow a true answer.
-func (r *renewals) begin(failures int, now time.Time) bool {
+// begin reports whether an account that failed this many times in a row, and
+// whose access ends then, may renew now; done must follow a true answer.
+func (r *renewals) begin(failures int, expires, now time.Time) bool {
 	if r == nil {
 		return true
 	}
@@ -82,9 +83,11 @@ func (r *renewals) begin(failures int, now time.Time) bool {
 	if losses > 0 && now.Before(r.lastLoss.Add(retryWait("", losses+1))) {
 		return false
 	}
-	if len(r.undecidedBy) > 1 {
+	// An account that has not failed yet and is about to run out does not wait
+	// behind the others: once, since a try without a decision counts.
+	if urgent := failures == 0 && expires.Sub(now) <= finalWindow; len(r.undecidedBy) > 1 && !urgent {
 		until := r.until
-		if soon := r.last.Add(behindOthers); failures <= fewTries && soon.Before(until) {
+		if soon := r.last.Add(behindOthers + time.Duration(failures)*time.Minute); failures <= fewTries && soon.Before(until) {
 			until = soon
 		}
 		if now.Before(until) {
@@ -145,17 +148,25 @@ func (r *renewals) refused(account string) {
 	r.change(func() { r.refusedBy, r.lastLoss = with(r.refusedBy, account), time.Now() })
 }
 
-// postpone sets when this account tries again: ever later, no sooner than the
-// provider asked, and once more before the access runs out.
+// postpone sets when this account tries again after a try without a decision:
+// ever later, and no sooner than the provider asked.
 func (a *slot) postpone(reason string, c credential, after time.Duration) {
-	now := time.Now()
-	wait := retryWait(a.Account, a.tries)
-	if reason == routeClosed {
-		// The look before the next claim costs nothing, so be back soon.
-		wait = min(wait, behindOthers+share(a.Account, time.Minute))
-	}
-	a.claimAfter = now.Add(wait)
+	a.schedule(reason, c, retryWait(a.Account, a.tries), after)
 	a.tries++
+}
+
+// lookAgain is the same after a look that did not reach the token host. That
+// cost no write and says nothing about the account, so it is back soon and
+// does not count as a failure of its own.
+func (a *slot) lookAgain(c credential) {
+	a.schedule(routeClosed, c, min(retryWait(a.Account, a.looks), behindOthers+share(a.Account, time.Minute)), 0)
+	a.looks++
+}
+
+func (a *slot) schedule(reason string, c credential, wait, after time.Duration) {
+	now := time.Now()
+	a.claimAfter = now.Add(wait)
+	// Once more before the access runs out.
 	if last := c.Expires.Add(-lastProbeLead); last.After(now.Add(firstRetry)) && last.Before(a.claimAfter) {
 		a.claimAfter = last
 	}

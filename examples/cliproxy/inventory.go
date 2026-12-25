@@ -57,9 +57,10 @@ type slot struct {
 	proven atomic.Bool
 	// Ordinary backoff after a refused drain, shortened for live requests.
 	claimAfter time.Time
-	// Renewals in a row that brought no decision, and what the provider's
-	// other accounts know of its token host.
+	// Renewals in a row that brought no decision, looks in a row that did not
+	// reach the token host, and what the provider's other accounts know of it.
 	tries    int
+	looks    int
 	renewals *renewals
 	// The record version that serves on though its last renewal did not
 	// happen: the gateway refused to drain it, or the provider can't have

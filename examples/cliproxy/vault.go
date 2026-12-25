@@ -334,7 +334,7 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 		}
 		return raw, c, nil
 	}
-	if !rotate || !refreshDue(c, now.Add(-stagger(a.Account, c))) || now.Before(a.claimAfter) || !a.renewals.begin(a.tries, now) {
+	if !rotate || !refreshDue(c, now.Add(-stagger(a.Account, c))) || now.Before(a.claimAfter) || !a.renewals.begin(a.tries, c.Expires, now) {
 		return keep()
 	}
 	defer a.renewals.done()
@@ -366,10 +366,11 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	announce(ctx, a.Account, view)
 	if !a.reachable(detached) {
 		a.answered(detached, view, notRotated)
-		a.postpone(routeClosed, c, 0)
+		a.lookAgain(c)
 		a.refused, a.failed = raw, ""
 		return keep()
 	}
+	a.looks = 0
 	claim, err := a.claim(detached, raw, c, view)
 	if errors.Is(err, notRotated) {
 		// Nothing was written. The old credential serves while it is above the

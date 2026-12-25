@@ -288,7 +288,9 @@ test.each(["limited", "no_writes", "auth_failed"] as const)(
 // Each write a hanging store finishes late leaves an item nobody uses.
 test.each([
   { hangs: 4, tries: 2, lands: true },
-  { hangs: 70, tries: 4, lands: false },
+  // After 5, 15 and 35 minutes, and once more when the hour is over.
+  { hangs: 60, tries: 5, lands: true },
+  { hangs: 70, tries: 5, lands: false },
 ])(
   "a commit is sent rarely to a store that hangs for $hangs minutes",
   async ({ hangs, tries, lands }) => {
