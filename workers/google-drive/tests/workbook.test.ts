@@ -868,14 +868,17 @@ test("Drive gets a new file of the parts that were read, without what was hidden
   assert.equal(strFromU8(parts[SHEET] ?? new Uint8Array()), cell("SUM(A2:A9)"));
 });
 
-test("a workbook with a formula that fetches is refused, and nothing is sent", async () => {
-  const { run, sent } = withConnect(
-    served,
-    { body: MADE, status: 200 },
-    { service: service.service }
-  );
-  const result = await run(convert(workbook({ [SHEET]: cell(FETCH) })));
-  assert.ok(result._tag === "Failure");
-  assert.equal(refusedWith(result.failure)?.status, 403);
-  assert.equal(sent.length, 0);
-});
+test.each(["harness", "google-sheets"])(
+  "a workbook with a formula that fetches is refused whoever sends it, and nothing is sent: %s",
+  async (worker) => {
+    const { run, sent } = withConnect(
+      served,
+      { body: MADE, status: 200 },
+      { caller: { worker }, service: service.service }
+    );
+    const result = await run(convert(workbook({ [SHEET]: cell(FETCH) })));
+    assert.ok(result._tag === "Failure");
+    assert.equal(refusedWith(result.failure)?.status, 403);
+    assert.equal(sent.length, 0);
+  }
+);

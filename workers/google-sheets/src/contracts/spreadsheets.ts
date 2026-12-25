@@ -1,13 +1,16 @@
 // A spreadsheet as a whole: what it is, reading it from whichever account can open it, making
 // one, and changing its structure with Google's batchUpdate requests.
 import { Schema } from "effect";
-import { Missed, reads, writes } from "google-suite";
+import { Missed, reads } from "google-suite";
+import { change } from "google-suite/asking";
 import { defineFunction } from "iii-effect/contract";
 
+import { GoogleRequest } from "./requests.ts";
 import {
   About,
   account,
   DataFilters,
+  edited_spreadsheet_id,
   Failure,
   Range,
   Rows,
@@ -133,8 +136,7 @@ export const getStructure = defineFunction({
   }),
 });
 
-export const createSpreadsheet = defineFunction({
-  ...writes,
+export const createSpreadsheet = change({
   description:
     "Makes a new spreadsheet in the account's Drive, at its top level, with the tabs named (one tab, Sheet1, unless given). The google-drive worker makes it, so that only the account can open it even where an organisation has new files start open to everyone in it: without that worker it fails with ServiceUnavailable, and without Google Drive turned on for the account with SignInRequired, whose link turns it on.",
   error: Failure,
@@ -173,35 +175,18 @@ export const createSpreadsheet = defineFunction({
   output: About,
 });
 
-/** One of Google's batchUpdate requests: a single key naming its kind, and its body. */
-const Request = Schema.Record(Schema.String, Schema.Json)
-  .check(
-    Schema.makeFilter((request) => {
-      const kinds = Object.keys(request);
-      return (
-        (kinds.length === 1 && /^[a-z][A-Za-z]+$/u.test(kinds[0] ?? "")) ||
-        "one key, the request's kind, such as addSheet"
-      );
-    })
-  )
-  .annotate({
-    description:
-      "One Request as Google documents it: a single key naming its kind (addSheet, deleteSheet, updateSheetProperties, repeatCell, updateCells, mergeCells, updateBorders, insertDimension, deleteDimension, autoResizeDimensions, addConditionalFormatRule, setDataValidation, addProtectedRange, findReplace, sortRange, addChart, addNamedRange, createDeveloperMetadata and the rest), and its body in Google's own camelCase fields. https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/request",
-  });
-
-export const batchUpdateSpreadsheet = defineFunction({
-  ...writes,
+export const batchUpdateSpreadsheet = change({
   description:
-    "Changes a spreadsheet's structure and formatting with Google's batchUpdate requests: tabs, formats, borders, merges, rows and columns, rules, protected ranges, charts, named ranges, developer metadata. Applied together or not at all, in order. For the common tab changes, google-sheets::tabs::* are simpler.",
+    "Changes a spreadsheet's structure and formatting with Google's batchUpdate requests: tabs, formats, borders, merges, rows and columns, rules, charts, named ranges, developer metadata. Applied together or not at all, in order. A person can bring back an earlier version under File > Version history, which no function here can do. For the common tab changes, google-sheets::tabs::* are simpler.",
   error: Failure,
   id: "google-sheets::spreadsheets::batch-update",
   input: Schema.Struct({
     account,
-    requests: Schema.Array(Request).check(
+    requests: Schema.Array(GoogleRequest).check(
       Schema.isMinLength(1),
       Schema.isMaxLength(500)
     ),
-    spreadsheet_id,
+    spreadsheet_id: edited_spreadsheet_id,
   }),
   output: Schema.Struct({
     replies: Schema.Array(Schema.Record(Schema.String, Schema.Json)).annotate({

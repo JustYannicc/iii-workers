@@ -124,7 +124,7 @@ export const importSpreadsheetLive = implement(importSpreadsheet, (input) =>
         reason:
           "Drive converts a file into a new spreadsheet only; putting it into an existing one is the Import dialog's.",
         route:
-          "google-sheets::spreadsheets::import into a new spreadsheet, then its tab copied in with google-sheets::tabs::copy (or its values with google-sheets::values::update), and the new one trashed.",
+          "google-sheets::spreadsheets::import into a new spreadsheet, then its tab copied in with google-sheets::tabs::copy-any, which asks the person (or its values with google-sheets::values::update), and the new one trashed.",
       });
     }
     const made = yield* drive(uploadFile, {

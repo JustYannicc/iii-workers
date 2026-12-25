@@ -4,7 +4,11 @@ import { given } from "connect/service";
 import { Schema } from "effect";
 
 import type { DeveloperMetadata } from "./contracts/metadata.ts";
-import type { DataFilter, MetadataLookup } from "./contracts/shared.ts";
+import type {
+  DataFilter,
+  GridRange,
+  MetadataLookup,
+} from "./contracts/shared.ts";
 
 type Lookup = typeof MetadataLookup.Type;
 
@@ -42,6 +46,16 @@ const lookupOf = (lookup: Lookup) =>
     visibility: lookup.visibility,
   });
 
+/** Rows and columns by number, as Google takes them. */
+export const gridOf = (range: typeof GridRange.Type) =>
+  given({
+    endColumnIndex: range.end_column_index,
+    endRowIndex: range.end_row_index,
+    sheetId: range.sheet_id,
+    startColumnIndex: range.start_column_index,
+    startRowIndex: range.start_row_index,
+  });
+
 /**
  * A DataFilter as Google takes it.
  * https://developers.google.com/workspace/sheets/api/reference/rest/v4/DataFilter
@@ -51,16 +65,7 @@ export const filterOf = (filter: DataFilter) => {
     return { a1Range: filter.a1_range };
   }
   if ("grid_range" in filter) {
-    const range = filter.grid_range;
-    return {
-      gridRange: given({
-        endColumnIndex: range.end_column_index,
-        endRowIndex: range.end_row_index,
-        sheetId: range.sheet_id,
-        startColumnIndex: range.start_column_index,
-        startRowIndex: range.start_row_index,
-      }),
-    };
+    return { gridRange: gridOf(filter.grid_range) };
   }
   return {
     developerMetadataLookup: lookupOf(filter.developer_metadata_lookup),

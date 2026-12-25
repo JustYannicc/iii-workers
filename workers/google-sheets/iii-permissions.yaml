@@ -2,10 +2,18 @@
 #
 # The reads change nothing, but what they read is a person's spreadsheets: titles, tab names and
 # cells. Until a rule decides what an agent may read unattended, none is listed here, so each
-# call needs approval. The writes (creating a spreadsheet, batch-update, the tab functions,
-# updating, appending and clearing values, and the not-yet-offered ones such as restoring a
-# version or publishing) change the spreadsheet in the person's name, and deleting a tab takes
-# its cells away: each always needs approval.
+# call needs approval. No write is listed either: whether an agent's call of one waits for the
+# person is then up to the deployment's gate and its mode.
+#
+# The worker itself holds these to the person's approval of exactly that call (package
+# person-approval), and refuses without it, since they may send cells away, show others something new
+# or give and take a right: values::update-any-formula, tabs::copy-any and protected-ranges::change.
+# Keep them in approval-gate's always_ask, where no mode or grant lifts it. The ::describe functions
+# are what the person reads there, those of functions that always refuse for now included; they
+# change nothing.
+#
+# Every other write is an edit a person can take back in the spreadsheet's version history, and gives
+# nobody access, so it runs without asking.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -14,3 +22,15 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!google-sheets::on-config-change"
+  - google-sheets::add-ons::install::describe
+  - google-sheets::comments::add::describe
+  - google-sheets::forms::link::describe
+  - google-sheets::gemini::ask::describe
+  - google-sheets::protected-ranges::change::describe
+  - google-sheets::spreadsheets::copy::describe
+  - google-sheets::spreadsheets::email::describe
+  - google-sheets::spreadsheets::publish::describe
+  - google-sheets::spreadsheets::share::describe
+  - google-sheets::tabs::copy-any::describe
+  - google-sheets::values::update-any-formula::describe
+  - google-sheets::versions::restore::describe

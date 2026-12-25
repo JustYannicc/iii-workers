@@ -3,7 +3,9 @@
 // naming the route planned for it (iii's browser worker on Google's own page, or another API).
 // When a route is built, the function's contract stays and only its handler changes.
 import { Schema } from "effect";
-import { reads, writes } from "google-suite";
+import { reads } from "google-suite";
+import { change, closed, refused } from "google-suite/asking";
+import { fitted, quoted, whole } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
 import { account, Failure, Range, sheet_id, spreadsheet_id } from "./shared.ts";
@@ -42,18 +44,30 @@ export const refusing = (description: string) => ({
   error: Schema.Union([Failure, NotOffered]),
 });
 
-export const restoreVersion = defineFunction({
-  ...writes,
-  ...refusing(
-    "Restores an earlier version of a spreadsheet from its version history."
-  ),
-  id: "google-sheets::versions::restore",
-  input: Schema.Struct({ account, spreadsheet_id, version_id: Schema.String }),
-  output: Done,
-});
+export const { contract: restoreVersion, describe: describeRestoreVersion } =
+  refused({
+    ...refusing(
+      "Restores an earlier version of a spreadsheet from its version history."
+    ),
+    id: "google-sheets::versions::restore",
+    input: Schema.Struct({
+      account,
+      spreadsheet_id,
+      version_id: Schema.String,
+    }),
+    output: Done,
+    line: (input) =>
+      fitted(
+        () =>
+          `Put the version ${whole(input.version_id)} of the Google Sheet with the id ${whole(input.spreadsheet_id)} back, for everyone who can open it: the edit history of its cells is lost`,
+        input.account
+      ),
+    onBehalf: "sends",
+    refuses:
+      "Drive's revisions API lists a spreadsheet's versions and exports them, but cannot make one current again.",
+  });
 
-export const nameVersion = defineFunction({
-  ...writes,
+export const nameVersion = change({
   ...refusing(
     "Names the current version in the spreadsheet's version history."
   ),
@@ -64,6 +78,8 @@ export const nameVersion = defineFunction({
     spreadsheet_id,
   }),
   output: Done,
+  refuses:
+    "Neither the Sheets nor the Drive API can name a version of a Google Sheet.",
 });
 
 export const cellHistory = defineFunction({
@@ -107,58 +123,63 @@ export const listNamedFunctions = defineFunction({
   output: Schema.Struct({ functions: Schema.Array(NamedFunction) }),
 });
 
-export const createNamedFunction = defineFunction({
-  ...writes,
+export const createNamedFunction = change({
   ...refusing("Adds a named function to the spreadsheet."),
   id: "google-sheets::named-functions::create",
-  input: Schema.Struct({ account, function: NamedFunction, spreadsheet_id }),
+  input: Schema.Struct({
+    account,
+    function: closed(NamedFunction),
+    spreadsheet_id,
+  }),
   output: Done,
+  refuses: "The Sheets API does not write named functions.",
 });
 
-export const insertImage = defineFunction({
-  ...writes,
+export const insertImage = change({
   ...refusing(
-    "Places an image over the cells of a tab. An image inside a cell needs no route: write =IMAGE(url) with google-sheets::values::update and USER_ENTERED."
+    "Places an image over the cells of a tab. An image inside a cell needs no route: google-sheets::values::update-any-formula types =IMAGE(url), once the person approved it."
   ),
   id: "google-sheets::images::insert",
   input: Schema.Struct({
     account,
-    anchor: Anchor,
+    anchor: closed(Anchor),
     image_url: Schema.String,
-    size: Schema.optionalKey(Size),
+    size: Schema.optionalKey(closed(Size)),
     spreadsheet_id,
   }),
   output: Done,
+  refuses:
+    "The Sheets API places charts over cells but not images; Apps Script's Sheet.insertImage does, behind a second origin. An image in a cell works now: =IMAGE(url) through google-sheets::values::update-any-formula, which asks the person.",
 });
 
-export const insertDrawing = defineFunction({
-  ...writes,
+export const insertDrawing = change({
   ...refusing("Places a drawing over the cells of a tab."),
   id: "google-sheets::drawings::insert",
   input: Schema.Struct({
     account,
-    anchor: Anchor,
+    anchor: closed(Anchor),
     drawing: Schema.String.annotate({
       description: "What to draw: shapes, lines and text, in words.",
     }),
-    size: Schema.optionalKey(Size),
+    size: Schema.optionalKey(closed(Size)),
     spreadsheet_id,
   }),
   output: Done,
+  refuses: "Google's APIs do not make drawings in a spreadsheet.",
 });
 
-export const createScript = defineFunction({
-  ...writes,
+export const createScript = change({
   ...refusing(
     "Adds an Apps Script project to the spreadsheet (Extensions > Apps Script), for macros and custom functions."
   ),
   id: "google-sheets::scripts::create",
   input: Schema.Struct({ account, spreadsheet_id, title: Schema.String }),
   output: Schema.Struct({ script_id: Schema.String }),
+  refuses:
+    "The Apps Script API makes a project bound to a spreadsheet (projects.create with parentId), but it lives at script.googleapis.com, a second origin connect cannot send to from this service, and needs the script.projects scope this worker does not ask for.",
 });
 
-export const linkForm = defineFunction({
-  ...writes,
+export const { contract: linkForm, describe: describeLinkForm } = refused({
   ...refusing(
     "Makes a Google Form whose responses land in the spreadsheet (Tools > Create a new form), or links an existing form to it."
   ),
@@ -169,10 +190,18 @@ export const linkForm = defineFunction({
     spreadsheet_id,
   }),
   output: Schema.Struct({ form_id: Schema.String, sheet_id: Schema.Int }),
+  line: (input) =>
+    fitted(
+      () =>
+        `${input.form_id === undefined ? "Make a Google Form" : `Link the Google Form with the id ${whole(input.form_id)}`} whose answers land in the Google Sheet with the id ${whole(input.spreadsheet_id)}`,
+      input.account
+    ),
+  onBehalf: "sends",
+  refuses:
+    "The Forms API makes forms but cannot set where their responses go; Apps Script's Form.setDestination can, behind a second origin.",
 });
 
-export const setNotifications = defineFunction({
-  ...writes,
+export const setNotifications = change({
   ...refusing(
     "Sets when Google emails the person about the spreadsheet: on any change, or on form submissions (Tools > Notification settings)."
   ),
@@ -184,6 +213,7 @@ export const setNotifications = defineFunction({
     when: Schema.Literals(["immediately", "daily", "never"]),
   }),
   output: Done,
+  refuses: "Google's APIs do not offer a spreadsheet's notification rules.",
 });
 
 export const checkSpelling = defineFunction({
@@ -208,18 +238,25 @@ export const checkSpelling = defineFunction({
   }),
 });
 
-export const askGemini = defineFunction({
-  ...writes,
+export const { contract: askGemini, describe: describeAskGemini } = refused({
   ...refusing(
     "Asks Gemini in Sheets about the spreadsheet, or to organize, chart or summarize it, as the side panel does."
   ),
   id: "google-sheets::gemini::ask",
   input: Schema.Struct({ account, prompt: Schema.String, spreadsheet_id }),
   output: Schema.Struct({ answer: Schema.String }),
+  line: (input) =>
+    fitted(
+      (most) =>
+        `Ask Gemini in the Google Sheet with the id ${whole(input.spreadsheet_id)}, which may change it: ${quoted(input.prompt, most)}`,
+      input.account
+    ),
+  onBehalf: "sends",
+  refuses:
+    "Gemini in Sheets has no API; the Gemini API cannot open the person's spreadsheet as the side panel does.",
 });
 
-export const extractChips = defineFunction({
-  ...writes,
+export const extractChips = change({
   ...refusing(
     "Fills a column with details taken from smart chips (Data > Data extraction), such as a person chip's email or a file chip's owner."
   ),
@@ -231,6 +268,8 @@ export const extractChips = defineFunction({
     spreadsheet_id,
   }),
   output: Done,
+  refuses:
+    "The Sheets API reads and writes chips, but not the data extraction columns.",
 });
 
 export const exportSpreadsheet = defineFunction({
@@ -262,14 +301,25 @@ export const exportSpreadsheet = defineFunction({
   }),
 });
 
-export const publishSpreadsheet = defineFunction({
-  ...writes,
+export const {
+  contract: publishSpreadsheet,
+  describe: describePublishSpreadsheet,
+} = refused({
   ...refusing(
     "Publishes the spreadsheet to the web for anyone with the link (File > Share > Publish to web), or stops publishing it."
   ),
   id: "google-sheets::spreadsheets::publish",
   input: Schema.Struct({ account, published: Schema.Boolean, spreadsheet_id }),
   output: Schema.Struct({ url: Schema.NullOr(Schema.String) }),
+  line: (input) =>
+    fitted(
+      () =>
+        `${input.published ? "PUBLISH to the web, for anyone," : "Stop publishing"} the Google Sheet with the id ${whole(input.spreadsheet_id)}`,
+      input.account
+    ),
+  onBehalf: "sends",
+  refuses:
+    "Publishing is Drive's (revisions.update with published), which needs a Drive scope this worker does not ask for.",
 });
 
 export const getActivity = defineFunction({
@@ -286,22 +336,31 @@ export const getActivity = defineFunction({
   }),
 });
 
-export const createTimeline = defineFunction({
-  ...writes,
+export const createTimeline = change({
   ...refusing(
     "Adds a timeline view of a range's dated rows (Insert > Timeline)."
   ),
   id: "google-sheets::timelines::create",
   input: Schema.Struct({ account, range: Range, spreadsheet_id }),
   output: Schema.Struct({ sheet_id: Schema.Int }),
+  refuses: "The Sheets API does not make timeline views.",
 });
 
-export const installAddOn = defineFunction({
-  ...writes,
-  ...refusing(
-    "Installs a Google Workspace Marketplace add-on for Sheets (Extensions > Add-ons)."
-  ),
-  id: "google-sheets::add-ons::install",
-  input: Schema.Struct({ account, add_on: Schema.String, spreadsheet_id }),
-  output: Done,
-});
+export const { contract: installAddOn, describe: describeInstallAddOn } =
+  refused({
+    ...refusing(
+      "Installs a Google Workspace Marketplace add-on for Sheets (Extensions > Add-ons)."
+    ),
+    id: "google-sheets::add-ons::install",
+    input: Schema.Struct({ account, add_on: Schema.String, spreadsheet_id }),
+    output: Done,
+    line: (input) =>
+      fitted(
+        () =>
+          `Install the add-on ${whole(input.add_on)} in the Google Sheet with the id ${whole(input.spreadsheet_id)}: its maker may then reach what is in it`,
+        input.account
+      ),
+    onBehalf: "sends",
+    refuses:
+      "Google's APIs do not install Workspace Marketplace add-ons for a person.",
+  });
