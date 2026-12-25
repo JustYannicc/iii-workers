@@ -1,9 +1,12 @@
-import { createHash } from "node:crypto";
-
 import { Clock, Effect, Option, Result } from "effect";
 import { call, EvlogLogger, neverLanded, raise } from "iii-effect";
 import { withLock } from "iii-effect-adapters/lock";
 import { delivery, notify } from "notify/contracts";
+import {
+  inboxDeliveryIds,
+  inboxNoticeKey,
+  inboxReminderKey,
+} from "notify/inbox-ids";
 
 import { raised, settled } from "./contracts.ts";
 import type { Item } from "./contracts.ts";
@@ -13,9 +16,6 @@ import { settings } from "./settings.ts";
 import { stillHeld } from "./stock-lookup.ts";
 import { mark, receipt } from "./store.ts";
 import type { Held, Receipt } from "./store.ts";
-
-export const digest = (parts: readonly string[]) =>
-  createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 
 // The message says that something waits, never what. Its link opens the page where a held call is
 // decided, when this installation has one.
@@ -69,16 +69,12 @@ export const REMINDER: Notice = {
 /** What notify and messages fail with when nothing was sent for certain. */
 const NOTHING_SENT = new Set(["DeliveryPending", "NowhereToTell", "TooFast"]);
 
-/** The ids a message may have gone out under: with its link, or without the one refused. */
-export const idsOf = (key: string) =>
-  [digest([key]), digest([key, "without link"])] as const;
-
 /**
  * Hands one notice to notify, under an id that stays the same however often this is repeated. A
  * link notify does not pass on would be refused every time, so the person is told without it.
  */
 const send = (notice: Notice, key: string) => {
-  const [deliveryId, withoutLink] = idsOf(key);
+  const [deliveryId, withoutLink] = inboxDeliveryIds(key);
   return call(notify, { ...notice, deliveryId }).pipe(
     Effect.catchTag("NotificationLinkRefused", () =>
       call(notify, { ...WITHOUT_LINK, deliveryId: withoutLink })
@@ -160,20 +156,22 @@ const heldOf = ({
     ? undefined
     : { functionCallId, raisedAt, sessionId };
 
-/**
- * One message per question. A held call's id names the call, and a call that was allowed can come
- * back under it with another request, such as a folder: when it was asked tells them apart, also
- * while the gate cannot be read and the call is only "external".
- */
-export const noticeKey = ({ functionCallId, id, kind, raisedAt }: Item) => {
-  const asked = String(raisedAt);
+const aboutOf = ({ functionCallId, kind }: Item) => {
   if (kind === "approval") {
-    return `notify/${digest([id, asked])}`;
+    return "call";
   }
   return kind === "external" && functionCallId !== undefined
-    ? `notify/${digest([id, asked, "unread"])}`
-    : `notify/${digest([id])}`;
+    ? "unread-call"
+    : "other";
 };
+
+/** One message per question, and per request of a held call, also while the gate cannot be read. */
+export const noticeKey = (item: Item) =>
+  inboxNoticeKey({
+    about: aboutOf(item),
+    askedAt: item.raisedAt,
+    id: item.id,
+  });
 
 /**
  * Whether a held call the gate cannot be read about was told of before, while it could be. The harness
@@ -199,7 +197,7 @@ const maybeMissed = ({ key, status }: Receipt) =>
     if (status !== "sent") {
       return status === "unknown";
     }
-    for (const deliveryId of idsOf(key)) {
+    for (const deliveryId of inboxDeliveryIds(key)) {
       const answer = yield* call(
         delivery,
         { deliveryId },
@@ -220,7 +218,7 @@ const maybeMissed = ({ key, status }: Receipt) =>
  */
 const remind = (item: Item, firstKey: string, seen: Seen) =>
   Effect.gen(function* remindOnce() {
-    const key = `remind/${firstKey}`;
+    const key = inboxReminderKey(firstKey);
     const previous = seen.get(key);
     if (previous !== undefined && previous.status !== "waiting") {
       return;

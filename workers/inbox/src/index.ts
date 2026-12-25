@@ -4,6 +4,7 @@ import { consolePage, layer, runMain } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { configuredAccess } from "./access.ts";
+import { configuredChatNotice } from "./chat-notice.ts";
 import { decisionListener } from "./decide/listener.ts";
 import { OpenPage, pagePlace } from "./decide/place.ts";
 import { inbox } from "./functions.ts";
@@ -48,6 +49,7 @@ if (process.argv[2] === "passkey") {
   runMain(
     installed.pipe(
       Layer.provide(configuredAccess),
+      Layer.provide(configuredChatNotice),
       Layer.provide(settings.layer),
       Layer.provide(worker)
     )

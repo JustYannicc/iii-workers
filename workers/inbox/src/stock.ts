@@ -4,6 +4,7 @@ import type { CallFailed, IIIWorker } from "iii-effect";
 
 import type { Answer, Item } from "./contracts.ts";
 import { InboxError } from "./contracts.ts";
+import { isOutside } from "./decide/gate.ts";
 import { askAnswer } from "./stock-contracts.ts";
 import type { AskEntry, NeedYouItem } from "./stock-contracts.ts";
 import {
@@ -99,9 +100,20 @@ const questionRow = (
   return { item: questionItem(source, entry, now), stockAvailable: true };
 };
 
+/**
+ * What waits in a chat and is no held call: its chat is where the person deals with it. A card that
+ * names a call may be a held one, whatever kind a later harness gives it.
+ */
+const isChatCard = (source: NeedYouItem) =>
+  source.kind !== "approval" &&
+  source.ref.function_call_id === undefined &&
+  !isOutside(source);
+
 /** Reads the stock harness index and turns its waiting records into Inbox items. */
 export const stockItems = (): Effect.Effect<
   {
+    /** The ids of the items that a chat's own notice could tell of. Never a held call's. */
+    readonly chatCards: ReadonlySet<string>;
     readonly items: readonly Item[];
     readonly stockAvailable: boolean;
     readonly unreadable: number;
@@ -140,7 +152,10 @@ export const stockItems = (): Effect.Effect<
         inboxItems.push(row.item);
       }
     }
-    return { items: inboxItems, stockAvailable, unreadable };
+    const chatCards = new Set(
+      sources.filter(isChatCard).map((source) => source.id)
+    );
+    return { chatCards, items: inboxItems, stockAvailable, unreadable };
   });
 
 type NativeReply = (typeof askAnswer.input.Type)["answers"][number];

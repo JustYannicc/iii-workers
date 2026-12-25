@@ -1,10 +1,12 @@
+import { createHash } from "node:crypto";
+
 import { Clock, Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
 
 import { authorize } from "./access.ts";
 import { InboxError } from "./contracts.ts";
 import type { Answer, Item, Question, Reply } from "./contracts.ts";
-import { deliver, digest } from "./delivery.ts";
+import { deliver } from "./delivery.ts";
 import { find, mark, receipts, save } from "./store.ts";
 
 const fail = (reason: InboxError["reason"]) =>
@@ -56,6 +58,12 @@ const notifyChange = (item: Item) =>
     )
   );
 
+/** One id per asking worker and request, however often it is raised. */
+const questionId = (worker: string, requestId: string) =>
+  `q-${createHash("sha256")
+    .update(JSON.stringify([worker, requestId]))
+    .digest("hex")}`;
+
 export const open = (input: Question) =>
   Effect.gen(function* openQuestion() {
     const worker = yield* authorize("owners");
@@ -63,7 +71,7 @@ export const open = (input: Question) =>
       return yield* fail("invalid");
     }
     const now = yield* Clock.currentTimeMillis;
-    const id = `q-${digest([worker, input.requestId])}`;
+    const id = questionId(worker, input.requestId);
     const choices = input.choices ?? [];
     const deadline =
       input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt };

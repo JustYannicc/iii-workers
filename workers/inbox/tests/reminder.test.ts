@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
+import { heldCallDeliveryIds } from "notify/inbox-ids";
 import { test } from "vitest";
 
 import { ask } from "../src/contracts.ts";
@@ -55,6 +56,11 @@ test("a held call whose message is unconfirmed gets one marked reminder after fi
   });
   assert.match(reminder?.deliveryId ?? "", /^[0-9a-f]{64}$/u);
   assert.notEqual(reminder?.deliveryId, first?.deliveryId);
+  // Whoever looks up whether Inbox told of this call finds both.
+  const ids = heldCallDeliveryIds({ askedAt: 1000, id: waiting.id });
+  for (const each of deliveries) {
+    assert.ok(ids.includes(each.deliveryId ?? ""));
+  }
 });
 
 test("an unconfirmed reminder is not repeated, and one that was not sent keeps its id", async () => {

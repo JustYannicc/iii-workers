@@ -22,6 +22,11 @@ test("a request id belongs to one asker and immutable question, even after a res
   const item = await run("drafts", call(ask, request));
   assert.deepEqual(await run("drafts", call(ask, request)), item);
   assert.equal(item.asker, "drafts");
+  // Written out: questions are stored under it.
+  assert.equal(
+    item.id,
+    "q-871e0aea7ba58bc848774d94b5db50515283c70659c57dffb0b0953253830761"
+  );
   assert.equal(notices.length, 1);
   const changed = await run(
     "drafts",

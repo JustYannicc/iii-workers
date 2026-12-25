@@ -42,9 +42,17 @@ Set these environment variables on the worker at startup. Each takes a comma-sep
 | `INBOX_READERS` | List all questions, answers and session items with `scope: "all"`. The console page requests this scope, and without this grant gets the session items alone, with `onlyChats: true`. |
 | `INBOX_ANSWERERS` | Answer questions from automations, from an app connection that is also a reader. Agents' questions need no grant from the console page. |
 
+One more variable is for an installation where something else tells the person of what waits in a chat, such as a notice that opens that chat:
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `INBOX_CHAT_NOTICE` | `false` | `true`: Inbox sends no message about what a chat waits for besides a held call: agents' questions, open or expired, permission, trust and terminal cards, failed relays, and kinds of card Inbox does not know. It still lists them. It goes on telling of every held call, readable or not, of any card that names a call, of what comes from outside iii's chats, and of questions from automations, which have no chat. |
+
+Turn it on only once that other notice covers all of those cards, has reached the person's device and opened the right chat. Inbox does not check that it is there, so without it they wait unheard. Turned off again, Inbox sends one message for each card that still waits and that it has not told of, even if the other notice did. `true`, `yes`, `on`, `y` and `1` turn it on, in small letters. Any value it does not know counts as `false`, with a warning in the log. It is no setting, because any caller of `configuration::set` can change one.
+
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `questionMessages` | `true` | Sends a message when an agent or an automation asks a question. Off: questions wait in Inbox without one. Turned on again, it sends one for each question still open. Requests for approval always send one, and so does an item whose details Inbox cannot read or show, an expired agent question among them, since it may be a held call. |
+| `questionMessages` | `true` | Sends a message when an agent or an automation asks a question. Off: questions wait in Inbox without one. Turned on again, it sends one for each question still open. With `INBOX_CHAT_NOTICE` on, this is about automations' questions alone. Requests for approval always send one. So does an item whose details Inbox cannot read or show, an expired agent question among them, unless `INBOX_CHAT_NOTICE` leaves it to its chat. |
 | `reminderMinutes` | `5` | How long Inbox waits, 2 to 30 minutes, before its one reminder about a held call whose message may not have arrived. |
 
 Change it on the Inbox page's settings, or with `configuration::set` on the entry `inbox` (in Compose `default-inbox`).
