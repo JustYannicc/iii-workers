@@ -241,7 +241,7 @@ const goOn = (
   // Without one, what it skipped is read again at the next tick, as all of the last minutes is.
   const recent = earlierBy(page.answered, OVERLAP_MS);
   const skips =
-    from < earlierBy(recent, OVERLAP_MS) &&
+    since < earlierBy(recent, OVERLAP_MS) &&
     page.last !== undefined &&
     page.last >= recent;
   const passed =

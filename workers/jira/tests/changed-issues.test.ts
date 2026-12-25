@@ -193,6 +193,29 @@ test("a page whose last issues all changed just now skips none after them", asyn
   );
 });
 
+test("nor does one near the end of reading on after an absence", async () => {
+  const { add, clock, look, lookOn, take } = world();
+  const { first: jira } = add("work");
+  await look();
+  clock.later(HOUR);
+  // From nineteen minutes ago to nine: the first page is honest and leads into the last twenty.
+  const made = range(120).map(() => {
+    clock.later(5);
+    return jira.issue();
+  });
+  clock.later(9 * MINUTE);
+  jira.searchBehind(true);
+  for (const each of made.slice(32, 50)) {
+    jira.touch(each);
+    jira.showsAlready(each);
+  }
+  await lookOn();
+  assert.deepEqual(
+    [...new Set(idsOf(take()))],
+    made.map(({ id }) => id)
+  );
+});
+
 test("a site where something always changes is read to its end, and the others have their turn", async () => {
   let isBusy = false;
   let turn = 0;
