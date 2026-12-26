@@ -103,6 +103,7 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `gitlab::branch::create`, `gitlab::branch::delete` | Make one, which runs in the person's own; delete one for good, answering the commit it ended at, which asks |
 | `gitlab::project::create` | Make a private, empty project in the person's own namespace. Runs without asking |
 | `gitlab::project::create-in-group`, `gitlab::project::unarchive` | Make one in a group; bring an archived one back. Both ask |
+| `gitlab::project::delete`, `gitlab::project::restore` | Mark one for deletion; bring it back while GitLab keeps it ([below](#deleting-a-project)). Both ask |
 | `gitlab::project::archive`, `gitlab::project::edit` | Put one away; change its name, description or topics ([below](#a-project-itself)). [Runs in the person's own](#what-runs-in-the-persons-own-projects) |
 | `gitlab::branch::rules` | What protects a branch or a pattern: the project's own rule, and every other that matches some of the same branches |
 | `gitlab::branch::protect`, `gitlab::branch::change-protection`, `gitlab::branch::unprotect` | Say who may push to a branch and merge into it; change it; take it off ([below](#protected-branches)). All ask |
@@ -298,6 +299,7 @@ GitLab is where a team works, so a change that may give anybody a notice, show t
 | `gitlab::branch::protect`, `gitlab::branch::change-protection`, `gitlab::branch::unprotect` | Somebody can push or merge who could not, or no longer, and which pipelines get the protected CI/CD variables changes |
 | `gitlab::project::create-in-group`, `gitlab::project::edit-any` | Everybody who can open the project sees it, and anybody a new topic |
 | `gitlab::project::archive-any`, `gitlab::project::unarchive` | Nobody can work in it any more, or everybody again, and its schedules start pipelines by themselves |
+| `gitlab::project::delete`, `gitlab::project::restore` | Everybody loses it, or can work in it again, and its schedules start pipelines by themselves |
 | `gitlab::upload::create` | Others can open the file: in a public project anyone with its address, else everyone who sees the project, whatever issue it hangs on |
 | `gitlab::member::add`, `gitlab::member::update`, `gitlab::member::remove`, `gitlab::invitation::create`, `gitlab::invitation::delete`, `gitlab::access-request::approve`, `gitlab::access-request::deny` | Somebody sees or may do what they could not before, or no longer; a new member can take a seat somebody pays for |
 | `gitlab::variable::set`, `gitlab::variable::delete` | Everybody's next pipelines change, and a value replaced or deleted is gone |
@@ -381,6 +383,9 @@ At the very end a commit leaves out how its files begin, then its message, and s
 | `THE WHOLE GROUP CAN OPEN IT` | Everybody with access to the group, also through one above it or one invited, in their role there |
 | `NOBODY CAN CHANGE IT` | An archived project can be read, and nothing in it changed |
 | `ENDS WEBSITE+DOMAINS+FORK MRS`, `TELLS THOSE IN THEM`, `MAYBE FORK LINKS FOR GOOD`, `STOPS SCHEDULES+MIRRORS` | What archiving ends. Schedules and pull mirrors go on once it is back, the rest does not |
+| `GONE FOR GOOD IN 1-90 DAYS (GITLAB.COM: 30)`, `TILL THEN OWNERS CAN UNDO IT`, `TELLS OWNERS`, `TELLS OWNERS+MAINTAINERS` | A project marked for deletion. How many days GitLab keeps it, its administrator sets |
+| `NOW READ-ONLY`, `NO SCHEDULES`, `NEW ADDRESS BREAKS CI INCLUDES+IMAGES` | What marking it does at once: CI files other projects include from it, and images they pull from it, are not found at the old address |
+| `OLD ADDRESS`, `OR LONGER IF TAKEN` | A project brought back has its old address, or that with five more characters where another project has it |
 | `ALL CAN CHANGE IT`, `SCHEDULES+MIRRORS RUN`, `WEBSITE+DOMAINS STAY GONE` | What bringing a project back does |
 | `SAME ADDRESS` | A new name leaves the project's address as it is |
 | `MAKES TOPIC "x" FOR ANYBODY TO READ`, `FOR GOOD` | GitLab does not have that topic yet, or does not say. Its name can be read without signing in too, and only an administrator deletes one |
@@ -438,6 +443,17 @@ A commit can hold more files than a line has room for. The person then reads how
 - **Archiving can be undone, but not all of it.** GitLab takes the website away with its domains, and closes merge requests from and to forks. On a GitLab without the flag `keep_fork_relationship_on_archive` the link to forks ends for good. Pipeline schedules and pull mirrors stop, and go on by themselves once the project is back.
 - **Bringing one back always asks,** in the person's own project too: GitLab does not show an archived project's integrations, so whether it reaches anybody cannot be told, and its schedules start pipelines.
 - **`gitlab::project::edit` changes the name, the description and the topics.** `name_now` has to be what it is called now. New topics take the place of all it has, so `topics_now` goes with them, and the line says which fall out. `new_topics` names those this GitLab does not have yet or does not tell about: it makes them, anybody can read their names, whoever sees the project (signed in or not, unless an administrator of that GitLab turned that off), and nobody but an administrator deletes one. The answer's `before` has all three as they were; keep it, since the old description is nowhere else. The address, who sees it, how it merges and its features are none of these: a person changes them in GitLab.
+
+### Deleting a project
+
+- **GitLab first only marks it.** From then on it can be read and nothing in it changed, and after some days GitLab deletes it for good: 30 on GitLab.com, elsewhere 1 to 90, as its administrator set. GitLab does not tell how many, so ask whoever runs it. Until then `gitlab::project::restore` brings it back.
+- **From GitLab 18.3 on.** An older one may delete at once, depending on its plan and on where the project is, or end the project's website, its domains and its links to forks for good when it marks it. So on an older one, or one that does not say its version, `gitlab::project::delete` refuses with `NotOffered` and deletes nothing.
+- **Never at once.** Nothing in this worker deletes a marked project before its time; `gitlab::project::delete` refuses one that is marked already, with status 409.
+- **Its name and address change right away:** `team/engine` becomes `team/engine-deletion_scheduled-42`. The answer's `address_now` has it, and `gitlab::project::restore` takes that one. The old address leads links, clones and pushes there until another project takes it. It does not lead on the CI files other projects include from it, whose pipelines then fail, nor the images others pull from it. The project's own schedules stop.
+- **It is done when `marked` is true.** GitLab also accepts the call, and marks nothing, where a group above the project is marked: `why_not` says so. It also says when GitLab took the call and could not be asked afterwards.
+- **Bringing one back always asks.** Its schedules start pipelines by themselves again. Where another project has the old address by now, name and address get five more characters: the answer has both. GitLab mails its owners and maintainers that it moved.
+- **Its owners can bring it back,** unless this GitLab lets only administrators delete projects: then only they can. Outside GitLab.com an owner can also delete a marked one for good before its time, in GitLab.
+- **If whoever marked it is no longer an owner when the days are over,** GitLab brings the project back by itself instead of deleting it.
 
 ### Protected branches
 

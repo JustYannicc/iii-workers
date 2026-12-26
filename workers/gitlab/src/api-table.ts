@@ -1124,6 +1124,7 @@ export const ELSEWHERE: readonly (readonly [rest: RegExp, id: string])[] = [
   [/^invitations\/.+$/u, "gitlab::invitation::delete"],
   [/^archive$/u, "gitlab::project::archive"],
   [/^unarchive$/u, "gitlab::project::unarchive"],
+  [/^restore$/u, "gitlab::project::restore"],
   [/^members$/u, "gitlab::member::add"],
   [/^members\/\d+$/u, "gitlab::member::update or gitlab::member::remove"],
   [/^variables$/u, "gitlab::variable::set"],

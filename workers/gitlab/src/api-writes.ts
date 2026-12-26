@@ -136,6 +136,9 @@ const wrongPath = (call: ApiWrite) => {
   if (kind === "projects" && method === "PUT" && segments.length === 2) {
     return "use gitlab::project::edit for its name, description and topics; the rest of a project's settings a person changes in GitLab";
   }
+  if (kind === "projects" && method === "DELETE" && segments.length === 2) {
+    return "use gitlab::project::delete, which does this and can be undone for some days";
+  }
   const own = kind === "projects" ? elsewhere(path) : undefined;
   return own === undefined
     ? (emptiesRule(call) ?? UNKNOWN)

@@ -342,6 +342,7 @@ export const ARCHIVES: Phrase = {
 export const MOVES_AGAIN: Phrase = {
   brief: "ALL CAN CHANGE IT, SCHEDULES+MIRRORS RUN",
   full: "Whoever works in it can change it again. Its schedules and pull mirrors run again by themselves",
+  small: "It can be changed again, schedules and mirrors run",
   spare:
     "It can be changed again. Its schedules and pull mirrors run by themselves",
 };
@@ -349,6 +350,39 @@ export const NOT_BACK: Phrase = {
   brief: "WEBSITE+DOMAINS STAY GONE",
   full: "Its website stays gone until a pipeline makes it, its domains for good",
   spare: "Its website and domains stay gone",
+};
+/**
+ * What becomes of a project marked for deletion. Its administrator sets the days, 1 to 90:
+ * https://docs.gitlab.com/administration/settings/visibility_and_access_controls/#retention-period
+ */
+export const GONE_LATER: Phrase = {
+  brief:
+    "GONE FOR GOOD IN 1-90 DAYS (GITLAB.COM: 30), TILL THEN OWNERS CAN UNDO IT",
+  full: "In some days (30 on GitLab.com, elsewhere 1 to 90) all that is in it is gone for good; until then its owners can bring it back",
+  spare:
+    "In some days (30 on GitLab.com, else 1 to 90) all in it is gone for good; till then owners can bring it back",
+};
+/**
+ * What marking it does at once: GitLab renames it, and leads links, clones and pushes on from the old
+ * address, but neither the CI files other projects include from it nor the names of its images.
+ */
+export const STOPS_NOW: Phrase = {
+  brief: "NOW READ-ONLY, NO SCHEDULES, NEW ADDRESS BREAKS CI INCLUDES+IMAGES",
+  full: "At once nobody can change anything in it, its schedules stop, and it gets a new address: CI files that others include from it and images they pull from it break",
+  spare:
+    "At once: read-only, no schedules, new address: CI includes, images from it break",
+};
+/** Whom GitLab mails about it. */
+export const TELLS_OWNERS: Phrase = {
+  brief: "TELLS OWNERS",
+  full: "GitLab mails its owners",
+  spare: "Tells its owners",
+};
+/** Whom it mails about the address a project gets again. */
+export const TELLS_MAINTAINERS: Phrase = {
+  brief: "TELLS OWNERS+MAINTAINERS",
+  full: "GitLab mails its owners and maintainers",
+  spare: "Tells its owners, maintainers",
 };
 /** A new name leaves the address. */
 export const SAME_ADDRESS: Phrase = {

@@ -31,6 +31,10 @@ export const Project = Schema.Struct({
   }),
   id: Schema.Int,
   last_activity_at: Schema.String,
+  marked_for_deletion_on: maybe(Schema.String).annotate({
+    description:
+      "The day it was marked for deletion: GitLab deletes it for good some days after. None when it is not.",
+  }),
   name: Schema.String,
   open_issues_count: Schema.optionalKey(Schema.Int),
   path_with_namespace: Schema.String,
