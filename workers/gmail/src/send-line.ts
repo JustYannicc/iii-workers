@@ -21,6 +21,7 @@ import {
 } from "person-approval/line";
 import type { ElseTotals, Said } from "person-approval/line";
 
+import { linksPiece } from "./led-said.ts";
 import { APP, UNREADABLE } from "./links.ts";
 import {
   byNumber,
@@ -32,7 +33,13 @@ import {
   sameForm,
 } from "./people.ts";
 import type { Person } from "./people.ts";
-import { FORMATTED, MOST_PLACES, OTHER } from "./sendable.ts";
+import {
+  FORMATTED,
+  hiddenPlaces,
+  MOST_PLACES,
+  OTHER,
+  otherPlaces,
+} from "./sendable.ts";
 import type { Sendable } from "./sendable.ts";
 import { unusualIn } from "./words.ts";
 
@@ -97,26 +104,45 @@ const leadsOutside = (mail: Mail) => {
   };
 };
 
-/** Where the links lead: the first places whole, those outside before others, and how many more there are. */
+/** Every place nobody could tell from its link, in every form of the line; undefined for none. */
+const othersSaid = (mail: Mail) =>
+  linksPiece({ more: 0, named: hiddenPlaces(mail), some: [] }, placeSaid);
+
+/**
+ * Where the links lead: those whose words name another place, then the first others whole, those outside
+ * first, and how many more there are.
+ */
 const linksSaid = (mail: Mail) => {
   const isOutside = leadsOutside(mail);
-  const places = mail.links_to.toSorted(
+  const hidden = hiddenPlaces(mail);
+  const places = otherPlaces(mail).toSorted(
     (one, other) => Number(isOutside(other)) - Number(isOutside(one))
   );
+  const upTo = (most: number, where: Said) =>
+    linksPiece(
+      {
+        more: Math.max(places.length - most, 0),
+        named: hidden,
+        some: places.slice(0, most),
+      },
+      placeSaid,
+      (more) => line` and ${more} more${where}`
+    ) ?? nothing;
+  const IN_THE_CALL = own(" in the whole call");
+  if (hidden.length > 0) {
+    const some = Math.max(MOST_PLACES - hidden.length, 0);
+    return mayGo(1, upTo(some, IN_THE_CALL), upTo(0, nothing));
+  }
   if (places.length === 0) {
     return;
   }
-  const upTo = (most: number, where: Said) => {
-    const more = places.length - most;
-    return line`LINKS TO ${joined(places.slice(0, most).map(placeSaid))}${more > 0 ? line` and ${more} more${where}` : nothing}`;
-  };
   // Where a part has gone, the line ends by saying that there is more in the call.
   const one = upTo(1, nothing);
   return places.length === 1
     ? one
     : mayGo(
         2,
-        mayGo(1, upTo(MOST_PLACES, own(" in the whole call")), one),
+        mayGo(1, upTo(MOST_PLACES, IN_THE_CALL), one),
         line`LINKS TO ${count(places.length, "place")}`
       );
 };
@@ -237,15 +263,20 @@ export const sendLine = (mail: Mail): ElseTotals => {
     )
   );
   const isFirst = (address: string) => first.has(address);
+  // The rest is counted beside it.
+  const others = othersSaid(mail);
+  const rest = otherPlaces(mail);
   return elseTotals(full, {
     actsFor,
-    always: line`${aboutThem(domain, all)}${mailSaid(mail, own("them"))}`,
+    always: line`${aboutThem(domain, all)}${mailSaid(mail, own("them"), others)}`,
     parts: [
       named(inTo.map(byNumber), "person", "people", isFirst),
       named(inCc.map(byNumber), "cc", "cc", isFirst),
       named(inBcc.map(byNumber), "BCC", "BCC", isFirst),
       // Counted here, so the line beside the numbers does not say them again.
-      named(links_to, "link place", "link places", isPlaceOutside),
+      others === undefined
+        ? named(rest, "link place", "link places", isPlaceOutside)
+        : named(rest, "other link place", "other link places", isPlaceOutside),
     ],
   });
 };

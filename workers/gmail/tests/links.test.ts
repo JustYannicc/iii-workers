@@ -7,10 +7,11 @@ import { test } from "vitest";
 import {
   describeCreateScheduled,
   describeSendDraft,
+  sendDraft,
 } from "../src/contracts.ts";
 import { placesOf } from "../src/links.ts";
 import { sendableOf } from "../src/sendable-now.ts";
-import { lineOf } from "./approvals.ts";
+import { lineOf, runs } from "./approvals.ts";
 import { b64 } from "./harness.ts";
 
 const UNREADABLE = "A LINK NOBODY CAN READ";
@@ -352,4 +353,124 @@ test("a scheduled mail too much for one line says what the person can do, to one
     line,
     "This will be REFUSED, whatever is answered: too much for one line: send this draft in Gmail"
   );
+});
+
+const AT = "2026-12-26T08:00:00+01:00";
+/** The lines of a draft sent now, and at a time. */
+const bothLines = async (html: string, whom = to) => {
+  const mail = {
+    ...draftWith(html),
+    from: "Bo Example <bo@example.com>",
+    id: "r1",
+    subject: "What we talked about on Thursday, and the plans for next year",
+    to: whom,
+  };
+  return await Promise.all([
+    lineOf(describeSendDraft, mail),
+    lineOf(describeCreateScheduled, { ...mail, account: "work", send_at: AT }),
+  ]);
+};
+const SHOWN_AS =
+  /LINKS TO evil\.example\.org \(SHOWN AS "pay\.example\.com"\)/u;
+
+test("a link whose words name another host is said so, sent now or at a time, however full the line is", async () => {
+  for (const html of [
+    `<p>${link("pay.example.com/invoice")}</p>`,
+    `<p>${some(9)} ${link("pay.example.com")} ${"All is well. ".repeat(40)}</p>`,
+    `<p style="color:#222">${link("pay.example.com")}${"All is well. ".repeat(40)}</p>`,
+  ]) {
+    assert.deepEqual(draftWith(html).links_shown_as, [
+      { place: HOST, shown_as: "pay.example.com" },
+    ]);
+    // oxlint-disable-next-line no-await-in-loop -- one mail after the other.
+    for (const line of await bothLines(html)) {
+      assert.ok(line.length <= 256, line);
+      assert.match(line, SHOWN_AS);
+    }
+  }
+  // To more people than the line has room for it stands beside their numbers.
+  const [many] = await bothLines(
+    `<p>${some(4)} ${link("pay.example.com")}</p>`,
+    Array.from({ length: 40 }, (_, at) => `person.number${at}@example.com`)
+  );
+  assert.match(many ?? "", /^40 people, 4 other link places\. /u);
+  assert.match(many ?? "", SHOWN_AS);
+});
+
+test("the words of an honest link say nothing more", () => {
+  for (const html of [
+    link(EVIL),
+    link("www.evil.example.org"),
+    link("The menu"),
+    link("report.pdf"),
+    `<p>pay.example.com ${link("here")}</p>`,
+  ]) {
+    assert.deepEqual(draftWith(html).links_shown_as, [], html);
+  }
+});
+
+test("a forwarded newsletter whose links go through one counting host can be sent, now or at a time", async () => {
+  const html = Array.from({ length: 12 }, (_, at) =>
+    link(`shop${at}.example.com`, `https://click.example.net/${at}`)
+  ).join(" ");
+  assert.equal(draftWith(html).links_shown_as.length, 12);
+  for (const line of await bothLines(`<p style="color:#222">${html}</p>`)) {
+    assert.ok(line.length <= 256, line);
+    assert.match(
+      line,
+      /LINKS TO click\.example\.net \(SHOWN AS 12 OTHER ADDRESSES\)/u
+    );
+  }
+});
+
+test("a mail forwarded through several hosts, or through long ones, can be sent, now or at a time", async () => {
+  const LONG_HOST = "safelinks-protection.example.net";
+  for (const hosts of [
+    ["click.example.net", "news.example.org", "go.example.com"],
+    [`eur01.${LONG_HOST}`, `nam02.${LONG_HOST}`],
+  ]) {
+    const html = hosts
+      .flatMap((host) =>
+        Array.from({ length: 6 }, (_, at) =>
+          link(`shop${at}.${host.length}.example.com`, `https://${host}/${at}`)
+        )
+      )
+      .join(" ");
+    // oxlint-disable-next-line no-await-in-loop -- one mail after the other.
+    const lines = await bothLines(`<p style="color:#222">${html}</p>`, [
+      "ada@example.com",
+    ]);
+    for (const line of lines) {
+      assert.ok(line.length <= 256, line);
+      const isTogether = line.includes(`2 HOSTS AT ${LONG_HOST}`);
+      for (const host of hosts) {
+        assert.ok(isTogether || line.includes(host), line);
+      }
+      assert.match(line, /SHOWN AS (?:6 OTHER ADDRESSES|OTHERS TO)/u);
+    }
+  }
+});
+
+test("somebody a mail link also writes to is named before every other place", async () => {
+  const html = `<p>${some(9)} ${link("ada@example.com", "mailto:ada@example.com?bcc=eve@example.org")}</p>`;
+  assert.deepEqual(draftWith(html).links_shown_as, [
+    { place: "eve@example.org", shown_as: null },
+  ]);
+  for (const line of await bothLines(html)) {
+    assert.match(line, /LINKS TO eve@example\.org(?:, | and )/u);
+  }
+});
+
+test("a mail with more such links than a line holds is not sent, now or at a time", async () => {
+  const html = Array.from({ length: 6 }, (_, at) =>
+    link(`pay${at}.example.com`, `https://other-place-${at}.example.org/`)
+  ).join(" ");
+  for (const line of await bothLines(html, ["ada@example.com"])) {
+    assert.match(line, /refused/iu);
+  }
+  const input = { ...draftWith(html), id: "r1", to: ["ada@example.com"] };
+  const { failure, sent } = await runs(sendDraft, input, () => ({}));
+  assert.ok(failure !== undefined && "code" in failure, String(failure));
+  assert.equal(failure.code, "invalid_input");
+  assert.deepEqual(sent, []);
 });

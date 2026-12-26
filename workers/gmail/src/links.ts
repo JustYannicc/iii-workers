@@ -14,12 +14,39 @@ export const APP = "OPENS AN APP: ";
 /** The longest target without a host that a person could read whole. */
 const ENOUGH = 60;
 
+/** A target as a browser reads it, one without a host against a host that is nowhere; null for none. */
 const parsed = (address: string) => {
   if (URL.canParse(address)) {
     return new URL(address);
   }
   const base = `https://${NOWHERE}`;
   return URL.canParse(address, base) ? new URL(address, base) : null;
+};
+
+/** A web address wrapped by Google's own pages, as one gets it by copying a link from them. */
+const isWrapped = ({ hostname, pathname, protocol }: URL) =>
+  /^https?:$/u.test(protocol) &&
+  /^(?:www\.)?google\.com$/u.test(hostname) &&
+  pathname === "/url";
+/**
+ * The target of a link, unwrapped once where it is Google's own forwarding to another address: that one
+ * is where whoever follows it arrives. With two targets, or none, nobody could say which, so it stays theirs.
+ */
+export const targetOf = (address: string) => {
+  const target = parsed(address);
+  if (target === null || !isWrapped(target)) {
+    return target;
+  }
+  const { searchParams } = target;
+  const [inside = "", ...others] = [
+    ...searchParams.getAll("q"),
+    ...searchParams.getAll("url"),
+  ].filter((each) => each !== "");
+  return others.length === 0 &&
+    /^https?:\/\//iu.test(inside) &&
+    URL.canParse(inside)
+    ? new URL(inside)
+    : target;
 };
 
 /** The fields of a mail link (RFC 6068) that name somebody it writes to. */
@@ -63,7 +90,7 @@ export const placesOf = (href: string): readonly string[] => {
   if (address.startsWith("#")) {
     return [];
   }
-  const target = parsed(address);
+  const target = targetOf(address);
   if (target === null || target.hostname === NOWHERE) {
     return [UNREADABLE];
   }
