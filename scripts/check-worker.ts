@@ -18,10 +18,7 @@ import { Option, Result, Schema } from "effect";
 import { parse as parseJsonc } from "jsonc-parser";
 import type { ParseError } from "jsonc-parser";
 
-import {
-  jsonFormat,
-  registration,
-} from "../packages/iii-effect/src/contract.ts";
+import { registration } from "../packages/iii-effect/src/contract.ts";
 import {
   configChangeId,
   connectionsId,
@@ -29,6 +26,7 @@ import {
   settingsStatusId,
   uiContentId,
 } from "../packages/iii-effect/src/ids.ts";
+import { jsonFormat } from "../packages/iii-effect/src/json-format.ts";
 import { settingsFormat } from "../packages/iii-effect/src/settings-entry.ts";
 import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
 import { matchesGlob } from "../workers/agent-guard/src/globs.ts";

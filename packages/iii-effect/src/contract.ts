@@ -2,7 +2,9 @@
 // engine shows for it. Workers that call the function import the same contract.
 import * as Schema from "effect/Schema";
 
+import { assertFinite } from "./finite.ts";
 import { isRecord } from "./is-record.ts";
+import { jsonFormat } from "./json-format.ts";
 import { declaredView, declaredVisibility } from "./view-spec.ts";
 import type { ViewDeclaration, ViewOptions, Visibility } from "./view-spec.ts";
 
@@ -291,61 +293,6 @@ const guardSpec = <I>(
 
 /** A contract of any input, output and failure, for code that only needs its id or formats. */
 export type AnySpec = FunctionSpec<unknown, unknown, unknown>;
-
-const NON_FINITE = new Set(["NaN", "Infinity", "-Infinity"]);
-
-const isObjectNode = (node: unknown): node is Record<string, unknown> =>
-  typeof node === "object" && node !== null;
-
-const namesNonFinite = (node: unknown): boolean =>
-  isObjectNode(node) &&
-  ((Array.isArray(node.enum) &&
-    node.enum.some((value) => NON_FINITE.has(String(value)))) ||
-    (typeof node.const === "string" && NON_FINITE.has(node.const)));
-
-const isNumberNode = (node: unknown): boolean =>
-  isObjectNode(node) && (node.type === "number" || node.type === "integer");
-
-/**
- * JSON pointers of the places in a JSON Schema that admit NaN or ±Infinity (as strings): an
- * `anyOf` or `oneOf` with a number branch beside a branch naming them, which is the shape
- * `Schema.Number` gives. A string `"Infinity"` elsewhere is a word, such as `Schema.Duration`'s
- * `_tag`, and passes.
- */
-const nonFinitePlaces = (node: unknown, at = ""): string[] => {
-  if (Array.isArray(node)) {
-    return node.flatMap((child, index) =>
-      nonFinitePlaces(child, `${at}/${index}`)
-    );
-  }
-  if (!isObjectNode(node)) {
-    return [];
-  }
-  const branches = [node.anyOf, node.oneOf].flatMap(
-    (list): readonly unknown[] => (Array.isArray(list) ? list : [])
-  );
-  const admits = branches.some(isNumberNode) && branches.some(namesNonFinite);
-  return [
-    ...(admits ? [at === "" ? "/" : at] : []),
-    ...Object.entries(node).flatMap(([key, child]) =>
-      nonFinitePlaces(child, `${at}/${key}`)
-    ),
-  ];
-};
-
-/**
- * Refuse a schema whose JSON form admits NaN or ±Infinity: `Schema.Number` travels as
- * `anyOf[number, "NaN" | "Infinity" | "-Infinity"]`, so the engine, the console and every agent
- * would accept the strings, and the field's description disappears behind the `anyOf`.
- */
-export const assertFinite = (where: string, schema: Schema.Top): void => {
-  const places = nonFinitePlaces(jsonFormat(schema));
-  if (places.length > 0) {
-    throw new Error(
-      `${where}: the schema admits NaN and ±Infinity at ${places.join(", ")} (Schema.Number); use Schema.Finite, or Schema.Int for whole numbers`
-    );
-  }
-};
 
 /** Throws unless `keeps` says something, beside the one mark that promises nothing is lost. */
 const assertKeeps = ({
@@ -664,30 +611,6 @@ export const defineFunction = <I, O, E = never>(spec: {
   const called =
     spec.calledBy === undefined ? kept : { ...kept, calledBy: spec.calledBy };
   return whoCalls(spec, called);
-};
-
-/** "Anything but null": how Effect writes a struct without fields, with any annotations beside. */
-const isEmptyStruct = (node: Record<string, unknown>) =>
-  isObjectNode(node.not) &&
-  Object.keys(node.not).length === 1 &&
-  node.not.type === "null" &&
-  !("type" in node) &&
-  !("properties" in node);
-
-/** JSON Schema of the JSON form of `schema`, in the shape `request_format` and `response_format` take. */
-export const jsonFormat = (schema: Schema.Top): Record<string, unknown> => {
-  const document = Schema.toJsonSchemaDocument(schema);
-  // A struct without fields comes out as "anything but null", which iii's tools and the registry
-  // read as untyped ("unknown"). Say what it is: an object, as iii's own workers write it.
-  if (isEmptyStruct(document.schema)) {
-    const { not: _anything, ...annotations } = document.schema;
-    return { ...annotations, type: "object" };
-  }
-  const definitions =
-    Object.keys(document.definitions).length > 0
-      ? { $defs: document.definitions }
-      : {};
-  return { ...document.schema, ...definitions };
 };
 
 /** What the engine shows for a function: its description, both formats, and any metadata. */

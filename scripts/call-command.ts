@@ -17,8 +17,8 @@ import {
   managerToken,
   takesManagerToken,
 } from "../packages/iii-effect-adapters/src/manager-token.ts";
-import { jsonFormat } from "../packages/iii-effect/src/contract.ts";
 import type { AnySpec } from "../packages/iii-effect/src/contract.ts";
+import { jsonFormat } from "../packages/iii-effect/src/json-format.ts";
 import { ownerOf } from "./stock-workers.ts";
 import { namedContracts } from "./worker-contracts.ts";
 

@@ -13,8 +13,8 @@
 import { Option, Predicate, Result, Schema } from "effect";
 import type { SchemaAST } from "effect";
 
-import { jsonFormat } from "../packages/iii-effect/src/contract.ts";
 import type { AnySpec } from "../packages/iii-effect/src/contract.ts";
+import { jsonFormat } from "../packages/iii-effect/src/json-format.ts";
 
 /** The field, by the engine's name for it. */
 const FIELD = "_caller_worker_id";

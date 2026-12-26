@@ -4,8 +4,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { jsonFormat } from "../packages/iii-effect/src/contract.ts";
 import type { AnySpec, OnBehalf } from "../packages/iii-effect/src/contract.ts";
+import { jsonFormat } from "../packages/iii-effect/src/json-format.ts";
 import { codeOnly, escape } from "./code-text.ts";
 import type { ActsFor } from "./on-behalf.ts";
 import { isOwnId } from "./stock-workers.ts";

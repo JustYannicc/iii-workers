@@ -607,7 +607,8 @@ The wide event's lifetime is the invocation's lifetime, which this package owns:
 
 | File | For |
 | --- | --- |
-| `src/contract.ts` | Contracts, schema-to-format derivation, the non-finite number check |
+| `src/contract.ts`, `src/json-format.ts` | Contracts, schema-to-format derivation |
+| `src/finite.ts`, `src/finite.page.ts` | The non-finite number check, and what a console page's build takes for it (`browser` in `package.json`): nothing, since the worker checked the same contracts |
 | `src/console-page.ts` | `consolePage`: a worker's page in iii's console |
 | `src/client-entry.ts`, `src/wire-call.ts` | `iii-effect/client`, and the caller's half of the failure wire format |
 | `src/contract-entry.ts`, `src/failures.ts`, `src/is-record.ts` | `iii-effect/contract`, and the parts of it kept apart from modules that need Node |
