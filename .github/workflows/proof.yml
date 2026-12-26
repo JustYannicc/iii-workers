@@ -11,26 +11,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: step3, commit: 8a6c37d43ad9565dfca08a07c0164d440caca070, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { part: step3, commit: 8a6c37d43ad9565dfca08a07c0164d440caca070, folder: harness, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { part: step3, commit: 8a6c37d43ad9565dfca08a07c0164d440caca070, folder: acp-client, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { part: step3, commit: 8a6c37d43ad9565dfca08a07c0164d440caca070, folder: acp-client, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { part: step3, commit: 8a6c37d43ad9565dfca08a07c0164d440caca070, folder: approval-gate, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { part: step3, commit: 8a6c37d43ad9565dfca08a07c0164d440caca070, folder: approval-gate, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { part: step3, commit: 8a6c37d43ad9565dfca08a07c0164d440caca070, folder: session-manager, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { part: step3, commit: 8a6c37d43ad9565dfca08a07c0164d440caca070, folder: session-manager, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { part: step3, commit: 8a6c37d43ad9565dfca08a07c0164d440caca070, folder: harness-tui, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { part: step3, commit: 8a6c37d43ad9565dfca08a07c0164d440caca070, folder: harness-tui, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { part: step3, commit: 8a6c37d43ad9565dfca08a07c0164d440caca070, folder: eval, what: check, run: 'cargo check --locked --all-targets --all-features' }
-          - { part: step3, commit: 8a6c37d43ad9565dfca08a07c0164d440caca070, folder: fp, what: check, run: 'cargo check --locked --all-targets --all-features' }
-          - { part: step1, commit: 6ba7b07a67d15cb469b97314a8f2ee2256c08b10, folder: harness, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { part: step1, commit: 6ba7b07a67d15cb469b97314a8f2ee2256c08b10, folder: acp-client, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { part: step1, commit: 6ba7b07a67d15cb469b97314a8f2ee2256c08b10, folder: session-manager, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { part: step1, commit: 6ba7b07a67d15cb469b97314a8f2ee2256c08b10, folder: harness-tui, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { part: step2, commit: d35767aa7eeaada359238ade03f8ab21b2c505cc, folder: harness, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { part: step2, commit: d35767aa7eeaada359238ade03f8ab21b2c505cc, folder: approval-gate, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { part: step2, commit: d35767aa7eeaada359238ade03f8ab21b2c505cc, folder: session-manager, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { part: step1, commit: 6ba7b07a67d15cb469b97314a8f2ee2256c08b10, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { part: step3, commit: ab00de24cfadedf579f0a64e5e4a5fde4ebc7951, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { part: step3, commit: ab00de24cfadedf579f0a64e5e4a5fde4ebc7951, folder: harness, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step3, commit: ab00de24cfadedf579f0a64e5e4a5fde4ebc7951, folder: acp-client, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { part: step3, commit: ab00de24cfadedf579f0a64e5e4a5fde4ebc7951, folder: acp-client, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step3, commit: ab00de24cfadedf579f0a64e5e4a5fde4ebc7951, folder: approval-gate, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { part: step3, commit: ab00de24cfadedf579f0a64e5e4a5fde4ebc7951, folder: approval-gate, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step3, commit: ab00de24cfadedf579f0a64e5e4a5fde4ebc7951, folder: session-manager, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { part: step3, commit: ab00de24cfadedf579f0a64e5e4a5fde4ebc7951, folder: session-manager, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step3, commit: ab00de24cfadedf579f0a64e5e4a5fde4ebc7951, folder: harness-tui, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { part: step3, commit: ab00de24cfadedf579f0a64e5e4a5fde4ebc7951, folder: harness-tui, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step3, commit: ab00de24cfadedf579f0a64e5e4a5fde4ebc7951, folder: eval, what: check, run: 'cargo check --locked --all-targets --all-features' }
+          - { part: step3, commit: ab00de24cfadedf579f0a64e5e4a5fde4ebc7951, folder: fp, what: check, run: 'cargo check --locked --all-targets --all-features' }
+          - { part: step1, commit: a4a4b3f63602c2654576875a013767388274578b, folder: harness, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step1, commit: a4a4b3f63602c2654576875a013767388274578b, folder: acp-client, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step1, commit: a4a4b3f63602c2654576875a013767388274578b, folder: session-manager, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step1, commit: a4a4b3f63602c2654576875a013767388274578b, folder: harness-tui, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step2, commit: 20381b713ea58147da3464c6b04e380a5d5cf2a6, folder: harness, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step2, commit: 20381b713ea58147da3464c6b04e380a5d5cf2a6, folder: approval-gate, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step2, commit: 20381b713ea58147da3464c6b04e380a5d5cf2a6, folder: session-manager, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step1, commit: a4a4b3f63602c2654576875a013767388274578b, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
