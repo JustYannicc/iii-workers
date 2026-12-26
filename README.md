@@ -42,7 +42,6 @@ Layers and tools beside iii's own workers.
 | [agent-guard](workers/agent-guard) | Keeps every agent session away from the functions on its list, through the agent harness's pre-call hook. |
 | [anki](workers/anki) | Anki flashcards kept by the engine, with decks, notes, cards, reviews, media, stats and sync with your own Anki sync server. |
 | [apple-health](workers/apple-health) | Imports an Apple Health export into the health worker and reads what it has no kind for from the export. |
-| [browser-hints](workers/browser-hints) | Points agents to installed functions when they open a website, while leaving the browser available. |
 | [capture](workers/capture) | Keep original text and voice captures for later processing. |
 | [chat-history](workers/chat-history) | Searches and reads your past conversations with AI assistants, starting with ChatGPT. |
 | [chat-history-chatgpt](workers/chat-history-chatgpt) | Brings your ChatGPT conversations into chat-history from ChatGPT's data export. |
@@ -117,6 +116,7 @@ One outside product each, reached as the accounts a person connected through `co
 | [audible](workers/audible) | A person's Audible library, listening progress, catalogue, wishlist, membership and purchases, playable copies of their books in storage, and events for new books and wishlist sales. |
 | [audiobook-feed](workers/audiobook-feed) | Your audiobooks as private podcast feeds, one per book and one for the whole library, served from the engine and kept up to date. |
 | [aws](workers/aws) | AWS accounts through IAM Identity Center, with the account and role picker, production marks and AWS's managed MCP server, for a sign-in connected through Connect. |
+| [browser-hints](workers/browser-hints) | Points agents to installed functions when they open a website, while leaving the browser available. |
 | [client-auth](workers/client-auth) | Checks a client's key for rbac-proxy and says which functions it may call. |
 | [cloakbrowser](workers/cloakbrowser) | Supplies CloakBrowser, CloakHQ's patched Chromium, to iii's browser worker as its Chromium provider. |
 | [command-line](workers/command-line) | Runs vendors' own command-line tools as accounts already connected in iii, without giving a tool the sign-in. |
