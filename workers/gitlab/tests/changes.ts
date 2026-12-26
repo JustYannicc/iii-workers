@@ -3,6 +3,7 @@
 import type { Answer, Sent } from "connect/testing";
 
 import * as contracts from "../src/contracts.ts";
+import { ruleOf, withRules } from "./branch-rules-world.ts";
 import { change } from "./change.ts";
 import type { Change } from "./change.ts";
 import {
@@ -22,7 +23,7 @@ import {
   variable,
   versionOf,
 } from "./fixtures.ts";
-import { listed, members } from "./members-world.ts";
+import { grace, listed, members } from "./members-world.ts";
 
 const P = "/api/v4/projects/team%2Fengine";
 const account = "work";
@@ -88,6 +89,23 @@ const elsewhere = (sent: Sent): Answer => {
   ];
   return ok(others.find(([part]) => sent.path.includes(part))?.[1]);
 };
+const invitation = { access_level: 20, invite_email: "grace@example.com" };
+const noInvitation = ({ path }: Sent) =>
+  ok(path === "/api/v4/user" ? user : []);
+/** She asked to get into the project. */
+const asked = (sent: Sent): Answer =>
+  sent.path.endsWith("/access_requests") ? ok([grace]) : members()(sent);
+/** What reading the rules asks. */
+const READS_RULES = [`GET ${P}`, `GET ${P}/protected_branches?per_page=100`];
+const onMain = {
+  ...at,
+  allow_force_push_now: false,
+  covers_default: true,
+  merge_now: "maintainers",
+  name: "main",
+  other_rules: [],
+  push_now: "nobody",
+} as const;
 const missing = (sent: Sent): Answer =>
   sent.path.includes("/variables/")
     ? { body: { message: "404 Variable Not Found" }, status: 404 }
@@ -729,6 +747,155 @@ export const changes: readonly Change[] = [
       visibility: "private",
     },
     other: members({ project: { visibility: "public" } }),
+  }),
+  change({
+    answers: { status: "success" },
+    contract: contracts.createInvitation,
+    describe: contracts.describeCreateInvitation,
+    expected: {
+      bodies: [{ access_level: 20, email: "grace@example.com" }],
+      line: 'Invite "grace@example.com" to team/engine as Reporter with no end. Its link lets anybody in. An account of that address gets this role and end instead of its own. Can read its code and confidential issues. May take a paid seat. As "work"',
+      paths: [
+        "GET /api/v4/user",
+        "GET /api/v4/user/emails?per_page=100",
+        `GET ${P}/members?query=grace%40example.com`,
+        `GET ${P}/invitations?query=grace%40example.com`,
+        `POST ${P}/invitations`,
+        `GET ${P}/invitations?query=grace%40example.com`,
+      ],
+    },
+    has: noInvitation,
+    input: {
+      ...at,
+      email: "grace@example.com",
+      expires_at: null,
+      role: "reporter",
+    },
+    other: (sent) =>
+      sent.path.endsWith("/invitations")
+        ? ok([invitation])
+        : noInvitation(sent),
+  }),
+  change({
+    answers: null,
+    contract: contracts.deleteInvitation,
+    describe: contracts.describeDeleteInvitation,
+    expected: {
+      bodies: [undefined],
+      line: 'Take back the invitation for "grace@example.com" to GitLab team/engine as Reporter. The link in its mail stops working. GitLab does not tell them. As account "work"',
+      paths: [
+        `GET ${P}/invitations?query=grace%40example.com`,
+        `DELETE ${P}/invitations/grace%40example.com`,
+      ],
+    },
+    has: () => ok([invitation]),
+    input: { ...at, email: "grace@example.com", role_now: "reporter" },
+    other: () => ok([{ ...invitation, access_level: 40 }]),
+  }),
+  change({
+    answers: listed(30),
+    contract: contracts.approveRequest,
+    describe: contracts.describeApproveRequest,
+    expected: {
+      bodies: [{ access_level: 30 }],
+      line: 'Let @grace.hopper ("Grace Hopper", id 8), who asked for it, into team/engine as Developer with no end. Can read its code and confidential issues, push, run pipelines. May take a paid seat. May mail them. As "work"',
+      paths: [
+        `${USERS}grace.hopper`,
+        `GET ${P}/access_requests?page=1&per_page=100`,
+        `PUT ${P}/access_requests/8/approve`,
+        `GET ${P}/members/8`,
+      ],
+    },
+    has: asked,
+    input: { ...onMember, role: "developer" },
+    other: (sent) =>
+      sent.path.endsWith("/access_requests")
+        ? ok([])
+        : members({ direct: null })(sent),
+  }),
+  change({
+    answers: null,
+    contract: contracts.denyRequest,
+    describe: contracts.describeDenyRequest,
+    expected: {
+      bodies: [undefined],
+      line: 'Turn down @grace.hopper ("Grace Hopper", id 8), who asked to get into GitLab team/engine. GitLab may mail them. They can ask again. As account "work"',
+      paths: [
+        `${USERS}grace.hopper`,
+        `GET ${P}/access_requests?page=1&per_page=100`,
+        `DELETE ${P}/access_requests/8`,
+      ],
+    },
+    has: asked,
+    input: onMember,
+    other: () => ok([]),
+  }),
+  change({
+    answers: ruleOf("release/*", 0, 30),
+    contract: contracts.protectBranch,
+    describe: contracts.describeProtectBranch,
+    expected: {
+      bodies: [
+        {
+          allow_force_push: false,
+          merge_access_level: 30,
+          name: "release/*",
+          push_access_level: 0,
+        },
+      ],
+      line: 'Protect "release/*" of GitLab team/engine (new branches too). Push: nobody. Merge: Developers and up. No force push. Its pipelines get the protected CI/CD variables. As account "work"',
+      paths: [...READS_RULES, `POST ${P}/protected_branches`],
+    },
+    has: withRules(ruleOf("main", 0, 40)),
+    input: {
+      ...at,
+      allow_force_push: false,
+      covers_default: false,
+      merge: "developers",
+      name: "release/*",
+      other_rules: [],
+      push: "nobody",
+    },
+    other: withRules(ruleOf("*", 40, 40)),
+    keepsName: true,
+  }),
+  change({
+    answers: ruleOf("main", 30, 40),
+    contract: contracts.changeRule,
+    describe: contracts.describeChangeRule,
+    expected: {
+      bodies: [
+        {
+          allow_force_push: false,
+          allowed_to_push: [{ access_level: 30, id: 1 }],
+        },
+      ],
+      line: 'Change the protection of "main" of GitLab team/engine, its default branch. Push: Developers and up instead of nobody. Merge: Maintainers and up (and who may push) instead of Maintainers and up. Force push: no, as before. As account "work"',
+      paths: [...READS_RULES, `PATCH ${P}/protected_branches/main`],
+    },
+    has: withRules(ruleOf("main", 0, 40)),
+    input: {
+      ...onMain,
+      allow_force_push: false,
+      merge: "maintainers",
+      push: "developers",
+    },
+    other: withRules(ruleOf("main", 40, 40)),
+    keepsName: true,
+  }),
+  change({
+    answers: null,
+    contract: contracts.unprotectBranch,
+    describe: contracts.describeUnprotectBranch,
+    expected: {
+      bodies: [undefined],
+      line: 'Unprotect "main" of team/engine, its default branch. Until now: push nobody, merge Maintainers and up. Every Developer and up can then push and force push. Its CI loses the protected variables. Any approval rules end, or spread to every branch. As "work"',
+      paths: [...READS_RULES, `DELETE ${P}/protected_branches/main`],
+    },
+    has: withRules(ruleOf("main", 0, 40)),
+    input: onMain,
+    other: withRules(ruleOf("main", 0, 40, { allow_force_push: true })),
+    keepsName: true,
   }),
   change({
     answers: { slug: "home" },

@@ -42,6 +42,7 @@ rules:
   - gitlab::repo::read
   - gitlab::repo::compare
   - gitlab::branch::list
+  - gitlab::branch::rules
   - gitlab::commit::list
   - gitlab::commit::view
   - gitlab::mr::list

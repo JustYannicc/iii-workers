@@ -226,3 +226,91 @@ export const ENDS_THEIRS: Phrase = {
   full: "Ends invitations they sent, their on-call shifts and escalation rules that call them",
   spare: "Ends invitations they sent, on-call shifts, escalations to them",
 };
+
+/**
+ * Who gets in by an invitation: GitLab asks nobody who opens its link whether it was sent to them. And what
+ * it does to who has an account of that address: it writes the role and the end over what they have.
+ */
+export const BY_LINK: Phrase = {
+  brief: "LINK LETS ANYBODY IN, RESETS THAT ADDRESS'S ROLE+END",
+  full: "Whoever opens the link in that mail gets in. An account with that address gets this role and end at once, in place of its own",
+  small: "Its link lets anybody in. Resets that address's role and end",
+  spare:
+    "Its link lets anybody in. An account of that address gets this role and end instead of its own",
+};
+export const LINK_ENDS: Phrase = {
+  brief: "ITS LINK ENDS",
+  full: "The link in its mail stops working",
+  spare: "Its link stops working",
+};
+/** Of an invitation taken back GitLab sends no mail. */
+export const UNTOLD: Phrase = {
+  brief: "NOT TOLD",
+  full: "GitLab does not tell them",
+  spare: "They are not told",
+};
+export const ASK_AGAIN: Phrase = {
+  brief: "CAN ASK AGAIN",
+  full: "They can ask again",
+};
+
+/** What a rule of its own does to a branch besides: its pipelines are trusted with more. */
+export const GETS_VARIABLES: Phrase = {
+  brief: "CI GETS PROTECTED VARIABLES",
+  full: "Its pipelines get the protected CI/CD variables",
+  spare: "Its CI gets the protected variables",
+};
+export const LOSES_VARIABLES: Phrase = {
+  brief: "CI LOSES PROTECTED VARIABLES",
+  full: "Its pipelines no longer get the protected CI/CD variables",
+  small: "CI loses protected variables",
+  spare: "Its CI loses the protected variables",
+};
+export const FORCE: Phrase = {
+  brief: "FORCE PUSH TOO",
+  full: "Who may push may also force push, over others' commits",
+  small: "Force push too",
+  spare: "Who may push may force push",
+};
+export const NO_FORCE: Phrase = {
+  brief: "NO FORCE PUSH",
+  full: "No force push",
+};
+/** What a branch without a rule is open to. */
+export const OPENS: Phrase = {
+  brief: "DEVELOPERS+ PUSH, FORCE PUSH, DELETE",
+  full: "Every Developer and up can then push to it, force push over others' commits and delete it",
+  small: "Developers+ can then push, force push, delete",
+  spare: "Every Developer and up can then push, force push and delete it",
+};
+/** The same for the default branch, which GitLab lets nobody delete. */
+export const OPENS_DEFAULT: Phrase = {
+  brief: "DEVELOPERS+ PUSH, FORCE PUSH",
+  full: "Every Developer and up can then push to it and force push over others' commits",
+  small: "Developers+ can then push, force push",
+  spare: "Every Developer and up can then push and force push",
+};
+/** The same for a pattern with the default branch in it, which is open to all but being deleted. */
+export const OPENS_MOST: Phrase = {
+  brief: "DEVELOPERS+ PUSH+FORCE PUSH ALL, DELETE ALL BUT DEFAULT",
+  full: "Every Developer and up can then push to all of them, the default branch too, force push over others' commits, and delete all but the default",
+  small: "Developers+ can push, force push all, delete all but the default",
+  spare:
+    "Every Developer and up can then push and force push all of them, delete all but the default",
+};
+/**
+ * An approval rule or a status check that names branches loses this one, and one left without any counts
+ * for all: https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/models/approval_project_rule.rb
+ */
+export const SPREADS: Phrase = {
+  brief: "ANY APPROVAL RULES SPREAD",
+  full: "Any approval rules and checks for it alone then count for every branch",
+  spare: "Any approval rules for it alone spread to every branch",
+};
+/** The same where nothing protects it any more, which those for all protected branches ask for. */
+export const FREED: Phrase = {
+  brief: "ANY APPROVAL RULES END/SPREAD",
+  full: "Any approval rules for protected branches then skip it, those for it alone count for every branch",
+  small: "Any approval rules end or spread",
+  spare: "Any approval rules end, or spread to every branch",
+};

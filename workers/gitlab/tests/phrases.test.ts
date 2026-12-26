@@ -30,6 +30,35 @@ const CLUSTER = /cluster resources/iu;
 
 /** Every phrase that never changes, by its name or its full words, with what it has to say. */
 const FACTS = {
+  ASK_AGAIN: [/can ask again/iu],
+  FORCE: [/push/iu, /force push/iu],
+  FREED: [/approval rules/iu, /skip|end/iu, /every branch|spread/iu],
+  GETS_VARIABLES: [/pipelines|CI/iu, /gets?/iu, /protected/iu, /variables/iu],
+  LOSES_VARIABLES: [/no longer|loses/iu, /protected/iu, /variables/iu],
+  NO_FORCE: [/no force push/iu],
+  OPENS: [
+    /developers?/iu,
+    /push, force push|push to it, force push/iu,
+    /delete/iu,
+  ],
+  OPENS_DEFAULT: [/developers?/iu, /push.*force push/iu],
+  OPENS_MOST: [
+    /developers?/iu,
+    /push.*force push/iu,
+    /\ball\b.*delete/iu,
+    /delete all but (?:the )?default/iu,
+  ],
+  SPREADS: [/approval rules/iu, /every branch|spread/iu],
+  BY_LINK: [
+    /link/iu,
+    /gets in|lets anybody in/iu,
+    /that address/iu,
+    /role/iu,
+    /end/iu,
+    /resets|(?:in place|instead) of its own/iu,
+  ],
+  UNTOLD: [/not (?:tell|told)/iu],
+  LINK_ENDS: [/link (?:.*stops|ends)/iu],
   DEVELOPER: [/code/iu, CONFIDENTIAL, /push/iu, /run(?:s)? (?:pipelines|CI)/iu],
   ENDS_THEIRS: [
     /ends/iu,

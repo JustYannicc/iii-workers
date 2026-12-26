@@ -53,6 +53,16 @@ export {
   type ThroughGroups,
 } from "./contracts/members.ts";
 export {
+  approveRequest,
+  createInvitation,
+  deleteInvitation,
+  denyRequest,
+  describeApproveRequest,
+  describeCreateInvitation,
+  describeDeleteInvitation,
+  describeDenyRequest,
+} from "./contracts/letting-in.ts";
+export {
   approveMr,
   approveMrAny,
   commentMr,
@@ -81,6 +91,18 @@ export {
   onAccountRemoved,
   pipelineFinished,
 } from "./contracts/events.ts";
+export {
+  type Allowed,
+  type BranchRule,
+  changeRule,
+  describeChangeRule,
+  describeProtectBranch,
+  describeUnprotectBranch,
+  type OwnRule,
+  protectBranch,
+  unprotectBranch,
+  viewRules,
+} from "./contracts/branch-rules.ts";
 export {
   createBranch,
   createBranchAny,

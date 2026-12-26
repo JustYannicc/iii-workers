@@ -67,5 +67,5 @@ test("every function that asks is in the table", () => {
     asking.toSorted(),
     [...new Set(changes.map(({ id }) => id))].toSorted()
   );
-  assert.equal(asking.length, 26);
+  assert.equal(asking.length, 33);
 });

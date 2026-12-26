@@ -128,3 +128,31 @@ export const describeRemoveMemberLive = implementDescription(
   contracts.describeRemoveMember,
   contracts.describeRemoveMember.line
 );
+export const describeApproveRequestLive = implementDescription(
+  contracts.describeApproveRequest,
+  contracts.describeApproveRequest.line
+);
+export const describeCreateInvitationLive = implementDescription(
+  contracts.describeCreateInvitation,
+  contracts.describeCreateInvitation.line
+);
+export const describeDeleteInvitationLive = implementDescription(
+  contracts.describeDeleteInvitation,
+  contracts.describeDeleteInvitation.line
+);
+export const describeDenyRequestLive = implementDescription(
+  contracts.describeDenyRequest,
+  contracts.describeDenyRequest.line
+);
+export const describeChangeRuleLive = implementDescription(
+  contracts.describeChangeRule,
+  contracts.describeChangeRule.line
+);
+export const describeProtectBranchLive = implementDescription(
+  contracts.describeProtectBranch,
+  contracts.describeProtectBranch.line
+);
+export const describeUnprotectBranchLive = implementDescription(
+  contracts.describeUnprotectBranch,
+  contracts.describeUnprotectBranch.line
+);
