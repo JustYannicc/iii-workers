@@ -3,12 +3,13 @@ import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
 import { AskFailure, asking, closed } from "./asking.ts";
-import { isWorded } from "./changed.ts";
+import { isWorded, sayingPeople } from "./changed.ts";
 import {
   about,
   copied,
   noPlaceholder,
   onTicket,
+  personSaid,
   saying,
   solvesToo,
   ticketId,
@@ -98,7 +99,9 @@ export const { contract: applyMacro, describe: describeApplyMacro } = asking({
       (most, isBrief) =>
         `Apply macro ${whole(input.macro_name)} (${input.id}) to ${about(input.ticket_id, input, most, isBrief)}${copied(input, most)}: ${listing(
           input.comment === null ? undefined : commentLine(input.comment, most),
-          ...input.changes
+          ...input.changes.map((change) =>
+            sayingPeople(change, (person) => personSaid(person, most))
+          )
         )}. ${solvesToo(input.incidents_now, input.comment !== null, isBrief)}It may mail them`,
       input.account
     ),

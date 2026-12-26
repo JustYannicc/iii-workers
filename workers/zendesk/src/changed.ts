@@ -1,6 +1,8 @@
 // How a change is worded, in the line a person approves and in a macro's preview, which
 // zendesk::macros::apply takes back as it is. Each wording is written once, as a form with gaps: what it
 // says and the pattern of all it can say both come from that. Pure.
+import { Option, Schema } from "effect";
+
 import { whole } from "./words.ts";
 
 const GAP = /\{(?<gap>\w+)\}/gu;
@@ -162,6 +164,25 @@ const ALL = new RegExp(
     .join("|")})$`,
   "u"
 );
+
+const OF_PEOPLE = new RegExp(`^(?:assignee|${ROLES.join("|")}) `, "u");
+const QUOTED = new RegExp(TEXT, "gu");
+const readQuoted = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.String)
+);
+
+/** A change as the line has it: each person in it as `says` says them, all else in its own words. */
+export const sayingPeople = (
+  change: string,
+  says: (person: string) => string
+) =>
+  OF_PEOPLE.test(change)
+    ? change.replaceAll(QUOTED, (text) =>
+        readQuoted(text).pipe(
+          Option.match({ onNone: () => text, onSome: says })
+        )
+      )
+    : change;
 
 /** Whether a change is in the preview's own words: nobody else's stand in the line without quotes. */
 export const isWorded = (change: string) => ALL.test(change);

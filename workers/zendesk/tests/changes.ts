@@ -2,6 +2,7 @@
 // order, and a change of each field it takes. asks.test.ts and fields.test.ts go through it.
 import { Schema } from "effect";
 import type { FunctionSpec } from "iii-effect/contract";
+import { unmarkedAddresses } from "person-approval/testing";
 
 import * as contracts from "../src/contracts.ts";
 import {
@@ -25,6 +26,8 @@ export interface Change {
   readonly approved: () => Promise<Ran>;
   readonly denied: () => Promise<Ran>;
   readonly unasked: () => Promise<Ran>;
+  /** The addresses its samples hold whose line does not say that a letter of them is another one. */
+  readonly unmarked: () => Promise<readonly string[]>;
   /** Approved, while Zendesk has something else than the person read. */
   readonly elsewhere: readonly (() => Promise<Ran>)[];
   readonly expected: {
@@ -114,6 +117,12 @@ const change = <I extends object, O, E>(row: {
       );
     },
     unasked: async () => await unasked(contract, input, has(world())),
+    unmarked: async () =>
+      await unmarkedAddresses({
+        calls: [input, start, ...samples.map((one) => ({ ...start, ...one }))],
+        contract,
+        lineOf: async (call) => await lineOf(describe, call),
+      }),
   };
 };
 

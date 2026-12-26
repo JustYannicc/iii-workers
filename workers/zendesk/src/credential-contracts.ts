@@ -8,6 +8,7 @@ import { defineFunction } from "iii-effect/contract";
 
 import { isWrittenOut, WRITTEN_OUT, writtenOut } from "./addresses.ts";
 import { asking, AskFailure, changesNothing } from "./asking.ts";
+import { personSaid } from "./on-ticket.ts";
 import { service } from "./service.ts";
 import { ZendeskId } from "./shapes.ts";
 import { fitted, fittedOrBrief, listing, quoted, whole } from "./words.ts";
@@ -101,8 +102,8 @@ export const { contract: deleteApiToken, describe: describeDeleteApiToken } =
         made_by_now: maker,
       } = input;
       return fitted(
-        () =>
-          `Delete FOR GOOD the Zendesk API token ${whole(input.description_now)} (${input.id}), made ${whole(input.created_now)} ${maker === undefined ? "by nobody Zendesk names" : `by ${whole(maker)}`}${assigned === undefined ? "" : ` for ${whole(assigned)}`}, ${used === undefined ? "NEVER used" : `last used ${dayOf(used)}`}: everything signing in with it stops at once`,
+        (most) =>
+          `Delete FOR GOOD the Zendesk API token ${whole(input.description_now)} (${input.id}), made ${whole(input.created_now)} ${maker === undefined ? "by nobody Zendesk names" : `by ${personSaid(maker, most)}`}${assigned === undefined ? "" : ` for ${personSaid(assigned, most)}`}, ${used === undefined ? "NEVER used" : `last used ${dayOf(used)}`}: everything signing in with it stops at once`,
         input.account
       );
     },
@@ -202,17 +203,15 @@ export const {
     ),
     name_now: clientNameNow,
   }),
-  line: (input) => {
-    const known = listing(
-      input.company_now !== undefined && `of ${whole(input.company_now)}`,
-      input.made_by_now !== undefined && `made by ${whole(input.made_by_now)}`
-    );
-    return fitted(
-      () =>
-        `Delete FOR GOOD the Zendesk OAuth client ${whole(input.name_now)} (${whole(input.identifier_now)}, ${input.id})${known === "" ? "" : ` ${known}`}: everything signing in with it stops at once, iii too if it is iii's${known === "" ? ". Zendesk names no company or maker" : ""}`,
-      input.account
-    );
-  },
+  line: (input) =>
+    fitted((most) => {
+      const known = listing(
+        input.company_now !== undefined && `of ${whole(input.company_now)}`,
+        input.made_by_now !== undefined &&
+          `made by ${personSaid(input.made_by_now, most)}`
+      );
+      return `Delete FOR GOOD the Zendesk OAuth client ${whole(input.name_now)} (${whole(input.identifier_now)}, ${input.id})${known === "" ? "" : ` ${known}`}: everything signing in with it stops at once, iii too if it is iii's${known === "" ? ". Zendesk names no company or maker" : ""}`;
+    }, input.account),
   output: Removed,
 });
 
@@ -356,8 +355,8 @@ export const {
   }),
   line: (input) =>
     fitted(
-      () =>
-        `End the sign-in of ${whole(input.user_email)} through ${whole(input.client_name)} at Zendesk (${input.id}): that app can no longer act for them until they sign in again. When it is connect's, this account has to sign in again too`,
+      (most) =>
+        `End the sign-in of ${personSaid(input.user_email, most)} through ${whole(input.client_name)} at Zendesk (${input.id}): that app can no longer act for them until they sign in again. When it is connect's, this account has to sign in again too`,
       input.account
     ),
   output: Removed,
