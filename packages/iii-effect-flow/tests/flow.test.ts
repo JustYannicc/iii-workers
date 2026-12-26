@@ -1,7 +1,7 @@
 // What a flow does when nothing goes wrong, and when its code or its process changes under it.
 import assert from "node:assert/strict";
 
-import { Effect, PubSub, Schema, Stream } from "effect";
+import { Cause, Effect, PubSub, Schema, Stream } from "effect";
 import { CallFailed, memoryState } from "iii-effect";
 import { test } from "vitest";
 
@@ -693,6 +693,77 @@ test("a function not found deeper down, not the one the stage calls, counts as a
   } finally {
     await app.close();
   }
+});
+
+test("a call that ran and could not write its answer is not made again, but for one that only reads", async () => {
+  const state = memoryState();
+  const tries = { beside: 0, change: 0, read: 0 };
+  const absent = { id: "out::absent" };
+  /**
+   * A stage whose call to `out::send` ran, declared as one that changes something or only reads, or
+   * whose other call, beside it, found nobody serving it.
+   */
+  const running = (id: keyof typeof tries) =>
+    defineFlow({
+      data: Schema.Struct({ n: Schema.Int }),
+      description: "Calls something that cannot write its answer",
+      flush: false,
+      id,
+      leaseFor: "300 millis",
+      retryStateFor: "200 millis",
+      stages: {
+        done: "end",
+        first: {
+          attempts: 2,
+          backoff: "20 millis",
+          calls: [{ id: send.id, readOnly: id === "read" }, absent],
+          label: "First",
+          next: ["done"],
+          run: () =>
+            Effect.suspend(() => {
+              tries[id] += 1;
+              const ran = Cause.fail(
+                new CallFailed({
+                  code: "answer_unwritten",
+                  functionId: send.id,
+                  message: "out::send ran, and its answer could not be written",
+                })
+              );
+              const unserved = Cause.fail(
+                new CallFailed({
+                  code: "function_not_found",
+                  functionId: absent.id,
+                  message: "Function out::absent not found",
+                })
+              );
+              return Effect.failCause(
+                id === "beside" ? Cause.combine(unserved, ran) : ran
+              );
+            }),
+        },
+      },
+      start: "first",
+      worker: "test-flow",
+    });
+  for (const id of ["beside", "change", "read"] as const) {
+    const flow = running(id);
+    // oxlint-disable-next-line no-await-in-loop -- one flow after the other, each on its own worker
+    const app = await boot(flow.layer, { ledger: newLedger(), state });
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await app.run(flow.start("r", { n: 1 }));
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await until(
+        "it gave up",
+        () => stored(state, `flow.${id}`, "r")?.failed !== undefined,
+        () => stored(state, `flow.${id}`, "r")
+      );
+    } finally {
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await app.close();
+    }
+  }
+  assert.deepEqual(tries, { beside: 1, change: 1, read: 2 });
 });
 
 test("a call that never answers holds up one record of a sweep, not the sweep", async () => {

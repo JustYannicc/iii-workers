@@ -25,6 +25,7 @@ export {
   enqueue,
   isObserved,
   neverLanded,
+  ranUnwritten,
   observe,
   observerArgs,
   observerFilters,

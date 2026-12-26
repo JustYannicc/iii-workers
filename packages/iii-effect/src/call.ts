@@ -305,6 +305,15 @@ export const neverLanded = (
   isWordOf(failure, functionId(of));
 
 /**
+ * Whether the function called ran, though its answer could not be written (`answer_unwritten`): a call
+ * that changes something is not to be made again. False says nothing: other failures may have run too.
+ * It speaks of `failure.functionId`, which is a function further down when the one called passed the
+ * failure on: then both ran, and whether the one called may be made again is not said.
+ */
+export const ranUnwritten = (failure: { readonly _tag: string }): boolean =>
+  failure instanceof CallFailed && failure.code === "answer_unwritten";
+
+/**
  * Run `target` on every call of `source` for as long as the scope lives. Succeeds once the
  * observer is active; the observer is disposed when the scope closes. `options` limit it, such
  * as `max_in_flight: 1` for a target that must not overlap itself.

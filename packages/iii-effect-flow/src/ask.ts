@@ -14,6 +14,7 @@ import {
   move,
   neverStarted,
   newToken,
+  ranAlready,
   same,
   unserved,
   whileHeld,
@@ -117,9 +118,11 @@ export const remind = <D, R>(
       // Nobody served its call, or it never started: either way it was not sent.
       const neverRan =
         unserved(sent.cause, reminder.calls) || neverStarted(sent.cause);
-      const lost = atMostOnce && !neverRan;
+      const ran = ranAlready(sent.cause, reminder.calls);
+      const lost = ran || (atMostOnce && !neverRan);
+      const why = ran ? "its call ran" : "at most once";
       yield* Effect.logWarning(
-        `${rt.id}: reminder for ${record.key} failed${lost ? ", and is not sent again (at most once)" : ""}: ${failureKind(sent.cause)}`
+        `${rt.id}: reminder for ${record.key} failed${lost ? `, and is not sent again (${why})` : ""}: ${failureKind(sent.cause)}`
       );
       yield* rt.store.update(record.key, stillMine, (stored) => {
         const { reminding: _other, reminded: _sent, ...unclaimed } = stored;

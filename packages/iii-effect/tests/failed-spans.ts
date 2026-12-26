@@ -83,6 +83,14 @@ const thrown = defineFunction({
 const named = (error: Error, name: string) =>
   Object.assign(error, { _tag: name, name });
 
+const unwritten = defineFunction({
+  description:
+    "Succeeds with an answer its contract does not take, under the words.",
+  id: "stand-in::unwritten",
+  input: Nothing,
+  output: Schema.Record(Schema.String, Schema.Struct({ count: Schema.Int })),
+});
+
 const defects = {
   cause: () => new Error(WORDS, { cause: new Error(WORDS) }),
   class: () => named(new Error(WORDS), PERSON),
@@ -111,6 +119,7 @@ const served = (url: string) =>
     implement(thrown, ({ way }) =>
       Effect.suspend(() => Effect.die(defects[way]()))
     ),
+    implement(unwritten, () => Effect.succeed({ [WORDS]: { count: 1.5 } })),
     implement(crash, () => Effect.die(new Error(WORDS)))
   ).pipe(
     Layer.provideMerge(
@@ -139,6 +148,7 @@ export const failThroughLayer = async () => {
         Way.literals.map(async (way) => await engine.invoke(thrown.id, { way }))
       )
     ),
+    unwritten: JSON.stringify(await engine.invoke(unwritten.id, {})),
   }));
   try {
     // Leaving the layer flushes the spans.
@@ -146,7 +156,7 @@ export const failThroughLayer = async () => {
       Effect.scoped(Effect.andThen(Layer.build(served(engine.url)), calls))
     );
     await engine.when(() =>
-      [read, relay, open, pass, crash, thrown].every(({ id }) =>
+      [read, relay, open, pass, crash, thrown, unwritten].every(({ id }) =>
         engine.spans.some((batch) => batch.includes(`execute ${id}`))
       )
     );

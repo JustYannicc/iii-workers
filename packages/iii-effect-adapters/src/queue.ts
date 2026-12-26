@@ -122,7 +122,7 @@ const make = <I, O, E>(
  * (or a new function `id` taking `payload`). Delivery is at least once:
  *
  * - a message enqueued while no consumer runs is held until one registers, without spending retries;
- * - a handler failure is a retry with exponential backoff, and after `max_retries` the message goes to
+ * - a handler failure, an answer its contract does not take among them, is a retry with exponential backoff, and after `max_retries` the message goes to
  *   the dead-letter queue (`engine::queue::dlq_messages`, `iii::queue::redrive`), without its error text;
  * - after a crash of the consumer or the queue worker, or a delivery over `timeout_ms`, a message runs
  *   again, possibly while the first run still runs, so handlers must be idempotent;
