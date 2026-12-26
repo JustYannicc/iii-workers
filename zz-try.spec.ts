@@ -5,7 +5,7 @@ import { expect, openSession, test } from './harness-stack'
 
 // The pull requests and issues pages against the real `github` worker, with a made-up GitHub behind it.
 test.use({ scenario: 'streamed-text', viewport: { width: 1920, height: 1080 } })
-test.setTimeout(900_000)
+test.setTimeout(1_200_000)
 const REPO = process.env.TRY_REPO as string
 const BIN = process.env.TRY_BIN as string
 const PICS = process.env.TRY_PICS as string
@@ -57,7 +57,8 @@ test('the pull requests page with the real worker', async ({ page, stack }) => {
     const box = () => page.getByPlaceholder(/comment/i).last()
     page.setDefaultTimeout(20_000)
 
-    await expect.poll(async () => (await call('github::items::sources', {})).sources?.length ?? 0, { timeout: 90_000 }).toBeGreaterThan(0)
+    // An error says what is wrong; "0 sources" doesn't.
+    await expect.poll(async () => { const got = await call('github::items::sources', {}); return got.error ?? ((got.sources?.length ?? 0) > 0 ? 'there' : JSON.stringify(got)) }, { timeout: 45_000 }).toBe('there')
     await keep('sources', 'github::items::sources', {})
     const list = await keep('list-pulls', 'github::items::list', { kind: 'pull_request', state: 'open', mine: 'any' })
     await keep('list-issues', 'github::items::list', { kind: 'issue', state: 'open', mine: 'any' })

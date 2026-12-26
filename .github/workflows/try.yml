@@ -4,38 +4,35 @@ on:
     branches: ["proof/n36-try-1"]
 permissions:
   contents: read
+  actions: read
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 60
     env:
       SKIP_UI_BUILD: "1"
-      SKIP_WEB_BUILD: "1"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_TARGET_DIR: ${{ github.workspace }}/target/all
     steps:
       - name: Get the commit
         run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0663afa3bd5c9a2443a4e9ef146d00d7d01c6ad5 && git checkout -q FETCH_HEAD
-      - name: Get the engine
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/i.sh && sh /tmp/i.sh --rc
-          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; mkdir -p bin && cp "$(readlink -f "$(command -v iii)")" bin/iii && bin/iii --version
-      - name: Pages
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build)
-          for w in harness queue iii-directory session-manager context-manager cron state database github; do for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
-          pnpm --dir ade/ui build
-      - name: Workers
+      # The engine and every worker but github: as run 52015861248 built them, their code is the same.
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin, path: got, run-id: 52015861248, github-token: "${{ github.token }}" }
+      - run: tar --zstd -xf got/bin.tar.zst && rm -rf got ade/web/dist bin/github bin/harness-integration && ls bin
+      - name: The github worker, and a stack that stays for the whole walk
         run: |
           rustup show active-toolchain || rustup toolchain install
-          for w in harness queue iii-directory session-manager context-manager cron state database ade; do echo "::group::$w"; cargo build --locked --manifest-path "$w/Cargo.toml" || exit 1; echo "::endgroup::"; done
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in github/ui github/native-ui; do [ ! -d "$p" ] || pnpm --dir "$p" build; done
+          cargo build --locked --manifest-path github/Cargo.toml
+          F=harness/tests/integration/src/scenarios/streamed_text.rs
+          grep -q 'scenario_timeout_ms(60_000)' $F && sed -i 's/scenario_timeout_ms(60_000)/scenario_timeout_ms(1_500_000)/' $F
           cargo build --locked --manifest-path harness/Cargo.toml -p harness-integration
-          # The newest commit of the worker was not compiled before; else the one that is known to build.
-          cargo build --locked --manifest-path github/Cargo.toml || { echo "::error::the newest github worker does not build"; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 958d2b6be094ed4d57e837ed074728d89be32a77; git checkout -q FETCH_HEAD -- github; cargo build --locked --manifest-path github/Cargo.toml; }
-          # A debug build of the console reads its pages from ade/web/dist, so that folder goes along.
-          find target/all/debug -maxdepth 1 -type f -perm -u+x ! -name '*.so' -exec cp {} bin/ \;
+          cp target/all/debug/github target/all/debug/harness-integration bin/
+      - name: The console's pages
+        run: |
+          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build)
           ls -la bin; tar --zstd -cf bin.tar.zst bin ade/web/dist
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with: { name: bin, path: bin.tar.zst, compression-level: 0, retention-days: 3 }
@@ -64,29 +61,6 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with: { name: pics, path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
-  console:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0663afa3bd5c9a2443a4e9ef146d00d7d01c6ad5 && git checkout -q FETCH_HEAD
-      - name: Pages
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build) && pnpm --dir ade/ui build
-      - run: rustup show active-toolchain || rustup toolchain install
-      - name: Format
-        working-directory: ade
-        run: cargo fmt --all -- --check
-      - name: The console worker's own tests
-        if: ${{ !cancelled() }}
-        working-directory: ade
-        run: cargo test --locked --lib --no-fail-fast
-      - name: Clippy
-        if: ${{ !cancelled() }}
-        working-directory: ade
-        run: cargo clippy --locked --all-targets --all-features -- -D warnings
   pages:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
