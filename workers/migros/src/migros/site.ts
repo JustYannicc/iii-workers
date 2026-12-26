@@ -3,9 +3,10 @@
 // refuses any call the description does not list.
 //
 // The bearer the pages send for a customer lives only in the page's memory. They get it in three
-// steps web-sessions cannot take yet: ask the shop for an address on login.migros.ch, open it in a
-// hidden frame, and trade the code it hands back. So no call is made as the account at the real
-// shop (`callsAs`): it would answer as if signed out, and the account would be marked so.
+// steps, which web-sessions takes the same way (`code_from`): ask the shop for an address on
+// login.migros.ch, open it in a hidden frame, and trade the code it hands back. A visitor's calls
+// carry the visitor's token instead, never both. Read from the shop's own scripts on 26 December
+// 2026; no call has been made as a customer yet.
 //
 // What is still to be confirmed against what the shop's own pages call, with
 // `web-sessions::discover`, before the worker is used for real (README, "Confirming a route"):
@@ -41,8 +42,8 @@ const standInAt = (given: string | undefined): string | undefined => {
 
 const standIn = standInAt(process.env.MIGROS_WEB_URL);
 
-/** Whose calls can be made: the account's only at the stand-in, which takes the session alone. */
-export const callsAs = standIn === undefined ? "visitor" : "account";
+/** What becomes of a read at a guessed address: only the stand-in answers those. */
+export const guesses = standIn === undefined ? "refused" : "sent";
 
 /** The stand-in website's sign-in form (live/website.ts). The real shop has none here. */
 const STAND_IN_SIGN_IN = {
@@ -64,7 +65,17 @@ const LIST = "/shopping-list/public";
 const CUMULUS = "/retentionapi/public/web/v1";
 const ORDERS = "/order/public/v1/orders";
 
-export const VISITOR_TOKEN = "/authentication/public/v1/api/guest";
+const AUTHENTICATION = "/authentication/public/v1/api";
+export const VISITOR_TOKEN = `${AUTHENTICATION}/guest`;
+
+/** The page of the shop's that login.migros.ch sends the hidden frame back to. */
+const BACK = "/m-login-silent-login-redirect.html";
+/** The customer's token, and where its code is asked for, with the queries the pages send. */
+const CODE_FROM = `${AUTHENTICATION}/oauth/authorize?redirectUri=${SITE}${BACK}&withLoginPrompt=false&claimType=LOGIN&authorizationNotRequired=true`;
+const CUSTOMER_TOKEN = `${AUTHENTICATION}/oauth/login-success?redirectUri=${SITE}${BACK}&authorizationNotRequired=true`;
+
+/** The endpoint a path with a query is: its path alone. */
+const endpointOf = (path: string) => path.split("?")[0] ?? path;
 
 /** The login button the shop's header has for a visitor. */
 const VISITOR_LOGIN = "mo-m-login-button-login";
@@ -72,11 +83,27 @@ const VISITOR_LOGIN = "mo-m-login-button-login";
 const described: Site = {
   apis: [
     {
-      // The visitor's token: the pages fetch it from the guest endpoint's response header and send
-      // it as `leshopch` with every call. web-sessions does the same and keeps it in memory.
+      // The customer's token goes as the pages send it, with nothing before it. The visitor's they
+      // fetch from the guest endpoint's response header and send as `leshopch`.
       auth: [
         {
+          header: "authorization",
+          only: "account",
+          token: {
+            code_from: {
+              back: BACK,
+              field: "url",
+              path: CODE_FROM,
+              provider: LOGIN_SITE,
+            },
+            field: "accessToken",
+            method: "GET",
+            path: CUSTOMER_TOKEN,
+          },
+        },
+        {
           header: "leshopch",
+          only: "visitor",
           token: {
             from_header: "leshopch",
             method: "GET",
@@ -96,6 +123,8 @@ const described: Site = {
   ],
   endpoints: [
     { method: "GET", path: VISITOR_TOKEN },
+    { method: "GET", path: endpointOf(CODE_FROM) },
+    { method: "GET", path: endpointOf(CUSTOMER_TOKEN) },
     // The catalogue, signed out.
     { method: "POST", path: "/product-display/public/v2/products/search" },
     { method: "POST", path: "/product-display/public/v4/product-cards" },
@@ -159,10 +188,17 @@ export const site = defineSite(
       }
     : {
         ...described,
-        // One address serves the whole stand-in, so it has no cookie page of its own.
+        // One address serves the whole stand-in, so it has no cookie page and no sign-in host of
+        // its own: its session alone says who the customer is.
         apis: (described.apis ?? [])
           .filter((api) => api.origin === SITE)
-          .map((api) => ({ ...api, origin: standIn })),
+          .map((api) => ({
+            ...api,
+            auth: (api.auth ?? []).filter(
+              (auth) => !("token" in auth && auth.only === "account")
+            ),
+            origin: standIn,
+          })),
         endpoints: described.endpoints.map((endpoint) =>
           endpoint.origin === undefined
             ? endpoint

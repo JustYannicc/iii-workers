@@ -40,7 +40,7 @@ export const settings = defineSettings({
       Schema.Boolean.annotate({
         title: "Check for changes",
         description:
-          "Check Migros for order changes, free slots you watch for and products in your cart that go out of stock.",
+          "Check Migros for order changes, free slots you watch for and products in your cart that can't be bought online any more.",
       }),
       true
     ),

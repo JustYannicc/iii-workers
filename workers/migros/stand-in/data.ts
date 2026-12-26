@@ -136,9 +136,11 @@ export interface StandInItem {
 export interface StandInList {
   readonly id: string;
   name: string;
-  active: boolean;
+  createdAt: string;
   readonly collaborators: readonly string[];
   readonly items: Map<string, StandInItem>;
+  /** Entries the person typed, which are no product. */
+  readonly words: readonly string[];
 }
 
 export interface StandInOrder {
@@ -174,15 +176,15 @@ export interface StandInAccount {
   }[];
   readonly vouchers: readonly {
     readonly id: string;
-    readonly amount: number;
-    readonly expiryDate: string;
+    readonly balance: number;
+    readonly expiry: string;
   }[];
   readonly receipts: readonly {
     readonly transactionId: string;
     readonly date: string;
     readonly storeName: string;
     readonly amount: number;
-    readonly points: number;
+    readonly cumulusPoints: number;
     readonly lines: readonly {
       readonly name: string;
       readonly quantity: number;
@@ -213,7 +215,7 @@ export const account = (): StandInAccount => ({
   coupons: [
     {
       discountAmount: 20,
-      discountType: "PERCENT",
+      discountType: "PERCENT_AMOUNT",
       ean: "2000000000011",
       expiryDate: "2099-12-31",
       name: "20% on coffee",
@@ -221,26 +223,44 @@ export const account = (): StandInAccount => ({
     },
     {
       discountAmount: 5,
-      discountType: "AMOUNT",
+      discountType: "FIXED_AMOUNT",
       ean: "2000000000028",
       expiryDate: "2099-12-31",
       minimumPurchase: 50,
       name: "CHF 5 off from CHF 50",
       status: "ACTIVE",
     },
+    ...(
+      [
+        ["X_TIMES_CUMULUS_POINTS", 10],
+        ["FIXED_CUMULUS_POINTS", 500],
+        ["FREE_ITEM", 100],
+        // A kind the shop's pages do not know.
+        ["SURPRISE", 1],
+      ] as const
+    ).map(([discountType, discountAmount], at) => ({
+      discountAmount,
+      discountType,
+      ean: `200000000010${at}`,
+      expiryDate: "2099-12-31",
+      minimumPurchase: 0,
+      name: "Something in January",
+      status: "PREVIEW",
+    })),
   ],
   favourites: ["100000001", "100000004", "100000007"],
   lists: [
     {
-      active: true,
-      collaborators: [],
+      collaborators: ["the person"],
+      createdAt: "2026-11-02T10:00:00Z",
       id: "cart1",
       items: new Map([["100000001", { quantity: 2 }]]),
       name: "Basket",
+      words: [],
     },
     {
-      active: false,
-      collaborators: ["someone"],
+      collaborators: ["the person", "someone"],
+      createdAt: "2026-03-01T10:00:00Z",
       id: "usual1",
       items: new Map([
         ["100000004", { quantity: 1 }],
@@ -248,6 +268,7 @@ export const account = (): StandInAccount => ({
         ["100000010", { quantity: 4 }],
       ]),
       name: "The usual",
+      words: ["something sweet"],
     },
   ],
   orders: [
@@ -277,10 +298,10 @@ export const account = (): StandInAccount => ({
         { amount: 3.9, name: "Oat drink", quantity: 2 },
         { amount: 19.5, name: "Coffee beans", quantity: 1 },
       ],
-      points: 23,
+      cumulusPoints: 23,
       storeName: "Sampletown Main Street",
       transactionId: "rcpt1",
     },
   ],
-  vouchers: [{ amount: 10, expiryDate: "2099-12-31", id: "bon1" }],
+  vouchers: [{ balance: 10, expiry: "2099-12-31", id: "bon1" }],
 });

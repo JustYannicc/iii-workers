@@ -1,7 +1,7 @@
 // One request to the shop, its answer checked and decoded, and what it was about on the wide
 // event. Only the route's name and the status go on the event: never a body, which holds the
 // person's own data.
-import { Effect, Schema } from "effect";
+import { Effect, Schema, SchemaIssue } from "effect";
 import { EvlogLogger } from "iii-effect";
 
 import { NotFound, ShopRefused, UnexpectedAnswer } from "../contracts.ts";
@@ -49,10 +49,13 @@ export const noteRoute = (
 ) =>
   Effect.gen(function* noteRouteOnEvent() {
     const log = yield* EvlogLogger;
+    const route = `${request.method} ${pathPattern(request.path)}`;
     log.set({
       migros: {
         ...also,
-        route: `${request.method} ${pathPattern(request.path)}`,
+        // Every request of the call, not only its last.
+        asked: { [route]: status },
+        route,
         status,
       },
     });
@@ -95,6 +98,22 @@ export const answered =
 export const send = (request: ShopRequest, missing?: Missing) =>
   exchange(request).pipe(Effect.flatMap(answered(missing)));
 
+/** The fields that did not fit, by name alone: never the answer's own words. */
+const misfits = SchemaIssue.makeFormatterStandardSchemaV1();
+/** Which entry of a list it was says nothing, and would name each of them. */
+const ENTRY = /^\d+$/u;
+const placesOf = (issue: SchemaIssue.Issue) =>
+  [
+    ...new Set(
+      misfits(issue).issues.map(({ path }) =>
+        (path ?? [])
+          .map(String)
+          .map((key) => (ENTRY.test(key) ? "*" : key))
+          .join(".")
+      )
+    ),
+  ].slice(0, 10);
+
 /** Decode a body in the shape the route answers with. */
 export const decode =
   <S extends Schema.Top & { readonly DecodingServices: never }>(
@@ -102,15 +121,16 @@ export const decode =
     request: Pick<ShopRequest, "path"> & { readonly method: string }
   ) =>
   (body: unknown) =>
-    Schema.decodeUnknownEffect(schema)(body).pipe(
+    Schema.decodeUnknownEffect(schema)(body, { errors: "all" }).pipe(
       // Never the issue's message: it quotes the answer, which holds the person's own data.
-      Effect.mapError(
-        () =>
-          new UnexpectedAnswer({
-            reason: "the answer is not in the shape this worker reads",
-            route: `${request.method} ${request.path}`,
-          })
-      )
+      Effect.mapError(({ issue }) => {
+        const places = placesOf(issue).filter((place) => place !== "");
+        const at = places.length === 0 ? "" : ` (at ${places.join(", ")})`;
+        return new UnexpectedAnswer({
+          reason: `the answer is not in the shape this worker reads${at}`,
+          route: `${request.method} ${request.path}`,
+        });
+      })
     );
 
 /** Send and decode. */

@@ -49,6 +49,11 @@ export const Quantity = Schema.Int.check(
   Schema.isBetween({ maximum: 99, minimum: 1 })
 ).annotate({ description: "How many, 1 to 99." });
 
+/** How many of a product the shop says there are: the person can have put in more than 99. */
+export const Counted = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(1)
+).annotate({ description: "How many, 1 or more." });
+
 export const Offer = Schema.Struct({
   label: Schema.String.annotate({
     description: "The offer as the shop words it, such as 20% or 3 for 2.",

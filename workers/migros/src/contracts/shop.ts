@@ -6,6 +6,7 @@ import { defineFunction } from "iii-effect/contract";
 
 import {
   account,
+  Counted,
   Failure,
   Id,
   Money,
@@ -108,10 +109,15 @@ export const listLists = defineFunction({
   output: Schema.Struct({ lists: Schema.Array(ShoppingList) }),
 });
 
+const Others = Schema.Int.annotate({
+  description:
+    "Entries that are no single product and are not listed here: words the person typed, ingredients of a recipe, or a promotion over several products.",
+});
+
 export const ListItem = Schema.Struct({
   note: Schema.optionalKey(Schema.String),
   product: Product,
-  quantity: Quantity,
+  quantity: Counted,
 });
 
 export const viewList = defineFunction({
@@ -125,6 +131,11 @@ export const viewList = defineFunction({
     id: Id,
     items: Schema.Array(ListItem),
     name: Schema.String,
+    others: Others,
+    unavailable: Schema.Array(Id).annotate({
+      description:
+        "Products on the list the online shop does not sell now, or says nothing readable about.",
+    }),
   }),
 });
 
@@ -140,7 +151,7 @@ export type Substitution = typeof Substitution.Type;
 export const CartLine = Schema.Struct({
   note: Schema.optionalKey(Schema.String),
   product: Product,
-  quantity: Quantity,
+  quantity: Counted,
   substitution: Substitution,
   total: Money,
 });
@@ -148,11 +159,18 @@ export type CartLine = typeof CartLine.Type;
 
 export const Cart = Schema.Struct({
   lines: Schema.Array(CartLine),
+  name: Schema.String.annotate({
+    description:
+      "The shopping list the shop opens as the cart: the account's newest. A person who picked another in the shop sees that one there, so say its name.",
+  }),
+  others: Others,
   total: Money.annotate({
-    description: "The products' total, before delivery fees.",
+    description:
+      "The products' total before delivery fees: the shop's own estimate, which the lines need not add up to. Where it gives none, the lines' sum, without the unavailable products.",
   }),
   unavailable: Schema.Array(Id).annotate({
-    description: "Products in the cart the shop cannot deliver now.",
+    description:
+      "Products in the cart the shop cannot deliver now, or says nothing readable about.",
   }),
 });
 export type Cart = typeof Cart.Type;

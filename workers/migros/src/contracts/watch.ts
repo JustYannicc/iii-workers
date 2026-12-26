@@ -1,6 +1,6 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Changes worth hearing about, as events: an order's state moving, a watched slot opening, a
-// product in the cart going out of stock. The shop pushes nothing, so migros::watch::check looks
+// product in the cart that cannot be bought online any more. The shop pushes nothing, so migros::watch::check looks
 // on a schedule, no more often than a person would, and raises the events for what changed.
 import { Context, Effect, Schema } from "effect";
 import type { EvlogLogger } from "iii-effect";
@@ -101,11 +101,18 @@ export const onSlotOpened = defineFunction({
 
 export const onCartUnavailable = defineFunction({
   description:
-    "Raised when products in the cart can no longer be delivered; lists only the ones newly out.",
+    "Raised when products in the cart cannot be bought online any more, for a day or for good: the shop's answer does not say which. Lists only the ones newly out. Waits for a clear answer: not raised while the shop says nothing readable about a product, or about any of them.",
   id: "migros::on-cart-unavailable",
   input: Schema.Struct({
     account: Schema.optionalKey(Schema.String),
-    products: Schema.Array(Schema.Struct({ id: Id, name: Schema.String })),
+    products: Schema.Array(
+      Schema.Struct({
+        id: Id,
+        name: Schema.optionalKey(Schema.String).annotate({
+          description: "Missing for one the shop shows no more.",
+        }),
+      })
+    ),
   }),
   output: Schema.Struct({ products: Schema.Int }),
   private: true,

@@ -10,7 +10,7 @@ import { EvlogLogger, implement, raise as raiseEvent } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
-import { cartOf } from "./cart.ts";
+import { cartLookedAt } from "./cart.ts";
 import type { Failure, Order } from "./contracts.ts";
 import {
   OPEN_STATES,
@@ -24,6 +24,7 @@ import {
   unwatchSlots,
   watchSlots,
 } from "./contracts.ts";
+import { given } from "./migros/wire.ts";
 import { ordersOf, slotsOf } from "./orders.ts";
 import { sweepQuotes } from "./quotes.ts";
 import type { Route } from "./route.ts";
@@ -130,8 +131,8 @@ const part = <A, R>(
   );
 
 /**
- * The cart: raise once for products that went out of stock since the last look. Answers what to
- * keep as out of stock: not the new ones when that raise failed.
+ * The cart: raise once for products that cannot be bought online since the last look. Answers what to
+ * keep as told: not the new ones when that raise failed.
  */
 const lookAtCart = (
   account: string | undefined,
@@ -141,24 +142,33 @@ const lookAtCart = (
 ) =>
   Effect.gen(function* cartLook() {
     const tag = account === undefined ? {} : { account };
-    const cart = yield* part("cart", skipped, cartOf(account));
-    const newlyOut = (cart?.lines ?? []).filter(
-      (line) => !line.product.available && !wasOut.includes(line.product.id)
+    const looked = yield* part("cart", skipped, cartLookedAt(account));
+    if (looked === undefined) {
+      return wasOut;
+    }
+    const { cart, sure } = looked;
+    const names = new Map(
+      cart.lines.map(({ product }) => [product.id, product.name])
     );
+    // One without a readable card is told, and kept as told, only when it is surely gone.
+    const out = cart.unavailable.filter(
+      (id) => sure || names.has(id) || wasOut.includes(id)
+    );
+    const newlyOut = out.filter((id) => !wasOut.includes(id));
     if (newlyOut.length > 0) {
       const landed = yield* raise(onCartUnavailable, {
         ...tag,
-        products: newlyOut.map((line) => ({
-          id: line.product.id,
-          name: line.product.name,
+        products: newlyOut.map((id) => ({
+          id,
+          ...given("name", names.get(id)),
         })),
       });
       if (!landed) {
-        return wasOut.filter((id) => cart?.unavailable.includes(id) === true);
+        return wasOut.filter((id) => out.includes(id));
       }
       counts.cartUnavailable = newlyOut.length;
     }
-    return cart?.unavailable ?? wasOut;
+    return out;
   });
 
 /** Whether an order not seen before is told: an open one, or one whose event failed when it was. */

@@ -3,6 +3,8 @@
 // A spend goes to the shop through web-sessions, as the request the person approved: here
 // `web-sessions::json` stands in, answered by the same shop (tests/approved.test.ts runs it on
 // web-sessions' own functions).
+import assert from "node:assert/strict";
+
 import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer, memoryState } from "iii-effect";
@@ -15,6 +17,7 @@ import type {
 import { GateStandIn } from "person-approval/testing";
 import { json } from "web-sessions/contracts";
 import type { CallFailure } from "web-sessions/contracts";
+import type { Pages } from "web-sessions/testing";
 
 import manifest from "../package.json" with { type: "json" };
 import { placeOrder, watchJob } from "../src/contracts.ts";
@@ -22,7 +25,7 @@ import type { Quote } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
 import { webSessions } from "../src/migros/web-sessions.ts";
 import type { Route } from "../src/route.ts";
-import { ACCOUNT_SITE, standIn } from "../src/route.ts";
+import { ACCOUNT_SITE, SITE, standIn } from "../src/route.ts";
 import { settings } from "../src/settings.ts";
 import { remove } from "../src/store.ts";
 import { lookerLive } from "../src/watch.ts";
@@ -91,8 +94,8 @@ export const withShop = async <A, E>(
     readonly webSessions?: (
       input: typeof json.input.Type
     ) => Effect.Effect<typeof json.output.Type, typeof CallFailure.Type>;
-    /** Whose calls the real route makes; the account's too unless given. */
-    readonly calls?: "visitor" | "account";
+    /** What the real route does with a read at a guessed address; sent unless given. */
+    readonly guesses?: "refused" | "sent";
     /**
      * Which worker: as it will be once every route is confirmed (default, tests/unconfirmed.ts),
      * or as the worker serves it now (`"served"`), its writes refusing.
@@ -108,7 +111,7 @@ export const withShop = async <A, E>(
     const route =
       options.webSessions === undefined
         ? standIn(server.url)
-        : webSessions(options.calls ?? "account");
+        : webSessions(options.guesses ?? "sent");
     const served = Layer.mergeAll(
       options.worker === "served" ? functions : onceConfirmed,
       serve(
@@ -174,3 +177,38 @@ export const callApproved = <I, O, E>(spec: FunctionSpec<I, O, E>, input: I) =>
 /** A placing a person allowed. */
 export const placeApproved = (quote: Quote & { readonly account: string }) =>
   callApproved(placeOrder, quote);
+
+const OAUTH = "/authentication/public/v1/api/oauth";
+const BACK = "/m-login-silent-login-redirect.html";
+const REDIRECT = `${SITE}${BACK}`;
+const LOGIN = "https://login.migros.ch/oauth2/authorize";
+
+/**
+ * The pages by which the shop's app signs a customer in again, as the real shop and
+ * login.migros.ch answered a visitor on 26 December 2026; with a customer's answers by what the
+ * shop's scripts read of them.
+ */
+export const customerToken = (signedIn = true): Pages => ({
+  [BACK]: "",
+  [LOGIN]: ({ query }) => ({
+    redirect: `${REDIRECT}?${signedIn ? "code=one-use" : "error=login_required"}&state=${query.state}`,
+  }),
+  [`${OAUTH}/authorize`]: ({ query }) => {
+    assert.deepEqual(query, {
+      authorizationNotRequired: "true",
+      claimType: "LOGIN",
+      redirectUri: REDIRECT,
+      withLoginPrompt: "false",
+    });
+    return { json: { url: `${LOGIN}?state=s-1` } };
+  },
+  [`${OAUTH}/login-success`]: ({ query }) => {
+    assert.deepEqual(query, {
+      authorizationNotRequired: "true",
+      code: "one-use",
+      redirectUri: REDIRECT,
+      state: "s-1",
+    });
+    return { json: { accessToken: "Bearer customer-token-1" } };
+  },
+});

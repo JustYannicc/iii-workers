@@ -14,27 +14,44 @@ import {
   UnknownSite,
 } from "web-sessions/site";
 import { withWebSessions } from "web-sessions/testing";
+import type { Answer, SiteRequest } from "web-sessions/testing";
 
 import { swissDay } from "../src/catalogue.ts";
 import {
+  listAddresses,
+  listFavourites,
   listOffers,
+  listOrders,
+  listSlots,
   listWatches,
   NeedsAnotherRoute,
   NeedsPerson,
+  prepareCheckout,
   RateLimited,
   searchProducts,
   UnexpectedAnswer,
   viewCart,
+  viewOrder,
   viewProduct,
+  viewReceipt,
   watchSlots,
 } from "../src/contracts.ts";
 import type { Failure as MigrosFailure } from "../src/contracts.ts";
+import { functions } from "../src/functions.ts";
 import { routes, spends } from "../src/migros/routes.ts";
 import { webService } from "../src/migros/service.ts";
 import { site } from "../src/migros/site.ts";
+import { webSessions } from "../src/migros/web-sessions.ts";
 import { ACCOUNT_SITE, SITE } from "../src/route.ts";
+import { settings } from "../src/settings.ts";
 import { makeShop } from "../stand-in/shop.ts";
-import { throughShop, TODAY, withShop } from "./fixtures.ts";
+import {
+  customerToken,
+  defaults,
+  throughShop,
+  TODAY,
+  withShop,
+} from "./fixtures.ts";
 
 type Asked = typeof json.input.Type;
 
@@ -197,32 +214,124 @@ for (const body of [
   });
 }
 
-test("until the token can be fetched, only a visitor's calls are sent to the real shop", async () => {
+test("a read at a guessed address never reaches the real shop, and says that signing in does not help", async () => {
   const asked: Asked[] = [];
   const result = await withShop(
     () =>
-      Effect.gen(function* both() {
-        const found = yield* call(searchProducts, { query: "milk" });
-        const refused = yield* Effect.flip(call(viewCart, { account: "home" }));
-        const unwatched = yield* Effect.flip(
-          call(watchSlots, { account: "home", kind: "delivery" })
-        );
+      Effect.gen(function* guessing() {
+        const cart = yield* call(viewCart, {});
+        const refused = yield* Effect.all([
+          Effect.flip(call(listFavourites, {})),
+          Effect.flip(call(listAddresses, {})),
+          Effect.flip(call(listSlots, { kind: "pickup" })),
+          Effect.flip(call(watchSlots, { kind: "delivery" })),
+          Effect.flip(call(prepareCheckout, { slot: "s1" })),
+          Effect.flip(call(listOrders, {})),
+          Effect.flip(call(viewOrder, { order: "ord-past1" })),
+          Effect.flip(call(viewReceipt, { receipt: "rcpt1" })),
+        ]);
         const { watches } = yield* call(listWatches, {});
-        return { found, refused, unwatched, watches };
+        return { cart, refused, watches };
       }),
     {
-      calls: "visitor",
+      guesses: "refused",
       webSessions: throughShop(makeShop({ today: TODAY }), asked),
     }
   );
-  assert.ok(result._tag === "Success");
-  assert.equal(result.success.found.products[0]?.name, "Alpine · Whole milk");
-  assert.ok(result.success.refused instanceof NeedsAnotherRoute);
-  assert.match(result.success.refused.route, /Signing in again does not help/u);
-  assert.ok(result.success.unwatched instanceof NeedsAnotherRoute);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.cart.name, "Basket");
+  for (const failure of result.success.refused) {
+    assert.ok(failure instanceof NeedsAnotherRoute, String(failure));
+    assert.match(failure.route, /Signing in again does not help/u);
+  }
   assert.deepEqual(result.success.watches, []);
-  assert.ok(asked.length > 0);
-  assert.ok(asked.every((input) => input.guest === true));
+  assert.deepEqual(
+    new Set(asked.map(({ path }) => path.split("/")[1])),
+    new Set(["product-display", "shopping-list"])
+  );
+  assert.ok(asked.every(({ path }) => !path.includes("my-products")));
+});
+
+/** The shop as web-sessions reaches it: its sign-in host, the trade, and what each call carried. */
+const reached = async (signedIn: boolean) => {
+  const sent: Record<string, string | undefined>[] = [];
+  const shop = makeShop({ today: TODAY });
+  const played = (request: SiteRequest): Answer => {
+    sent.push({
+      authorization: request.headers.authorization,
+      leshopch: request.headers.leshopch,
+      path: request.path,
+    });
+    const answer = shop.handle({
+      account: "default",
+      body: request.json,
+      host: "www",
+      method: request.method,
+      path: request.path,
+      query: new URLSearchParams(request.query),
+    });
+    return {
+      headers: answer.headers ?? {},
+      json: answer.body,
+      status: answer.status,
+    };
+  };
+  const h = await withWebSessions(
+    site,
+    {
+      "/": "<lsp-shop></lsp-shop>",
+      "/authentication/public/v1/api/guest": played,
+      "/product-display/public/v4/product-cards": played,
+      "/shopping-list/public/v1/lists/overview": played,
+      "/shopping-list/public/v2/list/details": played,
+      ...customerToken(signedIn),
+    },
+    {
+      functions: functions.pipe(
+        Layer.provide(webSessions("refused")),
+        Layer.provide(settings.of(defaults))
+      ),
+    }
+  );
+  return { ...h, sent };
+};
+
+test("the cart is read with the customer's token, its products with the visitor's, never both", async ({
+  onTestFinished,
+}) => {
+  const h = await reached(true);
+  onTestFinished(h.close);
+  const result = await h.run(call(viewCart, { account: "personal" }));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.name, "Basket");
+  assert.equal(result.success.lines[0]?.product.name, "Oat drink");
+  assert.deepEqual(
+    h.sent.filter(({ path }) => path !== "/authentication/public/v1/api/guest"),
+    [
+      ...["v1/lists/overview", "v2/list/details"].map((path) => ({
+        authorization: "Bearer customer-token-1",
+        leshopch: undefined,
+        path: `/shopping-list/public/${path}`,
+      })),
+      {
+        authorization: undefined,
+        leshopch: "stand-in-visitor",
+        path: "/product-display/public/v4/product-cards",
+      },
+    ]
+  );
+});
+
+test("an account the shop's sign-in host does not know needs its person, and nothing is asked of the shop", async ({
+  onTestFinished,
+}) => {
+  const h = await reached(false);
+  onTestFinished(h.close);
+  const result = await h.run(call(viewCart, { account: "personal" }));
+  assert.ok(result._tag === "Failure");
+  assert.ok(result.failure instanceof NeedsPerson);
+  assert.equal(result.failure.why, "signed_out");
+  assert.deepEqual(h.sent, []);
 });
 
 test("Connect takes the service, and its row says what works", () => {

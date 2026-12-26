@@ -1,9 +1,10 @@
-// The cart, favourites and shopping lists. In Migros's web app the cart is a shopping list (the
-// one it has active), so one route reads and changes both: PUT v3/items sets each named item's
-// quantity, and the shop answers with the whole list.
+// The cart, favourites and shopping lists. In Migros's web app the cart is a shopping list, so one
+// route reads and changes both: PUT v3/items sets each named item's quantity, and the shop answers
+// with the whole list. A list holds ids alone; the products come from their cards.
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 
+import { productsWith } from "./catalogue.ts";
 import {
   listFavourites,
   listLists,
@@ -26,6 +27,7 @@ import { routes } from "./migros/routes.ts";
 import {
   centimes,
   fromSubstitution,
+  given,
   itemsOf,
   ListDetails,
   ListOverview,
@@ -38,31 +40,90 @@ import { settings } from "./settings.ts";
 
 const note = noteOn("cart");
 
-const toCart = (list: ListDetails): Cart => {
-  const lines = itemsOf(list).map(toCartLine);
-  return {
-    lines,
-    total: centimes(list.totals.price),
-    unavailable: lines
-      .filter((line) => !line.product.available)
-      .map((line) => line.product.id),
-  };
-};
+const PRODUCT = "PRODUCT";
+const UID = /^\d+$/u;
 
-/** The id of the list the shop has active: the cart. */
+/** A list's entries that name a product, each with it; which cannot be bought online; the rest. */
+const readItems = (list: ListDetails) =>
+  Effect.gen(function* products() {
+    const items = itemsOf(list);
+    const named = items.filter(
+      ({ id, type }) => type === PRODUCT && UID.test(String(id))
+    );
+    const { answered, read, unread } = yield* productsWith(
+      named.map(({ id }) => Number(id))
+    );
+    yield* note({ entries: items.length, unread });
+    const byId = new Map(
+      read.map((card) => [String(card.uid), toProduct(card)])
+    );
+    return {
+      others: items.length - named.length,
+      sold: named.flatMap((item) => {
+        const product = byId.get(String(item.id));
+        return product === undefined ? [] : [{ item, product }];
+      }),
+      /** Whether those without a card are gone: each that came was readable, and some came each time. */
+      sure: unread === 0 && answered,
+      unavailable: named
+        .map(({ id }) => String(id))
+        .filter((id) => byId.get(id)?.available !== true),
+    };
+  });
+
+const lookThrough = (list: ListDetails) =>
+  Effect.gen(function* cart() {
+    const { others, sold, sure, unavailable } = yield* readItems(list);
+    const lines = sold.map(({ item, product }) => toCartLine(item, product));
+    const estimated = list.totals?.onlineTotal?.estimatedTotal;
+    const answer: Cart = {
+      lines,
+      name: list.name,
+      others,
+      total:
+        estimated === undefined || estimated === null
+          ? lines.reduce(
+              (sum, { product, total }) =>
+                sum + (product.available ? total : 0),
+              0
+            )
+          : centimes({ value: estimated }),
+      unavailable,
+    };
+    return { cart: answer, sure };
+  });
+
+const toCart = (list: ListDetails) =>
+  lookThrough(list).pipe(Effect.map(({ cart }) => cart));
+
+/**
+ * The id of the list the shop's pages open as the cart: the newest. The shop marks none; its pages
+ * remember on the device when the person picked another, which no other device sees, this one
+ * included. So the cart is named wherever it is read.
+ */
 export const cartId = (account: string | undefined) =>
   Effect.gen(function* findCart() {
-    const lists = yield* ask(routes.lists(account), ListOverview);
-    // Never a guess: changing a shopping list the person keeps, as if it were the cart, is worse
-    // than refusing.
-    const [active, ...others] = lists.filter((list) => list.isActive === true);
-    if (active === undefined || others.length > 0) {
-      return yield* new UnexpectedAnswer({
-        reason: "not exactly one shopping list is marked as the cart",
-        route: "GET /shopping-list/public/v1/lists/overview",
+    const request = routes.lists(account);
+    const lists = yield* ask(request, ListOverview);
+    const [newest, other] = lists.toSorted((a, b) =>
+      (b.createdAt ?? "").localeCompare(a.createdAt ?? "")
+    );
+    const unsure = (reason: string) =>
+      new UnexpectedAnswer({
+        reason,
+        route: `${request.method} ${request.path}`,
       });
+    if (newest === undefined) {
+      return yield* unsure(
+        "the account has no shopping list, which is what a cart is"
+      );
     }
-    return active.shoppingListId;
+    if (other !== undefined && (newest.createdAt ?? "") === "") {
+      return yield* unsure(
+        "none of the account's lists says when it was made, so the cart cannot be told from the others"
+      );
+    }
+    return newest.shoppingListId;
   });
 
 /** The cart as the shop has it: its id and its items. */
@@ -75,7 +136,14 @@ export const readCart = (account: string | undefined) =>
   });
 
 export const cartOf = (account: string | undefined) =>
-  readCart(account).pipe(Effect.map(({ list }) => toCart(list)));
+  readCart(account).pipe(Effect.flatMap(({ list }) => toCart(list)));
+
+/**
+ * The cart for the watch, with whether the products without a card are really gone. An odd or empty
+ * answer to the cards says nothing of what the shop sells.
+ */
+export const cartLookedAt = (account: string | undefined) =>
+  readCart(account).pipe(Effect.flatMap(({ list }) => lookThrough(list)));
 
 interface Change {
   readonly product: string;
@@ -95,9 +163,9 @@ const change = (
       account,
       id,
       changes.map((item) => ({
-        id: item.product,
+        id: UID.test(item.product) ? Number(item.product) : item.product,
         quantity: item.quantity,
-        type: "PRODUCT",
+        type: PRODUCT,
         ...(item.note === undefined ? {} : { note: item.note }),
         ...(item.substitution === undefined
           ? {}
@@ -105,10 +173,10 @@ const change = (
       }))
     ),
     ListDetails
-  ).pipe(Effect.map(toCart));
+  ).pipe(Effect.flatMap(toCart));
 
 const quantityIn = (items: readonly WireItem[], product: string) =>
-  items.find((item) => item.id === product)?.quantity ?? 0;
+  items.find((item) => String(item.id) === product)?.quantity ?? 0;
 
 /** Add these quantities to what the cart holds, at most 99 of one product. */
 export const addAll = (
@@ -217,7 +285,8 @@ export const listListsLive = implement(listLists, ({ account }) =>
         id: list.shoppingListId,
         items: list.itemsCount,
         name: list.shoppingListName,
-        shared: (list.collaborators?.length ?? 0) > 0,
+        // The owner is one of them.
+        shared: (list.collaborators?.length ?? 0) > 1,
       })),
     }))
   )
@@ -227,17 +296,21 @@ const readList = (account: string | undefined, id: string) =>
   ask(routes.list(account, id), ListDetails, { id, what: "shopping list" });
 
 export const viewListLive = implement(viewList, ({ account, list }) =>
-  readList(account, list).pipe(
-    Effect.map((details) => ({
+  Effect.gen(function* view() {
+    const details = yield* readList(account, list);
+    const { others, sold, unavailable } = yield* readItems(details);
+    return {
       id: details.shoppingListId,
-      items: itemsOf(details).map((item) => ({
-        ...(item.note === undefined ? {} : { note: item.note }),
-        product: toProduct(item.product),
-        quantity: item.quantity,
+      items: sold.map(({ item, product }) => ({
+        ...given("note", item.note),
+        product,
+        quantity: item.quantity ?? 1,
       })),
       name: details.name,
-    }))
-  )
+      others,
+      unavailable,
+    };
+  })
 );
 
 export const listToCartOnceConfirmed = ({
@@ -245,12 +318,18 @@ export const listToCartOnceConfirmed = ({
   list,
 }: typeof listToCart.input.Type) =>
   Effect.gen(function* listIntoCart() {
+    // Added to itself, the cart would double.
+    if (list === (yield* cartId(account))) {
+      return yield* cartOf(account);
+    }
     const details = yield* readList(account, list);
     return yield* addAll(
       account,
-      itemsOf(details).map((item) => ({
-        product: item.id,
-        quantity: item.quantity,
-      }))
+      itemsOf(details)
+        .filter(({ type }) => type === PRODUCT)
+        .map((item) => ({
+          product: String(item.id),
+          quantity: item.quantity ?? 1,
+        }))
     );
   });

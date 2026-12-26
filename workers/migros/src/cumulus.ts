@@ -12,21 +12,28 @@ import {
   viewReceipt,
 } from "./contracts.ts";
 import type { Coupon } from "./contracts.ts";
+import { Id } from "./contracts/shapes.ts";
 import { ask, send, noteOn } from "./migros/client.ts";
 import { routes } from "./migros/routes.ts";
+import { centimes, given, maybe } from "./migros/wire.ts";
 
 const note = noteOn("cumulus");
 
 const Profile = Schema.Struct({
-  cumulusCardOwner: Schema.String,
+  // Not among what the shop's pages read of it.
+  cumulusCardOwner: maybe(Schema.String),
   cumulusNumber: Schema.String,
   periodToDatePointsBalance: Schema.Int,
 });
 
 export const viewCumulusLive = implement(viewCumulus, ({ account }) =>
-  ask(routes.cumulus(account), Profile).pipe(
+  // The shop answers 404 to a customer without a card.
+  ask(routes.cumulus(account), Profile, {
+    id: "card",
+    what: "Cumulus",
+  }).pipe(
     Effect.map((profile) => ({
-      holder: profile.cumulusCardOwner,
+      ...given("holder", profile.cumulusCardOwner),
       number: profile.cumulusNumber,
       points: profile.periodToDatePointsBalance,
     }))
@@ -34,34 +41,54 @@ export const viewCumulusLive = implement(viewCumulus, ({ account }) =>
 );
 
 const WireCoupon = Schema.Struct({
-  activationDisabled: Schema.optionalKey(Schema.Boolean),
-  description: Schema.optionalKey(Schema.String),
-  discountAmount: Schema.Finite,
+  activationDisabled: maybe(Schema.Boolean),
+  description: maybe(Schema.String),
+  discountAmount: maybe(Schema.Finite),
   discountType: Schema.String,
-  ean: Schema.String,
-  expiryDate: Schema.optionalKey(Schema.String),
-  minimumPurchase: Schema.optionalKey(Schema.Finite),
+  ean: Id,
+  expiryDate: maybe(Schema.String),
+  minimumPurchase: maybe(Schema.Finite),
   name: Schema.String,
   status: Schema.String,
 });
 
 const COUPON_STATES = new Map<string, Coupon["state"]>([
   ["ACTIVE", "active"],
-  ["USED", "used"],
+  ["PREVIEW", "preview"],
 ]);
+
+/** What a coupon takes off, for each kind the shop's pages know. */
+const DISCOUNTS = new Map<string, (amount: number) => string>([
+  ["FIXED_AMOUNT", (amount) => `CHF ${amount.toFixed(2)}`],
+  ["FIXED_CUMULUS_POINTS", (amount) => `${amount} points`],
+  ["FREE_ITEM", () => "free item"],
+  ["PERCENT_AMOUNT", (amount) => `${amount}%`],
+  ["X_TIMES_CUMULUS_POINTS", (amount) => `${amount}x points`],
+]);
+
+/** What a coupon takes off; its name, which says it too, for a kind or an amount not given. */
+const discountOf = ({
+  discountAmount,
+  discountType,
+  name,
+}: typeof WireCoupon.Type) => {
+  const amount =
+    discountType === "FREE_ITEM" ? 1 : (discountAmount ?? undefined);
+  return amount === undefined
+    ? name
+    : (DISCOUNTS.get(discountType)?.(amount) ?? name);
+};
 
 const toCoupon = (wire: typeof WireCoupon.Type): Coupon => ({
   canActivate: wire.status === "AVAILABLE" && wire.activationDisabled !== true,
-  ...(wire.description === undefined ? {} : { description: wire.description }),
-  discount:
-    wire.discountType === "PERCENT"
-      ? `${wire.discountAmount}%`
-      : `CHF ${wire.discountAmount.toFixed(2)}`,
-  ...(wire.expiryDate === undefined ? {} : { expires: wire.expiryDate }),
+  ...given("description", wire.description),
+  discount: discountOf(wire),
+  ...given("expires", wire.expiryDate),
   id: wire.ean,
-  ...(wire.minimumPurchase === undefined
-    ? {}
-    : { minimumPurchase: Math.round(wire.minimumPurchase * 100) }),
+  // The shop may say zero for none.
+  ...((wire.minimumPurchase ?? 0) > 0
+    ? { minimumPurchase: centimes({ value: wire.minimumPurchase ?? 0 }) }
+    : {}),
   name: wire.name,
   state: COUPON_STATES.get(wire.status) ?? "available",
 });
@@ -99,37 +126,36 @@ export const activateCouponOnceConfirmed = switchCoupon("activate");
 export const deactivateCouponOnceConfirmed = switchCoupon("deactivate");
 
 const WireVoucher = Schema.Struct({
-  amount: Schema.Finite,
-  expiryDate: Schema.optionalKey(Schema.String),
-  id: Schema.String,
+  balance: Schema.Finite,
+  expiry: maybe(Schema.String),
+  id: Schema.Union([Id, Schema.Int]),
 });
 
 export const listVouchersLive = implement(listVouchers, ({ account }) =>
   ask(routes.vouchers(account), Schema.Array(WireVoucher)).pipe(
     Effect.map((vouchers) => ({
       vouchers: vouchers.map((voucher) => ({
-        ...(voucher.expiryDate === undefined
-          ? {}
-          : { expires: voucher.expiryDate }),
-        id: voucher.id,
-        value: Math.round(voucher.amount * 100),
+        ...given("expires", voucher.expiry),
+        id: String(voucher.id),
+        value: Math.round(voucher.balance * 100),
       })),
     }))
   )
 );
 
+// The amount and the points are what the shop's pages read; the other names are a guess.
 const WireReceipt = Schema.Struct({
   amount: Schema.Finite,
+  cumulusPoints: Schema.Finite,
   date: Schema.String,
-  points: Schema.Int,
   storeName: Schema.String,
-  transactionId: Schema.String,
+  transactionId: Id,
 });
 
 const toReceipt = (wire: typeof WireReceipt.Type) => ({
   date: wire.date,
   id: wire.transactionId,
-  points: wire.points,
+  points: wire.cumulusPoints,
   store: wire.storeName,
   total: Math.round(wire.amount * 100),
 });
@@ -151,7 +177,11 @@ const receiptsOf = (
         startDate: start,
         supermarketOnly: false,
       }),
-      Schema.Array(WireReceipt)
+      Schema.Array(WireReceipt),
+      { id: start, what: "receipt since" }
+    ).pipe(
+      // Its pages read a 404 as none.
+      Effect.catchTag("NotFound", () => Effect.succeed([]))
     );
   });
 
@@ -172,17 +202,18 @@ const WireReceiptLine = Schema.Struct({
 
 export const viewReceiptLive = implement(viewReceipt, ({ account, receipt }) =>
   Effect.gen(function* readReceipt() {
-    // The receipt's own fields come from the list; its lines from the account pages' route.
-    const recent = yield* receiptsOf(account, "2000-01-01", 100);
-    const found = recent.find((each) => each.transactionId === receipt);
-    if (found === undefined) {
-      return yield* new NotFound({ id: receipt, what: "receipt" });
-    }
+    // The lines first: where they cannot be read, the list is not asked for nothing.
     const lines = yield* ask(
       routes.receiptLines(account, receipt),
       Schema.Array(WireReceiptLine),
       { id: receipt, what: "receipt" }
     );
+    // The receipt's own fields come from the list.
+    const recent = yield* receiptsOf(account, "2000-01-01", 100);
+    const found = recent.find((each) => each.transactionId === receipt);
+    if (found === undefined) {
+      return yield* new NotFound({ id: receipt, what: "receipt" });
+    }
     yield* note({ lines: lines.length, receipt });
     return {
       ...toReceipt(found),
