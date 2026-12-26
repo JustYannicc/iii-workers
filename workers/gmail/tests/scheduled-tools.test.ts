@@ -30,7 +30,11 @@ import { connectAccounts } from "removed-accounts/testing";
 import { onTestFinished, test } from "vitest";
 
 import { NotShownWhole } from "../src/asks.ts";
-import { createScheduled, listScheduled } from "../src/contracts.ts";
+import {
+  createScheduled,
+  listScheduled,
+  onAccountRemoved,
+} from "../src/contracts.ts";
 import type { Scheduled } from "../src/contracts.ts";
 import { scheduleJournal } from "../src/rows.ts";
 import { sendNow, Waits } from "../src/scheduled-send.ts";
@@ -39,6 +43,7 @@ import { gmailTools as tools } from "../src/tools.ts";
 import { DRAFT, SENDABLE } from "./drafts-there.ts";
 import { once } from "./gate.ts";
 import { account, gmail } from "./harness.ts";
+import type { Options } from "./harness.ts";
 
 const SHOWN = toolReply.answers({ id: "r1", messageId: "m9" });
 const SENT = toolReply.answers({
@@ -81,11 +86,18 @@ const change = (
 };
 
 /** A state and the mails scheduled in it while everything still went over the API. */
-const before = async (drafts: readonly string[], due = 0) => {
+const before = async (
+  drafts: readonly string[],
+  due = 0,
+  options: Pick<Options, "connected"> = {}
+) => {
   const state = memoryState();
   // Every scope the worker wrote, the histories of its runs among them.
   const scopes = new Set<string>();
-  const { dispose, run } = gmail(() => DRAFT, { state }).runtime((scope) => {
+  const { dispose, run } = gmail(() => DRAFT, {
+    ...options,
+    state,
+  }).runtime((scope) => {
     scopes.add(scope);
   });
   for (const id of drafts) {
@@ -564,3 +576,70 @@ test("a limit is told of as a limit, not as somebody's no", async () => {
   assert.match(why, /Google takes no more calls from iii for now\./u);
   assert.doesNotMatch(why, /the answer was no/u);
 });
+
+test("under another account's name a draft nobody saw is not said to be there", async () => {
+  const failure = "AccountChanged";
+  assert.match(
+    await toldOf({ draft_unseen: true, failure }),
+    /iii could not see whether the draft is still in Gmail of the account you scheduled it from/u
+  );
+  assert.match(
+    await toldOf({ failure }),
+    /The draft is still in Gmail of the account you scheduled it from: send it there\.$/u
+  );
+});
+
+test.each([true, false])(
+  "a send cut short says that nobody saw its draft, unless it may be out: %s",
+  async (wasAsked) => {
+    const connected = connectAccounts("gmail", "google");
+    connected.add("work");
+    const state = await before(["r1"], Date.now() + 3_600_000, { connected });
+    const [key = ""] = keysOf(state, "gmail.scheduled");
+    change(
+      state,
+      { key, scope: "gmail.scheduled" },
+      {
+        may_have_gone_out: wasAsked,
+        sending_since: "2026-12-01T00:00:00.000Z",
+        status: "sending",
+      }
+    );
+    const { door, sent } = toolStandIn({
+      answer: () => SHOWN,
+      published,
+      tools,
+    });
+    const { dispose, run } = gmail(() => DRAFT, {
+      connected,
+      door,
+      route: "tools",
+      state,
+    }).runtime();
+    onTestFinished(dispose);
+    // Its run comes to rest first: one under way ends by itself.
+    await run(call(sweepFunction("gmail"), {}));
+    let row: Scheduled | undefined;
+    await Effect.runPromise(
+      waitFor(
+        "the send to be ended",
+        Effect.promise(async () => {
+          await run(call(onAccountRemoved, {}));
+          const listed = await run(call(listScheduled, { all: true }));
+          row =
+            listed._tag === "Success" ? listed.success.scheduled[0] : undefined;
+          return row?.status === "failed";
+        })
+      )
+    );
+    assert.equal(row?.failure, "OutcomeUnknown");
+    assert.equal(row.by_tools, true);
+    assert.equal(row.may_have_gone_out, wasAsked);
+    assert.equal(row.draft_unseen, !wasAsked);
+    assert.deepEqual(sent, []);
+    assert.match(
+      await toldOf({ ...row, account: "work" }),
+      wasAsked ? /may have gone out: Gmail did not say/u : LOOK_THERE
+    );
+  }
+);

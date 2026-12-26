@@ -4,6 +4,7 @@
 // history goes, then the row, which is what says there is more to delete: cut short anywhere, the
 // next look finds the row and goes on.
 import { fromConnect } from "connect/removal-costs";
+import { Route } from "connect/tools";
 import { Duration, Effect, Layer, Schedule } from "effect";
 import { EvlogLogger, implement, saidOnce, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -129,10 +130,16 @@ const settleSending = (found: Scheduled) =>
     if (yield* History.use((history) => history.isRunning(run))) {
       return;
     }
+    const route = yield* Route;
     const { moved, row } = yield* scheduled.rows.move(found.id, (each) =>
       each.status === "sending" && each.sending_since === found.sending_since
         ? {
             ...each,
+            // Nobody knows whether it was looked at before it was cut short.
+            ...(route === "tools" && {
+              by_tools: true,
+              draft_unseen: !mayBeOut(each),
+            }),
             failure: "OutcomeUnknown",
             finished_at: new Date().toISOString(),
             may_have_gone_out: mayBeOut(each),

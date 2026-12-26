@@ -67,7 +67,7 @@ export const Scheduled = Schema.Struct({
   draft_unseen: opt(
     Schema.Boolean.annotate({
       description:
-        "When failed by_tools: true when the draft could not be looked at in the last try, or was not found, so it may be gone.",
+        "When failed by_tools: true when the draft could not be looked at in the last try, was not found, or the send was cut short, so it may be gone.",
     })
   ),
   failure: opt(
