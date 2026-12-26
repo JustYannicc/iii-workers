@@ -6,7 +6,8 @@ import * as Schema from "effect/Schema";
 /**
  * A call failed for a reason outside the callee's declared failures. `code` says why: iii's own
  * (`TIMEOUT`, `function_not_found`, `FORBIDDEN`, `invocation_failed` for a crash) or this
- * package's (`invalid_input`, `interrupted`, `undecodable_failure`, `invalid_output`). `origin`
+ * package's (`invalid_input`, `interrupted`, `undecodable_failure`, `invalid_output` for an answer this caller
+ * cannot read, `answer_unwritten` for one the function could not write once it had run). `origin`
  * names the function the failure came from when it is not the one called: a failure that came
  * through several hops, passed on by a callee that does not declare it. A schema, so a contract
  * can declare it and pass it on to its own callers.

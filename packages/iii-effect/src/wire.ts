@@ -29,6 +29,11 @@ import type { FailureWireMode } from "./failure-wire-mode.ts";
 import { cleanPaths } from "./host-paths.ts";
 import { payloadsOffTraces } from "./payloads-off.ts";
 import {
+  ANSWER_UNWRITTEN,
+  UnwrittenAnswerError,
+  unwrittenAnswer,
+} from "./unwritten-answer.ts";
+import {
   ENVELOPE_KEY,
   ENVELOPE_START,
   FORMAT,
@@ -264,7 +269,13 @@ const sentenceOf = (
 /** The event, span and legacy wire share this boundary. With payloads off, read no fields. */
 export const defectOf = (defect: unknown): Error => {
   if (payloadsOffTraces()) {
-    return stackless(WITHHELD);
+    if (!(defect instanceof UnwrittenAnswerError)) {
+      return stackless(WITHHELD);
+    }
+    // The one defect whose words stay: they are the contract's own.
+    const said = stackless(defect.message);
+    said.name = defect.name;
+    return said;
   }
   const error = new Error(messageOf(defect));
   error.name = nameOf(defect);
@@ -314,6 +325,13 @@ export const wireError = (
 ): Error => {
   const format = options.format ?? currentFailureWireMode();
   const at = { origin: spec.id, trace: options.trace };
+  const unwritten = cause.reasons
+    .filter((reason) => Cause.isDieReason(reason))
+    .map(({ defect }) => defect)
+    .find((defect) => defect instanceof UnwrittenAnswerError);
+  if (unwritten !== undefined) {
+    return ownEnvelope(at, ANSWER_UNWRITTEN, unwritten.message);
+  }
   const failure = Cause.findErrorOption(cause);
   if (Option.isSome(failure)) {
     const { value } = failure;
@@ -412,8 +430,25 @@ export const decodeInput = <I>(
     )
   );
 
-/** Encode a handler's result for the wire; a result that breaks the output schema is a defect. */
+/**
+ * Encode a handler's result for the wire. One the output schema does not take is a defect of the
+ * worker's, and its caller is told that the function ran (unwritten-answer.ts).
+ */
 export const encodeOutput = <O>(
   spec: FunctionSpec<unknown, O, unknown>,
   value: O
-) => Schema.encodeEffect(spec.json.output)(value).pipe(Effect.orDie);
+) =>
+  Schema.encodeEffect(spec.json.output)(value).pipe(
+    // An encoding that throws has a finished handler behind it as much as one that fails.
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.interrupt
+        : Effect.die(
+            unwrittenAnswer(
+              spec,
+              Option.getOrUndefined(Cause.findErrorOption(cause)),
+              value
+            )
+          )
+    )
+  );

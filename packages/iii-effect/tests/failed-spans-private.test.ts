@@ -28,6 +28,18 @@ test("the SDK's span names the failure", () => {
   assert.deepEqual(said("execute stand-in::crash"), ["invocation_failed"]);
 });
 
+test("an answer that could not be written says so to its caller and on the span, and holds no key of it", () => {
+  assert.match(answers.unwritten, /answer_unwritten/u);
+  assert.match(
+    answers.unwritten,
+    /ran, and its answer .* \(at \[…\]\.count\)/u
+  );
+  assert.equal(answers.unwritten.includes(WORDS), false);
+  assert.deepEqual(said("execute stand-in::unwritten"), ["answer_unwritten"]);
+  // Its record is a fault's, with the same words.
+  assert.match(exported, /UnwrittenAnswerError/u);
+});
+
 test("its exception event says the name too, without a stack", () => {
   const events = spans
     .filter((span) => span.name === "execute stand-in::read")

@@ -113,6 +113,7 @@ const RECORDED_CALL_CODES = new Set([
   "UNAUTHENTICATED",
   "UNKNOWN",
   "VAULT_ERROR",
+  "answer_unwritten",
   "blocked_host",
   "caller_unanswered",
   "delete_conflict",

@@ -5,11 +5,19 @@
 // step that comes late (a second copy, a crash's leftovers, an old answer) changes nothing.
 import { Cause, Clock, Duration, Effect, Fiber, Option, Schema } from "effect";
 import type { Semaphore } from "effect";
+import { ranUnwritten } from "iii-effect";
 import type { FunctionSpec, IIIWorker } from "iii-effect";
 import { CallFailed } from "iii-effect/contract";
 
 import { mayMove } from "./declare.ts";
-import type { Asked, Context, Next, Stage, WorkStage } from "./declare.ts";
+import type {
+  Asked,
+  Called,
+  Context,
+  Next,
+  Stage,
+  WorkStage,
+} from "./declare.ts";
 import { MigrationFailedError } from "./migration.ts";
 import { MoveRefusedError } from "./refused.ts";
 import type { Lease, Store, Stored } from "./store.ts";
@@ -98,7 +106,7 @@ export const holds = <D, R>(
 /** A call to a function no worker serves (its worker is restarting, or not there yet) never ran. */
 export const unserved = (
   cause: Cause.Cause<unknown>,
-  calls: readonly { readonly id: string }[] | undefined
+  calls: readonly Called[] | undefined
 ) =>
   cause.reasons.some((reason) => {
     if (reason._tag !== "Fail" || !(reason.error instanceof CallFailed)) {
@@ -109,6 +117,27 @@ export const unserved = (
     return (
       code === "function_not_found" &&
       (calls ?? []).some((spec) => spec.id === functionId)
+    );
+  });
+
+/**
+ * A call whose function ran, though its answer could not be written. Made again it would run a second
+ * time, so it is not, unless the stage declares the function and its contract says it only reads.
+ */
+export const ranAlready = (
+  cause: Cause.Cause<unknown>,
+  calls: readonly Called[] | undefined
+) =>
+  cause.reasons.some((reason) => {
+    if (reason._tag !== "Fail" || !(reason.error instanceof CallFailed)) {
+      return false;
+    }
+    const { functionId } = reason.error;
+    return (
+      ranUnwritten(reason.error) &&
+      !(calls ?? []).some(
+        ({ id, readOnly }) => id === functionId && readOnly === true
+      )
     );
   });
 

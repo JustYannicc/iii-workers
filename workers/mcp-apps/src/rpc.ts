@@ -38,7 +38,9 @@ const objectSchema = (schema: unknown) =>
  * code, never what another worker said, which may quote anything.
  */
 const failedText = (functionId: string, code: string) =>
-  `${functionId} did not answer (${code}).`;
+  code === "answer_unwritten"
+    ? `${functionId} ran, but its answer could not be written (${code}): what it was asked to do may be done, so look before calling it again.`
+    : `${functionId} did not answer (${code}).`;
 
 /** A call the door makes for the MCP host: refused, failed (both in fixed words), or answered. */
 type Outcome<A> =

@@ -18,6 +18,7 @@ import {
   move,
   neverStarted,
   newToken,
+  ranAlready,
   same,
   unserved,
   whileHeld,
@@ -196,8 +197,10 @@ const failed = <D, R>(
     const reason = messageOf(cause);
     // A try whose call reached no function, or that never started because its lease came too
     // late, did nothing: it does not count, and is tried again soon.
-    const unservedCall = unserved(cause, stage.calls);
-    const late = !unservedCall && neverStarted(cause);
+    // One that ran counts whatever else failed beside it: another try would do that part twice.
+    const ran = ranAlready(cause, stage.calls);
+    const unservedCall = !ran && unserved(cause, stage.calls);
+    const late = !ran && !unservedCall && neverStarted(cause);
     const notRun = unservedCall || late;
     // Late starts in a row: a try that did start shows the lease can land in time, and clears it.
     const lateStarts = late ? (record.lateStarts ?? 0) + 1 : undefined;
@@ -207,7 +210,8 @@ const failed = <D, R>(
     yield* Effect.logWarning(
       `${rt.id}: ${record.key} failed try ${record.attempts} of ${record.stage}${notRun ? ` (not counted: ${why})` : ""}: ${failureKind(cause)}`
     );
-    if (!notRun && record.attempts >= (stage.attempts ?? 3)) {
+    const isLast = ran || record.attempts >= (stage.attempts ?? 3);
+    if (!notRun && isLast) {
       yield* giveUp(rt, record, stage, reason, lease);
       return "failed";
     }

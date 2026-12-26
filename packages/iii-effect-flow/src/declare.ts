@@ -32,6 +32,13 @@ export interface Context {
   readonly idempotencyKey: string;
 }
 
+/** A function a stage names as one it calls: its contract, or its id. */
+export interface Called {
+  readonly id: string;
+  /** It changes nothing, so a call that ran may be made again. */
+  readonly readOnly?: boolean | undefined;
+}
+
 /** A stage that does work: tried in the background, at most `attempts` times. */
 export interface WorkStage<D, N extends string = string, R = never> {
   readonly label: string;
@@ -53,7 +60,7 @@ export interface WorkStage<D, N extends string = string, R = never> {
   /** Asked before each try: false parks the record until `release` or a sweep finds it true. */
   readonly gate?: Effect.Effect<boolean, unknown, R | IIIWorker>;
   /** The functions `run` calls, so a page can say which apps this flow uses. Not enforced. */
-  readonly calls?: readonly { readonly id: string }[];
+  readonly calls?: readonly Called[];
 }
 
 /** A question for the person, as an ask stage gives it: handed to the flow's `askWith`. */
@@ -107,7 +114,7 @@ export interface AskStage<D, N extends string = string, R = never> {
      */
     readonly delivery?: "at-least-once" | "at-most-once";
     /** The functions `run` calls. A call to one of these that finds no worker serving it never ran, and is tried again. */
-    readonly calls?: readonly { readonly id: string }[];
+    readonly calls?: readonly Called[];
   };
 }
 

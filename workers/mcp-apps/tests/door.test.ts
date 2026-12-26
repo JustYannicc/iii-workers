@@ -181,6 +181,14 @@ const echo = (id: string, answer: (message: string) => string = (m) => m) =>
     })
   );
 
+/** A change whose answer takes no more than a short text. */
+const rename = defineFunction({
+  ...fn("shop::rename"),
+  output: Schema.Struct({
+    message: Schema.String.check(Schema.isMaxLength(40)),
+  }),
+});
+
 const boardDraw = defineFunction({
   description: "Draws a board, as mcp-client answers.",
   id: "mcp::board::draw_board",
@@ -250,7 +258,12 @@ const engine = serve(
   ),
   echo("shop::greet"),
   echo("shop::shout", (m) => m.toUpperCase()),
-  echo("shop::rename"),
+  implement(rename, ({ message }) =>
+    Effect.sync(() => {
+      calls.push(rename.id);
+      return { message };
+    })
+  ),
   implement(fn("shop::linger"), ({ message }) =>
     Effect.sleep(Duration.millis(delays.linger)).pipe(
       Effect.andThen(
@@ -905,6 +918,22 @@ test("a typed failure answers isError with its tag only, never its fields", asyn
   assert.equal(result?.isError, true);
   assert.deepEqual(result?.content, [
     { text: "shop::refuse did not answer (Refused).", type: "text" },
+  ]);
+});
+
+test("a change that ran and could not write its answer is told apart from one that did not answer", async () => {
+  const before = calls.length;
+  const { result } = await rpc("shop", "tools/call", {
+    arguments: { message: "a name".repeat(20) },
+    name: "shop__rename",
+  });
+  assert.deepEqual(calls.slice(before), ["shop::rename"]);
+  assert.equal(result?.isError, true);
+  assert.deepEqual(result?.content, [
+    {
+      text: "shop::rename ran, but its answer could not be written (answer_unwritten): what it was asked to do may be done, so look before calling it again.",
+      type: "text",
+    },
   ]);
 });
 

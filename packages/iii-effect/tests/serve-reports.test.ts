@@ -83,14 +83,17 @@ test("a success, and input that does not decode, report nothing", async () => {
   assert.deepEqual(await reportsOf(outdatedCall), []);
 });
 
-test("with payloads on, an output that breaks its schema is reported with the issue as written", async () => {
+test("an output that breaks its schema is reported by its place, without the value", async () => {
   const reports = await reportsOf(probing("bad-output"));
   assert.deepEqual(namesAndMessages(reports), [
-    ["SchemaError", '"s3cret" is longer than two characters\n  at ["echoed"]'],
+    [
+      "UnwrittenAnswerError",
+      "test::probe ran, and its answer could not be written as its contract has it (at echoed): what it was asked to do may be done, so look before calling it again",
+    ],
   ]);
   assert.deepEqual(
     reports.map(({ holdsSecret }) => holdsSecret),
-    [true]
+    [false]
   );
 });
 

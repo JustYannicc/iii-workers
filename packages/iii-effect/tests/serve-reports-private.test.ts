@@ -26,8 +26,8 @@ test("an output that breaks its schema is reported without the value", async () 
     reports.map(({ name, message }) => [name, message]),
     [
       [
-        "SchemaError",
-        "test::probe: a value did not match its schema (the issue is withheld: payloads are off)",
+        "UnwrittenAnswerError",
+        "test::probe ran, and its answer could not be written as its contract has it (at echoed): what it was asked to do may be done, so look before calling it again",
       ],
     ]
   );
