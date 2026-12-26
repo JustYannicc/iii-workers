@@ -9,6 +9,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { approvalLine, asked, exact, line } from "person-approval/line";
 import { accountRemoved } from "removed-accounts/contract";
 
 export {
@@ -55,6 +56,31 @@ export const listItems = defineFunction({
   title: "List the items",
 });
 
+/**
+ * The input of an order, and the line the person reads: what, how many, for how much, from which
+ * account. `asked` holds the two together: a call whose line has no room for all of it is refused, and
+ * so is a field the function does not take. The item is `exact`, in quotes and never shortened, so
+ * nothing in it can pass for the line's own words. A service that names a currency has it here too.
+ */
+export const ordering = asked(
+  Schema.Struct({
+    account,
+    item: Schema.String.annotate({ description: "The item's id." }),
+    quantity: Schema.Int.check(Schema.isBetween({ maximum: 99, minimum: 1 })),
+    total: Schema.Int.annotate({
+      description:
+        "What the order costs, in cents: the item's price from sample-service::items::list times quantity. The service refuses the order if it would cost anything else.",
+    }),
+  }),
+  ({ account: from, item, quantity, total }) =>
+    approvalLine(
+      line`Order ${quantity} of item ${exact(item)} from Sample Service for ${exact((total / 100).toFixed(2))} in the account's currency`,
+      { account: from }
+    ),
+  undefined,
+  "the item's id is too long for one line: let them order it on Sample Service themselves"
+);
+
 const PLACE_ORDER = "sample-service::orders::place";
 
 /**
@@ -70,22 +96,17 @@ export const placeOrder = defineFunction({
     "Orders an item in one Sample Service account. It spends the person's money, so it runs only after the person approves exactly this call.",
   error: Schema.Union([Failure, NeedsPersonApproval]),
   id: PLACE_ORDER,
-  input: Schema.Struct({
-    account,
-    item: Schema.String.annotate({ description: "The item's id." }),
-    quantity: Schema.Int.check(Schema.isBetween({ maximum: 99, minimum: 1 })),
-    total: Schema.Int.annotate({
-      description:
-        "What the order costs, in cents: the item's price from sample-service::items::list times quantity. The service refuses the order if it would cost anything else.",
-    }),
-  }),
+  input: ordering.input,
   onBehalf: "spends",
   output: Schema.Struct({ id: Schema.String }),
   title: "Order an item",
 });
 
 /** What the person approving an order reads; approval-gate calls it. It changes nothing. */
-export const describeOrder = describeContract(placeOrder);
+export const describeOrder = describeContract({
+  ...placeOrder,
+  input: ordering.described,
+});
 
 /** `sample-service::on-item-changed`: one item created, changed or deleted. Ids only. */
 export const ItemChange = Schema.Struct({

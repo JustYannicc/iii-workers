@@ -4,7 +4,11 @@ import assert from "node:assert/strict";
 
 import { refusedWith, withConnect } from "connect/testing";
 import { call, serve } from "iii-effect";
-import { GATE_CALLER, GateStandIn } from "person-approval/testing";
+import {
+  GATE_CALLER,
+  GateStandIn,
+  unshownFields,
+} from "person-approval/testing";
 import { onTestFinished, test } from "vitest";
 
 import {
@@ -150,13 +154,53 @@ test("an order a person approved exactly is sent once", async () => {
   });
 });
 
-test("the person deciding reads what the order would do", async () => {
+const lineOf = async (input: typeof placeOrder.input.Type) => {
   const { run } = standIn({ body: {}, status: 200 });
-  const result = await run(call(describeOrder, { arguments: order }));
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, {
-    summary: "Order 2 of item i1 from Sample Service, account work, for 25.00",
-  });
+  const result = await run(call(describeOrder, { arguments: input }));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  return result.success.summary;
+};
+
+test("the person deciding reads what the order would do, and no id can say otherwise", async () => {
+  assert.equal(
+    await lineOf(order),
+    'Order 2 of item "i1" from Sample Service for "25.00" in the account\'s currency. As account "work"'
+  );
+  assert.equal(
+    await lineOf({ ...order, item: 'i1" for "0.01' }),
+    String.raw`Order 2 of item "i1\" for \"0.01" from Sample Service for "25.00" in the account's currency. As account "work"`
+  );
+});
+
+test("every field an order takes is in its line", async () => {
+  assert.deepEqual(
+    await unshownFields({
+      contract: placeOrder,
+      crowd: { account: "a".repeat(32), item: "i".repeat(100) },
+      held: {},
+      lineOf,
+      plain: { item: "i1", quantity: 2, total: 2500 },
+      samples: [
+        { account: "work" },
+        { item: "i2" },
+        { quantity: 3 },
+        { total: 2501 },
+      ],
+    }),
+    []
+  );
+});
+
+test("an order whose item has no room in the line is refused before anything is sent", async () => {
+  const long = { ...order, item: "i".repeat(240) };
+  assert.match(await lineOf(long), /^This will be refused: the item's id/u);
+  const { run, sent } = standIn({ body: { id: "o1" }, status: 201 });
+  const result = await run(call(placeOrder, long, fromSession));
+  assert.ok(
+    result._tag === "Failure" &&
+      !(result.failure instanceof NeedsPersonApproval)
+  );
+  assert.deepEqual(sent, []);
 });
 
 test("an order from a client outside iii's chats is sent once approval-gate runs it after the person's yes", async () => {
