@@ -1,0 +1,932 @@
+name: Proof of the slack worker in the workers fork
+on:
+  push:
+    branches: ["proof/slack-cards"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - name: a call that counts under Compose, iii 0.27
+            ref: 5924c580b3c34d2b825d8287796b909ed47d7569
+            engine: "0.27.0"
+            run: bash "$RUNNER_TEMP/under-compose.sh"
+          - name: a call that counts under Compose on 0.2.10, iii 0.27
+            ref: 440bf5ff3d614d4538342df202d42bb39e3a923f
+            engine: "0.27.0"
+            run: bash "$RUNNER_TEMP/under-compose.sh"
+          - name: a call that counts under Compose, iii 0.28
+            ref: 5924c580b3c34d2b825d8287796b909ed47d7569
+            engine: "0.28.0"
+            run: bash "$RUNNER_TEMP/under-compose.sh"
+          - name: a call that counts under Compose on 0.2.10, iii 0.28
+            ref: 440bf5ff3d614d4538342df202d42bb39e3a923f
+            engine: "0.28.0"
+            run: bash "$RUNNER_TEMP/under-compose.sh"
+          - name: help text, lint
+            ref: 531fbb3308a2e6a7ccf804db705f290bc632421d
+            run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo run --locked --bin slack -- --help
+          - name: help text, affected tests on iii 0.27
+            ref: 531fbb3308a2e6a7ccf804db705f290bc632421d
+            engine: "0.27.0"
+            run: cargo test --locked --all-features --lib --test described --test described_engine --test manifest --test schemas
+    name: ${{ matrix.part.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      GH_TOKEN: ""
+    defaults:
+      run:
+        shell: bash
+        working-directory: slack
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: JustYannicc/workers
+          ref: ${{ matrix.part.ref }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # v1
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: slack
+          cache-on-failure: true
+      - name: What takes a fix out
+        run: |
+          cat > "$RUNNER_TEMP/without.sh" <<'SCRIPT'
+          set -uo pipefail
+          # Takes one fix out, and expects its test to fail for it.
+          without() { # NAME FILE FROM TO TARGET TEST
+            python3 - "$2" "$3" "$4" <<'PY'
+          import sys
+          path, old, new = sys.argv[1:]
+          text = open(path).read()
+          assert text.count(old) == 1, (path, old, text.count(old))
+          open(path, "w").write(text.replace(old, new))
+          PY
+            [ $? = 0 ] || exit 1
+            RUSTFLAGS="-A warnings" cargo test --locked $5 "$6" > out.txt 2>&1
+            if grep -q "^test .*$6 ... FAILED" out.txt; then echo "$1: its test fails without it"; else tail -40 out.txt; echo "$1: NOT NOTICED"; exit 1; fi
+            git checkout -q -- "$2"
+          }
+          without "whose lines count" src/said/mod.rs 'worker.as_deref() == Some(self.gate());' 'true;' "--test described" only_the_lines_of_the_gate_count
+          without "whose lines count, on an engine" src/said/mod.rs 'worker.as_deref() == Some(self.gate());' 'true;' "--test described_engine" a_described_call_goes_out_once_and_not_after_a_change
+          without "the name at the start" src/main.rs 'deps.said.described_for(cli.described_for);' 'let _ = cli.described_for;' "--test described_engine" the_gate_is_who_the_start_names
+          without "the log only while no line has counted" src/said/mod.rs 'heard.counted == 0 && is_new' 'is_new' "--lib" the_log_names_whoever_asked_while_no_line_has_counted
+          without "at most ten names in the log" src/said/mod.rs 'heard.told.len() < TOLD && ' '' "--lib" the_log_names_whoever_asked_while_no_line_has_counted
+          without "other content beside a button" src/said/look.rs 'named.push("other formatted content".into());' '' "--lib" what_blocks_hold_besides_words_is_counted
+          SCRIPT
+      - name: The script that hands a file on
+        run: |
+          cat > "$RUNNER_TEMP/both.sh" <<'BOTH_SH'
+          #!/usr/bin/env bash
+          # Starts what hands a file on, next to an engine that runs already, and hands one on.
+          #
+          #   III_URL=ws://127.0.0.1:PORT bash both.sh        start everything, hand one file on
+          #   III_URL=ws://127.0.0.1:PORT bash both.sh again  hand another file on, in a new chat
+          #   … both.sh picture, … both.sh again picture      a picture of a browser tab instead of an attachment
+          #   … both.sh download, … both.sh again download    a file downloaded in a browser tab
+          #   bash both.sh stop                               stop what the first call started
+          #
+          # The engine needs its configuration worker, and no storage, session-manager or harness of its own.
+          # Standard output has two lines and nothing else: what outgoing::put answered, as JSON, and the
+          # session id of the chat. Everything else goes to standard error and to $BOTH_DIR/logs. The file that
+          # was handed on is $BOTH_DIR/file. The workers keep running until `stop`.
+          #
+          # Needs: bash, curl, git, tar, and sha256sum or shasum. It brings its own Node and pnpm. The names
+          # and the file are made up, and the browser is a stand-in that runs only while a file is handed on. It is for an engine that was started for this test alone.
+          set -euo pipefail
+
+          5924c580b3c34d2b825d8287796b909ed47d7569=d5389a1a26e4b33474e540a6ad9d24b0204f6354
+          REPO=https://github.com/JustYannicc/iii-workers
+          NODE=26.15.0
+          PNPM=12.26.0
+          BUCKET=outgoing
+          BOTH_DIR=${BOTH_DIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/outgoing-both}
+          SRC=$BOTH_DIR/iii-workers
+
+          say() { printf '%s\n' "$*" >&2; }
+          fail() {
+            say "both.sh: $*"
+            for log in "$BOTH_DIR"/logs/*.log; do
+              [ -f "$log" ] && { say "--- the end of $log"; tail -n 30 "$log" >&2; }
+            done
+            exit 1
+          }
+
+          stop() {
+            [ -f "$BOTH_DIR/pids" ] || return 0
+            while read -r pid; do kill "$pid" 2>/dev/null || true; done < "$BOTH_DIR/pids"
+            rm -f "$BOTH_DIR/pids"
+          }
+
+          AGAIN=
+          KIND=attachment
+          for word in "$@"; do
+            case $word in
+              stop) ;;
+              again) AGAIN=1 ;;
+              attachment | picture | download) KIND=$word ;;
+              *) fail "it does not know \"$word\"" ;;
+            esac
+          done
+
+          if [ "${1:-}" = stop ]; then
+            stop
+            exit 0
+          fi
+
+          : "${III_URL:?set it to the address of the engine, as ws://127.0.0.1:PORT}"
+          case $III_URL in
+            ws://127.0.0.1:* | ws://localhost:*) ;;
+            *) fail "III_URL has to be an engine on this machine" ;;
+          esac
+          # The usual port is only taken on a CI machine, where nobody else has an engine.
+          if [ "${III_URL##*:}" = 49134 ] && [ "${CI:-}" != true ]; then
+            fail "port 49134 can be an engine in use: start one for this test on another port"
+          fi
+
+          case "$(uname -s) $(uname -m)" in
+            "Linux x86_64")
+              TARGET=x86_64-unknown-linux-gnu NODE_OS=linux-x64
+              NODE_SHA=a531f5c08156828506cb0db029ef0ed4c4411482a2961763bcb1408ff2dbc0c0
+              SESSIONS_SHA=25859346827a9c4f6b255bbd9265d2e11a74fa83484cbef8e418cf2f87a48e66
+              STORAGE_SHA=c7c5c58518185e2ea937a4d2425b3b5fe2012b48d41ec5e0a76c5367fe99afee
+              ;;
+            "Darwin arm64")
+              TARGET=aarch64-apple-darwin NODE_OS=darwin-arm64
+              NODE_SHA=6de622de10ad1bd66a25d6d5d9cef09aafc9b9985a79e83dfa0d52f0c93be406
+              SESSIONS_SHA=95afa09ddf50058e18f30cb263707b460fe02580e3b43a5f22307b556aeb1937
+              STORAGE_SHA=2ad87a00c10271d110fccd00d5eaf7619d6554112d3a0424a9fecd9e0a027f7d
+              ;;
+            *) fail "no checksums for $(uname -s) $(uname -m)" ;;
+          esac
+
+          sum() { if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+
+          fetch() { # URL SHA256 FOLDER: downloads an archive, compares it, unpacks it
+            local file
+            file=$BOTH_DIR/$(basename "$3").tar.gz
+            curl -fsSL --retry 3 -o "$file" "$1" || fail "could not download $1"
+            [ "$(sum "$file")" = "$2" ] || fail "$1 has another checksum than expected"
+            mkdir -p "$3"
+            tar -xzf "$file" -C "$3"
+            rm "$file"
+          }
+
+          install() {
+            rm -rf "$BOTH_DIR"
+            mkdir -p "$BOTH_DIR/logs"
+            local from=https://api.workers.iii.dev/download
+            say "downloading session-manager 1.7.4, storage 0.2.11 and Node $NODE"
+            fetch "$from/session-manager/1.7.4/$TARGET" "$SESSIONS_SHA" "$BOTH_DIR/session-manager"
+            fetch "$from/storage/0.2.11/$TARGET" "$STORAGE_SHA" "$BOTH_DIR/storage"
+            fetch "https://nodejs.org/dist/v$NODE/node-v$NODE-$NODE_OS.tar.gz" "$NODE_SHA" "$BOTH_DIR/node"
+            export PATH="$BOTH_DIR/node/node-v$NODE-$NODE_OS/bin:$BOTH_DIR/pnpm/bin:$PATH"
+            say "getting outgoing at $5924c580b3c34d2b825d8287796b909ed47d7569"
+            {
+              npm install --global --prefix "$BOTH_DIR/pnpm" --no-audit --no-fund "pnpm@$PNPM"
+              git init -q "$SRC"
+              git -C "$SRC" fetch -q --depth 1 "$REPO" "$5924c580b3c34d2b825d8287796b909ed47d7569"
+              git -C "$SRC" checkout -q FETCH_HEAD
+              cd "$SRC"
+              pnpm install --frozen-lockfile --ignore-scripts --filter "outgoing..."
+            } > "$BOTH_DIR/logs/install.log" 2>&1 || fail "could not install outgoing"
+            cd "$BOTH_DIR"
+          }
+
+          up() { # NAME FOLDER COMMAND…: starts a worker that outlives this script
+            local name=$1 folder=$2
+            shift 2
+            (cd "$folder" && exec nohup "$@" < /dev/null > "$BOTH_DIR/logs/$name.log" 2>&1) &
+            echo $! >> "$BOTH_DIR/pids"
+          }
+
+          start() {
+            mkdir -p "$BOTH_DIR/data"
+            cat > "$BOTH_DIR/session-manager.yaml" << YAML
+          adapter:
+            name: fs
+            config:
+              data_dir: "$BOTH_DIR/data/sessions"
+          YAML
+            cat > "$BOTH_DIR/storage.yaml" << YAML
+          buckets:
+            $BUCKET:
+              provider: local
+          providers:
+            local:
+              data_dir: "$BOTH_DIR/data/storage"
+              http:
+                bind_address: 127.0.0.1:0
+          YAML
+            # What these two are given and answer holds the file, so it stays out of the engine's traces.
+            export III_DISABLE_TRACE_PAYLOADS=1
+            up session-manager "$BOTH_DIR/data" "$BOTH_DIR/session-manager/session-manager" \
+              --url "$III_URL" --config "$BOTH_DIR/session-manager.yaml"
+            up storage "$BOTH_DIR/data" "$BOTH_DIR/storage/storage" \
+              --url "$III_URL" --config "$BOTH_DIR/storage.yaml"
+            OUTGOING_BUCKET=$BUCKET up outgoing "$SRC/workers/outgoing" node src/index.ts
+          }
+
+          if [ -z "$AGAIN" ]; then
+            stop
+            install
+            trap stop ERR
+            start
+          else
+            [ -f "$BOTH_DIR/pids" ] || fail "nothing runs yet: call it without \"again\" first"
+            export PATH="$BOTH_DIR/node/node-v$NODE-$NODE_OS/bin:$PATH"
+          fi
+
+          cat > "$BOTH_DIR/hand-on.mjs" << 'JS'
+          // Makes a chat with a file in it, writes the agent's call into it and makes that call.
+          import { randomUUID } from "node:crypto";
+          import { writeFileSync } from "node:fs";
+          import { createRequire } from "node:module";
+          import { pathToFileURL } from "node:url";
+
+          const { BOTH_DIR, KIND, SRC, III_URL } = process.env;
+          const { resolve } = createRequire(`${SRC}/packages/iii-effect/package.json`);
+          const { registerWorker } = await import(pathToFileURL(resolve("iii-sdk")).href);
+          // outgoing::put takes calls from the agent harness only, and this test stands in for it.
+          const harness = registerWorker(III_URL, {
+            enableMetricsReporting: false,
+            workerName: "harness",
+          });
+          const call = (function_id, payload, metadata) =>
+            harness.call({ function_id, metadata, payload, timeoutMs: 30_000 });
+
+          const needed = [
+            "session::create",
+            "session::put-attachment",
+            "session::append",
+            "storage::headObject",
+            "outgoing::put",
+          ];
+          const until = Date.now() + 60_000;
+          const ready = async (function_id) => {
+            for (;;) {
+              try {
+                await call("engine::functions::info", { function_id });
+                return;
+              } catch (error) {
+                if (Date.now() > until) {
+                  throw new Error(`${function_id} did not come up`, { cause: error });
+                }
+                await new Promise((done) => setTimeout(done, 250));
+              }
+            }
+          };
+          for (const id of needed) {
+            await ready(id);
+          }
+
+          // A PNG picture of one pixel, with a text of its own behind it so that no two are the same.
+          const PIXEL =
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+          const bytes =
+            KIND === "picture"
+              ? Buffer.concat([Buffer.from(PIXEL, "base64"), Buffer.from(randomUUID())])
+              : Buffer.from(`%PDF-1.7 made up for a test, ${randomUUID()}\n`);
+          writeFileSync(`${BOTH_DIR}/file`, bytes);
+          const { meta, session_id } = await call("session::create", {
+            harness: "iii",
+            title: "A test",
+          });
+
+          /** What the harness writes down before it makes a call for the agent. */
+          const agentCalls = (id, name, payload, timestamp) =>
+            call("session::append", {
+              message: {
+                content: [
+                  {
+                    arguments: { description: "A step", function: name, payload },
+                    function_id: "agent_call",
+                    id,
+                    type: "function_call",
+                  },
+                ],
+                model: "none",
+                provider: "none",
+                role: "assistant",
+                stop_reason: "function_call",
+                timestamp,
+              },
+              session_id,
+            });
+
+          const attached = async () => {
+            const { attachment } = await call("session::put-attachment", {
+              data: bytes.toString("base64"),
+              mime: "application/pdf",
+              name: "plan.pdf",
+              session_id,
+            });
+            return { attachment: attachment.attachment_id };
+          };
+
+          /** The agent opens a tab in a browser that is a stand-in, and the chat's record says so. */
+          const inATab = async () => {
+            const START = "browser::sessions::start";
+            const url = "https://example.org/plan?key=1";
+            const tab = "b7";
+            const opened = meta.created_at + 100;
+            const browser = registerWorker(III_URL, {
+              enableMetricsReporting: false,
+              workerName: "browser",
+            });
+            const any = { type: "object" };
+            const answers = (id, answer) =>
+              browser.registerFunction(id, async () => answer, {
+                request_format: any,
+                response_format: any,
+              });
+            answers("browser::sessions::list", {
+              sessions: [
+                {
+                  agents: "use",
+                  agents_changed: false,
+                  created_ms: opened + 100,
+                  handoffs: [],
+                  session_id: tab,
+                  url,
+                },
+              ],
+            });
+            answers("browser::screenshot", {
+              content: [
+                { data: bytes.toString("base64"), mime: "image/png", type: "image" },
+              ],
+              details: { session_id: tab, url },
+            });
+            answers("browser::downloads::list", {
+              downloads: [
+                {
+                  file_name: "plan.pdf",
+                  guid: "g-1",
+                  received_bytes: bytes.length,
+                  started_ms: opened + 300,
+                  state: "completed",
+                  url: "https://files.example.org/plan.pdf?key=1",
+                },
+              ],
+            });
+            answers("browser::download", {
+              data: bytes.toString("base64"),
+              size_bytes: bytes.length,
+            });
+            for (const id of ["browser::sessions::list", "browser::download"]) {
+              await ready(id);
+            }
+            await agentCalls("call_open", START, { url }, opened);
+            await call("session::append", {
+              message: {
+                content: [{ text: "{}", type: "text" }],
+                details: { session_id: tab, url },
+                function_call_id: "call_open",
+                function_id: START,
+                is_error: false,
+                role: "function_result",
+                timestamp: opened + 200,
+              },
+              session_id,
+            });
+            return KIND === "picture"
+              ? { screenshot: { tab } }
+              : { download: { guid: "g-1", tab } };
+          };
+
+          const payload = {
+            from: KIND === "attachment" ? await attached() : await inATab(),
+          };
+          await agentCalls("call_put", "outgoing::put", payload, Math.max(Date.now(), meta.created_at + 500));
+
+          // The limits are read once at the start, and until then the worker says to try again.
+          let answer;
+          for (;;) {
+            try {
+              answer = await call("outgoing::put", payload, {
+                __harness_session: session_id,
+              });
+              break;
+            } catch (error) {
+              if (!String(error?.message).includes("have not been read yet") || Date.now() > until) {
+                throw error;
+              }
+              await new Promise((done) => setTimeout(done, 250));
+            }
+          }
+          writeFileSync(`${BOTH_DIR}/answer`, `${JSON.stringify(answer)}\n${session_id}\n`);
+          await harness.shutdown();
+          process.exit(0);
+          JS
+
+          rm -f "$BOTH_DIR/answer"
+          export BOTH_DIR KIND SRC III_URL
+          node "$BOTH_DIR/hand-on.mjs" > "$BOTH_DIR/logs/hand-on.log" 2>&1 || { stop; fail "nothing was handed on"; }
+          trap - ERR
+          cat "$BOTH_DIR/answer"
+          BOTH_SH
+          cat > "$RUNNER_TEMP/both.rs" <<'BOTH_RS'
+          //! Files from the worker that hands them on, sent by this one.
+
+          mod support;
+
+          use std::process::{Child, Command, Stdio};
+          use std::time::{Duration, Instant};
+
+          use iii_sdk::{CallRequest, IIIClient, register_worker};
+          use serde_json::{Value, json};
+          use tokio::time::sleep;
+
+          use slack::WorkerConfig;
+          use slack::functions::files::UPLOAD_ID;
+          use support::engine::{Engine, call, engine_or_skip, named};
+          use support::standin::{self, Response, StandIn};
+
+          /// The worker's process, for as long as the test runs.
+          struct Worker(Child);
+
+          impl Drop for Worker {
+              fn drop(&mut self) {
+                  let _ = self.0.kill();
+                  let _ = self.0.wait();
+              }
+          }
+
+          async fn slack() -> StandIn {
+              standin::start(|request| {
+                  let host = request.header("host").unwrap_or_default();
+                  Response::json(match request.path.trim_start_matches("/api/") {
+                      "auth.test" => json!({ "ok": true, "team": "Acme", "team_id": "T1", "user": "ada",
+                          "user_id": "U0" }),
+                      "conversations.info" => json!({ "ok": true, "channel": { "id": "C1",
+                          "name": "general", "is_channel": true, "is_private": false } }),
+                      "files.getUploadURLExternal" => json!({ "ok": true, "file_id": "F1",
+                          "upload_url": format!("http://{host}/upload") }),
+                      _ => json!({ "ok": true }),
+                  })
+              })
+              .await
+          }
+
+          /// What `outgoing::put` answered in a new chat, the chat's session, and the file.
+          fn hand_on(engine: &Engine, how: &[&str], more: usize) -> (Value, String, Vec<u8>) {
+              let script = std::env::var("BOTH_SCRIPT").unwrap();
+              let ran = Command::new("bash").arg(script).args(how).env("III_URL", &engine.url)
+                  .env("BOTH_SIZE", more.to_string())
+                  .stderr(Stdio::inherit()).output().unwrap();
+              assert!(ran.status.success(), "the script failed");
+              let said = String::from_utf8(ran.stdout).unwrap();
+              let mut lines = said.lines();
+              let answer = serde_json::from_str(lines.next().unwrap()).unwrap();
+              let session = lines.next().unwrap().to_string();
+              let file = format!("{}/file", std::env::var("BOTH_DIR").unwrap());
+              (answer, session, std::fs::read(file).unwrap())
+          }
+
+          fn call_of(answer: &Value) -> Value {
+              json!({ "filename": answer["filename"], "channel_id": "C1",
+                  "file": { "key": answer["key"], "sha256": answer["sha256"], "size": answer["size"] } })
+          }
+
+          async fn worker_on(engine: &Engine, caller: &IIIClient, slack: &StandIn) -> Worker {
+              let seed = json!({
+                  "id": "slack",
+                  "name": "Slack",
+                  "description": "Slack test config",
+                  "schema": WorkerConfig::json_schema(),
+                  "initial_value": { "user_token": "xoxp-ada", "api_base_url": format!("{}/api", slack.origin) },
+              });
+              let seeded = call(caller, "configuration::ensure", seed).await;
+              seeded.expect("seed the configuration");
+              let mut worker = Command::new(env!("CARGO_BIN_EXE_slack"));
+              for token in [
+                  "SLACK_BOT_TOKEN",
+                  "SLACK_USER_TOKEN",
+                  "SLACK_APP_TOKEN",
+                  "SLACK_SIGNING_SECRET",
+              ] {
+                  worker.env_remove(token);
+              }
+              let worker = worker
+                  .args(["--only-described", "--files-from", "outgoing", "--url"])
+                  .arg(&engine.url)
+                  .env(slack::config::ALLOW_LOOPBACK_ENV, "1")
+                  .env("III_TELEMETRY_ENABLED", "false")
+                  .stdout(Stdio::null())
+                  .stderr(Stdio::null())
+                  .spawn()
+                  .expect("start the worker");
+              let mut worker = Worker(worker);
+              let deadline = Instant::now() + Duration::from_secs(15);
+              for id in [
+                  format!("{UPLOAD_ID}::describe"),
+                  "storage::deleteObject".into(),
+              ] {
+                  let about = json!({ "function_id": id });
+                  while call(caller, "engine::functions::info", about.clone())
+                      .await
+                      .is_err()
+                  {
+                      let ended = worker.0.try_wait().expect("the worker's state");
+                      assert!(ended.is_none(), "the worker ended: {ended:?}");
+                      assert!(Instant::now() < deadline, "{id} isn't there");
+                      sleep(Duration::from_millis(100)).await;
+                  }
+              }
+              worker
+          }
+
+          /// A call of the upload, made by `by` for the chat `session`.
+          async fn send(by: &IIIClient, upload: &Value, session: Option<&str>) -> Result<Value, String> {
+              let request = CallRequest {
+                  function_id: UPLOAD_ID.into(),
+                  payload: upload.clone(),
+                  action: None,
+                  timeout_ms: Some(10_000),
+              };
+              let metadata = session.map(|session| json!({ "__harness_session": session }));
+              let sent = by
+                  .call(request.metadata(metadata.unwrap_or(Value::Null)))
+                  .await;
+              sent.map_err(|error| error.to_string())
+          }
+
+          async fn card(gate: &IIIClient, upload: &Value) -> Value {
+              let describer = format!("{UPLOAD_ID}::describe");
+              let said = call(gate, &describer, json!({ "arguments": upload })).await.unwrap();
+              println!("CARD {}", said["summary"].as_str().unwrap());
+              said
+          }
+
+          fn uploads(slack: &StandIn) -> Vec<standin::Request> {
+              let requests = slack.requests().into_iter();
+              requests.filter(|request| request.path == "/upload").collect()
+          }
+
+          #[tokio::test]
+          async fn files_from_a_browser_tab() {
+              let engine = engine_or_skip().await.expect("an engine");
+              let standin = slack().await;
+              let picture = hand_on(&engine, &["picture"], 0);
+              let download = hand_on(&engine, &["again", "download"], 0);
+              let attached = hand_on(&engine, &["again"], 0);
+              let harness = register_worker(&engine.url, named("harness"));
+              let gate = register_worker(&engine.url, named(slack::said::GATE));
+              let _worker = worker_on(&engine, &harness, &standin).await;
+              let head = |answer: &Value| json!({ "bucket": "outgoing", "key": answer["key"] });
+
+              let size = |file: &(Value, String, Vec<u8>)| file.2.len();
+              let of_a_picture = format!(
+                  "(a PNG picture, {} bytes, a picture of \"example.org/plan\", 20",
+                  size(&picture)
+              );
+              let of_a_download = format!(
+                  "(a PDF, {} bytes, downloaded from \"files.example.org/plan.pdf\", 20",
+                  size(&download)
+              );
+              let of_an_attachment = format!("(a PDF, {} bytes, attached 20", size(&attached));
+              for (what, file, about) in [
+                  ("PICTURE", &picture, of_a_picture),
+                  ("DOWNLOAD", &download, of_a_download),
+                  ("ATTACHED", &attached, of_an_attachment),
+              ] {
+                  println!("{what} {} bytes, {}", size(file), file.0["filename"]);
+                  let kept = call(&harness, "storage::headObject", head(&file.0)).await.unwrap();
+                  println!("NOTE {}", kept["metadata"]);
+                  let upload = call_of(&file.0);
+                  let said = card(&gate, &upload).await;
+                  assert!(said["summary"].as_str().unwrap().contains(&about), "{said}");
+                  assert!(said["refused"].is_null(), "{said}");
+                  let before = uploads(&standin).len();
+                  send(&harness, &upload, Some(&file.1)).await.unwrap();
+                  let sent = uploads(&standin);
+                  assert_eq!(sent.len(), before + 1);
+                  let is_it = sent[before].body.windows(size(file)).any(|part| part == file.2);
+                  assert!(is_it, "other bytes");
+                  println!("SENT the same {} bytes", size(file));
+                  let gone = call(&harness, "storage::headObject", head(&file.0)).await;
+                  assert!(gone.unwrap_err().to_string().contains("OBJECT_NOT_FOUND"));
+                  println!("GONE from the bucket");
+                  for (place, text) in [
+                      ("the answer", file.0.to_string()),
+                      ("the note", kept.to_string()),
+                      ("the card", said.to_string()),
+                  ] {
+                      assert!(!text.contains("key=1"), "{place} has the address's query: {text}");
+                  }
+              }
+              for request in standin.requests() {
+                  let body = String::from_utf8_lossy(&request.body).into_owned();
+                  assert!(!request.path.contains("key=1") && !body.contains("key=1") && !body.contains("key%3D1"));
+              }
+              println!("NOWHERE is the address's query");
+              harness.shutdown_async().await;
+              gate.shutdown_async().await;
+          }
+          BOTH_RS
+          echo "BOTH_SCRIPT=$RUNNER_TEMP/both.sh" >> "$GITHUB_ENV"
+          echo "BOTH_DIR=$RUNNER_TEMP/outgoing-both" >> "$GITHUB_ENV"
+      - name: The engine
+        if: matrix.part.engine
+        env:
+          VERSION: ${{ matrix.part.engine }}
+        run: |
+          case "$VERSION" in
+            0.27.0) sum=ce46e213165aab051b019da444a22ffad4b4e7f2a26c3d992bf6f62a4b6f37dd ;;
+            0.28.0) sum=f9bd3e80f133c7b7904bb63eccb4da77b6fe91f9ae047a8f55ee6deac5d2eb75 ;;
+          esac
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/iii.tar.gz" "https://github.com/iii-hq/iii/releases/download/iii/v$VERSION/iii-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$sum  $RUNNER_TEMP/iii.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/iii.tar.gz" -C "$HOME/.local/bin"
+          export PATH="$HOME/.local/bin:$PATH"
+          iii --version
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+          echo "III_E2E_REQUIRE=1" >> "$GITHUB_ENV"
+      - name: Which name Compose gives a worker
+        if: matrix.part.engine
+        run: |
+          cat > "$RUNNER_TEMP/gate.rs" <<'GATE_RS'
+          //! Stands in for an approval gate: it has a call described, and writes down what the
+          //! worker says of it. Its own name for itself is the first argument.
+
+          use iii_sdk::runtime::WorkerMetadata;
+          use iii_sdk::{CallRequest, IIIClient, InitOptions, register_worker};
+          use serde_json::{Value, json};
+          use std::time::Duration;
+
+          async fn call(client: &IIIClient, id: &str, payload: Value) -> Option<Value> {
+              let request = CallRequest {
+                  function_id: id.into(),
+                  payload,
+                  action: None,
+                  timeout_ms: Some(3000),
+              };
+              client.call(request).await.ok()
+          }
+
+          #[tokio::main]
+          async fn main() {
+              let mut given = std::env::args().skip(1);
+              let (name, out) = (given.next().unwrap(), given.next().unwrap());
+              let metadata = Some(WorkerMetadata { name: name.clone(), ..WorkerMetadata::default() });
+              let options = InitOptions { metadata, ..InitOptions::default() };
+              let client = register_worker(&std::env::var("III_URL").unwrap(), options);
+              let describer = format!("{}::describe", slack::functions::chat::POST_ID);
+              let held = |text: &str| json!({ "arguments": { "channel": "C1", "text": text } });
+              let container = std::env::var("III_WORKER_NAME").unwrap();
+              // As soon as there is a describer, however new this connection is.
+              while call(&client, &describer, held("Early")).await.is_none() {
+                  tokio::time::sleep(Duration::from_millis(100)).await;
+              }
+              let counted = async || {
+                  let status = call(&client, "slack::config-status", json!({})).await.unwrap();
+                  (status["lines_counted"].as_u64().unwrap(), status["described_for"].clone())
+              };
+              let (early, _) = counted().await;
+              // And once the engine has its name.
+              loop {
+                  let all = call(&client, "engine::workers::list", json!({})).await.unwrap();
+                  let mut names = all["workers"].as_array().unwrap().iter().map(|worker| &worker["name"]);
+                  if names.any(|name| *name == json!(container)) {
+                      break;
+                  }
+                  tokio::time::sleep(Duration::from_millis(100)).await;
+              }
+              let line = call(&client, &describer, held("Hi")).await.unwrap();
+              let (now, described_for) = counted().await;
+              let said = json!({ "calls itself": name, "container": container, "described_for": described_for,
+                  "counted right after connecting": early, "lines_counted": now - early,
+                  "line": line["summary"] });
+              std::fs::write(&out, said.to_string()).unwrap();
+              std::future::pending::<()>().await;
+          }
+          GATE_RS
+          cat > "$RUNNER_TEMP/under-compose.sh" <<'SCRIPT'
+          set -euo pipefail
+          # Under Compose: a stand-in for a gate has a call described, and the worker says whether its line
+          # counted. Its container has one name, and the program itself another.
+          mkdir -p examples; cp "$RUNNER_TEMP/gate.rs" examples/gate.rs
+          cargo build --locked --bin slack --example gate
+          bin="$PWD/target/debug"; [ -x "$bin/slack" ] || bin="${CARGO_TARGET_DIR:?}/debug"
+          under() { # NAMESPACE CONTAINER ITSELF COUNTED
+            local dir port pid; dir=$(mktemp -d); port=$((20000 + RANDOM % 10000)); mkdir "$dir/config"
+            printf 'user_token: xoxp-ada\napi_base_url: http://127.0.0.1:9/api\n' > "$dir/slack.yaml"
+            cat > "$dir/worker-compose.yaml" <<YAML
+          namespace: $1
+          startup_timeout: "60s"
+          engine:
+            url: ws://127.0.0.1:$port
+            workers:
+              configuration:
+                adapter: { name: fs, config: { directory: ./config } }
+          containers:
+            slack:
+              worker: "path://."
+              scripts: { run: "SLACK_ALLOW_LOOPBACK_API=1 $bin/slack --only-described --config $dir/slack.yaml > $dir/slack.log 2>&1" }
+            $2:
+              worker: "path://."
+              start_after: [slack]
+              scripts: { run: "$bin/examples/gate $3 $dir/said" }
+          YAML
+            (cd "$dir" && III_TELEMETRY_ENABLED=false exec nohup iii --no-update-check compose --up > "$dir/log" 2>&1 < /dev/null) &
+            pid=$!
+            for _ in $(seq 1 60); do [ -s "$dir/said" ] && break; sleep 1; done
+            if [ ! -s "$dir/said" ]; then echo "UNDER COMPOSE: nothing"; tail -n 20 "$dir/log" "$dir/slack.log"; kill $pid; exit 1; fi
+            echo "UNDER COMPOSE in $1: $(cat "$dir/said")"
+            grep "a call was described" "$dir/slack.log" || echo "nothing in the log"
+            kill $pid; wait $pid 2>/dev/null || true
+            [ "$(jq .lines_counted "$dir/said")" = "$4" ]
+          }
+          under default approval-gate something-else 1
+          under orders approval-gate something-else 1
+          under default my-gate approval-gate 0
+          SCRIPT
+      - name: What prints the lines
+        run: |
+          cat > "$RUNNER_TEMP/cards.rs" <<'CARDS_RS'
+          //! Prints the line of each call, and what a call answers, against a local stand-in for Slack.
+
+          mod support;
+
+          use std::sync::{Arc, Mutex};
+
+          use serde_json::{Value, json};
+
+          use slack::WorkerConfig;
+          use slack::deps::Deps;
+          use slack::functions::Routed;
+          use slack::functions::chat::*;
+          use slack::functions::conversations::*;
+          use slack::functions::files::{UPLOAD_ID, UploadReq, upload};
+          use slack::functions::reactions::{ADD_ID, REMOVE_ID, ReactionReq};
+          use slack::workspaces::WorkspaceConfig;
+          use slack::said::{Asks, Call, Held, Request, describe, send};
+          use support::standin::{self, Response, deps};
+
+          type Slack = Arc<Mutex<Value>>;
+
+          async fn card<R: Request>(deps: &Deps, step: &str, id: &'static str, call: &Value) {
+              let held = Held { arguments: call.clone(), within_ms: None };
+              let said = describe::<R>(deps, id, held).await;
+              println!("CARD {step} [{}] {}", said.summary.chars().count(), said.summary);
+              if let Some(refused) = said.refused {
+                  println!("REFUSED {step} {refused}");
+              }
+          }
+
+          async fn allow<T: Asks>(deps: &Deps, step: &str, id: &'static str, method: &str, call: &Value) {
+              let call: Result<Call<Routed<T>>, _> = serde_json::from_value(call.clone());
+              let sent = send(deps, id, method, call.unwrap()).await;
+              match sent {
+                  Ok(answer) => println!("ALLOW {step} ok {answer}"),
+                  Err(error) => println!("ALLOW {step} {error}"),
+              }
+          }
+
+          #[tokio::test]
+          async fn cards() {
+              let message = |text: &str, more: Value| {
+                  let mut row = json!({ "ts": "1.2", "user": "U0", "text": text });
+                  row.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+                  json!({ "ok": true, "messages": [row] })
+              };
+              let slack: Slack = Arc::new(Mutex::new(json!({
+                  "auth.test": { "ok": true, "team": "Acme", "team_id": "T1", "user": "ada", "user_id": "U0" },
+                  "conversations.info": { "ok": true, "channel": { "id": "C1", "name": "launch-test",
+                      "is_channel": true, "is_private": true, "topic": { "value": "" }, "purpose": { "value": "" } } },
+                  "conversations.replies": message("Test 0", json!({})),
+                  "users.info": { "ok": true, "user": { "id": "U0", "team_id": "T1", "real_name": "Ada",
+                      "profile": { "display_name": "", "real_name": "Ada" } } },
+                  "chat.scheduleMessage": { "ok": false, "error": "time_in_past" },
+                  "chat.postMessage": { "ok": true, "ts": "1.9" },
+              })));
+              let answers = slack.clone();
+              let standin = standin::start(move |request| {
+                  let method = request.path.trim_start_matches("/api/");
+                  let mut answer = answers.lock().unwrap()[method].clone();
+                  if method == "auth.test" && request.header("authorization") == Some("Bearer xoxp-two") {
+                      answer["team"] = json!("Acme Two");
+                      answer["user"] = json!("ada.two");
+                  }
+                  Response::json(match answer {
+                      Value::Null => json!({ "ok": true }),
+                      answer => answer,
+                  })
+              })
+              .await;
+              let cfg = WorkerConfig {
+                  bot_token: String::new(),
+                  user_token: Some("xoxp-ada".into()),
+                  api_base_url: format!("{}/api", standin.origin),
+                  workspaces: [(
+                      "main-2".to_string(),
+                      WorkspaceConfig {
+                          user_token: Some("xoxp-two".into()),
+                          api_base_url: Some(format!("{}/api", standin.origin)),
+                          ..WorkspaceConfig::default()
+                      },
+                  )]
+                  .into(),
+                  ..WorkerConfig::default()
+              };
+              let deps = deps(cfg, Arc::default());
+              deps.said.only_described();
+              let there = |messages: Value| slack.lock().unwrap()["conversations.replies"] = messages;
+              type Post = Routed<PostMessageReq>;
+
+              let refused = [
+                  ("A3", json!({ "channel": "launch-test", "text": "Test A3" })),
+                  ("A4", json!({ "channel": "U0", "text": "Test A4" })),
+                  ("A5", json!({ "channel": "C1", "text": "Test A5", "foo": 1 })),
+              ];
+              for (step, call) in &refused {
+                  card::<Post>(&deps, step, POST_ID, call).await;
+                  allow::<PostMessageReq>(&deps, step, POST_ID, "chat.postMessage", call).await;
+              }
+              card::<Post>(&deps, "A6", POST_ID, &json!({ "channel": "C1", "text": "Test A6" })).await;
+              let long = format!("<!here> Test A7. {}", "This line is only here to be long. ".repeat(18));
+              let long: String = long.chars().take(599).chain(['.']).collect();
+              println!("TEXT A7 {} characters: {long}", long.chars().count());
+              let other = json!({ "channel": "C1", "text": long, "workspace": "main-2" });
+              card::<Post>(&deps, "A7", POST_ID, &other).await;
+              let at = |more: Value| {
+                  let mut call = json!({ "channel": "C1" });
+                  call.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+                  call
+              };
+              let edit = at(json!({ "ts": "1.2", "text": "Test A11" }));
+              card::<Routed<UpdateReq>>(&deps, "A11", UPDATE_ID, &edit).await;
+              let gone = at(json!({ "ts": "1.2" }));
+              card::<Routed<DeleteReq>>(&deps, "A12", DELETE_ID, &gone).await;
+              let one = at(json!({ "user": "U0", "text": "Test A13" }));
+              card::<Routed<PostEphemeralReq>>(&deps, "A13", EPHEMERAL_ID, &one).await;
+              let later = at(json!({ "text": "Test A14", "post_at": 1_767_258_000_000_i64 }));
+              card::<Routed<ScheduleMessageReq>>(&deps, "A14", SCHEDULE_ID, &later).await;
+              allow::<ScheduleMessageReq>(&deps, "A14", SCHEDULE_ID, "chat.scheduleMessage", &later).await;
+              let file = json!({ "filename": "plan.pdf", "content_base64": "SGVsbG8=", "channel_id": "C1" });
+              card::<UploadReq>(&deps, "A15", UPLOAD_ID, &file).await;
+              let new = json!({ "name": "launch-test-2", "is_private": true });
+              card::<Routed<CreateReq>>(&deps, "A16", CREATE_ID, &new).await;
+              let who = at(json!({ "users": "U0" }));
+              card::<Routed<InviteReq>>(&deps, "A17", INVITE_ID, &who).await;
+              card::<Routed<OpenReq>>(&deps, "A18", OPEN_ID, &json!({ "users": "U0" })).await;
+              card::<Routed<ChannelReq>>(&deps, "A19", JOIN_ID, &at(json!({}))).await;
+              card::<Routed<ChannelReq>>(&deps, "A20", ARCHIVE_ID, &at(json!({}))).await;
+              let topic = at(json!({ "topic": "Test A21" }));
+              card::<Routed<SetTopicReq>>(&deps, "A21", TOPIC_ID, &topic).await;
+              let purpose = at(json!({ "purpose": "Test A22" }));
+              card::<Routed<SetPurposeReq>>(&deps, "A22", PURPOSE_ID, &purpose).await;
+
+              card::<Post>(&deps, "B1", POST_ID, &at(json!({ "text": "Test B1" }))).await;
+              there(message("Test B1", json!({})));
+              let answer = at(json!({ "text": "Test B3", "thread_ts": "1.2" }));
+              card::<Post>(&deps, "B3", POST_ID, &answer).await;
+              there(message("Test B1, edited", json!({ "edited": { "ts": "1.3" } })));
+              allow::<PostMessageReq>(&deps, "B3", POST_ID, "chat.postMessage", &answer).await;
+              card::<Post>(&deps, "B4", POST_ID, &answer).await;
+              allow::<PostMessageReq>(&deps, "B4", POST_ID, "chat.postMessage", &answer).await;
+              allow::<PostMessageReq>(&deps, "B4-again", POST_ID, "chat.postMessage", &answer).await;
+              let sign = at(json!({ "timestamp": "1.2", "name": "white_check_mark" }));
+              card::<Routed<ReactionReq>>(&deps, "B5", ADD_ID, &sign).await;
+              card::<Routed<ReactionReq>>(&deps, "B6", REMOVE_ID, &sign).await;
+              let edit = at(json!({ "ts": "1.2", "text": "Test B7" }));
+              card::<Routed<UpdateReq>>(&deps, "B7", UPDATE_ID, &edit).await;
+              let by_app = json!({ "edited": { "ts": "1.3" }, "bot_id": "B1", "bot_profile": { "name": "Desk" } });
+              there(message("Test B1, edited", by_app));
+              card::<Routed<UpdateReq>>(&deps, "B7-with-bot-id", UPDATE_ID, &edit).await;
+              let file = json!({ "filename": "test-b8.txt", "content": "Test B8", "channel_id": "C1" });
+              card::<UploadReq>(&deps, "B8", UPLOAD_ID, &file).await;
+              let past = at(json!({ "text": "Test B9", "post_at": 1_767_258_000 }));
+              card::<Routed<ScheduleMessageReq>>(&deps, "B9", SCHEDULE_ID, &past).await;
+              allow::<ScheduleMessageReq>(&deps, "B9", SCHEDULE_ID, "chat.scheduleMessage", &past).await;
+              let delete = async |step: &str, now: Value| {
+                  there(now);
+                  card::<Routed<DeleteReq>>(&deps, step, DELETE_ID, &gone).await;
+              };
+              delete("B10", message("", json!({ "files": [{ "id": "F1", "name": "test-b8.txt" }] }))).await;
+              delete("B11", message("Test B3", json!({ "thread_ts": "1.1" }))).await;
+              delete("B12", message("Test B7", json!({}))).await;
+              let _ = upload;
+          }
+          CARDS_RS
+      - name: The commit
+        run: |
+          git checkout -q ${{ matrix.part.ref }}
+          ${{ matrix.part.run }}
+      - name: What the script wrote down
+        if: failure() && contains(matrix.part.name, 'browser')
+        run: tail -n 60 "$RUNNER_TEMP"/outgoing-both/logs/{outgoing,hand-on}.log || true
