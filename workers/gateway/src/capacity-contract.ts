@@ -50,6 +50,14 @@ const Outlook = Schema.Struct({
   }),
 });
 
+/** Why there is no outlook. */
+export const NoOutlook = Schema.Literals([
+  "too-little-read",
+  "accounts-unread",
+  "not-read-lately",
+  "account-changed",
+]);
+
 const Runway = Schema.Struct({
   accounts: Schema.Array(RunwayAccount),
   backAt: Schema.optionalKey(Instant).annotate({
@@ -65,6 +73,10 @@ const Runway = Schema.Struct({
   leftPercent: Schema.Finite.annotate({
     description:
       "What is left now over the available accounts, in percentage points of one account's longest window",
+  }),
+  noOutlook: Schema.optionalKey(NoOutlook).annotate({
+    description:
+      "Why `outlook` is absent. too-little-read: fewer than two paces can be read, the second after about 12 hours of readings. accounts-unread: nobody has read one that decides it. not-read-lately: the last reading is older than two capacitySampleMinutes. account-changed: an account changed since the last reading. Absent too where nothing is left or no account can be used",
   }),
   outlook: Schema.optionalKey(Outlook).annotate({
     description:

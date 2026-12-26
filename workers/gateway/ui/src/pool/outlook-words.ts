@@ -5,6 +5,36 @@ import { plural } from "./summary-format.ts";
 
 type Kind = (typeof capacityRunway.output.Type)["kinds"][number];
 export type Outlook = NonNullable<Kind["outlook"]>;
+/** An outlook, or why there is none; neither where none is needed, since nothing is left. */
+export type Ahead = Pick<Kind, "noOutlook" | "outlook">;
+export type Outlooks = ReadonlyMap<string, Ahead>;
+
+/** Why a lab has no forecast, in a sentence behind "No forecast". */
+const WHY: Record<NonNullable<Ahead["noOutlook"]>, string> = {
+  "account-changed": "An account changed since the last reading.",
+  "accounts-unread": "Not every account has been read yet.",
+  "not-read-lately": "The accounts were not read lately.",
+  "too-little-read":
+    "There are too few readings yet. A new gateway needs about 12 hours of them.",
+};
+
+const NEW: Ahead = { noOutlook: "too-little-read" };
+
+/** What lies ahead of a lab. One the gateway has no reading of yet is new to it. */
+export const aheadOf = (outlooks: Outlooks | undefined, lab: string) =>
+  outlooks === undefined ? undefined : (outlooks.get(lab) ?? NEW);
+
+export const whyNoOutlook = (
+  { noOutlook, outlook }: Ahead,
+  now: number
+): string => {
+  if (noOutlook !== undefined) {
+    return WHY[noOutlook];
+  }
+  return outlook !== undefined && Date.parse(outlook.validUntil) <= now
+    ? WHY["not-read-lately"]
+    : "";
+};
 
 const HOUR_MS = 3_600_000;
 

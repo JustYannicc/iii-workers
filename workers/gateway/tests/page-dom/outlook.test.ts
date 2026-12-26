@@ -3,6 +3,7 @@
 // The forecast on the page itself: read with it, again after each reading, and never kept.
 import assert from "node:assert/strict";
 
+import type * as Schema from "effect/Schema";
 import { act } from "react";
 import { test } from "vitest";
 
@@ -13,6 +14,7 @@ import {
   signInStatus,
 } from "../../src/accounts-contract.ts";
 import { capacityRunway, capacitySample } from "../../src/capacity-contract.ts";
+import { usageForecast } from "../../src/history-contract.ts";
 import { resetUse } from "../../src/resets-contract.ts";
 import { fixtureNow, stamp } from "../../ui/fixtures/usage-rows.ts";
 import { code, engine, settle, waits } from "./returning.ts";
@@ -111,4 +113,47 @@ test("without another reading an open page lets the forecast go", async () => {
   assert.match(page.text(), RUNNING_OUT);
   await settle(21 * 60_000);
   assert.doesNotMatch(page.text(), RUNNING_OUT);
+});
+
+const answer = (kinds: Schema.Json) => () => ({
+  calculatedAt: stamp(),
+  instance: "fixture",
+  kinds,
+});
+
+test("a gateway that knows too little yet says what it needs", async () => {
+  const { answers, host, visit } = engine();
+  // A personal gateway's history has no forecast of its own, connected or not.
+  answers(usageForecast, () => ({
+    capacity: null,
+    forecasts: {
+      basis: "recorded-usage",
+      calculatedAt: stamp(),
+      series: [],
+      timezone: "UTC",
+      warnings: [],
+    },
+  }));
+  answers(capacityRunway, answer([]));
+  const page = await visit();
+  assert.match(page.text(), /No forecast.*There are too few readings yet\./u);
+  answers(
+    capacityRunway,
+    answer([
+      {
+        accounts: [],
+        kind: "codex",
+        leftPercent: 100,
+        noOutlook: "account-changed",
+        paceHours: 3,
+        samples: 9,
+        status: "lasts",
+      },
+    ])
+  );
+  await act(async () => {
+    await host.fire(capacitySample.id);
+  });
+  await settle();
+  assert.match(page.text(), /An account changed since the last reading\./u);
 });
