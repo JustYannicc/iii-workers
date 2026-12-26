@@ -11,9 +11,9 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - commit: cb049cb0c93ccb30902961f457e120e424adc6dd
+          - commit: 1b356beb2f6c80f1dbad445be55a550938213d0f
             run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && pnpm --dir native-ui test
-          - commit: cb049cb0c93ccb30902961f457e120e424adc6dd
+          - commit: 1b356beb2f6c80f1dbad445be55a550938213d0f
             run: (cd ../state && cargo build --locked) && cargo test --locked --all-features --no-fail-fast && III_E2E_REQUIRE=1 cargo test --locked --test e2e_saved -- --nocapture
           - commit: 94b5c6bc09b91a1bf7aaf47549721c3fad7a5068
             run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --lib && pnpm --dir native-ui test
