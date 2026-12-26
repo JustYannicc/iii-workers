@@ -326,12 +326,13 @@ export const SuiteFlow = ({
       setOpen(undefined);
     }
     // Another account's sign-in goes on, and so does the consent it waits for.
-    if (row === undefined || way.wait?.account === row.account) {
+    const isOwn = row === undefined || way.wait?.account === row.account;
+    if (way.suite.takes === "web") {
+      manage.cancelSignIn(way.suite, row, isOwn ? way.wait : undefined);
+    }
+    if (isOwn) {
       consents.drop();
       onStopWaiting(way.suite);
-    }
-    if (row !== undefined) {
-      manage.cancelSignIn(way.suite, row);
     }
   };
   const fix = (way: Entrance, { id, status }: Account) => {

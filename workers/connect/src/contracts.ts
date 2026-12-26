@@ -5047,6 +5047,12 @@ export const webSignInFn = defineFunction({
           "When the tab stops waiting (ISO 8601): the account needs a sign-in again if it was not finished by then.",
       })
     ),
+    sign_in: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "The sign-in that waits for the person, as the list names it (signing_in.id): what connect::accounts::web-cancel ends, also before the page has read the list.",
+      })
+    ),
     state: Schema.Literals(["connected", "signing_in"]),
     tab: Schema.optionalKey(
       Schema.String.annotate({

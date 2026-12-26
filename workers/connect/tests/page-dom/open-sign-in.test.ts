@@ -29,8 +29,10 @@ interface SigningIn {
 const opened = async ({
   checking = false,
   answered,
+  begun,
   ends = true,
   first = false,
+  kept = true,
   named = true,
   tab,
   waits = true,
@@ -39,6 +41,8 @@ const opened = async ({
   readonly checking?: boolean;
   /** Connect answers Cancel once this is done. */
   readonly answered?: Promise<unknown>;
+  /** Connect answers a new sign-in once this is done. */
+  readonly begun?: Promise<unknown>;
   /** Whether web-sessions ends the sign-in when Cancel asks for it. */
   readonly ends?: boolean;
   /** Whether connect says which sign-in is open. */
@@ -50,11 +54,13 @@ const opened = async ({
   readonly waits?: boolean;
   /** Whether the account's session from before still works. */
   readonly works?: boolean;
+  /** Whether the account is there at all. */
+  readonly kept?: boolean;
 } = {}) => {
   const world = {
     /** The person ended the sign-in in another window. */
     cancelled: false,
-    kept: true,
+    kept,
     open: waits,
     status: works ? "connected" : "needs_sign_in",
   };
@@ -126,9 +132,12 @@ const opened = async ({
     }
     if (id === "connect::accounts::web-sign-in") {
       started.push(payload);
+      await begun;
+      world.kept = true;
       return {
         account: "main",
         attempt: "try-2",
+        sign_in: "sign-in-2",
         state: "signing_in",
         tab: "tab-2",
       };
@@ -386,4 +395,50 @@ test("a page that started the sign-in says nothing once another window cancelled
   await settles(text, /Connected/u);
   assert.equal(page.said.size, said);
   assert.doesNotMatch(text(), /no longer open|finish|expired/u);
+});
+
+/** What Cancel asks for once a new sign-in has opened. */
+const NEWEST = { account: "main", service: site, sign_in: "sign-in-2" };
+
+test("Cancel pressed while the tab still opens ends that sign-in as soon as connect says which it is", async () => {
+  const { promise: begun, resolve } = Promise.withResolvers<undefined>();
+  const { cancelled, page, text } = await opened({
+    begun,
+    kept: false,
+    waits: false,
+  });
+  await page.press("Add account for Network");
+  await page.press(CANCEL);
+  assert.deepEqual(cancelled, []);
+  assert.doesNotMatch(text(), /in the tab that opened/u);
+  await act(async () => {
+    resolve(undefined);
+    await begun;
+  });
+  await vi.waitFor(() => {
+    assert.deepEqual(cancelled, [NEWEST]);
+  });
+  assert.doesNotMatch(text(), /in the tab that opened/u);
+});
+
+test("Cancel right after Try again ends the new sign-in, though the list still has the one before", async () => {
+  const { cancelled, page, started } = await opened({
+    tab: "tab-1",
+    works: true,
+  });
+  await page.press(OVER);
+  assert.equal(started.length, 1);
+  await page.press(CANCEL);
+  assert.deepEqual(cancelled, [NEWEST]);
+});
+
+test("Try again pressed twice cancels nothing by itself", async () => {
+  const { cancelled, page, started } = await opened({
+    tab: "tab-1",
+    works: true,
+  });
+  await page.press(OVER);
+  await page.press(OVER);
+  assert.equal(started.length, 2);
+  assert.deepEqual(cancelled, []);
 });
