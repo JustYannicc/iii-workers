@@ -17,6 +17,7 @@ import { approvedArguments, issue } from "./proofs/person-approved.ts";
 import type { ApprovalSpec } from "./proofs/person-approved.ts";
 import { freshNonce, receiptKey, verifies } from "./receipt-key.ts";
 import { consumeReceipt } from "./receipt.ts";
+import { refusalSaid } from "./refused-said.ts";
 import { GATE_WAY, wayOf } from "./ways.ts";
 import type { Way } from "./ways.ts";
 
@@ -352,8 +353,11 @@ export const requirePersonApproval = <S extends ApprovalSpec>(spec: S) =>
  * Serves a `describeContract` with `describe`, from the call's decoded arguments. Throws for the line
  * of an `asked` (`person-approval/line`) that made no input of this contract: the person would read a
  * line that nothing holds the function to.
+ *
+ * Of a call that is refused whatever the person says it answers why beside the line (`refused`), for a
+ * gate to tell the agent that made it: where the contract says `refuses`, and where the input `asked` made refuses it.
  */
-export const implementDescription = <I>(
+export const implementDescription = <I extends object>(
   contract: ReturnType<typeof describeContract<I, unknown, unknown>>,
   describe: (input: I) => string
 ) => {
@@ -363,6 +367,10 @@ export const implementDescription = <I>(
     );
   }
   return implement(contract, ({ arguments: input }) =>
-    Effect.succeed({ summary: describe(input) })
+    Effect.sync(() => {
+      const refused = refusalSaid(contract, input);
+      const summary = describe(input);
+      return refused === undefined ? { summary } : { refused, summary };
+    })
   );
 };

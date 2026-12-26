@@ -250,6 +250,8 @@ test("the person deciding reads the item by title, the stars and the account", a
   const shared = await run(call(describeShare, { arguments: SHARE }));
   assert.ok(shared._tag === "Success");
   assert.deepEqual(shared.success, {
+    refused:
+      "Sharing is done at plex.tv, whose sharing API is not on an origin this worker's plex-tv account reaches",
     summary:
       'Share "Films" on your Plex server with a.friend@example.com, from the home account',
   });

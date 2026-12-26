@@ -5,6 +5,8 @@ import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 import type { FunctionSpec } from "iii-effect/contract";
 
+import { refusesAlways } from "./always-refuses.ts";
+
 /**
  * Why a call has no person's approval, in words for the person and the operator. A worker treats
  * every reason as refused and never branches on which one.
@@ -69,14 +71,26 @@ export const describeId = (spec: { readonly id: string }) =>
  * line ("Order 12 items from the shop, delivered Friday 18-20, USD 84.30"): what, to whom or
  * which account, how much. Export it from the worker's contracts, give `spec`
  * `approvalDescribe: describeId(spec)`, and serve `implementDescription(contract, describe)`. It
- * changes nothing.
+ * changes nothing. Of a call that is refused whatever the person says it also answers `refused`.
  */
-export const describeContract = <I, O, E>(spec: FunctionSpec<I, O, E>) =>
-  defineFunction({
+export const describeContract = <I, O, E>(spec: FunctionSpec<I, O, E>) => {
+  const describes = defineFunction({
     description: `Describes a call of ${spec.id} in one line, for the person approving it. Changes nothing.`,
     id: describeId(spec),
     input: Schema.Struct({ arguments: spec.input }),
     internal: true,
-    output: Schema.Struct({ summary: Schema.String }),
+    output: Schema.Struct({
+      refused: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Why the call is refused whatever the person says, for a gate to tell the agent that made it. Left out when it is not, or when nothing can tell yet.",
+        })
+      ),
+      summary: Schema.String,
+    }),
     readOnly: true,
   });
+  return spec.refuses === undefined
+    ? describes
+    : refusesAlways(describes, spec.refuses);
+};

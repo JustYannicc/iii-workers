@@ -33,6 +33,9 @@ const withoutWords = (path: Path) =>
 
 /** Most fields a failure names. */
 const MOST_NAMED = 5;
+/** Said of a call with fields its function does not take: in its failure, and to who made the call. */
+const untakenSaid = (paths: readonly Path[]) =>
+  `it takes no field ${paths.slice(0, MOST_NAMED).map(withoutWords).join(", ")}`;
 
 /**
  * The input of a function that refuses a field it does not take, at any depth, by its path
@@ -43,8 +46,8 @@ const MOST_NAMED = 5;
 export const takesOnly = <I>(struct: Schema.Codec<I, unknown>) => {
   const { codec, sent, untaken } = taking(struct);
   return sent((call) => {
-    const named = untaken(call).slice(0, MOST_NAMED).map(withoutWords);
-    return named.length === 0 || `it takes no field ${named.join(", ")}`;
+    const paths = untaken(call);
+    return paths.length === 0 || untakenSaid(paths);
   }).pipe(Schema.decodeTo(codec, REFUSES_UNTAKEN));
 };
 
@@ -63,8 +66,14 @@ export const lineHeldTo = (ast: SchemaAST.AST) =>
     .map(({ annotations }) => annotations?.[LINE])
     .findLast(isLine);
 
-/** Why a call to describe will be refused for its fields, beside its input as it was read. */
-const refusedFor = new WeakMap<object, string>();
+/**
+ * Why a call to describe will be refused for its fields, beside its input as it was read: for the person,
+ * with the name as it was sent, and for who made the call, as the function's own failure has it.
+ */
+const refusedFor = new WeakMap<
+  object,
+  { readonly read: string; readonly told: string }
+>();
 
 /** A reason in the worker's own words, which says something. */
 type Reason<W extends string> = W extends "" ? never : Literal<W>;
@@ -95,9 +104,16 @@ const askedFor = <I extends object, const W extends string>(
     }
     return readOf(says);
   };
+  /** What refuses a call whatever the person says; its fields are read before. */
+  const whyNot = (input: I): string | undefined =>
+    wrong?.(input) ??
+    (textOf(input) === undefined
+      ? `the person could not read all of what it does in the ${SHOWN} characters they are shown: ${tooMuch === TOO_MUCH ? "do less in one call, or let them do it themselves" : tooMuch}`
+      : undefined);
+  const isCall = Schema.is(Schema.toType(struct));
   const by = {};
   const read = lineBy(by, (input: I): string => {
-    const why = refusedFor.get(input) ?? wrong?.(input);
+    const why = refusedFor.get(input)?.read ?? wrong?.(input);
     return why === undefined
       ? (textOf(input) ?? clipped(`${REFUSED}${tooMuch}`))
       : clipped(`${REFUSED}${why}`);
@@ -106,12 +122,13 @@ const askedFor = <I extends object, const W extends string>(
     Schema.decodeUnknownEffect(codec)(call).pipe(
       Effect.tap((input) =>
         Effect.sync(() => {
-          const [path] = untaken(call);
+          const paths = untaken(call);
+          const [path] = paths;
           if (path !== undefined) {
-            refusedFor.set(
-              input,
-              `it takes no field ${started(written(path), 60)}`
-            );
+            refusedFor.set(input, {
+              read: `it takes no field ${started(written(path), 60)}`,
+              told: untakenSaid(paths),
+            });
           }
         })
       ),
@@ -132,23 +149,23 @@ const askedFor = <I extends object, const W extends string>(
       }),
       Schema.check(
         Schema.makeFilter(() => true, {
-          ...madeAs({ as: "described", by }),
+          ...madeAs({
+            as: "described",
+            by,
+            whyNot: (input) =>
+              refusedFor.get(input)?.told ??
+              (isCall(input) ? whyNot(input) : undefined),
+          }),
           [CAN_LEAVE_OUT]: canLeave,
         })
       )
     ),
     input: takesOnly(struct).check(
-      Schema.makeFilter(
-        (input: I) =>
-          wrong?.(input) ??
-          (textOf(input) !== undefined ||
-            `the person could not read all of what it does in the ${SHOWN} characters they are shown: ${tooMuch === TOO_MUCH ? "do less in one call, or let them do it themselves" : tooMuch}`),
-        {
-          ...madeAs({ as: "input", by }),
-          [CAN_LEAVE_OUT]: canLeave,
-          [LINE]: read,
-        }
-      )
+      Schema.makeFilter((input: I) => whyNot(input) ?? true, {
+        ...madeAs({ as: "input", by }),
+        [CAN_LEAVE_OUT]: canLeave,
+        [LINE]: read,
+      })
     ),
     line: read,
   };
