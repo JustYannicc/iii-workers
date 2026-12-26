@@ -400,7 +400,7 @@ A sign-in for an unknown site or missing account in Connect fails with `SiteUnav
 - **What the site hands out is withheld too**, by pattern and best effort (see [What this does not protect against](#what-this-does-not-protect-against)):
   - values under credential keys (`token`, `secret`, `password`, `csrf`, `apiKey`, `authorization` and their kin; `session`, `key` or `auth` when the value reads like a token; never a page cursor such as `nextPageToken`);
   - a JWT or a `Bearer …` anywhere in a text;
-  - credential parameters (`token`, `code`, `sig`, `key`, …) and long opaque path segments in links;
+  - credential parameters (`token`, `code`, `sig`, `key`, …) and long opaque path segments in links, but not a title written into one (`dimension-20-the-complete-series`: words and short numbers joined by hyphens);
   - and, in a read, any `script`, `meta`, `noscript`, `template`, `style`, `link` or frame element, any hidden or password input, and any attribute named like a credential (`data-csrf`, `data-token`).
 - **The stock browser's own traces are the browser worker's.** Steps, pages read and the text typed into a sign-in form pass through `browser::*` calls. Run the `browser` worker with `III_DISABLE_TRACE_PAYLOADS=1` so its traces keep no payloads. Its `cookies::*` functions are already not observable.
 - **localStorage and sessionStorage values cross the engine** when a session is restored and saved: they go into and come out of `browser::execute`, which unlike `browser::cookies::*` is observable. The browser worker's `III_DISABLE_TRACE_PAYLOADS=1` keeps them out of its traces; an observer of `browser::execute` would see them.
@@ -435,7 +435,7 @@ What remains open:
 
 ## What this does not protect against
 
-- **Withholding is by pattern and best effort.** A token under a plain key (`data`, `value`, `id`), a short opaque one, a visible input's value, a `data-*` attribute with an ordinary name, a textarea, base64 or JSON nested in a string, or a UUID-shaped key all come back. The boundary is that callers are the engine's own service workers. One that obtains a token can call the site itself, outside the pace, the host binding and the guard.
+- **Withholding is by pattern and best effort.** A token under a plain key (`data`, `value`, `id`), a short opaque one, a visible input's value, a `data-*` attribute with an ordinary name, a textarea, base64 or JSON nested in a string, a UUID-shaped key, or one in a link that reads like a title (`correct-horse-battery-staple-4821`) all come back. The boundary is that callers are the engine's own service workers. One that obtains a token can call the site itself, outside the pace, the host binding and the guard.
 - **A `go` with a query is a read.** A site whose GETs change things (`/cart/add?id=`, `/logout`, a one-click link) can be changed by a read run. A site description lists as pages only those that change nothing.
 - **What an approval binds.** A run's approval is held to its steps, account and words by the kit; a non-GET `web-sessions::json` write is held by `approvedJson` to the request it was built for. Neither can see the person's decision itself: that is person-approval's, in the service worker's handler.
 - **The sign-in page is trusted.** The form the description names is checked when the login is typed. A `formaction` on its button, an action a script changes after the check, or a page a user wrote on the same host is not.

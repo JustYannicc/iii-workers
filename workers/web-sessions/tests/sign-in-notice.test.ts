@@ -263,6 +263,20 @@ test("a page to reset the password on, or to wait for a mail, is never left by i
   assert.ok(!visited.includes("/account"));
 });
 
+test("a page that waits for a mail is left alone too where the site lists every page by stars", async () => {
+  const visited: string[] = [];
+  const { states } = await walk(
+    { ...plain, pages: [...plain.pages, "/*", "/*/", "/*/*", "/**"] },
+    (path) => {
+      visited.push(path);
+      return path === "/login" ? FORM : "Check your inbox";
+    },
+    ["/login", "/magic-link", "/login/sent"]
+  );
+  assert.deepEqual(states, ["signing_in", "signing_in", "signing_in"]);
+  assert.ok(!visited.includes("/account"));
+});
+
 test("a site whose person has more to do in the tab waits for their button", async () => {
   const { states } = await walk(
     { ...shop, ends_by_hand: true },
