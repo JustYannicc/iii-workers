@@ -12,11 +12,11 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: "gate, all three", commit: ac1d14deb7c6792969f8de36737ab04bf212ee47, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast -- --nocapture 2>&1 | tee /tmp/tests; a=${PIPESTATUS[0]}; if grep -q 'skipping:' /tmp/tests; then echo 'RED: tests skipped themselves'; a=1; fi; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
-          - { name: "gate, the first two", commit: b5c600b3c7f799197ee442e0d72958892dc475f7, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast -- --nocapture 2>&1 | tee /tmp/tests; a=${PIPESTATUS[0]}; if grep -q 'skipping:' /tmp/tests; then echo 'RED: tests skipped themselves'; a=1; fi; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
-          - { name: "harness tests", commit: 69829d363dbce49c9cbb28c93bf056de84a807e6, dir: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness clippy", commit: 69829d363dbce49c9cbb28c93bf056de84a807e6, dir: harness, run: "cargo fmt --all -- --check; a=$?; cargo clippy --locked --workspace --all-targets --all-features -- -D warnings; exit $((a + $?))" }
-          - { name: "what the mark costs", commit: b5c600b3c7f799197ee442e0d72958892dc475f7, dir: approval-gate, run: "cargo test --locked --all-features --test mark_lookup_bench -- --ignored --nocapture 2>&1 | tee /tmp/bench; a=${PIPESTATUS[0]}; grep -q '1 passed' /tmp/bench || a=1; exit $a" }
+          - { name: "gate, all three", commit: 1b9c081e7208d51c1084b35e738066cb02d1c026, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast -- --nocapture 2>&1 | tee /tmp/tests; a=${PIPESTATUS[0]}; if grep -q 'skipping:' /tmp/tests; then echo 'RED: tests skipped themselves'; a=1; fi; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
+          - { name: "harness tests", commit: 0bba54fc78898dfa46db1b37f46b8b9f5e93a524, dir: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness clippy", commit: 0bba54fc78898dfa46db1b37f46b8b9f5e93a524, dir: harness, run: "cargo fmt --all -- --check; a=$?; cargo clippy --locked --workspace --all-targets --all-features -- -D warnings; exit $((a + $?))" }
+          - { name: "CI's new step, engine 0.28.0", commit: 268cf98dd3c7b954e0402a45990c2bf7b16c7d45, dir: approval-gate, engine: "0.28.0", run: "set -euo pipefail; cargo test --locked --all-features --lib --test engine_bootstrap --test integration --test mark_lookup_bench --test seed_config -- --nocapture 2>&1 | tee /tmp/engine-tests.log; ! grep -q 'skipping:' /tmp/engine-tests.log || { echo SKIPPED; exit 1; }" }
+          - { name: "console", commit: 1b9c081e7208d51c1084b35e738066cb02d1c026, dir: ade/web, run: "pnpm exec biome check src/components/chat/ChatView.tsx; a=$?; pnpm typecheck; b=$?; pnpm exec vitest run src/components/chat; exit $((a + b + $?))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -41,7 +41,7 @@ jobs:
       - name: Get the engine the tests start
         if: matrix.dir != 'ade/web'
         run: |
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
+          at=https://github.com/iii-hq/iii/releases/download/iii/v${{ matrix.engine || '0.28.1' }}/iii-x86_64-unknown-linux-gnu
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
           curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
