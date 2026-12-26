@@ -4,7 +4,11 @@ import { Effect, Layer } from "effect";
 import { testLayer } from "iii-effect";
 import { test } from "vitest";
 
-import { deviceTakesNotices, noticeToDevice } from "../src/device-notice.ts";
+import {
+  deviceTakesNotices,
+  noticeToDevice,
+  takingBack,
+} from "../src/device-notice.ts";
 import { deviceQueue } from "./support/device-notice.ts";
 
 const notice = {
@@ -50,6 +54,7 @@ test("a notice the queue has, or may have delivered, is not to be handed over ag
     "DeliveryExpired",
     "OutboxUnavailable",
     "NotificationLinkRefused",
+    "NowhereToTell",
   ] as const;
   const taken = Effect.gen(function* handOver() {
     const results: boolean[] = [];
@@ -63,7 +68,37 @@ test("a notice the queue has, or may have delivered, is not to be handed over ag
     await Effect.runPromise(
       taken.pipe(Effect.provide(layer.pipe(Layer.provideMerge(testLayer()))))
     ),
-    [true, true, true, true, false, false]
+    [true, true, true, true, false, false, false]
   );
   assert.deepEqual(queue.handed[0], notice);
+});
+
+test("after a take-back that failed the queue is left alone until the next look", async () => {
+  const { layer, queue } = deviceQueue();
+  const looks = Effect.gen(function* twoLooks() {
+    const results: boolean[] = [];
+    const first = takingBack();
+    results.push(yield* first("limit-1"));
+    queue.takesBack = false;
+    results.push(yield* first("limit-2"), yield* first("limit-3"));
+    queue.takesBack = true;
+    results.push(yield* first("limit-3"), yield* takingBack()("limit-2"));
+    return results;
+  });
+  assert.deepEqual(
+    await Effect.runPromise(
+      looks.pipe(Effect.provide(layer.pipe(Layer.provideMerge(testLayer()))))
+    ),
+    [true, false, false, false, true]
+  );
+  assert.deepEqual(queue.takenBack, ["limit-1", "limit-2", "limit-2"]);
+});
+
+test("an engine without the queue takes nothing back", async () => {
+  assert.equal(
+    await Effect.runPromise(
+      takingBack()("limit-1").pipe(Effect.provide(testLayer()))
+    ),
+    false
+  );
 });

@@ -370,6 +370,46 @@ test("a reading an hour is kept for the days to come, and the runway forecasts f
   assert.equal(late.success.kinds[0]?.outlook, undefined);
 });
 
+test("what is over is taken back once every instance had its warnings", async () => {
+  const { layer: notify, queue } = deviceQueue();
+  const handedBefore: number[] = [];
+  queue.whenAskedBack = () => {
+    handedBefore.push(queue.handed.length);
+  };
+  const second = {
+    ...instance,
+    name: "second",
+    url: "https://second.example.com",
+  };
+  const used = { first: 100, second: 10 };
+  const stub = harness(
+    {},
+    {
+      instances: [instance, second],
+      notify,
+      respond: ({ url }) => ({
+        body: {
+          files: [
+            codexWeek(url.origin === instance.url ? used.first : used.second),
+          ],
+        },
+      }),
+      state: memoryState(),
+    }
+  );
+  const before = await stub.run(call(capacitySample, {}));
+  assert.equal(before._tag, "Success");
+  assert.equal(queue.handed.length, 1);
+  // The first has its week back when the second is used up.
+  used.first = 10;
+  used.second = 100;
+  const after = await stub.run(call(capacitySample, {}));
+  assert.equal(after._tag, "Success");
+  assert.equal(queue.handed.length, 2);
+  assert.deepEqual(queue.takenBack, [queue.handed[0]?.deliveryId]);
+  assert.deepEqual(handedBefore, [2]);
+});
+
 test("days before that cannot be read or kept cost the forecast alone", async () => {
   const { layer: notify, queue } = deviceQueue();
   const memory = memoryState();

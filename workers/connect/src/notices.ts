@@ -17,14 +17,15 @@ import {
   Semaphore,
   Struct,
 } from "effect";
-import { call, saidOnce, sayOnChange } from "iii-effect";
+import { call, sayOnChange } from "iii-effect";
 
 import { accountsOf, keyOf } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
-import { notifyPerson, withdrawNotice } from "./callees.ts";
+import { notifyPerson } from "./callees.ts";
 import { connectionsAt, consolesFrom } from "./consoles.ts";
 import type { Ends } from "./contracts.ts";
 import { dayNamed } from "./ends.ts";
+import { noticesOver } from "./notices-over.ts";
 import {
   isUnsure,
   isWithNotify,
@@ -95,13 +96,10 @@ const Notes = Schema.Struct({
 type Note = typeof Notes.Type;
 const told = collection("connect.told", Notes);
 /**
- * The ids of notices that are over and still to be taken back. Apart from the accounts' notes, so
- * that nothing an account does meanwhile (removed, added again, renamed) can lose one or be held up.
+ * Apart from the accounts' notes, so that nothing an account does meanwhile (removed, added again,
+ * renamed) can lose one or be held up.
  */
-const over = collection(
-  "connect.told-over",
-  Schema.Struct({ id: Schema.String })
-);
+const over = noticesOver("connect.told-over", "a notice about a sign-in");
 
 /**
  * Why an account needs its person right after something they did on the page themselves, which
@@ -314,31 +312,6 @@ const withoutTaken = (note: Note, taken: ReadonlySet<string>): Note => {
     : note;
 };
 
-/** Written down before anything else changes, so that a crash leaves none standing. */
-const toTakeBack = (notices: readonly string[]) =>
-  Effect.forEach(notices, (id) => over.set(id, { id }), { discard: true });
-
-/** Takes these back. What notify does not take in now stays for the next look. */
-const takeBack = (ids: readonly string[]) =>
-  Effect.gen(function* takingBack() {
-    for (const id of ids) {
-      const answer = yield* call(
-        withdrawNotice,
-        { deliveryId: id },
-        { timeout: "10 seconds" }
-      ).pipe(saidOnce("taking back a notice about a sign-in", { say: "kind" }));
-      if (Option.isNone(answer)) {
-        return;
-      }
-      yield* over.remove(id);
-    }
-  });
-
-/** Every one that is over: for a look alone, which has seen to the notes that name them. */
-const takeAllBack = over.list.pipe(
-  Effect.flatMap((all) => takeBack(all.map(({ id }) => id)))
-);
-
 /** The account beside its service; one numbered after its service (Spotify 2) says both already. */
 const whoIs = (service: string, name: string | undefined): string => {
   if (name === undefined || name === service) {
@@ -520,7 +493,7 @@ const tellOne = Effect.fnUntraced(function* tellOne(
   const tried = { notice: deliveryId, told_at: now, ...passing };
   if (same === undefined && about?.notice !== undefined) {
     // The second one takes the place of the first, which may be on the device.
-    yield* toTakeBack([about.notice]);
+    yield* over.add([about.notice]);
   }
   if (!(yield* keep({ ...tried, unanswered: true, unsure: true }))) {
     // Removed since this look began.
@@ -559,7 +532,7 @@ const tellOne = Effect.fnUntraced(function* tellOne(
   };
   if (!(yield* keep(after()))) {
     // Removed while it was on its way: what it told of is over.
-    yield* toTakeBack([deliveryId]);
+    yield* over.add([deliveryId]);
   }
   yield* sayOnChange(TELLING, isDone ? undefined : codeOf(sent.failure));
   return isDone;
@@ -571,7 +544,7 @@ const wantsNone = Effect.gen(function* takingAllBack() {
     const note = Option.getOrElse(yield* told.get(key), () => NOTHING);
     const standing = overNow(note, NOTHING);
     if (standing.length > 0) {
-      yield* toTakeBack(standing);
+      yield* over.add(standing);
       yield* told.modify(key, (stored) => Option.some(withoutNotices(stored)));
     }
   }
@@ -584,18 +557,18 @@ export const tellPerson = Effect.fnUntraced(
       yield* settings.get;
     if (!wanted) {
       yield* wantsNone;
-      yield* takeAllBack;
+      yield* over.takeAllBack;
       return 0;
     }
     const now = yield* Clock.currentTimeMillis;
     const due: Due[] = [];
-    const taken = new Set((yield* over.list).map(({ id }) => id));
+    const taken = yield* over.ids;
     for (const { key, row } of yield* watched) {
       const stored = Option.getOrElse(yield* told.get(key), () => NOTHING);
       const before = withoutTaken(stored, taken);
       const note = noteNow(row, before, now, hours * 3_600_000);
       if (note !== stored) {
-        yield* toTakeBack(overNow(before, note));
+        yield* over.add(overNow(before, note));
         yield* Struct.keys(note).length === 0
           ? told.remove(key)
           : told.set(key, note);
@@ -613,7 +586,7 @@ export const tellPerson = Effect.fnUntraced(
       }
       count += 1;
     }
-    yield* takeAllBack;
+    yield* over.takeAllBack;
     return count;
   },
   Semaphore.withPermits(looks, 1)
@@ -632,9 +605,9 @@ export const forgetTold = Effect.fnUntraced(
       return;
     }
     const standing = overNow(note.value, NOTHING);
-    yield* toTakeBack(standing);
+    yield* over.add(standing);
     yield* told.remove(key);
-    yield* takeBack(standing);
+    yield* over.takeBack(standing);
   },
   Effect.catchCause((cause) =>
     Effect.logWarning("what its person was told of it was not forgotten", cause)
