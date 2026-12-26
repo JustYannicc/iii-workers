@@ -190,15 +190,18 @@ Any other failure of `gitlab::mr::review`, `gitlab::mr::rebase`, `gitlab::mr::st
 | --- | --- | --- |
 | `gitlab::items::sources` | The connected accounts, each with its GitLab, and what a list of it can be asked for | none |
 | `gitlab::items::list` | Merge requests or issues over every account and any projects, a page at a time | one for each account, however many projects; where a GitLab finds that too costly up to seven the first time and three from then on, and up to three times more where a part of it holds nothing that can be shown |
+| `gitlab::items::read` | One of them whole: text, newest conversation, checks, approvals, ties, and in `can` what the account can do now | 5 for an issue; 9 to 12 for an open merge request, since how it would merge is read as `gitlab::mr::view` reads it. In a project of the person's own about 10 more, and about 20 more while it could be merged now: whether a change would run without asking is found out by what the change itself looks at. An earlier part of the conversation is 1, and the item again when it was read more than five minutes ago or changed since |
 
-- What was read is kept in memory for everybody: five windows with the same list are one request. A list is read again after two minutes at the earliest, unless `fresh` is given.
+- What was read is kept in memory for everybody: five windows with the same list are one request. A list is read again after two minutes at the earliest, an item after 25 seconds, unless `fresh` is given.
 - What could not be read is in `problems`, by account or project, beside what could; so is a part GitLab failed on within its answer. When GitLab does not answer, or says to wait, the last answer comes with `late`. What an account may no longer see is forgotten, and does not come back as an older answer.
-- A list waits 20 seconds for its answers at most, however many GitLabs and accounts it asks.
+- A list waits 20 seconds for its answers at most, however many GitLabs and accounts it asks, and so does an item. What comes beside it is waited for 8, the conversation 20, and is named in `unread`, the project in `problems`, when it does not come.
 - A filter for a person together with `mine` leaves out those of the account's own lists that are about somebody else. When none is left, the filter is in `unsupported`.
 - A list that GitLab finds too costly with its checks comes without them, and `problems` says so.
 - Lists stop at the last tenth of an account's limit, where GitLab says how much is left, and leave it to what a person does.
 - Several GitLabs: a project is asked only of the GitLab it is on. With accounts on more than one, name it `gitlab.example.com/group/project`; without the host it could be on either, so neither is asked. A path that begins with a host no account is connected to is asked of nobody.
 - GitLab's lists cannot be filtered by checks or by what a review came to. Such a filter is in `unsupported`, and no rows come.
+- An action in `can` names the function for it and the fixed part of its input. One that needs the person's approval says so in `blocked`, since a page cannot ask for that. In [the person's own projects](#what-runs-in-the-persons-own-projects) the plain function is named where its own conditions hold for that change; only what is typed in, such as an `@`, can still make it refuse.
+- A part that GitLab failed on, or that is longer than what was read, is named in `unread`. A comment only members see says `hidden: "internal"`.
 
 ### Downloading a file
 
@@ -749,7 +752,7 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | `src/editing.ts`, `src/people.ts`, `src/as-it-was.ts` | An edit sent, single people in whole lists, and whether it changes anything |
 | `src/ending.ts` | How a change ended, by when GitLab failed |
 | `src/members.ts`, `src/letting-in.ts`, `src/memberships.ts`, `src/through-groups.ts` | Who is in a project, invitations and requests to get in, what they share, and what a project's groups give somebody |
-| `src/own-merge.ts`, `src/one-at-a-time.ts` | When a merge runs without asking; merges and edits that wait for each other |
+| `src/own-merge.ts`, `src/own-edit.ts`, `src/one-at-a-time.ts` | When a merge or another change of a merge request runs without asking; merges and edits that wait for each other |
 | `src/checks.ts` | What a merge request's checks say |
 | `src/deploys.ts`, `src/follows-merge.ts` | Where a merge may deploy to; what follows it, in words |
 | `src/branch-protection.ts`, `src/branch-rules.ts` | The rules that protect branches; what several of them allow together |
@@ -757,7 +760,7 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | `src/refusals.ts` | Why a merge request is not merged or approved, in words |
 | `src/requests.ts` | Paths, pages, text or bytes, a job log made readable |
 | `src/events.ts`, `src/pipeline-events.ts`, `src/event-poll.ts` | The events: what each reports, and whose a cursor is |
-| `src/items/`, `src/contracts/items*.ts` | What a page of merge requests and issues reads: `kept.ts` holds what was read, `list-asked.ts` the question behind a list |
+| `src/items/`, `src/contracts/items*.ts` | What a page of merge requests and issues reads: `kept.ts` holds what was read, `list-asked.ts` the question behind a list, `actions.ts` the table of what can be pressed |
 | `src/changed-since.ts`, `src/service-time.ts` | What changed in any GitLab list since the last look: paging, equal change times, GitLab's clock |
 | `src/settings.ts` | The settings |
 | `tests/` | The handlers against a stand-in for connect, at two GitLab addresses |

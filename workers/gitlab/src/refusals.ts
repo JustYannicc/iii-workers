@@ -36,6 +36,10 @@ const STANDS = new Map([
   ["unchecked", "GitLab has not tested yet whether it merges cleanly"],
 ]);
 
+/** Why GitLab does not merge it now, in words that go on after "it can't go in:". */
+export const standsInTheWay = (status: string) =>
+  STANDS.get(status) ?? `GitLab says ${status}`;
+
 const STATES = new Map([
   ["closed", "it is closed"],
   ["locked", "GitLab is merging it already"],

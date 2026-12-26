@@ -349,25 +349,13 @@ const notSentOn =
 /** How many looks go to GitLab side by side. */
 export const AT_ONCE = 6;
 
-/**
- * The input with the project's number in place of its path, and the account by its name, when the
- * project is the person's own and every condition holds. Fails otherwise, naming `instead`, the function that asks first. Their own
- * is private, in their namespace, with nobody else in it or
- * invited, passes nothing on, and is no fork: from one, a commit, a merge
- * request or a pipeline can reach the project it was forked from. GitLab names an owner only for a
- * project in a personal namespace.
- * https://docs.gitlab.com/api/projects/#retrieve-a-project
- */
-export const inOwn = <
-  I extends {
-    readonly account?: string | undefined;
-    readonly project: string;
-  },
->(
-  instead: { readonly id: string },
-  input: I,
-  ...conditions: readonly Condition[]
-) =>
+interface InProject {
+  readonly account?: string | undefined;
+  readonly project: string;
+}
+
+/** The project, when by what GitLab says of it alone it can be the person's own. */
+const theirs = (instead: { readonly id: string }, input: InProject) =>
   Effect.gen(function* look() {
     const { account } = yield* service.find(input.account);
     const [place, me] = yield* Effect.all(
@@ -396,19 +384,56 @@ export const inOwn = <
         "this project is a fork, so it may reach the one it was forked from"
       );
     }
-    const own: Own = { account, id: String(place.id), me, place };
-    // Side by side, and judged in their order: a refusal comes before a later one's failure.
+    return { account, id: String(place.id), me, place } satisfies Own;
+  });
+
+/** Side by side, and judged in their order: a refusal comes before a later one's failure. */
+const whyNot = (own: Own, conditions: readonly Condition[]) =>
+  Effect.gen(function* judge() {
     const answers = yield* Effect.all(
-      [...THEIRS_ALONE, ...conditions].map((condition) =>
-        Effect.result(condition(own))
-      ),
+      conditions.map((condition) => Effect.result(condition(own))),
       { concurrency: AT_ONCE }
     );
+    let why: string | undefined;
     for (const answer of answers) {
-      const why = yield* Effect.fromResult(answer);
+      why ??= yield* Effect.fromResult(answer);
       if (why !== undefined) {
-        return yield* refuse(instead, why);
+        break;
       }
     }
-    return { ...input, account, project: own.id };
+    return why;
+  });
+
+/** The person's own project, for asking of it what a change would need. Fails as inOwn does. */
+export const ownAt = (instead: { readonly id: string }, input: InProject) =>
+  Effect.gen(function* lookWhole() {
+    const own = yield* theirs(instead, input);
+    const why = yield* whyNot(own, THEIRS_ALONE);
+    return why === undefined ? own : yield* refuse(instead, why);
+  }).pipe(notSentOn(instead));
+
+/** Whether a change with these conditions would run without asking there. */
+export const holdsIn = (own: Own, conditions: readonly Condition[]) =>
+  whyNot(own, conditions).pipe(Effect.map((why) => why === undefined));
+
+/**
+ * The input with the project's number in place of its path, and the account by its name, when the
+ * project is the person's own and every condition holds. Fails otherwise, naming `instead`, the function that asks first. Their own
+ * is private, in their namespace, with nobody else in it or
+ * invited, passes nothing on, and is no fork: from one, a commit, a merge
+ * request or a pipeline can reach the project it was forked from. GitLab names an owner only for a
+ * project in a personal namespace.
+ * https://docs.gitlab.com/api/projects/#retrieve-a-project
+ */
+export const inOwn = <I extends InProject>(
+  instead: { readonly id: string },
+  input: I,
+  ...conditions: readonly Condition[]
+) =>
+  Effect.gen(function* lookFirst() {
+    const own = yield* theirs(instead, input);
+    const why = yield* whyNot(own, [...THEIRS_ALONE, ...conditions]);
+    return why === undefined
+      ? { ...input, account: own.account, project: own.id }
+      : yield* refuse(instead, why);
   }).pipe(notSentOn(instead));
