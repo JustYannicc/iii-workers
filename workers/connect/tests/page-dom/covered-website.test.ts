@@ -4,10 +4,12 @@
 // rows, the dialogs and the form a website account is added in, and sent to connect as it is.
 import assert from "node:assert/strict";
 
+import * as Schema from "effect/Schema";
 import { fakeConsole } from "iii-effect-ui/testing";
 import { act } from "react";
 import { test, vi } from "vitest";
 
+import { webSignInFn } from "../../src/contracts.ts";
 import type { Account, ServiceEntry } from "../../ui/src/suites.ts";
 import {
   answers,
@@ -71,8 +73,8 @@ const website = (
 const show = async (
   websites: readonly Account[],
   free: readonly string[],
-  /** How the sign-in that was started ended; it goes on without. */
-  ended?: { readonly account?: string; readonly key: string }
+  /** How the sign-in that was started ended, well without a key; it goes on without. */
+  ended?: { readonly account?: string; readonly key?: string }
 ) => {
   const reply = answers([]);
   const accounts = [
@@ -105,16 +107,23 @@ const show = async (
           return { apps: free.map((account) => ({ account })), ready: true };
         }
         case START: {
+          // The account that signs in again, or the new one's.
+          const { account: asked } = Schema.decodeUnknownSync(
+            webSignInFn.input
+          )(payload);
           return {
-            account: free[0] ?? ADA,
+            account: asked ?? free[0] ?? ADA,
             attempt: "try-1",
             state: "signing_in",
             tab: "tab-1",
           };
         }
         case "connect::accounts::attempt": {
-          return ended === undefined
-            ? { service: "shop", state: "waiting" }
+          if (ended === undefined) {
+            return { service: "shop", state: "waiting" };
+          }
+          return ended.key === undefined
+            ? { account: ended.account, service: "shop", state: "done" }
             : {
                 ...(ended.account !== undefined && { account: ended.account }),
                 reason: { key: ended.key, text: "planted-words" },
@@ -246,22 +255,56 @@ test("while one is being removed the open sign-in of the other keeps its number"
 });
 
 test.each([
-  ["connect names no account", {}],
-  ["connect names it by its own name", { account: ADA }],
-])("a sign-in that failed goes by the row's name, %s", async (_which, said) => {
-  const { container } = await show(
+  ["Account", "connect names no account", {}],
+  ["Account", "connect names it by its own name", { account: ADA }],
+  ["Account 2", "connect names no account", {}],
+  ["Account 2", "connect names it by its own name", { account: BO }],
+])(
+  "a sign-in of %s that failed goes by the row's name, %s",
+  async (tag, _which, said) => {
+    const { container } = await show(
+      [
+        website(ADA, 1, {
+          display_name: "Shop website",
+          status: "needs_sign_in",
+        }),
+        website(BO, 2, {
+          display_name: "Shop website 2",
+          status: "needs_sign_in",
+        }),
+      ],
+      [],
+      { ...said, key: "sign-in.expired" }
+    );
+    const again = container.querySelector<HTMLElement>(
+      `button[aria-label^="Sign in again"][aria-label$=" ${tag} at Shop website"]`
+    );
+    assert.ok(again);
+    await act(async () => {
+      again.click();
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      assert.ok(document.body.textContent.includes(`${tag} · `));
+    });
+    assert.doesNotMatch(everything(), DETAIL);
+  }
+);
+
+test("a sign-in that worked goes by the row's name too", async () => {
+  const { container, said } = await show(
     [
-      website(ADA, 1, {
-        display_name: "Shop website",
+      website(ADA, 1, { display_name: "Shop website" }),
+      website(BO, 2, {
+        display_name: "Shop website 2",
         status: "needs_sign_in",
       }),
-      website(BO, 2, { display_name: "Shop website 2" }),
     ],
     [],
-    { ...said, key: "sign-in.expired" }
+    { account: BO }
   );
   const again = container.querySelector<HTMLElement>(
-    'button[aria-label^="Sign in again"][aria-label$="at Shop website"]'
+    'button[aria-label^="Sign in again"][aria-label$=" Account 2 at Shop website"]'
   );
   assert.ok(again);
   await act(async () => {
@@ -269,8 +312,11 @@ test.each([
     await Promise.resolve();
   });
   await vi.waitFor(() => {
-    assert.match(document.body.textContent, /Account · /u);
+    assert.ok(
+      [...said.values()].includes("Shop website: Account 2 is connected.")
+    );
   });
+  assert.doesNotMatch([...said.values()].join(" "), DETAIL);
   assert.doesNotMatch(everything(), DETAIL);
 });
 

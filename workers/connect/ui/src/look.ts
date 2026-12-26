@@ -121,11 +121,14 @@ export const calledIn = (
 
 /**
  * An account as the page's messages name it, beside its service's name; empty for the service's only
- * one while its name is covered.
+ * one while its name is covered or it has none. One nobody named goes by its row's name, never by
+ * connect's (Shop website 2).
  */
 export const whoAloud = (suite: NamedRows, row: NamedRow): string => {
   const called = calledIn(suite, row);
-  return called.hidden === true ? aloud(called, "") : accountTitle(row).title;
+  return called.hidden === true || isNameless(row)
+    ? aloud({ ...called, hidden: true }, "")
+    : accountTitle(row).title;
 };
 
 /** An account already on the suite's row; undefined for a new one. */
