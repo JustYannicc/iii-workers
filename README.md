@@ -65,6 +65,7 @@ Layers and tools beside iii's own workers.
 | [obsidian](workers/obsidian) | An Obsidian vault as a Git repository the engine holds, with search, links, tags, writes, history and device sync. |
 | [onepassword](workers/onepassword) | Keeps the values of iii's secrets worker as 1Password items, as its vault backend. |
 | [onepassword-app](workers/onepassword-app) | Offers the person's website logins from the 1Password app on their own computer to iii's browser, unlocked by them for each sign-in. |
+| [outgoing](workers/outgoing) | Puts a file of an agent's own chat where another worker can send it. |
 | [package-updates](workers/package-updates) | Explains pending registry and engine updates from a deployment's update report. |
 | [photos](workers/photos) | One photo library for every caller, whatever library is behind it. |
 | [podcasts](workers/podcasts) | Follows podcast feeds, public and private, keeps their episodes, and says when a new one is out. |
