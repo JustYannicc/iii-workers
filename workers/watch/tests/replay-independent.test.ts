@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { withPosition } from "../src/reading-order.ts";
-import { fitsIndependent } from "../src/replay-independent.ts";
+import { independentPlacement } from "../src/replay-independent.ts";
 import type {
   ObservedRoute,
   ObservedWindow,
   Step,
 } from "../src/replay-inventory.ts";
-import { admits, placement } from "../src/replay.ts";
+import { admits, placementFor } from "../src/replay.ts";
 
 const trial = {
   provider: "model-api",
@@ -70,18 +70,27 @@ const step = (
   work: amounts.map((tokens) => ({ model: "base", amount: { tokens } })),
 });
 
-// The original selector is the oracle. Include the exact failure and the
-// first rejected minute, even when an earlier fast placement succeeded.
+// The original selector is the oracle, for the first rejected minute and the
+// reason too. One placement serves every trial, so none may change the next.
+const compareAll = (
+  steps: readonly Step[],
+  requests: readonly (typeof trial)[],
+  reference?: string
+) => {
+  const fast = independentPlacement(steps, reference);
+  const place = placementFor(steps, reference, false);
+  return requests.map((request) => {
+    const expected = admits(steps, request, reference, false);
+    assert.deepEqual(place(request), expected);
+    assert.deepEqual(fast(request), expected);
+    return expected;
+  });
+};
 const compare = (
   steps: readonly Step[],
   request: typeof trial,
   reference?: string
-) => {
-  const expected = admits(steps, request, reference, false);
-  assert.deepEqual(placement(steps, request, reference, false), expected);
-  assert.equal(fitsIndependent(steps, request, reference), expected === null);
-  return expected === null;
-};
+) => compareAll(steps, [request], reference)[0] === null;
 
 const fits = (rank: number, streams: number) => {
   const pair = (at: number) => [
@@ -158,27 +167,78 @@ const history = (seed: number) => {
 };
 
 test("full shares, tails, changing enrollment and cloned slots match select", () => {
-  let passed = 0;
-  let failed = 0;
+  const seen = { failed: 0, indivisible: 0, passed: 0 };
   for (let seed = 0; seed < 48; seed += 1) {
-    const steps = history(seed);
-    for (const headcount of [1, 3, 7, 13]) {
-      for (const extra of [0, 1, 3, 11]) {
-        const request = {
-          ...trial,
-          headcount,
-          accountCount: 1 + (seed % 4) + extra,
-          reserve: seed % 3 === 0 ? 0.07 : 0.2,
-        };
-        if (compare(steps, request, "s0")) {
-          passed += 1;
-        } else {
-          failed += 1;
-        }
+    const requests = [1, 3, 7, 13, 60].flatMap((headcount) =>
+      [0, 1, 3, 11].map((extra) => ({
+        ...trial,
+        accountCount: 1 + (seed % 4) + extra,
+        headcount,
+        reserve: seed % 3 === 0 ? 0.07 : 0.2,
+      }))
+    );
+    for (const miss of compareAll(history(seed), requests, "s0")) {
+      seen.passed += miss === null ? 1 : 0;
+      seen.failed += miss === null ? 0 : 1;
+      seen.indivisible += miss?.indivisible === true ? 1 : 0;
+    }
+  }
+  assert.ok(seen.passed > 0 && seen.failed > 0);
+});
+
+// Some accounts have only a weekly limit, and only those take some of the work.
+const mixed = (seed: number) => {
+  const minute = 60_000;
+  const week = 10_080 * minute;
+  const width = 2 + (seed % 3);
+  return Array.from({ length: 6 }, (_, t) => {
+    const at = minute * (t + 1);
+    const routes = Array.from({ length: width }, (_route, i) => {
+      const name = `s${i}`;
+      const weekly = {
+        ...windowAt(`${name}-week`, at, at + (6 - t) * minute, 24 + (seed % 7)),
+        periodMs: week,
+      };
+      const session = windowAt(
+        `${name}-short`,
+        at,
+        at + (3 - (t % 3)) * minute
+      );
+      const plain = Math.floor(seed / 2 ** i) % 2 === 1;
+      return route(name, at, plain ? [weekly] : [session, weekly]);
+    });
+    const work = [1 + ((seed + t) % 3), 2, 40].slice(0, t === 4 ? 3 : 2);
+    return {
+      ...step(at, routes, []),
+      work: work.map((tokens, i) => ({
+        amount: { tokens },
+        model: "base",
+        ...((seed + t + i) % 3 === 0 && { weeklyOnly: true }),
+      })),
+    };
+  });
+};
+
+test("work of accounts without a short limit stops for the same reason", () => {
+  const seen = { indivisible: 0, plain: 0, saturated: 0 };
+  for (let seed = 0; seed < 64; seed += 1) {
+    const requests = [1, 2, 5].flatMap((headcount) =>
+      [0, 1, 4, 12].map((extra) => ({
+        ...trial,
+        accountCount: 2 + (seed % 3) + extra,
+        headcount,
+      }))
+    );
+    for (const reference of ["s0", "s1"]) {
+      for (const miss of compareAll(mixed(seed), requests, reference)) {
+        seen.indivisible += miss?.indivisible === true ? 1 : 0;
+        seen.saturated += miss?.saturated === true ? 1 : 0;
+        seen.plain +=
+          miss && !miss.indivisible && miss.saturated !== true ? 1 : 0;
       }
     }
   }
-  assert.ok(passed > 0 && failed > 0);
+  assert.ok(Math.min(...Object.values(seen)) > 0, JSON.stringify(seen));
 });
 
 test("changes outside independent quotas restart on the general selector", () => {
@@ -202,9 +262,9 @@ test("changes outside independent quotas restart on the general selector", () =>
   ];
   for (const row of changed) {
     const steps = [first, step(90_000, [row, b], [1])];
-    assert.equal(fitsIndependent(steps, trial, "a"), false);
+    assert.equal(independentPlacement(steps, "a")(trial), undefined);
     assert.deepEqual(
-      placement(steps, trial, "a", false),
+      placementFor(steps, "a", false)(trial),
       admits(steps, trial, "a", false)
     );
   }
@@ -219,9 +279,9 @@ test("changes outside independent quotas restart on the general selector", () =>
     [1]
   );
   const expanded = { ...trial, accountCount: 3 };
-  assert.equal(fitsIndependent([collision], expanded, "a"), false);
+  assert.equal(independentPlacement([collision], "a")(expanded), undefined);
   assert.deepEqual(
-    placement([collision], expanded, "a", false),
+    placementFor([collision], "a", false)(expanded),
     admits([collision], expanded, "a", false)
   );
 });
@@ -232,8 +292,8 @@ test("coincident replay still consumes streams, projected replay does not", () =
   const request = { ...trial, accountCount: 1 };
   assert.equal(compare(steps, request), true);
   assert.deepEqual(
-    placement(steps, request, undefined, true),
+    placementFor(steps, undefined, true)(request),
     admits(steps, request, undefined, true)
   );
-  assert.equal(placement(steps, request, undefined, true)?.at, 60_000);
+  assert.equal(placementFor(steps, undefined, true)(request)?.at, 60_000);
 });
