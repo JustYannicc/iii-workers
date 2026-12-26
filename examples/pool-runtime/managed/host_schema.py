@@ -99,6 +99,14 @@ OUTSIDE = {
     "address_check": ("stage", "checking", "serving", "engine"),
     "secret_store": ("stage", "checking", "serving", "pools"),
 }
+# Which worker was not registered. The engine's own ones are no services, which an earlier
+# reader would refuse, so a stage stands for each.
+ENGINE_WORKERS = {"state": "database", "cron": "wait", "secrets": "grants", "tailscale": "proxy",
+                  "events": "detection", "secret store": "inspect"}
+MISSING = {("failure", "registration_missing", *key): name for key, name in (
+    *(((stage, "engine"), name) for name, stage in ENGINE_WORKERS.items()),
+    *((("serving", name), name) for name in ("pools", "access", "ledger", "watch")),
+)}
 MIGRATION_INTENT = ("stage", "checking", "engine", "engine")
 MIGRATION_DONE = ("stage", "checking", "inspect", "engine")
 TRACE_EVENTS = {
@@ -111,6 +119,12 @@ TRACE_EVENTS = {
     ("failure", "readiness_failed", "readiness", "engine"):
         ("trace_policy_unconfirmed", "Cannot confirm the running trace policy. Reconcile the stopped host."),
 }
+
+
+def missing_worker(name):
+    """The stage and service that stand for a missing worker. The secret store's is named after its product."""
+    return ("serving", name) if name in SERVICES else (
+        ENGINE_WORKERS.get(name, ENGINE_WORKERS["secret store"]), "engine")
 
 
 def require(valid):

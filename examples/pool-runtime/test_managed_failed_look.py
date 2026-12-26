@@ -1,4 +1,4 @@
-"""A serving check without an answer gets the ordinary grace. The commands are faked, everything that reads them is real."""
+"""A serving check without an answer and a missing worker get the ordinary grace. The commands are faked, everything that reads them is real."""
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
@@ -101,6 +101,31 @@ class Pool(docker_task.DockerTask):
                     else {"function_id": name, "error": "not_found"} for name in asked]
             return "watch" if len(asked) == 2 else "workers", json.dumps({"functions": rows}).encode()
         return "watch", json.dumps({"functions": [{"function_id": "watch::status", "worker_name": "watch"}]}).encode()
+
+
+def without(*names):
+    """The engine's answer while these workers are gone, in whichever form it was asked for."""
+    def change(real):
+        return json.dumps({kind: [row for row in rows if row.get("worker_name", row.get("name")) not in names]
+                           for kind, rows in json.loads(real).items()}).encode()
+    return change
+
+
+def taken(function):
+    """This function is there, but another worker serves it."""
+    def change(real):
+        rows = json.loads(real)["functions"]
+        return json.dumps({"functions": [{**row, "worker_name": "somebody"} if row["function_id"] == function else row
+                                         for row in rows]}).encode()
+    return change
+
+
+def gone(pool, names, end, look="workers"):
+    """These workers are missing from the first look until `end` seconds later."""
+    return {look: lambda real: without(*names)(real) if pool.now < FIRST_LOOK + end else real}
+
+
+HELPERS = ("state", "cron", "secrets", "tailscale", "events", "keeper")
 
 
 def times(count, answer):
@@ -275,31 +300,36 @@ class FailedLook(unittest.TestCase):
         self.assertIn("readiness grace expired", errors)
 
     def test_a_positive_finding_acts_at_once(self):
-        def without(name, key="workers", field="name"):
-            def change(real):
-                body = json.loads(real)
-                body[key] = [row for row in body[key] if row.get(field) != name]
-                return json.dumps(body).encode()
-            return change
-
         def container(state):
             return lambda real: b"\n".join([state, *real.splitlines()[1:]])
 
-        found = [
-            (False, {"workers": without("access")}), (True, {"workers": without("access", "functions", "worker_name")}),
-            (False, {"watch": without("watch::status", "functions", "function_id")}),
-            (True, {"watch": without("watch::status", "functions", "function_id")}),
-        ]
+        def gateway(real):
+            return json.dumps({"workers": [*json.loads(real)["workers"],
+                                           {"name": "gateway", "status": "connected"}]}).encode()
+
+        served = console_port.worker_functions(WORKERS, "keeper")
+        found = [(True, {"workers": taken(name)}) for name in served if name != console_port.GATEWAY]
+        found += [(console, {"watch": taken("watch::status")}) for console in (False, True)]
+        # Nothing else that is wrong hides behind a missing worker.
+        found += [(False, {"workers": gateway}), (False, {"workers": lambda real: gateway(without("secrets")(real))}),
+                  (True, {"workers": lambda real: taken("access::status")(without("secrets")(real))})]
+        found += [(console, {"workers": without("secrets"), "watch": change}) for console in (False, True)
+                  for change in (taken("watch::status"), lambda _real: b"{}")]
+        found += [(console, {"workers": without("secrets"), look: lambda _real, answer=answer: answer})
+                  for console in (False, True) for look, answer in (
+                      ("generation", failed(3)), ("generation", b"8"),
+                      ("pools", b'{"protocol":1,"ready":false,"reason":"stopped"}'), ("ledger", b'{"state":"disabled"}'))]
         for console in (False, True):
             found += [(console, {look: lambda _real, answer=answer: answer}) for look, answer in (
-                ("workers", b"{}"), ("workers", b"[]"), ("workers", b"null"),
+                ("workers", b"{}"), ("workers", b"[]"), ("workers", b"null"), ("watch", b"{}"), ("watch", b"[]"),
                 ("pools", b'{"protocol":1,"ready":false,"reason":"stopped"}'),
                 ("pools", b'{"protocol":1,"ready":true,"ready":true}'), ("pools", b"{}"),
                 ("ledger", b'{"state":"disabled"}'), ("access", b'"ready"'),
                 ("generation", failed(3)), ("generation", b"8"), ("generation", b""),
                 ("inspect", b"running 0"),
             )]
-            found += [(console, {"inspect": container(state)}) for state in (b"exited 0", b"running 1", b"paused 0")]
+            found += [(console, {"inspect": container(state), **more}) for more in ({}, {"workers": without("access")})
+                      for state in (b"exited 0", b"running 1", b"paused 0")]
         for console, answers in found:
             for lead in (0, 3):
                 with self.subTest(console=console, look=list(answers), lead=lead):
@@ -313,6 +343,83 @@ class FailedLook(unittest.TestCase):
                     pool, errors = self.exercise(1, after, console)
                     self.assertEqual((pool.ready, pool.now), (1, FIRST_LOOK + lead))
                     self.assertNotIn("grace expired", errors)
+
+    def missing(self):
+        """Every worker, and Watch also in its own check."""
+        for console in (False, True):
+            for name in (*HELPERS, *WORKERS):
+                yield console, name, "workers"
+            yield console, "watch", "watch"
+
+    def test_a_worker_that_is_back_within_the_grace_keeps_the_generation(self):
+        for console, name, look in self.missing():
+            for count in (1, 3, 19):
+                with self.subTest(console=console, name=name, look=look, count=count):
+                    pool, errors = self.exercise(0, lambda pool: gone(pool, [name], count, look), console)
+                    # Open before the first look, closed until one whole look found it back.
+                    self.assertEqual(pool.open[:count + 1], [True] + [False] * count)
+                    self.assertEqual((pool.ready, pool.now), (2, FIRST_LOOK + count))
+                    row = ("registration_missing", *host_schema.missing_worker(name))
+                    self.assertEqual(self.rows(pool), [row, SERVES])
+                    self.assertEqual(host_schema.MISSING[("failure", *row)], "secret store" if name == "keeper" else name)
+                    self.assertEqual(errors, f"Not registered with the engine: {name}. Admission is closed.\n" * count
+                                     + "Every serving check answers again.\n")
+
+    def test_a_worker_that_stays_away_ends_the_task_after_the_grace(self):
+        for console, name, look in self.missing():
+            with self.subTest(console=console, name=name, look=look):
+                pool, errors = self.exercise(1, lambda pool: gone(pool, [name], 21, look), console)
+                self.assertEqual((pool.ready, pool.now), (1, FIRST_LOOK + 20))
+                self.assertEqual(self.rows(pool), [("registration_missing", *host_schema.missing_worker(name)),
+                                                   ("readiness_grace_expired", "serving", None)])
+                self.assertIn("Managed task failed during serving: readiness grace expired", errors)
+
+    def test_workers_that_go_in_turn_share_one_grace(self):
+        names = (*HELPERS, *WORKERS)
+        for console in (False, True):
+            with self.subTest(console=console):
+                pool, _ = self.exercise(1, lambda pool: {
+                    "workers": lambda real: without(names[int(pool.now) % len(names)])(real)}, console)
+                self.assertEqual((pool.ready, pool.now), (1, FIRST_LOOK + 20))
+                self.assertEqual(len(self.rows(pool)), len(names) + 1)
+
+    def test_several_missing_workers_are_all_named(self):
+        pool, errors = self.exercise(0, lambda pool: gone(pool, ["secrets", "cron", "ledger"], 1))
+        self.assertIn("Not registered with the engine: cron, ledger, secrets.", errors)
+        self.assertEqual([host_schema.MISSING[("failure", *row)] for row in self.rows(pool)[:-1]],
+                         ["cron", "ledger", "secrets"])
+
+    def test_a_worker_missing_from_the_list_and_watch_in_its_own_check_are_both_named(self):
+        for console in (False, True):
+            with self.subTest(console=console):
+                pool, errors = self.exercise(0, lambda pool: {
+                    **gone(pool, ["secrets"], 1), **gone(pool, ["watch"], 1, "watch")}, console)
+                self.assertIn("Not registered with the engine: secrets, watch.", errors)
+                self.assertEqual((pool.ready, pool.now), (2, FIRST_LOOK + 1))
+
+    def test_a_missing_worker_is_neither_a_database_outage_nor_something_outside(self):
+        def outage(pool):
+            return {**gone(pool, ["secrets"], 60), "generation": lambda real: failed(75)}
+
+        def route(pool):
+            pool.outside = lambda: "office_route"
+            return {**gone(pool, ["tailscale"], 60),
+                    "pools": lambda real: b'{"protocol":1,"ready":false,"reason":"starting"}'}
+
+        for answers in (outage, route):
+            with self.subTest(answers=answers.__name__):
+                pool, errors = self.exercise(1, answers)
+                self.assertEqual(pool.now, FIRST_LOOK + 20)
+                self.assertIsNone(pool.serving_failure)
+                self.assertIn("readiness grace expired", errors)
+
+    def test_without_database_pauses_a_missing_worker_ends_the_task_at_once(self):
+        def strict(pool):
+            pool.pause_enabled = False
+            return gone(pool, ["secrets"], 1)
+
+        pool, _ = self.exercise(1, strict)
+        self.assertEqual((pool.ready, pool.now), (1, FIRST_LOOK))
 
     def test_real_commands_are_told_apart_only_while_serving(self):
         with tempfile.TemporaryDirectory() as folder:

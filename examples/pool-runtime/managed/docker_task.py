@@ -89,6 +89,8 @@ def command(*args, env=None, timeout=5, stopping=None):
 
 class DockerTask:
     full_reported = False
+    # Workers the last look found gone while nothing else was wrong with the registrations.
+    missing = ()
 
     def __init__(self, base, inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *,
                  release_backend=None, trace_policy=None):
@@ -390,6 +392,10 @@ class DockerTask:
             self.fail("service_state_unverified", "engine")
             return set()
         names = {name for function, name in served.items() if found.get(function) == name}
+        # One that somebody else serves is taken, not gone. Gateway's own supervisor judges Gateway's.
+        taken = {name for function, name in served.items() if found.get(function, name) != name} - {"gateway"}
+        if taken:
+            self.fail("unexpected_registration", next(iter(taken)) if len(taken) == 1 else None)
         if self.gateway is not None:
             rows = self.gateway_registration() if "gateway" in names else []
             if rows is not None:
@@ -418,6 +424,7 @@ class DockerTask:
 
     def connected(self):
         self.clear_failure()
+        self.missing = ()
         names = self.workers()
         missing = self.expected().union(WORKERS) - names
         # After dispatch, the front owns Gateway registration faults. Closing
@@ -425,6 +432,7 @@ class DockerTask:
         if "gateway" in names and self.gateway is None:
             self.fail("unexpected_registration")
         elif missing and not self.failure_cause:
+            self.missing = tuple(sorted(missing))
             self.fail("registration_missing", next(iter(missing)) if len(missing) == 1 else None)
         if self.failure_cause:
             return False
@@ -432,16 +440,24 @@ class DockerTask:
 
     def watch_registered(self):
         if self.console:
-            found = console_port.owners(self.call, ("watch::status", "watch::failure-detail")) or {}
-            owned = [name for name, worker in found.items() if worker == "watch"]
+            found = console_port.owners(self.call, ("watch::status", "watch::failure-detail"))
+            rows = None if found is None else list(found.items())
         else:
-            listing = self.call("engine::functions::list", "include_internal=true", "prefix=watch::")
-            owned = [row.get("function_id") for row in listing.get("functions", [])
-                     if row.get("worker_name") == "watch"]
+            rows = self.call("engine::functions::list", "include_internal=true", "prefix=watch::").get("functions")
+            if isinstance(rows, list):
+                rows = [(row.get("function_id"), row.get("worker_name")) for row in rows]
         if self.failure_cause:
             return False
+        if not isinstance(rows, list):
+            self.fail("service_state_unverified", "engine")
+            return False
+        owned = [name for name, worker in rows if worker == "watch"]
         if "watch::status" not in owned:
-            self.fail("registration_missing", "watch")
+            if any(name == "watch::status" for name, _ in rows):
+                self.fail("unexpected_registration", "watch")
+            else:
+                self.missing = ("watch",)
+                self.fail("registration_missing", "watch")
             return False
         if not self.watch_redaction_confirmed:
             if "watch::failure-detail" not in owned:
@@ -503,7 +519,18 @@ class DockerTask:
 
     def serving_registered(self):
         # A failed Ledger maintenance pass is different from a missing worker.
-        return self.connected() and self.watch_registered()
+        if not self.connected() and not self.missing:
+            return False
+        # A missing worker must not hide what is wrong with Watch's own function.
+        gone, self.missing = self.missing, ()
+        if gone:
+            self.clear_failure()
+        if not self.watch_registered() and not self.missing:
+            return False
+        if gone or self.missing:
+            self.missing = tuple(sorted({*gone, *self.missing}))
+            self.fail("registration_missing", self.missing[0] if len(self.missing) == 1 else None)
+        return not self.missing
 
     def proxy_ready(self):
         try:

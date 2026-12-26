@@ -1,4 +1,5 @@
 """Decide what the outside reader says. No message holds anything but these sentences."""
+from collections import Counter
 from dataclasses import dataclass, field
 import time
 
@@ -26,6 +27,8 @@ SENTENCES = {
                      "within five minutes of the store's return. Leave it running: a new start needs the store too. "
                      "Check the store's own status, then the pool's token and its access to the vault. " + WAIT),
     # A serving pool that needs attention.
+    "losing": ("The pool keeps losing one of its own workers. It refuses requests for seconds each time and serves "
+               "again by itself. The host history names the worker."),
     "watch_silent": "Watch has not reported for 120 seconds. Capacity alarms may be missing.",
     "unhealthy": "Watch reports that the pool needs attention. Check capacity and quota readings.",
     "undelivered": "Watch could not deliver a notice. Check its destination.",
@@ -57,6 +60,9 @@ HOLD_MS = 15_000
 AWAY = host_schema.OUTSIDE.keys()
 REMIND_FIRST_MS = 3_600_000
 REMIND_MS = 86_400_000
+# One crash is over in seconds. The same worker missing this often within an hour needs a person.
+LOSSES = 3
+LOSSES_MS = 3_600_000
 HOLDS = {
     "office_route": 40_000, "address_check": 40_000,
     "blocked": 0, "exhausted": 0,
@@ -109,10 +115,16 @@ def host(control, snapshot, now):
     if state == "blocked":
         history = snapshot["history"] if snapshot else []
         decisions = [row["state"] for row in history if row["state"].startswith("restart_")]
-        # A command that failed names whom it asked, not who is at fault.
-        service = next((row["service"] for row in history if row["state"] == "failure" and row["service"]
-                        and row["cause"] != "command_failed"
-                        and row["launchOrdinal"] == control["launchOrdinal"]), None)
+        service = None
+        for row in history:
+            if row["launchOrdinal"] != control["launchOrdinal"]:
+                continue
+            if row["cause"] == "task_ready":
+                # The pool served again, so what failed before is not what ended it.
+                service = None
+            # A command that failed names whom it asked, not who is at fault.
+            elif row["state"] == "failure" and row["cause"] != "command_failed":
+                service = service or row["service"]
         return View(**known, service=service,
                     down="exhausted" if decisions[-1:] == ["restart_exhausted"] else "blocked")
     if (snapshot is None or snapshot["lifecycle"] != "active"
@@ -134,6 +146,13 @@ def host(control, snapshot, now):
         served = any(row["cause"] == "task_ready" for row in snapshot["history"])
         return View(**known, down="waiting", hold=REPLACE_MS if served else START_MS)
     return View(**known, ready=ready)
+
+
+def losing(snapshot, now):
+    """Whether one and the same worker was missing often enough within the hour."""
+    lost = Counter(host_schema.MISSING.get(tuple(row[part] for part in ("state", "cause", "stage", "service")))
+                   for row in snapshot["history"] if now - row["at"] <= LOSSES_MS)
+    return any(name and count >= LOSSES for name, count in lost.items())
 
 
 def gateway_down(front, snapshot, now, since):

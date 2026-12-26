@@ -534,6 +534,11 @@ def check_host(directory, *, now_ms=None):
             event["explanation"] = (
                 "Something outside the pool is away. Requests are refused until it returns. Nothing needs a restart."
             )
+        if key in host_schema.MISSING:
+            event["worker"] = host_schema.MISSING[key]
+            event["explanation"] = (
+                "This worker was not registered with the engine. The pool refuses requests until it is back, or it stops."
+            )
         trace = host_schema.TRACE_EVENTS.get(key)
         if trace:
             event["traceCause"], event["explanation"] = trace

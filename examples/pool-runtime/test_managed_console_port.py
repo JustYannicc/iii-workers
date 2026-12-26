@@ -236,7 +236,11 @@ class Supervision(unittest.TestCase):
                 driver = self.driver(served)
                 with self.subTest(function=function, other=other), redirect_stderr(StringIO()):
                     self.assertFalse(driver.serving_registered())
-                    self.assertEqual(driver.failure_cause, "registration_missing")
+                    # The redacted failure format is confirmed once, before the pool serves.
+                    detail = function == "watch::failure-detail"
+                    self.assertEqual(driver.failure_cause, "unexpected_registration" if other and not detail
+                                     else "registration_missing")
+                    self.assertEqual(driver.missing, () if other or detail else (name,))
 
     def test_an_unreadable_engine_is_a_fault(self):
         driver = self.driver(self.pool())

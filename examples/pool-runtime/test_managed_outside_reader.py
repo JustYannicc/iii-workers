@@ -225,6 +225,43 @@ class OutsideReader(unittest.TestCase):
         self.expect("cleared")
         self.end(clean=True)
 
+    def lose(self, name):
+        self.observer.record("failure", "registration_missing", *host_schema.missing_worker(name))
+        self.ready()
+
+    def test_a_worker_that_crashes_again_and_again_is_said_once_and_cleared_once(self):
+        self.start()
+        self.ready()
+        # Rarely, or several at once, is no pattern.
+        for _ in range(4):
+            self.lose("cron")
+            self.pass_time(1800)
+        for name in ("state", "secrets", "tailscale", "events"):
+            self.lose(name)
+        self.pass_time(3600)
+        self.expect()
+        for _ in range(12):
+            self.lose("secrets")
+            self.pass_time(300)
+        self.expect("losing")
+        self.pass_time(4200)
+        self.expect("cleared")
+        self.end(clean=True)
+
+    def test_a_worker_that_came_back_is_not_the_first_fault(self):
+        for back, service in ((True, "access"), (False, "engine")):
+            with self.subTest(back=back):
+                self.start()
+                self.ready()
+                self.observer.record("failure", "registration_missing", *host_schema.missing_worker("secrets"))
+                if back:
+                    self.ready()
+                self.end(clean=False, failure=("service_exited", "serving", "access"))
+                self.pass_time(60)
+                self.expect("blocked", service=service)
+                host_control.acknowledge(PROJECT)
+                self.pass_time(60)
+
     def test_dead_service_is_one_message_and_one_when_the_next_run_serves(self):
         self.start()
         self.ready()
