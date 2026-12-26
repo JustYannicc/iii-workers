@@ -141,28 +141,21 @@ export const skill = (
 });
 
 /**
- * Turning Open to work on: the roles typed into its typeahead (LinkedIn shows them as chips, not
- * read back), then who sees it chosen. That choice is read right before Save, as who sees it.
+ * Turning Open to work on: who sees it chosen, and read right before Save. No role is typed: LinkedIn
+ * turns one into a chip of its own suggestion, which nothing here reads back (asks.ts refuses it).
  */
 export const openToWork = (
   vanity: string,
-  input: {
-    readonly visibility: Visibility;
-    readonly titles?: readonly string[] | undefined;
-  },
+  visibility: Visibility,
   ms: number
 ): Change => {
-  const titles = input.titles ?? [];
-  const chosen = OPEN_TO_WORK.visibility[input.visibility];
+  const chosen = OPEN_TO_WORK.visibility[visibility];
   return {
     ...save(ms),
-    change: `Turn Open to work on on the LinkedIn profile, seen by ${SEEN[input.visibility]}${titles.length === 0 ? "" : `, adding the roles ${listed(titles.map(quoted))}`}`,
+    change: `Turn Open to work on on the LinkedIn profile, seen by ${SEEN[visibility]}`,
     heard: { field: "visibility" },
     open: [go(openToWorkPath(vanity)), appears(OPEN_TO_WORK.title, ms)],
-    prepare: [
-      ...titles.flatMap((t) => pick(OPEN_TO_WORK.title, t, ms)),
-      click(chosen),
-    ],
+    prepare: [click(chosen)],
     // The choice the person approved is on, as the radio button reads it: the call's `open: true`.
     terms: shown("visibility", on(chosen), "true"),
   };

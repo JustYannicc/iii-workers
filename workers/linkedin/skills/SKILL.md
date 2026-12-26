@@ -24,7 +24,7 @@ Each change changes exactly one thing, in two calls with the same input. First i
 - `NeedsPersonApproval` on the save: the person did not allow exactly that call (a rule, a grant, mode `full` or the preview alone are not an allow; an allow is used once), or the deployment cannot ask them. Its `reason` says which; treat every reason alike. Nothing was saved; never retry the same call. Tell the person the change is previewed and not saved, show them `change`, and ask them how to go on.
 - approval-gate shows the person strings up to 256 characters: a longer argument, such as a long About text, is refused (`not_shown_in_full`). Offer a shorter text.
 - `audience` is required on the headline, About, edits, removals, skills and featured: always `"everyone who can see the LinkedIn profile"`, since LinkedIn's form does not show who sees it and the person approves it as an argument. An add takes `share_with_network` instead: `false` unless the person asks for their network to be told.
-- A change and its preview refuse a call with a field they do not take ("it takes no field …"): nothing was opened or saved; correct the name and call again.
+- A change and its preview refuse a call with a field they do not take ("it takes no field …"): nothing was opened or saved; correct the name and call again. "The person could not read all of what it does" means the call has too much for the one line they read: change fewer fields at a time.
 - Change the input and the approval no longer holds: call the preview again and ask again.
 - `NotAsAgreed`: the form does not show what the input says (`expected`, `found`). On a preview it is often LinkedIn's suggestion for a typeahead (location, school, skill) reading otherwise: call again with LinkedIn's words, which `found` shows. On a save the form changed since the preview, or the entry is named otherwise. Nothing was saved; preview again and ask again.
 - `MaybeDone` on a save: Save was pressed and the run failed after it, so the change may be saved (where the worker could tell from the profile, it already answered `saved`). Read the profile back with `linkedin::profile::get`, tell the person it may be done, and never repeat the save blind.
@@ -37,7 +37,7 @@ Each change changes exactly one thing, in two calls with the same input. First i
 - An edit changes only the fields it names. A field cannot be emptied; set new text instead.
 - Turning Open to work off refuses with `NeedsAnotherRoute`, opening no page and asking no approval: LinkedIn's form shows nothing to hold the save to. The person turns it off in LinkedIn's own app.
 - `RouteUnavailable`: web-sessions cannot use the selected route. Nothing was sent. A save has already used the approval. Tell the person and do not retry.
-- Typeahead fields (location, school, skill) take LinkedIn's first suggestion only when it reads exactly as given; open-to-work roles take the first suggestion and are not read back. Be specific.
+- Typeahead fields (location, school, skill) take LinkedIn's first suggestion only when it reads exactly as given. Be specific. Open to work takes no `titles`: the person adds the roles in LinkedIn's app.
 - Featuring an uploaded file is refused with `NeedsAnotherRoute`; feature a link to it instead.
 
 ## Functions
@@ -63,7 +63,7 @@ Each change changes exactly one thing, in two calls with the same input. First i
 - `linkedin::profile::skills::add` — save it.
 - `linkedin::profile::skills::remove::preview` — preview removing one skill.
 - `linkedin::profile::skills::remove` — save it.
-- `linkedin::profile::open-to-work::set::preview` — preview turning Open to work on, with who sees it and roles to add; off refuses.
+- `linkedin::profile::open-to-work::set::preview` — preview turning Open to work on, with who sees it; roles (`titles`) and off refuse.
 - `linkedin::profile::open-to-work::set` — save it.
 - `linkedin::profile::featured::add::preview` — preview featuring a link or one of the person's own posts.
 - `linkedin::profile::featured::add` — save it.

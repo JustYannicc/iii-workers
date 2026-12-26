@@ -543,11 +543,7 @@ test("the describe functions say in one line what a held call would do and who s
           arguments: { audience, grade: "Example grade", id: "77" },
         }),
         call(describeSetOpenToWork, {
-          arguments: {
-            open: true,
-            titles: ["Staff Engineer"],
-            visibility: "recruiters_only",
-          },
+          arguments: { open: true, visibility: "recruiters_only" },
         }),
         call(describeAddExperience, { arguments: ROLE }),
         call(describeAddEducation, {
@@ -559,13 +555,13 @@ test("the describe functions say in one line what a held call would do and who s
   assert.deepEqual(
     lines.map((l) => l.summary),
     [
-      `Save on the LinkedIn profile of the default account: set the headline to "Staff"${SEEN}`,
-      `Save on the LinkedIn profile of account "work": set the About section to "Hi."${SEEN}`,
-      `Save on the LinkedIn profile of the default account: remove the role "Engineer" (id 12)${SEEN}`,
-      `Save on the LinkedIn profile of the default account: change the education with id 77: grade "Example grade"${SEEN}`,
-      'Save on the LinkedIn profile of the default account: turn Open to work on, seen by recruiters only, adding the roles "Staff Engineer"',
-      'Save on the LinkedIn profile of the default account: add the role "Engineer" at "Acme", with end present and start January 2020, not shared with the person\'s network',
-      'Save on the LinkedIn profile of the default account: add the school "Example University", shared with the person\'s network',
+      `Set the LinkedIn headline to "Staff"${SEEN}. As default account`,
+      `Set the LinkedIn About section to "Hi."${SEEN}. As account "work"`,
+      `Remove the role "Engineer" (id 12) from the LinkedIn profile${SEEN}. As default account`,
+      `Change the LinkedIn education with id 77${SEEN}: grade "Example grade". As default account`,
+      "Turn Open to work on on the LinkedIn profile, seen by recruiters only, with the roles its form already has. As default account",
+      'Add the role "Engineer" at "Acme" to the LinkedIn profile, not shared with the person\'s network: from January 2020, to present. As default account',
+      'Add the school "Example University" to the LinkedIn profile, SHARED with the person\'s network. As default account',
     ]
   );
   assert.equal(h.runs.length, 0, "describing opens no page");
@@ -965,20 +961,19 @@ test("skills: add takes LinkedIn's suggestion only when it reads as given; remov
   assert.equal(got.found, 'skill: "TypeScript (programming language)"');
 });
 
-test("open to work: on with its visibility, read live as who sees it, and roles; off refused naming its route before anything; on without a visibility refused", async () => {
+test("open to work: on with its visibility, read live as who sees it; off refused naming its route before anything; on without a visibility or with roles refused", async () => {
   const h = harness();
   const on = success(
     await h.go(
       call(previewSetOpenToWork, {
         open: true,
-        titles: ["Staff Engineer"],
         visibility: "recruiters_only",
       })
     )
   );
   assert.equal(
     on.change,
-    'Turn Open to work on on the LinkedIn profile, seen by recruiters only, adding the roles "Staff Engineer"'
+    "Turn Open to work on on the LinkedIn profile, seen by recruiters only"
   );
   assert.deepEqual(on.shown, { visibility: "true" });
   const onRun = only(writes(h.runs)[0]);
@@ -1005,8 +1000,21 @@ test("open to work: on with its visibility, read live as who sees it, and roles;
     assert.equal(got.route, "LinkedIn's own app, by the person");
   }
   assert.equal(h.gate.size, 1, "the allow is unspent");
-  const refused = await h.go(call(previewSetOpenToWork, { open: true }));
-  assert.equal(refused._tag, "Failure");
+  // LinkedIn's own suggestion for a role would be saved, and nothing reads it back.
+  const roles = {
+    open: true,
+    titles: ["Staff Engineer"],
+    visibility: "recruiters_only",
+  } as const;
+  const refused = await Promise.all([
+    h.go(call(previewSetOpenToWork, { open: true })),
+    h.go(call(previewSetOpenToWork, roles)),
+    h.go(call(setOpenToWork, roles, fromSession)),
+  ]);
+  for (const result of refused) {
+    const got = failure(result);
+    assert.ok(!(got instanceof NeedsPersonApproval), JSON.stringify(got));
+  }
   assert.equal(h.runs.length, before);
 });
 
@@ -1260,6 +1268,29 @@ const afterSave =
     }
     return plain(input);
   };
+
+test("a save web-sessions did not answer reads the profile back too, and is never told as one that did nothing", async () => {
+  const input = { audience, headline: "Staff Engineer" } as const;
+  const ended = await Promise.all(
+    ["Staff Engineer", "Engineer at Acme"].map(async (shown) => {
+      const after = afterSave(shown);
+      const h = harness((run, plain) =>
+        run.intent !== "read" && run.intent.approval !== undefined
+          ? Effect.die(new Error("no answer"))
+          : after(run, plain)
+      );
+      h.gate.allow(setHeadline, input, SESSION);
+      const result = await h.go(call(setHeadline, input, fromSession));
+      assert.equal(saves(h.runs).length, 1, "the save ran once");
+      return result;
+    })
+  );
+  const [saved, unknown] = ended;
+  assert.ok(saved !== undefined && unknown !== undefined);
+  assert.equal(success(saved).status, "saved");
+  const got = failure(unknown);
+  assert.ok(got instanceof MaybeDone, JSON.stringify(got));
+});
 
 test("a save whose run fails after Save acted reads the profile back: saved when it shows the change, else MaybeDone, never run again", async () => {
   const input = { audience, headline: "Staff Engineer" } as const;

@@ -581,7 +581,6 @@ test("turns open to work on for recruiters only, its choice read as who sees it;
         setOpenToWork
       )({
         open: true,
-        titles: ["Staff Engineer"],
         visibility: "recruiters_only",
       })
     )
@@ -594,7 +593,7 @@ test("turns open to work on for recruiters only, its choice read as who sees it;
   });
   const shown = site.profile.open === null ? null : { ...site.profile.open };
   assert.deepEqual(shown, {
-    titles: ["Staff Engineer"],
+    titles: [],
     visibility: "RECRUITERS_ONLY",
   });
   const before = e.runs.length;

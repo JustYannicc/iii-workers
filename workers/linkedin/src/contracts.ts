@@ -11,15 +11,24 @@ import {
   describeContract,
   NeedsPersonApproval,
 } from "person-approval/contract";
-import { takesOnly } from "person-approval/line";
 
-import { addEducation, addExperience } from "./adds.ts";
 import { NeedsAnotherRoute } from "./another-route.ts";
 import {
+  aboutAsk,
   account,
-  audience,
+  addFeaturedAsk,
+  addSkillAsk,
+  editRoleAsk,
+  editSchoolAsk,
+  headlineAsk,
+  openToWorkAsk,
+  removeFeaturedAsk,
+  removeRoleAsk,
+  removeSchoolAsk,
+  removeSkillAsk,
+} from "./asks.ts";
+import {
   change,
-  editOf,
   Errors,
   failures,
   previewing,
@@ -39,20 +48,14 @@ import {
   sendMessage,
   setPhoto,
 } from "./routes.ts";
-import {
-  educationFields,
-  EntryId,
-  experienceFields,
-  FeaturedItem,
-  Profile,
-  Section,
-  Visibility,
-} from "./shapes.ts";
+import { Profile, Section } from "./shapes.ts";
 
 export { NeedsPersonApproval } from "person-approval/contract";
 export {
   addEducation,
   addExperience,
+  describeAddEducation,
+  describeAddExperience,
   previewAddEducation,
   previewAddExperience,
 } from "./adds.ts";
@@ -112,179 +115,139 @@ export const getProfile = defineFunction({
   readOnly: true,
 });
 
-export const { preview: previewSetHeadline, save: setHeadline } = change(
+export const {
+  describe: describeSetHeadline,
+  preview: previewSetHeadline,
+  save: setHeadline,
+} = change(
   "set-headline",
   "Sets the headline under the person's name on their LinkedIn profile.",
-  {
-    headline: Schema.String.check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(220)
-    ),
-  }
+  headlineAsk
 );
 
-export const { preview: previewSetAbout, save: setAbout } = change(
+export const {
+  describe: describeSetAbout,
+  preview: previewSetAbout,
+  save: setAbout,
+} = change(
   "set-about",
   "Sets the About section of the person's LinkedIn profile to the given text.",
-  {
-    about: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2600)),
-  }
+  aboutAsk
 );
 
-/** An entry's name as linkedin::profile::get shows it, which its form must show for a removal. */
-const named = (what: string) =>
-  Schema.NonEmptyString.annotate({
-    description: `The ${what} as linkedin::profile::get shows it beside the id; the entry's form must show exactly this right before Delete, or NotAsAgreed and nothing is removed`,
-  });
-
-export const { preview: previewEditExperience, save: editExperience } = editOf(
+export const {
+  describe: describeEditExperience,
+  preview: previewEditExperience,
+  save: editExperience,
+} = change(
   "experience::edit",
   "Changes the given fields of one role in the experience on the person's LinkedIn profile; the rest stay. LinkedIn's form reads the employment type, the location type and an end of present back in words other than the call's, so they change only beside a field it reads back as given.",
-  experienceFields,
-  (role) =>
-    [
-      role.title,
-      role.company,
-      role.description,
-      role.location,
-      role.start,
-    ].some((field) => field !== undefined) ||
-    (role.end !== undefined && role.end !== "present"),
-  "name at least one of title, company, description, location, start or an end date: LinkedIn's form reads the employment type, the location type and an end of present back in words other than the call's"
+  editRoleAsk
 );
 
-export const { preview: previewRemoveExperience, save: removeExperience } =
-  change(
-    "experience::remove",
-    "Removes one role from the experience on the person's LinkedIn profile.",
-    { id: EntryId, title: named("role's title") }
-  );
+export const {
+  describe: describeRemoveExperience,
+  preview: previewRemoveExperience,
+  save: removeExperience,
+} = change(
+  "experience::remove",
+  "Removes one role from the experience on the person's LinkedIn profile.",
+  removeRoleAsk
+);
 
-export const { preview: previewEditEducation, save: editEducation } = editOf(
+export const {
+  describe: describeEditEducation,
+  preview: previewEditEducation,
+  save: editEducation,
+} = change(
   "education::edit",
   "Changes the given fields of one school in the education on the person's LinkedIn profile; the rest stay.",
-  educationFields,
-  (school) =>
-    Object.entries(school).some(
-      ([name, field]) => name in educationFields && field !== undefined
-    ),
-  `name at least one of ${Object.keys(educationFields).join(", ")} to change`
+  editSchoolAsk
 );
 
-export const { preview: previewRemoveEducation, save: removeEducation } =
-  change(
-    "education::remove",
-    "Removes one school from the education on the person's LinkedIn profile.",
-    { id: EntryId, school: named("school") }
-  );
+export const {
+  describe: describeRemoveEducation,
+  preview: previewRemoveEducation,
+  save: removeEducation,
+} = change(
+  "education::remove",
+  "Removes one school from the education on the person's LinkedIn profile.",
+  removeSchoolAsk
+);
 
-export const { preview: previewAddSkill, save: addSkill } = change(
+export const {
+  describe: describeAddSkill,
+  preview: previewAddSkill,
+  save: addSkill,
+} = change(
   "skills::add",
   "Adds a skill to the person's LinkedIn profile, taking LinkedIn's first suggestion for the name only when it reads exactly as given.",
-  { name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)) }
+  addSkillAsk
 );
 
-export const { preview: previewRemoveSkill, save: removeSkill } = change(
+export const {
+  describe: describeRemoveSkill,
+  preview: previewRemoveSkill,
+  save: removeSkill,
+} = change(
   "skills::remove",
   "Removes one skill from the person's LinkedIn profile.",
-  { id: EntryId, name: named("skill") }
-);
-
-const openToWorkFields = {
-  open: Schema.Boolean,
-  titles: Schema.optionalKey(
-    Schema.Array(Schema.NonEmptyString).check(Schema.isMaxLength(5)).annotate({
-      description:
-        "Roles to add to those sought; LinkedIn's first suggestion for each is taken, and the form shows them as chips that are not read back",
-    })
-  ),
-  visibility: Schema.optionalKey(
-    Visibility.annotate({
-      description:
-        "recruiters_only: only recruiters see it; all_members: the green frame everyone sees. Needed to turn it on",
-    })
-  ),
-};
-
-/** Turning it on says who sees it; turning it off takes nothing else. */
-const openToWorkAsked = Schema.makeFilter(
-  (input: {
-    readonly open: boolean;
-    readonly titles?: readonly string[];
-    readonly visibility?: Visibility;
-  }) => {
-    if (input.open) {
-      return input.visibility === undefined
-        ? "say who may see it (visibility) to turn Open to work on"
-        : true;
-    }
-    return input.visibility === undefined && input.titles === undefined
-      ? true
-      : "turning Open to work off takes neither visibility nor titles";
-  }
+  removeSkillAsk
 );
 
 const OPEN_TO_WORK = profileId("open-to-work::set");
 const OPEN_TO_WORK_SAYS =
-  "Turns Open to work on on the person's LinkedIn profile, with who can see it (the form's choice, read right before Save) and the roles sought. Turning it off is refused with NeedsAnotherRoute, asking no approval: LinkedIn's form shows nothing that reads as the call's own words when it deletes Open to work, so web-sessions has nothing to hold the save to.";
-const openToWorkInput = takesOnly(
-  Schema.Struct({ account, ...openToWorkFields })
-).check(openToWorkAsked);
+  "Turns Open to work on on the person's LinkedIn profile, with who can see it (the form's choice, read right before Save). It takes no roles: LinkedIn puts its own suggestion for each on the form, which cannot be read back, so the person adds them in LinkedIn's app. Turning it off is refused with NeedsAnotherRoute, asking no approval: LinkedIn's form shows nothing that reads as the call's own words when it deletes Open to work, so web-sessions has nothing to hold the save to.";
 
 export const previewSetOpenToWork = defineFunction({
   ...previewing(OPEN_TO_WORK, OPEN_TO_WORK_SAYS),
   error: Schema.Union([...failures, NeedsAnotherRoute]),
-  input: openToWorkInput,
+  input: openToWorkAsk.input,
 });
 
 export const setOpenToWork = defineFunction({
   ...saving(OPEN_TO_WORK),
   description: OPEN_TO_WORK_SAYS,
   error: Schema.Union([...failures, NeedsPersonApproval, NeedsAnotherRoute]),
-  input: openToWorkInput,
+  input: openToWorkAsk.input,
 });
 
 const ADD_FEATURED = profileId("featured::add");
 const ADD_FEATURED_SAYS =
   "Adds a link, or one of the person's own posts, to the Featured section of their LinkedIn profile. An uploaded file is refused with NeedsAnotherRoute, asking no approval: web-sessions has no step that uploads a file.";
 
-const featuredInput = takesOnly(
-  Schema.Struct({ account, audience, item: FeaturedItem })
-);
-
 export const previewAddFeatured = defineFunction({
   ...previewing(ADD_FEATURED, ADD_FEATURED_SAYS),
   error: Schema.Union([...failures, NeedsAnotherRoute]),
-  input: featuredInput,
+  input: addFeaturedAsk.input,
 });
 
 export const addFeatured = defineFunction({
   ...saving(ADD_FEATURED),
   description: ADD_FEATURED_SAYS,
   error: Schema.Union([...failures, NeedsPersonApproval, NeedsAnotherRoute]),
-  input: featuredInput,
+  input: addFeaturedAsk.input,
 });
 
-export const { preview: previewRemoveFeatured, save: removeFeatured } = change(
+export const {
+  describe: describeRemoveFeatured,
+  preview: previewRemoveFeatured,
+  save: removeFeatured,
+} = change(
   "featured::remove",
   "Removes one item from the Featured section of the person's LinkedIn profile.",
-  { id: EntryId, title: named("featured item's title") }
+  removeFeaturedAsk
 );
 
 // What the person approving a change reads: approval-gate calls these. They change nothing.
-export const describeSetHeadline = describeContract(setHeadline);
-export const describeSetAbout = describeContract(setAbout);
-export const describeAddExperience = describeContract(addExperience);
-export const describeEditExperience = describeContract(editExperience);
-export const describeRemoveExperience = describeContract(removeExperience);
-export const describeAddEducation = describeContract(addEducation);
-export const describeEditEducation = describeContract(editEducation);
-export const describeRemoveEducation = describeContract(removeEducation);
-export const describeAddSkill = describeContract(addSkill);
-export const describeRemoveSkill = describeContract(removeSkill);
-export const describeSetOpenToWork = describeContract(setOpenToWork);
-export const describeAddFeatured = describeContract(addFeatured);
-export const describeRemoveFeatured = describeContract(removeFeatured);
+export const describeSetOpenToWork = describeContract({
+  ...setOpenToWork,
+  input: openToWorkAsk.described,
+});
+export const describeAddFeatured = describeContract({
+  ...addFeatured,
+  input: addFeaturedAsk.described,
+});
 export const describeSendMessage = describeContract(sendMessage);
 export const describeInviteConnection = describeContract(inviteConnection);
 export const describeCreatePost = describeContract(createPost);
