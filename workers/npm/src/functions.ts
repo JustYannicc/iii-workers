@@ -5,6 +5,13 @@ import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
+  deprecateAsk,
+  publishAsk,
+  stageAsk,
+  setTagAsk,
+  removeTagAsk,
+} from "./asks.ts";
+import {
   accountStatus,
   deprecatePackage,
   describeDeprecate,
@@ -244,53 +251,27 @@ export const deprecatePackageLive = implement(deprecatePackage, (input) =>
   })
 );
 
-const from = (account: string | undefined) =>
-  account === undefined ? "the default npm account" : `npm account ${account}`;
-
-/** Who gets it. npm applies an access named on a release to the whole package, old versions too. */
-const audience = ({
-  access,
-  package: name,
-}: typeof publishPackage.input.Type) => {
-  if (!name.startsWith("@")) {
-    return "public, for everyone";
-  }
-  if (access === undefined) {
-    return "with the access the package has (a new one is restricted)";
-  }
-  return access === "public"
-    ? "making the whole package public, its older versions too"
-    : "restricting the whole package to people with access, its older versions too";
-};
-
 export const describePublishLive = implementDescription(
   describePublish,
-  (input: typeof publishPackage.input.Type) =>
-    `Publish ${input.package} ${input.version} to npm under the tag ${input.tag}, ${audience(input)}, from ${from(input.account)}. This version number can never be used again`
+  publishAsk.line
 );
 
 export const describeStageLive = implementDescription(
   describeStage,
-  (input: typeof stagePackage.input.Type) =>
-    `Hand ${input.package} ${input.version} to npm for the tag ${input.tag}, ${audience(input)}, from ${from(input.account)}. You release it on npmjs.com with your two-factor code; if the name is new to npm, the name and an empty version 0.0.0-stage are public at once`
+  stageAsk.line
 );
 
 export const describeSetTagLive = implementDescription(
   describeSetTag,
-  (input: typeof setTag.input.Type) =>
-    `Point the tag ${input.tag} of ${input.package} at ${input.version} on npm, from ${from(input.account)}`
+  setTagAsk.line
 );
 
 export const describeRemoveTagLive = implementDescription(
   describeRemoveTag,
-  (input: typeof removeTag.input.Type) =>
-    `Remove the tag ${input.tag} from ${input.package} on npm, from ${from(input.account)}`
+  removeTagAsk.line
 );
 
 export const describeDeprecateLive = implementDescription(
   describeDeprecate,
-  (input: typeof deprecatePackage.input.Type) =>
-    input.message === ""
-      ? `Lift the deprecation of ${input.package} ${input.version} on npm, from ${from(input.account)}`
-      : `Deprecate ${input.package} ${input.version} on npm with the message "${input.message}", from ${from(input.account)}`
+  deprecateAsk.line
 );

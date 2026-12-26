@@ -1,6 +1,6 @@
 // What the worker offers: ids, typed input and output, typed failures. Every function takes
 // `account`, the name of a connected npm account; without it the default account is used.
-import { AccountLabel, serviceContract } from "connect/service-contract";
+import { AccountLabel } from "connect/service-contract";
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 import {
@@ -9,15 +9,24 @@ import {
   NeedsPersonApproval,
 } from "person-approval/contract";
 
+import {
+  account,
+  deprecateAsk,
+  Failure,
+  PackageName,
+  publishAsk,
+  stageAsk,
+  setTagAsk,
+  removeTagAsk,
+} from "./asks.ts";
+
 export {
   AccountNotFound,
   ServiceRefused,
   SignInRequired,
 } from "connect/service-contract";
 export { NeedsPersonApproval } from "person-approval/contract";
-
-export const named = { id: "npm", name: "npm" } as const;
-const { account, Failure } = serviceContract(named);
+export { named, PackageName, Tag, Version } from "./asks.ts";
 
 /** The package file is not what the call says it is, or cannot be published. Nothing was sent. */
 export class PackageRefused extends Schema.TaggedError<PackageRefused>()(
@@ -28,29 +37,6 @@ export class PackageRefused extends Schema.TaggedError<PackageRefused>()(
     return `Nothing was sent to npm: ${this.reason}`;
   }
 }
-
-/** A package's name; npm allows 214 characters, the scope included. */
-export const PackageName = Schema.String.check(
-  Schema.isMaxLength(214),
-  Schema.isPattern(/^(?:@[\w~-][\w.~-]*\/)?[\w~-][\w.~-]*$/u)
-).annotate({
-  description: "The package's name, with its scope, such as @scope/name.",
-});
-
-/** One exact version: digits, then a pre-release part. npm drops a build part (+…), so none. */
-export const Version = Schema.String.check(
-  Schema.isMaxLength(256),
-  Schema.isPattern(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u)
-).annotate({ description: "One exact version, such as 1.4.0." });
-
-/** npm refuses a tag that reads as a version, so one starts with a letter and is not `v1`. */
-export const Tag = Schema.String.check(
-  Schema.isMaxLength(100),
-  Schema.isPattern(/^(?!v\d)[A-Za-z][\w.-]*$/u)
-).annotate({
-  description:
-    "The tag people install by. latest is what npm install takes when nobody names one; use another, such as next, for a pre-release.",
-});
 
 export const accountStatus = defineFunction({
   description:
@@ -119,31 +105,6 @@ export const getPackage = defineFunction({
   readOnly: true,
 });
 
-const Release = Schema.Struct({
-  access: Schema.optionalKey(
-    Schema.Literals(["public", "restricted"]).annotate({
-      description:
-        "Who may install a scoped package, all its versions: npm changes an existing package to what this says. Left out, an existing package stays as it is and a new one is restricted.",
-    })
-  ),
-  account,
-  file: Schema.Struct({
-    bucket: Schema.String.check(Schema.isMinLength(1)),
-    key: Schema.String.check(Schema.isMinLength(1)),
-  }).annotate({
-    description:
-      "The .tgz that npm pack made, in iii's storage worker (put it there with storage::presignUrl). At most 10 MiB, and 100 MiB unpacked.",
-  }),
-  integrity: Schema.String.check(
-    Schema.isPattern(/^sha512-[A-Za-z0-9+/]{86}==$/u)
-  ).annotate({
-    description:
-      "The file's integrity as npm pack --json prints it (sha512-…), so what goes out is exactly the file that was approved.",
-  }),
-  package: PackageName,
-  tag: Tag,
-  version: Version,
-});
 const ReleaseFailure = Schema.Union([
   Failure,
   PackageRefused,
@@ -157,7 +118,7 @@ export const publishPackage = defineFunction({
     "Publishes one version of a package to npm from a .tgz in storage. Everyone who can install the package gets it, and a version number can never be used twice, so it runs only after the person approves exactly this call. ServiceRefused with status 401 means the token was made without Bypass two-factor authentication; 403 that the version exists already or the token may not write this package; code E_STAGE_REQUIRED that the token may only stage: use npm::packages::stage.",
   error: ReleaseFailure,
   id: PUBLISH,
-  input: Release,
+  input: publishAsk.input,
   onBehalf: "sends",
   output: Schema.Struct({
     name: Schema.String,
@@ -166,7 +127,10 @@ export const publishPackage = defineFunction({
     version: Schema.String,
   }),
 });
-export const describePublish = describeContract(publishPackage);
+export const describePublish = describeContract({
+  ...publishPackage,
+  input: publishAsk.described,
+});
 
 const STAGE = "npm::packages::stage";
 export const stagePackage = defineFunction({
@@ -175,7 +139,7 @@ export const stagePackage = defineFunction({
     "Hands one version of a package to npm without releasing it: a maintainer releases it on npmjs.com with their two-factor code. For a token that may not publish directly. A name new to npm becomes publicly visible at once, with an empty placeholder version. It runs only after the person approves exactly this call.",
   error: ReleaseFailure,
   id: STAGE,
-  input: Release,
+  input: stageAsk.input,
   onBehalf: "sends",
   output: Schema.Struct({
     name: Schema.String,
@@ -183,7 +147,10 @@ export const stagePackage = defineFunction({
     version: Schema.String,
   }),
 });
-export const describeStage = describeContract(stagePackage);
+export const describeStage = describeContract({
+  ...stagePackage,
+  input: stageAsk.described,
+});
 
 const SET_TAG = "npm::tags::set";
 export const setTag = defineFunction({
@@ -192,16 +159,14 @@ export const setTag = defineFunction({
     "Points a package's tag at one of its published versions; moving latest changes what everyone installs. It runs only after the person approves exactly this call.",
   error: Schema.Union([Failure, NeedsPersonApproval]),
   id: SET_TAG,
-  input: Schema.Struct({
-    account,
-    package: PackageName,
-    tag: Tag,
-    version: Version,
-  }),
+  input: setTagAsk.input,
   onBehalf: "sends",
   output: Schema.Struct({ tag: Schema.String, version: Schema.String }),
 });
-export const describeSetTag = describeContract(setTag);
+export const describeSetTag = describeContract({
+  ...setTag,
+  input: setTagAsk.described,
+});
 
 const REMOVE_TAG = "npm::tags::remove";
 export const removeTag = defineFunction({
@@ -210,11 +175,14 @@ export const removeTag = defineFunction({
     "Removes a tag from a package; its versions stay. npm keeps latest, which can only be moved. It runs only after the person approves exactly this call.",
   error: Schema.Union([Failure, NeedsPersonApproval]),
   id: REMOVE_TAG,
-  input: Schema.Struct({ account, package: PackageName, tag: Tag }),
+  input: removeTagAsk.input,
   onBehalf: "sends",
   output: Schema.Struct({ removed: Schema.Literal(true) }),
 });
-export const describeRemoveTag = describeContract(removeTag);
+export const describeRemoveTag = describeContract({
+  ...removeTag,
+  input: removeTagAsk.described,
+});
 
 const DEPRECATE = "npm::packages::deprecate";
 export const deprecatePackage = defineFunction({
@@ -223,16 +191,11 @@ export const deprecatePackage = defineFunction({
     "Marks one version of a package as deprecated, or lifts that: everyone who installs it sees the message, and it can still be installed. It runs only after the person approves exactly this call.",
   error: Schema.Union([Failure, PackageRefused, NeedsPersonApproval]),
   id: DEPRECATE,
-  input: Schema.Struct({
-    account,
-    message: Schema.String.check(Schema.isMaxLength(1024)).annotate({
-      description:
-        "What people who install it read, such as Use 2.0.0 instead. Empty lifts the deprecation.",
-    }),
-    package: PackageName,
-    version: Version,
-  }),
+  input: deprecateAsk.input,
   onBehalf: "sends",
   output: Schema.Struct({ deprecated: Schema.Boolean }),
 });
-export const describeDeprecate = describeContract(deprecatePackage);
+export const describeDeprecate = describeContract({
+  ...deprecatePackage,
+  input: deprecateAsk.described,
+});

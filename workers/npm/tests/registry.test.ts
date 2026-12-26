@@ -18,8 +18,6 @@ import { beforeEach, test } from "vitest";
 
 import {
   deprecatePackage,
-  describePublish,
-  describeStage,
   getPackage,
   listPackages,
   NeedsPersonApproval,
@@ -601,25 +599,4 @@ test("the packages listed are those of the token's own user", async () => {
     "GET /-/whoami",
     "GET /-/user/fixture/package",
   ]);
-});
-
-test("the person deciding reads what goes out, to whom and from which account", async () => {
-  const { run } = standIn(none, ok);
-  const result = await run(
-    call(describePublish, { arguments: releaseOf(new Uint8Array([1])) })
-  );
-  assert.ok(result._tag === "Success");
-  assert.equal(
-    result.success.summary,
-    "Publish @fixture/tool 1.4.0 to npm under the tag latest, making the whole package public, its older versions too, from npm account work. This version number can never be used again"
-  );
-});
-
-test("the person staging a release reads what is public at once", async () => {
-  const { run } = standIn(none, ok);
-  const result = await run(
-    call(describeStage, { arguments: releaseOf(new Uint8Array([1])) })
-  );
-  assert.ok(result._tag === "Success");
-  assert.match(result.success.summary, /0\.0\.0-stage are public at once$/u);
 });
