@@ -40,6 +40,7 @@ const WHY = {
 const What = Schema.Literals([
   "access request",
   "branch rule",
+  "group",
   "invitation",
   "issue",
   "job",
@@ -50,6 +51,7 @@ const What = Schema.Literals([
   "project",
   "thing its path names",
   "thread",
+  "topic",
   "user",
   "variable",
 ]);

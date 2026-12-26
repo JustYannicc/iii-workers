@@ -30,6 +30,20 @@ const CLUSTER = /cluster resources/iu;
 
 /** Every phrase that never changes, by its name or its full words, with what it has to say. */
 const FACTS = {
+  ARCHIVES: [
+    /website/iu,
+    /domains/iu,
+    /forks?/iu,
+    /tell/iu,
+    /for good/iu,
+    /schedules/iu,
+    /mirrors/iu,
+  ],
+  GROUP_OPENS: [/group/iu, /can open it/iu],
+  MOVES_AGAIN: [/chang/iu, /schedules/iu, /mirrors/iu, /run/iu],
+  NOT_BACK: [/website/iu, /domains/iu, /stays? gone/iu],
+  SAME_ADDRESS: [/address/iu, /stays|same/iu],
+  READ_ONLY: [/nobody can/iu, /change/iu],
   ASK_AGAIN: [/can ask again/iu],
   FORCE: [/push/iu, /force push/iu],
   FREED: [/approval rules/iu, /skip|end/iu, /every branch|spread/iu],

@@ -900,6 +900,86 @@ export const changes: readonly Change[] = [
     keepsName: true,
   }),
   change({
+    answers: { ...project, namespace: { id: 9, kind: "group" } },
+    contract: contracts.createInGroup,
+    describe: contracts.describeCreateInGroup,
+    expected: {
+      bodies: [
+        {
+          initialize_with_readme: false,
+          name: "New engine",
+          namespace_id: 9,
+          path: "new-engine",
+          visibility: "private",
+        },
+      ],
+      line: 'Make the private GitLab project team/new-engine ("New engine"), empty. Everybody with access to the group can open it at once, each in their role there. As account "work"',
+      paths: [
+        "GET /api/v4/namespaces/team",
+        "GET /api/v4/projects/team%2Fnew-engine",
+        "POST /api/v4/projects",
+      ],
+    },
+    has: ({ path }) =>
+      path.includes("/namespaces/")
+        ? ok({ full_path: "team", id: 9, kind: "group" })
+        : { body: {}, status: 404 },
+    input: {
+      account,
+      group: "team",
+      name: "New engine",
+      path: "new-engine",
+      readme: false,
+    },
+    other: () => ok({ full_path: "team", id: 9, kind: "user" }),
+  }),
+  change({
+    answers: { archived: true },
+    contract: contracts.archiveProjectAny,
+    describe: contracts.describeArchiveProjectAny,
+    expected: {
+      bodies: [undefined],
+      line: 'Archive team/engine. Nobody can change anything in it until it is brought back. Ends any website, domains, MRs with forks (tells those in them), maybe its fork links for good. Stops schedules, mirrors. As "work"',
+      paths: [`POST ${P}/archive`],
+    },
+    input: at,
+  }),
+  change({
+    answers: { archived: false },
+    contract: contracts.unarchiveProject,
+    describe: contracts.describeUnarchiveProject,
+    expected: {
+      bodies: [undefined],
+      line: 'Bring team/engine back from the archive. It can be changed again. Its schedules and pull mirrors run by themselves. May deploy, use paid CI. Its website and domains stay gone. As "work"',
+      paths: [`POST ${P}/unarchive`],
+    },
+    input: at,
+  }),
+  change({
+    answers: project,
+    contract: contracts.editProjectAny,
+    describe: contracts.describeEditProjectAny,
+    expected: {
+      bodies: [{ name: "Engine 2027", topics: ["go"] }],
+      line: 'Change GitLab team/engine ("engine"), name "Engine 2027", topics now "go". Makes the topic "go", whose name everybody on this GitLab can see, for good. Its address stays. As account "work"',
+      paths: [
+        `GET ${P}`,
+        "GET /api/v4/topics?per_page=100&search=go",
+        `PUT ${P}`,
+      ],
+    },
+    has: there,
+    input: {
+      ...at,
+      name: "Engine 2027",
+      name_now: "engine",
+      new_topics: ["go"],
+      topics: ["go"],
+      topics_now: [],
+    },
+    other: () => ok({ ...project, name: "Other" }),
+  }),
+  change({
     answers: { slug: "home" },
     contract: contracts.api,
     describe: contracts.describeApi,

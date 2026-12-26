@@ -118,18 +118,23 @@ const emptiesRule = ({ body, method, path }: ApiWrite) => {
 
 /** Why a path is no entry: it is not in its one form, names nothing by name, or is not known. */
 const wrongPath = (call: ApiWrite) => {
-  const { path } = call;
+  const { method, path } = call;
   const segments = segmentsOf(path);
   if (segments === undefined) {
     return NOT_CANONICAL;
   }
   const [kind, id] = segments;
   if (id === undefined) {
-    return UNKNOWN;
+    return kind === "projects" && method === "POST"
+      ? "use gitlab::project::create or gitlab::project::create-in-group, which do this"
+      : UNKNOWN;
   }
   const named = kind === "projects" ? isNamedProject(id) : isNamedGroup(id);
   if ((kind === "projects" || kind === "groups") && !named) {
     return `name the ${kind.slice(0, -1)} in the path by its full path with each / as %2F, such as team%2Fengine, never by its number: the person approving reads it`;
+  }
+  if (kind === "projects" && method === "PUT" && segments.length === 2) {
+    return "use gitlab::project::edit for its name, description and topics; the rest of a project's settings a person changes in GitLab";
   }
   const own = kind === "projects" ? elsewhere(path) : undefined;
   return own === undefined

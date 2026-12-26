@@ -571,6 +571,47 @@ const HELD: readonly Held[] = [
     { ...onRule, ...wasRule },
     { ...toRule, ...toWas }
   ),
+  held(
+    contracts.createInGroup,
+    contracts.describeCreateInGroup,
+    { group: "team", name: "Engine", path: "engine", readme: false },
+    {
+      account: [{ account: "company" }],
+      description: [{ description: "x" }],
+      group: [{ group: "other" }],
+      leads_to_now: [{ leads_to_now: "team/moved" }],
+      name: [{ name: "Else" }],
+      path: [{ path: "else" }],
+      readme: [{ readme: true }],
+    }
+  ),
+  held(
+    contracts.archiveProjectAny,
+    contracts.describeArchiveProjectAny,
+    at,
+    to
+  ),
+  held(contracts.unarchiveProject, contracts.describeUnarchiveProject, at, to),
+  held(
+    contracts.editProjectAny,
+    contracts.describeEditProjectAny,
+    {
+      ...at,
+      name: "Else",
+      name_now: "Engine",
+      topics: ["go"],
+      topics_now: ["go", "old"],
+    },
+    {
+      ...to,
+      description: [{ description: "" }],
+      name: [{ name: "Other" }],
+      name_now: [{ name_now: "Motor" }],
+      new_topics: [{ new_topics: ["new"] }, { topics: ["go", "new"] }],
+      topics: [{ topics: [] }],
+      topics_now: [{ topics_now: ["go"] }],
+    }
+  ),
 ];
 
 for (const one of HELD) {

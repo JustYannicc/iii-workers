@@ -314,3 +314,44 @@ export const FREED: Phrase = {
   small: "Any approval rules end or spread",
   spare: "Any approval rules end, or spread to every branch",
 };
+
+/** Who can open a project made in a group. */
+export const GROUP_OPENS: Phrase = {
+  brief: "THE WHOLE GROUP CAN OPEN IT",
+  full: "Everybody with access to the group can open it at once, each in their role there",
+  spare: "Everybody with access to the group can open it",
+};
+/** What archiving does to who works in it. */
+export const READ_ONLY: Phrase = {
+  brief: "NOBODY CAN CHANGE IT",
+  full: "Nobody can push, comment or change anything in it until it is brought back",
+  spare: "Nobody can change anything in it until it is brought back",
+};
+/**
+ * What archiving ends, and bringing back does not undo:
+ * https://docs.gitlab.com/user/project/working_with_projects/#archive-a-project
+ */
+export const ARCHIVES: Phrase = {
+  brief:
+    "ENDS WEBSITE+DOMAINS+FORK MRS, TELLS THOSE IN THEM, MAYBE FORK LINKS FOR GOOD, STOPS SCHEDULES+MIRRORS",
+  full: "Any website goes with its domains, and open MRs from and to forks close, telling who is in them. Its fork links may end for good. Schedules and pull mirrors stop",
+  spare:
+    "Ends any website, domains, MRs with forks (tells those in them), maybe its fork links for good. Stops schedules, mirrors",
+};
+/** What goes on by itself once a project is back. */
+export const MOVES_AGAIN: Phrase = {
+  brief: "ALL CAN CHANGE IT, SCHEDULES+MIRRORS RUN",
+  full: "Whoever works in it can change it again. Its schedules and pull mirrors run again by themselves",
+  spare:
+    "It can be changed again. Its schedules and pull mirrors run by themselves",
+};
+export const NOT_BACK: Phrase = {
+  brief: "WEBSITE+DOMAINS STAY GONE",
+  full: "Its website stays gone until a pipeline makes it, its domains for good",
+  spare: "Its website and domains stay gone",
+};
+/** A new name leaves the address. */
+export const SAME_ADDRESS: Phrase = {
+  brief: "SAME ADDRESS",
+  full: "Its address stays",
+};

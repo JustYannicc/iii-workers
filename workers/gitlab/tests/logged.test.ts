@@ -190,6 +190,19 @@ const CALLS = [
     },
     {}
   ),
+  logged(contracts.createProject, { name: WORD, path: "x" }, {}),
+  logged(
+    contracts.editProjectAny,
+    {
+      ...at,
+      description: WORD,
+      name_now: WORD,
+      new_topics: [WORD],
+      topics: [WORD],
+      topics_now: [],
+    },
+    { ...mergeRequest, name: WORD }
+  ),
   logged(contracts.runPipeline, { ...at, ref: WORD }, {}),
   logged(contracts.listPipelines, { ...at, ref: WORD }, []),
   logged(contracts.jobArtifact, { ...at, job_id: 1, path: WORD }, {}),

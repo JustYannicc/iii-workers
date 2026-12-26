@@ -470,7 +470,21 @@ export const editIssueComment = open(
   note,
   { has: { [`${P}/issues/3/notes/1127`]: ok(note) } }
 );
+export const archiveProject = open(
+  contracts.archiveProject,
+  at,
+  `POST ${P}/archive`,
+  { archived: true }
+);
+export const editProject = open(
+  contracts.editProject,
+  { ...at, name: "Engine 2027", name_now: "engine" },
+  `PUT ${P}`,
+  project
+);
 export const all = [
+  archiveProject,
+  editProject,
   createIssue,
   editIssue,
   closeIssue,

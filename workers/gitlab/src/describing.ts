@@ -176,3 +176,19 @@ export const describeUnprotectBranchLive = implementDescription(
   contracts.describeUnprotectBranch,
   contracts.describeUnprotectBranch.line
 );
+export const describeArchiveProjectAnyLive = implementDescription(
+  contracts.describeArchiveProjectAny,
+  contracts.describeArchiveProjectAny.line
+);
+export const describeCreateInGroupLive = implementDescription(
+  contracts.describeCreateInGroup,
+  contracts.describeCreateInGroup.line
+);
+export const describeEditProjectAnyLive = implementDescription(
+  contracts.describeEditProjectAny,
+  contracts.describeEditProjectAny.line
+);
+export const describeUnarchiveProjectLive = implementDescription(
+  contracts.describeUnarchiveProject,
+  contracts.describeUnarchiveProject.line
+);

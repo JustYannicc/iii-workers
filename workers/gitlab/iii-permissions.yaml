@@ -6,7 +6,8 @@
 # person sees, and GitLab's Undo puts it back, so it runs too. So do the changes listed last: their
 # handlers read from GitLab whose project it is and refuse, before anything is written, whatever is
 # not in a private project of the person's own that nobody else is in, or may still reach somebody.
-# Beside each is a function ending in -any, which does it there. That one and every other change tell
+# gitlab::project::create makes a private project in their own namespace and takes no other place.
+# Beside each of the others is a function ending in -any, which does it there. That one and every other change tell
 # somebody, show them something or take something from them: they are left out, so they need approval,
 # and their handlers run only on the person's approval of exactly that call (onBehalf "sends").
 # gitlab::token::create refuses today and would ask once its route lands. gitlab::on-config-change is
@@ -83,6 +84,9 @@ rules:
   - gitlab::event::list
   - gitlab::member::view
   - gitlab::variable::list
+  - gitlab::project::create
+  - gitlab::project::edit
+  - gitlab::project::archive
   - gitlab::mr::create
   - gitlab::mr::edit
   - gitlab::mr::merge
