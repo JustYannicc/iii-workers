@@ -9,9 +9,14 @@ import { defineSite } from "web-sessions/site";
 import { withWebSessions } from "web-sessions/testing";
 import type { Answer, Pages, SiteRequest } from "web-sessions/testing";
 
+import { Browser } from "../src/browser.ts";
 import { check, CONTRACT, listAccounts, register } from "../src/contracts.ts";
+import { empty } from "../src/saved.ts";
 import { leastContract } from "../src/site-shape.ts";
 import type { Auth, CodeFrom, Site } from "../src/site-shape.ts";
+import { fakeBrowser } from "../src/testing/fake-browser.ts";
+import { tokensFromPage } from "../src/tokens.ts";
+import type { Undo } from "../src/tokens.ts";
 import { harness } from "./harness.ts";
 
 const shop = "https://www.shop.example.com";
@@ -333,6 +338,190 @@ test("a check never opens the visitor's token endpoint in the customer's tab", a
     h.seen.find((one) => one.path === "/api/cart")?.account,
     "personal"
   );
+});
+
+test("a sign-in host that lapsed is for the person, though the shop's own check says yes", async ({
+  onTestFinished,
+}) => {
+  const checked = defineSite({
+    ...kit.site,
+    endpoints: [...kit.site.endpoints, { method: "GET", path: "/api/me" }],
+    signed_in: { endpoint: "/api/me", signed_out: ".login" },
+  });
+  const h = await withWebSessions(checked, {
+    "/": "<b>Shop</b>",
+    "/api/cart": { json: {} },
+    "/api/me": { json: { name: "Ada" } },
+    [authorize]: { json: { sign_in: { url: `${login}/authorize` } } },
+    [back]: "",
+    [`${login}/authorize`]: { redirect: `${shop}${back}?error=login_required` },
+  });
+  onTestFinished(h.close);
+  const result = await h.run(checked.json(readCart));
+  assert.ok(result._tag === "Failure");
+  assert.ok(result.failure._tag === "NeedsPerson", String(result.failure));
+  assert.equal(result.failure.why, "signed_out");
+});
+
+/** A shop whose pages fetch these tokens with one call each. */
+const plainShop = (names: readonly string[]) =>
+  defineSite({
+    apis: [
+      {
+        auth: names.map((name) => ({
+          header: `x-${name}`,
+          token: { method: "GET", path: `/auth/${name}`, ttl_s: 30 },
+        })),
+        origin: shop,
+      },
+    ],
+    endpoints: [
+      ...names.map(
+        (name) => ({ method: "GET", path: `/auth/${name}` }) as const
+      ),
+      { method: "GET", path: readCart.path },
+    ],
+    id: "shop",
+    name: "Shop",
+    origins: [shop],
+    pages: ["/", "/other"],
+    signed_in: { css: "[data-user]", path: "/", signed_out: ".login" },
+    transport: "page",
+  });
+const given = { json: { access_token: "a-token-of-the-shop-1" } };
+/** A token that says itself that it lasts an hour: the next step does not fetch it again. */
+const longLived = `e30.${Buffer.from(
+  JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })
+).toString("base64url")}.sig-1`;
+const turnedOver = { "set-cookie": "refresh=newer; Path=/" };
+const home = "<b data-user>Ada</b>";
+
+/** The refresh cookie saved for the account. */
+const refreshOf = (h: Awaited<ReturnType<typeof withWebSessions>>) =>
+  h.savedOf("personal")?.cookies.find(({ name }) => name === "refresh")?.value;
+
+test("a cookie the first token turned over is kept when the second gives none", async ({
+  onTestFinished,
+}) => {
+  const site2 = plainShop(["first", "second"]);
+  const h = await withWebSessions(site2, {
+    "/": home,
+    "/auth/first": { ...given, headers: turnedOver },
+    "/auth/second": { headers: stranger, json: {}, status: 503 },
+  });
+  onTestFinished(h.close);
+  const result = await h.run(site2.json(readCart));
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "SiteUnavailable");
+  assert.equal(refreshOf(h), "newer");
+  assert.ok(!JSON.stringify(h.savedOf("personal")).includes("a-visitor"));
+});
+
+test("a cookie a page turned over between two steps is kept when the later one gets no token", async ({
+  onTestFinished,
+}) => {
+  const site1 = plainShop(["first"]);
+  let fetches = 0;
+  const h = await withWebSessions(site1, {
+    "/": home,
+    "/api/cart": { json: {} },
+    "/auth/first": (): Answer => {
+      fetches += 1;
+      // It lasts 30 seconds, which is as good as run out for the next step.
+      return fetches === 1
+        ? given
+        : { headers: stranger, json: {}, status: 503 };
+    },
+    "/other": { headers: turnedOver, html: home },
+  });
+  onTestFinished(h.close);
+  const read = { do: "json", method: "GET", path: readCart.path } as const;
+  const result = await h.run(
+    site1.run({
+      account: "personal",
+      intent: "read",
+      steps: [
+        { do: "go", path: "/" },
+        { ...read, as: "one" },
+        { do: "go", path: "/other" },
+        { ...read, as: "two" },
+      ],
+    })
+  );
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "SiteUnavailable");
+  assert.equal(fetches, 2);
+  assert.equal(refreshOf(h), "newer");
+  assert.ok(!JSON.stringify(h.savedOf("personal")).includes("a-visitor"));
+});
+
+test("once the token came, what the tab turned over is kept whatever fails later", async ({
+  onTestFinished,
+}) => {
+  const site1 = plainShop(["first"]);
+  let reads = 0;
+  const h = await withWebSessions(site1, {
+    "/": home,
+    "/api/cart": (): Answer => {
+      reads += 1;
+      return reads === 1 ? { json: {} } : "<h1>Back soon</h1>";
+    },
+    "/auth/first": { json: { access_token: longLived } },
+    "/other": { headers: turnedOver, html: home },
+  });
+  onTestFinished(h.close);
+  const read = { do: "json", method: "GET", path: readCart.path } as const;
+  const result = await h.run(
+    site1.run({
+      account: "personal",
+      intent: "read",
+      steps: [
+        { do: "go", path: "/" },
+        { ...read, as: "one" },
+        { do: "go", path: "/other" },
+        { ...read, as: "two" },
+      ],
+    })
+  );
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "SiteUnavailable");
+  assert.equal(h.seen.filter(({ path }) => path === "/auth/first").length, 1);
+  assert.equal(refreshOf(h), "newer");
+});
+
+test("a cookie the page turned over while the turn was waited for is kept", async () => {
+  const undo: Undo = { failed: false };
+  let now = "older";
+  const tab = fakeBrowser({
+    send: async () => await Promise.resolve(Response.json({}, { status: 503 })),
+  });
+  await Effect.runPromise(
+    Effect.gen(function* fetching() {
+      const browser = yield* Browser;
+      const opened = yield* browser.open({ ttlMs: 1000, visible: false });
+      yield* opened.go(`${shop}/`);
+      yield* Effect.flip(
+        tokensFromPage({
+          account: "personal",
+          nowMs: 0,
+          saved: empty,
+          site: plainShop(["waited"]).site,
+          snapshot: Effect.sync(() => ({ ...empty, saved_at: now })),
+          tab: opened,
+          take: Effect.sync(() => {
+            now = "newer";
+          }),
+          undo,
+          url: new URL(`${shop}${readCart.path}`),
+          visitor: false,
+        })
+      );
+    }).pipe(Effect.scoped, Effect.provide(tab.layer))
+  );
+  assert.deepEqual(undo, {
+    before: { ...empty, saved_at: "newer" },
+    failed: true,
+  });
 });
 
 test("no caller can ask for the address or trade a code itself", async ({
