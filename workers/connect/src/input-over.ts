@@ -3,12 +3,18 @@
 import { Duration, Effect, Option } from "effect";
 import { withLogger } from "evlog/effect";
 
-import { accountsOf, modifyAccount, now, sameAccount } from "./accounts.ts";
+import {
+  accountsOf,
+  modifyAccount,
+  now,
+  sameAccount,
+  services,
+} from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { isPast, withoutAhead } from "./inputs-ahead.ts";
 import type { Ahead } from "./inputs-ahead.ts";
 import { deleteUnnamed, letGo, whileHeld } from "./inputs-kept.ts";
-import { tellInput } from "./inputs.ts";
+import { tellInput, withoutGiven } from "./inputs.ts";
 
 const partsOf = (key: string) => {
   const at = key.indexOf(":");
@@ -72,14 +78,44 @@ export const dropLater = Effect.fnUntraced(function* dropLater(
 });
 
 /**
+ * Lets go of what an account was given before the service said that the input is for one person: no
+ * request can carry it any more.
+ */
+const dropOlder = Effect.fnUntraced(function* dropOlder(record: AccountRecord) {
+  for (const input of record.inputs ?? []) {
+    const { name, service } = partsOf(input);
+    const described = Option.getOrUndefined(yield* services.get(service));
+    const isForOne =
+      described?.api.inputs?.find((each) => each.name === name)?.for_whom ===
+      true;
+    if (!isForOne) {
+      continue;
+    }
+    const written = yield* modifyAccount(record, (current) =>
+      sameAccount(current, record) && current.inputs?.includes(input) === true
+        ? Option.some(withoutGiven(current, input))
+        : Option.none()
+    );
+    if (Option.isSome(written)) {
+      yield* letGo({ input, isForOne: false, record });
+      yield* tellInput(record, service, name, "not_given");
+    }
+  }
+});
+
+/**
  * The regular look, at every scheduled check: what is over and still there, because this connect did
- * not run then or something did not answer, and what no account names. Never fails.
+ * not run then or something did not answer, what no request can carry, and what no account names.
+ * Never fails.
  */
 export const lookThroughInputs = Effect.gen(function* lookThroughInputs() {
   const at = yield* now;
   for (const record of yield* accountsOf()) {
     if ((record.inputs_ahead ?? []).some(({ until }) => isPast(until, at))) {
       yield* dropPast(record);
+    }
+    if ((record.inputs ?? []).length > 0) {
+      yield* dropOlder(record).pipe(whileHeld(record.service));
     }
   }
   yield* deleteUnnamed;

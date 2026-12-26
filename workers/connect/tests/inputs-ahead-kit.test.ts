@@ -2,13 +2,28 @@
 // workers test with, which refuses what connect refuses.
 import assert from "node:assert/strict";
 
-import { Result, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import { call, defineFunction, implement, serve } from "iii-effect";
 import { test } from "vitest";
 
-import { defineService, InputRefused, inputFor } from "../src/kit.ts";
-import { wentTo, withConnect } from "../src/testing.ts";
-import { ADA, BO, tasks as described } from "./inputs-ahead-world.ts";
+import {
+  askInput,
+  InputNotGiven,
+  InputRefused,
+  listAccounts,
+  RequestRefused,
+} from "../src/contracts.ts";
+import { defineService, inputFor } from "../src/kit.ts";
+import { notGivenFor, wentTo, withConnect } from "../src/testing.ts";
+import {
+  ADA,
+  BO,
+  ask,
+  give,
+  send,
+  tasks as described,
+  world,
+} from "./inputs-ahead-world.ts";
 
 const tasks = defineService({
   ...described,
@@ -57,6 +72,11 @@ test("an address with an apostrophe is asked for, and what cannot be taken is re
   const wrong = [
     { said: /needs an id of 1 to 512 characters/u, whom: { ...BO, id: "" } },
     { said: /needs a name of 1 to 320/u, whom: { ...BO, name: "Bo\nLee" } },
+    // What no path can carry is refused now, not once the person has typed a password.
+    ...[".", "..", "%2e%2e", "bo\u2028lee", "bo\uD800"].map((none) => ({
+      said: /that a request's path can carry/u,
+      whom: { ...BO, id: none },
+    })),
   ];
   const refused = await Promise.all(
     wrong.map(async ({ whom }) => await run(call(askFor, whom)))
@@ -76,4 +96,72 @@ test("a worker that gives one person's password to another finds out in its own 
     Result.isSuccess(await run(call(change, { given_for: BO.id, user: BO.id })))
   );
   assert.equal(sent.map(wentTo).at(-1), `POST /api/users/${BO.id}`);
+});
+
+const changeOrAsk = defineFunction({
+  description:
+    "Gives a user the password, or says that it has to be asked for.",
+  error: Schema.Union([tasks.Failure, InputNotGiven]),
+  id: "tasks::users::change-or-ask",
+  input: Schema.Struct({ user: Schema.String }),
+  onBehalf: "nobody_else",
+  output: Schema.Unknown,
+});
+
+/** What connect itself answers a request for this one, while Bo is asked for. */
+const refusedByConnect = async (whom: typeof BO, isGiven = false) => {
+  const at = world();
+  const refused = await at.run(
+    ask(BO).pipe(
+      Effect.andThen(isGiven ? give("the-password", BO.id) : Effect.void),
+      Effect.andThen(
+        Effect.flip(send({ password: inputFor("password", whom.id) }, whom.id))
+      )
+    )
+  );
+  assert.ok(refused instanceof RequestRefused);
+  return refused;
+};
+
+/** What a function that sends with `sendGiven` ends with when connect answers so. */
+const heardOf = async (answer: ReturnType<typeof notGivenFor>) => {
+  const { run: runs } = withConnect(
+    serve(
+      implement(changeOrAsk, ({ user }) =>
+        tasks.sendGiven({
+          body: { password: inputFor("password", user) },
+          method: "POST",
+          params: { user },
+          path: "/api/users/{user}",
+        })
+      )
+    ),
+    answer,
+    { service: tasks.service }
+  );
+  return await runs(call(changeOrAsk, { user: BO.id }));
+};
+
+test("any other refusal of connect's is no reason to ask", async () => {
+  const forAnother = await refusedByConnect(ADA, true);
+  assert.match(forAnother.reason, /is for somebody else/u);
+  const result = await heardOf(forAnother);
+  assert.ok(Result.isFailure(result));
+  assert.ok(!(result.failure instanceof InputNotGiven));
+});
+
+test("once the hour is over the worker hears that it has to ask first, by a failure it can name", async () => {
+  // As connect answers it, and as the stand-in does for a worker's own tests.
+  const answers = [await refusedByConnect(BO), notGivenFor(tasks.service)];
+  const heard = await Promise.all(answers.map(heardOf));
+  for (const result of heard) {
+    assert.ok(Result.isFailure(result));
+    assert.ok(result.failure instanceof InputNotGiven);
+    assert.match(result.failure.message, /ask for it first/u);
+  }
+});
+
+test("nobody can observe whom an input is for", () => {
+  assert.equal(askInput.observable, false);
+  assert.equal(listAccounts.observable, false);
 });

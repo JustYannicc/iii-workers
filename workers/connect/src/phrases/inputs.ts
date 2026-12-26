@@ -22,7 +22,7 @@ export const inputsPhrases = {
   "inputs.for-whom-once":
     "an input that is for one person goes with one request (once), and is not always needed",
   "inputs.whom-id":
-    "whom the input is for needs an id of 1 to {{count}} characters, without control characters",
+    "whom the input is for needs an id of 1 to {{count}} characters that a request's path can carry: no control characters or line breaks, and not . or .. alone",
   "inputs.whom-name":
     "whom the input is for needs a name of 1 to {{count}} characters on one line, with a letter or number and nothing that is not shown or turns the direction",
   "inputs.not-theirs":

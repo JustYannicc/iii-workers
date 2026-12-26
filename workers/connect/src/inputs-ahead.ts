@@ -3,10 +3,12 @@
 // given so is kept apart from an account's other inputs, in a field and under a secret name of their
 // own. So a connect from before this never finds such a value: it says that the input is not given,
 // and cannot send it for somebody else.
-import { Option, Schema } from "effect";
+import { Option, Predicate, Schema } from "effect";
 
 import type { AccountRecord } from "./accounts.ts";
 import { aheadSecret, inputSecret } from "./input-names.ts";
+import { fillPath } from "./path-template.ts";
+import type { Saying } from "./said-spec.ts";
 import { say } from "./said.ts";
 import type { Said } from "./said.ts";
 
@@ -27,7 +29,6 @@ export const isPast = (until: string, at: string) =>
 const MOST_ID = 512;
 const MOST_NAME = 320;
 
-const CONTROL = /\p{Cc}/u;
 /**
  * What makes a line read otherwise than it is written: a control or line break, and whatever shows
  * nothing or turns the direction. Joiners and variation selectors are part of how names are written.
@@ -39,9 +40,14 @@ const VISIBLE = /[\p{L}\p{N}]/u;
 const isWithin = (text: string, most: number) =>
   text.length > 0 && text.length <= most;
 
+/** Whether a request's path can carry it, as connect fills one: not `..`, nor half a character. */
+const fitsPath = (id: string) =>
+  id.isWellFormed() && fillPath("/{id}", { id }).ok;
+
 /**
- * Why whom an input is asked for cannot be taken, if it cannot. The id is the service's own, so
- * whatever it may be is taken: it is only compared. The name is what the person reads.
+ * Why whom an input is asked for cannot be taken, if it cannot. The id is the service's own and only
+ * compared, so any that a request can name is taken; one that it can't is refused before the person
+ * types anything for it. The name is what the person reads.
  */
 export const whyNotWhom = (
   isForOne: boolean,
@@ -55,7 +61,7 @@ export const whyNotWhom = (
   if (whom === undefined) {
     return undefined;
   }
-  if (!isWithin(whom.id, MOST_ID) || CONTROL.test(whom.id)) {
+  if (!isWithin(whom.id, MOST_ID) || !fitsPath(whom.id)) {
     return say("inputs.whom-id", { count: MOST_ID });
   }
   return isWithin(whom.name, MOST_NAME) &&
@@ -141,4 +147,18 @@ export const secretOf = (
 export const keptUnder = (account: string, given: string, isForOne = false) => {
   const at = given.indexOf(":");
   return secretOf(given.slice(0, at), account, given.slice(at + 1), isForOne);
+};
+
+/**
+ * Whether connect refused a request because its input for one person is not given for them
+ * (`notGivenFor` in inputs.ts), from what the refusal carries: the phrase inside the sentence that
+ * names the service.
+ */
+export const isNotGivenFor = (said: Saying | undefined): boolean => {
+  const { reason } = said?.args ?? {};
+  return (
+    said?.id === "inputs.refused" &&
+    Predicate.isObject(reason) &&
+    reason.id === "inputs.not-given-for"
+  );
 };

@@ -5,7 +5,7 @@
 import { Effect, Option, Schema } from "effect";
 import { sayOnChange } from "iii-effect";
 
-import { everyAccount, now } from "./accounts.ts";
+import { everyAccountOf, now } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { aheadOf, keptUnder } from "./inputs-ahead.ts";
 import { collection } from "./records.ts";
@@ -46,12 +46,23 @@ export const noteKept = Effect.fnUntraced(function* noteKept(kept: KeptInput) {
   });
 });
 
-/** Deletes an input's secret, and then the note of it. */
+/**
+ * Deletes an input's secret, and then the note of it. One that is not there is deleted already:
+ * iii's secrets worker refuses to delete such a name unless the manager token comes with it, which
+ * connect does not always have. Where the store cannot say, the deletion itself decides.
+ */
 export const deleteKept = Effect.fnUntraced(function* deleteKept(
   kept: KeptInput
 ) {
   const name = nameOf(kept);
-  yield* (yield* TokenStore).remove(name);
+  const store = yield* TokenStore;
+  const isGone = yield* store.readersOf(name).pipe(
+    Effect.map(Option.isNone),
+    Effect.catchTag("TokenStoreFailed", () => Effect.succeed(false))
+  );
+  if (!isGone) {
+    yield* store.remove(name);
+  }
   yield* notes.remove(name);
 });
 
@@ -83,20 +94,23 @@ export const whileHeld =
       Effect.flatten
     );
 
-/** Another connect may have noted one and not said so on the account yet, as during an update. */
+/**
+ * Another connect may have noted one and not said so on the account yet, as during an update. The two
+ * share no lock, so one that is given in the very milliseconds in which the other deletes what was
+ * there before can go with it: the request is then refused unsent, and it has to be given again.
+ */
 const JUST_NOW_MS = 2 * 60 * 1000;
 
 const ended = (note: Note) =>
   Effect.gen(function* endedNow() {
-    const accounts = yield* everyAccount;
-    // An account that does not read could be the one that names it.
+    const accounts = yield* everyAccountOf(note.service);
+    // An account of that suite that does not read could be the one that names it.
     if (Option.isNone(accounts)) {
       return "unread" as const;
     }
     const at = yield* now;
     const record = accounts.value.find(
-      ({ account, service }) =>
-        account === note.account && service === note.service
+      ({ account }) => account === note.account
     );
     const kept: KeptInput = {
       input: note.input,
@@ -126,7 +140,7 @@ const ended = (note: Note) =>
 /** What connect's log says works or fails, once for each change. */
 const DELETING = "deleting the inputs no account names any more";
 
-/** Deletes what is noted and no account names; while any account does not read, nothing. */
+/** Deletes what is noted and no account names; of a suite with an account that does not read, nothing. */
 export const deleteUnnamed = Effect.gen(function* deleteUnnamed() {
   const came: string[] = [];
   for (const note of yield* notes.list) {
@@ -135,7 +149,7 @@ export const deleteUnnamed = Effect.gen(function* deleteUnnamed() {
   let failure: string | undefined;
   if (came.includes("unread")) {
     failure =
-      "an account's record does not read, and it could name any of them";
+      "an account's record does not read, and it could name one of them";
   } else if (came.includes("silent")) {
     failure = "the secret store did not delete one";
   }

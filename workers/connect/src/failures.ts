@@ -4,6 +4,7 @@
 // reading the reason. No other file of connect's builds one, which a test of connect's holds
 // (tests/said-boundary.test.ts).
 import {
+  InputNotGiven,
   InputRefused,
   NotAKeeper,
   NotOwner,
@@ -211,6 +212,10 @@ export const serviceRejected = (reason: Said) =>
 /** An input that cannot be given or removed as asked, and why. */
 export const inputRefused = (reason: Said) =>
   kept(new InputRefused(carried(reason)));
+
+/** A request whose input for one person is not given for them, and why. */
+export const inputNotGiven = (reason: Said) =>
+  kept(new InputNotGiven(carried(reason)));
 
 /** An account that needs its person, and why, with where they sign in again. */
 export const signInRequired = (fields: {

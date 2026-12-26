@@ -105,6 +105,12 @@ export interface Answer {
 export type ConnectFailure = typeof RequestFailure.Type;
 
 /**
+ * What connect answers a request with whose input for one person is not given for them, such as once
+ * its hour is over. The stand-in sends every request, so a worker's test answers with this itself.
+ */
+export { notGivenFor } from "./inputs.ts";
+
+/**
  * One request a function asked connect to send, its path filled in from a template and params;
  * `secret: true` when it came through connect::request-secret, and `exact` with the account and
  * host it asked for when it came through connect::request-exact.
