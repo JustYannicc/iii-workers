@@ -11,13 +11,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: snooze in the list, commit: f10f5f3fc900cad3d413b3acccf42a8ff01ce367 }
-          - { what: chat rows on one line, commit: c732923631b49621ab36c8f303f95b7194ae4b37 }
-          - { what: groups in the list, commit: a815ba875db33ca72bf2a96c834a948e15c282db }
-          - { what: waits at the limit in the list, commit: 10f9c951d048548bd47b85296b404221f727f2a1 }
+          - { what: snooze in the list, commit: 8a95d18622bcf7bd331c2f130d541c7b0ad79e02 }
+          - { what: the rows up to the archive, commit: 6236474b1a69908f62499a0131f0324ac16a146b }
+          - { what: groups in the list, commit: c41b86fbb2b2666c22292466a60923e1d76fbfaf }
+          - { what: waits at the limit in the list, commit: 60d897bd9327d0e99ec7534f81475443e47f6a91 }
           - { what: a chat in its own window, commit: 442112fe37e145707d394bff7b6ad4f2cfcc3af1 }
-          - { what: the notices about chats, commit: ca11758e65b14271f3043ee77bff735c3855e25d }
-          - { what: a lost file is named, commit: d8239c34894261770ba0e7338003c7e908761f58 }
+          - { what: the notices about chats, commit: c257d11c2b23c14e2d6698d92b394314ece606ec }
+          - { what: a lost file is named, commit: fcefed45fa217342c21e066271d033dbbfb13e72 }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
