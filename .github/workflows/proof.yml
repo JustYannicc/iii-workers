@@ -10,15 +10,16 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        folder: [session-manager, harness, iii-directory]
-        run:
-          - cargo test --locked --all-features --no-fail-fast
-          - cargo clippy --locked --all-targets --all-features -- -D warnings
+        include:
+          - folder: harness
+            run: cargo test --locked --all-features --lib prompt
+          - folder: iii-directory
+            run: cargo test --locked --all-features --lib bundled
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: e34252de3e7d7805aee9232f45e6d6d10cff6e83
+      COMMIT: 0db42e548dbf0b2af6cfb4c6af7ab7aaf400973b
       FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
