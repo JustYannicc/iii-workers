@@ -1,0 +1,219 @@
+name: Proof of a commit of the workers fork
+on:
+  push:
+    branches: ["proof/github-own-merge"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: without-unit }
+    name: ${{ matrix.part.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: JustYannicc/workers
+          ref: d18b224ec082069cc0f654acf6873938033c1f2c
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ${{ matrix.part.dir || 'github' }}
+      - name: ${{ matrix.part.name }}
+        working-directory: github
+        shell: bash
+        env:
+          GH_TOKEN: ""
+          PART: ${{ matrix.part.name }}
+        run: |
+          [ "$PART" != without-pages ] || (cd .. && pnpm install --filter @iii-workers/github-native-ui... --frozen-lockfile)
+          cat > "$RUNNER_TEMP/mutants.py" <<'PY'
+          """Takes one protection out at a time: a test has to fail for each. usage: level-mutants.py unit|acts [check]"""
+          import pathlib, re, subprocess, sys
+          O = 'src/functions/own/'; M = O + 'merging/'
+          W, C, G, F, B = O + 'mod.rs', O + 'calls.rs', O + 'merging.rs', O + 'workflows.rs', O + 'branches.rs'
+          OW, CH, DE, AR, DP, SA, LK = (M + f'{n}.rs' for n in ('owner', 'checks', 'decision', 'around', 'deploys', 'said', 'look'))
+          AL, EV = M + 'along.rs', M + 'pulls.rs'
+          CLOSE, FEED = 'what_the_closing_starts_may_deploy', 'a_new_commit_of_another_one_may_deploy'
+          LIST = 'a_list_comes_before_every_write_%d'
+          CF, ED = 'src/config.rs', M + 'edits.rs'
+          BASE_HAS, CHANGE, MAYBE, RUNS, UNTOLD = 'what_the_base_has_is_wanted', 'a_change_of_what_checks_it_asks', 'a_name_that_is_not_told_can_be_that_one', 'what_it_runs_counts_too', 'what_it_runs_may_not_be_told'
+          CHANGES = 'a_change_of_the_workflow_that_checks_it_asks'
+          LO, SELF = O + 'local.rs', 'a_reference_to_the_repository_itself_counts'
+          EVENT, SKIP, RENAME, MARK = 'a_run_of_another_event_is_no_stand_in', 'a_workflow_that_was_skipped_as_a_whole_is_said', 'a_renamed_file_counts_by_both_names', 'a_branch_counts_for_where_its_pull_requests_go'
+          COMMIT_BY, MERGE_BY, SAYS_NO, REVERT, RENAMED = 'a_commit_asks_where_its_pull_request_goes_by_the_lists', 'a_merge_asks_where_its_branch_goes_by_the_lists', 'the_line_says_when_a_list_refuses_it', 'a_revert_opens_nothing_where_the_lists_refuse_it', 'a_renamed_file_makes_nobody_ask'
+          FM = 'src/functions/mod.rs'
+          US, HINT, NAMES, ONLY = M + 'used.rs', 'a_hint_is_said_where_there_is_room', 'what_a_script_names_is_found', 'only_what_checks_it_counts'
+          EACH, SCAN, SK = 'each_workflow_that_listens_has_to_have_run', 'a_scan_of_githubs_own_may_have_to_be_there', O + 'skipped.rs'
+          NEVER, NEEDS, PAGE = 'what_wants_another_repository_never_runs', 'what_needs_one_that_is_off_is_off_too', 'a_page_of_what_is_told_is_read_whole_or_not'
+          BETWEEN, READS = 'what_changes_in_between_is_not_merged', 'the_person_reads_what_is_merged_and_why_they_are_asked'
+          ALONG, OTHER, NEWS, KNOWN = 'what_is_merged_along_is_said_or_asked_about', 'whose_newest_commit_is_among_them_goes_along', 'a_person_hears_of_what_is_not_the_accounts_own', 'what_goes_along_is_known_or_asked_about'
+          R, L = 'src/functions/rules.rs', 'src/functions/line.rs'
+          A = 'native-ui/src/actions.ts'
+          HOLD, OTHERS, NONE, AUTO = 'everything_has_to_hold_and_be_told', 'others_who_can_write_ask', 'no_check_is_needed_where_no_workflow_listens', 'auto_waits_for_what_is_required_alone'
+          LINE, STARTS, LATER = 'the_line_says_what_a_merge_does_beside', 'a_workflow_that_starts_and_deploys_is_found', 'a_check_on_a_later_page_counts'
+          WHERE, SPECIAL, TELLS = 'where_others_can_write_a_person_is_asked', 'what_is_special_about_a_merge_is_said', 'a_merge_tells_what_it_deploys'
+          AS = O + 'asked/'
+          RN, RL, RV, DI, AK, RF = AS + 'run.rs', AS + 'release.rs', AS + 'revert.rs', AS + 'dismiss.rs', AS + 'mod.rs', 'src/reads/refs.rs'
+          NOT_AS, NOWHERE, SAW, TIPS, YES = 'what_is_not_as_the_person_read_it_is_refused', 'nothing_is_written_where_the_lists_refuse_it_or_nobody_knows_where', 'the_line_has_what_the_look_for_the_commit_saw', 'a_branch_a_tag_or_a_commit_gives_its_commit', 'after_a_yes_it_does_what_the_line_said'
+          TOLD, TO, TAKES = 'what_runs_is_said_whole', 'where_it_deploys_to_is_followed_to_the_input', 'what_github_would_not_take_is_refused_before'
+          WHATS, WAS, GETS = 'what_is_released_and_what_that_starts_is_said', 'what_is_not_as_it_was_read_is_refused', 'gh_gets_the_commit_and_what_is_the_latest'
+          BESIDE_IT, NEVER_OUT, NEEDS_BRANCH, FOLLOWS, COMES = 'what_else_of_it_may_publish_is_said', 'the_name_of_an_environment_is_never_left_out', 'a_new_tag_needs_a_branch_that_has_the_commit', 'what_follows_a_workflow_is_said_too', 'a_workflow_that_comes_back_is_said'
+          SAID, PASSER = 'what_nobody_could_look_up_is_said', 'the_review_of_a_passer_by_hides_nothing'
+          LISTENS = 'a_workflow_that_listens_to_it_is_said'
+          BACK, WHOSE, READ = 'what_goes_back_out_of_where_is_said', 'whose_review_it_is_and_what_comes_of_it_is_said', 'it_has_to_be_the_review_that_was_read'
+          ALL = {
+              'unit': [
+                  ('a file by its number', TOLD, [(RN, 'let file = &file.unwrap_or(given);', 'let file = &file.filter(|_| false).unwrap_or(given);')]),
+                  ('a file name in quotes', TOLD, [(RN, '        whole(file)\n    }\n}', '        file.to_string()\n    }\n}')]),
+                  ('the inputs of the file', TOLD, [(RN, 'list("by default", &own, OWN + left)', 'list("by default", &own[..0], OWN + left)')]),
+                  ('an input of the call before the default', TO, [(RN, 'given.map(|(_, value)| value.clone()).or_else(default)', 'default().or_else(|| given.map(|(_, value)| value.clone()))')]),
+                  ('an environment by an input', TO, [(RN, '.strip_prefix("inputs.")\n', '.strip_prefix("input.")\n')]),
+                  ('an environment that only the run knows', TO, [(RN, '(true, None) => None,', '(true, None) => continue,')]),
+                  ('an environment for a look', TO, [(RN, 'if !is_look && !all.contains(&name)', 'if (!is_look || is_look) && !all.contains(&name)')]),
+                  ('an environment of a file that it calls', TO, [(RN, 'let is_more = called == Is::Yes ||', 'let is_more = (called == Is::Yes && !all.is_empty()) ||')]),
+                  ('a workflow elsewhere beside its own', TO, [(RN, '|| (is_maybe && !all.is_empty())', '|| (is_maybe && all.is_empty())')]),
+                  ('a moved branch', TAKES, [(RN, '.is_some_and(|at| at.eq_ignore_ascii_case(&self.sha()))', '.is_some_and(|at| !at.is_empty())')]),
+                  ('a branch and a tag', TAKES, [(RF, '(true, true) => return Tip::Both,', '(true, true) => ("branch", Kind::Branch),')]),
+                  ('an input that it does not have', TAKES, [(RN, '.find(|(name, _)| !is_known(name))', '.find(|(name, _)| !is_known(name) && name.is_empty())')]),
+                  ('an input that it needs', TAKES, [(RN, 'missing.map(|one| {', 'missing.filter(|one| one.name.is_empty()).map(|one| {')]),
+                  ('a workflow that does not start by hand', TAKES, [(RN, 'return Some(None);', 'return Some(Some(Vec::new()));')]),
+                  ('a workflow that is not there', TAKES, [(RN, 'None => Found::Nowhere,', 'None => Found::Unread,')]),
+                  ('a branch that has to be named', 'it_needs_a_branch_and_its_commit', [(RN, 'if self.on().trim().is_empty() {', 'if self.on() == "\\u{0}" {')]),
+                  ('a commit that has to be named', 'it_needs_a_branch_and_its_commit', [(RN, 'if !matches!(sha, Ok(Some(_))) {', 'if sha.is_err() {')]),
+                  ('room for the inputs', 'the_line_has_room_for_all_that_decides', [(RN, '            + least(many)\n', '')]),
+                  ('a new tag', 'a_filter_takes_a_tag_or_not', [(B, 'None => Some(push.get("branches").is_none() && push.get("branches-ignore").is_none()),', 'None => Some(true),')]),
+                  ('what a new tag starts', WHATS, [(RL, '                .map(|push| takes_tag(push, self.tag.as_str()));', '                .map(|push| takes_tag(push, self.tag.as_str()).filter(|_| false).or(Some(false)));')]),
+                  ('a tag that is there starts no push', WHATS, [(RL, 'let is_new = !Self::is_there(seen);', 'let is_new = true;')]),
+                  ('a workflow that is off', WHATS, [(RL, 'is_off || is_foreign(flow', '(is_off && file.is_empty()) || is_foreign(flow')]),
+                  ('a workflow for another repository', WHATS, [(RL, 'is_off || is_foreign(flow, there["nameWithOwner"].as_str())', 'is_off || is_foreign(flow, None)')]),
+                  ('a draft starts nothing', WHATS, [(RL, '        if self.is_draft() {\n            return Some(Vec::new());\n        }\n', '')]),
+                  ('nobody knows what it starts', WHATS, [(RL, 'let flow = flow?;', 'let Some(flow) = flow else { continue };')]),
+                  ("a stranger's commit", NEEDS_BRANCH, [(RL, '["BEHIND", "IDENTICAL"].contains(', '["BEHIND", "IDENTICAL", "DIVERGED"].contains(')]),
+                  ("GitHub's own notes", WHATS, [(RL, 'let notes = if self.generate_notes == Some(true) {', 'let notes = if self.generate_notes == Some(false) {')]),
+                  ('a tag at another commit', WAS, [(RL, 'if !now.eq_ignore_ascii_case(&self.sha()) {', 'if now.is_empty() {')]),
+                  ('a commit that is not there', WAS, [(RL, 'if !seen["r0"]["at"]["oid"].is_string() {', 'if seen["r0"]["at"]["oid"].is_u64() {')]),
+                  ('a release that is there', WAS, [(RL, 'if !seen["r0"]["release"].is_null() {', 'if seen["r0"]["release"].is_u64() {')]),
+                  ('the latest one is always said', GETS, [(RL, 'args.push(format!("--latest={}", self.is_latest()));', 'args.extend(self.is_latest().then(|| "--latest=true".to_string()));')]),
+                  ('the commit of a new tag', GETS, [(RL, 'push_opt(&mut args, "--target", Some(self.sha()));', '')]),
+                  ('a workflow that a pull request starts', BACK, [(RV, '&["pull_request", "pull_request_target", "push", "create"][..]', '&["push", "create"][..]')]),
+                  ('a workflow that the new branch starts', BACK, [(RV, '"push" => takes(more, &new) != Some(false),', '"push" => takes(more, &new).is_none(),')]),
+                  ('nobody knows what a pull request starts', BACK, [(AK, 'is_sure = false;', 'is_sure = !is_sure || is_sure;')]),
+                  ('a branch in part', BACK, [(RV, 'format!(" of {}", whole(into))', 'format!(" of {}", whole(&into[..into.len().min(20)]))')]),
+                  ('only what is merged', 'only_what_is_merged_can_be_undone', [(RV, '(item["state"] != "MERGED").then(', '(item["state"] == "CLOSED").then(')]),
+                  ('an auto-merge that goes on', WHOSE, [(DI, '            return AUTO;\n', '            return FREE;\n')]),
+                  ('nobody knows whether auto-merge is on', WHOSE, [(DI, '.is_none_or(|auto| !auto.is_null())', '.is_some_and(|auto| !auto.is_null())')]),
+                  ('another one that holds it back', WHOSE, [(DI, 'one["state"] == "CHANGES_REQUESTED" && !is_own', 'one["state"] == "CHANGES_REQUESTED" && !is_own && is_own')]),
+                  ('a review is what holds it back', WHOSE, [(DI, 'matches!(state, Some("BLOCKED" | "UNKNOWN"))', 'matches!(state, Some("BLOCKED" | "UNKNOWN" | "DIRTY"))')]),
+                  ('the last approval', WHOSE, [(DI, 'item["title"].is_string() && item["reviewDecision"].is_null()', 'item["title"].is_string()')]),
+                  ('a workflow that listens to a dismissal', LISTENS, [(DI, 'let events: &[&str] = &["pull_request_review"];', 'let events: &[&str] = &["pull_request_review_comment"];')]),
+                  ('one that nobody can read listens', LISTENS, [(AK, 'is_sure = false;', 'is_sure = !is_sure || is_sure;')]),
+                  ('what matters more comes first', LISTENS, [(DI, 'format!("{then}{first} {STARTS}"),', 'format!("{first} {STARTS}{then}"),')]),
+                  ('fewer words for the longest names', 'the_line_has_room_for_what_comes_of_it', [(DI, '                format!("{then}{first} {STARTS_ONE}"),\n', '')]),
+                  ('the author of a review', READ, [(DI, 'login(author) == login(self.author()) && state == wants', 'state == wants')]),
+                  ('the state of a review', READ, [(DI, 'login(author) == login(self.author()) && state == wants', 'login(author) == login(self.author())')]),
+                  ('a name that only one of them has', 'a_name_is_a_branch_or_a_tag', [(RF, 'return [None, Some(of.into())];', 'return [Some(of.into()), Some(of.into())];')]),
+                  ('a tag of a tag', 'a_tag_is_followed_to_its_commit', [(RF, 'while !at["oid"].is_string() && at["target"].is_object() {', 'if !at["oid"].is_string() && at["target"].is_object() {')]),
+                  ('unknown defaults', TOLD, [(RN, 'let is_known = known.is_some();', 'let is_known = known.is_some() || !left.eq(&usize::MAX);')]),
+                  ('an unknown ref', TOLD, [(RN, '            _ if self.is_either() => {', '            _ if self.is_either() && !self.on().eq("main") => {')]),
+                  ('a job without an environment', BESIDE_IT, [(RN, 'let is_more = has_others || at', 'let is_more = at')]),
+                  ('a job there for a look', BESIDE_IT, [(RN, '            has_others |= is_look;\n', '')]),
+                  ('a workflow that follows it', BESIDE_IT, [(RN, 'after.is_some_and(|after| names(after, name_of(file, flow)))', 'after.is_some_and(|after| names(after, name_of(file, flow)) && file.is_empty())')]),
+                  ('a follower that nobody can read', BESIDE_IT, [(RN, 'let Some(other) = other else { return true };', 'let Some(other) = other else { return false };')]),
+                  ('nobody looked for followers', BESIDE_IT, [(RN, 'others.is_none_or(|others|', 'others.is_some_and(|others|')]),
+                  ('a called file that nobody can read', BESIDE_IT, [(RN, 'let is_unread = !is_all &&', 'let is_unread = is_all &&')]),
+                  ('the start of a name', NEVER_OUT, [(RN, '        format!("{DEPLOYS} to {name}{}{short}", rest(1))', '        format!("{DEPLOYS}{}{short}", if name.is_empty() { rest(1) } else { String::new() })')]),
+                  ('an input twice', 'it_needs_a_branch_and_its_commit', [(RN, '!seen.insert(name.to_lowercase())', '!seen.insert(name.clone())')]),
+                  ('a ref that leads nowhere', TAKES, [(RF, '        Tip::Lost\n    }\n', '        Tip::At(kind, at)\n    }\n')]),
+                  ('a tag that leads nowhere', WAS, [(RL, 'seen["r0"]["tag"].is_object()', 'peeled(&seen["r0"]["tag"]["target"])["oid"].is_string()')]),
+                  ('the branch that the call names', NEEDS_BRANCH, [(RL, '                &seen["r0"]["of"],\n', '                &seen["r0"]["defaultBranchRef"],\n')]),
+                  ('a tag that is there and a branch', NEEDS_BRANCH, [(RL, 'return self.branch.is_some().then(||', 'return self.target.is_some().then(||')]),
+                  ('a field that it does not take', WAS, [(RL, 'if self.target.is_some() {', 'if self.target.is_none() && self.tag.as_str().is_empty() {')]),
+                  ('nobody knows whether the tag is there', WHATS, [(RL, '(false, ..) => MAYBE_MAKING,', '(false, ..) => MAKING,')]),
+                  ('the branch in the line', WHATS, [(RL, 'of.unwrap_or_default())', 'of.filter(|_| false).unwrap_or_default())')]),
+                  ('what follows a release', FOLLOWS, [(RL, 'if follows && !all', 'if follows && n > 9 && !all')]),
+                  ('nobody knows what follows a release', FOLLOWS, [(RL, '            others.push((file, flow?));\n', '            others.extend(flow.map(|flow| (file, flow)));\n')]),
+                  ('a workflow that comes back', COMES, [(RV, 'first.eq_ignore_ascii_case(".github") ||', 'first.is_empty() ||')]),
+                  ('a renamed file that comes back', COMES, [(RV, '|| file["changeType"] == "RENAMED"', '|| file["changeType"] == "COPIED"')]),
+                  ('files that were not told', COMES, [(RV, 'files["totalCount"] == all.len()', 'all.len() < 200')]),
+                  ('an unknown branch', BACK, [(RV, 'None => vec![NOT_KNOWN.to_string()],', 'None => vec![String::new()],')]),
+                  ('nobody knows about an approval', WHOSE, [(DI, 'item["title"].is_string() && item["reviewDecision"].is_null()', 'item["reviewDecision"].is_null()')]),
+                  ('GitHub still works it out', WHOSE, [(DI, 'Some("BLOCKED" | "UNKNOWN")', 'Some("BLOCKED")')]),
+                  ('an app by its name', WHOSE, [(DI, 'whole(author.unwrap_or(self.author()))', 'whole(author.filter(|_| false).unwrap_or(self.author()))')]),
+                  ('an app is no person', READ, [(DI, "name.trim_start_matches('@').to_ascii_lowercase()", "name.trim_start_matches('@').trim_end_matches(\"[bot]\").to_ascii_lowercase()")]),
+                  ('a long reason', 'a_long_reason_leaves_room_for_what_comes_of_it', [(AK, 'if why.chars().count() <= room {', 'if !why.is_empty() || room == 0 {')]),
+                  ('whose commit is kept', 'a_commit_is_kept_for_one_account_and_repository', [(RF, '        account.into(),\n', '        account[..0].into(),\n')]),
+              ],
+              'acts': [
+                  ('the look before a write', NOT_AS, [(AK, 'if let Some(problem) = call.problem(&seen, true) {', 'if let Some(problem) = call.problem(&seen, true).filter(|_| false) {')]),
+                  ('what the call lacks', NOT_AS, [(AK, '    if let Some(problem) = call.lacks() {\n        return Err(no(problem));\n    }\n', '')]),
+                  ('what has no room', NOT_AS, [(AK, '    if !call.fits() {\n        return Err(failure("too_long", format!("{NOTHING} {TOO_LONG}")));\n    }\n', '')]),
+                  ('the line that says it is refused', NOT_AS, [(AK, 'Some((_, why)) => refused(&why),\n        None', 'Some((_, why)) => why,\n        None')]),
+                  ('a repository on refuse', NOWHERE, [(AK, '    rules::refuse(iii, cfg, &written).await?;\n', '')]),
+                  ('the line for one on refuse', NOWHERE, [(AK, 'if let Some(why) = listed.ok().flatten() {', 'if let Some(why) = listed.ok().flatten().filter(|_| false) {')]),
+                  ('where it is written', NOWHERE, [(AK, '    place(&seen["r0"], &written, call.number(), Some(W::ID), NOTHING)?;\n', '')]),
+                  ('what was seen with the commit', SAW, [(AK, 'looked.or_else(|| before.map(known))', 'looked.or_else(|| before.map(known).filter(|_| false))')]),
+                  ('a commit in capitals', SAW, [(AK, '&commit.to_ascii_lowercase()', 'commit')]),
+                  ('a part that is kept back', SAID, [(AK, 'match found.problems.first() {', 'match found.problems.first().filter(|_| false) {')]),
+                  ('who can write there', PASSER, [(DI, 'latestOpinionatedReviews(first: 100, writersOnly: true)', 'latestOpinionatedReviews(first: 100)')]),
+                  ('a commit that GitHub fails over', NOT_AS, [(RL, 'if !there["r0"]["id"].is_string() || !there["r0"]["at"].is_null() {', 'if there["r0"]["id"].is_string() || !there["r0"]["at"].is_null() {')]),
+                  ('a name of a branch and a tag', TIPS, [(RF, 'return Err(failure("ambiguous_ref", why));', 'return Err(failure("not_found", why));')]),
+                  ('a word that is no name', TIPS, [(RF, 'if !is_name ||', 'if')]),
+                  ('a word that git takes', TIPS, [(RF, 'let is_id =', 'let is_id = of == "HEAD" ||')]),
+                  ('the tag that is there', YES, [(RL, 'args.push("--verify-tag".into());', '')]),
+              ],
+              'pages': [
+                  ('whose review it is', 'test/item.test.ts', [(A, '    author: item.viewer.login,\n', '')]),
+                  ('that auto-merge goes on', 'test/item.test.ts', [(A, 'message: merges ? `${stops} Auto-merge is on, and may merge it then.` : stops,', 'message: stops,')]),
+              ],
+          }
+          ALL = {part: [one for one in all if one[0] == 'nobody knows what it starts'] for part, all in ALL.items()}
+          assert sum(map(len, ALL.values())) == 1
+          part, check = sys.argv[1], len(sys.argv) > 2
+          if part[-1] in '12':
+              part, half = part[:-1], int(part[-1]) - 1
+              ALL[part] = ALL[part][half::2]
+          bad = 0
+          def ran_rust(test):
+              where = ['--lib'] if part == 'unit' else ['--test', 'acts']
+              built = subprocess.run(['cargo', 'test', '--locked', *where, '--no-run'], capture_output=True, text=True)
+              if built.returncode: return None, built.stderr[-900:]
+              out = subprocess.run(['cargo', 'test', '--locked', *where, '--', *test.split('|')], capture_output=True, text=True).stdout
+              return sorted(set(re.findall(r'^test (\S+) \.\.\. FAILED', out, re.M))), out
+          def ran_page(test):
+              done = subprocess.run(['pnpm', 'exec', 'vitest', 'run', test], cwd='native-ui', capture_output=True, text=True)
+              out = re.sub(r'\x1b\[[0-9;]*m', '', done.stdout + done.stderr)
+              failed = sorted(set(re.findall(r'FAIL\s+(.+)', out)))
+              return (None, out[-900:]) if done.returncode and not failed else (failed, out)
+          for name, test, edits in ALL[part]:
+              kept = {}
+              for file, old, new in edits:
+                  path = pathlib.Path(file); text = path.read_text(); kept.setdefault(file, text)
+                  assert text.count(old) == 1, (name, file, text.count(old))
+                  path.write_text(text.replace(old, new))
+              if check:
+                  for file in [f for f in kept if f.endswith('.rs')]:
+                      r = subprocess.run(['rustfmt', '+1.97.1', '--edition', '2024', '--emit', 'stdout', '--quiet', '--config', 'skip_children=true', file], capture_output=True, text=True)
+                      if 'error' in r.stderr and 'skip_children' not in r.stderr: print('DOES NOT PARSE', name, r.stderr[:300]); bad += 1
+              else:
+                  failed, out = (ran_page if part == 'pages' else ran_rust)(test)
+                  bad += not failed
+                  print(f'without {name}:', 'DOES NOT BUILD ' + out if failed is None else 'fails: ' + ', '.join(failed) if failed else 'NOTHING FAILS', flush=True)
+              for file, text in kept.items(): pathlib.Path(file).write_text(text)
+          print(f'{len(ALL[part])} in {part}, {bad} without a failing test')
+          sys.exit(bool(bad))
+          PY
+          python3 "$RUNNER_TEMP/mutants.py" "${PART#without-}"
