@@ -49,7 +49,7 @@ import {
 } from "./missed.ts";
 import type { Missed } from "./missed.ts";
 import { atOrigin } from "./origin.ts";
-import { checkOwn, ownSession } from "./own-session.ts";
+import { checkOwn, isUnanswered, ownSession } from "./own-session.ts";
 import { isManager, visibleTo } from "./owners.ts";
 import { byPerson } from "./person-sign-in.ts";
 import {
@@ -192,8 +192,8 @@ const afterKept = (registered: Site, rec: Account, answer: "no" | "unknown") =>
     } else if (answer === "unknown" && rec.why !== "not_confirmed") {
       // Discarded meanwhile: the account says already how it stands without it.
       return "needs_person" as const;
-    } else if (own.why === "sign_in_unavailable") {
-      // No answer says nothing of that session: the hourly job tries it again.
+    } else if (isUnanswered(own)) {
+      // It stands as it did: the hourly job tries one that waits on a kept sign-in again.
       return "needs_person" as const;
     } else if (own.why === "never_signed_in") {
       yield* needs(rec, "signed_out");
