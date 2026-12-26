@@ -55,6 +55,9 @@ const readPage = (site: Site, { matched, origin, path }: Probe) => {
   return origin === site.origins[0] ? "left" : "neither";
 };
 
+// A pattern for any page at some depth, such as `/*` or `/**`, but not `/`, the home page.
+const ONLY_STARS = /^[/*]*\*\/?$/u;
+
 /**
  * `next` ends once the person seems to be in, and not again for the same page once the check said
  * otherwise, unless `again` allows it. A page that cannot be looked at says nothing.
@@ -126,8 +129,10 @@ export const noticing = (tab: Tab, site: Site) => {
         return app === undefined ? "neither" : "in";
       }
       // Any other site only by a page of its own a member uses: not one to reset a password on, nor
-      // one that waits for a link from a mail.
-      const known = site.pages.some((page) => pathMatches(page, seen.path));
+      // one that waits for a link from a mail. A pattern of stars alone (`/*`) names no such page.
+      const known = site.pages.some(
+        (page) => !ONLY_STARS.test(page) && pathMatches(page, seen.path)
+      );
       return asked &&
         site.sign_in !== undefined &&
         known &&

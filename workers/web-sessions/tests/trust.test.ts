@@ -67,6 +67,28 @@ test("only credentials are blanked: page cursors, ids and ordinary text stay", (
   );
 });
 
+const at = (last: string) => `https://shop.example.com/${last}`;
+
+test("a title in a link stays, however long, and a token beside it does not", () => {
+  const titles = [
+    "dimension-20-the-complete-series",
+    "behind-the-scenes-of-season-8-episode-12",
+  ].map(at);
+  const tokens = [
+    "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+    "reset-password-83749283749827349823",
+    "x7f-k2m9-q4t8-w1z5-b6n3-c8v2-j5h7",
+    "reset-1234-5678-9012-3456-7890-1234",
+    "login-qzkfjwmxpvbtrhcnydgl-xkqwzjvbpfmh-2026",
+    "Xk-abcdefghijklmnopqrstuvwxyz-2026",
+  ].map(at);
+  assert.deepEqual(withholdMinted(titles), titles);
+  assert.deepEqual(
+    withholdMinted(tokens),
+    tokens.map(() => at("[withheld]"))
+  );
+});
+
 const site = await startStandIn();
 
 /** How many times the stand-in's checkout was reached. */

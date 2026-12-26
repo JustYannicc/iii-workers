@@ -109,6 +109,21 @@ const JWT = /eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}/gu;
 const SCHEMED = /\b(?<scheme>Bearer|Basic|Token)\s+[\w.~+/=-]{8,}/giu;
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/iu;
 
+const WORD = /^(?:[a-z]{1,16}|\d{1,4})$/u;
+
+/**
+ * A title in a link, such as `dimension-20-the-complete-series`: three or more parts, each a word or
+ * a short number, with no more digits in all than a few numbers of a title have.
+ */
+const isTitle = (segment: string) => {
+  const parts = segment.split("-");
+  return (
+    parts.length > 2 &&
+    parts.every((part) => WORD.test(part)) &&
+    segment.replaceAll(/\D/gu, "").length <= 8
+  );
+};
+
 /** A link with its credential parameters and its long opaque path segments blanked. */
 const cleanLink = (text: string): string => {
   const absolute = /^https?:\/\//iu.test(text);
@@ -139,7 +154,12 @@ const cleanLink = (text: string): string => {
     url.hash = fragment.toString();
   }
   const segments = url.pathname.split("/").map((segment) => {
-    if (segment.length >= 32 && opaque(segment) && !UUID.test(segment)) {
+    if (
+      segment.length >= 32 &&
+      opaque(segment) &&
+      !UUID.test(segment) &&
+      !isTitle(segment)
+    ) {
       changed = true;
       return WITHHELD;
     }
