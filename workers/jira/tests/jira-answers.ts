@@ -7,12 +7,13 @@ import { SiteLookup, TenantLookup } from "atlassian";
 import type { Given } from "atlassian";
 import { withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
-import type { Schema } from "effect";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { call, serve } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { GateStandIn } from "person-approval/testing";
+import { onTestFinished } from "vitest";
 
+import { functions } from "../src/api.ts";
 import { served } from "../src/functions.ts";
 import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
@@ -26,6 +27,7 @@ const PREFIX = `/ex/jira/${SITE.id}`;
 const API = "/rest/api/3";
 const AGILE = "/rest/agile/1.0";
 
+const BENTLEY = { accountId: "u-2", displayName: "Bentley Cook" };
 const titled = (
   key: string,
   summary: string,
@@ -34,6 +36,9 @@ const titled = (
   fields: {
     customfield_10023: { id: "502", value: "Green" },
     customfield_10024: 3,
+    assignee: BENTLEY,
+    duedate: null,
+    priority: { id: "3", name: "Medium" },
     labels: ["roof"],
     project: { id: "10000", key: "WEB" },
     subtasks: below.map((sub) => ({ id: "1", key: sub })),
@@ -48,7 +53,6 @@ const ADA = {
   accountId: "5b10ac8d82e05b22cc7d4ef5",
   displayName: "Ada Lovelace",
 };
-const BENTLEY = { accountId: "u-2", displayName: "Bentley Cook" };
 const VERSION = { id: "10010", name: "2.0", projectId: 10_000 };
 const PROJECT = {
   id: "10000",
@@ -128,6 +132,8 @@ export const THERE = {
   [`${API}/dashboard/10000/gadget`]: {
     gadgets: [{ id: 6, title: "Open ones" }],
   },
+  [`${API}/customFieldOption/501`]: { value: "Red" },
+  [`${API}/priority/2`]: { id: "2", name: "High" },
   [`${API}/field`]: [
     { id: "summary", name: "Summary" },
     { id: "customfield_10023", name: "Colour" },
@@ -322,9 +328,45 @@ export interface Asked {
   readonly there: Readonly<Record<string, Schema.Json>>;
   /** What Jira answers the change with, when not what `madeBy` says. */
   readonly made?: Schema.Json | undefined;
+  /** The person said yes without being shown the whole call. */
+  readonly isGlanced?: true;
   /** All of what Jira answers the change with, a redirect among it. */
   readonly answers?: Answer | undefined;
 }
+
+const COUNTING = new Set(
+  Object.entries(functions.marks).flatMap(([key, mark]) =>
+    "asks" in mark && mark.asks.counts ? [`jira::${key}`] : []
+  )
+);
+const MANY_ISSUES = `${API}/issue/bulkfetch`;
+const Wanted = Schema.Struct({
+  fields: Schema.Array(Schema.String),
+  issueIdsOrKeys: Schema.Array(Schema.String),
+});
+const Held = Schema.Struct({
+  fields: Schema.Record(Schema.String, Schema.Json),
+  id: Schema.String,
+  key: Schema.String,
+});
+/** Those of the wanted issues Jira holds, in no order it promises, each with the wanted fields it has. */
+const manyIssues = (
+  there: Asked["there"],
+  { fields, issueIdsOrKeys }: typeof Wanted.Type
+) =>
+  issueIdsOrKeys
+    .flatMap((key) =>
+      Option.toArray(
+        Schema.decodeUnknownOption(Held)(there[`${API}/issue/${key}`])
+      )
+    )
+    .map((issue) => ({
+      ...issue,
+      fields: Object.fromEntries(
+        Object.entries(issue.fields).filter(([field]) => fields.includes(field))
+      ),
+    }))
+    .toReversed();
 
 const FROM_AGENT = { metadata: { __harness_session: "s_1" } };
 
@@ -357,6 +399,9 @@ const sites = Layer.mergeAll(
  */
 export const make = async (calls: readonly Asked[]) => {
   const gate = new GateStandIn();
+  // Only a signed answer says that the person was shown the whole call.
+  onTestFinished(gate.holdKey());
+  const { signing } = gate;
   let there: Asked["there"] = {};
   let sent: string[] = [];
   let bodies: unknown[] = [];
@@ -365,6 +410,16 @@ export const make = async (calls: readonly Asked[]) => {
   let answers: Asked["answers"];
   const answer = ({ body, method, path, query }: Sent) => {
     const asked = path.replace(PREFIX, "");
+    if (asked === MANY_ISSUES) {
+      // A read, though Jira takes it as a POST.
+      sent.push(`GET ${asked}`);
+      return {
+        body: {
+          issues: manyIssues(there, Schema.decodeUnknownSync(Wanted)(body)),
+        },
+        status: 200,
+      };
+    }
     sent.push(`${method} ${asked}`);
     if (query !== undefined) {
       queries.push(`${asked}?${said(query)}`);
@@ -394,8 +449,14 @@ export const make = async (calls: readonly Asked[]) => {
           bodies = [];
           queries = [];
           gate.clear();
+          gate.signing = signing;
           if (each.allowed) {
-            gate.allow(each.contract, each.input, "s_1");
+            // One whose line can count instead of naming runs on nothing less, as at the gate.
+            if (COUNTING.has(each.contract.id) && each.isGlanced !== true) {
+              gate.allowShownWhole(each.contract, each.input, "s_1");
+            } else {
+              gate.allow(each.contract, each.input, "s_1");
+            }
           }
           const result = yield* Effect.result(
             call(each.contract, each.input, FROM_AGENT)

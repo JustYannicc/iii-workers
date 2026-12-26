@@ -14,6 +14,12 @@ import { requestOf } from "./request.ts";
 const SEE_OTHER = 303;
 /** How Atlassian documents a task: the one read that says how it stands. */
 const TASK_PATH = "/rest/api/3/task/{taskId}";
+/**
+ * The bulk operations that say so here too: they answer 201 with the id of a task of another sort, which
+ * has a read of its own and says of each issue what became of it.
+ */
+const QUEUED = new Set(["POST /rest/api/3/bulk/issues/fields"]);
+const QUEUE_PATH = "/rest/api/3/bulk/queue/{taskId}";
 const TASK_IN_PATH = /^\/rest\/api\/3\/task\/(?<task>[\w-]{1,64})$/u;
 
 /** By document, then by method and path: `always`, or `sometimes` where it can also be done at once. */
@@ -23,16 +29,24 @@ const byDocument = new Map(
     new Map<string, string>(Object.entries(operations)),
   ])
 );
-/** Whether `operation` begins a task, by Atlassian's document; undefined for one that does not. */
+/**
+ * Whether `operation` begins a task, by Atlassian's document, `queued` for a bulk operation; undefined for
+ * one that does not.
+ */
 export const beginsTask = (
   { document }: Pick<OperationTable, "document">,
   { method, path }: Pick<Operation, "method" | "path">
-) => byDocument.get(document)?.get(`${method} ${path}`);
+) =>
+  document === "jira" && QUEUED.has(`${method} ${path}`)
+    ? "queued"
+    : byDocument.get(document)?.get(`${method} ${path}`);
 
-/** The operation of `table` that says how a task stands. */
-const taskOf = (table: OperationTable) => {
+/** The operation of `table` that says how a task of `operation` stands. */
+const taskOf = (table: OperationTable, operation: Operation) => {
+  const read =
+    beginsTask(table, operation) === "queued" ? QUEUE_PATH : TASK_PATH;
   const found = table.operations.find(
-    ({ method, path }) => method === "GET" && path === TASK_PATH
+    ({ method, path }) => method === "GET" && path === read
   );
   if (found === undefined) {
     throw new Error(`${table.document}: nothing there reads a task`);
@@ -40,9 +54,9 @@ const taskOf = (table: OperationTable) => {
   return found;
 };
 
-/** The function that says how a task of `table` stands. */
-const lookBy = (table: OperationTable) =>
-  `${table.worker}::${table.segment}::${taskOf(table).name}`;
+/** The function that says how a task of `operation` stands. */
+const lookBy = (table: OperationTable, operation: Operation) =>
+  `${table.worker}::${table.segment}::${taskOf(table, operation).name}`;
 
 /**
  * What a write that begins a task comes to: its answer, or the id of the task; undefined where Atlassian
@@ -110,7 +124,18 @@ const Task = Schema.Struct({
   id: Schema.optionalKey(Schema.NullOr(Schema.String)),
   result: Schema.optionalKey(Schema.Json),
   status: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  // Of a bulk operation.
+  failedAccessibleIssues: Schema.optionalKey(
+    Schema.NullOr(Schema.Record(Schema.String, Schema.Json))
+  ),
+  invalidOrInaccessibleIssueCount: Schema.optionalKey(
+    Schema.NullOr(Schema.Int)
+  ),
 });
+/** The task's id in the answer of a bulk operation. */
+const readQueued = Schema.decodeUnknownOption(
+  Schema.Struct({ taskId: Schema.NonEmptyString })
+);
 const readTask = Schema.decodeUnknownOption(Task);
 const readJson = Schema.decodeUnknownOption(Schema.Json);
 /** The names and values of an object; undefined for any other value. */
@@ -140,7 +165,7 @@ export const begunSchema = (
     properties: {
       finished: {
         description:
-          "Whether the task says it is complete, which it can be with errors: look says so, and task.result has them. False while it is not, or when that cannot be told.",
+          "Whether the task says it is complete, which it can be with errors: look says so and where they stand. False while it is not, or when that cannot be told.",
         type: "boolean",
       },
       look: {
@@ -152,7 +177,7 @@ export const begunSchema = (
           "true: Atlassian began it. likely: it answered as it does when it begins, and nobody can tell more. It works on in the background: neither says that it is done.",
         enum: [true, "likely"],
       },
-      task: taskOf(table).output,
+      task: taskOf(table, operation).output,
       task_id: {
         description: "The task's id; null when Atlassian does not say it.",
         type: ["string", "null"],
@@ -161,7 +186,7 @@ export const begunSchema = (
     required: ["finished", "look", "started", "task", "task_id"],
     type: "object",
   };
-  return how === "always" ? begun : { anyOf: [begun, answer] };
+  return how === "sometimes" ? { anyOf: [begun, answer] } : begun;
 };
 
 /** What a function's description says of it, after Atlassian's own words. */
@@ -170,7 +195,7 @@ export const begunSaid = (table: OperationTable, operation: Operation) => {
   if (how === undefined) {
     return "";
   }
-  return ` ${how === "always" ? "It only begins" : "It may only begin"} the work, and answers so (started): ${lookBy(table)} says how it ends.`;
+  return ` ${how === "sometimes" ? "It may only begin" : "It only begins"} the work, and answers so (started): ${lookBy(table, operation)} says how it ends.`;
 };
 
 /**
@@ -189,28 +214,42 @@ const listsErrors = (value: Schema.Json): boolean => {
     return (isListed && isSomething(each)) || listsErrors(each);
   });
 };
+/** What a bulk operation left as it was; undefined when it says of no issue that it did. */
+const leftIn = ({
+  failedAccessibleIssues: failed,
+  invalidOrInaccessibleIssueCount: unseen,
+}: typeof Task.Type) => {
+  const some = Object.keys(failed ?? {}).length;
+  const others = unseen ?? 0;
+  return some + others === 0
+    ? undefined
+    : `It is complete, but not for every issue: ${some} failed, by their ids in task.failedAccessibleIssues with why, and ${others} it could not find or does not let the person see.`;
+};
 /** Where to look, by the task's id and how it stands. */
 const lookAt = (
   table: OperationTable,
+  operation: Operation,
   id: string,
-  { result, status }: typeof Task.Type
+  task: typeof Task.Type
 ) => {
+  const { result, status } = task;
   if (status !== COMPLETE) {
-    return `${lookBy(table)} with the taskId ${id} says how it ends. ${NOT_AGAIN}`;
+    return `${lookBy(table, operation)} with the taskId ${id} says how it ends. ${NOT_AGAIN}`;
   }
   return result !== undefined && listsErrors(result)
     ? "It is complete, with errors: task.result lists them, and what was not changed."
-    : "It is complete.";
+    : (leftIn(task) ?? "It is complete.");
 };
 /** The answer by how the task stands, as `begunSchema` has it; a task that failed is a failure. */
 const asBegun = (
   table: OperationTable,
+  operation: Operation,
   id: string | undefined,
   task: Schema.Json
 ) => {
   const how = Option.getOrElse(readTask(task), (): typeof Task.Type => ({}));
   const { status } = how;
-  const look = id === undefined ? LOOK : lookAt(table, id, how);
+  const look = id === undefined ? LOOK : lookAt(table, operation, id, how);
   return isFailed(status)
     ? Effect.fail(new TaskFailed({ look, status, task_id: id ?? null }))
     : Effect.succeed({
@@ -235,7 +274,15 @@ export const callBeginning = <F, R>(
 ) =>
   Effect.gen(function* begun() {
     const log = yield* EvlogLogger;
-    const came = yield* begin(request);
+    const answered = yield* begin(request);
+    const queued =
+      "answer" in answered && beginsTask(table, operation) === "queued"
+        ? Option.map(readQueued(answered.answer), ({ taskId }) => taskId)
+        : Option.none();
+    const came: Begun = Option.match(queued, {
+      onNone: () => answered,
+      onSome: (task) => ({ task }),
+    });
     if ("answer" in came) {
       if (beginsTask(table, operation) === "sometimes") {
         return came.answer ?? null;
@@ -247,16 +294,16 @@ export const callBeginning = <F, R>(
         (): typeof Task.Type => ({})
       );
       return id !== undefined && id !== null && (status ?? "") !== ""
-        ? yield* asBegun(table, id, done)
-        : yield* asBegun(table, undefined, null);
+        ? yield* asBegun(table, operation, id, done)
+        : yield* asBegun(table, operation, undefined, null);
     }
     const { task: id } = came;
     log.set({ [table.worker]: { task: id ?? "unknown" } });
     if (id === undefined) {
-      return yield* asBegun(table, undefined, null);
+      return yield* asBegun(table, operation, undefined, null);
     }
     const task = yield* at
-      .send(requestOf(table, taskOf(table), { taskId: id }, at.root))
+      .send(requestOf(table, taskOf(table, operation), { taskId: id }, at.root))
       .pipe(
         Effect.tapError(() =>
           Effect.sync(() => {
@@ -266,5 +313,5 @@ export const callBeginning = <F, R>(
         Effect.option
       );
     const read = task.pipe(Option.flatMap(readJson), Option.getOrNull);
-    return yield* asBegun(table, id, read);
+    return yield* asBegun(table, operation, id, read);
   });

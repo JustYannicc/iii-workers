@@ -27,6 +27,12 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
       description:
         "Which of the call's names, such as names.issue; before for what the change replaces; for rest_unreadable, what of the thing.",
     }),
+    which: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "Which one of several, where the worker says so: an issue by its key.",
+      })
+    ),
   }
 ) {
   override get message() {
@@ -40,9 +46,11 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
         ? `Nothing was changed: Atlassian did not say what is there now, which the change replaces.${instead}`
         : "Nothing was changed: what is there was changed by somebody meanwhile. Read it again and ask with that.";
     }
+    const what =
+      this.which === undefined ? this.what : `${this.what} for ${this.which}`;
     return this.reason === "unreadable"
-      ? `Nothing was changed: Atlassian did not say what ${this.what} is called, so it cannot be held to what the person approved.${instead}`
-      : `Nothing was changed: ${this.what} is not what it is called now. Read it again and ask with that.`;
+      ? `Nothing was changed: Atlassian did not say what ${what} is called, so it cannot be held to what the person approved.${instead}`
+      : `Nothing was changed: ${what} is not what it is called now. Read it again and ask with that.`;
   }
 }
 
@@ -115,13 +123,18 @@ export interface Name<S, F, R> {
   /** What it has to say, where the call itself tells: a refusal then has the very words. */
   readonly wants?: (given: Given) => readonly string[];
   /**
+   * What each of several is for, in the order of the call, such as an issue's key: a failure says it, so
+   * nothing of what stands there.
+   */
+  readonly places?: ((given: Given) => readonly string[]) | undefined;
+  /**
    * What it is called now, in the order of the call; undefined when that cannot be read, which is
-   * not the same as an empty list: nobody is in that role.
+   * not the same as an empty list: nobody is in that role. So is one of several that cannot be.
    */
   readonly read: (
     given: Given,
     at: S
-  ) => Effect.Effect<readonly string[] | undefined, F, R>;
+  ) => Effect.Effect<readonly (string | undefined)[] | undefined, F, R>;
 }
 export type Names<S, F, R> = Readonly<Record<string, Name<S, F, R>>>;
 
@@ -156,6 +169,7 @@ export const several = <S, F, R>(name: {
   readonly of: readonly string[];
   readonly instead?: string | undefined;
   readonly count?: (given: Given) => number | undefined;
+  readonly places?: ((given: Given) => readonly string[]) | undefined;
   readonly read: Name<S, F, R>["read"];
 }): Name<S, F, R> => ({
   description: name.description,
@@ -163,6 +177,7 @@ export const several = <S, F, R>(name: {
   many: true,
   needs: (given) => name.count?.(given),
   of: name.of,
+  places: name.places,
   read: name.read,
 });
 
@@ -191,7 +206,10 @@ export const namesGiven = (given: Given, key: string): readonly string[] => {
   return single === undefined ? textsAt(given, "names", key) : [single];
 };
 
-const same = (these: readonly string[], other: readonly string[]) =>
+const same = (
+  these: readonly string[],
+  other: readonly (string | undefined)[]
+) =>
   these.length === other.length &&
   these.every((each, index) => each === other[index]);
 
@@ -238,24 +256,42 @@ export const heldToNames = <S, F, R>(
         const what = `names.${key}`;
         const needs = name.needs(given);
         const now = Option.getOrUndefined(yield* looked(name.read(given, at)));
+        /** Which one of them it is, where the name says so. */
+        const placed = (place: number | undefined) => {
+          const which =
+            place === undefined ? undefined : name.places?.(given)[place];
+          return which === undefined ? {} : { which };
+        };
+        const gap = now?.indexOf(undefined) ?? -1;
         if (
           now === undefined ||
+          gap !== -1 ||
           (needs !== undefined && now.length !== needs)
         ) {
-          return yield* new NotWhatWasApproved(
-            name.instead === undefined
-              ? { reason: "unreadable", what }
-              : { instead: name.instead, reason: "unreadable", what }
-          );
+          return yield* new NotWhatWasApproved({
+            ...(name.instead !== undefined && { instead: name.instead }),
+            ...placed(gap === -1 ? undefined : gap),
+            reason: "unreadable",
+            what,
+          });
         }
         const approved = namesGiven(given, key);
         const holds =
           needs === undefined
-            ? same(approved.toSorted(), now.toSorted())
+            ? same(
+                approved.toSorted(),
+                now.filter((each) => each !== undefined).toSorted()
+              )
             : same(approved, now);
         return holds
           ? undefined
-          : yield* new NotWhatWasApproved({ reason: "reads_otherwise", what });
+          : yield* new NotWhatWasApproved({
+              ...placed(
+                now.findIndex((each, place) => each !== approved[place])
+              ),
+              reason: "reads_otherwise",
+              what,
+            });
       }),
     { discard: true }
   );

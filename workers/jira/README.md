@@ -120,8 +120,8 @@ Every function but `jira::linked-items::read` takes `account`, the name of a con
 |  | Generated | By hand | Which |
 | --- | --- | --- | --- |
 | Runs | 9 | 10 | Starring a filter, the person's own preferences and columns, watching, a list of archived issues mailed to themselves, and filters and dashboards shared with nobody |
-| Asks | 109 | 8 | Issues, comments, worklogs, links, attachments, votes, filters and dashboards and whom they are shared with, boards, sprints, epics, versions, components, plans, projects, who is in a project's role, the choices of a custom field, project templates, webhooks, the banner |
-| Refuses | 230 | 6 | See below |
+| Asks | 110 | 8 | Issues, comments, worklogs, links, attachments, votes, filters and dashboards and whom they are shared with, boards, sprints, epics, versions, components, plans, projects, who is in a project's role, the choices of a custom field, project templates, webhooks, the banner |
+| Refuses | 229 | 6 | See below |
 
 Jira is a team's tool: a change mails the watchers, starts automation and shows in everybody's lists, so nearly every write asks. Voting asks too: a vote is a like, and others see it. Watching runs, since it is following: Jira tells nobody, though whoever may see the watchers sees the person among them.
 
@@ -176,8 +176,16 @@ Once the person approved, the worker reads each name from Jira again. If one is 
 | Pictures: project and issue type avatars | 6 | The person, in Jira |
 | Plans changed by position, and a plan's Atlassian teams, which Jira names by id alone | 5 | The person, in Jira |
 | Starting an agent on issues | 2 | The person, in Jira |
-| `jira::api::archive-issues-async`, `jira::api::submit-bulk-edit` | 2 | `jira::api::archive-issues`, which names each issue; `jira::api::edit-issue`, one at a time |
+| `jira::api::archive-issues-async` | 1 | `jira::api::archive-issues`, which names each issue |
 | A provider app's data (builds, deployments and the like) | 30 | [Scopes](#scopes) |
+
+**One change on many issues** is `jira::api::submit-bulk-edit`: 1 to 100 issues by their keys, and of their fields labels added or taken off, the priority, the assignee, one option of a custom field and a date (`dd-mm-yyyy`, as Atlassian wants it there; the line has the month in words). Other fields go through `jira::api::edit-issue`, issue by issue. Replacing or clearing all labels is refused, since the line would not say which go, and so is taking the assignee off: Atlassian's text says how, its schema does not take it.
+
+- `names.had` says what each issue has now in each field that gets another value, as in `PROJ-1 priority: Medium`. After the approval it is read again with the titles, all issues in one request each, and one issue that is otherwise stops all of it: `NotWhatWasApproved` says in `which` which one (`PROJ-7 priority`), never what it has.
+- Where the issues have no room in the line, it says how many and in which projects. So every call runs only once the person was shown the whole call, where each issue stands with its title and what it has.
+- `sendBulkNotification` is whether Jira mails those who follow the issues, which it does unless told not to. The line says either.
+- Jira does it in the background. The answer has `started` and the task as it stood right after; `jira::api::get-bulk-operation-progress` says how it ends, and by their ids which issues Jira left as they were, with why. `before` has each issue by its key: its `id`, the `fields` as they were, and in `already` the labels to add that it had and those to take off that it had not.
+- Not proven on a real site: how Jira reads the date, and whether it changes the other issues when one cannot be changed.
 
 ### Hand-written
 
@@ -230,7 +238,7 @@ A mention stays one when the new text has it as `[~accountid:<account id>]`; wri
 
 `jira::api::<operation>` for each of the 595 operations of the [Jira platform REST API v3](https://developer.atlassian.com/cloud/jira/platform/rest/v3/) (299 reads), and `jira::agile::<operation>` for each of the 105 of [Jira Software](https://developer.atlassian.com/cloud/jira/software/rest/) (53 reads): 61 for boards, backlogs, sprints and epics, 44 for the DevOps provider APIs. `<operation>` is Atlassian's operationId in kebab case: `getIssue` is `jira::api::get-issue`, `getAllSprints` is `jira::agile::get-all-sprints`. The input is the operation's documented path and query parameters by their documented names, `body` for a JSON body, `files: [{ base64, content_type, name }]` for an upload; `file: { base64, content_type }` for an operation that takes an image's bytes (an avatar). The answer is Jira's JSON in its documented shape, read leniently: nothing is required and any value may be null, so an answer that drifts from Atlassian's documents still passes whole. A query parameter Atlassian documents as an object takes text, and a list Atlassian takes as the name repeated is sent that way. A path value that is empty, `.` or `..` is refused unsent. Reads, and the POSTs that only search, are `readOnly`.
 
-Some writes Jira only begins, and works on in the background: `jira::api::delete-project-asynchronously` is one. They answer `started: true` with the task as it stood right after, which is not that it is done: `finished` says whether the task is complete, and `jira::api::get-task` with the `task_id` how it ends. It can take minutes, so do not send it again meanwhile. `started: "likely"` without a `task_id` means that Jira answered as it does when it begins, and nobody can tell more: look whether what was to change has changed. A task that failed by then is the failure `TaskFailed`, and part of it may be done; one that is complete with errors says so in `look`. Which address a real Jira gives for its task is not proven on a real site.
+Some writes Jira only begins, and works on in the background: `jira::api::delete-project-asynchronously` is one, `jira::api::submit-bulk-edit` another, with a task of its own sort. They answer `started: true` with the task as it stood right after, which is not that it is done: `finished` says whether the task is complete, and `jira::api::get-task` with the `task_id` how it ends. It can take minutes, so do not send it again meanwhile. `started: "likely"` without a `task_id` means that Jira answered as it does when it begins, and nobody can tell more: look whether what was to change has changed. A task that failed by then is the failure `TaskFailed`, and part of it may be done; one that is complete with errors says so in `look`. Which address a real Jira gives for its task is not proven on a real site.
 
 Find one with `engine::functions::list` and filter by prefix, or read Atlassian's reference for the operation's name:
 
@@ -347,7 +355,7 @@ What a person does in Jira Cloud's web app, feature by feature, and how this wor
 | Archive, restore (Premium) | `jira::api::archive-issues`, `jira::api::unarchive-issues` |  |  |
 | Delete | `jira::issues::delete`, `jira::api::delete-issue` |  |  |
 | Share by email | `jira::api::notify` |  |  |
-| Bulk change: edit, transition, watch, delete | `jira::api::edit-issue` issue by issue, `jira::api::submit-bulk-transition`, `jira::api::submit-bulk-watch`, `jira::api::submit-bulk-delete` |  |  |
+| Bulk change: edit, transition, watch, delete | `jira::api::submit-bulk-edit` for a few kinds of field, `jira::api::edit-issue` issue by issue for the others, `jira::api::submit-bulk-transition`, `jira::api::submit-bulk-watch`, `jira::api::submit-bulk-delete` |  |  |
 | Redact a passage (Premium) |  | `jira::issues::redact`, an API token account |  |
 | Run a manual automation rule on it |  | `jira::automation::rules::run`, an API token account |  |
 | Development panel: branches, commits, pull requests |  | Browser worker on the issue; JQL `development[pullrequests].open > 0` finds such issues now. Jira's dev-status API is internal |  |

@@ -67,6 +67,104 @@ const readBy = { seenBy: "everyone who sees the issue" };
 export const joined = (...parts: readonly Schema.JsonObject[]): Given =>
   Object.fromEntries(parts.flatMap((part) => Object.entries(part)));
 
+/** One issue, edited by a body for that: `instead` is a whole other call for what cannot change alone. */
+const bulkEdited = (
+  editedFieldsInput: Schema.JsonObject,
+  selectedActions: readonly string[],
+  names: Schema.JsonObject
+): Given => ({
+  body: {
+    editedFieldsInput,
+    selectedActions,
+    selectedIssueIdsOrKeys: [ISSUE],
+    sendBulkNotification: true,
+  },
+  names: joined({ issues: [TITLE] }, names),
+});
+const labelled = bulkEdited(
+  {
+    labelsFields: [
+      {
+        bulkEditMultiSelectFieldOption: "ADD",
+        fieldId: "labels",
+        labels: [{ name: "urgent" }],
+      },
+    ],
+    priority: { priorityId: "2" },
+  },
+  ["labels", "priority"],
+  { had: ["PROJ-1 priority: Medium"], priority: "High" }
+);
+const assigned = bulkEdited(
+  {
+    singleSelectClearableUserPickerFields: [
+      {
+        fieldId: "assignee",
+        user: { accountId: "5b10ac8d82e05b22cc7d4ef5" },
+      },
+    ],
+  },
+  ["assignee"],
+  { had: ["PROJ-1 assignee: Bentley Cook (id u-2)"], people: ADA }
+);
+const chosen = bulkEdited(
+  {
+    datePickerFields: [
+      { date: { formattedDate: "05-01-2027" }, fieldId: "duedate" },
+    ],
+    singleSelectFields: [
+      { fieldId: "customfield_10023", option: { optionId: 501 } },
+    ],
+  },
+  ["customfield_10023", "duedate"],
+  {
+    choices: ["Red"],
+    fields: ["Colour"],
+    had: ["PROJ-1 customfield_10023: Green", "PROJ-1 duedate: none"],
+  }
+);
+const bulkEdits: readonly Example[] = [
+  {
+    call: labelled,
+    instead: {
+      "body.editedFieldsInput.labelsFields.0.fieldId": assigned,
+      "body.selectedActions.0": assigned,
+      "body.selectedActions.1": assigned,
+      "body.selectedIssueIdsOrKeys.0": assigned,
+      "names.had.0": assigned,
+    },
+    others: {
+      "body.editedFieldsInput.labelsFields.0.bulkEditMultiSelectFieldOption":
+        "REMOVE",
+    },
+  },
+  {
+    call: assigned,
+    instead: {
+      "body.editedFieldsInput.singleSelectClearableUserPickerFields.0.fieldId":
+        labelled,
+      "body.selectedActions.0": labelled,
+      "body.selectedIssueIdsOrKeys.0": labelled,
+    },
+  },
+  {
+    call: chosen,
+    instead: {
+      "body.editedFieldsInput.datePickerFields.0.fieldId": labelled,
+      "body.editedFieldsInput.singleSelectFields.0.fieldId": labelled,
+      // An option's name stands for its id, and more than one can have the name.
+      "body.editedFieldsInput.singleSelectFields.0.option.optionId": labelled,
+      "body.selectedActions.0": labelled,
+      "body.selectedActions.1": labelled,
+      "body.selectedIssueIdsOrKeys.0": labelled,
+    },
+    others: {
+      "body.editedFieldsInput.datePickerFields.0.date.formattedDate":
+        "06-01-2027",
+    },
+  },
+];
+
 /** Whom a share is for cannot change alone: tried by a whole other call, whose names fit it. */
 const sharing = (
   body: Schema.JsonObject,
@@ -1007,6 +1105,7 @@ export const examples = {
       names: { issues: [TITLE, "Big one"], subtasks: ["PROJ-3"] },
     },
   },
+  "api::submit-bulk-edit": bulkEdits,
   "api::submit-bulk-move": {
     call: {
       body: {

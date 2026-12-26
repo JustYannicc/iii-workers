@@ -19,16 +19,18 @@ test("each of them is a write there is, and says that it only begins", () => {
     begun
       .map(({ operation }) => `${operation.method} ${operation.path}`)
       .toSorted(),
-    Object.values(held)
-      .flatMap((operations) => Object.keys(operations))
-      .toSorted()
+    [
+      ...Object.values(held).flatMap((operations) => Object.keys(operations)),
+      // The bulk operations have a task of another sort.
+      "POST /rest/api/3/bulk/issues/fields",
+    ].toSorted()
   );
   assert.ok(begun.length > 0);
   for (const { operation, table } of begun) {
     assert.equal(operation.effect, "write", operation.name);
     assert.match(
       begunSaid(table, operation),
-      /^ It (?:only begins|may only begin) the work, and answers so \(started\): jira::api::get-task says how it ends\.$/u
+      /^ It (?:only begins|may only begin) the work, and answers so \(started\): jira::api::get-(?:task|bulk-operation-progress) says how it ends\.$/u
     );
   }
 });
@@ -53,4 +55,7 @@ test("one that can also be done at once answers either, and every other answer s
     answer,
   ]);
   assert.equal(schemaOf("delete-project"), answer);
+  const { properties = {}, required } = schemaOf("submit-bulk-edit");
+  assert.deepEqual(required, always.required);
+  assert.match(JSON.stringify(properties), /BulkOperationProgress/u);
 });

@@ -134,11 +134,11 @@ export const timeLeft = (
 ) => (valueAt(given, field) === undefined ? ", moving its time left" : "");
 
 /** The same of many issues at once. */
-const mailingMany = ({ given }: Pick<LineOf<string>, "given">) =>
+export const mailingMany = ({ given }: Pick<LineOf<string>, "given">) =>
   valueAt(given, "body", "sendBulkNotification") === false
     ? "without the mail about many changes"
     : "mailing those who follow them";
-const MANY = "body.sendBulkNotification";
+export const MANY = "body.sendBulkNotification";
 const SELECTED = "body.selectedIssueIdsOrKeys";
 
 const projectKeys = (given: Given) => [
@@ -480,14 +480,6 @@ export const issues: JiraMarks = {
     mark: "sends",
     refusedFor: lacks(SELECTED, "has to name the issues"),
     why: "Takes them from everyone, with no bin.",
-  },
-  "api::submit-bulk-edit": {
-    mark: "sends",
-    refuses:
-      "Atlassian takes its fields and most values as ids, which say nothing to the person asked",
-    route:
-      "jira::api::edit-issue, issue by issue, which names fields and values.",
-    why: "The watchers of up to 1,000 issues are mailed.",
   },
   "api::submit-bulk-move": {
     asks: asks({
