@@ -37,35 +37,129 @@ export const getSession = defineFunction({
   input: Schema.Struct({ session_id: Schema.String }),
   output: Schema.NullOr(
     Schema.Struct({
-      // Which harness runs it. Absent on a session made without saying so.
-      meta: Schema.Struct({ harness: Schema.optionalKey(Schema.String) }),
+      meta: Schema.Struct({
+        created_at: Schema.Int,
+        // Which harness runs it. Absent on a session made without saying so.
+        harness: Schema.optionalKey(Schema.String),
+      }),
     })
   ),
 });
 
-/** The newest steps, oldest first. The last call and its results come whole, earlier ones cut. */
+const Messages = Schema.Struct({
+  messages: Schema.Array(
+    Schema.Struct({
+      entry_id: Schema.String,
+      message: Schema.optionalKey(
+        Schema.Struct({
+          content: Schema.optionalKey(Schema.Array(Schema.Json)),
+          details: Schema.optionalKey(Schema.Json),
+          function_call_id: Schema.optionalKey(Schema.String),
+          // On an answer: the function that was really called.
+          function_id: Schema.optionalKey(Schema.String),
+          is_error: Schema.optionalKey(Schema.Boolean),
+          role: Schema.String,
+          timestamp: Schema.Int,
+        })
+      ),
+    })
+  ),
+});
+
+/**
+ * A page of steps, oldest first: the newest, or those before an entry. A run of calls is one step,
+ * of which the last call and its results come whole and earlier ones without what they hold.
+ */
 export const tailOfMessages = defineFunction({
   description: "The end of a session's conversation (iii's session-manager).",
   id: "session::messages-tail",
   input: Schema.Struct({
+    before_entry_id: Schema.optionalKey(Schema.String),
     include_custom: Schema.Boolean,
     include_image_data: Schema.Boolean,
     limit: Schema.Int,
     session_id: Schema.String,
   }),
   output: Schema.Struct({
-    messages: Schema.Array(
+    ...Messages.fields,
+    has_more: Schema.Boolean,
+    oldest_entry_id: Schema.optionalKey(Schema.String),
+  }),
+});
+
+/** Entries of a conversation by their ids, whole. */
+export const wholeMessages = defineFunction({
+  description: "Entries of a session's conversation (iii's session-manager).",
+  id: "session::messages-range",
+  input: Schema.Struct({
+    entry_ids: Schema.Array(Schema.String),
+    include_image_data: Schema.Boolean,
+    session_id: Schema.String,
+  }),
+  output: Messages,
+});
+
+/** The browser's tabs, everybody's. */
+export const listTabs = defineFunction({
+  description: "The browser's open tabs (iii's browser worker).",
+  id: "browser::sessions::list",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    sessions: Schema.Array(
       Schema.Struct({
-        message: Schema.optionalKey(
-          Schema.Struct({
-            content: Schema.optionalKey(Schema.Array(Schema.Json)),
-            function_call_id: Schema.optionalKey(Schema.String),
-            role: Schema.String,
-          })
-        ),
+        // What agents may do with it. Absent in a browser that does not keep it.
+        agents: Schema.optionalKey(Schema.String),
+        // Whether a person ever changed that. Absent in a browser that does not keep it.
+        agents_changed: Schema.optionalKey(Schema.Boolean),
+        created_ms: Schema.Int,
+        // What it waits for a person to do, such as signing in. Absent in a browser without that.
+        handoffs: Schema.optionalKey(Schema.Array(Schema.Json)),
+        session_id: Schema.String,
+        url: Schema.String,
       })
     ),
   }),
+});
+
+export const takeScreenshot = defineFunction({
+  description: "A picture of a tab's page (iii's browser worker).",
+  id: "browser::screenshot",
+  input: Schema.Struct({ session_id: Schema.String }),
+  output: Schema.Struct({
+    content: Schema.Array(
+      Schema.Struct({
+        data: Schema.optionalKey(Schema.String),
+        mime: Schema.optionalKey(Schema.String),
+        type: Schema.String,
+      })
+    ),
+    details: Schema.Struct({ session_id: Schema.String, url: Schema.String }),
+  }),
+});
+
+export const listDownloads = defineFunction({
+  description: "What was downloaded in a tab (iii's browser worker).",
+  id: "browser::downloads::list",
+  input: Schema.Struct({ session_id: Schema.String }),
+  output: Schema.Struct({
+    downloads: Schema.Array(
+      Schema.Struct({
+        file_name: Schema.String,
+        guid: Schema.String,
+        received_bytes: Schema.Int,
+        started_ms: Schema.Int,
+        state: Schema.String,
+        url: Schema.String,
+      })
+    ),
+  }),
+});
+
+export const readDownload = defineFunction({
+  description: "A downloaded file (iii's browser worker).",
+  id: "browser::download",
+  input: Schema.Struct({ guid: Schema.String, session_id: Schema.String }),
+  output: Schema.Struct({ data: Schema.String }),
 });
 
 export const listObjects = defineFunction({

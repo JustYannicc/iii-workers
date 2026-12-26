@@ -10,17 +10,19 @@ import { Option, Schema } from "effect";
 export const NOTE_ENTRY = "outgoing";
 
 const NoteForm = Schema.Struct({
-  /** When the file came into the chat: when it was attached (ISO 8601, UTC). */
+  /** When it was attached, taken or downloaded (ISO 8601, UTC). */
   at: Schema.String,
   /** SHA-256 of the chat's session id, 64 lowercase hex digits. */
   chat: Schema.String,
   filename: Schema.String,
   /** What the upload said it is. Nobody checked it. */
   mime: Schema.String,
+  /** Host and path of the page a picture shows or a download came from. None for an attachment. */
+  page: Schema.optionalKey(Schema.String),
   sha256: Schema.String,
   size: Schema.Int,
   /** Where the file came from. A reader refuses one it does not know. */
-  source: Schema.Literal("attachment"),
+  source: Schema.Literals(["attachment", "screenshot", "download"]),
   /** The note's form. A reader refuses one it does not know. Fields may be added without a new one. */
   v: Schema.Literal(1),
 });
@@ -83,3 +85,25 @@ const MIME = /^[\w.+-]{1,63}\/[\w.+-]{1,63}$/u;
 /** The type the upload named, when it reads as one. */
 export const shownMime = (mime: string): string =>
   MIME.test(mime) ? mime : "application/octet-stream";
+
+const LONGEST_PAGE = 255;
+
+/**
+ * Host and path of an address, which is what a person is shown of it. What follows `?` or `#`
+ * stays out, since codes and keys stand there, and so does a sign-in before the host. The host is
+ * always whole, and a path that is cut ends in `…`. A file a page made itself has the page's host.
+ * None for an address that names no page.
+ */
+export const pageOf = (address: string): string | undefined => {
+  const url = URL.parse(address);
+  if (url?.protocol === "blob:") {
+    return url.origin === "null" ? undefined : pageOf(url.origin);
+  }
+  if (url?.protocol !== "https:" && url?.protocol !== "http:") {
+    return undefined;
+  }
+  const whole = `${url.host}${url.pathname}`;
+  return whole.length <= LONGEST_PAGE
+    ? whole
+    : `${whole.slice(0, Math.max(LONGEST_PAGE - 1, url.host.length))}…`;
+};

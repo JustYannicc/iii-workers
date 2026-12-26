@@ -13,7 +13,7 @@ import { sweepLive } from "./sweep.ts";
 const worker = layer({
   connections: manifest.connections,
   description:
-    "Puts a file of an agent's own chat where another worker can send it.",
+    "Puts a file of an agent's own chat or browser tab where another worker can send it.",
   name: manifest.name,
   version: manifest.version,
 });

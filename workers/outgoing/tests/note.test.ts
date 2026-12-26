@@ -5,6 +5,7 @@ import { test } from "vitest";
 
 import {
   NOTE_ENTRY,
+  pageOf,
   readNote,
   shownMime,
   shownName,
@@ -43,7 +44,7 @@ const written = (changes: Readonly<Record<string, number | string>>) => ({
 });
 
 test("a note with a field this version does not know is still read", () => {
-  const read = readNote(written({ page: "example.org/plan" }));
+  const read = readNote(written({ colour: "blue" }));
   assert.deepEqual(Option.getOrThrow(read), note);
 });
 
@@ -115,4 +116,42 @@ test("a long name keeps its ending", () => {
 test("a type that is no type is not passed on", () => {
   assert.equal(shownMime("image/svg+xml"), "image/svg+xml");
   assert.equal(shownMime("text/html; x=<b>"), "application/octet-stream");
+});
+
+test.each([
+  ["https://example.org/plan?key=1#top", "example.org/plan"],
+  ["http://example.org:8080", "example.org:8080/"],
+  ["https://me:secret@example.org/a", "example.org/a"],
+  ["https://example.org/план", "example.org/%D0%BF%D0%BB%D0%B0%D0%BD"],
+  ["https://bücher.example.org/", "xn--bcher-kva.example.org/"],
+  ["https://example.org/a%E2%80%AEb", "example.org/a%E2%80%AEb"],
+  ["blob:https://example.org/1b2c", "example.org/"],
+  ["blob:null/1b2c", undefined],
+  ["about:blank", undefined],
+  ["data:text/plain,hi", undefined],
+  ["file:///etc/passwd", undefined],
+  ["no address", undefined],
+])("the page of %s is %s", (address, page) => {
+  assert.equal(pageOf(address), page);
+});
+
+test("a long path is cut where one sees it, and the host stays whole", () => {
+  const page = pageOf(`https://example.org/${"p".repeat(400)}?key=1`);
+  assert.equal(page?.length, 255);
+  assert.match(page ?? "", /^example\.org\/ppp.*…$/u);
+  const label = "h".repeat(60);
+  const host = `${label}.${label}.${label}.${label}.example.org`;
+  assert.equal(
+    pageOf(`https://${host}/${"p".repeat(99)}`)?.slice(0, host.length),
+    host
+  );
+});
+
+test("the longest name with the longest page still fits the 2 KB object stores allow", () => {
+  const filename = shownName(`${"計".repeat(400)}.pdf`);
+  const page = pageOf(`https://example.org/${"p".repeat(400)}`) ?? "";
+  const [entry] = Object.values(
+    writeNote({ ...note, filename, page, source: "screenshot" })
+  );
+  assert.ok((entry?.length ?? 0) < 2000, String(entry?.length));
 });
