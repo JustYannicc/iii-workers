@@ -974,6 +974,25 @@ export const changes: readonly Change[] = [
     other: () => ok({ ...project, path_with_namespace: "team/motor" }),
   }),
   change({
+    answers: { ...project, wiki_access_level: "enabled" },
+    contract: contracts.changeFeatures,
+    describe: contracts.describeChangeFeatures,
+    expected: {
+      bodies: [{ wiki_access_level: "enabled" }],
+      line: 'Change who can use what in GitLab team/engine (public): wiki for anybody, signed in or not, instead of members only. People outside the project can then read what is there already too. As account "work"',
+      paths: [`GET ${P}`, "PUT /api/v4/projects/42"],
+    },
+    has: () =>
+      ok({ ...project, visibility: "public", wiki_access_level: "private" }),
+    input: {
+      ...at,
+      changes: [{ feature: "wiki", now: "private", to: "enabled" }],
+      visibility_now: "public",
+    },
+    other: () =>
+      ok({ ...project, visibility: "public", wiki_access_level: "disabled" }),
+  }),
+  change({
     answers: {
       merge_method: "ff",
       only_allow_merge_if_pipeline_succeeds: true,

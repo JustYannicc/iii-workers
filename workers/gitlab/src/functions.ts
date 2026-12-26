@@ -9,6 +9,7 @@ import * as ci from "./ci.ts";
 import * as comments from "./comments.ts";
 import * as deleting from "./deleting.ts";
 import * as describing from "./describing.ts";
+import * as features from "./features.ts";
 import * as fileDownload from "./file-download.ts";
 import * as files from "./files.ts";
 import * as inbox from "./inbox.ts";
@@ -63,6 +64,7 @@ export const functions = serve(
   ...Object.values(deleting),
   ...Object.values(moving),
   ...Object.values(merging),
+  ...Object.values(features),
   ...Object.values(describing)
 );
 

@@ -458,6 +458,35 @@ export const ALL_MERGES: Phrase = {
   brief: "FOR ALL IN IT",
   full: "It holds for everybody who works in it",
 };
+/** What opening a part of a project to others than its members shows them. */
+export const OUTSIDERS_READ: Phrase = {
+  brief: "OUTSIDERS READ WHAT IS THERE ALREADY",
+  full: "People outside the project can then read what is there already too",
+};
+/** https://docs.gitlab.com/user/project/settings/#feature-dependencies */
+export const GO_WITH_CODE: Phrase = {
+  brief: "MRS+CI+PACKAGES GO WITH THE CODE",
+  full: "Merge requests, CI/CD and packages are off with the code",
+};
+export const CI_OFF: Phrase = {
+  brief: "NO PIPELINES, SCHEDULES NEITHER",
+  full: "No pipeline runs then, those of schedules neither",
+  spare: "No pipelines then, schedules neither",
+};
+export const CI_ON: Phrase = {
+  brief: "PUSHES+SCHEDULES START PIPELINES",
+  full: "Pushes and schedules start pipelines again",
+};
+/**
+ * A website is kept to some only where an administrator has turned access control on, which GitLab does not
+ * tell: https://docs.gitlab.com/user/project/pages/pages_access_control/
+ */
+export const SITE_MAY_STAY: Phrase = {
+  brief: "WEBSITE STAYS OPEN IF THIS GITLAB HAS NO ACCESS CONTROL",
+  full: "The website stays open to anybody if this GitLab has no access control for websites",
+  spare:
+    "It stays open to anybody if this GitLab has no access control for websites",
+};
 /** A new name leaves the address. */
 export const SAME_ADDRESS: Phrase = {
   brief: "SAME ADDRESS",
