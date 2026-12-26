@@ -53,7 +53,7 @@ Zendesk answers a token request with `201 Created`, which connect takes like any
 
 ## Functions
 
-Every function takes `account`, the name of a connected Zendesk account, and uses the default account without it. Reads are `readOnly` and open to agents; the rest act in the person's name and run only once the person approved exactly that call, but for the two deletes ([Permissions](#permissions)).
+Every function takes `account`, the name of a connected Zendesk account, and uses the default account without it. Reads are `readOnly` and open to agents; the rest act in the person's name and run only once the person approved exactly that call, but for the two deletes ([Permissions](#permissions)). A write refuses a call with a field it does not take, names the field and changes nothing.
 
 | Function | Does | Writes |
 | --- | --- | --- |
