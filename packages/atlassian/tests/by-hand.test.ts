@@ -122,6 +122,47 @@ test("a field it does not take is refused by its name, and nothing is sent", asy
   );
 });
 
+const noted: Asks<string, never, never> = {
+  asks: asking<string, never, never>({ people: () => Effect.succeed([]) })({
+    also: { "note.text": richText("saying") },
+    names: {},
+    said: [],
+    says: () => "Leave a note",
+  }),
+  mark: "sends",
+  why: "Others read it.",
+};
+test("a field inside another that it does not take refuses the call too, not the line alone", () => {
+  const note = askedByHand(
+    {
+      description: "Leaves a note.",
+      error: Schema.Never,
+      id: "jira::notes::add",
+      input: openInput({
+        names: namesField(noted),
+        note: Schema.Struct({ text: Schema.String }),
+      }),
+      output: Schema.Null,
+    },
+    noted
+  );
+  const read = Schema.decodeUnknownResult(note.contract.input);
+  const plain = { note: { text: "Done" } };
+  assert.equal(read(plain)._tag, "Success");
+  assert.equal(
+    note.shown(plain),
+    'Leave a note: saying "Done". As default account'
+  );
+  const more = { note: { loud: true, text: "Done" } };
+  const refused = read(more);
+  assert.ok(refused._tag === "Failure");
+  assert.match(String(refused.failure), /it takes no field note\.loud/u);
+  assert.equal(
+    note.shown(more),
+    'This will be refused: "note.loud" is not taken here'
+  );
+});
+
 test("every field shows, a no as well as a yes", () => {
   const functions = {
     contracts: [contract],

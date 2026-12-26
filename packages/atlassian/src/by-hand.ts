@@ -10,6 +10,7 @@ import {
   implementDescription,
   NeedsPersonApproval,
 } from "person-approval";
+import { takesOnly } from "person-approval/line";
 
 import type { Given } from "./given.ts";
 import { problemOf, refusedBecause, shownFor, shownWhole } from "./lines.ts";
@@ -67,7 +68,8 @@ export const askedByHand = <I, O, E, S, F, R>(
     description: `${spec.description} Runs only once the person approved exactly this call.`,
     error: Schema.Union([spec.error, NotWhatWasApproved, NeedsPersonApproval]),
     id: spec.id,
-    input: spec.input.check(
+    // Checked as it was sent: once read, a part that takes certain fields has lost any other.
+    input: takesOnly(spec.input).check(
       Schema.makeFilter(
         (call: I) => problemOf(mark, given(call)) ?? true,
         shownWhole(mark)

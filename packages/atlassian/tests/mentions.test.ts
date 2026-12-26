@@ -151,7 +151,16 @@ test("what the worker cannot read refuses the call", () => {
 
 test("the check of every field takes such a text, with another one to try", () => {
   const functions = {
-    contracts: [{ id: "confluence::api::update-page" }],
+    contracts: [
+      {
+        id: "confluence::api::update-page",
+        input: Schema.JsonObject.check(
+          Schema.makeFilter(
+            (given: Given) => !shownFor(mark, given).includes("be refused")
+          )
+        ),
+      },
+    ],
     lineOf: (_id: string, given: Given) => shownFor(mark, given),
     marks,
   };
