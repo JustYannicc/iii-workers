@@ -31,6 +31,7 @@ import {
   statusOf,
   untrustedAnswer,
   urlOf,
+  withoutWayOut,
 } from "./api.ts";
 import type { ApiRequest, ApiResponse } from "./api.ts";
 import { AnswerTooLarge, isCenter } from "./contracts.ts";
@@ -390,13 +391,18 @@ export const sendSigned = Effect.fn("connect.sendSigned")(function* sendSigned(
       response.status,
       judgeRequest(request, type)
     );
-    return {
+    const answer = {
       // No path of a signed origin is one of the description's files.
       ...handedOn(request, read, { bytes, came }, { isFile: false, status }),
       content_type: type,
       headers: returned,
       status,
     } satisfies ApiResponse;
+    return withoutWayOut(
+      url.origin,
+      { at: url, status: response.status },
+      answer
+    );
   }).pipe(
     Effect.timeout(sign.wait_seconds * SECOND),
     // A redirect would take a signature somewhere it was not made for: it is the answer.
