@@ -15,7 +15,48 @@ export interface Entry {
 
 const UNIT = "\u001F";
 
-/** Commits newest first, of the vault or of one path, at most `limit`, older than `before`. */
+/** One record of `git log` in the format below. */
+const entryOf = (record: string): Entry => {
+  const [commit = "", parents = "", author = "", time = "", message = ""] =
+    record.split(UNIT);
+  return {
+    author,
+    commit,
+    message,
+    parents: parents.split(" ").filter((parent) => parent !== ""),
+    time,
+  };
+};
+
+/**
+ * The entries with the parents their commits have: what is listed for one path names the commits
+ * before it in that list instead.
+ */
+const withOwnParents = (dir: string, entries: readonly Entry[]) =>
+  entries.length === 0
+    ? Effect.succeed(entries)
+    : gitText(dir, ["log", "--no-walk=unsorted", "--format=%H %P", "--stdin"], {
+        input: entries.map(({ commit }) => `${commit}\n`).join(""),
+      }).pipe(
+        Effect.map((text) => {
+          const parentsOf = new Map(
+            text.split("\n").map((line) => {
+              const [commit = "", ...parents] = line.split(" ");
+              return [commit, parents.filter((parent) => parent !== "")];
+            })
+          );
+          return entries.map((entry) => ({
+            ...entry,
+            parents: parentsOf.get(entry.commit) ?? entry.parents,
+          }));
+        })
+      );
+
+/**
+ * Commits newest first, of the vault or of one path, at most `limit`, older than `before`. What two
+ * devices wrote side by side has no order by parents, so an older page is the rest of the same list
+ * after `before`; one that is not in the list goes on from its parents.
+ */
 export const historyOf = (
   dir: string,
   options: {
@@ -24,37 +65,41 @@ export const historyOf = (
     readonly before?: string;
   }
 ) =>
-  gitFields(
-    dir,
-    [
-      "log",
-      "-z",
-      `--format=%H${UNIT}%P${UNIT}%an${UNIT}%aI${UNIT}%s`,
-      `--max-count=${options.limit}`,
-      ...(options.before === undefined ? [MAIN] : [`${options.before}^@`]),
-      ...(options.path === undefined ? [] : ["--", options.path]),
-    ],
-    { accept: [128] }
-  ).pipe(
-    Effect.map((records) =>
-      records.map((record): Entry => {
-        const [
-          commit = "",
-          parents = "",
-          author = "",
-          time = "",
-          message = "",
-        ] = record.split(UNIT);
-        return {
-          author,
-          commit,
-          message,
-          parents: parents.split(" ").filter((parent) => parent !== ""),
-          time,
-        };
-      })
-    )
-  );
+  Effect.gen(function* historyOfEffect() {
+    const { before, limit, path } = options;
+    const log = (from: string, most: readonly string[]) =>
+      gitFields(
+        dir,
+        [
+          "log",
+          "-z",
+          `--format=%H${UNIT}%P${UNIT}%an${UNIT}%aI${UNIT}%s`,
+          ...most,
+          from,
+          // Git leaves out a side of a merge that a note did not take over, and with it the version
+          // that was turned down in a conflict; this keeps it, and still no merge that says nothing
+          // new. It would list one side after the other, not the newest first.
+          ...(path === undefined
+            ? []
+            : ["--simplify-merges", "--date-order", "--", path]),
+        ],
+        { accept: [128] }
+      ).pipe(Effect.map((records) => records.map(entryOf)));
+    const most = [`--max-count=${limit}`];
+    const page = Effect.gen(function* pageEffect() {
+      if (before === undefined) {
+        return yield* log(MAIN, most);
+      }
+      const all = yield* log(MAIN, []);
+      const at = all.findIndex(({ commit }) => commit === before);
+      return at === -1
+        ? yield* log(`${before}^@`, most)
+        : all.slice(at + 1, at + 1 + limit);
+    });
+    return path === undefined
+      ? yield* page
+      : yield* withOwnParents(dir, yield* page);
+  });
 
 export interface Change {
   readonly path: string;
