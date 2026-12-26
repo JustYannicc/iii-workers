@@ -1,6 +1,8 @@
 // The line a person approves, and their words in it. The gate cuts a line at 256 characters, so a
 // long text is shortened here, where it can be seen, and never pushes out what the call does. Who
 // gets something is never shortened: two people may differ only in what would be left out.
+import { address, atLength, firstShown } from "person-approval/line";
+
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 /** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
@@ -65,32 +67,35 @@ export const listed = (names: readonly string[], most: number) => {
 export const asAccount = (account: string | undefined) =>
   account === undefined ? "default account" : `account ${whole(account)}`;
 
-/** What the gate shows of a line. */
-const SHOWN = 256;
-
 /** How long each text of a line may be, the longest that fits first. */
 const LENGTHS = [60, 45, 36, 30, 24, 20, 16, 12, 10] as const;
 
-/** The first of the lines the gate shows all of; the last when it shows none. */
-export const firstShown = (lines: readonly string[]) =>
-  lines.find((line) => line.length <= SHOWN) ?? lines.at(-1) ?? "";
+/** An address the person judges by, whole, with what is odd about it in words behind it. */
+export const addressSaid = (words: string, most: number) =>
+  atLength(address(words), most);
+
+/** What a line says with texts of at most `most` characters. */
+export type Way = (most: number) => string;
 
 /** The line, its texts shortened alike until all of it is shown. */
-export const shrunk = (says: (most: number) => string) =>
-  firstShown(LENGTHS.map(says));
+export const shrunk = (says: Way) => firstShown([{ lengths: LENGTHS, says }]);
 
 /**
  * The line a person approves: what the call does, then whose account it is and the id it names. The
- * id says nothing to a person and is in the call, so it is left out before a text is shortened.
+ * id says nothing to a person and is in the call, so it is left out before a text is shortened. Of several
+ * ways to say it the first with room, the clearest words first.
  */
 export const fitted = (
-  says: (most: number) => string,
+  ways: Way | readonly Way[],
   account: string | undefined,
   id: string
 ) =>
   firstShown(
-    LENGTHS.flatMap((most) => {
-      const line = `${says(most)}. As ${asAccount(account)}`;
-      return [`${line} (${id})`, line];
-    })
+    [ways].flat().map((says) => ({
+      lengths: LENGTHS,
+      says: (most) => {
+        const line = `${says(most)}. As ${asAccount(account)}`;
+        return [`${line} (${id})`, line];
+      },
+    }))
   );

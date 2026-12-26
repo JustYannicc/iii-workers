@@ -83,8 +83,8 @@ export const { contract: addAttendance, describe: describeAddAttendance } =
     // https://www.zoho.com/people/api/v3/attendance/entries-bulk-add.html
     line: ({ account: as, check_in, check_out, employee: who, time_zone }) =>
       fitted(
-        () =>
-          `Add attendance for ${forWhom(who)} in Zoho People: in ${check_in}, ${check_out === undefined ? "no check-out" : `out ${check_out}`}${time_zone === undefined ? ", in your time zone in Zoho" : `, time zone ${whole(time_zone)}`}. Payroll may read it; ${TOLD}`,
+        (most) =>
+          `Add attendance for ${forWhom(who, most)} in Zoho People: in ${check_in}, ${check_out === undefined ? "no check-out" : `out ${check_out}`}${time_zone === undefined ? ", in your time zone in Zoho" : `, time zone ${whole(time_zone)}`}. Payroll may read it; ${TOLD}`,
         as
       ),
     output: Schema.Struct({
@@ -203,8 +203,8 @@ export const {
       // The shortest leaves out the entry's number, which says nothing to a person: the entry is held to
       // the day, the times and the owner they read.
       return isBrief
-        ? `Change ${whose(input.employee)} Zoho attendance of ${input.date}${form === "short" ? "" : ` (${input.id})`}, now ${now.in} to ${now.out}: ${what}. Payroll and managers may see it`
-        : `Change ${whose(input.employee)} attendance of ${input.date} in Zoho People (${input.id}; now in ${now.in}, out ${now.out}): ${what}. Payroll may read it; ${TOLD}`;
+        ? `Change ${whose(input.employee, most)} Zoho attendance of ${input.date}${form === "short" ? "" : ` (${input.id})`}, now ${now.in} to ${now.out}: ${what}. Payroll and managers may see it`
+        : `Change ${whose(input.employee, most)} attendance of ${input.date} in Zoho People (${input.id}; now in ${now.in}, out ${now.out}): ${what}. Payroll may read it; ${TOLD}`;
     };
     return fittedIn(
       [says("full"), says("brief"), says("short")],
@@ -240,8 +240,8 @@ export const {
   }),
   line: (input) =>
     fitted(
-      () =>
-        `Delete FOR GOOD ${whose(input.employee)} attendance entry of ${input.date} in Zoho People (${input.id}): in ${input.check_in_now ?? "none"}, out ${input.check_out_now ?? "none"}, and its notes. Payroll may read it; ${TOLD}`,
+      (most) =>
+        `Delete FOR GOOD ${whose(input.employee, most)} attendance entry of ${input.date} in Zoho People (${input.id}): in ${input.check_in_now ?? "none"}, out ${input.check_out_now ?? "none"}, and its notes. Payroll may read it; ${TOLD}`,
       input.account
     ),
   output: ChangedFrom,

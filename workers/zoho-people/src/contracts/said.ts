@@ -1,15 +1,15 @@
 // The pieces the lines of the functions that ask share: whose it is, over which days, and what the
 // call says to the approver.
 import { inMinutes } from "../dates.ts";
-import { quoted, whole } from "../words.ts";
+import { personSaid, quoted, whole } from "../words.ts";
 
 /** Another employee by address or name, whole, or the person themselves. */
-export const forWhom = (employee: string | undefined) =>
-  employee === undefined ? "you" : whole(employee);
+export const forWhom = (employee: string | undefined, most: number) =>
+  employee === undefined ? "you" : personSaid(employee, most);
 
 /** The same for something that is theirs: `your` or `"Grace Hopper"'s`. */
-export const whose = (employee: string | undefined) =>
-  employee === undefined ? "your" : `${whole(employee)}'s`;
+export const whose = (employee: string | undefined, most: number) =>
+  employee === undefined ? "your" : `${personSaid(employee, most)}'s`;
 
 /** A name with the id it stands for: two jobs may be called the same. */
 export const called = (name: string, id: string) => `${whole(name)} (${id})`;

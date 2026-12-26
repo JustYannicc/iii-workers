@@ -7,7 +7,7 @@ import { test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
 import { changes } from "./changes.ts";
-import { linesOfAny } from "./gate.ts";
+import { linesOf, linesOfAny } from "./gate.ts";
 
 const Asking = Schema.Struct({
   approvalDescribe: Schema.String,
@@ -71,4 +71,61 @@ test("the line says that a call changes nothing, whether or not the engine's own
       assert.match(line, /^This will be refused: it changes nothing/u);
     }
   }
+});
+
+test("whose something is, by their mail address, is said with what is odd about it", async () => {
+  const none = "no call has an address";
+  const problems = await Promise.all(
+    changes.map(async (one) => await one.unmarked())
+  );
+  const found = problems.flat();
+  // That one names a day's log beside the timesheet, so what is odd has no room and the call is refused.
+  const FULL = "zoho-people::timesheets::decide: a call with another letter";
+  assert.deepEqual(
+    found.filter(
+      (problem) => !(problem.endsWith(none) || problem.startsWith(FULL))
+    ),
+    []
+  );
+  const [decided = ""] = await linesOf(contracts.describeDecideTimesheet, [
+    {
+      decision: "approved",
+      employee: "grace@ex\u0430mple.com",
+      from: "2026-03-05",
+      id: "900000000000000009",
+      name: "Week 10",
+      to: "2026-03-06",
+    },
+  ]);
+  assert.match(decided, / of "grace@ex\u0430mple\.com" \(CYRILLIC \u0430\), /u);
+  // Those that name somebody by an address, and not only by name.
+  assert.ok(changes.length - found.length >= 8, `${found.length}`);
+});
+
+/** Of a timesheet that goes for good, whether the person can be shown it, by how long the address of its owner is. */
+const isShownFor = async (host: string) => {
+  const call = {
+    from: "2026-03-05",
+    hours_now: 3,
+    id: "900000000000000009",
+    name: "Week 10",
+    status_now: "pending" as const,
+    to: "2026-03-06",
+  };
+  const lines = await linesOf(
+    contracts.describeDeleteTimesheet,
+    Array.from({ length: 150 }, (_, length) => ({
+      ...call,
+      employee: `${"a".repeat(length + 1)}@${host}`,
+    }))
+  );
+  return lines.map((line) => !line.includes("be refused"));
+};
+
+test("a letter such as \u00FC refuses nothing a plain one would not", async () => {
+  const known = await isShownFor("example.com");
+  assert.ok(known.includes(true) && known.includes(false));
+  assert.deepEqual(await isShownFor("ex\u00E4mple.com"), known);
+  // check-public: allow-next-line example.com with an umlaut, nobody's host
+  assert.deepEqual(await isShownFor("xn--exmple-cua.com"), known);
 });

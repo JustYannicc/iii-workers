@@ -2,7 +2,7 @@
 // each of these refuses every call today. A place comes by its id: with the route comes its name,
 // held against Google.
 import type { reportIncident } from "./contracts.ts";
-import { quoted, whole } from "./words.ts";
+import { quoted, whole, addressSaid, personSaid } from "./words.ts";
 import type { Line } from "./words.ts";
 
 interface Whose {
@@ -33,8 +33,8 @@ export const photoLine = (
   input: OnPlace & { readonly image_url: string }
 ): Line => ({
   account: input.account,
-  says: () =>
-    `Add the photo at ${whole(input.image_url)} to the place ${whole(input.place_id)}, PUBLIC in the person's name, with where it was taken`,
+  says: ({ most }) =>
+    `Add the photo at ${addressSaid(input.image_url, most)} to the place ${whole(input.place_id)}, PUBLIC in the person's name, with where it was taken`,
   tooLong: "The photo's address is too long to show",
 });
 
@@ -58,8 +58,8 @@ export const locationLine = (
   input: Whose & { readonly minutes?: number; readonly with: string }
 ): Line => ({
   account: input.account,
-  says: () =>
-    `Show ${whole(input.with)} where the person is, LIVE, ${input.minutes === undefined ? "with no end given" : `for ${input.minutes} minutes`}`,
+  says: ({ most }) =>
+    `Show ${personSaid(input.with, most)} where the person is, LIVE, ${input.minutes === undefined ? "with no end given" : `for ${input.minutes} minutes`}`,
 });
 
 const INCIDENTS = {

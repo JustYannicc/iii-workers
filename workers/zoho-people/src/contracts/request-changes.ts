@@ -95,7 +95,7 @@ export const {
   line: (input) =>
     fittedOrBrief(
       (most, isBrief) =>
-        `Cancel ${whose(input.employee_name)} work-from-home request in Zoho People, ${days(input)} (${input.id})${saying("reason", input.reason, most)}. ${mayWait(isBrief)}`,
+        `Cancel ${whose(input.employee_name, most)} work-from-home request in Zoho People, ${days(input)} (${input.id})${saying("reason", input.reason, most)}. ${mayWait(isBrief)}`,
       input.account
     ),
   output: Ok,
@@ -143,7 +143,7 @@ export const { contract: createOnDuty, describe: describeCreateOnDuty } =
           ? `${input.half === undefined ? "" : `${input.half} `}${input.part ?? "whole"} days${input.half === undefined ? unsaid(input.part) : ""}`
           : `${input.start}-${input.end} each day`;
       return fittedOrBrief(
-        (_most, isBrief) =>
+        (most, isBrief) =>
           `Ask in Zoho People to be on duty away from the office: ${called(input.type_name, input.type_id)}, ${days(input)}, ${share}. ${goesTo(isBrief)}`,
         input.account
       );
@@ -179,8 +179,8 @@ export const { contract: cancelOnDuty, describe: describeCancelOnDuty } =
     }),
     line: (input) =>
       fittedOrBrief(
-        (_most, isBrief) =>
-          `Cancel ${whose(input.employee_name)} on-duty request in Zoho People: ${whole(input.type_name)}, ${days(input)} ${onRecord(input)}. ${mayWait(isBrief)}`,
+        (most, isBrief) =>
+          `Cancel ${whose(input.employee_name, most)} on-duty request in Zoho People: ${whole(input.type_name)}, ${days(input)} ${onRecord(input)}. ${mayWait(isBrief)}`,
         input.account
       ),
     output: Ok,
@@ -238,8 +238,8 @@ export const {
   }),
   line: (input) =>
     fittedOrBrief(
-      (_most, isBrief) =>
-        `Cancel ${whose(input.employee_name)} hourly permission in Zoho People: ${whole(input.type_name)}, ${input.date} ${input.from}-${input.to} ${onRecord(input)}. ${mayWait(isBrief)}`,
+      (most, isBrief) =>
+        `Cancel ${whose(input.employee_name, most)} hourly permission in Zoho People: ${whole(input.type_name)}, ${input.date} ${input.from}-${input.to} ${onRecord(input)}. ${mayWait(isBrief)}`,
       input.account
     ),
   output: Ok,
@@ -313,8 +313,8 @@ export const { contract: cancelCompOff, describe: describeCancelCompOff } =
     }),
     line: (input) =>
       fittedOrBrief(
-        (_most, isBrief) =>
-          `Cancel ${whose(input.employee_name)} compensatory-off request in Zoho People for ${input.worked} worked (${input.id}). ${mayWait(isBrief)}`,
+        (most, isBrief) =>
+          `Cancel ${whose(input.employee_name, most)} compensatory-off request in Zoho People for ${input.worked} worked (${input.id}). ${mayWait(isBrief)}`,
         input.account
       ),
     output: Ok,
@@ -367,8 +367,8 @@ export const { contract: cancelGrant, describe: describeCancelGrant } = asking({
   }),
   line: (input) =>
     fittedOrBrief(
-      (_most, isBrief) =>
-        `Cancel ${whose(input.employee_name)} request for extra leave in Zoho People: ${input.count} of ${called(input.type_name, input.id)} from ${input.effective}. ${mayWait(isBrief)}`,
+      (most, isBrief) =>
+        `Cancel ${whose(input.employee_name, most)} request for extra leave in Zoho People: ${input.count} of ${called(input.type_name, input.id)} from ${input.effective}. ${mayWait(isBrief)}`,
       input.account
     ),
   output: Ok,
