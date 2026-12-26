@@ -664,6 +664,20 @@ test("gitlab::api hands on GitLab's own answer, a refusal included", async () =>
   );
 });
 
+test("a write GitLab says is so already is answered, not taken for one nobody can tell of", async () => {
+  const input: Write = { method: "POST", path: `${P}/star` };
+  gate.allow(api, input, SESSION);
+  const { run, sent } = gitlab(({ method }) =>
+    method === "GET"
+      ? ok({ id: 42, path_with_namespace: "team/engine" })
+      : { body: null, status: 304 }
+  );
+  const result = await run(call(api, input, fromSession));
+  assert.ok(result._tag === "Success", String(result));
+  assert.deepEqual([result.success.status, result.success.body], [304, null]);
+  assert.equal(sent.filter(({ method }) => method === "POST").length, 1);
+});
+
 test("a draft tells nobody until it is published, and then whom it mentions", async () => {
   const draft = `${P}/merge_requests/12/draft_notes`;
   const now = { "merge request": "Fix" };
