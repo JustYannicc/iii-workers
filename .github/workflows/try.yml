@@ -4,40 +4,9 @@ on:
     branches: ["proof/n22-first-send"]
 permissions:
   contents: read
+  actions: read
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      SKIP_UI_BUILD: "1"
-      SKIP_WEB_BUILD: "1"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_TARGET_DIR: ${{ github.workspace }}/target/all
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b59fb162e926ba07f36e98fbe32f2ce0e6019d4d && git checkout -q FETCH_HEAD
-      - name: Get the engine
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/i.sh && sh /tmp/i.sh --rc
-          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; mkdir -p bin && cp "$(readlink -f "$(command -v iii)")" bin/iii && bin/iii --version
-      - name: Pages
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build)
-          for w in harness queue iii-directory session-manager context-manager cron state database github ide; do for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
-          pnpm --dir ade/ui build
-      - name: Workers
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          for w in harness queue iii-directory session-manager context-manager cron state database github ide ade; do echo "::group::$w"; cargo build --locked --manifest-path "$w/Cargo.toml" || exit 1; echo "::endgroup::"; done
-          cargo build --locked --manifest-path harness/Cargo.toml -p harness-integration
-          find target/all/debug -maxdepth 1 -type f -perm -u+x ! -name '*.so' -exec cp {} bin/ \;
-          ls -la bin; tar --zstd -cf bin.tar.zst bin
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: bin, path: bin.tar.zst, compression-level: 0, retention-days: 3 }
   try:
-    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -46,11 +15,21 @@ jobs:
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b59fb162e926ba07f36e98fbe32f2ce0e6019d4d && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-first-send.spec.ts > ade/web/e2e/zz-first-send.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: bin, path: got }
+        with: { name: bin, path: got, run-id: "52012368433", github-token: "${{ github.token }}" }
       - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
       - run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           cd ade/web && ( { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium )
+      - name: The page, which a debug console reads from the disk, and a test stack that lives longer than 25 seconds
+        env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_TARGET_DIR: "${{ github.workspace }}/target/stack" }
+        run: |
+          sed -i 's/scenario_ms: 25_000/scenario_ms: 1_500_000/' harness/tests/integration/src/types/scenario/compiled.rs && git diff --stat | grep compiled.rs
+          mkdir -p harness/ui/dist && touch harness/ui/dist/page.js harness/ui/dist/styles.css
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --manifest-path harness/Cargo.toml -p harness-integration > "$RUNNER_TEMP/stack.log" 2>&1 & stack=$!
+          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build | tail -1 && test -f dist/index.html)
+          wait $stack || { tail -40 "$RUNNER_TEMP/stack.log"; exit 1; }
+          cp target/stack/debug/harness-integration bin/harness-integration
       - name: Try
         working-directory: ade/web
         run: |

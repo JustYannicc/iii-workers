@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { expect, test } from './harness-stack'
 
-test.use({ scenario: 'console-streamed-text', viewport: { width: 1280, height: 860 } })
+test.use({ scenario: 'console-streamed-text', viewport: { width: 1280, height: 860 }, actionTimeout: 30_000 })
 test.setTimeout(420_000)
 
 const PICS = process.env.TRY_PICS as string
