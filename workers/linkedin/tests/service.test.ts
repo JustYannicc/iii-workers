@@ -4,13 +4,16 @@
 import assert from "node:assert/strict";
 
 import { registerService } from "connect/contracts";
-import { Deferred, Effect, Layer } from "effect";
-import { implement, serve, testLayer } from "iii-effect";
+import { Deferred, Effect, Layer, Logger } from "effect";
+import { TestClock } from "effect/testing";
+import { CallFailed, implement, serve, testLayer } from "iii-effect";
 import { test } from "vitest";
+import { CONTRACT, register } from "web-sessions/contracts";
 
 import manifest from "../package.json" with { type: "json" };
 import { web } from "../src/service.ts";
-import { describeLinkedIn, originFrom } from "../src/site.ts";
+import { PACE_MS, settings } from "../src/settings.ts";
+import { describeLinkedIn, originFrom, registered } from "../src/site.ts";
 
 type Registered = typeof registerService.input.Type;
 
@@ -44,6 +47,62 @@ test("the worker registers LinkedIn with Connect as the web_session service of t
   assert.deepEqual(described.auth, { site, type: "web_session" });
   assert.ok("api" in described);
   assert.equal(described.api.base_url, "https://www.linkedin.com");
+});
+
+test("web-sessions not answering at start is said once over every retry, and once when it answers", async () => {
+  const lines: string[] = [];
+  const said = Logger.make(({ logLevel, message }) => {
+    lines.push(`${logLevel}: ${String(message)}`);
+  });
+  let away = true;
+  let tries = 0;
+  const worker = registered.pipe(
+    Layer.provideMerge(
+      serve(
+        implement(register, (site) =>
+          Effect.succeed({ contract: CONTRACT, site: site.id })
+        )
+      )
+    ),
+    Layer.provide(settings.of({ pace_ms: PACE_MS, save_wait_ms: 15_000 })),
+    Layer.provideMerge(
+      testLayer({
+        intercept: ({ functionId }, proceed) => {
+          if (functionId !== register.id) {
+            return proceed;
+          }
+          tries += 1;
+          return away
+            ? Effect.fail(
+                new CallFailed({
+                  code: "function_not_found",
+                  functionId,
+                  message: "web-sessions is away",
+                })
+              )
+            : proceed;
+        },
+        name: manifest.name,
+      })
+    ),
+    Layer.provideMerge(Layer.merge(TestClock.layer(), Logger.layer([said])))
+  );
+  await Effect.runPromise(
+    Effect.gen(function* comesBack() {
+      for (const _ of [1, 2, 3, 4]) {
+        yield* TestClock.adjust("5 seconds");
+      }
+      assert.ok(tries >= 4, `tried ${tries} times`);
+      assert.deepEqual(lines, [
+        "Warn: registering LinkedIn with web-sessions failed: CallFailed (function_not_found)",
+      ]);
+      away = false;
+      yield* TestClock.adjust("5 seconds");
+    }).pipe(Effect.provide(worker), Effect.scoped)
+  );
+  assert.deepEqual(lines.slice(1), [
+    "Info: registering LinkedIn with web-sessions works again",
+  ]);
 });
 
 test("LINKEDIN_SITE_ORIGIN moves the site only to a loopback stand-in", () => {

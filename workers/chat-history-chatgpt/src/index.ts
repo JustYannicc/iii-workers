@@ -3,7 +3,7 @@
 // defaulted: an environment that says otherwise does not turn capture back on.
 import "iii-effect/private";
 import { Effect, Layer, Schedule, Stream } from "effect";
-import { layer, observe, runMain, serve, failureName } from "iii-effect";
+import { layer, observe, runMain, sayingChanges, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { onExportUploaded } from "./contracts.ts";
@@ -36,12 +36,8 @@ const follow = (bucket: string) =>
     })
   ).pipe(
     // The storage worker refuses the observer while it is not up, or before the bucket exists:
-    // say so, and try again.
-    Effect.tapError((failure) =>
-      Effect.logWarning(
-        `uploads to ${bucket} are not heard yet: ${failureName(failure)}`
-      )
-    ),
+    // say so once, and try again.
+    sayingChanges(`observing uploads to ${bucket}`),
     Effect.retry({
       // 2 seconds, doubling, at most a minute.
       schedule: Schedule.min([

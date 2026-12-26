@@ -8,6 +8,7 @@ import {
   Context,
   Effect,
   Layer,
+  Logger,
   Option,
   Ref,
   Schedule,
@@ -22,6 +23,7 @@ import {
   implement,
   observe,
   reconnects,
+  sayingChanges,
   serve,
   unreadableKeyIn,
   failureKind,
@@ -123,6 +125,13 @@ const say = (message: string) =>
   Effect.sync(() => {
     sayPlainly(message);
   });
+
+/** Effect's log lines said the same way: on this connection, without telemetry, they go nowhere. */
+const plainLog = Logger.layer([
+  Logger.make(({ message }) => {
+    sayPlainly(String(message));
+  }),
+]);
 
 /**
  * `work` with anything unexpected said on stderr and survived: a forked fiber that dies is
@@ -265,10 +274,9 @@ export const recorder = (
             target,
             { id: options.name }
           ).pipe(
-            Effect.tapError((failed) =>
-              say(`cannot observe the engine's logs yet: ${failed.message}`)
-            ),
-            Effect.retry(Schedule.spaced("2 seconds"))
+            sayingChanges("observing the engine's logs"),
+            Effect.retry(Schedule.spaced("2 seconds")),
+            Effect.provide(plainLog)
           );
           intake.setObserving();
           yield* catchUp;
