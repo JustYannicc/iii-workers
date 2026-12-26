@@ -212,8 +212,8 @@ export interface Tools {
  *
  * Whoever decides it per account: gmail's scheduled sends (its src/scheduled-send.ts) read it for
  * each try and each look, outside any call of an agent's, so it has to be decided for the account
- * there too. No answer there may turn a mail that may have gone out into a second send: that is held
- * by the row alone, on both routes.
+ * there too, and for what their notices advise (its src/scheduled-tell.ts). No answer there may turn
+ * a mail that may have gone out into a second send: that is held by the row alone, on both routes.
  */
 export const Route = Context.Reference<"api" | "tools">("connect/Route", {
   defaultValue: () => "api",

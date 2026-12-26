@@ -98,9 +98,15 @@ const settle = Effect.fnUntraced(function* settle(
     );
   }
   if (outcome._tag === "failed") {
-    const { code, mayHaveRun, maybeGone, status } = outcome;
+    const { code, mayHaveRun, maybeGone, nowhere, status } = outcome;
     if (maybeGone && (yield* isGone(service, tools, signIn, tool))) {
       return yield* toolRefused(service.name, "gone");
+    }
+    if (nowhere) {
+      const reason = say("tools.nowhere");
+      return yield* mayHaveRun
+        ? noClearAnswer(service.id, reason)
+        : unavailable(service.id, reason);
     }
     return yield* toolFailed(
       service.name,
