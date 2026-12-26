@@ -287,6 +287,27 @@ const listed = (fields: Partial<Parameters<typeof defineFunction>[0]>) =>
     "test"
   );
 
+test("a title goes on the registration; one iii would not take is refused", () => {
+  // Counted in characters, as iii counts, not in UTF-16 units.
+  for (const title of ["Skip only the next run", "🔔".repeat(40)]) {
+    assert.deepEqual(listed({ title }), { title });
+  }
+  for (const title of [
+    "",
+    " ",
+    "a".repeat(41),
+    "Pay a bill.",
+    " Pay a bill",
+    "Pay\na bill",
+  ]) {
+    assert.throws(
+      () => listed({ title }),
+      /test::order: title ".*" is not 1 to 40 characters on one plain line, without a period at the end/u,
+      title
+    );
+  }
+});
+
 test("callerBound goes on the registration, by itself for callers app and approvedBy", () => {
   assert.deepEqual(listed({ callerBound: true }), { caller_bound: true });
   assert.deepEqual(listed({ callers: "app" }), {

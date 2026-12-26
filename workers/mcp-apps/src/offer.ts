@@ -20,8 +20,9 @@ export interface Offered {
   readonly view: { readonly uri: string; readonly reader: string } | undefined;
   /** Its output is an MCP tool result already (an MCP server's tool): passed on as it is. */
   readonly toolResult: boolean;
-  /** An MCP server's own title and annotations for the tool, passed on as the server gave them. */
+  /** What a person calls it: the function's `title`, or an MCP server's own for its tool. */
   readonly title?: string | undefined;
+  /** An MCP server's own annotations for the tool, passed on as the server gave them. */
   readonly annotations?: Readonly<Record<string, unknown>> | undefined;
 }
 
@@ -242,6 +243,7 @@ export const offerOf = (
         id,
         name,
         readOnly,
+        title: Option.getOrUndefined(decodeText(metadata.title)),
         toolResult: false,
         view: Predicate.isString(view) ? undefined : view,
         visibility,

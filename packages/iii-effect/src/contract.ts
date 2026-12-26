@@ -79,6 +79,8 @@ export interface FunctionSpec<I, O, E> {
     readonly output: JsonCodec<O>;
     readonly error: JsonCodec<E> | undefined;
   };
+  /** What a person calls it, shown instead of the description. See `defineFunction`. */
+  readonly title?: string | undefined;
   /** The view an MCP host shows with this function's result (see README, Views). */
   readonly view?: ViewOptions | undefined;
   /**
@@ -249,6 +251,22 @@ const declaredCallers = (
     );
   }
   return callers;
+};
+
+// The form iii's `crates/function-titles` holds its own workers to, counted in code points as there.
+const TITLE = /^(?!\s)\P{Cc}{1,40}(?<![\s.])$/u;
+
+/** The title declared on a contract, checked. */
+const declaredTitle = (
+  id: string,
+  title: string | undefined
+): string | undefined => {
+  if (title !== undefined && !TITLE.test(title)) {
+    throw new Error(
+      `${id}: title ${JSON.stringify(title)} is not 1 to 40 characters on one plain line, without a period at the end`
+    );
+  }
+  return title;
 };
 
 /**
@@ -476,6 +494,12 @@ const whoCalls = <I, O, E>(
 export const defineFunction = <I, O, E = never>(spec: {
   readonly id: string;
   readonly description: string;
+  /**
+   * What a person calls it, which the iii app, the registry and MCP hosts show; the description is
+   * for agents. 1 to 40 characters on one line, no period at the end, beginning with a verb ("Skip
+   * only the next run"); an event's says what happened ("A run ended").
+   */
+  readonly title?: string | undefined;
   readonly input: WireSchema<I>;
   readonly output: WireSchema<O>;
   readonly error?: WireSchema<E> | undefined;
@@ -634,6 +658,7 @@ export const defineFunction = <I, O, E = never>(spec: {
       : { visibility: declaredVisibility(spec.id, spec.visibility) }),
     ...(spec.readOnly === undefined ? {} : { readOnly: spec.readOnly }),
     callers: declaredCallers(spec.id, spec.callers, spec.private),
+    title: declaredTitle(spec.id, spec.title),
     ...(spec.approvalDescribe === undefined
       ? {}
       : { approvalDescribe: spec.approvalDescribe }),
