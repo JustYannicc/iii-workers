@@ -3,7 +3,8 @@
 // Schemas derived from these, and a service worker imports this file to call `connect::request`.
 import { constUndefined } from "effect/Function";
 import * as Schema from "effect/Schema";
-import { ConnectionDeclaration, defineFunction } from "iii-effect/contract";
+import { ConnectionDeclaration } from "iii-effect/connections-contract";
+import { defineFunction } from "iii-effect/contract";
 
 import { KeptSchema } from "./answer-kept.ts";
 import { SaidReason, SaidSpec } from "./said-spec.ts";
