@@ -6,6 +6,7 @@ import { startAccess } from "./access/index.ts";
 import { mint } from "./canary.ts";
 import { engineClient } from "./engine-call.ts";
 import { startEngine } from "./engine.ts";
+import { installWriter } from "./installed-writer.ts";
 import { dumpTables, query, sqlRuntime, startCluster } from "./pg.ts";
 import type { Cluster, SqlRuntime } from "./pg.ts";
 import {
@@ -154,7 +155,7 @@ export const openRun = async (
     await client.close();
   });
   await until(
-    "vault backend and egress stand-ins registered",
+    "stand-ins-registered",
     async () => {
       const listed = await client.call<{
         functions: { function_id: string }[];
@@ -201,7 +202,7 @@ export const openRun = async (
     }
   );
   await until(
-    "stub provider",
+    "stub-provider",
     () => (existsSync(path.join(providerDir, "ready")) ? true : undefined),
     10_000
   );
@@ -241,11 +242,19 @@ export const openRun = async (
 
   let generation = 0;
   const instances: PoolsInstance[] = [];
+  let installed: ReturnType<typeof installWriter> | undefined;
   const launch = async (label: string) => {
+    if (installed === undefined) {
+      const began = performance.now();
+      installed = installWriter(repo, runDir);
+      log(
+        `writer packed and unpacked in ${Math.round(performance.now() - began)} ms`
+      );
+    }
     const instance = await startPools({
       label,
       ordinal: instances.length,
-      repo,
+      installed,
       runDir,
       sockDir,
       files,
@@ -260,7 +269,7 @@ export const openRun = async (
   };
   const ready = async (instance: PoolsInstance, ms?: number) => {
     const next = await until(
-      "pools lease",
+      "pools-lease",
       async () => {
         if (!instance.process.running()) {
           throw new Error(
@@ -316,6 +325,7 @@ export const openRun = async (
     launch,
     ready,
     instances,
+    packedWriter: () => installed?.sha256,
     assertions,
     issued,
     engine,

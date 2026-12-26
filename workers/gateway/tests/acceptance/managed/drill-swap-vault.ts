@@ -16,12 +16,15 @@ export interface VaultAnswer {
 
 export type Observed<A> =
   | { readonly ok: true; readonly value: A }
-  | { readonly ok: false };
+  | { readonly ok: false; readonly error: Error | undefined };
 
-export const observe = async <A>(promise: Promise<A>): Promise<Observed<A>> =>
-  await promise
-    .then((value): Observed<A> => ({ ok: true, value }))
-    .catch((): Observed<A> => ({ ok: false }));
+export const observe = async <A>(promise: Promise<A>): Promise<Observed<A>> => {
+  try {
+    return { ok: true, value: await promise };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error : undefined };
+  }
+};
 
 export const swapCredential = async (
   run: Run,
@@ -106,7 +109,7 @@ export const postSocket = async (
 
 export const waitForDraining = async (run: Run, account: string) =>
   await until(
-    "credential swap to enter its drain",
+    "swap-draining",
     async () => {
       const rows = await query<{ phase: string; outcome: string | null }>(
         run.db,
@@ -138,7 +141,7 @@ export const readPutEvents = (run: Run) => {
 
 export const waitForVaultPaused = async (run: Run) =>
   await until(
-    "vault backend to pause before writing",
+    "vault-paused",
     () => {
       const file = path.join(run.runDir, "vault-paused");
       return existsSync(file)

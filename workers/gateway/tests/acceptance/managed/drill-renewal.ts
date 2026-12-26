@@ -88,7 +88,7 @@ const interruptCommit = async (
   );
   try {
     await until(
-      "vault read of the newly written replacement",
+      "replacement-read",
       () =>
         existsSync(path.join(run.runDir, "reading-replacement"))
           ? true
@@ -114,7 +114,7 @@ const interruptCommit = async (
 
 const restart = async (run: Run, label: string, identity: string) => {
   await until(
-    "lease expiry",
+    "lease-expiry",
     async () => {
       const lease = await run.lease();
       return lease?.expired === true ? true : undefined;

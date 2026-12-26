@@ -123,7 +123,7 @@ const checkReading = async (
 ) => {
   const names = await run.db.runPromise(aliases);
   const first = await until(
-    "first scheduled reading",
+    "first-scheduled-reading",
     async () => {
       const rows = await run.db.runPromise(readings(since, Date.now()));
       return rows.find((row) => row.regular === true);

@@ -34,7 +34,7 @@ worker.registerFunction(
     if (existsSync(pause)) {
       writeFileSync(path.join(dir, "vault-paused"), String(Date.now()));
       await until(
-        "vault write released",
+        "vault-write-released",
         () => (existsSync(pause) ? undefined : true),
         20_000,
         20
@@ -61,7 +61,7 @@ worker.registerFunction(
       pendingRead = undefined;
       writeFileSync(path.join(dir, "reading-replacement"), "ready");
       await until(
-        "readback released",
+        "readback-released",
         () => (existsSync(path.join(dir, "hold-readback")) ? undefined : true),
         10_000,
         20

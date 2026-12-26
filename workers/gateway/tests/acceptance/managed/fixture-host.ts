@@ -1,21 +1,22 @@
-// Only the main thread in a disposable drill gets this host. The sampler
-// starts the same index.ts with execArgv: [] and needs no peer fixture.
-import "iii-effect/private";
+// Only the main thread in a disposable drill gets this host. The writer's
+// threads start the packed file with execArgv: [] and need no peer fixture.
 import assert from "node:assert/strict";
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { registerHooks } from "node:module";
-import { fileURLToPath } from "node:url";
+import { pathToFileURL } from "node:url";
 
-import { startPools as start } from "../../../../pools/src/start.ts";
+import type { startPools } from "../../../../pools/src/start.ts";
 import { linuxPeer } from "../../../../pools/tests/linux-peer.ts";
+import { isInstalledEntry, withHost } from "./installed-writer.ts";
 
-const entry = new URL("../../../../pools/src/index.ts", import.meta.url);
 const socket = process.env.POOLS_SOCKET;
 assert.ok(
   socket !== undefined && process.env.ACCEPTANCE_HOST_SOCKET === socket,
   "ACCEPTANCE_HOST_SOCKET must name the drill socket"
 );
-assert.equal(process.argv[1], fileURLToPath(entry));
+const [, file] = process.argv;
+assert.ok(file !== undefined && isInstalledEntry(file));
+const entry = pathToFileURL(file).href;
 assert.match(socket, /^\/(?:private\/)?tmp\/pm-[\w-]+\/[\w-]+\/door\.sock$/u);
 assert.match(process.env.III_URL ?? "", /^ws:\/\/127\.0\.0\.1:\d+$/u);
 assert.equal(process.env.POOL_SECRETS_BACKEND, "proof-vault");
@@ -27,26 +28,33 @@ assert.ok(directory.isDirectory() && directory.mode % 4096 === 0o700);
 assert.equal(directory.uid, process.geteuid?.());
 
 registerHooks({
-  resolve(specifier, context, next) {
-    if (context.parentURL === entry.href && specifier === "./start.ts") {
-      return { url: import.meta.url, shortCircuit: true };
+  load(url, context, next) {
+    if (url !== entry) {
+      return next(url, context);
     }
-    return next(specifier, context);
+    return {
+      format: "module",
+      shortCircuit: true,
+      source: withHost(readFileSync(file, "utf-8"), import.meta.url),
+    };
   },
 });
 
-export const startPools: typeof start = (env, _uid, _peer, build) => {
-  const host = linuxPeer(10_002, 10_004);
-  return start(
-    env,
-    host.uid,
-    {
-      require: () => {
-        // The test socket has no kernel peer helper.
+export const onHost =
+  (start: typeof startPools): typeof startPools =>
+  (env, _uid, _peer, build, _host, reportRefusal) => {
+    const host = linuxPeer(10_002, 10_004);
+    return start(
+      env,
+      host.uid,
+      {
+        require: () => {
+          // The test socket has no kernel peer helper.
+        },
+        verify: async () => await Promise.resolve(true),
       },
-      verify: async () => await Promise.resolve(true),
-    },
-    build,
-    host
-  );
-};
+      build,
+      host,
+      reportRefusal
+    );
+  };

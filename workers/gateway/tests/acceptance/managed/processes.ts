@@ -6,6 +6,8 @@ import { closeSync, openSync, readFileSync } from "node:fs";
 // when it was spawned; nothing is ever signalled by name or pattern.
 import { setTimeout as delay } from "node:timers/promises";
 
+import steps from "./steps.json" with { type: "json" };
+
 export const nodeBin = process.execPath;
 
 export interface Owned {
@@ -104,21 +106,59 @@ export const stopAll = async () => {
   return results;
 };
 
+// Public CI output may name a step, so a wait takes only a name of steps.json.
+export type Step = keyof typeof steps;
+
+/** A wait that ended without its condition. */
+export class WaitFailedError extends Error {
+  readonly step: Step;
+  constructor(step: Step, message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "WaitFailedError";
+    this.step = step;
+  }
+}
+
+/** The step a failure comes from, also when a drill wrapped it in its own error. */
+export const failedStep = (error: Error): Step | undefined => {
+  if (error instanceof WaitFailedError) {
+    return error.step;
+  }
+  return error.cause instanceof Error ? failedStep(error.cause) : undefined;
+};
+
 export const until = async <A>(
-  what: string,
+  step: Step,
   probe: () => Promise<A | undefined> | A | undefined,
   ms: number,
   every = 250
 ): Promise<A> => {
   const deadline = Date.now() + ms;
+  const attempt = async () => {
+    try {
+      return await probe();
+    } catch (error) {
+      if (error instanceof WaitFailedError) {
+        throw error;
+      }
+      const reason = error instanceof Error ? error.message : "probe failed";
+      throw new WaitFailedError(
+        step,
+        `${reason} (waiting for ${steps[step]})`,
+        {
+          cause: error,
+        }
+      );
+    }
+  };
   // External workers advertise readiness over HTTP or SQL.
   const read = async (): Promise<A> => {
-    const value = await probe();
+    const value = await attempt();
     if (value !== undefined) {
       return value;
     }
     if (Date.now() >= deadline) {
-      throw new Error(`timed out waiting for ${what}`);
+      throw new WaitFailedError(step, `timed out waiting for ${steps[step]}`);
     }
     await delay(every);
     return await read();

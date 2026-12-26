@@ -47,7 +47,7 @@ export const records = (db: SqlRuntime, providerDir: string) => {
   };
   const flushed = async (ms = 30_000) =>
     await until(
-      "outbox flushed to Ledger",
+      "outbox-flushed",
       async () => {
         const { outbox } = await deliveries();
         return outbox.length === 0 ? true : undefined;

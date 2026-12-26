@@ -2,6 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  appendFileSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -23,7 +24,8 @@ import { renewalDrill } from "./drill-renewal.ts";
 import { retryDrill } from "./drill-retry.ts";
 import { swapDrill } from "./drill-swap.ts";
 import { teamDrill } from "./drill-team.ts";
-import { stopAll } from "./processes.ts";
+import { failedStep, stopAll } from "./processes.ts";
+import type { Step } from "./processes.ts";
 import { survivors } from "./survivors.ts";
 
 const up = async (run: Run) => {
@@ -132,6 +134,22 @@ const checkWriters = (
   }
 };
 
+// CI keeps the drill's output and receipt private, so a failed wait is named on
+// the run's summary page. A step is a name of steps.json.
+const summarise = (name: string, step: Step | undefined) => {
+  const { GITHUB_STEP_SUMMARY } = process.env;
+  if (
+    step !== undefined &&
+    GITHUB_STEP_SUMMARY !== undefined &&
+    GITHUB_STEP_SUMMARY !== ""
+  ) {
+    appendFileSync(
+      GITHUB_STEP_SUMMARY,
+      `- \`${name}\` waited in vain for: ${step}\n`
+    );
+  }
+};
+
 const runDrill = async (
   name: keyof typeof drills,
   evidence: string,
@@ -150,7 +168,11 @@ const runDrill = async (
   const sockDir = realpathSync(mkdtempSync("/tmp/pm-"));
   const scope = new AsyncDisposableStack();
   const errors: string[] = [];
+  let waitedFor: Step | undefined;
   const record = (phase: string, error: Error | string) => {
+    if (error instanceof Error) {
+      waitedFor ??= failedStep(error);
+    }
     errors.push(`${phase}: ${error instanceof Error ? error.message : error}`);
   };
   let run: Run | undefined;
@@ -193,15 +215,19 @@ const runDrill = async (
     postgres: run?.cluster.version,
     access: run?.access.kind,
     peer: "synthetic host on a private socket",
+    // The entry the drill's archive is packed from (installed-writer.ts).
     writer: "workers/pools/src/index.ts",
+    packedWriterSha256: run?.packedWriter(),
     entry: "direct managed socket, except the ordinary personal Gateway in d3",
     assertions: run?.assertions,
     detail,
     errors,
+    waitedFor,
     exits,
     inspection,
     finishedAt: new Date().toISOString(),
   };
+  summarise(name, waitedFor);
   const raw = `${JSON.stringify(receipt, null, 2)}\n`;
   const digest = createHash("sha256").update(raw).digest("hex");
   writeFileSync(path.join(runDir, "receipt.json"), raw);
