@@ -324,6 +324,15 @@ test.each([
     }),
   ],
   [
+    "an episode with a second link, to another series first",
+    show({
+      cards: episodeCard(1, "One", videoAt("one")).replace(
+        "<a class=",
+        '<a class="browse-item-link" href="/other-show/season:3/videos/one"></a><a class='
+      ),
+    }),
+  ],
+  [
     "a video without a label",
     show({ cards: cards.replace(/<span class="media-i.*?<\/span>/u, "") }),
   ],
