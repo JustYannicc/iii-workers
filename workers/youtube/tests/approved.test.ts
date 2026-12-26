@@ -212,9 +212,68 @@ test("the person deciding reads which video or channel, by name, from which acco
       line._tag === "Success" ? line.success.summary : line
     ),
     [
-      'Like the YouTube video "Mine" (v1) from account personal, as others are shown',
-      "Subscribe the default account to the YouTube channel A channel (UCa); its owner sees a new subscriber",
+      'Like the YouTube video "Mine", as others are shown. As account "personal" (v1)',
+      'Subscribe to the YouTube channel "A channel". Its owner sees a new subscriber. As default account (UCa)',
     ]
+  );
+});
+
+test("a title or a name cannot pass for the line's own words, and one with no room is refused", async () => {
+  const { run } = standIn(ok({}));
+  const title = 'Mine" (v9). As account "work\u202E';
+  const rated = await run(
+    call(describeRate, { arguments: { ...rating, title } })
+  );
+  assert.ok(rated._tag === "Success");
+  assert.equal(
+    rated.success.summary,
+    String.raw`Like the YouTube video "Mine\" (v9). As account \"work\u202e", as others are shown. As default account (v1)`
+  );
+  const long = await run(
+    call(describeSubscribe, {
+      arguments: { ...subscribing, name: "a".repeat(250) },
+    })
+  );
+  assert.ok(long._tag === "Success");
+  assert.match(long.success.summary, /^This will be refused: /u);
+});
+
+test("every field a rating and a subscription take changes its line, beside YouTube's longest names", async () => {
+  const { run } = standIn(ok({}));
+  const longest = "a".repeat(100);
+  assert.deepEqual(
+    [
+      ...(await unshownFields({
+        contract: rate,
+        crowd: { account: "a".repeat(32), title: longest },
+        held: { id: "the title, which has to be that video's" },
+        lineOf: async (input) => {
+          const line = await run(call(describeRate, { arguments: input }));
+          assert.ok(line._tag === "Success", JSON.stringify(line));
+          return line.success.summary;
+        },
+        plain: rating,
+        samples: [
+          { account: "work" },
+          { rating: "dislike" },
+          { rating: "none" },
+          { title: "Yours" },
+        ],
+      })),
+      ...(await unshownFields({
+        contract: subscribe,
+        crowd: { account: "a".repeat(32), name: longest },
+        held: { channel_id: "the name, which has to be that channel's" },
+        lineOf: async (input) => {
+          const line = await run(call(describeSubscribe, { arguments: input }));
+          assert.ok(line._tag === "Success", JSON.stringify(line));
+          return line.success.summary;
+        },
+        plain: subscribing,
+        samples: [{ account: "work" }, { name: "B channel" }],
+      })),
+    ],
+    []
   );
 });
 
