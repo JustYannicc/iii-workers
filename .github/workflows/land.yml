@@ -180,14 +180,30 @@ jobs:
       # Main's code, once merged: the README's tables. Here, on the runner this job has, since a job of
       # its own waits for one while no other train can start. After a merge GitHub confirmed, also when
       # finish failed after one. What landed is in either way, so a failure only warns; the next landing
-      # writes the tables again.
+      # writes the tables again. This job can write, so the script that writes the tables, what it
+      # imports and the formatter's configuration run in a container that has the files of main alone:
+      # no token, no git folder, no network. Only README.md is taken from it, as a file, and
+      # nothing it prints; git runs no hooks.
       - if: ${{ !cancelled() && steps.finish.outputs.landed == 'true' }}
         continue-on-error: true
         timeout-minutes: 5
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: core.hooksPath
+          GIT_CONFIG_VALUE_0: /dev/null
+          NODE_IMAGE: docker.io/library/node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
         run: |
           git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
           git switch --quiet --detach origin/main
-          node scripts/readme.ts
+          tree="$(mktemp -d)"
+          git archive HEAD | tar -x -C "$tree"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --volume "$tree:/repo" \
+            --volume "$PWD/node_modules:/repo/node_modules:ro" --workdir /repo \
+            "$NODE_IMAGE" node scripts/readme.ts > /dev/null 2>&1
+          test -f "$tree/README.md"
+          test ! -L "$tree/README.md"
+          cp --remove-destination --no-target-directory "$tree/README.md" README.md
           if ! git diff --quiet README.md; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

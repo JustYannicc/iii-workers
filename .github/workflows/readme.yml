@@ -1,8 +1,9 @@
 name: README
 # The README's tables come from the workers' manifests: write them and commit what changed. It runs
 # main's code only, once CI has passed on a push to main; after a landing the lander (land.yml) does
-# the same itself. It installs without scripts and uses no cache, since it holds a token that can
-# write. A push with that token starts no new run.
+# the same itself. It holds a token that can write, so it installs without scripts, uses no cache, and
+# runs the script that writes the tables in a container that has the files of main alone: no token, no
+# git folder, no network. Only README.md is taken from it, as a file; git runs no hooks. A push with that token starts no new run.
 on:
   workflow_run:
     workflows: [CI]
@@ -29,8 +30,21 @@ jobs:
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile --ignore-scripts --reporter=default
       - name: Regenerate the README's tables, and commit them if they changed
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: core.hooksPath
+          GIT_CONFIG_VALUE_0: /dev/null
+          NODE_IMAGE: docker.io/library/node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
         run: |
-          pnpm readme
+          tree="$(mktemp -d)"
+          git archive HEAD | tar -x -C "$tree"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --volume "$tree:/repo" \
+            --volume "$PWD/node_modules:/repo/node_modules:ro" --workdir /repo \
+            "$NODE_IMAGE" node scripts/readme.ts > /dev/null 2>&1
+          test -f "$tree/README.md"
+          test ! -L "$tree/README.md"
+          cp --remove-destination --no-target-directory "$tree/README.md" README.md
           if ! git diff --quiet README.md; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
