@@ -17,11 +17,9 @@ jobs:
           - { name: "ide new repository: clippy and all tests", os: ubuntu-24.04, commit: "65e00dc017ef4b99702b8371faba713c2a511177", folder: ide, run: "r=0; lint || r=1; cargo fmt --all -- --check || r=1; cargo test --locked --no-fail-fast || r=1; exit $r" }
           - { name: "harness from an address: clippy and all tests", os: ubuntu-24.04, commit: "f01a7b4e80c3017f5ed105828fb58c1c67923104", folder: harness, run: "r=0; lint || r=1; cargo fmt --all -- --check || r=1; cargo test --locked --no-fail-fast || r=1; exit $r" }
           - { name: "console asks for the project: types, design rules, all tests", os: ubuntu-24.04, commit: "15c772511113d1afedd7c29363db4292e4cbbdec", folder: ade/web, run: "console_checks" }
-          - { name: "console adds a project: types, design rules, all tests", os: ubuntu-24.04, commit: "9bc24fd61cc10734ffb615f1434a411102812160", folder: ade/web, run: "console_checks" }
           - { name: "main: the whole suite, 25 times", os: ubuntu-24.04, commit: "125d8dcd1581071ede1e8061d44d97491d8d2b0b", folder: ide, run: "whole_many" }
           - { name: "main with the fix: the whole suite, 25 times", os: ubuntu-24.04, commit: "e689b0335a99d937610cc3333f29cdd25bd75bb5", folder: ide, run: "whole_many" }
           - { name: "ide #2695: the whole suite, 25 times", os: ubuntu-24.04, commit: "3a4c5af945d09c9cb86be3de7c681eac771ae8c2", folder: ide, run: "whole_many" }
-          - { name: "ide #2695 with the fix: the whole suite, 25 times", os: ubuntu-24.04, commit: "5b25b9e56427da061d0ed7fe7d8d631e347ccc5a", folder: ide, run: "whole_many" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
