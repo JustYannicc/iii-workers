@@ -372,6 +372,26 @@ const quietEnd = (
     return at - last >= REPAIR_MS ? ("close" as const) : ("keep" as const);
   });
 
+// The last account of a provider can leave the inventory during its repair, and
+// then nothing looks at that provider any more.
+const closeVanished = (observed: ReadonlySet<string>, at: number) =>
+  Effect.gen(function* closeUnseen() {
+    const sql = yield* SqlClient.SqlClient;
+    const open = yield* rows(
+      sql`SELECT * FROM watch_incidents
+        WHERE kind = 'disconnected' AND state = 'open' AND updated_at <= ${at - REPAIR_MS}`,
+      IncidentRow
+    );
+    for (const incident of open) {
+      if (
+        !observed.has(incident.provider) &&
+        (yield* hasRenewal(incident.incident_id))
+      ) {
+        yield* closeQuietly(incident, at);
+      }
+    }
+  });
+
 const recordHealthyMinute = (
   provider: string,
   at: number,
@@ -578,6 +598,9 @@ export const evaluate = (input: {
         input.withdrawn ?? new Set<string>(),
         input.failureCaptures?.get(provider)
       );
+    }
+    if (input.connected && input.observedProviders.length > 0) {
+      yield* closeVanished(providers, input.at);
     }
     return yield* openIncidents;
   });

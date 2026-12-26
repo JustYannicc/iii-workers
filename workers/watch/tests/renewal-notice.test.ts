@@ -128,12 +128,19 @@ const fixture = async () => {
     const sample = (
       i: number,
       state: { status: string } | null,
-      pair: boolean | { status: string } = false
+      pair:
+        | boolean
+        | { status: string; provider?: string; remaining?: number } = false
     ) =>
       Effect.gen(function* recordSample() {
         const at = time(i);
         const r = route(at);
-        const peer = { account: "peer", provider };
+        const {
+          status,
+          remaining = 99,
+          ...named
+        } = pair === true || pair === false ? { status: "unavailable" } : pair;
+        const peer = { account: "peer", provider, ...named };
         const routes = [
           ...(state ? [r, { ...r, model: "other" }] : []),
           ...(pair === false
@@ -145,6 +152,7 @@ const fixture = async () => {
                   windows: r.windows.map((w) => ({
                     ...w,
                     bucket: "peer-balance",
+                    remaining,
                   })),
                 },
               ]),
@@ -156,7 +164,7 @@ const fixture = async () => {
             : [
                 {
                   ...peer,
-                  ...(pair === true ? held(second) : pair),
+                  ...(pair === true ? held(second) : { status }),
                   observedAt: at,
                 },
               ]),
@@ -386,24 +394,48 @@ test("a renewal under way excuses its own account alone", async () => {
   );
 });
 
-test("a lost account that leaves the inventory during its repair closes quietly after a day", async () => {
-  const { client, connect, messages } = await fixture();
-  await Effect.runPromise(
-    Effect.gen(function* removed() {
-      const { sample, send } = yield* connect;
-      const peer = { status: "connected" };
-      yield* sample(0, held(first), peer);
-      yield* send;
-      yield* sample(1, withdrawn, peer);
-      yield* sample(1439, null, peer);
-      assert.equal((yield* openIncidents).length, 1);
-      yield* sample(1441, null, peer);
-      yield* send;
-      assert.deepEqual(yield* openIncidents, []);
-      assert.equal(messages.length, 1);
-    }).pipe(Effect.provide(client))
-  );
-});
+test.each(["an empty peer", "no peer, beside another provider"])(
+  "a renewal under way does not hide that its provider has nothing left: %s",
+  async (left) => {
+    const { client, connect } = await fixture();
+    await Effect.runPromise(
+      Effect.gen(function* outage() {
+        const { sample } = yield* connect;
+        const status = "connected";
+        yield* left === "an empty peer"
+          ? sample(0, unknown, { status, remaining: 0 })
+          : sample(0, unknown, { status, provider: "claude" });
+        assert.deepEqual(
+          (yield* openIncidents).map((i) => [i.provider, i.kind]),
+          [[provider, "readings"]]
+        );
+        assert.equal((yield* Effect.promise(health)).healthy, false);
+      }).pipe(Effect.provide(client))
+    );
+  }
+);
+
+test.each([provider, "claude"])(
+  "a lost account that leaves the inventory during its repair closes quietly after a day, beside %s",
+  async (beside) => {
+    const { client, connect, messages } = await fixture();
+    await Effect.runPromise(
+      Effect.gen(function* removed() {
+        const { sample, send } = yield* connect;
+        const peer = { status: "connected", provider: beside };
+        yield* sample(0, held(first), peer);
+        yield* send;
+        yield* sample(1, withdrawn, peer);
+        yield* sample(1439, null, peer);
+        assert.equal((yield* openIncidents).length, 1);
+        yield* sample(1441, null, peer);
+        yield* send;
+        assert.deepEqual(yield* openIncidents, []);
+        assert.equal(messages.length, 1);
+      }).pipe(Effect.provide(client))
+    );
+  }
+);
 
 test("an unrecognized hold stays out of capacity and cannot raise a sign-in alarm", async () => {
   const { client, connect } = await fixture();

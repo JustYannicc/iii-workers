@@ -840,3 +840,31 @@ func TestAWriteBackInDoubtIsNotCalledLost(t *testing.T) {
 		t.Fatal("got", f.troubles())
 	}
 }
+
+// The writer refuses the claim outright, again and again. The record stays
+// readable, which is no news, so the account stays in the list.
+func TestARefusedClaimStaysInTheList(t *testing.T) {
+	f := setup(t)
+	a := dueSlot(t, f, "one")
+	breakRoute(t, f)
+	f.store.mu.Lock()
+	f.store.drain, f.store.drainStep = "gone", "claim"
+	f.store.mu.Unlock()
+	for range 3 {
+		a.probe(t.Context())
+		if got := f.troubles(); !strings.HasPrefix(got, "v1;one=unconfirmed,") {
+			t.Fatal("got", got)
+		}
+		a.reading.ObservedAt = 0
+		a.current(t.Context(), false)
+		if got := f.troubles(); !strings.HasPrefix(got, "v1;one=unconfirmed,") {
+			t.Fatal("a look took it off the list")
+		}
+	}
+	f.store.mu.Lock()
+	f.store.drain, f.store.drainStep = "", ""
+	f.store.mu.Unlock()
+	if !a.probe(t.Context()).usable() || f.troubles() != "v1" {
+		t.Fatal("got", f.troubles())
+	}
+}
