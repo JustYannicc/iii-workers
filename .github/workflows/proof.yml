@@ -1,0 +1,53 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/writing-prompts-1"]
+permissions:
+  contents: read
+env:
+  COMMIT: 27adcf0baae14ea3b331db3fac54d2290f39ea9c
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  steps:
+    name: The workflow's steps, with a made-up model
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      III_RELEASE_TAG: iii/v0.27.0
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with: { path: proof, persist-credentials: false }
+      - run: mkdir code && cd code && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Get the engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Build the test, as the workflow does
+        working-directory: code
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          bin="$(cargo test --locked --manifest-path writing/Cargo.toml --test prompts --no-run --message-format=json | jq -r 'select(.executable) | .executable')"
+          echo "WRITING_PROMPTS_BIN=$bin" >> "$GITHUB_ENV"; ls -l "$bin"
+      - name: Run it. The made-up answers can't pass, so it has to say so
+        working-directory: code
+        env: { ANTHROPIC_API_KEY: made-up, WRITING_MODEL: "", WRITING_API_URL: "http://127.0.0.1:49391/v1/messages" }
+        run: |
+          node ../proof/model.mjs & sleep 2
+          if writing/tests/prompts/run.sh; then echo "it passed with made-up answers"; exit 1; fi
+          grep -E 'claude-haiku-5-5, with the rules: [0-9]+ of 60 texts passed' "$GITHUB_STEP_SUMMARY"
+          grep -E 'claude-haiku-5-5, without the rules: [0-9]+ of 60 texts passed' "$GITHUB_STEP_SUMMARY"
+  mac:
+    name: The test for macOS
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          rustup show active-toolchain || rustup toolchain install
+          bin="$(cargo test --locked --manifest-path writing/Cargo.toml --test prompts --no-run --message-format=json | jq -r 'select(.executable) | .executable')"
+          mkdir out && cp "$bin" out/prompts && shasum -a 256 out/prompts
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: prompts-mac, path: out/prompts, retention-days: 3 }
