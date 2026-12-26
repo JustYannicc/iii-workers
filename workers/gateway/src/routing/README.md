@@ -44,7 +44,7 @@ A last-resort turn creates no pin. It reserves and charges only applicable count
 
 An interrupted `finish` or a new owner's `recover` frees the stream and charges the full estimate to each bucket. Watch then counts it against `remaining` like known usage. Only active holds appear in `reserved`.
 
-For provider quota, the router uses the reported balance without subtracting the adjustment once the bucket's `observedAt` is **strictly later** than its last settlement or recovery. Date readings when measured and ensure they cover earlier charges. No successful turn is needed. Without a newer reading, repeated interruptions can exhaust the balance. Store updates prune adjustments older than `maxAgeMs` because readings that old cannot authorize a turn.
+For provider quota, the router uses the reported balance without subtracting the adjustment for a turn once the bucket's `observedAt` is **strictly later** than that turn's settlement or recovery. Turns that settled after the reading still count. Date readings when measured and ensure they cover earlier charges. No successful turn is needed. Without a newer reading, repeated interruptions can exhaust the balance. Store updates prune adjustments older than `maxAgeMs` because readings that old cannot authorize a turn.
 
 A new window's reading covers pre-reset settlements. An open turn still counts across reset. If it settles in the new window, it needs a later reading there. For local metered limits, polls never restore capacity. Each debit expires at the end of the period containing settlement or recovery.
 
@@ -66,7 +66,7 @@ Both sides' search paths must hold only trusted schemas, `pg_temp` included: Pos
 
 Use only transaction-local SQL in these callbacks and in dispatch and finish hooks. A serialization failure can rerun the whole transaction. A lost commit response is uncertain. Do not replay it. Use the ticket ID to reconcile the metering outbox on recovery.
 
-A pool row locked for each change keeps cross-account quotas, limits and policy consistent. No network request runs under the lock. This trades write throughput for a single decision order. Use the same maximum observation age across writers and refresh all accounts sharing a bucket together. The router folds settled charges into one adjustment per bucket. A reading between two completions can temporarily overestimate usage until a reading covers both.
+A pool row locked for each change keeps cross-account quotas, limits and policy consistent. No network request runs under the lock. This trades write throughput for a single decision order. Use the same maximum observation age across writers and refresh all accounts sharing a bucket together. The router keeps settled provider quota as at most eight entries per bucket, each with the running total up to its settlement. A newer reading then clears only the turns that settled before it, however many overlap. When a bucket has more than eight, the two smallest neighbours count as one, at the later time. A reading between those two can overestimate usage by at most a quarter of what was outstanding, until the next reading. A local metered limit keeps one sum per billing period.
 
 `replay` accepts ordered synthetic observations of one authorized provider and model. Use a separate synthetic session identifier for each caller's conversation. Compare the same fixture with and without warm preference. Queue delays and reusable input are fixture inputs. Cache shares and unused quota at reset are estimates.
 

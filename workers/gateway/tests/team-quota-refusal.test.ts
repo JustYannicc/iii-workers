@@ -5,6 +5,8 @@ import { Effect, Fiber } from "effect";
 import { SqlClient } from "effect/sql";
 import { onTestFinished, test, vi } from "vitest";
 
+import { shares } from "../src/routing/settlements.ts";
+import type { State as RouteState } from "../src/routing/store.ts";
 import * as dispatch from "../src/team/dispatch.ts";
 import { socketDoor } from "../src/team/managed.ts";
 import { sonnet } from "./claude-routes.ts";
@@ -25,10 +27,7 @@ interface State {
     readonly account: string;
     readonly retryAt: number;
   }[];
-  readonly settled: readonly {
-    readonly bucket: string;
-    readonly amount: number;
-  }[];
+  readonly settled: RouteState["settled"];
 }
 
 const stored = Effect.gen(function* read() {
@@ -42,7 +41,7 @@ const stored = Effect.gen(function* read() {
   }>`SELECT (turn->>'status') || ' ' || (turn->>'final') AS turn
     FROM gateway_outbox ORDER BY 1`;
   const charged = (account: string) =>
-    state.settled
+    shares(state.settled)
       .filter(({ bucket }) => bucket.startsWith(`${account}-`))
       .reduce((total, { amount }) => total + amount, 0);
   return {

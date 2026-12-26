@@ -57,17 +57,22 @@ export const route = (account: string, now: number): Route => ({
 
 // One key of a paid project, with limits of its own and of the project.
 export const metered = { account: "metered", provider: "gemini-api" };
-const routes = (accounts: readonly string[], now: number) =>
+const routes = (accounts: readonly string[], now: number, readAt: number) =>
   accounts.map((account) =>
     account === metered.account
       ? meter({ ...route(account, now), ...metered }, account, now)
-      : route(account, now)
+      : route(account, readAt)
   );
 
 export const openWriter = (
   release: Release,
   accounts: readonly string[],
-  { tools = false, record = "" } = {}
+  {
+    tools = false,
+    record = "",
+    // When the provider was last asked for the balances.
+    readAt = (now: number) => now,
+  } = {}
 ) =>
   Effect.gen(function* startWriter() {
     const { generation, grants, recovery, audit, drain, router, outbox } =
@@ -115,7 +120,7 @@ export const openWriter = (
       inactiveAccounts: [],
       key,
       inventory: Clock.currentTimeMillis.pipe(
-        Effect.map((now) => routes(accounts, now))
+        Effect.map((now) => routes(accounts, now, readAt(now)))
       ),
       maxQueue: 4,
       maxWaitMs: 1000,

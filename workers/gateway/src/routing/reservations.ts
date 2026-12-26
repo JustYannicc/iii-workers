@@ -4,8 +4,9 @@ import { select, validWindowReadings } from "pool-routing";
 import type { Route, Selection, Snapshot } from "pool-routing";
 
 import { accountLimit, constrained } from "./account-limit.ts";
-import { binding, expires, validMeter } from "./budgets.ts";
+import { binding, validMeter } from "./budgets.ts";
 import { fallbackRoute, lastResort } from "./claude-fallback.ts";
+import { settle, shares } from "./settlements.ts";
 import { digest } from "./store.ts";
 import type { State, Hold } from "./store.ts";
 import { refusal, RoutingError } from "./types.ts";
@@ -16,7 +17,7 @@ export const snapshot = (state: State): Snapshot => {
     string,
     { provider: string; account: string; count: number; retryAt: number }
   >();
-  const charges: Snapshot["charges"][number][] = state.settled.map(
+  const charges: Snapshot["charges"][number][] = shares(state.settled).map(
     ({ provider, bucket, amount, resetAt, settledAt, unit, metered }) => ({
       unit,
       metered,
@@ -420,65 +421,6 @@ export const reservationValid = (
   return select({ ...input, routes: [route] }) !== undefined;
 };
 
-const chargeKey = ({
-  provider,
-  bucket,
-  unit,
-  metered,
-  resetAt,
-}: State["settled"][number]) =>
-  JSON.stringify([provider, bucket, unit, metered, metered ? resetAt : null]);
-
-// One anonymous adjustment per bucket and billing period. Fold overlapping completions together
-// until a provider observation covers the entire adjustment. If a reading
-// falls between completions, double-count conservatively until the next one.
-const settle = (
-  previous: State["settled"],
-  holds: readonly Hold[],
-  now: number,
-  outcome: Outcome
-) => {
-  const totals = new Map(previous.map((c) => [chargeKey(c), c]));
-  for (const { provider, estimates } of holds) {
-    for (const estimate of estimates) {
-      const { amount, bucket, meter, observedAt, unit, metered } = estimate;
-      const resetAt = expires(estimate, now);
-      const actual =
-        outcome.kind === "completed" ? outcome.actual?.[unit] : undefined;
-      const debit =
-        actual !== undefined && Number.isSafeInteger(actual) && actual >= 0
-          ? actual
-          : amount;
-      const key = chargeKey({
-        meter,
-        provider,
-        bucket,
-        unit,
-        metered,
-        amount,
-        observedAt,
-        resetAt,
-        settledAt: now,
-      });
-      const old = totals.get(key);
-      const outstanding =
-        old && (metered || old.settledAt >= observedAt) ? old.amount : 0;
-      totals.set(key, {
-        meter,
-        unit,
-        metered,
-        bucket,
-        provider,
-        resetAt: Math.max(resetAt, old?.resetAt ?? 0),
-        observedAt: Math.max(observedAt, old?.observedAt ?? 0),
-        settledAt: now,
-        amount: Math.min(Number.MAX_SAFE_INTEGER, outstanding + debit),
-      });
-    }
-  }
-  return [...totals.values()];
-};
-
 // After a crash any admitted turn might have reached the provider. Keep
 // the latest unexpired binding per session without retaining a ticket identifier.
 const recoveredPins = (pins: State["pins"], now: number) => {
@@ -502,7 +444,7 @@ export const recover = (state: State, now: number, generation: number): State =>
         generation,
         active: [],
         pins: recoveredPins(state.pins, now),
-        settled: settle(state.settled, state.active, now, {
+        settled: settle(state, state.active, now, {
           kind: "interrupted",
         }),
       };
@@ -572,6 +514,6 @@ export const finish = (
     ...state,
     active,
     pins,
-    settled: settle(state.settled, [hold], now, outcome),
+    settled: settle(state, [hold], now, outcome),
   };
 };

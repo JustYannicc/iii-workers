@@ -6,6 +6,7 @@ import { Effect, Option, Redacted, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 import { lockCreation } from "iii-effect-adapters/generation";
 
+import { unexpired } from "./settlements.ts";
 import type { CommitObserver } from "./transaction.ts";
 import { transaction as runTransaction } from "./transaction.ts";
 import { RoutingError, refusal } from "./types.ts";
@@ -56,6 +57,7 @@ export const StateSchema = Schema.Struct({
   revision: Schema.Int,
   exclusions: Schema.Array(Schema.Struct(Target)),
   active: Schema.Array(HoldSchema),
+  // Running totals per subscription limit, oldest first (settlements.ts).
   settled: Schema.Array(
     Schema.Struct({ ...Amount, provider: Schema.String, settledAt: Schema.Int })
   ),
@@ -102,9 +104,7 @@ export const prune = (state: State, now: number, maxAgeMs: number): State => ({
         state.active.some((h) => h.id === pin.pending))
   ),
   cooldowns: state.cooldowns.filter((c) => c.retryAt > now),
-  settled: state.settled.filter((c) =>
-    c.metered ? c.resetAt > now : c.settledAt >= now - maxAgeMs
-  ),
+  settled: unexpired(state.settled, now, maxAgeMs),
 });
 
 export const makeStore = (options: RouterOptions) => {

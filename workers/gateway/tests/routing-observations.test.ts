@@ -151,8 +151,8 @@ test("successive interruptions exhaust a fixed balance until a new reading cover
       options.pinMs
     );
     assert.deepEqual(
-      state.settled.map((c) => c.amount),
-      [amount]
+      snapshot(state).charges.map((c) => [c.amount, c.settledAt]),
+      Array.from({ length: amount }, (_, index) => [1, now + index + 1])
     );
   }
   const refused = book(state, route, now + 4);

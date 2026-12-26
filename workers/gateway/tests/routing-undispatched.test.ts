@@ -254,7 +254,7 @@ test("replacement keeps a renewed pin behind an expired overlapping attempt", ()
   ]);
   assert.deepEqual(replacement.active, []);
   assert.deepEqual(
-    replacement.settled.map((charge) => charge.amount),
-    [2]
+    snapshot(replacement).charges.map((charge) => charge.amount),
+    [1, 1]
   );
 });
