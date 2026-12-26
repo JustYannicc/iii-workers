@@ -557,6 +557,22 @@ test("a call whose turn failed before it had its answer is lost, not made for ev
   );
 });
 
+test("a failed run whose record cannot be read is not looked at for ever", async () => {
+  const world = makeWorld();
+  world.whileReading = Effect.die(new Error("it does not read"));
+  await onWorld(
+    world,
+    Effect.gen(function* unread() {
+      const { id, run } = yield* running(world);
+      const store = yield* Store;
+      world.status = { status: "failed", turn_id: "t1" };
+      yield* Effect.flip(lookAfter(run));
+      const now = yield* store.run({ automation: id, id: run.id });
+      assert.equal(Option.getOrThrow(now).retried?.times, 1);
+    })
+  );
+});
+
 const LASTING = { code: "harness.context_overflow", retryable: false };
 /** A failure the harness calls lasting, which passes once the router knows this worker again. */
 const UNKNOWN = { code: "harness.unknown_model", retryable: false };
