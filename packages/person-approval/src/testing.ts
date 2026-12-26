@@ -26,6 +26,8 @@ import type { Signed } from "./receipt-key.ts";
 import { consumeReceipt } from "./receipt.ts";
 import { GATE_WAY } from "./ways.ts";
 
+export { droppedByWrites } from "./writes-drop.ts";
+export type { Writes } from "./writes-drop.ts";
 export { argumentsDigest, canonicalJson } from "./canonical.ts";
 export { unshownFields } from "./line-fields.ts";
 export type { LineFields } from "./line-fields.ts";
