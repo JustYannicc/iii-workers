@@ -12,9 +12,9 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "a script as typed, harness: clippy and format", os: ubuntu-24.04, commit: "27be55b143c0473c2f8737a876c5c387e2cb831e", folder: harness, run: "lint && cargo fmt --all -- --check" }
-          - { name: "a script as typed, harness: all tests", os: ubuntu-24.04, commit: "27be55b143c0473c2f8737a876c5c387e2cb831e", folder: harness, run: "cargo test --locked --no-fail-fast" }
-          - { name: "the three steps below: clippy", os: ubuntu-24.04, commit: "4af10ab56a501c1c78ed82aeff0138a63777a792", folder: harness, run: "each_alone 633a0488836313197b8a6b3d3e4ca04240107975 4bb840c4e63be95a85f3b3799057b6217d2220fb" }
+          - { name: "a script as typed, harness: clippy and format", os: ubuntu-24.04, commit: "c9f40e2d9031c121418fe4ba2be8b2311688b7ff", folder: harness, run: "lint && cargo fmt --all -- --check" }
+          - { name: "a script as typed, harness: all tests", os: ubuntu-24.04, commit: "c9f40e2d9031c121418fe4ba2be8b2311688b7ff", folder: harness, run: "cargo test --locked --no-fail-fast" }
+          - { name: "the three steps below: clippy", os: ubuntu-24.04, commit: "b9f5add59ed4714c4842c749656b345b7c0c8666", folder: harness, run: "each_alone 2089d891816df940f0f642ac82a7815494f79434 4bb840c4e63be95a85f3b3799057b6217d2220fb" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
