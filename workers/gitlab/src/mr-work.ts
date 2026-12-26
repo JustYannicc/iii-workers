@@ -16,13 +16,12 @@ import {
 import { beforehand, sent } from "./ending.ts";
 import { heldTo } from "./held.ts";
 import { wrote } from "./items/news.ts";
-import { branchAt, pushStartsNothing } from "./no-pipeline.ts";
 import { alone } from "./one-at-a-time.ts";
-import { AT_ONCE, besideDefault, comesFromHere, inOwn } from "./own.ts";
-import type { Condition } from "./own.ts";
+import { rebasesAlone, STOPS_ALONE } from "./own-work.ts";
+import { inOwn } from "./own.ts";
 import { onceRebased, outcomeOf } from "./rebasing.ts";
 import { sayingWhy } from "./refusals.ts";
-import { below, get, mrAt, projectAt, write } from "./requests.ts";
+import { below, get, mrAt, write } from "./requests.ts";
 import type { Which } from "./requests.ts";
 import { note } from "./service.ts";
 
@@ -89,23 +88,8 @@ const stopping = ({ title_now, ...mr }: typeof stopAutoMerge.input.Type) =>
         });
   });
 
-const Trains = Schema.Struct({ merge_trains_enabled: maybe(Schema.Boolean) });
-/**
- * One that leaves a merge train has those behind it start new pipelines. GitLab says whether a project
- * has them only on the plans that offer them.
- * https://docs.gitlab.com/ci/pipelines/merge_trains/
- */
-const noTrain: Condition = ({ account, id }) =>
-  get(account, projectAt(id), Trains).pipe(
-    Effect.map(({ merge_trains_enabled }) =>
-      merge_trains_enabled === true
-        ? "it may leave a merge train, whose other merge requests then start new pipelines"
-        : undefined
-    )
-  );
-
 export const stopAutoMergeLive = implement(stopAutoMerge, (input) =>
-  beforehand(inOwn(stopAutoMergeAny, input, noTrain)).pipe(
+  beforehand(inOwn(stopAutoMergeAny, input, ...STOPS_ALONE)).pipe(
     Effect.flatMap(stopping),
     alone(input),
     beforehand
@@ -186,43 +170,12 @@ const rebasing = ({ sha, title_now, ...mr }: typeof rebaseMr.input.Type) =>
     return yield* outcomeOf(there, after);
   });
 
-const Branches = Schema.Struct({
-  source_branch: Schema.String,
-  target_branch: Schema.String,
-});
-/** Its push to its own branch, with what the target has in it, starts nothing, and that is not the default one. */
-const pushesQuietly =
-  (iid: number): Condition =>
-  (own) =>
-    get(own.account, mrAt(own.id, iid), Branches).pipe(
-      Effect.flatMap(({ source_branch, target_branch }) =>
-        Effect.all(
-          [
-            besideDefault(
-              source_branch,
-              "it may rewrite the default branch, or GitLab does not say which that is"
-            ),
-            ...pushStartsNothing(
-              source_branch,
-              branchAt(source_branch),
-              branchAt(target_branch)
-            ),
-          ].map((condition) => condition(own)),
-          { concurrency: AT_ONCE }
-        )
-      ),
-      Effect.map((whys) => whys.find((why) => why !== undefined))
-    );
-
 export const rebaseMrLive = implement(rebaseMr, (input) =>
-  beforehand(
-    inOwn(
-      rebaseMrAny,
-      input,
-      comesFromHere(input.iid),
-      pushesQuietly(input.iid)
-    )
-  ).pipe(Effect.flatMap(rebasing), alone(input), beforehand)
+  beforehand(inOwn(rebaseMrAny, input, ...rebasesAlone(input.iid))).pipe(
+    Effect.flatMap(rebasing),
+    alone(input),
+    beforehand
+  )
 );
 export const rebaseMrAnyLive = implement(rebaseMrAny, (input) =>
   Effect.gen(function* any() {

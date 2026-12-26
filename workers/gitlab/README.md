@@ -190,7 +190,7 @@ Any other failure of `gitlab::mr::review`, `gitlab::mr::rebase`, `gitlab::mr::st
 | --- | --- | --- |
 | `gitlab::items::sources` | The connected accounts, each with its GitLab, and what a list of it can be asked for | none |
 | `gitlab::items::list` | Merge requests or issues over every account and any projects, a page at a time | one for each account, however many projects; where a GitLab finds that too costly up to seven the first time and three from then on, and up to three times more where a part of it holds nothing that can be shown |
-| `gitlab::items::read` | One of them whole: text, newest conversation, checks, approvals, ties, and in `can` what the account can do now | 5 for an issue; 9 to 12 for an open merge request, since how it would merge is read as `gitlab::mr::view` reads it. In a project of the person's own about 10 more, and about 20 more while it could be merged now: whether a change would run without asking is found out by what the change itself looks at. An earlier part of the conversation is 1, and the item again when it was read more than five minutes ago or changed since |
+| `gitlab::items::read` | One of them whole: text, newest conversation, checks, approvals, ties, and in `can` what the account can do now | 5 for an issue; 9 to 12 for an open merge request, since how it would merge is read as `gitlab::mr::view` reads it. In a project of the person's own about 10 more, and about 20 more while it could be merged now: whether a change would run without asking is found out by what the change itself looks at; while its branch is behind the target, what a rebase looks at as well. An earlier part of the conversation is 1, and the item again when it was read more than five minutes ago or changed since |
 | `gitlab::items::files`, `gitlab::items::file` | What a merge request changes, with the threads on the code; one whole file, before or after | 3 for the files, and one for each 40 conversations after the first; with them the item itself when nobody read it in the last five minutes; 1 to 3 for a file |
 | `gitlab::items::choices` | People, labels or milestones to choose from | one for each project, then none for five minutes |
 
@@ -202,7 +202,7 @@ Any other failure of `gitlab::mr::review`, `gitlab::mr::rebase`, `gitlab::mr::st
 - Lists stop at the last tenth of an account's limit, where GitLab says how much is left, and leave it to what a person does.
 - Several GitLabs: a project is asked only of the GitLab it is on. With accounts on more than one, name it `gitlab.example.com/group/project`; without the host it could be on either, so neither is asked. A path that begins with a host no account is connected to is asked of nobody.
 - GitLab's lists cannot be filtered by checks or by what a review came to. Such a filter is in `unsupported`, and no rows come.
-- An action in `can` names the function for it and the fixed part of its input. One that needs the person's approval says so in `blocked`, since a page cannot ask for that. In [the person's own projects](#what-runs-in-the-persons-own-projects) the plain function is named where its own conditions hold for that change; only what is typed in, such as an `@`, can still make it refuse.
+- An action in `can` names the function for it and the fixed part of its input. A comment has a `can` of its own: an answer to its thread, and for one the account wrote itself a change. Its text, and a description, go only over the one that was read (`was`). One that needs the person's approval says so in `blocked`, since a page cannot ask for that. In [the person's own projects](#what-runs-in-the-persons-own-projects) the plain function is named where its own conditions hold for that change, and for a text that is there already only while it names nobody; only what is typed in, such as an `@`, can still make it refuse. A text with a line that begins with a slash and a word is blocked, since GitLab may carry that out. Deleting a comment asks everywhere.
 - A part that GitLab failed on, or that is longer than what was read, is named in `unread`. A comment only members see says `hidden: "internal"`.
 
 ### Downloading a file
@@ -757,7 +757,7 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | `src/editing.ts`, `src/people.ts`, `src/as-it-was.ts` | An edit sent, single people in whole lists, and whether it changes anything |
 | `src/ending.ts` | How a change ended, by when GitLab failed |
 | `src/members.ts`, `src/letting-in.ts`, `src/memberships.ts`, `src/through-groups.ts` | Who is in a project, invitations and requests to get in, what they share, and what a project's groups give somebody |
-| `src/own-merge.ts`, `src/own-edit.ts`, `src/one-at-a-time.ts` | When a merge or another change of a merge request runs without asking; merges and edits that wait for each other |
+| `src/own-merge.ts`, `src/own-edit.ts`, `src/own-work.ts`, `src/one-at-a-time.ts` | When a merge or another change of a merge request runs without asking; merges and edits that wait for each other |
 | `src/checks.ts` | What a merge request's checks say |
 | `src/deploys.ts`, `src/follows-merge.ts` | Where a merge may deploy to; what follows it, in words |
 | `src/branch-protection.ts`, `src/branch-rules.ts` | The rules that protect branches; what several of them allow together |

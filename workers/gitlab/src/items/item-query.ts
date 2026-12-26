@@ -72,6 +72,7 @@ const MrDetail = Schema.Struct({
     )
   ),
   discussionLocked: can,
+  divergedFromTargetBranch: can,
   forceRemoveSourceBranch: can,
   milestone: Milestone,
   named: ifReadable(
@@ -89,6 +90,7 @@ const MrDetail = Schema.Struct({
       })
     )
   ),
+  rebaseInProgress: can,
   squashOnMerge: can,
   userPermissions: ifReadable(
     Schema.NullOr(
@@ -132,6 +134,8 @@ const SIZE = part(
 );
 const SQUASHES = part("squashOnMerge", "squashOnMerge");
 const DELETES = part("forceRemoveSourceBranch", "forceRemoveSourceBranch");
+const BEHIND = part("divergedFromTargetBranch", "divergedFromTargetBranch");
+const REBASING = part("rebaseInProgress", "rebaseInProgress");
 const NAMED = part(
   `named: headPipeline { id ref sha jobs(retried: false, first: ${JOBS}) { count nodes { id name status allowFailure webPath stage { name } } } }`,
   "retried",
@@ -148,7 +152,7 @@ const mrQuery = (isWhole: boolean) => (text: (one: Part) => string) =>
   `query($path: ID!, $iid: String!) { project(fullPath: $path) { mergeRequest(iid: $iid) {
   ${mrFields(text, isWhole)} description discussionLocked milestone { id title } diffRefs { baseSha }
   approvedBy { nodes { ${PERSON} } }
-  ${[...(isWhole ? HEAVY : []), REQUIRED, LATER, SIZE, SQUASHES, DELETES].map(text).join(" ")}
+  ${[...(isWhole ? HEAVY : []), REQUIRED, LATER, SIZE, SQUASHES, DELETES, BEHIND, REBASING].map(text).join(" ")}
   userPermissions { createNote updateMergeRequest pushToSourceBranch ${text(MAY_MERGE)} ${text(MAY_APPROVE)} }
 } } }`;
 const ISSUE_QUERY = `query($path: ID!, $iid: String!) { project(fullPath: $path) { issue(iid: $iid) {

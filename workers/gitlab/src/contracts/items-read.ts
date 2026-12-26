@@ -22,11 +22,12 @@ const Need = Schema.Struct({
       "boolean",
       "number",
       "line",
+      "line_comments",
       "people",
       "labels",
       "milestone",
     ]),
-    "What goes there; a text when it is missing. The names for people, labels and milestone are in gitlab::items::choices."
+    "What goes there; a text when it is missing. A line is an on, as gitlab::items::files gives it; line_comments a list of { on, body }. The names for people, labels and milestone are in gitlab::items::choices."
   ),
   removes: optional(Schema.Boolean, "It takes something away."),
   required: Schema.Boolean,
@@ -43,7 +44,7 @@ const Fixed = Schema.Record(Schema.String, Schema.Json);
 export const Action = Schema.Struct({
   action: Schema.String.annotate({
     description:
-      "comment, approve, unapprove, merge, auto_merge, close, reopen, draft, ready, edit, labels, milestone, resolve, rerun or watch.",
+      "comment, review, approve, unapprove, merge, auto_merge, stop_auto_merge, update_branch, close, reopen, draft, ready, edit, labels, assignees, reviewers, milestone, resolve, rerun or watch; edit and delete in a comment's own can. One can be there twice, each for its own field.",
   }),
   also: optional(
     Schema.Array(Schema.String),
@@ -66,6 +67,10 @@ export const Action = Schema.Struct({
         id: Schema.String,
         input: optional(Fixed, "Its own part of the input."),
         name: Schema.String,
+        needs: optional(
+          Schema.Array(Need),
+          "What else goes in when it is chosen."
+        ),
       })
     ),
     "One of these has to be chosen."

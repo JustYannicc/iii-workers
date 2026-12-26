@@ -4,65 +4,95 @@ import { Effect } from "effect";
 
 import { isDraft } from "../follows.ts";
 import { editsAlone } from "../own-edit.ts";
-import { theirIssue, holdsIn } from "../own.ts";
+import { rebasesAlone, STOPS_ALONE } from "../own-work.ts";
+import { holdsIn, namesNobody, theirIssue } from "../own.ts";
 import type { Condition, Own } from "../own.ts";
 import type { MrDetail } from "./item-query.ts";
 
-export interface Free {
-  /** A comment, which needs no more than the project being theirs. */
-  readonly comment: boolean;
-  /** What touches neither its title nor whether it is open: approving, a thread, labels, its text. */
-  readonly plain: boolean;
-  readonly reopen: boolean;
-  /** Another title, as one with or without Draft. */
+/** What of its text would, as it is now: a text that names somebody is refused also with a word added. */
+interface FreeText {
+  readonly text: boolean;
   readonly title: boolean;
+}
+export interface FreeIssue extends FreeText {
+  /** A comment, or one of theirs changed. */
+  readonly comment: boolean;
+  /** What touches neither its title nor whether it is open: approving, a thread, labels, people. */
+  readonly plain: boolean;
+}
+export interface Free extends FreeIssue {
+  /** Made a draft, or no longer one. */
+  readonly draft: boolean;
+  readonly rebase: boolean;
+  readonly reopen: boolean;
+  /** Taken back from merging by itself. */
+  readonly stop: boolean;
 }
 export const NOT_FREE: Free = {
   comment: false,
+  draft: false,
   plain: false,
+  rebase: false,
   reopen: false,
+  stop: false,
+  text: false,
   title: false,
 };
 
-const DRAFT = /^\s*(?:\[draft\]|\(draft\)|draft:)\s*/iu;
-/** The title of one that is no draft: GitLab takes away one mark, and what is left may have another. */
-const readyTitle = (title: string): string =>
-  isDraft(title) ? readyTitle(title.replace(DRAFT, "")) : title;
-/** The title that makes it a draft, or no longer one; undefined when nothing would be left of it. */
-export const turnedTitle = (title: string) => {
-  if (!isDraft(title)) {
-    return `Draft: ${title}`;
-  }
-  const ready = readyTitle(title);
-  return ready.trim() === "" ? undefined : ready;
-};
-
+const never = Effect.succeed(false);
 /** Whether a change with these conditions would run without asking. What can't be found out now would not. */
 export const holds = (own: Own, conditions: readonly Condition[]) =>
   holdsIn(own, conditions).pipe(Effect.orElseSucceed(() => false));
+const isQuiet = (own: Own, text: string | null | undefined) =>
+  holds(own, [namesNobody([text ?? undefined])]);
 
-export const freeMr = (own: Own | undefined, iid: number, mr: MrDetail) => {
-  if (own === undefined) {
-    return Effect.succeed(NOT_FREE);
-  }
-  const { state, title } = mr;
-  const which = { iid, project: own.id, title_now: title };
-  const change = (input: Partial<Parameters<typeof editsAlone>[0]>) =>
-    holds(own, editsAlone({ ...which, ...input }));
-  const isClosed = state === "closed";
-  return Effect.all(
-    {
-      comment: Effect.succeed(true),
-      plain: change({ description: "" }),
-      reopen: isClosed ? change({ state: "reopen" }) : Effect.succeed(false),
-      title: change({
-        title: isClosed ? title : (turnedTitle(title) ?? title),
-      }),
-    },
-    { concurrency: 3 }
-  );
-};
+export const freeMr = (own: Own | undefined, iid: number, mr: MrDetail) =>
+  Effect.gen(function* lookAhead() {
+    if (own === undefined) {
+      return NOT_FREE;
+    }
+    const { description, state, title } = mr;
+    const which = { iid, project: own.id, title_now: title };
+    const change = (input: Partial<Parameters<typeof editsAlone>[0]>) =>
+      holds(own, editsAlone({ ...which, ...input }));
+    const { draft, plain, ...rest } = yield* Effect.all(
+      {
+        // Another title needs the same, whatever it says.
+        draft: change({ draft: !isDraft(title) }),
+        plain: change({}),
+        rebase:
+          mr.divergedFromTargetBranch === true
+            ? holds(own, rebasesAlone(iid))
+            : never,
+        reopen: state === "closed" ? change({ state: "reopen" }) : never,
+        stop: mr.autoMergeEnabled === true ? holds(own, STOPS_ALONE) : never,
+      },
+      { concurrency: 3 }
+    );
+    return {
+      ...rest,
+      comment: true,
+      draft,
+      plain,
+      text: plain && (yield* isQuiet(own, description)),
+      title: draft && (yield* isQuiet(own, title)),
+    } satisfies Free;
+  });
 
 /** Of an issue every change needs the same: that they opened it, since whoever did hears of each. */
-export const isFreeIssue = (own: Own | undefined, iid: number) =>
-  own === undefined ? Effect.succeed(false) : holds(own, [theirIssue(iid)]);
+export const freeIssue = (
+  own: Own | undefined,
+  iid: number,
+  { description, title }: Pick<MrDetail, "description" | "title">
+) =>
+  Effect.gen(function* lookAhead() {
+    if (own === undefined || !(yield* holds(own, [theirIssue(iid)]))) {
+      return NOT_FREE satisfies FreeIssue;
+    }
+    return {
+      comment: true,
+      plain: true,
+      text: yield* isQuiet(own, description),
+      title: yield* isQuiet(own, title),
+    } satisfies FreeIssue;
+  });
