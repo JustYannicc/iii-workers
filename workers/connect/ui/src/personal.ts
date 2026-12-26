@@ -18,14 +18,27 @@ const EMAIL =
   /(?<![\p{L}\p{N}.@])[\p{L}\p{N}.!#$%&'*+/=?^_`{|}~-]+@(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}/u;
 /** With its country: +41 79 000 00 01, +1 (555) 010-0199, 0041 79 000 00 01. */
 const ABROAD =
-  /(?<![\p{L}\p{N}.+-])(?:\+\d(?:[ \u00A0().\-/]{0,2}\d){7,14}|00[1-9]\d{0,2}(?:[ \u00A0().-]{1,2}\d{1,5}){2,6})(?![\p{L}\p{N}])/u;
+  /(?<![\p{L}\p{N}.+-])(?:\+\d(?:[ \u00A0\u202F().\-/\u2011\u2013]{0,3}\d){7,14}|00[1-9]\d{0,2}(?:[ \u00A0\u202F().\u2011-]{1,2}\d{1,5}){2,6})(?![\p{L}\p{N}])/u;
+/** Between two groups of a number written at home. */
+const GAP = /[ \u00A0\u202F/\u2011-]/u;
+/** After its area code: a space, or a dash or slash with or without spaces around it. */
+const AFTER_AREA =
+  /[ \u00A0\u202F]?[/\u2011\u2013-][ \u00A0\u202F]?|[ \u00A0\u202F]/u;
 /**
- * As it is written at home: 079 000 00 01, 030 1234567, 06 12345678, 02 9876 5432, 04131 12345,
- * 06 12 34 56 78, (555) 010-0199. Bare digits, and groups without a leading zero or brackets, are as
- * likely an account's number.
+ * As it is written at home: 079 000 00 01, 030 1234567, 030 / 1234567, (0)30 1234567, 06 12345678,
+ * 02 9876 5432, 04131 12345, 06 12 34 56 78, (555) 010-0199. Bare digits, and groups without a
+ * leading zero or brackets, are as likely an account's number.
  */
-const AT_HOME =
-  /(?<![\p{L}\p{N}.+-])(?:0\d{2,4}(?:[ \u00A0/-]\d{2,5}){2,4}|0\d{2,4}[ \u00A0/-]\d{6,8}|0[1-9]\d{3}[ \u00A0/-]\d{5}|0[1-9][ \u00A0/-](?:\d{7,8}|\d{4}[ \u00A0/-]\d{4})|0\d(?:[ \u00A0.]\d{2}){4}|\(0?\d{2,4}\) ?\d{3,4}(?:[ -]?\d{2,4}){1,2})(?![\p{L}\p{N}-])/u;
+const AT_HOME = new RegExp(
+  `(?<![\\p{L}\\p{N}.+-])(?:${[
+    `(?:0|\\(0\\))\\d{2,4}(?:${AFTER_AREA.source})(?:\\d{2,5}(?:${GAP.source}\\d{2,5}){1,3}|\\d{6,8})`,
+    `0[1-9]\\d{3}(?:${AFTER_AREA.source})\\d{5}`,
+    `0[1-9](?:${AFTER_AREA.source})(?:\\d{7,8}|\\d{4}${GAP.source}\\d{4})`,
+    "0\\d(?:[ \\u00A0\\u202F.]\\d{2}){4}",
+    "\\(0?\\d{2,4}\\) ?\\d{3,4}(?:[ -]?\\d{2,4}){1,2}",
+  ].join("|")})(?![\\p{L}\\p{N}-])`,
+  "u"
+);
 
 const NUMBER = `${CHAT_ID.source}|${ABROAD.source}|${AT_HOME.source}`;
 const DETAIL = new RegExp(`(?<number>${NUMBER})|${EMAIL.source}`, "gu");

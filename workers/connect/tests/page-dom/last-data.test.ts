@@ -1660,6 +1660,9 @@ test("while a remembered Connected is shown the page says that it is being updat
   const back = await engine.open();
   assert.match(lineOf(back.container, "songs").textContent, /Connected/u);
   assert.equal(back.text().match(/Updating…/gu)?.length, 1);
+  // What is kept is covered like what is read.
+  assert.ok(findButton(back.container, "Show email of songs"));
+  assert.ok(!document.documentElement.outerHTML.includes(EMAIL));
   engine.world.accounts = [
     account("music", "songs", { status: "needs_sign_in" }),
   ];
@@ -1680,7 +1683,9 @@ test("nothing of the lists is written to the browser's storage", async () => {
   await until(() => {
     isRead(back);
   });
-  assert.match(back.text(), /songs/u);
+  // Read again from memory, and covered on the page.
+  await pressIn(back.container, "Show email of songs");
+  assert.ok(back.text().includes(EMAIL));
   assert.deepEqual([localStorage.length, sessionStorage.length], [0, 0]);
 });
 
