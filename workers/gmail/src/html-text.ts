@@ -144,7 +144,7 @@ const hrefOf = (element: HtmlElement) =>
 const LEADING = new Set(["action", "formaction", "href"]);
 
 /** Whatever leads out of the mail from an element: a link, a form, the base of all others. */
-const targetsOf = ({ attrs, tagName }: HtmlElement) =>
+export const targetsOf = ({ attrs, tagName }: HtmlElement) =>
   tagName === "link"
     ? []
     : attrs.flatMap(({ name, value }) => (LEADING.has(name) ? [value] : []));

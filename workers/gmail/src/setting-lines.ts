@@ -1,6 +1,12 @@
 // The lines of what changes the account for later: settings, what is put in it, who is told.
 import { nothingOf } from "./asks.ts";
 import { headOf } from "./raw-head.ts";
+import {
+  ledToByHtml,
+  linksSaid,
+  partsSaid,
+  TOO_LONG,
+} from "./setting-links.ts";
 import { nextImap, nextPop, openOf } from "./setting-now.ts";
 import type { Imap, Pop } from "./setting-shapes.ts";
 import { addressed, quoted, whole } from "./words.ts";
@@ -53,36 +59,45 @@ export const sendAsLine = (
     readonly signature?: string;
     readonly treatAsAlias?: boolean;
   }
-): Line => ({
-  account: input.account,
-  refused: nothingOf({
-    displayName: input.displayName,
-    isDefault: input.isDefault,
-    replyToAddress: input.replyToAddress,
-    signature: input.signature,
-    treatAsAlias: input.treatAsAlias,
-  }),
-  says: ({ isAmple, most }) =>
-    `For mail sent from ${addressed(input.sendAsEmail)}: ${listing(
-      given(input.replyToAddress, (to) =>
-        to === "" ? "answers go to it again" : `ANSWERS GO TO ${addressed(to)}`
-      ),
-      given(input.displayName, (name) =>
-        name === "" ? "NO name" : `name ${whole(name)}`
-      ),
-      textSaid("signature", input.signature, most),
-      input.isDefault === true &&
-        (isAmple
-          ? "send from it unless told otherwise, vacation replies too"
-          : "the default, for vacation replies too"),
-      given(input.treatAsAlias, (is) =>
-        listing(
-          is ? "an alias" : "not an alias",
-          isAmple && "which only counts for an added address"
+): Line => {
+  const links = ledToByHtml(input.signature ?? "");
+  const parts = partsSaid(input.signature ?? "");
+  return {
+    account: input.account,
+    refused: nothingOf({
+      displayName: input.displayName,
+      isDefault: input.isDefault,
+      replyToAddress: input.replyToAddress,
+      signature: input.signature,
+      treatAsAlias: input.treatAsAlias,
+    }),
+    ...(links.length > 0 && { tooLong: TOO_LONG }),
+    says: ({ isAmple, most, tight }) =>
+      `For mail sent from ${addressed(input.sendAsEmail)}: ${listing(
+        given(input.replyToAddress, (to) =>
+          to === ""
+            ? "answers go to it again"
+            : `ANSWERS GO TO ${addressed(to)}`
+        ),
+        given(input.displayName, (name) =>
+          name === "" ? "NO name" : `name ${whole(name)}`
+        ),
+        textSaid("signature", input.signature, most),
+        parts,
+        linksSaid(links, { isAmple, tight }),
+        input.isDefault === true &&
+          (isAmple
+            ? "send from it unless told otherwise, vacation replies too"
+            : "the default, for vacation replies too"),
+        given(input.treatAsAlias, (is) =>
+          listing(
+            is ? "an alias" : "not an alias",
+            isAmple && "which only counts for an added address"
+          )
         )
-      )
-    )}`,
-});
+      )}`,
+  };
+};
 
 // A mail goes when it is "marked as deleted and expunged from the last visible IMAP folder"
 // (https://developers.google.com/workspace/gmail/api/reference/rest/v1/ImapSettings), and with a
