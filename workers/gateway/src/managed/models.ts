@@ -5,7 +5,14 @@ import type { Duplex } from "node:stream";
 import { passOn } from "../relay-headers.ts";
 import { bodyLimit } from "../request-body.ts";
 import { framingOf } from "../upstream-request.ts";
-import { open, refuse, send, unavailable, unconfirmed } from "./exchange.ts";
+import {
+  open,
+  refuse,
+  retrySeconds,
+  send,
+  unavailable,
+  unconfirmed,
+} from "./exchange.ts";
 import type { Target } from "./exchange.ts";
 import type { Connection } from "./transport.ts";
 
@@ -129,7 +136,7 @@ export const models = async (
     } else {
       client.report(503);
       client.socket.end(
-        `HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(unavailable)}\r\n\r\n${unavailable}`
+        `HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: ${retrySeconds}\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(unavailable)}\r\n\r\n${unavailable}`
       );
     }
   };

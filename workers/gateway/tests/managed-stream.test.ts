@@ -41,9 +41,30 @@ test("upgrade refusals use the same route and readiness gates", async () => {
   assert.match(reserved, /^HTTP\/1\.1 404 /u);
   assert.match(control, /^HTTP\/1\.1 404 /u);
   assert.match(refused, /^HTTP\/1\.1 503 /u);
-  assert.doesNotMatch(refused, /retry-after/iu);
+  assert.match(refused, /\r\nRetry-After: 5\r\n/u);
   assert.ok(refused.endsWith('{"error":{"code":"managed_unavailable"}}'));
   assert.equal(gate.attempts, 0);
+});
+
+test("a worker that closes before the first byte leaves the request safe to repeat", async () => {
+  const worker = createServer();
+  const received = Promise.withResolvers<number>();
+  worker.on("connection", (socket) => {
+    socket.once("close", () => {
+      received.resolve(socket.bytesRead);
+    });
+    socket.end();
+  });
+  const gate = await fixture(worker);
+  // Without its body the request is not sent on yet.
+  const answer = await gate.raw(
+    "POST /v1/responses HTTP/1.1\r\nHost: test\r\nContent-Length: 2\r\n\r\n"
+  );
+  assert.match(answer, /^HTTP\/1\.1 503 /u);
+  assert.match(answer, /\r\nretry-after: 5\r\n/iu);
+  assert.ok(answer.endsWith('{"error":{"code":"managed_unavailable"}}'));
+  assert.equal(await received.promise, 0);
+  assert.equal(gate.attempts, 1);
 });
 
 test("HTTP streams the first chunk before the second and cuts a broken reply", async () => {

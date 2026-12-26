@@ -90,13 +90,13 @@ def discovery_and_upgrade(wire, key):
                "Sec-WebSocket-Key": base64.b64encode(secrets.token_bytes(16)).decode()}
     for path, fields, expected in (("/v1/models", headers(key), 200), (MODEL, {**headers(key), **upgrade}, 101)):
         code, public, body = wire.exchange_http(path, None, fields, "down")
-        assert code == 503 and "retry-after" not in dict(public)
+        assert code == 503 and dict(public).get("retry-after") == "5"
         assert body == b'{"error":{"code":"managed_unavailable"}}'
         result = wire.exchange_http(path, None, fields, "lost")
         local(result, 502)
         assert dict(result[1]).get("x-should-retry") == "false"
         assert wire.completed[-1][1][0] == expected
-        print("GET", path, "nothing written 503 without Retry-After, withheld writer", expected,
+        print("GET", path, "nothing written 503 with Retry-After 5, withheld writer", expected,
               "public 502 plain unconfirmed outcome, x-should-retry false, no Retry-After")
 
 
@@ -183,7 +183,7 @@ def models(wire, key, cluster, state):
                 break
             time.sleep(0.1)
             after = quota(cluster, state)
-        assert retry in (None, "1")
+        assert retry == ("5" if fault == "down" else None)
         print("Model", fault or "explicit retry", "status", code, "Retry-After", retry,
               "provider turns, recorded attempts, active holds, settled basis points", before[:4], "to", after[:4])
         if fault == "lost":
@@ -193,14 +193,14 @@ def models(wire, key, cluster, state):
         if fault == "down":
             assert body == b'{"error":{"code":"managed_unavailable"}}'
             print("Local model body matched nested managed_unavailable")
-            assert code == 503 and "retry-after" not in dict(public) and after == before
+            assert code == 503 and after == before
         else:
             writer = wire.completed[-1][1]
             assert writer[0] == 200 and json.loads(writer[2])["status"] == "completed"
             assert after[0] == before[0] + 1 and after[1] == before[1] + 1
             assert after[2] == 0 and after[3] > 0 and after[4] > before[4]
             if fault == "lost":
-                assert (code, retry) == (502, None)
+                assert code == 502
             else:
                 assert code == 200
         before = after
