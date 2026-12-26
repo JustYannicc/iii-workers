@@ -11,8 +11,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git edb5a02fee2aac641bfef8c31596d3bf26b7ad58 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3188d305f59939086149c223eee07b0de43600fb && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: cd ade/web && pnpm exec vitest run src/lib/console-ui-page-modules.test.ts src/lib/console-ui-page-from-module.test.tsx
       - run: cd database/ui && pnpm build && wc -c dist/*
       - run: cd database && cargo test --locked ui && cargo build --locked && cp target/debug/database ../built
       - run: mkdir out && mv built out/database
@@ -25,7 +26,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git edb5a02fee2aac641bfef8c31596d3bf26b7ad58 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3188d305f59939086149c223eee07b0de43600fb && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: "51724960513", github-token: "${{ github.token }}", path: got }
@@ -55,4 +56,4 @@ jobs:
           pnpm exec playwright test e2e/zz-try.spec.ts --reporter=line --workers=1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
-        with: { name: "pics-edb5a02fee2aac641bfef8c31596d3bf26b7ad58", path: "pics/\ntarget/console-e2e/**/logs/", retention-days: 3, if-no-files-found: ignore }
+        with: { name: "pics-3188d305f59939086149c223eee07b0de43600fb", path: "pics/\ntarget/console-e2e/**/logs/", retention-days: 3, if-no-files-found: ignore }
