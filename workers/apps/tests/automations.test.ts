@@ -518,6 +518,39 @@ test("a run the harness stopped goes on, once per turn that ended, or is over", 
   );
 });
 
+test("a call whose turn failed before it had its answer is lost, not made for ever", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* losing() {
+      const { chat, id, run } = yield* running(world);
+      const made: Message = {
+        content: [{ id: "mail", type: "function_call" }],
+        role: "assistant",
+      };
+      world.caller = "llm-router";
+      world.messages.set(chat, [made]);
+      world.status = { status: "failed", turn_id: "t1" };
+      yield* lookAfter(run);
+      assert.deepEqual(world.retried, []);
+      const more = world.sent.at(-1);
+      assert.deepEqual(
+        [more?.message, more?.idempotency_key],
+        [GO_ON, `${chat}/t1`]
+      );
+      const goesOn: Message = {
+        content: [{ text: GO_ON, type: "text" }],
+        role: "user",
+      };
+      world.messages.set(chat, [made, goesOn]);
+      yield* nextMessage(chat);
+      const { runs } = yield* call(getAutomation, { id });
+      assert.equal(runs[0]?.state, "failed");
+      assert.match(runs[0]?.why ?? "", /may have run/u);
+    })
+  );
+});
+
 const LASTING = { code: "harness.context_overflow", retryable: false };
 /** A failure the harness calls lasting, which passes once the router knows this worker again. */
 const UNKNOWN = { code: "harness.unknown_model", retryable: false };
