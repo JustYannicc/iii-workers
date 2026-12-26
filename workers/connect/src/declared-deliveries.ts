@@ -18,10 +18,15 @@ import { perAccountCopy } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
 import { overlap, patternOf } from "./declared-names.ts";
 import { allowAlive } from "./deliver.ts";
-import { forgetDelivery, listDeliveries } from "./delivery-records.ts";
+import {
+  asHeld,
+  deliveries,
+  forgetDelivery,
+  passOn,
+  valuesOf,
+} from "./delivery-records.ts";
 import type { AllowedDelivery } from "./delivery-records.ts";
 import { deliveryKey } from "./delivery-rules.ts";
-import { holdsOurs } from "./delivery-secrets.ts";
 
 /**
  * Whether what a person allowed covers everything the declared copy grants: the account the copy
@@ -79,11 +84,13 @@ export const deliveriesFor = Effect.fn("connect.declared.deliveriesFor")(
     const done: AllowedDelivery[] = [];
     const pattern =
       handover === undefined ? undefined : patternOf(handover.secret);
-    for (const delivery of yield* listDeliveries) {
+    for (const delivery of yield* deliveries.list) {
       if (delivery.service !== service.id) {
         if (
           pattern !== undefined &&
-          overlap(pattern, patternOf(delivery.secret))
+          valuesOf(delivery).some(({ secret }) =>
+            overlap(pattern, patternOf(secret))
+          )
         ) {
           return { reason: "name_delivered" as const };
         }
@@ -102,7 +109,7 @@ export const deliveriesFor = Effect.fn("connect.declared.deliveriesFor")(
       const same =
         handover !== undefined &&
         (yield* covers(service, handover, delivery)) &&
-        Option.isSome(yield* holdsOurs(delivery));
+        Option.isSome(yield* asHeld(delivery));
       if (!same) {
         return { reason: "delivery_elsewhere" as const };
       }
@@ -163,7 +170,50 @@ const keptFrom = (stored: Copy, copy: Copy): Copy => {
   return writing === undefined ? withAllowed : { ...withAllowed, writing };
 };
 
-/** The deliveries handed over: each becomes the entry's copy as it stands, and nothing is written. */
+/** Makes a delivery the entry's copy as it stands; nothing is written to the secret store. */
+const becomesCopy = Effect.fnUntraced(function* becomesCopy(
+  id: string,
+  handover: Handover,
+  delivery: AllowedDelivery
+) {
+  const key = deliveryKey(id, delivery.account, perAccountCopy(handover));
+  const allowed = yield* allowOf(delivery);
+  // Its readers as the secret grants them now, the allowed worker's: a declaration that names
+  // fewer has it written again with only those at the next check.
+  const kept: Copy = {
+    account: delivery.account,
+    at: delivery.written_at ?? delivery.confirmed_at,
+    key,
+    readers: [delivery.worker],
+    secret: delivery.secret,
+    service: id,
+    written: delivery.written,
+  };
+  const copy: Copy =
+    allowed === undefined
+      ? kept
+      : {
+          ...kept,
+          holder: { account_id: allowed.account_id, grant: allowed.grant },
+        };
+  // An allow is granted only with a record the hand-over makes. Over a record already there
+  // (a hand-over repeated because the delivery's removal failed, or a copy kept before), that
+  // record's allow and every name it remembers leaving stay exactly as they are, an allow
+  // ended included: the hand-over is never what forgets a name or gives an allow back.
+  const made = yield* copies.create(
+    key,
+    allowed === undefined ? copy : { ...copy, allowed }
+  );
+  if (!made) {
+    yield* copies.modify(key, (stored) => Option.some(keptFrom(stored, copy)));
+  }
+  yield* Effect.logInfo(`delivery handed to the declaration: ${id}`);
+});
+
+/**
+ * The deliveries handed over, each as it is kept now: a check may have written a newer token since
+ * they were looked at.
+ */
 export const takeOverDeliveries = Effect.fn("connect.declared.takeOver")(
   function* takeOverDeliveries(
     id: string,
@@ -176,41 +226,17 @@ export const takeOverDeliveries = Effect.fn("connect.declared.takeOver")(
       yield* Effect.logInfo(`delivery already handed over, forgotten: ${id}`);
     }
     for (const delivery of handed) {
-      const key = deliveryKey(id, delivery.account, perAccountCopy(handover));
-      const allowed = yield* allowOf(delivery);
-      // Its readers as the secret grants them now, the allowed worker's: a declaration that names
-      // fewer has it written again with only those at the next check.
-      const kept: Copy = {
-        account: delivery.account,
-        at: delivery.confirmed_at,
-        key,
-        readers: [delivery.worker],
-        secret: delivery.secret,
-        service: id,
-        written: delivery.written,
-      };
-      const copy: Copy =
-        allowed === undefined
-          ? kept
-          : {
-              ...kept,
-              holder: { account_id: allowed.account_id, grant: allowed.grant },
-            };
-      // An allow is granted only with a record the hand-over makes. Over a record already there
-      // (a hand-over repeated because the delivery's removal failed, or a copy kept before), that
-      // record's allow and every name it remembers leaving stay exactly as they are, an allow
-      // ended included: the hand-over is never what forgets a name or gives an allow back.
-      const made = yield* copies.create(
-        key,
-        allowed === undefined ? copy : { ...copy, allowed }
+      yield* passOn(delivery, (kept) =>
+        asHeld(kept).pipe(
+          Effect.flatMap((held) =>
+            becomesCopy(
+              id,
+              handover,
+              Option.getOrElse(held, () => kept)
+            )
+          )
+        )
       );
-      if (!made) {
-        yield* copies.modify(key, (stored) =>
-          Option.some(keptFrom(stored, copy))
-        );
-      }
-      yield* forgetDelivery(delivery);
-      yield* Effect.logInfo(`delivery handed to the declaration: ${id}`);
     }
   }
 );

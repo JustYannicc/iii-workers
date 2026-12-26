@@ -42,7 +42,9 @@ const copyFor = Effect.fnUntraced(function* copyFor(
 ) {
   const copy = Option.getOrUndefined(yield* copies.get(service.id));
   if (copy === undefined) {
-    return Option.getOrUndefined(yield* deliveries.get(service.id));
+    const delivery = Option.getOrUndefined(yield* deliveries.get(service.id));
+    // An Allow that is still being carried out may not have reached the store.
+    return delivery?.unfinished === true ? undefined : delivery;
   }
   return copy.writing === undefined &&
     copy.holder?.account_id === record.account_id &&

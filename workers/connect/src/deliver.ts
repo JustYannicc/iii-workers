@@ -39,7 +39,6 @@ import {
   isInPlace,
   isThere,
   keepCurrent,
-  listDeliveries,
   takeBack,
 } from "./delivery-records.ts";
 import type { AllowedDelivery } from "./delivery-records.ts";
@@ -58,6 +57,9 @@ import { atSite } from "./sites.ts";
 // A stock worker reads the token itself, so it is renewed this long before it runs out: longer
 // than the ten minutes between connect's checks.
 const AHEAD_MS = 15 * 60 * 1000;
+
+/** How often a token is asked for again because its delivery was written meanwhile. */
+const MAX_FETCHES = 3;
 
 /**
  * Where each proposed delivery of a service stands, for the page: one per connected account of
@@ -92,6 +94,7 @@ export const deliveryStates = Effect.fn("connect.deliveryStates")(
           });
           const confirmed =
             Option.isSome(allowed) &&
+            allowed.value.unfinished !== true &&
             !isAnother(holder, allowed.value) &&
             sameTarget(target, allowed.value) &&
             (Option.isNone(checked.why) || checked.unreadable);
@@ -280,8 +283,9 @@ const deliverOne = Effect.fn("connect.deliver")(function* deliver(
   const found = yield* accountAt(allowed.suite, allowed.account).pipe(
     Effect.option
   );
-  // A service that is gone first: nothing else needs to be asked.
-  if (given === undefined) {
+  // A service that is gone, or an Allow that never came to its end, first: nothing else needs to be
+  // asked.
+  if (given === undefined || allowed.unfinished === true) {
     yield* takeBack(allowed);
     return;
   }
@@ -317,20 +321,27 @@ const deliverOne = Effect.fn("connect.deliver")(function* deliver(
   if (found.value.status !== "connected") {
     return;
   }
-  yield* keepCurrent(
-    allowed,
-    found.value,
-    yield* freshToken(given, found.value)
-  );
+  let current = Option.some(allowed);
+  for (
+    let fetched = 0;
+    fetched < MAX_FETCHES && Option.isSome(current);
+    fetched += 1
+  ) {
+    current = yield* keepCurrent(
+      current.value,
+      found.value,
+      yield* freshToken(given, found.value)
+    );
+  }
 });
 
 /** Take back every delivery of a service: when whoever runs the engine removes it. */
 export const takeBackService = Effect.fn("connect.takeBackService")(
   function* takeBackService(service: string) {
-    const allowed = yield* listDeliveries;
+    const allowed = yield* deliveries.list;
     yield* Effect.forEach(
       allowed.filter((each) => each.service === service),
-      takeBack,
+      (each) => takeBack(each, true),
       { discard: true }
     );
   }
@@ -349,7 +360,7 @@ export const allowAlive = Effect.fn("connect.allowAlive")(function* allowAlive(
     account: allowed.account,
     service: allowed.suite,
   });
-  if (Option.isNone(stored)) {
+  if (Option.isNone(stored) || allowed.unfinished === true) {
     return false;
   }
   return (
@@ -387,7 +398,7 @@ export const deliverAll = Effect.fn("connect.deliverAll")(
     // A delivery of a declared id is the declaration's to hand over (declared-copies.ts), never
     // this check's to keep current: only one whose account is gone, or made again since the
     // person allowed it, is taken back here, since an allow dies with its account.
-    const listed = yield* listDeliveries;
+    const listed = yield* deliveries.list;
     const allowed: AllowedDelivery[] = [];
     for (const each of listed) {
       if ((yield* acceptedFor(each.service)) === undefined) {
