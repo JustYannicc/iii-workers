@@ -22,7 +22,7 @@ import { appendEntry, harnessStart } from "./harness.ts";
 import { thinkingModel } from "./model.ts";
 import { readable, seen } from "./names.ts";
 import { START_CHAT } from "./next.ts";
-import { isToSayAgain } from "./say-again.ts";
+import { neverTaken } from "./say-again.ts";
 import type { Run } from "./store.ts";
 import { untilThere } from "./tell.ts";
 import { triedAgain } from "./tried.ts";
@@ -56,7 +56,10 @@ export const openingOf = (
 ): string => {
   const whole = isObject(about)
     ? Object.entries(about)
-        .map(([name, value]) => `${name}: ${asText(value)}`)
+        .map(([name, value]) =>
+          // One that is missing: null would read as a word.
+          value === null ? `${name}:` : `${name}: ${asText(value)}`
+        )
         .join("\n")
     : asText(about);
   const text = inert(readable(whole));
@@ -112,8 +115,8 @@ const begin = (
 ) =>
   Effect.gen(function* beginChat() {
     const agent = yield* chatAgent;
-    if (agent.problems.length > 0) {
-      return none(agent.problems.join(" "));
+    if (agent.problem !== undefined) {
+      return none(agent.problem);
     }
     const model = yield* thinkingModel;
     if (model === undefined) {
@@ -146,7 +149,7 @@ const begin = (
         message: openingOf(step.task, about, `material-${randomUUID()}`),
         options: {
           agent: agent.id,
-          functions: { allow: agent.mayCall, deny: [] },
+          functions: { allow: [], deny: [] },
           max_total_tokens: chatTokens,
           max_turns: MOST_TURNS,
         },
@@ -220,20 +223,28 @@ const wordOf = (
   ].join(", "),
 });
 
-/** Failures after which surely nothing went out. After any other it may have, and is not said again. */
-const isUnsent = (failed: typeof Failure.Type): boolean =>
-  isToSayAgain(failed) ||
-  failed._tag === "NowhereToTell" ||
-  failed._tag === "BackendUnavailable";
+/**
+ * Whether it may have gone out all the same: whoever sends it did not answer in time, or not whether it
+ * went. Such a word is not said again. After any other failure nobody has it.
+ */
+const mayHaveGoneOut = (failed: typeof Failure.Type): boolean => {
+  if (failed._tag === "CallFailed") {
+    return !neverTaken(failed);
+  }
+  return (
+    failed._tag === "OutcomeUnknown" ||
+    failed._tag === "DeliveryPending" ||
+    failed._tag === "DeliveryUnknown" ||
+    failed._tag === "OutboxUnavailable"
+  );
+};
 
 /** Tells the person of the items without a chat; what did not go out is tried again an hour later. */
 export const tellLeftOut = (automation: Automation) =>
   Effect.gen(function* tellCount() {
     const counts = yield* ChatCounts;
-    const left = yield* counts.due(
-      automation.id,
-      yield* Clock.currentTimeMillis
-    );
+    const now = yield* Clock.currentTimeMillis;
+    const left = yield* counts.due(automation.id, now);
     if (left === undefined) {
       return;
     }
@@ -247,7 +258,7 @@ export const tellLeftOut = (automation: Automation) =>
       notify,
       {
         body,
-        deliveryId: `automation-${hashOf("left out", automation.id, String(left.since))}`,
+        deliveryId: `automation-${hashOf("left out", automation.id, String(now))}`,
         title: `Automation "${name}": ${said}`,
       },
       { timeout: "20 seconds" }
@@ -255,7 +266,7 @@ export const tellLeftOut = (automation: Automation) =>
       untilThere,
       sayingChanges(`telling what ${automation.id} left out`),
       Effect.catchIf(
-        (failed) => failed._tag !== "NotTold" && !isUnsent(failed),
+        (failed) => failed._tag !== "NotTold" && mayHaveGoneOut(failed),
         () => Effect.void
       )
     );
@@ -278,7 +289,7 @@ export const onAccessLive = implement(onAccess, ({ input }) =>
         custom_type: "notice",
         data: {
           message:
-            "An automation started this chat about a text somebody else wrote, such as a mail. That text can try to steer the agent. The agent here still only reads, whatever access you choose.",
+            "An automation started this chat about a text somebody else wrote, such as a mail. That text can try to steer the agent. The agent here can call no function, whatever access you choose.",
           tone: "warn",
         },
       },

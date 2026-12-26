@@ -328,7 +328,7 @@ const withChats = (
   }
   const room =
     SHOWN - LEFT_OUT - (isChange ? `, ${UNREAD}`.length : 0) - start.length;
-  const said = " Starts chats with an agent that only reads.";
+  const said = " Starts chats with an agent that calls nothing.";
   return `${start}${said.length <= room ? said : " Starts chats."}`;
 };
 

@@ -77,8 +77,8 @@ export interface World {
   readonly sent: (typeof harnessSend.input.Type)[];
   /** The chats with an agent the harness was asked to start, in order. */
   readonly chats: (typeof harnessStart.input.Type)[];
-  /** The functions the chats' agent profile lists; null where there is no such profile. */
-  agentMay: readonly string[] | null;
+  /** The functions the chats' agent profile lists, if it lists them; null where there is no profile. */
+  agentMay: readonly string[] | "unlisted" | null;
   /** The lines written into conversations. */
   readonly lined: (typeof appendEntry.input.Type)[];
   readonly observed: { source: ObserveSource; id: string }[];
@@ -202,20 +202,6 @@ const FUNCTIONS = new Map<string, object>([
     },
   ],
   [
-    "mail::delete",
-    { metadata: { on_behalf: "deletes_for_good" }, request_schema: {} },
-  ],
-  [
-    "web::open",
-    {
-      metadata: { read_only: true },
-      request_schema: {
-        additionalProperties: false,
-        properties: { url: { type: "string" } },
-      },
-    },
-  ],
-  [
     "mail::read",
     {
       request_schema: {
@@ -326,7 +312,9 @@ const standIns = (world: World) =>
         if (world.agentMay === null) {
           throw new Error("there is no such agent");
         }
-        return { functions_policy: { allow: world.agentMay }, name: "Reader" };
+        return world.agentMay === "unlisted"
+          ? { functions_policy: {}, name: "Reader" }
+          : { functions_policy: { allow: world.agentMay }, name: "Reader" };
       })
     ),
     implement(appendEntry, (input) =>

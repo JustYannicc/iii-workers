@@ -34,7 +34,10 @@ const StoredChats = Schema.Struct({
   ),
 });
 type Chats = typeof StoredChats.Type;
-const table: Table<Chats> = { codec: Schema.toCodecJson(StoredChats) };
+const codec = Schema.toCodecJson(StoredChats);
+const readChats = Schema.decodeUnknownOption(codec);
+/** As it is written: a record that no longer reads begins anew, and is in no run's way. */
+const table: Table<Schema.Json> = { codec: Schema.toCodecJson(Schema.Json) };
 
 /** One chat of a run: `id` names it, the same however often it is tried. */
 export interface Starting {
@@ -86,10 +89,10 @@ const due = (was: Chats, now: number): Changed<LeftOut | undefined> => {
       : [was.saying, { ...was, saying: { ...was.saying, triedAt: now } }];
   }
   const { left, ...rest } = was;
-  // Not while more may follow at once, and once an hour at most.
+  // Not while more may follow at once, unless they keep coming, and once an hour at most.
   const isDue =
     left !== undefined &&
-    left.last <= now - MINUTE &&
+    (left.last <= now - MINUTE || left.since <= now - 10 * MINUTE) &&
     (was.saidAt === undefined || was.saidAt <= now - HOUR);
   if (!isDue) {
     return [undefined];
@@ -146,12 +149,18 @@ export const chatCountsLayer: Layer.Layer<ChatCounts, never, IIIWorker> =
           const slot = { key: automation, scope: SCOPE };
           for (let round = 0; round < ROUNDS; round += 1) {
             const was = yield* journal.get(table, slot);
-            const [answer, next] = make(
-              Option.getOrElse(was, (): Chats => ({ at: [] }))
+            const [answer, changed] = make(
+              was.pipe(
+                Option.flatMap(readChats),
+                Option.getOrElse((): Chats => ({ at: [] }))
+              )
             );
-            if (next === undefined) {
+            if (changed === undefined) {
               return answer;
             }
+            const next = yield* Schema.encodeEffect(codec)(changed).pipe(
+              Effect.orDie
+            );
             const wrote = Option.isNone(was)
               ? Option.isNone(yield* journal.create(table, slot, next))
               : yield* journal.swap(table, slot, was.value, next);

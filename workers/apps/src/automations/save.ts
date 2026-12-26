@@ -176,7 +176,8 @@ const inspect = (definition: Definition) =>
       );
     }
     if (startsChats(definition.steps)) {
-      problems.push(...(yield* chatAgent).problems);
+      const { problem } = yield* chatAgent;
+      problems.push(...(problem === undefined ? [] : [problem]));
       if (!thinks && (yield* thinkingModel) === undefined) {
         problems.push(
           "It has a chat step, and no model is set up on this engine: the person adds a model account first."

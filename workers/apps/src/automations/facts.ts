@@ -3,7 +3,6 @@ import { Effect, Option, Schema } from "effect";
 import { call } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 
-import { takesNoAddress } from "./arguments.ts";
 import type { FunctionFacts } from "./check.ts";
 
 const Arguments = Schema.Struct({
@@ -51,7 +50,6 @@ const factsOf = (
       fn.metadata?.read_only === true &&
       (fn.metadata.on_behalf ?? undefined) === undefined,
     staysWithPerson: fn.metadata?.on_behalf === "nobody_else",
-    takesNoAddress: takesNoAddress(fn.request_schema),
     tellsPerson: fn.metadata?.on_behalf === "sends_to_person",
     watchedWith:
       Option.getOrUndefined(readArguments(fn.args_format))?.required ?? [],

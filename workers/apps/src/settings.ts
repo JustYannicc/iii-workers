@@ -8,7 +8,7 @@ export const settings = defineSettings({
   schema: Schema.Struct({
     chatAgent: Schema.String.annotate({
       description:
-        "The agent profile that chats started by automations run as, which has to list by name the functions it may call, all of them only reading.",
+        "The agent profile that chats started by automations run as, which must be one that may call no function.",
       title: "Agent for chats of automations",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("automation-reader"))),
     chatTokens: Schema.Int.check(
