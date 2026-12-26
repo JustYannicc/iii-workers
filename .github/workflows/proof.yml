@@ -12,7 +12,7 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: "gate, all three", commit: 3d53dc419c3bb79501873ac93c5a881c30d8d886, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast -- --nocapture 2>&1 | tee /tmp/tests; a=${PIPESTATUS[0]}; if grep -q 'skipping:' /tmp/tests; then echo 'RED: tests skipped themselves'; a=1; fi; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
+          - { name: "gate, all three", commit: a34da4077c8dca1ec55497d2abdc5b339d9e310a, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast -- --nocapture 2>&1 | tee /tmp/tests; a=${PIPESTATUS[0]}; if grep -q 'skipping:' /tmp/tests; then echo 'RED: tests skipped themselves'; a=1; fi; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
