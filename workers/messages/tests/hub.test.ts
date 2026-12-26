@@ -889,6 +889,22 @@ test("a cursor given out for another call is BadId, never passed to a backend as
   assert.deepEqual(asked, []);
 });
 
+for (const [what, cursors] of Object.entries({
+  "a name that is none": { "Not a backend": "p2" },
+  "a name that is none beside a backend's": {
+    "Not a backend": "x",
+    alpha: "p2",
+  },
+  "no name": {},
+})) {
+  test(`a joined cursor with ${what} is BadId, and no backend is asked`, async () => {
+    const cursor = Buffer.from(JSON.stringify(cursors)).toString("base64url");
+    const { result } = await run(call(chatsList, { cursor }));
+    assert.ok(result._tag === "Failure" && result.failure instanceof BadId);
+    assert.deepEqual(asked, []);
+  });
+}
+
 test("a write that shows another recipient or network than the chat's is refused, and nothing is sent", async () => {
   gate.clear();
   const toGrace = { ...ada, text: "x", to: "Grace" };

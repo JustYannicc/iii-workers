@@ -168,3 +168,17 @@ test("a cursor holding several backends' pages is no list cursor, and no backend
   assert.ok(refused._tag === "BadId");
   assert.deepEqual(asked, { alpha: [], beta: [] });
 });
+
+test("a cursor with a name that is no backend's beside one that is, is no list cursor either", async () => {
+  const { asked, run } = setup();
+  const refused = await run(
+    Effect.flip(
+      call(list, {
+        chat: "alpha:room",
+        cursor: keyed({ "Not a backend": "x", alpha: "a-2" }),
+      })
+    )
+  );
+  assert.ok(refused._tag === "BadId");
+  assert.deepEqual(asked, { alpha: [], beta: [] });
+});
