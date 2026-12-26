@@ -4,9 +4,8 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import held from "../openapi/tasks.json" with { type: "json" };
-import { describedBy } from "../src/api.ts";
 import { tables } from "../src/tables.ts";
-import { beginsTask, begunSchema } from "../src/tasks.ts";
+import { beginsTask, begunSaid, begunSchema } from "../src/tasks.ts";
 
 const all = Object.values(tables).flatMap((table) =>
   table.operations.map((operation) => ({ operation, table }))
@@ -28,8 +27,8 @@ test("each of them is a write there is, and says that it only begins", () => {
   for (const { operation, table } of begun) {
     assert.equal(operation.effect, "write", operation.name);
     assert.match(
-      describedBy(table, operation),
-      /It (?:only begins|may only begin) the work, and answers so \(started\): jira::api::get-task says how it ends\.$/u
+      begunSaid(table, operation),
+      /^ It (?:only begins|may only begin) the work, and answers so \(started\): jira::api::get-task says how it ends\.$/u
     );
   }
 });

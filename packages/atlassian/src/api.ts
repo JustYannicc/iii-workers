@@ -132,7 +132,7 @@ export const describedBy = (table: OperationTable, operation: Operation) => {
     replaces.length === 0
       ? about
       : `${about.replace(/[^.!?]$/u, "$&.")} ${replaces.join(" ")}`;
-  return `${says} Atlassian's ${operation.method} ${operation.path}, from ${table.title}.${begunSaid(table, operation)}`;
+  return `${says} Atlassian's ${operation.method} ${operation.path}, from ${table.title}.`;
 };
 
 /** What a function of `operation` can fail with: one that begins a task, with a task that failed too. */
@@ -159,7 +159,7 @@ export const apiFunctions = <F, R>(
   return schemasOf(table, options).map(({ input, operation, output }) =>
     implement(
       defineFunction({
-        description: describedBy(table, operation),
+        description: `${describedBy(table, operation)}${begunSaid(table, operation)}`,
         error: failingAs(options.failure, table, operation),
         id: idOf(table, operation),
         input,

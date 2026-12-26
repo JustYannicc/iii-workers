@@ -14,7 +14,7 @@ import { requestOf } from "./request.ts";
 const SEE_OTHER = 303;
 /** How Atlassian documents a task: the one read that says how it stands. */
 const TASK_PATH = "/rest/api/3/task/{taskId}";
-const TASK_IN_PATH = /\/rest\/api\/3\/task\/(?<task>[\w-]{1,64})$/u;
+const TASK_IN_PATH = /^\/rest\/api\/3\/task\/(?<task>[\w-]{1,64})$/u;
 
 /** By document, then by method and path: `always`, or `sometimes` where it can also be done at once. */
 const byDocument = new Map(
@@ -44,15 +44,20 @@ const taskOf = (table: OperationTable) => {
 const lookBy = (table: OperationTable) =>
   `${table.worker}::${table.segment}::${taskOf(table).name}`;
 
-/** What a write that begins a task comes to: its answer, or the task's id where that can be told. */
+/**
+ * What a write that begins a task comes to: its answer, or the id of the task; undefined where Atlassian
+ * answered as it does when it begins one, and nobody can tell which.
+ */
 export type Begun =
   | { readonly answer: unknown }
   | { readonly task: string | undefined };
 
 /**
  * One write that may begin a task, by the kit's `sendHeld`, with nothing followed: the redirect says
- * which task it is. `site` is the address of the site, where Atlassian may keep the task too: then only
- * that it began is known. A redirect to anywhere else is no word of a task, and fails as it does.
+ * which task it is. `root` is the path of the site the call goes to, and only a task under it, or under
+ * none, is this call's. `site` is the site's own address, where Atlassian may keep the task too: connect
+ * tells no more of that than its host, so the task is not known then. Any other redirect is no word of a
+ * task, and fails as it does.
  */
 export const begins = <
   E extends {
@@ -62,7 +67,7 @@ export const begins = <
   },
   R,
 >(
-  site: string,
+  { root, site }: { readonly root: string; readonly site: string },
   sendHeld: (
     held: (to: RedirectedTo) => undefined
   ) => Effect.Effect<unknown, E, R>
@@ -70,7 +75,10 @@ export const begins = <
   Effect.suspend(() => {
     let task: string | undefined;
     return sendHeld(({ path }) => {
-      task = TASK_IN_PATH.exec(path)?.groups?.task;
+      const under = path.startsWith(`${root}/`)
+        ? path.slice(root.length)
+        : path;
+      task = TASK_IN_PATH.exec(under)?.groups?.task;
     }).pipe(
       Effect.map((answer): Begun => ({ answer })),
       Effect.catchIf(
@@ -97,15 +105,26 @@ export class TaskFailed extends Schema.TaggedError<TaskFailed>()("TaskFailed", {
 }
 const isFailed = Schema.is(TaskFailed.fields.status);
 
+const COMPLETE = "COMPLETE";
 const Task = Schema.Struct({
   id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  result: Schema.optionalKey(Schema.Json),
   status: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 const readTask = Schema.decodeUnknownOption(Task);
 const readJson = Schema.decodeUnknownOption(Schema.Json);
+/** The names and values of an object; undefined for any other value. */
+const entriesOf = Schema.decodeUnknownOption(
+  Schema.Record(Schema.String, Schema.Json)
+);
+/** Whether it is one of Atlassian's collections of errors, which has its messages in it. */
+const hasMessages = Schema.is(Schema.Struct({ errorMessages: Schema.Json }));
+/** Neither null nor empty: Atlassian writes no error as `[]`, `{}` or `""`. */
+const isSomething = (value: Schema.Json) =>
+  !["null", "[]", "{}", '""'].includes(JSON.stringify(value));
 
-const LOOK =
-  "Atlassian works on it in the background and does not say as which task: look whether what was to change has changed.";
+const NOT_AGAIN = "It can take minutes. Do not send it again meanwhile.";
+const LOOK = `Atlassian answered as it does when it begins such work, and does not say as which task: look whether what was to change has changed. ${NOT_AGAIN}`;
 
 /** What a write that begins a task answers, beside its own answer where it can be done at once. */
 export const begunSchema = (
@@ -121,7 +140,7 @@ export const begunSchema = (
     properties: {
       finished: {
         description:
-          "Whether the task says it is complete; false while it is not, or when that cannot be told.",
+          "Whether the task says it is complete, which it can be with errors: look says so, and task.result has them. False while it is not, or when that cannot be told.",
         type: "boolean",
       },
       look: {
@@ -129,9 +148,9 @@ export const begunSchema = (
         type: "string",
       },
       started: {
-        const: true,
         description:
-          "Atlassian began it. It works on in the background: this does not say that it is done.",
+          "true: Atlassian began it. likely: it answered as it does when it begins, and nobody can tell more. It works on in the background: neither says that it is done.",
+        enum: [true, "likely"],
       },
       task: taskOf(table).output,
       task_id: {
@@ -154,25 +173,50 @@ export const begunSaid = (table: OperationTable, operation: Operation) => {
   return ` ${how === "always" ? "It only begins" : "It may only begin"} the work, and answers so (started): ${lookBy(table)} says how it ends.`;
 };
 
+/**
+ * Whether a task's result lists an error or something it left unchanged, however deep. As in Atlassian's
+ * example `errors` holds its messages and, by field, more `errors`; both can be there and empty.
+ */
+const listsErrors = (value: Schema.Json): boolean => {
+  if (Array.isArray(value)) {
+    return value.some(listsErrors);
+  }
+  const all = Option.getOrElse(entriesOf(value), (): Schema.JsonObject => ({}));
+  return Object.entries(all).some(([name, each]) => {
+    const isListed =
+      ["errorMessages", "unmodifiedIssues"].includes(name) ||
+      (name === "errors" && !hasMessages(each));
+    return (isListed && isSomething(each)) || listsErrors(each);
+  });
+};
+/** Where to look, by the task's id and how it stands. */
+const lookAt = (
+  table: OperationTable,
+  id: string,
+  { result, status }: typeof Task.Type
+) => {
+  if (status !== COMPLETE) {
+    return `${lookBy(table)} with the taskId ${id} says how it ends. ${NOT_AGAIN}`;
+  }
+  return result !== undefined && listsErrors(result)
+    ? "It is complete, with errors: task.result lists them, and what was not changed."
+    : "It is complete.";
+};
 /** The answer by how the task stands, as `begunSchema` has it; a task that failed is a failure. */
 const asBegun = (
   table: OperationTable,
   id: string | undefined,
   task: Schema.Json
 ) => {
-  const { status } = Option.getOrElse(readTask(task), () => ({
-    status: undefined,
-  }));
-  const look =
-    id === undefined
-      ? LOOK
-      : `${lookBy(table)} with the taskId ${id} says how it ends.`;
+  const how = Option.getOrElse(readTask(task), (): typeof Task.Type => ({}));
+  const { status } = how;
+  const look = id === undefined ? LOOK : lookAt(table, id, how);
   return isFailed(status)
     ? Effect.fail(new TaskFailed({ look, status, task_id: id ?? null }))
     : Effect.succeed({
-        finished: status === "COMPLETE",
+        finished: status === COMPLETE,
         look,
-        started: true,
+        started: id === undefined ? "likely" : true,
         task,
         task_id: id ?? null,
       });
@@ -196,9 +240,15 @@ export const callBeginning = <F, R>(
       if (beginsTask(table, operation) === "sometimes") {
         return came.answer ?? null;
       }
+      // Done at once, which Atlassian does not document: a task only where it says how it stands.
       const done = Option.getOrNull(readJson(came.answer));
-      const id = Option.getOrUndefined(readTask(done))?.id;
-      return yield* asBegun(table, id ?? undefined, done);
+      const { id, status } = Option.getOrElse(
+        readTask(done),
+        (): typeof Task.Type => ({})
+      );
+      return id !== undefined && id !== null && (status ?? "") !== ""
+        ? yield* asBegun(table, id, done)
+        : yield* asBegun(table, undefined, null);
     }
     const { task: id } = came;
     log.set({ [table.worker]: { task: id ?? "unknown" } });

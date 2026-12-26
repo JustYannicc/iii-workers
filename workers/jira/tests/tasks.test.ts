@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { TaskFailed } from "atlassian";
 import { ServiceRefused } from "connect/service-contract";
 import type { Answer } from "connect/testing";
-import type { Schema } from "effect";
+import { Schema } from "effect";
 import { test } from "vitest";
 
 import * as jira from "../src/contracts.ts";
@@ -19,7 +19,8 @@ const ATLASSIAN =
   "https://api.atlassian.com/ex/jira/c0ffee00-0000-4000-8000-000000000001";
 const TASK = "/rest/api/3/task/10641";
 const BEGUN = "POST /rest/api/3/project/WEB/delete";
-const LOOK = "jira::api::get-task with the taskId 10641 says how it ends.";
+const NOT_AGAIN = "It can take minutes. Do not send it again meanwhile.";
+const LOOK = `jira::api::get-task with the taskId 10641 says how it ends. ${NOT_AGAIN}`;
 
 const leadingTo = (location: string): Answer => ({
   body: null,
@@ -34,6 +35,21 @@ interface Case {
   readonly contract?: typeof DELETES;
   readonly tasks?: Readonly<Record<string, Schema.Json>>;
 }
+const Answered = Schema.Struct({
+  finished: Schema.Boolean,
+  look: Schema.String,
+  started: Schema.Json,
+  task_id: Schema.NullOr(Schema.String),
+});
+const readAnswer = Schema.decodeUnknownSync(Answered);
+const having = (...[answer]: Parameters<typeof readAnswer>) => {
+  const { finished, look } = readAnswer(answer);
+  return [finished, look];
+};
+const startedOf = (...[answer]: Parameters<typeof readAnswer>) => {
+  const { started, task_id } = readAnswer(answer);
+  return [started, task_id];
+};
 const come = async (cases: readonly Case[]) =>
   await make(
     cases.map(({ answers, contract = DELETES, tasks = {} }) => ({
@@ -71,7 +87,7 @@ test("a task that runs is started and not finished, and is looked at once", asyn
     all.map(({ answer }) => answer),
     stands.map((status) => ({
       finished: status === "COMPLETE",
-      look: LOOK,
+      look: status === "COMPLETE" ? "It is complete." : LOOK,
       started: true,
       task: task(status),
       task_id: "10641",
@@ -80,6 +96,64 @@ test("a task that runs is started and not finished, and is looked at once", asyn
   for (const { sent } of all) {
     assert.deepEqual(sent.slice(-2), [BEGUN, `GET ${TASK}`]);
   }
+});
+
+test("a task that is complete with errors says so", async () => {
+  // As in Atlassian's example, and one whose lists of errors are empty.
+  const results = [
+    {
+      errors: {
+        errorMessages: ["Option 2 cannot be set on issue MKY-5"],
+        errors: {},
+        httpStatusCode: { empty: false, present: true },
+      },
+      modifiedIssues: [10_001],
+      unmodifiedIssues: [10_005],
+    },
+    { errors: { errorMessages: [], errors: {} }, modifiedIssues: [10_001] },
+  ];
+  // The first has an empty list too, beside one that is not.
+  const all = await answered(
+    results.map((result) => ({
+      answers: AT_ATLASSIAN,
+      tasks: { [TASK]: { id: "10641", result, status: "COMPLETE" } },
+    }))
+  );
+  assert.deepEqual(
+    all.map(({ answer }) => having(answer)),
+    [
+      [
+        true,
+        "It is complete, with errors: task.result lists them, and what was not changed.",
+      ],
+      [true, "It is complete."],
+    ]
+  );
+});
+
+test("an answer Atlassian does not document is a task only where it says how it stands", async () => {
+  const bodies = [{ id: "10000", key: "WEB" }, null, task("RUNNING")];
+  const all = await answered(
+    bodies.map((body) => ({ answers: { body, status: 200 } }))
+  );
+  assert.deepEqual(
+    all.map(({ answer }) => startedOf(answer)),
+    [
+      ["likely", null],
+      ["likely", null],
+      [true, "10641"],
+    ]
+  );
+});
+
+test("a task under no site's path is this call's too", async () => {
+  const [begun] = await answered([
+    {
+      answers: leadingTo(`https://api.atlassian.com${TASK}`),
+      tasks: { [TASK]: task("RUNNING") },
+    },
+  ]);
+  assert.deepEqual(startedOf(begun?.answer), [true, "10641"]);
 });
 
 test("a task that failed is a failure, which says that part of it may be done", async () => {
@@ -107,14 +181,14 @@ test("a task nobody can read was begun all the same", async () => {
   ]);
   assert.deepEqual(begun?.answer, {
     finished: false,
-    look: "jira::api::get-task with the taskId 77 says how it ends.",
+    look: `jira::api::get-task with the taskId 77 says how it ends. ${NOT_AGAIN}`,
     started: true,
     task: null,
     task_id: "77",
   });
 });
 
-test("where the task stands at the site's own address, only that it began is known", async () => {
+test("where the task stands at the site's own address, that it began is only likely", async () => {
   const [begun] = await answered([
     {
       answers: leadingTo(`https://example.atlassian.net${TASK}`),
@@ -123,8 +197,8 @@ test("where the task stands at the site's own address, only that it began is kno
   ]);
   assert.deepEqual(begun?.answer, {
     finished: false,
-    look: "Atlassian works on it in the background and does not say as which task: look whether what was to change has changed.",
-    started: true,
+    look: `Atlassian answered as it does when it begins such work, and does not say as which task: look whether what was to change has changed. ${NOT_AGAIN}`,
+    started: "likely",
     task: null,
     task_id: null,
   });
@@ -135,6 +209,13 @@ test("a redirect that is no word of a task says nothing of a beginning", async (
   const all = await failed([
     { answers: leadingTo("https://id.atlassian.com/login") },
     { answers: leadingTo(`${ATLASSIAN}/rest/api/3/project/WEB`) },
+    // Tasks of another site and of another product, with the number of one that is there.
+    ...["jira/c0ffee00-0000-4000-8000-000000000002", "confluence/x"].map(
+      (root) => ({
+        answers: leadingTo(`https://api.atlassian.com/ex/${root}${TASK}`),
+        tasks: { [TASK]: task("COMPLETE") },
+      })
+    ),
     // One that Atlassian does not document to begin a task.
     { answers: AT_ATLASSIAN, contract: taking(jira.apiDeleteProject) },
     // Only 303 is Atlassian's word for a beginning.
@@ -144,7 +225,7 @@ test("a redirect that is no word of a task says nothing of a beginning", async (
     assert.ok(failure instanceof ServiceRefused, String(failure));
     return failure.status;
   });
-  assert.deepEqual(refused, [303, 303, 303, 302]);
+  assert.deepEqual(refused, [303, 303, 303, 303, 303, 302]);
 });
 
 test("what Jira refuses stays a refusal", async () => {
