@@ -91,7 +91,7 @@ export const changeAddressLive = implement(
       );
       if (after.path_with_namespace !== address) {
         return yield* new UnexpectedAnswer({
-          reason: `GitLab shows the project at ${after.path_with_namespace}, not at ${address}: look at it before anything else`,
+          reason: `GitLab shows the project at ${after.path_with_namespace}, not at ${address}${look_at === undefined ? "" : ", and may still be at it"}: look at it before anything else`,
           service: "GitLab",
         });
       }

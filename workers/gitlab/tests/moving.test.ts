@@ -142,7 +142,7 @@ test.each(NO_ANSWER)(
     assert.ok(not.result._tag === "Failure");
     assert.match(
       JSON.stringify(not.result.failure),
-      /shows the project at team.engine,/u
+      /shows the project at team.engine, .*may still be at it/u
     );
     const unknown = await move({ answer });
     assert.ok(unknown.result._tag === "Failure");
