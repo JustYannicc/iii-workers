@@ -101,6 +101,7 @@ test("reading an event shapes it, with the account's own answer and the video li
     ical_uid: null,
     id: "e1",
     label_id: null,
+    links: { description: [], files: [], location: [] },
     location: null,
     meet_link: "https://meet.google.com/abc-defg-hij",
     my_response: "needsAction",

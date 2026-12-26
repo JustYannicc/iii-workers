@@ -5,6 +5,7 @@ import { reads } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
 import { account, calendarId, Failure } from "./common.ts";
+import { LinksNow } from "./event-links.ts";
 import { Event, EventType, Instant, TimeZone } from "./shapes.ts";
 
 const Page = Schema.Struct({
@@ -31,7 +32,13 @@ export const getEvent = defineFunction({
   error: Failure,
   id: "google-calendar::events::get",
   input: Schema.Struct({ account, calendar_id: calendarId, id: Id }),
-  output: Event,
+  output: Schema.Struct({
+    ...Event.fields,
+    links: LinksNow.annotate({
+      description:
+        "Where every link of its description and of its place, and each of its files, leads, each once. A call that shows the event to more guests takes it as links_now.",
+    }),
+  }),
 });
 
 export const listEvents = defineFunction({

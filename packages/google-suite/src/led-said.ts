@@ -193,7 +193,7 @@ interface Ways {
   readonly isTight?: boolean;
   readonly isTotals?: boolean;
 }
-const waysOf = ({ isTotals = true }: Ways) => ({
+export const waysOf = ({ isTotals = true }: Ways) => ({
   early: (piece: Said, instead: Said) =>
     isTotals ? mayGo(1, piece, instead) : shorter(piece, instead),
   last: (piece: Said, instead: Said) =>

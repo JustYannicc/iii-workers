@@ -57,10 +57,10 @@ import {
   OWN,
   PUBLIC,
   SERIES,
-  RIGHTS_NOW,
   SHARED,
   TEAM_ID,
   there,
+  INVITING_NOW,
 } from "./there.ts";
 
 const team = {
@@ -149,7 +149,7 @@ const cases: readonly Case[] = [
     describeUpdateAny,
     {
       ...met,
-      ...RIGHTS_NOW,
+      ...INVITING_NOW,
       add_guests: ["di@example.com"],
       location: "Garden",
       public_calendar: false,
@@ -189,7 +189,7 @@ const cases: readonly Case[] = [
     {
       ...met,
       ...when,
-      ...RIGHTS_NOW,
+      ...INVITING_NOW,
       public_destination: false,
       public_details: false,
     },
@@ -396,7 +396,7 @@ const facts: readonly (readonly [
   ["declines", { may_decline: true }, there({ event: MET })],
   [
     "other_guests",
-    { ...RIGHTS_NOW, add_guests: ["BO@example.com"] },
+    { ...INVITING_NOW, add_guests: ["BO@example.com"] },
     there({ event: MET }),
   ],
   [
@@ -433,7 +433,7 @@ test("guests who stay keep their answers, and only those named change", async ()
     updateAnyEvent,
     {
       ...met,
-      ...RIGHTS_NOW,
+      ...INVITING_NOW,
       add_optional_guests: ["di@example.com"],
       make_optional: ["bo@example.com"],
       make_required: ["CY@example.com"],

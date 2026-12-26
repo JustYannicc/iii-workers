@@ -33,6 +33,11 @@ export const RIGHTS_NOW = {
   guests_can_invite_others_now: true,
   guests_can_modify_now: false,
 } as const;
+/** The same with where the links lead of what it says, as a call that invites somebody to it says both. */
+export const INVITING_NOW = {
+  ...RIGHTS_NOW,
+  links_now: { description: [], files: [], location: [] },
+} as const;
 /** The same with two guests. */
 export const MET = { ...OWN, attendees: [ME, BO, CY] } satisfies Fields;
 /** An invitation from Bo. */

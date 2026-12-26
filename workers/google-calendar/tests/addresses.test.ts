@@ -9,7 +9,7 @@ import { test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
 import { AS_IT_IS, lineOf } from "./approvals.ts";
-import { RIGHTS_NOW, TEAM_ID } from "./there.ts";
+import { TEAM_ID, INVITING_NOW } from "./there.ts";
 
 const BO = "bo@example.com";
 const DI = "di@example.com";
@@ -111,12 +111,17 @@ test.each([
     contracts.updateAnyEvent,
     contracts.describeUpdateAny,
     [
-      { ...event, ...RIGHTS_NOW, add_guests: [BO], add_optional_guests: [DI] },
+      {
+        ...event,
+        ...INVITING_NOW,
+        add_guests: [BO],
+        add_optional_guests: [DI],
+      },
       { ...event, remove_guests: [BO] },
       { ...event, make_optional: [BO], make_required: [DI] },
       {
         ...event,
-        ...RIGHTS_NOW,
+        ...INVITING_NOW,
         add_guests: guests(20),
         remove_guests: guests(20, "other"),
       },
@@ -171,7 +176,7 @@ test("a guest with another letter is named before those taken off with a letter 
   assert.match(
     await lineOf(contracts.describeUpdateAny, {
       ...event,
-      ...RIGHTS_NOW,
+      ...INVITING_NOW,
       add_guests: [...guests(20), "zoe@ex\u0430mple.com"],
       guests_now: 6,
       remove_guests: Array.from(

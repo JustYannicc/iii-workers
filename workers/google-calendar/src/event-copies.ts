@@ -15,6 +15,7 @@ import {
   duplicateAnyEvent,
 } from "./event-asks-contracts.ts";
 import {
+  areLinksAsRead,
   areRightsAsRead,
   isAsRead,
   read,
@@ -161,6 +162,7 @@ export const duplicateAnyEventLive = implement(duplicateAnyEvent, (input) =>
     yield* isVersion(original, input.version);
     yield* isAsRead(original, input);
     yield* areRightsAsRead(original, input);
+    yield* areLinksAsRead(original, input);
     yield* heldTo(
       "event",
       "public_details",

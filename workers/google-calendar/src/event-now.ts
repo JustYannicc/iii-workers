@@ -1,7 +1,7 @@
 // An event as it is just before a write: whether anybody else is on it, and whether it is the one
 // the person read about.
 import type { ServiceCall } from "connect/service";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import { AsksFirst, heldTo, leftTo } from "./asks.ts";
 import {
@@ -9,6 +9,7 @@ import {
   ChangedMeanwhile,
   EventCancelled,
 } from "./common.ts";
+import { LinksNow } from "./event-links.ts";
 import type { RightsNow } from "./event-parts.ts";
 import {
   EventList,
@@ -16,6 +17,7 @@ import {
   GoogleEvent,
   PRIMARY,
   rightsOf,
+  linksNow,
 } from "./google.ts";
 import { service } from "./service.ts";
 
@@ -264,6 +266,18 @@ export const areRightsAsRead = (event: GoogleEvent, said: RightsNow) => {
       guests_can_modify_now === now.guests_can_modify
   );
 };
+
+const areSameLinks = Schema.toEquivalence(LinksNow);
+/** Fails with NotWhatWasApproved unless its links lead where the call says, when it does. */
+export const areLinksAsRead = (
+  event: GoogleEvent,
+  { links_now }: { readonly links_now?: typeof LinksNow.Type }
+) =>
+  heldTo(
+    "event",
+    "links",
+    links_now === undefined || areSameLinks(links_now, linksNow(event))
+  );
 
 /** The same, the guests of its single dates counted too. */
 export const isWholeAsRead = Effect.fnUntraced(function* isWholeAsRead(

@@ -278,6 +278,7 @@ const cases: readonly Case[] = [
       guests_can_invite_others_now: true,
       guests_can_modify_now: false,
       calendar_id: GROUP,
+      links_now: { description: [], files: [], location: [] },
       public_calendar: false,
     }),
     [

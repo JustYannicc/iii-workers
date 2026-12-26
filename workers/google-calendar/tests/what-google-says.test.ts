@@ -28,7 +28,14 @@ import {
 import { rightsSaid } from "../src/event-parts.ts";
 import type { Rights, RightsNow } from "../src/event-parts.ts";
 import { allowed, AS_IT_IS, lineOf, linesOf, runs } from "./approvals.ts";
-import { GARDEN_ID, MET, RIGHTS_NOW, TEAM_ID, there } from "./there.ts";
+import {
+  GARDEN_ID,
+  MET,
+  RIGHTS_NOW,
+  TEAM_ID,
+  there,
+  INVITING_NOW,
+} from "./there.ts";
 
 const team = { calendar_name: "Team" };
 const when = {
@@ -503,7 +510,8 @@ test("whoever a change, a copy or a sentence invites may do what the event lets 
 });
 
 test("guests' rights are held against the event once approved, and are asked for where the line needs them", async () => {
-  const inviting = { ...change, add_guests: ["di@example.com"] };
+  const { links_now } = INVITING_NOW;
+  const inviting = { ...change, add_guests: ["di@example.com"], links_now };
   const open = there({ event: { ...MET, guestsCanModify: true } });
   const closed = there({ event: { ...MET, guestsCanInviteOthers: false } });
   for (const [now, google, isHeld] of [
@@ -522,7 +530,7 @@ test("guests' rights are held against the event once approved, and are asked for
     // oxlint-disable-next-line no-await-in-loop -- as above.
     const copied = await allowed(
       duplicateAnyEvent,
-      { ...copy, ...now },
+      { ...copy, ...now, links_now },
       google
     );
     for (const { changes, failure } of [changed, copied]) {

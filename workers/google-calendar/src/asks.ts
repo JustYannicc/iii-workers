@@ -19,6 +19,7 @@ import {
   Version,
   WriteFailure,
 } from "./common.ts";
+import { LinksNow } from "./event-links.ts";
 import type { RightsNow } from "./event-parts.ts";
 import { isReal } from "./shapes.ts";
 import { isLocal, isNamed } from "./span.ts";
@@ -101,6 +102,7 @@ const NOT_SO = {
   guest_rights:
     "lets its guests change it or invite others, or does not, otherwise than this call says",
   label_or_not: "has a label, or has none, otherwise than this call says",
+  links: "leads elsewhere with its links than this call says",
   one_date:
     "is one date of a repeating event, or not, otherwise than this call says",
   other_labels:
@@ -125,6 +127,7 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
       "declines",
       "guest_rights",
       "label_or_not",
+      "links",
       "one_date",
       "other_guests",
       "other_labels",
@@ -259,6 +262,27 @@ export const guestRightsNow = (when: string) => ({
     })
   ),
 });
+
+/** Where the links of what an event says lead, where a call's line depends on it. */
+export const eventLinksNow = (when: string) => ({
+  links_now: Schema.optionalKey(
+    LinksNow.annotate({
+      description: `Where the links lead that its description, its place and its files hold now: links of google-calendar::events::get, as it is. Given exactly when ${when}, who get all three. ${READ}`,
+    })
+  ),
+});
+/** Refuses a call without it where its line needs it, or with it where the line has no use for it. */
+export const saysLinks = <
+  A extends { readonly links_now?: typeof LinksNow.Type },
+>(
+  when: string,
+  needs: (input: A) => boolean
+) =>
+  Schema.makeFilter((input: A) =>
+    (input.links_now !== undefined) === needs(input)
+      ? true
+      : `give links_now, the links of google-calendar::events::get, exactly when ${when}`
+  );
 
 /** Refuses a call without them where its line needs them, or with them where the line has no use for them. */
 export const saysGuestRights = <A extends RightsNow>(

@@ -193,6 +193,7 @@ test("a copy of an event keeps what it is and gets its own times and a new Meet 
     guests_can_modify_now: false,
     guests_now: 1,
     id: "e1",
+    links_now: { description: [], files: [], location: [] },
     organizer_now: null,
     public_destination: false,
     repeats_now: false,

@@ -15,7 +15,8 @@ import type { ElseTotals, Said } from "person-approval/line";
 
 import { eventOf, losesDates, titled } from "./event-lines.ts";
 import type { EventNow } from "./event-lines.ts";
-import { withLinks } from "./event-links.ts";
+import { ledTo, withLinks } from "./event-links.ts";
+import type { LinksNow } from "./event-links.ts";
 import {
   fewer,
   filesSaid,
@@ -86,12 +87,15 @@ const textOrMention = (what: Said, text: string | undefined) => {
 };
 
 /** What a call gives an event, new or there, that the whole call holds too. */
-const givenSaid = (input: {
-  readonly attachments?: readonly File[];
-  readonly description?: string;
-  readonly location?: string;
-  readonly recurrence?: readonly string[];
-}) => ({
+const givenSaid = (
+  input: {
+    readonly attachments?: readonly File[];
+    readonly description?: string;
+    readonly location?: string;
+    readonly recurrence?: readonly string[];
+  },
+  led = ledTo(input)
+) => ({
   files: orMentioned(
     line`files${oddCount((input.attachments ?? []).map(({ file_url }) => file_url))}`,
     input.attachments,
@@ -107,7 +111,8 @@ const givenSaid = (input: {
       description: textOrMention(own("description"), input.description),
       location: textOrMention(own("place"), input.location),
     },
-    input
+    input,
+    led
   ),
 });
 
@@ -185,10 +190,10 @@ interface Changes extends Look, Rights, RightsNow {
 }
 
 /** Everything the call changes beside the guests, with what it becomes. */
-const changesSaid = (input: Changes) => {
+const changesSaid = (input: Changes, led: ReturnType<typeof ledTo>) => {
   const times = timesSaid(input);
   const seen = seenBy(input.visibility);
-  const { files, repeats, texts } = givenSaid(input);
+  const { files, repeats, texts } = givenSaid(input, led);
   return [
     input.summary === undefined
       ? undefined
@@ -221,6 +226,7 @@ export const updateLine = (
       readonly add_optional_guests?: readonly string[];
       readonly make_optional?: readonly string[];
       readonly make_required?: readonly string[];
+      readonly links_now?: typeof LinksNow.Type;
       readonly may_decline?: boolean;
       readonly public_calendar: boolean;
       readonly remove_guests?: readonly string[];
@@ -235,6 +241,8 @@ export const updateLine = (
     remove_guests = [],
   } = input;
   const invited = [...add_guests, ...add_optional_guests];
+  // Who is invited gets what the event says already too.
+  const led = ledTo(input, input.links_now);
   const everyone = together([
     group(own("invite "), add_guests),
     group(own("invite as optional "), add_optional_guests),
@@ -261,7 +269,7 @@ export const updateLine = (
     const changes = together([
       people,
       invited.length > 0 ? spreadSaid(input) : undefined,
-      ...changesSaid(input),
+      ...changesSaid(input, led),
     ]);
     return line`Change ${eventOf(input, { start: input.start })}: ${changes ?? own("nothing else")}${losesDates(input.repeats_now && isMoved)}${declines}${mails(input.send_updates, hasGuests)}${answers}${seenByAll(input.public_calendar)}`;
   };
