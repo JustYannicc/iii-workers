@@ -1,7 +1,8 @@
 // The JavaScript web-sessions runs in a page through browser::execute. Every script is a fixed
 // body with its arguments passed as one JSON literal, so nothing a caller gives becomes code.
-import type { CheckStorage, FetchOptions } from "./browser.ts";
+import type { CheckStorage, FetchOptions, TradeEnd } from "./browser.ts";
 import type { Field, Target } from "./contracts.ts";
+import type { CodeFrom } from "./site-shape.ts";
 
 const withArgs = (args: unknown, body: string): string =>
   `const args = ${JSON.stringify(args)};\n${body}`;
@@ -242,6 +243,18 @@ const comparison = refused && sent.length && crypto.subtle ? { checkDigest: awai
 if (r.type === "opaqueredirect") return { status: 302, body: null, redirected: true, opaque: true, ...comparison };
 return { status: r.status, body: null, redirected: r.redirected, ...comparison };`;
 
+const fetchArgs = (method: string, url: string, options: FetchOptions) => ({
+  allowed: options.allowed ?? [],
+  body: null,
+  checkAuth: options.checkAuth,
+  headers: options.headers ?? {},
+  kind: options.kind ?? "json",
+  limit: options.limit ?? 10_485_760,
+  method,
+  url,
+  want: options.want ?? [],
+});
+
 /** A JSON call from inside the page, with the page's cookies, to its own origin only. */
 export const fetchJson = (
   method: string,
@@ -250,18 +263,91 @@ export const fetchJson = (
   options: FetchOptions = {}
 ): string =>
   withArgs(
-    {
-      allowed: options.allowed ?? [],
-      body: body === undefined ? null : body,
-      checkAuth: options.checkAuth,
-      headers: options.headers ?? {},
-      kind: options.kind ?? "json",
-      limit: options.limit ?? 10_485_760,
-      method,
-      url,
-      want: options.want ?? [],
-    },
+    { ...fetchArgs(method, url, options), body: body ?? null },
     options.checkAuth === undefined ? FETCH_SCRIPT : CHECK_SCRIPT
+  );
+
+/** How long a trade may take in all, within the browser's own limit for a script (20 seconds). */
+const TRADE_MS = 16_000;
+/** How long the sign-in host has to send the frame back. */
+const FRAME_MS = 10_000;
+/** What is left of a trade's time for the token endpoint, however long the rest took. */
+const TOKEN_MS = 4000;
+
+/** How a sign-in host says why it gave no code (OpenID Connect Core 3.1.2.6). */
+export const NO_CODE = [
+  ["account_selection_required", "consent"],
+  ["consent_required", "consent"],
+  ["interaction_required", "consent"],
+  ["login_required", "nobody"],
+] as const satisfies readonly (readonly [string, TradeEnd])[];
+
+/**
+ * The call with a one-use code, all in one script, so that neither the code nor the address it came
+ * from leaves the page: `ended_at` says how far it came (TRADE_ENDS), and only the token endpoint's
+ * answer comes back, without its address. Whatever hangs, the script ends before the browser stops
+ * waiting for it: one still running would spend its code while the session is being saved.
+ */
+export const tradeCode = (
+  code: CodeFrom,
+  url: string,
+  options: FetchOptions = {}
+): string =>
+  withArgs(
+    {
+      ask: fetchArgs("GET", new URL(code.path, url).href, {
+        ...options,
+        want: [],
+      }),
+      back: code.back,
+      field: code.field.split("."),
+      frameMs: FRAME_MS,
+      noCode: NO_CODE,
+      provider: code.provider,
+      token: fetchArgs("GET", url, options),
+      tokenMs: TOKEN_MS,
+      tradeMs: TRADE_MS,
+    },
+    `const request = async (args, fetch) => {
+${FETCH_SCRIPT}
+};
+const until = Date.now() + args.tradeMs;
+const ends = new AbortController();
+const timer = setTimeout(() => ends.abort(), args.tradeMs);
+const timed = (url, init) => fetch(url, { ...init, signal: ends.signal });
+try {
+const asked = await request(args.ask, timed);
+let found = asked.body;
+for (const key of args.field) found = found !== null && typeof found === "object" ? found[key] : undefined;
+let address = null;
+try { address = typeof found === "string" ? new URL(found) : null; } catch {}
+if (asked.status !== 200 || address === null || address.origin !== args.provider) return { ...asked, body: null, final_url: null, ended_at: "address" };
+const frame = document.createElement("iframe");
+frame.style.display = "none";
+// No script runs in it. The site's own page for coming back hands the code to whoever opened the
+// frame, and the app around it would trade the same code, which works once.
+frame.setAttribute("sandbox", "allow-same-origin");
+frame.src = address.href;
+document.body.append(frame);
+// Only a page of this origin can be read: on the sign-in host the look throws.
+const cameBack = () => {
+  try {
+    const at = frame.contentWindow.location;
+    return at.origin === location.origin && at.pathname === args.back ? new URLSearchParams(at.search) : null;
+  } catch { return null; }
+};
+let came = null;
+const waits = Math.min(Date.now() + args.frameMs, until - args.tokenMs);
+while (came === null && Date.now() < waits) {
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  came = cameBack();
+}
+frame.remove();
+if (came === null || !came.has("code")) return { status: 0, body: null, ended_at: new Map(args.noCode).get(came?.get("error")) ?? "code" };
+const to = new URL(args.token.url);
+for (const name of ["code", "state"]) if (came.has(name)) to.searchParams.set(name, came.get(name));
+return { ...await request({ ...args.token, url: to.href }, timed), final_url: null, ended_at: "token" };
+} finally { clearTimeout(timer); }`
   );
 
 /**

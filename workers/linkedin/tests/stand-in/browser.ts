@@ -442,6 +442,9 @@ const makeTab = (tabId: string): Tab => {
       Effect.sync(() => keys.every((k) => k.origin === origin())),
     setStorage: () => Effect.succeed(true),
     storage: () => Effect.succeed({}),
+    // LinkedIn's pages trade no code for a token.
+    trade: () =>
+      Effect.fail(new BrowserFailed({ reason: "no page here trades a code" })),
     type: (value) =>
       attempt("type", () => {
         if (focused === undefined) {

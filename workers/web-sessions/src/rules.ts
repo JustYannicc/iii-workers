@@ -156,8 +156,9 @@ const samePath = (pattern: string, path: string): boolean =>
   pathMatches(routed(pattern), routed(path));
 
 /**
- * Whether an address is one of the site's token endpoints. web-sessions calls those itself and
- * keeps what they answer; a caller never does, or it would hold the token.
+ * Whether an address is one of the site's token endpoints, or where one's code is asked for.
+ * web-sessions calls those itself and keeps what they answer; a caller never does, or it would hold
+ * the token.
  */
 export const isTokenEndpoint = (
   site: Site,
@@ -168,9 +169,12 @@ export const isTokenEndpoint = (
     (api.auth ?? []).some(
       (auth) =>
         "token" in auth &&
-        auth.token.method === method &&
         (auth.token.origin ?? api.origin) === url.origin &&
-        samePath(auth.token.path, url.pathname)
+        ((auth.token.method === method &&
+          samePath(auth.token.path, url.pathname)) ||
+          (auth.token.code_from !== undefined &&
+            method === "GET" &&
+            samePath(auth.token.code_from.path, url.pathname)))
     )
   );
 

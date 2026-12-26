@@ -3,6 +3,7 @@
 // itself rather than the test browser's copy of it.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 
 import { Schema } from "effect";
 import { parseHTML } from "linkedom";
@@ -17,6 +18,7 @@ import {
   read,
   storageRead,
   storageWrite,
+  tradeCode,
 } from "../src/page-scripts.ts";
 
 const page = `<!doctype html><html><head><title>Account</title><script>window.boot = {"token":"hd-1234abcd"}</script><style>.x{}</style></head><body>
@@ -655,3 +657,244 @@ for (const [blocked, html] of [
     assert.equal(why, blocked);
   });
 }
+
+const signInHost = "https://login.example.org";
+const landing = "/signed-in.html";
+
+/** A page whose hidden frame lands where `to` says; undefined while it is on the sign-in host. */
+const framed = (to: string | undefined) => {
+  const frames: { attributes: Record<string, string>; src: string }[] = [];
+  let open = 0;
+  return {
+    document: {
+      body: {
+        append: () => {
+          open += 1;
+        },
+      },
+      createElement: () => {
+        const attributes: Record<string, string> = {};
+        const frame = {
+          attributes,
+          // Another host's page cannot be looked at: the browser throws.
+          get contentWindow() {
+            if (to === undefined) {
+              throw new Error("cross-origin");
+            }
+            return { location: new URL(to, shop) };
+          },
+          remove: () => {
+            open -= 1;
+          },
+          setAttribute: (name: string, value: string) => {
+            attributes[name] = value;
+          },
+          src: "",
+          style: {},
+        };
+        frames.push(frame);
+        return frame;
+      },
+    },
+    frames,
+    left: () => open,
+  };
+};
+
+const tradeOn = (
+  to: string | undefined,
+  address = `${signInHost}/authorize?state=s-1`,
+  status = 200
+) => {
+  const at = framed(to);
+  const signals: (AbortSignal | undefined)[] = [];
+  const urls: string[] = [];
+  const script = tradeCode(
+    {
+      back: landing,
+      field: "sign_in.url",
+      path: `/ask?back=${landing}`,
+      provider: signInHost,
+    },
+    `${shop}/trade?back=${landing}`,
+    { headers: { "x-a": "1" } }
+  );
+  const running = runOn(page, script, {
+    document: at.document,
+    fetch: async (url, init) => {
+      urls.push(url);
+      assert.equal(init.redirect, "manual");
+      assert.equal(new Headers(init.headers).get("x-a"), "1");
+      signals.push(init.signal ?? undefined);
+      const answer = Response.json(
+        url.includes("/ask")
+          ? { sign_in: { url: address } }
+          : { accessToken: token },
+        { status }
+      );
+      // As a browser's answer: with the address it came from.
+      Object.defineProperty(answer, "url", { value: url });
+      return await Promise.resolve(answer);
+    },
+    location,
+  });
+  return { ...at, running, signals, urls };
+};
+
+test("a code is traded inside the page, in a frame no script runs in, and never leaves it", async () => {
+  const at = tradeOn(`${landing}?code=one%2Fuse&state=s-1`);
+  const result = await at.running;
+  assert.deepEqual(at.urls, [
+    `${shop}/ask?back=${landing}`,
+    `${shop}/trade?back=%2Fsigned-in.html&code=one%2Fuse&state=s-1`,
+  ]);
+  // The site's own page for coming back would hand the code to the app around the frame.
+  assert.deepEqual(
+    at.frames.map(({ attributes, src }) => ({ attributes, src })),
+    [
+      {
+        attributes: { sandbox: "allow-same-origin" },
+        src: `${signInHost}/authorize?state=s-1`,
+      },
+    ]
+  );
+  assert.equal(at.left(), 0);
+  assert.partialDeepStrictEqual(result, {
+    body: { accessToken: token },
+    ended_at: "token",
+    status: 200,
+  });
+  const said = decodeURIComponent(JSON.stringify(result));
+  assert.ok(!said.includes("one/use") && !said.includes("s-1"));
+  // Both requests end with the trade's own time, and nothing is left waiting for it.
+  assert.equal(new Set(at.signals).size, 1);
+  assert.equal(at.signals[0]?.aborted, false);
+});
+
+test("a sign-in host says why it gave no code", async () => {
+  for (const [error, ended_at] of [
+    ["login_required", "nobody"],
+    ["interaction_required", "consent"],
+    ["account_selection_required", "consent"],
+    ["consent_required", "consent"],
+    ["server_error", "code"],
+  ] as const) {
+    const at = tradeOn(`${landing}?error=${error}&state=s-1`);
+    // oxlint-disable-next-line no-await-in-loop -- one page after another
+    const result = await at.running;
+    assert.deepEqual(result, { body: null, ended_at, status: 0 });
+    assert.equal(at.urls.length, 1);
+    assert.equal(at.left(), 0);
+  }
+});
+
+test("an address that is not on the sign-in host is never opened", async () => {
+  const at = tradeOn(landing, "https://elsewhere.example.com/authorize");
+  const result = await at.running;
+  assert.partialDeepStrictEqual(result, {
+    body: null,
+    ended_at: "address",
+    status: 200,
+  });
+  assert.equal(at.frames.length, 0);
+});
+
+test("an address in an answer that is no success is never opened", async () => {
+  const at = tradeOn(landing, undefined, 403);
+  assert.partialDeepStrictEqual(await at.running, {
+    body: null,
+    ended_at: "address",
+    status: 403,
+  });
+  assert.equal(at.frames.length, 0);
+});
+
+test("the same page on another origin is no way back", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const at = tradeOn(`${other}${landing}?code=somebody-elses&state=s-1`);
+  await vi.advanceTimersByTimeAsync(10_100);
+  assert.partialDeepStrictEqual(await at.running, { ended_at: "code" });
+  assert.equal(at.urls.length, 1);
+});
+
+test("a sign-in host that never comes back ends the wait, and the frame goes", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const at = tradeOn(undefined);
+  await vi.advanceTimersByTimeAsync(10_100);
+  assert.deepEqual(await at.running, {
+    body: null,
+    ended_at: "code",
+    status: 0,
+  });
+  assert.equal(at.left(), 0);
+  assert.equal(vi.getTimerCount(), 0);
+});
+
+test("a slow shop leaves the sign-in host less time, so that the trade still has its own", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const at = framed(undefined);
+  let ended = false;
+  const running = runOn(
+    page,
+    tradeCode(
+      { back: landing, field: "url", path: "/ask", provider: signInHost },
+      `${shop}/trade`
+    ),
+    {
+      document: at.document,
+      fetch: async () => {
+        // The address takes nine seconds: ten more for the frame would be too long.
+        vi.setSystemTime(Date.now() + 9000);
+        return await Promise.resolve(
+          Response.json({ url: `${signInHost}/authorize` })
+        );
+      },
+      location,
+    }
+  );
+  const watched = (async () => {
+    await running;
+    ended = true;
+  })();
+  await vi.advanceTimersByTimeAsync(2900);
+  assert.equal(ended, false);
+  await vi.advanceTimersByTimeAsync(200);
+  assert.equal(ended, true);
+  await watched;
+});
+
+test("a shop that never answers ends the trade before the browser stops waiting for the script", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const script = tradeCode(
+    { back: landing, field: "url", path: "/ask", provider: signInHost },
+    `${shop}/trade`
+  );
+  const running = runOn(page, script, {
+    fetch: async (_url, { signal }) => {
+      assert.ok(signal instanceof AbortSignal);
+      await once(signal, "abort");
+      throw new Error("aborted");
+    },
+    location,
+  });
+  await vi.advanceTimersByTimeAsync(16_000);
+  assert.deepEqual(await running, {
+    body: null,
+    ended_at: "address",
+    final_url: null,
+    status: 0,
+  });
+  assert.equal(vi.getTimerCount(), 0);
+});
