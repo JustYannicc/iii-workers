@@ -15,6 +15,7 @@ import {
 } from "./contracts.ts";
 import { beforehand, sent } from "./ending.ts";
 import { heldTo } from "./held.ts";
+import { wrote } from "./items/news.ts";
 import { branchAt, pushStartsNothing } from "./no-pipeline.ts";
 import { alone } from "./one-at-a-time.ts";
 import { AT_ONCE, besideDefault, comesFromHere, inOwn } from "./own.ts";
@@ -179,7 +180,10 @@ const rebasing = ({ sha, title_now, ...mr }: typeof rebaseMr.input.Type) =>
         Accepted
       ).pipe(sayingWhy(mr, { sha: undefined, verb: "rebase" }))
     );
-    return yield* outcomeOf(there, yield* onceRebased(standingOf(mr), there));
+    const after = yield* onceRebased(standingOf(mr), there);
+    // Told when it began, and now that it is over: only then there is another head to read.
+    yield* wrote(account, mrAt(project, iid));
+    return yield* outcomeOf(there, after);
   });
 
 const Branches = Schema.Struct({

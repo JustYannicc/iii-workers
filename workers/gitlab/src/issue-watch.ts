@@ -14,6 +14,7 @@ import {
   ownId,
   progress,
   projectOf,
+  seenChanged,
   seenOr,
   versionOf,
   quota,
@@ -45,6 +46,12 @@ export const lookAtIssue = (
         issue: typeof WatchIssue.Type
       ) {
         const state = issue.state === "closed" ? "closed" : "open";
+        yield* seenChanged(before, versionOf(issue), {
+          account,
+          iid,
+          kind: "issue",
+          project: String(issue.project_id),
+        });
         const own =
           issue.assignees.length === 0 ? undefined : yield* ownId(account);
         return {

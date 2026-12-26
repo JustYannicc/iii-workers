@@ -1,9 +1,11 @@
 // What the worker keeps of its reads for pages, in memory only: when a GitLab last changed, which
 // account has to wait for its limit, and what each GitLab does not know. One desk for each connection
 // to the engine, so that every window, and the event of a change, share what was read.
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Queue } from "effect";
 import { IIIWorker } from "iii-effect/client";
 
+import type { Place } from "../changed-since.ts";
+import type { News } from "../contracts/items-change.ts";
 import type { ItemsFailed } from "../contracts/items-format.ts";
 
 /** Something kept for a source, by the question it answers. */
@@ -19,6 +21,8 @@ interface Hold {
 export interface Desk {
   /** By host, and under no name for all of them: when something there was last known to have changed. */
   readonly changed: Map<string, number>;
+  /** Where each list that is looked at was read to, the one looked at last at the end (looks.ts). */
+  readonly looked: Map<string, Place>;
   /** By source and size of the question: how much less than all of it is asked (list-read.ts). */
   readonly lighter: Map<string, number>;
   /** By source: GitLab answers nothing until then. */
@@ -27,9 +31,15 @@ export interface Desk {
   readonly low: Map<string, Hold>;
   /** By source: the parts of a query this GitLab does not know. */
   readonly missing: Map<string, Set<string>>;
+  /** Changes nobody was told of yet; the oldest go where nobody takes them. */
+  readonly news: Queue.Queue<News>;
+  /** When each list that is observed was last looked at (looks.ts). */
+  readonly turns: Map<string, number>;
   readonly shelves: Set<Map<string, Kept>>;
 }
 
+/** Changes that wait to be told. */
+const WAITING = 200;
 const desks = new WeakMap<IIIWorker["Service"], Desk>();
 
 export const deskOf = Effect.gen(function* findDesk() {
@@ -38,13 +48,17 @@ export const deskOf = Effect.gen(function* findDesk() {
   if (known !== undefined) {
     return known;
   }
+  const news = yield* Queue.sliding<News>(WAITING);
   const desk: Desk = {
     changed: new Map(),
     lighter: new Map(),
     limited: new Map(),
+    looked: new Map(),
     low: new Map(),
     missing: new Map(),
+    news,
     shelves: new Set(),
+    turns: new Map(),
   };
   desks.set(worker, desk);
   return desk;

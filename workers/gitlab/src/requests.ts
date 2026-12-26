@@ -10,6 +10,7 @@ import type { ServiceCall } from "connect/service";
 import { Effect, Schema } from "effect";
 
 import { NotOffered, TOO_LARGE } from "./contracts.ts";
+import { telling } from "./items/news.ts";
 import { pageAfter } from "./next-page.ts";
 import { byNumber } from "./redirects.ts";
 import { API, service } from "./service.ts";
@@ -100,12 +101,16 @@ export const read = (
 
 /**
  * One request as the account that changes something. It is answered at the address it names, so it follows
- * no redirect; the failure then says that nobody can tell whether the change was made.
+ * no redirect; the failure then says that nobody can tell whether the change was made. Pages that show it
+ * hear of it, also when it only may have been.
  */
 export const change = (
   asked: Pick<ServiceCall, "account" | "body" | "bytes" | "query"> &
     At & { readonly method: "DELETE" | "PATCH" | "POST" | "PUT" }
-) => service.send({ ...asked, redirects: "none" });
+) =>
+  service
+    .send({ ...asked, redirects: "none" })
+    .pipe(telling(asked.account, asked));
 
 /** One GET as the account, decoded with the schema. */
 export const get = <A>(

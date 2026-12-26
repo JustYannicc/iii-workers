@@ -11,6 +11,7 @@ import {
   pipelineEvents,
 } from "./events.ts";
 import { functions, watches } from "./functions.ts";
+import { itemChanges } from "./items/on-change.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
@@ -32,6 +33,7 @@ runMain(
       issueEvents.layer,
       pipelineEvents.layer,
       forgetting,
+      itemChanges,
       watches
     ).pipe(Layer.provide(settings.layer)),
     service.registered
