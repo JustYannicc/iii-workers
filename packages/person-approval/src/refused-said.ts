@@ -11,9 +11,12 @@ import { whyOf } from "./why-refused.ts";
 
 /** How long what is told may be, as long as a line. */
 const MOST = 256;
-/** On one line, and no longer than that. */
-const told = (why: string) => {
-  const words = why.replaceAll(/[\s\p{Cc}]+/gu, " ").trim();
+/** On one line, and no longer than that; undefined where it says nothing. */
+const told = (why: string | undefined) => {
+  const words = why?.replaceAll(/[\s\p{Cc}]+/gu, " ").trim() ?? "";
+  if (words === "") {
+    return;
+  }
   return words.length <= MOST ? words : `${words.slice(0, MOST - 1)}…`;
 };
 
@@ -32,8 +35,8 @@ export const refusalSaid = (
   input: AnyCall
 ) => {
   const taken = argumentsOf(describes.input.ast);
-  const why =
-    whyOf(describes, input) ??
-    (taken === undefined ? undefined : whyNotOf(taken)?.(input));
-  return why === undefined ? undefined : told(why);
+  return (
+    told(whyOf(describes, input)) ??
+    (taken === undefined ? undefined : told(whyNotOf(taken)?.(input)))
+  );
 };

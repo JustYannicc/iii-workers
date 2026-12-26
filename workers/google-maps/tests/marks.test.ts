@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { Predicate } from "effect";
 import { call } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
+import { asTheGateAsks } from "person-approval/testing";
 import { test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
@@ -160,4 +161,12 @@ test("of a write that cannot act yet its describe function says that every call 
   assert.ok(result._tag === "Success");
   assert.equal(result.success.refused, contracts.writeReview.refuses);
   assert.match(result.success.refused ?? "", /\w/u);
+  // Also where a field is too many: without it the call would be refused all the same.
+  const more = await run(
+    call(asTheGateAsks(contracts.describeWriteReview), {
+      arguments: { a_stranger: "q", place_id, rating: 4 },
+    })
+  );
+  assert.ok(more._tag === "Success");
+  assert.equal(more.success.refused, contracts.writeReview.refuses);
 });

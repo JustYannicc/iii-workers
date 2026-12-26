@@ -247,8 +247,12 @@ test("nothing is told where only the function itself knows", async () => {
   );
 });
 
-const whyNot = ({ to }: { readonly to: string }) =>
-  to === "nobody" ? "name somebody" : undefined;
+const whyNot = ({ to }: { readonly to: string }) => {
+  if (to === "silent") {
+    return " ";
+  }
+  return to === "nobody" ? "name somebody" : undefined;
+};
 
 test("a worker with a line of its own hands over what refuses the call in its input", async () => {
   const send = defineFunction({
@@ -278,6 +282,8 @@ test("a worker with a line of its own hands over what refuses the call in its in
     refused: "name somebody",
     summary: "Send it to nobody",
   });
+  // A reason that says nothing is none.
+  assert.deepEqual(await answered("silent"), { summary: "Send it to silent" });
 });
 
 test("a function's own input says why it refuses a call, in the words of its checks", () => {

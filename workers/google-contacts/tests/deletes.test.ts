@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 import type { FunctionSpec } from "iii-effect/contract";
 import { NeedsPersonApproval } from "person-approval/contract";
+import { asTheGateAsks } from "person-approval/testing";
 import { test } from "vitest";
 
 import type { Called } from "../src/called.ts";
@@ -431,4 +432,12 @@ test("of what cannot act yet the describe function says that every call is refus
   assert.ok(result._tag === "Success");
   assert.equal(result.success.refused, undoChanges.refuses);
   assert.match(result.success.refused ?? "", /\w/u);
+  // Also where a field is too many: without it the call would be refused all the same.
+  const more = await runs(
+    asTheGateAsks(describeUndoChanges),
+    { arguments: { a_stranger: "q", to: "2026-12-01T09:00:00Z" } },
+    () => ({})
+  );
+  assert.ok(more.result._tag === "Success");
+  assert.equal(more.result.success.refused, undoChanges.refuses);
 });
