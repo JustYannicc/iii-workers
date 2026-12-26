@@ -129,8 +129,12 @@ export const joinCursors = (
     : Buffer.from(JSON.stringify(kept)).toString("base64url");
 };
 
+/** A name in a cursor that is no backend's or account's makes it no cursor: left out, its page would be lost. */
+const EVERY_NAME = { onExcessProperty: "error" } as const;
+
 const cursorsOf = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Record(BackendName, Schema.String))
+  Schema.fromJsonString(Schema.Record(BackendName, Schema.String)),
+  EVERY_NAME
 );
 
 /**
@@ -156,8 +160,9 @@ const joinedCursorsOf = Schema.decodeUnknownOption(
         Schema.isPattern(new RegExp(`^${BACKEND_NAME}(?::.+)?$`, "su"))
       ),
       Schema.String
-    )
-  )
+    ).check(Schema.isMinProperties(1))
+  ),
+  EVERY_NAME
 );
 
 /** Each backend's or account's cursor from a joined one; a cursor that is not one is `BadId`. */
