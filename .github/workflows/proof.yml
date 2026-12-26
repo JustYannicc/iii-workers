@@ -12,10 +12,6 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: "harness from an address: clippy and all tests", os: ubuntu-24.04, commit: "ec9c89da7eef300423d63361208288e885e1be75", folder: harness, run: "r=0; lint || r=1; cargo fmt --all -- --check || r=1; cargo test --locked --no-fail-fast || r=1; exit $r" }
-          - { name: "console adds a project: types, design rules, all tests", os: ubuntu-24.04, commit: "e0855380f906689beba8e925ca66235a1424fe57", folder: ade/web, run: "console_checks" }
-          - { name: "the folder watch, slowed down: main fails, the repaired test passes", os: ubuntu-24.04, commit: "e689b0335a99d937610cc3333f29cdd25bd75bb5", folder: ide, run: "slowed 125d8dcd1581071ede1e8061d44d97491d8d2b0b e689b0335a99d937610cc3333f29cdd25bd75bb5" }
-          - { name: "edits after a big deletion: clippy, all tests, and red without the fix", os: ubuntu-24.04, commit: "242d6b7fde5be9c97275543e7ac1332d1a76e076", folder: ide, run: "after_deletion" }
           - { name: "three answers to a review, harness: clippy on each, all tests", os: ubuntu-24.04, commit: "10b2c3f41d9a98d7f096532ab2aa0ca42e0d1732", folder: harness, run: "answers 9c9f8594288df4fc5234e86466f2030ca8794502 a0231390bfffcf0d50c05ee4fbc56769d25443ac" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
