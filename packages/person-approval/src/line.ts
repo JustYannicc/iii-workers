@@ -11,7 +11,8 @@ export {
   cutAddress,
   isOddAddress,
 } from "./line-address.ts";
-export { asked, askedWithTotals, REFUSED, takesOnly } from "./line-asked.ts";
+export { takesOnly } from "#takes-only";
+export { asked, askedWithTotals, REFUSED } from "./line-asked.ts";
 export type { LineOf } from "./line-asked.ts";
 export { leavesNamesOut } from "./line-made.ts";
 export { asAddresses, elseTotals, named, oddCount } from "./line-totals.ts";
