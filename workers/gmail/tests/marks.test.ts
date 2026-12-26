@@ -547,6 +547,11 @@ test("a draft that is not what the person read is not sent", async () => {
     { formatted: true },
     { is_answer: true },
     { links_to: ["pay.example.com"] },
+    {
+      links_shown_as: [
+        { place: "pay.example.com", shown_as: "bank.example.com" },
+      ],
+    },
     { other_headers: ["Sender: x"] },
     { pictures: 1 },
     { message_id: "m8" },

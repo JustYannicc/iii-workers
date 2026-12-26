@@ -37,6 +37,12 @@ export const Sendable = Schema.Struct({
   is_answer: Schema.Boolean.annotate({
     description: "Whether it goes out as an answer to another mail.",
   }),
+  links_shown_as: Schema.Array(
+    Schema.Struct({ place: Schema.String, shown_as: Schema.String })
+  ).annotate({
+    description:
+      "The links in its HTML whose words name another host or mail address than they lead to: the place, as links_to has it, and what they name. The person is told of every one, and a mail with more of them than one line holds is sent in Gmail.",
+  }),
   links_to: Schema.Array(Schema.String).annotate({
     description:
       "Every place the links in its HTML lead to, each once: a web address by its host as a browser takes it, a mail link by everybody it writes to, a tel link whole, and a link of another kind whole after OPENS AN APP. One that cannot be read, or of those two kinds with more than 60 characters, makes the mail formatted. The person is told of the first and how many more there are.",
@@ -128,17 +134,29 @@ const moreSaid = (count: number, isFormatted: boolean, tight: number) => {
   return isFormatted ? places : `${places}: open the draft`;
 };
 
-/** Where the links lead: the first places whole, and how many more there are. */
-const linksSaid = (
-  { formatted, links_to: places }: Sendable,
-  tight: number
-) => {
-  if (places.length === 0) {
+/** The places no link with other words leads to: those that are named with what the words name. */
+export const otherPlaces = ({ links_shown_as, links_to }: Sendable) => {
+  const said = new Set(links_shown_as.map(({ place }) => place));
+  return links_to.filter((place) => !said.has(place));
+};
+
+/**
+ * Where the links lead: every place a link's words name otherwise, then the first others whole, and how
+ * many more there are.
+ */
+const linksSaid = (mail: Sendable, tight: number) => {
+  const others = mail.links_shown_as.map(
+    ({ place, shown_as }) => `${unquoted(place)} (SHOWN AS ${whole(shown_as)})`
+  );
+  const places = otherPlaces(mail);
+  const most = tight >= 3 ? 1 : MOST_PLACES;
+  const some = places.slice(0, Math.max(most - others.length, 0));
+  const named = [...others, ...some.map(unquoted)];
+  if (named.length === 0) {
     return;
   }
-  const named = tight >= 3 ? 1 : MOST_PLACES;
-  const more = places.length - named;
-  return `LINKS TO ${places.slice(0, named).map(unquoted).join(", ")}${more > 0 ? ` and ${moreSaid(more, formatted, tight)}` : ""}`;
+  const more = places.length - some.length;
+  return `LINKS TO ${named.join(", ")}${more > 0 ? ` and ${moreSaid(more, mail.formatted, tight)}` : ""}`;
 };
 
 /** Said in every line of such a mail, before anything else. */

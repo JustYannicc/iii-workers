@@ -1,12 +1,8 @@
 // The lines of what changes the account for later: settings, what is put in it, who is told.
 import { nothingOf } from "./asks.ts";
+import { ledToByHtml } from "./led-to.ts";
 import { headOf } from "./raw-head.ts";
-import {
-  ledToByHtml,
-  linksSaid,
-  partsSaid,
-  TOO_LONG,
-} from "./setting-links.ts";
+import { linksSaid, partsSaid, TOO_LONG } from "./setting-links.ts";
 import { nextImap, nextPop, openOf } from "./setting-now.ts";
 import type { Imap, Pop } from "./setting-shapes.ts";
 import { addressed, quoted, whole } from "./words.ts";

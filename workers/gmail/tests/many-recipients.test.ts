@@ -405,6 +405,13 @@ const HOLDING = [
   [{ formatted: true }, /FORMATTED: open the draft/u],
   [{ is_answer: true }, /as an answer/u],
   [{ links_to: ["example.com", "example.org"] }, /LINKS TO|2 link places/u],
+  [
+    {
+      links_shown_as: [{ place: "pay.example.org", shown_as: "example.com" }],
+      links_to: ["pay.example.org", "docs.example.com"],
+    },
+    /LINKS TO pay\.example\.org \(SHOWN AS "example\.com"\)/u,
+  ],
   [{ other_headers: ["X-Priority: 1"] }, /header "X-Priority: 1"/u],
   [{ other_plain_text: true }, /OTHER/u],
   [{ reply_to: ["Eve <eve@example.org>"] }, /ANSWERS GO TO.*eve@example\.org/u],

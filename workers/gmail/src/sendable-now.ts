@@ -20,6 +20,7 @@ import type { Header, Message, Part } from "./google.ts";
 import { hiddenIn, otherTextsIn, TOO_MUCH } from "./hidden-parts.ts";
 import { readHtml } from "./html-text.ts";
 import type { HtmlRead } from "./html-text.ts";
+import { ledToByHtml } from "./led-to.ts";
 import { writtenIn } from "./mime.ts";
 import { ENOUGH, Sendable } from "./sendable.ts";
 import type { NotSendable } from "./sendable.ts";
@@ -91,6 +92,20 @@ const readOne = (leaf: Part): HtmlRead =>
         text: decoded(leaf),
       };
 
+/** The links in the HTML of a mail whose words name another place than they lead to, each once. */
+const shownAsIn = (leaves: readonly Part[]) => [
+  ...new Map(
+    leaves
+      .filter((leaf) => typeOf(leaf) === "text/html")
+      .flatMap((leaf) => ledToByHtml(decoded(leaf)))
+      .flatMap(({ place, shownAs }) =>
+        shownAs === undefined
+          ? []
+          : [[`${place} ${shownAs}`, { place, shown_as: shownAs }] as const]
+      )
+  ).values(),
+];
+
 /** What the mail says in a program that shows HTML and in one that does not. */
 const lookOf = (payload: Part) => {
   const [html, plain] = [seenBy(payload, true), seenBy(payload, false)];
@@ -114,6 +129,7 @@ const lookOf = (payload: Part) => {
   return {
     formatted,
     isTooMuch: [...read.values()].some((each) => each.isTooMuch),
+    links_shown_as: shownAsIn([...read.keys()]),
     links_to: [...new Set([...read.values()].flatMap((each) => each.links))],
     // Of a formatted mail the person is told to look at it in Gmail, which is warning enough.
     other_plain_text: !formatted && !isSameText(textOf(plain), text),
@@ -164,8 +180,15 @@ export const sendableOf = (
   const value = (name: string) =>
     headers.find((each) => nameOf(each) === name)?.value ?? null;
   const all = (name: string) => writtenIn(value(name));
-  const { formatted, isTooMuch, links_to, other_plain_text, pictures, text } =
-    lookOf(payload);
+  const {
+    formatted,
+    isTooMuch,
+    links_shown_as,
+    links_to,
+    other_plain_text,
+    pictures,
+    text,
+  } = lookOf(payload);
   if (isTooMuch) {
     return { hidden: [TOO_MUCH], sendable: null, why_not: "has_hidden_parts" };
   }
@@ -179,6 +202,7 @@ export const sendableOf = (
       from: all("from").join(", ") || null,
       is_answer:
         `${value("in-reply-to") ?? ""}${value("references") ?? ""}` !== "",
+      links_shown_as,
       links_to,
       message_id: message.id,
       more_characters: text.length - starts_with.length,
