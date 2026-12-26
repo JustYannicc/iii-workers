@@ -57,7 +57,7 @@ export const viewReader = (worker: string) =>
   });
 
 /**
- * The metadata a contract's view, visibility and marks become on the engine, for the
+ * The metadata a contract's title, view, visibility and marks become on the engine, for the
  * worker `worker`; `undefined` for a contract with none of them.
  */
 export const viewMetadata = (
@@ -112,7 +112,10 @@ export const viewMetadata = (
     spec.calledBy === undefined
       ? flowing
       : { ...flowing, called_by: spec.calledBy };
-  return Object.keys(known).length === 0 ? undefined : known;
+  // What a person calls it: the iii app, the registry and `mcp-apps` show it.
+  const titled =
+    spec.title === undefined ? known : { ...known, title: spec.title };
+  return Object.keys(titled).length === 0 ? undefined : titled;
 };
 
 // `pnpm pack-worker` replaces this name with the worker's views, read from `views/` at build.

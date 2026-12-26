@@ -46,6 +46,8 @@ export const greet = defineFunction({
   output: Message,
   // It changes nothing, so the view may call it again.
   readOnly: true,
+  // What a person calls it; the description is for agents.
+  title: "Greet someone",
   // MCP hosts show views/greet.html with the result.
   view: "greet",
 });
@@ -61,6 +63,7 @@ export const shout = defineFunction({
   // handler reads its caller some other way says so itself.
   callers: "any",
   readOnly: true,
+  title: "Put a message in capitals",
   // MCP hosts hide it from the model. A listing hint only: it refuses nobody.
   visibility: ["app"],
 });
@@ -75,6 +78,7 @@ export const welcome = defineFunction({
   output: Message,
   // It changes nothing either; a function that does says in whose name (`onBehalf`).
   readOnly: true,
+  title: "Welcome someone",
 });
 
 export const compose = defineFunction({
@@ -88,6 +92,7 @@ export const compose = defineFunction({
   input: Name,
   onBehalf: "nobody_else",
   output: Message,
+  title: "Write a greeting with a model",
 });
 
 /** `greeter::on-greeted`: someone was greeted. What happened, never more than a subscriber needs. */
@@ -105,4 +110,6 @@ export const greeted = defineFunction({
   input: Greeted,
   output: Greeted,
   private: true,
+  // An event's title says what happened.
+  title: "Someone was greeted",
 });
