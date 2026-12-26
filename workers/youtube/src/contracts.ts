@@ -13,7 +13,14 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
-import { approvalLine, asked, cutSized, line, own } from "person-approval/line";
+import {
+  approvalLine,
+  asked,
+  cutSized,
+  exact,
+  line,
+  own,
+} from "person-approval/line";
 import { accountRemoved } from "removed-accounts/contract";
 import {
   backendContracts,
@@ -171,14 +178,15 @@ export const getVideos = defineFunction({
 
 const RATE_VIDEO = "youtube::videos::rate";
 
-export const rate = defineFunction({
-  ...writes,
-  approvalDescribe: describeId({ id: RATE_VIDEO }),
-  description:
-    "Likes or dislikes a video as the person, or takes the rating back (none). A like puts it on Liked videos. A rating is an opinion in the person's name that others are shown, so it runs only on the person's approval of exactly this call, which names the video by its title; after the approval, a video whose title is not that one is not rated (NotWhatWasApproved).",
-  error: Schema.Union([Failure, NeedsPersonApproval, NotWhatWasApproved]),
-  id: RATE_VIDEO,
-  input: Schema.Struct({
+const RATINGS = {
+  dislike: "Dislike",
+  like: "Like",
+  none: "Take back the rating of",
+} as const;
+
+/** The input of a rating, held to the line the person reads. */
+export const videoRating = asked(
+  Schema.Struct({
     account,
     id: VideoId,
     rating: Rating,
@@ -187,12 +195,30 @@ export const rate = defineFunction({
         "The video's title, as YouTube gives it: the person approving reads it, and the video must still carry it.",
     }),
   }),
+  ({ account: named, id, rating, title }) =>
+    approvalLine(
+      line`${own(RATINGS[rating])} the YouTube video ${exact(title)}, as others are shown`,
+      { account: named, id }
+    )
+);
+
+export const rate = defineFunction({
+  ...writes,
+  approvalDescribe: describeId({ id: RATE_VIDEO }),
+  description:
+    "Likes or dislikes a video as the person, or takes the rating back (none). A like puts it on Liked videos. A rating is an opinion in the person's name that others are shown, so it runs only on the person's approval of exactly this call, which names the video by its title; after the approval, a video whose title is not that one is not rated (NotWhatWasApproved).",
+  error: Schema.Union([Failure, NeedsPersonApproval, NotWhatWasApproved]),
+  id: RATE_VIDEO,
+  input: videoRating.input,
   onBehalf: "sends",
   output: Schema.Struct({}),
 });
 
 /** What the person approving a rating reads; approval-gate calls it. It changes nothing. */
-export const describeRate = describeContract(rate);
+export const describeRate = describeContract({
+  ...rate,
+  input: videoRating.described,
+});
 
 export const createPlaylist = defineFunction({
   ...writes,
@@ -287,14 +313,9 @@ export const describeDeletePlaylist = describeContract({
 
 const SUBSCRIBE = "youtube::subscriptions::create";
 
-export const subscribe = defineFunction({
-  ...writes,
-  approvalDescribe: describeId({ id: SUBSCRIBE }),
-  description:
-    "Subscribes the person to a channel. Its owner sees a new subscriber, so it runs only on the person's approval of exactly this call, which names the channel; after the approval, a channel called otherwise is not subscribed to (NotWhatWasApproved).",
-  error: Schema.Union([NeedsChannel, NeedsPersonApproval, NotWhatWasApproved]),
-  id: SUBSCRIBE,
-  input: Schema.Struct({
+/** The input of a subscription, held to the line the person reads. */
+export const subscription = asked(
+  Schema.Struct({
     account,
     channel_id: ChannelId,
     name: Schema.NonEmptyString.annotate({
@@ -302,12 +323,30 @@ export const subscribe = defineFunction({
         "The channel's name, as YouTube gives it: the person approving reads it, and the channel must still carry it.",
     }),
   }),
+  ({ account: named, channel_id, name }) =>
+    approvalLine(
+      line`Subscribe to the YouTube channel ${exact(name)}. Its owner sees a new subscriber`,
+      { account: named, id: channel_id }
+    )
+);
+
+export const subscribe = defineFunction({
+  ...writes,
+  approvalDescribe: describeId({ id: SUBSCRIBE }),
+  description:
+    "Subscribes the person to a channel. Its owner sees a new subscriber, so it runs only on the person's approval of exactly this call, which names the channel; after the approval, a channel called otherwise is not subscribed to (NotWhatWasApproved).",
+  error: Schema.Union([NeedsChannel, NeedsPersonApproval, NotWhatWasApproved]),
+  id: SUBSCRIBE,
+  input: subscription.input,
   onBehalf: "sends",
   output: Subscription,
 });
 
 /** What the person approving a subscription reads; approval-gate calls it. It changes nothing. */
-export const describeSubscribe = describeContract(subscribe);
+export const describeSubscribe = describeContract({
+  ...subscribe,
+  input: subscription.described,
+});
 
 export const unsubscribe = defineFunction({
   ...writes,

@@ -18,9 +18,10 @@ import {
   playlistDeletion,
   rate,
   subscribe,
+  subscription,
+  videoRating,
 } from "./contracts.ts";
 import type { Rating } from "./contracts.ts";
-import { accountWords } from "./elsewhere.ts";
 import { NotThatPlaylist, NotWhatWasApproved } from "./errors.ts";
 import { manage } from "./service.ts";
 import {
@@ -79,17 +80,10 @@ export const rateLive = implement(rate, ({ account, id, rating, title }) =>
   })
 );
 
-const RATINGS = {
-  dislike: "Dislike",
-  like: "Like",
-  none: "Take back the rating of",
-} as const;
-
 /** What the person approving a rating reads: which video, by its title, how, from which account. */
 export const describeRateLive = implementDescription(
   describeRate,
-  ({ account, id, rating, title }: typeof rate.input.Type) =>
-    `${RATINGS[rating]} the YouTube video "${title}" (${id}) from ${accountWords(account)}, as others are shown`
+  videoRating.line
 );
 
 /** Subscribe to a channel, on the person's approval of exactly this subscription. 52 units. */
@@ -119,8 +113,7 @@ export const subscribeLive = implement(
 /** What the person approving a subscription reads: which channel, by its name, from which account. */
 export const describeSubscribeLive = implementDescription(
   describeSubscribe,
-  ({ account, channel_id, name }: typeof subscribe.input.Type) =>
-    `Subscribe ${accountWords(account)} to the YouTube channel ${name} (${channel_id}); its owner sees a new subscriber`
+  subscription.line
 );
 
 /** Delete a playlist, on the person's approval of exactly this deletion. 52 units. */
