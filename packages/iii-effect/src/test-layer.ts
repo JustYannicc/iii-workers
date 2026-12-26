@@ -8,6 +8,7 @@ import { initLoggerLayer, loggerLayer } from "evlog/effect";
 import type { Recognition } from "./caller-directory.ts";
 import { messageOf } from "./errors.ts";
 import { CallFailed } from "./failures.ts";
+import type { ObserveFailed } from "./failures.ts";
 import { namingLoggers } from "./logged-failures.ts";
 import { CurrentInvocation, IIIWorker } from "./service.ts";
 import type {
@@ -64,6 +65,13 @@ export interface TestLayerOptions {
     readonly target: string;
     readonly options: ObserveOptions;
   }) => void;
+  /**
+   * The failure the engine refuses an observer with, or none when it takes it, asked at every
+   * try: for what a worker does while the function it observes is not there yet.
+   */
+  readonly refuseObserver?: (
+    source: ObserveSource
+  ) => ObserveFailed | undefined;
   /**
    * Whether a function this worker hosts has an observer, as `isObserved` answers it. Nobody
    * observes anything unless this says so.
@@ -240,8 +248,13 @@ const inMemory = (options: TestLayerOptions) =>
       isObserved: options.observed ?? (() => false),
       name,
       observe: (source, target, observeOptions) =>
-        Effect.sync(() => {
+        Effect.suspend(() => {
+          const refused = options.refuseObserver?.(source);
+          if (refused !== undefined) {
+            return Effect.fail(refused);
+          }
           options.onObserve?.({ options: observeOptions, source, target });
+          return Effect.void;
         }),
       observerStates: (source, target) =>
         Stream.unwrap(
