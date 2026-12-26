@@ -4,6 +4,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import { constUndefined } from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
@@ -76,13 +77,9 @@ const handOver = <I, O, E>(
   });
 
 const deadlineFrom = (startedAt: bigint, options: CallOptions) => {
-  const timeout =
-    options.timeout === undefined
-      ? undefined
-      : Duration.fromInputUnsafe(options.timeout);
-  const effectiveTimeout = timeout ?? Duration.seconds(30);
+  const timeout = Duration.fromInputUnsafe(options.timeout ?? "30 seconds");
   return Option.getOrUndefined(
-    Option.map(Duration.toNanos(effectiveTimeout), (nanos) => startedAt + nanos)
+    Option.map(Duration.toNanos(timeout), (nanos) => startedAt + nanos)
   );
 };
 
@@ -135,34 +132,21 @@ const failureOf =
       const maxDetailTimeout = Duration.toNanosUnsafe(
         Duration.millis(FailureIdentifiers.FAILURE_DETAIL_TIMEOUT_MS)
       );
-      let detailTimeoutNanos: bigint | undefined;
-      if (remaining === undefined) {
-        detailTimeoutNanos = maxDetailTimeout;
-      } else if (remaining > 0n) {
-        detailTimeoutNanos =
-          remaining < maxDetailTimeout ? remaining : maxDetailTimeout;
-      }
+      const forDetail =
+        remaining === undefined || remaining > maxDetailTimeout
+          ? maxDetailTimeout
+          : remaining;
       const detailTimeout =
-        detailTimeoutNanos === undefined
-          ? undefined
-          : Duration.nanos(detailTimeoutNanos);
+        forDetail > 0n ? Duration.nanos(forDetail) : undefined;
       const resolveDetail =
         resolveReferences && canReadDetail && detailTimeout !== undefined
           ? (reference: string) => {
               const detailSpec = failureDetail(ownerOfId(spec.id));
-              const detailOptions: CallOptions =
-                options.namespace === undefined
-                  ? {
-                      dispatch: "remote",
-                      metadata: options.metadata,
-                      timeout: detailTimeout,
-                    }
-                  : {
-                      dispatch: "remote",
-                      metadata: options.metadata,
-                      namespace: options.namespace,
-                      timeout: detailTimeout,
-                    };
+              const detailOptions: CallOptions = {
+                ...options,
+                dispatch: "remote",
+                timeout: detailTimeout,
+              };
               return callInternal(
                 detailSpec,
                 { reference },
@@ -188,24 +172,22 @@ const failureOf =
     });
   };
 
-/**
- * Whether a call is made again when the function called did not start, since the engine did not say
- * who called it. `serve` says so around the handler of a function that acts in a person's name
- * (`onBehalf`): it may have used up the person's approval by then, for something not done yet.
- * Each try has the call's whole timeout. Elsewhere the caller decides, and a call holds nothing of
- * its input meanwhile.
- */
-export const CallsAgain = Context.Reference<boolean>("iii-effect/CallsAgain", {
-  defaultValue: () => false,
-});
-const AGAIN_AT_MOST = 2;
+/** Makes a call of function `id` again where that is right. */
+export type CallsAgain = <A, E, R>(
+  made: Effect.Effect<A, E, R>,
+  id: string
+) => Effect.Effect<A, E, R>;
 
 /**
- * Whether `failure` is function `id`'s own word that it did not start (`caller_unanswered`). One
- * it passes on from a call of its own says nothing of what it did before.
+ * How `call` makes a call again that never started, since the engine did not say who made it.
+ * `serve` says how (calls-again.ts) around the handler of a function that acts in a person's name
+ * (`onBehalf`). Each try has the call's whole timeout. Elsewhere, on a page too, the caller decides,
+ * and a call holds nothing of its input meanwhile.
  */
-const neverStarted = (failure: CallFailed, id: string): boolean =>
-  failure.code === "caller_unanswered" && isWordOf(failure, id);
+export const CallAgain = Context.Reference<CallsAgain | undefined>(
+  "iii-effect/CallAgain",
+  { defaultValue: constUndefined }
+);
 
 /**
  * Call a function by its contract: input encoded, result decoded, its typed failures kept. While
@@ -229,20 +211,9 @@ const callInternal = <I, O, E>(
   const effect = needsDeadline
     ? Effect.suspend(() => callWith({ value: undefined }))
     : callWith(undefined);
-  // Not Effect.retry: pages load this file, and its schedules are heavy.
-  const upTo = (more: number): typeof effect =>
-    more === 0
-      ? effect
-      : effect.pipe(
-          Effect.catchIf(
-            (failure): failure is CallFailed =>
-              failure instanceof CallFailed && neverStarted(failure, spec.id),
-            () => upTo(more - 1)
-          )
-        );
-  return CallsAgain.use((again) => (again ? upTo(AGAIN_AT_MOST) : effect)).pipe(
-    Effect.withSpan(`call ${spec.id}`)
-  );
+  return CallAgain.use((again) =>
+    again === undefined ? effect : again(effect, spec.id)
+  ).pipe(Effect.withSpan(`call ${spec.id}`));
 };
 
 export const call = <I, O, E>(
