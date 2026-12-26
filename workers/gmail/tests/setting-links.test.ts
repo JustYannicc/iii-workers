@@ -10,7 +10,8 @@ import {
   describeUpdateVacation,
   updateSendAs,
 } from "../src/contracts.ts";
-import { ledToByHtml, ledToByText, linksSaid } from "../src/setting-links.ts";
+import { ledToByHtml, ledToByText } from "../src/led-to.ts";
+import { linksSaid } from "../src/setting-links.ts";
 import { lineOf } from "./approvals.ts";
 
 const sendAsEmail = "bo@example.com";
@@ -76,6 +77,23 @@ test("a link is said to be shown as another place only where its words name one"
     [link("https://example.com", "write to ada@example.com"), "example.com"],
     // Words that are no host.
     [link("https://example.com", "Version 3.5, see here. Now"), "example.com"],
+    [
+      link("https://example.com", "report.pdf, made with Node.js"),
+      "example.com",
+    ],
+    [
+      link("https://other.example.net", "example.com<br>2026"),
+      'other.example.net (SHOWN AS "example.com")',
+    ],
+    [
+      link("https://other.example.net", "<div>example.com</div>2026"),
+      'other.example.net (SHOWN AS "example.com")',
+    ],
+    // In letters, and with a dot, that only look like those.
+    [
+      link("https://other.example.net", "\u{1D5BE}xample\u2024com"),
+      'other.example.net (SHOWN AS "example.com")',
+    ],
     [
       link("https://example.com.other.example.net", "example.com"),
       'example.com.other.example.net (SHOWN AS "example.com")',

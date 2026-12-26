@@ -32,6 +32,7 @@ export const SENDABLE = {
   from: "Bo <bo@example.com>",
   formatted: false,
   is_answer: false,
+  links_shown_as: [],
   links_to: [],
   message_id: "m9",
   more_characters: 0,

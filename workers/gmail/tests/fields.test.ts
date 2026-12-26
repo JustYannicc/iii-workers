@@ -107,6 +107,7 @@ const mail = {
   formatted: false,
   id: "r1",
   is_answer: false,
+  links_shown_as: [],
   links_to: [],
   message_id: "m9",
   more_characters: 0,
@@ -127,6 +128,13 @@ const mailFields = {
   formatted: [{ formatted: true }],
   id: KNOWN_BY_WHAT_IS_IN_IT,
   is_answer: [{ is_answer: true }],
+  links_shown_as: [
+    {
+      links_shown_as: [
+        { place: "pay.example.com", shown_as: "bank.example.com" },
+      ],
+    },
+  ],
   links_to: [
     { links_to: ["pay.example.com"] },
     { links_to: ["pay.example.com", "example.com"] },
