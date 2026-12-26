@@ -170,6 +170,7 @@ test.each([301, 302, 303, 307, 308])(
     assert.ok(result._tag === "Failure", String(result));
     assert.ok(result.failure instanceof NotOffered);
     assert.match(result.failure.route, /use gitlab::file::download/u);
+    assert.match(result.failure.route, /a person opens in GitLab/u);
     assert.deepEqual(
       went.map(({ url }) => url.host),
       ["gitlab.com"]
