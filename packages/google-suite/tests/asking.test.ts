@@ -152,7 +152,7 @@ test("a text that starts with a link is known by its address where a cut leaves 
   const link = `${host}/d/1a2b3c?tab=t.0 has the plans`;
   assert.equal(deleting(link, "Plans"), `Delete "${link}" in "Plans"`);
   const crowded = "t".repeat(215);
-  assert.equal(deleting(link, crowded), `Delete "${host}…" in "${crowded}"`);
+  assert.equal(deleting(link, crowded), `Delete "${host}/…" in "${crowded}"`);
   assert.equal(
     deleting("See the plans", crowded),
     `Delete "See the plans" in "${crowded}"`
@@ -162,13 +162,13 @@ test("a text that starts with a link is known by its address where a cut leaves 
   assert.equal(deleting("…", "Plans"), 'Delete "…" in "Plans"');
   // Behind a space, a bracket or a quote it is the first thing said too.
   for (const [sign, said] of [
-    [" ", " "],
-    ["(", "("],
-    ['"', '\\"'],
+    [" ", ` ${host}/`],
+    ["(", `(${host}`],
+    ['"', `\\"${host}`],
   ] as const) {
     assert.equal(
       deleting(`${sign}${link}`, "t".repeat(214)),
-      `Delete "${said}${host}…" in "${"t".repeat(214)}"`
+      `Delete "${said}…" in "${"t".repeat(214)}"`
     );
   }
 });
