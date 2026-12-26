@@ -101,11 +101,11 @@ const untakenIn = (
     });
   }
   if (SchemaAST.isDeclaration(taker)) {
-    const container = containerOf(taker);
-    return Option.match(container?.write(sent) ?? Option.none(), {
+    const holder = containerOf(taker);
+    return Option.match(holder?.write(sent) ?? Option.none(), {
       onNone: () => [],
       onSome: (json) =>
-        container === null ? [] : untakenBy(container.held, json, at),
+        holder === null ? [] : untakenBy(holder.held, json, at),
     });
   }
   if (!SchemaAST.isObjects(taker)) {
