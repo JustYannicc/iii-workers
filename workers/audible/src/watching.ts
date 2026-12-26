@@ -110,6 +110,7 @@ const itemOf = (
   const released = instantOf(book.release_date);
   if (released !== undefined) {
     item.published_at = released;
+    item.released_at = released;
   }
   if (book.cover_url !== undefined) {
     item.thumbnail = book.cover_url;

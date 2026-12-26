@@ -226,7 +226,7 @@
     "workers/plex/src/library.ts": 1,
     "workers/plex/src/lists.ts": 1,
     "workers/plex/src/playback.ts": 1,
-    "workers/plex/src/plex.ts": 9,
+    "workers/plex/src/plex.ts": 7,
     "workers/plex/src/watching.ts": 2,
     "workers/reader/src/media.ts": 1,
     "workers/reader/src/upstream.ts": 1,

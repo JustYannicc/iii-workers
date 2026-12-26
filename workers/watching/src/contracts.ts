@@ -10,7 +10,7 @@ import { defineFunction } from "iii-effect/contract";
 
 import { NoProvider } from "./errors.ts";
 import { whoseItem } from "./provider-contracts.ts";
-import { OPERATIONS } from "./provider.ts";
+import { MAY_SERVE, OPERATIONS } from "./provider.ts";
 import {
   Entry,
   Instant,
@@ -96,6 +96,14 @@ export {
   Suggestion,
   Waiting,
 } from "./later.contracts.ts";
+export {
+  getAvailability,
+  listRequests,
+  recordRequest,
+  Release,
+  Request,
+  withdrawRequest,
+} from "./standing.contracts.ts";
 export type { ConnectLike } from "./failures.ts";
 export {
   CONTRACT_VERSION,
@@ -164,7 +172,9 @@ export const listServices = defineFunction({
   output: Schema.Struct({
     services: Schema.Array(
       Schema.Struct({
-        operations: Schema.Array(Schema.Literals(OPERATIONS)),
+        operations: Schema.Array(
+          Schema.Literals([...OPERATIONS, ...MAY_SERVE])
+        ),
         version: Schema.NullOr(Schema.Int).annotate({
           description:
             "The contract version the service speaks; null when it does not say. Only those on the layer's own version are called.",

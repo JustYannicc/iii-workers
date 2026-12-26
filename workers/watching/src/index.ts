@@ -11,6 +11,7 @@ import { laterLive } from "./later.ts";
 import { ownListsLive } from "./own-lists.ts";
 import { routerLive } from "./router.ts";
 import { settings } from "./settings.ts";
+import { standingLive } from "./standing.ts";
 import { migrate } from "./store.ts";
 
 const worker = layer({
@@ -32,7 +33,8 @@ runMain(
     ...historyLive,
     ...archiveLive,
     ...laterLive,
-    ...ownListsLive
+    ...ownListsLive,
+    ...standingLive
   ).pipe(
     Layer.provide(history),
     Layer.provide(settings.layer),

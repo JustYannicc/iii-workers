@@ -64,13 +64,15 @@ Entry `default-watching` in the default Compose namespace (`watching` when start
 | `watching::later::save`, `watching::later::remove` | Keeps a thing of any service for later, with why and a place in the queue; takes it off again (see [Later and what to play next](#later-and-what-to-play-next)) | `HistoryUnavailable` |
 | `watching::later::list` | Everything that waits, across every service, each thing once | `HistoryUnavailable` |
 | `watching::next::list` | A few things to play next, with what is known for choosing | `HistoryUnavailable` |
+| `watching::availability::get` | Whether a thing is out, which services have it, and where it was asked for (see [Out, here, asked for](#out-here-asked-for)) | `HistoryUnavailable` |
+| `watching::requests::record`, `watching::requests::withdraw`, `watching::requests::list` | Writes down that a thing was asked for somewhere, takes that back, and lists it; none of them asks anybody | `HistoryUnavailable` |
 | `watching::on-watch` | The event raised at most once for each change to the history |  |
 
 `NotOffered` names something the person can do in the service's own app that the backend does not do, why, and the route it needs. `NotPossible` names something the service itself does not do, and why. `ServiceFailed` carries a `code` and, when only the person can fix it, a `sign_in_url`; the layer knows `sign_in_required`, `account_not_found`, `refused`, `unavailable`, `unexpected` and `not_found`, and a service may send a snake_case code of its own (such as `quota_exceeded`), which a caller that does not know it treats as `unexpected`. `NoProvider` means no worker on the engine serves that service's function. `HistoryUnavailable` says what kind of database failure it was (`its database failed the statement (UniqueViolation)`, or a row that does not read as a play) and never what the database said: a database's message can hold the statement and the values of the row it refused, and a row's schema error quotes the row, while the reason reaches the caller and the wide event. Every value in a statement is a bound parameter.
 
 ## The shapes
 
-- **Item**: `service`, `account` (the default's name when the call named none), `id` (the service's own, passed back as it is), `kind` (movie, episode, show, season, video, stream, clip, audiobook, article, post, other), `title`, `url` that opens it in the service's app or site, `plays_in`, and what is known of `channel`, `show` (title, season, episode), `duration_seconds`, `published_at`, `thumbnail`, `live`, and `external_ids` (imdb, tmdb, tvdb, …) to tell the same film apart across services.
+- **Item**: `service`, `account` (the default's name when the call named none), `id` (the service's own, passed back as it is), `kind` (movie, episode, show, season, video, stream, clip, audiobook, article, post, other), `title`, `url` that opens it in the service's app or site, `plays_in`, and what is known of `channel`, `show` (title, season, episode), `duration_seconds`, `published_at` (when it came out or was added), `released_at` (when it came out or will, where the service tells the two apart), `thumbnail`, `live`, and `external_ids` (imdb, tmdb, tvdb, …) to tell the same film apart across services.
 - **List**: `service`, `account`, `id`, `kind` (watch_later, watchlist, playlist, continue, liked, other), `name`, `editable`, `count`.
 - **Subscription**: `service`, `account`, `id`, `kind` (channel, show, creator, membership, other), `name`, `url`, `paid`, `tier`, `live`, `since`.
 - **Progress**: `service`, `item_id`, `position_seconds`, `duration_seconds`, `finished`, `updated_at`.
@@ -83,6 +85,15 @@ Entry `default-watching` in the default Compose namespace (`watching` when start
 - `yes`: it is as asked, within 15 seconds (or half the position, near the start). A position in the last part of an item may come back as finished.
 - `no`: the service took the call and says otherwise, also a second later where it answered again in time; `progress` is what it said.
 - `unknown`: it could not be read back, and `why` says whether the service cannot say it at all, or failed or was too slow this time. The change itself went through, so look before making it again.
+
+## Out, here, asked for
+
+`watching::availability::get` takes an item and gives answers that are easily taken for one another:
+
+- `release`: `scheduled` while its day is to come, `released` after, `unknown` when nothing says. The day comes from `released_at`, first the item's own, then that of a service that has it. Without one, a `published_at` in the past, which may be when the thing was added, says that it is out and not since when; a stream is announced before it begins, so of one it says nothing.
+- `here`: the thing as each service that has it gives it. A service is asked through `<service>::watching::items::find`, which a backend may serve and need not; only Plex does today, and a service that does not is named nowhere in the answer. What it finds counts only when it shares an exact id with the item.
+- `not_found`: the services that looked and found nothing, with `looked_in` (such as the one Plex server used of several) and `looked_up`, false when only the title was searched. It is no proof that the thing is not there: a server can hold a film it matched to no catalogue. A show that is there says nothing of which episodes are.
+- `requests`: where it was asked for. This layer reaches nobody who fills a server, so a request is what somebody wrote down with `watching::requests::record`, one line for a thing and a place. Two lines that turn out to be one thing, by an id it has gained, become one with the first day and everything said; the ids of shared catalogues are what is kept to tell that, so a thing without any is known only by the id its last recording gave. It stays open when the thing arrives, since `here` says so.
 
 ## How the history keeps plays
 
@@ -103,7 +114,7 @@ Otherwise it is a new play. The look and the write are one transaction, so two r
 - What a person corrected (`at`, `started_at`, `finished`, `position_seconds`, `item`, `began`, `intent`) is locked: later reports change the rest, never those. A note locks nothing.
 - `viewer` keeps people apart: a service whose plays of more than one person reach the engine sets it uniquely per person (Plex: server id and user id). Plays without one are the engine owner's.
 - A correction that moves a play to another service, or its times to another day while it is still being reported, can leave later reports of it unmatched: correct a play once it has ended.
-- It lives in one table, `watching_plays`, made at start if missing. What archives brought is told apart in `watching_archive_plays`; ratings and the lists kept here are in `watching_ratings`, `watching_own_lists` and `watching_own_list_items`, and why a thing was saved in `watching_saved`.
+- It lives in one table, `watching_plays`, made at start if missing. What archives brought is told apart in `watching_archive_plays`; ratings and the lists kept here are in `watching_ratings`, `watching_own_lists` and `watching_own_list_items`, why a thing was saved in `watching_saved`, and what was asked for in `watching_requests`.
 
 ### How it began, and whether it was meant
 

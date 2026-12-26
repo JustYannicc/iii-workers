@@ -3,6 +3,7 @@
 // shapes. Plex wraps everything in MediaContainer; times are seconds since 1970, positions and
 // lengths milliseconds.
 import { Schema } from "effect";
+import type { Types } from "effect";
 import type { Item } from "watching/backend";
 
 const maybe = <S extends Schema.Top>(schema: S) => Schema.optionalKey(schema);
@@ -65,6 +66,15 @@ export const Playlist = Schema.Struct({
 export const container = <F extends Schema.Struct.Fields>(fields: F) =>
   Schema.Struct({ MediaContainer: Schema.Struct(fields) });
 
+/** A search's answer: what was found, in one group for each kind of thing. */
+export const Hubs = container({
+  Hub: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ Metadata: Schema.optionalKey(Schema.Array(Metadata)) })
+    )
+  ),
+});
+
 export const Page = container({
   Metadata: maybe(Schema.Array(Metadata)),
   size: maybe(Schema.Finite),
@@ -110,11 +120,28 @@ export const serverLink = (machine: string, ratingKey: string) =>
 export const discoverLink = (id: string) =>
   `https://app.plex.tv/desktop/#!/provider/tv.plex.provider.discover/details?key=${encodeURIComponent(`/library/metadata/${id}`)}`;
 
+/** The day a thing came out, as Plex's catalogue gives it. */
+const releasedOf = ({ originallyAvailableAt: day }: Metadata) => {
+  const ms = Date.parse(day ?? "");
+  return Number.isNaN(ms) ? undefined : new Date(ms).toISOString();
+};
+
+/** When it was added or came out, and when it came out, each only where Plex says so. */
+const daysOf = (published?: string, released?: string) => {
+  const days: Types.Mutable<Pick<Item, "published_at" | "released_at">> = {};
+  if (published !== undefined) {
+    days.published_at = published;
+  }
+  if (released !== undefined) {
+    days.released_at = released;
+  }
+  return days;
+};
+
 /** A server item in the watching layer's shape. */
 export const toItem = (metadata: Metadata, machine: string): Item => {
   const ratingKey = metadata.ratingKey ?? "";
   const ids = externalIds(metadata);
-  const published = iso(metadata.addedAt);
   return {
     ...(metadata.librarySectionTitle === undefined
       ? {}
@@ -126,7 +153,7 @@ export const toItem = (metadata: Metadata, machine: string): Item => {
     id: ratingKey,
     kind: KINDS[metadata.type ?? ""] ?? "other",
     plays_in: "Plex, from the person's own server",
-    ...(published === undefined ? {} : { published_at: published }),
+    ...daysOf(iso(metadata.addedAt), releasedOf(metadata)),
     service: "plex",
     ...(metadata.type === "episode" && metadata.grandparentTitle !== undefined
       ? {
@@ -149,8 +176,7 @@ export const toItem = (metadata: Metadata, machine: string): Item => {
 /** A plex.tv watchlist item: its id is plex.tv's, not the server's. */
 export const toDiscoverItem = (metadata: Metadata): Item => {
   const id = metadata.ratingKey ?? "";
-  const day = Date.parse(metadata.originallyAvailableAt ?? "");
-  const published = Number.isNaN(day) ? undefined : new Date(day).toISOString();
+  const released = releasedOf(metadata);
   const ids = externalIds(metadata);
   return {
     ...(Object.keys(ids).length === 0 ? {} : { external_ids: ids }),
@@ -158,7 +184,7 @@ export const toDiscoverItem = (metadata: Metadata): Item => {
     kind: KINDS[metadata.type ?? ""] ?? "other",
     plays_in:
       "Plex: on the person's server if it has it, else where plex.tv says it streams",
-    ...(published === undefined ? {} : { published_at: published }),
+    ...daysOf(released, released),
     service: "plex",
     title: metadata.title ?? id,
     url: discoverLink(id),

@@ -35,6 +35,7 @@ import {
 import { laterLive } from "./later.ts";
 import { routerLive } from "./router.ts";
 import { settings } from "./settings.ts";
+import { standingLive } from "./standing.ts";
 import { migrate } from "./store.ts";
 import { forgetVersions, listFunctions } from "./version.ts";
 
@@ -70,6 +71,7 @@ export const withWatching = <R = never>(
     importHistoryLive,
     ...archiveLive,
     ...laterLive,
+    ...standingLive,
     implement(onWatch, (change) =>
       Effect.sync(() => {
         raised.push(change);

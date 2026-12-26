@@ -28,3 +28,8 @@ rules:
   - watching::later::save
   - watching::later::remove
   - watching::next::list
+  # A request is only written down here, and taking it back keeps the line: neither asks anybody.
+  - watching::availability::get
+  - watching::requests::record
+  - watching::requests::withdraw
+  - watching::requests::list
