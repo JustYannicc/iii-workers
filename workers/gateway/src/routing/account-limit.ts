@@ -1,9 +1,10 @@
-import { spendable } from "pool-routing";
-import type { Route, Snapshot } from "pool-routing";
+import { hasRoom } from "pool-routing";
+import type { Route, Selection, Snapshot } from "pool-routing";
 
 import type { Hold } from "./store.ts";
 import { RoutingError } from "./types.ts";
-import type { Request } from "./types.ts";
+
+type Demand = Pick<Selection, "estimate" | "cost">;
 
 export const accountLimit = (retryAfterSeconds = 1) =>
   new RoutingError({
@@ -14,7 +15,12 @@ export const accountLimit = (retryAfterSeconds = 1) =>
 
 // Only count the counters that the ticket reserved. A last-resort hold
 // can intentionally omit a family counter that does not apply to the model.
-const heldShortfall = (route: Route, view: Snapshot, hold: Hold) => {
+const heldShortfall = (
+  route: Route,
+  view: Snapshot,
+  demand: Demand,
+  hold: Hold
+) => {
   if (!hold.lastResort && route.windows.length !== hold.estimates.length) {
     return false;
   }
@@ -28,7 +34,7 @@ const heldShortfall = (route: Route, view: Snapshot, hold: Hold) => {
     ) {
       return false;
     }
-    short ||= spendable(route.provider, window, view) < estimate.amount;
+    short ||= !hasRoom(route, window, view, demand);
   }
   return short;
 };
@@ -40,7 +46,8 @@ export const constrained = (
   route: Route,
   view: Snapshot,
   now: number,
-  demand: Pick<Request, "estimate"> | Hold
+  demand: Demand,
+  hold?: Hold
 ) => {
   if (route.billing !== "quota" || !route.account || route.maxStreams <= 0) {
     return false;
@@ -51,10 +58,7 @@ export const constrained = (
   if (stream && (stream.retryAt > now || stream.count >= route.maxStreams)) {
     return true;
   }
-  return "estimate" in demand
-    ? route.windows.some(
-        (w) =>
-          spendable(route.provider, w, view) < (demand.estimate[w.unit] ?? 0)
-      )
-    : heldShortfall(route, view, demand);
+  return hold
+    ? heldShortfall(route, view, demand, hold)
+    : route.windows.some((w) => !hasRoom(route, w, view, demand));
 };
