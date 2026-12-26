@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - { name: "harness from an address: clippy and all tests", os: ubuntu-24.04, commit: "ec9c89da7eef300423d63361208288e885e1be75", folder: harness, run: "r=0; lint || r=1; cargo fmt --all -- --check || r=1; cargo test --locked --no-fail-fast || r=1; exit $r" }
-          - { name: "console adds a project: types, design rules, all tests", os: ubuntu-24.04, commit: "8c1899ae073cb506559f7896423d38ba913f0bbe", folder: ade/web, run: "console_checks" }
+          - { name: "console adds a project: types, design rules, all tests", os: ubuntu-24.04, commit: "6e5617ec6c520e9c269078e3948b8b3149144a17", folder: ade/web, run: "console_checks" }
           - { name: "the folder watch, slowed down: main fails, the repaired test passes", os: ubuntu-24.04, commit: "e689b0335a99d937610cc3333f29cdd25bd75bb5", folder: ide, run: "slowed 125d8dcd1581071ede1e8061d44d97491d8d2b0b e689b0335a99d937610cc3333f29cdd25bd75bb5" }
           - { name: "edits after a big deletion: clippy, all tests, and red without the fix", os: ubuntu-24.04, commit: "242d6b7fde5be9c97275543e7ac1332d1a76e076", folder: ide, run: "after_deletion" }
     runs-on: ${{ matrix.os }}
