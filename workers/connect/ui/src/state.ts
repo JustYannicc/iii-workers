@@ -558,13 +558,12 @@ const whichIn = (
   account: string | undefined
 ): string | undefined => {
   const { accounts } = namedIn(read, suite);
+  // As its row shows it; connect's own name for it can be made from an email.
   return account === undefined ||
     accounts.length < 2 ||
     !accounts.some((each) => each.account === account)
     ? undefined
-    : (whoIn(read, suite, account) ??
-        // As its row shows it; connect's own name for it can be made from an email.
-        calledIn({ accounts }, { account }).tag);
+    : calledIn({ accounts }, { account }).tag;
 };
 
 // Account events identify an account, not which tab finished. Use them as a fallback
