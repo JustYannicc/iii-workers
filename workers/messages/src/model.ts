@@ -269,6 +269,20 @@ export class Refused extends Schema.TaggedError<Refused>()("Refused", {
   }
 }
 
+/**
+ * A write that may have happened: it reached the backend or the network, and no answer that can be
+ * read came back. It may even happen later: a slow backend goes on after the hub stopped waiting.
+ * Never said of a read, or of a write that surely changed nothing.
+ */
+export class OutcomeUnknown extends Schema.TaggedError<OutcomeUnknown>()(
+  "OutcomeUnknown",
+  { backend: Schema.String, reason: Schema.String }
+) {
+  override get message() {
+    return `this may have gone through, or still go through (${this.backend}: ${this.reason}): wait a minute and look in the chat, or ask the person to, before doing it again`;
+  }
+}
+
 export class NoSuchBackend extends Schema.TaggedError<NoSuchBackend>()(
   "NoSuchBackend",
   { backend: Schema.String, running: Schema.Array(Schema.String) }
@@ -336,9 +350,15 @@ export class NoOwnChat extends Schema.TaggedError<NoOwnChat>()("NoOwnChat", {
   }
 }
 
-/** What a backend's functions fail with. */
+/** What a backend's reads fail with. */
 export const BackendFailure = Schema.Union([
   NotSupported,
   BackendUnavailable,
   Refused,
+]);
+
+/** What a backend's writes fail with. */
+export const BackendWriteFailure = Schema.Union([
+  ...BackendFailure.members,
+  OutcomeUnknown,
 ]);

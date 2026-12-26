@@ -4,7 +4,7 @@
 // Effect's HTTP client records it either. Failures become the messages model's, with the
 // homeserver's error code and never a body that could hold a person's words.
 import { Effect, Option, Redacted, Schema } from "effect";
-import { BackendUnavailable, Refused } from "messages/backend";
+import { BackendUnavailable, OutcomeUnknown, Refused } from "messages/backend";
 
 export const BACKEND = "bridges";
 
@@ -46,14 +46,20 @@ class Failed {
   readonly errcode: string | undefined;
   /** How long a server that limits requests asks to be left alone. */
   readonly retryAfterMs: number | undefined;
+  /** Whether what was asked may have been done all the same. */
+  readonly mayBeDone: boolean;
   constructor(
     status: number | undefined,
     reason: string,
-    errcode?: string,
-    retryAfterMs?: number
+    more: {
+      readonly errcode?: string | undefined;
+      readonly mayBeDone: boolean;
+      readonly retryAfterMs?: number | undefined;
+    }
   ) {
-    this.errcode = errcode;
-    this.retryAfterMs = retryAfterMs;
+    this.errcode = more.errcode;
+    this.mayBeDone = more.mayBeDone;
+    this.retryAfterMs = more.retryAfterMs;
     this.status = status;
     this.reason = reason;
   }
@@ -104,7 +110,12 @@ const refusalOf = async (response: Response) => {
   const retryAfterMs = Number.isFinite(header)
     ? header * 1000
     : Option.getOrUndefined(body)?.retry_after_ms;
-  return new Failed(response.status, reason, code, retryAfterMs);
+  return new Failed(response.status, reason, {
+    errcode: code,
+    // A server that broke down over a request may have done it first; a refusal did not.
+    mayBeDone: response.status >= 500,
+    retryAfterMs,
+  });
 };
 
 /** Reads the rest of a body; past `most` bytes it stops, refused. */
@@ -121,7 +132,9 @@ const drain = async (
   const total = size + next.value.byteLength;
   if (total > most) {
     await reader.cancel();
-    return new Failed(413, `the answer is more than ${most} bytes`);
+    return new Failed(413, `the answer is more than ${most} bytes`, {
+      mayBeDone: true,
+    });
   }
   chunks.push(next.value);
   return await drain(reader, most, chunks, total);
@@ -134,7 +147,8 @@ const readUpTo = async (response: Response, most: number) => {
     await response.body?.cancel();
     return new Failed(
       413,
-      `the answer is ${declared} bytes, more than ${most}`
+      `the answer is ${declared} bytes, more than ${most}`,
+      { mayBeDone: true }
     );
   }
   return response.body === null
@@ -189,7 +203,10 @@ const answerJson = async (
     ? {}
     : Option.getOrElse(
         Schema.decodeUnknownOption(AnyJson)(text),
-        () => new Failed(200, "it answered with something that is not JSON")
+        () =>
+          new Failed(200, "it answered with something that is not JSON", {
+            mayBeDone: true,
+          })
       );
 };
 
@@ -240,28 +257,68 @@ const settle = (where: Where, failure: Failed) => {
   );
 };
 
-/** What a request that threw says: a timeout, or nothing answering at the address. */
-const thrown = (where: Where, request: Request) => (cause: unknown) =>
-  new Failed(
+/**
+ * Whether a request that threw never left, since no connection was made: fetch puts what the
+ * connection failed with in its `cause`.
+ */
+const neverLeft = Schema.is(
+  Schema.Struct({
+    cause: Schema.Struct({
+      code: Schema.Literals([
+        "EADDRNOTAVAIL",
+        "ECONNREFUSED",
+        "UND_ERR_CONNECT_TIMEOUT",
+      ]),
+    }),
+  })
+);
+
+/** What a request that threw says: nothing at the address, no answer in time, or one cut off. */
+const thrown = (where: Where, request: Request) => (cause: unknown) => {
+  const name = cause instanceof Error ? cause.name : "no answer";
+  if (neverLeft(cause)) {
+    return new Failed(undefined, `is it running at ${where.base}? (${name})`, {
+      mayBeDone: false,
+    });
+  }
+  return new Failed(
     undefined,
-    cause instanceof Error && cause.name === "TimeoutError"
+    name === "TimeoutError"
       ? `no answer within ${request.seconds} seconds`
-      : `is it running at ${where.base}? (${cause instanceof Error ? cause.name : "no answer"})`
+      : `the connection was lost (${name})`,
+    { mayBeDone: true }
   );
+};
 
-const settled = <A>(where: Where, result: A | Failed) =>
-  result instanceof Failed
-    ? Effect.fail(settle(where, result))
-    : Effect.succeed(result);
+const failing = <A>(result: A | Failed) =>
+  result instanceof Failed ? Effect.fail(result) : Effect.succeed(result);
 
-/** One request whose answer is JSON, as it came. */
-export const askJson = (where: Where, request: Request) =>
+const exchangeJson = (where: Where, request: Request) =>
   Effect.tryPromise({
     catch: thrown(where, request),
     try: async (signal) => await answerJson(where, request, signal),
-  }).pipe(
-    Effect.mapError((failure) => settle(where, failure)),
-    Effect.flatMap((result) => settled(where, result))
+  }).pipe(Effect.flatMap(failing));
+
+/** One request whose answer is JSON, as it came. */
+export const askJson = (where: Where, request: Request) =>
+  exchangeJson(where, request).pipe(
+    Effect.mapError((failure) => settle(where, failure))
+  );
+
+/**
+ * One request that does something others see. When it may have been done though no answer says so,
+ * it fails with `OutcomeUnknown`, never as refused or unavailable: that would have it done twice.
+ */
+export const actJson = (where: Where, request: Request) =>
+  exchangeJson(where, request).pipe(
+    Effect.mapError((failure) =>
+      failure.mayBeDone
+        ? new OutcomeUnknown({
+            backend: BACKEND,
+            reason: `asked ${where.what}, ${failure.reason}`,
+          })
+        : settle(where, failure)
+    )
   );
 
 /** One request whose answer is a file, refused past `most` bytes. */
@@ -270,8 +327,8 @@ export const bytes = (where: Where, request: Request, most: number) =>
     catch: thrown(where, request),
     try: async (signal) => await answerBytes(where, request, signal, most),
   }).pipe(
-    Effect.mapError((failure) => settle(where, failure)),
-    Effect.flatMap((result) => settled(where, result))
+    Effect.flatMap(failing),
+    Effect.mapError((failure) => settle(where, failure))
   );
 
 /** A path part, encoded: room and event ids hold `!`, `$`, `:` and more. */

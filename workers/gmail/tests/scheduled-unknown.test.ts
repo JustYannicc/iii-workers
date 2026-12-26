@@ -249,6 +249,7 @@ test("a notice given again says how the account stands by then, or what is true 
 test("a notice that did not arrive is given again until it does", async () => {
   for (const why of [
     { _tag: "BackendUnavailable", backend: "chat", reason: "away" },
+    { _tag: "OutcomeUnknown", backend: "chat", reason: "no answer" },
     { _tag: "NowhereToTell", reason: "no chat" },
     {
       _tag: "TooFast",

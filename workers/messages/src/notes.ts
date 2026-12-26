@@ -4,7 +4,7 @@
 import { Effect } from "effect";
 import { implement } from "iii-effect";
 
-import { ask } from "./backends.ts";
+import { askToWrite } from "./backends.ts";
 import { notesSend } from "./contracts.ts";
 import { tag } from "./ids.ts";
 import { theOwnChat } from "./own-chat.ts";
@@ -14,7 +14,7 @@ export const notesSendLive = implement(notesSend, (input) =>
   Effect.gen(function* tellingThePerson() {
     const own = yield* theOwnChat();
     yield* pace(own.network, tag(own.backend).id(own.account));
-    const answer = yield* ask(own.backend, (b) => b.send, {
+    const answer = yield* askToWrite(own.backend, (b) => b.send, {
       account: own.account,
       chat: own.native,
       text: input.text,

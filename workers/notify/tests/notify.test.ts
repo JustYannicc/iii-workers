@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Effect, Layer } from "effect";
 import { call, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker, Recognition } from "iii-effect";
-import { NoOwnChat, notesSend } from "messages/contracts";
+import { NoOwnChat, notesSend, OutcomeUnknown } from "messages/contracts";
 import { engineInfo, GateStandIn } from "person-approval/testing";
 import { test, vi } from "vitest";
 
@@ -17,8 +17,8 @@ import { notifyLive } from "../src/send.ts";
 const sent: string[] = [];
 const gate = new GateStandIn();
 
-/** What messages::notes::send answers: delivered, or no own chat that holds only the person. */
-type OwnChat = "alone" | "none";
+/** What messages::notes::send answers: delivered, no own chat that holds only the person, or neither. */
+type OwnChat = "alone" | "none" | "unsure";
 
 const run = async <A, E>(
   effect: Effect.Effect<A, E, IIIWorker>,
@@ -41,6 +41,14 @@ const run = async <A, E>(
         );
       }
       sent.push(text);
+      if (own === "unsure") {
+        return Effect.fail(
+          new OutcomeUnknown({
+            backend: "bridges",
+            reason: "no answer in 30 seconds",
+          })
+        );
+      }
       return Effect.succeed({
         chat: "bridges:!self:example.org",
         message: "m1",
@@ -97,6 +105,15 @@ test("with no own chat that holds only the person, nothing is delivered", async 
   );
   assert.match(result.failure.reason, /holds only the person/u);
   assert.deepEqual(sent, []);
+});
+
+test("a notice the chat may have got is said as that, not as the device's: a chat keeps no record of it, so whoever must be heard says it again", async () => {
+  const result = await run(call(notify, { body: "x", title: "x" }), "unsure");
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof OutcomeUnknown,
+    JSON.stringify(result)
+  );
+  assert.equal(sent.length, 1);
 });
 
 test("the personal chat gets the details too", async () => {
