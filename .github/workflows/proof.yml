@@ -9,10 +9,13 @@ jobs:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 4
       matrix:
         include:
-          - { name: "three answers to a review, harness: clippy on each, all tests", os: ubuntu-24.04, commit: "9e7532a77008ebddc815f539d1ef3f4126c790ba", folder: harness, run: "answers 9c9f8594288df4fc5234e86466f2030ca8794502 a0231390bfffcf0d50c05ee4fbc56769d25443ac" }
+          - { name: "an address without its login, harness: clippy and format", os: ubuntu-24.04, commit: "d532ec9b5108963b2a103aa808bfa02a284a2e51", folder: harness, run: "lint && cargo fmt --all -- --check" }
+          - { name: "an address without its login, harness: all tests", os: ubuntu-24.04, commit: "d532ec9b5108963b2a103aa808bfa02a284a2e51", folder: harness, run: "cargo test --locked --no-fail-fast" }
+          - { name: "one list of addresses, ide: clippy and format", os: ubuntu-24.04, commit: "ffab234d8f5febe56a30ec4ba3587f3489624695", folder: ide, run: "lint && cargo fmt --all -- --check" }
+          - { name: "one list of addresses, ide: all tests", os: ubuntu-24.04, commit: "ffab234d8f5febe56a30ec4ba3587f3489624695", folder: ide, run: "cargo test --locked --no-fail-fast" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
