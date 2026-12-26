@@ -13,55 +13,55 @@ jobs:
       matrix:
         include:
           - name: "list: tests"
-            commit: a4c538efc6539461d76aed012d0a702cd3394111
+            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
             dir: harness
             run: "cargo test --locked --all-features --no-fail-fast"
           - name: "list: clippy"
-            commit: a4c538efc6539461d76aed012d0a702cd3394111
+            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
             dir: harness
             run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
           - name: goldens
-            commit: a4c538efc6539461d76aed012d0a702cd3394111
+            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
             dir: harness
             run: "UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; echo ---GOLDENS; git --no-pager diff -- tests/golden"
           - name: "list ide: tests"
-            commit: a4c538efc6539461d76aed012d0a702cd3394111
+            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
             dir: ide
             run: "cargo test --locked --all-features --no-fail-fast"
           - name: "list ide: clippy"
-            commit: a4c538efc6539461d76aed012d0a702cd3394111
+            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
             dir: ide
             run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
           - name: "list provider-claude-code: tests"
-            commit: a4c538efc6539461d76aed012d0a702cd3394111
+            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
             dir: provider-claude-code
             run: "cargo test --locked --all-features --no-fail-fast"
           - name: "list provider-claude-code: clippy"
-            commit: a4c538efc6539461d76aed012d0a702cd3394111
+            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
             dir: provider-claude-code
             run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
           - name: "list approval-gate: tests"
-            commit: a4c538efc6539461d76aed012d0a702cd3394111
+            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
             dir: approval-gate
             run: "cargo test --locked --all-features --no-fail-fast"
           - name: "list approval-gate: clippy"
-            commit: a4c538efc6539461d76aed012d0a702cd3394111
+            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
             dir: approval-gate
             run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
           - name: "list code-runner: tests"
-            commit: a4c538efc6539461d76aed012d0a702cd3394111
+            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
             dir: code-runner
             run: "cargo test --locked --all-features --no-fail-fast"
           - name: "list code-runner: clippy"
-            commit: a4c538efc6539461d76aed012d0a702cd3394111
+            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
             dir: code-runner
             run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
           - name: "list fp: tests"
-            commit: a4c538efc6539461d76aed012d0a702cd3394111
+            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
             dir: fp
             run: "cargo test --locked --all-features --no-fail-fast"
           - name: "list fp: clippy"
-            commit: a4c538efc6539461d76aed012d0a702cd3394111
+            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
             dir: fp
             run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
     runs-on: ubuntu-24.04
@@ -79,7 +79,8 @@ jobs:
       - name: Build the worker's pages
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for d in harness ${{ matrix.dir }}; do if [ -f $d/ui/package.json ]; then pnpm --dir $d/ui build; fi; done
+          dirs="harness ${{ matrix.dir }}"; [ "${{ matrix.dir }}" != approval-gate ] || dirs="harness approval-gate state queue session-manager"
+          for d in $dirs; do for p in $d/ui $d/native-ui; do if [ -f $p/package.json ]; then pnpm --dir $p build; fi; done; done
       - name: Get the engine some tests start
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -88,6 +89,15 @@ jobs:
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
           tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
           echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the workers the gate's tests start
+        if: matrix.dir == 'approval-gate' && endsWith(matrix.name, 'tests')
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+          for w in state queue session-manager harness; do
+            (cd $w && cargo build --locked --bin $w) && [ -x $w/target/debug/$w ]
+            echo "III_$(echo $w | tr 'a-z-' 'A-Z_')_BIN=$PWD/$w/target/debug/$w" >> "$GITHUB_ENV"
+            find $w/target/debug -mindepth 1 -maxdepth 1 ! -name $w -exec rm -rf {} +
+          done
       - name: Run it
         working-directory: ${{ matrix.dir }}
         run: |
