@@ -359,6 +359,32 @@ test("sending a draft: sent, gone (404), or refused otherwise, told apart", asyn
   assert.equal(other.failure.status, 400);
 });
 
+test("a send nobody can tell the end of says to look under Sent first, and a refused one does not", async () => {
+  for (const [answer, tag, isOpen] of [
+    [refused(302, "Found"), "ServiceRefused", true],
+    [refused(303, "See Other"), "ServiceRefused", true],
+    [refused(503, "Backend Error"), "ServiceRefused", true],
+    [ok({ unexpected: true }), "UnexpectedAnswer", true],
+    [refused(400, "Invalid To header"), "ServiceRefused", false],
+  ] as const) {
+    const { run, sent } = gmail((request) =>
+      request.method === "GET" ? DRAFT : answer
+    );
+    // oxlint-disable-next-line no-await-in-loop -- one send after the other.
+    const result = await run(once(sendDraft, { ...SENDABLE, id: "r1" }));
+    assert.ok(result._tag === "Failure");
+    assert.equal(result.failure._tag, tag);
+    assert.equal(
+      /look for it under Sent in Gmail before sending it again/u.test(
+        result.failure.message
+      ),
+      isOpen,
+      result.failure.message
+    );
+    assert.equal(sent.filter(({ method }) => method !== "GET").length, 1);
+  }
+});
+
 test("listing drafts reads each one's headers", async () => {
   const { run, sent } = gmail((request) =>
     request.path.endsWith("/drafts")

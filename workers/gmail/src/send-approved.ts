@@ -3,7 +3,12 @@
 // argument, so that every way there is runs behind the same check. One call sends one way: after an
 // answer that leaves open whether the mail went out, no other way is tried, since that could send it
 // twice.
-import { ServiceRefused } from "connect/service";
+import {
+  given,
+  ServiceRefused,
+  ServiceUnavailable,
+  UnexpectedAnswer,
+} from "connect/service";
 import { Effect, Semaphore } from "effect";
 import { EvlogLogger } from "iii-effect";
 
@@ -33,10 +38,39 @@ export type SendResult =
     }
   /** The draft was not there any more: sent or deleted before. */
   | { readonly result: "draft_gone" }
-  /** Nobody knows: an error of the service's own, or its answer was lost. */
+  /** Nobody knows: an error of the service's own, a redirect, or its answer was lost. */
   | { readonly result: "may_have_gone_out"; readonly why: Failure }
   /** Refused for certain. */
   | { readonly result: "not_sent"; readonly why: Failure };
+
+const LOOK_FIRST =
+  "The mail may have gone out: look for it under Sent in Gmail before sending it again.";
+
+/** Why nobody knows whether a mail went out, with what to do before it is sent again. */
+export const lookFirst = (why: Failure): Failure => {
+  if (
+    why._tag !== "ServiceRefused" &&
+    why._tag !== "ServiceUnavailable" &&
+    why._tag !== "UnexpectedAnswer"
+  ) {
+    return why;
+  }
+  const { service: name } = why;
+  const reason = `${why.reason.replace(/\.$/u, "")}. ${LOOK_FIRST}`;
+  if (why._tag === "ServiceUnavailable") {
+    return new ServiceUnavailable({ reason, service: name });
+  }
+  if (why._tag === "UnexpectedAnswer") {
+    return new UnexpectedAnswer({ reason, service: name });
+  }
+  const { code, redirected_to, retry_after, status } = why;
+  return new ServiceRefused({
+    ...given({ code, redirected_to, retry_after }),
+    reason,
+    service: name,
+    status,
+  });
+};
 
 /** A way to send a draft. It is only ever run by sendApproved. */
 export type Way<R> = (draft: DraftOf) => Effect.Effect<SendResult, never, R>;

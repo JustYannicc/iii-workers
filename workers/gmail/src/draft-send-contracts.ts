@@ -38,7 +38,7 @@ export const sendDraft = defineFunction({
   ...writes,
   ...SEND,
   approvalDescribe: describeId(SEND),
-  description: `Sends a draft of a Gmail account as it is now, to the recipients it names. ${ASKS} Read it with gmail::drafts::get and give its sendable with the id. However many recipients, the person is shown the whole call before they allow it. Fails with DraftNotFound when the draft is gone: someone sent or deleted it.`,
+  description: `Sends a draft of a Gmail account as it is now, to the recipients it names. ${ASKS} Read it with gmail::drafts::get and give its sendable with the id. However many recipients, the person is shown the whole call before they allow it. Fails with DraftNotFound when the draft is gone: someone sent or deleted it. A failure can say that the mail may have gone out: look under Sent before sending it again.`,
   error: Schema.Union([SendFailure, DraftNotFound]),
   input: send.input,
   onBehalf: "sends",
