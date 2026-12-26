@@ -68,6 +68,7 @@ It needs `connect` running on the same engine and an Atlassian account with Conf
 - `confluence::settings::set` — the person's own Confluence settings; not offered yet.
 - `confluence::users::emails`, `confluence::admin-key::get`, `confluence::admin-key::set` — colleagues' email addresses and the admin key, which need an API token account; not offered yet.
 - `confluence::account-security::update` — a password, two-step verification or API token (not possible: the person does it on their Atlassian security page).
+- `confluence::on-page-changed`, `confluence::on-blogpost-changed` — events: a page or a blog post was published or got a new version; observe them, never call them.
 
 Every generated function, by the area Atlassian files it under; its contract gives the arguments. One marked `(deprecated)` goes away at Atlassian; its description says until when, and what to use instead:
 
@@ -117,3 +118,7 @@ Every generated function, by the area Atlassian files it under; its contract giv
 - api-v1 Users: `confluence::api-v1::get-anonymous-user`, `confluence::api-v1::get-bulk-user-lookup`, `confluence::api-v1::get-current-user`, `confluence::api-v1::get-group-memberships-for-user`, `confluence::api-v1::get-user`
 
 <!-- end generated -->
+
+## Observing events
+
+When something should happen as a page or blog post is published or changed, observe `confluence::on-page-changed` or `confluence::on-blogpost-changed` rather than polling a search: `worker.observe({ function_id: "confluence::on-page-changed", filters: { "input.space_id": { $eq: "65538" } }, capture: ["input"] }, "handbook::on-page")`. Each is called once per new version of what the account can see, on any of its sites, usually within a minute, with `account`, `site`, `page_id` or `blogpost_id`, `space_id`, `version`, `at`, `event_id` and `kind`: `created` or `changed`. `by_account` is true when the account wrote that version itself. It never holds a title, a text or a person: read it with `confluence::pages::get` or `confluence::blogposts::get` (the id as `id`, with `site` and `account`). Comments, labels and what was trashed are not reported. One can come twice: act once per `event_id`. A subscriber that was away while others observed misses what they got.
