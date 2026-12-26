@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   chmodSync,
   linkSync,
@@ -10,21 +11,34 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { text } from "node:stream/consumers";
 
 import { beforeAll, test } from "vitest";
 
 import { address } from "../src/setup/address.ts";
 
-const run = (...args: string[]) =>
-  spawnSync(
+const start = async (
+  script: string,
+  env: Record<string, string>,
+  ...args: string[]
+) => {
+  const child = spawn(
     process.execPath,
-    [path.join(import.meta.dirname, "../src/setup/database.ts"), ...args],
-    {
-      env: { POOL_DATABASE_URL_FILE: "/missing" },
-      encoding: "utf-8",
-      timeout: 10_000,
-    }
+    [path.join(import.meta.dirname, "../src/setup", script), ...args],
+    { env, timeout: 10_000 }
   );
+  // An empty pipe, not /dev/null: rebaseline-enrollment refuses any other stdin first.
+  child.stdin.end();
+  const [stdout, stderr] = await Promise.all([
+    text(child.stdout),
+    text(child.stderr),
+    once(child, "close"),
+  ]);
+  return { status: child.exitCode, stderr, stdout };
+};
+
+const run = async (...args: string[]) =>
+  await start("database.ts", { POOL_DATABASE_URL_FILE: "/missing" }, ...args);
 
 const actions = [
   "init",
@@ -35,27 +49,22 @@ const actions = [
   "grant-restart-coverage",
   "rebaseline-enrollment",
 ];
-const responses = new Map<string, ReturnType<typeof run>>();
-beforeAll(() => {
-  responses.set(
-    "outbox",
-    spawnSync(
-      process.execPath,
-      [path.join(import.meta.dirname, "../src/setup/outbox.ts")],
-      {
-        env: {
-          POOL_DATABASE_URL_FILE: "/missing/private-writer",
-          ACCESS_CONFIG_FILE: "/missing/private-access",
-        },
-        encoding: "utf-8",
-        timeout: 10_000,
-      }
-    )
+const responses = new Map<string, Awaited<ReturnType<typeof run>>>();
+// Side by side: one after another, nine starts of Node come close to the hook's 10 s.
+beforeAll(async () => {
+  const started = {
+    outbox: start("outbox.ts", {
+      POOL_DATABASE_URL_FILE: "/missing/private-writer",
+      ACCESS_CONFIG_FILE: "/missing/private-access",
+    }),
+    usage: run("init", "unprintable"),
+    ...Object.fromEntries(actions.map((action) => [action, run(action)])),
+  };
+  await Promise.all(
+    Object.entries(started).map(async ([name, response]) => {
+      responses.set(name, await response);
+    })
   );
-  responses.set("usage", run("init", "unprintable"));
-  for (const action of actions) {
-    responses.set(action, run(action));
-  }
 });
 
 test("setup accepts only a named command and never echoes unexpected input", () => {
