@@ -258,38 +258,47 @@ export const sourceNames: Reads = several({
     }).pipe(Effect.map(all)),
 });
 
-/** How many issues a project holds, all of them deleted with it. */
+const Counted = Schema.Struct({
+  values: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      insight: Schema.optionalKey(
+        Schema.NullOr(
+          Schema.Struct({
+            totalIssueCount: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+          })
+        )
+      ),
+    })
+  ),
+});
+/**
+ * How many issues a project holds, all of them deleted with it. Atlassian documents the count for the
+ * search alone. It is asked by id: a key can be an old one, and is looked up first.
+ */
 export const issueCount: Reads = one({
   description:
-    "How many issues it holds, as insight.totalIssueCount of jira::api::get-project with expand insight.",
+    "How many issues it holds, as insight.totalIssueCount of jira::api::search-projects with expand insight.",
+  instead:
+    "a person deletes it in Jira's settings, under Projects: Jira does not say how many issues go with it",
   of: [],
   read: (given, at) =>
-    at
-      .send({
-        method: "GET",
-        params: { project: idAt(given, "projectIdOrKey") },
-        path: `${API}/project/{project}`,
-        query: { expand: "insight" },
-      })
-      .pipe(
-        service.as(
-          Schema.Struct({
-            insight: Schema.optionalKey(
-              Schema.NullOr(
-                Schema.Struct({
-                  totalIssueCount: Schema.optionalKey(
-                    Schema.NullOr(Schema.Int)
-                  ),
-                })
-              )
-            ),
-          })
-        ),
-        Effect.map(({ insight }) => {
-          const count = insight?.totalIssueCount ?? undefined;
-          return count === undefined ? undefined : String(count);
+    Effect.gen(function* countsIssues() {
+      const { id } = yield* readProject(at, idAt(given, "projectIdOrKey")).pipe(
+        service.as(Schema.Struct({ id: Schema.String }))
+      );
+      const { values } = yield* at
+        .send({
+          method: "GET",
+          // An archived one can be deleted too; one in the bin is deleted already.
+          path: `${API}/project/search?status=live&status=archived`,
+          query: { expand: "insight", id },
         })
-      ),
+        .pipe(service.as(Counted));
+      const count = values.find((project) => project.id === id)?.insight
+        ?.totalIssueCount;
+      return count === undefined || count === null ? undefined : String(count);
+    }),
 });
 
 export const mailAddress: Reads = one({

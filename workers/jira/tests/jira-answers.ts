@@ -51,7 +51,6 @@ const BENTLEY = { accountId: "u-2", displayName: "Bentley Cook" };
 const VERSION = { id: "10010", name: "2.0", projectId: 10_000 };
 const PROJECT = {
   id: "10000",
-  insight: { totalIssueCount: 42 },
   key: "WEB",
   name: "Website",
   projectTypeKey: "software",
@@ -245,6 +244,13 @@ export const THERE = {
     ],
     id: 10_002,
     name: "Developers",
+  },
+  // Only the search says how many issues a project has.
+  [`${API}/project/search?status=live&status=archived`]: {
+    values: [
+      { id: "10009", insight: { totalIssueCount: 7 } },
+      { id: "10000", insight: { totalIssueCount: 42 } },
+    ],
   },
   [`${API}/project/search?status=archived&status=deleted`]: {
     values: [PROJECT],
