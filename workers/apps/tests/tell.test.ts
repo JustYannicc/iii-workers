@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 
 import { Effect, Fiber, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { call, CallFailed, waitFor } from "iii-effect";
 import {
   DeliveryExpired,
@@ -21,6 +22,7 @@ import {
 import type { Definition, Step } from "../src/automations/definition.ts";
 import type { Message } from "../src/automations/message.ts";
 import { readable, seen } from "../src/automations/names.ts";
+import { untilThere } from "../src/automations/tell.ts";
 import { makeWorld, nextMessage, onWorld } from "./engine.ts";
 import type { World } from "./engine.ts";
 
@@ -360,6 +362,31 @@ test("what surely was not sent is tried again under the same id, but not when it
   const ids = world.notices.map(({ deliveryId }) => deliveryId);
   assert.equal(ids.length, 4);
   assert.equal(new Set(ids.slice(0, 3)).size, 1);
+});
+
+test("tries end by the clock: many quick ones, and none after one that itself took long", async () => {
+  const passing = new NowhereToTell({ passing: true, reason: "not now" });
+  /** How often a message is tried when every try takes `took` seconds before it fails. */
+  const triesOf = async (took: number) => {
+    let tries = 0;
+    const once = Effect.suspend(() => {
+      tries += 1;
+      return Effect.sleep(`${took} seconds`).pipe(
+        Effect.andThen(Effect.fail(passing))
+      );
+    });
+    return await Effect.runPromise(
+      Effect.gen(function* trying() {
+        const sending = yield* Effect.forkChild(Effect.flip(untilThere(once)));
+        yield* TestClock.adjust("5 minutes");
+        assert.equal(yield* Fiber.join(sending), passing);
+        return tries;
+      }).pipe(Effect.provide(TestClock.layer()))
+    );
+  };
+  assert.equal(await triesOf(0), 11);
+  assert.equal(await triesOf(4), 3);
+  assert.equal(await triesOf(24), 1);
 });
 
 test("one switched off while its message is worked out sends nothing", async () => {

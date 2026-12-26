@@ -24,8 +24,8 @@ import {
   neverLanded,
   observe,
   saidOnce,
+  sayingChanges,
   serve,
-  failureName,
 } from "iii-effect";
 import type { IIIWorker, ObserveSource } from "iii-effect";
 import { isFire, Tick, toIIIExpression } from "iii-effect-adapters/schedule";
@@ -137,17 +137,15 @@ const watch = (automation: Automation, active: Deferred.Deferred<boolean>) => {
     ? Effect.void
     : Effect.scoped(
         observe(source, onTrigger, { id: observerId(automation) }).pipe(
+          // Before it waits for good, since only then it is said that this works again. By the
+          // observer's id, which is another once it was off or watches something else.
+          sayingChanges(
+            `watching what starts one, as ${observerId(automation)},`
+          ),
           Effect.andThen(Deferred.succeed(active, true)),
           Effect.andThen(Effect.never)
         )
-      ).pipe(
-        Effect.tapError((failed) =>
-          Effect.logWarning(
-            `What starts ${automation.id} is not watched yet: ${failureName(failed)}`
-          )
-        ),
-        Effect.retry(Schedule.spaced("30 seconds"))
-      );
+      ).pipe(Effect.retry(Schedule.spaced("30 seconds")));
 };
 
 const makeTriggers = Effect.gen(function* makeTriggers() {
@@ -444,9 +442,7 @@ const resume = Effect.gen(function* resumeAll() {
     }
   }
 }).pipe(
-  Effect.tapError((failed) =>
-    Effect.logWarning(`The automations could not be read (${failed.code})`)
-  ),
+  sayingChanges("reading the automations at start"),
   Effect.retry(Schedule.spaced("10 seconds"))
 );
 
