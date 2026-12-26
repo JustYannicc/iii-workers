@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { registerWorker } from 'iii-browser-sdk'
 import { expect, openSession, test } from './harness-stack'
 
 test.use({ scenario: 'console-streamed-text', viewport: { width: 1440, height: 900 }, actionTimeout: 30_000 })
@@ -48,6 +49,12 @@ test('chats in worktrees of their own, in a running console', async ({ page, sta
   const log = openSync(path.join(PICS, 'ide.log'), 'a')
   const engine = stack.ready.engine_url
   const ide = spawn(path.join(BIN, 'ide'), ['--config', path.join(REPO, 'ide/config.yaml'), '--url', engine], { cwd: dir, stdio: ['ignore', log, log] })
+  // The stack's scripted router lists no providers, and the console shows no model without one.
+  const router = registerWorker(stack.ready.engine_url)
+  const { model } = stack.ready
+  router.registerFunction('router::provider::list', async () => ({
+    providers: [{ id: model.provider, available: true, configured: true, credential_env_var: null, default_model: model.id }],
+  }))
   const failed: string[] = []
   const step = async (name: string, run: () => Promise<void>) => {
     try {
@@ -123,6 +130,20 @@ test('chats in worktrees of their own, in a running console', async ({ page, sta
       throw error
     }
     await page.waitForTimeout(2_000)
+
+    // Without a model nothing can be sent: stop here, not after ten minutes of steps.
+    const models = JSON.stringify(await stack.invoke('harness::harnesses::models', { harness: 'iii' }).catch((error: unknown) => ({ error: String((error as { message?: string }).message ?? JSON.stringify(error)) })))
+    say('models', models.slice(0, 600))
+    for (const wait of [0, 2_000]) {
+      await page.waitForTimeout(wait)
+      try {
+        await expect(page.getByText('No models')).toHaveCount(0, { timeout: 20_000 })
+        expect(models).toContain(model.id)
+      } catch (error) {
+        await picture('no-model').catch(() => undefined)
+        throw new Error(`a new chat has no model: ${String((error as Error).message).slice(0, 300)}`)
+      }
+    }
 
     let first: Session | undefined
     await step('1 a new chat works in its own worktree, from the remote, after its setup script', async () => {
@@ -239,8 +260,9 @@ test('chats in worktrees of their own, in a running console', async ({ page, sta
     })
 
     await step('6 archiving a chat runs the done script once, in its worktree', async () => {
+      if (!first) throw new Error('step 1 made no chat')
       rmSync(`${dir}/done.txt`, { force: true })
-      say('archive', await call('session::archive', { session_id: first?.session_id as string }))
+      say('archive', await call('session::archive', { session_id: first.session_id }))
       await until('the script ran', () => existsSync(`${dir}/done.txt`))
       await page.waitForTimeout(3_000)
       expect(readFileSync(`${dir}/done.txt`, 'utf8')).toBe(`${root(first)?.slice(0, -4)}\n`)
@@ -376,5 +398,6 @@ test('chats in worktrees of their own, in a running console', async ({ page, sta
     say('ALL STEPS DONE')
   } finally {
     ide.kill('SIGTERM')
+    await router.shutdown().catch(() => undefined)
   }
 })
