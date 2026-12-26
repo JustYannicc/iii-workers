@@ -1,4 +1,4 @@
-# Agents read My List and Continue Watching through watching.
+# Agents read the public pages here, and My List and Continue Watching through watching.
 # Keep membership changes in always_ask even though they currently refuse.
 version: 1
 

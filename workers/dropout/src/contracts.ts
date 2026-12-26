@@ -78,8 +78,14 @@ const account = optional(
 );
 const cursor = optional(Schema.String, "next_cursor from the previous page.");
 
+const leftOut = optional(
+  Schema.Int,
+  "How many more the pages read hold that are left out, because web-sessions withheld their link. Absent when none."
+);
+
 /** Said in every description below, so a caller reading only the function list knows. */
-const WAITS = " This read is not implemented and returns NotOffered.";
+const PUBLIC =
+  " Reads Dropout's public pages as a visitor, so it needs no account and no sign-in.";
 
 const SeriesRef = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/u)
@@ -89,22 +95,23 @@ const SeriesRef = Schema.String.check(
 });
 
 export const listSeries = defineFunction({
-  description: `Dropout's series, each as a show with a link to it. Dropout makes series of seasons; there are few films.${WAITS}`,
+  description: `Dropout's series in its own order, each as a show with a link to it, a page at a time.${PUBLIC} left_out counts those whose link could not be read.`,
   error: ProviderFailure,
   id: "dropout::series::list",
-  input: Schema.Struct({ account, cursor }),
+  input: Schema.Struct({ cursor }),
   output: Schema.Struct({
-    next_cursor: NextCursor,
     items: Schema.Array(Item),
+    left_out: leftOut,
+    next_cursor: NextCursor,
   }),
   readOnly: true,
 });
 
 export const getSeries = defineFunction({
-  description: `One Dropout series with its seasons, newest season last.${WAITS}`,
+  description: `One Dropout series with what it says about itself and its seasons, newest season last.${PUBLIC} A series Dropout does not have fails with not_found.`,
   error: ProviderFailure,
   id: "dropout::series::get",
-  input: Schema.Struct({ account, series: SeriesRef }),
+  input: Schema.Struct({ series: SeriesRef }),
   output: Schema.Struct({
     description: optional(Schema.String, "What the series says about itself."),
     seasons: Schema.Array(Item).annotate({
@@ -117,23 +124,26 @@ export const getSeries = defineFunction({
 });
 
 export const listEpisodes = defineFunction({
-  description: `The episodes of one season of a Dropout series, in order.${WAITS}`,
+  description: `What one season of a Dropout series holds, in the page's order. Episodes have kind episode and their number under show; the behind-the-scenes and other videos among them have kind video and no number.${PUBLIC} A series or season Dropout does not have fails with not_found.`,
   error: ProviderFailure,
   id: "dropout::episodes::list",
   input: Schema.Struct({
-    account,
     cursor,
     season: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
       description: "The season's number, from 1.",
     }),
     series: SeriesRef,
   }),
-  output: Schema.Struct({ items: Schema.Array(Item), next_cursor: NextCursor }),
+  output: Schema.Struct({
+    items: Schema.Array(Item),
+    left_out: leftOut,
+    next_cursor: NextCursor,
+  }),
   readOnly: true,
 });
 
 export const listProfiles = defineFunction({
-  description: `The viewer profiles on a Dropout account. Each keeps its own My List, Continue Watching and history; the dropout setting profiles says which one is the person's, per account.${WAITS}`,
+  description: `The viewer profiles on a Dropout account. Each keeps its own My List, Continue Watching and history; the dropout setting profiles says which one is the person's, per account. This read is not implemented and returns NotOffered.`,
   error: ProviderFailure,
   id: "dropout::profiles::list",
   input: Schema.Struct({ account }),
@@ -153,18 +163,26 @@ export const listProfiles = defineFunction({
 });
 
 export const searchVideos = defineFunction({
-  description: `Searches Dropout's series and videos, as its own search does.${WAITS}`,
+  description: `Searches Dropout's series and videos, as its own search does, in its order. No items means Dropout itself said there are no results.${PUBLIC}`,
   error: ProviderFailure,
   id: "dropout::videos::search",
   input: Schema.Struct({
-    account,
-    cursor,
-    query: Schema.NonEmptyString.annotate({
+    cursor: optional(
+      Schema.String,
+      "Leave it out: Dropout shows all its results on one page, and any cursor is refused."
+    ),
+    query: Schema.String.check(Schema.isPattern(/\S/u)).annotate({
       description:
         "What to look for, as a person types it into Dropout's search.",
     }),
   }),
-  output: Schema.Struct({ items: Schema.Array(Item), next_cursor: NextCursor }),
+  output: Schema.Struct({
+    items: Schema.Array(Item),
+    left_out: leftOut,
+    next_cursor: Schema.Null.annotate({
+      description: "Always null: there are no further pages.",
+    }),
+  }),
   readOnly: true,
 });
 
