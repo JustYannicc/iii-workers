@@ -280,6 +280,22 @@ test("the health-insurer confirmation is asked for as the page does, and ASVZ's 
   assert.match(no.failure.reason, /too many/u);
 });
 
+test("a confirmation ASVZ answers oddly may have been asked for, and the failure says so", async () => {
+  const odd = standIn((request) =>
+    request.method === "GET" ? ok(profile) : ok({ responseType: "taken" })
+  );
+  const result = await odd.run(
+    call(requestInsuranceConfirmation, { membership_id: "m-1" })
+  );
+  assert.ok(result._tag === "Failure");
+  assert.ok(result.failure instanceof AsvzUnavailable, String(result.failure));
+  assert.match(
+    result.failure.message,
+    /cannot read on asking for the confirmation; it may have happened: .*before asking again/u
+  );
+  assert.doesNotMatch(result.failure.message, /taken"/u);
+});
+
 const waiting = [
   {
     eventEnd: "2027-01-20T21:00:00+01:00",
