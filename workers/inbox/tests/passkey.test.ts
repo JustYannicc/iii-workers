@@ -26,6 +26,7 @@ import {
 import { SESSION_MS, Sessions } from "../src/decide/sessions.ts";
 import { SignIn } from "../src/decide/sign-in.ts";
 import { MOST_FAILED, Tries } from "../src/decide/tries.ts";
+import { sendAway } from "../src/decide/waiting-device.ts";
 import { passkeyCommand } from "../src/passkey-command.ts";
 import {
   decideWorld,
@@ -85,7 +86,7 @@ test("a link makes one passkey, once, and that device then sees and decides", as
   assert.match(made.html, /This device can decide now/u);
   assert.match(made.html, /stays on this device/u);
   const again = await register(token, phone(ORIGIN));
-  assert.match(again.html, /Another device decides already/u);
+  assert.match(again.html, /This link no longer works/u);
   assert.equal(passkeysIn(folder).length, 1);
   const entered = await signIn(link);
   assert.equal(entered.status, 303);
@@ -126,7 +127,7 @@ test("no link, an old one, a replaced one or a guess makes no passkey", async ()
   assert.deepEqual(passkeysIn(folder), []);
 });
 
-test("while one device decides, no link makes another", async () => {
+test("while one device decides, no link lets another decide", async () => {
   const { folder, open, post, register } = await world(held, outside);
   const other = phone(ORIGIN);
   // Started before the first device was done, and finished after it.
@@ -142,13 +143,13 @@ test("while one device decides, no link makes another", async () => {
     token: tokenOf(started.html),
   });
   const later = await register(invite(folder, Date.now()), other);
-  for (const { html } of [finished, later]) {
-    assert.match(html, /Another device decides already/u);
-  }
+  assert.match(finished.html, /This link no longer works/u);
+  assert.match(later.html, /Now say yes on your other device/u);
   const [kept] = passkeysIn(folder);
   assert.equal(passkeysIn(folder).length, 1);
   // Removing the first makes room.
   assert.ok(forget(folder, nameOf(kept?.id ?? "")));
+  sendAway(folder);
   const made = await register(invite(folder, Date.now()), other);
   assert.match(made.html, /This device can decide now/u);
   const seen = await open();
@@ -394,19 +395,15 @@ test("the command makes the link, lists and forgets, and keeps no secret", async
   await register(token);
   const [line = ""] = await run("list");
   const [name = ""] = line.split(" ");
-  const second = await Effect.runPromise(
-    Effect.flip(passkeyCommand(["add"], env))
-  );
-  assert.match(
-    second.message,
-    new RegExp(`passkey forget ${name} removes`, "u")
-  );
   assert.match(line, /on one device$/u);
   for (const file of readdirSync(path.join(folder, "passkeys"))) {
     const { mode } = statSync(path.join(folder, "passkeys", file));
     assert.equal(mode % 0o1000, 0o600);
   }
-  assert.deepEqual(await run("forget", name), [`${name} can no longer decide`]);
+  assert.deepEqual(await run("forget", name), [
+    `${name} can no longer decide`,
+    "no device can decide now",
+  ]);
   assert.deepEqual(await run("list"), []);
   for (const wrong of [
     ["forget", name],
@@ -603,7 +600,7 @@ test("a device that is done first keeps another out that was already being check
   const first = { added: 1, id: "first", publicKey: "AAAA", synced: false };
   keep(folder, first, 0);
   const seen = await finished;
-  assert.match(seen.html, /Another device decides already/u);
+  assert.match(seen.html, /Now say yes on your other device/u);
   assert.deepEqual(namesIn(folder), [nameOf("first")]);
 });
 

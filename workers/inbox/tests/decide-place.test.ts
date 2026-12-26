@@ -24,7 +24,7 @@ import { Effect, Exit, Predicate, Scope } from "effect";
 import { onTestFinished, test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
-import { pagePlace } from "../src/decide/place.ts";
+import { heldId, linkTo, pagePlace } from "../src/decide/place.ts";
 import { publicLine } from "../src/decide/signature.ts";
 import { isKept, knownIn, listen } from "../src/decide/socket.ts";
 import { opens } from "./opens.ts";
@@ -317,6 +317,13 @@ test("a page takes over the socket of one that crashed or still runs, and keeps 
   assert.equal(await ask(), "new");
   await stopNew();
   assert.deepEqual(readdirSync(root), []);
+});
+
+test("a held call's link is made from its two ids alone, as others make it too", () => {
+  assert.equal(
+    linkTo("https://inbox.example.org", heldId("session-1", "call-1")),
+    "https://inbox.example.org/decide/73697d098ee031a5b1b69a30bff12310"
+  );
 });
 
 test("no function of this worker decides a held call", () => {

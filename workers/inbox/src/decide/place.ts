@@ -41,6 +41,8 @@ export const DECIDE_PATH = "/decide";
 export const ALWAYS_PATH = `${DECIDE_PATH}/always`;
 export const SIGN_IN_PATH = `${DECIDE_PATH}/sign-in`;
 export const REGISTER_PATH = `${DECIDE_PATH}/register`;
+/** Where the device that decides already answers for a second one. */
+export const DEVICE_PATH = `${DECIDE_PATH}/device`;
 const HELD_ID_CHARS = 32;
 
 /** A held call's name in a link: it opens the page and says nothing about the call. */

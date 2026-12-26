@@ -16,6 +16,7 @@ import {
   alwaysWasOver,
 } from "./always-page.ts";
 import { alwaysId, alwaysNow, grantedNow } from "./always.ts";
+import { deviceSection } from "./device-page.ts";
 import { HEADERS } from "./document.ts";
 import type { Page } from "./document.ts";
 import { endedPage, lostSection } from "./ended.ts";
@@ -32,21 +33,25 @@ import type { Answer, Found, HeldCall } from "./gate.ts";
 import { remember } from "./links.ts";
 import * as pages from "./page.ts";
 import { askToSign, challengeOf } from "./passkey-check.ts";
+import { namesIn } from "./passkeys.ts";
 import {
   ALWAYS_PATH,
   DECIDE_PATH,
+  DEVICE_PATH,
   heldId,
   REGISTER_PATH,
   SIGN_IN_PATH,
 } from "./place.ts";
 import type { Place } from "./place.ts";
 import { formOf, isForPage, postedHere } from "./request.ts";
+import { SecondDevice } from "./second-device.ts";
 import { Sessions } from "./sessions.ts";
 import { shownOf } from "./shown.ts";
 import { linkPage } from "./sign-in-page.ts";
 import { SignIn } from "./sign-in.ts";
 import { listen } from "./socket.ts";
 import { Tickets } from "./tickets.ts";
+import { waitingIn } from "./waiting-device.ts";
 
 const HELD_PATH = new RegExp(`^${DECIDE_PATH}/(?<id>[\\da-f]{32})$`, "u");
 
@@ -59,6 +64,7 @@ const send = (response: ServerResponse, { headers, html, status }: Page) => {
 /** What every request goes by. */
 interface Desk {
   readonly place: Place;
+  readonly secondDevice: SecondDevice;
   readonly sessions: Sessions;
   readonly signIn: SignIn;
   readonly tickets: Tickets;
@@ -239,23 +245,20 @@ const list = (folder: string) =>
     const waiting = calls.map((each) =>
       heldId(each.session_id, each.function_call_id)
     );
-    return pages.listPage(
-      listed?.calls,
-      Option.getOrUndefined(granted),
-      yield* Clock.currentTimeMillis,
-      {
-        lost:
-          listed === undefined
-            ? ""
-            : yield* lostSection(folder, [...waiting, ...unreadable]),
-        unreadable: unreadable.length,
-      }
-    );
+    const now = yield* Clock.currentTimeMillis;
+    return pages.listPage(listed?.calls, Option.getOrUndefined(granted), now, {
+      devices: deviceSection(waitingIn(folder, now), namesIn(folder).length),
+      lost:
+        listed === undefined
+          ? ""
+          : yield* lostSection(folder, [...waiting, ...unreadable]),
+      unreadable: unreadable.length,
+    });
   });
 
 /** What a form does. Without a session it can only open one, or make a passkey from a link. */
 const post = (
-  path: string,
+  { headers, url: path = "" }: Pick<IncomingMessage, "headers" | "url">,
   form: URLSearchParams,
   desk: Desk,
   isIn: boolean
@@ -265,13 +268,16 @@ const post = (
     return signIn.enter(form);
   }
   if (path === REGISTER_PATH) {
-    return signIn.register(form);
+    return signIn.register(form, headers["user-agent"]);
   }
-  if (path !== DECIDE_PATH && path !== ALWAYS_PATH) {
+  if (![DECIDE_PATH, ALWAYS_PATH, DEVICE_PATH].includes(path)) {
     return Effect.succeed(pages.missing);
   }
   if (!isIn) {
     return signIn.ask(DECIDE_PATH);
+  }
+  if (path === DEVICE_PATH) {
+    return desk.secondDevice.answer(form);
   }
   return path === DECIDE_PATH ? answer(form, desk) : takeBack(form, desk);
 };
@@ -281,11 +287,14 @@ const get = (path: string, desk: Desk, isIn: boolean) => {
     return Effect.succeed(linkPage);
   }
   const id = HELD_PATH.exec(path)?.groups?.id;
-  if (path !== DECIDE_PATH && id === undefined) {
+  if (![DECIDE_PATH, DEVICE_PATH].includes(path) && id === undefined) {
     return Effect.succeed(pages.missing);
   }
   if (!isIn) {
     return desk.signIn.ask(path);
+  }
+  if (path === DEVICE_PATH) {
+    return desk.secondDevice.show();
   }
   return id === undefined ? list(desk.place.folder) : show(id, desk);
 };
@@ -312,17 +321,19 @@ const route = (request: IncomingMessage, desk: Desk) =>
       return pages.notFromHere;
     }
     // Asked only now: a form can take its time, and its passkey can be forgotten meanwhile.
-    return yield* post(path, form, desk, yield* isIn);
+    return yield* post(request, form, desk, yield* isIn);
   });
 
 export const makeListener = (place: Place) =>
   Effect.gen(function* makeDecisionListener() {
     const run = Effect.runForkWith(yield* Effect.context<IIIWorker>());
     const sessions = new Sessions();
+    const signIn = new SignIn(place, sessions);
     const desk: Desk = {
       place,
+      secondDevice: new SecondDevice(place, signIn),
       sessions,
-      signIn: new SignIn(place, sessions),
+      signIn,
       tickets: new Tickets(),
     };
     return createServer(

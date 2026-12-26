@@ -41,11 +41,15 @@ export const linkPage = page(
   `${paragraph("After this, you can allow or deny what agents ask for on this device, with your fingerprint or its PIN.")}<form method="post" action="${REGISTER_PATH}">${hidden("link", "")}<button name="step" value="start">Continue</button></form>`
 );
 
-export const makePage = (asked: Asked, token: string): Page =>
+export const makePage = (
+  asked: Asked,
+  token: string,
+  isSecond: boolean
+): Page =>
   page(
     200,
     "Make a passkey for this device",
-    `<form method="post" action="${REGISTER_PATH}">${hidden("token", token)}<button name="step" value="make" ${asking(asked)}>Make the passkey</button></form>`
+    `${isSecond ? paragraph("Another device decides already. It has to say yes before this one can.") : ""}<form method="post" action="${REGISTER_PATH}">${hidden("token", token)}<button name="step" value="make" ${asking(asked)}>Make the passkey</button></form>`
   );
 
 export const madePage = (synced: boolean) =>
@@ -63,7 +67,7 @@ export const linkOver = page(
   403,
   "This link no longer works",
   paragraph(
-    "It works once, for ten minutes, and only the newest one does. Make a new link."
+    "It works once, for ten minutes, and only the newest one does. If you didn't use it, somebody else did: say no to the device that asks. Then make a new link."
   )
 );
 
@@ -73,11 +77,19 @@ export const notMade = page(
   paragraph("Open the link again. If it no longer works, make a new one.")
 );
 
-export const taken = page(
+export const full = page(
   403,
-  "Another device decides already",
+  "Two devices decide already",
   paragraph(
-    "Only one can. Remove its passkey first, on the computer that manages this installation, then make a new link."
+    "There can't be more. Remove one's passkey first, on the computer that manages this installation, then make a new link."
+  )
+);
+
+export const anotherWaits = page(
+  403,
+  "Another device is asking already",
+  paragraph(
+    "Only one can at a time. If it isn't yours, say no to it on the device that decides, then make a new link."
   )
 );
 
