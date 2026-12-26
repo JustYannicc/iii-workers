@@ -1,0 +1,153 @@
+// One reader for everybody: the same question asked by five windows is one request, and when GitLab
+// gives no new answer the last one stands, with its age.
+import { Clock, Effect, Semaphore } from "effect";
+import type { IIIWorker } from "iii-effect";
+
+import type { ItemsFailed, Late } from "../contracts/items-format.ts";
+import { changedAt, deskOf, holdOf } from "./desk.ts";
+import type { Desk, Kept } from "./desk.ts";
+import { problemOf } from "./problems.ts";
+import type { Who } from "./problems.ts";
+
+/** Questions of one sort that are kept; the one not asked for longest goes first. */
+const MOST = 200;
+
+interface Slot<A> extends Kept {
+  answer?: { readonly at: number; readonly value: A };
+  failed?: { readonly failure: ItemsFailed; readonly turn: number };
+  readonly gate: Semaphore.Semaphore;
+  /** Counts who asks here and when GitLab is asked: a clock can say the same for two in a row. */
+  turn: number;
+  /** When GitLab was asked for the answer, in turns. */
+  asked: number;
+}
+
+export interface Got<A> {
+  /** When GitLab was asked for it. */
+  readonly at: number;
+  readonly late?: Late;
+  readonly value: A;
+}
+
+export interface Asked {
+  /** How old an answer may be, in milliseconds. */
+  readonly age: number;
+  /** It stays as it is, such as a commit: a change elsewhere does not make it old. */
+  readonly isFixed?: boolean;
+  /** Ask GitLab now. */
+  readonly fresh?: boolean | undefined;
+  /** A list or a look, which stop before the limit is used up. */
+  readonly isList?: boolean;
+}
+
+/** What an older answer may stand in for: never for an account that may no longer see it. */
+const PASSES = new Set(["rate_limited", "timeout", "unavailable"]);
+
+export const stamp = (ms: number) => new Date(ms).toISOString();
+
+/** A shelf for answers of one shape. */
+export const keeping = <A>() => {
+  const shelves = new WeakMap<Desk, Map<string, Slot<A>>>();
+
+  const slotOf = (desk: Desk, key: string, source: string) => {
+    const shelf = shelves.get(desk) ?? new Map<string, Slot<A>>();
+    if (!shelves.has(desk)) {
+      shelves.set(desk, shelf);
+      desk.shelves.add(shelf);
+    }
+    const slot = shelf.get(key) ?? {
+      asked: 0,
+      gate: Semaphore.makeUnsafe(1),
+      source,
+      turn: 0,
+    };
+    // The newest last.
+    shelf.delete(key);
+    shelf.set(key, slot);
+    for (const old of [...shelf.keys()].slice(0, shelf.size - MOST)) {
+      shelf.delete(old);
+    }
+    return slot;
+  };
+
+  /** The older answer in place of a failure that will pass. */
+  const orLast = (slot: Slot<A>, failure: ItemsFailed) =>
+    slot.answer === undefined || !PASSES.has(failure.code)
+      ? Effect.fail(failure)
+      : Effect.succeed<Got<A>>({
+          ...slot.answer,
+          late: { problem: problemOf(failure), since: stamp(slot.answer.at) },
+        });
+
+  /** The answer to a question of `who`, asked of GitLab only when nobody has a good one. */
+  const read = <R>(
+    who: Who,
+    question: string,
+    { age, fresh = false, isFixed = false, isList = false }: Asked,
+    ask: Effect.Effect<A, ItemsFailed, R>
+  ) =>
+    Effect.gen(function* readKept() {
+      const desk = yield* deskOf;
+      const slot = slotOf(desk, `${who.source}\n${question}`, who.source);
+      slot.turn += 1;
+      const began = slot.turn;
+      return yield* Effect.gen(function* readOnce(): Effect.fn.Return<
+        Got<A>,
+        ItemsFailed,
+        IIIWorker | R
+      > {
+        const now = yield* Clock.currentTimeMillis;
+        const { answer, failed } = slot;
+        const isNew =
+          answer !== undefined &&
+          (isFixed || answer.at >= changedAt(desk, who.host)) &&
+          (slot.asked > began || (!fresh && now - answer.at < age));
+        if (isNew) {
+          return answer;
+        }
+        // Somebody asked while this one waited, and got none.
+        if (failed !== undefined && failed.turn > began) {
+          return yield* orLast(slot, failed.failure);
+        }
+        const hold = yield* holdOf(who.source, isList);
+        if (hold !== undefined) {
+          return yield* orLast(slot, hold.failure);
+        }
+        slot.turn += 1;
+        const { turn } = slot;
+        return yield* ask.pipe(
+          Effect.matchEffect({
+            onFailure: (failure) =>
+              Effect.suspend(() => {
+                // Whoever came while GitLab was asked gets the same.
+                slot.turn += 1;
+                slot.failed = { failure, turn: slot.turn };
+                // Nor may it come back once GitLab only fails to answer.
+                if (!PASSES.has(failure.code)) {
+                  delete slot.answer;
+                }
+                return orLast(slot, failure);
+              }),
+            onSuccess: (value) =>
+              Effect.sync((): Got<A> => {
+                slot.answer = { at: now, value };
+                slot.asked = turn;
+                delete slot.failed;
+                return slot.answer;
+              }),
+          })
+        );
+      }).pipe((once) => slot.gate.withPermit(once));
+    });
+
+  return Object.assign(read, {
+    /** Every answer that is kept. */
+    kept: deskOf.pipe(
+      Effect.map((desk) =>
+        [...(shelves.get(desk)?.values() ?? [])].flatMap(({ answer }) =>
+          answer === undefined ? [] : [answer.value]
+        )
+      )
+    ),
+  });
+};

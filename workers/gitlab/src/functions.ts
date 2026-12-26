@@ -15,8 +15,9 @@ import * as inbox from "./inbox.ts";
 import * as issueChanges from "./issue-changes.ts";
 import { issueWatching } from "./issue-watch.ts";
 import * as issues from "./issues.ts";
+import * as items from "./items/functions.ts";
 import * as lettingIn from "./letting-in.ts";
-import * as linked from "./linked.ts";
+import { findLinkedItemsLive, readLinkedItemsLive } from "./linked.ts";
 import * as members from "./members.ts";
 import * as moving from "./moving.ts";
 import * as mrChanges from "./mr-changes.ts";
@@ -36,7 +37,9 @@ export const functions = serve(
   ...Object.values(repos),
   ...Object.values(mrs),
   ...Object.values(issues),
-  ...Object.values(linked),
+  ...Object.values(items),
+  findLinkedItemsLive,
+  readLinkedItemsLive,
   ...Object.values(ci),
   ...Object.values(search),
   ...Object.values(files),

@@ -304,7 +304,7 @@ export const accountAt = (
 
 /** The worker with these accounts of connect's, for what picks one by its host. */
 export const gitlabWith = (
-  answer: (sent: Sent) => Answer,
+  answer: (sent: Sent) => Answer | ConnectFailure,
   accounts = [
     accountAt("home", "gitlab.com"),
     accountAt("work", "git.example.com"),

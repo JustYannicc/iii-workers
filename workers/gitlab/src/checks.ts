@@ -24,7 +24,7 @@ const UNFINISHED = new Set([
   "waiting_for_resource",
 ]);
 /** A pipeline of the result: it runs on a commit GitLab makes, which has the head as a parent. */
-const OF_RESULT = /^refs\/merge-requests\/\d+\/(?:merge|train)$/u;
+export const OF_RESULT = /^refs\/merge-requests\/\d+\/(?:merge|train)$/u;
 
 interface Asked {
   readonly account?: string | undefined;
