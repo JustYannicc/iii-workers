@@ -33,7 +33,7 @@ rules:
   - apps::think
   # The same for its message to the person: whoever else calls it gets a refusal.
   - apps::tell
-  # And for a chat with an agent that only reads: only a run's own step starts one.
+  # And for a chat with an agent that can call nothing: only a run's own step starts one.
   - apps::start-chat
   # Hands iii's console the worker's page; it holds nothing private.
   - apps::ui-content

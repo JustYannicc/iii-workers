@@ -1,7 +1,7 @@
 // A `chat` step: one conversation of its own with an agent, for one mail or whatever else it is
 // about. That text is often a stranger's. So the task is the automation's own words, the text goes in
-// as quoted material, the agent has only functions that read, and the person is told of every item
-// that got no chat.
+// as quoted material, the agent can call nothing, and the person is told of every item that got no
+// chat.
 import { createHash, randomUUID } from "node:crypto";
 
 import { Clock, Effect, Option, Predicate, Schema } from "effect";
@@ -114,7 +114,8 @@ const begin = (
   about: Schema.Json
 ) =>
   Effect.gen(function* beginChat() {
-    const agent = yield* chatAgent;
+    // Its worker may just be starting again: a mail would lose its chat over that.
+    const agent = yield* chatAgent(triedAgain(() => true));
     if (agent.problem !== undefined) {
       return none(agent.problem);
     }

@@ -176,7 +176,7 @@ const inspect = (definition: Definition) =>
       );
     }
     if (startsChats(definition.steps)) {
-      const { problem } = yield* chatAgent;
+      const { problem } = yield* chatAgent();
       problems.push(...(problem === undefined ? [] : [problem]));
       if (!thinks && (yield* thinkingModel) === undefined) {
         problems.push(
