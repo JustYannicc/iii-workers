@@ -13,6 +13,7 @@ import { accountAttemptLive } from "../src/attempts.ts";
 import type { Service } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
 import { DISCARDED, Grant } from "../src/grant.ts";
+import { leaveOutServicesLive } from "../src/leave-out.ts";
 import { startPinSignIn } from "../src/pin-route.ts";
 import { PinSignIns } from "../src/pin-sign-in.ts";
 import type { PinState } from "../src/pin-sign-in.ts";
@@ -557,6 +558,124 @@ test("signing a code account in again turns on nothing it did not have, even a s
   assert.ok(Option.isSome(renewed));
   assert.deepEqual(Object.keys(renewed.value.on ?? {}), ["plex-tv"]);
 });
+
+test("a sign-in by code for an account already there turns on nothing the person left out", async () => {
+  const { discover, plex, run, stand } = await setUp();
+  const exit = await run(
+    Effect.gen(function* signedInTwice() {
+      const { id } = yield* signIn(plex, [discover]);
+      stand.confirmed = true;
+      yield* settled(id);
+      yield* leaveOutServicesLive.handler({
+        account: "home",
+        left_out: [discover.id],
+        service: "plex",
+      });
+      const signIns = yield* PinSignIns;
+      // Not a renewal: it may turn more on.
+      yield* settled(yield* signIns.begin(plex, "home"));
+      const other = yield* storedAccount({ account: "home", service: "plex" });
+      // Started for the one left out, it is asked for again.
+      yield* settled(yield* signIns.begin(discover, "home"));
+      const asked = yield* storedAccount({ account: "home", service: "plex" });
+      return [other, asked].map((record) => ({
+        leftOut: Option.getOrUndefined(record)?.left_out,
+        on: Object.keys(Option.getOrUndefined(record)?.on ?? {}).toSorted(),
+      }));
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, [
+    { leftOut: ["plex-discover"], on: ["plex-tv"] },
+    { leftOut: undefined, on: ["plex-discover", "plex-tv"] },
+  ]);
+});
+
+const leaveDiscoverOut = (discover: Service, leftOut = [discover.id]) =>
+  leaveOutServicesLive.handler({
+    account: "home",
+    left_out: leftOut,
+    service: "plex",
+  });
+
+/** An account signed in by code, of which the person then left one service out. */
+const withDiscoverOut = (
+  plex: Service,
+  discover: Service,
+  stand: { confirmed: boolean }
+) =>
+  Effect.gen(function* leftOut() {
+    const { id } = yield* signIn(plex, [discover]);
+    stand.confirmed = true;
+    yield* settled(id);
+    stand.confirmed = false;
+    yield* leaveDiscoverOut(discover);
+  });
+
+const homeNow = storedAccount({ account: "home", service: "plex" }).pipe(
+  Effect.map((record) => ({
+    leftOut: Option.getOrUndefined(record)?.left_out,
+    on: Object.keys(Option.getOrUndefined(record)?.on ?? {}).toSorted(),
+  }))
+);
+
+test("a code for a service the person left out is its own, whatever other code waits", async () => {
+  const { discover, plex, run, stand } = await setUp();
+  const exit = await run(
+    Effect.gen(function* twoCodes() {
+      yield* withDiscoverOut(plex, discover, stand);
+      const signIns = yield* PinSignIns;
+      const other = yield* signIns.begin(plex, "home");
+      const own = yield* signIns.begin(discover, "home");
+      const again = yield* signIns.begin(discover, "home");
+      stand.confirmed = true;
+      yield* settled(own);
+      return { again, home: yield* homeNow, other, own };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { again, home, other, own } = exit.value;
+  assert.notEqual(own, other);
+  assert.equal(again, own);
+  assert.deepEqual(home, {
+    leftOut: undefined,
+    on: ["plex-discover", "plex-tv"],
+  });
+});
+
+test.each([
+  ["on when it began", false],
+  ["left out when it began, and again since", true],
+])(
+  "a code never turns on a service taken out while it waited: %s",
+  async (_when, outBefore) => {
+    const { discover, plex, run, stand } = await setUp();
+    const exit = await run(
+      Effect.gen(function* takenOutMeanwhile() {
+        yield* withDiscoverOut(plex, discover, stand);
+        if (!outBefore) {
+          yield* leaveDiscoverOut(discover, []);
+          stand.confirmed = true;
+          yield* settled(yield* (yield* PinSignIns).begin(discover, "home"));
+          stand.confirmed = false;
+        }
+        const signIns = yield* PinSignIns;
+        const id = yield* signIns.begin(discover, "home");
+        // Taken off the list and left out once more: the person's later word.
+        yield* leaveDiscoverOut(discover, []);
+        yield* leaveDiscoverOut(discover);
+        stand.confirmed = true;
+        return { ended: yield* settled(id), home: yield* homeNow };
+      })
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    assert.equal(exit.value.ended?._tag, "Failed");
+    assert.deepEqual(exit.value.home, {
+      leftOut: ["plex-discover"],
+      on: ["plex-tv"],
+    });
+  }
+);
 
 test("a code renewal keeps a waiting member already on", async () => {
   const { discover, plex, run, stand } = await setUp();

@@ -70,6 +70,7 @@ import {
   savedAfterwards,
   whileSaving,
 } from "./saving-sign-in.ts";
+import { stillLeftOut } from "./service-choice.ts";
 import { ownerOf } from "./service-owners.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
@@ -96,17 +97,21 @@ export type PinState =
   | { readonly _tag: "Failed"; readonly name: string; readonly reason: string };
 
 /**
- * What a sign-in by code turns on: every service it signs in, each at its own address. A
- * renewal turns on nothing the account did not have, even a service its worker registered since.
+ * What a sign-in by code turns on: every service it signs in, each at its own address, but those
+ * the person left out of the account, unless it was started for one. A renewal turns on nothing
+ * the account did not have, even a service its worker registered since.
  */
 const turnedOn = (
   members: readonly PinService[],
   existing: AccountRecord | undefined,
-  renew: boolean
+  { renew, started }: { readonly renew: boolean; readonly started: string }
 ) =>
   Object.fromEntries(
     members.flatMap((member) =>
-      (!renew && canConnect(member)) ||
+      (!renew &&
+        canConnect(member) &&
+        (member.id === started ||
+          existing?.left_out?.includes(member.id) !== true)) ||
       (existing !== undefined && Object.hasOwn(onOf(existing), member.id))
         ? [[member.id, boundOf(member)]]
         : []
@@ -142,25 +147,38 @@ const renewalGone = (
 
 /**
  * Why a sign-in by code can no longer save for the account it started on, if it cannot: a renewal
- * finds its account gone or the service off (renewalGone), or the account under the name is no
- * longer the one it started on (changedSince).
+ * finds its account gone or the service off (renewalGone), the account under the name is no
+ * longer the one it started on (changedSince), or the person took the service out of it since,
+ * which is their later word.
  */
 const lostSince = (
   renew: boolean,
   startedOn: string | undefined,
   existing: AccountRecord | undefined,
   service: string,
-  suite: ReturnType<typeof suiteNameOf>
+  suite: ReturnType<typeof suiteNameOf>,
+  leftOutThen: string | undefined
 ) => {
   if (renewalGone(renew, existing, service)) {
     return say("sign-in.renew-widens", { suite });
   }
-  return changedSince(startedOn, existing)
+  const out = leftOutNow(existing, service);
+  return changedSince(startedOn, existing) ||
+    (out !== undefined && out !== leftOutThen)
     ? say(renew ? "sign-in.renewal-lost" : "sign-in.account-changed", {
         suite,
       })
     : undefined;
 };
+
+/**
+ * What says that a service is left out of an account now: the mark of the time it was taken out
+ * (service-choice.ts), or its id for one from before marks. Nothing when it is not left out.
+ */
+const leftOutNow = (existing: AccountRecord | undefined, service: string) =>
+  existing?.left_out?.includes(service) === true
+    ? (existing.left_out_marks?.[service] ?? service)
+    : undefined;
 
 /** Where the service sends the person back to a sign-in's own page, a renewal still one. */
 const ownPageOf = (address: string, attempt: string) => {
@@ -174,8 +192,10 @@ interface Attempt {
   expiresAt: number;
   /** A renewal: what is saved keeps to what the account has on (save). */
   readonly renew: boolean;
-  /** The suite and account it signs in, so one account has one code waiting at a time. */
+  /** The suite and account it signs in, so one account has one code waiting at a time (begin). */
   readonly key: string;
+  /** Whether its service was left out of the account when it started, and since when (leftOutNow). */
+  readonly leftOutThen: string | undefined;
   /** The account id of the account under the name when it started, if one was. */
   readonly startedOn: string | undefined;
   state: PinState;
@@ -332,8 +352,7 @@ export const pinSignInsLive: Layer.Layer<
       client: string,
       token: Redacted.Redacted,
       renew: boolean,
-      /** The account id of the account under the name when it started, if one was. */
-      startedOn: string | undefined
+      { leftOutThen, startedOn }: Pick<Attempt, "leftOutThen" | "startedOn">
     ) {
       const suite = suiteOf(service);
       const name = suiteNameOf(service);
@@ -385,7 +404,14 @@ export const pinSignInsLive: Layer.Layer<
         }
         // A renewal keeps to what the account has on, and needs the account: it may have been
         // removed while the code waited.
-        const lost = lostSince(renew, startedOn, existing, service.id, name);
+        const lost = lostSince(
+          renew,
+          startedOn,
+          existing,
+          service.id,
+          name,
+          leftOutThen
+        );
         if (lost !== undefined) {
           return yield* refused("not_set_up", lost);
         }
@@ -429,6 +455,7 @@ export const pinSignInsLive: Layer.Layer<
             )
           );
         const connectedNow = yield* now;
+        const on = turnedOn(members, existing, { renew, started: service.id });
         const fresh: AccountRecord = {
           account,
           account_id: accountId,
@@ -442,7 +469,8 @@ export const pinSignInsLive: Layer.Layer<
           ...provedBy(asked, connectedNow),
           ...namedBy(existing, named),
           // Each service's token goes only to the address it was turned on for.
-          on: turnedOn(members, existing, renew),
+          on,
+          ...stillLeftOut(existing, Object.keys(on)),
           renewed_at: connectedNow,
           scopes: [],
           service: suite,
@@ -558,15 +586,7 @@ export const pinSignInsLive: Layer.Layer<
         Effect.flatMap((token) =>
           whileSaving(
             attempt,
-            save(
-              service,
-              account,
-              named,
-              client,
-              token,
-              attempt.renew,
-              attempt.startedOn
-            )
+            save(service, account, named, client, token, attempt.renew, attempt)
           )
         ),
         crashedAsNotSaved(refused("store", say("pin-sign-in.not-saved"))),
@@ -614,10 +634,20 @@ export const pinSignInsLive: Layer.Layer<
         }
         const moment = yield* Clock.currentTimeMillis;
         tidy(moment);
+        // Read first: what is taken out while the code is asked for counts as later.
+        const leftOutThen = leftOutNow(
+          Option.getOrUndefined(
+            yield* storedAccount({ account, service: suiteOf(given) })
+          ),
+          given.id
+        );
         // One code waits per account: starting again shows the one already waiting.
         // A renewal and a sign-in that may turn more on never share a waiting code.
+        // Nor does one for a service the person left out: only its own code turns it on.
         // Nor do a row and connect's own page: the service sends the person back to one of them.
-        const key = [suiteOf(given), account, renew, onRow].join("\u0000");
+        const key = [suiteOf(given), account, leftOutThen, renew, onRow].join(
+          "\u0000"
+        );
         for (const [id, waiting] of attempts) {
           if (waiting.key === key && waiting.state._tag === "Waiting") {
             return id;
@@ -690,6 +720,7 @@ export const pinSignInsLive: Layer.Layer<
             timeout: say("pin-sign-in.expired", { suite: suiteNameOf(given) }),
           }),
           startedOn,
+          leftOutThen,
           renew,
           key,
           state: {

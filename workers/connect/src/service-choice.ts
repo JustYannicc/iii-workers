@@ -84,6 +84,21 @@ export const keptChoice = (
     : { ...choice, left_out_marks: Object.fromEntries(marks) };
 };
 
+/**
+ * What stays left out of an account that got another key or was signed in by a code, neither of
+ * which asks a provider for one service: what one withheld is said no longer.
+ */
+export const stillLeftOut = (
+  before: AccountRecord | undefined,
+  on: readonly string[]
+): KeptChoice =>
+  keptChoice(
+    before === undefined
+      ? undefined
+      : Struct.pick(before, ["left_out", "left_out_marks"]),
+    { asked: [], on }
+  );
+
 /** An account with its choice as it is after `ended`. */
 export const rechosen = (
   record: AccountRecord,

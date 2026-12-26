@@ -39,6 +39,14 @@ const rankOf = (service: Service) => {
 export const bestToProve = (members: readonly Service[]): readonly Service[] =>
   members.toSorted((a, b) => rankOf(a) - rankOf(b));
 
+/** Those of these services a check may ask: the best to prove with, which one is a matter of order. */
+export const mayBeAsked = (members: readonly Service[]): readonly Service[] => {
+  const [best] = bestToProve(members);
+  return best === undefined
+    ? []
+    : members.filter((member) => rankOf(member) === rankOf(best));
+};
+
 /** What a check of a suite's accounts costs, in the service's words; none where one is free. */
 export const checkCosts = (members: readonly Service[]): string | undefined => {
   const [best] = bestToProve(members);
