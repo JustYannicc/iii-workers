@@ -34,11 +34,6 @@ test("every field a function written by hand takes shows in the line too", () =>
   );
 });
 
-/**
- * Functions whose line is not held to a field nobody takes inside another one yet. The list only shrinks: one
- * that is held comes off.
- */
-const NOT_HELD_WITHIN = ["jira-service-management::attachments::add"];
 const asGiven = Schema.decodeUnknownSync(Schema.JsonObject);
 
 test("a call is said to be refused whatever the person says exactly when its function refuses it", async () => {
@@ -75,18 +70,7 @@ test("a call is said to be refused whatever the person says exactly when its fun
   }));
   assert.equal(generated.length, Object.keys(examples).length);
   const problems = await Promise.all(
-    [...generated, ...written].map(async (one) => ({
-      id: one.contract.id,
-      problems: await toldOtherwise(one),
-    }))
+    [...generated, ...written].map(async (one) => await toldOtherwise(one))
   );
-  const wrong = problems.filter((one) => one.problems.length > 0);
-  assert.deepEqual(wrong.map(({ id }) => id).toSorted(), NOT_HELD_WITHIN);
-  assert.ok(
-    wrong
-      .flatMap((one) => one.problems)
-      .every((problem) =>
-        problem.includes("takes a call the person reads is refused")
-      )
-  );
+  assert.deepEqual(problems.flat(), []);
 });
