@@ -116,6 +116,46 @@ export const notices = defineFunction({
   error: Schema.Union([NotForCaller, OutboxUnavailable]),
 });
 
+/** What iii's harness calls as its `notices.phone_function`. The words and the link are notify's. */
+export const chatNotice = defineFunction({
+  callerBound: true,
+  id: "notify::chat-notice",
+  onBehalf: "nobody_else",
+  description:
+    "Tell the person on their device that a chat needs them, is done, failed or reached its limit, or take that back. For iii's harness alone, as its phone function.",
+  input: Schema.Struct({
+    count: Schema.optionalKey(
+      Schema.Int.annotate({ description: "How many chats a bundle is about." })
+    ),
+    id: Schema.String.check(Schema.isMaxLength(512)).annotate({
+      description: "The notice. A higher revision under it replaces it.",
+    }),
+    items: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          kind: Schema.String,
+          raised_at: Schema.Int,
+        })
+      ).annotate({
+        description:
+          "What waits behind needs-you, only to compare with what Inbox told: never shown or logged.",
+      })
+    ),
+    kind: Schema.Literals(["needs-you", "done", "failed", "limit"]),
+    op: Schema.Literals(["send", "take-back"]),
+    revision: Schema.Int,
+    session_id: Schema.String.check(Schema.isMaxLength(512)),
+  }),
+  output: Schema.Struct({
+    result: Schema.Literals(["sent", "refused", "unknown"]).annotate({
+      description:
+        "sent: the device's service took it, or Inbox has told of it. refused: surely not sent, try again. unknown: it may have rung.",
+    }),
+  }),
+  error: NotForCaller,
+});
+
 /**
  * The destination belongs to the operator. Device callers reuse one ID per notice, even when
  * different notices open the same page.

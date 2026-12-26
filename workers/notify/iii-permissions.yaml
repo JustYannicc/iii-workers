@@ -11,5 +11,6 @@ version: 1
 
 rules:
   - notify::send
-  # Receipts, withdrawals and the cron retry are internal.
+  # Receipts, withdrawals, the cron retry and what the harness tells of chats are internal. An agent's
+  # call comes from the harness too, so notify::chat-notice cannot tell the two apart itself.
   - "!notify::*"

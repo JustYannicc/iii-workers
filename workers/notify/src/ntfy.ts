@@ -2,6 +2,7 @@ import { createConnection } from "node:net";
 
 import { Effect, Schema } from "effect";
 
+import { isChatTitle } from "./chat-words.ts";
 import type { notify } from "./contracts.ts";
 import type { Notice, Payload } from "./store.ts";
 
@@ -219,7 +220,7 @@ export const prepare = (
   if (caller === "inbox") {
     return plainNotice(title, message);
   }
-  if (reserved.has(asRead(title))) {
+  if (reserved.has(asRead(title)) || isChatTitle(asRead(title))) {
     return;
   }
   if (input.urgency === "urgent") {
