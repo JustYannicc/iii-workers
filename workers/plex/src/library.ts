@@ -18,6 +18,7 @@ import {
   NotThatPlaylist,
   playlistDeletion,
   rateItem,
+  rating,
   removeFromCollection,
   renamePlaylist,
 } from "./library.contracts.ts";
@@ -38,12 +39,6 @@ const note = (fields: Record<string, unknown>) =>
 const itemsUri = (machine: string, ids: readonly string[]) =>
   `server://${machine}/${LIBRARY}/library/metadata/${ids.join(",")}`;
 
-/** Which account a line names: the default one when none is given. */
-const fromAccount = (account: string | undefined) =>
-  account === undefined
-    ? "from the default account"
-    : `from the ${account} account`;
-
 /** Whether the server's item is the one the person approved, by every part it was named with. */
 const isApproved = (
   found: Metadata | undefined,
@@ -52,23 +47,29 @@ const isApproved = (
   if (found === undefined || found.title !== named.title) {
     return false;
   }
+  // An id of the other kind is refused too: the person read a film's year or an episode's place.
   if (found.type === "episode") {
     return (
+      named.show !== undefined &&
       found.grandparentTitle === named.show &&
       found.parentIndex === named.season &&
       found.index === named.episode
     );
   }
-  return found.year === named.year;
+  return (
+    named.show === undefined &&
+    named.year !== undefined &&
+    found.year === named.year
+  );
 };
 
 // A rating is shown to others in the person's name: nothing reaches Plex until the person has
 // approved exactly this call, once, and the id is then checked to be the item they approved.
 export const rateItemLive = implement(rateItem, (input) =>
   Effect.gen(function* rate() {
-    const { account, id, rating } = input;
+    const { account, id, rating: stars } = input;
     const log = yield* EvlogLogger;
-    log.set({ plex: { item: id, rating } });
+    log.set({ plex: { item: id, rating: stars } });
     yield* requirePersonApproval(rateItem);
     const page = yield* toServer({
       ...who(account),
@@ -84,7 +85,7 @@ export const rateItemLive = implement(rateItem, (input) =>
       ...who(account),
       method: "PUT",
       path: "/:/rate",
-      query: { identifier: LIBRARY, key: id, rating: rating ?? -1 },
+      query: { identifier: LIBRARY, key: id, rating: stars ?? -1 },
     });
     return {};
   })
@@ -93,10 +94,7 @@ export const rateItemLive = implement(rateItem, (input) =>
 /** What the person approving a rating reads: which item, how many stars, from which account. */
 export const describeRatingLive = implementDescription(
   describeRating,
-  (input: typeof rateItem.input.Type) =>
-    input.rating === null
-      ? `Clear your Plex rating of ${naming(input)}, ${fromAccount(input.account)}`
-      : `Rate ${naming(input)} with ${input.rating / 2} of 5 stars on Plex, shown to others in your name, ${fromAccount(input.account)}`
+  rating.line
 );
 
 const Created = container({
