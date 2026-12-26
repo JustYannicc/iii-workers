@@ -15,6 +15,12 @@ export const service = defineService(
     base_url: "https://people.googleapis.com",
     about: "Look up and change saved contacts",
     id: "google-contacts",
+    vendor_reads: [
+      "google-contacts::people::search",
+      "google-contacts::people::get",
+      "google-contacts::groups::list",
+    ],
+    vendor_sites: ["contacts.google.com"],
     name: "Google Contacts",
     // contacts: read and change saved contacts and groups (it covers contacts.readonly).
     // contacts.other.readonly: other contacts, people a person wrote to but never saved; contacts
@@ -34,6 +40,11 @@ export const directory = defineService(
     limited_to: "Only for Google Workspace accounts",
     workspace_only: true,
     id: "google-contacts-directory",
+    vendor_reads: [
+      "google-contacts::directory::search",
+      "google-contacts::directory::list",
+    ],
+    vendor_sites: ["contacts.google.com"],
     name: "Google Contacts directory",
     // An import turns it on only when it names it.
     opt_in: true,

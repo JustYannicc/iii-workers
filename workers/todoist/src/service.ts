@@ -27,6 +27,12 @@ export const todoist = defineService({
     type: "oauth2",
   },
   id: "todoist",
+  vendor_reads: [
+    "todoist::tasks::list",
+    "todoist::tasks::get",
+    "todoist::projects::list",
+  ],
+  vendor_sites: ["app.todoist.com"],
   identity: { id: "id", name: "email", path: "/api/v1/user" },
   name: "Todoist",
 });

@@ -330,6 +330,7 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
       "services.token-refused",
       "services.key-ends",
       "services.unsafe-address",
+      "services.vendor-sites",
       "services.web-site-suite",
       "sites.example",
       "sites.go-together",

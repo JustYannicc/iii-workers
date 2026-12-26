@@ -29,6 +29,11 @@ export const service = defineService(
     },
     about: "Use the photos you pick",
     id: "google-photos",
+    vendor_reads: [
+      "google-photos::sessions::get",
+      "google-photos::media::list",
+    ],
+    vendor_sites: ["photos.google.com"],
     name: "Google Photos",
     // Only what the person picks, read only.
     scopes: [
@@ -45,6 +50,12 @@ const libraryDescription = photosDescription({
   },
   about: "Add photos and albums, and manage the ones added here",
   id: "google-photos-library",
+  vendor_reads: [
+    "google-photos::albums::list",
+    "google-photos::library-items::search",
+    "google-photos::library-items::list",
+  ],
+  vendor_sites: ["photos.google.com"],
   name: "Google Photos Library",
   // What Google still allows since 31 March 2025, all limited to what this app made:
   // https://developers.google.com/photos/overview/authorization

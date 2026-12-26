@@ -50,6 +50,8 @@ export const vercel = defineService({
     },
   },
   id: "vercel",
+  vendor_reads: ["vercel::projects::list", "vercel::deployments::list"],
+  vendor_sites: ["vercel.com"],
   // Whose the key is, and the health check. Vercel answers a bad or expired token with 403.
   // Vercel user ids mix upper and lower case letters and digits over 24 characters.
   // https://vercel.com/docs/rest-api/reference/endpoints/user/get-the-user

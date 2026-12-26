@@ -12,6 +12,13 @@ const google = suites.google({
   about: "See and change events and calendars",
   base_url: "https://www.googleapis.com",
   id: "google-calendar",
+  vendor_reads: [
+    "google-calendar::events::list",
+    "google-calendar::events::get",
+    "google-calendar::calendars::list",
+    "google-calendar::free-busy",
+  ],
+  vendor_sites: ["calendar.google.com"],
   name: "Google Calendar",
   // Google's one scope for all of Calendar: events, busy times, the list of calendars, calendars
   // themselves, who they are shared with, and the settings. One line on Google's page, and nobody

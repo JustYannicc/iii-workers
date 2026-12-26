@@ -12,6 +12,12 @@ export const service = defineService(
     about: "Read and write presentations",
     base_url: "https://slides.googleapis.com",
     id: "google-slides",
+    vendor_reads: [
+      "google-slides::presentations::read",
+      "google-slides::presentations::get",
+      "google-slides::pages::get",
+    ],
+    vendor_sites: ["docs.google.com/presentation"],
     name: "Google Slides",
     // Reading and editing every presentation the person can open, and creating new ones. Images
     // are inserted from public addresses, which needs no Drive scope; drive.file would reach only

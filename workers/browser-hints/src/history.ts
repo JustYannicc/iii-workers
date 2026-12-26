@@ -6,10 +6,13 @@ type Before = typeof reason.input.Type;
 type After = typeof visit.input.Type;
 type Why = "function_missing" | "worker_failed" | "unspecified";
 interface Page {
+  site: string;
   host: string;
   worker: string;
 }
-export interface Gap extends Page {
+export interface Gap {
+  host: string;
+  worker: string;
   reason: Why;
 }
 interface Task {
@@ -18,7 +21,7 @@ interface Task {
   hints: Map<string, string>;
   logged: Set<string>;
   reasons: Map<string, Why>;
-  retry: Map<string, Gap>;
+  retry: Map<string, Page & { reason: Why }>;
 }
 interface Advice {
   hint?: string;
@@ -49,10 +52,11 @@ const remembered = (task: Task, url: string | undefined) => {
   if (!page) {
     return;
   }
-  const shown = task.shown.get(page.host);
+  const site = task.shown.has(page.scoped) ? page.scoped : page.host;
+  const shown = task.shown.get(site);
   return shown === undefined
     ? undefined
-    : { host: page.host, worker: shown.worker };
+    : { host: page.host, site, worker: shown.worker };
 };
 const resolvePage = (
   task: Task,
@@ -108,6 +112,7 @@ const followTab = (
       task.tabs.get(tab) === prior)
   ) {
     task.retry.set(tab, {
+      site: prior.site,
       host: prior.host,
       worker: prior.worker,
       reason: why,
@@ -115,7 +120,7 @@ const followTab = (
   }
   const same =
     page !== undefined &&
-    prior?.host === page.host &&
+    prior?.site === page.site &&
     prior.worker === page.worker;
   return { page, match, reason: label ?? (same ? why : "unspecified") };
 };
@@ -138,16 +143,16 @@ const record = (
   if (!page) {
     return {};
   }
-  const { host, worker } = page;
-  task.tabs.set(tab, { host, worker });
-  const shown = task.shown.get(host);
+  const { host, site, worker } = page;
+  task.tabs.set(tab, { host, site, worker });
+  const shown = task.shown.get(site);
   if (shown && shown.worker !== worker) {
     return {};
   }
   const answer: Advice = {};
   // Calls batched in the same model reply cannot have seen the hint yet.
-  if (shown && input.step > shown.step && !task.logged.has(host)) {
-    task.logged.add(host);
+  if (shown && input.step > shown.step && !task.logged.has(site)) {
+    task.logged.add(site);
     answer.gap = { host, worker, reason: why };
   }
   if (
@@ -155,7 +160,7 @@ const record = (
     (result.content?.length ?? 0) > 0 &&
     (!shown || (match.login && !shown.login))
   ) {
-    task.shown.set(host, {
+    task.shown.set(site, {
       worker,
       step: shown?.step ?? input.step,
       login: match.login,

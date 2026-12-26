@@ -21,6 +21,12 @@ const google = suites.google({
   about: "Find, read, change and share files",
   base_url: "https://www.googleapis.com",
   id: "google-drive",
+  vendor_reads: [
+    "google-drive::files::search",
+    "google-drive::files::list",
+    "google-drive::files::get",
+  ],
+  vendor_sites: ["drive.google.com"],
   name: "Google Drive",
   // drive (restricted): every file the person can reach, to read, share, comment on and
   // change; the narrower drive.file covers only files this app created or opened.

@@ -6,6 +6,8 @@ import { named } from "./contracts.ts";
 
 export const service = defineService({
   ...named,
+  vendor_reads: ["npm::packages::get", "npm::packages::list"],
+  vendor_sites: ["www.npmjs.com"],
   api: { base_url: "https://registry.npmjs.org", limits: "none" },
   auth: {
     in: "header",

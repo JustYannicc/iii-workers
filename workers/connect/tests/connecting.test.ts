@@ -291,3 +291,76 @@ test("the service list publishes only an explicit fixed vendor hostname", async 
   assert.ok(website && !("vendor_host" in website));
   assert.ok(!JSON.stringify(exit.value).includes("/products/start"));
 });
+
+const refusedSites = [
+  [],
+  ["developer.example.com"],
+  ["dev.example.com"],
+  ["setup.example.com"],
+  ["example.com/setup"],
+  ["example.com/developers"],
+  ["example.com/settings/keys"],
+  ["example.com/app?team=hidden"],
+  ["api.example.com"],
+  ["127.0.0.1"],
+  ["8.8.8.8"],
+  ["[::1]"],
+  ["*.example.com"],
+  ["app.example.com", "app.example.com"],
+  ["example.com", "example.com/app"],
+  ["app.example.com", "localhost"],
+  Array.from({ length: 9 }, (_, i) => `app${i}.example.org`),
+];
+test.each(refusedSites.map((vendor_sites) => ({ vendor_sites })))(
+  "refuses non-product sites $vendor_sites",
+  async ({ vendor_sites }) => {
+    const run = world();
+    const exit = await run(
+      registerServiceLive
+        .handler({ ...keyed, vendor_sites })
+        .pipe(asWorker("keyed"), Effect.exit)
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    assert.ok(Exit.isFailure(exit.value), JSON.stringify(vendor_sites));
+    assert.match(String(exit.value.cause), /product hosts/u);
+  }
+);
+
+test("registration preserves product scopes and never broadens them to the icon host", async () => {
+  const run = world();
+  const vendor_sites = ["suite.example.org/documents", "editor.example.dev"];
+  const exit = await run(
+    Effect.gen(function* products() {
+      yield* registerServiceLive
+        .handler({
+          ...keyed,
+          vendor_site: "https://suite.example.org",
+          vendor_sites,
+          vendor_reads: ["keyed::search"],
+        })
+        .pipe(asWorker("keyed"));
+      yield* registerServiceLive
+        .handler({
+          ...keyed,
+          id: "single",
+          vendor_sites: ["store.example.org"],
+        })
+        .pipe(asWorker("single"));
+      yield* registerServiceLive
+        .handler({
+          ...keyed,
+          id: "portal",
+          vendor_site: "https://developers.example.org/apps",
+        })
+        .pipe(asWorker("portal"));
+      return yield* listServicesLive.handler({});
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const byId = new Map(exit.value.services.map((row) => [row.id, row]));
+  assert.deepEqual(byId.get("keyed")?.vendor_sites, vendor_sites);
+  assert.deepEqual(byId.get("keyed")?.vendor_reads, ["keyed::search"]);
+  assert.equal(byId.get("keyed")?.vendor_host, undefined);
+  assert.equal(byId.get("single")?.vendor_host, "store.example.org");
+  assert.equal(byId.get("portal")?.vendor_host, undefined);
+});

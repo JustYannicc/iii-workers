@@ -17,6 +17,12 @@ const google = suites.google({
   workspace_only: true,
   base_url: "https://admin.googleapis.com",
   id: "google-admin",
+  vendor_reads: [
+    "google-admin::users::list",
+    "google-admin::groups::list",
+    "google-admin::users::get",
+  ],
+  vendor_sites: ["admin.google.com"],
   name: "Google Admin",
   // An import turns it on only when it names it.
   opt_in: true,

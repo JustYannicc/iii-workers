@@ -1179,6 +1179,27 @@ export const ApiSwitch = Schema.Struct({
 });
 export type ApiSwitch = typeof ApiSwitch.Type;
 
+const VendorReads = Schema.Array(
+  Schema.String.check(
+    Schema.isMaxLength(100),
+    Schema.isPattern(/^[a-z][a-z0-9-]*(?:::[a-z0-9_-]+)+$/u)
+  )
+)
+  .check(Schema.isMaxLength(8))
+  .annotate({
+    description:
+      "When a worker has independent grants, restrict suggestions to these function IDs for this service. An empty list offers no reads.",
+  });
+
+const VendorSites = Schema.Array(
+  Schema.NonEmptyString.check(Schema.isMaxLength(318))
+)
+  .check(Schema.isMinLength(1), Schema.isMaxLength(8))
+  .annotate({
+    description:
+      "Fixed public product hosts, optionally scoped to one path segment. No scheme, account, setup page or API.",
+  });
+
 export const Service = Schema.Struct({
   lasts: Schema.optionalKey(
     Lasts.annotate({
@@ -1529,6 +1550,8 @@ export const Service = Schema.Struct({
     })
   ),
   connecting: Schema.optionalKey(Connecting),
+  vendor_reads: Schema.optionalKey(VendorReads),
+  vendor_sites: Schema.optionalKey(VendorSites),
   vendor_site: Schema.optionalKey(
     Schema.NonEmptyString.check(Schema.isMaxLength(2048)).annotate({
       description:
@@ -2494,10 +2517,12 @@ export const listServices = defineFunction({
               "What the Connections page tells a person about connecting it; part_of only when both services are one worker's.",
           })
         ),
+        vendor_reads: Schema.optionalKey(VendorReads),
+        vendor_sites: Schema.optionalKey(VendorSites),
         vendor_host: Schema.optionalKey(
           Schema.String.annotate({
             description:
-              "The public hostname from a fixed service's explicit vendor_site. Omitted for web sessions, account-specific and multi-site services.",
+              "The registered public product hostname when one host covers the whole product. Scoped or multiple sites use vendor_sites.",
           })
         ),
         id: ServiceId,
@@ -2951,6 +2976,12 @@ export const listAccounts = defineFunction({
     "Lists accounts, including sign-ins a worker manages through its own steps. A call names one by its account, which always works, or by its title, except for an account signed in on a website, one its worker signs in, or a title that was another account's before. Worker-driven rows omit identity because a login can be a private phone number. Set needs_person to true to see only accounts waiting for someone to sign in again.",
   id: "connect::accounts::list",
   input: Schema.Struct({
+    delivery: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "Set it to false to leave out delivers and delivery_pending. Connect then reads nothing from the secret store for the list, which suits a caller that asks often.",
+      })
+    ),
     needs_person: Schema.optionalKey(Schema.Boolean),
     service: Schema.optionalKey(ServiceId),
   }),

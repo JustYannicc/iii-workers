@@ -109,6 +109,8 @@ export const servicesPhrases = {
     "errors.at is a JSON pointer, or a list of them: each empty, or starting with /",
   "services.secret-answers":
     "api.secret_answers takes paths under base_url: each starts with /, holds no .., // or %, and names a segment other than *",
+  "services.vendor-sites":
+    "give distinct public product hosts, with at most one path segment each, and leave out setup and developer pages",
   "services.unsafe-address": "an address it names is not an HTTPS address",
   "services.web-site-suite":
     "a service of a site has the site's name as its id, or as its suite",
