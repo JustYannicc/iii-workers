@@ -27,6 +27,7 @@ export const ServiceRow = ({
   now,
   onAdd,
   onFix,
+  onKept,
   onMenu,
   service,
 }: {
@@ -45,6 +46,8 @@ export const ServiceRow = ({
   readonly now: number;
   readonly onAdd: () => void;
   readonly onFix: (account: Account) => void;
+  /** Asks about the sign-in kept beside an account's own; only a website has one. */
+  readonly onKept?: ((account: Account) => void) | undefined;
   readonly onMenu: (account: Account, entry: MenuEntry) => void;
   readonly service: Service;
 }) => (
@@ -89,6 +92,9 @@ export const ServiceRow = ({
               now={now}
               onFix={() => {
                 onFix(account);
+              }}
+              onKept={() => {
+                onKept?.(account);
               }}
               onMenu={(entry) => {
                 onMenu(account, entry);

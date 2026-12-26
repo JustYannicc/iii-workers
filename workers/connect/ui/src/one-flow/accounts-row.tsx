@@ -7,11 +7,11 @@ import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { Start } from "../actions.ts";
+import { askedKey } from "../asked-again.ts";
 import type { Manage } from "../manage.ts";
-import { useOneSend } from "../one-send.ts";
 import { useIsOld } from "../outdated.tsx";
 import { removingIn } from "../removing.ts";
-import { removingNow, serviceLimits } from "../state.ts";
+import { askedAgain, removingNow, serviceLimits } from "../state.ts";
 import type { AccountRow, SuiteRow } from "../suites.ts";
 import { Said } from "./app-form.tsx";
 import type { Entrance } from "./entrance.ts";
@@ -23,7 +23,7 @@ import { ServiceRow } from "./service-row.tsx";
 import type { Account } from "./service.ts";
 import { SwitchWatch } from "./switch-watch.tsx";
 import { accountsThrough, problemLeft } from "./ways.ts";
-import type { Asking } from "./ways.ts";
+import type { AskingOf } from "./ways.ts";
 
 /** Why something failed that no dialog said already, such as a removal. */
 const SaidOnRow = ({
@@ -87,31 +87,23 @@ export const AccountsRow = ({
   /** When that page was last opened, by way. */
   readonly switching: Readonly<Record<string, number>>;
 }) => {
-  const { busy, inFlight, send } = useOneSend();
   const marked = useAtomValue(removingNow);
-  const [asked, setAsked] = useState<{
-    readonly account: string;
-    readonly way: string;
-  }>();
+  const asked = useAtomValue(askedAgain);
   const [main] = entrances;
   const limitsRead = useAtomValue(serviceLimits);
   // The row can't say how old a figure is, so it waits for this visit's. The menu shows the last ones.
   const limits = useIsOld(serviceLimits)
     ? undefined
     : Option.getOrUndefined(AsyncResult.value(limitsRead));
-  /** What this page last asked of an account of this way, and what came of it. */
-  const askingAt = ({ problem, suite }: Entrance): Asking | undefined =>
-    asked?.way === suite.id ? { ...asked, busy, said: problem } : undefined;
+  /** What this page asked of each account of this way, and what came of it. */
+  const askingAt =
+    ({ suite }: Entrance): AskingOf =>
+    (account) => {
+      const last = asked[askedKey(suite.id, account)];
+      return last && { busy: last.busy, said: last.heard?.said };
+    };
   const entranceOf = (way: string | undefined): Entrance =>
     entrances.find(({ suite }) => suite.id === way) ?? main;
-  const checkAgain = (suite: SuiteRow, row: AccountRow) => {
-    if (!inFlight()) {
-      setAsked({ account: row.account, way: suite.id });
-      void send(async () => {
-        await manage.checkAgain(suite, row);
-      });
-    }
-  };
   return (
     <ServiceRow
       accounts={entrances.flatMap((at) =>
@@ -147,10 +139,17 @@ export const AccountsRow = ({
           (each) => each.account === account.id
         );
         if (fix?.does === "confirm" && row !== undefined) {
-          checkAgain(at.suite, row);
+          manage.checkAgain(at.suite, row);
           return;
         }
         onFix(at, account);
+      }}
+      onKept={({ id, through }) => {
+        const { suite } = entranceOf(through?.id);
+        const row = suite.accounts.find(({ account }) => account === id);
+        if (row !== undefined) {
+          manage.checkAgain(suite, row);
+        }
       }}
       onMenu={({ id, through }, entry) => {
         onMenu(entranceOf(through?.id), id, entry);
@@ -172,7 +171,7 @@ export const AccountsRow = ({
           </OpenBeside>
           <SaidOnRow
             inDialog={saidIn === at.suite.id}
-            problem={problemLeft(at.suite, at.problem, askingAt(at))}
+            problem={problemLeft(at.suite, at.problem)}
           />
           <SwitchWatch openedAt={switching[at.suite.id]} suite={at.suite} />
           {at !== main && <NoteOf suite={at.suite} />}

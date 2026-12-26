@@ -33,8 +33,8 @@ export interface Manage {
   readonly finishSignIn: (suite: SuiteRow, row: AccountRow) => Promise<void>;
   /** Shows a tab of iii's browser beside the page; none on a console without panels. */
   readonly openTab?: ((tab: string) => void) | undefined;
-  /** Checks a web account's unconfirmed sign-in again; settles when connect has answered. */
-  readonly checkAgain: (suite: SuiteRow, row: AccountRow) => Promise<void>;
+  /** Checks a web account's unconfirmed sign-in again; its row says what came of it. */
+  readonly checkAgain: (suite: SuiteRow, row: AccountRow) => void;
   readonly discard: (suite: SuiteRow, row: AccountRow) => Promise<void>;
 }
 

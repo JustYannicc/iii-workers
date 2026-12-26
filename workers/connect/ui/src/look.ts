@@ -29,15 +29,18 @@ import type { AccountRow, OAuthApp, SuiteRow } from "./suites.ts";
 export const QUIET = "text-muted-foreground text-sm text-pretty";
 
 /** What Check again and Discard ask for: nothing on an account that has no such sign-in. */
-export const unconfirmedAt = (suite: SuiteRow, row: AccountRow) =>
-  row.unconfirmed === undefined
+export const unconfirmedAt = (suite: SuiteRow, row: AccountRow) => {
+  const asked = row.kept ?? row.unconfirmed;
+  return asked === undefined
     ? undefined
     : {
         account: row.account,
-        service: row.unconfirmed.service,
+        service: asked.service,
+        since: row.kept?.since,
         suite,
         who: whoAloud(suite, row),
       };
+};
 
 /** What an account's name is worked out from. */
 export type NamedRow = Pick<
@@ -195,6 +198,8 @@ export const reportIsOld = (at: string | undefined, now: number): boolean =>
 export const canCheckNow = (suite: SuiteRow, row: AccountRow): boolean =>
   !row.needsPerson &&
   row.unconfirmed === undefined &&
+  // Asked about now, it answers for the sign-in kept beside it, which has a button of its own.
+  row.kept === undefined &&
   row.openSignIn === undefined &&
   row.renewalBlocked !== true &&
   row.proof !== undefined &&

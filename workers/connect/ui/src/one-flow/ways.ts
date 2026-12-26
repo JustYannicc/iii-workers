@@ -90,12 +90,14 @@ export const forNew = (
   return suites.length > 1 ? { ...offered, ways: waysOf(suites) } : offered;
 };
 
-/** Asking the service again about a sign-in it had not confirmed, and what it said. */
+/** Asking the service again about an account's sign-in it had not confirmed, and what it said. */
 export interface Asking {
-  readonly account: string;
   readonly busy: boolean;
-  readonly said: string | null;
+  readonly said?: string | undefined;
 }
+
+/** What this page asked of each account of a way, by its id. */
+export type AskingOf = (account: string) => Asking | undefined;
 
 /** An account's state with what this page is doing with it, which offers nothing beside that. */
 const statusNow = (
@@ -109,13 +111,39 @@ const statusNow = (
       ? { state: "checking" }
       : waits;
   }
-  if (asking?.account !== id || status.fix?.does !== "confirm") {
+  if (asking === undefined || status.fix?.does !== "confirm") {
     return status;
   }
   if (asking.busy) {
     return { state: "checking" };
   }
-  return asking.said === null ? status : { ...status, said: asking.said };
+  return asking.said === undefined ? status : { ...status, said: asking.said };
+};
+
+/** The sign-in kept beside an account's own, with what came of asking about it here. */
+const keptNow = (
+  { checksSignIn, id, kept, status }: Account,
+  wait: Waiting | undefined,
+  asking: Asking | undefined
+): Pick<Account, "kept"> => {
+  if (
+    // Asked about again by now, here or elsewhere: what was said before waits for that.
+    checksSignIn === true ||
+    asking === undefined ||
+    wait?.account === id ||
+    // Its state says it then.
+    status.fix?.does === "confirm"
+  ) {
+    return {};
+  }
+  if (asking.busy) {
+    return kept === undefined ? {} : { kept: { ...kept, checking: true } };
+  }
+  const { said } = asking;
+  if (said === undefined) {
+    return {};
+  }
+  return { kept: kept === undefined ? { said, settled: true } : { said } };
 };
 
 /** An account while it is removed: who it is, and nothing to press. */
@@ -153,7 +181,7 @@ export const accountsThrough = (
   suite: SuiteRow,
   several: boolean,
   wait: Waiting | undefined,
-  asking: Asking | undefined,
+  askingOf: AskingOf,
   /** The names of those that are being removed now. */
   removing: readonly string[]
 ): readonly Account[] => {
@@ -161,7 +189,12 @@ export const accountsThrough = (
   return accountsFrom(suite).map((account) => ({
     ...(removing.includes(account.id)
       ? asRemoving(account)
-      : { ...account, status: statusNow(account, wait, asking) }),
+      : {
+          ...account,
+          ...keptNow(account, wait, askingOf(account.id)),
+          ...(askingOf(account.id)?.busy === true && { checksSignIn: true }),
+          status: statusNow(account, wait, askingOf(account.id)),
+        }),
     ...through,
   }));
 };
@@ -171,24 +204,17 @@ const saysAs = (problem: string, note: string | undefined): boolean =>
   note !== undefined && problem.endsWith(note);
 
 /** Whether an account's own line says a problem, beside what can be done about it. */
-const saidOnAccount = (
-  suite: SuiteRow,
-  problem: string,
-  asking: Asking | undefined
-): boolean =>
+const saidOnAccount = (suite: SuiteRow, problem: string): boolean =>
   suite.accounts.some(
     (row) =>
-      (row.unconfirmed !== undefined &&
-        (row.account === asking?.account ||
-          saysAs(problem, noteOf(suite, row)))) ||
-      // By now it says otherwise: the session from before has ended since.
-      (row.needsPerson && saysOldWorks(problem))
+      (row.unconfirmed !== undefined && saysAs(problem, noteOf(suite, row))) ||
+      // Beside one that is kept its line says it, and by now a session that ended says otherwise.
+      ((row.kept !== undefined || row.needsPerson) && saysOldWorks(problem))
   );
 
 /** What a way's last try said, unless one of its accounts says it. */
 export const problemLeft = (
   suite: SuiteRow,
-  problem: string | null,
-  asking: Asking | undefined
+  problem: string | null
 ): string | null =>
-  problem === null || saidOnAccount(suite, problem, asking) ? null : problem;
+  problem === null || saidOnAccount(suite, problem) ? null : problem;

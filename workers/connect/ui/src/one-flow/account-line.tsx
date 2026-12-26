@@ -20,7 +20,7 @@ import { useId } from "react";
 import type { ReactNode } from "react";
 
 import { useRowPress } from "../row-presses.tsx";
-import { CheckNow } from "./check-now.tsx";
+import { AS_LINK, CheckNow } from "./check-now.tsx";
 import type { Check } from "./check-now.tsx";
 import { AccountDetails, Covered } from "./covered.tsx";
 import { MENU_WORDS, menuOf } from "./flow.ts";
@@ -110,6 +110,34 @@ const AccountLines = ({
     </>
   );
 };
+
+/** The new sign-in the site did not confirm, beside the one the account works with: only of this visit. */
+const KeptLine = ({
+  account: { called: covers, kept },
+  called,
+  onCheck,
+}: {
+  readonly account: Account;
+  readonly called: string;
+  readonly onCheck: () => void;
+}) =>
+  kept === undefined ? null : (
+    <span className={`${LINE} flex flex-wrap items-center gap-x-2`}>
+      <Covered called={covers} text={kept.said} />
+      {kept.settled !== true && (
+        <Button
+          aria-label={`${FIX_WORDS.confirm}: ${called}`}
+          className={AS_LINK}
+          disabled={kept.checking === true}
+          onClick={onCheck}
+          size="sm"
+          variant="link"
+        >
+          {kept.checking === true ? "Checking…" : FIX_WORDS.confirm}
+        </Button>
+      )}
+    </span>
+  );
 
 /** The one thing to press where an account does not work as it should. */
 const FixButton = ({
@@ -245,7 +273,7 @@ const LineFix = ({
   readonly locked: boolean;
   readonly onFix: () => void;
 }) => {
-  const { cannot, status } = account;
+  const { cannot, checksSignIn, status } = account;
   const { fix } = status;
   if (fix?.does === "check" && check !== undefined) {
     return (
@@ -259,6 +287,7 @@ const LineFix = ({
       fix={fix}
       off={
         locked ||
+        (checksSignIn === true && fix.does === "sign-in") ||
         cannot?.some((entry) => STANDS_FOR[fix.does] === entry) === true
       }
       onFix={onFix}
@@ -268,13 +297,15 @@ const LineFix = ({
 
 /**
  * Whether the list of what needs its person may press the account's button. What is switched on at
- * the provider waits for no list of this page, and is asked about after that press.
+ * the provider waits for no list of this page, and is asked about after that press. None starts
+ * beside a sign-in that is being checked: the row says so.
  */
 const canPress = (
-  { cannot, status: { fix } }: Account,
+  { cannot, checksSignIn, status: { fix } }: Account,
   fixes: boolean,
   locked: boolean
 ): boolean =>
+  checksSignIn !== true &&
   (!locked || fix?.does === "switch-on") &&
   (fixes || cannot?.includes("again") !== true);
 
@@ -305,6 +336,7 @@ export const AccountLine = ({
   movesDefault,
   now,
   onFix,
+  onKept,
   onMenu,
   service,
   showsDefault,
@@ -318,6 +350,8 @@ export const AccountLine = ({
   readonly movesDefault: boolean;
   readonly now: number;
   readonly onFix: () => void;
+  /** Asks about the sign-in kept beside it. */
+  readonly onKept: () => void;
   readonly onMenu: (entry: MenuEntry) => void;
   readonly service: Service;
   /** Whether it is the default among several. */
@@ -372,6 +406,7 @@ export const AccountLine = ({
             }
             now={now}
           />
+          <KeptLine account={account} called={called} onCheck={onKept} />
         </div>
         <LineFix
           account={account}

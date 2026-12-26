@@ -3,6 +3,8 @@
 // still being checked.
 import assert from "node:assert/strict";
 
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { fakeConsole } from "iii-effect-ui/testing";
 import { act } from "react";
 import { test, vi } from "vitest";
@@ -25,7 +27,14 @@ const NOTE =
 
 type Reply = object | Promise<object>;
 
+/** Which account a call is about, where it names one. */
+const accountIn = Schema.decodeUnknownOption(
+  Schema.Struct({ account: Schema.String })
+);
+
+const SINCE = "2026-01-02T00:00:00Z";
 const UNCONFIRMED = {
+  kept_sign_in: { since: SINCE },
   not_confirmed: true,
   reason: NOTE,
   status: "needs_sign_in",
@@ -33,10 +42,13 @@ const UNCONFIRMED = {
 
 const mount = async ({
   answer = {},
+  other,
   stands = () => UNCONFIRMED,
 }: {
   /** What connect answers by function, where a test answers differently. */
-  readonly answer?: Readonly<Record<string, () => Reply>>;
+  readonly answer?: Readonly<Record<string, (account: string) => Reply>>;
+  /** How a second account, "work", stands, where there is one. */
+  readonly other?: () => object;
   /** How the account stands, as the list says it. */
   readonly stands?: () => object;
 } = {}) => {
@@ -49,31 +61,45 @@ const mount = async ({
     }
     const given = answer[id];
     if (given !== undefined) {
-      return await given();
+      return await given(
+        Option.match(accountIn(payload), {
+          onNone: () => "",
+          onSome: ({ account }) => account,
+        })
+      );
     }
     switch (id) {
       case "connect::mcp-accounts::list": {
         return { services: [] };
       }
       case "connect::services::list": {
-        return { services: [{ ...row, accounts: ["home"] }] };
+        const accounts = other === undefined ? ["home"] : ["home", "work"];
+        return { services: [{ ...row, accounts }] };
       }
       case "connect::accounts::list": {
         return {
           accounts: [
-            {
-              ...key,
-              connected_at: "2026-01-01T00:00:00Z",
-              default: true,
-              identity: { id: "network:home", name: "home" },
-              labels: [],
-              named: true,
-              scopes: [],
-              services: [site],
-              sign_in_url: row.sign_in_url,
-              ...stands(),
-            },
-          ],
+            { account: "home", now: stands },
+            { account: "work", now: other },
+          ].flatMap(({ account, now }) =>
+            now === undefined
+              ? []
+              : [
+                  {
+                    account,
+                    connected_at: "2026-01-01T00:00:00Z",
+                    default: account === "home",
+                    identity: { id: `network:${account}`, name: account },
+                    labels: [],
+                    named: true,
+                    scopes: [],
+                    service: site,
+                    services: [site],
+                    sign_in_url: row.sign_in_url,
+                    ...now(),
+                  },
+                ]
+          ),
         };
       }
       case "connect::accounts::web-sign-in": {
@@ -93,7 +119,14 @@ const mount = async ({
   const text = () => list()?.textContent ?? "";
   const called = (id: string) =>
     calls.flatMap(([each, payload]) => (each === id ? [payload] : []));
-  return { called, client, list, page, text };
+  /** What stands on one account's own lines. */
+  const accountText = (account = "home") =>
+    [...(list()?.querySelectorAll("li li") ?? [])].find(
+      (item) =>
+        item.querySelector(`button[aria-label^="More for "]`) !== null &&
+        item.textContent.startsWith(account)
+    )?.textContent ?? "";
+  return { accountText, called, client, list, page, text };
 };
 
 const CHECK = "Check again: home";
@@ -138,6 +171,7 @@ for (const [state, said] of [
     });
     assert.deepEqual(called("connect::accounts::web-check"), [key]);
     // Said once, on the account it is about, which can be asked about again.
+    assert.equal(text().split(said).length, 2);
     assert.doesNotMatch(text(), /did not confirm the sign-in/u);
     assert.equal(page.button(CHECK).disabled, false);
   });
@@ -218,6 +252,866 @@ test("Remove offers to drop only the new sign-in, and says what the account then
   await pressInMenu(page.press, "home", "Remove");
   await pressInDialog("Remove");
   assert.deepEqual(removed, [key]);
+});
+
+/** An account that works, beside a new sign-in of it the site did not confirm. */
+const WORKS = {
+  proof: "proved",
+  proved_at: "2026-01-01T00:00:00Z",
+  status: "connected",
+};
+const WITH_KEPT = { ...WORKS, kept_sign_in: { since: SINCE } };
+const CHECKED = { kept_sign_in: { checking: true, since: SINCE } } as const;
+const WITH_CHECKED = { ...WORKS, ...CHECKED };
+const NEEDS_PERSON = { proof: "refused", status: "needs_sign_in" };
+const ENDS = {
+  at: "2099-12-25T12:00:00.000Z",
+  latest: false,
+  soon: true,
+} as const;
+const OLD_WORKS = "The one from before still works.";
+const CHECK_NOW = "Check now: home";
+
+test("an account that works says that its new sign-in could not be confirmed, with one button that asks about that", async () => {
+  const answer = Promise.withResolvers<object>();
+  const { called, list, page, text } = await mount({
+    answer: {
+      "connect::accounts::web-check": async () => await answer.promise,
+    },
+    stands: () => WITH_KEPT,
+  });
+  await vi.waitFor(() => {
+    assert.equal(page.button(CHECK).disabled, false);
+  });
+  assert.match(text(), /Connected/u);
+  assert.match(text(), /We couldn't confirm the new sign-in\./u);
+  // Check now would ask about the same sign-in.
+  assert.deepEqual(offered(list()), ["Check again"]);
+  const button = page.button(CHECK);
+  await act(async () => {
+    button.click();
+    button.click();
+    await Promise.resolve();
+  });
+  assert.equal(page.button(CHECK).disabled, true);
+  assert.deepEqual(offered(list()), ["Checking…"]);
+  await act(async () => {
+    answer.resolve({ state: "not_confirmed" });
+    await answer.promise;
+  });
+  await vi.waitFor(() => {
+    assert.match(text(), /still couldn't confirm the sign-in/u);
+  });
+  assert.deepEqual(called("connect::accounts::web-check"), [key]);
+  // Said once, on the account, in place of what it said before.
+  assert.equal(text().match(/confirm the/gu)?.length, 1);
+  assert.match(text(), /Connected/u);
+});
+
+/** Who an account is that nobody named: the page covers the email. */
+const byEmail = (name: string) => ({
+  identity: { id: `network:${name}`, name },
+  named: false,
+});
+
+test("a kept sign-in names an account called by its email only as the page does, on its line and out loud", async () => {
+  const { called, page, text } = await mount({
+    answer: {
+      "connect::accounts::web-check": () => ({ state: "not_confirmed" }),
+    },
+    other: () => ({ ...WORKS, ...byEmail("bo@example.com") }),
+    stands: () => ({ ...WITH_KEPT, ...byEmail("ada@example.com") }),
+  });
+  const check = "Check again: Account 1 at Network";
+  await vi.waitFor(() => {
+    assert.equal(page.button(check).disabled, false);
+  });
+  await page.press(check);
+  await vi.waitFor(() => {
+    assert.match(text(), /still couldn't confirm the sign-in/u);
+  });
+  assert.deepEqual(called("connect::accounts::web-check"), [key]);
+  const aloud = [...page.said.values()].join(" ");
+  assert.match(aloud, /Account 1 · We still couldn't confirm the sign-in/u);
+  assert.doesNotMatch(aloud, /example\.com/u);
+});
+
+test("a new sign-in that turns out to be no good leaves the account as it was, and says so once", async () => {
+  let isKept = true;
+  const { list, page, text } = await mount({
+    answer: {
+      "connect::accounts::web-check": () => {
+        isKept = false;
+        return { state: "dropped" };
+      },
+    },
+    stands: () => (isKept ? WITH_KEPT : WORKS),
+  });
+  await vi.waitFor(() => {
+    assert.equal(page.button(CHECK).disabled, false);
+  });
+  await page.press(CHECK);
+  await vi.waitFor(() => {
+    assert.deepEqual(offered(list()), ["Check now"]);
+  });
+  assert.match(text(), /The new sign-in can't be used\./u);
+  assert.equal(text().split(OLD_WORKS).length, 2);
+  assert.match(text(), /Connected/u);
+});
+
+test("while the new sign-in is checked, whoever asked for it, the account that works says so and offers no second check", async () => {
+  let isChecked = true;
+  const { client, list, page, text } = await mount({
+    stands: () => (isChecked ? WITH_CHECKED : WITH_KEPT),
+  });
+  await vi.waitFor(() => {
+    assert.match(text(), /The new sign-in is being checked\./u);
+  });
+  assert.equal(page.button(CHECK).disabled, true);
+  assert.deepEqual(offered(list()), ["Checking…"]);
+  assert.match(text(), /Connected/u);
+  isChecked = false;
+  await act(async () => {
+    await client.fire("connect::accounts::on-checks-finished", {});
+  });
+  await vi.waitFor(() => {
+    assert.equal(page.button(CHECK).disabled, false);
+  });
+});
+
+/** The button of the list at the top for an account, where it lists it. */
+const topButton = (container: HTMLElement) =>
+  [...container.querySelectorAll("button")].find((button) =>
+    (button.getAttribute("aria-label") ?? "").startsWith(
+      "Sign in again: Network"
+    )
+  );
+
+test("the list at the top starts no other sign-in of an account while its own is being checked", async () => {
+  let isChecked = false;
+  const answer = Promise.withResolvers<object>();
+  const { called, client, page, text } = await mount({
+    answer: {
+      "connect::accounts::web-check": async () => await answer.promise,
+    },
+    stands: () => ({
+      ...UNCONFIRMED,
+      kept_sign_in: isChecked
+        ? { checking: true, since: SINCE }
+        : { since: SINCE },
+    }),
+  });
+  await vi.waitFor(() => {
+    assert.equal(topButton(page.container) === undefined, false);
+  });
+  const top = topButton(page.container);
+  // It asks about the sign-in there is.
+  await act(async () => {
+    top?.click();
+    await Promise.resolve();
+  });
+  assert.match(text(), /Checking/u);
+  // Pressed again, once a double press is over, it starts none beside that.
+  let heard = 0;
+  page.container.addEventListener("click", () => {
+    heard += 1;
+  });
+  await vi.waitFor(async () => {
+    await act(async () => {
+      top?.click();
+      await Promise.resolve();
+    });
+    assert.equal(heard, 1);
+  });
+  assert.match(text(), /Checking/u);
+  assert.equal(dialogNow() === undefined, true);
+  assert.deepEqual(called("connect::accounts::web-check"), [key]);
+  // Asked elsewhere, only the list says so: nothing is asked of the person meanwhile.
+  isChecked = true;
+  await act(async () => {
+    await client.fire("connect::accounts::on-checks-finished", {});
+  });
+  await vi.waitFor(() => {
+    assert.equal(topButton(page.container) === undefined, true);
+  });
+  assert.deepEqual(called("connect::accounts::web-sign-in"), []);
+});
+
+test("what another account's check says stays off the line of the sign-in that is kept", async () => {
+  const { page, text } = await mount({
+    answer: {
+      "connect::accounts::web-check": (account) =>
+        account === "home"
+          ? { state: "not_confirmed" }
+          : { state: "signing_in" },
+    },
+    other: () => WORKS,
+    stands: () => WITH_KEPT,
+  });
+  await vi.waitFor(() => {
+    assert.equal(page.button(CHECK).disabled, false);
+  });
+  await page.press(CHECK);
+  await vi.waitFor(() => {
+    assert.match(text(), /still couldn't confirm the sign-in/u);
+  });
+  await page.press("Check now: work");
+  await vi.waitFor(() => {
+    assert.match(page.container.textContent, /A sign-in is open\./u);
+  });
+  const line = page.button(CHECK).parentElement?.textContent ?? "";
+  assert.match(line, /still couldn't confirm the sign-in/u);
+  assert.doesNotMatch(line, /A sign-in is open/u);
+});
+
+test("two accounts are asked about at once, and each has its own answer", async () => {
+  const answered = {
+    home: Promise.withResolvers<object>(),
+    work: Promise.withResolvers<object>(),
+  };
+  const { called, page } = await mount({
+    answer: {
+      "connect::accounts::web-check": async (account) =>
+        await (account === "home" ? answered.home : answered.work).promise,
+    },
+    other: () => WITH_KEPT,
+    stands: () => WITH_KEPT,
+  });
+  const work = "Check again: work";
+  await vi.waitFor(() => {
+    assert.equal(page.button(work).disabled, false);
+  });
+  await page.press(CHECK);
+  await page.press(work);
+  assert.deepEqual(called("connect::accounts::web-check"), [
+    key,
+    { account: "work", service: site },
+  ]);
+  await act(async () => {
+    answered.work.resolve({ retry_after_s: 41, state: "too_soon" });
+    await answered.work.promise;
+  });
+  await vi.waitFor(() => {
+    assert.equal(page.button(work).disabled, false);
+  });
+  const lineOf = (name: string) =>
+    page.button(name).parentElement?.textContent ?? "";
+  assert.match(lineOf(work), /Try again in 41 seconds/u);
+  assert.equal(page.button(CHECK).disabled, true);
+  assert.doesNotMatch(lineOf(CHECK), /41 seconds/u);
+  await act(async () => {
+    answered.home.resolve({ state: "not_confirmed" });
+    await answered.home.promise;
+  });
+  await vi.waitFor(() => {
+    assert.match(lineOf(CHECK), /still couldn't confirm the sign-in/u);
+  });
+  // The one answered first keeps what was said of it.
+  assert.match(lineOf(work), /Try again in 41 seconds/u);
+});
+
+for (const [name, other] of [
+  ["works too", WITH_KEPT],
+  ["waits for its person", UNCONFIRMED],
+] as const) {
+  test(`what became of a new sign-in is said where another account that keeps one ${name}`, async () => {
+    let isKept = true;
+    const { accountText, page, text } = await mount({
+      answer: {
+        "connect::accounts::web-check": () => {
+          isKept = false;
+          return { state: "dropped" };
+        },
+      },
+      other: () => other,
+      stands: () => (isKept ? WITH_KEPT : WORKS),
+    });
+    await vi.waitFor(() => {
+      assert.equal(page.button(CHECK).disabled, false);
+    });
+    await page.press(CHECK);
+    await vi.waitFor(() => {
+      assert.match(accountText(), /The new sign-in can't be used\./u);
+    });
+    assert.equal(text().split("can't be used").length, 2);
+  });
+}
+
+test("a sign-in that can't be used any more is said of its account where there are several", async () => {
+  let isKept = true;
+  const { accountText, page } = await mount({
+    answer: {
+      "connect::accounts::web-check": () => {
+        isKept = false;
+        return { state: "needs_sign_in" };
+      },
+    },
+    other: () => WORKS,
+    stands: () => (isKept ? UNCONFIRMED : NEEDS_PERSON),
+  });
+  await vi.waitFor(() => {
+    assert.equal(page.button(CHECK).disabled, false);
+  });
+  await page.press(CHECK);
+  await vi.waitFor(() => {
+    assert.match(accountText(), /This sign-in can't be used any more\./u);
+  });
+});
+
+test("what a check said goes with the sign-in it was about, and is not said of the next one", async () => {
+  const stages = [
+    WITH_KEPT,
+    WORKS,
+    { ...WORKS, kept_sign_in: { since: "2026-01-03T00:00:00Z" } },
+  ];
+  let stage = 0;
+  const { client, page, text } = await mount({
+    answer: {
+      "connect::accounts::web-check": () => ({ state: "not_confirmed" }),
+    },
+    stands: () => stages[stage] ?? WORKS,
+  });
+  const readAgain = async () => {
+    await act(async () => {
+      await client.fire("connect::accounts::on-checks-finished", {});
+    });
+  };
+  await vi.waitFor(() => {
+    assert.equal(page.button(CHECK).disabled, false);
+  });
+  await page.press(CHECK);
+  await vi.waitFor(() => {
+    assert.match(text(), /still couldn't confirm the sign-in/u);
+  });
+  stage = 1;
+  await readAgain();
+  // The page reads its lists at most once a second.
+  await vi.waitFor(
+    () => {
+      assert.doesNotMatch(text(), /confirm the/u);
+    },
+    { timeout: 5000 }
+  );
+  stage = 2;
+  await readAgain();
+  await vi.waitFor(
+    () => {
+      assert.match(text(), /We couldn't confirm the new sign-in\./u);
+    },
+    { timeout: 5000 }
+  );
+  assert.doesNotMatch(text(), /still couldn't/u);
+});
+
+test("what a check said is not said of a sign-in kept in the place of the one it was about", async () => {
+  let since = SINCE;
+  const { client, page, text } = await mount({
+    answer: {
+      "connect::accounts::web-check": () => ({ state: "not_confirmed" }),
+    },
+    stands: () => ({ ...WORKS, kept_sign_in: { since } }),
+  });
+  await vi.waitFor(() => {
+    assert.equal(page.button(CHECK).disabled, false);
+  });
+  await page.press(CHECK);
+  await vi.waitFor(() => {
+    assert.match(text(), /still couldn't confirm the sign-in/u);
+  });
+  since = "2026-01-03T00:00:00Z";
+  await act(async () => {
+    await client.fire("connect::accounts::on-checks-finished", {});
+  });
+  await vi.waitFor(
+    () => {
+      assert.doesNotMatch(text(), /still couldn't/u);
+    },
+    { timeout: 5000 }
+  );
+  assert.match(text(), /We couldn't confirm the new sign-in\./u);
+});
+
+test("while a sign-in is checked again elsewhere the row says that alone, and the answer after it", async () => {
+  let isChecked = false;
+  const { accountText, client, page } = await mount({
+    answer: {
+      "connect::accounts::web-check": () => ({ state: "not_confirmed" }),
+    },
+    stands: () => (isChecked ? { ...UNCONFIRMED, ...CHECKED } : UNCONFIRMED),
+  });
+  const readAgain = async () => {
+    await act(async () => {
+      await client.fire("connect::accounts::on-checks-finished", {});
+    });
+  };
+  await vi.waitFor(() => {
+    assert.equal(page.button(CHECK).disabled, false);
+  });
+  await page.press(CHECK);
+  await vi.waitFor(() => {
+    assert.match(accountText(), /still couldn't confirm the sign-in/u);
+  });
+  isChecked = true;
+  await readAgain();
+  await vi.waitFor(
+    () => {
+      assert.match(accountText(), /Checking/u);
+    },
+    { timeout: 5000 }
+  );
+  assert.doesNotMatch(accountText(), /still couldn't/u);
+  isChecked = false;
+  await readAgain();
+  await vi.waitFor(
+    () => {
+      assert.match(accountText(), /still couldn't confirm the sign-in/u);
+    },
+    { timeout: 5000 }
+  );
+});
+
+for (const { after, answered, before, said } of [
+  {
+    after: WORKS,
+    answered: { state: "dropped" },
+    before: WITH_CHECKED,
+    said: /The new sign-in can't be used\./u,
+  },
+  {
+    after: NEEDS_PERSON,
+    answered: { state: "needs_sign_in" },
+    before: { ...UNCONFIRMED, ...CHECKED },
+    said: /This sign-in can't be used any more\./u,
+  },
+  {
+    after: WITH_KEPT,
+    answered: { state: "not_confirmed" },
+    before: WITH_CHECKED,
+    said: /still couldn't confirm the sign-in/u,
+  },
+] as const) {
+  test(`the answer ${answered.state} stays where the list still says for a moment that the check goes on`, async () => {
+    const lists = [WITH_KEPT, before, after];
+    let at = 0;
+    let seen = 0;
+    const { accountText, client, page } = await mount({
+      answer: {
+        "connect::accounts::web-check": () => {
+          at = 1;
+          return answered;
+        },
+      },
+      stands: () => {
+        seen += at === 1 ? 1 : 0;
+        return lists[at] ?? after;
+      },
+    });
+    await vi.waitFor(() => {
+      assert.equal(page.button(CHECK).disabled, false);
+    });
+    await page.press(CHECK);
+    await vi.waitFor(
+      () => {
+        assert.equal(seen > 0, true);
+        assert.match(accountText(), /[Cc]hecking|being checked/u);
+      },
+      { timeout: 5000 }
+    );
+    at = 2;
+    await act(async () => {
+      await client.fire("connect::accounts::on-checks-finished", {});
+    });
+    await vi.waitFor(
+      () => {
+        assert.match(accountText(), said);
+      },
+      { timeout: 5000 }
+    );
+  });
+}
+
+test("Check now says no more that the old sign-in works once that one has ended", async () => {
+  let hasEnded = false;
+  const { client, page, text } = await mount({
+    answer: { "connect::accounts::web-check": () => ({ state: "dropped" }) },
+    stands: () => (hasEnded ? NEEDS_PERSON : WORKS),
+  });
+  await vi.waitFor(() => {
+    assert.equal(page.button(CHECK_NOW).disabled, false);
+  });
+  await page.press(CHECK_NOW);
+  await vi.waitFor(() => {
+    assert.equal(text().includes(OLD_WORKS), true);
+  });
+  hasEnded = true;
+  await act(async () => {
+    await client.fire("connect::accounts::on-checks-finished", {});
+  });
+  await vi.waitFor(
+    () => {
+      assert.equal(text().includes(OLD_WORKS), false);
+    },
+    { timeout: 5000 }
+  );
+});
+
+test("two new sign-ins that are no good are each said of their account", async () => {
+  const kept = { home: true, work: true };
+  const { accountText, page } = await mount({
+    answer: {
+      "connect::accounts::web-check": (account) => {
+        kept[account === "home" ? "home" : "work"] = false;
+        return { state: "dropped" };
+      },
+    },
+    other: () => (kept.work ? WITH_KEPT : WORKS),
+    stands: () => (kept.home ? WITH_KEPT : WORKS),
+  });
+  await vi.waitFor(() => {
+    assert.equal(page.button("Check again: work").disabled, false);
+  });
+  await page.press(CHECK);
+  await page.press("Check again: work");
+  await vi.waitFor(
+    () => {
+      assert.match(accountText("home"), /The new sign-in can't be used\./u);
+      assert.match(accountText("work"), /The new sign-in can't be used\./u);
+      // Nothing is left to ask about.
+      assert.throws(() => page.button(CHECK));
+    },
+    { timeout: 5000 }
+  );
+});
+
+test("an account renamed while it is asked about has its answer all the same", async () => {
+  const answer = Promise.withResolvers<object>();
+  let isRenamed = false;
+  let isKept = true;
+  const { accountText, client, page, text } = await mount({
+    answer: {
+      "connect::accounts::web-check": async () => await answer.promise,
+    },
+    other: () => WITH_KEPT,
+    stands: () => ({
+      ...(isKept ? WITH_KEPT : WORKS),
+      ...(isRenamed && { title: "House" }),
+    }),
+  });
+  await vi.waitFor(() => {
+    assert.equal(page.button(CHECK).disabled, false);
+  });
+  await page.press(CHECK);
+  isRenamed = true;
+  await act(async () => {
+    await client.fire("connect::accounts::on-checks-finished", {});
+  });
+  await vi.waitFor(
+    () => {
+      assert.match(text(), /House/u);
+    },
+    { timeout: 5000 }
+  );
+  isKept = false;
+  await act(async () => {
+    answer.resolve({ state: "dropped" });
+    await answer.promise;
+  });
+  await vi.waitFor(() => {
+    assert.match(accountText("House"), /The new sign-in can't be used\./u);
+  });
+});
+
+const breaks = async (): Promise<object> => {
+  await Promise.resolve();
+  throw new Error("away");
+};
+
+test("what fails of another account is said, also where a check failed with the same words", async () => {
+  const { accountText, page, text } = await mount({
+    answer: { "connect::accounts::web-check": breaks },
+    other: () => WORKS,
+    stands: () => WITH_KEPT,
+  });
+  await vi.waitFor(() => {
+    assert.equal(page.button(CHECK).disabled, false);
+  });
+  const before = accountText();
+  await page.press(CHECK);
+  await vi.waitFor(() => {
+    assert.equal(page.button(CHECK).disabled, false);
+    assert.notEqual(accountText(), before);
+  });
+  const once = text().length;
+  await page.press("Check now: work");
+  await vi.waitFor(() => {
+    assert.equal(text().length > once, true);
+  });
+});
+
+test("that a sign-in is open is said no more once it was cancelled", async () => {
+  let isOpen = false;
+  const { accountText, client, page, text } = await mount({
+    answer: {
+      "connect::accounts::web-check": () => ({ state: "signing_in" }),
+    },
+    stands: () => ({
+      ...WITH_KEPT,
+      ...(isOpen && {
+        signing_in: { id: "s1", service: site, tab: "tab-1" },
+      }),
+    }),
+  });
+  const readAgain = async () => {
+    await act(async () => {
+      await client.fire("connect::accounts::on-checks-finished", {});
+    });
+  };
+  await vi.waitFor(() => {
+    assert.equal(page.button(CHECK).disabled, false);
+  });
+  await page.press(CHECK);
+  await vi.waitFor(() => {
+    assert.match(text(), /A sign-in is open\. Finish it there first\./u);
+  });
+  isOpen = true;
+  await readAgain();
+  await vi.waitFor(
+    () => {
+      assert.doesNotMatch(accountText(), /confirm the|Finish it there/u);
+    },
+    { timeout: 5000 }
+  );
+  isOpen = false;
+  await readAgain();
+  await vi.waitFor(
+    () => {
+      assert.match(accountText(), /We couldn't confirm the new sign-in\./u);
+    },
+    { timeout: 5000 }
+  );
+  assert.doesNotMatch(text(), /Finish it there/u);
+});
+
+test("an account that is connected by now says nothing of a sign-in that can't be used", async () => {
+  const stages = [UNCONFIRMED, NEEDS_PERSON, WORKS];
+  let stage = 0;
+  const { accountText, client, page, text } = await mount({
+    answer: {
+      "connect::accounts::web-check": () => {
+        stage = 1;
+        return { state: "needs_sign_in" };
+      },
+    },
+    stands: () => stages[stage] ?? WORKS,
+  });
+  await vi.waitFor(() => {
+    assert.equal(page.button(CHECK).disabled, false);
+  });
+  await page.press(CHECK);
+  await vi.waitFor(
+    () => {
+      assert.match(accountText(), /Needs sign-in/u);
+    },
+    { timeout: 5000 }
+  );
+  assert.match(accountText(), /This sign-in can't be used any more\./u);
+  stage = 2;
+  await act(async () => {
+    await client.fire("connect::accounts::on-checks-finished", {});
+  });
+  await vi.waitFor(
+    () => {
+      assert.match(accountText(), /Connected/u);
+    },
+    { timeout: 5000 }
+  );
+  assert.doesNotMatch(text(), /can't be used/u);
+});
+
+test("a check that goes on is said where the list can't say it", async () => {
+  const { text, page } = await mount({
+    answer: {
+      "connect::accounts::web-check": () => ({ state: "still_checking" }),
+    },
+    // As a web-sessions from before kept sign-ins were listed has it.
+    stands: () => ({
+      not_confirmed: true,
+      reason: NOTE,
+      status: "needs_sign_in",
+    }),
+  });
+  await vi.waitFor(() => {
+    assert.equal(page.button(CHECK).disabled, false);
+  });
+  await page.press(CHECK);
+  await vi.waitFor(() => {
+    assert.match(text(), /taking longer than usual/u);
+  });
+});
+
+test("an account that ends soon signs in again from the list at the top while it is not proven yet", async () => {
+  const { called, page } = await mount({
+    stands: () => ({ ends: ENDS, proof: "checking", status: "connected" }),
+  });
+  await vi.waitFor(() => {
+    assert.equal(topButton(page.container) === undefined, false);
+  });
+  await act(async () => {
+    topButton(page.container)?.click();
+    await Promise.resolve();
+  });
+  await vi.waitFor(() => {
+    assert.equal(called("connect::accounts::web-sign-in").length, 1);
+  });
+});
+
+test("an account that ends soon starts no other sign-in while its new one is being checked", async () => {
+  let isChecked = false;
+  const answer = Promise.withResolvers<object>();
+  const { called, client, page, text } = await mount({
+    answer: {
+      "connect::accounts::web-check": async () => await answer.promise,
+    },
+    stands: () => ({ ...(isChecked ? WITH_CHECKED : WITH_KEPT), ends: ENDS }),
+  });
+  const again = "Sign in again: home";
+  await vi.waitFor(() => {
+    assert.equal(page.button(again).disabled, false);
+  });
+  await page.press(CHECK);
+  assert.equal(page.button(again).disabled, true);
+  await act(async () => {
+    topButton(page.container)?.click();
+    await Promise.resolve();
+  });
+  assert.equal(dialogNow() === undefined, true);
+  isChecked = true;
+  await act(async () => {
+    answer.resolve({ state: "still_checking" });
+    await answer.promise;
+    await client.fire("connect::accounts::on-checks-finished", {});
+  });
+  await vi.waitFor(() => {
+    assert.match(text(), /The new sign-in is being checked\./u);
+  });
+  assert.equal(page.button(again).disabled, true);
+  assert.deepEqual(called("connect::accounts::web-sign-in"), []);
+});
+
+test("a check that goes on is no failure: the row says so until the list says it is done", async () => {
+  let isChecked = false;
+  const { client, page, text } = await mount({
+    answer: {
+      "connect::accounts::web-check": () => {
+        isChecked = true;
+        return { state: "still_checking" };
+      },
+    },
+    stands: () => (isChecked ? WITH_CHECKED : WITH_KEPT),
+  });
+  await vi.waitFor(() => {
+    assert.equal(page.button(CHECK).disabled, false);
+  });
+  await page.press(CHECK);
+  await vi.waitFor(() => {
+    assert.match(text(), /The new sign-in is being checked\./u);
+  });
+  isChecked = false;
+  await act(async () => {
+    await client.fire("connect::accounts::on-checks-finished", {});
+  });
+  await vi.waitFor(() => {
+    assert.match(text(), /We couldn't confirm the new sign-in\./u);
+  });
+  assert.equal(page.button(CHECK).disabled, false);
+  assert.doesNotMatch(text(), /taking longer/u);
+});
+
+test("a new sign-in that is no good is said of its account, and not that the old one works once it has ended", async () => {
+  let isKept = true;
+  let hasEnded = false;
+  const { accountText, client, page, text } = await mount({
+    answer: {
+      "connect::accounts::web-check": () => {
+        isKept = false;
+        return { state: "dropped" };
+      },
+    },
+    other: () => NEEDS_PERSON,
+    stands: () => {
+      if (hasEnded) {
+        return NEEDS_PERSON;
+      }
+      return isKept ? WITH_KEPT : WORKS;
+    },
+  });
+  await vi.waitFor(() => {
+    assert.equal(page.button(CHECK).disabled, false);
+  });
+  await page.press(CHECK);
+  await vi.waitFor(() => {
+    // Another account that needs its person hides nothing of this one.
+    assert.match(accountText(), /The new sign-in can't be used\./u);
+  });
+  hasEnded = true;
+  await act(async () => {
+    await client.fire("connect::accounts::on-checks-finished", {});
+  });
+  await vi.waitFor(() => {
+    assert.equal(text().includes(OLD_WORKS), false);
+  });
+});
+
+test("an account that needs its person says that its sign-in is being checked, not that it failed", async () => {
+  const { list, text } = await mount({
+    stands: () => ({
+      ...UNCONFIRMED,
+      kept_sign_in: { checking: true, since: SINCE },
+    }),
+  });
+  await vi.waitFor(() => {
+    assert.match(text(), /Checking/u);
+  });
+  assert.doesNotMatch(text(), /Error|did not confirm/u);
+  assert.deepEqual(offered(list()), []);
+});
+
+test("Remove offers to drop only the new sign-in of an account that works too", async () => {
+  const { called, page } = await mount({
+    answer: {
+      "connect::accounts::web-discard": () => ({ discarded: true }),
+    },
+    stands: () => WITH_KEPT,
+  });
+  await vi.waitFor(() => {
+    assert.equal(page.button(CHECK).disabled, false);
+  });
+  await pressInMenu(page.press, "home", "Remove");
+  await pressInDialog(DROP);
+  assert.deepEqual(called("connect::accounts::web-discard"), [key]);
+});
+
+test("an unconfirmed account with no sign-in kept is asked about again, and has none to drop", async () => {
+  const { page } = await mount({
+    stands: () => ({
+      not_confirmed: true,
+      reason: NOTE,
+      status: "needs_sign_in",
+    }),
+  });
+  await vi.waitFor(() => {
+    assert.equal(page.button(CHECK).disabled, false);
+  });
+  await pressInMenu(page.press, "home", "Remove");
+  assert.deepEqual(dialogButtons(), ["Close", "Cancel", "Remove"]);
+});
+
+test("an account that works with nothing kept beside it says nothing of a new sign-in", async () => {
+  const { page, text } = await mount({ stands: () => WORKS });
+  await vi.waitFor(() => {
+    assert.equal(page.button(CHECK_NOW).disabled, false);
+  });
+  assert.doesNotMatch(text(), /new sign-in/u);
 });
 
 test("an account with nothing unconfirmed is only removed", async () => {

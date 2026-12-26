@@ -1016,12 +1016,22 @@ const sentenceOf = (key: string, name: string) => {
   );
 };
 
+/** A sign-in the site did not confirm, of an account that goes on with the one from before. */
+export const OLD_WORKS =
+  webAccountsPhrases["web-accounts.reason.not-confirmed-connected"];
+
+/** What a check says that found the new sign-in no good, of an account that goes on as before. */
+export const NEW_IS_NO_GOOD =
+  "The new sign-in can't be used. The one from before still works.";
+
 /** Whether a sentence says that an account's session from before still works. */
 export const saysOldWorks = (problem: string) =>
   // With several accounts the message begins with which.
-  problem.endsWith(
-    webAccountsPhrases["web-accounts.reason.not-confirmed-connected"]
-  );
+  problem.endsWith(OLD_WORKS) || problem.endsWith(NEW_IS_NO_GOOD);
+
+/** A sentence that says first which account it is about. */
+export const saidOf = (account: string, sentence: string) =>
+  `${account} · ${sentence}`;
 
 /** Whether a sentence says that a sign-in ran out before it was finished. */
 export const saysRanOut = (problem: string, name: string) =>
@@ -1040,4 +1050,4 @@ export const attemptWords = (
 ) =>
   account === undefined || isOwnLabel(account)
     ? sentenceOf(key, name)
-    : `${account} · ${sentenceOf(key, name)}`;
+    : saidOf(account, sentenceOf(key, name));

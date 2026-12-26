@@ -10,6 +10,9 @@ import { checkStepAccount } from "../steps-state.ts";
 import type { AccountRow, SuiteRow } from "../suites.ts";
 import { FIX_WORDS } from "./status.ts";
 
+/** A button among a line's words. The console's accent is too dark to read as text on its dark theme. */
+export const AS_LINK = "text-foreground h-auto p-0 underline";
+
 /** How it is drawn: as the one button of an account that does not work, or beside its last check. */
 type CheckLook = "button" | "link";
 
@@ -32,8 +35,7 @@ const CheckButton = ({
   return (
     <Button
       aria-label={`${FIX_WORDS.check}: ${called}`}
-      // The console's accent is too dark to read as text on its dark theme.
-      className={asLink ? "text-foreground h-auto p-0 underline" : undefined}
+      className={asLink ? AS_LINK : undefined}
       disabled={busy || off}
       onClick={() => {
         if (!inFlight()) {
