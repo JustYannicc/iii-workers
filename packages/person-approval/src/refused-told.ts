@@ -6,6 +6,7 @@ import { Option, Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import type { AnySpec } from "iii-effect/contract";
 
+import { strayLine } from "./line-asked.ts";
 import type { AnyCall } from "./line-made.ts";
 import { refusalSaid } from "./refused-said.ts";
 
@@ -106,7 +107,7 @@ export const toldOtherwise = async ({
     });
   const said =
     lines === undefined && hasLine(describe)
-      ? tried.map(({ call }) => describe.line(call))
+      ? tried.map(({ call }) => strayLine(call) ?? describe.line(call))
       : await lines?.(tried.map(({ given }) => given));
   const problems = tried.flatMap(({ given, isTaken, why }, at) => {
     const line = said?.[at];

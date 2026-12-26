@@ -38,4 +38,5 @@ export { NoPerson, thePerson } from "./person.ts";
 export { REFUSALS, refusing } from "./refusing.ts";
 export type { Refusal, RefusalNote } from "./refusing.ts";
 export type { Person } from "./person.ts";
+export { strayLine } from "./line-asked.ts";
 export { refusalSaid } from "./refused-said.ts";
