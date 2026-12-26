@@ -60,3 +60,44 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with: { name: "goldens-${{ matrix.commit }}", path: goldens.patch, retention-days: 3 }
+  look:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 711c4fefd003d0e039ad93a2d78fcb4553e1d7aa && git checkout -q FETCH_HEAD && git log --oneline -1
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:look.mjs > "$RUNNER_TEMP/look.mjs"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin, run-id: "51811849644", github-token: "${{ github.token }}", path: got }
+      - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
+      - name: The session-manager with briefs
+        working-directory: session-manager
+        run: (rustup show active-toolchain || rustup toolchain install) && cargo build --locked && cp "$(find . ../target -path '*debug/session-manager' -type f | head -1)" $GITHUB_WORKSPACE/bin/session-manager-new
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: The browser
+        timeout-minutes: 20
+        working-directory: ade/web
+        run: |
+          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
+          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo "again"; done
+          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
+      - name: The console's pages
+        working-directory: ade/web
+        run: node scripts/generate-vendor-shims.mjs && pnpm exec vite build && ls dist/index.html
+      - name: Look
+        working-directory: ade/web
+        run: |
+          B=$GITHUB_WORKSPACE/bin; mkdir -p $GITHUB_WORKSPACE/pics; node $RUNNER_TEMP/look.mjs
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_PICS=$GITHUB_WORKSPACE/pics
+          bad=0
+          TRY_NAME=older pnpm exec playwright test e2e/zz-look.spec.ts --reporter=list --workers=1 || bad=1
+          export SESSION_MANAGER_BIN=$B/session-manager-new
+          TRY_NAME=briefs pnpm exec playwright test e2e/zz-look.spec.ts --reporter=list --workers=1 || bad=1
+          pnpm exec playwright test e2e/long-results.spec.ts --repeat-each=5 --reporter=list --workers=1 || bad=1
+          exit $bad
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: look, path: "pics/\ntarget/console-e2e/**/logs/", retention-days: 3, if-no-files-found: ignore }
