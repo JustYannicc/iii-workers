@@ -12,13 +12,9 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "an address without its login, harness: clippy and format", os: ubuntu-24.04, commit: "60d4427aaa9392d58305a00221626b82fb7f59a1", folder: harness, run: "lint && cargo fmt --all -- --check && ci_scripts" }
-          - { name: "an address without its login, harness: all tests", os: ubuntu-24.04, commit: "60d4427aaa9392d58305a00221626b82fb7f59a1", folder: harness, run: "cargo test --locked --no-fail-fast" }
-          - { name: "one list of addresses, ide: clippy and format", os: ubuntu-24.04, commit: "de8b35b1f342b99209dbe72c75958aad202bb1f5", folder: ide, run: "lint && cargo fmt --all -- --check" }
-          - { name: "one list of addresses, ide: all tests", os: ubuntu-24.04, commit: "de8b35b1f342b99209dbe72c75958aad202bb1f5", folder: ide, run: "cargo test --locked --no-fail-fast" }
-          - { name: "worktrees after main, harness: clippy and format", os: ubuntu-24.04, commit: "baa6d43ef416173bda0e733fcf90f784f361c60f", folder: harness, run: "lint && cargo fmt --all -- --check" }
-          - { name: "worktrees after main, harness: all tests", os: ubuntu-24.04, commit: "baa6d43ef416173bda0e733fcf90f784f361c60f", folder: harness, run: "cargo test --locked --no-fail-fast" }
-          - { name: "the three steps below by themselves", os: ubuntu-24.04, commit: "a57e1bf806b3a6f34f1b85f993bd44dee8393cf5", folder: harness, run: "steps bf5ced761c815cabbd66b6568a80e8cf2b274720 eb3ba49439f5300137b1a036e0865a331c0b3704" }
+          - { name: "a script as typed, harness: clippy and format", os: ubuntu-24.04, commit: "27be55b143c0473c2f8737a876c5c387e2cb831e", folder: harness, run: "lint && cargo fmt --all -- --check" }
+          - { name: "a script as typed, harness: all tests", os: ubuntu-24.04, commit: "27be55b143c0473c2f8737a876c5c387e2cb831e", folder: harness, run: "cargo test --locked --no-fail-fast" }
+          - { name: "the three steps below: clippy", os: ubuntu-24.04, commit: "4af10ab56a501c1c78ed82aeff0138a63777a792", folder: harness, run: "each_alone 633a0488836313197b8a6b3d3e4ca04240107975 4bb840c4e63be95a85f3b3799057b6217d2220fb" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
