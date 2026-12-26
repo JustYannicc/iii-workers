@@ -1010,7 +1010,9 @@ const follow = Effect.fnUntraced(function* follow(
   service: Service,
   token: Redacted.Redacted,
   request: ApiRequest,
-  first: HttpClientRequest.HttpClientRequest
+  first: HttpClientRequest.HttpClientRequest,
+  /** The caller's own headers: a condition such as If-Match holds for the same request again. */
+  said: Readonly<Record<string, string>>
 ) {
   const own = new URL(service.api.base_url).origin;
   // A declared service never reaches a near host, a redirect to one over HTTPS included.
@@ -1058,6 +1060,7 @@ const follow = Effect.fnUntraced(function* follow(
     const withCredential = carried
       ? plain.pipe(
           HttpClientRequest.setHeaders(service.api.headers ?? {}),
+          HttpClientRequest.setHeaders(said),
           credential(service, token)
         )
       : plain;
@@ -1647,7 +1650,7 @@ export const send = Effect.fn("connect.send")(function* send(
     // redirect followed stop at the first response.
     const { at, carried, redirected, response } =
       redirects && from === "request" && request.redirects !== "none"
-        ? yield* follow(client, service, token, request, outgoing)
+        ? yield* follow(client, service, token, request, outgoing, sent)
         : {
             at: url,
             carried: true,

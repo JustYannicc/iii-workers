@@ -46,6 +46,33 @@ test("a redirect within the service sends a change again as it was, or is the an
   }
 });
 
+test("a request that is sent again within the service carries the caller's own headers, and none out of it", async () => {
+  const { abroad, home, kit, leadsTo, run } = await signedIn();
+  const headers = { "if-match": "v1" };
+  leadsTo("/api/me", { "/to/307": "/to/308" });
+  const changed = await run(
+    kit.send({ headers, method: "DELETE", path: "/to/307" })
+  );
+  assert.ok(Exit.isSuccess(changed), String(changed));
+  const read = await run(kit.send({ headers, method: "GET", path: "/to/302" }));
+  assert.ok(Exit.isSuccess(read), String(read));
+  assert.deepEqual(home.conditions, [
+    "DELETE /to/307 v1",
+    "DELETE /to/308 v1",
+    "DELETE /api/me v1",
+    "GET /to/302 v1",
+    "GET /api/me v1",
+  ]);
+  // Only a file is fetched from another host.
+  leadsTo(`${abroad.origin}/file`);
+  const file = await run(
+    kit.download({ headers, method: "GET", path: "/to/302" })
+  );
+  assert.ok(Exit.isSuccess(file), String(file));
+  assert.deepEqual(abroad.seen, ["GET /file"]);
+  assert.deepEqual(abroad.conditions, []);
+});
+
 const followed = (method: string) =>
   STATUSES.filter((status) => isFollowed(status, method));
 

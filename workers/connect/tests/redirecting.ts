@@ -29,6 +29,8 @@ const serverHere = async (leads: (path: string) => string) => {
   const bodies: string[] = [];
   /** What kind of answer each asked for. */
   const accepts: string[] = [];
+  /** Those that carried a condition of the caller's (If-Match), with it. */
+  const conditions: string[] = [];
   const server = createServer((request, response) => {
     const { headers, method = "", url = "" } = request;
     const asked = `${method} ${url}`;
@@ -45,6 +47,9 @@ const serverHere = async (leads: (path: string) => string) => {
       }
       if (body !== "") {
         bodies.push(`${asked} ${body}`);
+      }
+      if (headers["if-match"] !== undefined) {
+        conditions.push(`${asked} ${headers["if-match"]}`);
       }
       response.setHeader("content-type", "application/json");
       if (url === "/gone") {
@@ -76,7 +81,14 @@ const serverHere = async (leads: (path: string) => string) => {
   const { port } = Schema.decodeUnknownSync(
     Schema.Struct({ port: Schema.Int })
   )(server.address());
-  return { accepts, bodies, origin: `http://127.0.0.1:${port}`, seen, signed };
+  return {
+    accepts,
+    bodies,
+    conditions,
+    origin: `http://127.0.0.1:${port}`,
+    seen,
+    signed,
+  };
 };
 
 /** Connect itself, with the account main at a service here, and another host with a sign-in page. */
@@ -87,7 +99,11 @@ export const signedIn = async () => {
   const home = await serverHere((path) => leads.apart.get(path) ?? leads.to);
   const service = {
     ...provider.service,
-    api: { ...provider.service.api, base_url: home.origin },
+    api: {
+      ...provider.service.api,
+      base_url: home.origin,
+      send_headers: ["if-match"],
+    },
   };
   const live = serve(requestLive).pipe(
     Layer.provideMerge(makeWorld({ caller: { worker: "connect" } }).layer)
@@ -101,6 +117,7 @@ export const signedIn = async () => {
   home.signed.length = 0;
   home.bodies.length = 0;
   home.accepts.length = 0;
+  home.conditions.length = 0;
   return {
     abroad: {
       ...abroad,
