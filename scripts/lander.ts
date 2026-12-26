@@ -120,7 +120,13 @@ import {
   verdictStep,
   windowStart,
 } from "./lander-queue.ts";
-import { isRefused, named, rebase, refusedReason } from "./lander-rebase.ts";
+import {
+  checksReason,
+  isRefused,
+  named,
+  rebase,
+  refusedReason,
+} from "./lander-rebase.ts";
 import type { Refused } from "./lander-rebase.ts";
 import {
   earlierRuns,
@@ -861,6 +867,14 @@ const stack = (
       number,
       head,
       `${what}, which the lander does not land: send its number and head for an independent read and merge it by hand`
+    );
+    return undefined;
+  }
+  if (rebased.kind === "checks") {
+    verdict(
+      number,
+      head,
+      `${checksReason(rebased)}: send its number and head for an independent read and merge it by hand`
     );
     return undefined;
   }

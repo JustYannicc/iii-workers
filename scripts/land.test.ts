@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { test } from "vitest";
+import { onTestFinished, test } from "vitest";
 
+import { repo } from "./gate-fixtures.ts";
 import type { Check } from "./land-decision.ts";
 import {
   byHandState,
@@ -12,7 +13,7 @@ import {
   pinsAtResult,
 } from "./land-decision.ts";
 import type { LandIo } from "./land.ts";
-import { main } from "./land.ts";
+import { checksCodeOf, main } from "./land.ts";
 import type { SeenComment } from "./lander-queue.ts";
 import { LABEL, queueEntry } from "./lander-queue.ts";
 
@@ -144,6 +145,8 @@ test("a job left unexpanded by a cancelled run says nothing about the head", () 
   assert.equal(checkState([unexpanded]).checks.length, 0);
 });
 
+const NO_CHECKS_CODE = { files: [], unread: undefined };
+
 /** A changed file as GitHub's list has it. */
 const listed = (filename: string, previous: string | null = null) => ({
   filename,
@@ -157,7 +160,7 @@ const listed = (filename: string, previous: string | null = null) => ({
 const pullOnGitHub = (
   head: string,
   checks: readonly Check[] = green,
-  files: readonly object[] = [listed("scripts/land.ts")],
+  files: readonly object[] = [listed("docs/one.md")],
   changed = files.length
 ) => {
   const labels = new Set<string>();
@@ -218,6 +221,7 @@ const pullOnGitHub = (
     const held: (() => void)[] = [];
     let holding = false;
     const io: LandIo = {
+      checksCode: () => NO_CHECKS_CODE,
       error: (line) => {
         errors.push(line);
       },
@@ -432,6 +436,7 @@ const pinRun = (baseError: Error) => {
   const errors: string[] = [];
   const calls: string[] = [];
   const io: LandIo = {
+    checksCode: () => NO_CHECKS_CODE,
     error: (message) => {
       errors.push(message);
     },
@@ -521,4 +526,89 @@ test("pnpm land refuses when GitHub's list of files ends before the last one", (
   assert.match(refusalOf(files, 4200), /only the first 3000 files.*split it/u);
   // A push between the two reads: nothing to split, only to ask again.
   assert.match(refusalOf(files.slice(0, 2), 3), /run pnpm land 7 again/u);
+});
+
+test("pnpm land refuses a change to the checks' own code, and says how it is merged", () => {
+  const head = "b".repeat(40);
+  const github = pullOnGitHub(head);
+  const asked: string[][] = [];
+  const io: LandIo = {
+    ...github.writer("writer").io,
+    checksCode: (...args) => {
+      asked.push(args);
+      return { files: ["scripts/pins.ts"], unread: undefined };
+    },
+  };
+  assert.equal(main(["7"], io), 1);
+  assert.deepEqual(asked, [["7", "main", head]]);
+  assert.match(
+    github.errors.join("\n"),
+    /it changes the checks' own code \(`scripts\/pins\.ts`\), which the lander does not land: send its number and head bbbbbbbb for an independent read; .*gh pr merge 7 --squash --match-head-commit/u
+  );
+  assert.equal(github.comments.length, 0);
+});
+
+test("pnpm land queues nothing while git cannot say what a pull request does to the checks", () => {
+  const github = pullOnGitHub("b".repeat(40));
+  const io: LandIo = {
+    ...github.writer("writer").io,
+    checksCode: () => {
+      throw new Error("git fetch: no answer");
+    },
+  };
+  assert.equal(main(["7"], io), 1);
+  assert.match(
+    github.errors.join("\n"),
+    /whether it changes the checks' own code is not known yet: git fetch: no answer/u
+  );
+  assert.equal(github.comments.length, 0);
+});
+
+/** What it says when git in `root` cannot answer. */
+const says = (root: string, base: string, at: string, message: RegExp) => {
+  assert.throws(() => checksCodeOf(root, "7", base, at), { message });
+};
+
+test("pnpm land reads the base branch and the head as origin has them, and moves no branch here", () => {
+  const origin = repo("origin");
+  const here = repo("here");
+  onTestFinished(() => {
+    origin.remove();
+    here.remove();
+  });
+  const start = origin.commit({ "scripts/check-public.ts": "export {};\n" });
+  const head = origin.commit({ "scripts/lint-counts.ts": "export {};\n" });
+  // Its pull ref is still where it was before the push.
+  origin.git("update-ref", "refs/pull/7/head", start);
+  origin.git("reset", "--quiet", "--hard", start);
+  // What main changes on its own is not the pull request's doing.
+  origin.commit({ "scripts/check-public.ts": "export const a = 1;\n" });
+  here.git("remote", "add", "origin", origin.root);
+  assert.deepEqual(checksCodeOf(here.root, "7", "main", head), {
+    files: ["scripts/lint-counts.ts"],
+    unread: undefined,
+  });
+  assert.equal(here.git("for-each-ref"), "");
+  says(
+    here.root,
+    "main",
+    "b".repeat(40),
+    /its head bbbbbbbb: right after a push.*in a moment; otherwise/u
+  );
+  says(
+    here.root,
+    "gone",
+    head,
+    /has no refs\/heads\/gone: run it in a checkout whose origin/u
+  );
+  const shallow = `${here.root}-shallow`;
+  here.git("clone", "-q", "--depth=1", `file://${origin.root}`, shallow);
+  says(
+    shallow,
+    "main",
+    head,
+    /git fetch --unshallow origin, then pnpm land 7/u
+  );
+  here.git("remote", "set-url", "origin", `${origin.root}-gone`);
+  says(here.root, "main", head, /origin does not answer: see that git fetch/u);
 });

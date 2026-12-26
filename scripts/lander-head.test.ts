@@ -154,6 +154,7 @@ const setup = () => {
     const base = remote("rev-parse", "HEAD");
     const commit = (name: string, file = name, content = name) => {
       remote("switch", "-qc", name, base);
+      mkdirSync(path.dirname(path.join(origin, file)), { recursive: true });
       writeFileSync(path.join(origin, file), content);
       remote("add", file);
       remote("commit", "-qm", name);
@@ -163,14 +164,13 @@ const setup = () => {
     const head = commit("topic");
     const normal = commit("normal");
     const missing = "f".repeat(40);
-    mkdirSync(path.join(origin, ".github/workflows"), { recursive: true });
     const workflow = commit("workflow", ".github/workflows/ci.yml");
-    mkdirSync(path.join(origin, "scripts"), { recursive: true });
     const pins = commit(
       "pins",
       PINS,
       JSON.stringify({ "a.ts": { sha256: "aa", skips: [] } })
     );
+    const checks = commit("checks", "scripts/check-public.ts", "export {};");
     const heads = {
       1: missing,
       2: head,
@@ -190,6 +190,8 @@ const setup = () => {
     remote("update-ref", "refs/pull/12/head", normal);
     remote("update-ref", "refs/pull/19/head", head);
     remote("update-ref", "refs/pull/23/head", head);
+    remote("update-ref", "refs/pull/27/head", checks);
+    remote("update-ref", "refs/pull/28/head", normal);
     for (const number of [13, 14, 15, 17, 18, 20, 21, 22]) {
       remote("update-ref", `refs/pull/${number}/head`, normal);
     }
@@ -310,6 +312,7 @@ const setup = () => {
       stale,
       tree: remote("rev-parse", `${head}^{tree}`),
       pins,
+      checks,
       workflow,
     };
   } catch (error) {
@@ -325,6 +328,7 @@ let ordinary: PickResult;
 let limited: PickResult;
 let blocked: PickResult;
 let pinned: PickResult;
+let checksChanged: PickResult;
 let movedLate: PickResult;
 let recovered: PickResult;
 let stacked: PickResult;
@@ -362,6 +366,11 @@ beforeAll(() => {
 beforeAll(() => {
   blocked = fixture.run({ 9: fixture.workflow });
   pinned = fixture.run({ 9: fixture.pins });
+});
+
+beforeAll(() => {
+  const { checks, normal } = fixture;
+  checksChanged = fixture.run({ 27: checks, 28: normal }, {}, "Anything else");
 });
 
 beforeAll(() => {
@@ -687,6 +696,19 @@ test("a pin is refused by the lander itself, whatever the head's own checks say"
   );
   assert.equal(pinned.tree, "");
   assert.equal(pinned.output, "");
+});
+
+test("a change to the checks' own code is refused by the lander itself, and the one behind it goes on", () => {
+  const { checks, normal } = fixture;
+  assert.ok(
+    checksChanged.calls.includes(
+      `body=Not landed at ${checks}: it changes the checks' own code (\`scripts/check-public.ts\`), which the lander does not land: send its number and head for an independent read and merge it by hand`
+    ),
+    checksChanged.log
+  );
+  assert.equal(checksChanged.calls.match(/body=Not landed/gu)?.length, 1);
+  assert.ok(!checksChanged.output.includes('"number":27'));
+  assert.ok(checksChanged.output.includes(`"head":"${normal}","number":28`));
 });
 
 test("a rate limit during fallback pauses before cleanup or staging any ready head", () => {

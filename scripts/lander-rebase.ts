@@ -5,6 +5,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { checksCodeChanged } from "./checks-code.ts";
+import type { ChecksCode } from "./checks-code.ts";
 import { PINS, pinsAddedOrChanged, short } from "./land-decision.ts";
 import {
   attempt,
@@ -29,7 +31,8 @@ export type Rebased =
   | { readonly kind: "empty" }
   | { readonly kind: "workflows"; readonly files: readonly string[] }
   /** The files it pins, or pins anew; none when its pins file is gone or cannot be read. */
-  | { readonly kind: "pins"; readonly files: readonly string[] };
+  | { readonly kind: "pins"; readonly files: readonly string[] }
+  | ({ readonly kind: "checks" } & ChecksCode);
 
 /** What does not go onto main as it is: its author has to do something, or those ahead have to land. */
 export type Refused = Extract<
@@ -45,6 +48,21 @@ export const named = (files: readonly string[]): string => {
   const shown = files.slice(0, 10).map(quoted).join(", ");
   const rest = files.length > 10 ? ` and ${files.length - 10} more` : "";
   return files.length === 0 ? "" : ` (${shown}${rest})`;
+};
+
+/** Why a change to the checks' own code does not land by itself; undefined when it changes none. */
+export const checksReason = ({
+  files,
+  unread,
+}: ChecksCode): string | undefined => {
+  const why = unread === undefined ? "" : ` (${quoted(unread)})`;
+  if (files.length > 0) {
+    const more = why === "" ? "" : `, and what else of it cannot be told${why}`;
+    return `it changes the checks' own code${named(files)}${more}, which the lander does not land`;
+  }
+  return why === ""
+    ? undefined
+    : `whether it changes the checks' own code cannot be told${why}, so the lander does not land it`;
 };
 
 /** What its verdict says, for main's tip `base`. */
@@ -178,6 +196,11 @@ export const rebase = (head: string, onto: string): Rebased => {
     const pins = pinned(onto, commit, there);
     if (pins !== undefined) {
       return { files: pins, kind: "pins" };
+    }
+    // Against `onto`, so what those ahead of it in the train change is not held against it.
+    const checks = checksCodeChanged(folder, onto, commit);
+    if (checksReason(checks) !== undefined) {
+      return { ...checks, kind: "checks" };
     }
     const tree = there(["rev-parse", "HEAD^{tree}"]);
     const adds = tree !== there(["rev-parse", `${onto}^{tree}`]);
