@@ -1,3 +1,5 @@
+// One change that asks the person first, as the tests put it through its paces. The table in
+// changes.ts holds one per function.
 import assert from "node:assert/strict";
 
 import { refusedWith, wentTo } from "connect/testing";
@@ -5,8 +7,6 @@ import type { Answer, Refusal, Sent } from "connect/testing";
 import { Predicate, Schema } from "effect";
 import { call } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
-// One change that asks the person first, as the tests put it through its paces. The table in
-// changes.ts holds one per function.
 import { toldOtherwise } from "person-approval/testing";
 
 import {
@@ -28,7 +28,7 @@ interface Ran {
 
 export interface Change {
   /** Where what is said of a call is not what its function does with it. */
-  readonly toldOtherwise: () => readonly string[];
+  readonly toldOtherwise: () => Promise<readonly string[]>;
   readonly expected: {
     /** The bodies of the requests that change something. */
     readonly bodies: readonly unknown[];
@@ -184,7 +184,8 @@ export const change = <I extends object, O, E>(spec: {
           },
     expected,
     id: contract.id,
-    toldOtherwise: () => toldOtherwise({ calls: [input], contract, describe }),
+    toldOtherwise: async () =>
+      await toldOtherwise({ calls: [input], contract, describe }),
     line: async () => await lineOf(describe, input),
     longest: async (text) => {
       const longer = Object.fromEntries(

@@ -1,7 +1,7 @@
-import { Schema } from "effect";
-import type { FunctionSpec } from "iii-effect/contract";
 // Every function that asks the person first, one row each: what the person reads, every request in
 // order, and a change of each field it takes. asks.test.ts and fields.test.ts go through it.
+import { Schema } from "effect";
+import type { FunctionSpec } from "iii-effect/contract";
 import { toldOtherwise, unmarkedAddresses } from "person-approval/testing";
 
 import * as contracts from "../src/contracts.ts";
@@ -35,7 +35,7 @@ export interface Change {
   /** Addresses of its calls whose line does not say it when they have another letter. */
   readonly unmarked: () => Promise<readonly string[]>;
   /** Where what is said of a call is not what its function does with it. */
-  readonly toldOtherwise: () => readonly string[];
+  readonly toldOtherwise: () => Promise<readonly string[]>;
   readonly id: string;
   readonly approved: () => Promise<Ran>;
   readonly denied: () => Promise<Ran>;
@@ -118,7 +118,8 @@ const change = <I extends object, O, E>(row: {
         contract,
         lineOf: async (call) => await lineOf(describe, call),
       }),
-    toldOtherwise: () => toldOtherwise({ calls: [input], contract, describe }),
+    toldOtherwise: async () =>
+      await toldOtherwise({ calls: [input], contract, describe }),
     line: async () => await lineOf(describe, input),
     linesWith: async (others) =>
       await linesOfAny(

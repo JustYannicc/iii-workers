@@ -2,19 +2,16 @@
 // has a field the function does not take, lacks a name, or its line would not show all of it. The
 // gate asks about such a call all the same, so its line says that it will be refused; a yes then
 // changes nothing.
-import { leavesNamesOut } from "person-approval/line";
+import { leavesNamesOut, withoutWords } from "person-approval/line";
 
 import type { Given } from "./given.ts";
 import { takenBy } from "./marks.ts";
 import type { Asks, Mark } from "./marks.ts";
 import { namesProblem } from "./names.ts";
 import { strangersIn } from "./narrow.ts";
-import { fitted, isShown, quoted, SHOWN } from "./words.ts";
+import { fitted, isShown, SHOWN } from "./words.ts";
 
 const TOO_LONG = `the person could not read all of it in the ${SHOWN} characters they are shown`;
-
-/** How much of a field's name a refusal repeats: it is the caller's word. */
-const MOST_OF_A_NAME = 60;
 
 type Acting<S, F, R> = Exclude<Mark<S, F, R>, { readonly refuses: string }>;
 
@@ -59,7 +56,7 @@ const strangerProblem = <S, F, R>(mark: Acting<S, F, R>, given: Given) => {
     .slice(0, 1)
     .map((stranger) => {
       const why = mark.without?.[stranger] ?? mark.others;
-      return `${quoted(stranger, MOST_OF_A_NAME)} is not taken here${why === undefined ? "" : `: ${why}`}`;
+      return `"${withoutWords(stranger.split("."))}" is not taken here${why === undefined ? "" : `: ${why}`}`;
     })
     .at(0);
 };

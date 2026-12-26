@@ -23,7 +23,7 @@ const asJson = Schema.decodeUnknownSync(Schema.Json);
 
 export interface Change {
   /** Where what is said of a call is not what its function does with it. */
-  readonly toldOtherwise: () => readonly string[];
+  readonly toldOtherwise: () => Promise<readonly string[]>;
   readonly id: string;
   readonly approved: () => Promise<Ran>;
   readonly denied: () => Promise<Ran>;
@@ -94,7 +94,8 @@ const change = <I extends object, O, E>(row: {
     }),
     expected,
     id: contract.id,
-    toldOtherwise: () => toldOtherwise({ calls: [input], contract, describe }),
+    toldOtherwise: async () =>
+      await toldOtherwise({ calls: [input], contract, describe }),
     line: async () => await lineOf(describe, input),
     linesWith: async (others) =>
       await linesOfAny(describe, others(asJson(start))),
