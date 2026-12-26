@@ -66,6 +66,7 @@ const load = async (tree: string) => {
     inventory,
     expectations,
     vaultDisconnect,
+    vault,
   ] = await Promise.all([
     from<typeof import("iii-effect")>("packages/iii-effect/src/index.ts"),
     from<typeof import("iii-effect-adapters/generation")>(
@@ -197,6 +198,9 @@ const load = async (tree: string) => {
     from<typeof import("../../../gateway/src/proxy/vault-disconnect.ts")>(
       "workers/gateway/src/proxy/vault-disconnect.ts"
     ),
+    from<typeof import("../../../gateway/src/proxy/vault.ts")>(
+      "workers/gateway/src/proxy/vault.ts"
+    ),
   ]);
   return {
     iii,
@@ -243,6 +247,7 @@ const load = async (tree: string) => {
     inventory,
     expectations,
     vaultDisconnect,
+    vault,
   };
 };
 export type Release = Awaited<ReturnType<typeof load>>;
