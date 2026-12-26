@@ -56,7 +56,7 @@ test('a project from an address, a name and a folder, in a running console', asy
     throw new Error(`never: ${what} (${JSON.stringify(last)})`)
   }
   type Project = { id: string; name: string; folders: string[]; clone?: { state: string; stage?: string; percent?: number } }
-  const projects = async () => ((await call('harness::projects::list')).projects ?? []) as Project[]
+  const projects = async () => ((await call('harness::projects::list', { version: 2 })).projects ?? []) as Project[]
   const named = async (name: string) => (await projects()).find((p) => p.name === name)
 
   // The messages in the corner are dialogs too.
@@ -110,6 +110,7 @@ test('a project from an address, a name and a folder, in a running console', asy
       await field.fill('https://git.acme.test/acme/web')
       await field.press('Enter')
       await expect(field).toHaveValue(/projects\/web$/)
+      await expect(page.getByText('Clone failed')).toHaveCount(0)
       await picture('3-destination')
     })
     await step('4 the project is there at once, with its progress', async () => {
@@ -132,6 +133,9 @@ test('a project from an address, a name and a folder, in a running console', asy
       await page.reload()
       await expect(composer).toContainText('Explain this repository', { timeout: 30_000 })
       await expect(page.getByText('Cloning web').first()).toBeVisible({ timeout: 20_000 })
+      // The chat is still in the project, and waits for it.
+      await expect(page.getByText('Choose folder')).toHaveCount(0, { timeout: 20_000 })
+      await expect(page.getByRole('button', { name: 'send message' })).toBeDisabled()
       await picture('5-after-a-reload')
     })
     await step('6 cancel leaves nothing, retry brings it in', async () => {
