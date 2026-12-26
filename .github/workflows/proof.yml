@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        commit: [cc925b9793cac3863f027f6d83976d22b8a72d2e, 920e97b994bc5b2540d0c2b8e0685b301882a1f3]
+        commit: [2a1ec2cbe19a21ef7cca9de682e53baf0cf4a682, 2f7e7bc657972e0b12683250071837c791d4c3b7]
         run:
           - cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check && cargo test --locked --all-features --no-fail-fast
     runs-on: ubuntu-24.04
@@ -61,13 +61,18 @@ jobs:
         if: always()
         with: { name: "goldens-${{ matrix.commit }}", path: goldens.patch, retention-days: 3 }
   look:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The page's part alone, and with results that arrive live.
+        console: [40ceed4981b84a32e0527e130b5779703ac0d0eb, 1934198109e96404e34e6eb03216d51d712947ae]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 711c4fefd003d0e039ad93a2d78fcb4553e1d7aa && git checkout -q FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.console }} && git checkout -q FETCH_HEAD && git log --oneline -1
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:look.mjs > "$RUNNER_TEMP/look.mjs"
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: "51811849644", github-token: "${{ github.token }}", path: got }
@@ -93,11 +98,11 @@ jobs:
           export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
           export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_PICS=$GITHUB_WORKSPACE/pics
           bad=0
-          TRY_NAME=older pnpm exec playwright test e2e/zz-look.spec.ts --reporter=list --workers=1 || bad=1
+          TRY_NAME=older pnpm exec playwright test e2e/zz-look.spec.ts --reporter=list --workers=1 || echo "an older worker has no live briefs to wait for"
           export SESSION_MANAGER_BIN=$B/session-manager-new
           TRY_NAME=briefs pnpm exec playwright test e2e/zz-look.spec.ts --reporter=list --workers=1 || bad=1
           pnpm exec playwright test e2e/long-results.spec.ts --repeat-each=5 --reporter=list --workers=1 || bad=1
           exit $bad
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
-        with: { name: look, path: "pics/\ntarget/console-e2e/**/logs/", retention-days: 3, if-no-files-found: ignore }
+        with: { name: "look-${{ matrix.console }}", path: "pics/\ntarget/console-e2e/**/logs/", retention-days: 3, if-no-files-found: ignore }
