@@ -12,7 +12,7 @@ import { anyExclusion } from "../src/routing/exclusions.ts";
 import { routerWithStore } from "../src/routing/router.ts";
 import type { Principal, Request } from "../src/routing/router.ts";
 import { anyProvider } from "../src/routing/types.ts";
-import type { RouterOptions, Slot } from "../src/routing/types.ts";
+import type { Exclusion, RouterOptions, Slot } from "../src/routing/types.ts";
 import { replayStore } from "./routing-shadow.ts";
 
 const now = Date.parse("2026-03-08T13:30:00Z");
@@ -288,6 +288,18 @@ test("the union keeps each distinct entry once", async () => {
     )
   );
   assert.deepEqual(await union, [lab, everywhere("one"), joined, split]);
+});
+
+const joined = async (journal: Exclusion[], grants: Exclusion[]) =>
+  await run(anyExclusion(Effect.succeed(journal), Effect.succeed(grants)));
+
+test("an account is only renewing if every source that holds it says so", async () => {
+  const held = everywhere("one");
+  const renewing: Exclusion = { ...held, renewing: true };
+  assert.deepEqual(await joined([renewing], []), [renewing]);
+  assert.deepEqual(await joined([renewing], [renewing]), [renewing]);
+  assert.deepEqual(await joined([renewing], [held]), [held]);
+  assert.deepEqual(await joined([held], [renewing]), [held]);
 });
 
 test("the union needs a source and one source passes through", async () => {

@@ -133,7 +133,9 @@ test("a shadow appearing after reservation cannot redirect a phase, claim or ava
           }),
       });
       const swap = Effect.gen(function* applied() {
-        assert.deepEqual(yield* exclusions, [{ account, provider: "*" }]);
+        assert.deepEqual(yield* exclusions, [
+          { account, provider: "*", renewing: true },
+        ]);
         yield* sql`SET search_path TO shadow, public`;
         return "applied" as const;
       });
@@ -145,7 +147,9 @@ test("a shadow appearing after reservation cannot redirect a phase, claim or ava
         [{ phase: "claimed" }]
       );
       yield* sql`SET search_path TO public`;
-      assert.deepEqual(yield* exclusions, [{ account, provider: "*" }]);
+      assert.deepEqual(yield* exclusions, [
+        { account, provider: "*", renewing: true },
+      ]);
       yield* audit.perform(account, "refresh", swap, {
         step: "commit",
         digest,

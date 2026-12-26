@@ -23,7 +23,7 @@ import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { snapshotPerStatement } from "../routing/drain.ts";
 import { anyProvider } from "../routing/types.ts";
-import type { RouterOptions, Slot } from "../routing/types.ts";
+import type { Exclusion, RouterOptions } from "../routing/types.ts";
 import { AccountBlocked } from "./account-blocked.ts";
 import { AccountBusy } from "./account-busy.ts";
 import { disconnectJournal, disconnectSchema } from "./account-disconnect.ts";
@@ -170,7 +170,8 @@ const initialize = (token: Generation, managed: boolean) =>
  * Feed the router's `grantExclusions` from unresolved journal rows: an intent
  * still open (outcome NULL) or an uncertain outcome nobody reconciled. Give it
  * the router's own options, so it reads that pool. The journal records no
- * provider, so each row excludes its account on every provider. It reads
+ * provider, so each row excludes its account on every provider. An account
+ * with nothing but an open renewal is marked `renewing`. It reads
  * inside the router's transaction, after the pool row lock, and reads the
  * journal by the schema of the route state that transaction locked. It
  * refuses when it cannot be sure that is the journal vaults write: no locked
@@ -212,13 +213,17 @@ export const journalExclusions = ({ pool }: Pick<RouterOptions, "pool">) =>
     // The name is PostgreSQL's own quoting of the schema it just found.
     const rows = yield* sql<{
       account: string;
-    }>`SELECT DISTINCT account FROM ${sql.literal(journal.schema)}.pool_account_audit
+      renewing: boolean;
+    }>`SELECT account, bool_and(operation='refresh' AND outcome IS NULL) AS renewing
+      FROM ${sql.literal(journal.schema)}.pool_account_audit
       WHERE pool=${pool}
       AND (phase IN ('disconnecting','disconnected') OR outcome IS NULL
-        OR (outcome='uncertain' AND reconciled_at IS NULL))`;
-    return rows.map(({ account }): Slot => ({
+        OR (outcome='uncertain' AND reconciled_at IS NULL))
+      GROUP BY account`;
+    return rows.map(({ account, renewing }): Exclusion => ({
       provider: anyProvider,
       account,
+      ...(renewing && { renewing }),
     }));
   });
 

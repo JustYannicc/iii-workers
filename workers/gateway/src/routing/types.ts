@@ -43,10 +43,16 @@ export interface Rejection {
   /** The sidecar refused on its own quota evidence. No provider was asked. */
   readonly unsent?: true;
 }
+/** Refused before the send only because the account began to renew its
+ * sign-in. It is back in a moment, and nothing has left. */
+export interface Renewing {
+  readonly kind: "never_dispatched";
+  readonly renewing: true;
+}
 export type Outcome =
   | Rejection
   /** The relay positively established that this attempt never reached dispatch. */
-  | { readonly kind: "never_dispatched" }
+  | { readonly kind: "never_dispatched"; readonly renewing?: true }
   | {
       readonly kind: "interrupted";
       /** An error status came back instead of an answer. */
@@ -56,10 +62,21 @@ export type Outcome =
       readonly kind: "completed";
       readonly actual?: Readonly<Record<string, number>> | undefined;
     };
+/** Refused before any answer, so another account may still serve the turn. */
+export const reselectable = (
+  outcome: Outcome
+): outcome is Rejection | Renewing =>
+  outcome.kind === "rejected" ||
+  (outcome.kind === "never_dispatched" && outcome.renewing === true);
 export type Hook = Effect.Effect<void, unknown, SqlClient.SqlClient>;
 export interface Slot {
   readonly provider: string;
   readonly account: string;
+}
+/** An account kept out for now. `renewing` says that a renewal of its sign-in
+ * is under way and nothing else is known against it. */
+export interface Exclusion extends Slot {
+  readonly renewing?: true;
 }
 /** An exclusion with this provider blocks its account on every provider. */
 export const anyProvider = "*";
@@ -72,7 +89,7 @@ export interface RouterOptions {
   readonly admissionCheck?: Hook;
   /** Opt into grant coordination. Verify the store and read exclusions under the pool lock. */
   readonly grantExclusions?: Effect.Effect<
-    readonly Slot[],
+    readonly Exclusion[],
     unknown,
     SqlClient.SqlClient
   >;
@@ -105,7 +122,9 @@ export class RoutingError extends Schema.TaggedError<RoutingError>()(
     retryAfterSeconds: Schema.Int,
     // Only a provider limit or full account slots establish blocked demand.
     accountLimit: Schema.optionalKey(Schema.Literal(true)),
-    inventory: Schema.optionalKey(Schema.Literals(["unreadable", "timeout"])),
+    inventory: Schema.optionalKey(
+      Schema.Literals(["unreadable", "timeout", "renewing"])
+    ),
   }
 ) {}
 export const refusal = (

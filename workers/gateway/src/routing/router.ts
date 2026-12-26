@@ -34,13 +34,21 @@ import type { shareRead } from "./shared-read.ts";
 import { digest, guarded, makeStore } from "./store.ts";
 import type { Hold, State } from "./store.ts";
 import type { CommitObserver } from "./transaction.ts";
-import { RoutingError, anyProvider, blocks, refusal } from "./types.ts";
+import {
+  RoutingError,
+  anyProvider,
+  blocks,
+  refusal,
+  reselectable,
+} from "./types.ts";
 import type {
+  Exclusion,
   Hook,
   Model,
   Outcome,
   Principal,
   Rejection,
+  Renewing,
   Request,
   RouterOptions,
   Slot,
@@ -54,6 +62,7 @@ type AdmissionOptions = RouterOptions & {
 };
 
 export {
+  reselectable,
   RoutingError,
   type Ticket,
   type RouterOptions,
@@ -181,6 +190,13 @@ const lostFallbackReading = (
     ? unreadable()
     : refusal("model_unavailable");
 };
+
+// Whether an open renewal is all that holds the account. A last resort is
+// refused as before: it is no ordinary choice to repeat.
+const onlyRenewing = (hold: Hold, holds: readonly Exclusion[]) =>
+  holds.length > 0 &&
+  !hold.lastResort &&
+  holds.every((exclusion) => exclusion.renewing);
 
 const partitionRoutes = (
   eligible: readonly Route[],
@@ -399,8 +415,14 @@ export const routerWithStore = (
       );
     });
 
-  const admit = (request: Request, onDispatch: Dispatch, previous?: Ticket) =>
+  const admit = (
+    request: Request,
+    onDispatch: Dispatch,
+    previous?: Ticket,
+    renewing = false
+  ) =>
     Effect.suspend(() => {
+      const left = previous?.account;
       let prepared: readonly Route[] | undefined;
       let isReady: (() => boolean) | undefined;
       let checked = request.prepare === undefined;
@@ -505,8 +527,10 @@ export const routerWithStore = (
               choices,
               { ...request, principal },
               previous ? 2 : 1,
-              previous?.account ?? null,
-              excluded
+              // An account that comes back at once still beats a last resort.
+              renewing ? null : left,
+              excluded,
+              renewing ? left : undefined
             );
             if (decision instanceof RoutingError) {
               return yield* decision;
@@ -600,9 +624,10 @@ export const routerWithStore = (
             if (!route) {
               return yield* refusal("model_unavailable");
             }
-            const excluded = blocked.some((exclusion) =>
+            const holds = blocked.filter((exclusion) =>
               blocks(exclusion, ticket)
             );
+            const excluded = holds.length > 0;
             if (
               hold.authorization !==
               authorizationDigest(
@@ -653,7 +678,7 @@ export const routerWithStore = (
                   ticket.id
                 )
               ) {
-                return yield* unreadable();
+                return yield* unreadable(onlyRenewing(hold, holds));
               }
               return yield* !excluded && dispatchLimit(route, state, hold, now)
                 ? accountLimit()
@@ -751,7 +776,7 @@ export const routerWithStore = (
       finish(ticket, outcome, onFinish),
     retry: (
       ticket: Ticket,
-      rejection: Rejection,
+      rejection: Rejection | Renewing,
       request: Request,
       onDispatch: Dispatch,
       onFinish: Hook,
@@ -761,14 +786,19 @@ export const routerWithStore = (
         if (
           request.metered === true ||
           ticket.attempt !== 1 ||
-          rejection.kind !== "rejected"
+          !reselectable(rejection)
         ) {
           return yield* refusal("conflict");
         }
         yield* finish(ticket, rejection, onFinish, request.principal);
         // A refusal here leaves a committed throttle and no second hold.
         yield* onSettled;
-        return yield* admit(request, onDispatch, ticket);
+        return yield* admit(
+          request,
+          onDispatch,
+          ticket,
+          rejection.kind !== "rejected"
+        );
       }),
   };
 };

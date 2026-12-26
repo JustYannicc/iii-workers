@@ -185,10 +185,10 @@ export const unavailableReading = (
   );
 };
 
-export const unreadable = () =>
+export const unreadable = (renewing = false) =>
   new RoutingError({
     reason: "capacity",
-    inventory: "unreadable",
+    inventory: renewing ? "renewing" : "unreadable",
     retryAfterSeconds: 5,
   });
 
@@ -242,7 +242,9 @@ export const reserve = (
   request: Request,
   attempt: 1 | 2,
   previous: string | null = null,
-  excluded: readonly Route[] = []
+  excluded: readonly Route[] = [],
+  // The account this turn leaves only while its sign-in is renewed.
+  renewing?: string
 ) => {
   const first = routes[0] ?? excluded[0];
   if (!first) {
@@ -275,15 +277,18 @@ export const reserve = (
       ? digest(options, "session", principal.caller, provider, model, sessionId)
       : null;
   const view = snapshot(state);
+  // A live attempt keeps its provisional binding for settlement even
+  // after the preference has expired for subsequent requests.
+  const pinned = state.pins.find(
+    (p) => p.key === affinity && p.until > now
+  )?.account;
   const selection = {
     routes: routes.filter((candidate) => currentReadings(candidate, state)),
     now,
     maxAgeMs: options.maxAgeMs,
     estimate,
     snapshot: view,
-    // A live attempt keeps its provisional binding for settlement even
-    // after the preference has expired for subsequent requests.
-    pin: state.pins.find((p) => p.key === affinity && p.until > now)?.account,
+    pin: pinned,
   };
   const chosen = chooseRoute(selection);
   if (!chosen) {
@@ -299,7 +304,9 @@ export const reserve = (
     );
   }
   const { route, full, fallback } = chosen;
-  const pin = fallback ? null : affinity;
+  // The conversation still belongs to an account that is back in a moment.
+  const away = pinned !== undefined && pinned === renewing;
+  const pin = fallback || away ? null : affinity;
   const { account } = route;
   const id = randomUUID();
   const ticket: Ticket = {
