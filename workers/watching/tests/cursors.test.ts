@@ -71,4 +71,12 @@ for (const [id, read] of Object.entries(reads)) {
     assert.equal(next._tag, "Success");
     assert.deepEqual(asked.toSorted(), ["p2", "p3"]);
   });
+
+  test(`${id}: cursors without an entry are refused, and nobody is asked`, async () => {
+    const { asked, run } = paged();
+    const refused = await run(read({}));
+    assert.ok(refused._tag === "Failure");
+    assert.match(String(refused.failure), /nothing to read on from/u);
+    assert.deepEqual(asked, []);
+  });
 }

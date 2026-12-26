@@ -13,7 +13,7 @@ It also keeps the person's watch history in the engine. Services record plays in
 ## When to Use
 
 - "What's on my lists?" or "what was I watching?": `watching::lists::list`, then `watching::list-items::list` with a list's `service` and `id`.
-- A `cut_short` problem means that service had more: pass the answer's `next_cursors` back as `cursors`; that call reads on from those sources only. An entry with no `cut_short` is a source that did not answer this time: read on from it later or drop it, never in a tight loop. `accounts` asks several accounts of one service (`{"plex": ["home", "parents"]}`).
+- A `cut_short` problem means that service had more: pass the answer's `next_cursors` back as `cursors`; that call reads on from those sources only. Empty `next_cursors` mean that no service that answered has more: stop, and never pass them back. An entry with no `cut_short` is a source that did not answer this time: read on from it later or drop it, never in a tight loop. `accounts` asks several accounts of one service (`{"plex": ["home", "parents"]}`).
 - "Anything new from what I follow?": `watching::releases::list` with `since`, newest first across services.
 - "Who or what am I subscribed to?": `watching::subscriptions::list`.
 - "Save this for later", "watch this next": `watching::later::save` with the whole item, `why` in the person's words, and `place` 1 to put it first in the queue. It works for a thing of any service.
