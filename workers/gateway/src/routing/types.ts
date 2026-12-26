@@ -3,6 +3,8 @@ import type { Effect, Redacted } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { Route, Scope } from "pool-routing";
 
+import type { Costs } from "./costs.ts";
+
 /** The fields used from the private verifier. Never deserialize these from relay requests. */
 export interface Principal {
   readonly caller: string;
@@ -100,6 +102,8 @@ export interface RouterOptions {
   readonly inventory: Effect.Effect<readonly Route[], unknown>;
   /** Only service slots marked inactive by the trusted operator configuration. */
   readonly inactiveAccounts?: readonly string[];
+  /** What requests were seen to take. Without it every one books the estimate. */
+  readonly costs?: Costs;
   readonly key: Redacted.Redacted;
   readonly maxQueue: number;
   readonly maxWaitMs: number;

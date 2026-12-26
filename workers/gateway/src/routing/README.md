@@ -48,12 +48,34 @@ For provider quota, the router uses the reported balance without subtracting the
 
 A new window's reading covers pre-reset settlements. An open turn still counts across reset. If it settles in the new window, it needs a later reading there. For local metered limits, polls never restore capacity. Each debit expires at the end of the period containing settlement or recovery.
 
+### What a request books on a subscription
+
+Until a reading covers a request, it books what such a request usually takes. `learnCosts` works that out per account, limit and model from the readings routing gets anyway:
+
+    (used between two readings + 1% of the limit) / answers that ran entirely between them
+
+- The estimate passed as `basis_points` is the upper bound, and stands until something is known. `POOL_ATTEMPT_BPS` sets it, 1% unless changed. A tenth of it is the lower bound.
+- The extra 1% covers rounding, since providers report whole percents.
+- It uses the shortest stretch up to the newest reading with 50 answers of the model, or everything known. If the newest 10 answers used more each, that figure counts, so bigger requests show soon.
+- A figure that stands still can be late. It counts only answers that ended a minute before the newest reading.
+- All use of the account counts towards each model, also what happens outside the pool. Both can only make a request look more expensive.
+- A balance that rises, or a reset time that appears, disappears or moves by more than a minute, ends a part. Nothing is learned across it, and each part gets its own 1%.
+- Only whole answers count. An error or a broken answer takes quota without making requests look cheaper.
+
+Running answers show in no reading yet, and they may be bigger than the ones before. So on an account that has any, the running answers and the new one must also fit at the full estimate each, whatever their models: with 5% left, five run at once. One request alone may use the rest.
+
+The cost decides only whether a request fits. Accounts rank as if each request had booked the estimate. Otherwise the smaller bookings of a known account would make it look emptier, and one that nobody knows yet would get few requests and stay unknown. An account where a request fits only at its own cost comes after every account with room for the estimate.
+
+Costs live in the Gateway's memory. After a restart every request books the estimate again until there are three readings, usually within two minutes under load. The last 200 readings are kept, for a day at most. An account also starts again when every limit of an account changes its reset time at once, since another subscription may have signed in there. No answer, log or report names a cost. Watch's private history stores what is reserved on an account beside its open streams, so whoever can read the database can work it out. The availability check gets a copy because it runs in a thread of its own. Holds and settled bookings keep the format they had.
+
+A cost can be too low when requests suddenly grow. An account can then get more than it has left until the next readings, and answers already running can take it over its limit. The more streams an account may hold at once, the further: the check on running answers compares them with the last reading, not with what ended since. The provider refuses the first request too many before any output, the account rests, and the request gets one other account.
+
 ### How long a refused caller waits
 
 `retryAfterSeconds` names when the first account is usable again, in whole seconds and never below one. An account waits for the last of its limits that is used up:
 
 - A limit the provider reports as used up waits for its reset, which can be days away for a week.
-- A limit that only the pool's own bookings fill waits for the next reading. The proxy hands out one reading for 45 seconds, and the first request after that reads the provider again. While running answers alone fill an account, a caller can be told so more than once.
+- A limit that only the pool's own bookings fill waits for the next reading. The proxy hands out one reading for 45 seconds, and the first request after that reads the provider again. If answers still running fill an account, it can be free sooner, or a caller can be told so more than once.
 - A limit without a reset time waits for the next reading too.
 - An account that rests after a refusal waits at least until its rest ends.
 

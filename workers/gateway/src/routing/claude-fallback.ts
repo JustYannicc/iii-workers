@@ -13,7 +13,10 @@ export { claudeWindowApplies } from "pool-routing/claude-windows";
 const slug = /^[a-z][a-z0-9-]{0,47}$/u;
 const suffix = (bucket: string) => bucket.slice(bucket.lastIndexOf("-") + 1);
 
-type Limits = Pick<Selection, "now" | "maxAgeMs" | "snapshot" | "estimate">;
+type Limits = Pick<
+  Selection,
+  "now" | "maxAgeMs" | "snapshot" | "estimate" | "cost"
+>;
 
 /** The limits that must still have something left for a last resort. None if
  * another family's empty week is not the only zero. */

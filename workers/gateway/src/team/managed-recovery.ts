@@ -31,6 +31,7 @@ import { renewalTroubles } from "../proxy/renewal-trouble.ts";
 import { usageCheck } from "../proxy/usage-shape.ts";
 import { StoreAway } from "../proxy/vault-probes.ts";
 import { serveVault } from "../proxy/vault.ts";
+import { learnCosts } from "../routing/costs.ts";
 import { liveHolds } from "../routing/drain.ts";
 import { anyExclusion } from "../routing/exclusions.ts";
 import { makeRouter, RoutingError } from "../routing/router.ts";
@@ -325,7 +326,9 @@ export const recover = (
       slotDrain,
       proxy.matchesSlots
     );
+    const costs = learnCosts(config.reserve.basisPoints);
     const router = makeRouter({
+      costs,
       ...(grants.admissionCheck && { admissionCheck: grants.admissionCheck }),
       grantExclusions,
       inactiveAccounts: config.inactiveAccounts,
@@ -508,7 +511,8 @@ export const recover = (
             signals.availabilityEntry,
             config,
             token,
-            grants.feed !== undefined
+            grants.feed !== undefined,
+            costs
           ),
         }),
         pauses: proxy.completedPauses,
