@@ -2,11 +2,11 @@
 // access.ts, which take pages, blog posts, whiteboards, databases and folders, and made none for smart
 // links. So these are for smart links only: a call says that it is one, and Confluence has to agree.
 import { namesGiven, textAt, valueAt, wholeList } from "atlassian";
-import type { LineOf, Show } from "atlassian";
+import type { Given, LineOf, Show } from "atlassian";
 import { Effect } from "effect";
 import type { Schema } from "effect";
 
-import { ANYONE } from "../apart.ts";
+import { ANYONE, idsIn } from "../apart.ts";
 import { whatItIs } from "../before.ts";
 import { firstOf, lacks, only, saidApart, saidName } from "../lacks.ts";
 import type { Check } from "../lacks.ts";
@@ -22,6 +22,8 @@ import {
   listsNow,
   opensByReplacing,
   opensByTakingOne,
+  peoplePutOn,
+  putOn,
   rightsGiven,
   shutsByGiving,
 } from "../names/smart-links.ts";
@@ -57,13 +59,14 @@ const itsNames = { ...titled(readAny()), kind };
 const names = { ...itsNames, listed: listedNow };
 /** Some entries of its lists, where who may edit stands on the one for viewing too. */
 const onLists = (
-  call: Pick<LineOf<string>, "counted">,
+  call: Pick<LineOf<"listed">, "counted" | "given" | "names">,
   entries: readonly string[]
 ) =>
   everyoneByRight(
     entries,
     call,
-    RIGHTS.map(([, can]) => can)
+    RIGHTS.map(([, can]) => can),
+    [...idsIn(call.names("listed")), ...peoplePutOn(call.given)]
   );
 const itsList = (call: LineOf<"listed">) => onLists(call, call.names("listed"));
 /** That a first entry shuts out everyone who sees or edits it by its place, for each such right. */
@@ -152,6 +155,14 @@ const restrictions: Show = (value, call) => {
     : all(entries.map((entry) => rightSaid(call, entry)))?.join("; ");
 };
 
+/** Whether somebody the call puts on a list by account id stands on it already, by that id alone. */
+const isOnAlready = (given: Given, id: string) =>
+  RIGHTS.every(
+    ([right, can]) =>
+      !(putOn(given, right, "user") ?? []).includes(id) ||
+      namesGiven(given, "listed").includes(`${id} ${can}`)
+  );
+
 const why =
   "Somebody sees or edits it who could not, or no longer does who could.";
 const without = { expand: ONLY_THE_ANSWER };
@@ -170,6 +181,7 @@ const ofSomebody = (does: "Give" | "Take", field: "accountId" | "groupId") =>
           : { shuts: shutsByGiving }),
       },
       said: [field, "id", "operationKey"],
+      givesNothing: () => does === "Take",
       says: (call) => {
         const who =
           whom(
@@ -177,11 +189,12 @@ const ofSomebody = (does: "Give" | "Take", field: "accountId" | "groupId") =>
             field === "groupId" ? "group" : "user",
             call.text(field)
           ) ?? "";
-        const right = `the right to ${may(call.text("operationKey")) ?? ""} ${the(SMART_LINK, call)}`;
+        const right = may(call.text("operationKey")) ?? "";
+        const it = the(SMART_LINK, call);
         const shuts = call.names("shuts");
         return does === "Give"
-          ? `Give ${who} ${right}${shuts.length === 0 ? "" : `, which ${wholeList(shuts)}`}`
-          : `Take from ${who} ${right}${opensIt(call)}`;
+          ? `Give ${who} the right to ${right} ${it}${shuts.length === 0 ? "" : `, which ${wholeList(shuts)}`}`
+          : `Take ${who} off the list of who can ${right} ${it}${opensIt(call)}`;
       },
     }),
     before,
@@ -202,6 +215,7 @@ const ofLists = (replaces: boolean) =>
     asks: asks<string>({
       counts: true,
       also: { body: restrictions },
+      givesNothing: isOnAlready,
       names: {
         ...names,
         groups: groupNames([

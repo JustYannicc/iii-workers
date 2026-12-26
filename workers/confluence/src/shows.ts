@@ -127,14 +127,27 @@ export const whom = (
 
 /** What a line says of whoever may edit and gets the right to view instead. */
 export const LOSES = "LOSES editing";
+/** The same where only their own entry is sure to go, and something else may let them edit. */
+export const BY_NAME = " by name";
 const MAY = new Map([
   ["read", "view"],
   ["update", "edit"],
 ]);
 
+/** How many lose the right to edit, where the line counts. */
+const losing = (count: number, how = "") =>
+  count === 0 ? "" : `, ${count} ${count === 1 ? LOSES : "LOSE editing"}${how}`;
+
 /** Who may view or edit, each once; `had` says what somebody may do now, beside what they get. */
 export const permissions =
-  (had: (call: LineOf<string>, at: number, gets: string) => string): Show =>
+  (
+    had: (
+      call: LineOf<string>,
+      at: number,
+      gets: string,
+      isGroup: boolean
+    ) => string
+  ): Show =>
   (value, call) => {
     const seen = new Set<string>();
     let at = -1;
@@ -144,6 +157,7 @@ export const permissions =
         anyone: new Set<string>(),
         groups: 0,
         losing: 0,
+        maybe: 0,
         people: 0,
       };
       const who = eachOf(valueAt(permission, "principals"), (principal) => {
@@ -161,9 +175,12 @@ export const permissions =
           return;
         }
         seen.add(key);
-        const could = had(call, at, may ?? "");
-        many.losing += could.includes(LOSES) ? 1 : 0;
-        if (type?.toLowerCase() === "group") {
+        const isGroup = type?.toLowerCase() === "group";
+        const could = had(call, at, may ?? "", isGroup);
+        const loses = could.includes(LOSES);
+        many.losing += loses && !could.includes(BY_NAME) ? 1 : 0;
+        many.maybe += loses && could.includes(BY_NAME) ? 1 : 0;
+        if (isGroup) {
           many.groups += 1;
         } else if (type?.toLowerCase() === "user" && name !== ANYONE) {
           many.people += 1;
@@ -172,7 +189,7 @@ export const permissions =
         }
         return `${name}${could}`;
       });
-      const counted = `${numbers(many.people, many.groups, [...many.anyone])}${many.losing === 0 ? "" : `, ${many.losing} ${many.losing === 1 ? LOSES : "LOSE editing"}`}`;
+      const counted = `${numbers(many.people, many.groups, [...many.anyone])}${losing(many.losing)}${losing(many.maybe, `${BY_NAME}, may keep it another way`)}`;
       return may === undefined ||
         who === undefined ||
         !hasOnly(permission, ["operation", "principals"])
@@ -180,6 +197,9 @@ export const permissions =
         : `${may} for ${call.counted ? counted : who.join(", ")}`;
     })?.join("; ");
   };
+
+/** That one entry gives or takes a right, and another may give the same: access in a space adds up. */
+export const OTHERWISE = "What another entry gives stays";
 
 /** Who gets which role in a space, or loses theirs. */
 export const roles: Show = (value, call) => {

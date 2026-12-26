@@ -22,6 +22,8 @@ import {
   MOST_LISTED,
   NO_EDITOR,
   OPENS,
+  changesOf,
+  editorsLeft,
   fallsOff,
   groupNames,
   hadBefore,
@@ -29,15 +31,19 @@ import {
   levelNow,
   levelOfItsSpace,
   listedNow,
+  lastEditorGoes,
+  letsOthersEdit,
+  losesByName,
   opening,
   opensByTaking,
+  peopleOn,
   stateNow,
 } from "../names/access.ts";
 import { asks } from "../names/reads.ts";
 import type { Site } from "../names/reads.ts";
 import { read, slideNames, titled } from "../names/things.ts";
 import type { Kind } from "../names/things.ts";
-import { LOSES, permissions, whom } from "../shows.ts";
+import { BY_NAME, LOSES, permissions, whom } from "../shows.ts";
 import { the } from "./pages.ts";
 import type { ConfluenceMarks } from "./refusing.ts";
 
@@ -80,13 +86,79 @@ const isNobody = (given: Given) => {
   const list = valueAt(given, "body", "permissions");
   return Array.isArray(list) && list.length === 0;
 };
-/** What somebody of the call may do now, beside their name: whoever may edit loses that for viewing. */
-const hadIt = (call: LineOf<string>, at: number, gets: string) => {
-  const had = call.names("had")[at] ?? "";
-  return gets === "view" && had === "can edit"
-    ? ` (${LOSES})`
-    : ` (now ${had})`;
+/** Whether a list that replaces another has nobody who may edit, though the old one had. */
+const losesEditors = (call: LineOf<"had" | "loses">) =>
+  !isNobody(call.given) &&
+  listAt(call.given, "body", "permissions").every(
+    (permission) => textAt(permission, "operation") !== "update"
+  ) &&
+  [...call.names("had"), ...call.names("loses")].some((entry) =>
+    entry.endsWith("can edit")
+  );
+/** Below this, a line has no room for what else may let somebody edit: "by name" says that it may. */
+const ROOM_FOR_MORE = 30;
+/**
+ * By what somebody may edit all the same who loses their own entry for it; undefined when nothing
+ * but that entry let them: the list decides who edits, and nobody else on it can who stands for
+ * many. A group's people can have an entry of their own, so for a group anybody else counts.
+ */
+const editsStillBy = (call: LineOf<string>, isGroup: boolean) => {
+  if (call.name("state") === "OPEN") {
+    return "while it is open";
+  }
+  const left = isGroup ? [] : call.names("keeps");
+  if (left.length > 0) {
+    return `by ${wholeList(left)}`;
+  }
+  return isGroup || letsOthersEdit(call.given, false)
+    ? "by another entry"
+    : undefined;
 };
+/**
+ * What somebody of the call may do now, beside their name. Whoever may edit and gets the right to
+ * view loses their own entry for editing, which is all that is sure where something else may let
+ * them, or the people of a group. `leavesNobody` tells whether anybody on the list can edit then.
+ */
+const hadIt =
+  (leavesNobody: (call: LineOf<string>) => boolean) =>
+  (call: LineOf<string>, at: number, gets: string, isGroup: boolean) => {
+    const had = call.names("had")[at] ?? "";
+    if (gets !== "view" || had !== "can edit") {
+      return ` (now ${had === "nothing" ? "not on it" : had})`;
+    }
+    // While it is open nobody needs an entry to edit it, whoever is left on the list.
+    const isOpen = call.name("state") === "OPEN";
+    const still =
+      leavesNobody(call) && !isOpen ? undefined : editsStillBy(call, isGroup);
+    if (still === undefined) {
+      return ` (${LOSES})`;
+    }
+    return ` (${LOSES}${BY_NAME}${call.most < ROOM_FOR_MORE ? "" : `, may keep it ${still}`})`;
+  };
+/** The same where a call adds to a list: it has the words when the last who can edit goes. */
+const addedTo = hadIt((call) => call.names("opens").includes(NO_EDITOR));
+/** Refuses a call that takes the right to edit from somebody and leaves out who has it then. */
+const saysWhoEdits: Check = (given) => {
+  const losing = changesOf(given).filter(losesByName);
+  const through = losing.some(({ isPerson }) => isPerson)
+    ? saidName("keeps", "through whom they may edit all the same")(given)
+    : undefined;
+  return losing.length === 0
+    ? undefined
+    : (through ??
+        saidName(
+          "opens",
+          "whether that leaves nobody who may edit by name"
+        )(given));
+};
+/** Who gets no more on a list than they have: only they may stand there by an account id alone. */
+const getsNoMore = (given: Given, id: string) =>
+  changesOf(given).every(
+    (each) =>
+      each.id !== id ||
+      each.had === "can edit" ||
+      (each.had === "can view" && each.gets === "read")
+  );
 /** The whole list as Confluence answers it, to put back; one that goes on stops the change. */
 const permissionsNow = (kind: Kind) => (given: Given, at: Site) =>
   whatItIs(partOf(kind, "permissions", { limit: MOST_LISTED }))(given, at).pipe(
@@ -146,15 +218,6 @@ export const opensIt = (
     ? ""
     : `${words.includes(OPENS) ? empty : ","} ${wholeList(words)}`;
 };
-/** Whether a list that replaces another has nobody who may edit, though the old one had. */
-const losesEditors = (call: LineOf<"had" | "loses">) =>
-  !isNobody(call.given) &&
-  listAt(call.given, "body", "permissions").every(
-    (permission) => textAt(permission, "operation") !== "update"
-  ) &&
-  [...call.names("had"), ...call.names("loses")].some((entry) =>
-    entry.endsWith("can edit")
-  );
 /** Refuses a call that leaves nobody on a list, as `empties` tells, without the words for it. */
 export const opensSaid =
   (empties: (given: Given) => boolean): Check =>
@@ -203,16 +266,26 @@ const accessOf = (
     [`api::add-${kind}-permissions`]: {
       asks: asks({
         also: {
-          "body.permissions": permissions(hadIt),
+          "body.permissions": permissions(addedTo),
         },
-        names: { ...names, groups, had: hadBefore(kind) },
+        names: {
+          ...names,
+          groups,
+          had: hadBefore(kind),
+          keeps: editorsLeft(kind),
+          opens: lastEditorGoes(kind),
+        },
+        givesNothing: getsNoMore,
         said: ["id"],
         says: (call) =>
-          `Change who opens ${the(what, call)}${andBelow(kind, call, letsView(call.given))}${now(call)}`,
+          `Change who opens ${the(what, call)}${andBelow(kind, call, letsView(call.given))}${now(call)}${opensIt(call)}`,
       }),
       before: permissionsNow(kind),
       mark: "sends",
-      refusedFor: lacks("body.permissions", "has to say who"),
+      refusedFor: firstOf(
+        lacks("body.permissions", "has to say who"),
+        saysWhoEdits
+      ),
       why,
       without: LOCKED_OUT,
     },
@@ -225,6 +298,7 @@ const accessOf = (
           opens: opensByTaking(kind),
         },
         people: [],
+        givesNothing: () => true,
         said: ["id", ...FILTER],
         tooMuch: (given) =>
           `${textAt(given, "principal-id") === undefined ? "take them off one at a time by principal-id, or give [] as" : "leave out account and site where they are the default, or give the others as"} the whole new list with confluence::api::set-${kind}-permissions`,
@@ -263,10 +337,13 @@ const accessOf = (
     [`api::set-${kind}-permissions`]: {
       asks: asks({
         counts: true,
+        givesNothing: getsNoMore,
         tooMuch: `add and take off one at a time, by confluence::api::add-${kind}-permissions and delete-${kind}-permissions`,
         also: {
           "body.permissions": (value, call) =>
-            isNobody(call.given) ? "nobody" : permissions(hadIt)(value, call),
+            isNobody(call.given)
+              ? "nobody"
+              : permissions(hadIt(losesEditors))(value, call),
         },
         names: {
           ...names,
@@ -277,7 +354,7 @@ const accessOf = (
         },
         said: ["id"],
         says: (call) =>
-          `Set the list of ${the(what, call)}${andBelow(kind, call, letsView(call.given) || [...call.names("had"), ...call.names("loses")].some((entry) => entry.endsWith("can view")))}${call.counted ? "" : now(call)}${opensIt(call)}${losesEditors(call) ? `, ${NO_EDITOR}` : ""}. OFF: ${everyoneIn(call.names("loses"), call)}. ON`,
+          `Set the list of ${the(what, call)}${andBelow(kind, call, letsView(call.given) || [...call.names("had"), ...call.names("loses")].some((entry) => entry.endsWith("can view")))}${call.counted ? "" : now(call)}${opensIt(call)}${losesEditors(call) ? `, ${NO_EDITOR}` : ""}. OFF: ${everyoneIn(call.names("loses"), call, peopleOn(call.given))}. ON`,
       }),
       before: permissionsNow(kind),
       mark: "sends",
