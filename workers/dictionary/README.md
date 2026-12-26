@@ -33,9 +33,11 @@ Nothing to configure. The list lives in iii's state worker; the **Dictionary** p
 | `dictionary::lookup` | Applies the active words to `text` (or `words`): the corrected text, each correction and its span, and the person's words it holds | `DictionaryRefused` |
 | `dictionary::add` | Adds a word or merges into its entry; active from the person, suggested from a device (`device`) or an agent | `DictionaryRefused` |
 | `dictionary::approve` | Makes a suggestion active, merged into the word's active entry | `DictionaryRefused` (`not_found`) |
-| `dictionary::remove` | Removes a word (or only its suggestion, with `status`), or one replacement phrase (`replace`) wherever it is; answers with the `entries` as they were, to add again | `DictionaryRefused` |
+| `dictionary::remove` | Removes a word (or only its suggestion, with `status`), or one replacement phrase (`replace`) wherever it is; answers with the `entries` as they were, to add again (`word`, `replaces`, `say` and `languages`) | `DictionaryRefused` |
 | `dictionary::used` | Counts that a device applied words, for capping hints by use; the version stays | `DictionaryRefused` |
 | `dictionary::import` | Seeds the list from a reviewed export, as one change | `DictionaryRefused` |
+
+A write refuses a call with a field it does not take, names the field and changes nothing.
 
 An entry: `word`, `replaces` (phrases), `say` (`respell`, `ipa`), `languages` (none: every language), `status` (`active` or `suggested`), `source` (`him`, `import:<app>`, `auto-learn:<device>` or `agent:<caller>`), `added_at`, `uses` and `last_used_at`. A word has at most one active entry and one suggestion; words compare in any case, with one space between words. Adding merges: replacements and languages are added to, `say` is replaced field by field, and the person's add spells the word as they now write it (a suggestion never respells it). A blank `say` field is refused; a field is changed by giving it anew. Approving joins the suggestion into the active entry, where what the person had wins in `say`. Only active entries are applied.
 
@@ -63,7 +65,7 @@ Who an add is from: the console page and iii's command line (`iii-cli:`) are the
 
 ## Seeding
 
-`dictionary::import` takes `entries: [{word, replaces?, say?, languages?, status?}]` (up to 10,000) and an optional `source` (`import:<app>`, else `him`), merges each as `dictionary::add` merges (active unless the entry says `suggested`), and counts as one change. Export another app's dictionary to that shape, review it, then:
+`dictionary::import` takes `entries: [{word, replaces?, say?, languages?, status?}]` (up to 10,000) and an optional `source` (`import:<app>`, else `him`), merges each as `dictionary::add` merges (active unless the entry says `suggested`), and counts as one change. An entry with any other field is refused, and nothing is imported: of an entry `dictionary::remove` or `dictionary::list` gave, keep these five. Export another app's dictionary to that shape, review it, then:
 
 ```sh
 iii call dictionary::import --json "$(cat words.json)"

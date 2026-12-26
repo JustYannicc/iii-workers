@@ -46,6 +46,8 @@ Entry `default-apple-health` in the default Compose namespace (`apple-health` wh
 { "id": "default-apple-health", "value": { "time_zone": "America/Chicago" } }
 ```
 
+Importing and cancelling refuse a call with a field they do not take, name the field and change nothing.
+
 ## Getting the export
 
 1. On the iPhone, open the Health app, tap the profile picture, then **Export All Health Data**, and share the `export.zip` it makes. It must be the iPhone that holds the history, or one restored from an iCloud backup with Health turned on in iCloud; a new phone that was not restored has only what it recorded itself.

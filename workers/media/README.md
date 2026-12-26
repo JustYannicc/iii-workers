@@ -53,7 +53,7 @@ Every setting can be changed while the worker runs, with `configuration::set` on
 | `media::status` | `{}` | `abilities`: what works on this engine now (`site`, `speech`, `strict`, `files`), and what is missing |
 | `media::on-job` | raised, not called | Each stage of a job, and its end |
 
-A `file` is an object in the storage worker, `{ bucket, key }`. Segments are `{ start, end, text }` in seconds.
+A `file` is an object in the storage worker, `{ bucket, key }`. A call with a field its function does not take is refused with the field's name, and no job starts. Segments are `{ start, end, text }` in seconds.
 
 ```sh
 pnpm call media::details '{"link":"https://www.youtube.com/watch?v=jNQXAC9IVRw"}'

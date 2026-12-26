@@ -119,6 +119,7 @@ The on-device stores (Health Connect on Android) have no server API: only an app
 
 ## Failures
 
+- `health::sync`, `health::sources::forget` and `health::everything::forget` refuse a call with a field they do not take, name the field and change nothing. `health::ingest` does not: a client is released apart from this worker, and a newer one may send more.
 - `StoreUnavailable`: the database worker did not answer or refused, with its reason. Nothing was half written: a batch is one transaction.
 - `RecordsRefused`: the request itself was wrong (`from` after `to`, more than 400 days, a page token that is not one, an ingest from no worker). A record that cannot be kept (a unit its kind does not take, an end before its start, an unknown time zone) is not a failure: it is listed in the answer's `refused` with its place in the batch.
 - A source that fails in `health::sync` is `status: "failed"` with its `reason`, and its `sign_in_url` when a person has to sign in. Google Health also returns its fixed setup page as `set_up_url`.

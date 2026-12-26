@@ -32,6 +32,7 @@ It needs the container program and the worker's image on its host, and iii's `st
 - Downloads are deleted from storage after the `keepFileHours` setting. Copy what you want to keep.
 - Links to the worker's own host, private networks and tailnet addresses fail with reason `blocked_address`.
 - A failure is remembered for a short while; `fresh: true` tries again. Do not pass `fresh` while polling a job that is `working`.
+- A call with a field its function does not take is refused ("it takes no field …") and no job starts: correct the name and call again.
 
 ## Functions
 

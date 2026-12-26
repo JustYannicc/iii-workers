@@ -21,6 +21,7 @@ One list of the person's words, shared by dictation, spelling checks and speech.
 - Approving, removing and importing are the person's, not an agent's.
 - Matching is exact (whole words, any case, longest phrase first); it does not guess at words that merely sound alike.
 - It holds words, not secrets; but they are the person's, and stay off logs.
+- A write refuses a call with a field it does not take ("it takes no field …") and changes nothing: correct the name and call again.
 
 ## Functions
 
@@ -28,7 +29,7 @@ One list of the person's words, shared by dictation, spelling checks and speech.
 - `dictionary::lookup` — apply the active words to `text` or `words`: the corrected text, the corrections with spans, and the person's words found.
 - `dictionary::add` — add a word or merge into it; from an agent or a `device` it is a suggestion. Fails with `DictionaryRefused` for an empty word.
 - `dictionary::approve` — make a suggestion active (the person's, on the page). Fails with `not_found` when there is none.
-- `dictionary::remove` — remove a word, only its suggestion (`status`), or one replacement phrase (`replace`); `entries` is what they were, to add again.
+- `dictionary::remove` — remove a word, only its suggestion (`status`), or one replacement phrase (`replace`); `entries` is what they were, to add again (`word`, `replaces`, `say`, `languages`).
 - `dictionary::used` — count that a device applied words, so hints can be capped by use.
 - `dictionary::import` — seed the list from a reviewed export, as one change.
 - `dictionary::on-change` — the change event: observe it, never call it (only dictionary does).

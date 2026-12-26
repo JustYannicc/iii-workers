@@ -5,6 +5,7 @@
 // client pushes them with `health::ingest`. Callers import this file (`health/contracts`).
 import { Schema } from "effect";
 import { CallFailed, defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import { KIND_IDS } from "./kinds.ts";
 
@@ -843,13 +844,15 @@ export const forgetSource = defineFunction({
     "Deletes everything one provider (or one account of it) handed in: its records with their values, times and stages, its sources with their device names, and where it was pulled to. Consumers see one forgotten change per source. For an import that went wrong; a source still running hands its records in again at its next sync.",
   error: Schema.Union([StoreUnavailable, RecordsRefused]),
   id: "health::sources::forget",
-  input: Schema.Struct({
-    account: optional(
-      AccountName,
-      "Only this account; every account of the provider unless given."
-    ),
-    provider: Provider,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account: optional(
+        AccountName,
+        "Only this account; every account of the provider unless given."
+      ),
+      provider: Provider,
+    })
+  ),
   output: Forgotten,
 });
 
@@ -858,12 +861,14 @@ export const forgetEverything = defineFunction({
     "Deletes everything the layer keeps about the person: every record, source and pull position. Nothing of it stays in the store. Sources still running hand their records in again at their next sync, so stop them first to keep nothing.",
   error: Schema.Union([StoreUnavailable, RecordsRefused]),
   id: "health::everything::forget",
-  input: Schema.Struct({
-    confirm: Schema.Literal("forget everything").annotate({
-      description:
-        "The words forget everything, so a call that meant something else cannot do it.",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      confirm: Schema.Literal("forget everything").annotate({
+        description:
+          "The words forget everything, so a call that meant something else cannot do it.",
+      }),
+    })
+  ),
   output: Forgotten,
 });
 
@@ -896,12 +901,14 @@ export const sync = defineFunction({
   error: StoreUnavailable,
   id: "health::sync",
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    providers: optional(
-      Schema.Array(Provider).check(Schema.isMaxLength(50)),
-      "Only these providers, of those on the engine."
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      providers: optional(
+        Schema.Array(Provider).check(Schema.isMaxLength(50)),
+        "Only these providers, of those on the engine."
+      ),
+    })
+  ),
   output: Schema.Struct({ cursor: Schema.Int, pulled: Schema.Array(Pulled) }),
 });
 

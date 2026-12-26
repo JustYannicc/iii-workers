@@ -34,6 +34,7 @@ Apple Health has no API a server can read, so its history comes in as an export:
 - It writes nothing back to Apple Health. To undo an import, `health::sources::forget` with provider `apple-health`.
 - To read imported data, use the `health` worker's functions; this worker only reports what it handed in and reads what the layer has no kind for.
 - The settings (batch size, record and XML caps, a read's XML cap and time, skipped types, sleep gap, time zone) are for a person to change in iii (entry `apple-health`); do not call `apple-health::on-config-change`.
+- A write refuses a call with a field it does not take ("it takes no field …") and changes nothing: correct the name and call again.
 
 ## Functions
 
