@@ -20,5 +20,14 @@ export const settings = defineSettings({
           "How long to wait before one reminder, when a call still needs your approval and its message may not have reached you.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(5))),
+    ownClickMinutes: Schema.Int.check(
+      Schema.isBetween({ minimum: 0, maximum: 10 })
+    )
+      .annotate({
+        title: "Wait after your own click (minutes)",
+        description:
+          "How long something you clicked on a page in iii may wait for your approval before a message is sent, since that page already leads you to it.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(3))),
   }),
 });

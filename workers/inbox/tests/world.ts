@@ -23,6 +23,7 @@ import { onTestFinished } from "vitest";
 import { Access } from "../src/access.ts";
 import { ChatNotice } from "../src/chat-notice.ts";
 import { raised, refresh, settled } from "../src/contracts.ts";
+import { listPending } from "../src/decide/gate.ts";
 import { OpenPage } from "../src/decide/place.ts";
 import { handlers } from "../src/functions.ts";
 import { settings } from "../src/settings.ts";
@@ -82,11 +83,20 @@ export const world = (items: readonly unknown[] = []) => {
     questionMessages: true,
     /** The operator says that chats tell of their own cards. */
     chatNotice: false,
+    ownClickMinutes: 3,
     reminderMinutes: 5,
     /** The stored settings have not been read yet, so the defaults hold. */
     settingsUnread: false,
     /** The gate does not answer. */
     gateDown: false,
+    /** The rows of the gate's list, when it has one. */
+    listed: Option.none<readonly unknown[]>(),
+    /** The gate never answers when asked for its list. */
+    slowList: false,
+    /** There is no gate that has a list. */
+    noList: false,
+    /** No page where a held call is decided. */
+    pageOff: false,
     /** Runs while someone waits for a gate that will not answer. */
     beforeGateFails: (): Effect.Effect<void> => Effect.void,
     /** What the gate says of the call instead. */
@@ -143,6 +153,13 @@ export const world = (items: readonly unknown[] = []) => {
               }
         ).pipe(Effect.tap(() => mode.afterHeld()));
       })
+    ),
+    implement(listPending, () =>
+      Effect.suspend(() =>
+        Option.isNone(mode.listed) || mode.gateDown
+          ? Effect.die("The gate has no list")
+          : Effect.succeed({ pending: mode.listed.value })
+      )
     ),
     implement(delivery, ({ deliveryId }) =>
       Effect.gen(function* receiptOf() {
@@ -214,13 +231,16 @@ export const world = (items: readonly unknown[] = []) => {
             Layer.provide(
               Layer.succeed(
                 OpenPage,
-                Option.some({ folder, origin: "https://page.example.org" })
+                mode.pageOff
+                  ? Option.none()
+                  : Option.some({ folder, origin: "https://page.example.org" })
               )
             ),
             Layer.provide(
               mode.settingsUnread
                 ? settings.layer
                 : settings.of({
+                    ownClickMinutes: mode.ownClickMinutes,
                     questionMessages: mode.questionMessages,
                     reminderMinutes: mode.reminderMinutes,
                   })
@@ -249,6 +269,18 @@ export const world = (items: readonly unknown[] = []) => {
                 },
                 intercept: ({ functionId, payload, dispatch }, proceed) => {
                   calls.push(functionId);
+                  if (functionId === listPending.id && mode.noList) {
+                    return Effect.fail(
+                      new CallFailed({
+                        code: "function_not_found",
+                        functionId,
+                        message: "no such function",
+                      })
+                    );
+                  }
+                  if (functionId === listPending.id && mode.slowList) {
+                    return Effect.never;
+                  }
                   if (functionId === raised.id || functionId === settled.id) {
                     if (mode.missed) {
                       return Effect.fail(

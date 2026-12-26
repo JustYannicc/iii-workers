@@ -171,6 +171,26 @@ export const take = defineFunction({
   onBehalf: "nobody_else",
 });
 
+/** Fails as "missing" when nothing waits under these ids for such a click, and as "closed" without a page. */
+export const decideLink = defineFunction({
+  callerBound: true,
+  id: "inbox::decide-link",
+  description:
+    "For page-calls alone: the address where the person decides one call that their own click on a page of iii's is waiting on. It decides nothing.",
+  input: Schema.Struct({
+    function_call_id: Schema.String,
+    session_id: Schema.String,
+  }),
+  output: Schema.Struct({
+    url: Schema.String.annotate({
+      description: "Opens the decision page, which asks for a passkey first.",
+    }),
+  }),
+  internal: true,
+  error: InboxError,
+  onBehalf: "nobody_else",
+});
+
 const Change = Schema.Struct({ id: Schema.String, event_id: Schema.String });
 export const raised = defineFunction({
   id: "inbox::on-raised",

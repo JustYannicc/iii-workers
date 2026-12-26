@@ -77,7 +77,10 @@ export const pendingFor = (
 };
 
 /** What the gate holds under this request's call now; null for nothing. */
-const holdOf = ({ functionCallId, sessionId }: Held) =>
+export const holdOf = ({
+  functionCallId,
+  sessionId,
+}: Pick<Held, "functionCallId" | "sessionId">) =>
   read(
     call(
       getPending,

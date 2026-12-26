@@ -8,6 +8,9 @@ import type {
   PendingRecord,
 } from "./stock-contracts.ts";
 
+/** The worker through which a person's own click on a page of iii's asks for their yes. */
+export const CLICKS = "page-calls";
+
 const itemBase = (source: NeedYouItem) => ({
   id: source.id,
   asker: source.subagent?.name ?? source.title ?? source.harness,
@@ -67,7 +70,10 @@ export const approvalItem = (
       ...itemBase(source),
       // The harness's own words for it could hold a name whoever asks chose.
       asker: `${name === undefined ? "No name" : `“${nameGiven(name)}”`}, a name nobody checked`,
-      body: `Another program asks with a key, not iii's own agent. It came in through ${through === undefined ? "a worker that is not stated" : said(through)}.`,
+      body:
+        through === CLICKS
+          ? `Not iii's own agent asks. It came in through ${CLICKS}, which asks for what somebody clicked on a page in iii.`
+          : `Another program asks with a key, not iii's own agent. It came in through ${through === undefined ? "a worker that is not stated" : said(through)}.`,
       functionCallId: pending.function_call_id,
       functionId,
       kind: "approval",

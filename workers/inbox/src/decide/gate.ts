@@ -174,34 +174,42 @@ interface Listed {
   readonly unreadable: readonly string[];
 }
 
-/** Every call the gate lists, one it released without learning how it ended among them. */
-export const heldCalls = Effect.gen(function* listHeld() {
-  const calls: HeldCall[] = [];
-  const unreadable: string[] = [];
+/** Every row of the gate's list, as it comes. */
+export const pendingRows = Effect.gen(function* listRows() {
+  const rows: unknown[] = [];
   let cursor: string | undefined;
   do {
     const page: typeof listPending.output.Type = yield* call(
       listPending,
       cursor === undefined
         ? { limit: MOST_LISTED }
-        : { cursor, limit: MOST_LISTED }
+        : { cursor, limit: MOST_LISTED },
+      { timeout: "20 seconds" }
     );
-    for (const row of page.pending) {
-      const held = readRow(row);
-      if (Option.isSome(held)) {
-        calls.push(held.value);
-        continue;
-      }
-      unreadable.push(
-        Option.match(readIds(row), {
-          onNone: () => "",
-          onSome: ({ function_call_id, session_id }) =>
-            heldId(session_id, function_call_id),
-        })
-      );
-    }
+    rows.push(...page.pending);
     cursor = page.next_cursor;
   } while (cursor !== undefined);
+  return rows;
+});
+
+/** Every call the gate lists, one it released without learning how it ended among them. */
+export const heldCalls = Effect.gen(function* listHeld() {
+  const calls: HeldCall[] = [];
+  const unreadable: string[] = [];
+  for (const row of yield* pendingRows) {
+    const held = readRow(row);
+    if (Option.isSome(held)) {
+      calls.push(held.value);
+      continue;
+    }
+    unreadable.push(
+      Option.match(readIds(row), {
+        onNone: () => "",
+        onSome: ({ function_call_id, session_id }) =>
+          heldId(session_id, function_call_id),
+      })
+    );
+  }
   return { calls, unreadable } satisfies Listed;
 });
 
