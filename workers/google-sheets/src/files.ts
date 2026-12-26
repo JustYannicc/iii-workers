@@ -70,7 +70,7 @@ export const trashSpreadsheetLive = implement(
       trashSpreadsheet,
       "move to the trash",
       viaDrive(
-        "google-drive::files::update with trashed, or google-drive::files::update-any, which asks the person, where the account may not take it out again"
+        "google-drive::files::update with trashed, or google-drive::files::update-any, which asks the person, where others have it too, it is published to the web, the account may not take it out again, or Drive does not say"
       )
     )
   )

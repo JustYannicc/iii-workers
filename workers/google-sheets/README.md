@@ -181,7 +181,7 @@ What a person can do in Google Sheets and the API cannot is a function all the s
 | `google-sheets::spreadsheets::share` | google-drive: `google-drive::permissions::list`, then `::create`, `::update` or `::delete`, which ask the person |
 | `google-sheets::spreadsheets::publish` | google-drive: `google-drive::revisions::update-any` on the latest version, which asks the person |
 | `google-sheets::spreadsheets::move` | google-drive: `google-drive::files::update` with the new folder, or `::update-any`, which asks, when others have the file or a folder |
-| `google-sheets::spreadsheets::trash` | google-drive: `google-drive::files::update` with `trashed`, or `::update-any`, which asks, where the account may not take it out again |
+| `google-sheets::spreadsheets::trash` | google-drive: `google-drive::files::update` with `trashed`, or `::update-any`, which asks, where others have it too, it is published to the web, the account may not take it out again, or Drive does not say |
 | `google-sheets::spreadsheets::import` (into an existing spreadsheet) | `google-sheets::spreadsheets::import` into a new spreadsheet, then its tab copied in with `google-sheets::tabs::copy-any`, which asks the person, and the new one trashed. Rows into an existing tab work now: `google-sheets::values::update` with `USER_ENTERED` |
 | `google-sheets::spreadsheets::email` | The file from `google-sheets::spreadsheets::export` (or `google-drive::files::download`), then a Gmail draft with it attached; a note to collaborators through the browser worker |
 | `google-sheets::versions::list` | google-drive: `google-drive::revisions::list` |

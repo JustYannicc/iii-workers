@@ -62,7 +62,7 @@ export const copyPresentation = change({
 
 export const trashPresentation = change({
   description:
-    "Moves a presentation to the bin in Drive, or out of it again, through the google-drive worker. Drive keeps it there for 30 days. Where the account may not take it out again it is refused, naming google-drive::files::update-any, which asks the person.",
+    "Moves a presentation to the bin in Drive, or out of it again, through the google-drive worker. Drive keeps it there for 30 days; where others have it too, it is published to the web, the account may not take it out again, or Drive does not say, it is refused, naming google-drive::files::update-any, which asks the person.",
   error: Failure,
   id: "google-slides::presentations::trash",
   input: on({

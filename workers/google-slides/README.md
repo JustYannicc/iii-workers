@@ -84,7 +84,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-slides::videos::create` | A YouTube video |
 | `google-slides::presentations::rename` | The title, which is its name in Drive (through `google-drive`); answers the one before |
 | `google-slides::presentations::copy` | A copy, slides, notes and theme (through `google-drive`) |
-| `google-slides::presentations::trash` | Moves it to the bin where the account may take it out again, or out of it (through `google-drive`); answers until when it can come back |
+| `google-slides::presentations::trash` | Moves it to the bin, or out of it (through `google-drive`); answers until when it can come back. Where others have it too, it is published to the web, the account may not take it out again, or Drive does not say, it is refused, naming `google-drive::files::update-any`, which asks the person |
 | `google-slides::presentations::share` | Refuses with `NeedsAnotherRoute`: `google-drive::permissions::create` shares it, and asks the person |
 | `google-slides::presentations::export` | Downloads it as PowerPoint or PDF, or its text (through `google-drive`); ODP fails with `NeedsAnotherRoute` until `google-drive` exports it |
 
