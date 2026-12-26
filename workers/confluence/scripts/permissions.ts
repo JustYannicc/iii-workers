@@ -34,10 +34,8 @@ rules:
 
 const EVENTS = `  # Deletes what is kept about accounts removed on Connections; it runs by itself.
   - "!${onAccountRemoved.id}"
-  # The events: observed, never called. Their polls ask Confluence on the worker's own clock.
-  - "!${pageChanged.id}"
+  # The events' polls ask Confluence on the worker's own clock.
   - "!${pageChanged.id}::poll"
-  - "!${blogPostChanged.id}"
   - "!${blogPostChanged.id}::poll"
 `;
 
