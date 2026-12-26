@@ -255,7 +255,7 @@ export const requestInsuranceConfirmationLive = implement(
         Effect.flatMap(
           written(
             "asking for the confirmation",
-            "ASVZ sends it to the member when it was taken; ask again later"
+            "ASVZ sends it to the member when it was taken: look whether it came before asking again"
           )
         ),
         Effect.flatMap((body) =>

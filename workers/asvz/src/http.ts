@@ -98,14 +98,18 @@ export const reasonOf = (body: unknown): string => {
   return "no reason given";
 };
 
-// A status that may come from in front of ASVZ (a gateway, a timeout, a limit): the request may
-// or may not have been taken, so it counts as lost, not as ASVZ saying no.
+// A status of a change that may come from in front of ASVZ (a gateway, a timeout, a limit), or a
+// redirect, which does not say what became of it: the change may or may not have been taken, so it
+// counts as lost, not as ASVZ saying no.
 export const unsure = (status: number) =>
-  status >= 500 || status === 408 || status === 429;
+  (status >= 300 && status < 400) ||
+  status >= 500 ||
+  status === 408 ||
+  status === 429;
 
 /**
- * The answer to a write: ASVZ took it, refused it, or (a gateway's 5xx, 408 or 429) it may have
- * happened, which `check` tells how to find out.
+ * The answer to a write: ASVZ took it, refused it, or (a redirect, a gateway's 5xx, 408 or 429) it may
+ * have happened, which `check` tells how to find out.
  */
 export const written =
   (what: string, check: string) =>
