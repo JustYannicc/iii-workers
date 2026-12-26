@@ -109,7 +109,7 @@ test('snooze, groups and notices with the real workers', async ({ browser, stack
   const two = await device(browser, 'two')
   const row = (p: Page, name: keyof typeof TITLES) => p.locator(`[data-conversation-id="${ids[name]}"]`).first()
   const list = async (p: Page) => p.locator('.conversation-group-header, [data-chat-group], [data-conversation-id]').evaluateAll((els) => els.map((e) => (e.matches('[data-conversation-id]') ? '  ' : '# ') + (e as HTMLElement).innerText.replace(/\s+/g, ' ').trim().slice(0, 44)))
-  const toasts = async (p: Page) => p.getByRole('dialog', { includeHidden: true }).or(p.getByRole('alertdialog', { includeHidden: true })).filter({ hasText: /A chat|chats are done/ }).evaluateAll((els) => els.map((e) => (e as HTMLElement).innerText.replace(/\s+/g, ' ').trim()))
+  const toasts = async (p: Page) => p.getByRole('dialog', { includeHidden: true }).or(p.getByRole('alertdialog', { includeHidden: true })).filter({ hasText: /Approval needed|Input needed|A chat needs you|Usage limit reached|Chat failed|[Cc]hats? completed/ }).evaluateAll((els) => els.map((e) => (e as HTMLElement).innerText.replace(/\s+/g, ' ').trim()))
   const sounds = (p: Page) => p.evaluate(() => (window as unknown as { __sounds: number }).__sounds)
   /** A click that touches nothing: this device is in use now. */
   const use = async (p: Page) => { await p.mouse.move(700, 300); await p.mouse.click(700, 300); await p.waitForTimeout(700) }
@@ -197,10 +197,11 @@ test('snooze, groups and notices with the real workers', async ({ browser, stack
     await shot(one, '3-needs-you')
     const got = { one: await toasts(one), two: await toasts(two), sounds: [(await sounds(one)) - before[0], (await sounds(two)) - before[1]] }
     say('ring', got)
-    expect(got.one.join()).toContain('A chat needs you')
-    expect(got.one.join()).not.toContain(TITLES.tax)
+    // In the console it says what it wants, and in which chat.
+    expect(got.one.join()).toContain('Approval needed')
+    expect(got.one.join()).toContain(TITLES.tax)
     // Without a phone, what needs the person is on every console, and one of them makes the sound: both were in use within the last minute.
-    expect(got.two.join()).toContain('A chat needs you')
+    expect(got.two.join()).toContain('Approval needed')
     expect(got.sounds[0] + got.sounds[1]).toBe(1)
     await settle(entry)
     await until('the toast goes', async () => (await toasts(one)).length === 0)
@@ -233,7 +234,7 @@ test('snooze, groups and notices with the real workers', async ({ browser, stack
     await one.waitForTimeout(600)
     await shot(one, '4-working')
     const during = await list(one)
-    await until('A chat is done', async () => (await toasts(one)).some((t) => t.includes('A chat is done')), 40_000)
+    await until('Chat completed', async () => (await toasts(one)).some((t) => t.includes('Chat completed')), 40_000)
     await shot(one, '5-done')
     return during
   })
@@ -253,7 +254,7 @@ test('snooze, groups and notices with the real workers', async ({ browser, stack
     await send(ids.recipe, 'please fail')
     await over(ids.recipe, 'error')
     await until('the harness ends the snooze', async () => !(await meta(ids.recipe)).metadata?.snoozed)
-    await until('A chat failed', async () => (await toasts(one)).some((t) => t.includes('A chat failed')))
+    await until('Chat failed', async () => (await toasts(one)).some((t) => t.includes('Chat failed')))
     await expect(row(one, 'recipe')).toContainText('Failed')
     await shot(one, '6-failed')
     await row(one, 'recipe').click()
