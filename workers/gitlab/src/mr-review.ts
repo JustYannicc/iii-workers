@@ -13,6 +13,7 @@ import { beforehand, isOpenEnd, sent } from "./ending.ts";
 import { pinnedTo } from "./heads.ts";
 import type { Pinned } from "./heads.ts";
 import { isMr } from "./held.ts";
+import { tellingOnce } from "./items/news.ts";
 import { filesOf, isAddedAt, positionOf } from "./line-place.ts";
 import type { Files } from "./line-place.ts";
 import { inOwn, mergesNothing, namesNobody } from "./own.ts";
@@ -111,9 +112,12 @@ const reviewing = ({
         ...(position !== undefined && { position }),
       });
     }
-    const { together } =
-      notes.length === 0 ? { together: true } : yield* sendAsOne(mr, notes);
-    if (approve) {
+    const send = Effect.gen(function* sendWhole() {
+      const { together } =
+        notes.length === 0 ? { together: true } : yield* sendAsOne(mr, notes);
+      if (!approve) {
+        return together;
+      }
       const approving = sent(
         write(
           account,
@@ -134,7 +138,12 @@ const reviewing = ({
                 })
             )
           );
-    }
+      return together;
+    });
+    // Pages hear of it once, also when it went out in part or left drafts behind.
+    const together = yield* notes.length === 0
+      ? send
+      : send.pipe(tellingOnce(account, mrAt(project, iid)));
     const told = [
       ...(together ? [] : [ALONE]),
       ...(isOlder ? [OLDER] : []),

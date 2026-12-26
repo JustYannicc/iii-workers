@@ -193,7 +193,7 @@ Any other failure of `gitlab::mr::review`, `gitlab::mr::rebase`, `gitlab::mr::st
 | `gitlab::items::files`, `gitlab::items::file` | What a merge request changes, with the threads on the code; one whole file, before or after | 3 for the files, and one for each 40 conversations after the first; with them the item itself when nobody read it in the last five minutes; 1 to 3 for a file |
 | `gitlab::items::choices` | People, labels or milestones to choose from | one for each project, then none for five minutes |
 
-- What was read is kept in memory for everybody: five windows with the same list are one request. A list is read again after two minutes at the earliest, an item after 25 seconds, unless `fresh` is given.
+- What was read is kept in memory for everybody: five windows with the same list are one request. A list is read again after two minutes at the earliest, an item after 25 seconds, unless `fresh` is given or something changed.
 - What could not be read is in `problems`, by account or project, beside what could; so is a part GitLab failed on within its answer. When GitLab does not answer, or says to wait, the last answer comes with `late`. What an account may no longer see is forgotten, and does not come back as an older answer.
 - A list waits 20 seconds for its answers at most, however many GitLabs and accounts it asks, and so does an item. What comes beside it is waited for 8, the conversation 20, and is named in `unread`, the project in `problems`, when it does not come.
 - A filter for a person together with `mine` leaves out those of the account's own lists that are about somebody else. When none is left, the filter is in `unsupported`.
@@ -612,9 +612,10 @@ GraphQL is not offered. The worker itself sends queries of its own, never a call
 | --- | --- |
 | `gitlab::on-merge-request-changed` | A merge request the account opened, is assigned or was asked to review, in any project: `kind` `created`, `merged`, `closed`, or `changed` for anything else that moves GitLab's change time (a push, a comment, an approval, a label, a reviewer, reopening) |
 | `gitlab::on-issue-changed` | An issue the account opened or is assigned, in any project: `kind` `created`, `closed`, `reopened` or `changed`, and `confidential` |
+| `gitlab::items::on-change` | For a page or a list: the ids of merge requests and issues to read again (`items`), their projects (`places`), and `by`: `worker` for a change made through this worker, told at once and also when GitLab did not say whether it was made, `service` for one seen on GitLab |
 | `gitlab::on-pipeline-finished` | A pipeline the account started, in any project, once it is over: `kind` `succeeded`, `failed` or `canceled`, `pipeline_id`, and `merge_request_iid` where GitLab names one. GitLab 19.3 or later |
 
-Each carries `account`, `project` (its numeric id), `iid` for the first two, `at` (GitLab's time, in UTC) and `event_id`. `by_account` says whether the account itself opened, merged, closed or reopened it, and is left out where GitLab does not say who did, as for `changed`. None carries a title, a text, a label, a branch or a person: read those with `gitlab::mr::view`, `gitlab::issue::view` or `gitlab::pipeline::view`, which take the event's own fields.
+The three about the account carry `account`, `project` (its numeric id), `iid` for the first two, `at` (GitLab's time, in UTC) and `event_id`. `by_account` says whether the account itself opened, merged, closed or reopened it, and is left out where GitLab does not say who did, as for `changed`. None carries a title, a text, a label, a branch or a person: read those with `gitlab::mr::view`, `gitlab::issue::view` or `gitlab::pipeline::view`, which take the event's own fields.
 
 ```ts
 worker.registerFunction("triage::on-failed", async ({ input }) => {
@@ -666,6 +667,8 @@ A watch follows one thing for one chat, until it is done:
 Choose a `watch_id`, observe the event filtered on `input.watch_id`, then call the `::watch` function with it, the thing and `expires_at`. Each event carries `watch_id`, `items`, `final_event`, `stopped_because`, `snapshot` (ids, states and days) and `event_id`. The names above are the `kind` of an item, and each item has its own `event_id`: act once per item. Never a title, a comment, a person or a project's path: read them with the `::view` functions, `gitlab::mr::discussions` and `gitlab::issue::notes`.
 
 The account's own comments are no news, nor are GitLab's notes, a push, a label, a new title or a pipeline that passed. While GitLab tests a merge again or a pipeline runs, nothing is told, and `mergeable` does not come a second time for it. Comments alone, ten events in a row, end the watch as `no_progress`. News waits while nobody observes; an hour of that ends the watch. What a watch found and never told is `untold` in `::watch-status`, and in the answer of the `::watch` that starts it again.
+
+`gitlab::items::on-change` is not one of these three. An observer may give args: `places` (`[{ host, scope }]`) for some projects only, else what concerns the connected accounts, and `kinds`. While something observes it, the worker looks every two minutes: one request for each project and kind, and without `places` three for the merge requests and two for the issues of each account. A round takes 40 such lists; with more, each is looked at less often. A watch that sees a change tells it too. So does every function here that changes a merge request or an issue, `gitlab::api` included, once it is done or may have been: nothing is told of one GitLab refused, or of a draft only the account sees. Several can come one after another and one can come twice, so wait a moment and read once. It is not kept over a restart, and a change while nobody observed is not told.
 
 ## What never comes back
 
@@ -743,7 +746,7 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | `src/refusals.ts` | Why a merge request is not merged or approved, in words |
 | `src/requests.ts` | Paths, pages, text or bytes, a job log made readable |
 | `src/events.ts`, `src/pipeline-events.ts`, `src/event-poll.ts` | The events: what each reports, and whose a cursor is |
-| `src/items/`, `src/contracts/items*.ts` | What a page of merge requests and issues reads: `kept.ts` holds what was read, `list-asked.ts` the question behind a list, `actions.ts` the table of what can be pressed |
+| `src/items/`, `src/contracts/items*.ts` | What a page of merge requests and issues reads: `kept.ts` holds what was read, `list-asked.ts` the question behind a list, `actions.ts` the table of what can be pressed, `looks.ts` and `on-change.ts` the event |
 | `src/changed-since.ts`, `src/service-time.ts` | What changed in any GitLab list since the last look: paging, equal change times, GitLab's clock |
 | `src/settings.ts` | The settings |
 | `tests/` | The handlers against a stand-in for connect, at two GitLab addresses |

@@ -14,6 +14,7 @@ import {
   lastCommentOf,
   progress,
   projectOf,
+  seenChanged,
   seenOr,
   versionOf,
   quota,
@@ -111,6 +112,12 @@ export const lookAtMr = (
       (was): MrState => ({ ...was, state: "gone" }),
       Effect.fn("gitlab.mrSeen")(function* mrSeen(mr: RawMr) {
         const state = stateOf(mr.state);
+        yield* seenChanged(before, versionOf(mr), {
+          account,
+          iid,
+          kind: "pull_request",
+          project: String(mr.project_id),
+        });
         const { finished_at, id, status } = mr.head_pipeline ?? {};
         return {
           snapshot: {

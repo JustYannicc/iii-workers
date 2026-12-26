@@ -17,6 +17,7 @@ import { api, apiGet, NotOffered, NotWhatWasApproved } from "./contracts.ts";
 import { credentialRefusal } from "./credentials.ts";
 import { ALREADY_SO } from "./ending.ts";
 import { heldTo } from "./held.ts";
+import { isRefusal, tellingIfOpen, wrote } from "./items/news.ts";
 import { isFields } from "./json.ts";
 import type { Json } from "./json.ts";
 import { MOST_REDIRECTS, redirectedRead } from "./redirects.ts";
@@ -313,7 +314,15 @@ export const apiLive = implement(api, (write) =>
     });
     const there = yield* isNamedNow(found, write);
     const path = yield* whereTo(found, write, there);
-    const answer = yield* send(asRaw(path), { account, body, method });
+    const at = { params, path: entry.path };
+    const answer = yield* send(asRaw(path), { account, body, method }).pipe(
+      tellingIfOpen(account, at)
+    );
+    const { status } = answer;
+    // An error of GitLab's own leaves open whether it was done.
+    if (status !== ALREADY_SO && !isRefusal(status)) {
+      yield* wrote(account, at);
+    }
     return entry.before === undefined
       ? answer
       : { ...answer, before: there.get(entry.before) };

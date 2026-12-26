@@ -1,12 +1,14 @@
 // What the watches of a merge request, an issue and a pipeline share: which account, how often,
 // where the thing is, what became of one that is not found any more, and the newest comment by
 // somebody else.
-import { ServiceRefused } from "connect/service";
+import { given, ServiceRefused } from "connect/service";
 import { Effect, Schema } from "effect";
 import { quotaPerAccount } from "iii-effect-adapters/watch";
 import type { Seen } from "iii-effect-adapters/watch";
 import { ownerOf } from "removed-accounts";
 
+import type { News } from "./contracts/items-change.ts";
+import { tell } from "./items/news.ts";
 import { fixedAt, get } from "./requests.ts";
 import type { At } from "./requests.ts";
 import { API, service } from "./service.ts";
@@ -88,6 +90,21 @@ export const ownId = (account: Account) =>
     ownIds.set(account ?? "", id);
     return id;
   });
+
+/** Pages hear of a change a watch saw, and what was read before it is old. */
+export const seenChanged = (
+  before: Seen<unknown> | undefined,
+  version: string,
+  {
+    account,
+    ...thing
+  }: Pick<News, "iid" | "kind" | "project"> & {
+    readonly account: string | undefined;
+  }
+) =>
+  before === undefined || before.version === version
+    ? Effect.void
+    : tell({ ...given({ account }), ...thing, by: "service" });
 
 /** A comment as far as a watch needs it: not its words. */
 const Comment = Schema.Struct({
