@@ -27,7 +27,7 @@ const home: Account = {
   scopes: [],
   service: network.id,
   services: [network.id],
-  sign_in_url: network.sign_in_url,
+  sign_in_url: "https://engine.example.com/connect/network",
   status: "connected",
 };
 

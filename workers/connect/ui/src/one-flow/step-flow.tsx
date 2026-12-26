@@ -6,6 +6,7 @@ import { useAtomSet, useAtomValue } from "iii-effect-ui/react";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
+import { useIsOld } from "../outdated.tsx";
 import { BROWSER_PAGE } from "../sign-in-tab.ts";
 import type { Panels } from "../sign-in-tab.ts";
 import {
@@ -74,6 +75,7 @@ export const StepFlow = ({
   const { id, name } = row;
   const phase = useAtomValue(phases)[id] ?? IDLE;
   const reading = useAtomValue(stepRows).waiting;
+  const locked = useIsOld(stepRows);
   const kept = ofRow(useAtomValue(forgetProblems), id);
   const renaming = ofRow(useAtomValue(renameProblems), id);
   const drive = useAtomSet(driveOf(id));
@@ -236,6 +238,7 @@ export const StepFlow = ({
           service: id,
         })}
         heading={heading}
+        locked={locked}
         logo={logo}
         now={now}
         onAdd={() => {

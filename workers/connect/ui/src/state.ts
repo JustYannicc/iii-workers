@@ -21,12 +21,14 @@ import {
   query,
   requireConnected,
   tabReturn,
+  visit,
 } from "iii-effect-ui";
 import { call, reconnects } from "iii-effect/client";
 import type { CallOptions, IIIWorker } from "iii-effect/client";
 import type { CallFailed } from "iii-effect/contract";
 
 import {
+  accountAttempt,
   accountChanged,
   accountsFromVault,
   attemptEnded,
@@ -87,6 +89,7 @@ import { serverName } from "../../src/mcp-names.ts";
 import { isOwnLabel } from "../../src/own-label.ts";
 import { identityName } from "./account-name.ts";
 import { agentRevoked } from "./agents.ts";
+import { asShown } from "./as-shown.ts";
 import { untilEnded } from "./attempt-state.ts";
 import { askedSeveral } from "./choices.ts";
 import { vouched, withNext } from "./declared.ts";
@@ -100,6 +103,7 @@ import {
   APP_LACKS_RIGHTS,
   GENERIC,
   inWords,
+  leavesLast,
   NOT_CONNECTED,
   NOT_FINISHED,
   hereNoteWords,
@@ -118,6 +122,7 @@ import {
   reportsVault,
   vaultStatus,
 } from "./keeper.ts";
+import { forNextVisit, isOld, keepingOnly } from "./last-visit.ts";
 import { rowTitle } from "./look.ts";
 import {
   connectedWords,
@@ -156,6 +161,7 @@ import type {
 } from "./sign-in-tab.ts";
 import { signInServiceOf, signInsOf, webServiceOf } from "./suites.ts";
 import type {
+  Account,
   AccountRow,
   Action,
   AppInput,
@@ -170,11 +176,14 @@ import type { WaitAction, WaitState, Waiting } from "./waiting.ts";
 import { webBlock } from "./web-readiness.ts";
 import type { WebOptions, WebReadiness } from "./web-readiness.ts";
 
-export const serviceLimits = query(listLimits, {}, [
-  tabReturn,
-  limitsChanged,
-  accountChanged,
-]);
+// Nobody may observe these two, but neither answer holds a secret, so both are kept for the next
+// visit: figures and times by the account's name, and the sites' own pictures.
+export const serviceLimits = query(
+  listLimits,
+  {},
+  [tabReturn, limitsChanged, accountChanged],
+  { remember: true }
+);
 
 /** The limits with the time they came: a page left open goes on from there. */
 export const limitsSaid = Atom.make((get) => ({
@@ -182,21 +191,21 @@ export const limitsSaid = Atom.make((get) => ({
   snapshot: Option.getOrUndefined(AsyncResult.value(get(serviceLimits))),
 }));
 
-export const siteIcons = query(listSiteIcons, {}, [
-  registerService,
-  removeService,
-  siteIconsChanged,
-]);
+export const siteIcons = query(
+  listSiteIcons,
+  {},
+  [registerService, removeService, siteIconsChanged],
+  { remember: true }
+);
 
 export const iconSources = Atom.make((get) => {
-  const response = get(siteIcons);
-  const sources = new Map<string, string>();
-  if (AsyncResult.isSuccess(response)) {
-    for (const { service, png_base64 } of response.value.icons) {
-      sources.set(service, `data:image/png;base64,${png_base64}`);
-    }
-  }
-  return sources;
+  const read = Option.getOrUndefined(AsyncResult.value(get(siteIcons)));
+  return new Map(
+    read?.icons.map(({ service, png_base64 }) => [
+      service,
+      `data:image/png;base64,${png_base64}`,
+    ])
+  );
 });
 
 /**
@@ -233,10 +242,35 @@ const READ_TIMEOUT = "20 seconds";
 const READ: CallOptions = { timeout: READ_TIMEOUT };
 
 /**
- * The lists, read together whenever one of CHANGES runs: one set of observers for the page, and
- * never a fresh list beside a stale one.
+ * What also changes the lists though the page does not read again on it: the functions that take a
+ * pasted secret, which nobody may observe, and those that start a sign-in or ask how it stands,
+ * since it can end once the page is closed. Lists read before one of them are not shown on the next
+ * visit, so nothing the person did here comes back undone.
  */
-export const snapshot = live(
+const OUTDATES = [
+  accountAttempt,
+  addClient,
+  codeSignIn,
+  linkNewKey,
+  setInput,
+  signIn,
+  signInHereFn,
+  signInTab,
+  updateClient,
+  webCancelFn,
+  webCheckFn,
+  webContinueFn,
+  webDiscardFn,
+  webSignInFn,
+] as const;
+
+/**
+ * The lists, read together whenever one of CHANGES runs: one set of observers for the page, and
+ * never a fresh list beside a stale one. This visit's whole, or before they are there what was kept
+ * of the last one's.
+ */
+export const snapshot = keepingOnly(
+  forNextVisit,
   () =>
     inWords(
       Effect.all(
@@ -260,12 +294,16 @@ export const snapshot = live(
         return data;
       })
     ),
-  CHANGES
+  CHANGES,
+  { outdatedBy: OUTDATES, remember: "lists", unavailable: leavesLast }
 );
+
+/** Whether the lists are still those of the last visit: nothing is asked about them, or done. */
+export const listsAreOld = Atom.make((get) => isOld(get(snapshot), get(visit)));
 
 /**
  * The accounts an agent connected from the person's password vault. A read of its own: no check
- * changes it, and the lists are shown without it.
+ * changes it, and the lists are shown without it. An item's name is nothing to keep for the next visit.
  */
 export const vaultAccounts = live(
   () =>
@@ -277,7 +315,8 @@ export const vaultAccounts = live(
 
 export const installed = live(
   () => inWords(call(listConnections, {}, READ)),
-  [keeperSettingsChanged, stepsWorkersChanged]
+  [keeperSettingsChanged, stepsWorkersChanged],
+  { remember: "apps", unavailable: leavesLast }
 );
 
 type VaultState = NonNullable<Installation["status"]>;
@@ -366,7 +405,8 @@ const mcpList = query(
     mcpAccountsSignOut,
     stepsWorkersChanged,
   ],
-  READ
+  // It says how each account's sign-in stands, which is never taken from an earlier visit.
+  { ...READ, remember: false }
 );
 
 const mcpWorkers = consoleRuntime.atom(changes([stepsWorkersChanged]));
@@ -1876,7 +1916,8 @@ const rowsAsked = Atom.make((get): string | undefined => {
   if (error !== null) {
     return FAILED;
   }
-  if (data === null) {
+  // Asked once, about this visit's rows: never first about those of the last one.
+  if (data === null || get(listsAreOld)) {
     return;
   }
   const { accounts, clients, services } = data;
@@ -2921,15 +2962,71 @@ export const discardSignIn = consoleRuntime.fn<UnconfirmedAt>()(
   { concurrent: true }
 );
 
+/** What an account in the lists is now, as text to compare, for a press meant for exactly that. */
+const accountIn =
+  (
+    suite: SuiteRow,
+    account: string,
+    what: (row: Account, lists: Snapshot) => readonly unknown[]
+  ) =>
+  (lists: Snapshot): string | undefined => {
+    const row = lists.accounts.find(
+      (each) => each.service === suite.id && each.account === account
+    );
+    return row === undefined ? undefined : JSON.stringify(what(row, lists));
+  };
+
+/** Which account it is and how it stands. */
+const standing = (row: Account) => [
+  row.connected_at,
+  row.default,
+  row.identity,
+  row.removing,
+  row.status,
+  row.title,
+];
+
+/**
+ * What an account's choice of services is made of: what it leaves out, and what is on in each of
+ * the person's accounts in its suite and the suites kept apart from it, which are on the same list.
+ */
+const chosen = (
+  { identity, left_out, service }: Account,
+  { accounts, services }: Snapshot
+) => {
+  const suites = new Set([
+    service,
+    ...services.flatMap(({ apart, suite }) =>
+      apart?.with === service ? [suite] : []
+    ),
+  ]);
+  return [
+    left_out,
+    accounts
+      .filter(
+        (each) => suites.has(each.service) && each.identity.id === identity.id
+      )
+      .map((each) => [each.service, each.account, each.services]),
+  ];
+};
+
 /** Makes one account the suite's default (connect::accounts::set-default). */
 export const makeDefault = consoleRuntime.fn<AccountAt>()(
   ({ account, suite, who }) =>
     forSuite(
       suite,
-      call(
-        setDefaultAccount,
-        { account, service: suite.id },
-        { timeout: WRITE_TIMEOUT }
+      asShown(
+        snapshot,
+        accountIn(suite, account, standing),
+        "the default is as it was"
+      ).pipe(
+        Effect.andThen(
+          call(
+            setDefaultAccount,
+            { account, service: suite.id },
+            { timeout: WRITE_TIMEOUT }
+          )
+        )
       ),
       `${personOf(suite, who)} is ${suite.name}'s default now.`
     ),
@@ -2960,11 +3057,19 @@ export const leaveOutHere = consoleRuntime.fn<
   ({ account, leftOut, suite, who }) =>
     forSuite(
       suite,
-      call(
-        leaveOutServices,
-        { account, left_out: [...leftOut], service: suite.id },
-        { timeout: WRITE_TIMEOUT }
+      // The whole list is sent, so one made from an old row would undo what another window chose.
+      asShown(
+        snapshot,
+        accountIn(suite, account, chosen),
+        "nothing was saved"
       ).pipe(
+        Effect.andThen(
+          call(
+            leaveOutServices,
+            { account, left_out: [...leftOut], service: suite.id },
+            { timeout: WRITE_TIMEOUT }
+          )
+        ),
         // What the account leaves out now counts, not the ticks of its sign-in that failed.
         Effect.tap(() => forgetAsked(suite, account))
       ),
@@ -3065,11 +3170,18 @@ export const removeHere = consoleRuntime.fn<AccountAt>()(
   ({ account, suite, who }) =>
     forSuiteSaying(
       suite,
-      call(
-        removeAccount,
-        { account, service: suite.id },
-        { timeout: REMOVE_TIMEOUT }
+      asShown(
+        snapshot,
+        accountIn(suite, account, standing),
+        "nothing was removed"
       ).pipe(
+        Effect.andThen(
+          call(
+            removeAccount,
+            { account, service: suite.id },
+            { timeout: REMOVE_TIMEOUT }
+          )
+        ),
         Effect.tap(() => forgetAsked(suite, account)),
         // On the row too: what is said out loud alone is seen by nobody.
         Effect.tap((removed) => {

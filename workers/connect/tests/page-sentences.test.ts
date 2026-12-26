@@ -238,11 +238,15 @@ test("every name the person types is said by the sentence it is excepted for", a
 
 /**
  * Texts in the page's sources that break the rule because the person needs exactly those words to
- * act, each with why. The phrases' own page words are excepted above by phrase id; their texts
+ * act, or never sees them, each with why. The phrases' own page words are excepted above by phrase id; their texts
  * are read here too, since failure-words.ts is one of the page's sources.
  */
 const SOURCE_TEXTS_THE_PERSON_NEEDS = new Map<string, string>([
   ["Copy the code", "The button that copies a sign-in's code to type it in."],
+  [
+    "NAMESPACE_FORBIDDEN",
+    "A code of a call iii refused, compared with the failure's and never shown.",
+  ],
   [
     "Copy MCP server address",
     "The button puts the MCP address on the person's clipboard.",

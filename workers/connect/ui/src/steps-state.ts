@@ -11,7 +11,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { AtomRegistry } from "effect/reactivity/AtomRegistry";
 import * as Stream from "effect/Stream";
-import { consoleRuntime, events, live, requireConnected } from "iii-effect-ui";
+import { consoleRuntime, events, requireConnected } from "iii-effect-ui";
 import { call } from "iii-effect/client";
 
 import {
@@ -26,8 +26,15 @@ import {
   stepsStep,
   stepsWorkersChanged,
 } from "../../src/contracts.ts";
+import { asShown } from "./as-shown.ts";
 import { untilEnded } from "./attempt-state.ts";
-import { attemptWords, inWords, NOT_CONNECTED } from "./failure-words.ts";
+import {
+  attemptWords,
+  inWords,
+  leavesLast,
+  NOT_CONNECTED,
+} from "./failure-words.ts";
+import { keepingOnly, stepsForNextVisit } from "./last-visit.ts";
 import { stepsForPage, withStepNames } from "./page-lists.ts";
 import { announcement } from "./state.ts";
 import { IDLE, keepsAsking, phaseOf, signInOf } from "./steps.ts";
@@ -67,7 +74,8 @@ const settled = consoleRuntime.atom((get) =>
 );
 
 /** The services whose worker signs them in, read again whenever an account changes or was checked. */
-export const stepRows = live(
+export const stepRows = keepingOnly(
+  stepsForNextVisit,
   (get) => {
     get.mount(settled);
     return inWords(
@@ -83,7 +91,13 @@ export const stepRows = live(
     removeService,
     stepsRename,
     stepsWorkersChanged,
-  ]
+  ],
+  {
+    // What a sign-in or a removal changes is told to an open page only.
+    outdatedBy: [stepsCheck, stepsForget, stepsStep],
+    remember: "steps",
+    unavailable: leavesLast,
+  }
 );
 
 /**
@@ -426,9 +440,20 @@ export const forgetStepAccount = consoleRuntime.fn<ForgetAsked>()(
           )
         )
       );
-      const out = yield* inWords(call(stepsForget, { account, service })).pipe(
-        Effect.result
-      );
+      const out = yield* inWords(
+        asShown(
+          stepRows,
+          ({ services }) => {
+            const row = services
+              .find(({ id }) => id === service)
+              ?.accounts.find((each) => each.account === account);
+            return row === undefined
+              ? undefined
+              : JSON.stringify([row.name, row.status, row.title]);
+          },
+          "nothing was removed"
+        ).pipe(Effect.andThen(call(stepsForget, { account, service })))
+      ).pipe(Effect.result);
       if (out._tag === "Failure" || !out.success.removed) {
         registry.set(forgetProblems, {
           ...registry.get(forgetProblems),

@@ -259,7 +259,12 @@ test("a record from before named was kept is not named, and an answer without it
   assert.equal(exit.value.old, false);
   const [first] = sample.accounts;
   assert.ok(first !== undefined);
-  const { named: _shown, ...older } = Schema.encodeSync(Account)(first);
+  // The page's own type leaves the address open, since it is not kept for the next visit.
+  const { sign_in_url = "", ...rest } = first;
+  const { named: _shown, ...older } = Schema.encodeSync(Account)({
+    ...rest,
+    sign_in_url,
+  });
   const decoded = Schema.decodeUnknownSync(Account)(older);
   assert.equal(decoded.named, undefined);
   // The page reads an answer that does not say as not named.

@@ -50,6 +50,8 @@ const useSettling = (wait: Waiting | undefined, reading: boolean) => {
 };
 
 export interface McpFlowProps {
+  /** Whether the list its service comes from is not this visit's yet. */
+  readonly locked?: boolean;
   readonly logo: ReactNode;
   readonly now: number;
   readonly onStart?: OnStart;
@@ -70,6 +72,7 @@ const stillWaits = ({ row }: McpServiceShown, wait: Waiting | undefined) =>
     : wait;
 
 export const McpFlow = ({
+  locked = false,
   logo,
   now,
   onStart,
@@ -131,6 +134,7 @@ export const McpFlow = ({
               };
         }}
         flow={flow}
+        locked={locked}
         logo={logo}
         now={now}
         onAdd={() => {

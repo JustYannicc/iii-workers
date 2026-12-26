@@ -79,10 +79,12 @@ interface Asked {
 
 const Apps = ({
   give,
+  locked,
   problems,
   suites,
 }: {
   readonly give: Give;
+  readonly locked: boolean;
   readonly problems: Problems;
   readonly suites: readonly SuiteRow[];
 }) => {
@@ -104,6 +106,7 @@ const Apps = ({
         <Said said={removed === undefined ? undefined : problems[removed]} />
         <AppsList
           apps={suites.flatMap(appsFrom)}
+          locked={locked}
           logos={
             new Map(
               suites.map((each) => [
@@ -160,6 +163,7 @@ const VIEWS = [
 export const AccountsAndApps = ({
   children,
   give,
+  locked,
   problems,
   suites: all,
   target,
@@ -167,6 +171,8 @@ export const AccountsAndApps = ({
   /** The accounts. */
   readonly children: ReactNode;
   readonly give: Give;
+  /** Whether the lists are not this visit's yet. */
+  readonly locked: boolean;
   readonly problems: Problems;
   readonly suites: readonly SuiteRow[];
   /** What the console opened the page at last: an account, never an app. */
@@ -201,7 +207,7 @@ export const AccountsAndApps = ({
       )}
       <div hidden={shown !== "accounts"}>{children}</div>
       {shown === "apps" && (
-        <Apps give={give} problems={problems} suites={suites} />
+        <Apps give={give} locked={locked} problems={problems} suites={suites} />
       )}
     </>
   );

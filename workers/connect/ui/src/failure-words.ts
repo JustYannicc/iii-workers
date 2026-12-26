@@ -11,6 +11,7 @@ import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { CallFailed } from "iii-effect/contract";
 
 import { blockedSiteWords } from "../../src/connection-status.ts";
 import type {
@@ -26,12 +27,38 @@ import { webAccountsPhrases } from "../../src/phrases/web-accounts.ts";
 import { SaidSpec } from "../../src/said-spec.ts";
 import type { Saying } from "../../src/said-spec.ts";
 
-/** A sentence the page itself says, as a failure: shown as it is. */
-export class SaidHere extends Data.TaggedError("SaidHere")<{
-  readonly message: string;
+interface Said {
+  message: string;
   /** The service list supplies the explanation, even if the row changes tabs. */
-  readonly serviceNotReady?: true;
-}> {}
+  serviceNotReady?: true;
+  /** The call it is about was refused: what was read before is no longer the person's to see. */
+  refused?: true;
+}
+
+/** A sentence the page itself says, as a failure: shown as it is. */
+export class SaidHere extends Data.TaggedError("SaidHere")<Readonly<Said>> {}
+
+/**
+ * The codes of a call that iii itself refused. A failure this page can't read is none of them, as it
+ * is elsewhere (iii-effect-ui's `noAnswer`): a worker newer than the page would close an open sign-in.
+ */
+const REFUSED: ReadonlySet<string> = new Set([
+  "FORBIDDEN",
+  "NAMESPACE_FORBIDDEN",
+  "denied",
+  "held",
+]);
+
+const wasRefused = (failure: Failure | Error): boolean =>
+  failure instanceof SaidHere
+    ? failure.refused === true
+    : failure instanceof CallFailed && REFUSED.has(failure.code);
+
+/**
+ * Whether a read's failure leaves what it answered before standing. Only a refusal clears it: an
+ * open sign-in, a dialog or a half-filled form never goes because one read failed.
+ */
+export const leavesLast = (failure: Error): boolean => !wasRefused(failure);
 
 /** A sign-in that ended with nothing said against it: the person closed it, or said no to it. */
 export const NOT_FINISHED = "The sign-in was not finished.";
@@ -852,10 +879,14 @@ export const inWords = <A, E extends Failure, R>(
 ) =>
   effect.pipe(
     Effect.mapError((failure) => {
-      const message = wordsFor(failure, name);
-      return failure instanceof SaidHere && failure.serviceNotReady === true
-        ? new SaidHere({ message, serviceNotReady: true })
-        : new SaidHere({ message });
+      const said: Said = { message: wordsFor(failure, name) };
+      if (failure instanceof SaidHere && failure.serviceNotReady === true) {
+        said.serviceNotReady = true;
+      }
+      if (wasRefused(failure)) {
+        said.refused = true;
+      }
+      return new SaidHere(said);
     }),
     Effect.catchDefect(() => Effect.fail(new SaidHere({ message: GENERIC })))
   );

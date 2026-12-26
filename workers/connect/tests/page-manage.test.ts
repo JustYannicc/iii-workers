@@ -34,9 +34,17 @@ const google = (): SuiteRow => {
   return found;
 };
 
-/** Connect as the page writes to it: each answer or refusal by function. */
+const LISTS = new Map<string, object>([
+  ["connect::accounts::list", { accounts: sample.accounts }],
+  ["connect::clients::list", { clients: sample.clients }],
+  ["connect::services::list", { services: sample.services }],
+]);
+
+/** Connect as the page writes to it: the lists it reads, and each answer or refusal by function. */
 const connect = (answer: (functionId: string) => object) => {
-  const console = fakeConsole(answer);
+  const console = fakeConsole(
+    (functionId) => LISTS.get(functionId) ?? answer(functionId)
+  );
   return { asked: console.calls, console };
 };
 

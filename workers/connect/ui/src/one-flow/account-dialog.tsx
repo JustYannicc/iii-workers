@@ -2,7 +2,7 @@
 // tenth. What it asks follows from the service's kind and from what its description says.
 import { Dialog } from "console-blocks/dialog";
 import { CircleCheckIcon } from "lucide-react";
-import { useId } from "react";
+import { useId, useState } from "react";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 
 import { useHoldsRow } from "../holds-row.tsx";
@@ -60,16 +60,32 @@ const CannotStart = ({
     </div>
   );
 
-/** What is asked before a sign-in starts, or why none can start. */
+/**
+ * What is asked before a sign-in starts, or why none can start. A form that is open stays when a
+ * later check finds that none can, as it was and with what was typed: the reason stands above it.
+ */
 const AskStep = ({
   blockedAction,
+  service,
   ...ask
-}: ComponentProps<typeof Ask> & { readonly blockedAction: ReactNode }) =>
-  ask.service.cannotStart === undefined ? (
-    <Ask {...ask} />
-  ) : (
-    <CannotStart action={blockedAction} why={ask.service.cannotStart} />
+}: Omit<ComponentProps<typeof Ask>, "blocked"> & {
+  readonly blockedAction: ReactNode;
+}) => {
+  const why = service.cannotStart;
+  const [last, setLast] = useState(why === undefined ? service : undefined);
+  if (why === undefined && last !== service) {
+    setLast(service);
+  }
+  const asked = why === undefined ? service : last;
+  return (
+    <>
+      {why !== undefined && <CannotStart action={blockedAction} why={why} />}
+      {asked !== undefined && (
+        <Ask {...ask} blocked={why !== undefined} service={asked} />
+      )}
+    </>
   );
+};
 
 const titleOf = (
   step: Step,

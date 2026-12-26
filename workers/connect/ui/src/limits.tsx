@@ -1,10 +1,11 @@
 import { statusToneClasses } from "console-blocks/blocks/status-label";
-import { useAtomValue } from "iii-effect-ui/react";
+import { useAtomValue, useStanding } from "iii-effect-ui/react";
 import { useEffect, useState } from "react";
 
 import { changesAt, limitLines, silentWords } from "./limit-words.ts";
 import { QUIET } from "./look.ts";
-import { limitsSaid } from "./state.ts";
+import { useReadWhen } from "./outdated.tsx";
+import { limitsSaid, serviceLimits } from "./state.ts";
 import type { AccountRow, SuiteRow } from "./suites.ts";
 
 /** A timer holds no wait much longer than three weeks. */
@@ -58,11 +59,13 @@ export const AccountLimits = ({
   suite: SuiteRow;
 }) => {
   const { at, snapshot } = useAtomValue(limitsSaid);
+  const { kind } = useStanding(useAtomValue(serviceLimits));
   const entries =
     snapshot?.accounts.filter(
       (entry) => entry.suite === suite.id && entry.account === row.account
     ) ?? [];
   const now = useNowAt(at, entries.flatMap(changesAt));
+  const readWhen = useReadWhen(serviceLimits, now);
   const several = suite.services.length > 1;
   const lines = suite.services.flatMap((service) => {
     if (snapshot === undefined || !row.on.includes(service.name)) {
@@ -100,6 +103,15 @@ export const AccountLimits = ({
   return lines.length === 0 ? (
     none
   ) : (
-    <span className="flex flex-col gap-1">{lines}</span>
+    <span className="flex flex-col gap-1">
+      {lines}
+      {kind !== "fresh" && (
+        <span className={QUIET}>
+          {kind === "updating"
+            ? "Updating…"
+            : `This couldn't be updated. ${readWhen ?? ""}`.trim()}
+        </span>
+      )}
+    </span>
   );
 };

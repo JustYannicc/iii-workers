@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import type { Start } from "../actions.ts";
 import type { Manage } from "../manage.ts";
 import { useOneSend } from "../one-send.ts";
+import { useIsOld } from "../outdated.tsx";
 import { removingIn } from "../removing.ts";
 import { removingNow, serviceLimits } from "../state.ts";
 import type { AccountRow, SuiteRow } from "../suites.ts";
@@ -111,9 +112,11 @@ export const AccountsRow = ({
     readonly way: string;
   }>();
   const [main] = entrances;
-  const limits = Option.getOrUndefined(
-    AsyncResult.value(useAtomValue(serviceLimits))
-  );
+  const limitsRead = useAtomValue(serviceLimits);
+  // The row can't say how old a figure is, so it waits for this visit's. The menu shows the last ones.
+  const limits = useIsOld(serviceLimits)
+    ? undefined
+    : Option.getOrUndefined(AsyncResult.value(limitsRead));
   /** What this page last asked of an account of this way, and what came of it. */
   const askingAt = ({ problem, suite }: Entrance): Asking | undefined =>
     asked?.way === suite.id ? { ...asked, busy, said: problem } : undefined;
@@ -143,6 +146,7 @@ export const AccountsRow = ({
         const row = suite.accounts.find((each) => each.account === account.id);
         return row && { row, suite };
       }}
+      locked={main.page.locked}
       logo={logo}
       now={now}
       onAdd={onAdd}

@@ -14,7 +14,7 @@ import type { EndsAccount, EndsLine } from "./ends-words.ts";
 
 /** The button of a line: a link where it leads to a page of the provider's. */
 const LineButton = ({
-  line: { button, url, who },
+  line: { account, button, url, who },
   onPress,
 }: {
   readonly line: EndsLine;
@@ -23,6 +23,8 @@ const LineButton = ({
   button === undefined ? null : (
     <Button
       aria-label={`${button}: ${who}`}
+      // A page of the provider's can be opened while the lists are still the last visit's.
+      disabled={account.locked === true && url === undefined}
       onClick={onPress}
       size="sm"
       variant="outline"

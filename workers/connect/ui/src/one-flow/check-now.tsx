@@ -17,11 +17,14 @@ interface Drawn {
   /** What the account is called, for a reader who cannot see its row. */
   readonly called: string;
   readonly look: CheckLook;
+  /** Whether it cannot be pressed yet. */
+  readonly off?: boolean;
 }
 
 const CheckButton = ({
   called,
   look,
+  off = false,
   onCheck,
 }: Drawn & { readonly onCheck: () => Promise<void> }) => {
   const { busy, inFlight, send } = useOneSend();
@@ -31,7 +34,7 @@ const CheckButton = ({
       aria-label={`${FIX_WORDS.check}: ${called}`}
       // The console's accent is too dark to read as text on its dark theme.
       className={asLink ? "text-foreground h-auto p-0 underline" : undefined}
-      disabled={busy}
+      disabled={busy || off}
       onClick={() => {
         if (!inFlight()) {
           void send(onCheck);
