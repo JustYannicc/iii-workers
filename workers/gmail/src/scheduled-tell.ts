@@ -1,5 +1,7 @@
 // Telling the person that a mail they scheduled did not go out, through notify::send, and whoever
 // observes the event. Neither says a subject, a text or an address.
+import type { RefusedBy } from "connect/tool-contract";
+import { Route } from "connect/tools";
 import { Duration, Effect } from "effect";
 import { call, implement, neverLanded, raise, saidOnce } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -34,6 +36,11 @@ const THERE = "The draft is still in Gmail: send it there.";
 const AGAIN =
   "The draft is still in Gmail: send it there, or have it scheduled again.";
 
+/** What the person can do now: on the tools' way no mail can be scheduled (send-by-tools.ts). */
+const whatNow = Route.pipe(
+  Effect.map((route) => (route === "tools" ? THERE : AGAIN))
+);
+
 /** What keeps an account from being used, where a person sees it: connect refuses both the same. */
 type Kept = "off" | "signed_out" | "unknown";
 
@@ -64,46 +71,66 @@ const KEPT: Record<Kept, string> = {
     "Gmail could not be used for that account when the mail was due. The Connections page in iii's console shows how the account stands.",
 };
 
+/** The same for the sign-in Google's tools take, which signing in to the account does not mend. */
+const NO_SIGN_IN_FOR_AGENTS =
+  "iii has no sign-in for agents that works for that account, and it was to go out with one. That is not the account's own sign-in.";
+
+/** Who refused a call of Google's own tools. */
+const REFUSED: Record<RefusedBy, string> = {
+  administrator:
+    "an administrator of that account does not let agents send its mail.",
+  gone: "Google no longer offers what sending it needs.",
+  limit: "Google takes no more calls from iii for now.",
+  person: "Google asked for a yes to it, and the answer was no.",
+  question:
+    "Google wants your own yes to it first, and iii cannot ask you that for a scheduled mail.",
+};
+
 /** Why it was not sent, and what the person can do. */
-const whyNot = (row: Scheduled, kept: Kept) => {
+const whyNot = (row: Scheduled, kept: Kept, again: string) => {
   if (row.status === "changed") {
     // One from before the worker kept which draft was approved: nobody can say that it changed.
     return row.draft_message_id === undefined
-      ? `it was scheduled before an update, and what you approved then was not kept. ${AGAIN}`
-      : `its draft changed after you approved it. ${AGAIN}`;
+      ? `it was scheduled before an update, and what you approved then was not kept. ${again}`
+      : `its draft changed after you approved it. ${again}`;
   }
   if (row.failure === "SignInRequired") {
-    return `${KEPT[kept]} ${AGAIN}`;
+    const why =
+      row.by_tools === true && kept !== "off"
+        ? NO_SIGN_IN_FOR_AGENTS
+        : KEPT[kept];
+    return `${why} ${again}`;
   }
   if (row.failure === "AccountNotFound") {
-    return `no account of that name is connected any more. Connect it on the Connections page in iii's console. ${AGAIN}`;
+    return `no account of that name is connected any more. Connect it on the Connections page in iii's console. ${again}`;
   }
   if (row.failure === "AccountChanged") {
     return "another Google account is connected under that name now, and a mail never goes out as somebody else. The draft is still in Gmail of the account you scheduled it from: send it there.";
   }
   if (row.failure === "OutcomeUnknown") {
-    return `it was cut short before Gmail was asked. ${AGAIN}`;
+    return `it was cut short before Gmail was asked. ${again}`;
   }
-  if (row.failure === "QuestionOpen" || row.refused_by === "question") {
-    return `Google wants your own yes to it first, and iii cannot ask you that for a scheduled mail. ${THERE}`;
+  const by = row.failure === "QuestionOpen" ? "question" : row.refused_by;
+  if (by !== undefined) {
+    return `${REFUSED[by]} ${again}`;
   }
   if (row.failure === "ToolNotListed") {
-    return `iii was not ready to send it, as right after an update. ${THERE}`;
+    return `iii was not ready to send it, as right after an update. ${again}`;
   }
-  const failure = {
-    _tag: row.failure ?? "",
-    status: row.gmail_status ?? 0,
-    ...(row.refused_by !== undefined && { by: row.refused_by }),
-  };
+  const failure = { _tag: row.failure ?? "", status: row.gmail_status ?? 0 };
   return passing(failure)
-    ? `Gmail could not be reached or had no time for it. ${AGAIN}`
-    : `Gmail refused it. ${AGAIN}`;
+    ? `Gmail could not be reached or had no time for it. ${again}`
+    : `Gmail refused it. ${again}`;
 };
 
 /** One notice for each mail, however often it is given: notify sends none twice under the same id. */
 export const noticeIdOf = (id: string) => `scheduled/${id}`;
 
-const noticeOf = (row: Scheduled, kept: Kept): typeof notify.input.Type => {
+const noticeOf = (
+  row: Scheduled,
+  kept: Kept,
+  again: string
+): typeof notify.input.Type => {
   const when = momentOf(row.send_at_given ?? row.send_at)?.said ?? row.send_at;
   const mail = `The mail you scheduled for ${when} from the account ${JSON.stringify(row.account)}`;
   const deliveryId = noticeIdOf(row.id);
@@ -117,7 +144,7 @@ const noticeOf = (row: Scheduled, kept: Kept): typeof notify.input.Type => {
     : {
         body: "A mail you scheduled in Gmail did not go out. Open Inbox in iii to see why.",
         deliveryId,
-        details: `${mail} was not sent, because ${whyNot(row, kept)}`,
+        details: `${mail} was not sent, because ${whyNot(row, kept, again)}`,
         title: "A scheduled mail was not sent",
       };
 };
@@ -127,11 +154,13 @@ const noticeOf = (row: Scheduled, kept: Kept): typeof notify.input.Type => {
  * chat asked to be left alone, if it did.
  */
 export const tellPerson = (row: Scheduled) =>
-  (row.failure === "SignInRequired"
-    ? keptNow(row.account)
-    : Effect.succeed<Kept>("unknown")
-  ).pipe(
-    Effect.flatMap((kept) => call(notify, noticeOf(row, kept))),
+  Effect.all([
+    row.failure === "SignInRequired"
+      ? keptNow(row.account)
+      : Effect.succeed<Kept>("unknown"),
+    whatNow,
+  ]).pipe(
+    Effect.flatMap(([kept, again]) => call(notify, noticeOf(row, kept, again))),
     Effect.as({ told: true as const }),
     // notify has it: it still tries, gave up after a day, or cannot say whether it arrived. iii shows
     // it either way, and under its id it would not be sent again.

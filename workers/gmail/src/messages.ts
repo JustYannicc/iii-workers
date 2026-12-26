@@ -122,7 +122,11 @@ const searchByApi = (
         { concurrency: AT_ONCE }
       )
     ),
-    Effect.map((messages) => messages.map(summaryOf))
+    Effect.map((messages) => ({
+      left_out: [],
+      messages: messages.map(summaryOf),
+      more_pages: false,
+    }))
   );
 
 export const searchMessagesLive = implement(searchMessages, (input) =>
@@ -142,11 +146,21 @@ export const searchMessagesLive = implement(searchMessages, (input) =>
     );
     const messages = results
       .flatMap(({ account, value }) =>
-        value.map((message) => ({ account, ...message }))
+        value.messages.map((message) => ({ account, ...message }))
       )
       .toSorted((a, b) => b.received_at.localeCompare(a.received_at));
+    const incomplete = results.flatMap(
+      ({ account, value: { left_out, more_pages } }) =>
+        left_out.length > 0 || more_pages
+          ? [{ account, left_out, more_pages }]
+          : []
+    );
     log.set({ gmail: { found: messages.length } });
-    return { messages, missed };
+    return {
+      messages,
+      missed,
+      ...(incomplete.length > 0 && { incomplete }),
+    };
   })
 );
 

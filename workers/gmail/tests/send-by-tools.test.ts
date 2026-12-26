@@ -69,6 +69,10 @@ const sending = async (
   return { faults, result, sent, tools: sent.map(({ tool }) => tool) };
 };
 
+/** What an address of Google's that is not there answers: the very words of the API. */
+const API_404 = toolReply.http(404, {
+  error: { code: 404, message: "Not found.", status: "NOT_FOUND" },
+});
 const BOTH = ["get_draft", "send_message"];
 
 test("the draft is looked at without its words, then sent as it is, once", async () => {
@@ -96,7 +100,15 @@ test.each([
   ["a 403", googleRefusal(403, "PERMISSION_DENIED"), "not_sent"],
   ["a 401", toolReply.http(401), "not_sent"],
   ["no connection", toolReply.unreachable, "not_sent"],
-  ["a 404", googleRefusal(404, "NOT_FOUND"), "draft_gone"],
+  ["the tool's own not found", googleRefusal(404, "NOT_FOUND"), "draft_gone"],
+  [
+    "a 404 of the tool's without that code",
+    googleRefusal(404, "OTHER"),
+    "not_sent",
+  ],
+  ["a 404 of the address", toolReply.http(404), "not_sent"],
+  ["a 404 of the address, said as the API says it", API_404, "not_sent"],
+  ["an unknown method", toolReply.rpcError(-32_601, 404), "not_sent"],
   [
     "the tool's own 429",
     googleRefusal(429, "RESOURCE_EXHAUSTED"),
@@ -144,6 +156,22 @@ test("a draft that is not what was approved, or not shown as it is, is not sent"
       result._tag === "Failure" && result.failure instanceof failure,
       String(result)
     );
+    assert.deepEqual(called, ["get_draft"]);
+  }
+});
+
+test("a look at an address that is not there says nothing of the draft", async () => {
+  for (const look of [
+    toolReply.http(404),
+    API_404,
+    toolReply.rpcError(-32_601, 404),
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one send after the other.
+    const { result, tools: called } = await sending(toolReply.answers(SENT), {
+      look,
+    });
+    assert.ok(result._tag === "Failure");
+    assert.equal(result.failure._tag, "ServiceUnavailable");
     assert.deepEqual(called, ["get_draft"]);
   }
 });
