@@ -9,20 +9,22 @@ jobs:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 4
       matrix:
         include:
-          - { name: "the Add project screen, console: types, lint, format", run: "checks" }
-          - { name: "the Add project screen, console: tests 1 of 2", run: "pnpm test --shard=1/2" }
-          - { name: "the Add project screen, console: tests 2 of 2", run: "pnpm test --shard=2/2" }
+          - { name: "the Add project screen, console: types, lint, format", run: "checks", commit: "e44c93044dd5d2682b0a2ca421c4de883f7dc2e4", base: "32a2ae61cd8f065fc5831622a6335795c9a4e758" }
+          - { name: "the Add project screen, console: tests 1 of 2", run: "pnpm test --shard=1/2", commit: "e44c93044dd5d2682b0a2ca421c4de883f7dc2e4", base: "32a2ae61cd8f065fc5831622a6335795c9a4e758" }
+          - { name: "the Add project screen, console: tests 2 of 2", run: "pnpm test --shard=2/2", commit: "e44c93044dd5d2682b0a2ca421c4de883f7dc2e4", base: "32a2ae61cd8f065fc5831622a6335795c9a4e758" }
+          - { name: "a new chat asks for its project, console: the quick dialog", run: "dialog", commit: "ee87cf1bc7f7ebf381658f17e799b6cfd7e93b74", base: "48c1403884c2a6dfb18c79639e1821e320a1af8c" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      COMMIT: 32a2ae61cd8f065fc5831622a6335795c9a4e758
+      COMMIT: ${{ matrix.commit }}
+      BASE: ${{ matrix.base }}
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 60 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 80 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Get ready
         working-directory: ade/web
@@ -32,7 +34,15 @@ jobs:
         run: |
           checks() {
             red=0; pnpm typecheck || red=1; pnpm lint:design || red=1
-            pnpm exec biome check $(git diff --relative --name-only --diff-filter=d b5bf384060383e25b378bbab0f1f216244c845c5 HEAD) || red=1
+            pnpm exec biome check $(git diff --relative --name-only --diff-filter=d "$BASE" HEAD -- "*.ts" "*.tsx") || red=1
+            return $red
+          }
+          # Then the fix is taken out: its test has to fail.
+          dialog() {
+            red=0; checks || red=1; T=src/components/chat/NewChatDialog.test.tsx
+            pnpm exec vitest run $T src/components/projects || red=1
+            git checkout -q "$BASE" -- src/components/chat/NewChatDialog.tsx
+            if pnpm exec vitest run $T > "$RUNNER_TEMP/bite" 2>&1; then echo "NOT FOUND"; red=1; else grep -aE "FAIL|AssertionError|Tests " "$RUNNER_TEMP/bite"; fi
             return $red
           }
           ${{ matrix.run }}
