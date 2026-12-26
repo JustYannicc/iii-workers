@@ -62,7 +62,8 @@ Entry `default-podcasts` in the default Compose namespace (`podcasts` when start
 | `podcasts::feeds::unfollow`, `podcasts::feeds::resume` | Stops reading a feed, and takes it up again | `NoSuchFeed`, `StoreUnavailable` |
 | `podcasts::episodes::list`, `podcasts::episodes::get` | Episodes newest first, by feed, time or words; one with its recording, chapters and transcripts | `NoSuchEpisode`, `StoreUnavailable` |
 | `podcasts::episodes::item` | One episode as the item `watching::later::save` and `watching::history::record` take | `NoSuchEpisode`, `StoreUnavailable` |
-| `podcasts::episodes::copy` | Puts an episode's recording into iii's storage, a private one's too, see [Playing an episode](#playing-an-episode) | `CopyFailed`, `FeedRefused`, `NoSuchEpisode`, `StoreUnavailable` |
+| `podcasts::episodes::copy` | Puts an episode's recording into iii's storage, a private one's too, see [Playing an episode](#playing-an-episode); takes the title, the show and whether it is private too, so whoever is asked reads what comes | `CopyFailed`, `FeedRefused`, `NoSuchEpisode`, `NotThatEpisode`, `StoreUnavailable` |
+| `podcasts::episodes::copied` | How far a copy is, its file once it is there, or why the last one failed; starts nothing and asks nobody | `CopyFailed`, `NoSuchEpisode`, `StoreUnavailable` |
 | `podcasts::feeds::add`, `podcasts::feeds::move`, `podcasts::feeds::open`, `podcasts::feeds::import` | The console page's own: a typed address, a feed's new address, a private feed that is free after all, another app's exported list (OPML) | `FeedRefused`, `AlreadyFollowed`, `NoSuchFeed`, `PrivateAddress`, `StoreUnavailable` |
 | `podcasts::feeds::delete` | Deletes a feed for good on the person's approval of exactly that call, which names it (`title_now`) and says whether it is private (`private_now`): its episodes and positions, the address kept for it, and within minutes its episodes' copies | `FeedRefused`, `FeedsAlike`, `NeedsPersonApproval`, `NoSuchFeed`, `NotThatFeed`, `StoreUnavailable` |
 | `podcasts::feeds::remove` | The console page's own button for the same, which asks the person itself | `FeedRefused`, `NoSuchFeed`, `NotThatFeed`, `StoreUnavailable` |
@@ -78,15 +79,16 @@ For one episode of a show nobody wants to follow, `podcasts::feeds::follow` take
 `podcasts::episodes::get` has a public episode's address. A private one's is the listener's key, so it is played from a copy:
 
 ```sh
-iii call podcasts::episodes::copy id=<episode id>
-# { "status": "working", "bytes": 31457280 }   later, the same call:
+iii call podcasts::episodes::copy --json '{"id":"<episode id>","title_now":"The Night Train","show_now":"Members Only","private_now":true}'
+# { "status": "working", "bytes": 31457280 }
+iii call podcasts::episodes::copied id=<episode id>
 # { "status": "done", "file": { "bucket": "media", "key": "podcasts/<episode id>/<copy>.mp3" }, "content_type": "audio/mpeg", "bytes": …, "sha256": "…", "expires_at": "…" }
 iii call storage::presignUrl bucket=media key=<file.key> method=GET expires_in_seconds=3600
 ```
 
-The link plays in any player, answers `Range`, so one can seek, and ends by itself. The copy goes too, `keep_copies_days` after it was last asked for. When the feed puts another recording in the episode's place, the next call copies that one. Its `sha256` names these very bytes: a host may put other adverts into the next download, so a position or a clip is right for this copy.
+The link plays in any player, answers `Range`, so one can seek, and ends by itself. The copy goes too, `keep_copies_days` after `copy` was last asked for it; looking with `copied` keeps it no longer. When the feed puts another recording in the episode's place, the next call copies that one. Its `sha256` names these very bytes: a host may put other adverts into the next download, so a position or a clip is right for this copy.
 
-For a private episode the feed is read again, since its rows hold no address, and the episode found in it; one the feed no longer lists cannot be copied (`not_listed`). The host counts a copy as a download by that listener, so ask for what is about to be played, not for a whole archive. The recording passes through a file on the worker's host that only its user may read, two at a time. A copy under way runs on when the call that began it has answered, and one that failed meanwhile is told to the next call. A restart cuts a copy off; the next call starts it again.
+For a private episode the feed is read again, since its rows hold no address, and the episode found in it; one the feed no longer lists cannot be copied (`not_listed`). The host counts a copy as a download by that listener, so ask for what is about to be played, not for a whole archive. The recording passes through a file on the worker's host that only its user may read, two at a time. A copy under way runs on when the call that began it has answered, and `podcasts::episodes::copied` follows it without asking for it again: it waits a while, then says `working`, `done`, `failed` with why (for ten minutes, or until the next try) or `none`. A restart cuts a copy off (`none`); `copy` starts it again.
 
 ### Behind the watching layer
 
@@ -135,7 +137,7 @@ The worker asks podcast hosts itself, not through `web::fetch`: a call's payload
 
 ## Permissions
 
-Agents may search, follow, read and unfollow. A copy of an episode (`podcasts::episodes::copy`) waits for the person's yes where the gate asks about what no rule allows; a player calls it directly. Deleting is for good, so `podcasts::feeds::delete` runs only once the person approved exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)): put it in the gate's `always_ask`. A feed whose title reads like that of another one kept, both private or both public, is refused (`FeedsAlike`), since the line the person reads would fit both; they delete it on the page. `podcasts::feeds::remove` is the page's button alone. The page's five functions and the events' poll are denied. The events are private: only the worker raises them, and a chat may observe them.
+Agents may search, follow, read and unfollow. A copy of an episode (`podcasts::episodes::copy`) costs nothing and reaches no person, so the worker itself asks nobody and a player calls it directly. A private show's host counts it as a download of the listener's, though: a deployment that wants the person asked puts it in the gate's `always_ask`, where they read which episode of which show comes. Every call of `copy` asks then, also one that only keeps a copy longer; `podcasts::episodes::copied` never does, so whoever looks with it first asks once per copy. Deleting is for good, so `podcasts::feeds::delete` runs only once the person approved exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)): put it in the gate's `always_ask`. A feed whose title reads like that of another one kept, both private or both public, is refused (`FeedsAlike`), since the line the person reads would fit both; they delete it on the page. `podcasts::feeds::remove` is the page's button alone. The page's five functions and the events' poll are denied. The events are private: only the worker raises them, and a chat may observe them.
 
 ## Observability
 

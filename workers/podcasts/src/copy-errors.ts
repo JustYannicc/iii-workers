@@ -17,6 +17,7 @@ export const CopyProblem = Schema.Literals([
   "address_unusable",
   "too_large",
   "storage_unavailable",
+  "storage_silent",
   "host_disk",
 ]);
 export type CopyProblem = typeof CopyProblem.Type;
@@ -34,6 +35,8 @@ const COPY_WORDS = {
     "the feed no longer lists the episode, and a private episode's address is only in its feed",
   refused: "the host refused to send the recording",
   sign_in_refused: "the host did not accept the key or password for it",
+  storage_silent:
+    "iii's storage did not answer, so nobody knows whether the copy is there; nothing was copied, look again in a moment",
   storage_unavailable:
     "iii's storage did not take it; check that the storage worker runs and the bucket in the settings exists",
   timeout: "the host did not send it in time",

@@ -5,9 +5,10 @@
 // user may read. Neither its address nor a part of it is answered, logged or used in a name.
 //
 // A copy outlives the call that asked for it: one runs for an episode at a time, every call for it
-// waits on that one and answers `working` when its wait is over. One that failed meanwhile is told to
-// the next call, which starts no other. A restart cuts a copy off: the next call starts it again, and
-// what was begun goes with the expired ones.
+// waits on that one and answers `working` when its wait is over. podcasts::episodes::copied looks
+// without starting anything, so a caller who has to ask a person first asks once: it tells how far a
+// copy is, why the last one failed, and where the file is. A restart cuts a copy off: the next call
+// starts it again, and what was begun goes with the expired ones.
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -27,14 +28,21 @@ import {
 import { withLogger } from "evlog/effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
+import { implementDescription } from "person-approval";
 
 import { readAddress, sameDoor } from "./addresses.ts";
 import { addressOf, askHost } from "./ask-host.ts";
-import { copyEpisode } from "./contracts.ts";
+import {
+  copiedEpisode,
+  copyEpisode,
+  describeCopyEpisode,
+  NotThatEpisode,
+} from "./contracts.ts";
 import type { EpisodeCopy } from "./contracts.ts";
 import { CopyFailed, CopyProblem } from "./copy-errors.ts";
 import * as copies from "./copy-store.ts";
 import type { CopyRow } from "./copy-store.ts";
+import { copying as copyAsked } from "./copy.contracts.ts";
 import { NoSuchEpisode } from "./episode-errors.ts";
 import { listedNow, recognised } from "./episode-row.ts";
 import { episodeById, knownEpisodes } from "./episode-store.ts";
@@ -44,6 +52,7 @@ import { feedById } from "./feed-store.ts";
 import { Fetcher } from "./fetch-feed.ts";
 import type { Address } from "./fetch-feed.ts";
 import { writingFor } from "./read.ts";
+import { kindOf } from "./recording-kind.ts";
 import { settings } from "./settings.ts";
 import { canStore, erase, isThere, upload } from "./storage.ts";
 
@@ -139,63 +148,6 @@ const recordingOf = (episode: EpisodeRow) =>
       takesSignIn ? { ...recording, password, username } : recording
     );
   });
-
-const ENDINGS = new Map([
-  ["application/ogg", "ogg"],
-  ["audio/aac", "aac"],
-  ["audio/flac", "flac"],
-  ["audio/m4a", "m4a"],
-  ["audio/mp3", "mp3"],
-  ["audio/mp4", "m4a"],
-  ["audio/mpeg", "mp3"],
-  ["audio/ogg", "ogg"],
-  ["audio/opus", "opus"],
-  ["audio/wav", "wav"],
-  ["audio/x-m4a", "m4a"],
-  ["audio/x-wav", "wav"],
-  ["video/mp4", "mp4"],
-  ["video/quicktime", "mov"],
-  ["video/webm", "webm"],
-  ["video/x-m4v", "m4v"],
-]);
-const BY_ENDING = new Map([
-  ["aac", "audio/aac"],
-  ["flac", "audio/flac"],
-  ["m4a", "audio/mp4"],
-  ["m4v", "video/mp4"],
-  ["mov", "video/quicktime"],
-  ["mp3", "audio/mpeg"],
-  ["mp4", "video/mp4"],
-  ["ogg", "audio/ogg"],
-  ["opus", "audio/ogg"],
-  ["wav", "audio/wav"],
-  ["webm", "video/webm"],
-]);
-
-/** What says nothing of a file: a host that serves any of them the same way. */
-const NAMELESS = new Set([
-  "",
-  "application/octet-stream",
-  "binary/octet-stream",
-]);
-
-/**
- * What a recording is, by its host's word, else by its address's ending. A list of parts
- * (mpegurl) and a web page are none.
- */
-export const kindOf = (contentType: string, address: string) => {
-  const said = (contentType.split(";")[0] ?? "").trim().toLowerCase();
-  const ending = nodePath.extname(new URL(address).pathname).slice(1);
-  const type = NAMELESS.has(said) ? BY_ENDING.get(ending.toLowerCase()) : said;
-  if (
-    type === undefined ||
-    type.includes("mpegurl") ||
-    !/^(?:audio|video)\/[\w.+-]+$|^application\/ogg$/u.test(type)
-  ) {
-    return;
-  }
-  return { ending: ENDINGS.get(type) ?? "bin", type };
-};
 
 /** A folder of this host only the worker's user may open, gone when the copy is over. */
 const FOLDER = "podcasts-copy-";
@@ -323,21 +275,12 @@ interface Job {
 }
 const jobs = new Map<string, Job>();
 
-/** How long a failure nobody waited for is kept to be told. */
-const UNTOLD_MS = 10 * 60_000;
-const untold = new Map<
+/** How long it is told why the last copy of an episode failed. */
+const TOLD_MS = 10 * 60_000;
+const failures = new Map<
   string,
   { readonly atMs: number; readonly failure: NotMade }
 >();
-
-/** A failure of the copy asked for before, told once. */
-const toldNow = (id: string, nowMs: number) => {
-  const found = untold.get(id);
-  untold.delete(id);
-  return found !== undefined && nowMs - found.atMs < UNTOLD_MS
-    ? found.failure
-    : undefined;
-};
 
 /** Starts the one copy of an episode, which runs on after the call that asked for it answered. */
 const start = (episode: EpisodeRow) =>
@@ -345,12 +288,13 @@ const start = (episode: EpisodeRow) =>
     const { id } = episode;
     const job: Job = { bytes: 0, done: yield* Deferred.make<Made, NotMade>() };
     jobs.set(id, job);
+    failures.delete(id);
     const run = makeCopy(episode, (bytes) => {
       job.bytes = bytes;
     }).pipe(
       Effect.tapError((failure) =>
         Clock.currentTimeMillis.pipe(
-          Effect.map((atMs) => untold.set(id, { atMs, failure }))
+          Effect.map((atMs) => failures.set(id, { atMs, failure }))
         )
       ),
       withLogger("podcasts::episodes::copy#copy", {
@@ -373,7 +317,7 @@ const answered = (row: CopyRow): typeof EpisodeCopy.Type => ({
   status: "done",
 });
 
-/** The copy there is, kept from now on as long as a new one, when its file is still there. */
+/** The copy of an episode as it is now, when its file is still there. */
 const standing = (id: string) =>
   Effect.gen(function* lookingForCopy() {
     const row = yield* copies.copyOf(id, yield* copies.madeOf(id));
@@ -384,44 +328,123 @@ const standing = (id: string) =>
     const there = yield* isThere({
       bucket: row.bucket,
       key: row.object_key,
-    }).pipe(Effect.mapError(() => failed(id)("storage_unavailable")));
+    }).pipe(Effect.mapError(() => failed(id)("storage_silent")));
+    return there ? row : undefined;
+  });
+
+/** The same, kept from now on as long as a new one. */
+const keptOn = (id: string) =>
+  Effect.gen(function* keepingOn() {
+    const row = yield* standing(id);
+    if (row === undefined) {
+      return;
+    }
+    failures.delete(id);
     const { keep_copies_days: days } = yield* settings.get;
     const expiresMs = (yield* Clock.currentTimeMillis) + days * DAY_MS;
-    return there && (yield* copies.keepUntil(row.object_key, expiresMs))
+    return (yield* copies.keepUntil(row.object_key, expiresMs))
       ? { ...row, expires_ms: expiresMs }
       : undefined;
   });
 
+/** What a copy under way came to within the wait. */
+const awaited = (job: Job, seconds: number) =>
+  Deferred.await(job.done).pipe(
+    Effect.timeoutOption(Duration.seconds(seconds)),
+    Effect.map(
+      Option.match({
+        onNone: () => ({ bytes: job.bytes, status: "working" as const }),
+        onSome: answered,
+      })
+    )
+  );
+
 export const copyEpisodeLive = implement(
   copyEpisode,
-  ({ id, wait_seconds: seconds = WAIT_SECONDS }) =>
+  ({
+    id,
+    private_now,
+    show_now,
+    title_now,
+    wait_seconds: seconds = WAIT_SECONDS,
+  }) =>
     Effect.gen(function* copyHandler() {
       const log = yield* EvlogLogger;
       log.set({ podcasts: { episode: id } });
       const episode = yield* episodeById(id);
+      if (
+        episode.title !== title_now ||
+        episode.show !== show_now ||
+        (episode.private === 1) !== private_now
+      ) {
+        return yield* new NotThatEpisode({ id });
+      }
       if (!jobs.has(id)) {
-        const failure = toldNow(id, yield* Clock.currentTimeMillis);
-        if (failure !== undefined) {
-          log.set({ podcasts: { failed_before: true } });
-          return yield* Effect.fail(failure);
-        }
-        const there = yield* standing(id);
+        const there = yield* keptOn(id);
         if (there !== undefined) {
           log.set({ podcasts: { copied_before: true } });
           return answered(there);
         }
       }
       // Another call may have started it while storage was asked.
-      const job = jobs.get(id) ?? (yield* start(episode));
-      const waited = yield* Deferred.await(job.done).pipe(
-        Effect.tapError(() => Effect.sync(() => untold.delete(id))),
-        Effect.timeoutOption(Duration.seconds(seconds))
-      );
-      return Option.isSome(waited)
-        ? answered(waited.value)
-        : { bytes: job.bytes, status: "working" as const };
+      return yield* awaited(jobs.get(id) ?? (yield* start(episode)), seconds);
     })
 );
+
+export const describeCopyEpisodeLive = implementDescription(
+  describeCopyEpisode,
+  copyAsked.line
+);
+
+/** Why the last copy failed, while that is still news. */
+const lastFailure = (id: string, nowMs: number) => {
+  const last = failures.get(id);
+  if (last === undefined || nowMs - last.atMs >= TOLD_MS) {
+    failures.delete(id);
+    return;
+  }
+  const { failure } = last;
+  return {
+    message: failure.message,
+    reason: "reason" in failure ? failure.reason : failure._tag,
+    status: "failed" as const,
+  };
+};
+
+export const copiedEpisodeLive = implement(
+  copiedEpisode,
+  ({ id, wait_seconds: seconds = WAIT_SECONDS }) =>
+    Effect.gen(function* copiedHandler() {
+      const log = yield* EvlogLogger;
+      log.set({ podcasts: { episode: id } });
+      yield* episodeById(id);
+      const job = jobs.get(id);
+      if (job !== undefined) {
+        const now = yield* Effect.option(awaited(job, seconds));
+        if (Option.isSome(now)) {
+          return now.value;
+        }
+      }
+      // A copy that is there counts before the failure of a later one.
+      const row = yield* standing(id);
+      const nowMs = yield* Clock.currentTimeMillis;
+      // One whose time is over may go at any moment.
+      if (row !== undefined && row.expires_ms > nowMs) {
+        return answered(row);
+      }
+      // Begun while storage was asked.
+      const begun = jobs.get(id);
+      return begun === undefined
+        ? (lastFailure(id, nowMs) ?? { status: "none" as const })
+        : { bytes: begun.bytes, status: "working" as const };
+    })
+);
+
+export const copiesLive = [
+  copyEpisodeLive,
+  describeCopyEpisodeLive,
+  copiedEpisodeLive,
+] as const;
 
 /** Deletes one file whose time is over, unless somebody asked for it again just now. */
 const drop = (row: CopyRow) =>
