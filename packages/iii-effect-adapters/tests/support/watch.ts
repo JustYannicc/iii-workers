@@ -64,6 +64,8 @@ export const setup = (
     /** What is news, when it is not a move or a comment. */
     readonly news?: (now: Board) => readonly string[];
     readonly refuseRaise?: () => boolean;
+    /** The code a refused raise fails with; `TIMEOUT` when absent, which may have landed. */
+    readonly refusedAs?: string;
     /** What a look makes of the board, given what it was told the card was before. */
     readonly found?: (now: Board, before: Board | undefined) => Board;
     /** A call that gets no answer. */
@@ -153,7 +155,7 @@ export const setup = (
           if (options.refuseRaise?.() === true) {
             return Effect.fail(
               new CallFailed({
-                code: "TIMEOUT",
+                code: options.refusedAs ?? "TIMEOUT",
                 functionId: made.functionId,
                 message: "no answer",
               })

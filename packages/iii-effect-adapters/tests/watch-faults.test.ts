@@ -288,6 +288,34 @@ test("an event nobody takes does not keep a watch alive whose chat is gone", asy
   );
 });
 
+/** How many events a chat gets of one change whose raise is refused eight times. */
+const toldAfterRefusals = async (refusedAs: string) => {
+  let left = 0;
+  const at = setup({
+    refuseRaise: () => {
+      left -= 1;
+      return left >= 0;
+    },
+    refusedAs,
+  });
+  await run(
+    at,
+    Effect.gen(function* body() {
+      yield* begin("w1", 60);
+      left = 8;
+      at.service.change({ column: "doing" });
+      yield* wait(30);
+    })
+  );
+  return at.service.told.length;
+};
+
+test("an event that never landed stays owed however often; one that may have is given up", async () => {
+  assert.equal(await toldAfterRefusals("function_not_found"), 1);
+  assert.equal(await toldAfterRefusals("caller_unanswered"), 1);
+  assert.equal(await toldAfterRefusals("TIMEOUT"), 0);
+});
+
 test("a record of another version goes a week after its end, and is left alone until then", async () => {
   const at = setup();
   const week = 7 * 24 * 60 * 60 * 1000;
