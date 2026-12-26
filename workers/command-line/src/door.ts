@@ -12,7 +12,7 @@ import { ToolNotRun } from "./contracts.ts";
 import type { read, ToolName } from "./contracts.ts";
 import type { Ask, Reply } from "./frames.ts";
 import { maskedBody } from "./masking.ts";
-import { isOpen } from "./open.ts";
+import { isFile, isOpen } from "./open.ts";
 import { TEMPLATES, TOOLS } from "./tools.ts";
 
 export type Stopped = (typeof read.output.Type)["stopped"][number]["why"];
@@ -118,7 +118,7 @@ const MOVES_ON = new Set([301, 302, 303]);
 /**
  * Why a redirect ends here instead of going to the tool. A change is made where the person said and
  * nowhere else: some tools send a change again to wherever any redirect leads, so none sees one. A
- * read ends here when connect did not follow it out of the service.
+ * read ends here when it leads out of the service, unless it is a file, which connect fetches there.
  */
 const endsHere = (
   method: string,
@@ -126,10 +126,13 @@ const endsHere = (
   redirect: string | null
 ): Stopped | undefined => {
   const isChange = method !== "GET";
-  if (REPEATS.has(status) && (isChange || redirect === null)) {
-    return "led_away";
+  if (!(REPEATS.has(status) || MOVES_ON.has(status))) {
+    return undefined;
   }
-  return isChange && MOVES_ON.has(status) ? "redirected" : undefined;
+  if (isChange) {
+    return REPEATS.has(status) ? "led_away" : "redirected";
+  }
+  return redirect === null ? "led_away" : undefined;
 };
 
 /** A request, filled one field at a time. */
@@ -193,7 +196,7 @@ export const passOn = (
     params: at.params,
     path: TEMPLATES[at.template],
     query,
-    redirects: "away",
+    redirects: isFile(run.tool, METHODS[method], at.parts) ? "away" : "none",
     service: tool.service,
   };
   if (ask.accept !== "") {

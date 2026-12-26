@@ -213,7 +213,7 @@ test("a redirect is asked for by the tool itself, at an address on the list", as
     "GET /api/v4/projects/1",
     "GET /api/v4/projects/2?simple=true",
   ]);
-  assert.ok(sent.every(({ redirects }) => redirects === "away"));
+  assert.ok(sent.every(({ redirects }) => redirects === "none"));
 });
 
 test.each([
@@ -292,6 +292,43 @@ test("a read is asked for again where the service says", async () => {
   assert.ok(result._tag === "Success");
   assert.match(result.success.stdout, /arrived/u);
   assert.equal(sent.length, 2);
+});
+
+test.each([301, 302, 303, 307, 308])(
+  "a read answered with a %i that leaves the service ends there",
+  async (status) => {
+    const { run: go, sent } = world({
+      answer: () => ({ body: '{"arrived":true}', status }),
+    });
+    const result = await go(call(read, command("GET", "/api/v4/projects/1")));
+    assert.ok(result._tag === "Success");
+    assert.notEqual(result.success.exit_code, 0);
+    assert.doesNotMatch(result.success.stdout, /arrived/u);
+    assert.deepEqual(result.success.stopped, [
+      { method: "GET", why: "led_away" },
+    ]);
+    assert.deepEqual(sent.map(wentTo), ["GET /api/v4/projects/1"]);
+  }
+);
+
+test("only a file may be fetched at another host", async () => {
+  const { run: go, sent } = world();
+  const file = "/api/v4/projects/1/repository/files/a%2Eb/raw";
+  for (const path of [
+    file,
+    "/api/v4/projects/1/repository/files/a%2Eb",
+    "/api/v4/projects/1/jobs/2/trace",
+    "/api/v4/projects/1/merge_requests/2/raw_diffs",
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one stand-in, in order.
+    const result = await go(call(read, command("GET", path)));
+    assert.ok(result._tag === "Success");
+    assert.deepEqual(result.success.stopped, []);
+  }
+  assert.deepEqual(
+    sent.map(({ redirects }) => redirects),
+    ["away", "none", "none", "none"]
+  );
 });
 
 test("a connect that does not say where an answer is from is refused", async () => {
