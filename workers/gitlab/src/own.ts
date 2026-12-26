@@ -236,12 +236,13 @@ export const takesNobodyOff =
  * merge asks for, and only there does a message such as `Closes #4` close an issue.
  */
 export const besideDefault =
-  (branch: string): Condition =>
+  (
+    branch: string,
+    why = "the commit may go straight to the default branch"
+  ): Condition =>
   ({ place }) =>
     Effect.succeed(
-      (place.default_branch ?? branch) === branch
-        ? "the commit may go straight to the default branch"
-        : undefined
+      (place.default_branch ?? branch) === branch ? why : undefined
     );
 
 /**

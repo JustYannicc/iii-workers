@@ -15,6 +15,7 @@ const INSTEAD = new Map(
     merge: "gitlab::mr::merge",
     milestone: "gitlab::issue::edit",
     ready: "gitlab::mr::edit",
+    rebase: "gitlab::mr::rebase",
     reassign: "gitlab::issue::edit or gitlab::mr::edit",
     reassign_reviewer: "gitlab::mr::edit",
     remove_due_date: "gitlab::issue::edit",

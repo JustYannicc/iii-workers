@@ -15,6 +15,7 @@ import { matched, pathOf, spelledIn } from "./api-writes.ts";
 import type { ApiWrite, Matched } from "./api-writes.ts";
 import { api, apiGet, NotOffered, NotWhatWasApproved } from "./contracts.ts";
 import { credentialRefusal } from "./credentials.ts";
+import { ALREADY_SO } from "./ending.ts";
 import { heldTo } from "./held.ts";
 import { isFields } from "./json.ts";
 import type { Json } from "./json.ts";
@@ -105,9 +106,6 @@ const sendOnce = Effect.fnUntraced(function* sendOnce(
     said,
   };
 });
-
-/** What GitLab answers a write that asks for what is so already, such as a star on a starred project. */
-const ALREADY_SO = 304;
 
 /** One request that is answered at the path it names, or not at all: a write, or a read before one. */
 const send = Effect.fnUntraced(function* send(where: Where, sending: Sending) {

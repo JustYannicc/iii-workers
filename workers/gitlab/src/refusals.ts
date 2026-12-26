@@ -51,8 +51,16 @@ const Now = Schema.Struct({
 /** What was asked for, and the head that was given. */
 interface Asked {
   readonly sha: string | undefined;
-  readonly verb: "approve" | "merge";
+  readonly verb: "approve" | "merge" | "rebase" | "stop";
 }
+
+const MAY_NOT = {
+  approve: "this account may not approve it, or has approved it already.",
+  merge: "this account may not merge it.",
+  rebase:
+    "this account may not push to its branch, that branch is gone, or it is protected from being rewritten.",
+  stop: "this account may not stop it.",
+} as const satisfies Readonly<Record<Asked["verb"], string>>;
 
 const whyNot = (
   status: number,
@@ -60,13 +68,14 @@ const whyNot = (
   now: typeof Now.Type
 ): string => {
   if (status === 401 || status === 403) {
-    return verb === "merge"
-      ? "this account may not merge it."
-      : "this account may not approve it, or has approved it already.";
+    return MAY_NOT[verb];
   }
   const over = STATES.get(now.state);
   if (over !== undefined) {
     return `${over}.`;
+  }
+  if (status === 409 && verb === "rebase") {
+    return "GitLab could not start it at that moment. Try again in a moment.";
   }
   if (status === 409 && sha !== undefined) {
     if (now.sha !== sha) {
@@ -76,12 +85,13 @@ const whyNot = (
       ? "its diff changed though its head did not, as when it gets another target branch, so this sha is refused every time. Read the current diff (gitlab::mr::diff), ask the person, and then approve without sha."
       : "GitLab found another head than the one given, though it stands at that one now. Read it again.";
   }
-  if (status === 400 && sha === undefined) {
+  const takesHead = verb === "approve" || verb === "merge";
+  if (status === 400 && sha === undefined && takesHead) {
     return "this GitLab may ask for the head commit: give sha, the head that was read.";
   }
   const stands = STANDS.get(now.detailed_merge_status ?? "");
   // Only merging waits for these.
-  return stands === undefined || verb === "approve"
+  return stands === undefined || verb !== "merge"
     ? `GitLab gives no reason; its merge status is ${now.detailed_merge_status ?? "not known"}.`
     : `${stands} (${now.detailed_merge_status}).`;
 };
@@ -122,6 +132,19 @@ export const Merging = Schema.Struct({
   merge_error: maybe(Schema.String),
   // Whether it is set to merge by itself, whichever way: GitLab calls it by its first one still.
   merge_when_pipeline_succeeds: maybe(Schema.Boolean),
+});
+
+/** What to answer for one that was merged before anybody was asked to. */
+export const mergedBefore = (
+  head: string | null | undefined,
+  seen: string | undefined
+) => ({
+  merged: true,
+  note:
+    seen === undefined || head === seen
+      ? "It was merged already, so nothing was done."
+      : `It was merged already, so nothing was done, and with another head than the one given: ${head ?? "GitLab does not name it"}. Read what came since.`,
+  unchanged: true,
 });
 
 const no = (why_not: string) => ({ merged: false, why_not });

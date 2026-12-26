@@ -6,6 +6,7 @@ import * as contracts from "../src/contracts.ts";
 import { ruleOf, withRules } from "./branch-rules-world.ts";
 import { change } from "./change.ts";
 import type { Change } from "./change.ts";
+import { workChanges } from "./changes-work.ts";
 import {
   branch,
   commit,
@@ -115,6 +116,7 @@ const USERS = "GET /api/v4/users?username=";
 const MILESTONE = `GET ${P}/milestones?include_ancestors=true&title=Q3+plan`;
 
 export const changes: readonly Change[] = [
+  ...workChanges,
   change({
     answers: issue,
     contract: contracts.createIssueAny,

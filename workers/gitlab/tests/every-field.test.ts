@@ -133,6 +133,26 @@ const update = {
   file_path: "a.txt",
 } as const;
 
+const onLine = { line: 2, path: "a.ts" } as const;
+const lineComment = {
+  body: "Why?",
+  on: { head_sha: sha, new_line: 18, path: "src/a.ts" },
+};
+const onComment = {
+  ...at,
+  comment_id: 7,
+  iid: 3,
+  kind: "issue",
+  title_now: "Broken",
+  was: "Then",
+} as const;
+const toComment = {
+  ...toIssue,
+  comment_id: [{ comment_id: 8 }],
+  kind: [{ kind: "merge_request" }],
+  was: [{ was: "Other" }],
+} as const;
+
 const HELD: readonly Held[] = [
   held(
     contracts.createIssueAny,
@@ -155,6 +175,9 @@ const HELD: readonly Held[] = [
     { ...onIssue, state: "close" },
     {
       ...toIssue,
+      add_assignees: [{ add_assignees: ["ada"] }],
+      remove_assignees: [{ remove_assignees: ["ada"] }],
+      was: [{ was: "x" }, { description: "y" }],
       add_labels: [{ add_labels: ["bug"] }],
       assignees: [{ assignees: [] }],
       confidential: [{ confidential: false }],
@@ -199,6 +222,13 @@ const HELD: readonly Held[] = [
     { ...onIssue, state: "close" },
     {
       ...toIssue,
+      add_assignees: [{ add_assignees: ["ada"] }],
+      add_reviewers: [{ add_reviewers: ["ada"] }],
+      draft: [{ draft: true }],
+      milestone: [{ milestone: "Q3" }],
+      remove_assignees: [{ remove_assignees: ["ada"] }],
+      remove_reviewers: [{ remove_reviewers: ["ada"] }],
+      was: [{ was: "x" }, { description: "y" }],
       add_labels: [{ add_labels: ["bug"] }],
       assignees: [{ assignees: [] }],
       description: [{ description: "" }],
@@ -235,16 +265,17 @@ const HELD: readonly Held[] = [
   held(
     contracts.commentMrAny,
     contracts.describeCommentMrAny,
-    { ...onIssue, body: "x", line: 2, path: "a.ts" },
+    { ...onIssue, body: "x" },
     {
       ...toIssue,
       body: [{ body: "y" }],
-      line: [{ line: 3 }],
-      old_line: [{ old_line: 1 }],
-      old_path: [{ old_path: "b.ts" }],
-      path: [{ path: "c.ts" }],
-      sha: [{ sha }],
-      version: [{ version: 3 }, { sha }],
+      line: [{ line: 3 }, onLine],
+      old_line: [{ old_line: 1 }, onLine],
+      old_path: [{ old_path: "b.ts" }, onLine],
+      on: [{ on: lineComment.on }],
+      path: [{ path: "c.ts" }, onLine],
+      sha: [{ sha }, onLine],
+      version: [{ version: 3 }, { ...onLine, sha }],
     }
   ),
   held(
@@ -382,6 +413,45 @@ const HELD: readonly Held[] = [
       now: [{ now: { milestone: "Q4" } }],
       path: [{ path: "/api/v4/projects/team%2Fengine/milestones/8" }],
     }
+  ),
+  held(
+    contracts.stopAutoMergeAny,
+    contracts.describeStopAutoMergeAny,
+    { ...at, iid: 12, title_now: "Fix" },
+    toIssue
+  ),
+  held(
+    contracts.rebaseMrAny,
+    contracts.describeRebaseMrAny,
+    { ...at, iid: 12, sha, title_now: "Fix" },
+    { ...toIssue, sha: [{ sha: "b".repeat(40) }] }
+  ),
+  held(
+    contracts.reviewMrAny,
+    contracts.describeReviewMrAny,
+    { ...at, body: "Fine", iid: 12, title_now: "Fix" },
+    {
+      ...toIssue,
+      approve: [{ approve: true, sha }],
+      body: [{ body: "Else" }],
+      comments: [{ comments: [lineComment] }],
+      sha: [
+        { approve: true, sha: "b".repeat(40) },
+        { approve: true, sha },
+      ],
+    }
+  ),
+  held(
+    contracts.editCommentAny,
+    contracts.describeEditCommentAny,
+    { ...onComment, body: "Now" },
+    { ...toComment, body: [{ body: "Else" }] }
+  ),
+  held(
+    contracts.deleteComment,
+    contracts.describeDeleteComment,
+    onComment,
+    toComment
   ),
   held(
     contracts.addMember,

@@ -64,9 +64,17 @@ export const describeDeleteBranchLive = implementDescription(
   contracts.describeDeleteBranch,
   contracts.describeDeleteBranch.line
 );
+export const describeDeleteCommentLive = implementDescription(
+  contracts.describeDeleteComment,
+  contracts.describeDeleteComment.line
+);
 export const describeDeleteVariableLive = implementDescription(
   contracts.describeDeleteVariable,
   contracts.describeDeleteVariable.line
+);
+export const describeEditCommentAnyLive = implementDescription(
+  contracts.describeEditCommentAny,
+  contracts.describeEditCommentAny.line
 );
 export const describeEditIssueAnyLive = implementDescription(
   contracts.describeEditIssueAny,
@@ -88,6 +96,10 @@ export const describePlayJobLive = implementDescription(
   contracts.describePlayJob,
   contracts.describePlayJob.line
 );
+export const describeRebaseMrAnyLive = implementDescription(
+  contracts.describeRebaseMrAny,
+  contracts.describeRebaseMrAny.line
+);
 export const describeReplyMrAnyLive = implementDescription(
   contracts.describeReplyMrAny,
   contracts.describeReplyMrAny.line
@@ -100,6 +112,10 @@ export const describeRetryPipelineLive = implementDescription(
   contracts.describeRetryPipeline,
   contracts.describeRetryPipeline.line
 );
+export const describeReviewMrAnyLive = implementDescription(
+  contracts.describeReviewMrAny,
+  contracts.describeReviewMrAny.line
+);
 export const describeRunPipelineLive = implementDescription(
   contracts.describeRunPipeline,
   contracts.describeRunPipeline.line
@@ -111,6 +127,10 @@ export const describeSetVariableLive = implementDescription(
 export const describeSignInLive = implementDescription(
   contracts.describeSignIn,
   contracts.describeSignIn.line
+);
+export const describeStopAutoMergeAnyLive = implementDescription(
+  contracts.describeStopAutoMergeAny,
+  contracts.describeStopAutoMergeAny.line
 );
 export const describeTwoFactorLive = implementDescription(
   contracts.describeTwoFactor,

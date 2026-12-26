@@ -108,6 +108,9 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `gitlab::mr::diff`, `gitlab::mr::discussions` | Its changes, a page of files at a time, with any per-file `too_large` and `collapsed` flags and the diff they belong to (`sha`, `version`); its comments and review threads |
 | `gitlab::mr::commits` | Its commits, a page at a time. Each has a `committed_date`. If GitLab omits it or leaves it blank, the worker uses `created_at`. If both are missing or blank, the page fails with `UnexpectedAnswer`. |
 | `gitlab::mr::create`, `gitlab::mr::edit`, `gitlab::mr::merge` | Open; change, close or reopen; merge now or once the pipeline passes, with `merged` saying whether it is. All run in the person's own; in a project with other people, merging asks |
+| `gitlab::mr::review` | Up to 20 comments on lines, a text, and an approval or not, sent as one ([below](#a-review-sent-as-one)). Runs in the person's own |
+| `gitlab::mr::rebase`, `gitlab::mr::stop-auto-merge` | Put its commits onto its target branch as that is now; stop one from merging by itself. Both run in the person's own |
+| `gitlab::comment::edit`, `gitlab::comment::delete` | Change or delete a comment the account wrote on a merge request or an issue. Changing one runs in the person's own, deleting one always asks |
 | `gitlab::mr::approve` | Approve, or take the approval back; says which head was approved (`sha`). Runs in the person's own |
 | `gitlab::mr::comment`, `gitlab::mr::reply` | Comment, on a line of the diff that was read (`sha`, `version`; `line` added, `old_line` removed, both unchanged) or in general; answer or resolve a thread. Both run in the person's own |
 | `gitlab::issue::list`, `gitlab::issue::view`, `gitlab::issue::notes` | Issues by creation or update time; one issue; its comments |
@@ -135,6 +138,43 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `gitlab::mr::watch`, `gitlab::issue::watch`, `gitlab::pipeline::watch` | Follow one of them for this chat until it is done ([Events](#events)); each has `::unwatch`, which stops it, and `::watch-status`, which says how it stands |
 | `gitlab::api::get` | Any REST read the functions above do not cover. A file whose bytes text cannot hold refuses with `NotOffered`, naming `gitlab::file::download`, unless GitLab calls it a text; one GitLab keeps at another host with `ServiceRefused`, naming the same |
 | `gitlab::api` | One REST write from the list below, such as a wiki page, a label or a release. Asks; any other refuses |
+
+### A review sent as one
+
+`gitlab::mr::review` writes each comment as one of GitLab's [draft notes](https://docs.gitlab.com/api/draft_notes/), which only the account sees, then publishes them, then approves if that was asked.
+
+- **Where each comment goes is looked up first.** Its line is named in one object, `on`: `path`, `new_line` for an added line, `old_line` for a removed one, both for an unchanged one, `head_sha` and `version` of the diff it was read in, and `start_new_line` or `start_old_line` for the first of several. `gitlab::mr::comment` takes the same `on` in place of its own fields. When GitLab no longer has that diff, or it does not have an added or removed line, nothing is sent: `LineNotPlaced` names the comment.
+- **What only GitLab can tell is left to it:** whether an unchanged line is there, which may stand outside the parts a diff shows, and any line of a file whose diff GitLab does not show, such as one that is too large. When it refuses such a comment, the drafts before it are taken back. For several lines, the first and the last have to stand in one part the diff shows, or nothing is sent.
+- **After a push GitLab may move a comment** to the newest diff, or leave it on the older one. A review does not look where its comments ended up. When there is a newer diff already, `note` says so; `gitlab::mr::discussions` says where they stand.
+- **With `approve`, `sha` has to be the head still,** or nothing is sent (`head_moved`).
+- **Drafts the person has there are left alone,** those from GitLab's own page too. Only the drafts whose numbers GitLab gave this call are published or deleted. GitLab publishes the ones a call names from 19.7 on, and tells followers once. An older one would publish all there are, so there each goes out alone, followers hear of each, and `note` says so.
+- **When a step fails, the failure says what is out.** Drafts of the call that did not go out are deleted; one GitLab did not delete is named. When GitLab does not say whether it kept a draft, the worker looks once at the account's drafts and names one with the same words, which it leaves there: the person can have begun it. So is one that is gone without this having published or deleted it: whoever submits a review in GitLab meanwhile publishes these drafts with their own.
+- **It can take longer than a caller waits,** and goes on all the same. Twenty comments are some 25 requests one after the other, and some 45 before GitLab 19.7. After a timeout read `gitlab::mr::discussions` before sending it again, or everything is there twice.
+
+### How a change ends
+
+`gitlab::mr::rebase`, `gitlab::mr::stop-auto-merge`, `gitlab::comment::edit`, `gitlab::comment::delete`, `gitlab::mr::merge` and both edits say `unchanged: true` when it was so already and nothing was sent. A review always sends something, so it says `false`; approving what the account has approved already GitLab refuses. All of them have `note` when there is something to tell the person.
+
+The two edits, a review, a rebase, a stopped merge and a changed or deleted comment can fail with `NotDone`, where a refusal would say too much or too little; its `code` tells what happened, and its message begins with it:
+
+| `code` | Means |
+| --- | --- |
+| `changed` | The text says something else by now than `was`. Nothing was changed |
+| `head_moved` | Somebody pushed since `sha` was read. Nothing was done |
+| `offline` | GitLab did not answer the look before the change. Nothing was sent |
+| `half_done` | One part is done, or may be, and another is not, as the message says. Do not send all of it again |
+| `timeout`, `unavailable` | GitLab was asked and did not answer in time, or failed. It may have happened: look first |
+
+Any other failure of `gitlab::mr::review`, `gitlab::mr::rebase`, `gitlab::mr::stop-auto-merge`, `gitlab::comment::edit` and `gitlab::comment::delete` is a refusal, and nothing was changed. **Not so of the merge and the two edits:** they say an open end as every older function does, as `ServiceUnavailable`, `ServiceRefused` with a status of 500 and above, or `UnexpectedAnswer`. After one of those the change may have happened: look first.
+
+- **After no answer, an error of GitLab's own or a redirect** the worker looks once before anybody sends it again, as it does for a new comment: whether the drafts of a review are drafts still, whether a changed comment says the new text, whether a deleted one is gone. When it is done, that is the answer; else the failure says what was there. It never sends anything twice.
+- **What was so already** a function of its own says with `unchanged: true`, `gitlab::api` with GitLab's status 304.
+- **Single people.** `add_assignees`, `remove_assignees`, `add_reviewers` and `remove_reviewers` leave everybody else where they are. GitLab takes whole lists only, so the worker reads the list right before it writes, and once more after: when it is not what was written, `note` says who is on it. Somebody added in the moment between that read and the write is still lost, which nobody can see from outside.
+- **A description** goes only over the one in `was`, when that is given. GitLab from 19.7 on also refuses one that was changed in that last moment.
+- **`draft`** changes the start of the title, by which alone GitLab knows a draft.
+- **A rebase** runs in the background at GitLab. The worker waits some ten seconds until the merge request has another head or a new error; `rebasing: true` says that neither came yet, so it still runs or GitLab does not say what became of it. When GitLab is no longer at it and still shows the failure it showed before, `note` says that it has most likely failed again. GitLab takes no `sha` for a rebase, so what is pushed in the moment after the worker looked is rebased with it.
+- **A merge** of one that is merged already answers `merged: true` and `unchanged: true`. `gitlab::mr::merge-any` says in `note` when it went in with another head than `sha`; `gitlab::mr::merge` refuses that with 409, and it may refuse a merged one for its other conditions too.
+- **A merge taken back** is read again after, since GitLab answers alike whether or not it stopped anything. When it is still set to merge by itself and GitLab does not say `success`, that is a refusal.
 
 ### Downloading a file
 
@@ -174,16 +214,20 @@ What else has to hold. Those marked * can start a pipeline, so they also run onl
 | Function | Runs in the person's own project |
 | --- | --- |
 | `gitlab::mr::comment` | when it names nobody |
-| `gitlab::issue::create` | the same, when it has a description that is not blank: without one GitLab puts in the project's default template, which may tell people and run commands |
+| `gitlab::issue::create` | when it names nobody and has a description that is not blank: without one GitLab puts in the project's default template, which may tell people and run commands |
 | `gitlab::issue::close`, `gitlab::issue::comment` | when it names nobody and the person opened the issue: GitLab mails whoever sent one in by Service Desk |
-| `gitlab::issue::edit` | the same, when it takes nobody else off and leaves out `confidential` |
+| `gitlab::issue::edit` | when it names nobody, takes nobody else off and leaves out `confidential`, and the person opened the issue |
 | `gitlab::mr::merge` * | when only what was read goes in, and it is all the person's ([below](#a-merge)) |
 | `gitlab::mr::approve` | when the merge request is not set to merge by itself |
-| `gitlab::mr::reply` | the same, when it names nobody |
-| `gitlab::mr::edit` | the same, when it takes nobody else off and does not close it, which would run its environments' stop jobs. A new title, target or `state: "reopen"` can start a pipeline, so then it is one of those marked * |
+| `gitlab::mr::reply` | when it names nobody and the merge request is not set to merge by itself |
+| `gitlab::mr::review` | when it names nobody, and with `approve` also when the merge request is not set to merge by itself |
+| `gitlab::mr::rebase` * | when it comes from another branch of this project than the default one, and no open merge request is set to merge by itself. A rebase of the default branch would bring commits there without the question a merge asks |
+| `gitlab::mr::stop-auto-merge` | when the project has no merge trains: one that leaves a train has those behind it start new pipelines |
+| `gitlab::comment::edit` | when the new text names nobody, and on an issue the person opened |
+| `gitlab::mr::edit` | when it names nobody, takes nobody else off, the merge request is not set to merge by itself, and it does not close it, which would run its environments' stop jobs. A new title, `draft`, a new target or `state: "reopen"` can start a pipeline, so then it is one of those marked * |
 | `gitlab::mr::create` * | when it names nobody and leaves out `remove_source_branch: true` |
 | `gitlab::branch::create` * | when no open merge request is set to merge by itself: a push has GitLab look at those again |
-| `gitlab::repo::commit` * | the same, to another branch than the default one, when no YAML file is among the files or stands in a path, GitLab says that no path is a folder there or below a file, and the message names nobody. What goes straight to the default branch would get around the question a merge asks |
+| `gitlab::repo::commit` * | when no open merge request is set to merge by itself, it goes to another branch than the default one, no YAML file is among the files or stands in a path, GitLab says that no path is a folder there or below a file, and the message names nobody. What goes straight to the default branch would get around the question a merge asks |
 
 A merge request set to merge by itself does so once its last check passes. An approval, a resolved thread, or a draft made ready can be that check, and a push can have GitLab look again.
 
@@ -236,11 +280,13 @@ A retry and a cancel always ask. They exist only where pipelines run, a cancelle
 
 ### What asks first
 
-GitLab is where a team works, so a change that may give anybody a notice, show them something new or take something away runs only after the person approved exactly that call ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)). That is every function with `-any`, and those below that have none, in the person's own projects too. Without an approval-gate that keeps receipts they all refuse with `NeedsPersonApproval`. `gitlab::repo::commit-any` needs more than that, whatever its size: [the person has to be shown the whole call](#a-commit-of-many-files).
+GitLab is where a team works, so a change that may give anybody a notice, show them something new or take something away runs only after the person approved exactly that call ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)). That is every function with `-any`, and those below that have none, in the person's own projects too. Without an approval-gate that keeps receipts they all refuse with `NeedsPersonApproval`. `gitlab::repo::commit-any` and `gitlab::mr::review-any` need more than that, whatever their size: [the person has to be shown the whole call](#a-commit-of-many-files).
 
 | Function | Why it asks |
 | --- | --- |
 | Issues and merge requests with `-any` | GitLab mails those who follow them |
+| `gitlab::comment::edit-any` | Others see other words under the account's name, and GitLab mails whoever the new text names for the first time |
+| `gitlab::comment::delete` | Nobody gives a deleted comment back, and others may have answered it |
 | `gitlab::pipeline::run`, `gitlab::job::play`, `gitlab::pipeline::retry`, `gitlab::job::retry` | What starts can deploy or message somebody, and may use CI minutes somebody pays for |
 | `gitlab::pipeline::cancel`, `gitlab::job::cancel` | It can stop a deploy halfway, let the next stage start, or be the last thing a merge waited for |
 | `gitlab::branch::delete`, `gitlab::repo::commit-any`, `gitlab::branch::create-any` | A push can start a pipeline. The worker cannot tell when none starts: Auto DevOps and execution policies need no `.gitlab-ci.yml`, and a policy overrules `[skip ci]`. Deleting a branch also closes its merge requests |
@@ -260,7 +306,7 @@ The person reads one line of at most 256 characters. A number says nothing to th
 - `can_open` for an upload, `replaces` for a variable (whether it exists already), and `remove_source_branch` for a merge: `false` fails when the merge request itself is set to delete its branch. `checks` for a merge: what they say now.
 - `now` for `gitlab::api`: what each number in its path stands for.
 
-The line names every field a call sends, with its value, what GitLab takes for one that is left out where that matters (a new issue all can read, a new variable for every branch, an active schedule), and everything it takes away. A long text is cut where that shows; people, projects, labels, addresses, files and accounts never are, and a branch only as said below. A call naming more than fits is refused, except [a commit](#a-commit-of-many-files). What GitLab does along with a change is said too: a push (a commit, a new branch, a merge, a rebase) makes it look again at every merge set to wait that goes into that branch, and cancels one from it; a new title or a finished pipeline can let a set merge go, a cancelled job or pipeline can do that too or let a later stage start, a deployment among them, closing a merge request stops its environments, and a merge that deletes its branch gives up to four merge requests that were to go into it its own target ("retargets") and cancels the merges set to go into it. Whether a merge squashes is decided by the project, a rule of the target branch and the merge request together. GitLab passes over `squash: false` when they squash anyway, so such a merge is refused with `squashes_otherwise`. It also passes over `true` where one of them forbids it: refused where the project never squashes, but GitLab's API does not tell a target branch's own rule, so the line says "squashed unless a rule forbids it", as for a merge request that is opened. Without `squash` it says "may squash". Whether a merge request being opened keeps its branch is always said and always sent, whatever the project's setting; an issue opened without a description gets the project's default template, if it has one, with the people it mentions and the commands in it. A label that does not exist yet is made by putting it on something, and the line says so. Mentions and `closes #4` are read from the title, the description and the comment, and said also when the text itself is cut. A field a function does not take is refused by name.
+The line names every field a call sends, with its value, what GitLab takes for one that is left out where that matters (a new issue all can read, a new variable for every branch, an active schedule), and everything it takes away. A long text is cut where that shows; people, projects, labels, addresses, files and accounts never are, and a branch only as said below. A call naming more than fits is refused, except [a commit](#a-commit-of-many-files) and a review, whose line then says how many files or comments there are and names those there is room for. What GitLab does along with a change is said too: a push (a commit, a new branch, a merge, a rebase) makes it look again at every merge set to wait that goes into that branch, and cancels one from it; a new title or a finished pipeline can let a set merge go, a cancelled job or pipeline can do that too or let a later stage start, a deployment among them, closing a merge request stops its environments, and a merge that deletes its branch gives up to four merge requests that were to go into it its own target ("retargets") and cancels the merges set to go into it. Whether a merge squashes is decided by the project, a rule of the target branch and the merge request together. GitLab passes over `squash: false` when they squash anyway, so such a merge is refused with `squashes_otherwise`. It also passes over `true` where one of them forbids it: refused where the project never squashes, but GitLab's API does not tell a target branch's own rule, so the line says "squashed unless a rule forbids it", as for a merge request that is opened. Without `squash` it says "may squash". Whether a merge request being opened keeps its branch is always said and always sent, whatever the project's setting; an issue opened without a description gets the project's default template, if it has one, with the people it mentions and the commands in it. A label that does not exist yet is made by putting it on something, and the line says so. Mentions and `closes #4` are read from the title, the description and the comment, and said also when the text itself is cut. A field a function does not take is refused by name.
 
 Names and issues are looked for in the first 10,000 characters of a call's texts; of a longer one the line says that it may tell or close more.
 
@@ -468,6 +514,8 @@ iii call gitlab::api account=work method=PUT path=/api/v4/projects/team%2Fengine
 
 Everything else refuses, whatever the person says, and is done in GitLab: who may do what in a group, transfers and shares, tokens and keys, webhooks, integrations, mirrors and imports, a project's or group's own settings, a group's variables, members and rules for branches, protected tags and environments, making, archiving or deleting a project, and the whole instance. So do fields that do more than a line can say: an issue's type, an environment's tier, archiving a label. As with any change in GitLab, a project's webhooks and integrations hear of these writes.
 
+An approval rule is changed in GitLab too: a change of one takes off the approvers it does not name, all but groups the account cannot see, so a call that leaves out `user_ids` (or `usernames`) or `group_ids` is told which.
+
 What another function here does refuses with that function's name; `repository/commits` and `repository/files` are `gitlab::repo::commit`.
 
 GraphQL is not offered. The worker itself sends queries of its own, never a caller's (`src/folders-there.ts`, `src/linked.ts`).
@@ -580,6 +628,7 @@ A path spelled so connect would not match it to its endpoint (`variables.json`, 
 | `ServiceUnavailable` | GitLab or connect could not be reached, or did not answer in time | Try again later; for a change, look first whether it is there, since GitLab may have done it |
 | `ServiceRefused` | GitLab answered with an error, such as `404 Project Not Found`, or with a redirect that is not followed; `redirected_to` names another host when it leads to one, but not for `gitlab::api` | Read its `reason`. A change that was redirected to another host may have happened: look before sending it again |
 | `LineNotPlaced` | A comment on a line has no place in the diff that was read, GitLab no longer has that diff, or `sha` alone does not say which it was; nothing was posted | Read `gitlab::mr::diff` again and comment with the `sha` and `version` it gives |
+| `NotDone` | A change that is neither done nor simply refused; `code` says which way ([above](#how-a-change-ends)) | For `half_done`, `timeout` and `unavailable`, read the thing again before sending anything; for the others, read it again and ask anew |
 | `UnexpectedAnswer` | GitLab answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `AnswerTooLarge` | An answer other than a download or a log is larger than connect hands on (10 MB unless set otherwise) | For a list or a diff, ask for a smaller page; otherwise raise connect's `most_answer_megabytes` |
 | `NeedsPersonApproval` | The person has not approved exactly this call | Ask them; `reason` says what is missing |
@@ -612,6 +661,12 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | `src/mr-watch.ts`, `src/issue-watch.ts`, `src/pipeline-watch.ts` | What each watch reads and what counts as news; `src/watched.ts` holds what they share |
 | `src/planned.ts`, `src/contracts/planned.ts`, `src/contracts/impossible.ts` | What cannot be done: functions that refuse |
 | `src/heads.ts`, `src/posted.ts` | Which diff of a merge request was read, commented or approved; where a comment ended up |
+| `src/mr-review.ts`, `src/drafts.ts` | A review, and the drafts it is sent as |
+| `src/line-place.ts`, `src/line-range.ts` | Where on a diff a comment goes, on one line or several |
+| `src/mr-work.ts`, `src/rebasing.ts` | A set merge stopped; a rebase, and the wait for it |
+| `src/comments.ts` | The account's own comments changed or deleted |
+| `src/editing.ts`, `src/people.ts`, `src/as-it-was.ts` | An edit sent, single people in whole lists, and whether it changes anything |
+| `src/ending.ts` | How a change ended, by when GitLab failed |
 | `src/members.ts`, `src/letting-in.ts`, `src/memberships.ts`, `src/through-groups.ts` | Who is in a project, invitations and requests to get in, what they share, and what a project's groups give somebody |
 | `src/own-merge.ts`, `src/one-at-a-time.ts` | When a merge runs without asking; merges and edits that wait for each other |
 | `src/checks.ts` | What a merge request's checks say |

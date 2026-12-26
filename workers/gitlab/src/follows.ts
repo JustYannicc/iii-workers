@@ -98,6 +98,10 @@ export const keepsOneLabel = (
       };
 };
 
+const FIRST: Phrase = {
+  brief: "FREE KEEPS FIRST",
+  full: "GitLab Free keeps only the first of several people",
+};
 /**
  * Without a paid plan GitLab takes the first of several assignees, and of several reviewers, and says
  * nothing (app/services/issuable_base_service.rb, app/services/merge_requests/base_service.rb).
@@ -105,11 +109,13 @@ export const keepsOneLabel = (
  */
 export const keepsFirst = (
   ...asked: readonly (readonly string[] | undefined)[]
-): Phrase | false =>
-  asked.some((people) => (people?.length ?? 0) > 1) && {
-    brief: "FREE KEEPS FIRST",
-    full: "GitLab Free keeps only the first of several people",
-  };
+): Phrase | false => asked.some((people) => (people?.length ?? 0) > 1) && FIRST;
+type Names = readonly (readonly string[] | undefined)[];
+/** The same where people may also be added to those it has, who are several then. */
+export const keepsFirstOf = (asked: Names, added: Names): Phrase | false =>
+  (asked.some((people) => (people?.length ?? 0) > 1) ||
+    added.some((people) => (people?.length ?? 0) > 0)) &&
+  FIRST;
 
 /**
  * GitLab mails everybody who takes part in an open issue the day before it is due.
@@ -151,6 +157,28 @@ export const letsRead = (
 /** How GitLab knows a draft: https://docs.gitlab.com/user/project/merge_requests/drafts/ */
 const DRAFT = /^\s*(?:\[draft\]|\(draft\)|draft:)/iu;
 export const isDraft = (title: string) => DRAFT.test(title);
+/** Every such word at its start, since GitLab takes one behind another for a draft too. */
+const DRAFTS_BEGIN = /^(?:\s*(?:\[draft\]|\(draft\)|draft:))+\s*/iu;
+/** The title that makes it a draft, or none: GitLab knows one by its title alone. */
+export const titleAs = (title: string, draft: boolean | undefined) => {
+  if (draft === undefined || isDraft(title) === draft) {
+    return title;
+  }
+  return draft ? `Draft: ${title}` : title.replace(DRAFTS_BEGIN, "");
+};
+/** The title an edit gives it: a new one, or the one it has as a draft or none; undefined when it stays. */
+export const newTitle = ({
+  draft,
+  title,
+  title_now,
+}: {
+  readonly draft?: boolean | undefined;
+  readonly title?: string | undefined;
+  readonly title_now: string;
+}) => {
+  const to = titleAs(title ?? title_now, draft);
+  return title === undefined && to === title_now ? undefined : to;
+};
 
 /**
  * GitLab makes the Code Owners of what changes reviewers, where a project asks for that, of a merge
