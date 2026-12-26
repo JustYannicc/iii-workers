@@ -68,7 +68,12 @@ export const area: Area = {
       evidence: {
         engine: [LIVE],
         test: [T("across-call-schema"), T("contract")],
-        source: ["packages/iii-effect/src/contract.ts", "effect/src/Schema.ts"],
+        source: [
+          "packages/iii-effect/src/contract.ts",
+          "packages/iii-effect/src/finite.ts",
+          "packages/iii-effect/src/json-format.ts",
+          "effect/src/Schema.ts",
+        ],
       },
     },
     {

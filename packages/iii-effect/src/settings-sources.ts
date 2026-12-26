@@ -6,8 +6,8 @@ import { readFile } from "node:fs/promises";
 import { Effect } from "effect";
 import { parseDocument } from "yaml";
 
-import type { jsonFormat } from "./contract.ts";
 import { isRecord } from "./is-record.ts";
+import type { jsonFormat } from "./json-format.ts";
 
 type Fields = ReturnType<typeof jsonFormat>;
 

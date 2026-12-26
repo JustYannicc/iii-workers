@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Schema } from "effect";
 import { test } from "vitest";
 
-import { jsonFormat } from "../packages/iii-effect/src/contract.ts";
+import { jsonFormat } from "../packages/iii-effect/src/json-format.ts";
 import {
   answerSchema,
   credentialFields,

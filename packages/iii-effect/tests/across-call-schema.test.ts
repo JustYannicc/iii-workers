@@ -21,8 +21,8 @@ import {
 } from "effect";
 import { test } from "vitest";
 
-import { jsonFormat } from "../src/contract.ts";
 import { call, defineFunction, implement, serve } from "../src/index.ts";
+import { jsonFormat } from "../src/json-format.ts";
 import { wireWorker } from "./across-call-wire.ts";
 
 class Person extends Schema.Class<Person>("Person")({ name: Schema.String }) {}

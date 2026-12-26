@@ -3,8 +3,9 @@
 // console builds its form from, and the rule that turns a stored value into settings.
 import { Config, Effect, Schedule, Schema, SchemaAST } from "effect";
 
-import { defineFunction, jsonFormat } from "./contract.ts";
+import { defineFunction } from "./contract.ts";
 import type { WireSchema } from "./contract.ts";
+import { jsonFormat } from "./json-format.ts";
 
 /** A stored value the worker refused: it did not decode, or the configuration worker refused to read it. */
 export class SettingsRejected extends Schema.TaggedError<SettingsRejected>()(

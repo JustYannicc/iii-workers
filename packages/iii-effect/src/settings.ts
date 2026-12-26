@@ -19,9 +19,10 @@ import { logoOf } from "service-logos";
 
 import { call, observe } from "./call.ts";
 import { settingsForm } from "./console-page.ts";
-import { assertFinite, defineFunction } from "./contract.ts";
+import { defineFunction } from "./contract.ts";
 import type { WireSchema } from "./contract.ts";
 import { engineName } from "./engine-name.ts";
+import { assertFinite } from "./finite.ts";
 import { configChangeId } from "./ids.ts";
 import { implement, serve } from "./serve.ts";
 import { IIIWorker, InvocationNotes } from "./service.ts";
