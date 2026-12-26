@@ -1,13 +1,12 @@
-// What finished answers still take from an account's limit. This release keeps a running total for
-// each of several finishes, the previous one a single sum. A release that counts less than what no
-// reading covers yet would overspend the account, and nothing would fail.
+// What finished answers still take from an account's limit: a running total for each of several
+// finishes, so a reading between two of them covers only the earlier ones. A release that counts
+// less than what no reading covers yet would overspend the account, and nothing would fail.
 import assert from "node:assert/strict";
 
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 
 import { checkForRestore, installed, takeOver } from "./pool.ts";
-import { current } from "./release.ts";
 import type { Release } from "./release.ts";
 import { ask, openWriter } from "./writer.ts";
 import type { Writer } from "./writer.ts";
@@ -77,16 +76,15 @@ export const overlapAcross = async (writes: Release, reads: Release) => {
       readAt = first;
       yield* answers(writer, 6);
       assert.equal(yield* room(writer, first), reported - 60);
-      const halfway = yield* room(writer, first + 3 * second + 1);
-      assert.equal(halfway, writes === current ? reported - 30 : reported - 60);
+      assert.equal(yield* room(writer, first + 3 * second + 1), reported - 30);
     })
   );
   let later = 0;
   await generation(reads, (writer) =>
     Effect.gen(function* goOn() {
-      // Whichever release takes over has only the whole amount left, until a reading covers it.
+      // The release that takes over knows when each of them finished.
       assert.equal(yield* room(writer, first), reported - 60);
-      assert.equal(yield* room(writer, first + 3 * second + 1), reported - 60);
+      assert.equal(yield* room(writer, first + 3 * second + 1), reported - 30);
       later = db.now();
       assert.equal(yield* room(writer, later), reported);
       readAt = later;

@@ -30,8 +30,7 @@ interface Stored {
 export const documents: readonly Stored[] = [
   {
     name: "route state",
-    // Releases up to 8fe0079860 do not export theirs.
-    schema: () => current.routeState.StateSchema,
+    schema: ({ routeState }) => routeState.StateSchema,
     unknownFields: lenient,
     read: ({ routeState }, stored) => routeState.decode(stored),
     held: `SELECT body AS text FROM gateway_route_state`,

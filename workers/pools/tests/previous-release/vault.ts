@@ -19,14 +19,17 @@ const failed = (functionId: string, code: string) =>
   Effect.fail(new CallFailed({ functionId, code, message: "synthetic" }));
 
 /** `refuses` and `hangs`: no write is taken, though reads still are, unlike at a real store's
- * limit. `loses`: the next write is taken, and its answer is lost. */
-type Trouble = "refuses" | "hangs" | "loses" | undefined;
+ * limit. `loses`: the next write is taken, and its answer is lost. `hides`: the next write is taken
+ * and confirmed, and the value cannot be read after it. */
+type Trouble = "refuses" | "hangs" | "loses" | "hides" | undefined;
 
 export const secretStore = (first: string) => {
   let record = first;
   let trouble: Trouble;
   let ended = false;
   let writes = 0;
+  let hidden = false;
+  let looks = 0;
   const write = (
     functionId: string,
     { expected, value }: typeof Request.Type
@@ -45,6 +48,7 @@ export const secretStore = (first: string) => {
         trouble = undefined;
         return failed(functionId, "TIMEOUT");
       }
+      hidden = trouble === "hides";
     }
     return Effect.succeed({ swapped });
   };
@@ -72,6 +76,10 @@ export const secretStore = (first: string) => {
       if (functionId === "secrets::compare-and-set") {
         return write(functionId, request);
       }
+      if (functionId === "secrets::resolve" && hidden) {
+        looks += 1;
+        return failed(functionId, "SECRET_BACKEND_UNAVAILABLE");
+      }
     }
     const found = answers.get(functionId);
     return found === undefined
@@ -81,6 +89,8 @@ export const secretStore = (first: string) => {
   return {
     record: () => record,
     writes: () => writes,
+    /** How often it was asked in vain for the write it hides. */
+    looks: () => looks,
     trouble: (now: Trouble) => {
       trouble = now;
     },
