@@ -11,6 +11,7 @@ import { raise } from "iii-effect";
 import {
   accountsOf,
   modifyAccount,
+  now,
   sameAccount,
   updateAccount,
 } from "./accounts.ts";
@@ -23,6 +24,13 @@ import {
   inputSecret,
   MOST_SECRET_NAME,
 } from "./input-names.ts";
+import {
+  aheadOf,
+  namedBy,
+  secretOf,
+  valueFor,
+  withoutAhead,
+} from "./inputs-ahead.ts";
 import { nameOf, say } from "./said.ts";
 import type { Said } from "./said.ts";
 import { TokenStore } from "./token-store.ts";
@@ -35,9 +43,9 @@ export const givenKey = (service: string, input: string) =>
   `${service}:${input}`;
 
 /** The secret a recorded input is kept under, from its record. */
-export const keptUnder = (account: string, given: string) => {
+export const keptUnder = (account: string, given: string, isForOne = false) => {
   const at = given.indexOf(":");
-  return inputSecret(given.slice(0, at), account, given.slice(at + 1));
+  return secretOf(given.slice(0, at), account, given.slice(at + 1), isForOne);
 };
 
 /** Tells an open Connections page that an input was asked for, given or let go. Never fails. */
@@ -73,7 +81,7 @@ export const withInput = (
   current: AccountRecord,
   given: string
 ): AccountRecord => ({
-  ...withoutAsked(current, given),
+  ...withoutAhead(withoutAsked(current, given), [given]),
   inputs: [...new Set([...(current.inputs ?? []), given])],
 });
 
@@ -179,7 +187,7 @@ const placedInputs = (body: Json | undefined): readonly Placed[] => {
   return found;
 };
 
-/** The names of the inputs a body names, each once. */
+/** The markers a body holds, each once: an input's name, with whom it is for when it says so. */
 export const namedInputs = (body: Json | undefined): readonly string[] => [
   ...new Set(placedInputs(body).map(({ name }) => name)),
 ];
@@ -194,11 +202,17 @@ export const whyNotPlaced = (
   path: string,
   body: Json | undefined
 ): Said | undefined => {
-  for (const { name, pointer } of placedInputs(body)) {
+  for (const { name: marked, pointer } of placedInputs(body)) {
+    const { name, whom } = namedBy(marked);
     const input = (service.api.inputs ?? []).find((each) => each.name === name);
     // A marker's name is the caller's until it matches a declared input, so it is never said.
     if (input === undefined) {
       return say("inputs.marker-undeclared");
+    }
+    if ((input.for_whom === true) !== (whom !== undefined)) {
+      return say(
+        whom === undefined ? "inputs.for-whom-unsaid" : "inputs.for-nobody"
+      );
     }
     const fill = input.fills.find((each) => each.path === path);
     if (fill === undefined) {
@@ -250,7 +264,9 @@ export const whyNotFile = (
 /** An input that goes with one request, and what that carries. */
 export interface SentOnce {
   readonly name: string;
+  /** What its secret holds: the value, or with whom it is for (inputs-ahead.ts). */
   readonly sent: string;
+  readonly whom?: string | undefined;
 }
 
 /** What a request carries once its inputs are filled in, and what to do after it is answered. */
@@ -267,24 +283,41 @@ const refuse = (service: Service, reason: Said) =>
 
 /** An input's value, or why the person has to give it. */
 type Held =
-  | { readonly _tag: "held"; readonly once: boolean; readonly text: string }
+  | {
+      readonly _tag: "held";
+      readonly once: SentOnce | undefined;
+      readonly text: string;
+    }
   | { readonly _tag: "missing"; readonly name: string; readonly why: Said };
 
 /** One input's value, or why it is missing: not given, or no longer connect's alone. */
 const valueOf = Effect.fnUntraced(function* valueOf(
   service: Service,
   record: AccountRecord,
-  name: string
+  marked: string
 ) {
+  const { name, whom } = namedBy(marked);
   const input = (service.api.inputs ?? []).find((each) => each.name === name);
   if (input === undefined) {
     return yield* refuse(service, say("inputs.no-such-input"));
   }
   const missing = (why: Said): Held => ({ _tag: "missing", name, why });
-  if (!(record.inputs ?? []).includes(givenKey(service.id, name))) {
-    return missing(say("inputs.not-given"));
+  const key = givenKey(service.id, name);
+  if (whom === undefined) {
+    if (!(record.inputs ?? []).includes(key)) {
+      return missing(say("inputs.not-given"));
+    }
+  } else {
+    // Never asked for here: the request has the id alone, and the person needs a name.
+    const ahead = aheadOf(record, key, yield* now);
+    if (ahead?.given !== true) {
+      return yield* refuse(service, say("inputs.not-given-for"));
+    }
+    if (ahead.for?.id !== whom) {
+      return yield* refuse(service, say("inputs.given-for-another"));
+    }
   }
-  const kept = inputSecret(service.id, record.account, name);
+  const kept = secretOf(service.id, record.account, name, whom !== undefined);
   // A store that cannot say is no reason to ask the person for what they gave.
   const store = yield* TokenStore;
   const { sole, value } = yield* Effect.gen(function* look() {
@@ -300,18 +333,30 @@ const valueOf = Effect.fnUntraced(function* valueOf(
       refuse(service, say("inputs.store-silent"))
     )
   );
+  const sent = value.pipe(Option.map(Redacted.value));
+  const text = Option.getOrUndefined(
+    whom === undefined
+      ? sent
+      : sent.pipe(Option.flatMap((held) => valueFor(whom, held)))
+  );
+  if (whom !== undefined && (!sole || text === undefined)) {
+    return yield* refuse(service, say("inputs.not-given-for"));
+  }
   if (!sole) {
     return missing(say("inputs.no-longer-alone"));
   }
-  if (Option.isNone(value)) {
+  if (Option.isNone(sent) || text === undefined) {
     return missing(say("inputs.not-given"));
   }
-  const text = Redacted.value(value.value);
   const badFile = input.kind === "file" ? whyNotFile(input, text) : undefined;
   if (badFile !== undefined) {
     return yield* refuse(service, badFile);
   }
-  const held: Held = { _tag: "held", once: input.once === true, text };
+  const held: Held = {
+    _tag: "held",
+    once: input.once === true ? { name, sent: sent.value, whom } : undefined,
+    text,
+  };
   return held;
 });
 
@@ -358,8 +403,8 @@ export const fillInputs = Effect.fnUntraced(function* fillInputs<
       continue;
     }
     values.set(name, value.text);
-    if (value.once) {
-      once.push({ name, sent: value.text });
+    if (value.once !== undefined) {
+      once.push(value.once);
     }
   }
   const [first] = missing;
@@ -412,10 +457,10 @@ const succeeded = (status: number) =>
 const isAsRead = Effect.fnUntraced(function* isAsRead(
   service: Service,
   account: AccountRecord,
-  { name, sent }: SentOnce
+  { name, sent, whom }: SentOnce
 ) {
   const held = yield* (yield* TokenStore)
-    .read(inputSecret(service.id, account.account, name))
+    .read(secretOf(service.id, account.account, name, whom !== undefined))
     .pipe(
       Effect.catchTag("TokenStoreFailed", () =>
         refuse(service, say("inputs.store-silent"))
@@ -425,17 +470,32 @@ const isAsRead = Effect.fnUntraced(function* isAsRead(
 });
 
 /** Takes inputs off an account, all in one write or none: whether they were there and it was made. */
-const takenOff = (account: AccountRecord, given: readonly string[]) =>
-  modifyAccount(account, (current) => {
+const takenOff = Effect.fnUntraced(function* takenOff(
+  service: Service,
+  account: AccountRecord,
+  once: readonly SentOnce[]
+) {
+  const at = yield* now;
+  const keys = once.map(({ name }) => givenKey(service.id, name));
+  const written = yield* modifyAccount(account, (current) => {
     const inputs = current.inputs ?? [];
-    return sameAccount(current, account) &&
-      given.every((each) => inputs.includes(each))
+    const isThere = ({ name, whom }: SentOnce) => {
+      const key = givenKey(service.id, name);
+      if (whom === undefined) {
+        return inputs.includes(key);
+      }
+      const ahead = aheadOf(current, key, at);
+      return ahead?.given === true && ahead.for?.id === whom;
+    };
+    return sameAccount(current, account) && once.every(isThere)
       ? Option.some({
-          ...current,
-          inputs: inputs.filter((each) => !given.includes(each)),
+          ...withoutAhead(current, keys),
+          inputs: inputs.filter((each) => !keys.includes(each)),
         })
       : Option.none();
-  }).pipe(Effect.map(Option.isSome));
+  });
+  return Option.isSome(written);
+});
 
 /**
  * Forgets the `once` inputs a request carries, right before it is sent: each goes with one request,
@@ -463,17 +523,16 @@ export const takeOnce = Effect.fnUntraced(function* takeOnce(
         !(yield* Effect.all(
           once.map((input) => isAsRead(service, account, input))
         )).includes(false) &&
-        (yield* takenOff(
-          account,
-          once.map(({ name }) => givenKey(service.id, name))
-        ));
+        (yield* takenOff(service, account, once));
       if (!isMine) {
         return yield* refuse(service, say("inputs.not-as-read"));
       }
       const store = yield* TokenStore;
-      for (const { name } of once) {
+      for (const { name, whom } of once) {
         yield* store
-          .remove(inputSecret(service.id, account.account, name))
+          .remove(
+            secretOf(service.id, account.account, name, whom !== undefined)
+          )
           .pipe(
             Effect.catchTag("TokenStoreFailed", () =>
               Effect.logWarning(
@@ -609,7 +668,7 @@ export const whyNotInputs = ({ api, id }: Service): Said | undefined => {
       return say("inputs.named-twice");
     }
     names.add(input.name);
-    if (!fitsEveryAccount(id, input.name)) {
+    if (!fitsEveryAccount(id, input.name, input.for_whom)) {
       return say("inputs.name-too-long", { count: MOST_SECRET_NAME });
     }
     const why = whyNotFills(input);
@@ -619,10 +678,20 @@ export const whyNotInputs = ({ api, id }: Service): Said | undefined => {
     if (input.max_bytes !== undefined && input.kind !== "file") {
       return say("inputs.max-bytes-text");
     }
+    if (
+      input.for_whom === true &&
+      (input.once !== true || input.needed === "always")
+    ) {
+      return say("inputs.for-whom-once");
+    }
   }
   const capture = (api.captures ?? []).find(
     (each) =>
-      !names.has(each.input) || !isOwnPath(each.path) || each.field === ""
+      !names.has(each.input) ||
+      !isOwnPath(each.path) ||
+      each.field === "" ||
+      // An answer does not say whom a secret in it is for.
+      api.inputs?.find(({ name }) => name === each.input)?.for_whom === true
   );
   return capture === undefined ? undefined : say("inputs.bad-capture");
 };
@@ -633,6 +702,13 @@ export const forgetInputs = (record: AccountRecord) =>
     const store = yield* TokenStore;
     for (const given of record.inputs ?? []) {
       yield* store.remove(keptUnder(record.account, given)).pipe(Effect.ignore);
+    }
+    for (const { for: whom, given, input } of record.inputs_ahead ?? []) {
+      if (given === true && whom !== undefined) {
+        yield* store
+          .remove(keptUnder(record.account, input, true))
+          .pipe(Effect.ignore);
+      }
     }
   });
 

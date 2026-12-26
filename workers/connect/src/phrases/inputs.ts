@@ -15,6 +15,16 @@ export const inputsPhrases = {
     "this needs something only the person can give, and it is not given for this account: they give it on the Connections page, under the account",
   "inputs.no-longer-alone":
     "the input is no longer connect's alone: the person gives it again on the Connections page, under the account",
+  "inputs.for-whom-unsaid":
+    "the input is for one person, and it is not said for whom",
+  "inputs.for-nobody":
+    "the input is not for one person, and it is said for whom",
+  "inputs.for-whom-once":
+    "an input that is for one person goes with one request (once), and is not always needed",
+  "inputs.not-given-for":
+    "this needs something only the person can give, and it is not given for this one: ask for it first",
+  "inputs.given-for-another":
+    "this needs something only the person can give, and what they gave is for somebody else, for whom it stays",
   "inputs.not-as-read":
     "an input that goes with one request went with another one, was given again or was deleted just before. Try again",
   "inputs.store-silent":

@@ -129,6 +129,7 @@ const RecordFields = {
     "site_blocked",
     "identity_unknown",
     "key_unchecked",
+    "inputs_ahead",
     "inputs_asked",
     "check_pending",
     "check_ended",
@@ -163,6 +164,22 @@ const RecordFields = {
   // drops it when it writes the record back: the next refused request asks again.
   inputs_asked: Schema.optionalKey(
     Schema.Array(Schema.Struct({ input: Schema.String, path: Schema.String }))
+  ),
+  // What the person is asked for ahead of any request, and what they gave for one person, each until
+  // a time (inputs-ahead.ts). An older connect ignores it, says that the input is not given, and
+  // drops it when it writes the record back: the value is then deleted at the next start.
+  inputs_ahead: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        for: Schema.optionalKey(
+          Schema.Struct({ id: Schema.String, name: Schema.String })
+        ),
+        given: Schema.optionalKey(Schema.Literal(true)),
+        input: Schema.String,
+        refused: Schema.optionalKey(Schema.Literal(true)),
+        until: Schema.String,
+      })
+    )
   ),
   // Set once the person chose the account's stored name; a record from before, or one under the
   // name connect gave it, has none.
@@ -1741,7 +1758,12 @@ export const createAccount = (
     whileNaming(record.service)
   );
 
-const GIVEN_FIELDS = ["inputs", "inputs_asked", "title"] as const;
+const GIVEN_FIELDS = [
+  "inputs",
+  "inputs_ahead",
+  "inputs_asked",
+  "title",
+] as const;
 
 /**
  * A record made anew for an account already there (signed in again for more services, its key
@@ -2590,6 +2612,8 @@ const shown = (
       "grant_generation",
       "identity_hashed",
       "identity_origin",
+      // Told to connect's own page alone (functions.ts, listAccountsLive).
+      "inputs_ahead",
       "inputs_asked",
       "key_revision",
       "used_at",

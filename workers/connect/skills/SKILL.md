@@ -66,6 +66,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::accounts::label` — only the Connections page may call it: set an account's labels, such as personal or work, replacing the ones it had.
 - `connect::accounts::leave-out` — only the Connections page may call it: keep which of a suite's services the person leaves out for an account; one that is on goes off.
 - `connect::inputs::set` and `connect::inputs::remove` — only the Connections page may call them: give, replace or forget one of an account's inputs, the secrets a service's requests may carry ({"$input": name} in a request's body). A `RequestRefused` that says something only the person can give is missing means one of these: tell the person to open Connections, where the account now asks for it, then call the function again.
+- `connect::inputs::ask` — only the worker that registered the service: asks the person on the Connections page for an input before a request needs it, and for whom when it is for one person. It takes and answers no value.
 - `connect::inputs::on-changed` — an input was asked for, given or let go (`status`: `asked`, `given`, `not_given`); observe it, never call it (only connect can).
 - `connect::accounts::remove` — only the Connections page may call it: forget an account and delete its saved sign-in.
 - `connect::request` — send one HTTP request to a service's API as one of its accounts. Only for the service's own worker, or one the operator listed beside it (`NotOwner` otherwise): from anywhere else, call the service worker's functions.

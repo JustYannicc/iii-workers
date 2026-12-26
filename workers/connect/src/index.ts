@@ -89,11 +89,13 @@ import { gitHubTokensLive } from "./github-tokens.ts";
 import { identityCenterLayer } from "./identity-center.ts";
 import { checkImportLive } from "./import-check.ts";
 import { importLive } from "./importer.ts";
+import { askInputLive } from "./input-ask.ts";
 import {
   inputChangedLive,
   removeInputLive,
   setInputLive,
 } from "./input-functions.ts";
+import { sweepAhead } from "./input-over.ts";
 import { dropStaleInputs } from "./inputs.ts";
 import {
   keeperSettingsChangedLive,
@@ -323,6 +325,7 @@ const functions = serve(
   deviceStartLive,
   deviceStateLive,
   codeSignInLive,
+  askInputLive,
   setInputLive,
   removeInputLive,
   inputChangedLive,
@@ -433,6 +436,16 @@ const observers = Layer.effectDiscard(
         Effect.logWarning("stale inputs were not looked for", cause)
       ),
       withLogger("connect.start-inputs"),
+      Effect.delay("5 seconds"),
+      Effect.forkScoped
+    );
+    // At start, inputs asked for or given ahead go when their time comes, and values no account
+    // names, as an earlier connect leaves them, are deleted.
+    yield* sweepAhead("1 minute").pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("inputs given ahead were not looked through", cause)
+      ),
+      withLogger("connect.start-inputs-ahead"),
       Effect.delay("5 seconds"),
       Effect.forkScoped
     );

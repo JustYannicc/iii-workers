@@ -222,6 +222,10 @@ const PLAIN = new Map<string, string>([
   ["input-functions.file-needed", "This input is a file: choose one."],
   ["input-functions.text-needed", "Type or paste it first."],
   [
+    "input-functions.for-whom-changed",
+    "iii doesn't need this any more, or needs it for somebody else now. Close this and look at the account again.",
+  ],
+  [
     "functions.not-removed",
     "It could not be removed: its session could not be deleted. Remove it again.",
   ],
