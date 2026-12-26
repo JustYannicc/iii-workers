@@ -88,3 +88,70 @@ test("connect::request answers the redirect itself, also to a caller with rules 
   assert.deepEqual([away.value.status, away.value.redirect], [307, null]);
   assert.deepEqual(abroad.seen, []);
 });
+
+test("an answer whose redirect leaves the service says nowhere where it led", async () => {
+  const { abroad, leadsTo, run } = await signedIn();
+  leadsTo(`${abroad.origin}/made-up?part=7`);
+  const asked = STATUSES.flatMap((status) => {
+    const path = `/to/${status}`;
+    const read = { method: "GET", path, service: "tasks" } as const;
+    return [
+      read,
+      { ...read, redirects: "away" },
+      { ...read, redirects: "none" },
+      { ...read, answer: "base64", redirects: "none" },
+      { ...read, method: "POST" },
+    ] as const;
+  });
+  const answers = await Promise.all(
+    asked.map(async (input) => await run(call(request, input)))
+  );
+  for (const [at, answer] of answers.entries()) {
+    assert.ok(Exit.isSuccess(answer), String(answer));
+    assert.equal(answer.value.status, Number(asked[at]?.path.slice(4)));
+    assert.equal(answer.value.body, null);
+    assert.equal(answer.value.headers?.location, undefined);
+    assert.doesNotMatch(JSON.stringify(answer.value), LED);
+  }
+  assert.deepEqual(abroad.seen, []);
+});
+
+test("a file that is sent round at the other host says nowhere where either", async () => {
+  const { abroad, leadsTo, run } = await signedIn();
+  leadsTo(`${abroad.origin}/to/302`);
+  abroad.leadsTo("/to/302?part=7");
+  const file = await run(
+    call(request, {
+      answer: "base64",
+      method: "GET",
+      path: "/to/302",
+      service: "tasks",
+    })
+  );
+  assert.ok(Exit.isSuccess(file), String(file));
+  assert.equal(file.value.status, 302);
+  assert.equal(file.value.body, null);
+  assert.equal(file.value.headers?.location, undefined);
+});
+
+test("where something new lies, and a redirect within the service, are handed on", async () => {
+  const { abroad, leadsTo, run } = await signedIn();
+  leadsTo(`${abroad.origin}/upload/7`);
+  const read = { method: "GET", service: "tasks" } as const;
+  for (const status of [200, 201]) {
+    // oxlint-disable-next-line no-await-in-loop -- one service, in order.
+    const made = await run(
+      call(request, { method: "POST", path: `/to/${status}`, service: "tasks" })
+    );
+    assert.ok(Exit.isSuccess(made), String(made));
+    assert.equal(made.value.headers?.location, `${abroad.origin}/upload/7`);
+    assert.notEqual(made.value.body, null);
+  }
+  leadsTo("/api/me");
+  const within = await run(
+    call(request, { ...read, path: "/to/302", redirects: "away" })
+  );
+  assert.ok(Exit.isSuccess(within), String(within));
+  assert.equal(within.value.headers?.location, "/api/me");
+  assert.equal(within.value.redirect, "/api/me");
+});
