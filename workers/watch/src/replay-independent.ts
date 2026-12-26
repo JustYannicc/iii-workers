@@ -20,6 +20,14 @@ interface Slot {
   score: number;
 }
 
+/** The first load that no account could take, as the general replay says it. */
+interface Miss {
+  readonly at: number;
+  readonly indivisible: boolean;
+  readonly shared: boolean;
+  readonly saturated: boolean;
+}
+
 type Trial = Pick<
   ProjectionReplayRequest,
   "accountCount" | "reserve" | "headcount"
@@ -106,6 +114,7 @@ const compatible = (
   positive(route.maxStreams) &&
   Number.isSafeInteger(route.streams) &&
   route.streams >= 0 &&
+  weeklyOnly(route) === weeklyOnly(before) &&
   route.windows.length === before.windows.length &&
   route.windows.every((w, i) => {
     const original = before.windows[i];
@@ -223,23 +232,46 @@ const bestFor = (heap: readonly Slot[], weekly: boolean) => {
   return found;
 };
 
+// Every balance is private and no account is out of streams, so only these
+// reasons are left. More copies cannot split a load above every full account.
+const missOf = (
+  heap: readonly Slot[],
+  step: Step,
+  weekly: boolean,
+  units: number,
+  reference: string | undefined
+): Miss => ({
+  at: step.at,
+  indivisible: heap.every(
+    (slot) =>
+      (weekly && !slot.weekly) ||
+      slot.credits.some((credit) => units > credit.refill * step.enrolled)
+  ),
+  saturated:
+    weekly &&
+    !step.routes.some((r) => r.account === reference && weeklyOnly(r)),
+  shared: false,
+});
+
+// Undefined where the general replay has to decide.
 const place = (
   heap: Slot[],
   step: Step,
   headcount: number,
   unit: string,
-  model: string
-) => {
+  model: string,
+  reference: string | undefined
+): Miss | null | undefined => {
   let previous = 0;
   for (const load of step.work) {
     const amount = load.amount[unit];
     if (load.model !== model || amount === undefined) {
-      return false;
+      return;
     }
     for (let left = headcount; left > 0; left -= step.enrolled) {
       const units = amount * Math.min(step.enrolled, left);
       if (!positive(units)) {
-        return false;
+        return;
       }
       if (units !== previous) {
         for (const slot of heap) {
@@ -253,7 +285,7 @@ const place = (
       const index = bestFor(heap, load.weeklyOnly === true);
       const best = heap[index];
       if (!best || best.score <= 0) {
-        return false;
+        return missOf(heap, step, load.weeklyOnly === true, units, reference);
       }
       for (const credit of best.credits) {
         credit.remaining -= units;
@@ -262,46 +294,64 @@ const place = (
       sink(heap, index);
     }
   }
-  return true;
+  return null;
 };
 
-// Prove success only. The general replay owns all refusals and stop reasons.
-export const fitsIndependent = (
+// How many steps from the first one keep to private quotas of the same
+// accounts. No trial changes that, so it is checked once for all of them.
+const supportedSteps = (steps: readonly Step[], first: Step, unit: string) => {
+  const end = steps.findIndex(
+    (step) =>
+      !positive(step.enrolled) ||
+      step.routes.length !== first.routes.length ||
+      !step.routes.every((route, i) => {
+        const before = first.routes[i];
+        return before !== undefined && compatible(before, route, step, unit);
+      })
+  );
+  return end === -1 ? steps.length : end;
+};
+
+/** Places the work of one trial after the other on independent accounts. Null
+ * says that all of it fits. Undefined leaves the trial to the general replay,
+ * which owns everything but private quotas. */
+export const independentPlacement = (
   steps: readonly Step[],
-  trial: Trial,
   reference: string | undefined
 ) => {
   const [first] = steps;
   const model = first?.routes[0]?.model;
   const unit = first?.routes[0]?.windows[0]?.unit;
-  if (
-    !first ||
-    !unit ||
-    model === undefined ||
-    !positive(trial.headcount) ||
-    first.routes.some((r) => r.model !== model)
-  ) {
-    return false;
-  }
-  const slots = independentSlots(first, trial, reference);
-  if (!slots) {
-    return false;
-  }
-  const heap = [...slots];
-  for (const step of steps) {
+  let supported: number | undefined;
+  return (trial: Trial): Miss | null | undefined => {
     if (
-      !positive(step.enrolled) ||
-      trial.headcount > 10_000 * step.enrolled ||
-      step.routes.length !== first.routes.length ||
-      !step.routes.every((route, i) => {
-        const before = first.routes[i];
-        return before !== undefined && compatible(before, route, step, unit);
-      }) ||
-      !refresh(step, slots) ||
-      !place(heap, step, trial.headcount, unit, model)
+      !first ||
+      !unit ||
+      model === undefined ||
+      !positive(trial.headcount) ||
+      first.routes.some((r) => r.model !== model)
     ) {
-      return false;
+      return;
     }
-  }
-  return true;
+    const slots = independentSlots(first, trial, reference);
+    if (!slots) {
+      return;
+    }
+    supported ??= supportedSteps(steps, first, unit);
+    const heap = [...slots];
+    for (const [index, step] of steps.entries()) {
+      if (
+        index >= supported ||
+        trial.headcount > 10_000 * step.enrolled ||
+        !refresh(step, slots)
+      ) {
+        return;
+      }
+      const miss = place(heap, step, trial.headcount, unit, model, reference);
+      if (miss !== null) {
+        return miss;
+      }
+    }
+    return null;
+  };
 };

@@ -25,7 +25,7 @@ import {
   weeklyOnly,
 } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
-import { fitsIndependent } from "./replay-independent.ts";
+import { independentPlacement } from "./replay-independent.ts";
 import { candidates } from "./replay-inventory.ts";
 import type {
   Frame,
@@ -586,17 +586,23 @@ const peakShortfall = (
   return { sharedMiss, missingTemplate, peakGap, bindingAt };
 };
 
-// Only a complete independent placement can skip the original trial.
-// Restart on unsupported input or a miss to preserve every stop reason.
-export const placement = (
+/** The first minute whose work does not fit, or null. Independent accounts
+ * have a faster way, which leaves the rest to the general replay. */
+export const placementFor = (
   steps: readonly Step[],
-  request: ProjectionReplayRequest,
   reference: string | undefined,
   coincident: boolean
-) =>
-  !coincident && fitsIndependent(steps, request, reference)
-    ? null
-    : admits(steps, request, reference, coincident);
+) => {
+  const independent = coincident
+    ? undefined
+    : independentPlacement(steps, reference);
+  return (request: ProjectionReplayRequest) => {
+    const found = independent?.(request);
+    return found === undefined
+      ? admits(steps, request, reference, coincident)
+      : found;
+  };
+};
 
 const replayFor =
   (coincident: boolean) =>
@@ -641,6 +647,7 @@ const replayFor =
       reference === undefined
         ? undefined
         : provider.weeklyByAccount?.get(reference);
+    const place = placementFor(steps, reference, coincident);
     return (request) => {
       if (!canExpand(request, provider, templateModels)) {
         return { feasible: false, weeklyGap: 0, peakGap: 0, bindingAt: null };
@@ -667,7 +674,7 @@ const replayFor =
         }
         return missingTemplate ? { ...result, blocked: "template" } : result;
       }
-      const failure = placement(steps, request, reference, coincident);
+      const failure = place(request);
       const result = {
         feasible: !failure,
         weeklyGap,
