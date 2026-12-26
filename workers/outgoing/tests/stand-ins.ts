@@ -3,6 +3,7 @@
 // bytes are left out unless asked for, a failure of storage is JSON in the message, and a signed
 // address takes no metadata.
 import { Clock, Effect, Layer } from "effect";
+import type { Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import type { WideEvent } from "evlog";
 import { call, CallFailed, implement, serve, testLayer } from "iii-effect";
@@ -10,6 +11,7 @@ import type { IIIWorker, TestLayerOptions } from "iii-effect";
 
 import { Bucket, bucket } from "../src/bucket.ts";
 import { put } from "../src/contracts.ts";
+import type { From } from "../src/contracts.ts";
 import { sha256 } from "../src/note.ts";
 import { putLive } from "../src/put.ts";
 import { settings } from "../src/settings.ts";
@@ -19,9 +21,14 @@ import {
   getAttachment,
   getSession,
   headObject,
+  listDownloads,
   listObjects,
+  listTabs,
   presignUrl,
+  readDownload,
   tailOfMessages,
+  takeScreenshot,
+  wholeMessages,
 } from "../src/stock.ts";
 
 export const CHAT = "s_mine";
@@ -29,6 +36,7 @@ export const OTHER_CHAT = "s_other";
 export const BUCKET = "outgoing";
 /** The mark the harness puts on every call it makes for an agent of `CHAT`. */
 const FROM_CHAT = { __harness_session: CHAT };
+const AN_ATTACHMENT: From = { attachment: "a_1" };
 const LISTENER = "http://127.0.0.1:49200/";
 
 interface Attached {
@@ -59,42 +67,103 @@ export const attached = (over: Partial<Attached> = {}): Attached => ({
   ...over,
 });
 
-/** An item of a chat's record, as session-manager answers it. */
-type Said = (typeof tailOfMessages.output.Type)["messages"][number];
+/** An entry of a chat's record, as session-manager answers it. */
+export type Entry = (typeof tailOfMessages.output.Type)["messages"][number];
+type Message = NonNullable<Entry["message"]>;
 
-/** The agent's call as the harness writes it down before it makes it. */
-export const asked = (attachment = "a_1", id = "call_1"): Said => ({
-  message: {
-    content: [
-      { text: "I hand it on.", type: "text" },
-      {
-        arguments: {
-          description: "Hand on the plan",
-          function: put.id,
-          payload: { from: { attachment } },
+/** When the chats of these tests began, and what a test counts its steps from. */
+export const BEGAN = Date.parse("2026-12-26T08:00:00Z");
+
+let entries = 0;
+/** A message in the record, `after` milliseconds from the chat's beginning. */
+export const entry = (
+  message: Omit<Message, "timestamp">,
+  after = 1000
+): Entry => {
+  entries += 1;
+  return {
+    entry_id: `e_${entries}`,
+    message: { ...message, timestamp: BEGAN + after },
+  };
+};
+
+/** A call of the agent as the harness writes it down before it makes it. */
+export const called = (
+  id: string,
+  function_id: string,
+  payload: Schema.Json,
+  after?: number
+): Entry =>
+  entry(
+    {
+      content: [
+        { text: "I do it now.", type: "text" },
+        {
+          arguments: {
+            description: "What it is for",
+            function: function_id,
+            payload,
+          },
+          function_id: "agent_call",
+          id,
+          type: "function_call",
         },
-        function_id: "agent_call",
-        id,
-        type: "function_call",
-      },
-    ],
-    role: "assistant",
-  },
-});
+      ],
+      role: "assistant",
+    },
+    after
+  );
+
+/** The agent's call of this function for an attachment. */
+export const asked = (attachment = "a_1", id = "call_1"): Entry =>
+  called(id, put.id, { from: { attachment } });
+
 /** What the harness writes down once a call has its answer. */
-export const answered = (id = "call_1"): Said => ({
-  message: {
-    content: [{ text: "{}", type: "text" }],
-    function_call_id: id,
-    role: "function_result",
-  },
-});
+export const answered = (
+  id = "call_1",
+  details: Schema.Json = null,
+  after?: number,
+  of: string = put.id
+): Entry =>
+  entry(
+    {
+      content: [{ text: "{}", type: "text" }],
+      details,
+      function_call_id: id,
+      function_id: of,
+      is_error: false,
+      role: "function_result",
+    },
+    after
+  );
 
 interface Chat {
   /** Which harness runs it; absent when the record does not say. */
   readonly harness?: string;
-  readonly said: readonly Said[];
+  readonly said: readonly Entry[];
+  /** When its record began, the chats' beginning unless a test says otherwise. */
+  readonly since?: number;
 }
+
+type Tab = (typeof listTabs.output.Type)["sessions"][number];
+type Downloaded = (typeof listDownloads.output.Type)["downloads"][number];
+
+/** A tab an agent opened, as the browser lists it. */
+export const tabOf = (over: Partial<Tab> = {}): Tab => ({
+  agents: "use",
+  agents_changed: false,
+  created_ms: BEGAN + 2500,
+  handoffs: [],
+  session_id: "b7",
+  url: "https://example.org/plan?key=1#top",
+  ...over,
+});
+
+const listed = (downloads: readonly Downloaded[]) => downloads;
+const open = (tabs: readonly Tab[]) => tabs;
+
+export const PICTURE = new TextEncoder().encode("a picture of the plan");
+export const DOWNLOADED = new TextEncoder().encode("the plan as a file");
 
 export const world = (files: readonly Attached[] = [attached()]) => {
   /** The chats by session, each with its agent's call open unless a test says otherwise. */
@@ -115,9 +184,51 @@ export const world = (files: readonly Attached[] = [attached()]) => {
     pageSize: 1000,
     /** Runs right after storage copied a file: another worker writing to the same key. */
     onCopied: (_key: string): void => undefined,
+    /** Runs right after the browser took a picture or read a download. */
+    onRead: (): void => undefined,
+    /** The browser's tabs, downloads and what it says of a picture. */
+    browser: {
+      downloads: listed([
+        {
+          file_name: "plan.pdf",
+          guid: "0f8e-1",
+          received_bytes: DOWNLOADED.byteLength,
+          started_ms: BEGAN + 2700,
+          state: "completed",
+          url: "https://files.example.org/plan.pdf?signed=1",
+        },
+      ]),
+      picture: {
+        mime: "image/jpeg",
+        url: "https://example.org/plan?key=1#top",
+      },
+      tabs: open([tabOf()]),
+    },
+    /** How often a page of the record was read. */
+    pages: 0,
   };
 };
 export type World = ReturnType<typeof world>;
+
+/**
+ * An entry as session-manager gives it in a page: the last message with calls and its answers are
+ * whole, and of the others a call keeps the function's name and an answer the call's id.
+ */
+const cutShort = (page: readonly Entry[]) => {
+  const last = page.findLast(({ message }) => message?.role === "assistant");
+  return (each: Entry): Entry => {
+    if (each === last || each.message === undefined) {
+      return each;
+    }
+    const { message } = each;
+    if (message.role === "function_result") {
+      return page.indexOf(each) > page.indexOf(last ?? each)
+        ? each
+        : { ...each, message: { ...message, content: [], details: null } };
+    }
+    return each;
+  };
+};
 
 const metaOf = (file: Attached) => ({
   attachment_id: file.id,
@@ -141,13 +252,72 @@ const workers = (at: World) =>
         if (chat === undefined) {
           return null;
         }
+        const created_at = chat.since ?? BEGAN;
         return {
-          meta: chat.harness === undefined ? {} : { harness: chat.harness },
+          meta:
+            chat.harness === undefined
+              ? { created_at }
+              : { created_at, harness: chat.harness },
         };
       })
     ),
-    implement(tailOfMessages, ({ session_id }) =>
-      Effect.sync(() => ({ messages: at.chats.get(session_id)?.said ?? [] }))
+    implement(tailOfMessages, ({ before_entry_id, limit, session_id }) =>
+      Effect.sync(() => {
+        at.pages += 1;
+        const said = at.chats.get(session_id)?.said ?? [];
+        const end =
+          before_entry_id === undefined
+            ? said.length
+            : said.findIndex(({ entry_id }) => entry_id === before_entry_id);
+        const start = Math.max(0, end - limit);
+        const page = said.slice(start, end);
+        const rest = {
+          has_more: start > 0,
+          messages: page.map(cutShort(page)),
+        };
+        const [oldest] = page;
+        return oldest === undefined
+          ? rest
+          : { ...rest, oldest_entry_id: oldest.entry_id };
+      })
+    ),
+    implement(wholeMessages, ({ entry_ids, session_id }) =>
+      Effect.sync(() => ({
+        messages: (at.chats.get(session_id)?.said ?? []).filter(
+          ({ entry_id }) => entry_ids.includes(entry_id)
+        ),
+      }))
+    ),
+    implement(listTabs, () =>
+      Effect.sync(() => ({ sessions: at.browser.tabs }))
+    ),
+    implement(takeScreenshot, ({ session_id }) =>
+      Effect.sync(() => {
+        const { mime, url } = at.browser.picture;
+        at.onRead();
+        return {
+          content: [
+            {
+              data: Buffer.from(PICTURE).toString("base64"),
+              mime,
+              type: "image",
+            },
+            { type: "text" },
+          ],
+          details: { session_id, url },
+        };
+      })
+    ),
+    implement(listDownloads, () =>
+      Effect.sync(() => ({ downloads: at.browser.downloads }))
+    ),
+    implement(readDownload, () =>
+      Effect.sync(() => {
+        at.onRead();
+        return {
+          data: Buffer.from(DOWNLOADED).toString("base64"),
+        };
+      })
     ),
     implement(getAttachment, ({ attachment_id, include_data, session_id }) =>
       Effect.sync(() => {
@@ -282,9 +452,9 @@ export const limited = (limits: Partial<typeof LIMITS> = {}) =>
 
 /** The harness's call of outgoing::put for an agent of `CHAT`. */
 export const oneCall = (
-  attachment = "a_1",
+  from: From = AN_ATTACHMENT,
   metadata: Readonly<Record<string, string>> = FROM_CHAT
-) => call(put, { from: { attachment } }, { metadata });
+) => call(put, { from }, { metadata });
 
 export const layerOf = (
   at: World,
@@ -312,12 +482,12 @@ export const layerOf = (
 export const putAs = async (
   at: World,
   {
-    attachment = "a_1",
+    from,
     limits,
     metadata = FROM_CHAT,
     options,
   }: {
-    readonly attachment?: string;
+    readonly from?: From;
     readonly limits?: Partial<typeof LIMITS>;
     readonly metadata?: Readonly<Record<string, string>>;
     readonly options?: TestLayerOptions;
@@ -325,7 +495,7 @@ export const putAs = async (
 ) => {
   const events: WideEvent[] = [];
   const result = await Effect.runPromise(
-    Effect.result(oneCall(attachment, metadata)).pipe(
+    Effect.result(oneCall(from, metadata)).pipe(
       Effect.provide(
         layerOf(
           at,

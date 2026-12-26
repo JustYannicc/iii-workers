@@ -1,7 +1,8 @@
 # Agent permissions for the outgoing worker. First match wins.
 #
-# put copies a file of the calling chat inside the engine and shows it to nobody, so an agent may
-# call it without approval. Sending the file is another worker's function, which asks.
+# put copies a file of the calling chat, or of a browser tab its agent opened, inside the engine and
+# shows it to nobody, so an agent may call it without approval. Sending the file is another worker's
+# function, which asks.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
