@@ -44,13 +44,16 @@ const passTime = (w: Balance, at: number) => {
   }
 };
 
-/** What a reading at this time shows. In a single minute, the unseen use could
- * be more than any account can take. No limit has a date before it began. */
+/** What a reading at this time shows. No Claude limit has a date before it
+ * began. Its unseen use is spread, since one minute of it could be more than an
+ * account takes. The others get it at once: planning cannot date use in a
+ * minute in which another account refills. */
 export const valuesAt = (w: Balance, at: number, observed: number) => {
   passTime(w, at);
-  const { begins, ends, limit, remaining, resetAt, unseen } = w;
+  const { begins, ends, limit, periodMs, remaining, resetAt, unseen } = w;
   const observedAt = Math.max(observed, w.observedAt);
-  const part = Math.min(1, Math.max(0, (at - begins) / (ends - begins)));
+  const time = periodMs === undefined ? ends - begins : 1;
+  const part = Math.min(1, Math.max(0, (at - begins) / time));
   const early = remaining === limit && observedAt + RESET_LEAD_MS < begins;
   const date = early ? -1 : (resetAt ?? -1);
   return [observedAt, remaining - Math.ceil(unseen * part), 0, date];
