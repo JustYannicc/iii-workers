@@ -51,6 +51,7 @@ export const there = {
   sha: HEAD,
   source_project_id: 42,
   target_project_id: 42,
+  squash_on_merge: false,
 };
 export const refusal = (status: number): Answer => ({ body: {}, status });
 /** GitLab sends the request on to there. */

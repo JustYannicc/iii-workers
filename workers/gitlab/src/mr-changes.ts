@@ -26,7 +26,6 @@ import {
   replyMrAny,
 } from "./contracts.ts";
 import { placeIn } from "./contracts/on-line.ts";
-import { allNamed } from "./contracts/people.ts";
 import { environmentsUp, Merges, startsBy } from "./deploys.ts";
 import { edit } from "./editing.ts";
 import { newTitle } from "./follows.ts";
@@ -46,15 +45,9 @@ import {
 import { filesOf, isAddedAt, positionOf } from "./line-place.ts";
 import { branchAt, startsNothing } from "./no-pipeline.ts";
 import { alone, asOneMerge } from "./one-at-a-time.ts";
+import { editsAlone } from "./own-edit.ts";
 import { mergesAlone } from "./own-merge.ts";
-import {
-  comesFromHere,
-  inOwn,
-  leavesOut,
-  mergesNothing,
-  namesNobody,
-  takesNobodyOff,
-} from "./own.ts";
+import { inOwn, leavesOut, mergesNothing, namesNobody } from "./own.ts";
 import { NewThread, placeOf, sayingWhatIsThere } from "./posted.ts";
 import { mergedBefore, Merging, outcomeOf, sayingWhy } from "./refusals.ts";
 import {
@@ -174,33 +167,10 @@ const editing = (input: typeof editMr.input.Type) =>
   });
 
 export const editMrLive = implement(editMr, (input) =>
-  inOwn(
-    editMrAny,
-    input,
-    leavesOut(
-      input.state === "close",
-      "closing it stops its environments, which runs their jobs"
-    ),
-    // Another target, a title without Draft and opening it again each may start a pipeline.
-    ...([input.state, input.target_branch, newTitle(input)].some(
-      (one) => one !== undefined
-    )
-      ? [
-          comesFromHere(input.iid),
-          ...startsNothing(({ account, id }) =>
-            get(account, mrAt(id, input.iid), MergeRequest).pipe(
-              Effect.map(({ source_branch, target_branch }) => [
-                branchAt(source_branch),
-                branchAt(input.target_branch ?? target_branch),
-              ])
-            )
-          ),
-        ]
-      : []),
-    takesNobodyOff((project) => mrAt(project, input.iid), input),
-    mergesNothing(input.iid),
-    namesNobody([input.title, input.description], ...allNamed(input))
-  ).pipe(Effect.flatMap(editing), alone(input))
+  inOwn(editMrAny, input, ...editsAlone(input)).pipe(
+    Effect.flatMap(editing),
+    alone(input)
+  )
 );
 export const editMrAnyLive = implement(editMrAny, (input) =>
   Effect.gen(function* any() {

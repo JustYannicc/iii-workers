@@ -65,6 +65,7 @@ rules:
   - gitlab::linked-items::find
   - gitlab::items::sources
   - gitlab::items::list
+  - gitlab::items::read
   - gitlab::pipeline::list
   - gitlab::pipeline::view
   - gitlab::job::view
