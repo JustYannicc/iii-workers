@@ -5,11 +5,12 @@ import * as Predicate from "effect/Predicate";
 import { implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
-import { isSameAddress } from "./addresses.ts";
+import { isSameAddress, nothingDone } from "./addresses.ts";
 import { changeMerging, MergeSettings } from "./contracts.ts";
 import { heldTo } from "./held.ts";
 import { get, givenKeys, projectAt, write } from "./requests.ts";
 import { note, service } from "./service.ts";
+import { orLook } from "./unsure.ts";
 
 type Settings = typeof MergeSettings.Type;
 type Call = typeof changeMerging.input.Type;
@@ -72,6 +73,9 @@ const otherwise = (has: Settings, asked: Settings) =>
       asked[key] !== undefined && plain(has[key], asked[key]) !== asked[key]
   );
 
+const NOT_SAID =
+  "GitLab did not say that it finished: settings is what it has now.";
+
 export const changeMergingLive = implement(changeMerging, (call) =>
   Effect.gen(function* change() {
     yield* requirePersonApproval(changeMerging);
@@ -89,17 +93,21 @@ export const changeMergingLive = implement(changeMerging, (call) =>
         path_with_namespace: Schema.String,
       })
     );
+    if (otherwise(before, asked).length === 0) {
+      return yield* nothingDone(
+        `${path_with_namespace} has all of that already, and nothing was sent now.`
+      );
+    }
     yield* heldTo(
       "project",
       isSameAddress(path_with_namespace, project) &&
         otherwise(before, wasRead(call)).length === 0
     );
-    const settings = yield* write(
-      account,
-      "PUT",
-      projectAt(String(id)),
-      MergeSettings,
-      asked
+    const at = projectAt(String(id));
+    const { has: settings, isAnswered } = yield* orLook(
+      write(account, "PUT", at, MergeSettings, asked),
+      get(account, at, MergeSettings),
+      `how project ${id} merges`
     );
     const other = otherwise(settings, asked);
     return {
@@ -107,10 +115,11 @@ export const changeMergingLive = implement(changeMerging, (call) =>
       changed: other.length === 0,
       settings,
       ...given({
+        look_at: isAnswered ? undefined : NOT_SAID,
         why_not:
           other.length === 0
             ? undefined
-            : `GitLab took the call, and has ${other.join(", ")} otherwise than asked for: a group above the project, or an administrator, may settle it.`,
+            : `GitLab took the call, and has ${other.join(", ")} otherwise than asked for.`,
       }),
     };
   })

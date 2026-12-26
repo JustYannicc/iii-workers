@@ -30,6 +30,10 @@ const INSTEAD = new Map(
   })
 );
 
+/** What GitLab starts no pipeline for, in a commit's message: lib/gitlab/ci/pipeline/chain/skip.rb. */
+const SKIPS_CI = /\[(?:ci[ _-]skip|skip[ _-]ci)\]/iu;
+export const skipsCi = (text: string | undefined) => SKIPS_CI.test(text ?? "");
+
 /** Ruby's blanks, which are not JavaScript's: GitLab takes a description of nothing else for none. */
 const BLANK = /^\p{White_Space}*$/u;
 export const isBlank = (text: string | undefined): text is undefined =>
