@@ -1,0 +1,37 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/writing-prompts-3"]
+permissions:
+  contents: read
+env:
+  COMMIT: bc6859f5d6368051fbd2253cb50780c4b0a85219
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  linux:
+    name: writing, tests and Clippy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SKIP_UI_BUILD: "1"
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - working-directory: writing
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked --all-features --no-fail-fast
+  mac:
+    name: The test for macOS
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          rustup show active-toolchain || rustup toolchain install
+          bin="$(cargo test --locked --manifest-path writing/Cargo.toml --test prompts --no-run --message-format=json | jq -er 'select(.reason == "compiler-artifact" and .target.name == "prompts" and .profile.test) | .executable')"
+          mkdir out && cp "$bin" out/prompts && shasum -a 256 out/prompts
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: prompts-mac, path: out/prompts, retention-days: 3 }
