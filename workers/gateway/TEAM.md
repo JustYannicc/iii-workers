@@ -194,6 +194,7 @@ A renewal has two writes. If the store does not take the second one, the writer 
 
 - **The store refuses the write,** at its limit for example: the next try comes after a second, then four times as long each time, at most 10 minutes apart. That outlasts an hourly limit, also with the pause of up to 32 minutes that the 1Password worker then still makes. It does not outlast a daily one.
 - **The store does not answer,** or the write runs into its time limit: the writer looks every ten seconds whether it landed after all. Otherwise the next try comes after 5 minutes, then after 10, 20 and 40, and a last one after 90 minutes in all.
+- **The store confirms the write, and the read that checks it fails:** the write is not sent again. The writer looks again after a second, then ever more rarely, as after a refusal. If nobody can read it for 90 minutes, the account is `uncertain`, but its sign-in is stored: a replacement writer that can read it takes the account back.
 - **A sign-out** wins over a waiting write.
 - **A pause of the lease** during the wait is waited out. A write whose first or last try falls into a pause is refused, and the account is `uncertain`.
 - **A planned stop** gives the write one last try. It is not sent if the lease is paused just then.
@@ -202,7 +203,7 @@ A store that hangs may finish a write after the writer gave up on it. That chang
 
 **A limit that lasts longer than 90 minutes costs the account its sign-in.** 1Password's daily limit can last up to 24 hours. It only hits an account whose renewal was already under way when the limit began: none starts while the pool knows of it. Such an account needs a new sign-in once the limit is over.
 
-If the store still does not take it, or the writer is killed or replaced, the credential is lost. The account is `uncertain` and stays out until it is [signed out and in again](#reconciling-a-held-slot).
+If the store still does not take it, or the writer is killed or replaced before the store has it, the credential is lost. The account is `uncertain` and stays out until it is [signed out and in again](#reconciling-a-held-slot).
 
 A renewal the provider did not decide costs the same 10 requests as one that succeeds, because the old credential goes back into the store. Fourteen accounts of a provider that gives no decision cost about 150 requests in the first hour and 800 in a day.
 
