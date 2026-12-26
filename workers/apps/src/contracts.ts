@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 
 export {
+  onAccess,
   ChangedMeanwhile,
   describeRun,
   describeSave,
@@ -18,6 +19,7 @@ export {
   onTrigger,
   runAutomation,
   saveAutomation,
+  startChat,
   switchAutomation,
   tell,
   think,

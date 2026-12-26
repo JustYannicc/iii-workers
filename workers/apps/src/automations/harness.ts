@@ -43,6 +43,58 @@ export const harnessSend = defineFunction({
   output: Schema.Struct({ accepted: Schema.Boolean }),
 });
 
+/** The same function, for a chat with an agent and a model of its own. */
+export const harnessStart = defineFunction({
+  description: "Starts a conversation; the same key starts it once.",
+  id: "harness::send",
+  input: Schema.Struct({
+    harness: Schema.Literal("iii"),
+    idempotency_key: Schema.String,
+    message: Schema.String,
+    model: Schema.String,
+    options: Schema.Struct({
+      agent: Schema.String,
+      functions: Schema.Struct({
+        allow: Schema.Array(Schema.String),
+        deny: Schema.Array(Schema.String),
+      }),
+      max_total_tokens: Schema.Int,
+      max_turns: Schema.Int,
+    }),
+    provider: Schema.optionalKey(Schema.String),
+    session: Schema.Struct({
+      metadata: Schema.Struct({
+        agent_profile: Schema.Struct({
+          id: Schema.String,
+          name: Schema.String,
+        }),
+        started_by: Schema.Struct({ id: Schema.String, name: Schema.String }),
+      }),
+      title: Schema.String,
+    }),
+    session_id: Schema.String,
+  }),
+  output: Schema.Struct({ accepted: Schema.Boolean }),
+});
+
+/** A line in a conversation that starts no turn; an id that is there already changes nothing. */
+export const appendEntry = defineFunction({
+  description: "Adds an entry to a conversation.",
+  id: "session::append",
+  input: Schema.Struct({
+    custom: Schema.Struct({
+      custom_type: Schema.Literal("notice"),
+      data: Schema.Struct({
+        message: Schema.String,
+        tone: Schema.Literal("warn"),
+      }),
+    }),
+    entry_id: Schema.String,
+    session_id: Schema.String,
+  }),
+  output: Schema.Struct({ entry_id: Schema.String }),
+});
+
 export const harnessStatus = defineFunction({
   description: "Where a conversation stands.",
   id: "harness::status",

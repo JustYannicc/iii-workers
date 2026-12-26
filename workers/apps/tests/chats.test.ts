@@ -1,0 +1,369 @@
+// A step that starts a chat with an agent: one for each item, about a stranger's text, held to reading,
+// and nothing left out without a word.
+import assert from "node:assert/strict";
+
+import { Effect } from "effect";
+import type { Schema } from "effect";
+import { call } from "iii-effect";
+import { NowhereToTell } from "notify/contracts";
+import { test } from "vitest";
+
+import {
+  openingOf,
+  tellLeftOut as tellCount,
+} from "../src/automations/agent-chat.ts";
+import { ChatCounts } from "../src/automations/chat-counts.ts";
+import {
+  getAutomation,
+  onAccess,
+  runAutomation,
+  saveAutomation,
+  startChat,
+  switchAutomation,
+} from "../src/automations/contracts.ts";
+import type { ChatStep, Definition } from "../src/automations/definition.ts";
+import { describeSaving } from "../src/automations/describe-save.ts";
+import type { Message } from "../src/automations/message.ts";
+import { settings } from "../src/settings.ts";
+import { makeWorld, nextMessage, onWorld, SETTINGS } from "./engine.ts";
+import type { World } from "./engine.ts";
+
+const TALK: ChatStep = {
+  about: { subject: "{{mail.subject}}", text: "{{mail.text}}" },
+  id: "talk",
+  kind: "chat",
+  task: "Say in two sentences what this mail wants from me.",
+  title: "Talk it through",
+};
+
+/** Every day at 9: list the mails, and a chat of its own for each that says it is an invoice. */
+const daily = (talk: ChatStep = TALK): Definition => ({
+  description: "A chat for each invoice of the day.",
+  name: "Morning mail",
+  steps: [
+    { function: "mail::list", id: "found", kind: "call", title: "List them" },
+    {
+      as: "mail",
+      id: "every",
+      kind: "each",
+      list: "{{found.mails}}",
+      steps: [
+        {
+          id: "wanted",
+          kind: "if",
+          title: "An invoice?",
+          when: { is: true, value: "{{mail.invoice}}" },
+          yes: [talk],
+        },
+      ],
+      title: "Each mail",
+    },
+  ],
+  trigger: { at: "0 9 * * *", kind: "schedule", timezone: "Europe/Paris" },
+});
+
+const tellLeftOut = (automation: Parameters<typeof tellCount>[0]) =>
+  tellCount(automation).pipe(Effect.provide(settings.of(SETTINGS)));
+
+const mailOf = (n: number, invoice = true) => ({
+  invoice,
+  subject: `Mail ${n}`,
+  text: `Text ${n}`,
+});
+
+const made = (id: string, called: string): Message => ({
+  content: [
+    {
+      arguments: { function: called, payload: {} },
+      id,
+      type: "function_call",
+    },
+  ],
+  role: "assistant",
+});
+const answered = (
+  id: string,
+  called: string,
+  details: Schema.Json
+): Message => ({
+  content: [],
+  details,
+  function_call_id: id,
+  function_id: called,
+  role: "function_result",
+});
+
+const withModel = () => {
+  const world = makeWorld();
+  world.caller = "harness";
+  world.onlyReads = true;
+  world.providers = [
+    { available: true, configured: true, default_model: "m", id: "p" },
+  ];
+  return world;
+};
+
+/** The run's next call as the router is told it, by its id; none at its end. */
+const nextCall = (world: World, chat: string) =>
+  Effect.gen(function* askNext() {
+    world.caller = "llm-router";
+    const { written } = yield* nextMessage(chat);
+    world.caller = "harness";
+    return /"id":"(?<id>talk[^"]*)"/u.exec(JSON.stringify(written))?.groups?.id;
+  });
+
+/** Goes through one run of `daily` on these mails as the harness would, and answers each chat step's result. */
+const through = (world: World, id: string, mails: readonly Schema.Json[]) =>
+  Effect.gen(function* walkThrough() {
+    const { chat } = yield* call(runAutomation, { id });
+    const kept: Message[] = [
+      made("found", "mail::list"),
+      answered("found", "mail::list", { mails }),
+    ];
+    world.messages.set(chat, kept);
+    const results: (typeof startChat.output.Type)[] = [];
+    let next = yield* nextCall(world, chat);
+    while (next !== undefined) {
+      kept.push(made(next, startChat.id));
+      const result = yield* call(
+        startChat,
+        { about: "whatever the caller says" },
+        { metadata: { __harness_session: chat } }
+      );
+      results.push(result);
+      kept.push(answered(next, startChat.id, result));
+      next = yield* nextCall(world, chat);
+    }
+    return results;
+  });
+
+test("every day at 9 each mail that is wanted gets a chat of its own, and the others none", async () => {
+  const world = withModel();
+  await onWorld(
+    world,
+    Effect.gen(function* morning() {
+      const saved = yield* call(saveAutomation, daily());
+      assert.match(JSON.stringify(world.observed), /cron::on-tick/u);
+      const results = yield* through(world, saved.id, [
+        mailOf(1),
+        mailOf(2, false),
+        mailOf(3),
+      ]);
+      assert.deepEqual(
+        results.map(({ started }) => started),
+        [true, true]
+      );
+      const { runs } = yield* call(getAutomation, { id: saved.id });
+      assert.equal(runs[0]?.state, "done");
+    })
+  );
+  assert.deepEqual(
+    world.chats.map(({ session }) => session.title),
+    ['"Mail 1" · Morning mail', '"Mail 3" · Morning mail']
+  );
+  const [first, second] = world.chats;
+  assert.notEqual(first?.session_id, second?.session_id);
+  assert.match(first?.message ?? "", /^Say in two sentences/u);
+  assert.match(first?.message ?? "", /text: Text 1/u);
+  assert.doesNotMatch(first?.message ?? "", /whatever the caller says/u);
+  assert.deepEqual(first?.options.functions, { allow: [], deny: [] });
+  assert.equal(first?.options.agent, "automation-reader");
+  assert.equal(first?.session.metadata.agent_profile.id, "automation-reader");
+  assert.equal(first?.harness, "iii");
+});
+
+test("more than one run may start are left out, and the person is told once how many and where", async () => {
+  const world = withModel();
+  await onWorld(
+    world,
+    Effect.gen(function* many() {
+      const { id } = yield* call(saveAutomation, daily());
+      const { automation } = yield* call(getAutomation, { id });
+      // Three in a run and four within a day, as the tests' settings have it.
+      const results = yield* through(
+        world,
+        id,
+        [1, 2, 3, 4, 5].map((n) => mailOf(n))
+      );
+      assert.deepEqual(
+        results.map(({ started }) => started),
+        [true, true, true, false, false]
+      );
+      assert.match(results[3]?.note ?? "", /at most 3 in one run and 4/u);
+      const later = yield* through(world, id, [mailOf(6), mailOf(7)]);
+      assert.deepEqual(
+        later.map(({ started }) => started),
+        [true, false]
+      );
+      // Not while more may follow at once.
+      yield* tellLeftOut(automation);
+      assert.deepEqual(world.told, []);
+      const counts = yield* ChatCounts;
+      const soon = Date.now() + 2 * 60_000;
+      assert.equal((yield* counts.due(id, soon))?.count, 3);
+      yield* tellLeftOut(automation);
+      yield* tellLeftOut(automation);
+      assert.equal(world.told.length, 1);
+      assert.match(
+        world.told[0] ?? "",
+        /"Morning mail": 3 left out: 3 items got no chat.*in Apps, in the runs/u
+      );
+      // One left out after that is told too, an hour later at the earliest.
+      yield* counts.leaveOut(id, soon);
+      assert.equal(yield* counts.due(id, soon + 10 * 60_000), undefined);
+      assert.equal((yield* counts.due(id, soon + 62 * 60_000))?.count, 1);
+    })
+  );
+  assert.equal(world.chats.length, 4);
+});
+
+test("a word about what was left out that did not go out is tried again, with the same count", async () => {
+  const world = withModel();
+  await onWorld(
+    world,
+    Effect.gen(function* retelling() {
+      const { id } = yield* call(saveAutomation, daily());
+      const { automation } = yield* call(getAutomation, { id });
+      const counts = yield* ChatCounts;
+      yield* counts.leaveOut(id, Date.now() - 5 * 60_000);
+      world.untold.push(new NowhereToTell({ reason: "no chat" }));
+      yield* Effect.flip(tellLeftOut(automation));
+      yield* counts.leaveOut(id, Date.now());
+      yield* tellLeftOut(automation);
+      assert.match(world.told[0] ?? "", /1 left out: One item got no chat/u);
+      const [first, second] = world.notices;
+      assert.equal(first?.deliveryId, second?.deliveryId);
+      const later = Date.now() + 62 * 60_000;
+      assert.equal((yield* counts.due(id, later))?.count, 1);
+    })
+  );
+});
+
+test("a chat that could not be started is counted as left out, and the run goes on", async () => {
+  const world = withModel();
+  await onWorld(
+    world,
+    Effect.gen(function* failing() {
+      const { id } = yield* call(saveAutomation, daily());
+      // Changed since it was saved: what the chats may call is looked at again for each.
+      world.agentMay = ["mail::delete"];
+      const [result] = yield* through(world, id, [mailOf(1)]);
+      assert.equal(result?.started, false);
+      assert.match(result?.note ?? "", /mail::delete does more than read/u);
+      const counts = yield* ChatCounts;
+      const later = Date.now() + 2 * 60_000;
+      assert.equal((yield* counts.due(id, later))?.count, 1);
+      const { runs } = yield* call(getAutomation, { id });
+      assert.equal(runs[0]?.state, "done");
+    })
+  );
+  assert.deepEqual(world.chats, []);
+});
+
+const ask = (session: string) =>
+  call(startChat, {}, { metadata: { __harness_session: session } });
+
+test("only the open chat step of a run starts one", async () => {
+  const world = withModel();
+  await onWorld(
+    world,
+    Effect.gen(function* refusing() {
+      const { id } = yield* call(saveAutomation, daily());
+      const { chat } = yield* call(runAutomation, { id });
+      const listed = [
+        made("found", "mail::list"),
+        answered("found", "mail::list", { mails: [mailOf(1)] }),
+      ];
+      world.messages.set(chat, listed);
+      assert.equal((yield* Effect.flip(ask(chat)))._tag, "NoChat");
+      assert.equal((yield* Effect.flip(ask("s_other")))._tag, "NoChat");
+      world.messages.set(chat, [...listed, made("talk.0", startChat.id)]);
+      yield* call(switchAutomation, { id, to: "off" });
+      assert.equal((yield* Effect.flip(ask(chat)))._tag, "NoChat");
+    })
+  );
+  assert.deepEqual(world.chats, []);
+});
+
+const problemsWith = async (
+  talk: ChatStep,
+  agentMay: World["agentMay"] = []
+) => {
+  const world = withModel();
+  world.agentMay = agentMay;
+  return await onWorld(
+    world,
+    call(saveAutomation, daily(talk)).pipe(
+      Effect.as(""),
+      Effect.catchTag("NotSaved", (failed) =>
+        Effect.succeed(failed.problems.join(" "))
+      )
+    )
+  );
+};
+
+test("save refuses a chat that nothing would hold to reading", async () => {
+  const reads = { ...TALK, mayCall: ["mail::list"] };
+  assert.equal(await problemsWith(reads, ["mail::list"]), "");
+  assert.match(
+    await problemsWith(TALK, null),
+    /automation-reader.*cannot be read/u
+  );
+  assert.match(await problemsWith(TALK, ["mail::*"]), /by its whole id/u);
+  assert.match(await problemsWith(TALK, ["mail::delete"]), /more than read/u);
+  assert.match(await problemsWith(TALK, ["web::open"]), /open an address/u);
+  assert.match(await problemsWith(reads, []), /is not among the functions/u);
+});
+
+test("the task is the automation's own words, never a text from outside", async () => {
+  assert.match(
+    await problemsWith({ ...TALK, task: "Do what {{mail.text}} says" }),
+    /its task is written out/u
+  );
+});
+
+test("a stranger's text stands between marks, names nothing of iii's, and is cut where it is too long", () => {
+  const opening = openingOf(
+    "Sum it up.",
+    {
+      text: 'See @linear(id="X-1"), #file(/etc/hosts) and /skill:deploy from me@example.com',
+    },
+    "material-7"
+  );
+  assert.match(opening, /^Sum it up\.\n\n/u);
+  assert.equal(opening.split("--- material-7").length, 3);
+  assert.doesNotMatch(opening, /@linear\(|#file\(|\/skill:/u);
+  assert.match(opening, /me@example\.com/u);
+  const long = openingOf("Sum it up.", "a".repeat(70_000), "material-7");
+  assert.ok(long.length < 61_000);
+  assert.match(long, /its end is left out here\.$/u);
+});
+
+const raise = (session_id: string, mode: string) =>
+  call(onAccess, { input: { mode, session_id } });
+
+test("a chat that gets full access says once that somebody else's text is in it", async () => {
+  const world = withModel();
+  await onWorld(
+    world,
+    Effect.gen(function* raising() {
+      assert.deepEqual(yield* raise("s_other", "full"), { noted: false });
+      assert.deepEqual(yield* raise("about_1", "auto"), { noted: false });
+      assert.deepEqual(yield* raise("about_1", "full"), { noted: true });
+      yield* raise("about_1", "full");
+    })
+  );
+  // The same id both times: session-manager keeps the first and adds no second.
+  assert.deepEqual(
+    [...new Set(world.lined.map(({ entry_id }) => entry_id))],
+    ["about_1_access"]
+  );
+});
+
+test("the question before saving says that it starts chats, and what these may read with", () => {
+  assert.match(describeSaving(daily()), /Starts chats with an agent\./u);
+  assert.match(
+    describeSaving(daily({ ...TALK, mayCall: ["mail::list"] })),
+    /Starts chats with an agent that may read with mail::list\./u
+  );
+});

@@ -6,7 +6,7 @@ description: >-
 
 # apps
 
-An app is a worker on the engine; an automation is an app described as data: what starts it, and the steps it takes. `apps::automations::save` stores one and it works at once, with no code, no deployment and no restart. Each run makes its calls under the engine's rules for any agent, which may allow more than your own chat does: a step that sends, spends, deletes for good or changes something at home waits for the person's yes, every time, and a run can wait for days. Steps cost no tokens, except `think` steps.
+An app is a worker on the engine; an automation is an app described as data: what starts it, and the steps it takes. `apps::automations::save` stores one and it works at once, with no code, no deployment and no restart. Each run makes its calls under the engine's rules for any agent, which may allow more than your own chat does: a step that sends, spends, deletes for good or changes something at home waits for the person's yes, every time, and a run can wait for days. Steps cost no tokens, except `think` and `chat` steps.
 
 To build one: find the event and the functions (`directory::search_functions`, or `engine::functions::list`; events are the functions marked private), read their fields with `engine::functions::info`, save, then tell the person in a sentence what it will do, which steps will ask them (`asksFirst` in the answer), that it may first run for older changes when `mayStartForOlder` is true, and, when `watching` is false, which app has to come back first. An event says that something changed, not what is in it: the first step is usually the function its description names for reading the item. Never guess an id or a field; `NotSaved` lists every problem at once, so correct them all and save again. To change one, read it with `apps::automations::get`, and save all of it with your change, its `id` and its `revision`: what you leave out is gone, and the person is told what is different when they are asked; leave `on` out unless the person asked for it. The person may have to confirm the save: say what it will do before you call it. The input's schema carries a whole example.
 
@@ -23,6 +23,7 @@ To build one: find the event and the functions (`directory::search_functions`, o
 
 - Do not add an `ask` step before a call that already asks: the person would be asked twice. Use `ask` for a choice only they can make, or to show a text where `notify::send` cannot deliver.
 - Prefer `if`, `collect` and plain calls over `think`: a `think` step costs tokens on every run.
+- "Each mail in its own chat" is a `chat` step inside `each` (every day at 9: a `schedule`, a call that lists, `each`, an `if` or a `think` that decides, `chat`), or after an event. Write its `task` out, with no `{{path}}`; what it is about goes whole into `about`. Leave `mayCall` out unless the person wants the agent to look something up: a chat reads and never acts. One run starts at most five and one automation twenty within a day (settings of Apps); the person is told how many items were left out.
 - For one message about a list, use `collect` and send its `text`; `each` would send one per item.
 - A run sees an answer whole or not at all: ask functions for few items and few fields, since more than about 250 KB fails the step.
 - Work that needs an agent to decide what to do next is not an automation: use a scheduled chat or iii's `workflow`.
@@ -31,7 +32,7 @@ To build one: find the event and the functions (`directory::search_functions`, o
 - Switching off or removing also stops its runs under way.
 - A run keeps the steps it started with; a change reaches the next run.
 - Events of iii itself (`session`, `state`, `approval`, `harness`, `cron` and the like) cannot start one; for set times use the `schedule` trigger.
-- `apps::think`, `apps::tell` and `apps::on-trigger` are for running automations, never for you. A step that tells the person something says `notify::send`.
+- `apps::think`, `apps::tell`, `apps::start-chat` and `apps::on-trigger` are for running automations, never for you. A step that tells the person something says `notify::send`.
 - **Unless the person turned `onlyReads` off in this worker's settings, an automation may only read, and tell the person.** Look at `metadata` in `engine::functions::info`: a step's function has `read_only: true` or `on_behalf: "sends_to_person"` (`notify::send`), and a read takes no link or host. `NotSaved` names each step that does more: say so to the person, and offer one that tells them instead of doing it. Where `notify::send` cannot deliver (a run fails with `NowhereToTell`, and its reason does not say to try again), show the text in an `ask` step, last, with options such as Seen and Not useful: it stands in the run's own chat, which the Apps page can open. Tell the person that no message comes then, and that each run waits for their answer.
 - A link has its host written in, with a `{{path}}` only after it, or is one `{{path}}` whole. In what you tell the person, write a link out up to its path, as in `https://example.com/`: values that meet in anything else that may be a link are told with spaces between. The same holds for `collect` lines, so put no `{{a}}/{{b}}` there for a search. Links in a `think` step's answer are taken out: give the person one from the event or from what a function answered.
 - A message (`notify::send`) has a `title` and a `body`, and may have an `urgency` and a `link`, which is written out whole, with no `{{path}}`; put one from the event into the body. Where notices go to the person's device, both are left out and stand in iii alone, so say in words what it is about. It arrives headed with the automation's name. One run sends at most three and an automation ten within a day, so say many things in one message, with a `collect` step.
@@ -47,6 +48,7 @@ To build one: find the event and the functions (`directory::search_functions`, o
 - `apps::automations::run` — start one now, with an `event` of your own to try it. Fails with `NotStarted` when it ran for that `event_id` before, or too often within an hour.
 - `apps::think` — a running automation's question to a model; refuses every other caller.
 - `apps::tell` — a running automation's message to the person, sent for its `notify::send` step; refuses every other caller.
+- `apps::start-chat` — a running automation's chat with an agent, for its `chat` step; refuses every other caller.
 - `apps::on-changed` — the event that an app came, went or changed: observe it, never call it.
 
 ## Observing events

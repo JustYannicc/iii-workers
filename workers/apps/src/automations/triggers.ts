@@ -21,7 +21,6 @@ import {
   CurrentInvocation,
   EvlogLogger,
   implement,
-  neverLanded,
   observe,
   saidOnce,
   sayingChanges,
@@ -30,11 +29,11 @@ import {
 import type { IIIWorker, ObserveSource } from "iii-effect";
 import { isFire, Tick, toIIIExpression } from "iii-effect-adapters/schedule";
 import { notify } from "notify/contracts";
-import type { Failure as NotTold } from "notify/contracts";
 
 import { settings } from "../settings.ts";
+import { tellLeftOut } from "./agent-chat.ts";
 import { isClosed } from "./check.ts";
-import { onTrigger } from "./contracts.ts";
+import { onAccess, onTrigger } from "./contracts.ts";
 import type { Automation } from "./contracts.ts";
 import { cronOf, scheduledAt } from "./cron.ts";
 import type { Trigger } from "./definition.ts";
@@ -49,6 +48,7 @@ import {
   SWITCHED_OFF,
 } from "./runs.ts";
 import type { By } from "./runs.ts";
+import { isToSayAgain } from "./say-again.ts";
 import { Store } from "./store.ts";
 import type { Run } from "./store.ts";
 
@@ -250,20 +250,6 @@ const isOld = (
   return now < since + CATCHING_UP && at < since - CLOCKS_DIFFER;
 };
 
-/** The two calls a word goes through before anything is sent. */
-const DOORS = ["messages::notes::send", "notify::send"] as const;
-
-/**
- * Whether surely nothing was sent and a moment later it may be: notify or messages is away, the chat
- * was written to too often, or notify was not told who calls.
- * A worker missing further in, which notify passes on, may be missed after the message went out.
- */
-export const isToSayAgain = (failure: typeof NotTold.Type): boolean =>
-  DOORS.some((door) => neverLanded(failure, door)) ||
-  failure._tag === "NotificationLinkRefused" ||
-  failure._tag === "TooFast" ||
-  (failure._tag === "NowhereToTell" && failure.passing === true);
-
 /**
  * A word to the person, tried for ten minutes while surely nothing was sent. A restart ends the tries.
  * The page says it too, so one that fails after all loses nothing.
@@ -406,6 +392,9 @@ const lookAfterAll = Effect.gen(function* lookAfterRuns() {
   const store = yield* Store;
   const triggers = yield* Triggers;
   for (const automation of yield* store.automations) {
+    yield* tellLeftOut(automation).pipe(
+      saidOnce(`telling the person what ${automation.id} left out`)
+    );
     for (const run of yield* store.live(automation.id)) {
       yield* Effect.gen(function* lookAfterOne() {
         if (isToStop(run, automation)) {
@@ -448,6 +437,17 @@ export const triggering = serve(onTriggerLive).pipe(
     Layer.effectDiscard(
       Effect.gen(function* background() {
         yield* Effect.forkScoped(resume);
+        yield* observe(
+          {
+            capture: ["input"],
+            filters: { "input.mode": { $eq: "full" } },
+            function_id: "approval::set-mode",
+          },
+          onAccess
+        ).pipe(
+          saidOnce("watching for chats that get full access"),
+          Effect.forkScoped
+        );
         yield* lookAfterAll.pipe(
           saidOnce("looking after the automations' runs"),
           Effect.repeat(Schedule.spaced("1 minute")),

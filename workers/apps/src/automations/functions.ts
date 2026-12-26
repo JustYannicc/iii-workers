@@ -7,6 +7,7 @@ import * as IiiLanguageModel from "iii-effect-adapters/language-model";
 import { runPreCallChain } from "iii-effect-adapters/tool-gate";
 
 import { settings } from "../settings.ts";
+import { onAccessLive, startChatLive } from "./agent-chat.ts";
 import { change, existing, startedBy } from "./changing.ts";
 import { needsEvent } from "./check.ts";
 import {
@@ -242,5 +243,6 @@ const thinkLive = implement(think, () =>
 export const automationFunctions = Layer.mergeAll(
   serve(saveLive, describeSaveLive, listLive, getLive),
   serve(describeSwitchLive, describeRunLive),
-  serve(switchLive, runLive, thinkLive, tellLive)
+  serve(switchLive, runLive, thinkLive, tellLive),
+  serve(startChatLive, onAccessLive)
 );

@@ -213,6 +213,9 @@ const textsOf = (step: Step): Schema.Json => {
   if (step.kind === "think") {
     return [step.prompt, step.answer];
   }
+  if (step.kind === "chat") {
+    return [step.task, step.about];
+  }
   if (step.kind === "ask") {
     return [step.question, ...step.options];
   }
@@ -314,6 +317,24 @@ const withReach = (
   return `${start}${to.line}${called.line}${changed.line}${rest}`;
 };
 
+const READS_SHOWN = 60;
+
+/** That it starts chats with an agent, and what that agent may call: the person says yes to both. */
+const chatsOf = (steps: readonly Step[]): string => {
+  const chats = everyStep(steps).filter((step) => step.kind === "chat");
+  if (chats.length === 0) {
+    return "";
+  }
+  const reads = [...new Set(chats.flatMap(({ mayCall = [] }) => mayCall))];
+  const ids = reads.map((id) => idAs(id, READS_SHOWN)).join(", ");
+  if (reads.length === 0) {
+    return " Starts chats with an agent.";
+  }
+  return ids.length > READS_SHOWN
+    ? ` Starts chats with an agent that may read with ${reads.length} functions.`
+    : ` Starts chats with an agent that may read with ${ids}.`;
+};
+
 const nameAs = (name: string) => `"${cutEnd(name, NAME_SHOWN)}"`;
 
 type Kept = Pick<Definition, "name" | "steps" | "trigger"> & {
@@ -340,7 +361,7 @@ export const describeSwitching = (
   return was === undefined
     ? `Switch on automation ${named}. Not shown: what starts it and what it does.`
     : withReach(
-        `Switch on automation ${named}, runs ${startsOn(was)}.${was.removed === true ? RETURNS : ""}${was.stoppedBecause === undefined ? "" : " It was paused for starting too often."}`,
+        `Switch on automation ${named}, runs ${startsOn(was)}.${was.removed === true ? RETURNS : ""}${was.stoppedBecause === undefined ? "" : " It was paused for starting too often."}${chatsOf(was.steps)}`,
         everyStep(was.steps).map(textsOf),
         calledBy(was.steps)
       );
@@ -356,7 +377,7 @@ export const describeRunning = (
   return was === undefined
     ? `Start automation ${idAs(id, NAME_SHOWN)} now${given}. Not shown: what it does.`
     : withReach(
-        `Start automation ${nameAs(was.name)} now${given}.`,
+        `Start automation ${nameAs(was.name)} now${given}.${chatsOf(was.steps)}`,
         [
           ...(event === undefined ? [] : [event]),
           ...everyStep(was.steps).map(textsOf),
@@ -393,7 +414,7 @@ export const describeSaving = (
       : `Change automation ${idAs(id, ID_SHOWN)} to ${nameAs(name)}`;
   const turned = on === true ? " and switch it on" : " and switch it off";
   return withReach(
-    `${what}${id === undefined || on === undefined ? "" : turned}, runs ${startsOn({ trigger })}.`,
+    `${what}${id === undefined || on === undefined ? "" : turned}, runs ${startsOn({ trigger })}.${chatsOf(steps)}`,
     all.map(textsOf),
     [
       ...functions.filter((one) => !calledBefore.has(one)),

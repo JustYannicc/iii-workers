@@ -5,6 +5,11 @@
     "why": "Only an agent's chat in iii is kept with it, as where it was saved; anyone else's automation is saved the same, without one."
   },
   {
+    "worker": "apps",
+    "id": "apps::on-access",
+    "why": "It writes one fixed sentence into a chat this worker started, once, whoever calls; nothing is kept of the caller."
+  },
+  {
     "worker": "connect",
     "id": "connect::accounts::check",
     "why": "An account of a service only its own worker reads is refused to everyone else; any other is checked the same whoever asks."

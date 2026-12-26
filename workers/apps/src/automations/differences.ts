@@ -47,6 +47,7 @@ type ToldElsewhere = "id" | "kind" | "no" | "steps" | "title" | "with" | "yes";
 const WORDS: Readonly<
   Record<Exclude<NamesOf<Step>, ToldElsewhere> | "heading", string>
 > = {
+  about: "text it is about",
   answer: "answer",
   as: "item name",
   function: "function",
@@ -54,9 +55,11 @@ const WORDS: Readonly<
   ifItFails: "way to fail",
   list: "list",
   onlyIf: "condition",
+  mayCall: "functions of the chat",
   options: "options",
   prompt: "prompt",
   question: "question",
+  task: "task",
   text: "text",
   when: "condition",
 };

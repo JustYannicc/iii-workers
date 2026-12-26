@@ -44,8 +44,9 @@ import { GO_ON } from "../src/automations/harness.ts";
 import type { Message } from "../src/automations/message.ts";
 import { judgeCall } from "../src/automations/only-reads.ts";
 import { handOver, lookAfter, runOfChat } from "../src/automations/runs.ts";
+import { isToSayAgain } from "../src/automations/say-again.ts";
 import { Store } from "../src/automations/store.ts";
-import { isToSayAgain, Triggers } from "../src/automations/triggers.ts";
+import { Triggers } from "../src/automations/triggers.ts";
 import { ownAutomations } from "../src/own-automations.ts";
 import { settings } from "../src/settings.ts";
 import {
@@ -245,7 +246,12 @@ test("a run the harness had not taken when the worker stopped starts after it is
   );
   const back = makeWorld(world.state);
   await onWorld(back, sentIs(back, 1));
-  assert.equal(back.observed.length, 1);
+  assert.equal(
+    back.observed.filter(
+      ({ source }) => source.function_id === "mail::on-received"
+    ).length,
+    1
+  );
 });
 
 test("a harness that is away is said once for each run, and its return once", async () => {

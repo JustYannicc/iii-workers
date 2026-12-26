@@ -22,13 +22,18 @@ import { withJournalScopes } from "iii-effect-workflow/testing";
 import { notify } from "notify/contracts";
 import type { Failure } from "notify/contracts";
 
+import { getAgent } from "../src/automations/chat-agent.ts";
+import type { ChatCounts } from "../src/automations/chat-counts.ts";
+import { chatCountsLayer } from "../src/automations/chat-counts.ts";
 import { onTrigger } from "../src/automations/contracts.ts";
 import { functionsInfo } from "../src/automations/facts.ts";
 import { automationFunctions } from "../src/automations/functions.ts";
 import {
+  appendEntry,
   approvalsPending,
   harnessRetry,
   harnessSend,
+  harnessStart,
   harnessStatus,
   harnessStop,
   getSession,
@@ -59,9 +64,23 @@ const guard = defineFunction({
   output: Schema.Json,
 });
 
+/** One function, asked for a run's conversation and for a chat with an agent. */
+const sending = defineFunction({
+  description: "Starts a turn of a conversation.",
+  id: harnessSend.id,
+  input: Schema.Union([harnessStart.input, harnessSend.input]),
+  output: harnessSend.output,
+});
+
 export interface World {
   /** Conversations the harness was asked to start, in order. */
   readonly sent: (typeof harnessSend.input.Type)[];
+  /** The chats with an agent the harness was asked to start, in order. */
+  readonly chats: (typeof harnessStart.input.Type)[];
+  /** The functions the chats' agent profile lists; null where there is no such profile. */
+  agentMay: readonly string[] | null;
+  /** The lines written into conversations. */
+  readonly lined: (typeof appendEntry.input.Type)[];
   readonly observed: { source: ObserveSource; id: string }[];
   /** Each conversation's messages, as `session::messages` answers them. */
   readonly messages: Map<string, readonly Message[]>;
@@ -117,7 +136,10 @@ export interface World {
 }
 
 export const makeWorld = (state = withJournalScopes(memoryState())): World => ({
+  agentMay: [],
   away: 0,
+  chats: [],
+  lined: [],
   lines: [],
   runBy: "iii",
   prompts: [],
@@ -171,6 +193,24 @@ const FUNCTIONS = new Map<string, object>([
   [
     "notify::send",
     { metadata: { on_behalf: "sends_to_person" }, request_schema: {} },
+  ],
+  [
+    "mail::list",
+    {
+      metadata: { read_only: true },
+      request_schema: { additionalProperties: false, properties: {} },
+    },
+  ],
+  [
+    "mail::delete",
+    { metadata: { on_behalf: "deletes_for_good" }, request_schema: {} },
+  ],
+  [
+    "web::open",
+    {
+      metadata: { read_only: true },
+      request_schema: { properties: { page: { properties: { url: {} } } } },
+    },
   ],
   [
     "mail::read",
@@ -278,13 +318,31 @@ const standIns = (world: World) =>
                 ],
         }))
     ),
-    implement(harnessSend, (input) =>
+    implement(getAgent, () =>
+      Effect.sync(() => {
+        if (world.agentMay === null) {
+          throw new Error("there is no such agent");
+        }
+        return { functions_policy: { allow: world.agentMay }, name: "Reader" };
+      })
+    ),
+    implement(appendEntry, (input) =>
+      Effect.sync(() => {
+        world.lined.push(input);
+        return { entry_id: input.entry_id };
+      })
+    ),
+    implement(sending, (input) =>
       Effect.sync(() => {
         if (world.away > 0) {
           world.away -= 1;
           throw new Error("the harness is away");
         }
-        world.sent.push(input);
+        if ("harness" in input) {
+          world.chats.push(input);
+        } else {
+          world.sent.push(input);
+        }
         return { accepted: true };
       })
     ),
@@ -326,13 +384,17 @@ const standIns = (world: World) =>
   );
 
 export const SETTINGS = {
+  chatAgent: "automation-reader",
+  chatTokens: 200_000,
   keepDays: 30,
   model: "",
+  mostChatsPerDay: 4,
+  mostChatsPerRun: 3,
   mostRunsPerHour: 3,
   onlyReads: false,
 };
 
-type Services = IIIWorker | Scope.Scope | Store | Triggers;
+type Services = ChatCounts | IIIWorker | Scope.Scope | Store | Triggers;
 
 /** The worker's automations on that world. Two of these on one `state` are a restart. */
 export const onWorld = async <A, E>(
@@ -346,6 +408,7 @@ export const onWorld = async <A, E>(
   ).pipe(
     Layer.provideMerge(triggersLayer),
     Layer.provideMerge(storeLayer),
+    Layer.provideMerge(chatCountsLayer),
     Layer.provide(
       world.settingsUnread
         ? settings.layer
@@ -358,7 +421,9 @@ export const onWorld = async <A, E>(
           get recognised() {
             return world.callerIs;
           },
-          worker: world.caller,
+          get worker() {
+            return world.caller;
+          },
         },
         // As the engine says it of a worker that is not there: no word of notify's own.
         intercept: ({ functionId }, proceed) =>

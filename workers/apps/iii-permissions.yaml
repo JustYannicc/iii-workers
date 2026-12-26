@@ -17,6 +17,8 @@ rules:
   - "!apps::map"
   # Where the engine delivers what automations watch.
   - "!apps::on-trigger"
+  # The engine says when a chat gets full access; the worker then writes one line into it.
+  - "!apps::on-access"
   # llm-router's own calls: the worker as the model of its runs.
   - "!provider::apps::*"
   - apps::list
@@ -31,5 +33,7 @@ rules:
   - apps::think
   # The same for its message to the person: whoever else calls it gets a refusal.
   - apps::tell
+  # And for a chat with an agent that only reads: only a run's own step starts one.
+  - apps::start-chat
   # Hands iii's console the worker's page; it holds nothing private.
   - apps::ui-content
