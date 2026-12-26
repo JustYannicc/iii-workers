@@ -20,6 +20,8 @@ import { useId } from "react";
 import type { ReactNode } from "react";
 
 import { useRowPress } from "../row-presses.tsx";
+import { AheadLines } from "./ahead-lines.tsx";
+import type { AheadAt } from "./ahead.ts";
 import { AS_LINK, CheckNow } from "./check-now.tsx";
 import type { Check } from "./check-now.tsx";
 import { AccountDetails, Covered } from "./covered.tsx";
@@ -446,6 +448,7 @@ export const AccountLine = ({
   movesDefault,
   now,
   onFix,
+  onGive,
   onKept,
   onMenu,
   onOffer,
@@ -469,6 +472,8 @@ export const AccountLine = ({
   readonly movesDefault: boolean;
   readonly now: number;
   readonly onFix: () => void;
+  /** Opens what a worker asked for ahead. */
+  readonly onGive: (at: AheadAt) => void;
   /** Asks about the sign-in kept beside it. */
   readonly onKept: () => void;
   readonly onMenu: (entry: MenuEntry) => void;
@@ -526,6 +531,12 @@ export const AccountLine = ({
             now={now}
           />
           <KeptLine account={account} called={called} onCheck={onKept} />
+          <AheadLines
+            asked={account.asked}
+            called={called}
+            locked={locked}
+            onGive={onGive}
+          />
         </div>
         <LineFix
           account={account}

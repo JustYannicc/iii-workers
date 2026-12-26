@@ -6,12 +6,14 @@ import { useAtomValue } from "iii-effect-ui/react";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import type { Give } from "../actions.ts";
 import { namesIn } from "../choices.ts";
 import { calledIn } from "../look.ts";
 import type { Manage } from "../manage.ts";
 import { endsWhenOff, nothingElse } from "../removal.ts";
 import { askedLast } from "../state.ts";
 import type { AccountRow, Mutable, SuiteRow } from "../suites.ts";
+import { useReplaceInput } from "./ahead-dialog.tsx";
 import { AccountName } from "./covered.tsx";
 import { MENU_WORDS } from "./flow.ts";
 import { GoesTooLine } from "./goes-too.tsx";
@@ -65,18 +67,23 @@ const TakenOut = ({
 
 export const UsesDialog = ({
   app,
+  give,
   logo,
   manage,
   onClose,
   onTurnOn,
+  problem,
   row,
   suite,
 }: {
   /** The app the account signs in through. */
   readonly app: App | undefined;
+  readonly give: Give;
   readonly logo: ReactNode;
   readonly manage: Manage;
   readonly onClose: () => void;
+  /** What the last try at the service said. */
+  readonly problem: string | null;
   /** Signs the account in for what was ticked, leaving out the rest. */
   readonly onTurnOn: (given: Given, reviewed: Reviewed) => void;
   readonly row: AccountRow;
@@ -113,8 +120,16 @@ export const UsesDialog = ({
     adds ? signInFrom(suite, row, given).input : undefined
   );
   const { onDelete, question } = useDeleteInput({ logo, manage, row, suite });
-  if (question !== undefined) {
-    return question;
+  const { dialog, onReplace } = useReplaceInput({
+    give,
+    logo,
+    problem,
+    row,
+    suite,
+  });
+  const inPlace = question ?? dialog;
+  if (inPlace !== undefined) {
+    return inPlace;
   }
   return (
     <Dialog
@@ -182,7 +197,12 @@ export const UsesDialog = ({
       />
       <GoesTooLine {...goesToo} />
       {row.saved !== undefined && (
-        <SavedInputs inputs={row.saved} onDelete={onDelete} suite={suite} />
+        <SavedInputs
+          inputs={row.saved}
+          onDelete={onDelete}
+          onReplace={onReplace}
+          suite={suite}
+        />
       )}
     </Dialog>
   );

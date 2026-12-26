@@ -40,14 +40,20 @@ test("the line says what iii needs and for whom, also once the service refused t
       aheadLine(password, { refused: true, until: UNTIL }),
       aheadLine(uncalled, forBo),
       aheadLine(uncalled, refused),
+      // What else stands in brackets stays there.
+      aheadLine(password, {
+        for: { id: "7", name: "Bo Lee (Sales)" },
+        until: UNTIL,
+      }),
     ],
     [
-      "iii needs a new password for Bo Lee (bo@example.com).",
-      "Google Admin refused the last password for Bo Lee (bo@example.com). iii needs another.",
+      "iii needs a new password for Bo Lee bo@example.com.",
+      "Google Admin refused the last password for Bo Lee bo@example.com. iii needs another.",
       "iii needs a new password.",
       "Google Admin refused the last password. iii needs another.",
-      "iii needs “New password” for Bo Lee (bo@example.com).",
-      "Google Admin refused what you gave last for Bo Lee (bo@example.com). iii needs another.",
+      "iii needs “New password” for Bo Lee bo@example.com.",
+      "Google Admin refused what you gave last for Bo Lee bo@example.com. iii needs another.",
+      "iii needs a new password for Bo Lee (Sales).",
     ]
   );
 });
@@ -61,6 +67,10 @@ test("a long name is cut before the address, and the address never is", () => {
   const whole = `Bo (${"a".repeat(90)}@example.com)`;
   assert.ok(whomShown(whole).endsWith(`(${"a".repeat(90)}@example.com)`));
   assert.equal(whomShown(BO.name), BO.name);
+  // Half an address looks like none any more, and would stand on the page uncovered.
+  const bare = `${"b".repeat(90)}@example.com`;
+  assert.equal(whomShown(bare), bare);
+  assert.equal(whomShown(`${bare} (Sales)`), `${bare} (Sales)`);
   assert.equal(whomShown("a".repeat(300)), `${"a".repeat(79)}…`);
 });
 
@@ -78,8 +88,8 @@ test("beside the field stands how long it is kept, as it is for this one", () =>
 
 test("what is given is said with whom it is for and until when", () => {
   assert.match(
-    savedAhead(password, forBo),
-    /^New password for Bo Lee \(bo@example\.com\), saved until \d\d:40$/u
+    savedAhead(password.label, forBo),
+    /^New password for Bo Lee bo@example\.com, saved until \d\d:40$/u
   );
 });
 

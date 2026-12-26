@@ -30,6 +30,7 @@ import type {
   SuiteRow,
 } from "../suites.ts";
 import { statusFrom } from "./account-status.ts";
+import { askedAheadOf } from "./ahead.ts";
 import { withEnd } from "./ends.ts";
 import type {
   Account,
@@ -529,6 +530,10 @@ export const accountsFrom = (suite: SuiteRow): readonly Account[] =>
     }
     if (row.kept?.checking === true) {
       account.checksSignIn = true;
+    }
+    const asked = askedAheadOf(row);
+    if (asked.length > 0) {
+      account.asked = asked;
     }
     const isRefused = takesNoKey(suite, row);
     if (isRefused || !renews(suite, row)) {

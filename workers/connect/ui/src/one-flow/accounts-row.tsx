@@ -13,6 +13,7 @@ import { useIsOld } from "../outdated.tsx";
 import { removingIn } from "../removing.ts";
 import { askedAgain, removingNow, serviceLimits } from "../state.ts";
 import type { AccountRow, SuiteRow } from "../suites.ts";
+import type { AheadAt } from "./ahead.ts";
 import { Said } from "./app-form.tsx";
 import type { Entrance } from "./entrance.ts";
 import type { MenuEntry } from "./flow.ts";
@@ -60,6 +61,7 @@ export const AccountsRow = ({
   onAdd,
   onCancel,
   onFix,
+  onGive,
   onMenu,
   onOffer,
   onStart,
@@ -79,6 +81,8 @@ export const AccountsRow = ({
   readonly onAdd: () => void;
   readonly onCancel: (at: Entrance, row: AccountRow | undefined) => void;
   readonly onFix: (at: Entrance, account: Account) => void;
+  /** Opens what a worker asked for ahead. */
+  readonly onGive: (at: Entrance, account: string, asked: AheadAt) => void;
   readonly onMenu: (at: Entrance, account: string, entry: MenuEntry) => void;
   /** Signs in to a website for an account of the service. */
   readonly onOffer: (at: Entrance, account: string) => void;
@@ -150,6 +154,9 @@ export const AccountsRow = ({
           return;
         }
         onFix(at, account);
+      }}
+      onGive={({ id, through }, wanted) => {
+        onGive(entranceOf(through?.id), id, wanted);
       }}
       onKept={({ id, through }) => {
         const { suite } = entranceOf(through?.id);

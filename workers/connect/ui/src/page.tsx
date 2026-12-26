@@ -32,6 +32,7 @@ import type { ReactNode } from "react";
 import type { mcpAccountsList } from "../../src/contracts.ts";
 import { appSend, inputSend, keyForPage, keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
+import { inputAloud } from "./ahead-words.ts";
 import { useInstallations } from "./app-settings.ts";
 import { takeReturn } from "./come-back.ts";
 import type { ConsoleUi } from "./connect-page.tsx";
@@ -811,11 +812,14 @@ export const AccountsPage = ({
         const given: Mutable<InputGiven> = {
           account,
           input: input.name,
-          label: input.label,
+          label: inputAloud(input.label, input),
           service: input.service,
           suite,
           who: whoAloud(suite, row),
         };
+        if (input.ahead?.for !== undefined) {
+          given.forId = input.ahead.for.id;
+        }
         if (fileBase64 !== undefined) {
           given.fileBase64 = pastedOnce(fileBase64);
         }
@@ -907,7 +911,7 @@ export const AccountsPage = ({
         await deleteOne({
           account: row.account,
           input: input.name,
-          label: input.label,
+          label: inputAloud(input.label, input),
           service: input.service,
           suite,
           who: whoAloud(suite, row),

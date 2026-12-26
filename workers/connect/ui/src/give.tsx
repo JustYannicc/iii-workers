@@ -11,6 +11,7 @@ import {
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
 
+import { howLong } from "./ahead-words.ts";
 import { useOneSend } from "./one-send.ts";
 import { idleFor, PANE_CHECK_MS, PaneContext } from "./pane-visible.ts";
 import {
@@ -180,7 +181,8 @@ export const InputForm = ({
     void giveFile(chosen);
   };
   const isFile = input.kind === "file";
-  const described = input.purpose !== undefined || input.once;
+  const kept = howLong(input);
+  const described = input.purpose !== undefined || kept !== undefined;
   return (
     <form className="flex flex-col gap-2" noValidate onSubmit={submit}>
       <Field>
@@ -188,7 +190,7 @@ export const InputForm = ({
         {described && (
           <FieldDescription id={`${id}-about`}>
             {input.purpose}
-            {input.once && " It's used once, then forgotten."}
+            {kept !== undefined && ` ${kept}`}
           </FieldDescription>
         )}
         {/* Native and uncontrolled: read through its ref when the form is sent, so React never holds
