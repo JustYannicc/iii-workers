@@ -319,7 +319,11 @@ export const startStandIn = async (
       // A legitimate redirect that has nothing to do with signing in.
       "GET /api/moved",
       (_req, res) => {
-        redirect(res, "/api/cart");
+        res.writeHead(302, {
+          "content-type": "application/json",
+          location: "/api/cart",
+        });
+        res.end('{"message":"moved to /api/cart"}');
       },
     ],
     [

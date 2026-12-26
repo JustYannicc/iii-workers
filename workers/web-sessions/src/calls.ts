@@ -458,11 +458,15 @@ const callSite = (input: Request, kind: Kind) =>
 const contentType = (answer: Answer) =>
   answer.contentType === undefined ? {} : { content_type: answer.contentType };
 
+/** What goes on of a JSON answer's body: a redirect's does not. */
+const handedOn = ({ body, status }: Answer) =>
+  status >= 300 && status < 400 ? null : body;
+
 export const jsonLive = implement(json, (input) =>
   callSite(input, "json").pipe(
     Effect.map(({ account, answer, seen, used }) => ({
       account,
-      body: withhold(seen, answer.body, used),
+      body: withhold(seen, handedOn(answer), used),
       status: answer.status,
       ...contentType(answer),
     }))

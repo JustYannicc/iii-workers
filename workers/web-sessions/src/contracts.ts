@@ -177,7 +177,10 @@ export const json = defineFunction({
   }),
   output: Schema.Struct({
     account: Schema.String,
-    body: Schema.Json,
+    body: Schema.Json.annotate({
+      description:
+        "The site's JSON; null when it was empty, and for a redirect",
+    }),
     content_type: Schema.optionalKey(Schema.String),
     status: Schema.Int,
   }),
