@@ -612,3 +612,46 @@ test("a change that names nothing to change is refused, and nothing is sent", as
   }
   assert.deepEqual(sent, []);
 });
+
+const JANE = { id: "7654321", name: "Jane Doe" };
+/** The line of a task given to somebody at that address. */
+const givenTo = async (email: string, name = JANE.name) => {
+  const result = await standIn(NOTHING).run(
+    call(describeAssignTask, {
+      arguments: {
+        account: "work",
+        assignee: { ...JANE, email, name },
+        id: TASK.id,
+        task_now: TASK.content,
+      },
+    })
+  );
+  assert.ok(result._tag === "Success");
+  return result.success.summary;
+};
+
+test("whom a task is given to is said with what is odd about their address", async () => {
+  assert.match(
+    await givenTo("jane@ex\u0430mple.com"),
+    / to "Jane Doe", "jane@ex\u0430mple\.com" \(CYRILLIC \u0430\)\. Todoist tells them/u
+  );
+  // A name may have any letters, and an address in full letters is no reason to refuse.
+  assert.match(
+    await givenTo("jane@ex\u00E4mple.com", "J\u00F6rg"),
+    / to "J\u00F6rg", "jane@ex\u00E4mple\.com" \(with \u00E4\)\. /u
+  );
+  const isShownFor = async (host: string) =>
+    await Promise.all(
+      Array.from({ length: 120 }, async (_, length) => {
+        const line = await givenTo(`${"a".repeat(length + 1)}@${host}`);
+        assert.ok(line.length <= 256, line);
+        return !line.includes("be refused");
+      })
+    );
+  const known = await isShownFor("example.com");
+  assert.ok(known.includes(true) && known.includes(false));
+  assert.deepEqual(await isShownFor("ex\u00E4mple.com"), known);
+  // With another alphabet the words take their room, and no line leaves them out.
+  const cyrillic = await isShownFor("ex\u0430mple.com");
+  assert.ok(cyrillic.filter(Boolean).length < known.filter(Boolean).length);
+});

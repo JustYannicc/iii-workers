@@ -93,7 +93,7 @@ export const { contract: createLeave, describe: describeCreateLeave } = asking({
   line: (input) =>
     fittedOrBrief(
       (most, isBrief) =>
-        `Apply in Zoho People for leave for ${forWhom(input.employee)}: ${called(input.type_name, input.type_id)}, ${days(input)}${(input.days ?? []).map((day) => `, ${partly(day)}`).join("")}${input.unit === "hours" ? ", counted in hours" : ""}${saying("reason", input.reason, most)}. ${follows(isBrief)}`,
+        `Apply in Zoho People for leave for ${forWhom(input.employee, most)}: ${called(input.type_name, input.type_id)}, ${days(input)}${(input.days ?? []).map((day) => `, ${partly(day)}`).join("")}${input.unit === "hours" ? ", counted in hours" : ""}${saying("reason", input.reason, most)}. ${follows(isBrief)}`,
       input.account
     ),
   output: Schema.Struct({ id: Id }),
@@ -134,7 +134,7 @@ export const { contract: cancelLeave, describe: describeCancelLeave } = asking({
   line: (input) =>
     fittedOrBrief(
       (most, isBrief) =>
-        `Cancel ${whose(input.employee_name)} leave in Zoho People: ${called(input.type_name, input.id)}, ${days(input)}${saying("reason", input.reason, most)}. ${mayWait(isBrief)}`,
+        `Cancel ${whose(input.employee_name, most)} leave in Zoho People: ${called(input.type_name, input.id)}, ${days(input)}${saying("reason", input.reason, most)}. ${mayWait(isBrief)}`,
       input.account
     ),
   output: Schema.Struct({ id: Id }),

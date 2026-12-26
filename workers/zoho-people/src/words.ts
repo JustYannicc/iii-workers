@@ -2,6 +2,8 @@
 // long text is shortened here, where it can be seen, and never pushes out what the call does. People,
 // jobs, projects, leave types, addresses and accounts are never shortened: two may differ only in
 // what would be left out. A line that does not fit then refuses the call (contracts/asking.ts).
+import { address, atLength, firstShown } from "person-approval/line";
+
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 /** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
@@ -51,31 +53,12 @@ const LENGTHS = [60, 45, 36, 30, 24, 20, 16, 12, LEAST] as const;
 /** Whether the gate shows all of a line. */
 export const isShown = (line: string) => line.length <= SHOWN;
 
-/**
- * The line a person approves: what the call does, then whose account it is. The longest texts that
- * leave the whole line shown.
- */
-export const fitted = (
-  says: (most: number) => string,
-  account: string | undefined
-) => {
-  const lines = LENGTHS.map(
-    (most) => `${says(most)}. As ${asAccount(account)}`
-  );
-  return lines.find(isShown) ?? lines.at(-1) ?? "";
-};
-
-/**
- * `fitted`, and in brief where the person would not be shown all of it: what follows from a call is
- * no reason to refuse it. Whom it reaches is never what the brief one leaves out.
- */
-export const fittedOrBrief = (
-  says: (most: number, isBrief: boolean) => string,
-  account: string | undefined
-) => {
-  const full = fitted((most) => says(most, false), account);
-  return isShown(full) ? full : fitted((most) => says(most, true), account);
-};
+/** An address the person judges by, whole, with what is odd about it in words behind it. */
+export const addressSaid = (words: string, most: number) =>
+  atLength(address(words), most);
+/** Somebody by their mail address, or by their name where that is what there is: it may have any letters. */
+export const personSaid = (person: string, most: number) =>
+  person.includes("@") ? addressSaid(person, most) : whole(person);
 
 /**
  * The first of these forms of a line, the fullest first, that is shown whole at the longest its texts can
@@ -84,12 +67,38 @@ export const fittedOrBrief = (
 export const fittedIn = (
   forms: readonly ((most: number) => string)[],
   account: string | undefined
-) => {
-  const lines = LENGTHS.flatMap((most) =>
-    forms.map((says) => `${says(most)}. As ${asAccount(account)}`)
+) =>
+  firstShown([
+    {
+      lengths: LENGTHS,
+      says: (most) =>
+        forms.map((says) => `${says(most)}. As ${asAccount(account)}`),
+    },
+  ]);
+
+/**
+ * The line a person approves: what the call does, then whose account it is. The longest texts that
+ * leave the whole line shown.
+ */
+export const fitted = (
+  says: (most: number) => string,
+  account: string | undefined
+) => fittedIn([says], account);
+
+/**
+ * `fitted`, and in brief where the person would not be shown all of it: what follows from a call is
+ * no reason to refuse it. Whom it reaches is never what the brief one leaves out.
+ */
+export const fittedOrBrief = (
+  says: (most: number, isBrief: boolean) => string,
+  account: string | undefined
+) =>
+  firstShown(
+    [false, true].map((isBrief) => ({
+      lengths: LENGTHS,
+      says: (most) => `${says(most, isBrief)}. As ${asAccount(account)}`,
+    }))
   );
-  return lines.find(isShown) ?? lines.at(-1) ?? "";
-};
 
 /** What a call changes, only what was given: `rename it to "Home", close it`. */
 export const listing = (...parts: readonly (string | false | undefined)[]) =>

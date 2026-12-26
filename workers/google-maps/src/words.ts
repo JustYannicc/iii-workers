@@ -2,6 +2,8 @@
 // long text is shortened here, where it can be seen, with its length. Nothing a call sends or loses
 // is left out: what does not fit is refused. Names of people, addresses and accounts are never
 // shortened: two may differ only in what would be left out.
+import { address, atLength, firstShown } from "person-approval/line";
+
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 /** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
@@ -57,6 +59,13 @@ const LENGTHS = [60, 45, 36, 30, 24, 20, 16, 12, 10] as const;
 /** Whether the gate shows all of a line. */
 const isShown = (line: string) => line.length <= SHOWN;
 
+/** An address the person judges by, whole, with what is odd about it in words behind it. */
+export const addressSaid = (words: string, most: number) =>
+  atLength(address(words), most);
+/** Somebody by their mail address, or by their name where that is what there is: it may have any letters. */
+export const personSaid = (person: string, most: number) =>
+  person.includes("@") ? addressSaid(person, most) : whole(person);
+
 /** How a line is said at one length. */
 export interface Room {
   /** Whether there is room for the long wording; the short one says the same. */
@@ -78,11 +87,9 @@ export interface Line {
 }
 
 /** The fullest first: all there is to say, then the short wording, its texts ever shorter. */
-const ROOMS = [
-  ...LENGTHS.flatMap((most) =>
-    most >= READABLE ? [{ isAmple: true, most }] : []
-  ),
-  ...LENGTHS.map((most) => ({ isAmple: false, most })),
+const WORDINGS = [
+  { isAmple: true, lengths: LENGTHS.filter((most) => most >= READABLE) },
+  { isAmple: false, lengths: LENGTHS },
 ];
 
 /** The fullest version of the line that the gate shows, or the shortest there is. */
@@ -90,10 +97,12 @@ const fitted = ({ account, says }: Line, people: string) => {
   // Its name whole: another account of the person's may begin the same.
   const whose =
     account === undefined ? "default account" : `account ${whole(account)}`;
-  const lines = ROOMS.map(
-    (room) => `${says({ ...room, people })}. As ${whose}`
+  return firstShown(
+    WORDINGS.map(({ isAmple, lengths }) => ({
+      lengths,
+      says: (most) => `${says({ isAmple, most, people })}. As ${whose}`,
+    }))
   );
-  return lines.find(isShown) ?? lines.at(-1) ?? "";
 };
 
 /** Whether the person can read everyone and everything the line must name whole. */

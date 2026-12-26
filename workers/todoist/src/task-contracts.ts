@@ -4,6 +4,7 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
+import { addressedInFew } from "person-approval/line";
 
 import { ById, Done, nameNow, SendFailure } from "./fields.ts";
 import { Task } from "./shapes.ts";
@@ -49,10 +50,11 @@ const AssignInput = Schema.Struct({
   }),
 });
 
-/** Whether the person can read whole who gets it. */
+/** Whether the person can read whole who gets it, with what is odd about the address. */
 export const isReadable = (assignee: (typeof AssignInput.Type)["assignee"]) =>
   assignee === null ||
-  whole(assignee.name).length + whole(assignee.email).length <= SHOWN_WHOLE;
+  whole(assignee.name).length + addressedInFew(assignee.email).length <=
+    SHOWN_WHOLE;
 
 export const assignTask = defineFunction({
   approvalDescribe: describeId({ id: "todoist::tasks::assign" }),

@@ -1,7 +1,8 @@
-// Every function that asks the person first, one row each: what the person reads, every request in
-// order, and a change of each field it takes. asks.test.ts and fields.test.ts go through it.
 import { Schema } from "effect";
 import type { FunctionSpec } from "iii-effect/contract";
+// Every function that asks the person first, one row each: what the person reads, every request in
+// order, and a change of each field it takes. asks.test.ts and fields.test.ts go through it.
+import { unmarkedAddresses } from "person-approval/testing";
 
 import * as contracts from "../src/contracts.ts";
 import {
@@ -31,6 +32,8 @@ type Ran = Awaited<ReturnType<typeof denied>>;
 const asJson = Schema.decodeUnknownSync(Schema.Json);
 
 export interface Change {
+  /** Addresses of its calls whose line does not say it when they have another letter. */
+  readonly unmarked: () => Promise<readonly string[]>;
   readonly id: string;
   readonly approved: () => Promise<Ran>;
   readonly denied: () => Promise<Ran>;
@@ -107,6 +110,12 @@ const change = <I extends object, O, E>(row: {
     ),
     expected,
     id: contract.id,
+    unmarked: async () =>
+      await unmarkedAddresses({
+        calls: [input, ...samples.map((sample) => ({ ...start, ...sample }))],
+        contract,
+        lineOf: async (call) => await lineOf(describe, call),
+      }),
     line: async () => await lineOf(describe, input),
     linesWith: async (others) =>
       await linesOfAny(

@@ -15,7 +15,14 @@ import {
   text,
   NotTheirTime,
 } from "../shapes.ts";
-import { fitted, fittedIn, fittedOrBrief, listing, whole } from "../words.ts";
+import {
+  fitted,
+  fittedIn,
+  fittedOrBrief,
+  listing,
+  whole,
+  personSaid,
+} from "../words.ts";
 import { AskFailure, asking, changesNothing, closed } from "./asking.ts";
 import {
   called,
@@ -81,7 +88,7 @@ export const { contract: createTimeLogFor, describe: describeCreateFor } =
     line: (input) =>
       fitted(
         (most) =>
-          `Log ${howLongIs(input)} on ${input.date} for ${whole(input.employee)} in Zoho People, job ${called(input.job_name, input.job_id)}${[
+          `Log ${howLongIs(input)} on ${input.date} for ${personSaid(input.employee, most)} in Zoho People, job ${called(input.job_name, input.job_id)}${[
             // https://help.zoho.com/portal/en/kb/people/administrator-guide/timesheets/settings/articles/time-logs-settings
             `, ${billed(input.billable) ?? "billable or not as the organisation set"}`,
             saying("item", input.work_item, most),
@@ -130,17 +137,18 @@ export const { contract: updateTimeLogFor, describe: describeUpdateFor } =
           said("described", input.description, most)
         );
       const log = `time log of ${input.date_now} on ${whole(input.job_name_now)}`;
-      const theirsNow = `Change ${whose(input.employee)} ${SENT[input.approval_now]}`;
+      const theirsNow = (most: number) =>
+        `Change ${whose(input.employee, most)} ${SENT[input.approval_now]}`;
       const gone = "Location and comments may go";
       // The shortest leaves out the log's number, which says nothing to a person: the log is held to
       // its day, its job, its approval and whose it is all the same.
       return fittedIn(
         [
           (most) =>
-            `${theirsNow}${log} in Zoho People (${input.id}): ${what(most)}. Any location or comments on it may be lost`,
+            `${theirsNow(most)}${log} in Zoho People (${input.id}): ${what(most)}. Any location or comments on it may be lost`,
           (most) =>
-            `${theirsNow}Zoho ${log} (${input.id}): ${what(most)}. ${gone}`,
-          (most) => `${theirsNow}Zoho ${log}: ${what(most)}. ${gone}`,
+            `${theirsNow(most)}Zoho ${log} (${input.id}): ${what(most)}. ${gone}`,
+          (most) => `${theirsNow(most)}Zoho ${log}: ${what(most)}. ${gone}`,
         ],
         input.account
       );
@@ -242,7 +250,7 @@ export const { contract: createTimesheet, describe: describeCreateTimesheet } =
       // https://help.zoho.com/portal/en/kb/people/employee-handbook-5-0/timesheet/articles/timesheet-service-for-employees
       fittedOrBrief(
         (most, isBrief) =>
-          `Make ${whose(input.employee)} timesheet ${whole(input.name)} in Zoho People, ${days(input)}${[
+          `Make ${whose(input.employee, most)} timesheet ${whole(input.name)} in Zoho People, ${days(input)}${[
             input.job_id === undefined
               ? ""
               : `, only job ${called(input.job_name ?? "", input.job_id)}`,
@@ -314,8 +322,8 @@ export const { contract: deleteTimesheet, describe: describeDeleteTimesheet } =
     }),
     line: (input) =>
       fitted(
-        () =>
-          `Delete FOR GOOD the ${SHEET[input.status_now]} Zoho People timesheet ${called(input.name, input.id)} of ${whole(input.employee)}, ${days(input)}, with ${howLongIs({ hours: input.hours_now })} that may go too`,
+        (most) =>
+          `Delete FOR GOOD the ${SHEET[input.status_now]} Zoho People timesheet ${called(input.name, input.id)} of ${personSaid(input.employee, most)}, ${days(input)}, with ${howLongIs({ hours: input.hours_now })} that may go too`,
         input.account
       ),
     output: Schema.Struct({
@@ -413,7 +421,7 @@ export const { contract: decideTimesheet, describe: describeDecideTimesheet } =
     line: (input) =>
       fittedOrBrief(
         (most, isBrief) =>
-          `${input.decision === "approved" ? "APPROVE" : "REJECT"} the timesheet ${called(input.name, input.id)} of ${forWhom(input.employee)}, ${days(input)}${apart(input)}${saying("comment", input.comment, most)}. ${decided(input, isBrief)}`,
+          `${input.decision === "approved" ? "APPROVE" : "REJECT"} the timesheet ${called(input.name, input.id)} of ${forWhom(input.employee, most)}, ${days(input)}${apart(input)}${saying("comment", input.comment, most)}. ${decided(input, isBrief)}`,
         input.account
       ),
     output: Schema.Struct({ id: Id }),

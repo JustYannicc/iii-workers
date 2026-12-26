@@ -133,3 +133,21 @@ test("every look-up Google charges for says so and roughly how much", () => {
     assert.equal(readOnly, true, id);
   }
 });
+
+const shownTo = async (to: string) =>
+  await lineOf(contracts.describeShareLocation, { with: to });
+
+test("whom the person's place is shown to and where a photo comes from say what is odd about the address", async () => {
+  assert.match(
+    await shownTo("bo@ex\u0430mple.com"),
+    /^Show "bo@ex\u0430mple\.com" \(CYRILLIC \u0430\) where the person is/u
+  );
+  assert.match(await shownTo("J\u00F6rg"), /^Show "J\u00F6rg" where/u);
+  assert.match(
+    await lineOf(contracts.describeUploadPhoto, {
+      image_url: "https://ex\u0430mple.com/a.png",
+      place_id,
+    }),
+    /^Add the photo at "https:\/\/ex\u0430mple\.com\/a\.png" \(CYRILLIC \u0430\) to/u
+  );
+});

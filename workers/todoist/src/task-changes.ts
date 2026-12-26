@@ -17,7 +17,8 @@ import {
 import { taskAt } from "./places.ts";
 import { todoist } from "./service.ts";
 import { isReadable } from "./task-contracts.ts";
-import { firstShown, fitted, quoted, whole } from "./words.ts";
+import { addressSaid, fitted, quoted, whole } from "./words.ts";
+import type { Way } from "./words.ts";
 
 export const assignTaskLive = implement(
   assignTask,
@@ -101,19 +102,20 @@ export const describeDeleteTaskLive = implementDescription(
 const givenLines = (
   task_now: string,
   assignee: (typeof assignTask.input.Type)["assignee"]
-): readonly ((most: number) => string)[] => {
+): readonly Way[] => {
   if (assignee === null) {
     return [
       (most) =>
         `Take the Todoist task ${quoted(task_now, most)} from whoever has it. Todoist may tell whoever has or made it`,
     ];
   }
-  const who = `${whole(assignee.name)}, ${whole(assignee.email)}`;
+  const who = (most: number) =>
+    `${whole(assignee.name)}, ${addressSaid(assignee.email, most)}`;
   return [
     (most) =>
-      `Take the Todoist task ${quoted(task_now, most)} from whoever has it and assign it to ${who}. Todoist tells them, and maybe whoever had or made it`,
+      `Take the Todoist task ${quoted(task_now, most)} from whoever has it and assign it to ${who(most)}. Todoist tells them, and maybe whoever had or made it`,
     (most) =>
-      `Give the Todoist task ${quoted(task_now, most)} to ${who} instead. Told: them, maybe whoever had or made it`,
+      `Give the Todoist task ${quoted(task_now, most)} to ${who(most)} instead. Told: them, maybe whoever had or made it`,
   ];
 };
 
@@ -124,11 +126,7 @@ export const describeAssignTaskLive = implementDescription(
   describeAssignTask,
   ({ account, assignee, id, task_now }: typeof assignTask.input.Type) =>
     isReadable(assignee)
-      ? firstShown(
-          givenLines(task_now, assignee).map((says) =>
-            fitted(says, account, id)
-          )
-        )
+      ? fitted(givenLines(task_now, assignee), account, id)
       : "Too long a name and email to show: this will be refused"
 );
 
