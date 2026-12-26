@@ -20,6 +20,7 @@ import {
   describeCommentShared,
   describeReopenShared,
   NeedsPersonApproval,
+  NotWhatWasApproved,
   reopenSharedTask,
   reopenTask,
   updateTask,
@@ -337,8 +338,19 @@ const id = "in-shared";
 const title = "Water the plants";
 const project_name = "Project shared";
 const ONE = { id, project_name, title };
-const NOTE = { content: "Done", project_name, task_id: id, title };
-const PROJECT_NOTE = { content: "Done", project_id: "shared", project_name };
+const NOTE = {
+  content: "Done",
+  project_name,
+  task_id: id,
+  title,
+  visibility_now: "restricted",
+} as const;
+const PROJECT_NOTE = {
+  content: "Done",
+  project_id: "shared",
+  project_name,
+  visibility_now: "restricted",
+} as const;
 
 /** Every function that asks, called as the agent harness releases a held call. */
 const everyShared = async (run: Run) => [
@@ -451,6 +463,76 @@ test("a comment lands only in the project whose name was approved", async () => 
   assert.deepEqual(writes(sent), []);
 });
 
+test.each([
+  [
+    "public",
+    "public",
+    "ANYONE with its link may read it; those in it may be told",
+  ],
+  ["shared", "restricted", "Those in it can read it and may be told"],
+  [
+    "visible",
+    "team",
+    "Everyone in its workspace can read it; those in it may be told",
+  ],
+  [
+    "no-access",
+    "unknown",
+    "Whoever sees it can read it; those in it may be told",
+  ],
+] as const)(
+  "a comment goes out only when those see the project whom the person read: %s",
+  async (project, seen, readers) => {
+    const about = {
+      content: "Done",
+      project_id: project,
+      project_name: `Project ${project}`,
+    };
+    gate.clear();
+    const asked = await Promise.all(
+      (["public", "restricted", "team", "unknown"] as const).map(
+        async (visibility_now) => {
+          const { run, sent } = worker("harness");
+          const note = { ...about, visibility_now };
+          gate.allow(createSharedComment, note, "s_1");
+          const result = await run(
+            call(createSharedComment, note, fromSession)
+          );
+          return { result, sent, visibility_now };
+        }
+      )
+    );
+    for (const { result, sent, visibility_now } of asked) {
+      if (visibility_now === seen) {
+        assert.equal(result._tag, "Success");
+        assert.deepEqual(
+          writes(sent).map(({ body }) => body),
+          [{ content: "Done", project_id: project }]
+        );
+      } else {
+        assert.ok(
+          result._tag === "Failure" &&
+            result.failure instanceof NotWhatWasApproved
+        );
+        assert.equal(result.failure.reason, "seen_by_others");
+        assert.deepEqual(writes(sent), []);
+      }
+    }
+    const line = await worker().run(
+      call(describeCommentShared, {
+        arguments: { ...about, visibility_now: seen },
+      })
+    );
+    assert.ok(line._tag === "Success");
+    assert.ok(
+      line.success.summary.endsWith(
+        `comment on the project: "Done". ${readers}`
+      ),
+      line.success.summary
+    );
+  }
+);
+
 test("the person approving a call reads the project, the account, the title and what is said", async () => {
   const { run } = worker();
   const lines = [
@@ -465,10 +547,10 @@ test("the person approving a call reads the project, the account, the title and 
   assert.deepEqual(
     lines.map((line) => line._tag === "Success" && line.success.summary),
     [
-      `${place}, account "work": complete the task "Water the plants"`,
-      `${place}, default account: reopen the task "Water the plants"`,
-      `${place}, default account: comment on the task "Water the plants": "Done"`,
-      `${place}, default account: comment on the project: "Done"`,
+      `${place}, account "work": complete the task "Water the plants" with all below it, or move it to its next date if it repeats. Whoever made, assigned or has them may be told`,
+      `${place}, default account: reopen the task "Water the plants", with those above it and its section if archived. Whoever made, assigned or has them may be told`,
+      `${place}, default account: comment on the task "Water the plants": "Done". Those in it can read it and may be told`,
+      `${place}, default account: comment on the project: "Done". Those in it can read it and may be told`,
     ]
   );
 });
@@ -502,10 +584,42 @@ test.each([
     assert.match(
       summary.slice(0, SHOWN),
       new RegExp(
-        `^In the shared Todoist project ${quotes}, account "work": comment on the task ${quotes}: "Done"$`,
+        `^In the shared Todoist project ${quotes}, account "work": comment on the task ${quotes}: "Done"\\. Those in it can read it and may be told$`,
         "u"
       )
     );
     assert.doesNotMatch(summary, /[\p{Cc}\u200B\u202E]/u);
   }
 );
+
+test("the fullest lines keep whom they reach, beside the longest account name", async () => {
+  const { run } = worker();
+  const long = "Road trip ".repeat(30);
+  const full = { account: "a".repeat(32), project_name: long, title: long };
+  const input = { ...full, id: "6XGgmFVcrG5RRjVr" };
+  const lines = [
+    await run(call(describeCloseShared, { arguments: input })),
+    await run(call(describeReopenShared, { arguments: input })),
+    ...(await Promise.all(
+      (["public", "restricted", "team", "unknown"] as const).map(
+        async (visibility_now) =>
+          await run(
+            call(describeCommentShared, {
+              arguments: {
+                ...full,
+                content: long,
+                task_id: input.id,
+                visibility_now,
+              },
+            })
+          )
+      )
+    )),
+  ];
+  for (const line of lines) {
+    assert.ok(line._tag === "Success", JSON.stringify(line));
+    const { summary } = line.success;
+    assert.ok(summary.length <= SHOWN, `${summary.length}: ${summary}`);
+    assert.match(summary, / may be told$/u);
+  }
+});

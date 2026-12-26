@@ -39,6 +39,24 @@ export const heldTo = (
     ? Effect.void
     : Effect.fail(new NotWhatWasApproved({ id, reason, what }));
 
+/** Fails unless the project is seen by those the person read about. */
+export const isSeenBy = (
+  {
+    access,
+    id,
+  }: {
+    readonly access?: { readonly visibility: string } | null;
+    readonly id: string;
+  },
+  visibility_now: string
+) =>
+  heldTo(
+    "project",
+    id,
+    (access?.visibility ?? "unknown") === visibility_now,
+    "seen_by_others"
+  );
+
 /**
  * Fails before asking Todoist when the account's sign-in lacks a right that connect asks for
  * beside those every account has (more_scopes): only signing in again gives it.

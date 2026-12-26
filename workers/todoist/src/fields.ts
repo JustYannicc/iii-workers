@@ -94,6 +94,12 @@ export const SendFailure = Schema.Union([
   NotWhatWasApproved,
 ]);
 
+/** Who sees a project, as the person reads it; `when` says of which moment. */
+export const visibilityNow = (when: string) =>
+  Schema.Literals(["restricted", "team", "public", "unknown"]).annotate({
+    description: `Who sees it ${when}: access.visibility of todoist::projects::get, or unknown when Todoist gives none. The person reads it when approving, and nothing changes when it is another.`,
+  });
+
 /** What an update replaced; `fields` are those it may. */
 export const replaced = <F extends Schema.Struct.Fields>(fields: F) =>
   optional(

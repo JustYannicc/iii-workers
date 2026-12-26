@@ -130,7 +130,7 @@ export const changes: readonly Change[] = [
     describe: describeArchiveSharedProject,
     expected: {
       answer: { ...TEAM_KEPT, is_archived: true },
-      line: 'Archive the Todoist project "Launch". Everyone in its workspace sees it now, and it goes away for all of them. As account "work" (6XGgm6PHrGgMpCFX)',
+      line: 'Archive the Todoist project "Launch". It goes away for everyone in its workspace, and its people are told. As account "work" (6XGgm6PHrGgMpCFX)',
       paths: [
         "GET /api/v1/projects/6XGgm6PHrGgMpCFX",
         "POST /api/v1/projects/6XGgm6PHrGgMpCFX/archive",
@@ -170,7 +170,7 @@ export const changes: readonly Change[] = [
         ],
         is_archived: true,
       },
-      line: 'Archive the Todoist section "Groceries" for everyone in the project. The 2 open tasks in it are completed and stay so when it comes back. As account "work" (6fFPHV272WWh3gpW)',
+      line: 'Archive the Todoist section "Groceries" for everyone in the project. The 2 open tasks in it are completed and stay so when it comes back; whoever made, assigned or has them may be told. As account "work" (6fFPHV272WWh3gpW)',
       paths: [
         "GET /api/v1/sections/6fFPHV272WWh3gpW",
         "GET /api/v1/tasks?limit=200&project_id=6XGgm6PHrGgMpCFX",
@@ -211,7 +211,7 @@ export const changes: readonly Change[] = [
     describe: describeDeleteSection,
     expected: {
       answer: { id: SECTION.id },
-      line: 'Delete the Todoist section "Groceries" for good, with all its tasks, for everyone in the project. As account "work" (6fFPHV272WWh3gpW)',
+      line: 'Delete the Todoist section "Groceries" for good, with all its tasks, completed ones too, for everyone in the project. As account "work" (6fFPHV272WWh3gpW)',
       paths: [
         "GET /api/v1/sections/6fFPHV272WWh3gpW",
         "DELETE /api/v1/sections/6fFPHV272WWh3gpW",
@@ -227,7 +227,7 @@ export const changes: readonly Change[] = [
     describe: describeDeleteLabel,
     expected: {
       answer: { id: LABEL.id },
-      line: 'Delete the Todoist label "Priority" for good and take it off every task, shared ones too. As account "work" (2147509004)',
+      line: 'Delete the Todoist label "Priority" for good and take it off every open task, shared ones too. As account "work" (2147509004)',
       paths: [
         "GET /api/v1/labels/2147509004",
         "DELETE /api/v1/labels/2147509004",
@@ -280,7 +280,7 @@ export const changes: readonly Change[] = [
     describe: describeAssignTask,
     expected: {
       answer: TASK_KEPT,
-      line: 'Assign the Todoist task "Buy Milk" to "Jane Doe", "jane@example.com". Todoist tells them, and maybe whoever made it. As account "work" (6XGgmFVcrG5RRjVr)',
+      line: 'Take the Todoist task "Buy Milk" from whoever has it and assign it to "Jane Doe", "jane@example.com". Todoist tells them, and maybe whoever had or made it. As account "work" (6XGgmFVcrG5RRjVr)',
       body: { assignee_id: 7_654_321 },
       paths: [
         "GET /api/v1/tasks/6XGgmFVcrG5RRjVr",

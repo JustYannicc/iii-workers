@@ -58,7 +58,7 @@ Every function takes `account`, the name of a connected Trello account, and uses
 
 A change that tells someone, changes who can see something, or takes something away for good, or a whole board away from others, is a send (`onBehalf: "sends"`, marked **asks** below): it runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing. An id says nothing to a person, and many things on Trello are called the same ("To do", "Checklist"), so each of those calls also carries what the thing is called now and where it is: `board_name`, `card_name`, `name_now`, a label's `color_now`, who sees the board something goes to (`to_public_board`, `to_workspace_board`, or `visibility_now` for the board itself), who is taken off a card or loses an item (`taken_off`, `username_now`), and for a comment its `author`, `starts_with` and `more_characters`, as `trello::comments::list` gives them. The person reads them, and the worker checks every one against Trello before it changes anything. Put these functions in approval-gate's `always_ask`. The gate shows 256 characters of a line, so long texts are shortened there; who gets in, is taken off, is given something or is mentioned is never shortened, and a call whose people do not fit is refused. The gate may ask the person about it first, so its line then says that it will be refused. An @ before a name counts as a mention wherever it stands, its wide form too, except in an email address.
 
-Every other write can be taken back and runs without asking, though others on the board may notice it. An update that replaces a text (of a board, list, card, item, label or comment), a label's color, an item's date, or a card's date, labels or list hands the old one back as `before`: give it back to undo the change. Should Trello's answer show something else than was asked, it says so beside it, as `not_as_asked`, so the old words are never lost. An answer that is lost loses them too, so read the thing first when they matter. Where the same change is sometimes one and sometimes the other there are two functions: the one that runs looks first, and fails with `AsksFirst`, naming the one that asks, before anything is changed. What Trello [tells people of on its own](https://support.atlassian.com/trello/docs/receiving-trello-notifications/) because they follow a thing, such as a date on their item changing, does not make a change one that asks; putting someone on a card, assigning them an item and mentioning them does. So does archiving a board others see: it goes away for all of them, and bringing it back asks too.
+Every other write can be taken back and runs without asking, though others on the board may notice it. An update that replaces a text (of a board, list, card, item, label or comment), a label's color, an item's date, or a card's date, labels or list hands the old one back as `before`: give it back to undo the change. Should Trello's answer show something else than was asked, it says so beside it, as `not_as_asked`, so the old words are never lost. An answer that is lost loses them too, so read the thing first when they matter. Where the same change is sometimes one and sometimes the other there are two functions: the one that runs looks first, and fails with `AsksFirst`, naming the one that asks, before anything is changed. What Trello [tells people of on its own](https://support.atlassian.com/trello/docs/receiving-trello-notifications/) because they follow a thing, such as a date on their item changing, does not make a change one that asks; putting someone on a card, assigning them an item and mentioning them does. So does archiving a board others see: it goes away for all of them, and bringing it back asks too. One only the person sees is archived and brought back without asking.
 
 | Function | Does |
 | --- | --- |
@@ -69,7 +69,7 @@ Every other write can be taken back and runs without asking, though others on th
 | `trello::cards::get` | One card |
 | `trello::cards::create` | A new card in a list, with nobody on it |
 | `trello::cards::update` | Change a card: title, description, due date, labels; move it to another list of its board; archive it |
-| `trello::cards::move` | Take a card to a list of another board (**asks**) |
+| `trello::cards::move` | Take a card to a list of another board, without its history and the members who are not there (**asks**) |
 | `trello::cards::set-members` | Say who is on a card (**asks**) |
 | `trello::comments::create` | A comment on a card (**asks**) |
 | `trello::comments::list` | A card's comments, and who wrote them |
@@ -90,20 +90,20 @@ Every other write can be taken back and runs without asking, though others on th
 | `trello::attachments::delete` | Remove a file or link for good (**asks**) |
 | `trello::lists::create` | Add a list to a board |
 | `trello::lists::update` | Rename a list, archive it, bring it back, or put it first or last |
-| `trello::lists::move` | Take a list, with its cards, to another board (**asks**) |
+| `trello::lists::move` | Take a list, with its cards, to another board, without their history and the members who are not there (**asks**) |
 | `trello::labels::list` | A board's labels |
 | `trello::labels::create`, `trello::labels::update` | Make a label, or change its name or color |
 | `trello::labels::delete` | Remove a label for good, from every card too (**asks**) |
 | `trello::boards::create` | Make a private board |
-| `trello::boards::update` | Rename a board, describe it, or archive one nobody but the person can see, by the same look as `trello::attachments::create-on-own-board` takes |
-| `trello::boards::archive-shared` | Archive a board others are on or can see: it goes away for everyone on it, and nothing is deleted (**asks**) |
-| `trello::boards::set-visibility` | Set who sees a board: its members, its Workspace, or anyone (**asks**) |
-| `trello::boards::reopen` | Bring an archived board back (**asks**) |
+| `trello::boards::update` | Rename a board, describe it, or archive or bring back one nobody but the person can see, by the same look as `trello::attachments::create-on-own-board` takes |
+| `trello::boards::archive-shared` | Archive a board others are on or can see: it is hidden, nobody can change it, and Trello tells its members; nothing is deleted (**asks**) |
+| `trello::boards::set-visibility` | Set who sees a board: its members, its Workspace, which may then change it too, or anyone (**asks**) |
+| `trello::boards::reopen` | Bring back an archived board others are on or can see (**asks**) |
 | `trello::boards::move` | Take a board to another Workspace (**asks**) |
 | `trello::boards::delete` | Remove a board for good, with its lists and cards (**asks**) |
 | `trello::board-members::list` | Who is on a board, and as what |
 | `trello::board-members::invite` | Invite someone to a board, by email or username; by username, not someone who is on it already (**asks**) |
-| `trello::board-members::remove` | Take someone off a board (**asks**) |
+| `trello::board-members::remove` | Take someone off a board and all its cards, with the automations they made there (**asks**) |
 | `trello::workspaces::list` | The Workspaces the account is in |
 | `trello::search::find` | Search cards and boards |
 | `trello::notifications::list` | What Trello told the account about |

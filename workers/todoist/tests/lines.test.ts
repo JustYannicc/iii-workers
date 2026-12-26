@@ -107,7 +107,12 @@ for (const [kind, long] of TEXTS) {
       task_now: long,
     });
     isShown(line);
-    assert.ok(line.includes(`to "${name}", "${email}". Todoist tells`), line);
+    assert.ok(line.includes(`to "${name}", "${email}"`), line);
+    // Whoever has it loses it, which the line says in few words too.
+    assert.match(
+      line,
+      /from whoever has it|instead\. Told: them, maybe whoever/u
+    );
   });
 }
 
@@ -122,7 +127,12 @@ test("the longest name and email that are taken are shown whole", async () => {
     task_now: "Road trip ".repeat(20),
   });
   isShown(line);
-  assert.ok(line.includes(`to "${name}", "${email}"`), line);
+  assert.ok(
+    line.includes(
+      `to "${name}", "${email}" instead. Told: them, maybe whoever had or made it. As`
+    ),
+    line
+  );
 });
 
 test("someone whose name and email the line has no room for is refused, and the line says so", async () => {
@@ -167,18 +177,15 @@ for (const [visibility_now, says] of [
 }
 
 const LOSERS = [
-  ["public", "ANYONE with its link sees it now, and it goes away for everyone"],
-  [
-    "restricted",
-    "The people in it see it now, and it goes away for all of them",
-  ],
+  ["public", "It goes away for ANYONE with its link, and its people are told"],
+  ["restricted", "It goes away for the people in it, and they are told"],
   [
     "team",
-    "Everyone in its workspace sees it now, and it goes away for all of them",
+    "It goes away for everyone in its workspace, and its people are told",
   ],
   [
     "unknown",
-    "It goes away for everyone; Todoist does not say who sees it now",
+    "It goes away for all who see it, whoever they are; its people are told",
   ],
 ] as const;
 
@@ -196,7 +203,7 @@ for (const [visibility_now, says] of LOSERS) {
   });
 }
 
-test("a workspace's project whose name the line has no room for is refused before anyone is asked", async () => {
+test("a workspace's project whose name the line has no room for is refused, and nothing is sent", async () => {
   const { run, sent } = standIn(NOTHING);
   const input = {
     id,
@@ -240,4 +247,29 @@ test("archiving a project shows the person every field of the call", async () =>
     { ...named, sub_projects: ["Posters"] },
     { ...others, sub_projects: ["Posters", "Print shop"] }
   );
+});
+
+test("a text is never cut inside the host of a link in it", async () => {
+  const link = "https://google.com.example.net/session/new";
+  // Wherever the cut falls, the host is whole or not there.
+  const lines = await Promise.all(
+    Array.from(
+      { length: 60 },
+      async (_, at) =>
+        await lineOf(describeUpdateComment, {
+          content: `${"x".repeat(at)} ${link} ${"Road trip ".repeat(20)}`,
+          id,
+          starts_with: "Fine",
+        })
+    )
+  );
+  for (const said of lines) {
+    assert.ok(
+      !said.includes("https://") ||
+        said.includes("https://google.com.example.net"),
+      said
+    );
+  }
+  assert.ok(lines.some((said) => said.includes("https://")));
+  assert.ok(lines.some((said) => !said.includes("https://")));
 });

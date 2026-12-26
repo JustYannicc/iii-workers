@@ -30,7 +30,7 @@ It needs `connect` running on the same engine, with Trello's OAuth app set up th
 - `AsksFirst` means nothing was changed because it tells someone, changes who sees something, or takes a board away from others: call the one in `function_id`, which asks the person.
 - `trello::boards::reopen` and `trello::boards::move` fail with `GuestsAffected` when guests of the board could cost the Workspace money or lose the board: the person does that in Trello.
 - `NotAsAsked` means the change was sent and Trello's answer does not show it: look before sending it again, and with `made: true` never make it again, since it exists with that `id`. `trello::board-members::invite` answers `sent: true` once the invitation is out, also when `listed` is null: never send it twice.
-- `trello::cards::copy`, `trello::cards::move`, `trello::lists::move`, `trello::comments::create` and `trello::attachments::create` take who sees the board it goes to: `to_public_board` when `prefs.permissionLevel` of `trello::boards::list` is `public`, `to_workspace_board` when it is `org`, both false when only its members do. `trello::boards::set-visibility` and `trello::boards::move` take that level itself as `visibility_now`. A copy also takes `to_another_board`.
+- `trello::cards::copy`, `trello::cards::move`, `trello::lists::move`, `trello::comments::create` and `trello::attachments::create` take who sees the board it goes to: `to_public_board` when `prefs.permissionLevel` of `trello::boards::list` is `public`, `to_workspace_board` when it is `org`, both false when only its members do. `trello::boards::archive-shared`, `trello::boards::set-visibility` and `trello::boards::move` take that level itself as `visibility_now`. A copy also takes `to_another_board`.
 - Taking people off is said by name: `taken_off` of `trello::cards::set-members` is everyone on the card and not among `usernames`, and `username_now` of `trello::check-items::update-telling` is who has the item.
 - An update that replaces a text, date, color, a card's labels or list hands the old one back as `before`: give it back to undo it, and read the thing first when it matters, since a lost answer loses it. With `not_as_asked` beside it, Trello's answer did not show those as asked: look before trying again.
 - `trello::boards::delete`, `trello::board-members::invite`, `trello::board-members::remove`, `trello::boards::move`, `trello::boards::reopen` and `trello::boards::set-visibility` in a Workspace and `trello::workspaces::list` fail with `SignInRequired` for an account connected before those rights were asked for: its link gives them.
@@ -70,9 +70,9 @@ It needs `connect` running on the same engine, with Trello's OAuth app set up th
 - `trello::labels::list` — a board's labels: the ids `label_ids` takes.
 - `trello::labels::create` and `trello::labels::update` — make a label, or change it.
 - `trello::labels::delete` — remove a label for good; asks the person.
-- `trello::boards::create` and `trello::boards::update` — make a private board, or rename or describe one, or archive one nobody but the person sees.
+- `trello::boards::create` and `trello::boards::update` — make a private board, or rename or describe one, or archive or bring back one nobody but the person sees.
 - `trello::boards::archive-shared` — archive a board others are on or can see; asks the person.
-- `trello::boards::reopen`, `trello::boards::set-visibility` and `trello::boards::move` — bring a board back, set who sees it, or take it to another Workspace; asks the person.
+- `trello::boards::reopen`, `trello::boards::set-visibility` and `trello::boards::move` — bring back a board others are on or can see, set who sees one, or take it to another Workspace; asks the person.
 - `trello::boards::delete` — remove a board for good; asks the person.
 - `trello::board-members::list` — who is on a board, and as what.
 - `trello::board-members::invite` and `trello::board-members::remove` — bring someone onto a board, or take them off, by username; an invitation also by email; asks the person.

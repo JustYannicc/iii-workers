@@ -9,6 +9,7 @@ import {
   hasSubProjects,
   heldTo,
   isProject,
+  isSeenBy,
   lostInArchive,
   requireScope,
   standsAlone,
@@ -123,12 +124,7 @@ const isSeenAs = Effect.fnUntraced(function* isSeenAs({
 }: typeof unarchiveSharedProject.input.Type) {
   const project = yield* placeAt(account, id);
   yield* heldTo("project", id, project.name === name_now);
-  yield* heldTo(
-    "project",
-    id,
-    (project.access?.visibility ?? "unknown") === visibility_now,
-    "seen_by_others"
-  );
+  yield* isSeenBy(project, visibility_now);
   return project;
 });
 
@@ -294,12 +290,16 @@ const under = (names: readonly string[], most: number) => {
   return `${go}: ${listed(names, most)}`;
 };
 
-/** Who sees a workspace's project, and that it goes away for them. */
+/**
+ * For whom a workspace's project goes away, all who see it, and that Todoist tells its people
+ * ("Archive Project" and "Live notifications", https://developer.todoist.com/api/v1).
+ */
 const LOSERS = {
-  public: "ANYONE with its link sees it now, and it goes away for everyone",
-  restricted: "The people in it see it now, and it goes away for all of them",
-  team: "Everyone in its workspace sees it now, and it goes away for all of them",
-  unknown: "It goes away for everyone; Todoist does not say who sees it now",
+  public: "It goes away for ANYONE with its link, and its people are told",
+  restricted: "It goes away for the people in it, and they are told",
+  team: "It goes away for everyone in its workspace, and its people are told",
+  unknown:
+    "It goes away for all who see it, whoever they are; its people are told",
 } as const;
 
 // The name is shown whole: the contract takes none the line has no room for.

@@ -15,7 +15,7 @@ import {
   position,
   seenBy,
 } from "./fields.ts";
-import { setMembersLine, showsEveryone } from "./lines.ts";
+import { setMembersLine, showsWhole } from "./lines.ts";
 import { Card } from "./shapes.ts";
 
 /** The list a card goes to, by the names the person reads, and who sees its board. */
@@ -28,7 +28,7 @@ const toList = {
 
 export const copyCard = defineFunction({
   approvalDescribe: describeId({ id: "trello::cards::copy" }),
-  description: `Copies a Trello card into a list, on the same board or another, with everything on it, comments and attachments included, unless keep says what to take. ${ASKS}`,
+  description: `Copies a Trello card into a list, on the same board or another, with everything on it, comments and attachments included, unless keep says what to take. Trello tells whoever watches that list or board, and the members it puts on the copy. ${ASKS}`,
   error: ChangeFailure,
   id: "trello::cards::copy",
   input: Schema.Struct({
@@ -63,7 +63,7 @@ export const copyCard = defineFunction({
 
 export const moveCard = defineFunction({
   approvalDescribe: describeId({ id: "trello::cards::move" }),
-  description: `Moves a Trello card, with everything on it, to a list of another board, whose members then see it. ${ASKS} Within its board, trello::cards::update moves it without asking.`,
+  description: `Moves a Trello card, with its text, checklists, attachments and comments, to a list of another board, whose members then see it. Its history stays behind, and members who are not on that board come off it. Trello tells whoever watches it. ${ASKS} Within its board, trello::cards::update moves it without asking.`,
   error: ChangeFailure,
   id: "trello::cards::move",
   input: Schema.Struct({ ...onCard, ...toList, pos: position }),
@@ -86,10 +86,10 @@ const MembersInput = Schema.Struct({
 
 export const setCardMembers = defineFunction({
   approvalDescribe: describeId({ id: "trello::cards::set-members" }),
-  description: `Puts exactly these members of the board on a Trello card and takes off whoever else is on it. Trello tells them. ${ASKS}`,
+  description: `Puts exactly these members of the board on a Trello card and takes off whoever else is on it. Trello tells whoever is new on it, who then watches the card, and may tell whoever comes off. ${ASKS}`,
   error: ChangeFailure,
   id: "trello::cards::set-members",
-  input: MembersInput.check(showsEveryone(setMembersLine)),
+  input: MembersInput.check(showsWhole(setMembersLine)),
   onBehalf: "sends",
   output: Card,
 });

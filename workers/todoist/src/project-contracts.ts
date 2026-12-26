@@ -24,6 +24,7 @@ import {
   optional,
   replaced,
   SendFailure,
+  visibilityNow,
 } from "./fields.ts";
 import { Collaborator, NextCursor, Project } from "./shapes.ts";
 import { whole } from "./words.ts";
@@ -102,12 +103,6 @@ export const updateProject = defineFunction({
   }),
 });
 
-/** Who sees a project, as the person reads it; `when` says of which moment. */
-const visibilityNow = (when: string) =>
-  Schema.Literals(["restricted", "team", "public", "unknown"]).annotate({
-    description: `Who sees it ${when}: access.visibility of todoist::projects::get, or unknown when Todoist gives none. The person reads it when approving, and nothing changes when it is another.`,
-  });
-
 const ARCHIVE = "todoist::projects::archive";
 const ARCHIVE_SHARED = "todoist::projects::archive-shared";
 const ARCHIVE_WHOLE = "todoist::projects::archive-whole";
@@ -128,7 +123,7 @@ const NAME_SHOWN = 108;
 
 export const archiveSharedProject = defineFunction({
   approvalDescribe: describeId({ id: ARCHIVE_SHARED }),
-  description: `Archives one project of a workspace in a Todoist account. It goes away for everyone who sees it, and ${UNARCHIVE_SHARED}, which brings it back, asks too, so it runs only after the person approves exactly this call. It refuses a personal project: ${ARCHIVE} puts that away for the person alone.`,
+  description: `Archives one project of a workspace in a Todoist account. It goes away for everyone who sees it, Todoist tells its people, and ${UNARCHIVE_SHARED}, which brings it back, asks too, so it runs only after the person approves exactly this call. It refuses a personal project: ${ARCHIVE} puts that away for the person alone.`,
   error: SendFailure,
   id: ARCHIVE_SHARED,
   input: Schema.Struct({

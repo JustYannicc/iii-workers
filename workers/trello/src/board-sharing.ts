@@ -18,6 +18,7 @@ import {
   setBoardVisibility,
 } from "./contracts.ts";
 import { GuestsAffected } from "./failures.ts";
+import { archiveLine, orRefused } from "./lines.ts";
 import { note, requireScope, service } from "./service.ts";
 import type { Seen } from "./visibility.ts";
 import { fitted, quoted } from "./words.ts";
@@ -102,11 +103,12 @@ export const setBoardVisibilityLive = implement(
 
 export const archiveSharedBoardLive = implement(
   archiveSharedBoard,
-  ({ account, board_id, board_name }) =>
+  ({ account, board_id, board_name, visibility_now }) =>
     Effect.gen(function* archiving() {
       yield* requirePersonApproval(archiveSharedBoard);
       yield* note({ board_id });
       yield* isBoard({ account, id: board_id, name: board_name });
+      yield* isSeenBy(account, board_id, visibility_now);
       return yield* sendChange(account, board_id, { closed: true });
     })
 );
@@ -163,10 +165,11 @@ export const moveBoardLive = implement(
 /** Who can see the board afterwards. */
 const nowSeen = {
   org: (board: string, workspace: string) =>
-    `Let everyone in the Workspace ${workspace} see ${board}`,
+    `Let everyone in the Workspace ${workspace} see ${board}, and join and change it unless its settings forbid that`,
   private: (board: string, workspace: string) =>
     `Show ${board} to its members alone${workspace === "" ? "" : ", and to the admins of a paid Workspace"}`,
-  public: (board: string) => `Show ${board} to ANYONE on the internet`,
+  public: (board: string, workspace: string) =>
+    `Show ${board} and files to ANYONE on the internet; whoever uses Trello may comment and vote on it${workspace === "" ? "" : `, everyone in the Workspace ${workspace} may join and change it`}`,
 } as const;
 
 /** Who no longer can: whoever saw it and is not among those who do then. */
@@ -208,17 +211,13 @@ export const describeSetBoardVisibilityLive = implementDescription(
 
 export const describeArchiveSharedBoardLive = implementDescription(
   describeArchiveSharedBoard,
-  ({ account, board_id, board_name }: typeof archiveSharedBoard.input.Type) =>
-    fitted(
-      (most) =>
-        `Archive the Trello board ${quoted(board_name, most)}: it goes away for everyone on it. Nothing is deleted, and bringing it back asks you again`,
-      account,
-      board_id
-    )
+  orRefused(archiveLine, "Too long a name")
 );
 
+// Whoever is on it alone counts among a free Workspace's 10 people again, and above that every board
+// there can only be looked at (`workspace-user-limit`); guests: `multi-board-guests`.
 const GUESTS =
-  "Not done if a guest would cost the Workspace money or lose the board";
+  "Refused if a guest costs money or is shut out; a free Workspace over 10 people is view-only";
 
 export const describeReopenBoardLive = implementDescription(
   describeReopenBoard,
@@ -233,10 +232,9 @@ export const describeReopenBoardLive = implementDescription(
 
 /** Who sees a board in the Workspace it moves to. */
 const thenSeen = {
-  org: "everyone there can then see it, the rest of its Workspace now no longer",
-  private:
-    "its members can then see it, and so can the admins there if it is a paid one",
-  public: "ANYONE on the internet can then see it",
+  org: "everyone there sees and may change it, here only its members",
+  private: "its members see it, and paid Workspace admins there, not here",
+  public: "ANYONE on the internet sees it, everyone there may change it",
 } as const;
 
 export const describeMoveBoardLive = implementDescription(
@@ -250,7 +248,7 @@ export const describeMoveBoardLive = implementDescription(
   }: typeof moveBoard.input.Type) =>
     fitted(
       (most) =>
-        `Move the Trello board ${quoted(board_name, most)} to the Workspace ${quoted(workspace_name, most)}: ${thenSeen[visibility_now]}. ${GUESTS}`,
+        `Move Trello board ${quoted(board_name, most)} to Workspace ${quoted(workspace_name, most)}: ${thenSeen[visibility_now]}. ${GUESTS}`,
       account,
       board_id
     )

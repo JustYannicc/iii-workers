@@ -57,7 +57,7 @@ export const isReadable = (assignee: (typeof AssignInput.Type)["assignee"]) =>
 export const assignTask = defineFunction({
   approvalDescribe: describeId({ id: "todoist::tasks::assign" }),
   description:
-    "Assigns one task in a shared project of a Todoist account to someone the project is shared with, or to nobody. Todoist tells them, and may tell whoever made the task, so it runs only after the person approves exactly this call.",
+    "Assigns one task in a shared project of a Todoist account to someone the project is shared with, or to nobody: whoever has it now no longer does. Todoist tells whoever gets it, and may tell whoever had or made it, so it runs only after the person approves exactly this call.",
   error: SendFailure,
   id: "todoist::tasks::assign",
   input: AssignInput.check(

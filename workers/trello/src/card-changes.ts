@@ -5,14 +5,7 @@ import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
-import {
-  asAsked,
-  heldTo,
-  isCard,
-  isList,
-  isSeenBy,
-  placed,
-} from "./approved.ts";
+import { asAsked, heldTo, isCard, isList, isSeenBy } from "./approved.ts";
 import {
   Card,
   copyCard,
@@ -26,7 +19,7 @@ import {
 } from "./contracts.ts";
 import { cardOf, orRefused, setMembersLine } from "./lines.ts";
 import { note, service } from "./service.ts";
-import { SEERS, seenBy } from "./visibility.ts";
+import { seenAs, seenBy } from "./visibility.ts";
 import { membersOn } from "./who.ts";
 import { fitted, quoted } from "./words.ts";
 
@@ -215,11 +208,16 @@ const TELLING = ["comments", "attachments", "members"] as const;
 const taking = (keep: readonly string[] = TELLING) => {
   const taken = TELLING.filter((one) => keep.includes(one));
   return taken.length === 0
-    ? "no comments, attachments or members"
-    : `with ${taken.join(", ")}`;
+    ? "without comments, files, people"
+    : `with ${taken.join(", ").replace("attachments", "files").replace("members", "people")}`;
 };
 
-// Its words are few: five texts, all it can take along and who sees it then have to fit.
+/** Whom Trello tells of a new card: whoever watches its list or board, and whoever is put on it. */
+const toldOfCopy = (keep: readonly string[] = TELLING) =>
+  keep.includes("members") ? "people, watchers" : "watchers";
+
+// Its words are few: five texts, all it can take along, who sees it then and who is told have to fit.
+// Where in the list it goes changes nothing for anybody, so only the call says that.
 export const describeCopyCardLive = implementDescription(
   describeCopyCard,
   ({
@@ -227,7 +225,6 @@ export const describeCopyCardLive = implementDescription(
     card_id,
     keep,
     name,
-    pos,
     to_another_board,
     to_board_name,
     to_list_name,
@@ -235,25 +232,26 @@ export const describeCopyCardLive = implementDescription(
   }: typeof copyCard.input.Type) =>
     fitted(
       (most) =>
-        `Copy Trello card ${quoted(to.card_name, most)}, board ${quoted(to.board_name, most)}, to ${to_another_board ? "ANOTHER" : "the same"} board, ${quoted(to_board_name, most)}, list ${quoted(to_list_name, most)}${placed(pos)}${name === undefined ? "" : `, as ${quoted(name, most)}`}, ${taking(keep)}: ${SEERS[seenBy(to)]} can see it`,
+        `Copy Trello card ${quoted(to.card_name, most)}, board ${quoted(to.board_name, most)}, to ${to_another_board ? `ANOTHER board ${quoted(to_board_name, most)}` : "the same board"}, list ${quoted(to_list_name, most)}${name === undefined ? "" : `, as ${quoted(name, most)}`}, ${taking(keep)}: ${seenAs(seenBy(to), "it")}. Told: ${toldOfCopy(keep)}`,
       account,
       card_id
     )
 );
 
+// What a move to another board leaves behind, the card's history and its members who are not on that
+// board: `moving-cards-or-lists`.
 export const describeMoveCardLive = implementDescription(
   describeMoveCard,
   ({
     account,
     card_id,
-    pos,
     to_board_name,
     to_list_name,
     ...to
   }: typeof moveCard.input.Type) =>
     fitted(
       (most) =>
-        `Move ${cardOf(to, most)}, with all on it, to ANOTHER board, ${quoted(to_board_name, most)}, list ${quoted(to_list_name, most)}${placed(pos)}: ${SEERS[seenBy(to)]} can then see it`,
+        `Move Trello card ${quoted(to.card_name, most)}, board ${quoted(to.board_name, most)}, to ANOTHER board ${quoted(to_board_name, most)}, list ${quoted(to_list_name, most)}: ${seenAs(seenBy(to), "it")}, off the old board. Lost: history, members not there. Told: watchers`,
       account,
       card_id
     )

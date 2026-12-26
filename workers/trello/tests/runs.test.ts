@@ -121,6 +121,21 @@ const runs: readonly Runs[] = [
     ],
   },
   {
+    answered: { ...BOARD, closed: false },
+    body: { closed: false },
+    effect: call(updateBoard, { ...board, closed: false }),
+    kept: { ...CHANGED_BOARD, closed: false },
+    name: "bringing back a board only the person sees",
+    paths: [
+      "GET /1/boards/dQHqCohZ?fields=prefs",
+      "GET /1/boards/dQHqCohZ/memberships?member=true&member_fields=fullName%2Cusername",
+      "GET /1/boards/dQHqCohZ?fields=enterpriseOwned%2CidOrganization",
+      "GET /1/organizations/5abbe4b7ddc1b351ef961419?fields=idEnterprise",
+      "GET /1/organizations/5abbe4b7ddc1b351ef961419/memberships?member=true",
+      "PUT /1/boards/dQHqCohZ",
+    ],
+  },
+  {
     answered: { ...LIST, limits: {} },
     body: { idBoard: BOARD_ID, name: "To do", pos: "bottom" },
     effect: call(createList, { ...board, name: "To do", pos: "bottom" }),
@@ -453,13 +468,6 @@ const refusals: readonly (readonly [
     "other_audience",
   ],
   [
-    "bringing a board back",
-    call(updateBoard, { ...board, closed: false }),
-    there,
-    "trello::boards::reopen",
-    "reopens",
-  ],
-  [
     "moving a board to a Workspace",
     call(updateBoard, { ...board, workspace_id: WORKSPACE.id }),
     there,
@@ -575,6 +583,13 @@ const refusals: readonly (readonly [
       "trello::boards::archive-shared",
       "archives_shared",
     ] as const,
+    [
+      `bringing back ${where}`,
+      call(updateBoard, { account, board_id: BOARD_ID, closed: false }),
+      has,
+      "trello::boards::reopen",
+      "reopens",
+    ] as const,
   ]),
 ];
 
@@ -597,6 +612,20 @@ for (const [name, effect, has, function_id, reason] of refusals) {
       `${failure.message}${JSON.stringify(failure)}`,
       /Roadmap|Quarterly|@ada|to look|\bada\b/u
     );
+    assert.ok(sent.every(({ method }) => method === "GET"));
+  });
+}
+
+for (const [status, closed] of [
+  [404, true],
+  [400, true],
+  [404, false],
+] as const) {
+  test(`an id that names no board is said to be none, and not left to the function that asks: ${status}, closed ${closed}`, async () => {
+    const { run, sent } = standIn({ body: "The requested resource", status });
+    const result = await run(call(updateBoard, { ...board, closed }));
+    assert.ok(result._tag === "Failure");
+    assert.equal(refusedWith(result.failure)?.status, status);
     assert.ok(sent.every(({ method }) => method === "GET"));
   });
 }

@@ -1,20 +1,25 @@
 // The lines that name people, whole, as the person approving reads them. The contracts hold a call
-// to them: one whose people the gate would cut off is refused. The person may be asked about it
-// before that, so its line says that it will be.
+// to them, to the name of a board that others lose and to where a link leads: one the gate would cut
+// off is refused. The person may be asked about it before that, so its line says that it will be.
 import { Schema } from "effect";
 
 import { mentionsIn } from "./mentions.ts";
-import { SEERS, seenBy } from "./visibility.ts";
-import type { Audience } from "./visibility.ts";
-import { addressSaid, fitted, isShown, quoted, whole } from "./words.ts";
+import { seenAs, SEERS, seenBy } from "./visibility.ts";
+import type { Audience, Seen } from "./visibility.ts";
+import {
+  addressSaid,
+  fitted,
+  isShown,
+  linkSaid,
+  quoted,
+  whole,
+} from "./words.ts";
 
-/** Refuses a call whose line would not show everyone it names. */
-export const showsEveryone = <I>(lineOf: (input: I) => string) =>
-  Schema.makeFilter((input: I) =>
-    isShown(lineOf(input))
-      ? true
-      : "the person could not read everyone this names in the 256 characters they are shown: name fewer at once, or let them do it in Trello"
-  );
+/** Refuses a call whose line would not show everyone it names, or what else it never cuts. */
+export const showsWhole = <I>(
+  lineOf: (input: I) => string,
+  why = "the person could not read everyone this names in the 256 characters they are shown: name fewer at once, or let them do it in Trello"
+) => Schema.makeFilter((input: I) => (isShown(lineOf(input)) ? true : why));
 
 /** The line for the person, or that a call will be refused since they could not read whom it names. */
 export const orRefused =
@@ -32,6 +37,23 @@ interface OnBoard {
   readonly board_id: string;
   readonly board_name: string;
 }
+/**
+ * Archiving a board others see; its name whole, since two may differ only at their end. A closed
+ * board is hidden and cannot be edited, and Trello tells its other members (`closing-a-board`).
+ */
+export const archiveLine = ({
+  account,
+  board_id,
+  board_name,
+  visibility_now,
+}: OnBoard & { readonly visibility_now: Seen }) =>
+  fitted(
+    () =>
+      `Archive the Trello board ${whole(board_name)} for ${SEERS[visibility_now]}: hidden, nobody can change it, and its members are told. Nothing is deleted`,
+    account,
+    board_id
+  );
+
 interface OnCard {
   readonly account?: string | undefined;
   readonly board_name: string;
@@ -46,6 +68,24 @@ export const cardOf = (
 ) =>
   `the Trello card ${quoted(card_name, most)} of the board ${quoted(board_name, most)}`;
 
+/**
+ * Attaching a link, where it leads always whole to its host. Trello tells whoever watches the card, its
+ * list or its board (`receiving-trello-notifications`).
+ */
+export const attachLine = ({
+  account,
+  name,
+  url,
+  ...card
+}: Audience &
+  OnCard & { readonly name?: string | undefined; readonly url: string }) =>
+  fitted(
+    (most) =>
+      `Attach the link ${linkSaid(url, most)}${name === undefined ? "" : `, called ${quoted(name, most)},`} to ${cardOf(card, most)}: ${seenAs(seenBy(card), "it")}, all watchers are told`,
+    account,
+    card.card_id
+  );
+
 /** What a call changes, as the person reads it, only what was given: `rename it to "Home"`. */
 export const listing = (...parts: readonly (string | false | undefined)[]) =>
   parts.filter((part) => part !== undefined && part !== false).join(", ");
@@ -53,10 +93,12 @@ export const listing = (...parts: readonly (string | false | undefined)[]) =>
 const people = (usernames: readonly string[]) =>
   usernames.map(whole).join(", ");
 
+// What each may do: `changing-permissions-on-a-board` and `adding-observers-to-boards`. Members add
+// and remove others unless the board leaves that to its admins.
 const AS = {
-  admin: "an ADMIN, who can change everything",
-  normal: "a normal member",
-  observer: "an observer",
+  admin: "an ADMIN, who can do anything on it",
+  normal: "a member, who may change cards and members",
+  observer: "an observer, who looks and may comment",
 } as const;
 
 export const inviteLine = ({
@@ -80,12 +122,15 @@ export const inviteLine = ({
               addressSaid(email, most),
               "; if on it, their role changes; a guest may cost money",
             ];
-      return `Invite ${who} to the Trello board ${quoted(board_name, most)} as ${AS[role]}. They are told and see it all${unsure}`;
+      // By username Trello adds nobody who would cost money (allowBillableGuest is false unless given);
+      // by email its reference says nothing of it.
+      return `Invite ${who} to Trello board ${quoted(board_name, most)} as ${AS[role]}. They are told and see it all${unsure}`;
     },
     account,
     board_id
   );
 
+/** Trello takes them off every card there, and their automations go: `removing-a-member-from-a-board`. */
 export const removeMemberLine = ({
   account,
   board_id,
@@ -94,10 +139,23 @@ export const removeMemberLine = ({
 }: OnBoard & { readonly username: string }) =>
   fitted(
     (most) =>
-      `Take the Trello member ${whole(username)} off the Trello board ${quoted(board_name, most)}: a private board closes to them, with all its cards`,
+      `Take the Trello member ${whole(username)} off the Trello board ${quoted(board_name, most)} and all its cards, with their automations there: a private board closes to them, unless an admin of its paid Workspace`,
     account,
     board_id
   );
+
+/**
+ * Whom Trello tells of who is on a card: always whoever is added. Of being taken off its help only
+ * names an email that can be switched off (`receiving-trello-notifications`).
+ */
+const toldOfMembers = (taken_off: number, on: number) => {
+  if (on === 0) {
+    return "Whoever comes off may be told";
+  }
+  return taken_off === 0
+    ? "Whoever is new on it is told"
+    : "Whoever is new on it is told, whoever comes off may be";
+};
 
 export const setMembersLine = ({
   account,
@@ -113,29 +171,71 @@ export const setMembersLine = ({
       const off =
         taken_off.length === 0 ? "" : `Take off ${people(taken_off)}. `;
       const on = usernames.length === 0 ? "nobody" : people(usernames);
-      return `${off}Then on ${cardOf(card, most)}: ${on}. Those put on or taken off are told`;
+      return `${off}Then on ${cardOf(card, most)}: ${on}. ${toldOfMembers(taken_off.length, usernames.length)}`;
     },
     account,
     card.card_id
   );
 
-/** Whom Trello tells of a changed checklist item. */
-const toldOf = (
-  mentioned: readonly string[],
-  named: readonly (string | null | undefined)[]
-) => {
-  if (mentioned.length > 0) {
-    return `${mentioned.join(", ")} and whoever has it are told`;
-  }
-  return named.some((one) => (one ?? null) !== null)
-    ? "They are told"
-    : "Whoever it is assigned to is told";
+/** Everyone a text mentions, as the person reads it: `@card` and `@board` are many. */
+const mentioned = (words: string) =>
+  mentionsIn(words).map((one) => {
+    const everyone = /^@(?<of>board|card)$/iu.exec(one)?.groups?.of;
+    return everyone === undefined
+      ? one
+      : `everyone on the ${everyone.toLowerCase()}`;
+  });
+
+/** `@ada`, `@ada and whoever has it`, `@ada, @ben and whoever has it`. */
+const andLast = (all: readonly string[]) =>
+  all.length < 2
+    ? all.join("")
+    : `${all.slice(0, -1).join(", ")} and ${all.at(-1) ?? ""}`;
+
+const isOrAre = (all: readonly string[]) => (all.length === 1 ? "is" : "are");
+
+/**
+ * Whom Trello tells of a changed checklist item: whom it mentions, whoever it is given to, and who has
+ * it of a date that is added or changed (`receiving-trello-notifications`). It says nothing of a date
+ * that goes, nor of whom an item is taken from, nor of new words that mention nobody.
+ */
+const toldOf = ({
+  due,
+  name = "",
+  username,
+  username_now,
+}: {
+  readonly due?: string | null | undefined;
+  readonly name?: string | undefined;
+  readonly username?: string | null | undefined;
+  readonly username_now?: string | null | undefined;
+}) => {
+  const isGiven = (username ?? undefined) !== undefined;
+  const isKept = username === undefined && due !== undefined;
+  const told = [
+    ...mentioned(name),
+    ...(isGiven ? ["whoever gets it"] : []),
+    ...(isKept && due !== null ? ["whoever has it"] : []),
+  ];
+  const maybe = [
+    ...((username_now ?? undefined) === undefined ? [] : ["whoever had it"]),
+    ...(isKept && due === null ? ["whoever has it"] : []),
+  ];
+  const all = [
+    told.length === 0 ? "" : `${andLast(told)} ${isOrAre(told)} told`,
+    maybe.length === 0 ? "" : `${andLast(maybe)} may be told`,
+  ]
+    .filter((one) => one !== "")
+    .join(", ");
+  return `${all.charAt(0).toUpperCase()}${all.slice(1)}`;
 };
 
 /** Whom an item is taken from and given to. */
 const handed = (from: string | undefined, to: string | undefined) => {
   if (from === undefined) {
-    return to === undefined ? undefined : `give it to ${whole(to)}`;
+    return to === undefined
+      ? "leave it with nobody"
+      : `give it to ${whole(to)}`;
   }
   return to === undefined
     ? `take it from ${whole(from)}`
@@ -158,17 +258,32 @@ export const checkItemLine = ({
   readonly name_now: string;
   readonly username?: string | null | undefined;
   readonly username_now?: string | null | undefined;
-}) =>
-  fitted(
-    (most) =>
-      `Trello check item ${quoted(name_now, most)}, card ${quoted(card.card_name, most)}, board ${quoted(card.board_name, most)}: ${listing(
-        handed(username_now ?? undefined, username ?? undefined),
-        name !== undefined && `reword it to ${quoted(name, most)}`,
-        due !== undefined && (due === null ? "no date" : `due ${whole(due)}`)
-      )}. ${toldOf(mentionsIn(name ?? ""), [username, username_now])}`,
-    account,
-    id
+}) => {
+  const told = toldOf({ due, name, username, username_now });
+  const isHandedOn = [username, username_now].every(
+    (one) => (one ?? undefined) !== undefined
   );
+  const lines = [
+    told,
+    // Fewer words for the same two, where the rest leaves no room.
+    ...(isHandedOn && mentionsIn(name ?? "").length === 0
+      ? ["Both may be told"]
+      : []),
+  ].map((who) =>
+    fitted(
+      (most) =>
+        `Trello check item ${quoted(name_now, most)}, card ${quoted(card.card_name, most)}, board ${quoted(card.board_name, most)}: ${listing(
+          username !== undefined &&
+            handed(username_now ?? undefined, username ?? undefined),
+          name !== undefined && `reword it to ${quoted(name, most)}`,
+          due !== undefined && (due === null ? "no date" : `due ${whole(due)}`)
+        )}${who === "" ? "" : `. ${who}`}`,
+      account,
+      id
+    )
+  );
+  return lines.find(isShown) ?? lines[0] ?? "";
+};
 
 /** How much of a comment tells the person which one it is, in characters. */
 export const ENOUGH = 200;
@@ -203,27 +318,40 @@ export const rewordCommentLine = ({
 }: OnCard & Said & { readonly id: string; readonly text: string }) =>
   fitted(
     (most) => {
-      const told = mentionsIn(text);
-      return `Change ${commentOf(comment, most)} to say ${quoted(text, most)}, for everyone who sees ${cardOf(comment, most)}${told.length === 0 ? "" : `. ${told.join(", ")} may be told`}`;
+      const told = mentioned(text);
+      return `Change ${commentOf(comment, most)} to say ${quoted(text, most)}, for everyone who sees ${cardOf(comment, most)}${told.length === 0 ? "" : `. ${andLast(told)} may be told`}`;
     },
     account,
     id
   );
 
-/** Whom Trello tells of a new comment. */
-const toldOfComment = (mentioned: readonly string[]) =>
-  mentioned.length === 0
-    ? "Those who follow the card are told"
-    : `${mentioned.join(", ")} and those who follow the card are told`;
+/**
+ * Whom Trello tells of a new comment: whoever watches the card, as its members do unless they stopped,
+ * or its list or board (`watching-cards-lists-and-boards`), and whom it mentions. Someone who is not on
+ * the board is told only when it is open to the Workspace they are in (`commenting-on-cards`).
+ */
+const toldOfComment = (text: string, watchers: string) => {
+  const named = mentioned(text);
+  const only = named.some((one) => one.startsWith("@"))
+    ? " (those not on the board maybe not)"
+    : "";
+  const line = `${andLast([...named, watchers])} are told${only}`;
+  return `${line.charAt(0).toUpperCase()}${line.slice(1)}`;
+};
 
 export const commentLine = ({
   account,
   text,
   ...card
-}: Audience & OnCard & { readonly text: string }) =>
-  fitted(
-    (most) =>
-      `Comment ${quoted(text, most)} on ${cardOf(card, most)}: ${SEERS[seenBy(card)]} can read it. ${toldOfComment(mentionsIn(text))}`,
-    account,
-    card.card_id
+}: Audience & OnCard & { readonly text: string }) => {
+  const lines = ["watchers of the card, list or board", "all watchers"].map(
+    (watchers) =>
+      fitted(
+        (most) =>
+          `Comment ${quoted(text, most)} on ${cardOf(card, most)}: ${SEERS[seenBy(card)]} can read it. ${toldOfComment(text, watchers)}`,
+        account,
+        card.card_id
+      )
   );
+  return lines.find(isShown) ?? lines[0] ?? "";
+};

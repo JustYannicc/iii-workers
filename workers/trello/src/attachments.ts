@@ -18,11 +18,11 @@ import {
   fieldsOf,
   listAttachments,
 } from "./contracts.ts";
-import { cardOf } from "./lines.ts";
+import { attachLine, cardOf, orRefused } from "./lines.ts";
 import { note, service } from "./service.ts";
-import { SEERS, seenBy } from "./visibility.ts";
+import { seenBy } from "./visibility.ts";
 import { boardOfCard, isAloneOn } from "./who.ts";
-import { linkSaid, fitted, quoted } from "./words.ts";
+import { fitted, quoted } from "./words.ts";
 
 export const listAttachmentsLive = implement(
   listAttachments,
@@ -136,13 +136,7 @@ export const deleteAttachmentLive = implement(
 
 export const describeCreateAttachmentLive = implementDescription(
   describeCreateAttachment,
-  ({ account, name, url, ...card }: typeof createAttachment.input.Type) =>
-    fitted(
-      (most) =>
-        `Attach the link ${linkSaid(url, most)}${name === undefined ? "" : `, called ${quoted(name, most)},`} to ${cardOf(card, most)}: ${SEERS[seenBy(card)]} can then see it`,
-      account,
-      card.card_id
-    )
+  orRefused(attachLine, "Too long an address")
 );
 
 export const describeDeleteAttachmentLive = implementDescription(

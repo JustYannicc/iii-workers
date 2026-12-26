@@ -193,14 +193,17 @@ export const deleteSectionLive = implement(
     })
 );
 
-/** What becomes of the open tasks in a section that is archived. */
+/**
+ * What becomes of the open tasks in a section that is archived: completed, which Todoist tells whoever
+ * assigned one, and maybe whoever has it ("Live notifications", https://developer.todoist.com/api/v1).
+ */
 const completes = (open_tasks: number) => {
   if (open_tasks === 0) {
     return "No open task is in it";
   }
   return open_tasks === 1
-    ? "The open task in it is completed and stays so when it comes back"
-    : `The ${open_tasks} open tasks in it are completed and stay so when it comes back`;
+    ? "The open task in it is completed and stays so when it comes back; whoever made, assigned or has it may be told"
+    : `The ${open_tasks} open tasks in it are completed and stay so when it comes back; whoever made, assigned or has them may be told`;
 };
 
 export const describeArchiveWholeSectionLive = implementDescription(
@@ -224,7 +227,7 @@ export const describeDeleteSectionLive = implementDescription(
   ({ account, id, name_now }: typeof deleteSection.input.Type) =>
     fitted(
       (most) =>
-        `Delete the Todoist section ${quoted(name_now, most)} for good, with all its tasks, for everyone in the project`,
+        `Delete the Todoist section ${quoted(name_now, most)} for good, with all its tasks, completed ones too, for everyone in the project`,
       account,
       id
     )
