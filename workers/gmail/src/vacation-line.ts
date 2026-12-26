@@ -1,7 +1,8 @@
+import { ledToByHtml, ledToByText } from "google-suite/led-to";
+
 // What a person approving a change of the vacation reply reads: the whole reply as it will be, what
 // stays of the one set now included, and first of all when more people would get it.
 import { nothingOf } from "./asks.ts";
-import { ledToByHtml, ledToByText } from "./led-to.ts";
 import { given, listing, textSaid, timeSaid, yesNo } from "./setting-lines.ts";
 import { linksSaid, partsSaid, TOO_LONG } from "./setting-links.ts";
 import { nextVacation, openOf } from "./setting-now.ts";

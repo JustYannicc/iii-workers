@@ -4,9 +4,9 @@
 // changes whenever the draft does (https://developers.google.com/workspace/gmail/api/guides/drafts).
 import { Id } from "connect/service";
 import { Schema } from "effect";
+import { byPlace, linksInWords } from "google-suite/led-said";
+import { APP, UNREADABLE } from "google-suite/link-places";
 
-import { byPlace, linksInWords } from "./led-said.ts";
-import { APP, UNREADABLE } from "./links.ts";
 import { addressOf, isCountable } from "./people.ts";
 import { service } from "./service.ts";
 import { addressed, beginning, whole } from "./words.ts";

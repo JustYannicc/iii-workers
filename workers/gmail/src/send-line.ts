@@ -1,3 +1,5 @@
+import { linksPiece } from "google-suite/led-said";
+import { APP, UNREADABLE } from "google-suite/link-places";
 // The line of a mail sent now. It can go to more people than the line has room for: the person then
 // reads how many there are, how many of them are outside the sender's own domain and how many have an
 // address that may look like another one. It goes out only once they were shown every one of them. What
@@ -22,8 +24,6 @@ import {
 } from "person-approval/line";
 import type { ElseTotals, Said } from "person-approval/line";
 
-import { linksPiece } from "./led-said.ts";
-import { APP, UNREADABLE } from "./links.ts";
 import {
   byNumber,
   domainOf,
@@ -127,7 +127,7 @@ const linksSaid = (mail: Mail) => {
         some: places.slice(0, most),
       },
       placeSaid,
-      (more) => line` and ${more} more${where}`
+      { andMore: (more) => line` and ${more} more${where}` }
     ) ?? nothing;
   const IN_THE_CALL = own(" in the whole call");
   if (hidden.length > 0) {

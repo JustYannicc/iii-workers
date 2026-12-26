@@ -22,7 +22,6 @@
     "iii-effect-workflow": "workspace:*",
     "iii-sdk": "0.28.0",
     "notify": "workspace:*",
-    "parse5": "8.1.1",
     "person-approval": "workspace:*",
     "removed-accounts": "workspace:*"
   },

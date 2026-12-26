@@ -14,6 +14,7 @@ import type { ElseTotals, Said } from "person-approval/line";
 
 import { eventOf, losesDates, titled } from "./event-lines.ts";
 import type { EventNow } from "./event-lines.ts";
+import { withLinks } from "./event-links.ts";
 import {
   fewer,
   filesSaid,
@@ -94,10 +95,13 @@ const givenSaid = (input: {
     input.recurrence,
     repeatSaid(input.recurrence)
   ),
-  texts: [
-    textOrMention(own("place"), input.location),
-    textOrMention(own("description"), input.description),
-  ],
+  texts: withLinks(
+    {
+      description: textOrMention(own("description"), input.description),
+      location: textOrMention(own("place"), input.location),
+    },
+    input
+  ),
 });
 
 const THE_EVENT = shorter(own("the event "), nothing);
@@ -134,7 +138,7 @@ export const createLine = (
       repeats,
       line`${fewer(own("calendar"), own("in"))} ${toPublic(input.public_calendar)}${calendarCalled(input.calendar_name, input.calendar_id)}`,
       people,
-      ...texts,
+      texts,
       input.meet === true ? fewer(own("Meet link"), own("Meet")) : undefined,
       files,
       rightsSaid(input),
@@ -186,7 +190,7 @@ const changesSaid = (input: Changes) => {
       ? undefined
       : line`${shorter(own("move it"), own("move"))}: ${times}`,
     repeats,
-    ...texts,
+    texts,
     seen === undefined || input.whole_series !== true
       ? seen
       : line`${seen} on ALL dates of its series`,

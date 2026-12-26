@@ -5,7 +5,7 @@ import { Predicate, Result } from "effect";
 import { defaultTreeAdapter, ErrorCodes, parse } from "parse5";
 import type { DefaultTreeAdapterTypes } from "parse5";
 
-import { placesOf, UNREADABLE } from "./links.ts";
+import { placesOf, UNREADABLE } from "./link-places.ts";
 
 export type HtmlNode = DefaultTreeAdapterTypes.Node;
 export type HtmlElement = DefaultTreeAdapterTypes.Element;

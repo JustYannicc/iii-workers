@@ -1,6 +1,10 @@
 // The draft as it is now, for a send to be held against: everything whoever gets it could see, or a
 // reason why that cannot be said.
 import { Effect, Schema } from "effect";
+import { readHtml } from "google-suite/html-text";
+import type { HtmlRead } from "google-suite/html-text";
+import { byPlace, isHidden } from "google-suite/led-said";
+import { ledToByHtml } from "google-suite/led-to";
 
 import { heldTo } from "./asks.ts";
 import {
@@ -18,10 +22,6 @@ import {
 import { Draft, ME } from "./google.ts";
 import type { Header, Message, Part } from "./google.ts";
 import { hiddenIn, otherTextsIn, TOO_MUCH } from "./hidden-parts.ts";
-import { readHtml } from "./html-text.ts";
-import type { HtmlRead } from "./html-text.ts";
-import { byPlace, isHidden } from "./led-said.ts";
-import { ledToByHtml } from "./led-to.ts";
 import { writtenIn } from "./mime.ts";
 import { ENOUGH, Sendable } from "./sendable.ts";
 import type { NotSendable } from "./sendable.ts";

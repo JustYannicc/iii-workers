@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 
 import { Schema } from "effect";
+import { ledToByHtml, ledToByText } from "google-suite/led-to";
 import { test } from "vitest";
 
 import {
@@ -10,7 +11,6 @@ import {
   describeUpdateVacation,
   updateSendAs,
 } from "../src/contracts.ts";
-import { ledToByHtml, ledToByText } from "../src/led-to.ts";
 import { linksSaid } from "../src/setting-links.ts";
 import { lineOf } from "./approvals.ts";
 

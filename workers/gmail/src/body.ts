@@ -1,10 +1,11 @@
+import { readHtml } from "google-suite/html-text";
+
 // A message's parts as a person reads them: its text, and the files attached to it. Gmail sends
 // every part's content base64url-encoded, in the character set the part names, nested as the
 // message's MIME tree is. Within each multipart/alternative the plain text is preferred, else the
 // HTML is turned into readable text; the parts of a mixed message are read in order.
 import { header } from "./google.ts";
 import type { Part } from "./google.ts";
-import { readHtml } from "./html-text.ts";
 
 /** A file attached to a message, enough to read it with gmail::attachments::get. */
 export interface Attachment {

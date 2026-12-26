@@ -8,12 +8,13 @@ import {
   mayGo,
   nothing,
   own,
+  shorter,
 } from "person-approval/line";
 import type { Said } from "person-approval/line";
 
 import { isPhone } from "./led-to.ts";
 import type { Led } from "./led-to.ts";
-import { APP, UNREADABLE } from "./links.ts";
+import { APP, UNREADABLE } from "./link-places.ts";
 
 /** A place the person has to read by name, and what words of links to it name instead. */
 export interface Named {
@@ -186,22 +187,39 @@ export const linksInWords = (
     : leads([...each, ...some.map(say)]);
 };
 
+/** How a line gives up words. One with totals lets them go (`mayGo`); any other says them shorter. */
+interface Ways {
+  /** Whether even a short name goes in the last round. */
+  readonly isTight?: boolean;
+  readonly isTotals?: boolean;
+}
+const waysOf = ({ isTotals = true }: Ways) => ({
+  early: (piece: Said, instead: Said) =>
+    isTotals ? mayGo(1, piece, instead) : shorter(piece, instead),
+  last: (piece: Said, instead: Said) =>
+    isTotals ? mayGo(2, piece, instead) : shorter(piece, piece, instead),
+});
 /** What the words of links to one place name instead, as a piece of a line. */
-const shownAsPiece = (names: readonly string[]): Said => {
+const shownAsPiece = (names: readonly string[], ways: Ways): Said => {
+  const { early, last } = waysOf(ways);
   const all = line`SHOWN AS ${joined(names.map(exact))}`;
   if (names.length === 1) {
-    return names.some((name) => name.length > LONG)
-      ? mayGo(2, all, own("SHOWN AS ANOTHER"))
+    return ways.isTight === true || names.some((name) => name.length > LONG)
+      ? last(all, own("SHOWN AS ANOTHER"))
       : all;
   }
   const few = line`SHOWN AS ${count(names.length, "OTHER ADDRESS", "OTHER ADDRESSES")}`;
-  return names.length > FEW ? few : mayGo(1, all, few);
+  return names.length > FEW ? few : early(all, few);
 };
+
 /** The same as a piece of a line. */
 export const linksPiece = (
   told: Told,
   say: (place: string) => Said,
-  andMore: (more: number) => Said = (more) => line` and ${more} more`
+  {
+    andMore = (more) => line` and ${more} more`,
+    ...ways
+  }: Ways & { readonly andMore?: (more: number) => Said } = {}
 ): Said | undefined => {
   const { more, named, some } = told;
   const leads = (places: readonly Said[]) =>
@@ -213,7 +231,7 @@ export const linksPiece = (
     ...named.map(({ place, shownAs }) =>
       shownAs.length === 0
         ? say(place)
-        : line`${say(place)} (${shownAsPiece(shownAs)})`
+        : line`${say(place)} (${shownAsPiece(shownAs, ways)})`
     ),
     ...some.map(say),
   ]);
@@ -229,8 +247,7 @@ export const linksPiece = (
   const { places } = besides(told);
   const none =
     more === 0 ? nothing : line`, ${count(more, "MORE LINK", "MORE LINKS")}`;
-  return mayGo(
-    2,
+  return waysOf(ways).last(
     all,
     line`LINKS SHOWN AS OTHERS TO ${joined(hosts)}${places.length > 0 ? line`, ${leads(places.map(say))}` : none}`
   );
