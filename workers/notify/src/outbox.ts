@@ -30,10 +30,14 @@ const kept = ({ chat, notice }: Row) => ({
   ...(chat !== undefined && { chat }),
   ...(notice !== undefined && { notice }),
 });
-/** Chats end many times a day. What is off the device needs its receipt no longer than a late send. */
-const isPastChat = (row: Row, now: number) =>
-  row.chat !== undefined &&
-  row.created <= now - (row.state === "withdrawn" ? 2 * day : SHOWN_MS);
+/**
+ * Chats end many times a day. One that is off the device, or never reached it, needs its receipt no longer
+ * than its sender may ask again.
+ */
+const isPastChat = ({ chat, created, state }: Row, now: number) =>
+  chat !== undefined &&
+  created <=
+    now - (state === "withdrawn" || state === "pending" ? 2 * day : SHOWN_MS);
 let storageFailure = false;
 let failures = 0;
 const failed = () =>
@@ -270,6 +274,10 @@ export const report = Effect.gen(function* summary() {
   // display without changing its receipt or deciding whether it still waits.
   const unresolved = (yield* rows).filter((row) => {
     if (row.state === "pending") {
+      // The harness shows a chat's in the console meanwhile, and does not say when it stops asking.
+      if (row.chat !== undefined) {
+        return false;
+      }
       return row.payload !== undefined || row.retry > now - day;
     }
     if (row.state === "unknown") {
