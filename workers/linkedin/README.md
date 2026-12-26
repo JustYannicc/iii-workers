@@ -88,6 +88,8 @@ Save is the one step that commits (`commits: true`); every step that fills the f
 
 Adding a role or a school can tell the person's network about it: LinkedIn's form has a switch for that ("Share with network", "Notify network"). `share_with_network` is required, and false unless the person asks for their network to be told. The worker reads how the form was sent first, clicks the switch only when it does not already stand as asked, and the preview right before Save reads it live as who is told: the save goes on only if it stands as the person approved. The sentence, and approval-gate's line, end with "not shared with the person's network" or "shared with the person's network". The switch's selector and its starting state are not yet checked against LinkedIn's live pages; a form without the switch fails with `PageChanged` before anything is saved.
 
+A change, and its preview with the same input, refuses a call with a field it does not take: it names the field (`it takes no field …`), opens no page and uses no approval.
+
 ### Saving needs the person's approval
 
 A profile change is published in the person's name for others to see, so every change function is marked `onBehalf: "sends"` and goes through [`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval): its handler starts with `requirePersonApproval`, which spends approval-gate's receipt for the person's allow of exactly this call, with exactly these arguments, in this agent session, before it opens any page or reads its settings. Only refusing an uploaded file to feature, and turning Open to work off, come before it, from the input alone. Its preview, a function of its own, saves nothing and asks for nothing.

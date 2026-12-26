@@ -11,6 +11,7 @@ import {
   describeContract,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import { addEducation, addExperience } from "./adds.ts";
 import { NeedsAnotherRoute } from "./another-route.ts";
@@ -226,9 +227,9 @@ const openToWorkAsked = Schema.makeFilter(
 const OPEN_TO_WORK = profileId("open-to-work::set");
 const OPEN_TO_WORK_SAYS =
   "Turns Open to work on on the person's LinkedIn profile, with who can see it (the form's choice, read right before Save) and the roles sought. Turning it off is refused with NeedsAnotherRoute, asking no approval: LinkedIn's form shows nothing that reads as the call's own words when it deletes Open to work, so web-sessions has nothing to hold the save to.";
-const openToWorkInput = Schema.Struct({ account, ...openToWorkFields }).check(
-  openToWorkAsked
-);
+const openToWorkInput = takesOnly(
+  Schema.Struct({ account, ...openToWorkFields })
+).check(openToWorkAsked);
 
 export const previewSetOpenToWork = defineFunction({
   ...previewing(OPEN_TO_WORK, OPEN_TO_WORK_SAYS),
@@ -247,7 +248,9 @@ const ADD_FEATURED = profileId("featured::add");
 const ADD_FEATURED_SAYS =
   "Adds a link, or one of the person's own posts, to the Featured section of their LinkedIn profile. An uploaded file is refused with NeedsAnotherRoute, asking no approval: web-sessions has no step that uploads a file.";
 
-const featuredInput = Schema.Struct({ account, audience, item: FeaturedItem });
+const featuredInput = takesOnly(
+  Schema.Struct({ account, audience, item: FeaturedItem })
+);
 
 export const previewAddFeatured = defineFunction({
   ...previewing(ADD_FEATURED, ADD_FEATURED_SAYS),
