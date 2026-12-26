@@ -9,6 +9,7 @@ import { providing } from "./automations/provider.ts";
 import { storeLayer } from "./automations/store.ts";
 import { triggering, triggersLayer } from "./automations/triggers.ts";
 import { changedLive, makeChanges } from "./changes.ts";
+import { mapLive } from "./read-map.ts";
 import { getLive, listLive } from "./read.ts";
 import { settings } from "./settings.ts";
 
@@ -29,7 +30,7 @@ const functions = Layer.unwrap(
     Effect.map(({ engineChangedLive, following }) =>
       following.pipe(
         Layer.provideMerge(
-          serve(listLive, getLive, changedLive, engineChangedLive)
+          serve(listLive, getLive, mapLive, changedLive, engineChangedLive)
         )
       )
     )

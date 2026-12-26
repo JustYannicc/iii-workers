@@ -265,6 +265,57 @@ export const forHost = defineFunction({
   readOnly: true,
 });
 
+/** Where the person set traffic to leave; without one it leaves from the engine. */
+const RouteSet = Schema.Struct({
+  egress: Schema.optionalKey(
+    Schema.String.annotate({
+      description: "The egress route of iii's tailscale worker, by its name.",
+    })
+  ),
+  on_down: Schema.Literals(["fail", "direct"]).annotate({
+    description:
+      "While the route is not available: fail refuses the call, direct lets it leave from the engine.",
+  }),
+  runs_on: Schema.Literals(["engine", "device", "hosted"]),
+});
+
+export const listRoutes = defineFunction({
+  callerBound: true,
+  description:
+    "Which egress route each registered site and account is set to, for the map in apps. What the person set, never whether traffic took it. No sign-in data.",
+  error: Schema.Union([NotAllowed, SiteUnavailable, CallFailed]),
+  guard: {
+    unguarded:
+      "Only apps may read which route a site is set to. No accounts are read.",
+  },
+  id: "web-sessions::routes::list",
+  input: Schema.Struct({}),
+  internal: true,
+  // An observer would be told as well.
+  observable: false,
+  output: Schema.Struct({
+    sites: Schema.Array(
+      Schema.Struct({
+        accounts: Schema.Array(
+          Schema.Struct({ account: Schema.String, route: RouteSet })
+        ).annotate({
+          description:
+            "The accounts with a route of their own, which wins over the site's.",
+        }),
+        id: Schema.String,
+        owner: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "The worker that registered the site; absent for one that is only named in the setting.",
+          })
+        ),
+        route: Schema.optionalKey(RouteSet),
+      })
+    ),
+  }),
+  readOnly: true,
+});
+
 export const siteHosts = defineFunction({
   callerBound: true,
   description:
