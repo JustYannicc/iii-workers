@@ -418,6 +418,26 @@ export const LED_ON: Phrase = {
   spare:
     "Old links, clones and pushes work until another project takes the old one",
 };
+/** A merge needs less than before. */
+export const LOOSENS_MERGES: Phrase = {
+  brief: "LOOSENS WHAT A MERGE NEEDS",
+  full: "This LOOSENS what a merge needs",
+};
+/** https://docs.gitlab.com/user/project/merge_requests/auto_merge/#require-a-successful-pipeline-for-merge */
+export const NO_PIPELINE_NO_MERGE: Phrase = {
+  brief: "NO PIPELINE, NO MERGE",
+  full: "Where no pipeline runs, nothing can be merged",
+};
+/** https://docs.gitlab.com/user/project/merge_requests/methods/ */
+export const NEEDS_REBASE: Phrase = {
+  brief: "MRS BEHIND NEED A REBASE",
+  full: "A merge request behind its target has to be rebased first",
+  spare: "Merge requests behind their target need a rebase first",
+};
+export const ALL_MERGES: Phrase = {
+  brief: "FOR ALL WHO WORK IN IT",
+  full: "It holds for everybody who works in it",
+};
 /** A new name leaves the address. */
 export const SAME_ADDRESS: Phrase = {
   brief: "SAME ADDRESS",

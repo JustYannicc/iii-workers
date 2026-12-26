@@ -603,6 +603,50 @@ const HELD: readonly Held[] = [
     }
   ),
   held(
+    contracts.changeMerging,
+    contracts.describeChangeMerging,
+    { ...at, remove_source_branch_after_merge: true },
+    {
+      ...to,
+      allow_merge_on_skipped_pipeline: [
+        { allow_merge_on_skipped_pipeline: true },
+      ],
+      merge_commit_template: [
+        { merge_commit_template: "a", merge_commit_template_now: "b" },
+      ],
+      merge_commit_template_now: [
+        { merge_commit_template: "a", merge_commit_template_now: "c" },
+        { merge_commit_template: "a", merge_commit_template_now: "b" },
+      ],
+      merge_method: [{ merge_method: "ff", merge_method_now: "merge" }],
+      merge_method_now: [
+        { merge_method: "ff", merge_method_now: "rebase_merge" },
+        { merge_method: "ff", merge_method_now: "merge" },
+      ],
+      only_allow_merge_if_all_discussions_are_resolved: [
+        { only_allow_merge_if_all_discussions_are_resolved: true },
+      ],
+      only_allow_merge_if_pipeline_succeeds: [
+        { only_allow_merge_if_pipeline_succeeds: false },
+      ],
+      remove_source_branch_after_merge: [
+        { remove_source_branch_after_merge: false },
+      ],
+      squash_commit_template: [
+        { squash_commit_template: "a", squash_commit_template_now: "" },
+      ],
+      squash_commit_template_now: [
+        { squash_commit_template: "a", squash_commit_template_now: "c" },
+        { squash_commit_template: "a", squash_commit_template_now: "" },
+      ],
+      squash_option: [{ squash_option: "always", squash_option_now: "never" }],
+      squash_option_now: [
+        { squash_option: "always", squash_option_now: "default_on" },
+        { squash_option: "always", squash_option_now: "never" },
+      ],
+    }
+  ),
+  held(
     contracts.deleteProject,
     contracts.describeDeleteProject,
     { ...at, name_now: "Engine" },
