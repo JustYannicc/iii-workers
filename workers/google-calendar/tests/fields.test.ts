@@ -9,7 +9,7 @@ import { test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
 import { linesOf } from "./approvals.ts";
-import { BOS, GARDEN_ID, RIGHTS_NOW, TEAM_ID } from "./there.ts";
+import { BOS, GARDEN_ID, RIGHTS_NOW, TEAM_ID, INVITING_NOW } from "./there.ts";
 
 interface Case {
   readonly id: string;
@@ -180,6 +180,21 @@ const extras = {
     { visibility: "default" as const },
   ],
 };
+/** An event with a link in its description. */
+const LINKED = {
+  description: [
+    {
+      place: "example.com",
+      shown_as: "example.org",
+      unseen: true as const,
+    },
+  ],
+  files: [],
+  location: [],
+};
+const withLinks = [
+  { ...INVITING_NOW, add_guests: ["cy@example.com"], links_now: LINKED },
+];
 /** The rights as they are now go with a call that gives one, or invites somebody. */
 const withNow = <A extends object>(samples: readonly A[]) =>
   samples.map((sample) => ({ ...RIGHTS_NOW, ...sample }));
@@ -187,7 +202,7 @@ const changedRights = {
   guests_can_invite_others: withNow(extras.guests_can_invite_others),
   guests_can_invite_others_now: [
     {
-      ...RIGHTS_NOW,
+      ...INVITING_NOW,
       add_guests: ["cy@example.com"],
       guests_can_invite_others_now: false,
     },
@@ -242,10 +257,11 @@ const cases: readonly Case[] = [
       ...times,
       ...extras,
       ...changedRights,
-      add_guests: withNow([{ add_guests: ["di@example.com"] }]),
-      add_optional_guests: withNow([
-        { add_optional_guests: ["di@example.com"] },
-      ]),
+      add_guests: [{ ...INVITING_NOW, add_guests: ["di@example.com"] }],
+      add_optional_guests: [
+        { ...INVITING_NOW, add_optional_guests: ["di@example.com"] },
+      ],
+      links_now: withLinks,
       end_time_zone: [
         { end_time_zone: "Europe/Paris" },
         { end_time_zone: null },
@@ -275,6 +291,8 @@ const cases: readonly Case[] = [
       ...changedRights,
       add_guests: [],
       add_optional_guests: [],
+      // Without a guest too many for the line beside a new end.
+      links_now: [{ links_now: LINKED }],
       busy: [],
       end: [{ end: "2026-12-12" }],
       end_time_zone: [
@@ -342,7 +360,7 @@ const cases: readonly Case[] = [
     contracts.describeDuplicateAny,
     {
       ...event,
-      ...RIGHTS_NOW,
+      ...INVITING_NOW,
       public_destination: false,
       public_details: false,
     },
@@ -358,6 +376,7 @@ const cases: readonly Case[] = [
       guests_can_invite_others_now: [{ guests_can_invite_others_now: false }],
       guests_can_modify_now: [{ guests_can_modify_now: true }],
       guests_now: [{ guests_now: 3 }],
+      links_now: [{ links_now: LINKED }],
       public_destination,
       public_details: [{ public_details: true }],
       send_updates,

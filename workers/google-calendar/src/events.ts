@@ -26,6 +26,7 @@ import {
   PRIMARY,
   toEvent,
   under,
+  linksNow,
 } from "./google.ts";
 import { service } from "./service.ts";
 import {
@@ -47,7 +48,7 @@ export const getEventLive = implement(getEvent, (input) =>
     const calendarId = input.calendar_id ?? PRIMARY;
     log.set({ event_id: input.id });
     const event = yield* read(input);
-    return toEvent(calendarId, event);
+    return { ...toEvent(calendarId, event), links: linksNow(event) };
   })
 );
 

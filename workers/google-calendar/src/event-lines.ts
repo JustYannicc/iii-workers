@@ -14,6 +14,8 @@ import {
 } from "person-approval/line";
 import type { Said } from "person-approval/line";
 
+import { ledTo, linksSaid } from "./event-links.ts";
+import type { LinksNow } from "./event-links.ts";
 import { fewer, sized, spreads, titleSaid } from "./event-parts.ts";
 import type { RightsNow } from "./event-parts.ts";
 import { mailed, mails, thenPublic, toPublic } from "./reached.ts";
@@ -213,6 +215,7 @@ export const duplicateLine = (
     EventNow &
     RightsNow & {
       readonly end?: string;
+      readonly links_now?: typeof LinksNow.Type;
       readonly public_details: boolean;
       readonly start?: string;
       readonly time_zone?: string;
@@ -247,8 +250,10 @@ export const duplicateLine = (
     line`, INVITING them${whoMay(input)}`,
     line`${guestsIn(input.guests_now)} INVITED${may === undefined ? nothing : line`, may ${may}`}`
   );
+  // They get what the event says.
+  const links = linksSaid(ledTo({}, input.links_now));
   return approvalLine(
-    line`Copy ${copied}, ${where}${times === undefined ? nothing : line`, ${times}`}${details}${hasGuests ? inviting : nothing}${mails(input.send_updates, hasGuests)}${thenPublic(input.public_destination)}`,
+    line`Copy ${copied}, ${where}${times === undefined ? nothing : line`, ${times}`}${details}${hasGuests ? inviting : nothing}${links === undefined ? nothing : line`, ${links}`}${mails(input.send_updates, hasGuests)}${thenPublic(input.public_destination)}`,
     { account: input.account }
   );
 };

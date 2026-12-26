@@ -12,6 +12,7 @@ import {
   changesSomething,
   Count,
   describedBy,
+  eventLinksNow,
   EventSendFailure,
   guestRightsNow,
   nameNow,
@@ -22,6 +23,7 @@ import {
   publicCalendar,
   publicDestination,
   saysGuestRights,
+  saysLinks,
   SendFailure,
 } from "./asks.ts";
 import { BadTimes, NotInvited, SendUpdates } from "./common.ts";
@@ -89,12 +91,15 @@ const guests = (description: string) =>
 const INVITES_OR_RIGHTS =
   "the call invites guests or gives any of guests_can_invite_others, guests_can_modify and guests_can_see_other_guests";
 const HAS_GUESTS = "guests_now is not 0";
+const INVITES = "the call invites guests (add_guests, add_optional_guests)";
+const COPIES_GUESTS = "it has guests (guests_now is not 0)";
 
 const UPDATE = { id: "google-calendar::events::update-any" };
 const UpdateInput = Schema.Struct({
   ...onWholeEvent,
   ...changeable,
   ...guestRightsNow(INVITES_OR_RIGHTS),
+  ...eventLinksNow(INVITES),
   add_guests: guests("Guests to invite, by address; none who is on it."),
   add_optional_guests: guests(
     "Guests to invite whose coming is optional; none who is on it."
@@ -164,6 +169,12 @@ export const updateAnyEvent = defineFunction({
           input.remove_guests
         ) ||
         "name each guest once: added, taken off, made optional or made required"
+    ),
+    saysLinks(
+      INVITES,
+      (input) =>
+        input.add_guests !== undefined ||
+        input.add_optional_guests !== undefined
     ),
     saysGuestRights(INVITES_OR_RIGHTS, (input) =>
       [
@@ -251,6 +262,7 @@ const DUPLICATE = { id: "google-calendar::events::duplicate-any" };
 const DuplicateInput = Schema.Struct({
   ...onEvent,
   ...guestRightsNow(HAS_GUESTS),
+  ...eventLinksNow(COPIES_GUESTS),
   destination: Schema.optionalKey(
     CalendarId.annotate({
       description: "The calendar the copy goes in; the same unless given.",
@@ -295,7 +307,8 @@ export const duplicateAnyEvent = defineFunction({
         ? true
         : "give destination and destination_name together, or neither"
     ),
-    saysGuestRights(HAS_GUESTS, ({ guests_now }) => guests_now !== 0)
+    saysGuestRights(HAS_GUESTS, ({ guests_now }) => guests_now !== 0),
+    saysLinks(COPIES_GUESTS, ({ guests_now }) => guests_now !== 0)
   ),
   onBehalf: "sends",
   output: Event,

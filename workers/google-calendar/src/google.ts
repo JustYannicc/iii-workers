@@ -5,6 +5,7 @@ import type { ServiceCall } from "connect/service";
 import { Effect, Schema, SchemaGetter } from "effect";
 import { decodeUnknownEffect } from "effect/SchemaParser";
 
+import { linksIn } from "./event-links.ts";
 import { fingerprintOf } from "./fingerprint.ts";
 import { Response } from "./shapes.ts";
 import type { Event, When } from "./shapes.ts";
@@ -215,6 +216,21 @@ const attachmentsOf = (event: GoogleEvent) =>
     mime_type: each.mimeType ?? null,
     title: each.title ?? null,
   }));
+
+/** Where the links lead in what the event says, as a call hands it on. */
+export const linksNow = ({
+  attachments = [],
+  description,
+  location,
+}: GoogleEvent) =>
+  linksIn({
+    attachments: attachments.map(({ fileUrl, title }) => ({
+      file_url: fileUrl,
+      ...(title !== undefined && { title }),
+    })),
+    description,
+    location,
+  });
 
 const attendeesOf = (event: GoogleEvent) =>
   (event.attendees ?? []).map((each) => ({

@@ -8,9 +8,22 @@ import { test } from "vitest";
 import {
   createAnyEvent,
   describeCreateAny,
+  describeDuplicateAny,
   describeUpdateAny,
+  duplicateAnyEvent,
+  getEvent,
+  NotWhatWasApproved,
+  updateAnyEvent,
 } from "../src/contracts.ts";
-import { AS_IT_IS, lineOf, linesOf } from "./approvals.ts";
+import {
+  allowed,
+  AS_IT_IS,
+  lineOf,
+  linesOf,
+  runs,
+  untyped,
+} from "./approvals.ts";
+import { MET, RIGHTS_NOW, there } from "./there.ts";
 
 const party = {
   account: "work",
@@ -75,7 +88,7 @@ test("other links are named as far as there is room, those of the place too, and
       ...party,
       location: "https://meet.example.net/garden",
     }),
-    /LINKS TO meet\.example\.net, /u
+    /LINKS TO meet\.example\.net\b/u
   );
   assert.match(
     await lineOf(describeCreateAny, { ...party, description }),
@@ -191,5 +204,136 @@ test("a file's title is the words of its link", async () => {
       /LINKS TO other\.example\.net \(SHOWN AS (?:"login\.example\.com"|ANOTHER)\)/u
     );
     assert.doesNotMatch(honest, /LINK/u);
+  }
+});
+
+/** An event with two guests and a link that says another place, as Google has it. */
+const LINKED = {
+  ...MET,
+  attachments: [
+    { fileUrl: "https://other.example.net/1", title: "drive.example.com" },
+    { fileUrl: "https://files.example.net/2", title: "Minutes.pdf" },
+  ],
+  description: `${LONG}${FALSE_LINK}`,
+  location: "https://meet.example.net/garden",
+};
+const links_now = {
+  description: [{ place: "other.example.net", shown_as: "login.example.com" }],
+  files: [
+    { place: "other.example.net", shown_as: "drive.example.com" },
+    { place: "files.example.net" },
+  ],
+  location: [{ place: "meet.example.net" }],
+};
+/** A mail link that writes to more people than it says. */
+const MAIL = link("mailto:bo@example.com?cc=cy@example.org", "bo@example.com");
+const MAIL_NOW = [
+  { place: "bo@example.com" },
+  { place: "cy@example.org", unseen: true as const },
+];
+const inviting = {
+  ...change,
+  ...RIGHTS_NOW,
+  add_guests: ["di@example.com"],
+  guests_now: 2,
+  links_now,
+};
+const copying = {
+  ...change,
+  ...RIGHTS_NOW,
+  guests_now: 2,
+  links_now,
+  public_destination: false,
+  public_details: false,
+};
+const { public_calendar: _, ...duplicating } = copying;
+
+test("reading an event says where its links lead, as a call that shows it to more people takes it", async () => {
+  const event = { ...LINKED, description: `${LINKED.description} ${MAIL}` };
+  const { result } = await runs(getEvent, { id: "e1" }, there({ event }));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.links, {
+    ...links_now,
+    description: [...links_now.description, ...MAIL_NOW],
+  });
+});
+
+test("who is added to an event, or invited to its copy, gets its old links, so the line says them", async () => {
+  const FALSE = { ...links_now, files: [], location: [] };
+  const BOTH =
+    /LINKS TO other\.example\.net \(SHOWN AS (?:"login\.example\.com", "drive\.example\.com"|2 OTHER ADDRESSES)\)(?:,| and)/u;
+  for (const [input, line] of [
+    [inviting, BOTH],
+    [{ ...inviting, links_now: FALSE }, SHOWN_AS],
+    [
+      {
+        ...inviting,
+        add_guests: many(80),
+        links_now: {
+          ...FALSE,
+          description: [...FALSE.description, ...MAIL_NOW.slice(1)],
+        },
+      },
+      /LINKS TO other\.example\.net \(SHOWN AS ANOTHER\), cy@example\.org/u,
+    ],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one call after the other.
+    assert.match(await lineOf(describeUpdateAny, input), line);
+  }
+  const copied = await lineOf(describeDuplicateAny, duplicating);
+  assert.match(copied, BOTH);
+  // Behind whom it invites, who are the guests and not the links.
+  assert.match(copied, /INVITING them, who may invite(?: others)?, LINKS TO/u);
+  // A file is named by its place, whatever its title is.
+  const event = {
+    ...MET,
+    attachments: [{ fileUrl: "https://files.example.net/2", title: "Agenda" }],
+  };
+  const { result } = await runs(getEvent, { id: "e1" }, there({ event }));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.match(
+    await lineOf(describeUpdateAny, {
+      ...inviting,
+      links_now: result.success.links,
+    }),
+    /LINKS TO files\.example\.net\b/u
+  );
+  // What the call replaces is not what they get.
+  const replaced = await lineOf(describeUpdateAny, {
+    ...inviting,
+    attachments: [],
+    description: "Bring gloves",
+  });
+  assert.match(replaced, /LINKS TO meet\.example\.net\b/u);
+  assert.doesNotMatch(replaced, /other\.example/u);
+});
+
+test("an event whose links lead elsewhere than the call says is left alone, and a call without them is refused", async () => {
+  const google = there({ event: LINKED });
+  const less = { ...links_now, location: [] };
+  for (const [contract, input] of [
+    [untyped(updateAnyEvent), inviting],
+    [untyped(duplicateAnyEvent), duplicating],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other: they share the stand-in gate.
+    const held = await allowed(contract, input, google);
+    assert.equal(held.changes.length, 1, String(held.failure));
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    const other = await allowed(
+      contract,
+      { ...input, links_now: less },
+      google
+    );
+    assert.ok(
+      other.failure instanceof NotWhatWasApproved &&
+        other.failure.reason === "links",
+      String(other.failure)
+    );
+    assert.deepEqual(other.changes, []);
+    const { links_now: _links, ...without } = input;
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    const silent = await runs(contract, without, google);
+    assert.match(String(silent.failure), /give links_now, the links of/u);
+    assert.deepEqual(silent.changes, []);
   }
 });

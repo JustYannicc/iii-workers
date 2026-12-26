@@ -21,7 +21,7 @@ import {
   linesOf,
   untyped,
 } from "./approvals.ts";
-import { MET, RIGHTS_NOW, there } from "./there.ts";
+import { MET, there, INVITING_NOW } from "./there.ts";
 
 const SHOWN = 256;
 const guests = (many: number, domain = "example.com") =>
@@ -175,7 +175,7 @@ test("a room is counted on its own, not as a guest from elsewhere", async () => 
   assert.match(
     await lineOf(describeUpdateAny, {
       ...change,
-      ...RIGHTS_NOW,
+      ...INVITING_NOW,
       add_guests: guests(20),
       remove_guests: ROOM,
     }),
@@ -186,7 +186,7 @@ test("a room is counted on its own, not as a guest from elsewhere", async () => 
 test("those taken off never pass for the invited's domain, and those of them from elsewhere are named first", async () => {
   const swapped = {
     ...change,
-    ...RIGHTS_NOW,
+    ...INVITING_NOW,
     add_guests: [...guests(15), "eve@example.org"],
     remove_guests: ["cy@example.net", "di@example.net", "bo@example.com"],
   };
@@ -258,7 +258,7 @@ test("the numbers of a line add up to those the call names", async () => {
     // A list a call gives names somebody.
     mixes.map((named) => ({
       ...change,
-      ...RIGHTS_NOW,
+      ...INVITING_NOW,
       ...Object.fromEntries(
         Object.entries(named).filter(([, emails]) => emails.length > 0)
       ),
@@ -290,7 +290,7 @@ test("optional guests from elsewhere are counted beside those invited and taken 
   assert.match(
     await lineOf(describeUpdateAny, {
       ...change,
-      ...RIGHTS_NOW,
+      ...INVITING_NOW,
       add_guests: ["bo@example.com"],
       add_optional_guests: [...guests(6), ...guests(3, "example.org")],
       remove_guests: guests(9, "example.net"),
@@ -319,7 +319,7 @@ test("a domain that could pass for the line's own words is in quotes", async () 
 test("guests added to an event are counted, and those taken off beside them", async () => {
   const input = {
     ...change,
-    ...RIGHTS_NOW,
+    ...INVITING_NOW,
     add_guests: guests(20),
     remove_guests: ["bo@example.com"],
   };
@@ -380,7 +380,7 @@ test("what a change takes away is said beside many guests", async () => {
   assert.match(
     await lineOf(describeUpdateAny, {
       ...change,
-      ...RIGHTS_NOW,
+      ...INVITING_NOW,
       add_guests: guests(40),
       description: wordy.description,
       location: "",
@@ -402,7 +402,7 @@ test("200 guests fit as well as 40 do", async () => {
 /** One call to change an event and invite many, in a calendar whose name is that long. */
 const moving = (length: number) => ({
   ...change,
-  ...RIGHTS_NOW,
+  ...INVITING_NOW,
   account: "me",
   add_guests: guests(20),
   calendar_name: "T".repeat(length + 1),

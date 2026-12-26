@@ -29,7 +29,14 @@ import {
   updateAnyEvent,
 } from "../src/contracts.ts";
 import { lineOf, runs } from "./approvals.ts";
-import { BOS, GARDEN_ID, RIGHTS_NOW, TEAM_ID, there } from "./there.ts";
+import {
+  BOS,
+  GARDEN_ID,
+  RIGHTS_NOW,
+  TEAM_ID,
+  there,
+  INVITING_NOW,
+} from "./there.ts";
 
 const SHOWN = 256;
 
@@ -105,7 +112,7 @@ for (const [kind, long] of TEXTS) {
     await full(describeUpdateAny, {
       ...event,
       ...when,
-      ...RIGHTS_NOW,
+      ...INVITING_NOW,
       add_guests: [ADDRESS],
       public_calendar: false,
       repeats_now: false,
@@ -150,7 +157,7 @@ for (const [kind, long] of TEXTS) {
     }
     await full(describeDuplicateAny, {
       ...event,
-      ...RIGHTS_NOW,
+      ...INVITING_NOW,
       ...when,
       destination: GARDEN_ID,
       destination_name: "Garden",
