@@ -28,7 +28,7 @@ async function start(stack: HarnessStack, name: string) {
     const [provider, model] = models[n % models.length] as [string, string]
     for (let turn = 0; turn < 5; turn += 1) {
       const at = day + turn * (25 + n) * MINUTE
-      await stack.invoke('session::append', { session_id, entry_id: `e_idem_made-up-${n}-${turn}`, message: { role: 'user', timestamp: at, content: [{ type: 'text', text: 'A sentence nobody may find in the report' }] } })
+      await stack.invoke('session::append', { session_id, entry_id: `e_idem_msg-made-up-${n}-${turn}`, message: { role: 'user', timestamp: at, content: [{ type: 'text', text: 'A sentence nobody may find in the report' }] } })
       await stack.invoke('session::append', { session_id, message: { role: 'assistant', stop_reason: 'end', provider, model, timestamp: at + 20 * MINUTE, usage: { input: 10, output: 10, cost_usd: 0.6 }, content: [{ type: 'text', text: 'An answer nobody may find in the report' }] } })
     }
   }
