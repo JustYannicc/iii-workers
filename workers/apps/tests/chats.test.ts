@@ -1,5 +1,5 @@
-// A step that starts a chat with an agent: one for each item, about a stranger's text, held to reading,
-// and nothing left out without a word.
+// A step that starts a chat with an agent: one for each item, about a stranger's text, held to calling
+// nothing, and nothing left out without a word.
 import assert from "node:assert/strict";
 
 import { Effect, Schema } from "effect";

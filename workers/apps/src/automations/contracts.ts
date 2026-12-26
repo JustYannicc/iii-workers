@@ -192,7 +192,7 @@ export class NoChat extends Schema.TaggedError<NoChat>()("NoChat", {
 export const startChat = defineFunction({
   callerBound: true,
   description:
-    "Starts a chat with an agent that only reads, about one item of a running automation. A run calls it for its chat step; the task and the text are worked out from that step again, never taken from the caller, and nobody else gets a chat.",
+    "Starts a chat with an agent that can call nothing, about one item of a running automation. A run calls it for its chat step; the task and the text are worked out from that step again, never taken from the caller, and nobody else gets a chat.",
   error: Schema.Union([NoChat, CallFailed]),
   id: "apps::start-chat",
   input: Schema.Struct({
