@@ -1167,6 +1167,7 @@ test("a redirect that is not to the sign-in page is an answer, not a sign-out", 
     JSON.stringify(result._tag === "Failure" ? result.failure : null)
   );
   assert.equal(result.success.moved.status, 302);
+  assert.equal(result.success.moved.body, null);
   assert.equal(result.success.accounts.accounts[0]?.state, "connected");
 });
 
