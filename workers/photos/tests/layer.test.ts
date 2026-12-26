@@ -499,6 +499,8 @@ test("what the engine's codes mean: an unreadable answer, a call too large, unre
     ["payload_too_large", "list"],
     ["payload_too_large", "add"],
     ["rules_unavailable", "add"],
+    ["caller_unanswered", "add"],
+    ["caller_unanswered", "list"],
     ["function_not_found", "add"],
     ["denied", "add"],
     ["invalid_input", "add"],
@@ -519,6 +521,8 @@ test("what the engine's codes mean: an unreadable answer, a call too large, unre
     "OutcomeUnknown",
     "BackendFailed",
     "OutcomeUnknown",
+    "LibraryUnavailable",
+    "LibraryUnavailable",
     "LibraryUnavailable",
     // Codes that stop a change before it runs: nothing changed.
     "LibraryUnavailable",

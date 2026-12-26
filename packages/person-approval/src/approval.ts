@@ -1,11 +1,12 @@
 // The check itself: a person's allow of exactly this call, spent once. See index.ts.
-import { Effect, Option, Schema } from "effect";
+import { Duration, Effect, Option, Schema } from "effect";
 import {
   call,
-  knownCaller,
+  CallerWait,
   CurrentInvocation,
   EvlogLogger,
   implement,
+  settledCaller,
 } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 import type { OnBehalf } from "iii-effect/contract";
@@ -48,7 +49,7 @@ const WORDS: Record<Reason, string> = {
   administers_not_for_agents:
     "It administers (it runs arbitrary code with an account's rights, replaces a whole system's setup, or changes who else may use it), which no approval of one call bounds: it is never reachable through an agent, and refuses every call until a decider's own call can be told apart from one an agent released.",
   caller_unnamed:
-    "This call arrived without the name of the worker that made it, so it cannot be told apart from another worker's call and nothing is approved; calling again usually carries the name.",
+    "The engine did not say which worker made this call, though it was asked again for some seconds, so nothing is approved and nothing was done. The person's approval was not used: make the same call again.",
 };
 
 /** What a function that asks does in the person's name, by its mark. */
@@ -201,14 +202,22 @@ const REFUSED: Record<
   used: "allow_used",
 };
 
+/** The harness and the gate do not make a refused call again by themselves, so theirs waits longer. */
+const LONGER_FOR_APPROVALS = 2;
+
 /**
  * Why this call is not `worker`'s; undefined when it is. The stamp alone could come from any worker,
  * who the caller is comes from the engine: both have to be the same way's.
  */
 const notCalledBy = Effect.fnUntraced(function* notCalledBy(worker: string) {
-  const { name, recognition } = yield* knownCaller;
-  // The engine can deliver a connection's first call without its name, or not say in time who
-  // called: no proof of another worker, but none of the harness or the gate either.
+  const { name, recognition } = yield* settledCaller.pipe(
+    Effect.provideService(
+      CallerWait,
+      Duration.times(yield* CallerWait, LONGER_FOR_APPROVALS)
+    )
+  );
+  // A call with no caller at all, or one the engine still does not say the caller of: no proof of
+  // another worker, but none of the harness or the gate either.
   if (name === undefined || recognition === "unanswered") {
     return "caller_unnamed" as const;
   }

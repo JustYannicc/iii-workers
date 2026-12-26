@@ -53,10 +53,12 @@ export {
   callerConnection,
   callerIs,
   callerName,
+  CallerWait,
   knownCaller,
+  settledCaller,
 } from "./caller.ts";
+export type { Caller, Recognition } from "./caller-directory.ts";
 export { CONSOLE_PREFIX } from "./caller-directory.ts";
-export type { Recognition } from "./caller-directory.ts";
 /** Whether this runtime failed the key self-test, so a payload whose object key cannot be read reliably here is refused. */
 export {
   forceKeyGuard,

@@ -2,7 +2,7 @@
 // answers when the engine does not.
 import assert from "node:assert/strict";
 
-import { Deferred, Effect, Fiber } from "effect";
+import { Deferred, Duration, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { test } from "vitest";
 
@@ -342,4 +342,137 @@ test("the connections remembered are bounded, and a forgotten one is asked about
   // The first one made room for the last, so it is asked about again.
   assert.equal(Effect.runSync(recognise("c-0", "worker-0")), "recognised");
   assert.deepEqual(asked, ["list", "list", "info"]);
+});
+
+test("a call without its caller's name is known by its connection, asked about once", () => {
+  const { ask, asked } = engine([
+    billing,
+    { ...billing, id: "c-9", namespace: "team-b" },
+  ]);
+  const { lookUp, recognise } = callerDirectory(ask, "default");
+  assert.deepEqual(Effect.runSync(lookUp("c-1")), {
+    name: "billing",
+    recognition: "recognised",
+  });
+  assert.deepEqual(Effect.runSync(lookUp("c-9")), {
+    name: "billing",
+    recognition: "elsewhere",
+  });
+  // Its later calls carry the name, and cost no question either.
+  assert.equal(Effect.runSync(recognise("c-1", "billing")), "recognised");
+  assert.deepEqual(asked, ["list"]);
+});
+
+test("a connection the engine's list has no name for is unanswered, never named, until it has one", () => {
+  const late = { ...billing, id: "unnamed" };
+  const connections: Connection[] = [];
+  const { ask, asked } = engine(connections);
+  const { lookUp } = callerDirectory(ask, "default");
+  const nameless = { name: undefined, recognition: "unanswered" };
+  // Listed without a name, and not listed at all.
+  assert.deepEqual(Effect.runSync(lookUp("unnamed")), nameless);
+  assert.deepEqual(Effect.runSync(lookUp("c-77")), nameless);
+  connections.push(late);
+  assert.deepEqual(Effect.runSync(lookUp("unnamed")), {
+    name: "billing",
+    recognition: "recognised",
+  });
+  assert.deepEqual(asked, ["list", "list", "list"]);
+});
+
+test("a call from no connection names nobody, and nothing is asked", () => {
+  const { ask, asked } = engine([billing]);
+  const { lookUp } = callerDirectory(ask, "default");
+  for (const id of [undefined, ""]) {
+    assert.deepEqual(Effect.runSync(lookUp(id)), {
+      name: undefined,
+      recognition: "unidentified",
+    });
+  }
+  assert.deepEqual(asked, []);
+});
+
+test("a call without its caller's name is unanswered while the engine refuses its list", () => {
+  const { lookUp } = callerDirectory(
+    (functionId) =>
+      Effect.fail(
+        new CallFailed({ code: "FORBIDDEN", functionId, message: "no" })
+      ),
+    "default"
+  );
+  assert.deepEqual(Effect.runSync(lookUp("c-1")), {
+    name: undefined,
+    recognition: "unanswered",
+  });
+});
+
+test("many calls without a name share the engine's answer, and a remembered one waits for nobody", async () => {
+  const { ask, asked } = engine([billing]);
+  let slow = false;
+  const { lookUp } = callerDirectory(
+    (functionId, payload) =>
+      slow
+        ? Effect.never
+        : Effect.delay(ask(functionId, payload), Duration.millis(200)),
+    "default"
+  );
+  const found = await Effect.runPromise(
+    Effect.gen(function* burst() {
+      const calls = yield* Effect.forkChild(
+        Effect.all(
+          Array.from({ length: 50 }, () => lookUp("unnamed")),
+          { concurrency: "unbounded" }
+        )
+      );
+      yield* TestClock.adjust(Duration.seconds(1));
+      const nameless = yield* Fiber.join(calls);
+      slow = true;
+      const stuck = yield* Effect.forkChild(lookUp("c-77"));
+      yield* TestClock.adjust(Duration.millis(1));
+      const remembered = yield* lookUp("c-1");
+      yield* Fiber.interrupt(stuck);
+      return { nameless, remembered };
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(
+    found.nameless.every(({ recognition }) => recognition === "unanswered")
+  );
+  assert.equal(found.remembered.recognition, "recognised");
+  // The first asked before the others came, so they ask once more, together.
+  assert.ok(asked.length <= 2, `${asked.length} lists`);
+});
+
+test("a list that was given up on or failed leaves the calls that waited for it to ask again", async () => {
+  for (const first of ["given up on", "failed"] as const) {
+    const { ask, asked } = engine([billing]);
+    let lists = 0;
+    const { lookUp } = callerDirectory((functionId, payload) => {
+      lists += 1;
+      if (lists > 1) {
+        return ask(functionId, payload);
+      }
+      return first === "failed"
+        ? Effect.delay(
+            Effect.fail(
+              new CallFailed({ code: "TIMEOUT", functionId, message: "late" })
+            ),
+            Duration.millis(200)
+          )
+        : Effect.never;
+    }, "default");
+    // oxlint-disable-next-line no-await-in-loop -- one engine after the other.
+    const found = await Effect.runPromise(
+      Effect.gen(function* waiting() {
+        const asking = yield* Effect.forkChild(lookUp("c-1"));
+        yield* TestClock.adjust(Duration.millis(1));
+        const waiter = yield* Effect.forkChild(lookUp("c-1"));
+        yield* TestClock.adjust(ANSWERED_WITHIN);
+        yield* Fiber.join(asking);
+        yield* Fiber.join(waiter);
+        return yield* lookUp("c-1");
+      }).pipe(Effect.provide(TestClock.layer()))
+    );
+    assert.equal(found.recognition, "recognised", first);
+    assert.equal(asked.length, 1, first);
+  }
 });

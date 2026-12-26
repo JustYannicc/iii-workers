@@ -48,16 +48,26 @@ test("raise goes through the engine, even for a function this worker hosts", asy
 const failed = (code: string) =>
   new CallFailed({ code, functionId: onThing.id, message: code });
 
-test("neverLanded: only the engine's refusals; anything else may have landed", () => {
-  assert.equal(neverLanded(failed("function_not_found")), true);
-  assert.equal(neverLanded(failed("FORBIDDEN")), true);
+test("neverLanded: the engine's refusals and a caller it did not name; anything else may have landed", () => {
+  assert.equal(neverLanded(failed("function_not_found"), onThing), true);
+  assert.equal(neverLanded(failed("FORBIDDEN"), onThing), true);
+  assert.equal(neverLanded(failed("caller_unanswered"), onThing), true);
   for (const code of [
     "TIMEOUT",
     "interrupted",
     "invocation_failed",
     "UNKNOWN",
   ]) {
-    assert.equal(neverLanded(failed(code)), false, code);
+    assert.equal(neverLanded(failed(code), onThing), false, code);
   }
-  assert.equal(neverLanded({ _tag: "SomethingElse" }), false);
+  assert.equal(neverLanded({ _tag: "SomethingElse" }, onThing), false);
+});
+
+test("neverLanded: a failure the function passes on from further in proves nothing", () => {
+  for (const code of ["caller_unanswered", "FORBIDDEN", "function_not_found"]) {
+    const inner = { code, functionId: "mail::send", message: code };
+    assert.equal(neverLanded(new CallFailed(inner), onThing), false, code);
+    const passedOn = { ...inner, functionId: onThing.id, origin: "mail::send" };
+    assert.equal(neverLanded(new CallFailed(passedOn), onThing), false, code);
+  }
 });

@@ -3,7 +3,7 @@
 // (`<backend>:<id>`) into the backend's own and back.
 import { Duration, Effect, Schema } from "effect";
 import type { Types } from "effect";
-import { call, defineFunction } from "iii-effect";
+import { call, defineFunction, neverLanded } from "iii-effect";
 import type { CallFailed } from "iii-effect/contract";
 
 import type { Refused } from "./contracts/errors.ts";
@@ -127,6 +127,41 @@ export const ask = <A, E extends BackendFailure | CallFailed, R>(
           ),
       }),
       Effect.mapError(asLayerFailure(backend))
+    );
+  });
+
+/** How a call ends that was refused before the backend's function ran. */
+const NOT_RUN = new Set([
+  "denied",
+  "held",
+  "invalid_input",
+  "rules_unavailable",
+]);
+
+/**
+ * Has one backend act. The timeout setting is each try's own (a call that did not start is made
+ * again), so none is cut off from outside and acts after it was said to have failed. A failure says
+ * whether something may have happened.
+ */
+export const askToAct = (
+  backend: string,
+  input: ProviderContracts["act"]["input"]["Type"]
+) =>
+  Effect.gen(function* actThrough() {
+    const { timeoutSeconds } = yield* settings.get;
+    const { act } = providerContracts(backend);
+    return yield* call(act, input, {
+      timeout: Duration.seconds(timeoutSeconds),
+    }).pipe(
+      Effect.mapError((failure) =>
+        failure._tag !== "CallFailed" ||
+        neverLanded(failure, act) ||
+        NOT_RUN.has(failure.code)
+          ? asLayerFailure(backend)(failure)
+          : new Unavailable({
+              reason: `${backend} ${failure.code === "TIMEOUT" ? `did not answer within ${timeoutSeconds} seconds` : `failed: ${failure.message}`}; it may have happened, so look before trying again`,
+            })
+      )
     );
   });
 

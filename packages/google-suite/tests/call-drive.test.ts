@@ -49,6 +49,7 @@ const ended = async (code: string) => {
 
 test.each([
   ["function_not_found", "ServiceUnavailable", "ServiceUnavailable"],
+  ["caller_unanswered", "ServiceUnavailable", "ServiceUnavailable"],
   ["invalid_input", "ServiceRefused", "ServiceRefused"],
   ["FORBIDDEN", "ServiceRefused", "ServiceRefused"],
   ["denied", "ServiceRefused", "ServiceRefused"],

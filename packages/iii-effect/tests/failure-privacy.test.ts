@@ -57,6 +57,7 @@ import { cleanTracer } from "../src/tracer.ts";
 import { callFailure } from "../src/wire-call.ts";
 import {
   Denied,
+  CallerUnanswered,
   Held,
   InvalidInput,
   RulesUnavailable,
@@ -1028,6 +1029,7 @@ test("arrays remain withheld and a nested CallFailed tag cannot make its code pu
 
 test("redacted built-in failures require the tag's stable code", () => {
   const builtIns = [
+    ["CallerUnanswered", "caller_unanswered"],
     ["Denied", "denied"],
     ["FailureDetailUnavailable", "FailureDetailUnavailable"],
     ["Held", "held"],
@@ -1071,6 +1073,7 @@ test("redacted built-in failures require the tag's stable code", () => {
 
 test("the main caller still reads built-in refusals while the writer uses redacted mode", () => {
   const cases = [
+    [new CallerUnanswered({ message: SENTINEL }), "caller_unanswered"],
     [new Denied({ message: SENTINEL }), "denied"],
     [new Held({ message: SENTINEL }), "held"],
     [new InvalidInput({ message: SENTINEL }), "invalid_input"],

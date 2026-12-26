@@ -129,7 +129,7 @@ export const raiseDue = <C extends Change>(
         raised.push(id);
         due = withDone(due, id);
       } else {
-        const landed = !neverLanded(failure);
+        const landed = !neverLanded(failure, look.route(change));
         failed.push({ id, landed });
         if (!landed) {
           due = withTries(due, id, n, look.token);

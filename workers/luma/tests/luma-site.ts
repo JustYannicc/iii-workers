@@ -165,11 +165,13 @@ export const lumaSite = () => {
 /** The worker against the scripted site. Close it after the test. */
 export const onLuma = async (
   pages: Pages,
-  accounts: readonly string[] = ["personal"]
+  accounts: readonly string[] = ["personal"],
+  failsWith?: (functionId: string) => string | undefined
 ) => {
   const gate = new GateStandIn();
   const h = await withWebSessions(luma, pages, {
     accounts,
+    failsWith,
     functions: Layer.mergeAll(serve(...handlers), serve(gate.consume)).pipe(
       Layer.provide([settings.of(defaults), keyValueStore({ scope: SCOPE })])
     ),

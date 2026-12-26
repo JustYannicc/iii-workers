@@ -53,6 +53,7 @@ const TELLS = new Set([
   "callerIs",
   "callerName",
   "knownCaller",
+  "settledCaller",
 ]);
 
 /** The connection id the engine writes into every object payload. */

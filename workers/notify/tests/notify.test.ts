@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 
 import { Effect, Layer } from "effect";
-import { call, implement, serve, testLayer } from "iii-effect";
+import {
+  call,
+  CallFailed,
+  implement,
+  neverLanded,
+  serve,
+  testLayer,
+} from "iii-effect";
 import type { IIIWorker, Recognition } from "iii-effect";
 import { NoOwnChat, notesSend, OutcomeUnknown } from "messages/contracts";
 import { engineInfo, GateStandIn } from "person-approval/testing";
@@ -17,8 +24,11 @@ import { notifyLive } from "../src/send.ts";
 const sent: string[] = [];
 const gate = new GateStandIn();
 
-/** What messages::notes::send answers: delivered, no own chat that holds only the person, or neither. */
-type OwnChat = "alone" | "none" | "unsure";
+/**
+ * What messages::notes::send answers: delivered, no own chat that holds only the person, or that it
+ * may have arrived; or how the call ends in the engine: messages is away, or its answer got lost.
+ */
+type OwnChat = "alone" | "away" | "lost" | "none" | "unsure";
 
 const run = async <A, E>(
   effect: Effect.Effect<A, E, IIIWorker>,
@@ -58,6 +68,15 @@ const run = async <A, E>(
     Layer.provideMerge(
       testLayer({
         caller: { recognised, worker: caller },
+        intercept: ({ functionId }, proceed) => {
+          const code = { away: "function_not_found", lost: "TIMEOUT" };
+          return functionId === notesSend.id &&
+            (own === "away" || own === "lost")
+            ? Effect.fail(
+                new CallFailed({ code: code[own], functionId, message: own })
+              )
+            : proceed;
+        },
         name: manifest.name,
       })
     )
@@ -116,6 +135,19 @@ test("a notice the chat may have got is said as that, not as the device's: a cha
   assert.equal(sent.length, 1);
 });
 
+test("with messages away nothing was sent, and the same notice may go again; a lost answer says neither", async () => {
+  const notice = { body: "x", title: "x" };
+  const away = await run(call(notify, notice), "away");
+  assert.ok(away._tag === "Failure");
+  assert.ok(away.failure instanceof NowhereToTell);
+  assert.equal(away.failure.passing, true);
+
+  const lost = await run(call(notify, notice), "lost");
+  assert.ok(lost._tag === "Failure");
+  assert.ok(lost.failure instanceof CallFailed);
+  assert.equal(neverLanded(lost.failure, notify), false);
+});
+
 test("the personal chat gets the details too", async () => {
   await run(call(notify, { body: "x", details: "All of it.", title: "y" }));
   assert.deepEqual(sent, ["y\nx\nAll of it."]);
@@ -156,7 +188,7 @@ test("connect's notice with a delivery ID never reaches chat in device mode", as
   assert.equal(sent.length, 1);
 });
 
-test("while the engine does not say who called, nothing is sent, and the answer says so", async () => {
+test("while the engine does not say who called, nothing is sent, and the sender knows it", async () => {
   vi.stubEnv("NOTIFY_BACKEND", "ntfy");
   try {
     const refused = await run(
@@ -166,8 +198,7 @@ test("while the engine does not say who called, nothing is sent, and the answer 
       "unanswered"
     );
     assert.ok(refused._tag === "Failure");
-    assert.ok(refused.failure instanceof NowhereToTell);
-    assert.equal(refused.failure.passing, true);
+    assert.ok(neverLanded(refused.failure, notify));
     assert.deepEqual(sent, []);
   } finally {
     vi.unstubAllEnvs();

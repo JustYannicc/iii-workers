@@ -438,3 +438,67 @@ test("a test layer's caller stands for the worker that made a call from outside 
     worker: "harness",
   });
 });
+
+const Nothing = Schema.Struct({});
+const confirm = {
+  description: "Confirms.",
+  id: "test::confirm",
+  input: Nothing,
+  output: Nothing,
+};
+
+/** What a call of `contract` comes to while the engine does not say who made it. */
+const fromUnsaid = async (contract: Parameters<typeof defineFunction>[0]) => {
+  let started = 0;
+  const spec = defineFunction({
+    ...confirm,
+    ...contract,
+    input: Nothing,
+    output: Nothing,
+  });
+  const result = await Effect.runPromise(
+    Effect.result(call(spec, {})).pipe(
+      Effect.provide(
+        serve(
+          implement(spec, () =>
+            Effect.sync(() => {
+              started += 1;
+              return {};
+            })
+          )
+        ).pipe(
+          Layer.provideMerge(
+            testLayer({
+              caller: { recognised: "unanswered", worker: "billing" },
+            })
+          )
+        )
+      )
+    )
+  );
+  return {
+    code:
+      result._tag === "Failure" && result.failure instanceof CallFailed
+        ? result.failure.code
+        : result._tag,
+    started,
+  };
+};
+
+test.each([
+  { callerBound: true },
+  { callerBound: { no: "Everyone gets the same answer." } },
+  { callers: "app" },
+] as const)(
+  "a function that asks who calls is not started while the engine does not say: %j",
+  async (asks) => {
+    assert.deepEqual(await fromUnsaid({ ...confirm, ...asks }), {
+      code: "caller_unanswered",
+      started: 0,
+    });
+  }
+);
+
+test("a function that does not ask who calls runs all the same", async () => {
+  assert.deepEqual(await fromUnsaid(confirm), { code: "Success", started: 1 });
+});

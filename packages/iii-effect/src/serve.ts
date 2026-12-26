@@ -14,7 +14,8 @@ import type { RequestLogger } from "evlog";
 import { EvlogLogger, set } from "evlog/effect";
 
 import { keysGuarded } from "./backslash-keys.ts";
-import { appOnlyGuard } from "./caller.ts";
+import { CallsAgain } from "./call.ts";
+import { appOnlyGuard, callerFirst } from "./caller.ts";
 import { registration } from "./contract.ts";
 import type { AnySpec, FunctionSpec } from "./contract.ts";
 import { engineName } from "./engine-name.ts";
@@ -133,6 +134,10 @@ export interface Implementation<I, O, E, R> extends Servable<R> {
   readonly handler: (input: I) => Effect.Effect<O, E, R>;
 }
 
+/** Whether a function acts in a person's name: every mark but the worker's own things. */
+const actsForAPerson = ({ onBehalf }: AnySpec): boolean =>
+  onBehalf !== undefined && onBehalf !== "nobody_else";
+
 /**
  * Pair a contract with its handler. Input arrives decoded; the result is encoded for the wire.
  * The handler must return the contract's output and may fail only with the contract's `error`:
@@ -153,7 +158,9 @@ export const implement = <I, O, E, R>(
         // was not this call's.
         Effect.flatMap((input) =>
           Effect.flatMap(guard(input), (verdict) =>
-            Effect.provideService(handler(input), GuardVerdict, verdict)
+            Effect.provideService(handler(input), GuardVerdict, verdict).pipe(
+              Effect.provideService(CallsAgain, actsForAPerson(spec))
+            )
           )
         ),
         Effect.flatMap((output) => encodeOutput(spec, output))
@@ -342,7 +349,9 @@ export function serve(
           // Its handler checks the engine-stamped invocation and one-shot reference itself.
           return () => Effect.succeed(undefined);
         }
-        const callers = appOnlyGuard(servable.spec, self);
+        const appOnly = appOnlyGuard(servable.spec, self);
+        const callers = () =>
+          callerFirst(servable.spec).pipe(Effect.andThen(appOnly()));
         if (policy === undefined) {
           return () => callers().pipe(Effect.as(undefined));
         }

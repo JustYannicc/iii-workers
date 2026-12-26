@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Effect } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
+import { run, SiteUnavailable } from "web-sessions/contracts";
 
 import {
   buy,
@@ -134,6 +135,30 @@ test("a failed run reads back a pending payment once without reopening checkout"
     result._tag === "Failure" && result.failure instanceof OutcomeUnknown
   );
 });
+
+test.for([
+  { code: "caller_unanswered", expected: SiteUnavailable },
+  { code: "TIMEOUT", expected: OutcomeUnknown },
+])(
+  "an approved purchase that web-sessions fails with $code says whether it may have happened",
+  async ({ code, expected }, { onTestFinished }) => {
+    const site = lumaSite();
+    let prepared = false;
+    const h = await onLuma(site.pages, ["personal", account], (functionId) =>
+      prepared && functionId === run.id ? code : undefined
+    );
+    onTestFinished(h.close);
+    const result = await h.run(
+      Effect.gen(function* paying() {
+        const quote = yield* checkout;
+        prepared = true;
+        return yield* h.approved(buy, approval(quote));
+      })
+    );
+    assert.ok(result._tag === "Failure" && result.failure instanceof expected);
+    assert.deepEqual(site.writes, []);
+  }
+);
 
 const calendar = (label: string, title = "City Tech") =>
   `<h1>${title}</h1><form method="post" action="/calendar/${CALENDAR}/follow">

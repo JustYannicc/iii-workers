@@ -1,10 +1,16 @@
 // Member requests, service registration, approvals and failures through web-sessions.
 import assert from "node:assert/strict";
 
-import { Deferred, Effect, Fiber, Layer } from "effect";
-import type { Schema } from "effect";
+import { Deferred, Effect, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { call, implement, serve, testLayer, waitFor } from "iii-effect";
+import {
+  call,
+  CallFailed,
+  implement,
+  serve,
+  testLayer,
+  waitFor,
+} from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { engineInfo, GateStandIn } from "person-approval/testing";
 import { test } from "vitest";
@@ -71,6 +77,8 @@ interface Stand {
   readonly accounts?: readonly string[];
   /** web-sessions' answer to one JSON call, or its failure. */
   readonly answer?: (call: typeof json.input.Type) => Answered;
+  /** The code a change web-sessions is asked for fails with in the engine, never run. */
+  readonly changeFailsWith?: string;
 }
 
 const ok = (body: Schema.Json) =>
@@ -126,7 +134,23 @@ const worker = (stand: Stand) => {
     ),
     Layer.provide(settings.of(defaults)),
     // The test's calls come as an agent's, through the harness, as person-approval requires.
-    Layer.provideMerge(testLayer({ caller: { worker: "harness" } })),
+    Layer.provideMerge(
+      testLayer({
+        caller: { worker: "harness" },
+        intercept: ({ functionId, payload }, proceed) =>
+          functionId === json.id &&
+          stand.changeFailsWith !== undefined &&
+          Schema.is(Schema.Struct({ method: Schema.Literal("POST") }))(payload)
+            ? Effect.fail(
+                new CallFailed({
+                  code: stand.changeFailsWith,
+                  functionId,
+                  message: "no answer",
+                })
+              )
+            : proceed,
+      })
+    ),
     Layer.provideMerge(
       stand.testClock === true ? TestClock.layer() : Layer.empty
     )
@@ -370,6 +394,26 @@ test("an enrolment web-sessions refused before sending says nothing was sent, an
   );
   assert.equal(calls.length, 2);
 });
+
+test.each([
+  ["caller_unanswered", SessionRefused],
+  ["TIMEOUT", EnrolmentUnknown],
+] as const)(
+  "an enrolment that ends in the engine with %s says whether it may have happened",
+  async (changeFailsWith, expected) => {
+    const { gate, run } = worker({
+      answer: () =>
+        Effect.succeed({ account: "personal", body: null, status: 404 }),
+      changeFailsWith,
+    });
+    gate.allow(enrol, FACTS, SESSION);
+    const result = await run(call(enrol, FACTS, fromAgent));
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof expected,
+      JSON.stringify(result)
+    );
+  }
+);
 
 test("a profile read can finish after a slow renewal and the account's turns", async () => {
   const answer = Deferred.makeUnsafe<true>();

@@ -11,6 +11,7 @@ import { setWhenPresent } from "../model.ts";
 import {
   allPages,
   ask,
+  askToAct,
   backendOf,
   deviceIn,
   fanOut,
@@ -371,7 +372,7 @@ export const runAction = (
         const target = judgedTarget(name, part, reached);
         return target?.entities?.length === 0
           ? Effect.succeed({ response: null })
-          : ask(name, (home) => call(home.act, actInput(input, target)));
+          : askToAct(name, actInput(input, target));
       },
       { concurrency: "unbounded" }
     );

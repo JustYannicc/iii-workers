@@ -294,7 +294,7 @@ test("only public facts and a validated event link leave the worker", async () =
   );
 });
 
-test.each(["nowhere", "not_found", "invalid"] as const)(
+test.each(["nowhere", "not_found", "invalid", "unsaid"] as const)(
   "notify answering that nothing was delivered (%s) gives the slot back and says why",
   async (refusal) => {
     const { mode, run, notices, history, events } = worker({
@@ -313,6 +313,7 @@ test.each(["nowhere", "not_found", "invalid"] as const)(
         nowhere: /NowhereToTell/u,
         invalid: /NotificationLinkRefused/u,
         not_found: /CallFailed:function_not_found/u,
+        unsaid: /CallFailed:caller_unanswered/u,
       }[refusal]
     );
     assert.doesNotMatch(said, /no own chat|not installed/u);
