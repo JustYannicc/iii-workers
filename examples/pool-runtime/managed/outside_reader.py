@@ -9,11 +9,14 @@ from dataclasses import replace
 import fcntl
 import getpass
 import http.client
+from itertools import zip_longest
 import json
 import os
 from pathlib import Path
 import secrets
+import selectors
 import signal
+import socket
 import stat
 import subprocess
 from threading import Event
@@ -30,6 +33,7 @@ ROOT = Path("/var/lib/managed-pool-reader")
 BOOT = Path("/proc/sys/kernel/random/boot_id")
 POLL_SECONDS = 5
 SEND_SECONDS = 10
+NEXT_ADDRESS_SECONDS = 0.5
 HEARTBEAT_SECONDS = 60
 RETRY_SECONDS = 60
 # An off-host check must notice when messages no longer get out.
@@ -48,12 +52,47 @@ def address(text):
     return text
 
 
+def connect(endpoint, timeout, _source=None):
+    """Connect to whichever address of a name answers first, trying IPv6 and IPv4 in turn.
+
+    A firewall may swallow packets, so the next address does not wait for the last one to fail.
+    """
+    families = {}
+    for family, _, _, _, where in socket.getaddrinfo(*endpoint, type=socket.SOCK_STREAM):
+        families.setdefault(family, []).append((family, where))
+    waiting = [one for turn in zip_longest(*families.values()) for one in turn if one]
+    with selectors.DefaultSelector() as trying:
+        while waiting or trying.get_map():
+            if waiting:
+                family, where = waiting.pop(0)
+                try:
+                    attempt = socket.socket(family, socket.SOCK_STREAM)
+                    attempt.setblocking(False)
+                    attempt.connect(where)
+                except BlockingIOError:
+                    pass
+                except OSError:
+                    continue
+                trying.register(attempt, selectors.EVENT_WRITE)
+            ready = trying.select(NEXT_ADDRESS_SECONDS if waiting else timeout)
+            if not ready and not waiting:
+                break
+            for key, _ in ready:
+                trying.unregister(key.fileobj)
+                if key.fileobj.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR) == 0:
+                    key.fileobj.settimeout(timeout)
+                    return key.fileobj
+    raise OSError
+
+
 def send():
     """Child process. The address arrives on stdin, so no process list or log can show it."""
     target, body = json.loads(sys.stdin.buffer.read())
     url = urlsplit(address(target))
     kind = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
     connection = kind(url.hostname, url.port, timeout=SEND_SECONDS)
+    # Only the way to the host changes. The certificate is still checked against its name.
+    connection._create_connection = connect
     path = (url.path or "/") + ("?" + url.query if url.query else "")
     # Redirects are refused. They would hand the message to another address.
     if body is None:
