@@ -305,7 +305,8 @@ const Revision = Schema.Struct({
 const revisionBytes = (
   account: string | undefined,
   fileId: string,
-  id: string
+  id: string,
+  redirects?: "none"
 ) =>
   Effect.gen(function* bytes() {
     const revision = yield* ask(Revision, {
@@ -322,15 +323,21 @@ const revisionBytes = (
       method: "GET",
       ...below(fileAt(fileId), "/revisions/{revision}", { revision: id }),
       query: { alt: "media" },
+      redirects,
     });
     return { downloaded, revision };
   });
 
-/** An old version's bytes, exactly as Drive has them, or nothing is uploaded. */
+/** An old version's bytes, exactly as Drive itself answers them, or nothing is uploaded. */
 const wholeRevision = Effect.fnUntraced(function* wholeRevision(
   input: typeof restoreRevision.input.Type
 ) {
-  const got = yield* revisionBytes(input.account, input.file_id, input.id);
+  const got = yield* revisionBytes(
+    input.account,
+    input.file_id,
+    input.id,
+    "none"
+  );
   const { downloaded, revision } = got;
   const sized = String(sizeOf(downloaded.base64));
   const changed =
