@@ -16,7 +16,12 @@ export interface Target extends Limits {
   readonly connect: Connect;
 }
 
+// Only for a model request of which nothing reached the worker, so that
+// trying again cannot pay for a turn twice.
 export const unavailable = '{"error":{"code":"managed_unavailable"}}';
+// The wait the worker gives for unavailable inventory, and the interval at
+// which the Gateway reads the pool's readiness.
+export const retrySeconds = 5;
 export const unconfirmed = "Gateway could not confirm the outcome.";
 
 export const pollBackoff = '{"source":"gateway","error":"slow_down"}';
@@ -34,6 +39,9 @@ export const refuse = (
   }
   if (status === 502) {
     res.setHeader("x-should-retry", "false");
+  }
+  if (json === unavailable) {
+    res.setHeader("retry-after", retrySeconds);
   }
   const body =
     json ?? (status >= 500 ? unconfirmed : "Gateway refused the request.");

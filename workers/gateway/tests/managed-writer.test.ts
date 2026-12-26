@@ -213,7 +213,11 @@ const checkLostReply = async (request: string, ending: string) => {
   const offline = listener();
   const refused = await offline.send(request);
   assert.match(refused.head, /^HTTP\/1\.1 503 /u);
-  assert.doesNotMatch(refused.head, /retry-after/iu);
+  assert.match(refused.head, /\r\nretry-after: 5\r\n/iu);
+  assert.equal(
+    refused.body.toString(),
+    '{"error":{"code":"managed_unavailable"}}'
+  );
   assert.equal(offline.requests.length, 0);
 
   const lost = listener(Buffer.alloc(0));

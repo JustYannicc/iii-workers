@@ -182,7 +182,7 @@ test("managed shutdown answers pending handovers and lets a stream finish", asyn
       assert.doesNotMatch(answer, /retry-after/iu);
       assert.ok(answer.endsWith("Gateway could not confirm the outcome."));
     }
-    assert.match(results[3], /HTTP\/1\.1 503 /u);
+    assert.match(results[3], /HTTP\/1\.1 503 [^\r]*\r\nretry-after: 5\r\n/u);
     assert.match(results[3], /^HTTP\/1\.1 200 [\s\S]*first[\s\S]*last/u);
     assert.deepEqual(received.toSorted(), [
       "/access/v1/device/start",
@@ -218,6 +218,7 @@ test("a retired listener refuses late requests and upgrades before opening a pee
   const stopping = stop(new Set(), 60_000);
   const pending = [
     handshake,
+    handshake.replace("/v1/responses", "/access/v1/device/start"),
     post("/access/v1/device/start"),
     post("/v1/responses"),
   ].map((message) => {
@@ -238,7 +239,10 @@ test("a retired listener refuses late requests and upgrades before opening a pee
         await end;
         const reply = Buffer.concat(chunks).toString();
         assert.match(reply, /^HTTP\/1\.1 503 /u);
-        assert.doesNotMatch(reply, /retry-after/iu);
+        assert.equal(
+          /\r\nretry-after: (?<seconds>[^\r]*)/iu.exec(reply)?.groups?.seconds,
+          message.includes("/access/") ? undefined : "5"
+        );
       })
     );
     assert.equal(opened, 0);
@@ -282,7 +286,10 @@ test.each(["/v1/responses", "/readyz"])(
       const shutdown = stop(sockets, 10);
       const reply = await request;
       assert.equal(reply.status, 503);
-      assert.equal(reply.headers.has("retry-after"), false);
+      assert.equal(
+        reply.headers.get("retry-after"),
+        path === "/readyz" ? null : "5"
+      );
       assert.deepEqual(
         await reply.json(),
         path === "/readyz"

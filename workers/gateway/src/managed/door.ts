@@ -12,7 +12,7 @@ import { settings } from "../settings.ts";
 import { TeamPool } from "../team-pool.ts";
 import { accessHandler } from "./access.ts";
 import { managedDrain, MANAGED_GRACE_MS } from "./drain.ts";
-import { open, refuse, unavailable } from "./exchange.ts";
+import { open, refuse, retrySeconds, unavailable } from "./exchange.ts";
 import type { Target } from "./exchange.ts";
 import { models } from "./models.ts";
 import type { startup } from "./transport.ts";
@@ -138,7 +138,12 @@ export const managedListener = (
         socket.destroy();
       });
       if (drain.stopping()) {
-        refuseSocket(socket, "503 Service Unavailable", unavailable);
+        refuseSocket(
+          socket,
+          "503 Service Unavailable",
+          unavailable,
+          isModelRoute(req.url) ? retrySeconds : undefined
+        );
         return;
       }
       if (used.has(req.socket) || !isModelRoute(req.url)) {
