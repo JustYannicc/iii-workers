@@ -109,12 +109,13 @@ const lookFor = (
     return alike.find((each) => pathOf(each) === path) ?? alike[0];
   });
 
-/** A failure that leaves open whether GitLab did what it was asked. */
+/** A failure that leaves open whether GitLab did what it was asked: any refusal but a 4xx. */
 const isUnclear = (
   failure: unknown
 ): failure is ServiceRefused | ServiceUnavailable =>
   failure instanceof ServiceUnavailable ||
-  (failure instanceof ServiceRefused && failure.status >= 500);
+  (failure instanceof ServiceRefused &&
+    (failure.status < 400 || failure.status >= 500));
 
 /** The same failure, with what the look found in its reason. */
 const saidWith = (
@@ -131,10 +132,10 @@ const saidWith = (
 const LOOK = "Look at gitlab::mr::discussions before sending it again";
 
 /**
- * When GitLab failed (500 and above) or no answer came, a comment may be there all the same: look
- * once, and say in the failure's reason what is there. Somebody else can have written the same
- * words, or this account on another line, so what is found is named, not taken for this comment.
- * The comment is never sent again.
+ * When GitLab failed (500 and above), answered with a redirect, or no answer came, a comment may be
+ * there all the same: look once, and say in the failure's reason what is there. Somebody else can have
+ * written the same words, or this account on another line, so what is found is named, not taken for
+ * this comment. The comment is never sent again.
  */
 export const sayingWhatIsThere =
   (mr: Which, body: string, path: string | undefined) =>
