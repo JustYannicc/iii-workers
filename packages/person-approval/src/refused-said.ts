@@ -1,13 +1,13 @@
 // Why a call is refused whatever the person says. The describe function answers it beside the line, so that
 // a gate can tell the agent that made the call without asking anybody. It is what
 // refuses the call that says it here, so what is said and what happens are the same: a function that
-// always refuses, or the input `asked` made. Anything else could be told otherwise by then, and says
+// always refuses, the input `asked` made, or what a worker checks an input of its own with. Anything else could be told otherwise by then, and says
 // nothing.
 import * as SchemaAST from "effect/SchemaAST";
 
-import { whyAlways } from "./always-refuses.ts";
 import { whyNotOf } from "./line-made.ts";
 import type { AnyCall } from "./line-made.ts";
+import { whyOf } from "./why-refused.ts";
 
 /** How long what is told may be, as long as a line. */
 const MOST = 256;
@@ -33,7 +33,7 @@ export const refusalSaid = (
 ) => {
   const taken = argumentsOf(describes.input.ast);
   const why =
-    whyAlways(describes) ??
+    whyOf(describes, input) ??
     (taken === undefined ? undefined : whyNotOf(taken)?.(input));
   return why === undefined ? undefined : told(why);
 };

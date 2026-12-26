@@ -31,7 +31,13 @@ import type {
 import { callOperation, neverSent } from "./call.ts";
 import type { Calling } from "./call.ts";
 import type { Given } from "./given.ts";
-import { problemOf, refusedBecause, shownFor, shownWhole } from "./lines.ts";
+import {
+  NOT_TAKEN,
+  problemOf,
+  refusedBecause,
+  shownFor,
+  shownWhole,
+} from "./lines.ts";
 import { markKey, marksProblems, takenBy } from "./marks.ts";
 import type { Acts, Asks, Mark, Marks } from "./marks.ts";
 import {
@@ -46,7 +52,12 @@ import {
 import { narrowed, openDefinitions } from "./narrow.ts";
 import { NothingChanged } from "./nothing-changed.ts";
 import { dotSegment } from "./request.ts";
-import { leftOut, refusedLine, withBefore } from "./said-in-contracts.ts";
+import {
+  ALWAYS_REFUSED,
+  leftOut,
+  refusedLine,
+  withBefore,
+} from "./said-in-contracts.ts";
 import { schemasOf } from "./schemas.ts";
 import type { WithSchemas } from "./schemas.ts";
 import { begunSaid } from "./tasks.ts";
@@ -282,13 +293,20 @@ export const markedFunctions = <
     const read = Schema.decodeUnknownOption(Schema.toCodecJson(input));
     const line = (given: Given) =>
       Option.match(read(given), {
-        onNone: () => refusedBecause("it does not fit what the function takes"),
+        onNone: () => refusedBecause(NOT_TAKEN),
         onSome: (fits) =>
           shownFor(mark, fits, dotSegment(operation, fits)?.reason),
       });
     shows.set(id, line);
+    // What the contract's input is checked with, so what is said of a call is what happens to it.
+    const whyNot = (given: Given) =>
+      Option.match(read(given), {
+        onNone: () => NOT_TAKEN,
+        onSome: (fits) =>
+          problemOf(mark, fits, dotSegment(operation, fits)?.reason),
+      });
     const says = implementDescription(
-      describeContract({ ...contract, input: Schema.JsonObject }),
+      describeContract({ ...contract, input: Schema.JsonObject }, whyNot),
       line
     );
     return { contract, live: undefined, says };
@@ -376,6 +394,7 @@ export const markedFunctions = <
       ...functions.flatMap(({ says }) => says ?? []),
       implement(refused, () =>
         Effect.succeed({
+          refused: ALWAYS_REFUSED,
           summary: "This will be refused: the function does nothing.",
         })
       ),

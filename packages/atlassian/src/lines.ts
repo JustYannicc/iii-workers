@@ -84,6 +84,9 @@ export const problemOf = <S, F, R>(
     : (mark.asks.unshowable(given) ?? unnamed);
 };
 
+/** Said of a call the function's input cannot read at all. */
+export const NOT_TAKEN = "it does not fit what the function takes";
+
 /** The line of a call that will not be sent, with why. */
 export const refusedBecause = (why: string) => `This will be refused: ${why}`;
 

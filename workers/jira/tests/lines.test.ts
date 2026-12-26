@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import type { Given } from "atlassian";
 import { unshownFields } from "atlassian/testing";
 import { Schema } from "effect";
+import { toldOtherwise } from "person-approval/testing";
 import { test } from "vitest";
 
 import { functions } from "../src/api.ts";
@@ -158,4 +159,34 @@ test("a letter such as \u00FC refuses no web link a plain one would not, also be
   assert.deepEqual(asked("ex\u00E4mple.com"), plain);
   // check-public: allow-next-line example.com with an umlaut, nobody's host
   assert.deepEqual(asked("xn--exmple-cua.com"), plain);
+});
+
+test("a call is said to be refused whatever the person says exactly when its function refuses it", () => {
+  const generated = functions.contracts.flatMap((contract) => {
+    const [key, found] =
+      Object.entries(examples).find(([name]) =>
+        contract.id.endsWith(`::${name}`)
+      ) ?? [];
+    const describe = functions.lines.find(
+      ({ id }) => id === `${contract.id}::describe`
+    );
+    return key === undefined || describe === undefined
+      ? []
+      : [
+          {
+            calls: [found ?? []].flat().map(({ call }) => call),
+            contract,
+            describe,
+          },
+        ];
+  });
+  const written = Object.entries(BY_HAND).map(([key, { asked }]) => ({
+    calls: Object.entries(byHand)
+      .filter(([name]) => name === key)
+      .flatMap(([, found]) => [found].flat().map(({ call }) => call)),
+    contract: asked.contract,
+    describe: asked.line,
+  }));
+  assert.equal(generated.length, Object.keys(examples).length);
+  assert.deepEqual([...generated, ...written].flatMap(toldOtherwise), []);
 });

@@ -321,7 +321,9 @@ Some calls fail also after a yes: one with a field the function does not take, o
 - for a contract that says `refuses` and is described with `describeContract`, with that reason, of every call;
 - for an input `asked` or `askedWithTotals` made, of exactly the calls that input refuses, also where a worker puts words of its own around the line.
 
-Of any other call it says nothing: where only the handler knows, or where it may be otherwise once the person has answered (a name that no longer holds, no receipt), the field is left out. The name of a field that could be somebody's words is not repeated, as in the function's own failure. A line a worker writes without `asked` tells the person alone. A call the describe function cannot read at all fails there, as it does in the function.
+A worker that writes its lines without `asked` hands over what refuses the call in its own input where it makes the contract: `describeContract(send, whyNotSend)`. The same function has to check the input, since a call that is said to be refused and is not would never reach the person. `toldOtherwise({ calls, contract, describe })` (`person-approval/testing`) tries that on the calls a test gives and on what is made of them, a field missing, one too many or a text too long, and answers where the two differ; a test asserts there is nothing.
+
+Of any other call it says nothing: where only the handler knows, or where it may be otherwise once the person has answered (a name that no longer holds, no receipt), the field is left out. The name of a field that could be somebody's words is not repeated, as in the function's own failure. A line written without either tells the person alone. A call the describe function cannot read at all fails there, as it does in the function.
 
 ### The input goes with its line
 
@@ -439,8 +441,9 @@ A route that is written but not turned on yet (its contract still says `refuses`
 | `askedWithTotals(struct, lineOf, wrong?, tooMuch?)`, `elseTotals(full, { always, parts, actsFor? })`, `named(names, one, others?, isFirst?)` (`person-approval/line`) | The same for a function whose calls can name more than fits, the line with its totals, and what a call names of one kind. `tooMuch` says what to do about a call without room even so (`"name fewer people"`) |
 | `takesOnly(struct)` (`person-approval/line`) | The input of a function that refuses a field it does not take, at any depth, by its path |
 | `unmarkedAddresses({ calls, contract, held, hosts, lineOf })` (`person-approval/testing`) | Which addresses of a call have a letter swapped without its line saying so; a test asserts there is nothing |
+| `toldOtherwise({ calls, contract, describe })` (`person-approval/testing`) | Calls that are said to be [refused whatever the person says](#a-call-that-is-refused-whatever-the-person-says) while the function takes them, or the other way round; a test asserts there is nothing |
 | `unshownFields({ contract, lineOf, plain, crowd, samples, held })` (`person-approval/testing`) | Which fields of a call the line does not tell apart, and whether the contract's input is held to that line; a test asserts there is nothing |
-| `describeId(spec)`, `describeContract(spec)`, `implementDescription(contract, describe)` | The describe function: its id, its contract, its implementation. It answers `summary`, the line, and `refused` for a call that is [refused whatever the person says](#a-call-that-is-refused-whatever-the-person-says) |
+| `describeId(spec)`, `describeContract(spec, whyNot?)`, `implementDescription(contract, describe)` | The describe function: its id, its contract, its implementation. It answers `summary`, the line, and `refused` for a call that is [refused whatever the person says](#a-call-that-is-refused-whatever-the-person-says) |
 
 ## Deployment
 

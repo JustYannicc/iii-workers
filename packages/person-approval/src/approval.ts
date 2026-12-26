@@ -364,7 +364,8 @@ export const requirePersonApproval = <S extends ApprovalSpec>(spec: S) =>
  * line that nothing holds the function to.
  *
  * Of a call that is refused whatever the person says it answers why beside the line (`refused`), for a
- * gate to tell the agent that made it: where the contract says `refuses`, and where the input `asked` made refuses it.
+ * gate to tell the agent that made it: where the contract says `refuses`, where the input `asked` made refuses it,
+ * and where `describeContract` was given what does.
  */
 export const implementDescription = <I extends object>(
   contract: ReturnType<typeof describeContract<I, unknown, unknown>>,
