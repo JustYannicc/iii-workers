@@ -67,8 +67,9 @@ def command(*args, env=None, timeout=5, stopping=None):
     deadline = time.monotonic() + timeout
     if timeout <= 0 or (stopping and stopping.is_set()):
         raise TimeoutError
+    # A session of its own: Ctrl-C in the terminal must not end a running docker stop.
     with subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL) as child:
+                          stderr=subprocess.DEVNULL, start_new_session=True) as child:
         try:
             while True:
                 left = deadline - time.monotonic()

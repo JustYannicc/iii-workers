@@ -47,6 +47,7 @@ class Front:
         self.mutex = Lock()
         self.wake = Event()
         self.withdrawn = None
+        self.held = False
         self.pause_at = None
         self.restored = True
         self.epoch = 0
@@ -274,7 +275,8 @@ class Front:
                 failure = self.reason
             finally:
                 self._cancel()
-                self._record("withdrawing", failure)
+                if not self.held:
+                    self._record("withdrawing", failure)
                 self.released = retire(self.ops, self.members, self.channel, self.withdrawn,
                                        self._record, uncertain=self.uncertain, quiesce=self.work.quiesce)
         if self.history.failed:

@@ -222,8 +222,8 @@ class FailedLook(unittest.TestCase):
         self.assertEqual(rows[-1], SERVES)
         self.assertGreater(errors.count("inspect, exit 1"), 20)
 
-    def test_a_stop_from_the_terminal_is_not_a_failed_look(self):
-        # Ctrl+C ends the running command as well.
+    def test_a_stop_that_ends_the_running_command_is_not_a_failed_look(self):
+        # A service manager can signal the whole group.
         def stopped(pool):
             def end(_real):
                 pool.stopping.begin()

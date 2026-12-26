@@ -23,6 +23,7 @@ PORT = 18317
 MODEL = "/v1/responses"
 TURN = b'{"model":"gpt-5","input":"hello","stream":false}'
 ISSUE = "/access/v1/keys/issue"
+FRONT = Path("/var/lib/managed-pool/operator/front.json")
 
 
 def request(path, data=None, headers=None, *, timeout=165):
@@ -85,8 +86,19 @@ def timed(call, *args, **kwargs):
         return time.monotonic(), type(error).__name__
 
 
+def wait_held(timeout=5):
+    """The supervisor has begun its stop and keeps Gateway for the writer's answers."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        front = json.loads(FRONT.read_bytes())
+        if front["history"][-1]["phase"] == "withdrawing" and not front["available"]:
+            return
+        time.sleep(0.05)
+    raise TimeoutError("The supervisor did not begin its stop")
+
+
 def silent(host, cluster, project, child, waiting):
-    """Leave one real HTTP request and one real upgrade pending during TERM."""
+    """Leave one real HTTP request and one real upgrade pending when Gateway is ended in a hurry."""
     key = signed_in_key(host)
     state = host / "engine" / "state"
     (state / "serve-turns").touch(exist_ok=True)
@@ -130,8 +142,12 @@ def silent(host, cluster, project, child, waiting):
                 exited = select.poll()
                 exited.register(init, select.POLLIN)
                 assert not exited.poll(0) and not http.done() and not upgrade.done()
-                term = time.monotonic()
                 child.terminate()
+                wait_held()
+                # The frozen writer cannot end. Nothing else may end Gateway or a request.
+                assert not exited.poll(500) and not http.done() and not upgrade.done()
+                term = time.monotonic()
+                run("docker", "kill", "--signal", "TERM", active["gateway"]["Id"])
                 gone = bool(exited.poll(6500))
                 elapsed_exit = round((time.monotonic() - term) * 1000)
                 print("Gateway process exit ms after TERM", elapsed_exit if gone else "not observed")

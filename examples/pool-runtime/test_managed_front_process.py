@@ -63,7 +63,9 @@ class ProcessExit(unittest.TestCase):
                 exited = time.monotonic()
                 self.assertEqual(result.returncode, 1)
                 self.assertEqual(result.stderr, b"Gateway front cleanup unverified. Preserve task volumes.\n")
-                elapsed = exited - float(result.stdout)
+                # The notice of the stop comes first.
+                *_, withdrawn = result.stdout.splitlines()
+                elapsed = exited - float(withdrawn)
                 self.assertGreaterEqual(elapsed, BOUND)
                 self.assertLess(elapsed, BOUND + MARGIN)
 

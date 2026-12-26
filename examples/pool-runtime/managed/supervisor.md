@@ -290,7 +290,30 @@ In `pools-observer` also check `/health/usage.json`. Alarm on `expiredPending=tr
 
 A private Watch warning **No usage quarters sealed since …** means six complete quarters have gone unsealed under this writer. Usage reports are incomplete for requests since the UTC time shown. Check the writer snapshot above for lease faults and the usage file for expired deliveries. Confirm sampling mode publication, then check whether new quarters appear in Ledger. Even an idle writer seals quarters. Do not restart solely on this warning. [Watch clears it automatically](../../../workers/watch/README.md) once sealing resumes. Earlier gaps may remain.
 
-For a planned replacement, close external admission first. Send TERM to the foreground supervisor once. It removes its readiness file and stops Watch first, allowing ten seconds to finish receiver calls. Pools then gets the configured drain plus six seconds, with Access, Ledger, engine dependencies and proxy still running. Pools owns stopping producers, the final usage pass and lease release. The supervisor reserves four seconds total for Ledger and Access and eight for the frozen engine project inside a 119-second deadline. The default `--drain-ms 90000` gives Pools 96 seconds. Values outside 1 through 90000 are refused. Inside the Pools container the worker gets the configured interval plus 5.5 seconds for lease release and scheduling. The host keeps one second for control overhead. A late stop shortens remaining deadlines. The proxy has its own subsequent 119-second stop window. Allow both windows and project cleanup in the outer service manager.
+For a planned replacement, close external admission first. Send TERM to the foreground supervisor once. It removes its readiness file and stops Watch first, allowing ten seconds to finish receiver calls. Pools then gets the configured drain plus six seconds, with Access, Ledger, engine dependencies, proxy and a supervised Gateway still running. Gateway ends right after Pools, see [Running answers](#running-answers). Pools owns stopping producers, the final usage pass and lease release. The supervisor reserves four seconds total for Ledger and Access and eight for the frozen engine project inside a 119-second deadline. The default `--drain-ms 90000` gives Pools 96 seconds. Values outside 1 through 90000 are refused. Inside the Pools container the worker gets the configured interval plus 5.5 seconds for lease release and scheduling. The host keeps one second for control overhead. A late stop shortens remaining deadlines. The proxy has its own subsequent 119-second stop window. Allow both windows and project cleanup in the outer service manager. For systemd set `TimeoutStopSec=360` and `KillMode=mixed`. Its usual 90 seconds would kill the supervisor in the middle of a stop, and the containers would go on without it. Its usual kill mode also signals the Docker commands the supervisor is waiting for. Stop the pool before you reboot the host, since Docker and the host allow far less.
+
+#### Running answers
+
+A stop takes only as long as the longest running answer. With nothing running, or only WebSockets without an answer, it is a matter of seconds.
+
+- **New model requests** get HTTP 503 with `Retry-After: 5` as soon as Pools is told to stop, normally about a second after the stop begins. While Watch still drains or has died that takes up to 10 seconds, and up to 20 if it hangs. Until then they are served. A new turn on an open WebSocket gets an `unavailable` error event. Sign-ins and administrator requests get a plain 503. Once Gateway has ended, connections are refused until the next start.
+- **Running answers** finish, through a supervised Gateway too. A caller who reads so slowly that much of the answer is still on its way when Pools ends can lose the rest. With the default drain an answer that still runs 85 seconds after Pools was told to stop is cut.
+- **When a part dies:** with Watch or Ledger running answers finish in the same way. With Access they last until their next key check, at most about 40 seconds, because nobody can say any more whether the key is still valid. An answer on a WebSocket needs that check to end, too. With the proxy, the engine or Pools they are cut at once.
+
+The release that runs does the stopping. An upgrade from a release without this section still cuts answers after 3.5 seconds.
+
+#### End a stop in a hurry
+
+Send the supervisor its one TERM first. Then end Gateway yourself, as root in a Bash session of its own. It cuts what still runs after 3.5 seconds, Pools books those requests as interrupted and ends cleanly:
+
+```sh
+set -euo pipefail
+PROJECT=$(python3 -IBSc 'import json; print(json.load(open("/var/lib/managed-pool/control.json"))["project"])')
+docker ps -q --filter "label=com.docker.compose.project=$PROJECT" \
+  --filter "label=com.docker.compose.service=gateway" | xargs -r docker stop -t 5
+```
+
+This does not shorten a hanging Watch, a sign-in renewal or a Pools that does not answer. Never do it while the pool serves: Gateway would be gone, and nothing starts it again. A second TERM to the supervisor changes nothing. `--drain-ms` at the start sets a shorter limit for every stop. Below 5000 a cut answer costs the final usage pass and the early lease release.
 
 A stalled database can leave the writer waiting for a transaction reply even after its work was cancelled. The managed Pools process has one independent timer. The earliest deadline wins. The Pools socket wrapper preserves exit codes 81 through 83 unless it receives a stop as described below. The packaged deployment disables service logs. Capture the foreground supervisor's stderr for alerts. On inspecting the stopped container, the supervisor prints the matching line below. It exits 1 if the task fails and cannot be replaced. Before cleanup removes the container, you can also read the code with `docker inspect --format '{{.State.ExitCode}}' "$POOLS_CONTAINER"` using the Pools container ID. If Docker cannot confirm the exit, treat the stop as unverified.
 
@@ -322,13 +345,13 @@ Expect exit zero. A forced stop is a failure. [A Watch that died](#when-watch-di
 
 #### When Watch dies
 
-When Watch crashes, is killed or runs out of memory, the supervisor closes admission and stops the task. Running answers and sign-in renewals still get their time:
+When Watch crashes, is killed or runs out of memory, the supervisor closes admission and stops the task. [Running answers](#running-answers) and sign-in renewals still get their time:
 
 1. Docker has to confirm that the original Watch container has exited, whatever its exit code.
 2. The supervisor waits seven seconds. A notification that Watch had already handed over can still be on its way, for the four seconds that Slack’s worker has, and the writer keeps its lease until then. Answers and renewals continue meanwhile.
 3. Pools gets the same drain as in a planned stop, saves its renewals, releases the lease and exits 0.
 
-A Watch that ignores TERM is killed after its ten seconds and then counts as dead too. The seven seconds then come out of the writer’s allowance, so with the default drain it has at most 90 seconds instead of 96. An answer that takes longer is cut off without the final usage pass, and the lease then expires by itself. The task still stops within 119 seconds before the proxy’s own window.
+A Watch that ignores TERM is killed after its ten seconds and then counts as dead too. The seven seconds then come out of the writer’s allowance, so with the default drain it has at most 90 seconds instead of 96. An answer is still cut after 85 seconds, but the final usage pass and the lease release may then run out of time. In that case the lease expires by itself. The task still stops within 119 seconds before the proxy’s own window.
 
 If Docker cannot confirm the exit, Watch may still be sending. The supervisor then kills Pools at once. That cuts off running answers, and an account in the middle of a renewal can need a new sign-in.
 
@@ -400,11 +423,11 @@ RUNNING=$(pgrep -a '^docker(-compose)?$' || test $? = 1)
 if test -n "$RUNNING"; then echo "Still running: $RUNNING"; exit 1; fi
 ```
 
-2. Stop what is left, in the supervisor's order, then remove the project's containers, socket volumes and network. The writer may need 96 seconds and the proxy 119. After an engine or proxy crash usually nothing is left. The last wait lets a lease expire that a killed writer could not release.
+2. Stop what is left, in the supervisor's order, then remove the project's containers, socket volumes and network. The writer may need 96 seconds, since it lets [running answers](#running-answers) finish, and the proxy 119. After an engine or proxy crash usually nothing is left. The last wait lets a lease expire that a killed writer could not release.
 
 ```sh
 set -euo pipefail
-for SERVICE in gateway watch pools ledger access engine proxy
+for SERVICE in watch pools gateway ledger access engine proxy
 do
   docker ps -q --filter "label=com.docker.compose.project=$PROJECT" \
     --filter "label=com.docker.compose.service=$SERVICE" | xargs -r docker stop -t 120

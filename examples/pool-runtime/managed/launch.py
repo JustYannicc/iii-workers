@@ -1,9 +1,11 @@
 """Start one private managed task. Only Pools can acquire or release the lease."""
 import math
+import os
 from pathlib import Path
 import signal
 import subprocess
 import sys
+from threading import Thread
 import time
 
 HERE = Path(__file__).resolve().parent
@@ -21,6 +23,8 @@ WATCH_SECONDS = 10
 POST_SECONDS = 7
 WRITER_MARGIN = 6
 CLIENT_SECONDS = 4
+# Gateway answers what the writer's end left open and exits, or is killed.
+GATEWAY_SECONDS = 5
 PROXY_SECONDS = 119
 
 
@@ -176,10 +180,19 @@ class Task:
         except Exception:
             return False
 
-    def shutdown(self, writer):
-        deadline = self.stopping.begin()
+    def withdraw(self):
         if self.decisions:
             self.decisions.withdraw()
+
+    def shutdown(self, writer):
+        try:
+            return self.stop(writer)
+        finally:
+            # No way out may leave Gateway without its TERM.
+            self.withdraw()
+
+    def stop(self, writer):
+        deadline = self.stopping.begin()
         if self.proof and self.proof.wait_started is not None:
             # The wait precedes Watch drain. Charge it to the writer only.
             start = self.proof.wait_started
@@ -212,12 +225,6 @@ class Task:
                     # A dead Watch starts no other post. Let its last one end while
                     # the writer keeps its lease, its answers and its renewals.
                     time.sleep(POST_SECONDS)
-            gateway = vars(self.driver).get("gateway")
-            if spared and gateway and gateway.starting:
-                # Keep the writer alive during a planned Gateway drain, using
-                # only what is left of Watch's allowance. Never wait on a join.
-                end = min(watch_deadline, self.decisions.withdrawn + WATCH_SECONDS)
-                gateway.removed.wait(max(0, end - time.monotonic()))
             if not spared:
                 # Never ask the writer to release early while Watch may still post.
                 try:
@@ -231,6 +238,13 @@ class Task:
             ("access", CLIENT_SECONDS / 2, COMPOSE_SECONDS),
             ("engine", COMPOSE_SECONDS, 0),
         ):
+            if name != "pools":
+                # Only now. Gateway carries the answers the writer finishes.
+                self.withdraw()
+            gateway = vars(self.driver).get("gateway")
+            if name == "engine" and gateway and gateway.starting:
+                # It uses the engine's network. Never wait on a join.
+                gateway.removed.wait(max(0, min(GATEWAY_SECONDS, deadline - COMPOSE_SECONDS - time.monotonic())))
             if name in self.started:
                 if name == "pools" and self.proof and clean:
                     # Never signal an already dead writer. Waiting for its
@@ -266,6 +280,26 @@ class Task:
         return clean
 
 
+def stopping_notice(drain_ms):
+    """Say how long the stop may take. A closed or stuck terminal can neither hold nor fail it."""
+    # The writer cuts here, five reserved units before its drain ends (pool-runtime.ts).
+    cut = drain_ms - 5 * min(1000, drain_ms // 25) if drain_ms >= 5000 else drain_ms
+    text = (f"Stopping. Answers that still run get up to {math.ceil(cut / 1000)} seconds. To end them now, "
+            "see End a stop in a hurry in supervisor.md.\n")
+
+    def say():
+        try:
+            # Past Python's own buffer, which would fail once more at exit.
+            os.write(sys.stdout.fileno(), text.encode("ascii"))
+        except (AttributeError, OSError, ValueError):
+            # Python has no stdout at all if it was closed at the start.
+            pass
+    try:
+        Thread(target=say, name="stop-notice", daemon=True).start()
+    except RuntimeError:
+        pass
+
+
 def supervise(driver, stopping, drain_ms=90_000, *, front_factory=None):
     task = Task(driver, stopping, front_factory=front_factory)
     writer = writer_seconds(drain_ms)
@@ -290,6 +324,8 @@ def supervise(driver, stopping, drain_ms=90_000, *, front_factory=None):
         if task.health and not task.proof and not success and task.stage == "serving" and not stopping.requested:
             task.proof = ShutdownProof(driver, stopping, task.token)
         try:
+            if task.decisions:
+                stopping_notice(drain_ms)
             clean = task.shutdown(writer)
             if task.proof:
                 driver.death = task.proof.finish(clean)
@@ -333,7 +369,6 @@ def sampling_options(parser):
 def main(argv=None, *, backend=None, trace_policy=None, supervised_front=False, console=False,
          provisioning=False):
     import argparse
-    import os
     from managed.docker_task import DockerTask
 
     parser = argparse.ArgumentParser(description=__doc__)

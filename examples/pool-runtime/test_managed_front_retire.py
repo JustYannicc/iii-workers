@@ -93,11 +93,15 @@ class Retirement(unittest.TestCase):
         def stop(name, seconds, deadline):
             driver.budgets[name] = (seconds, deadline)
             if name == "watch":
+                # Gateway stays for the answers the writer still finishes.
+                self.assertIsNone(task.decisions.withdrawn)
+                self.assertFalse(gateway_waiting.is_set())
+                return watch_ok
+            if name == "ledger":
+                self.assertTrue(writer_finished.is_set())
                 self.assertTrue(gateway_waiting.wait(4))
                 self.assertTrue(killed.wait(4))
-                self.assertTrue(front.worker.is_alive())
                 ops.command(b"CLOSE 2\n")
-                return watch_ok
             return True
         driver.stop.side_effect = stop
         driver.kill_writer = Mock(side_effect=writer_finished.set)
@@ -142,7 +146,7 @@ class Retirement(unittest.TestCase):
                         task.started = {"pools", "watch"}
                         task.decisions = Mock()
                         def watch(name, seconds, deadline):
-                            task.decisions.withdraw.assert_called_once()
+                            task.decisions.withdraw.assert_not_called()
                             task.decisions.join.assert_not_called()
                             if drained:
                                 case.states["watch"] = "exited 0 false 0 0"
