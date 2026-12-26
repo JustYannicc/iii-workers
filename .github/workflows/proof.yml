@@ -10,10 +10,11 @@ jobs:
       fail-fast: false
       matrix:
         commit:
-          - fe326a17d9aa07f26656a8c000d4a4ca823a03bd # the decision and the consoles
-          - cb90e3b540ad5814d38dd1169f8a38ebf6789138 # with the phone
+          - 8e24ec14597361adfdabfb9d51b27beb6f218cb1 # snooze and groups with main, for #2902
+          - 487dcc4cb78dbdceeb983816411e72e37c651d88 # the decision and the consoles
+          - 7ce8093ef54a9154cdfc092299d5a55dd7226122 # with the phone
         run:
-          - cargo test --locked --all-features --no-fail-fast
+          - cargo test --locked --all-features --no-fail-fast || { UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git add -A tests/golden; git diff --cached --stat; echo BEGIN-PATCH; git diff --cached -- tests/golden | gzip -9 | base64 -w 200; echo END-PATCH; exit 1; }
           - cargo clippy --locked --all-targets --all-features -- -D warnings
     runs-on: ubuntu-24.04
     timeout-minutes: 45
