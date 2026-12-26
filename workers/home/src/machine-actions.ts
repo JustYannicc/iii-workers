@@ -10,7 +10,7 @@ export const refuseRestore = (action: string) =>
     ? Effect.fail(
         new Refused({
           reason:
-            "restoring a backup replaces the home's setup and loses every change since; it never runs as an action: home::backups::restore says how it is done",
+            "restoring a backup replaces the home's setup and loses every change since; it never runs as an action (see home::backups::restore). A person does it in the backend's own interface; in Home Assistant, Settings → System → Backups",
         })
       )
     : Effect.void;
@@ -37,7 +37,7 @@ const OUTCOMES = new Map([
   ],
   [
     "homeassistant.restart",
-    "Home Assistant restarts. Until it is back: no automations, no control from afar.",
+    "Home Assistant restarts. Until it is back: no automations, no control from afar. With safe_mode, custom integrations stay off until the next restart.",
   ],
   ["hassio.addon_stop", STOPS_ADD_ON],
   ["hassio.app_stop", STOPS_ADD_ON],
@@ -49,7 +49,18 @@ const OUTCOMES = new Map([
     "update.install",
     "The update is installed now. What it updates may restart or not work meanwhile, and there may be no way back.",
   ],
-  ["recorder.purge", "Older recorded history is deleted for good."],
+  [
+    "cloud.remote_disconnect",
+    "Home Assistant's own link from outside is cut until it is connected again. If iii reaches the home through it, iii is locked out.",
+  ],
+  [
+    "recorder.disable",
+    "Nothing is recorded until recording is enabled again: that time stays missing from the history.",
+  ],
+  [
+    "recorder.purge",
+    "Recorded history older than keep_days is deleted for good, all of it at 0. Without keep_days, the recorder's own setting counts.",
+  ],
   [
     "recorder.purge_entities",
     "The recorded history of what is named is deleted for good.",
