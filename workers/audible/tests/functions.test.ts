@@ -2,6 +2,7 @@
 // connect to send, and what they make of Audible's answers. No engine, no Audible.
 import assert from "node:assert/strict";
 
+import { SignInRequired } from "connect/service-contract";
 import { refusedWith } from "connect/testing";
 import type { Sent } from "connect/testing";
 import { Effect, Schema } from "effect";
@@ -269,6 +270,77 @@ test("the library without a marketplace merges every marketplace the account rea
     ["api.audible.com", "api.audible.com", "api.audible.de", "api.audible.de"]
   );
 });
+
+test.each([403, 404])(
+  "a store that answers %i does not know the account, and that is kept",
+  async (status) => {
+    const known = libraries({ "api.audible.com": ["B000000003"] });
+    const { run, sent } = standIn((one) =>
+      one.site === "api.audible.de" ? { body: {}, status } : known(one)
+    );
+    const result = await run(
+      Effect.all([call(listLibrary, {}), call(listLibrary, {})])
+    );
+    assert.ok(result._tag === "Success");
+    assert.deepEqual(
+      result.success.map(({ items }) => items.map(({ asin }) => asin)),
+      [["B000000003"], ["B000000003"]]
+    );
+    const probes = sent.filter((one) => one.query?.num_results === "1");
+    assert.equal(probes.length, 11);
+  }
+);
+
+test.each([
+  ["its limit", { body: {}, status: 429 }, "ServiceRefused"],
+  ["an outage", { body: {}, status: 503 }, "ServiceRefused"],
+  ["a refusal of the request", { body: {}, status: 400 }, "ServiceRefused"],
+  [
+    "an answer that cannot be read",
+    { body: [], status: 200 },
+    "UnexpectedAnswer",
+  ],
+  [
+    "a sign-in that ended",
+    new SignInRequired({
+      account: "main",
+      reason: "Sign in again.",
+      service: "audible-app",
+      sign_in_url: "http://127.0.0.1:3111/connect/start",
+    }),
+    "SignInRequired",
+  ],
+] as const)(
+  "%s says nothing of a store: the call fails with it, and the stores are asked again",
+  async (_what, answer, tag) => {
+    const known = libraries({
+      "api.audible.com": ["B000000003"],
+      "api.audible.de": ["B000000002"],
+    });
+    let failing = true;
+    const { run } = standIn((one) =>
+      failing && one.site === "api.audible.de" ? answer : known(one)
+    );
+    const results = await run(
+      Effect.gen(function* twice() {
+        const first = yield* Effect.result(call(listLibrary, {}));
+        failing = false;
+        return { first, second: yield* call(listLibrary, {}) };
+      })
+    );
+    assert.ok(results._tag === "Success");
+    const { first, second } = results.success;
+    assert.ok(first._tag === "Failure");
+    assert.equal(first.failure._tag, tag);
+    if (first.failure instanceof ServiceRefused && "status" in answer) {
+      assert.equal(first.failure.status, answer.status);
+    }
+    assert.deepEqual(
+      second.items.map(({ asin }) => asin),
+      ["B000000003", "B000000002"]
+    );
+  }
+);
 
 test("an account that reaches no marketplace's books is read in the US store", async () => {
   const { run, sent } = standIn(libraries({ "api.audible.com": [] }));

@@ -1,10 +1,12 @@
 // Which of Audible's marketplaces an account reaches. One Amazon sign-in reaches every store, but
 // a person's books are in one or two of them. Each marketplace's library is asked for one item:
-// one that answers with a book is reached, one that refuses the account or is empty is not. What
-// was found is kept in iii's state per account for `reachHours`, then asked again; none reached
-// is `us`. A failure of connect's own (a sign-in the person must renew, connect away) is the
-// caller's, and nothing is kept.
+// one that answers with a book is reached, one that does not know the account or is empty is not.
+// What was found is kept in iii's state per account for `reachHours`, then asked again; none reached
+// is `us`. Any other failure (Audible's limit or an outage, an answer that cannot be read, a sign-in
+// the person must renew, connect away) says nothing of the store: it is the caller's, and nothing is
+// kept.
 import type { AccountWithId } from "connect/contracts";
+import type { ServiceRefused } from "connect/service-contract";
 import { Clock, Effect, Option, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { failureName } from "iii-effect";
@@ -23,6 +25,10 @@ const Reach = Schema.Struct({
 });
 const ReachJson = Schema.fromJsonString(Reach);
 
+/** Whether a store says that it does not know the account: 403 or 404, and nothing else does. */
+export const isUnknownThere = ({ status }: ServiceRefused) =>
+  status === 403 || status === 404;
+
 /** Whether the account's library in one marketplace holds a book. */
 const holdsBooks = (account: string, marketplace: Marketplace) =>
   service
@@ -36,13 +42,17 @@ const holdsBooks = (account: string, marketplace: Marketplace) =>
     .pipe(
       service.as(Schema.Struct({ items: Schema.Array(Schema.Unknown) })),
       Effect.map(({ items }) => items.length > 0),
-      // A store the account never shopped in refuses it: not reached, and said on the event.
-      Effect.catchTags({
-        ServiceRefused: ({ status }) =>
-          note({ [`refused_${marketplace}`]: status }).pipe(Effect.as(false)),
-        UnexpectedAnswer: () =>
-          note({ [`unreadable_${marketplace}`]: true }).pipe(Effect.as(false)),
-      })
+      // A store the account never shopped in refuses it: not reached. Which store said what is on
+      // the event, whatever it was.
+      Effect.catchTag("ServiceRefused", (refused) =>
+        note({ [`refused_${marketplace}`]: refused.status }).pipe(
+          Effect.andThen(
+            isUnknownThere(refused)
+              ? Effect.succeed(false)
+              : Effect.fail(refused)
+          )
+        )
+      )
     );
 
 /** What was found before, when it can still be read; state away reads as nothing kept. */

@@ -35,7 +35,7 @@ import {
 } from "./contracts/watching.ts";
 import { libraryBook, libraryPage, positionsOf } from "./library.ts";
 import { membershipIn } from "./membership.ts";
-import { reached } from "./reach.ts";
+import { isUnknownThere, reached } from "./reach.ts";
 import { MARKETPLACES, note, service, STORES } from "./service.ts";
 import type { Marketplace } from "./service.ts";
 import { putOnWishlist, takeOffWishlist, wishlistPage } from "./store.ts";
@@ -352,7 +352,7 @@ const MARKETS_AT_ONCE = 4;
 const planIn = (account: string, market: Marketplace) =>
   membershipIn(account, market).pipe(
     Effect.catchTag("ServiceRefused", (refused) =>
-      refused.status === 403 || refused.status === 404
+      isUnknownThere(refused)
         ? Effect.as(note({ [`refused_${market}`]: refused.status }), null)
         : Effect.fail(refused)
     )
