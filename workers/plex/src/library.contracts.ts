@@ -33,7 +33,7 @@ export class NotThatItem extends Schema.TaggedError<NotThatItem>()(
   }
 }
 
-/** How a rating names its item to the person approving: an episode by show, season and number. */
+/** How the failure names the item that was approved: an episode by show, season and number. */
 export const naming = ({
   episode,
   season,
@@ -51,22 +51,25 @@ export const naming = ({
     ? `"${title}", ${show} season ${season} episode ${episode}`
     : `"${title}" (${year})`;
 
-const RATE = "plex::items::rate";
+/** Which item a rating names, for the person: an episode by show, season and number. */
+const itemOf = ({
+  episode,
+  season,
+  show,
+  title,
+  year,
+}: Parameters<typeof naming>[0]) => {
+  if (show !== undefined && season !== undefined && episode !== undefined) {
+    return line`${cutSized(title)}, ${cutSized(show)} season ${season} episode ${episode}`;
+  }
+  return year === undefined
+    ? cutSized(title)
+    : line`${cutSized(title)} (${year})`;
+};
 
-/**
- * A rating is an opinion in the person's name that others are shown (`onBehalf: "sends"`), so it
- * runs only after the person approves exactly this call in approval-gate (`person-approval`):
- * keep it in the deployment's `always_ask`. The item is named in its arguments (title and year, or
- * show, season and episode), so the person approves it by name, told apart from remakes and
- * other "Pilot"s; the handler checks every part against the item before rating.
- */
-export const rateItem = defineFunction({
-  approvalDescribe: describeId({ id: RATE }),
-  description:
-    "Rates a film, show or episode on the person's server from 0 to 10 stars-times-two, as Plex's apps do; null clears the rating. A rating is shown to others in the person's name, so it runs only after the person approves exactly this call.",
-  error: Schema.Union([Failure, NeedsPersonApproval, NotThatItem]),
-  id: RATE,
-  input: Schema.Struct({
+/** The input of a rating, held to the line the person reads. */
+export const rating = asked(
+  Schema.Struct({
     account,
     id: PlexId,
     rating: Schema.NullOr(
@@ -94,20 +97,50 @@ export const rateItem = defineFunction({
         description: "For a film, show or season: its year, as Plex shows it.",
       })
     ),
-  }).check(
-    Schema.makeFilter(
-      ({ episode, season, show, year }) =>
-        year !== undefined ||
-        (show !== undefined && season !== undefined && episode !== undefined) ||
-        "name the item so the person can tell it apart: year for a film, show or season; show, season and episode for an episode"
-    )
-  ),
+  }),
+  (input) =>
+    approvalLine(
+      input.rating === null
+        ? line`Clear your Plex rating of ${itemOf(input)}`
+        : line`Rate ${itemOf(input)} with ${input.rating / 2} of 5 stars on Plex, shown to others in your name`,
+      { account: input.account, id: input.id }
+    ),
+  ({ episode, season, show, year }) => {
+    const parts = [show, season, episode].filter((part) => part !== undefined);
+    if (year !== undefined && parts.length > 0) {
+      return "it names both a film and an episode: give year for a film, show or season, or show, season and episode for an episode";
+    }
+    return year === undefined && parts.length < 3
+      ? "name the item so the person can tell it apart: year for a film, show or season, or show, season and episode for an episode"
+      : undefined;
+  }
+);
+
+const RATE = "plex::items::rate";
+
+/**
+ * A rating is an opinion in the person's name that others are shown (`onBehalf: "sends"`), so it
+ * runs only after the person approves exactly this call in approval-gate (`person-approval`):
+ * keep it in the deployment's `always_ask`. The item is named in its arguments (title and year, or
+ * show, season and episode), so the person approves it by name, told apart from remakes and
+ * other "Pilot"s; the handler checks every part against the item before rating.
+ */
+export const rateItem = defineFunction({
+  approvalDescribe: describeId({ id: RATE }),
+  description:
+    "Rates a film, show or episode on the person's server from 0 to 10 stars-times-two, as Plex's apps do; null clears the rating. A rating is shown to others in the person's name, so it runs only after the person approves exactly this call.",
+  error: Schema.Union([Failure, NeedsPersonApproval, NotThatItem]),
+  id: RATE,
+  input: rating.input,
   onBehalf: "sends",
   output: Done,
 });
 
 /** What the person approving a rating reads; approval-gate calls it. It changes nothing. */
-export const describeRating = describeContract(rateItem);
+export const describeRating = describeContract({
+  ...rateItem,
+  input: rating.described,
+});
 
 export const createPlaylist = defineFunction({
   description:

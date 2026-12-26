@@ -48,6 +48,7 @@ const EPISODE = {
   show: "A Show",
   title: "Pilot",
 };
+const EPISODE_ONLY = "an episode's, which the calls below have";
 const PLAYLIST = { account: "home", id: "900", name_now: "Rainy days" };
 const SHARE = {
   account: "home",
@@ -149,7 +150,7 @@ test("a rating other than the one approved sends nothing", async () => {
 });
 
 /** An approved rating naming another item than its id's rates nothing. */
-const notThatItem = (name: string, wrong: typeof RATING | typeof EPISODE) => {
+const notThatItem = (name: string, wrong: typeof rateItem.input.Type) => {
   test(`an approved rating with ${name} rates nothing`, async () => {
     const gate = new GateStandIn();
     gate.allow(rateItem, wrong, SESSION);
@@ -169,6 +170,82 @@ notThatItem("another title", { ...RATING, title: "Another Film" });
 notThatItem("another year (a remake)", { ...RATING, year: 2021 });
 notThatItem("another episode of the show", { ...EPISODE, episode: 2 });
 notThatItem("another show's pilot", { ...EPISODE, show: "Other Show" });
+notThatItem("a film's id under an episode's name", {
+  ...EPISODE,
+  id: "101",
+  title: "A Film",
+});
+notThatItem("an episode's id under a film's name", {
+  account: "home",
+  id: "202",
+  rating: 6,
+  title: "Pilot",
+  year: 1999,
+});
+
+test("a rating that names a film and an episode both is refused, and the line says so", async () => {
+  const gate = new GateStandIn();
+  const { run, sent } = standIn(gate);
+  const both = { ...EPISODE, id: "101", title: "A Film", year: 1999 };
+  const result = await run(call(rateItem, both, FROM_SESSION));
+  assert.ok(result._tag === "Failure");
+  assert.ok(!(result.failure instanceof NeedsPersonApproval));
+  assert.deepEqual(sent, []);
+  const line = await run(call(describeRating, { arguments: both }));
+  assert.ok(line._tag === "Success");
+  assert.match(line.success.summary, /^This will be refused: it names both/u);
+});
+
+test("every field a rating takes changes its line, beside long titles too", async () => {
+  const { run } = standIn(new GateStandIn());
+  const lineOf = async (input: typeof rateItem.input.Type) => {
+    const line = await run(call(describeRating, { arguments: input }));
+    assert.ok(line._tag === "Success", JSON.stringify(line));
+    return line.success.summary;
+  };
+  const held = {
+    id: "the title and the year or episode, which have to be that item's; the line has the id when there is room",
+  };
+  const film = { id: "101", rating: 8, title: "A Film", year: 1999 };
+  const { account: _account, ...episode } = EPISODE;
+  const problems = [
+    ...(await unshownFields({
+      contract: rateItem,
+      crowd: { title: "Film ".repeat(60) },
+      held: {
+        ...held,
+        episode: EPISODE_ONLY,
+        season: EPISODE_ONLY,
+        show: EPISODE_ONLY,
+      },
+      lineOf,
+      plain: film,
+      samples: [
+        { account: "work" },
+        { rating: 7 },
+        { rating: null },
+        { title: "B Film" },
+        { year: 2000 },
+      ],
+    })),
+    ...(await unshownFields({
+      contract: rateItem,
+      crowd: { show: "Show ".repeat(60), title: "Part ".repeat(60) },
+      held: { ...held, year: "a film's, which the calls above have" },
+      lineOf,
+      plain: episode,
+      samples: [
+        { account: "work" },
+        { episode: 2 },
+        { rating: 7 },
+        { season: 2 },
+        { show: "B Show" },
+        { title: "Finale" },
+      ],
+    })),
+  ];
+  assert.deepEqual(problems, []);
+});
 
 test("an approved episode named by show, season and number is rated", async () => {
   const gate = new GateStandIn();
@@ -232,20 +309,21 @@ test("the person deciding reads the item by title, the stars and the account", a
   assert.ok(rated._tag === "Success");
   assert.deepEqual(rated.success, {
     summary:
-      'Rate "A Film" (1999) with 4 of 5 stars on Plex, shown to others in your name, from the home account',
+      'Rate "A Film" (1999) with 4 of 5 stars on Plex, shown to others in your name. As account "home" (101)',
   });
   const cleared = await run(
     call(describeRating, { arguments: { ...RATING, rating: null } })
   );
   assert.ok(cleared._tag === "Success");
   assert.deepEqual(cleared.success, {
-    summary: 'Clear your Plex rating of "A Film" (1999), from the home account',
+    summary:
+      'Clear your Plex rating of "A Film" (1999). As account "home" (101)',
   });
   const episode = await run(call(describeRating, { arguments: EPISODE }));
   assert.ok(episode._tag === "Success");
   assert.deepEqual(episode.success, {
     summary:
-      'Rate "Pilot", A Show season 1 episode 1 with 3 of 5 stars on Plex, shown to others in your name, from the home account',
+      'Rate "Pilot", "A Show" season 1 episode 1 with 3 of 5 stars on Plex, shown to others in your name. As account "home" (202)',
   });
   const shared = await run(call(describeShare, { arguments: SHARE }));
   assert.ok(shared._tag === "Success");
