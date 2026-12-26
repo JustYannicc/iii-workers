@@ -25,7 +25,7 @@ import * as Database from "../src/database.ts";
 import * as Sql from "../src/sql-client.ts";
 import { databaseInMemory, refuse } from "./support/database.ts";
 import { loseAnswer } from "./support/lost-answer.ts";
-import { testWorker } from "./support/test-worker.ts";
+import { advanceUntil, testWorker } from "./support/test-worker.ts";
 
 const setup = (
   options: Sql.Options = {},
@@ -800,4 +800,108 @@ test("Persistence.layerBackingSql stores, expires and clears, and a second clien
     many: [{ born: 1815 }, undefined],
     removed: undefined,
   });
+});
+
+/** A database worker that is on the engine only from its `there`-th call on. */
+const startsLate = (there: number, code = "function_not_found") => {
+  let asked = 0;
+  const intercept: NonNullable<TestLayerOptions["intercept"]> = (
+    { functionId },
+    proceed
+  ) => {
+    asked += 1;
+    return asked < there
+      ? Effect.fail(
+          new CallFailed({ code, functionId, message: "not on the engine" })
+        )
+      : proceed;
+  };
+  return { asked: () => asked, intercept };
+};
+
+/** Makes a table as a worker does at its start, moving the clock until that is over. */
+const startedOn = async (
+  options: Sql.Options,
+  intercept: NonNullable<TestLayerOptions["intercept"]>
+) => {
+  const database = databaseInMemory();
+  const tables = Layer.effectDiscard(
+    Effect.gen(function* makeTables() {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE TABLE people (name TEXT)`;
+    })
+  ).pipe(
+    Layer.provide(Sql.layer(options)),
+    Layer.provide(database.layer),
+    Layer.provide(testWorker({ intercept }))
+  );
+  const made = await Effect.runPromise(
+    Effect.gen(function* start() {
+      const fiber = yield* Effect.forkScoped(
+        Effect.exit(Effect.scoped(Layer.build(tables)))
+      );
+      const isOver = Effect.sync(() => fiber.pollUnsafe() !== undefined);
+      yield* advanceUntil("the start is over", isOver, "1 second");
+      return yield* Fiber.join(fiber);
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  );
+  return {
+    made: made._tag === "Success",
+    writes: database.calls.filter(({ id }) => id === "database::execute"),
+  };
+};
+
+test("a worker started before the database makes its tables once it is there", async () => {
+  const late = startsLate(4);
+  const { made, writes } = await startedOn(
+    { waitAtStart: "1 minute" },
+    late.intercept
+  );
+  assert.equal(made, true);
+  assert.equal(writes.length, 1);
+  assert.equal(late.asked(), 5);
+});
+
+test("a first question that gets no answer is asked again", async () => {
+  let asked = 0;
+  const { made } = await startedOn(
+    { statementTimeout: "1 minute", waitAtStart: "1 minute" },
+    ({ functionId }, proceed) => {
+      if (!functionId.startsWith("database::")) {
+        return proceed;
+      }
+      asked += 1;
+      // The clock stands still while a call is out, so this one moves it past its own time.
+      return asked === 1
+        ? Effect.andThen(TestClock.adjust("6 seconds"), Effect.never)
+        : proceed;
+    }
+  );
+  assert.equal(made, true);
+  assert.equal(asked, 3);
+});
+
+test("a database that stays away is waited for as long as was said, then the start fails", async () => {
+  const never = startsLate(Number.POSITIVE_INFINITY);
+  const { made } = await startedOn(
+    { waitAtStart: "5 seconds" },
+    never.intercept
+  );
+  assert.equal(made, false);
+  // At once, after each of the seconds, and the table's own statement.
+  assert.ok(never.asked() >= 6 && never.asked() <= 7, String(never.asked()));
+});
+
+test("without a wait, and for a failure that waiting does not mend, nothing is asked again", async () => {
+  const absent = startsLate(2);
+  const unwaited = await startedOn({}, absent.intercept);
+  assert.equal(unwaited.made, false);
+  assert.equal(absent.asked(), 1);
+  const refused = startsLate(2, "FORBIDDEN");
+  const { made } = await startedOn(
+    { waitAtStart: "1 minute" },
+    refused.intercept
+  );
+  assert.equal(made, true);
+  assert.equal(refused.asked(), 2);
 });

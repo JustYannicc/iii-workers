@@ -25,7 +25,9 @@ const worker = layer({
 
 // The tables are made, if they are not there, before any function is served.
 const database = Layer.effectDiscard(migrate).pipe(
-  Layer.provideMerge(sqlClient({ statementTimeout: "10 seconds" }))
+  Layer.provideMerge(
+    sqlClient({ statementTimeout: "10 seconds", waitAtStart: "1 minute" })
+  )
 );
 
 const functions = Layer.mergeAll(

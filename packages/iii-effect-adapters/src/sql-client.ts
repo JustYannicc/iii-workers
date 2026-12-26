@@ -1,9 +1,18 @@
 // Effect's `SqlClient` on iii's `database` worker: every statement is one engine call, so Effect's
 // SQL modules (SqlModel, Migrator, PersistedQueue, …) keep their data in the engine's database.
-import { Context, Duration, Effect, Layer, Semaphore } from "effect";
+import {
+  Context,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Schedule,
+  Semaphore,
+} from "effect";
+import type { Cause } from "effect";
 import { Reactivity } from "effect/reactivity";
 import { SqlClient, Statement } from "effect/sql";
-import type { SqlConnection } from "effect/sql";
+import type { SqlConnection, SqlError } from "effect/sql";
 import { call } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
 
@@ -49,6 +58,15 @@ export interface Options {
   readonly transformQueryNames?: ((name: string) => string) | undefined;
   /** Renames the columns of result rows, as Effect's own drivers do. */
   readonly transformResultNames?: ((name: string) => string) | undefined;
+  /**
+   * How long `layer` waits for a database that cannot be reached yet, asking with a read that
+   * changes nothing, again a second after each failure or five seconds without an answer. What is
+   * built on the client, such as the tables a worker makes at its start, then waits too. Omitted,
+   * it does not ask. It waits for every failure Effect marks retryable, a connection that cannot be
+   * opened among them, so a wrong setting of one is reported that much later. Any other failure,
+   * and a database still away after that time, is left to the first real statement to report.
+   */
+  readonly waitAtStart?: Duration.Input | undefined;
 }
 
 // Each client needs its own transaction service, as each of Effect's drivers has.
@@ -180,6 +198,35 @@ export const make = (options: Options = {}) =>
     return Object.assign(client, { withTransaction });
   });
 
+const mayPass = (failure: Cause.TimeoutError | SqlError.SqlError) =>
+  failure._tag === "TimeoutError" || failure.isRetryable;
+
+const untilReachable = (wait: Duration.Input) =>
+  Effect.gen(function* waitForDatabase() {
+    const sql = yield* SqlClient.SqlClient;
+    let asked = 0;
+    const answered = yield* sql`SELECT 1 AS reachable`.pipe(
+      Effect.timeout("5 seconds"),
+      Effect.tapError((failure) => {
+        asked += 1;
+        return asked === 1 && mayPass(failure)
+          ? Effect.logWarning(
+              `the database cannot be reached yet: waiting for it up to ${Duration.format(Duration.fromInputUnsafe(wait))}`
+            )
+          : Effect.void;
+      }),
+      Effect.retry({
+        schedule: Schedule.spaced("1 second"),
+        while: mayPass,
+      }),
+      Effect.isSuccess,
+      Effect.timeoutOption(wait)
+    );
+    if (asked > 0 && Option.getOrElse(answered, () => false)) {
+      yield* Effect.logInfo("the database can be reached now");
+    }
+  });
+
 /**
  * `SqlClient` on the engine's `database` worker, for the worker connection from `iii-effect`'s
  * `layer`; it provides the `Reactivity` that `SqlClient` needs, as Effect's own drivers do.
@@ -216,7 +263,19 @@ export const make = (options: Options = {}) =>
  */
 export const layer = (
   options: Options = {}
-): Layer.Layer<SqlClient.SqlClient, never, IIIWorker> =>
-  Layer.effect(SqlClient.SqlClient, make(options)).pipe(
-    Layer.provide(Reactivity.layer)
-  );
+): Layer.Layer<SqlClient.SqlClient, never, IIIWorker> => {
+  const { waitAtStart } = options;
+  const client = make(options);
+  return Layer.effect(
+    SqlClient.SqlClient,
+    waitAtStart === undefined
+      ? client
+      : Effect.tap(client, (sql) =>
+          Effect.provideService(
+            untilReachable(waitAtStart),
+            SqlClient.SqlClient,
+            sql
+          )
+        )
+  ).pipe(Layer.provide(Reactivity.layer));
+};

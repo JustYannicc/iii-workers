@@ -29,6 +29,7 @@ const worker = layer({
 const store = sqlClient({
   connection: DATABASE,
   statementTimeout: "60 seconds",
+  waitAtStart: "1 minute",
 });
 
 // The tables exist before anything is served.
