@@ -3,7 +3,7 @@
 # one machine: before, after, and after with German chosen. The order swaps every round. Runs in the
 # repository's root.
 set -euo pipefail
-BEFORE=5b24d1aafd3755d5903363ab6719bc84ddfe4b77
+BEFORE=ca7113f350b7d0864feb0e58375cd5e80595b4c5
 AFTER=$(git rev-parse HEAD)
 OUT=$RUNNER_TEMP/timing; mkdir -p "$OUT"
 export CARGO_TARGET_DIR=$RUNNER_TEMP/target SKIP_UI_BUILD=1 SKIP_WEB_BUILD=1
