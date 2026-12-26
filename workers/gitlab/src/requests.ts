@@ -11,6 +11,7 @@ import { Effect, Schema } from "effect";
 
 import { NotOffered, TOO_LARGE } from "./contracts.ts";
 import { pageAfter } from "./next-page.ts";
+import { byNumber } from "./redirects.ts";
 import { API, service } from "./service.ts";
 import { settings } from "./settings.ts";
 
@@ -82,6 +83,19 @@ export const givenKeys = (body: Readonly<Record<string, unknown>>) =>
 
 type Query = Readonly<Record<string, string | number | boolean | undefined>>;
 
+/**
+ * One GET as the account, its answer with the headers connect passes back. Every function's own read of
+ * GitLab's API goes this way: it follows only where a project has gone (redirects.ts). A file does not,
+ * which GitLab may keep at another host (`service.download`).
+ */
+export const read = (
+  asked: Pick<ServiceCall, "accept" | "account" | "query"> & At
+) =>
+  service.sendHeldWithHeaders(
+    { ...asked, method: "GET", redirects: "none" },
+    byNumber(asked)
+  );
+
 /** One GET as the account, decoded with the schema. */
 export const get = <A>(
   account: string | undefined,
@@ -89,9 +103,10 @@ export const get = <A>(
   schema: Schema.Codec<A, unknown>,
   query?: Query
 ) =>
-  service
-    .send({ account, method: "GET", ...where, query })
-    .pipe(service.as(schema));
+  read({ account, ...where, query }).pipe(
+    Effect.map(({ body }) => body),
+    service.as(schema)
+  );
 
 /**
  * Follow GitLab's next link, even on a short page. Without a next link, a full
@@ -106,7 +121,7 @@ export const getPage = <A>(
     readonly per_page: number;
   }
 ) =>
-  service.sendWithHeaders({ account, method: "GET", ...where, query }).pipe(
+  read({ account, ...where, query }).pipe(
     Effect.flatMap(({ body, headers }) =>
       Effect.gen(function* readPage() {
         const items = yield* Effect.succeed(body).pipe(
@@ -141,7 +156,7 @@ export const everyPage = <A>(
   Effect.gen(function* allPages() {
     const items: A[] = [];
     let page = 1;
-    for (let read = 0; read < PAGES; read += 1) {
+    for (let turn = 0; turn < PAGES; turn += 1) {
       const found = yield* getPage(account, where, schema, {
         ...query,
         page,

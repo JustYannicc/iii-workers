@@ -44,6 +44,8 @@ export interface Change {
   readonly longest: (text: string) => Promise<string>;
   /** Approved, and the change itself refused with words of GitLab's own. */
   readonly refused: () => Promise<Refusal | undefined>;
+  /** Approved, each read by itself sent on to there: those after which the change was made all the same. */
+  readonly sentOn: (to: string) => Promise<readonly string[]>;
   /** Made by another worker, outside any session. */
   readonly unasked: () => Promise<Ran>;
 }
@@ -192,6 +194,30 @@ export const change = <I extends object, O, E>(spec: {
       const { cause } = await failing(refusing);
       assert.ok(!JSON.stringify(cause).includes("words of the service"));
       return refusedWith(cause);
+    },
+    sentOn: async (to) => {
+      allow();
+      const asked = worker();
+      await asked.run(call(contract, input, fromSession));
+      const looks = asked.sent.filter(reads).map(wentTo);
+      const went: string[] = [];
+      for (const look of new Set(looks)) {
+        allow();
+        const redirecting = gitlab((sent) => {
+          if (!reads(sent)) {
+            return ok(answers);
+          }
+          return wentTo(sent) === look
+            ? { body: null, headers: { location: to }, status: 302 }
+            : has(sent);
+        });
+        // oxlint-disable-next-line no-await-in-loop -- one gate, one call at a time.
+        await redirecting.run(call(contract, input, fromSession));
+        if (redirecting.sent.some((sent) => !reads(sent))) {
+          went.push(look);
+        }
+      }
+      return went;
     },
     unasked: async () => {
       allow();

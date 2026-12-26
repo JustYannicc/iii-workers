@@ -79,6 +79,33 @@ test("a redirect within GitLab is held to the same rules as the first address", 
   assert.equal(circle.sent.length, 6);
 });
 
+const LATEST = "/api/v4/projects/42/releases/permalink/latest";
+test("the latest release is read whatever its tag, though GitLab writes that otherwise than a caller may", async () => {
+  // Ruby's url_encode, as GitLab makes the redirect, and encodeURIComponent.
+  for (const [written, plain] of [
+    ["v1%21%27%28%29%2A", "v1!'()*"],
+    ["v1%2a", "v1*"],
+    ["a%2Fb~1.0", "a%2Fb~1.0"],
+    ["v1%2B%C3%BC", "v1%2B%C3%BC"],
+  ] as const) {
+    const { run, sent } = gitlab((request) =>
+      request.path === LATEST
+        ? moved(`/api/v4/projects/42/releases/${written}`)
+        : ok({ tag_name: "it" })
+    );
+    // oxlint-disable-next-line no-await-in-loop -- one after the other says which one it was.
+    const result = await run(call(apiGet, { path: LATEST }));
+    assert.equal(result._tag, "Success", written);
+    assert.equal(sent.at(-1)?.path, `/api/v4/projects/42/releases/${plain}`);
+  }
+  const { run, sent } = gitlab(ok({}));
+  const typed = await run(
+    call(apiGet, { path: "/api/v4/projects/42/releases/v1%21" })
+  );
+  assert.equal(typed._tag, "Failure");
+  assert.equal(sent.length, 0);
+});
+
 const PAGE = "/api/v4/projects/team%2Fengine/wikis/home";
 const deletion: typeof api.input.Type = { method: "DELETE", path: PAGE };
 
