@@ -231,14 +231,6 @@ const standIns = (world: World) =>
     ),
     implement(notify, (input) =>
       Effect.gen(function* telling() {
-        if (world.notifyAway > 0) {
-          world.notifyAway -= 1;
-          return yield* new CallFailed({
-            code: "function_not_found",
-            functionId: notify.id,
-            message: "notify is not there",
-          });
-        }
         world.notices.push(input);
         const refusal = world.untold.shift();
         if (refusal !== undefined) {
@@ -346,6 +338,21 @@ export const onWorld = async <A, E>(
           },
           worker: world.caller,
         },
+        // As the engine says it of a worker that is not there: no word of notify's own.
+        intercept: ({ functionId }, proceed) =>
+          Effect.suspend(() => {
+            if (functionId !== notify.id || world.notifyAway === 0) {
+              return proceed;
+            }
+            world.notifyAway -= 1;
+            return Effect.fail(
+              new CallFailed({
+                code: "function_not_found",
+                functionId,
+                message: "notify is not there",
+              })
+            );
+          }),
         name: "apps",
         onObserve: ({ options, source }) => {
           world.observed.push({ id: options.id ?? "", source });

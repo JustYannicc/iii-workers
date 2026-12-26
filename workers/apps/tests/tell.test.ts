@@ -345,11 +345,7 @@ test("what surely was not sent is tried again under the same id, but not when it
       world.messages.set(chat, [...read, asked("say")]);
       world.untold.push(
         new NowhereToTell({ passing: true, reason: "nobody said who called" }),
-        new CallFailed({
-          code: "function_not_found",
-          functionId: "messages::notes::send",
-          message: "not there",
-        })
+        new NowhereToTell({ passing: true, reason: "messages is away" })
       );
       assert.deepEqual(yield* tellIn(chat), { told: true });
       const second = yield* started([READ, TELL]);
