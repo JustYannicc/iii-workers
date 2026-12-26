@@ -151,7 +151,8 @@ const Confirmation = Schema.Struct({ message: Schema.String });
 
 /**
  * After the confirm click, a run that failed may still have returned the book: the library says
- * whether it did. Gone from it, the return went through; still there, the MaybeDone stands.
+ * whether it did. Gone from it, the return went through; still there, or with a library that cannot be
+ * read, the MaybeDone stands: a failed look says nothing of the click before it.
  */
 const settled = (
   maybe: MaybeDone,
@@ -160,6 +161,7 @@ const settled = (
   asin: string
 ) =>
   owns(account, marketplace, asin).pipe(
+    Effect.mapError(() => maybe),
     Effect.flatMap((still) =>
       still ? Effect.fail(maybe) : Effect.succeed({ message: "" })
     )
