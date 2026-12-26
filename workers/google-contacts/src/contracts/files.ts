@@ -89,7 +89,7 @@ export const importPeople = defineFunction({
       Schema.Struct({
         at: Schema.Int.annotate({
           description:
-            "The first contact not created, counting the file's contacts from 0; pass as start_at.",
+            "Where to go on, counting the file's contacts from 0: the first contact not created. Pass it as start_at.",
         }),
         reason: Schema.String,
       })

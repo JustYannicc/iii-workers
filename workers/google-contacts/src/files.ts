@@ -6,6 +6,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { bodyOf } from "./body.ts";
 import { exportPeople, importPeople } from "./contracts/files.ts";
 import type { ContactFields } from "./contracts/person.ts";
+import { ContactName } from "./contracts/shared.ts";
 import {
   exportPeople as writeFile,
   importPeople as readFile,
@@ -104,7 +105,7 @@ const Created = Schema.Struct({
     Schema.Array(
       Schema.Struct({
         person: Schema.optionalKey(
-          Schema.Struct({ resourceName: Schema.String })
+          Schema.Struct({ resourceName: ContactName })
         ),
       })
     )
@@ -168,23 +169,33 @@ export const importPeopleLive = implement(importPeople, (input) =>
     // One batch after another, as Google asks for changes to one person; the first refusal stops
     // the import and says where, so a second call goes on from there without repeats.
     for (const [index, batch] of batches(labelled).entries()) {
+      const first = start + index * BATCH;
+      const taken = yield* Effect.result(
+        service.send({
+          account: input.account,
+          body: {
+            contacts: batch.map((each) => ({
+              contactPerson: bodyOf(each).body,
+            })),
+            readMask: "names",
+          },
+          method: "POST",
+          path: "/v1/people:batchCreateContacts",
+        })
+      );
+      if (taken._tag === "Failure") {
+        stopped = { at: first, reason: taken.failure.message };
+        break;
+      }
+      // Google has made the batch by now, so a next call goes on after it, whatever its answer reads.
       const answer = yield* Effect.result(
-        service
-          .send({
-            account: input.account,
-            body: {
-              contacts: batch.map((each) => ({
-                contactPerson: bodyOf(each).body,
-              })),
-              readMask: "names",
-            },
-            method: "POST",
-            path: "/v1/people:batchCreateContacts",
-          })
-          .pipe(service.as(Created))
+        Effect.succeed(taken.success).pipe(service.as(Created))
       );
       if (answer._tag === "Failure") {
-        stopped = { at: start + index * BATCH, reason: answer.failure.message };
+        stopped = {
+          at: first + batch.length,
+          reason: `Google took the contacts from ${first} to ${first + batch.length - 1}, and what it answered about them could not be read, so they are missing in created: look for them under the label before importing them again.`,
+        };
         break;
       }
       created.push(
