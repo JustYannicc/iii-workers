@@ -14,7 +14,6 @@ import {
   callNames,
   deleteAccount,
   findAccount,
-  findService,
   findSuite,
   giveTitle,
   leaveTitle,
@@ -123,13 +122,12 @@ import {
   sitesOf,
 } from "./web-session-custody.ts";
 
-/** The service a call is for and the account of its suite it means, named on the wide event. */
-const resolve = Effect.fnUntraced(function* resolve(input: {
-  readonly service: string;
-  readonly account?: string;
-}) {
-  const found = yield* findService(input.service);
-  const record = yield* findAccount(suiteOf(found), input.account, found.id);
+/** The account of a service's suite a call means, and the service at its address; on the wide event. */
+const resolve = Effect.fnUntraced(function* resolve(
+  found: Service,
+  account: string | undefined
+) {
+  const record = yield* findAccount(suiteOf(found), account, found.id, found);
   const log = yield* EvlogLogger;
   log.set({ connect: { account: record.account, service: found.id } });
   // At the account's own address, for a service that has one per account.
@@ -747,7 +745,7 @@ const requestBody = (
       return yield* requestRefused(refused);
     }
     const { discovered } = carried.api;
-    const { record: account, service } = yield* resolve(input);
+    const { record: account, service } = yield* resolve(carried, input.account);
     const record = yield* beginObservation(account);
     // A store a request names is one of the fixed list, checked before any token is read.
     const store =

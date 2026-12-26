@@ -1287,15 +1287,16 @@ const titleLeads = Effect.fnUntraced(function* titleLeads(
 
 /**
  * The account a name given in a call leads to: the one stored under it, else the one account of the
- * suite whose title it is.
+ * suite whose title it is. `member` as readied takes it.
  */
 export const namedAccount = Effect.fnUntraced(function* namedAccount(
   service: string,
-  name: string
+  name: string,
+  member?: Service
 ) {
   const stored = yield* accounts.get(keyOf(service, name));
   if (Option.isSome(stored)) {
-    return Option.some(yield* readied(stored.value));
+    return Option.some(yield* readied(stored.value, member));
   }
   const titled = (yield* accountsOf(service)).filter(
     ({ title }) => title === name
@@ -1304,7 +1305,7 @@ export const namedAccount = Effect.fnUntraced(function* namedAccount(
   if (only === undefined || titled.length !== 1) {
     return Option.none<AccountRecord>();
   }
-  const record = yield* readied(only);
+  const record = yield* readied(only, member);
   return (yield* titleLeads(record, name))
     ? Option.some(record)
     : Option.none<AccountRecord>();
@@ -1427,12 +1428,14 @@ export const accountAt = Effect.fnUntraced(function* accountAt(
 
 /**
  * The account of a suite a call means: the one its name leads to (namedAccount), else the suite's
- * default. `via` is the service the call was for, which the sign-in link in a failure turns on.
+ * default. `via` is the service the call was for, which the sign-in link in a failure turns on, and
+ * `member` its description, for a caller that has just read it (readied).
  */
 export const findAccount = Effect.fnUntraced(function* findAccount(
   service: string,
   account: string | undefined,
-  via: string = service
+  via: string = service,
+  member?: Service
 ) {
   // The common cases are one read: the account named, or the default that was chosen.
   const wanted =
@@ -1440,14 +1443,14 @@ export const findAccount = Effect.fnUntraced(function* findAccount(
   if (wanted !== undefined) {
     const found = yield* account === undefined
       ? accounts.get(keyOf(service, wanted))
-      : namedAccount(service, wanted);
+      : namedAccount(service, wanted, member);
     if (Option.isSome(found)) {
-      return yield* readied(found.value);
+      return yield* readied(found.value, member);
     }
   }
   const { fallback, records } = yield* accountsAndDefault(service);
   if (account === undefined && Option.isSome(fallback)) {
-    return yield* readied(fallback.value);
+    return yield* readied(fallback.value, member);
   }
   return yield* missingAccount(
     service,
@@ -1927,9 +1930,17 @@ const readiedChange = (
  * one's customer id and device moved out once its grant is read back and holds them, its name set
  * to the person's (no grant read is needed for that), and one from before ids given its account
  * id. Whoever writes first wins; the record read back is the one kept.
+ *
+ * Whether it is an Amazon one is asked of its suite's services. A `member` of that suite the caller
+ * has just read answers for them all, since a suite has one sign-in (whyNotInSuite in services.ts);
+ * without one every registered service is listed.
  */
-const readied = Effect.fnUntraced(function* readied(record: AccountRecord) {
-  const members = yield* membersOf(record.service);
+const readied = Effect.fnUntraced(function* readied(
+  record: AccountRecord,
+  member?: Service
+) {
+  const members =
+    member === undefined ? yield* membersOf(record.service) : [member];
   const customer = yield* customerToHash(record, members);
   if (Option.isNone(readiedChange(record, customer, members))) {
     return record;
