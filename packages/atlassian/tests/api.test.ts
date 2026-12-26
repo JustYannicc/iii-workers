@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { request as connectRequest } from "connect/contracts";
 import { asSent } from "connect/testing";
 import { Effect, Layer, Schema } from "effect";
-import { call, serve, testLayer } from "iii-effect";
+import { call, serve, testLayer, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
@@ -17,6 +17,7 @@ import {
   catalogLines,
   withCatalog,
 } from "../src/catalog.ts";
+import { schemasOf } from "../src/schemas.ts";
 import { scopeRefusal } from "../src/scopes.ts";
 import { tables } from "../src/tables.ts";
 
@@ -269,6 +270,51 @@ test("every function declares its answer's shape, and a real answer is passed on
   next = { ok: true };
 });
 
+/** What the wide event of one call of get-issue says of an answer. */
+const saidOf = async (answer: Schema.Json) => {
+  next = answer;
+  const events: unknown[] = [];
+  const getIssue = byName(tables.jira, "get-issue");
+  const result = await Effect.runPromise(
+    Effect.result(call(getIssue.spec, { issueIdOrKey: "PROJ-1" })).pipe(
+      Effect.provide(
+        serve(getIssue).pipe(
+          Layer.provideMerge(
+            testLayer({
+              onEvent: (event) => {
+                events.push(event);
+              },
+            })
+          )
+        )
+      )
+    )
+  );
+  next = { ok: true };
+  await Effect.runPromise(
+    waitFor("the call's wide event", () => events.length > 0)
+  );
+  assert.ok(result._tag === "Success", String(result));
+  return { came: result.success, said: JSON.stringify(events) };
+};
+test("an answer in another form than documented comes back as it came, and the wide event names the operation alone", async () => {
+  const ODD = [
+    { fields: { summary: "Roof words" }, id: 10_001, key: "PROJ-1" },
+    [{ key: "Roof words" }],
+    "Roof words",
+  ];
+  for (const odd of ODD) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other: every worker of a process writes its events to one place
+    const { came, said } = await saidOf(odd);
+    assert.deepEqual(came, odd);
+    assert.match(said, /"undocumented_answer":"get-issue"/u);
+    assert.doesNotMatch(said, /Roof words/u);
+  }
+  const { said } = await saidOf({ fields: {}, id: "10001", key: "PROJ-1" });
+  assert.match(said, /"operation":"get-issue"/u);
+  assert.doesNotMatch(said, /undocumented_answer/u);
+});
+
 test("an operation that documents no answer answers null", async () => {
   next = "unexpected text";
   const deleteIssue = byName(tables.jira, "delete-issue");
@@ -430,39 +476,21 @@ test("an operation named in `refused` by its segment is refused unsent with its 
   assert.equal(sent.length, 1);
 });
 
-/** get-issue alone, its answer read with `withhold` as the service's. */
-const getIssueWithheld = (withhold: readonly string[]) => {
-  const [built] = apiFunctions({
-    at,
-    failure: Refused,
-    table: {
-      ...tables.jira,
-      operations: tables.jira.operations.filter(
-        (op) => op.name === "get-issue"
-      ),
-    },
-    withhold,
-  });
-  assert.ok(built);
-  return built;
-};
-
-test("a field the service withholds takes any JSON in the answer, where Atlassian documents an object", async () => {
+test("a field the service withholds is as documented with any JSON in its place", () => {
   // connect answers [withheld] for `fields`, an object in Atlassian's document.
-  next = { fields: "[withheld]", id: "10001", key: "PROJ-1" };
-  const strict = getIssueWithheld([]);
-  const refusedAnswer = await run(
-    strict,
-    call(strict.spec, { issueIdOrKey: "PROJ-1" })
-  );
-  assert.equal(refusedAnswer._tag, "Failure");
-  const loose = getIssueWithheld(["fields"]);
-  const answered = await run(
-    loose,
-    call(loose.spec, { issueIdOrKey: "PROJ-1" })
-  );
-  assert.equal(answered._tag, "Success");
-  next = { ok: true };
+  const answer = { fields: "[withheld]", id: "10001", key: "PROJ-1" };
+  const table = {
+    ...tables.jira,
+    operations: tables.jira.operations.filter((op) => op.name === "get-issue"),
+  };
+  const fitsWith = (withhold: readonly string[]) =>
+    schemasOf(table, { withhold }).map(
+      ({ operation }) =>
+        operation.documented !== undefined &&
+        Schema.is(operation.documented)(answer)
+    );
+  assert.deepEqual(fitsWith([]), [false]);
+  assert.deepEqual(fitsWith(["fields"]), [true]);
 });
 
 /** create-issue alone, refusing with the reason it is given, sent with `withhold` as the service's. */

@@ -3,14 +3,14 @@
 // functions around it.
 import type { Withheld } from "connect/contracts";
 import { given as withGiven } from "connect/service";
-import type { Schema } from "effect";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
 
 import type { Operation, OperationTable, Refusal, Sender } from "./api.ts";
 import { textAt } from "./given.ts";
 import type { Given } from "./given.ts";
 import { dotSegment, requestOf } from "./request.ts";
+import type { Documented } from "./schemas.ts";
 import { scopeRefusal } from "./scopes.ts";
 import { bodyRefusal } from "./withheld.ts";
 
@@ -105,7 +105,7 @@ export const callOperation = <
 >(
   options: Calling<S, F, R>,
   table: OperationTable,
-  operation: Operation,
+  operation: Documented,
   given: Given,
   ready: (at: S) => Effect.Effect<Given | undefined, F2, R2> = () =>
     Effect.succeed(undefined)
@@ -156,5 +156,14 @@ export const callOperation = <
       return { ...withGiven({ blanked }), base64, content_type };
     }
     const answer = yield* at.send(request);
-    return answersNothing(operation) ? null : (answer ?? null);
+    if (answersNothing(operation)) {
+      return null;
+    }
+    const came = answer ?? null;
+    const { documented } = operation;
+    if (documented !== undefined && !Schema.is(documented)(came)) {
+      // That it did, and never what it was: an answer holds what people wrote.
+      log.set({ [table.worker]: { undocumented_answer: operation.name } });
+    }
+    return came;
   });

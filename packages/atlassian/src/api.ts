@@ -4,7 +4,8 @@
 // body as Atlassian documents them, plus `account` and `site`. Reads are marked readOnly; every
 // other operation is a write. The answer is Atlassian's JSON as it comes: Atlassian's documents
 // describe it, and its documented shapes are too loose for this worker to stand behind field by
-// field, so a function that read them strictly would refuse real answers.
+// field, so a function that read them strictly would refuse real answers. One in another form than
+// documented is passed on as it came, and the wide event says that it was.
 import type { ServiceCall } from "connect/service";
 import type { Effect, JsonSchema } from "effect";
 import { defineFunction, implement } from "iii-effect";
