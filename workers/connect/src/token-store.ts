@@ -292,6 +292,12 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
           implement(storeChanged, ({ input }) =>
             Effect.gen(function* storeChangedHandler() {
               const log = yield* EvlogLogger;
+              // A copy is named after an item of the person's vault, and nothing here keeps one's
+              // value: its name goes no further, neither on the wide event nor to who listens.
+              if (isCopyName(input.name)) {
+                log.set({ connect: { vault_copy_changed: true } });
+                return {};
+              }
               log.set({ connect: { changed: input.name } });
               yield* PubSub.publish(changed, input.name);
               return {};

@@ -326,8 +326,8 @@ export const releaseLogin = defineFunction({
     "the browser worker, which types it into the page's own form and returns it to nobody; never an agent, and this function answers no caller but browser",
 });
 
-// Connect connects a key the person already keeps in the vault, asked for by its name
-// (connect::vault-keys::*). A failure is a reply, as for the secrets backend.
+// Connect connects a key the person already keeps in the vault, or copies it for another worker,
+// asked for by its name (connect::vault-keys::*). A failure is a reply, as for the secrets backend.
 const keyId = Schema.String.annotate({
   description: "The item's id, as `list` gave it. Opaque to connect.",
 });
@@ -360,7 +360,7 @@ export const listKeys = defineFunction({
 export const releaseKey = defineFunction({
   callerBound: true,
   description:
-    "The value of one key a person put in the vault, with the title and websites the item has now, for connect to check against the service it is for before it keeps the key. Answers only the connect worker.",
+    "The value of one key a person put in the vault, with the title and websites the item has now, for connect to check before it keeps the key for a service or copies it for another worker. Answers only the connect worker.",
   id: "onepassword::keys::release",
   input: Schema.Struct({ id: keyId }),
   internal: true,
@@ -375,5 +375,5 @@ export const releaseKey = defineFunction({
   ]),
   readOnly: true,
   returnsCredential:
-    "the connect worker, which keeps it as its own secret and sends it only to the service the item names; never an agent, and this function answers no caller but connect",
+    "the connect worker, which keeps it as its own secret and sends it only to the service the item names, or stores a copy that one worker of its own list alone can read; never an agent, and this function answers no caller but connect",
 });

@@ -48,7 +48,7 @@ Entry `default-onepassword` in the default Compose namespace (`onepassword` when
 | --- | --- | --- |
 | `vault` | empty | The vault new items go to, by name or id. Required. Items are read and deleted only in this vault: a reference into any other is refused, so changing it strands the items made before until it is changed back. The vault it names is remembered for 10 minutes, so a put does not list vaults each time |
 | `logins_vault` | empty | The vault with the person's website logins, by name or id. Empty: none are offered. Use another vault than `vault`: items this worker keeps for `secrets` are never offered, wherever they are |
-| `offer_keys` | off | Agents may find the keys a person put in `vault` themselves by name, and have one connected: see [Your own keys](#your-own-keys) |
+| `offer_keys` | off | Agents may find the keys a person put in `vault` themselves by name, and have one connected or copied for the GitHub worker: see [Your own keys](#your-own-keys) |
 
 | Environment | What it is |
 | --- | --- |
@@ -146,12 +146,13 @@ A failure is a reply with a code, as above: `LOGINS_FORBIDDEN` (not the browser 
 
 ## Your own keys
 
-With `offer_keys` on, an agent can look for an API key you put in `vault` yourself and have a service connected with it, by name. It uses [connect](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect)'s `connect::vault-keys::find` and `connect::vault-keys::use`; this worker answers connect alone, by name, with the same trust in worker names as the rest of it.
+With `offer_keys` on, an agent can look for an API key you put in `vault` yourself and, by name, have a service connected with it or have it copied for the GitHub worker. It uses [connect](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect)'s `connect::vault-keys::find`, `connect::vault-keys::use` and `connect::vault-keys::copy-for`; this worker answers connect alone, by name, with the same trust in worker names as the rest of it.
 
 - **Found:** active API Credential and Password items without the `iii-secret` tag. Never a Login item, a note, any other kind, or a secret `secrets` keeps here. No other vault is looked at.
 - **The key** is the item's own `credential` field (API Credential) or `password` field (Password). An API Credential's `hostname` counts as one of its websites when it is a public address; a listing does not show it, so only `release` answers it. No other field leaves this worker.
-- **Where it may go** is connect's to judge, from the item: name the service's website in it, or, without any website, call the item what the service is called (`Notes API key`).
-- **A copy:** connect keeps the key as a secret of its own. Changing or deleting your item later does not change what is connected.
+- **Which service it may be connected to** is connect's to judge, from the item: name the service's website in it, or, without any website, call the item what the service is called (`Notes API key`).
+- **What is connected is a copy:** connect keeps the key as a secret of its own. Changing or deleting your item later does not change what is connected.
+- **Copied for the GitHub worker:** any of these keys, whatever its item names, for example to store it as a secret of a repository's workflows. Only that worker can read the copy, and it asks you before it sends the key anywhere. The copy goes once it was used, or after a day. No other worker can get one.
 
 The token needs no more access than it has: these items are in the vault it already reads. Refusals are `KEYS_FORBIDDEN` (not the connect worker), `KEYS_NOT_OFFERED`, `KEY_NOT_FOUND`, `VALUE_MISSING`, or one of the vault and token codes.
 

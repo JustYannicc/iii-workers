@@ -235,6 +235,26 @@ test("a copy goes after a day and not before, and one that was used is forgotten
   assert.equal(vault.asked, 0);
 });
 
+test("a copy that is gone after its use is forgotten at the next look, and the vault is not asked for it", async () => {
+  const { made, run, vault } = world([
+    { title: "used", value: KEY },
+    { title: "replaced", value: KEY },
+  ]);
+  assert.ok(Exit.isSuccess(await run(copy("used"))));
+  assert.ok(Exit.isSuccess(await run(copy("replaced"))));
+  // The worker it was for deleted each, and somebody keeps another secret under one name since.
+  made.secrets.delete("copy.github.used");
+  made.secrets.set("copy.github.replaced", "theirs");
+  vault.asked = 0;
+  assert.ok(Exit.isSuccess(await run(check)));
+  const left = await run(vaultCopies.list);
+  assert.ok(Exit.isSuccess(left));
+  assert.deepEqual(left.value, []);
+  assert.ok(Exit.isSuccess(await run(check)));
+  assert.equal(vault.asked, 0);
+  assert.equal(made.secrets.get("copy.github.replaced"), "theirs");
+});
+
 test("every copy goes once the person turned the offer off, and none is made", async () => {
   const { made, run, vault } = world([{ title: "npm", value: KEY }]);
   assert.ok(Exit.isSuccess(await run(copy("npm"))));
