@@ -20,7 +20,7 @@ import {
 } from "./contracts.ts";
 import type { Member } from "./contracts.ts";
 import { heldTo, personOf } from "./held.ts";
-import { below, fixedAt, get, projectAt } from "./requests.ts";
+import { below, change, fixedAt, get, projectAt } from "./requests.ts";
 import { API, note, service } from "./service.ts";
 import { Entrance, Listed, orNull, throughGroups } from "./through-groups.ts";
 
@@ -206,18 +206,16 @@ export const addMemberLive = implement(
       const { account, project } = call;
       yield* note({ project, role });
       const { id } = yield* isPerson(call);
-      const answer = yield* service
-        .send({
-          account,
-          body: given({
-            access_level: levelOf(role),
-            expires_at: expires_at ?? undefined,
-            user_id: id,
-          }),
-          method: "POST",
-          ...membersOf(project),
-        })
-        .pipe(service.as(Answered));
+      const answer = yield* change({
+        account,
+        body: given({
+          access_level: levelOf(role),
+          expires_at: expires_at ?? undefined,
+          user_id: id,
+        }),
+        method: "POST",
+        ...membersOf(project),
+      }).pipe(service.as(Answered));
       const { done, ...outcome } = yield* outcomeOf(answer, {
         expires_at,
         role,
@@ -229,7 +227,7 @@ export const addMemberLive = implement(
 export const changeMemberLive = implement(
   changeMember,
   ({ expires_at, expires_at_now, role, ...call }) =>
-    Effect.gen(function* change() {
+    Effect.gen(function* update() {
       yield* requirePersonApproval(changeMember);
       const { account, project } = call;
       yield* note({ project, role });
@@ -238,15 +236,13 @@ export const changeMemberLive = implement(
         return yield* new NotOffered(AWAITING);
       }
       yield* heldTo("member", before.expires_at === expires_at_now);
-      const answer = yield* service
-        .send({
-          account,
-          // Both, always: GitLab leaves an end date that is not sent as it is.
-          body: { access_level: levelOf(role), expires_at },
-          method: "PUT",
-          ...memberAt(project, before.id),
-        })
-        .pipe(service.as(Answered));
+      const answer = yield* change({
+        account,
+        // Both, always: GitLab leaves an end date that is not sent as it is.
+        body: { access_level: levelOf(role), expires_at },
+        method: "PUT",
+        ...memberAt(project, before.id),
+      }).pipe(service.as(Answered));
       const { done, ...outcome } = yield* outcomeOf(answer, {
         expires_at,
         role,
@@ -272,7 +268,7 @@ export const removeMemberLive = implement(
       );
       const through = yield* throughGroups(account, project, there, before.id);
       yield* heldTo("member", through === through_groups, "other_access");
-      yield* service.send({
+      yield* change({
         account,
         method: "DELETE",
         ...memberAt(project, before.id),

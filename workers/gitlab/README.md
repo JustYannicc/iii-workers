@@ -59,7 +59,7 @@ A list takes `page` and `per_page`. Pass a numeric `next_page` back as `page`. K
 
 Stop at a null `next_page`. If a nonempty page repeats the previous page's IDs in the same order, stop before adding it and report the list as incomplete. Use stable keys such as file paths for entries without IDs. A server can ignore `page`. Each list call sees only its own page, so only the caller can compare it with the previous one. Older workers may omit `next_page`, in which case completeness is unknown.
 
-A read's answer comes from the GitLab that was asked: a redirect is not followed, but for the one GitLab makes when a project was renamed or moved, to the same address with the project's number. A group or a user goes by its present path alone; GitLab answers 404 for an old one. A file is fetched from where GitLab keeps it, which can be another host.
+A read's answer comes from the GitLab that was asked: a redirect is not followed, but for the one GitLab makes when a project was renamed or moved, to the same address with the project's number. A group or a user goes by its present path alone; GitLab answers 404 for an old one. `gitlab::api::get` follows any redirect within GitLab whose address it would also take from a caller. A change follows none, and says then that nobody can tell whether it was made; `gitlab::api` says of one within GitLab that nothing was sent on. A file is fetched from where GitLab keeps it, which can be another host.
 
 The worker follows GitLab's `rel="next"` link first, then a nonempty `X-Next-Page` header. If neither names a page, the worker compares the item count with the requested size or the smaller size GitLab reports in `X-Per-Page`. In this case a full page gives the following page number, while a short or empty page gives null. Malformed paging information and a full page at the largest safe page number (9,007,199,254,740,991) fail with `UnexpectedAnswer`.
 
@@ -153,6 +153,8 @@ Every file comes as it is, JSON and pages too. An answer says `blanked: true` wh
 GitLab leaves CI/CD variables, webhooks, integrations and encrypted tokens out of a project's export, and runner and SAML tokens out of a group's. What people wrote into the repository, the issues and the comments is in it as it stands, and so are names, public email addresses, the addresses of people invited to the project and of those who committed, and custom attributes.
 
 Where GitLab keeps files in an object store it sends the request on there. Connect follows over HTTPS, without anything of the account's; a store without HTTPS refuses with `NotOffered`.
+
+No function reads these where GitLab keeps them in an object store: a Helm channel's `index.yaml`, the metadata of an RPM repository, the indexes and specs of RubyGems, and the files of a relations export. A person downloads them, or a package manager does.
 
 ### What runs in the person's own projects
 
@@ -527,7 +529,7 @@ A path spelled so connect would not match it to its endpoint (`variables.json`, 
 | `AccountNotFound` | No GitLab account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | GitLab no longer takes the token: it expired or was revoked | A person opens its `sign_in_url` |
 | `ServiceUnavailable` | GitLab or connect could not be reached, or did not answer in time | Try again later; for a change, look first whether it is there, since GitLab may have done it |
-| `ServiceRefused` | GitLab answered with an error, such as `404 Project Not Found`, or with a redirect that is not followed; `redirected_to` names another host when it leads to one | Read its `reason`. A change that was redirected to another host may have happened: look before sending it again |
+| `ServiceRefused` | GitLab answered with an error, such as `404 Project Not Found`, or with a redirect that is not followed; `redirected_to` names another host when it leads to one, but not for `gitlab::api` | Read its `reason`. A change that was redirected to another host may have happened: look before sending it again |
 | `LineNotPlaced` | A comment on a line has no place in the diff that was read, GitLab no longer has that diff, or `sha` alone does not say which it was; nothing was posted | Read `gitlab::mr::diff` again and comment with the `sha` and `version` it gives |
 | `UnexpectedAnswer` | GitLab answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `AnswerTooLarge` | An answer other than a download or a log is larger than connect hands on (10 MB unless set otherwise) | For a list or a diff, ask for a smaller page; otherwise raise connect's `most_answer_megabytes` |
