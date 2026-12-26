@@ -4,6 +4,7 @@ import {
   either,
   exact,
   exactList,
+  listAt,
   quoted,
   textAt,
   valueAt,
@@ -41,7 +42,7 @@ import {
   themeNow,
 } from "../names/spaces.ts";
 import { spaceOfId, spaceOfKey } from "../names/things.ts";
-import { hasOnly, roles, templateLabels, whom } from "../shows.ts";
+import { OTHERWISE, hasOnly, roles, templateLabels, whom } from "../shows.ts";
 import { badText, storageText } from "../texts.ts";
 import type { ConfluenceMarks } from "./refusing.ts";
 
@@ -179,7 +180,7 @@ export const spaces: ConfluenceMarks = {
       names: { ...bySpaceKeyOld, right: rightTaken },
       said: ["id", "spaceKey"],
       says: (call) =>
-        `Take a right in ${theSpace(call)} away: ${rightSaid(call.name("right"))}. Without the right to read it, all others go too`,
+        `Take a right in ${theSpace(call)} away: ${rightSaid(call.name("right"))}. Without the right to read it, all others go too. ${OTHERWISE}`,
     }),
     mark: "sends",
     refusedFor: (given) => {
@@ -387,6 +388,12 @@ export const spaces: ConfluenceMarks = {
   "api::set-space-role-assignments": {
     asks: asks({
       also: { body: roles },
+      givesNothing: (given, id) =>
+        listAt(given, "body").every(
+          (assignment) =>
+            textAt(assignment, "principal", "principalId") !== id ||
+            textAt(assignment, "roleId") === undefined
+        ),
       names: {
         ...bySpaceId,
         can: rolesForAll,

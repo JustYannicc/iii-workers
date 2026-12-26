@@ -1,9 +1,9 @@
 // Who may see or change something now, and how confidential it is.
-import { listAt, one, several, textAt, valueAt } from "atlassian";
+import { listAt, namesGiven, one, several, textAt, valueAt } from "atlassian";
 import type { Given } from "atlassian";
 import { Effect, Predicate, Schema } from "effect";
 
-import { BY_ID, toldApart } from "../apart.ts";
+import { ANYONE, BY_ID, toldApart } from "../apart.ts";
 import { orElse, partOf } from "../before.ts";
 import { isAnyone } from "../lists.ts";
 import { service } from "../service.ts";
@@ -193,9 +193,21 @@ const principals = (given: Given) =>
     listAt(permission, "principals")
   );
 
+/** The account ids of everyone a call puts on a list. */
+export const peopleOn = (given: Given) =>
+  principals(given).flatMap((each) => {
+    const id = textAt(each, "principalId");
+    return isUser(textAt(each, "principalType")) && !isAnyone(id)
+      ? (id ?? [])
+      : [];
+  });
+
 /** One person or group of a list, by kind and id. */
 const keyOf = (type: string | null = "", id: string | null = "") =>
   `${type?.toLowerCase()} ${id}`;
+/** The same of one a call names. */
+const keyIn = (each: Schema.Json) =>
+  keyOf(textAt(each, "principalType"), textAt(each, "principalId"));
 /** Who falls off a list that a call replaces: whoever is on it now and not in the call. */
 export const fallsOff = (kind: Kind): Reads =>
   several({
@@ -204,11 +216,7 @@ export const fallsOff = (kind: Kind): Reads =>
     read: (given, at) =>
       entriesOf(kind, given, at).pipe(
         Effect.flatMap((entries) => {
-          const stays = new Set(
-            principals(given).map((each) =>
-              keyOf(textAt(each, "principalType"), textAt(each, "principalId"))
-            )
-          );
+          const stays = new Set(principals(given).map(keyIn));
           return inWords(
             at,
             entries?.filter(
@@ -220,12 +228,7 @@ export const fallsOff = (kind: Kind): Reads =>
                   )
                 )
             ),
-            principals(given).flatMap((each) => {
-              const id = textAt(each, "principalId");
-              return isUser(textAt(each, "principalType")) && !isAnyone(id)
-                ? (id ?? [])
-                : [];
-            })
+            peopleOn(given)
           );
         })
       ),
@@ -337,6 +340,86 @@ export const hadBefore = (kind: Kind): Reads =>
           )
       ).pipe(Effect.map(all)),
   });
+
+/** Each person or group a call names, in its order: what it gives them, and what it says they had. */
+export const changesOf = (given: Given) => {
+  const had = namesGiven(given, "had");
+  return listAt(given, "body", "permissions")
+    .flatMap((permission) =>
+      listAt(permission, "principals").map((principal) => ({
+        gets: textAt(permission, "operation"),
+        id: textAt(principal, "principalId"),
+        isPerson: isUser(textAt(principal, "principalType")),
+      }))
+    )
+    .map((each, at) => ({ ...each, had: had[at] }));
+};
+type Change = ReturnType<typeof changesOf>[number];
+/** Whether somebody's own entry for editing goes: they had one, and get one for viewing. */
+export const losesByName = ({ gets, had }: Change) =>
+  gets === "read" && had === "can edit";
+/** Whether the call lets others edit: a group or everybody, or with `orPeople` anybody. */
+export const letsOthersEdit = (given: Given, orPeople: boolean) =>
+  changesOf(given).some(
+    ({ gets, id, isPerson }) =>
+      gets === "update" && (orPeople || !isPerson || isAnyone(id))
+  );
+/** Those on a list who can edit and whom a call that adds to it does not name. */
+const otherEditors = (given: Given, entries: readonly Entry[]) => {
+  const inCall = new Set(principals(given).map(keyIn));
+  return entries.filter(
+    (entry) =>
+      edits(entry) &&
+      !inCall.has(
+        keyOf(entry.principal?.principalType, entry.principal?.principalId)
+      )
+  );
+};
+/** Through whom somebody added for viewing may edit all the same: who is on the list for many. */
+export const editorsLeft = (kind: Kind): Reads => ({
+  ...several<Site, Fails, Needs>({
+    description: `When a person who can edit is added for viewing: every group on the list that can edit, and ${ANYONE} if that can, since they may edit through it all the same; without those the call names itself; each as in: the group editors. [] for none. From confluence::api::get-${kind}-permissions.`,
+    of: [],
+    read: (given, at) =>
+      entriesOf(kind, given, at).pipe(
+        Effect.flatMap((entries) =>
+          inWords(
+            at,
+            entries &&
+              otherEditors(given, entries).filter(
+                ({ principal }) =>
+                  !isUser(principal?.principalType) ||
+                  isAnyone(principal?.principalId)
+              )
+          )
+        ),
+        Effect.map((entries) =>
+          entries?.map((entry) => entry.replace(/ can edit$/u, ""))
+        )
+      ),
+  }),
+  needs: (given) =>
+    changesOf(given).some((each) => each.isPerson && losesByName(each))
+      ? undefined
+      : 0,
+});
+/** Whether adding for viewing takes the last who can edit off a list. */
+export const lastEditorGoes = (kind: Kind): Reads => ({
+  ...fixedWords(
+    NO_EDITOR,
+    "somebody who can edit is added for viewing and nobody else on the list can edit then",
+    (given, at) =>
+      entriesOf(kind, given, at).pipe(
+        Effect.map((entries) =>
+          entries === undefined
+            ? undefined
+            : !letsOthersEdit(given, true) &&
+              otherEditors(given, entries).length === 0
+        )
+      )
+  ),
+  needs: (given) => (changesOf(given).some(losesByName) ? undefined : 0),
+});
 
 /** Whom a thing is open to now, as Confluence calls it. */
 export const stateNow = (kind: Kind): Reads =>

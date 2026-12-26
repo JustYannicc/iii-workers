@@ -70,6 +70,7 @@ const watching = (
     asks: asks<string>({
       names,
       said: ["accountId", field],
+      givesNothing: () => !starts,
       says: (call) => {
         const who = call.holder(call.text("accountId"));
         return starts
