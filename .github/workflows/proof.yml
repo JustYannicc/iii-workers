@@ -13,6 +13,7 @@ jobs:
       matrix:
         include:
           - { name: "ide #2695: clippy and all tests", os: ubuntu-24.04, commit: "3a4c5af945d09c9cb86be3de7c681eac771ae8c2", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast" }
+          - { name: "console asks for the project: types, design rules, all tests", os: ubuntu-24.04, commit: "0bb0e50a46dc7c2f42b1489037dedebca322f101", folder: ade/web, run: "console_checks" }
           - { name: "main: the folder watch tests, many times", os: ubuntu-24.04, commit: "7b4d5c1177fdfdeb4f0d4f18e3ccbf215cfb0b40", folder: ide, run: "watch_many" }
           - { name: "ide fast checkout: clippy and all tests", os: ubuntu-24.04, commit: "2a537def20bdfcc154353223e18e5128992b979a", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast" }
           - { name: "ide clean-up: clippy and all tests", os: ubuntu-24.04, commit: "609225d7017a106f3a00e1b7d381e7cb28e41417", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast" }
