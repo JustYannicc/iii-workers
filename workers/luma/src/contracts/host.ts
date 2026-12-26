@@ -12,7 +12,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
-import { asked } from "person-approval/line";
+import { asked, askedWithTotals } from "person-approval/line";
 
 import { addGuestsLine, cancelLine } from "../host-lines.ts";
 import { account, EventId, Failure, Instant, optional } from "./shapes.ts";
@@ -119,7 +119,7 @@ const People = Schema.Array(
 ).check(Schema.isMinLength(1));
 
 /** The input of luma::guests::add, and the line the person reads. */
-export const addition = asked(
+export const addition = askedWithTotals(
   Schema.Struct({
     account,
     ...theEvent,
@@ -134,13 +134,15 @@ export const addition = asked(
       "Which ticket type they get, by its id (ttype-…) and name; the default type unless given."
     ),
   }),
-  addGuestsLine
+  addGuestsLine,
+  undefined,
+  "the names of the event or the ticket are too long for one line: let them add the guests on Luma themselves"
 );
 
 export const addGuests = defineFunction({
   approvalDescribe: describeId({ id: "luma::guests::add" }),
   description:
-    "Puts people straight on an event's guest list as Going (or pending or waitlist) with a free ticket, as a host does by hand, without an invitation to accept. It never charges them. Each of them uses one of the calendar's weekly sends, also when Luma sends them nothing. It runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise), who has to read every address: more people than fit in 256 characters are refused, so add a few at a time. Luma's MCP server invites people; it does not add them.",
+    "Puts people straight on an event's guest list as Going (or pending or waitlist) with a free ticket, as a host does by hand, without an invitation to accept. It never charges them. Each of them uses one of the calendar's weekly sends, also when Luma sends them nothing. It runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise). However many people it names, they are shown the whole call before they allow it. Luma's MCP server invites people; it does not add them.",
   error: Asked,
   id: "luma::guests::add",
   onBehalf: "sends",

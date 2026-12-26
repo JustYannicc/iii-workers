@@ -484,6 +484,38 @@ test("check-in opens its guest by email and checks in exactly that guest", async
   assert.deepEqual(site.writes, ["check-in"]);
 });
 
+test("a check-in the page does not confirm is OutcomeUnknown, never done", async () => {
+  const ended = await Promise.all(
+    ["Not checked in", "Something went wrong", "Couldn't be checked in"].map(
+      async (says) => {
+        const site = lumaSite();
+        site.page.checkedIn = says;
+        const h = await onLuma(site.pages);
+        const result = await h.run(
+          Effect.gen(function* flow() {
+            const prepared = yield* call(prepare, {
+              account,
+              action: "check-in",
+              event_id: EVENT,
+              guest: GUEST,
+            });
+            return yield* h.approved(checkIn, approvalOf(prepared));
+          })
+        );
+        await h.close();
+        return { result, writes: site.writes };
+      }
+    )
+  );
+  for (const { result, writes } of ended) {
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof OutcomeUnknown,
+      JSON.stringify(result)
+    );
+    assert.deepEqual(writes, ["check-in"]);
+  }
+});
+
 test("the person's ticket comes back as the page states it, never its QR code", async () => {
   const site = lumaSite();
   site.page.button = "You're In";

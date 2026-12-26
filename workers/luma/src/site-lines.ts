@@ -2,6 +2,7 @@
 // showed them (the event, its host, the ticket, the price, the calendar, the guest) and what the
 // call sends besides. The page has to show the same words again right before the step that acts.
 import {
+  address,
   approvalLine,
   count,
   cut,
@@ -126,7 +127,11 @@ export const unfollowLine = lineOf(
     line`Unfollow the Luma calendar ${of.page("calendar")}. Its button says ${of.page("button")} now`
 );
 
+/** The guest by their address, with what is odd about it; a name, where the page has no address. */
+const guestBy = (words: string) =>
+  words.includes("@") ? address(words) : exact(words);
+
 export const checkInLine = lineOf((of) => {
-  const shown = of.page("guest", exact);
-  return line`Check ${shown} in at ${eventOf(of)}, found as ${of.asks("guest", exact)}`;
+  const shown = of.page("guest", guestBy);
+  return line`Check ${shown} in at ${eventOf(of)}, found as ${of.asks("guest", guestBy)}`;
 });

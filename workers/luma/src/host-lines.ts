@@ -1,12 +1,17 @@
 // The line a person approves for what a host does on Luma's API. The contracts hold a call to them:
-// one whose line would not show all of it is refused. Nobody's name or address is shortened.
+// one whose line would not show all of it is refused, but for a long guest list, which is counted: such
+// a call runs only when the person was shown all of it. An address says what is odd about it.
 import {
+  address,
   approvalLine,
+  asAddresses,
   cut,
+  elseTotals,
   exact,
   joined,
   line,
   moment,
+  named,
   nothing,
   own,
 } from "person-approval/line";
@@ -64,7 +69,9 @@ export const addGuestsLine = (
   }
 ) => {
   const people = input.guests.map(({ email, name }) =>
-    name === undefined ? exact(email) : line`${exact(email)} as ${exact(name)}`
+    name === undefined
+      ? address(email)
+      : line`${address(email)} as ${exact(name)}`
   );
   const ticket =
     input.ticket_type === undefined
@@ -72,8 +79,23 @@ export const addGuestsLine = (
       : line`, ticket ${exact(input.ticket_type.name)}`;
   const told =
     input.notify === false ? own("sends them nothing") : own("tells them");
-  return approvalLine(
-    line`Put ${joined(people)} on the list of ${eventOf(input)}, ${own(AS[input.status ?? "approved"])}${ticket}. Luma ${told}`,
-    { account: input.account, id: input.event_id }
+  const where = line`on the list of ${eventOf(input)}, ${own(AS[input.status ?? "approved"])}${ticket}. Luma ${told}`;
+  return elseTotals(
+    approvalLine(line`Put ${joined(people)} ${where}`, {
+      account: input.account,
+      id: input.event_id,
+    }),
+    {
+      actsFor: { account: input.account },
+      always: line`Put them ${where}`,
+      parts: [
+        asAddresses(
+          named(
+            input.guests.map(({ email }) => email),
+            "guest"
+          )
+        ),
+      ],
+    }
   );
 };

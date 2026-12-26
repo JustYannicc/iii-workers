@@ -295,10 +295,16 @@ const act = (
         readBack(plan, account, page, failure)
       )
     );
-    return {
-      done: ACTIONS[plan.action].took(page, after),
-      page_says: after.text,
-    };
+    const done = ACTIONS[plan.action].took(page, after);
+    // Nothing else reads a check-in back: what the page does not say, nobody can tell.
+    if (!done && plan.action === "check-in") {
+      return yield* new OutcomeUnknown({
+        action: plan.action,
+        reason:
+          "the page does not say that the guest is checked in; look at the event's check-in page",
+      });
+    }
+    return { done, page_says: after.text };
   });
 
 // Each spends its quote first, before anything else: store.spend checks the person's allow of this

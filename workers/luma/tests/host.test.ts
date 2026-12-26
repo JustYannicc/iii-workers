@@ -7,8 +7,8 @@ import type { Sent } from "connect/testing";
 import { Effect } from "effect";
 import { call } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
-import { unshownFields } from "person-approval/testing";
-import { test } from "vitest";
+import { unmarkedAddresses, unshownFields } from "person-approval/testing";
+import { afterAll, beforeAll, test } from "vitest";
 
 import {
   addGuests,
@@ -43,6 +43,16 @@ const adding = {
   ],
   ticket_type: { id: "ttype-Free", name: "Free" },
 };
+
+// A call that can name many people runs only when the person was shown all of it, which a worker
+// takes from a gate's signed answer alone: this one has the deployment's receipt key.
+let letGo = () => {};
+beforeAll(() => {
+  letGo = gate.holdKey();
+});
+afterAll(() => {
+  letGo();
+});
 
 /** Luma with the event, twelve guests who paid, and one ticket type. */
 const answer = (sent: Sent) => {
@@ -83,7 +93,7 @@ const asked = async <I, O, E>(
 ) => {
   const { run, sent } = luma(answers, { byAgent: true });
   if (allowed) {
-    gate.allow(spec, input, SESSION);
+    gate.allowShownWhole(spec, input, SESSION);
   }
   return { result: await run(call(spec, input, fromSession)), sent };
 };
@@ -203,12 +213,7 @@ test("a call the person could not judge is refused, and nothing is sent", async 
     asked(cancelEvent, { ...cancelling, paid: false }, { allowed: false }),
     asked(
       addGuests,
-      {
-        ...adding,
-        guests: Array.from({ length: 20 }, (_, n) => ({
-          email: `guest-${n}@example.com`,
-        })),
-      },
+      { ...adding, ticket_type: { id: "ttype-Free", name: "a".repeat(250) } },
       { allowed: false }
     ),
   ]);
@@ -343,11 +348,49 @@ test("the line of a call that will be refused says so", async () => {
     await lineOf(describeCancelEvent, unsaid),
     "This will be refused: guests paid: say refund true or false"
   );
-  const crowd = Array.from({ length: 20 }, (_, n) => ({
-    email: `guest-${n}@example.com`,
-  }));
+  assert.equal(
+    await lineOf(describeAddGuests, {
+      ...adding,
+      ticket_type: { id: "ttype-Free", name: "a".repeat(250) },
+    }),
+    "This will be refused: the names of the event or the ticket are too long for one line: let them add the guests on Luma themselves"
+  );
+});
+
+const people = (length: number) =>
+  Array.from({ length }, (_, n) => ({ email: `guest-${n}@example.com` }));
+
+test("more guests than fit are counted, and run only when the person was shown them all", async () => {
+  const many = { ...adding, guests: people(20) };
   assert.match(
-    await lineOf(describeAddGuests, { ...adding, guests: crowd }),
-    /^This will be refused: it is too much to show you whole$/u
+    await lineOf(describeAddGuests, many),
+    /^20 guests\. Put them on the list of the Luma event "Summer meetup" of 2027-01-20 18:00 UTC, as going, ticket "Free"\. Luma tells them\. More: open the whole call\. Some of it: guests "guest-0@example\.com"/u
+  );
+  const { run, sent } = luma(answer, { byAgent: true });
+  gate.allow(addGuests, many, "s_excerpt");
+  const excerpt = await run(
+    call(addGuests, many, { metadata: { __harness_session: "s_excerpt" } })
+  );
+  assert.ok(
+    excerpt._tag === "Failure" &&
+      excerpt.failure instanceof NeedsPersonApproval &&
+      excerpt.failure.reason === "not_shown_in_full"
+  );
+  assert.deepEqual(sent, []);
+  const whole = await asked(addGuests, many);
+  assert.equal(whole.result._tag, "Success");
+});
+
+test("a letter of another alphabet in a guest's address is said, among many too", async () => {
+  assert.deepEqual(
+    await unmarkedAddresses({
+      calls: [
+        { ...adding, guests: people(1) },
+        { ...adding, guests: people(20) },
+      ],
+      contract: addGuests,
+      lineOf: async (input) => await lineOf(describeAddGuests, input),
+    }),
+    []
   );
 });

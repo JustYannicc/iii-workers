@@ -234,3 +234,15 @@ test("an action refuses a field it does not take, by its name", () => {
     /it takes no field answers/u
   );
 });
+
+test("a letter of another alphabet in a guest's address is said", async () => {
+  const guest = "ada@ex\u0430mple.com";
+  assert.match(
+    await lineOf(describeCheckIn, {
+      ...CHECK_IN,
+      asked: { ...CHECK_IN.asked, guest },
+      shows: { approve: { event: "Summer meetup", guest } },
+    }),
+    /^Check "ada@ex\u0430mple\.com" \(CYRILLIC \u0430\) in at/u
+  );
+});
