@@ -6,6 +6,7 @@ createServer(async (req, res) => {
   for await (const part of req) body += part
   if (req.method === 'GET') return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ type: 'model', id: 'claude-haiku-5-5', display_name: 'Haiku', created_at: '2026-10-01T00:00:00Z' }], has_more: false }))
   if (!req.headers['x-api-key'] && !req.headers.authorization) return res.writeHead(401).end('{}')
+  if (process.env.MADE_UP === 'limit') return res.writeHead(400, { 'content-type': 'application/json' }).end('{"type":"error","error":{"type":"invalid_request_error","message":"made up"}}')
   const { model, stream } = JSON.parse(body)
   const message = { id: 'msg_1', type: 'message', role: 'assistant', model, content: [], stop_reason: null, usage: { input_tokens: 9, output_tokens: 9 } }
   if (!stream) return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ...message, content: [{ type: 'text', text }], stop_reason: 'end_turn' }))
@@ -18,4 +19,4 @@ createServer(async (req, res) => {
   send('message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 9 } })
   send('message_stop', {})
   res.end()
-}).listen(49391, '127.0.0.1')
+}).listen(Number(process.env.PORT ?? 49391), '127.0.0.1')

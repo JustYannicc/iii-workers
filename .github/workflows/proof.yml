@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 27adcf0baae14ea3b331db3fac54d2290f39ea9c
+  COMMIT: 6b1fb0a6caa540e48f23fdc6866e2eef7d872c4c
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -29,7 +29,7 @@ jobs:
         working-directory: code
         run: |
           rustup show active-toolchain || rustup toolchain install
-          bin="$(cargo test --locked --manifest-path writing/Cargo.toml --test prompts --no-run --message-format=json | jq -r 'select(.executable) | .executable')"
+          bin="$(cargo test --locked --manifest-path writing/Cargo.toml --test prompts --no-run --message-format=json | jq -er 'select(.reason == "compiler-artifact" and .target.name == "prompts" and .profile.test) | .executable')"
           echo "WRITING_PROMPTS_BIN=$bin" >> "$GITHUB_ENV"; ls -l "$bin"
       - name: Run it. The made-up answers can't pass, so it has to say so
         working-directory: code
@@ -39,6 +39,13 @@ jobs:
           if writing/tests/prompts/run.sh; then echo "it passed with made-up answers"; exit 1; fi
           grep -E 'claude-haiku-5-5, with the rules: [0-9]+ of 60 texts passed' "$GITHUB_STEP_SUMMARY"
           grep -E 'claude-haiku-5-5, without the rules: [0-9]+ of 60 texts passed' "$GITHUB_STEP_SUMMARY"
+      - name: Without an answer it is red, and says that nothing was written
+        working-directory: code
+        env: { ANTHROPIC_API_KEY: made-up, WRITING_API_URL: "http://127.0.0.1:49392/v1/messages" }
+        run: |
+          MADE_UP=limit PORT=49392 node ../proof/model.mjs & sleep 2
+          if writing/tests/prompts/run.sh; then exit 1; fi
+          tail -n 6 "$GITHUB_STEP_SUMMARY" | grep -E 'says nothing'
   mac:
     name: The test for macOS
     runs-on: macos-15
@@ -47,7 +54,7 @@ jobs:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: |
           rustup show active-toolchain || rustup toolchain install
-          bin="$(cargo test --locked --manifest-path writing/Cargo.toml --test prompts --no-run --message-format=json | jq -r 'select(.executable) | .executable')"
+          bin="$(cargo test --locked --manifest-path writing/Cargo.toml --test prompts --no-run --message-format=json | jq -er 'select(.reason == "compiler-artifact" and .target.name == "prompts" and .profile.test) | .executable')"
           mkdir out && cp "$bin" out/prompts && shasum -a 256 out/prompts
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with: { name: prompts-mac, path: out/prompts, retention-days: 3 }
