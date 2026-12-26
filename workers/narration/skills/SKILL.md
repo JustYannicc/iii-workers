@@ -20,6 +20,7 @@ Takes a list of lines (`clips: [{id, text}]`) and a voice (a preset of iii's voi
 - It does not trim, pad or level audio, and never guesses word times: a clip whose provider gave none, or not exactly the clip's words, has no `words` and says why in `words_note`.
 - Paid voices cost the deployment; a repeated or joined batch says `cached: true` and costs nothing again. `fresh: true` renders and bills again.
 - Presets need a voice worker that has them; without one it fails with `presets_unavailable`: give `voice` and `model`.
+- A call with a field `narration::batch` does not take is refused ("it takes no field …") and nothing is rendered: correct the name and call again.
 
 ## Functions
 

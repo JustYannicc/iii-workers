@@ -50,7 +50,7 @@ Entry `default-narration` in the default Compose namespace (`narration` when sta
 
 Input: `clips: [{id, text}]` (or `job` to join), and one of `preset`, `voice` (with `model`) or `language` (whose preset the voice worker's settings name, matched as the voice worker matches it: the same tag in any case, else the same primary language, else its `default_language`); `format` (`mp3`, `wav` or `opus`, `mp3` by default; raw `pcm16` is not offered, since providers answer it without the sample rate its length needs: ask for `wav`), `words` (true by default), `fresh` (render again, billed again) and `wait_seconds`.
 
-What a caller may rely on:
+`narration::batch` refuses a call with a field it does not take, in a clip too, names the field and renders nothing. What a caller may rely on:
 
 - **One clip per input line, in input order.** A clip's file is `<bucket>/<job>/<render>-<voice>/<id>.<ext>`: each render, and each voice it tries, writes under a folder of its own, so no two attempts share a file. The job is the same for the same clips, voice, language, format and words.
 - **`duration_secs` is the router's**: the provider's own figure when it gives one, else what the router reads from the audio, less the silence an MP3 or Opus encoder adds where the file records it. A provider's own figure is taken as it is, also when it is only the end of the last word. A clip the router answers without a length, or with a length of 0, fails as `unmeasurable`; before 1.7.4 the router does that for every provider that gives no figure. Nothing is trimmed, padded or levelled.

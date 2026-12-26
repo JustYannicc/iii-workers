@@ -4,6 +4,7 @@
 // first when its `page_reader` setting names this worker.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 /** What the link turned out to be. */
 export const Kind = Schema.Literals([
@@ -193,7 +194,7 @@ export const read = defineFunction({
   id: "reader::read",
   // It keeps what it read as a cache on the worker's own disk, and reaches nobody else.
   onBehalf: "nobody_else",
-  input: Input,
+  input: takesOnly(Input),
   output: Schema.Union([Done, Working]),
 });
 

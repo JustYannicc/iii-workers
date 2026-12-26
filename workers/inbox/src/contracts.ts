@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 export class InboxError extends Schema.TaggedError<InboxError>()("InboxError", {
   reason: Schema.Literals([
@@ -123,7 +124,7 @@ export const answer = defineFunction({
   description: "Answer an open question once. Cannot release a call.",
   callers: "app",
   visibility: ["app"],
-  input: AnswerSchema,
+  input: takesOnly(AnswerSchema),
   output: ItemSchema,
   error: InboxError,
   onBehalf: "nobody_else",
@@ -134,16 +135,18 @@ export const ask = defineFunction({
   id: "inbox::raise",
   description:
     "Ask a question once per worker and request id. Omit choices for a written reply. A deadline is Unix milliseconds.",
-  input: Schema.Struct({
-    requestId: Schema.String.annotate({
-      description:
-        "Stable question key within the asking worker. Reuse it on retries, even after a restart.",
-    }),
-    title: Schema.String,
-    body: Schema.optionalKey(Schema.String),
-    choices: Schema.optionalKey(Schema.Array(Schema.String)),
-    expiresAt: Schema.optionalKey(Schema.Int),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      requestId: Schema.String.annotate({
+        description:
+          "Stable question key within the asking worker. Reuse it on retries, even after a restart.",
+      }),
+      title: Schema.String,
+      body: Schema.optionalKey(Schema.String),
+      choices: Schema.optionalKey(Schema.Array(Schema.String)),
+      expiresAt: Schema.optionalKey(Schema.Int),
+    })
+  ),
   output: ItemSchema,
   error: InboxError,
   onBehalf: "nobody_else",
@@ -165,7 +168,7 @@ export const take = defineFunction({
   id: "inbox::take",
   description:
     "Claim a saved outcome once, as the worker that asked. A repeated claim is refused.",
-  input: Key,
+  input: takesOnly(Key),
   output: ItemSchema,
   error: InboxError,
   onBehalf: "nobody_else",

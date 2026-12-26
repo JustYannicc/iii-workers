@@ -38,6 +38,7 @@ It leans on other workers of the same engine: `web` for every request, `browser`
 - A profile, a search or a list on X is not a post and is read as an ordinary page, which X usually refuses.
 - For anything interactive (clicking, forms, screenshots) use the `browser` worker directly.
 - For a video's file, its timed segments or its caption tracks, use the `media` worker (`media::download`, `media::transcript`, `media::captions`); the reader gives the words as text only.
+- A call with a field `reader::read` does not take is refused ("it takes no field …") and nothing is read: correct the name and call again.
 
 ## Functions
 

@@ -19,6 +19,7 @@ Inbox saves automation questions and shows them beside the harness's questions a
 - Never answer for the person. Direct the person to their configured approval client with the session and call ID. Chat provides context. A refused MCP call with no pending item has no decision to collect.
 - Only a successful claim lets the asking worker act. After an uncertain claim, check the destination before doing anything. Reuse the item id as its idempotency key.
 - Inbox checks the deadline at acceptance. A winning answer can finish saving later. An answer is never approval to send or spend. No Inbox function decides a held call: the person decides in their approval client, or on Inbox's decision page where it is turned on.
+- `inbox::raise`, `inbox::answer` and `inbox::take` refuse a call with a field they do not take ("it takes no field …") and change nothing: correct the name and call again.
 
 ## Functions
 
