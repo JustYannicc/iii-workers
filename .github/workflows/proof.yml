@@ -20,7 +20,7 @@ env:
   L10: e99d55061e79782fa9295ca8044809f05dbb0f35
   L11: 013406a4e6e1f650a882224d1ae6f88a8f954a55
   L12: 364b3083b88fa1fe002bf9007a85e14b75486a6a
-  L13: 7795a2b4832f1a35b93b1576741439ae38d89a28
+  L13: 7260175971f2f3858aa88da413bdfb5e396932f9
 
 jobs:
   test:
@@ -34,7 +34,7 @@ jobs:
           - { name: wakes, layers: "3", kind: wakes, pages: llm-router, engine: true }
           - { name: providers, layers: "11", kind: crates, crates: "provider-kimi provider-xai provider-deepseek provider-opencode-go provider-openrouter provider-gemini", pages: "llm-router provider-kimi provider-xai provider-deepseek provider-opencode-go provider-openrouter provider-gemini", engine: true }
           - { name: clients, layers: "12", kind: clients, pages: "harness ade ide telegram-bot eval" }
-          - { name: harness, layers: "12", kind: harness, pages: harness, engine: true }
+          - { name: harness, layers: "12 13", kind: harness, pages: harness, engine: true }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
