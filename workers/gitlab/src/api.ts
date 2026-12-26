@@ -101,6 +101,9 @@ const sendOnce = Effect.fnUntraced(function* sendOnce(
   return { account: answer.account, damaged, redirect: answer.redirect, said };
 });
 
+/** What GitLab answers a write that asks for what is so already, such as a star on a starred project. */
+const ALREADY_SO = 304;
+
 /** One request that is answered at the path it names, or not at all: a write, or a read before one. */
 const send = Effect.fnUntraced(function* send(where: Where, sending: Sending) {
   const { redirect, said } = yield* sendOnce(where, sending, "none");
@@ -114,7 +117,7 @@ const send = Effect.fnUntraced(function* send(where: Where, sending: Sending) {
     });
   }
   // To another host, or a 3xx that leads nowhere: no answer to a write, nor to a read before one.
-  return status >= 300 && status < 400
+  return status >= 300 && status < 400 && status !== ALREADY_SO
     ? yield* new ServiceRefused({
         reason: statusMeant(status, sending.method),
         service: "GitLab",

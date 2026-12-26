@@ -61,7 +61,10 @@ const ApiAnswer = Schema.Struct({
     description:
       "link names the next page; the rate limits; never a credential.",
   }),
-  status: Schema.Int,
+  status: Schema.Int.annotate({
+    description:
+      "GitLab's HTTP status. 304 to a write says that it was so already, such as a star on a starred project: nothing changed, and nothing has to be done.",
+  }),
 });
 const Query = optional(
   Schema.Record(Schema.String, Schema.String),
