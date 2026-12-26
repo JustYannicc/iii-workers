@@ -597,3 +597,39 @@ test("an input for one person says at each path where the request names them, an
     assert.match(wrong, /is a parameter of that path/u);
   }
 });
+
+/** What the page asks connect to do about the one it showed. */
+const removeFor = (for_id: string, more: { readonly asked_only?: true } = {}) =>
+  removeInputLive.handler({ ...main, ...more, for_id, input: "password" });
+
+for (const [what, more] of [
+  ["Delete", {}],
+  ["Stop asking", { asked_only: true as const }],
+] as const) {
+  test(`${what} meant for one person changes nothing once it is another's`, async () => {
+    const at = world();
+    const seen = await at.run(
+      Effect.gen(function* passedOn() {
+        yield* ask(ADA);
+        if (what === "Delete") {
+          yield* give(FOR_ADA, ADA.id);
+        }
+        const before = yield* record;
+        const told = at.told.length;
+        const refused = yield* Effect.exit(removeFor(BO.id, more));
+        const after = yield* record;
+        const said = at.told.length - told;
+        const kept = at.made.secrets.has(KEPT);
+        yield* removeFor(ADA.id, more);
+        return { after, before, gone: yield* record, kept, refused, said };
+      })
+    );
+    assert.match(saidNo(seen.refused), /InputRefused.*for somebody else/u);
+    assert.deepEqual(seen.after, seen.before);
+    assert.equal(seen.kept, what === "Delete");
+    assert.equal(seen.said, 0);
+    // The same for the very one it is for goes through.
+    assert.equal(seen.gone.inputs_ahead, undefined);
+    assert.equal(at.made.secrets.has(KEPT), false);
+  });
+}

@@ -4,7 +4,7 @@
 // was given so. The email of whom it is for is drawn covered, and is in nothing that is said aloud.
 import assert from "node:assert/strict";
 
-import { fakeConsole } from "iii-effect-ui/testing";
+import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { act } from "react";
 import { onTestFinished, test, vi } from "vitest";
 
@@ -61,6 +61,8 @@ const asking = (more: Partial<Ahead> = {}): Account => ({
 interface Lists {
   account: Account;
   held?: Promise<undefined>;
+  /** It is for somebody else by the time connect is asked to delete it, or to stop asking. */
+  passedOn?: true;
 }
 
 const show = async (first: Account) => {
@@ -85,6 +87,13 @@ const show = async (first: Account) => {
       }
       case "connect::inputs::set":
       case "connect::inputs::remove": {
+        if (lists.passedOn === true) {
+          throw typedFailure(id, {
+            _tag: "InputRefused",
+            reason: "raw words",
+            said: { args: {}, id: "input-functions.for-whom-changed" },
+          });
+        }
         return { account: "main", input: "next-password", service: "admin" };
       }
       default: {
@@ -205,7 +214,7 @@ test("once it is given the dialog closes, and does not open by itself when it is
   await change(asking({ refused: true }), () => {
     assert.match(
       line().textContent,
-      /Admin refused the last password for Bo Lee/u
+      /Admin refused the last password\. iii needs another for Bo Lee /u
     );
   });
   assert.equal(dialogIsOpen(), false);
@@ -251,6 +260,7 @@ test("Stop asking puts only the asking away; closing the dialog changes nothing"
     {
       account: "main",
       asked_only: true,
+      for_id: BO.id,
       input: "next-password",
       service: "admin",
     },
@@ -288,7 +298,7 @@ test("what is given is listed with whom it is for, to replace or to delete", asy
   await choose(container, "main", "What it may do");
   assert.match(
     dialog().textContent,
-    /New password for Bo Lee [^()]*, saved until \d\d:40/u
+    /New password for Bo Lee [^().]*Saved until \d\d:40\. Only for a user/u
   );
   assert.doesNotMatch(dialog().textContent, EMAIL);
   assert.doesNotMatch(labels(), EMAIL);
@@ -303,7 +313,7 @@ test("what is given is listed with whom it is for, to replace or to delete", asy
   await change(
     asking({ given: true, until: "2026-12-26T14:55:00.000Z" }),
     () => {
-      assert.match(dialog().textContent, /saved until \d\d:55/u);
+      assert.match(dialog().textContent, /Saved until \d\d:55/u);
     }
   );
 
@@ -312,7 +322,14 @@ test("what is given is listed with whom it is for, to replace or to delete", asy
   // The second click of the press that opened it is taken for no yes.
   await vi.waitFor(async () => {
     await pressIn(dialog(), "Delete");
-    assert.equal(sentTo("connect::inputs::remove").length, 1);
+    assert.deepEqual(sentTo("connect::inputs::remove"), [
+      {
+        account: "main",
+        for_id: BO.id,
+        input: "next-password",
+        service: "admin",
+      },
+    ]);
   });
   await vi.waitFor(() => {
     assert.match(aloud(), /New password for Bo Lee is deleted/u);
@@ -329,6 +346,41 @@ test("a question about one person's password is not answered for another's", asy
   });
   assert.equal(titleOf(), "What it may do");
   assert.deepEqual(sentTo("connect::inputs::remove"), []);
+});
+
+const says = () => dialog().querySelector('[role="alert"]')?.textContent;
+const CHANGED =
+  "iii doesn't need this any more, or needs it for somebody else now. Look at the account again.";
+
+test("a Delete that came too late says so, also once the list shows whose it is now", async () => {
+  const { change, container, lists, sentTo } = await show(
+    asking({ given: true })
+  );
+  await choose(container, "main", "What it may do");
+  await pressIn(dialog(), "Delete New password for Bo Lee");
+  lists.passedOn = true;
+  await vi.waitFor(async () => {
+    await pressIn(dialog(), "Delete");
+    assert.equal(sentTo("connect::inputs::remove").length, 1);
+  });
+  await vi.waitFor(() => {
+    assert.equal(says(), CHANGED);
+  });
+  await change(asking({ for: ADA, given: true }), () => {
+    assert.match(dialog().textContent, /New password for Ada Lovelace/u);
+  });
+  assert.equal(titleOf(), "What it may do");
+  assert.equal(says(), CHANGED);
+});
+
+test("a Stop asking that came too late says so on the account's row", async () => {
+  const { container, line, lists } = await show(asking());
+  await pressIn(line(), GIVE);
+  lists.passedOn = true;
+  await pressIn(dialog(), "Stop asking for a new password for Bo Lee");
+  await vi.waitFor(() => {
+    assert.ok(container.textContent.includes(CHANGED), "the row says why");
+  });
 });
 
 test("nothing of it comes back with the next visit before connect has answered", async () => {

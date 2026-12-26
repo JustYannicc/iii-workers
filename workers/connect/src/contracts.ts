@@ -3470,9 +3470,16 @@ export const setInput = defineFunction({
 
 export const removeInput = defineFunction({
   description:
-    "Forgets one input of an account and deletes its secret. The account stays. With asked_only it deletes nothing: the page stops asking for an input a refused request wanted, until another request is refused for want of it.",
-  error: Schema.Union([UnknownService, AccountNotFound, ServiceUnavailable]),
+    "Forgets one input of an account and deletes its secret. The account stays. With asked_only it deletes nothing: the page stops asking for an input a refused request wanted, until another request is refused for want of it. With for_id nothing changes when it is asked for or given for somebody else by then.",
+  error: Schema.Union([
+    UnknownService,
+    AccountNotFound,
+    InputRefused,
+    ServiceUnavailable,
+  ]),
   id: "connect::inputs::remove",
+  // for_id can be the address of somebody who is only being made.
+  observable: false,
   // Only the Accounts page (and connect itself): another worker, an agent's session and iii call are refused.
   callers: "app",
   calledBy:
@@ -3481,6 +3488,12 @@ export const removeInput = defineFunction({
   input: Schema.Struct({
     ...AccountRef.fields,
     asked_only: Schema.optionalKey(Schema.Literal(true)),
+    for_id: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "For an input that is for one person: whom the page showed it is for. Refused when it is asked for or given for somebody else by then.",
+      })
+    ),
     input: Schema.String,
   }),
   output: Schema.Struct({

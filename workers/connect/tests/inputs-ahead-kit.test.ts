@@ -11,6 +11,7 @@ import {
   InputNotGiven,
   InputRefused,
   listAccounts,
+  removeInput,
   RequestRefused,
 } from "../src/contracts.ts";
 import { defineService, inputFor } from "../src/kit.ts";
@@ -164,4 +165,5 @@ test("once the hour is over the worker hears that it has to ask first, by a fail
 test("nobody can observe whom an input is for", () => {
   assert.equal(askInput.observable, false);
   assert.equal(listAccounts.observable, false);
+  assert.equal(removeInput.observable, false);
 });

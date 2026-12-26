@@ -119,7 +119,12 @@ export const UsesDialog = ({
     suite,
     adds ? signInFrom(suite, row, given).input : undefined
   );
-  const { onDelete, question } = useDeleteInput({ logo, manage, row, suite });
+  const { onDelete, question, stayed } = useDeleteInput({
+    logo,
+    manage,
+    row,
+    suite,
+  });
   const { dialog, onReplace } = useReplaceInput({
     give,
     logo,
@@ -201,6 +206,7 @@ export const UsesDialog = ({
           inputs={row.saved}
           onDelete={onDelete}
           onReplace={onReplace}
+          stayed={stayed}
           suite={suite}
         />
       )}

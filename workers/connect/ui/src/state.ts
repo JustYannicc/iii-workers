@@ -2703,6 +2703,10 @@ export interface InputGiven {
   readonly fileBase64?: PastedOnce;
 }
 
+/** For an input that is for one person: connect does it for them, or for nobody. */
+const meantFor = (forId: string | undefined) =>
+  forId === undefined ? {} : { for_id: forId };
+
 /** Keeps one input of an account, or replaces it (connect::inputs::set). */
 export const giveInput = consoleRuntime.fn<InputGiven>()(
   whileConnected((given: InputGiven) => {
@@ -2718,7 +2722,7 @@ export const giveInput = consoleRuntime.fn<InputGiven>()(
       who,
     } = given;
     const at = { account, input, service };
-    const base = forId === undefined ? at : { ...at, for_id: forId };
+    const base = { ...at, ...meantFor(forId) };
     let value: typeof setInput.input.Type = base;
     if (fileBase64 !== undefined) {
       const bytes = takeOnce(fileBase64);
@@ -2765,6 +2769,8 @@ export interface InputsPutAway {
   readonly inputs: readonly {
     readonly service: string;
     readonly input: string;
+    /** Whom the page showed it is for, by id. */
+    readonly forId?: string | undefined;
   }[];
 }
 
@@ -2774,10 +2780,10 @@ export const putAwayInputs = consoleRuntime.fn<InputsPutAway>()(
     forSuite(
       suite,
       Effect.all(
-        inputs.map(({ input, service }) =>
+        inputs.map(({ forId, input, service }) =>
           call(
             removeInput,
-            { account, asked_only: true, input, service },
+            { account, asked_only: true, input, service, ...meantFor(forId) },
             { timeout: WRITE_TIMEOUT }
           )
         ),
@@ -2789,20 +2795,20 @@ export const putAwayInputs = consoleRuntime.fn<InputsPutAway>()(
 );
 
 /** One saved input of an account, to delete. */
-export type InputAt = Omit<InputGiven, "fileBase64" | "forId" | "text">;
+export type InputAt = Omit<InputGiven, "fileBase64" | "text">;
 
 /**
  * Deletes one saved input of an account (connect::inputs::remove) and reads the lists again. Its
  * dialog stays open until then, so it answers why when it did not go: the row says nothing of it.
  */
 export const deleteInput = consoleRuntime.fn<InputAt>()(
-  ({ account, input, label, service, suite, who }) =>
+  ({ account, forId, input, label, service, suite, who }) =>
     inWords(
       connectedFirst.pipe(
         Effect.andThen(
           call(
             removeInput,
-            { account, input, service },
+            { account, input, service, ...meantFor(forId) },
             { timeout: WRITE_TIMEOUT }
           )
         )

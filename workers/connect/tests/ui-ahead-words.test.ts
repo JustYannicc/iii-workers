@@ -8,6 +8,7 @@ import {
   aheadLine,
   howLong,
   savedAhead,
+  savedUntil,
   whomShown,
 } from "../ui/src/ahead-words.ts";
 import type { AheadRow } from "../ui/src/ahead-words.ts";
@@ -48,11 +49,11 @@ test("the line says what iii needs and for whom, also once the service refused t
     ],
     [
       "iii needs a new password for Bo Lee bo@example.com.",
-      "Google Admin refused the last password for Bo Lee bo@example.com. iii needs another.",
+      "Google Admin refused the last password. iii needs another for Bo Lee bo@example.com.",
       "iii needs a new password.",
       "Google Admin refused the last password. iii needs another.",
       "iii needs “New password” for Bo Lee bo@example.com.",
-      "Google Admin refused what you gave last for Bo Lee bo@example.com. iii needs another.",
+      "Google Admin refused what you gave last. iii needs another for Bo Lee bo@example.com.",
       "iii needs a new password for Bo Lee (Sales).",
     ]
   );
@@ -86,11 +87,12 @@ test("beside the field stands how long it is kept, as it is for this one", () =>
   assert.equal(howLong({ ...password, once: false }), undefined);
 });
 
-test("what is given is said with whom it is for and until when", () => {
-  assert.match(
+test("what is given is said with whom it is for, and below that until when", () => {
+  assert.equal(
     savedAhead(password.label, forBo),
-    /^New password for Bo Lee bo@example\.com, saved until \d\d:40$/u
+    "New password for Bo Lee bo@example.com"
   );
+  assert.match(savedUntil(forBo), /^Saved until \d\d:40\.$/u);
 });
 
 test("an account asked ahead works: it is asked, and nothing of it is a fault", () => {
