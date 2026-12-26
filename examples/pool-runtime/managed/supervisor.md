@@ -315,7 +315,23 @@ Exits 82 and 83 take precedence if the freshness or shutdown deadline ends the p
 
 The timer exits without querying PostgreSQL or clearing the lease. A process that cannot run its timers still depends on the outer stop limits. A transaction sent before exit can commit even if its reply never arrives. Treat a lost commit reply as an unknown outcome. Check the current state and private audit log before acting. Do not repeat a sign-in or credential exchange. Only a verified serving fault can lead to [automatic replacement](#automatic-replacement-after-a-serving-fault).
 
-Expect exit zero. A forced stop is a failure. If Watch cannot confirm a clean drain the supervisor kills Pools so the lease expires naturally. If writer exit cannot be verified, it skips automatic project teardown. Keep the task isolated, stop Watch and confirm writer death before removing any dependencies. On failure keep traffic closed, check the reported project with `docker ps -a --filter "label=com.docker.compose.project=$PROJECT"`, and verify the old writer and receivers have stopped. Reconcile outstanding work before replacing a forced task. Never clear a lease manually or replay a request. Stop the old observers with the same Compose files and `down` after confirming the task's final state. Retire the private task directory and any remaining task-local socket volumes. Keep persistent vault and Events data. Use a fresh task path for every attempt, including rollback. Wait for expiry if the old lease survived. Check the new generation is higher before restoring admission.
+Expect exit zero. A forced stop is a failure. [A Watch that died](#when-watch-dies) still leaves the writer its time. If nobody can confirm that Watch has ended, the supervisor kills Pools so the lease expires naturally. If writer exit cannot be verified, it skips automatic project teardown. Keep the task isolated, stop Watch and confirm writer death before removing any dependencies. On failure keep traffic closed, check the reported project with `docker ps -a --filter "label=com.docker.compose.project=$PROJECT"`, and verify the old writer and receivers have stopped. Reconcile outstanding work before replacing a forced task. Never clear a lease manually or replay a request. Stop the old observers with the same Compose files and `down` after confirming the task's final state. Retire the private task directory and any remaining task-local socket volumes. Keep persistent vault and Events data. Use a fresh task path for every attempt, including rollback. Wait for expiry if the old lease survived. Check the new generation is higher before restoring admission.
+
+#### When Watch dies
+
+When Watch crashes, is killed or runs out of memory, the supervisor closes admission and stops the task. Running answers and sign-in renewals still get their time:
+
+1. Docker has to confirm that the original Watch container has exited, whatever its exit code.
+2. The supervisor waits seven seconds. A notification that Watch had already handed over can still be on its way, for the four seconds that Slack’s worker has, and the writer keeps its lease until then. Answers and renewals continue meanwhile.
+3. Pools gets the same drain as in a planned stop, saves its renewals, releases the lease and exits 0.
+
+A Watch that ignores TERM is killed after its ten seconds and then counts as dead too. The seven seconds then come out of the writer’s allowance, so with the default drain it has at most 90 seconds instead of 96. An answer that takes longer is cut off without the final usage pass, and the lease then expires by itself. The task still stops within 119 seconds before the proxy’s own window.
+
+If Docker cannot confirm the exit, Watch may still be sending. The supervisor then kills Pools at once. That cuts off running answers, and an account in the middle of a renewal can need a new sign-in.
+
+The same happens if the engine is dead too: the writer shares its network and could neither answer nor save a renewal. If the writer is already dead, nothing waits for it.
+
+In every case the task exits 1 and is not replaced automatically. Find out why Watch ended, then [reconcile the host](#5-reconcile-a-blocked-host). A notification whose receipt was not saved is sent again by the next Watch, so it can arrive twice.
 
 ### Automatic replacement after a serving fault
 

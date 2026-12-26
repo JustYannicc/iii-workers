@@ -9,13 +9,16 @@ import time
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from managed import host_control
-from managed.restart_stop import ShutdownProof
+from managed.restart_stop import ShutdownProof, ended
 from managed.host_signals import observing
 from managed.host_task import Progress, SupervisorShutdown, run_locked
 from managed.serving import Failed, Serving, require
 from supervise import COMPOSE_SECONDS, SHUTDOWN_SECONDS
 
 WATCH_SECONDS = 10
+# A post may outlive Watch, by the four seconds slack_alarms.py gives Slack. Stay
+# above the 6.5 Watch itself keeps free. Its shutdown.test.ts compares them.
+POST_SECONDS = 7
 WRITER_MARGIN = 6
 CLIENT_SECONDS = 4
 PROXY_SECONDS = 119
@@ -167,6 +170,12 @@ class Task:
                 if self.health:
                     self.health.verified()
 
+    def ended(self, name, deadline, **options):
+        try:
+            return ended(self.driver, name, deadline, **options)
+        except Exception:
+            return False
+
     def shutdown(self, writer):
         deadline = self.stopping.begin()
         if self.decisions:
@@ -191,16 +200,26 @@ class Task:
                 drained = self.driver.stop("watch", WATCH_SECONDS, watch_deadline)
             except Exception:
                 drained = False
+            spared = drained
+            if not drained:
+                clean = False
+                end = deadline - CLIENT_SECONDS - COMPOSE_SECONDS
+                # A dead writer needs no time. Without the engine, whose network
+                # it shares, it can neither answer nor save a renewal.
+                spared = (self.ended("watch", end, killed=True)
+                          and not self.ended("pools", end) and not self.ended("engine", end))
+                if spared:
+                    # A dead Watch starts no other post. Let its last one end while
+                    # the writer keeps its lease, its answers and its renewals.
+                    time.sleep(POST_SECONDS)
             gateway = vars(self.driver).get("gateway")
-            if drained and gateway and gateway.starting:
+            if spared and gateway and gateway.starting:
                 # Keep the writer alive during a planned Gateway drain, using
                 # only what is left of Watch's allowance. Never wait on a join.
                 end = min(watch_deadline, self.decisions.withdrawn + WATCH_SECONDS)
                 gateway.removed.wait(max(0, end - time.monotonic()))
-            if not drained:
-                clean = False
-                # A delayed notification may still be in flight. Never ask
-                # the writer to release early when the drain was not confirmed.
+            if not spared:
+                # Never ask the writer to release early while Watch may still post.
                 try:
                     self.driver.kill_writer()
                 except Exception:

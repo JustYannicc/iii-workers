@@ -12,6 +12,7 @@ STATE = ('{{.Id}} {{index .Config.Labels "com.docker.compose.service"}} {{.State
          '{{.State.ExitCode}} {{.State.OOMKilled}} {{.RestartCount}} {{.State.Pid}} {{.State.FinishedAt}}')
 EXPECTED = frozenset({"engine", "proxy", "pools", "access", "ledger", "watch"})
 RUNNING = rb"running 0 false 0 [1-9][0-9]*"
+EXITED = rb"exited [0-9]{1,3} (true|false) 0 0"
 PEER_STATES = {"running": RUNNING, "created": rb"created 0 false 0 0", "exited": rb"exited 0 false 0 0"}
 
 
@@ -71,10 +72,22 @@ def inspect_phase(driver, deadline, peers):
             continue
         if re.fullmatch(RUNNING, state):
             continue
-        if not re.fullmatch(rb"exited [0-9]{1,3} (true|false) 0 0", state):
+        if not re.fullmatch(EXITED, state):
             raise ValueError
         writer = state.removesuffix(b" 0 0"), finished_ns(finished)
     return writer
+
+
+def ended(driver, name, deadline, *, killed=False):
+    """Whether Docker confirms that this original container is dead, whatever its exit code."""
+    ident = driver.started[name]
+    if killed:
+        # Our two seconds for KILL can pass before the container has exited.
+        driver.docker("wait", ident, timeout=min(2, deadline - time.monotonic()))
+    row = driver.docker("inspect", "--format", STATE, ident, timeout=min(2, deadline - time.monotonic()))
+    found, role, rest = row.split(b" ", 2)
+    return ((found, role) == (ident.encode("ascii"), name.encode("ascii"))
+            and re.fullmatch(EXITED, rest.rpartition(b" ")[0]) is not None)
 
 
 def await_renewal(driver, stopping, stopped, *, cutoff=None, on_exit=None):
