@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 55b843539336047557df742bdf6e58a88c0df324
+      COMMIT: 79e4d351bddd4cb42dbe0737aa5f21ed828282cd
       FOLDER: session-manager
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
@@ -54,6 +54,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 55b843539336047557df742bdf6e58a88c0df324 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 79e4d351bddd4cb42dbe0737aa5f21ed828282cd && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: cd ade/web && pnpm exec vitest run --shard=${{ matrix.part }}
