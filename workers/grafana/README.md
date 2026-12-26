@@ -69,6 +69,7 @@ Every function takes `account`, the name of a connected Grafana, and uses the de
 | `grafana::silences::expire` | End a silence, handing back what it was (a write) | `alert.instances:write` |
 | `grafana::invites::list` | Pending invitations, without their codes or links | `org.users:add` |
 | `grafana::invites::create` | Invite someone by email with a role (a write); Grafana must be able to send email. It adds somebody who has a user, or keeps the invitation, before it sends one: a failure with 412 or 500 says in its `reason` what may be left and where to look | `org.users:add` |
+| `grafana::invites::revoke` | Withdraw every open invitation of an email address, so that its links let nobody join (a write). Grafana tells nobody, and whoever has joined already stays | `org.users:add` |
 | `grafana::contact-points::list` | Contact points with their settings, secrets blanked and named | `alert.notifications:read` |
 | `grafana::api::get` | What a Grafana itself keeps, by a path of its HTTP API | what that endpoint needs |
 | `grafana::api::get-through` | One of the [few answers](#the-answers-grafanaapiget-through-reads) another system has a part in and whose fields are known (asks the person) | what that endpoint needs |
@@ -84,7 +85,6 @@ These wait for another route and fail with `NeedsAnotherRoute { capability, rout
 | `grafana::k6::tests::list` | k6 load tests | The k6 Cloud API and its token |
 | `grafana::admin::users::list` | Server administration | A server admin's sign-in, sent as basic auth; a service account cannot be one |
 | `grafana::assistant::ask` | Grafana Assistant (a write: it may change the stack) | iii's `browser` worker on Grafana's page |
-| `grafana::invites::revoke` | Withdrawing an email's pending invitation (a write) | Connect masking the invitation's code in the path it logs |
 | `grafana::service-accounts::tokens::create` | Making a token, kept in the secret store, its `secret://` name returned (a write) | Connect keeping a field of an answer in the secret store |
 | `grafana::contact-points::secrets::keep` | A contact point's secrets kept in the secret store, `secret://` names returned (a write) | Connect keeping a field of an answer in the secret store |
 | `grafana::plugins::install` | Installing, updating or removing a plugin (a write) | A server admin's sign-in on a Grafana run by its owner; the Grafana Cloud API on Cloud |
@@ -125,7 +125,7 @@ Not recognised are a key in the path of an address, as a webhook has; one under 
 
 `grafana::api::send`, `grafana::datasources::query` and `::run`, `grafana::annotations::create` and `grafana::silences::create` refuse a call that would send `[blank]`, in any letters and encoded too. What a call only names goes by the text as it was read: an annotation whose text holds a key is changed or deleted with `[blank]` in `now`, and a silence on a label called `secret` is ended with `[blank]` as its value. Each is then held to its id and to all that is not left out, and the line says that a part is, and that a silence may be of all alerts where its pattern was left out.
 
-No write in the list below takes or answers one. A path goes to Grafana byte for byte as it was given, while connect's span and failures record it as `/api/<raw path>` (or `/apis/…`), and this worker's own events do not name it. It holds only a path's characters and `%XX` (write a space as `%20`, `[` and `]` as `%5B` and `%5D`); one that holds `//` (`/api/a//b`), has a `%` not followed by two hex digits, or has a `.` or `..` segment, encoded or not, is refused, as is one over 2,000 characters, and a query goes in `query`. The capabilities stay: `grafana::invites::list` and `grafana::invites::create` manage invitations without showing a code, withdrawing one waits for connect to keep its code out of its log, `grafana::contact-points::list` reads contact points with every secret, each address they post to and each header `null` and named in `secretFields`, and making a token or keeping a contact point's secrets waits for connect to put the value straight into the secret store.
+No write in the list below takes or answers one. A path goes to Grafana byte for byte as it was given, while connect's span and failures record it as `/api/<raw path>` (or `/apis/…`), and this worker's own events do not name it. It holds only a path's characters and `%XX` (write a space as `%20`, `[` and `]` as `%5B` and `%5D`); one that holds `//` (`/api/a//b`), has a `%` not followed by two hex digits, or has a `.` or `..` segment, encoded or not, is refused, as is one over 2,000 characters, and a query goes in `query`. The capabilities stay: `grafana::invites::list`, `::create` and `::revoke` manage invitations without showing a code, `grafana::contact-points::list` reads contact points with every secret, each address they post to and each header `null` and named in `secretFields`, and making a token or keeping a contact point's secrets waits for connect to put the value straight into the secret store.
 
 ### The writes grafana::api::send sends
 
@@ -166,7 +166,7 @@ The typed alerting functions read Grafana's own alerting: Grafana-managed rules 
 
 Everything in Grafana's web app (open source, Enterprise and Cloud), and which route does it. "Through the API" works today, in full or for the part it names. "Through another route" has its function, failing with `NeedsAnotherRoute` until the route is built, except a second organisation, which is a second account and works today.
 
-| Area | Capability | Through the API (59) | Through another route (12) | Not here (14) |
+| Area | Capability | Through the API (60) | Through another route (11) | Not here (14) |
 | --- | --- | --- | --- | --- |
 | Find | Search dashboards by title, tag, folder, starred | `grafana::dashboards::search` |  |  |
 | Find | Browse folders and nested folders | `grafana::api::get` `/api/folders` |  |  |
@@ -242,7 +242,7 @@ Everything in Grafana's web app (open source, Enterprise and Cloud), and which r
 | Apps | Grafana Assistant |  | `grafana::assistant::ask`: the browser worker on Grafana's page |  |
 | Administration | Users of the organisation: add an existing user, change role, remove | `grafana::api::get` `/api/org/users`; changing them is left to the person |  |  |
 | Administration | Invite someone to the organisation by email; see pending invitations | `grafana::invites::create` (Grafana needs to be able to send email), `grafana::invites::list` (without codes or links) |  |  |
-| Administration | Withdraw a pending invitation |  | `grafana::invites::revoke`: Grafana takes the invitation's code in the path, which connect logs; it waits for connect to mask it (Needs from Connect) |  |
+| Administration | Withdraw a pending invitation | `grafana::invites::revoke`, every open one of an address. Grafana takes an invitation's code in the path; connect fills it in there and records the path without it |  |  |
 | Administration | Teams and their members | `grafana::api::get` `/api/teams/search`; changing them is left to the person |  |  |
 | Administration | Service accounts: list, make, change role; list and delete their tokens | `grafana::api::get` `/api/serviceaccounts/search`, `/api/serviceaccounts/:id/tokens`; changing them is left to the person |  |  |
 | Administration | Make a service account token |  | `grafana::service-accounts::tokens::create`: connect keeping the token in the secret store and answering with its `secret://` name, so the value never reaches the caller (Needs from Connect) |  |

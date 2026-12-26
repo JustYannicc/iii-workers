@@ -19,10 +19,6 @@ const optional = <S extends Schema.Top>(schema: S, description: string) =>
   Schema.optionalKey(schema.annotate({ description }));
 
 /** Where a credential goes once connect can keep a field of an answer in the secret store. */
-/** Where an invitation's code goes when it has to be sent: in a path connect logs. */
-export const MASKED_PATH =
-  "connect logging a request's path with the parts a worker marks secret masked, so an invitation's code, which Grafana takes only in the path, stays out of every log; connect cannot do that yet";
-
 export const SECRET_STORE =
   "connect keeping the value straight in iii's secret store and answering with its secret:// name; connect cannot do that yet";
 
@@ -85,26 +81,29 @@ export const { contract: createInvite, describe: describeCreateInvite } =
   });
 
 export const { contract: revokeInvite, describe: describeRevokeInvite } =
-  refused({
-    description: `Withdraws the pending invitation of an email address, so its link no longer joins. It fails with NeedsAnotherRoute until ${MASKED_PATH}.`,
-    error: Schema.Union([Failure, NeedsAnotherRoute, NeedsPersonApproval]),
+  asking({
+    description:
+      "Withdraws every open invitation of an email address, so that its links let nobody join any more. Grafana tells nobody, and they can be invited again. Whoever has joined already stays: that is changed on Grafana's page. When it fails midway, calling it again withdraws what is left.",
+    error: AskFailure,
     id: "grafana::invites::revoke",
     input: Schema.Struct({
       account,
       email: Schema.NonEmptyString.annotate({
-        description: "The email address the invitation went to.",
+        description:
+          "The email address the invitation went to, as grafana::invites::list gives it.",
       }),
     }),
     line: ({ account: as, email }) =>
       fitted(
         () =>
-          `Withdraw the invitation of ${whole(email)} to the Grafana organisation: its link no longer lets them in`,
+          `Withdraw every open invitation of ${whole(email)} to the whole Grafana organisation: its links let nobody join any more. Grafana does not tell them`,
         as
       ),
-    onBehalf: "sends",
-    output: Schema.Struct({ revoked: Schema.Int }),
-    refuses:
-      "Grafana takes an invitation's code only in the path, which connect cannot keep out of its log yet.",
+    output: Schema.Struct({
+      revoked: Schema.Int.annotate({
+        description: "How many invitations were withdrawn.",
+      }),
+    }),
   });
 
 export const ContactPoint = Schema.Struct({
@@ -139,13 +138,6 @@ export const listContactPoints = defineFunction({
 
 /** The capability and route of each function that waits for connect. */
 export const WAITING = new Map<string, { capability: string; route: string }>([
-  [
-    "grafana::invites::revoke",
-    {
-      capability: "withdrawing an invitation without its code reaching a log",
-      route: MASKED_PATH,
-    },
-  ],
   [
     "grafana::contact-points::secrets::keep",
     {

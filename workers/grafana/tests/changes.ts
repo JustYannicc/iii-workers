@@ -298,6 +298,17 @@ export const changes: readonly Change[] = [
     },
   }),
   change({
+    contract: contracts.revokeInvite,
+    describe: contracts.describeRevokeInvite,
+    expected: {
+      body: undefined,
+      line: 'Withdraw every open invitation of "ada@example.com" to the whole Grafana organisation: its links let nobody join any more. Grafana does not tell them. As account "ops"',
+      paths: ["GET /api/org/invites", "PATCH /api/org/invites/c1/revoke"],
+    },
+    fields: { account, email: [{ email: "bo@example.com" }] },
+    input: { account: "ops", email: "ada@example.com" },
+  }),
+  change({
     contract: contracts.apiGetThrough,
     describe: contracts.describeApiGetThrough,
     expected: {

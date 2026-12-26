@@ -27,6 +27,7 @@ const WHY = {
 const What = Schema.Literals([
   "dashboard",
   "data source",
+  "invitation",
   "panel",
   "silence",
   "thing its path names",

@@ -171,7 +171,6 @@ test("each function that would act and cannot says so in its contract, and asks 
     [
       "grafana::assistant::ask spends",
       "grafana::contact-points::secrets::keep nobody_else",
-      "grafana::invites::revoke sends",
       "grafana::plugins::install administers",
       "grafana::service-accounts::tokens::create sends",
     ]

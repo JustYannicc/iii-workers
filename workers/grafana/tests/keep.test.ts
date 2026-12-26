@@ -1,7 +1,7 @@
 // Invitations, contact points and tokens: the capability is the agent's, the credential never is.
 import assert from "node:assert/strict";
 
-import { refusedWith } from "connect/testing";
+import { refusedWith, wentTo } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -12,11 +12,12 @@ import {
   listContactPoints,
   listInvites,
   NeedsAnotherRoute,
+  NotWhatWasApproved,
   revokeInvite,
   ServiceRefused,
 } from "../src/contracts.ts";
 import { gated, once } from "./gate.ts";
-import { grafana, ok } from "./harness.ts";
+import { answering, grafana, ok } from "./harness.ts";
 
 const CODE = "Jx8kq2LmZ";
 const invites = ok([
@@ -31,6 +32,8 @@ const invites = ok([
     status: "SignUpStarted",
     url: `https://grafana.example.com/invite/${CODE}`,
   },
+  // Invited a second time, with a code that would be two parts of a path.
+  { code: "a/b", email: "ada@example.com", role: "Viewer" },
   {
     code: "other",
     email: "grace@example.com",
@@ -54,14 +57,52 @@ test("pending invitations are listed without their codes or links", async () => 
   });
 });
 
-test("withdrawing an invitation waits for connect to mask its code, and sends nothing", async () => {
-  const { run, sent } = grafana({ "GET /api/org/invites": invites });
-  const result = await run(call(revokeInvite, { email: "ada@example.com" }));
+/** Grafana with these invitations, answering each withdrawal with a status of its own. */
+const withdrawing = async (email: string, statuses: readonly number[]) => {
+  const left = [...statuses];
+  const { run, sent } = answering((one) => {
+    if (one.method === "GET") {
+      return invites;
+    }
+    const status = left.shift() ?? 200;
+    return { body: { message: `Invite ${CODE}` }, status };
+  }, gated);
+  const result = await run(once(revokeInvite, { account: "ops", email }));
+  return { paths: sent.map(wentTo), result };
+};
+
+test("withdrawing takes every open invitation of an address, in any case, and no other", async () => {
+  const { paths, result } = await withdrawing("ada@EXAMPLE.com", []);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, { revoked: 2 });
+  assert.deepEqual(paths, [
+    "GET /api/org/invites",
+    `PATCH /api/org/invites/${CODE}/revoke`,
+    "PATCH /api/org/invites/a%2Fb/revoke",
+  ]);
+});
+
+test("an address without an open invitation changes nothing, and nothing of the others is said", async () => {
+  const { paths, result } = await withdrawing("bo@example.com", []);
   assert.ok(
-    result._tag === "Failure" && result.failure instanceof NeedsAnotherRoute
+    result._tag === "Failure" && result.failure instanceof NotWhatWasApproved
   );
-  assert.match(result.failure.route, /masked/u);
-  assert.deepEqual(sent, []);
+  assert.equal(result.failure.reason, "not_found");
+  assert.match(result.failure.message, /Nothing was changed: the invitation/u);
+  assert.deepEqual(paths, ["GET /api/org/invites"]);
+});
+
+test("a withdrawal Grafana refuses is a failure, without the invitation's code", async () => {
+  for (const statuses of [[403], [200, 500]]) {
+    // oxlint-disable-next-line no-await-in-loop -- one after another
+    const { result } = await withdrawing("ada@example.com", statuses);
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof ServiceRefused
+    );
+    assert.equal(result.failure.status, statuses.at(-1));
+    assert.ok(!JSON.stringify(result.failure).includes(CODE));
+    assert.ok(!result.failure.message.includes(CODE));
+  }
 });
 
 /** Why inviting somebody failed that Grafana answers with this status. */
