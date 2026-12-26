@@ -12,13 +12,13 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "an address without its login, harness: clippy and format", os: ubuntu-24.04, commit: "11d3d282d3cfe91a25bb871b8dff1495df5e9423", folder: harness, run: "lint && cargo fmt --all -- --check" }
-          - { name: "an address without its login, harness: all tests", os: ubuntu-24.04, commit: "11d3d282d3cfe91a25bb871b8dff1495df5e9423", folder: harness, run: "cargo test --locked --no-fail-fast" }
-          - { name: "one list of addresses, ide: clippy and format", os: ubuntu-24.04, commit: "ffab234d8f5febe56a30ec4ba3587f3489624695", folder: ide, run: "lint && cargo fmt --all -- --check" }
-          - { name: "one list of addresses, ide: all tests", os: ubuntu-24.04, commit: "ffab234d8f5febe56a30ec4ba3587f3489624695", folder: ide, run: "cargo test --locked --no-fail-fast" }
-          - { name: "worktrees after main, harness: clippy and format", os: ubuntu-24.04, commit: "c58584b90e1d436cbee42e32fefa39ba64aef68b", folder: harness, run: "lint && cargo fmt --all -- --check" }
-          - { name: "worktrees after main, harness: all tests", os: ubuntu-24.04, commit: "c58584b90e1d436cbee42e32fefa39ba64aef68b", folder: harness, run: "cargo test --locked --no-fail-fast" }
-          - { name: "the three steps below by themselves", os: ubuntu-24.04, commit: "b506bcf8b860ed5b4b63cff2cefc2817f1e5c859", folder: harness, run: "steps be51b7a45ac22587d14acd2caf7cc6b9c1a662ce eb3ba49439f5300137b1a036e0865a331c0b3704" }
+          - { name: "an address without its login, harness: clippy and format", os: ubuntu-24.04, commit: "3a5f4a58bb6c48ced23a60b712c71f798a03fd36", folder: harness, run: "lint && cargo fmt --all -- --check && ci_scripts" }
+          - { name: "an address without its login, harness: all tests", os: ubuntu-24.04, commit: "3a5f4a58bb6c48ced23a60b712c71f798a03fd36", folder: harness, run: "cargo test --locked --no-fail-fast" }
+          - { name: "one list of addresses, ide: clippy and format", os: ubuntu-24.04, commit: "1cfc8f4f1c46ccf0cd0186ab20003e851696a505", folder: ide, run: "lint && cargo fmt --all -- --check" }
+          - { name: "one list of addresses, ide: all tests", os: ubuntu-24.04, commit: "1cfc8f4f1c46ccf0cd0186ab20003e851696a505", folder: ide, run: "cargo test --locked --no-fail-fast" }
+          - { name: "worktrees after main, harness: clippy and format", os: ubuntu-24.04, commit: "58b7c83c18eaee10ec6c57bd27044603a75993a2", folder: harness, run: "lint && cargo fmt --all -- --check" }
+          - { name: "worktrees after main, harness: all tests", os: ubuntu-24.04, commit: "58b7c83c18eaee10ec6c57bd27044603a75993a2", folder: harness, run: "cargo test --locked --no-fail-fast" }
+          - { name: "the three steps below by themselves", os: ubuntu-24.04, commit: "a57e1bf806b3a6f34f1b85f993bd44dee8393cf5", folder: harness, run: "steps bf5ced761c815cabbd66b6568a80e8cf2b274720 eb3ba49439f5300137b1a036e0865a331c0b3704" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -130,6 +130,7 @@ jobs:
             get "$2"; lint || red=1; cargo test --locked confirmed_scripts || red=1
             return $red
           }
+          ci_scripts() { python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install pytest pyyaml && (cd .. && "$RUNNER_TEMP/py/bin/python" -m pytest -q .github/scripts/tests/test_discover_changed_workers.py); }
           # Each step by itself, then the lock taken out of the second one: its tests have to fail.
           steps() {
             red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked worktree || red=1; cargo test --locked delegation || red=1
