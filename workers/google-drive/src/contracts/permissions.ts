@@ -147,6 +147,9 @@ const handedOver = (
 const until = (time: string | undefined) =>
   time === undefined ? "" : `, until ${time}`;
 
+/** What is left where the line of a call has no room for all it names. */
+const IN_DRIVE = "the person does it in Drive, under Share";
+
 /** Who a permission is for. */
 const WHOM = {
   anyone: () => "ANYONE who has the link",
@@ -235,6 +238,7 @@ export const {
         : "only a person, type user, can be made owner, and Drive always emails them";
     })
   ),
+  instead: () => IN_DRIVE,
   line: (input) =>
     fitted((most, address) => {
       const whom = WHOM[input.type](input, address);
@@ -321,6 +325,7 @@ export const {
       return givesAway(input) ?? true;
     })
   ),
+  instead: () => IN_DRIVE,
   line: (input) => {
     const now = `${may(input.role_now)} now${until(input.expires_now ?? undefined)}`;
     const ends = `${until(input.expires_at)}${input.remove_expiration === true ? ", with no end" : ""}`;
@@ -380,6 +385,7 @@ export const {
   error: Failure,
   id: "google-drive::permissions::delete",
   input: Schema.Struct(onPermission),
+  instead: () => IN_DRIVE,
   line: (input) =>
     fitted(
       (_, address) =>

@@ -26,7 +26,10 @@ const ALIKE: ReadonlyMap<string, string> = new Map([
 ]);
 
 /** What stands before the host of a mail or web address, and the host. */
-const ADDRESS = /^(?<before>[^\s@]+@|https?:\/\/)(?<host>[^\s@/?#]+)/iu;
+const ADDRESS =
+  /^(?<before>[^\s@]+@|[a-z][a-z\d+.-]*:\/\/)(?<host>[^\s@/?#]+)/iu;
+/** Where a line says that an address among many is odd: `(1 ODD)`, `(1 WITH ODD LETTERS)`, `ODD: `. */
+const COUNTED = / \(\d+ (?:WITH )?ODD\b| ODD: /u;
 
 /** An address with one letter of its host swapped, and that letter; undefined for any other text. */
 const swapped = (text: string, isHost: boolean) => {
@@ -121,7 +124,7 @@ export const unmarkedAddresses = async <I extends object, O, E>({
       if (line.startsWith(REFUSED)) {
         return `a call with another letter in ${path} is refused. Fix: room for what its line says of it, or held with why it is refused`;
       }
-      return line.includes(`CYRILLIC ${letter}`) || / ODD\b/u.test(line)
+      return line.includes(`CYRILLIC ${letter}`) || COUNTED.test(line)
         ? undefined
         : `the line does not say that ${path} has another letter in it. Fix: address(…) for it, addressList(…) for several, asAddresses(named(…)) in totals`;
     })

@@ -11,6 +11,7 @@ import {
   address,
   addressed,
   addressedInFew,
+  addressedOnce,
   addressList,
   approvalLine,
   asAddresses,
@@ -38,6 +39,9 @@ test.each([
   "https://example.com",
   "https://Example.com:8443/in?to=a#b",
   "http://[::1]:3000/",
+  "webcal://example.com/plan.ics",
+  // Its path is no matter, however long it is.
+  `https://example.com/${"a".repeat(220)}`,
   // A path does not decide where one arrives.
   "https://example.com/\u0434\u0430",
 ])("a plain address reads as any name: %s", (plain) => {
@@ -55,15 +59,28 @@ test.each([
   // The same letter, written as two characters.
   ["ada@bu\u0308cher.example", "with \u00FC"],
   ["ada@fa\u00DF.example", "with \u00DF"],
-  ["ada@g\u1ECDogle.example", "with \u1ECD"],
+  ["ada@g\u1ECDogle.example", "ODD LETTER \u1ECD"],
+  // Known from names, and small only where it is part of one.
+  ["pawe\u0142@example.com", "with \u0142"],
+  ["ada@paypa\u0142.example", "ODD LETTER \u0142"],
+  ["pawe\u0142@paypa\u0142.example", "ODD LETTER \u0142"],
+  ["J\u00D8RN@example.com", "with \u00D8"],
+  ["ada@\u1E37\u0173\u1ECD.example", "ODD LETTERS \u1E37 \u0173 \u1ECD"],
+  ["ada@\u0161k\u00F3da.example", "with \u0161 \u00F3"],
+  // It folds to s, and is none.
+  ["me\u017F@example.com", "ODD LETTER \u017F"],
+  // No font has a sign for either.
+  ["bo\uE000@example.com", "ODD SIGN U+E000"],
+  ["bo\u0378@example.com", "ODD SIGN U+0378"],
   [
     "ada@\u00E4\u00EB\u00EF\u00F6\u00FC.example",
     "with \u00E4 \u00EB \u00EF and 2 more",
   ],
   ["ada@ex\u0430mpl\u00E9.com", "CYRILLIC \u0430, with \u00E9"],
-  ["ada@\u0131stanbul.example", "U+0131"],
+  ["ada@\u0131stanbul.example", "ODD SIGN U+0131"],
   ["https://ex\u0430mple.com/in", "CYRILLIC \u0430"],
-  ["https://example.com\u2044in.example.org/", "U+2044"],
+  ["webcal://ex\u0430mple.com/plan.ics", "CYRILLIC \u0430"],
+  ["https://example.com\u2044in.example.org/", "ODD SIGN U+2044"],
   ["b\u00FCcher.example", "with \u00FC"],
 ])("what is no plain letter stands behind the address: %s", (odd, words) => {
   assert.equal(shown(address(odd)), `${shown(exact(odd))} (${words})`);
@@ -95,6 +112,10 @@ test("where an address leads is said when something else stands before its host"
     addressed("https://example.com@example.org/in"),
     '"https://example.com@example.org/in" (GOES TO "example.org")'
   );
+  assert.match(
+    addressed("webcal://example.com@example.org/plan.ics"),
+    / \(GOES TO "example\.org"\)$/u
+  );
   for (const unclear of [
     "https://example.com\\@example.org/in",
     "https:example.com",
@@ -108,8 +129,45 @@ test("where an address leads is said when something else stands before its host"
     "https:// example.com/",
     "Ada <ada@example.com>",
   ]) {
-    assert.match(addressed(nowhere), / \(NO HOST ANYBODY CAN READ\)$/u);
+    assert.match(addressed(nowhere), / \(LEADS NOWHERE\)$/u);
   }
+});
+
+/** A stroke through a letter, or a mark beneath it: the second by where Unicode puts the sign. */
+const EASILY_MISSED =
+  /[øđłħðþ]|[\u0316-\u0319\u031C-\u0320\u0323-\u0333\u0339-\u033C\u0347-\u0349\u034D\u034E\u0353-\u0356]/iu;
+const LATIN = Array.from({ length: 0x1f_00 - 0xc0 }, (_, at) =>
+  String.fromCodePoint(0xc0 + at)
+).filter((letter) => /\p{Script=Latin}/u.test(letter));
+
+test("in a host no letter with a stroke through it or something beneath it is only noted", () => {
+  const missed = LATIN.filter((letter) =>
+    EASILY_MISSED.test(letter.normalize("NFD"))
+  );
+  assert.ok(missed.length > 150, `${missed.length}`);
+  assert.deepEqual(
+    missed.filter((letter) =>
+      / \(with |, with |"$/u.test(addressed(`a${letter}b.example`))
+    ),
+    []
+  );
+  for (const letter of "\u00E7\u013A\u0142\u015F") {
+    assert.equal(
+      addressed(`ada@fa${letter}ebook.example`),
+      `"ada@fa${letter}ebook.example" (ODD LETTER ${letter})`
+    );
+    assert.equal(
+      addressed(`fran${letter}ois@example.com`),
+      `"fran${letter}ois@example.com" (with ${letter})`
+    );
+  }
+});
+
+test("what nobody sees before the @ is said by its number", () => {
+  assert.equal(
+    addressed("gue\u200Bst@example.com"),
+    String.raw`"gue\u200bst@example.com" (ODD SIGN U+200B)`
+  );
 });
 
 test("the letters behind xn-- are those Node has for them", () => {
@@ -136,7 +194,7 @@ test("the letters behind xn-- are those Node has for them", () => {
 test("nothing in an address can pass for what stands behind it, and it is never cut", () => {
   assert.equal(
     addressed('ada@example.com" (with \u00FC'),
-    String.raw`"ada@example.com\" (with ü" (NO HOST ANYBODY CAN READ, with ü)`
+    String.raw`"ada@example.com\" (with ü" (LEADS NOWHERE, with ü)`
   );
   const long = `${"a".repeat(300)}@ex\u0430mple.com`;
   assert.equal(shown(address(long)), undefined);
@@ -243,14 +301,50 @@ test("a small note goes where a line has no room otherwise, and nothing in capit
   assert.match(inviteTo(224, umlaut) ?? "", /ex\u00E4mple\.com" to "r+"$/u);
   assert.equal(inviteTo(224, "ada@ex\u0430mple.com"), undefined);
   assert.equal(addressedInFew(umlaut), `"${umlaut}"`);
-  assert.equal(
-    addressedInFew("https://xn--exmple-cua.com"),
-    '"https://xn--exmple-cua.com" (READS AS "ex\u00E4mple.com")'
-  );
+  // A letter few people know stays, in a host and before the @.
+  assert.equal(inviteTo(224, "ada@paypa\u0142.example"), undefined);
   assert.equal(
     addressedInFew("ada@ex\u0430mple.com"),
     addressed("ada@ex\u0430mple.com")
   );
+});
+
+test("short of room a host in the form browsers send is said once, in its letters", () => {
+  const written = "https://xn--exmple-cua.com:8443/in";
+  assert.equal(
+    addressedOnce(written),
+    '"https://ex\u00E4mple.com:8443/in" (with \u00E4)'
+  );
+  assert.equal(addressedInFew(written), '"https://ex\u00E4mple.com:8443/in"');
+  // check-public: allow-next-line example.com with another letter, nobody's address
+  const cyrillic = "ada@xn--exmple-4nf.com";
+  const once = '"ada@ex\u0430mple.com" (CYRILLIC \u0430)';
+  assert.equal(addressedOnce(cyrillic), once);
+  assert.equal(addressedInFew(cyrillic), once);
+  // A line takes each only where it has no room for the one before.
+  // check-public: allow-next-line example.com with an umlaut, nobody's address
+  const umlaut = "ada@xn--exmple-cua.com";
+  assert.match(
+    inviteTo(180, umlaut) ?? "",
+    /\(READS AS "ex\u00E4mple\.com", /u
+  );
+  assert.match(
+    inviteTo(205, umlaut) ?? "",
+    /^Invite "ada@ex\u00E4mple\.com" \(with \u00E4\) to/u
+  );
+  assert.match(
+    inviteTo(224, umlaut) ?? "",
+    /^Invite "ada@ex\u00E4mple\.com" to/u
+  );
+  assert.match(
+    inviteTo(200, cyrillic) ?? "",
+    /^Invite "ada@ex\u0430mple\.com" \(CYR/u
+  );
+  assert.equal(inviteTo(224, cyrillic), undefined);
+  // Any other way to write a host is no form of its letters: both stay.
+  for (const other of ["ada@\uFF45xample.com", "ada@exa\u200Bmple.com"]) {
+    assert.match(addressedInFew(other), / \(READS AS "example\.com"\)$/u);
+  }
 });
 
 test("a word for all of them says how many are odd", () => {
@@ -261,7 +355,53 @@ test("a word for all of them says how many are odd", () => {
     "files (1 with letters like \u00FC)"
   );
   assert.equal(files(links.slice(0, 1)), "files");
+  // In the shortest form too it claims no letter that is not there.
+  assert.equal(
+    shown(
+      line`files${oddCount(["https://ex\u00E9mple.com"])} for ${exact("r".repeat(230))}`
+    )?.slice(0, 16),
+    "files (1 like \u00FC)"
+  );
+  // One with no room in any line is read all the same.
+  const long = "a".repeat(400);
+  assert.equal(
+    files([`https://ex\u0430mple.com/${long}`, `${long}\u0430@example.com`]),
+    "files (2 WITH ODD LETTERS)"
+  );
+  assert.equal(files([`https://example.com/${"a".repeat(9000)}`]), "files");
+  assert.equal(
+    files([`${"a".repeat(9000)}@example.com`]),
+    "files (1 WITH ODD LETTERS)"
+  );
+  assert.match(
+    addressed(`${"a".repeat(9000)}@example.com`),
+    / \(TOO LONG TO READ\)$/u
+  );
   assert.deepEqual(links.map(isOddAddress), [false, true]);
+});
+
+test("of several groups the one with another alphabet is named first, whichever group it is in", () => {
+  const change = askedWithTotals(
+    Schema.Struct({ off: InviteInput.fields.to, to: InviteInput.fields.to }),
+    ({ off, to }) =>
+      elseTotals(
+        line`Take off ${addressList(off)}, invite ${addressList(to)}`,
+        {
+          always: line`Change who comes`,
+          parts: [
+            asAddresses(named(off, "TAKEN OFF", "TAKEN OFF")),
+            asAddresses(named(to, "invited", "invited")),
+          ],
+        }
+      )
+  );
+  assert.match(
+    change.line({
+      off: people(6, "b\u00FCcher.example"),
+      to: [...people(20), "zoe@ex\u0430mple.com"],
+    }),
+    /^6 TAKEN OFF, 21 invited\. .*ODD: "zoe@ex\u0430mple\.com" \(CYRILLIC \u0430\), "person-10@b\u00FCcher\.example" \(with \u00FC\)/u
+  );
 });
 
 const says = (always: number, odd: readonly string[]) => {
@@ -319,6 +459,21 @@ test("unmarkedAddresses swaps a letter of each address and wants the line to say
       (path) =>
         `rooms::invite: the line does not say that ${path} has another letter in it. ${fix}`
     )
+  );
+  // A link of any kind, and what is odd about another address does not stand for it.
+  assert.deepEqual(
+    await unmarkedAddresses({
+      calls: [
+        {
+          link: "webcal://example.com/plan.ics",
+          to: ["b\u1ECD\u2044@example.com"],
+        },
+      ],
+      ...inviting(exact, true),
+    }),
+    [
+      `rooms::invite: the line does not say that link has another letter in it. ${fix}`,
+    ]
   );
   // Only the link is said with exact, and what holds it is named.
   const onlyPeople = inviting(exact, true);

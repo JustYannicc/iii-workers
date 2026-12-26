@@ -2,20 +2,22 @@
 import assert from "node:assert/strict";
 
 import { Schema } from "effect";
+import { addressed } from "person-approval/line";
 import { test } from "vitest";
 
 import { allNamed, naming } from "../src/mentions.ts";
 
+const said = (text: string) => naming(text, addressed);
 const takes = Schema.is(Schema.String.check(allNamed));
 
 test("each address is named whole and once", () => {
-  assert.equal(naming("nobody"), "");
+  assert.equal(said("nobody"), "");
   assert.equal(
-    naming("+ada@example.com and bo.b@example.org. ada@example.com"),
+    said("+ada@example.com and bo.b@example.org. ada@example.com"),
     ', naming "+ada@example.com", "bo.b@example.org", "ada@example.com"'
   );
   assert.equal(
-    naming("+ada@example.com+bob@example.org"),
+    said("+ada@example.com+bob@example.org"),
     ', naming "+ada@example.com", "+bob@example.org"'
   );
 });
@@ -66,7 +68,7 @@ test("what a sentence puts behind an address is none of it", () => {
   ]) {
     const text = `<ada@example.com${end}`;
     assert.equal(takes(text), true, JSON.stringify(end));
-    assert.equal(naming(text), ', naming "ada@example.com"');
+    assert.equal(said(text), ', naming "ada@example.com"');
   }
 });
 
@@ -79,18 +81,23 @@ test("a curly quote or a long dash ends an address, and is none of the next one"
       `${mark}${mark}ada@example.com. `,
     ]) {
       assert.equal(takes(text), true, text);
-      assert.equal(naming(text), ', naming "ada@example.com"', text);
+      assert.equal(said(text), ', naming "ada@example.com"', text);
     }
     const both = `ada@example.com${mark}bob@example.org`;
     assert.equal(
-      naming(both),
+      said(both),
       ', naming "ada@example.com", "bob@example.org"',
       both
     );
     // Inside a name it stays: a shorter one would be somebody else's.
+    const sign = mark
+      .codePointAt(0)
+      ?.toString(16)
+      .toUpperCase()
+      .padStart(4, "0");
     assert.equal(
-      naming(`o${mark}ada@example.com`),
-      `, naming "o${mark}ada@example.com"`
+      said(`o${mark}ada@example.com`),
+      `, naming "o${mark}ada@example.com" (ODD SIGN U+${sign})`
     );
     for (const text of [`${mark}@example.com`, `ada@${mark}example.com`]) {
       assert.equal(takes(text), false, text);
@@ -101,7 +108,7 @@ test("a curly quote or a long dash ends an address, and is none of the next one"
 test("a sign with a space on one side names nobody", () => {
   for (const text of ["meet @ 5", "@ada look", "mail me @", "a.b", "@", ""]) {
     assert.equal(takes(text), true, text);
-    assert.equal(naming(text), "");
+    assert.equal(said(text), "");
   }
 });
 
@@ -115,4 +122,13 @@ test.each([
 ])("a long text without a space is read once: %j", (part, taken) => {
   assert.equal(takes(part.repeat(500_000)), taken);
   assert.equal(takes(`ada@${part.repeat(500_000)}`), false);
+});
+
+test("what is odd about an address stands behind it, also before its @", () => {
+  assert.equal(
+    // check-public: allow-next-line example.com with another letter, nobody's address
+    said("+\u0430da@example.com and bo@xn--exmple-4nf.com"),
+    // check-public: allow-next-line the same two as the line says them
+    ', naming "+\u0430da@example.com" (CYRILLIC \u0430), "bo@xn--exmple-4nf.com" (READS AS "ex\u0430mple.com", CYRILLIC \u0430)'
+  );
 });

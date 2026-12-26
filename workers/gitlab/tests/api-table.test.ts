@@ -179,6 +179,12 @@ test.each(LINKS)(
       withLink("https://xn--exmple-cua.com/a"),
       / \(READS AS "ex\u00E4mple\.com", with \u00E4\)/u
     );
+    // Short of room it is said once, in its letters, and shortest without the small note.
+    const inRoom = (most: number) =>
+      // check-public: allow-next-line example.com with an umlaut, nobody's host
+      entry.fields[name]?.shown("https://xn--exmple-cua.com/a", most);
+    assert.equal(inRoom(12), '"https://ex\u00E4mple.com/a" (with \u00E4)');
+    assert.equal(inRoom(8), '"https://ex\u00E4mple.com/a"');
   }
 );
 

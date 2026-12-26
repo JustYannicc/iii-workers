@@ -1,7 +1,7 @@
 // The people a comment names by address, whom Google tells, for the line the person approving it reads.
 import { Schema } from "effect";
 
-import { whole } from "./words.ts";
+import type { SayAddress } from "./words.ts";
 
 /**
  * Each sign that may be an address's, in another width too, with what stands right before it and
@@ -45,9 +45,9 @@ const addressesIn = (text: string): readonly string[] | undefined => {
   return found;
 };
 
-/** The addresses in a text, each whole and once. */
-export const naming = (text: string) => {
-  const named = [...new Set(addressesIn(text))].map(whole);
+/** The addresses in a text, each whole and once, with what is odd about it: `address` is `fitted`'s. */
+export const naming = (text: string, address: SayAddress) => {
+  const named = [...new Set(addressesIn(text))].map(address);
   return named.length === 0 ? "" : `, naming ${named.join(", ")}`;
 };
 

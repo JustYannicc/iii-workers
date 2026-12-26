@@ -355,6 +355,47 @@ test("a call whose people do not fit the line is refused, and the line says so",
   assert.match(line, /^This will be refused: /u);
 });
 
+test("whom a comment names, is handed to or was, is said with what is odd about it", async () => {
+  const ODD = "bo@ex\u0430mple.com";
+  const about = {
+    ...inDocument,
+    end_index: 6,
+    on_text: "Hello",
+    start_index: 1,
+  };
+  const [made = "", named = ""] = await linesOf(
+    contracts.describeCreateComment,
+    [
+      { ...about, assignee_email: ODD, content: "Look" },
+      // check-public: allow-next-line example.com with an umlaut, nobody's address
+      { ...about, content: "+bo@xn--exmple-cua.com look" },
+    ]
+  );
+  assert.match(
+    made,
+    /, assigned to "bo@ex\u0430mple\.com" \(CYRILLIC \u0430\), who gets an email/u
+  );
+  assert.match(
+    named,
+    /, naming "\+bo@xn--exmple-cua\.com" \(READS AS "ex\u00E4mple\.com", with \u00E4\) \(Google may email them\)/u
+  );
+  const [handed = ""] = await linesOf(contracts.describeReplyComment, [
+    {
+      ...inDocument,
+      assigned_now: ODD,
+      assignee_email: ADA,
+      comment_id: "c1",
+      content: "Yours",
+      thread_author: "Ada",
+      thread_text: "Check this",
+    },
+  ]);
+  assert.match(
+    handed,
+    /, reassigned from "bo@ex\u0430mple\.com" \(CYRILLIC \u0430\) to "ada@example\.com"/u
+  );
+});
+
 test("a field a function does not take is refused by name, not dropped", async () => {
   for (const [contract, input] of [
     [contracts.insertText, { index: 1, text: "x" }],

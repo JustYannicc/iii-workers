@@ -2,8 +2,10 @@
 // Node, so a contract can import it.
 export {
   address,
+  ADDRESSED,
   addressed,
   addressedInFew,
+  addressedOnce,
   addressList,
   bareAddress,
   isOddAddress,

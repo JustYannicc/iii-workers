@@ -192,8 +192,8 @@ export const { contract: createComment, describe: describeCreateComment } =
     output: Schema.Struct({ id: Schema.String }),
     line: (input) =>
       fitted(
-        (most) =>
-          `Comment ${quoted(input.text, most)}${naming(input.text)}${input.reply_to === undefined ? "" : `, answering the comment ${whole(input.reply_to)},`} on the Google Slides with the id ${whole(input.presentation_id)}`,
+        (most, address) =>
+          `Comment ${quoted(input.text, most)}${naming(input.text, address)}${input.reply_to === undefined ? "" : `, answering the comment ${whole(input.reply_to)},`} on the Google Slides with the id ${whole(input.presentation_id)}`,
         input.account
       ),
     onBehalf: "sends",
@@ -215,8 +215,8 @@ export const { contract: resolveComment, describe: describeResolveComment } =
     output: Schema.Struct({ id: Schema.String, resolved: Schema.Boolean }),
     line: (input) =>
       fitted(
-        (most) =>
-          `${input.resolved ? "Resolve" : "Reopen"} the comment ${whole(input.comment_id)}${input.reply === undefined ? "" : `, saying ${quoted(input.reply, most)}${naming(input.reply)},`} on the Google Slides with the id ${whole(input.presentation_id)}`,
+        (most, address) =>
+          `${input.resolved ? "Resolve" : "Reopen"} the comment ${whole(input.comment_id)}${input.reply === undefined ? "" : `, saying ${quoted(input.reply, most)}${naming(input.reply, address)},`} on the Google Slides with the id ${whole(input.presentation_id)}`,
         input.account
       ),
     onBehalf: "sends",

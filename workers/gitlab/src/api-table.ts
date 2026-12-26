@@ -9,12 +9,12 @@
 // webhooks and integrations hear of a change is true of all of them. Data, and pure.
 import { Schema } from "effect";
 import * as Predicate from "effect/Predicate";
-import { addressed, addressedInFew } from "person-approval/line";
+import { addressed, addressedInFew, addressedOnce } from "person-approval/line";
 
 import type { Json } from "./json.ts";
 import { isNamedProject, isPlainBranch, plainBranch } from "./paths.ts";
 import { FOLLOWS, MAY_RUN, MAY_START, MERGES, SECRETS } from "./said.ts";
-import { LEAST, quoted, whole } from "./words.ts";
+import { LEAST, SHORT, quoted, whole } from "./words.ts";
 import type { Phrase } from "./words.ts";
 
 /** What a field holds: whether a value is one, and how the person reads it. */
@@ -62,6 +62,11 @@ const fullRef: Kind = {
 };
 
 const WEB = new Set(["http:", "https:"]);
+/** In what words an address stands where the texts of a line are at their shortest. */
+const SHORT_OF_ROOM = new Map([
+  [SHORT, addressedOnce],
+  [LEAST, addressedInFew],
+]);
 /** A web address, never cut, with no login in it. */
 const address: Kind = {
   is: (value) => {
@@ -73,9 +78,7 @@ const address: Kind = {
       url.password === ""
     );
   },
-  // Short of all room the small note behind it goes, that a plain letter has a sign to it.
-  shown: (value, most) =>
-    (most > LEAST ? addressed : addressedInFew)(asText(value)),
+  shown: (value, most) => (SHORT_OF_ROOM.get(most) ?? addressed)(asText(value)),
   takes: "a web address without a login in it",
 };
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;

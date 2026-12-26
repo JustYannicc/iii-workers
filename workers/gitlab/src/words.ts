@@ -122,9 +122,11 @@ const SHOWN = 256;
 
 /** The shortest a text that is said at all gets. */
 export const LEAST = 8;
+/** The next one. */
+export const SHORT = 12;
 
 /** How long each text of a line may be, the longest that fits first. */
-const LENGTHS = [60, 45, 36, 30, 24, 20, 16, 12, LEAST] as const;
+const LENGTHS = [60, 45, 36, 30, 24, 20, 16, SHORT, LEAST] as const;
 /** The shortest a text gets before the line's own words do. */
 const ENOUGH = 20;
 
