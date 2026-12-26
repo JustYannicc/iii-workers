@@ -30,6 +30,7 @@ import { join, pageOf } from "../router.ts";
 import { refuseWithheld } from "../withheld.ts";
 import { approvalWords } from "./approval-words.ts";
 import {
+  afterActing,
   backendFor,
   everyState,
   guardSensitive,
@@ -110,7 +111,10 @@ export const callActionLive = implement(callAction, (input) =>
       input.data
     );
     const response = yield* runAction(input, reached);
-    return { changed: yield* readBack(input.action, reached), response };
+    return {
+      changed: yield* afterActing(readBack(input.action, reached)),
+      response,
+    };
   })
 );
 
@@ -235,7 +239,10 @@ export const callSensitiveLive = implement(callSensitive, ({ quote, words }) =>
     const reached = answers.flatMap(({ entities }) => entities);
     yield* refuseOtherReach(spent, reached);
     const response = yield* runAction(quoted, reached);
-    return { changed: yield* readBack(quoted.action, reached), response };
+    return {
+      changed: yield* afterActing(readBack(quoted.action, reached)),
+      response,
+    };
   })
 );
 

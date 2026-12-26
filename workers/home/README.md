@@ -348,7 +348,7 @@ A backend in another language serves the same function ids with the same request
 - `{ "_tag": "Refused", "reason": "…" }`: the home refused what was asked;
 - `{ "_tag": "BackendFailed", "backend": "<its name>", "code": "<its own code, snake_case>", "reason": "…" }`: anything else, in the backend's own terms.
 
-The layer passes each on to its caller with the backend's ids made layer ids. Any other failure reaches the caller as `Unavailable`.
+The layer passes each on to its caller with the backend's ids made layer ids. Any other failure reaches the caller as `Unavailable`. A backend that sent an action and got no answer says in its `reason` that it may have happened (`MAY_HAVE_HAPPENED` from `home/errors`), since the caller must look before trying again. The layer says the same where an action ran and only the state after it could not be read, and, with several backends, on which it ran.
 
 `withHome(providers)` from `home/testing` serves the layer on a test worker, so a backend's tests call `home::…` against its real providers.
 

@@ -2,7 +2,7 @@
 // subscriptions whose events arrive under the request's number.
 import { Data, Deferred, Effect, Queue, Schema } from "effect";
 import type { Scope } from "effect";
-import { Unavailable } from "home/errors";
+import { MAY_HAVE_HAPPENED, Unavailable } from "home/errors";
 
 import { scrub } from "../model.ts";
 import type { JsonValue, Message, Wire } from "./wire.ts";
@@ -146,7 +146,15 @@ export const makeConnection = (
                   reason: `Home Assistant did not answer ${requestType} in ${timeout}s`,
                 })
               ),
-          })
+          }),
+          // An action that was sent and not answered may have run all the same.
+          Effect.mapError((failure) =>
+            failure instanceof Unavailable && requestType === "call_service"
+              ? new Unavailable({
+                  reason: `${failure.reason}; ${MAY_HAVE_HAPPENED}`,
+                })
+              : failure
+          )
         );
       }).pipe(Effect.ensuring(Effect.sync(() => pending.delete(id))));
 

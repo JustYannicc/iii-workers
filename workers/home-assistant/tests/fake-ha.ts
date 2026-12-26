@@ -345,6 +345,8 @@ export interface FakeHa {
   /** Answers for action calls by domain.service, and for browse_media by its type; default is a
    * success with no response. */
   readonly responses: Map<string, Schema.Json>;
+  /** Actions during which the connection drops: sent, and never answered. */
+  readonly dropsDuring: Set<string>;
   /** Errors Home Assistant answers action calls with, by domain.service. */
   readonly errors: Map<string, HaErrorAnswer>;
   /** Every path fetched over HTTP. */
@@ -552,6 +554,10 @@ const fakeTransport = (fake: FakeHa) =>
         const callService = (message: Message) => {
           const id = Schema.is(Schema.Finite)(message.id) ? message.id : -1;
           const action = `${jsonText(message.domain)}.${jsonText(message.service)}`;
+          if (fake.dropsDuring.has(action)) {
+            fake.drop();
+            return;
+          }
           const failing = fake.errors.get(action);
           if (failing !== undefined) {
             return answer(id, null, failing);
@@ -695,6 +701,7 @@ export const newFake = (): FakeHa => ({
   change: constVoid,
   connections: 0,
   drop: constVoid,
+  dropsDuring: new Set(),
   errors: new Map(),
   fetched: [],
   home: flat(),

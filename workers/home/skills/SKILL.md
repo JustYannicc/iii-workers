@@ -32,6 +32,7 @@ Read without asking. Before changing anything at home, get one approval for the 
 - A state right after an action is what the backend knew when the action returned; a device may report later. Observe `home::on-change` for what follows.
 - Home checks every entity reached, including group and scene members. Scripts and automations also need explicit trust. An always-ask rule overrides any exception.
 - By default `withheld` hides `person` and `device_tracker` entities. Naming one returns `NotFound`. Do not retry or infer presence from an approval request. With `person` withheld, actions on `sensitive.away` always need approval.
+- After `Unavailable` from a change, read its `reason`: where it ran or may have happened, look at the state before trying again.
 - Never pass a lock's or an alarm's code: `home::actions::ask` refuses any call carrying one (`Refused`). The backend keeps the default code; ask without it.
 - Media URIs depend on what drives the player: Music Assistant takes names and its own URIs, Sonos takes `spotify:` URIs and http(s) addresses.
 

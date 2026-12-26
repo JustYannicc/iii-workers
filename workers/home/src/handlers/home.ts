@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import type { Schema } from "effect";
 import { call } from "iii-effect";
 
-import { NotFound, Refused } from "../contracts/errors.ts";
+import { NotFound, Refused, Unavailable } from "../contracts/errors.ts";
 import type { LocalTarget } from "../contracts/provider.ts";
 import type { Target } from "../contracts/shapes.ts";
 import { whatDataAsks } from "../data-rules.ts";
@@ -13,6 +13,7 @@ import {
   ask,
   askToAct,
   backendOf,
+  detailOf,
   deviceIn,
   fanOut,
   join,
@@ -21,7 +22,7 @@ import {
   stateIn,
   usable,
 } from "../router.ts";
-import type { InputOf } from "../router.ts";
+import type { BackendFailure, InputOf } from "../router.ts";
 import { entriesFor, refuseSensitive, whatIsSensitive } from "../sensitive.ts";
 import type { Judged } from "../sensitive.ts";
 import { settings } from "../settings.ts";
@@ -349,10 +350,22 @@ export const judgedTargetOf = (
         entities: reached.flatMap((each) => (each.targeted ? [each.id] : [])),
       };
 
+/** Reads what an action left behind. It ran, so a read that fails must not sound as if it had not. */
+export const afterActing = <A, R>(read: Effect.Effect<A, BackendFailure, R>) =>
+  read.pipe(
+    Effect.mapError(
+      (failure) =>
+        new Unavailable({
+          reason: `it ran, but the state after it could not be read (${detailOf(failure)}): look before trying again`,
+        })
+    )
+  );
+
 /**
  * Runs an action on each backend its target names, on what was judged (`reached`, from the
  * judge); the answer of the last that gave one. A backend whose areas and devices resolved to
- * nothing judged is not asked.
+ * nothing judged is not asked. Each backend is let finish, and where one ran it and another failed,
+ * the failure says so.
  */
 export const runAction = (
   input: {
@@ -366,15 +379,37 @@ export const runAction = (
 ) =>
   Effect.gen(function* run() {
     const parts = yield* partsOf(input.target, input.backend);
-    const answers = yield* Effect.forEach(
+    const ends = yield* Effect.forEach(
       [...parts],
       ([name, part]) => {
         const target = judgedTarget(name, part, reached);
-        return target?.entities?.length === 0
-          ? Effect.succeed({ response: null })
-          : askToAct(name, actInput(input, target));
+        const isAsked = target?.entities?.length !== 0;
+        const acting = isAsked
+          ? askToAct(name, actInput(input, target))
+          : Effect.succeed({ response: null });
+        return Effect.result(acting).pipe(
+          Effect.map((end) => ({ end, isAsked, name }))
+        );
       },
       { concurrency: "unbounded" }
+    );
+    const failed = ends.flatMap(({ end, name }) =>
+      end._tag === "Failure" ? [{ failure: end.failure, name }] : []
+    );
+    const [first] = failed;
+    if (first !== undefined && ends.length === 1) {
+      return yield* Effect.fail(first.failure);
+    }
+    if (first !== undefined) {
+      const ran = ends.flatMap(({ end, isAsked, name }) =>
+        isAsked && end._tag === "Success" ? [name] : []
+      );
+      return yield* new Unavailable({
+        reason: `${ran.length === 0 ? "" : `it ran on ${ran.join(", ")}, but not surely on the rest: `}${failed.map(({ failure, name }) => `${name}: ${detailOf(failure)}`).join("; ")}`,
+      });
+    }
+    const answers = ends.flatMap(({ end }) =>
+      end._tag === "Success" ? [end.success] : []
     );
     return (
       answers
