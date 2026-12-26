@@ -51,7 +51,6 @@ const CHANGES = [
   "connect::accounts::link",
   "connect::clients::on-changed",
   "connect::inputs::on-changed",
-  "connect::inputs::remove",
 ];
 
 type Answer = (functionId: string, payload: unknown) => unknown;
