@@ -139,6 +139,16 @@ test("nothing found is an empty answer, and empty pages are followed only so far
   ]);
 });
 
+test("a search that found as many as asked says nothing of the pages behind them", async () => {
+  const { run } = byTools();
+  const result = await run(
+    call(searchMessages, { account: "work", limit: 2, query: "from:ada" })
+  );
+  assert.ok(Result.isSuccess(result), String(result));
+  assert.equal(result.success.messages.length, 2);
+  assert.equal(result.success.incomplete, undefined);
+});
+
 const omitted = (...counts: readonly Record<string, number | string>[]) => ({
   omittedContent: { omittedReasonCounts: counts },
 });

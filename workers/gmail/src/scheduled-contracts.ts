@@ -46,7 +46,7 @@ export const Status = Schema.Literals([
   "cancelled",
 ]).annotate({
   description:
-    "waiting until send_at; sending: Gmail is being asked now, too late to cancel (a send still sending ten minutes after it began, left there by an outage, may be dismissed: it may have gone out); sent; gone: the draft was sent or deleted by hand before the time, so nothing was sent; changed: the draft is not the one the person approved any more, or was scheduled before the worker kept which one that was, so nothing was sent and it is still there: schedule it again; failed: it did not go out (the draft is still there), or with may_have_gone_out nobody knows, and it is not sent again: gmail::drafts::get answers DraftNotFound if it did; cancelled.",
+    "waiting until send_at; sending: Gmail is being asked now, too late to cancel (a send still sending ten minutes after it began, left there by an outage, may be dismissed: it may have gone out); sent; gone: the draft was sent or deleted by hand before the time, so nothing was sent; changed: the draft is not the one the person approved any more, or was scheduled before the worker kept which one that was, so nothing was sent and it is still there: schedule it again; failed: it did not go out (the draft is still there, unless draft_unseen says that nobody saw it), or with may_have_gone_out nobody knows, and it is not sent again: gmail::drafts::get answers DraftNotFound if it did; cancelled.",
 });
 
 export const Scheduled = Schema.Struct({
@@ -62,6 +62,12 @@ export const Scheduled = Schema.Struct({
     Schema.String.annotate({
       description:
         "The draft's message the person approved; only that one is sent.",
+    })
+  ),
+  draft_unseen: opt(
+    Schema.Boolean.annotate({
+      description:
+        "When failed by_tools: true when the draft could not be looked at in the last try, or was not found, so it may be gone.",
     })
   ),
   failure: opt(

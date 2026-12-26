@@ -36,10 +36,20 @@ const THERE = "The draft is still in Gmail: send it there.";
 const AGAIN =
   "The draft is still in Gmail: send it there, or have it scheduled again.";
 
+/** Of a draft nobody saw in the last try: they may have sent or deleted it themselves by now. */
+const UNSEEN =
+  "iii could not see whether the draft is still in Gmail: look there, and under Sent, before you send it.";
+
 /** What the person can do now: on the tools' way no mail can be scheduled (send-by-tools.ts). */
-const whatNow = Route.pipe(
-  Effect.map((route) => (route === "tools" ? THERE : AGAIN))
-);
+const whatNow = ({ draft_unseen }: Scheduled) =>
+  Route.pipe(
+    Effect.map((route) => {
+      if (draft_unseen === true) {
+        return UNSEEN;
+      }
+      return route === "tools" ? THERE : AGAIN;
+    })
+  );
 
 /** What keeps an account from being used, where a person sees it: connect refuses both the same. */
 type Kept = "off" | "signed_out" | "unknown";
@@ -158,7 +168,7 @@ export const tellPerson = (row: Scheduled) =>
     row.failure === "SignInRequired"
       ? keptNow(row.account)
       : Effect.succeed<Kept>("unknown"),
-    whatNow,
+    whatNow(row),
   ]).pipe(
     Effect.flatMap(([kept, again]) => call(notify, noticeOf(row, kept, again))),
     Effect.as({ told: true as const }),
