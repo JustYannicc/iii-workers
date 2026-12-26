@@ -7,11 +7,10 @@ export const SiteId = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,62}$/u)
 ).annotate({ description: "The site's id, usually the service worker's name" });
 
-const Origin = Schema.String.check(
-  Schema.isPattern(
-    /^(?:https:\/\/[a-z0-9.-]+(?::\d+)?|http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?)$/u
-  )
-).annotate({
+const ORIGIN =
+  /^(?:https:\/\/[a-z0-9.-]+(?::\d+)?|http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?)$/u;
+export const isOrigin = (text: string) => ORIGIN.test(text);
+const Origin = Schema.String.check(Schema.isPattern(ORIGIN)).annotate({
   description:
     "An https origin with no path, or http on localhost for a stand-in",
 });
@@ -223,9 +222,11 @@ export const Site = Schema.Struct({
     description: "The paths a run may go to",
   }),
   sign_in_at: Schema.optionalKey(
-    Schema.Record(Origin, Origin).annotate({
+    // Any text here, so that registering refuses one that is no origin by its name: a record that
+    // takes only origins would leave the others out.
+    Schema.Record(Schema.String, Schema.String).annotate({
       description:
-        "For a site whose origins each sign in on a sign-in provider of their own (one store per country): by origin, the origin that signs it in, both from origins. A call's sign-in page is its origin's provider's, and it runs only on an origin its session was signed in on. Left out, every origin shares one sign-in",
+        "For a site whose origins each sign in on a sign-in provider of their own (one store per country): by origin, the origin that signs it in, both from origins and written the same way, with no path and no slash at the end. A call's sign-in page is its origin's provider's, and it runs only on an origin its session was signed in on. Left out, every origin shares one sign-in",
     })
   ),
   sign_in: Schema.optionalKey(

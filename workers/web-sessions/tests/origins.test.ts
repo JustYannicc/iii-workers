@@ -16,6 +16,8 @@ import {
   canSignIn,
   check,
   listAccounts,
+  NotAllowed,
+  register,
   run,
   signIn,
 } from "../src/contracts.ts";
@@ -23,7 +25,7 @@ import { firstOrigin, reorder, signedInHere } from "../src/origin.ts";
 import { empty, rebased } from "../src/saved.ts";
 import { memorySessions } from "../src/store.ts";
 import type { Saved } from "../src/store.ts";
-import { until } from "./harness.ts";
+import { harness, until } from "./harness.ts";
 
 const COM = "https://www.market.com";
 const DE = "https://www.market.de";
@@ -114,6 +116,29 @@ const approvedFor = (origin: string | undefined) =>
       write: "Buy for EUR 9.90",
     }
   );
+
+for (const [what, wrong, sign_in_at] of [
+  ["a slash at the end", `${COM}/`, { [`${COM}/`]: ID_COM, [DE]: ID_DE }],
+  ["a slash at the provider's end", `${ID_DE}/`, { [DE]: `${ID_DE}/` }],
+  ["a path", `${DE}/shop`, { [`${DE}/shop`]: ID_DE }],
+  ["no https", "www.market.de", { "www.market.de": ID_DE }],
+  ["capitals", "https://WWW.market.de", { "https://WWW.market.de": ID_DE }],
+] as const) {
+  test(`a site whose sign_in_at names an origin with ${what} is not registered, and told which`, async () => {
+    const { run: asWorker } = harness();
+    const result = await asWorker(
+      call(register, { ...description, contract: 3, sign_in_at })
+    );
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NotAllowed,
+      JSON.stringify(result)
+    );
+    assert.equal(
+      result.failure.reason,
+      `sign_in_at ${wrong}: not written as an origin, such as https://shop.example.com: https and the host in lowercase, no path and no slash at the end`
+    );
+  });
+}
 
 test("a run on another origin goes there, and its go steps resolve there", async () => {
   const h = await withWebSessions(market, storePages([]));
