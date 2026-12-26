@@ -14,7 +14,7 @@ def counts(cluster):
           coalesce(sum(calls) FILTER (WHERE userid='pool_writer'::regrole
             AND query LIKE '%pg_catalog.pg_locks%objsubid%AS shared%'), 0),
           coalesce(sum(calls) FILTER (WHERE userid='pool_writer'::regrole
-            AND query LIKE '%SELECT account,id::text AS id FROM %pool_account_audit%reconciled_at IS NULL%'), 0)
+            AND query LIKE '%SELECT account,id::text AS id%FROM %pool_account_audit%reconciled_at IS NULL%'), 0)
         FROM pg_stat_statements WHERE dbid=(SELECT oid FROM pg_database WHERE datname='managed');
     """)
     challenge, answer, checks = map(int, row.strip().split(b"|"))
