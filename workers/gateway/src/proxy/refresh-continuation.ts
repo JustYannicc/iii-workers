@@ -28,9 +28,7 @@ export const refreshContinuations = (fresh?: () => boolean) => {
     return <E, R>(
       claim: string,
       response: ServerResponse,
-      commit: (replacement: Replacement) => Effect.Effect<string, E, R>,
-      /** The proxy never came back with a sign-in, and none is taken now. */
-      lost: Effect.Effect<void> = Effect.void
+      commit: (replacement: Replacement) => Effect.Effect<string, E, R>
     ) =>
       Effect.acquireUseRelease(
         Effect.suspend(() => {
@@ -55,10 +53,7 @@ export const refreshContinuations = (fresh?: () => boolean) => {
             // deadline. It then has 12 s for usage and 45 s to finish. The
             // runtime's drain cut and lease loss interrupt this wait earlier.
             const replacement = yield* Deferred.await(entry.next).pipe(
-              Effect.timeoutOrElse({
-                duration: 210_000,
-                orElse: () => lost.pipe(Effect.andThen(Effect.fail(denied()))),
-              })
+              Effect.timeout(210_000)
             );
             return yield* commit(replacement);
           }),

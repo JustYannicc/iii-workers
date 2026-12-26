@@ -23,7 +23,16 @@ const withdrawn = Schema.Struct({
   kind: Schema.Literal("admin_disconnected"),
   occurrence: Schema.optionalKey(Schema.Never),
 });
-export const renewalHolds = Schema.Array(Schema.Union([entry, withdrawn]));
+// A renewal still under way, which may wait for the secret store for long. It
+// may keep an account from being read, and that is no reason for an alarm.
+const renewing = Schema.Struct({
+  slot: position,
+  kind: Schema.Literal("renewing"),
+  occurrence: Schema.optionalKey(Schema.Never),
+});
+export const renewalHolds = Schema.Array(
+  Schema.Union([entry, withdrawn, renewing])
+);
 type Entry = (typeof renewalHolds.Type)[number];
 export type RenewalHolds = typeof renewalHolds.Type | null;
 
@@ -47,9 +56,10 @@ const inspect = ({ token, slots, key }: Writer) =>
       const rows = yield* sql<{
         account: string;
         id: string;
-      }>`SELECT account,id::text AS id FROM ${table}
+        open: boolean;
+      }>`SELECT account,id::text AS id,outcome IS NULL AS open FROM ${table}
       WHERE pool=${token.pool} AND operation='refresh' AND phase IN ('claimed','pending')
-      AND outcome='uncertain' AND reconciled_at IS NULL`;
+      AND (outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL))`;
       const disconnects = yield* sql<{
         account: string;
       }>`SELECT DISTINCT account
@@ -66,7 +76,7 @@ const inspect = ({ token, slots, key }: Writer) =>
       );
       // A disconnect reconciles a renewal it supersedes. Should both still
       // show, the disconnect speaks for the slot: one entry per slot.
-      const renewals = rows.flatMap(({ account, id }): Entry[] => {
+      const renewals = rows.flatMap(({ account, id, open }): Entry[] => {
         if (out.has(account)) {
           return [];
         }
@@ -79,6 +89,9 @@ const inspect = ({ token, slots, key }: Writer) =>
           !subscription(configured.provider)
         ) {
           return [];
+        }
+        if (open) {
+          return [{ slot, kind: "renewing" }];
         }
         const occurrence = createHmac("sha256", key)
           .update(
@@ -111,6 +124,7 @@ type Timed = Capability & { readonly observedAt: number };
 type Hold =
   | { readonly kind: "needs_reconciliation"; readonly occurrence: string }
   | { readonly kind: "admin_disconnected" };
+type Evidence = Hold | { readonly kind: "renewing" };
 
 // Ask after the snapshot. Its last healthy observation can predate a
 // quarantine. A missing answer gives neither permission nor a diagnosis.
@@ -136,7 +150,7 @@ export const withRenewalEvidence = (
     }
     const observedAt = yield* Clock.currentTimeMillis;
     const answer = yield* read;
-    const holds = new Map<string, Hold>();
+    const holds = new Map<string, Evidence>();
     if (answer) {
       for (const item of answer) {
         const target = slots[item.slot];
@@ -150,7 +164,7 @@ export const withRenewalEvidence = (
         holds.set(
           target.account,
           item.occurrence === undefined
-            ? { kind: "admin_disconnected" }
+            ? { kind: item.kind }
             : { kind: "needs_reconciliation", occurrence: item.occurrence }
         );
       }
@@ -161,7 +175,11 @@ export const withRenewalEvidence = (
         return row;
       }
       const hold = holds.get(row.account);
-      if (confirmed && hold === undefined) {
+      const underWay = hold?.kind === "renewing";
+      if (
+        confirmed &&
+        (hold === undefined || (underWay && row.status !== "unavailable"))
+      ) {
         return row;
       }
       return {
@@ -169,7 +187,7 @@ export const withRenewalEvidence = (
         status: "unavailable" as const,
         method: "unavailable" as const,
         observedAt,
-        ...(confirmed && hold !== undefined
+        ...(confirmed && hold !== undefined && hold.kind !== "renewing"
           ? { hold }
           : { unavailableReason: "writer_unconfirmed" as const }),
       };

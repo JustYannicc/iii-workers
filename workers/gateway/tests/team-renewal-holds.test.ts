@@ -106,7 +106,7 @@ test("only an unreconciled uncertain refresh produces a stable, generation-indep
     (${pool},'second',gen_random_uuid(),'refresh','applied','pending',NULL,NULL),
     (${pool},'second',gen_random_uuid(),'refresh','uncertain','claimed',NULL,now()),
     ('other','second',gen_random_uuid(),'refresh','uncertain','claimed',NULL,NULL)`;
-      assert.deepEqual(yield* read, []);
+      assert.deepEqual(yield* read, [{ slot: 0, kind: "renewing" }]);
       yield* sql`UPDATE pool_account_audit SET outcome='uncertain' WHERE id=${id}`;
       const first = yield* read;
       assert.ok(first);
@@ -178,4 +178,31 @@ test("a healthy proxy snapshot cannot supply its own hold or survive a missing w
   const held = await read(Effect.succeed([{ slot: 0, occurrence }]));
   assert.equal(held[0]?.status, "unavailable");
   assert.ok(JSON.stringify(held).includes(occurrence));
+});
+
+const underWay = async (status: "connected" | "unavailable") => {
+  const [row] = await Effect.runPromise(
+    withRenewalEvidence(
+      slots,
+      [{ ...connected, status }],
+      Effect.succeed([{ slot: 0, kind: "renewing" }])
+    )
+  );
+  return row;
+};
+
+test("a renewal under way explains an account that cannot be read, and changes no other", async () => {
+  const serving = await underWay("connected");
+  assert.equal(serving?.status, "connected");
+  assert.equal(serving?.observedAt, connected.observedAt);
+  assert.doesNotMatch(JSON.stringify(serving), /unconfirmed|hold/u);
+  const { observedAt: _at, ...waiting } =
+    (await underWay("unavailable")) ?? assert.fail("no row");
+  assert.deepEqual(waiting, {
+    account: connected.account,
+    provider: connected.provider,
+    status: "unavailable",
+    method: "unavailable",
+    unavailableReason: "writer_unconfirmed",
+  });
 });

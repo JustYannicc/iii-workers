@@ -76,6 +76,7 @@ export const countingStore = (accounts: readonly string[]) => {
   let lateMs: number | undefined;
   let late: { at: number; run: () => void } | undefined;
   let statusGone = false;
+  let lookFailures = 0;
   let statusMs = 0;
   let looks = 0;
   let said: { reason: string; at: number } | undefined;
@@ -168,6 +169,14 @@ export const countingStore = (accounts: readonly string[]) => {
         }
       : null;
   };
+  const lookAtVault = (functionId: string) =>
+    Effect.suspend(() => {
+      if (lookFailures === 0) {
+        return Effect.succeed({ key: { ok: true } });
+      }
+      lookFailures -= 1;
+      return fail(functionId, "TIMEOUT");
+    });
   const carryOutLate = Effect.gen(function* carryOut() {
     const due = late;
     if (due && (yield* Clock.currentTimeMillis) >= due.at) {
@@ -198,7 +207,7 @@ export const countingStore = (accounts: readonly string[]) => {
       yield* carryOutLate;
       switch (functionId) {
         case "secrets::status": {
-          return { key: { ok: true } };
+          return yield* lookAtVault(functionId);
         }
         case "secrets::get": {
           return shown(named(payload).name);
@@ -307,6 +316,10 @@ export const countingStore = (accounts: readonly string[]) => {
     /** The next swap runs out of time and is carried out this much later. */
     delaySwap: (ms: number) => {
       lateMs = ms;
+    },
+    /** The next looks at the vault itself fail, before any swap is sent. */
+    failLooks: (times: number) => {
+      lookFailures = times;
     },
     loseStatus: (gone = true) => {
       statusGone = gone;
@@ -497,6 +510,7 @@ export const openWriter = (
     const key = randomBytes(32).toString("hex");
     const outcomes: string[] = [];
     const forsaken: string[] = [];
+    let stopped = false;
     const blocked = new Set<string>();
     const signedOut = new Set<string>();
     const busy = new Set<string>();
@@ -542,7 +556,7 @@ export const openWriter = (
     const vault = yield* serveVault({
       consumer: "pools",
       run: (task) => task,
-      stopping: () => false,
+      stopping: () => stopped,
       onStore: (state) => {
         states.push(state);
       },
@@ -604,7 +618,11 @@ export const openWriter = (
       held: proxy.held,
       inventory,
       outcomes,
-      /** Accounts whose claim the writer gave up on. */
+      /** The writer is asked to stop, as before a planned replacement. */
+      stop: () => {
+        stopped = true;
+      },
+      /** Accounts whose renewal the writer gave up on. */
       forsaken,
       ready,
       renew: (account: string) =>

@@ -18,6 +18,8 @@ const (
 	accountBusy  = "account_busy"
 	storeRefuses = "secret_store"
 	othersFirst  = "waits_for_others"
+	// It is out for good. Said until it is signed out or in again.
+	signInLost = "lost"
 )
 
 const renewalsHeader = "X-Pool-Renewals"

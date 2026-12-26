@@ -550,6 +550,30 @@ test.each(journals)(
   }
 );
 
+const storing = (pool: string) =>
+  journal([["refresh", null, null]])(pool).pipe(
+    Effect.andThen(
+      Effect.gen(function* commit() {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE pool_account_audit SET phase='pending',claim_digest='tag' WHERE account='slot-a' AND operation='refresh'`;
+      })
+    )
+  );
+
+test("row 15 says that a sign-in waits for the store only to a caller that asks for detail", async () => {
+  await harness({ before: storing }, async (path) => {
+    const plain = await post(path, 15, ADMIN, status());
+    assert.equal(plain.body, '{"state":"pending"}');
+    const detail = await post(
+      path,
+      15,
+      ADMIN,
+      JSON.stringify({ account: "slot-a", detail: true })
+    );
+    assert.equal(detail.body, '{"state":"pending","reason":"secret_store"}');
+  });
+});
+
 test("row 15: Proxy's pending flag is pending, and connected means connected now", async () => {
   const pending = await readState([], {
     signInPending: async () => await Promise.resolve(true),

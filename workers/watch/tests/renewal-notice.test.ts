@@ -235,7 +235,7 @@ test("an open disconnect gets new reconciliation guidance without affecting a se
   );
 });
 
-test("one renewal notice survives repeated ticks, receipts and takeover, then closes silently", async () => {
+test("one renewal notice survives repeated ticks, receipts and takeover, then says once that the account is back", async () => {
   const { client, connect, messages } = await fixture();
   await Effect.runPromise(
     Effect.gen(function* lifecycle() {
@@ -293,10 +293,59 @@ test("one renewal notice survives repeated ticks, receipts and takeover, then cl
           i === 727 ? 1 : 2
         );
       }
-      assert.equal(messages.length, 3);
+      assert.equal(messages.length, 4);
+      assert.match(messages[3] ?? "", /RECOVERED[^\n]*reconnected/u);
       yield* next.sample(728, held("d".repeat(64)));
       yield* next.send;
-      assert.equal(messages.length, 4);
+      assert.equal(messages.length, 5);
+    }).pipe(Effect.provide(client))
+  );
+});
+
+const withdrawn = {
+  status: "unavailable",
+  hold: { kind: "admin_disconnected" as const },
+};
+
+test("the sign-out that starts a repair is quiet, and the new sign-in is told", async () => {
+  const { client, connect, messages } = await fixture();
+  await Effect.runPromise(
+    Effect.gen(function* repair() {
+      const { sample, send } = yield* connect;
+      // The renewal is under way, then lost, then repaired.
+      yield* sample(0, unknown);
+      yield* send;
+      assert.equal(messages.length, 0);
+      yield* sample(1, held(first));
+      yield* send;
+      yield* sample(2, withdrawn);
+      yield* sample(3, withdrawn);
+      for (const i of [4, 5, 6]) {
+        yield* send;
+        assert.equal(messages.length, 1);
+        yield* sample(i, { status: "connected" });
+      }
+      yield* send;
+      assert.equal(messages.length, 2);
+      assert.match(messages[1] ?? "", /RECOVERED[^\n]*reconnected/u);
+      assert.deepEqual(yield* openIncidents, []);
+    }).pipe(Effect.provide(client))
+  );
+});
+
+test("a lost account that nobody signs in again closes quietly after a day", async () => {
+  const { client, connect, messages } = await fixture();
+  await Effect.runPromise(
+    Effect.gen(function* abandoned() {
+      const { sample, send } = yield* connect;
+      yield* sample(0, held(first));
+      yield* send;
+      yield* sample(1439, withdrawn);
+      assert.equal((yield* openIncidents).length, 1);
+      yield* sample(1441, withdrawn);
+      yield* send;
+      assert.deepEqual(yield* openIncidents, []);
+      assert.equal(messages.length, 1);
     }).pipe(Effect.provide(client))
   );
 });
@@ -338,12 +387,8 @@ test("an unrecognized hold stays out of capacity and cannot raise a sign-in alar
   );
 });
 
-test("a disconnect closes an open renewal notice silently and stays quiet", async () => {
+test("a disconnect after a renewal notice stays quiet", async () => {
   const { client, connect, messages } = await fixture();
-  const withdrawn = {
-    status: "unavailable",
-    hold: { kind: "admin_disconnected" as const },
-  };
   await Effect.runPromise(
     Effect.gen(function* disconnected() {
       const { sample, send } = yield* connect;
@@ -353,10 +398,6 @@ test("a disconnect closes an open renewal notice silently and stays quiet", asyn
       for (let i = 1; i <= 6; i += 1) {
         yield* sample(i, withdrawn);
         yield* send;
-        assert.deepEqual(
-          (yield* openIncidents).filter((x) => x.kind === "disconnected"),
-          []
-        );
       }
       assert.equal(messages.length, 1);
       const page = pageStatus(yield* timed(time(6), readPageStatus()));
