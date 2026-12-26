@@ -246,7 +246,7 @@ export const proxyClient = (
           "retry-after",
           "x-pool-empty",
           refusalHeader,
-          ...(path === "/inventory" ? [usageHeader] : []),
+          ...(path === "/inventory" ? [usageHeader, renewalsHeader] : []),
         ]) {
           const value = res.headers[name];
           if (Schema.is(Schema.String)(value)) {

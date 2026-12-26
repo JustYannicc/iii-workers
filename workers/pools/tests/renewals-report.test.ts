@@ -1,11 +1,20 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { Deferred, Effect, Fiber } from "effect";
 import * as Schema from "effect/Schema";
 import { onTestFinished, test } from "vitest";
 
+import { proxyClient } from "../../gateway/src/proxy/client.ts";
+import { renewalTroubles } from "../../gateway/src/proxy/renewal-trouble.ts";
+import { idleProbe } from "../../gateway/src/team/idle-probe.ts";
+import { managedInventory } from "../../gateway/src/team/managed-recovery.ts";
+import { WriterSignals } from "../../gateway/src/team/writer-signals.ts";
 import { writerSignals } from "../src/signals.ts";
 
 const json = Schema.decodeUnknownSync(
@@ -55,4 +64,85 @@ test("a failed inventory says nothing about renewals", async () => {
   signals.record("scheduled_inventory_unavailable");
   await signals.close();
   await assert.rejects(readFile(`${file}.renewals`));
+});
+
+test("what the proxy says of its renewals ends up in the operator report's file", async () => {
+  // A socket's path has to be short.
+  const dir = await mkdtemp("/tmp/renewals-");
+  const socket = path.join(dir, "in");
+  const file = path.join(dir, "operator.json");
+  const slots = [
+    { account: "first", inactive: false, provider: "claude", service: false },
+    { account: "second", inactive: false, provider: "codex", service: false },
+  ];
+  const server = createServer((_request, response) => {
+    // As the proxy spells it.
+    response.setHeader("X-Pool-Renewals", "v1;second=lost,7");
+    response.end(
+      JSON.stringify(
+        slots.map(({ account, provider }) => ({
+          account,
+          provider,
+          aliases: [],
+          billing: "quota",
+          connected: true,
+          healthy: true,
+          maxStreams: 1,
+          model: "test",
+          observedAt: 1,
+          restriction: null,
+          windows: [],
+        }))
+      )
+    );
+  });
+  onTestFinished(async () => {
+    server.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  server.listen(socket);
+  await once(server, "listening");
+  const signals = writerSignals(file, { runSequence: 5, launchOrdinal: 2 });
+  signals.generation(3);
+  await Effect.runPromise(
+    Effect.gen(function* look() {
+      const looked = yield* Deferred.make<string>();
+      const { read } = managedInventory(
+        proxyClient(socket, randomBytes(32).toString("hex"), slots),
+        slots,
+        Effect.void
+      );
+      const probe = yield* Effect.forkChild(
+        idleProbe(
+          {
+            fresh: () => true,
+            isStopped: () => false,
+            run: (body) => body,
+          },
+          { read, renewalTroubles },
+          () => false,
+          { healthy: true },
+          new Set()
+        ).pipe(
+          Effect.provideService(WriterSignals, {
+            ...signals,
+            record: (code, usage) => {
+              signals.record(code, usage);
+              Deferred.doneUnsafe(looked, Effect.succeed(code));
+            },
+          })
+        )
+      );
+      assert.equal(
+        yield* Deferred.await(looked),
+        "scheduled_inventory_available"
+      );
+      yield* Fiber.interrupt(probe);
+    })
+  );
+  await signals.close();
+  const { accounts } = json(await readFile(`${file}.renewals`, "utf-8"));
+  assert.deepEqual(accounts, [
+    { position: 2, provider: "codex", reason: "lost", until: 7 },
+  ]);
 });
