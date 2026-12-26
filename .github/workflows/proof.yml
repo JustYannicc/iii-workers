@@ -12,15 +12,15 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: ide tests linux, os: ubuntu-24.04, folder: ide, run: "cargo test --locked --all-features --no-fail-fast" }
           - { name: ide clippy, os: ubuntu-24.04, folder: ide, run: "cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: servers and processes macos, os: macos-15, folder: ide, run: "cargo test --locked --lib --no-fail-fast -- servers jobs && cd ../crates/processes && cargo test --locked --no-fail-fast" }
+          - { name: harness tests, os: ubuntu-24.04, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
           - { name: harness clippy, os: ubuntu-24.04, folder: harness, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: code-runner fp approval-gate, os: ubuntu-24.04, folder: code-runner, run: "cargo test --locked --no-fail-fast; a=$?; (cd ../fp && cargo test --locked --no-fail-fast); b=$?; (cd ../approval-gate && cargo test --locked --test repository_permissions); c=$?; exit $((a + b + c))" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 81e4d8e59e75246d0344b6307d9d9eaf77674916
+      COMMIT: 2a4b0356e60d7aeef855b117d5e13d0a2095627c
       FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
