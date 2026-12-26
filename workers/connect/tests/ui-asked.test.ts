@@ -138,6 +138,11 @@ const page = (
         who: "Ada",
       });
     },
+    renamed: async () => {
+      await Effect.runPromise(
+        AtomRegistry.getResult(registry, renameHere, { suspendOnWaiting: true })
+      );
+    },
     start: async (action: Action) => {
       registry.set(startSignIn, {
         action,
@@ -277,23 +282,32 @@ test("a forgotten sign-in that brought nothing says so and offers a new tab", as
   assert.equal(fallback(), true);
 });
 
-test.each(["rename", "remove"] as const)(
-  "after a %s nothing is offered for the account as it was",
-  async (change) => {
-    const opened = page(failed("sign-in.not-completed"));
-    await opened.start({
-      ...several,
-      input: { ...several.input, account: "main" },
-    });
-    await vi.waitFor(() => {
-      assert.equal(opened.last()?.refused, true);
-    });
-    opened[change]();
-    await vi.waitFor(() => {
-      assert.equal(opened.last(), undefined);
-    });
-  }
-);
+const refusedForMain = async () => {
+  const opened = page(failed("sign-in.not-completed"));
+  await opened.start({
+    ...several,
+    input: { ...several.input, account: "main" },
+  });
+  await vi.waitFor(() => {
+    assert.equal(opened.last()?.refused, true);
+  });
+  return opened;
+};
+
+test("after a removal nothing is offered for the account as it was", async () => {
+  const { last, remove } = await refusedForMain();
+  remove();
+  await vi.waitFor(() => {
+    assert.equal(last(), undefined);
+  });
+});
+
+test("a rename keeps what the account's sign-in asked for: only the name shown changes", async () => {
+  const { last, rename, renamed } = await refusedForMain();
+  rename();
+  await renamed();
+  assert.equal(last()?.input.account, "main");
+});
 
 test("a sign-in started while the page asks about a forgotten one keeps its own wait", async () => {
   const { asking, hold, last, problem, start, waits } = page(gone);
@@ -311,21 +325,4 @@ test("a sign-in started while the page asks about a forgotten one keeps its own 
   });
   assert.equal(last()?.refused, false);
   assert.equal(problem(), undefined);
-});
-
-test("another account renamed to the one a refused sign-in was for is not offered it", async () => {
-  const opened = page(failed("sign-in.not-completed"));
-  await opened.start({
-    ...several,
-    input: { ...several.input, account: "personal" },
-    first: { ...review, account: "personal" },
-  });
-  await vi.waitFor(() => {
-    assert.equal(opened.last()?.refused, true);
-  });
-  // main becomes personal, a name no account had while the sign-in ran.
-  opened.rename();
-  await vi.waitFor(() => {
-    assert.equal(opened.last(), undefined);
-  });
 });

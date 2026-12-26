@@ -365,7 +365,10 @@ test("an account waiting on a key kept elsewhere needs a sign-in, says why, and 
   const why =
     "Another Slack key for this account is already on this server. Sign in again to replace it.";
   assert.equal(declaredAccountLine(slackRow, blocked), why);
-  assert.deepEqual(accountsFrom(slackRow)[0]?.about, [why]);
+  assert.deepEqual(accountsFrom(slackRow)[0]?.about, [
+    "Approvals may call it work.",
+    why,
+  ]);
   // Its sibling is in use.
   assert.equal(statusFrom(slackRow, sibling).state, "connected");
   assert.equal(declaredAccountLine(slackRow, sibling), undefined);

@@ -62,17 +62,18 @@ const AMAZON_ACCOUNT_NAME = "Amazon account";
 interface Labelled {
   readonly account: string;
   readonly named?: boolean;
+  readonly title?: string;
 }
 
 /**
  * The name an Amazon device account is stored and shown with: the one the person gave it (its
- * label, once `named`), else AMAZON_ACCOUNT_NAME. Never anything Amazon said: there is no name of
+ * title, or its label, once `named`), else AMAZON_ACCOUNT_NAME. Never anything Amazon said: there is no name of
  * Amazon's to filter, so none can slip through. Answers work it out from the record every time
  * and never read the stored name, which a rename leaves behind and a connect from before may
  * write back with Amazon's.
  */
 export const amazonName = (record: Labelled): string =>
-  isNamed(record) ? record.account : AMAZON_ACCOUNT_NAME;
+  record.title ?? (isNamed(record) ? record.account : AMAZON_ACCOUNT_NAME);
 
 /** What a stored record says of whose it is. */
 interface Owned {

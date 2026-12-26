@@ -101,7 +101,7 @@ Add this entry to the `services` array in the JSON file named by `CONNECT_DESCRI
     "connecting": {
       "app_from": {
         "url": "https://api.slack.com/apps",
-        "how": "Pick your workspace, then press Next and Create: everything is filled in. Copy the Client ID and Client Secret from Basic Information into the fields here. Another workspace gets its own app, made the same way: pick that app before you sign in there, or Slack refuses.",
+        "how": "Pick your workspace, then press Next and Create: everything is filled in. Copy the Client ID and Client Secret from Basic Information into the fields here. Another workspace gets its own app, made the same way.",
         "new_app": {
           "url": "https://api.slack.com/apps",
           "query": {
@@ -123,7 +123,8 @@ Add this entry to the `services` array in the JSON file named by `CONNECT_DESCRI
             }
           }
         }
-      }
+      },
+      "app_per_account": true
     }
   },
   "store_as": {
@@ -150,7 +151,7 @@ Slack takes user scopes in `user_scope` and returns the user token and granted s
       user_token: secret://SLACK_MAIN_2_USER_TOKEN
   ```
 
-  Don't rename a Slack account. Its secret takes the new name, which the `slack` settings don't know, and calls to that workspace fail while the row still says **Connected**. To undo it, remove the account and connect it again: it gets the lowest of these names that is free.
+  **Rename** only changes what the page shows. The account keeps the name above, so its secret and these settings stay as they are.
 
 - Check that the secret names are free. Connect leaves a token stored there by hand untouched and makes no copy; delete that secret first.
 
@@ -160,7 +161,7 @@ Slack takes user scopes in `user_scope` and returns the user token and granted s
 2. Pick the workspace, then **Next** and **Create**.
 3. Copy the **Client ID** and **Client Secret** from **Basic Information** into the form. The secret goes to the secret store with Connect as its reader.
 
-For every other workspace, choose **Add account**, then **Add OAuth app** under **OAuth app**. Its form opens Slack's page filled in, too. Continue as above and give the app a name, such as the workspace's. An app works in the workspace it was made in without **Manage Distribution**, so leave that off: Slack gives an unlisted app outside its own workspace [the lowest rate limit and 15 messages a request](https://docs.slack.dev/apis/web-api/rate-limits/) for a channel's history.
+For every other workspace, choose **Add account**. The entry says `app_per_account`, so Connect asks for an app of that workspace's own and never starts with one another account uses. Its form opens Slack's page filled in, too. Continue as above and give the app a name, such as the workspace's. An app works in the workspace it was made in without **Manage Distribution**, so leave that off: Slack gives an unlisted app outside its own workspace [the lowest rate limit and 15 messages a request](https://docs.slack.dev/apis/web-api/rate-limits/) for a channel's history.
 
 An older Connect ignores `new_app` and opens Slack's list of apps. There, choose **Create New App**, **From a manifest**, and write the manifest out: the redirect address the form shows in place of `{redirect_uri}`, and a list of all the scopes below in place of `{scopes}`.
 
@@ -190,7 +191,7 @@ The app asks for nearly everything a person can do in their workspace, so the wo
 | `dnd:read`, `dnd:write`, `users:write`, `users.profile:write` | Do Not Disturb, presence, status and profile |
 | `emoji:read`, `usergroups:read`, `usergroups:write`, `team:read` | custom emoji, user groups, the workspace |
 
-`more_scopes` needs a Connect that knows the field; an older one asks for `scopes` alone. An app made before this list grew needs the new scopes added under **OAuth & Permissions**, **User Token Scopes**. Restart Connect to load a changed declaration. Then, for each workspace, choose **Sign in again** in the account's menu and approve the new permissions at Slack.
+`more_scopes` needs a Connect that knows the field; an older one asks for `scopes` alone. One that doesn't know `app_per_account` starts with an app you have already: choose **Add OAuth app** there yourself. An app made before this list grew needs the new scopes added under **OAuth & Permissions**, **User Token Scopes**. Restart Connect to load a changed declaration. Then, for each workspace, choose **Sign in again** in the account's menu and approve the new permissions at Slack.
 
 ## Signing in
 
@@ -198,7 +199,7 @@ The app asks for nearly everything a person can do in their workspace, so the wo
 2. In the new tab, choose the workspace and consent at Slack. If Slack asks you to request admin approval, wait for approval and connect again.
 3. Return to **Connections**. The account shows **Connected**, and `slack` has its token.
 
-For another workspace, choose **Add account** again and, under **OAuth app**, choose **Add OAuth app** for that workspace's own. With another workspace's app, Slack refuses the sign-in.
+For another workspace, choose **Add account** again and give that workspace's own app. With another workspace's app, Slack refuses the sign-in.
 
 `slack` uses `default_workspace` when a call names no workspace, whichever account is active on **Connections**.
 

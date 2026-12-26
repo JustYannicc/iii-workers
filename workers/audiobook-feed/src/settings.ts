@@ -14,7 +14,7 @@ export const settings = defineSettings({
       Schema.String.annotate({
         title: "Audible account",
         description:
-          "The Audible account whose books are copied, or empty for the default account plus new books of every other account the Audible worker checks.",
+          "The Audible account whose books are copied, by its fixed name or the one Connections shows, or empty for the default account plus new books of every other account the Audible worker checks.",
       }),
       ""
     ),

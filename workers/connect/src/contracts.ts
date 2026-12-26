@@ -142,6 +142,12 @@ export const Connecting = Schema.Struct({
         "For a sign-in through an OAuth app whoever runs the engine registers: where it is registered.",
     })
   ),
+  app_per_account: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "For a sign-in through an OAuth app whoever runs the engine registers: an app at this service works for one account only (a Slack app belongs to the workspace it was made in, unless it is distributed), so another account signs in with an app no account uses yet, or a new one. Left out where one app serves every account.",
+    })
+  ),
   fields_from: Schema.optionalKey(
     Schema.Record(slug("A field's name."), GetIt).annotate({
       description:
@@ -1704,7 +1710,7 @@ export type AccountTrouble = typeof AccountTrouble.Type;
 const DisplayName = Schema.optionalKey(
   Schema.String.annotate({
     description:
-      "The name the person chose, else the service's identity name, else the suite name numbered in connection order among accounts without either name. Use account for calls. Absent on older versions of connect.",
+      "The name the person chose, else the service's identity name, else the suite name numbered in connection order among accounts without either name. Use account for calls, or title. Absent on older versions of connect.",
   })
 );
 
@@ -1815,13 +1821,13 @@ export const Account = Schema.Struct({
   named: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        "Whether the person chose the account's name: signing it in under a name they gave, renaming it, or importing it under one. False while it has the name connect gave it, such as main or one taken from the identity; absent, from a connect that does not say, it means false.",
+        "Whether the person named the account: signing it in under a name they gave, renaming it (title), or importing it under one. False while it has the name connect gave it, such as main or one taken from the identity; absent, from a connect that does not say, it means false.",
     })
   ),
   title: Schema.optionalKey(
     Schema.String.annotate({
       description:
-        "For an account signed in on a website: the name the person gave it. Only what is shown: calls and approvals go on using account, which its session is kept under.",
+        "The name the person gave it with Rename. account stays what its sign-in is kept under and always works in a call. A call may give this name instead, except for an account signed in on a website, or once this name was another account's.",
     })
   ),
   renewed_at: Schema.optionalKey(Schema.String),
@@ -1998,20 +2004,16 @@ export class SignInFailed extends Schema.TaggedError<SignInFailed>()(
   }
 }
 
-export class NotRenamed extends Schema.TaggedError<NotRenamed>()("NotRenamed", {
-  reason: SaidReason,
-  said: Schema.optionalKey(SaidSpec),
-}) {
-  override get message() {
-    return `The account was not renamed: ${this.reason}`;
-  }
-}
-
 export class NameTaken extends Schema.TaggedError<NameTaken>()("NameTaken", {
   account: Schema.String,
+  // One connect gives to new accounts by itself, whether or not an account has it now.
+  own: Schema.optionalKey(Schema.Literal(true)),
   service: Schema.String,
 }) {
   override get message() {
+    if (this.own === true) {
+      return `Connect gives names such as ${this.account} to new accounts by itself. Choose another one.`;
+    }
     return `A ${this.service} account is already called ${this.account}.`;
   }
 }
@@ -2646,6 +2648,12 @@ export const listServices = defineFunction({
           description:
             "The sign-in it shares; accounts belong to the suite. The service's own id when it shares none.",
         }),
+        next_account: Schema.optionalKey(
+          AccountLabel.annotate({
+            description:
+              "For connect's own page: the name to give another account of the sign-in when nobody named it. Left out while it is the first of main, main-2 and so on that no listed account has.",
+          })
+        ),
         declared: Schema.optionalKey(
           Schema.Struct({
             owner: Schema.Literals([
@@ -2917,7 +2925,7 @@ export const listAccounts = defineFunction({
     no: "Only connect's own page is also told which sign-ins are open; everyone else gets the same accounts.",
   },
   description:
-    "Lists accounts, including sign-ins a worker manages through its own steps. Worker-driven rows omit identity because a login can be a private phone number. Set needs_person to true to see only accounts waiting for someone to sign in again.",
+    "Lists accounts, including sign-ins a worker manages through its own steps. A call names one by its account, which always works, or by its title, except for an account signed in on a website, one its worker signs in, or a title that was another account's before. Worker-driven rows omit identity because a login can be a private phone number. Set needs_person to true to see only accounts waiting for someone to sign in again.",
   id: "connect::accounts::list",
   input: Schema.Struct({
     needs_person: Schema.optionalKey(Schema.Boolean),
@@ -3334,12 +3342,11 @@ export const clientsChanged = defineFunction({
 
 export const renameAccount = defineFunction({
   description:
-    "Gives one account another name. Calls that used the old name have to use the new one; the sign-in itself is untouched. An account signed in on a website keeps the name calls use, which its session is kept under, and only shows the new one (display_name).",
+    "Changes the name an account is shown by (title). Its account stays, so everything set to use it goes on working, and is what this answers; giving that name again takes the title off. NameTaken when another account of the service has or shows the name, or it is one connect gives by itself, such as main-2. Calls may use the new name too, unless it was another account's before. ServiceUnavailable while the account is being removed.",
   error: Schema.Union([
     UnknownService,
     AccountNotFound,
     NameTaken,
-    NotRenamed,
     ServiceUnavailable,
   ]),
   id: "connect::accounts::rename",
@@ -4500,7 +4507,7 @@ export class StepAccountNotFound extends Schema.TaggedError<StepAccountNotFound>
 
 export const getAccount = defineFunction({
   description:
-    "Returns the named account or the default. Name the account when no default is set and there are several. Worker-driven rows omit identity because a login can be a private phone number.",
+    "Returns the named account or the default. A name is an account, or the title its person gave it; the answer's account is the one that stays. Name the account when no default is set and there are several. Worker-driven rows omit identity because a login can be a private phone number.",
   error: Schema.Union([UnknownService, AccountNotFound, StepAccountNotFound]),
   id: "connect::accounts::get",
   input: AccountRef,
@@ -5783,7 +5790,7 @@ export const authGetToken = defineFunction({
   input: Schema.Struct({
     provider: Schema.String.annotate({
       description:
-        "What the caller asks for: a suite or service (tailscale), or <anything>::<account> (email::work), the account by its name in connect.",
+        "What the caller asks for: a suite or service (tailscale), or <what for>::<account> (email::work), the account by its stored name in connect. The part before :: is a suite or service, which means that one alone, or a word connect knows as neither, which means whichever one allowed account has the name.",
     }),
   }),
   // Not internal: the stock workers that ask it look in the engine's default listing first

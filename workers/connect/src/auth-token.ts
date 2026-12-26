@@ -25,14 +25,16 @@ type Issued = typeof IssuedCredential.Type;
 type Allowed = Effect.Success<typeof deliveries.list>[number];
 
 /**
- * The delivery a provider names among those allowed to the caller: `<anything>::<account>` names
- * the account (the part before it may name its suite or service, and must when two match);
+ * The delivery a provider names among those allowed to the caller: `<what for>::<account>` names
+ * the account. The part before it may be the asking worker's own word (email), but one connect
+ * knows as a suite or a service means that one alone, and it has to name one when two match;
  * otherwise the provider is a suite or service, and its default account when several are allowed.
  * None when it names nothing allowed, or when it could mean more than one: nothing is guessed.
  */
 const chosen = Effect.fnUntraced(function* chosen(
   allowed: readonly Allowed[],
-  provider: string
+  provider: string,
+  known: readonly Service[]
 ) {
   const split = provider.lastIndexOf("::");
   if (split !== -1) {
@@ -42,9 +44,11 @@ const chosen = Effect.fnUntraced(function* chosen(
     const scoped = named.filter(
       (each) => each.suite === scope || each.service === scope
     );
-    const [only] = scoped.length > 0 ? scoped : named;
-    const count = scoped.length > 0 ? scoped.length : named.length;
-    return count === 1 && only !== undefined
+    const isKnown =
+      scoped.length > 0 ||
+      known.some((each) => each.id === scope || suiteOf(each) === scope);
+    const [only, ...more] = isKnown ? scoped : named;
+    return more.length === 0 && only !== undefined
       ? Option.some(only)
       : Option.none<Allowed>();
   }
@@ -125,7 +129,7 @@ export const authGetTokenLive = implement(authGetToken, ({ provider }) =>
     const allowed = (yield* deliveries.list).filter(
       (each) => each.worker === caller
     );
-    const pick = yield* chosen(allowed, provider);
+    const pick = yield* chosen(allowed, provider, known);
     if (Option.isNone(pick)) {
       log.set({ connect: { auth: { answered: "nothing allowed" } } });
       return null;

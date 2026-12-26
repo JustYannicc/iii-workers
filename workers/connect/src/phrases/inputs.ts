@@ -37,6 +37,4 @@ export const inputsPhrases = {
   "inputs.max-bytes-text": "an input is text; max_bytes is for a file",
   "inputs.bad-capture":
     "api.captures keeps a field as an input, which must be a declared input, at a path, from a named field",
-  "inputs.written-meanwhile":
-    "the input's place under the new name was written meanwhile",
 } as const satisfies Phrases<"inputs">;

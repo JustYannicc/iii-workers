@@ -44,13 +44,15 @@ Entry `rules` in iii's configuration worker (under Compose, `default-rules`). Ch
       "never-run": { "functions": ["mail::purge"] },
       "held-account-writes": {
         "openAccounts": ["work"],
-        "heldAccounts": ["home"]
+        "heldAccounts": ["main", "home"]
       }
     },
     "runWhenRulesAway": ["mail::read"]
   }
 }
 ```
+
+`main` and `home` are one account here: calls know it as `main`, and Connections shows it as `home` since it was renamed. List both, because a call may give either.
 
 ## Who asks
 
@@ -72,7 +74,7 @@ Each rule is one file in `src/rules/`: a sentence, the functions it looks at, it
 | Rule | Its sentence | Its settings |
 | --- | --- | --- |
 | `never-run` | Nobody may run the functions on this list, whoever asks. | `functions`: the list. Empty by default. |
-| `held-account-writes` | Sending, changing or deleting in a held account is stopped for a person, whoever asks, and so is a write that leaves the account out while any account is held. Reads of an open account go ahead. | `heldAccounts`, `openAccounts`: account names exactly as the app names them (capitals count, `*` does not work), empty by default; a name that matches no account protects nothing. `functions`: which functions it checks, `mail::*` by default; a held account is not protected from any other function. |
+| `held-account-writes` | Sending, changing or deleting in a held account is stopped for a person, whoever asks, and so is a write that leaves the account out while any account is held. Reads of an open account go ahead. | `heldAccounts`, `openAccounts`: every name each account goes by, written exactly: the one calls use, and the one Connections shows after a rename (capitals count, `*` does not work). The rule compares only the name in the call, so an account called by a name not listed is not held. Empty by default; a name that matches no account protects nothing. `functions`: which functions it checks, `mail::*` by default; a held account is not protected from any other function. |
 | `reads-go-ahead` | Anything that only reads goes ahead, whoever asks, unless another rule refuses or holds it. Only reads means the function marks itself read-only. | `functions`: which functions it lets through when they only read, every one (`*`) by default. |
 | `made-up-addresses` | An AI agent that opens a web address with text of its own packed into it is stopped for a person, since the site gets that text; an address from the person or from something the agent read is left alone. | `addressCharacters` (100), `siteCharacters` (600), `chatCharacters` (2000), `afterYes` (2000), `outsideConversations` (`hold` or `continue`), `fields`, `sources`, `notSources`, `publicSources`, `reads`, `functions`. See [Web addresses](#web-addresses). |
 | `outside-documents` | An AI agent that writes into a Google document strangers can read, or into somebody else's that this account never edited, is stopped for a person; one strangers can read stops it every time. | `functions`: Google Docs, Sheets and Slides by default. `fields`: where they take a document's id. See [Documents](#documents). |

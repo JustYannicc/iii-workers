@@ -16,6 +16,7 @@ import type { Declarations } from "../src/declared-entries.ts";
 import {
   checkAccountsLive,
   listAccountsLive,
+  renameAccountLive,
   requestLive,
 } from "../src/functions.ts";
 import { settleRenewals } from "../src/key-renewal.ts";
@@ -294,6 +295,15 @@ const world = async (
     name,
     register,
     renewals,
+    rename: async (to: string) => {
+      await run(
+        renameAccountLive.handler({
+          account: linked.account,
+          service: "forge",
+          to,
+        })
+      );
+    },
     /** Somebody uses the account. */
     request: async () => {
       await run(
@@ -327,6 +337,17 @@ test("a key in its last month is renewed for as long again, and works on without
   await check();
   assert.equal(renewals.length, 1);
   assert.ok(!lines.some((line) => /k-[12]/u.test(line)));
+});
+
+test("an account's key is renewed after a rename, under the title it has now", async () => {
+  const { account, check, held, listed, rename } = await world();
+  await rename("work");
+  await check();
+  assert.equal(held(), "k-2");
+  const shown = await listed();
+  assert.equal(shown?.account, account);
+  assert.equal(shown.title, "work");
+  assert.equal(shown.ends?.soon, false);
 });
 
 test("a key with time left, one made for something else and one others read are left alone", async () => {

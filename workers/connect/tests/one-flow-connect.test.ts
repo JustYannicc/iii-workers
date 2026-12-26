@@ -5,6 +5,7 @@ import { test } from "vitest";
 
 import { sample } from "../ui/fixtures/sample.ts";
 import { serviceFrom } from "../ui/src/one-flow/from-rows.ts";
+import type { App } from "../ui/src/one-flow/service.ts";
 import {
   accountsNow,
   appInputFrom,
@@ -191,6 +192,28 @@ test("a saved app is picked once the lists have it, and a refused one keeps its 
     at: "app",
     said: "Not accepted.",
   });
+});
+
+const formWith = (row: SuiteRow, apps: readonly App[]) =>
+  flowNow({
+    apps,
+    open: {
+      flow: { leftOut: [], step: { at: "app" } },
+      noApp: true,
+      own: undefined,
+    },
+    problem: null,
+    sending: false,
+    suite: row,
+    wait: undefined,
+  }).flow;
+
+test("a form that opened for want of a free app stays until one is, however many are taken", () => {
+  const taken: App = { ...newApp, inUse: true, isDefault: true, ref: "taken" };
+  const own: SuiteRow = { ...google, appPerAccount: true };
+  assert.equal(formWith(own, [taken])?.step.at, "app");
+  assert.equal(formWith(own, [taken, newApp])?.app, "new");
+  assert.equal(formWith(google, [taken])?.app, "taken");
 });
 
 /** A website with these addresses and accounts. */

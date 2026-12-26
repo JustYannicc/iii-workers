@@ -12,7 +12,7 @@
 import { Effect, Option, Redacted } from "effect";
 
 import {
-  accountFor,
+  followedAccount,
   accountsOf,
   onOf,
   services,
@@ -66,7 +66,7 @@ export const accountsFor = Effect.fn("connect.declared.accountsFor")(
     if (perAccountCopy(handover)) {
       return all;
     }
-    const whose = yield* accountFor(suite, handover.account);
+    const whose = yield* followedAccount(suite, handover.account);
     return all.filter((record) => record.account === whose);
   }
 );

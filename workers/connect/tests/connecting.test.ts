@@ -3,10 +3,11 @@
 // and listed for the Connections page.
 import assert from "node:assert/strict";
 
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Schema, Struct } from "effect";
 import { CurrentInvocation } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
+import { Connecting, listServices } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { makeWorld, open } from "./harness.ts";
@@ -148,6 +149,74 @@ test("a key's page may be on the address each account gives, as its whole host a
     await answers("https://{site}/keys", "host", "site_from"),
     /https page/u
   );
+});
+
+/** A service signed in to through an OAuth app whoever runs the engine registers. */
+const operated: Service = {
+  api: { base_url: "https://api.team.example.com" },
+  auth: {
+    client: { type: "operator" },
+    issuer: "https://team.example.com",
+    scopes: ["read"],
+    type: "oauth2",
+  },
+  connecting: {
+    app_from: { url: "https://team.example.com/apps" },
+    app_per_account: true,
+  },
+  id: "team",
+  identity: { id: "id", name: "email", path: "/me" },
+  name: "Team",
+};
+
+test("a service whose app works for one account says so in the list, and one that does not says nothing", async () => {
+  const run = world();
+  const exit = await run(
+    Effect.gen(function* listed() {
+      yield* registerServiceLive.handler(operated).pipe(asWorker("team"));
+      yield* registerServiceLive.handler(keyed).pipe(asWorker("keyed"));
+      return yield* listServicesLive.handler({});
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  // As the page reads it, once it has crossed the bus.
+  const read = Schema.decodeUnknownSync(listServices.output)(
+    Schema.encodeSync(listServices.output)(exit.value)
+  );
+  const byId = new Map(read.services.map((each) => [each.id, each]));
+  assert.deepEqual(byId.get("team")?.connecting, operated.connecting);
+  assert.equal(byId.get("keyed")?.connecting?.app_per_account, undefined);
+});
+
+test("an app for each account is refused where whoever runs the engine registers none, and as anything but true", async () => {
+  const run = world();
+  const { auth } = operated;
+  assert.ok(auth.type === "oauth2");
+  const elsewhere: readonly Service[] = [
+    { ...keyed, connecting: { app_per_account: true } },
+    { ...operated, auth: { ...auth, client: { type: "dynamic" } } },
+  ];
+  const exit = await run(
+    Effect.gen(function* refusals() {
+      for (const service of elsewhere) {
+        const refused = yield* registerServiceLive
+          .handler(service)
+          .pipe(asWorker(service.id), Effect.flip);
+        assert.match(refused.message, /app_per_account is for an OAuth/u);
+      }
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(!Schema.is(Connecting)({ app_per_account: false }));
+});
+
+test("a connect from before app_per_account reads the rest of the description", () => {
+  const Older = Schema.Struct(
+    Struct.omit(Connecting.fields, ["app_per_account"])
+  );
+  assert.deepEqual(Schema.decodeUnknownSync(Older)(operated.connecting), {
+    app_from: { url: "https://team.example.com/apps" },
+  });
 });
 
 test("a service is drawn on another's row only when both are one worker's", async () => {

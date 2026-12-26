@@ -292,7 +292,7 @@ test("a sign-in's grant is accepted once its account is saved, and the sweep acc
   assert.equal(settled.generation, signedIn?.generation);
 });
 
-test("a rename waits while a sign-in of the account is finishing", async () => {
+test("a rename leaves a sign-in of the account that is still finishing alone", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const exit = await run(
@@ -326,9 +326,8 @@ test("a rename waits while a sign-in of the account is finishing", async () => {
   );
   await close();
   assert.ok(Exit.isSuccess(exit), String(exit));
-  const refused = failure(exit.value.renamed);
-  assert.equal(refused._tag, "ServiceUnavailable");
-  assert.ok(Option.isSome(exit.value.kept), "the account keeps its name");
+  assert.ok(Exit.isSuccess(exit.value.renamed));
+  assert.equal(Option.getOrThrow(exit.value.kept).title, "work");
   assert.ok(storedGrant(world)?.pending, "the grant stays where it was");
 });
 

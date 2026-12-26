@@ -13,12 +13,7 @@ import { request } from "../src/contracts.ts";
 import type { OAuthService, ServiceInput } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
 import { removeInputLive, setInputLive } from "../src/input-functions.ts";
-import {
-  dropStaleInputs,
-  inputSecret,
-  moveInputs,
-  whyNotInputs,
-} from "../src/inputs.ts";
+import { dropStaleInputs, inputSecret, whyNotInputs } from "../src/inputs.ts";
 import { TokenStore } from "../src/token-store.ts";
 import { connect, makeWorld } from "./harness.ts";
 import { startProvider } from "./provider.ts";
@@ -443,44 +438,6 @@ test("inputs are kept under names no two of them share", () => {
     inputSecret("google-admin", "main", "user-password"),
     "INPUT__GOOGLE_HADMIN__MAIN__USER_HPASSWORD"
   );
-});
-
-test("a rename whose copy of an input fails keeps every input under the old name, and the new name as it was", async () => {
-  const { made, run } = world();
-  const exit = await run(
-    Effect.gen(function* rename() {
-      yield* ready();
-      yield* setInputLive.handler({
-        account: "main",
-        input: "code",
-        text: "code-0123456789",
-        service: "tasks",
-      });
-      // The new name already holds something of its own, which the rename must leave as it was.
-      made.secrets.set(inputSecret("tasks", "home", "password"), "held-before");
-      // The first copy lands; the second write fails.
-      made.afterWrite = () => {
-        made.failNextWrite = true;
-        made.afterWrite = undefined;
-      };
-      const record = yield* storedAccount({
-        account: "main",
-        service: "tasks",
-      });
-      assert.ok(Option.isSome(record));
-      return yield* moveInputs(record.value, "home").pipe(Effect.exit);
-    })
-  );
-  assert.ok(Exit.isSuccess(exit), String(exit));
-  assert.ok(Exit.isFailure(exit.value), "the move went through");
-  for (const name of ["password", "code"]) {
-    assert.ok(made.secrets.has(inputSecret("tasks", "main", name)), name);
-  }
-  assert.equal(
-    made.secrets.get(inputSecret("tasks", "home", "password")),
-    "held-before"
-  );
-  assert.ok(!made.secrets.has(inputSecret("tasks", "home", "code")));
 });
 
 /** A request to one of the stand-in's minting paths, as its exit. */

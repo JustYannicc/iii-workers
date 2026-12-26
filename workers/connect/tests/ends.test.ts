@@ -215,6 +215,8 @@ interface Reach {
   keepsNotices: boolean;
   /** Connect cannot read or write what was told. */
   notesFail: boolean | "writes";
+  /** How many more state calls go through before connect stops; never, unless told. */
+  stateCallsLeft?: number;
 }
 
 const missing = (functionId: string) =>
@@ -291,6 +293,15 @@ const told = () => {
     )
   );
   const world = makeWorld({}, ({ functionId, payload }, proceed) => {
+    if (
+      reach.stateCallsLeft !== undefined &&
+      functionId.startsWith("state::")
+    ) {
+      if (reach.stateCallsLeft === 0) {
+        return Effect.die(new Error("connect stopped"));
+      }
+      reach.stateCallsLeft -= 1;
+    }
     const fails =
       reach.notesFail === true ||
       (reach.notesFail === "writes" && functionId === "state::set");
@@ -910,7 +921,7 @@ test("two looks at once send one message", async () => {
   assert.ok(Exit.isSuccess(exit), String(exit));
 });
 
-test("what was told follows an account to its new name, and goes with a removed one", async () => {
+test("what was told stays with a renamed account, and goes with a removed one", async () => {
   const { look, run, said, takenBack, withNotify, world } = told();
   const exit = await run(
     Effect.gen(function* renaming() {
@@ -933,6 +944,66 @@ test("what was told follows an account to its new name, and goes with a removed 
         .pipe(withNotify);
       assert.deepEqual(world.records("connect.told"), []);
       assert.deepEqual(takenBack, [said[0]?.deliveryId]);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a rename that stops at any step leaves what was told as it was, and its notice is still taken back", async () => {
+  const { look, reach, run, said, takenBack, world } = told();
+  const exit = await run(
+    Effect.gen(function* stopping() {
+      yield* signedOut;
+      yield* look;
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(yield* look, 1);
+      const before = world.records("connect.told");
+      assert.equal(before.length, 1);
+      let steps = 0;
+      for (;;) {
+        reach.stateCallsLeft = steps;
+        const renamed = yield* Effect.exit(
+          renameAccountLive.handler({
+            account: "work",
+            service: desk.id,
+            to: `office-${steps}`,
+          })
+        );
+        delete reach.stateCallsLeft;
+        assert.deepEqual(world.records("connect.told"), before, `${steps}`);
+        assert.equal(yield* look, 0, `${steps}`);
+        if (Exit.isSuccess(renamed)) {
+          break;
+        }
+        steps += 1;
+      }
+      assert.ok(steps > 5, `${steps} steps`);
+      assert.equal(said.length, 1);
+      assert.deepEqual(takenBack, []);
+      // Sent under the name it had, and over once the account works under its new one.
+      yield* connect(provider, "work", desk);
+      yield* look;
+      assert.deepEqual(takenBack, [said[0]?.deliveryId]);
+      assert.deepEqual(world.records("connect.told-over"), []);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a message names an account by the name its person gave it", async () => {
+  const { look, run, said } = told();
+  const exit = await run(
+    Effect.gen(function* shownName() {
+      yield* signedOut;
+      yield* renameAccountLive.handler({
+        account: "work",
+        service: desk.id,
+        to: "office",
+      });
+      yield* look;
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(yield* look, 1);
+      assert.match(said[0]?.details ?? "", /^Desk \(office\) needs you/u);
     }).pipe(Effect.provide(TestClock.layer()))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));

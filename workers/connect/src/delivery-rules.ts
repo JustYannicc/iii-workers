@@ -4,7 +4,7 @@ import { Effect, Option, Schema } from "effect";
 import { call, saidOnce } from "iii-effect";
 
 import {
-  accountFor,
+  followedAccount,
   accountsOf,
   services,
   suiteName,
@@ -72,8 +72,8 @@ export const proposalOf = Effect.fn("connect.proposalOf")(function* proposalOf(
   }
   const suite = suiteOf(service);
   const whose = perAccount(service)
-    ? (account ?? (yield* accountFor(suite, undefined)))
-    : yield* accountFor(suite, proposed.account);
+    ? (account ?? (yield* followedAccount(suite, undefined)))
+    : yield* followedAccount(suite, proposed.account);
   return Option.some({
     account: whose,
     secret: secretFor(proposed.secret, whose),

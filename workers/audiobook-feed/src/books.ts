@@ -310,10 +310,12 @@ export const onNewBookLive = implement(onNewBook, ({ input }) =>
       return { started: false };
     }
     const current = yield* settings.get;
-    const wanted =
-      current.copy !== "none" &&
-      input.kind !== "plus" &&
-      (current.account === "" || current.account === input.account);
+    // The event has the account's stored name; the setting may have the name shown on Connections.
+    const isChosen =
+      current.account === "" ||
+      current.account === input.account ||
+      (yield* accountOf(current.account))?.account === input.account;
+    const wanted = current.copy !== "none" && input.kind !== "plus" && isChosen;
     log.set({ new_book: { asin: input.asin, wanted } });
     if (!wanted) {
       return { started: false };

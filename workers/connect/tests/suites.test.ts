@@ -1423,7 +1423,8 @@ test("every link that signs an account in again renews a service it has on, whic
         service: "mail",
         to: "work",
       });
-      return { listed, refused };
+      const [renamed] = (yield* listAccountsLive.handler({})).accounts;
+      return { listed, refused, renamed };
     })
   );
   await close();
@@ -1435,8 +1436,7 @@ test("every link that signs an account in again renews a service it has on, whic
   const { refused } = exit.value;
   assert.ok(refused._tag === "SignInRequired", refused._tag);
   assert.equal(pathOf(refused.sign_in_url), renewal("main"));
-  const renamed = world.events.find((event) => event.account === "work");
-  assert.equal(pathOf(renamed?.sign_in_url), renewal("work"));
+  assert.equal(pathOf(exit.value.renamed?.sign_in_url), renewal("main"));
 });
 
 test("a saved Sign in again link followed after its account was removed makes none", async () => {

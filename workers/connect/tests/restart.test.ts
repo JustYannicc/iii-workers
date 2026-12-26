@@ -22,6 +22,7 @@ import { accountAttemptLive } from "../src/attempts.ts";
 import { consolesFrom } from "../src/consoles.ts";
 import { attemptEnded } from "../src/contracts.ts";
 import type { OAuthService } from "../src/contracts.ts";
+import { renameAccountLive } from "../src/functions.ts";
 import { KEY_NAME } from "../src/kept-sign-ins.ts";
 import { leaveOutServicesLive } from "../src/leave-out.ts";
 import { addClientLive } from "../src/oauth-client-functions.ts";
@@ -254,6 +255,38 @@ test("a press goes on to its next page after a restart between two, for the same
     "google-health/main connected",
     "google/main connected",
   ]);
+});
+
+const rename = (to: string) =>
+  renameAccountLive.handler({ account: "main", service: "google", to });
+
+/** Each account's stored name, and the one its person gave it. */
+const names = Effect.map(accountsOf(), (all) =>
+  Object.fromEntries(
+    all.map(({ account, service, title }) => [`${service}/${account}`, title])
+  )
+);
+
+test("an account renamed while its sign-in waits through a restart keeps its new name, and stays one account", async () => {
+  const after = from(makeWorld({ consoles }));
+  const first = await after(Effect.andThen(setUp, press([sleep.id])));
+  const step = await after(answer(first.url).send.pipe(Effect.flatMap(landed)));
+  const next = step.headers.refresh?.split("; url=")[1] ?? "";
+  // Between two pages of one press, with a restart on either side.
+  await after(rename("work"));
+  await after(ends(answer(next).send));
+  assert.deepEqual(await after(names), {
+    "google-health/main": undefined,
+    "google/main": "work",
+  });
+  // And while the same account is signed in again.
+  const again = await after(press());
+  await after(rename("office"));
+  await after(ends(answer(again.url).send));
+  assert.deepEqual(await after(names), {
+    "google-health/main": undefined,
+    "google/main": "office",
+  });
 });
 
 const leaves = (...ids: string[]) =>

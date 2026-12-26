@@ -8,8 +8,9 @@ import { Effect, Option, Redacted } from "effect";
 
 import type { AccountRecord } from "./accounts.ts";
 import {
-  accountFor,
+  followedAccount,
   modifyAccount,
+  namedAccount,
   originOf,
   storedAccount,
   suiteOf,
@@ -142,8 +143,10 @@ export const ownerRead = Effect.fnUntraced(function* ownerRead(
   }
   const account =
     split === -1
-      ? yield* accountFor(suite, undefined).pipe(Effect.option)
-      : Option.some(provider.slice(split + 2));
+      ? Option.some(yield* followedAccount(suite, undefined))
+      : (yield* namedAccount(suite, provider.slice(split + 2))).pipe(
+          Option.map((named) => named.account)
+        );
   // A client's own token, minted here: the client's id and secret stay in connect.
   if (service.auth.type === "client_credentials") {
     const found = Option.isSome(account)

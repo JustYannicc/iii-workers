@@ -42,6 +42,7 @@ import { askListing, homesOf, keeperLists } from "./web-homes.ts";
 import { servedByKeeper } from "./web-keepers.ts";
 import {
   appChoices,
+  appNamed,
   changingLinks,
   linkFor,
   websiteName,
@@ -172,7 +173,8 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
         say("web-sign-in.no-keeper", { suite })
       );
     }
-    const { origin, app_account: chosen } = choice;
+    const { origin, app_account: appName } = choice;
+    const chosen = yield* appNamed(service, appName);
     if (
       origin !== undefined &&
       !(yield* homesOf(site, keeperLists, askListing)).homes.includes(origin)
@@ -438,10 +440,11 @@ export const webSignInLive = implement(webSignInFn, (input) =>
     const log = yield* EvlogLogger;
     const service = yield* findForStart(input.service);
     const site = yield* siteOf(service);
-    const account = yield* accountFor(
-      suiteOf(service),
-      input.account ?? input.app_account
-    );
+    // An app account's name is of another suite: startWebSignIn finds its website's.
+    const account =
+      input.account === undefined && input.app_account !== undefined
+        ? input.app_account
+        : yield* accountFor(suiteOf(service), input.account);
     const started = yield* startWebSignIn(
       service,
       site,

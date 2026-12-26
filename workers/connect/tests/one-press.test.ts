@@ -327,6 +327,8 @@ const adaLeavesOut = (...ids: string[]) =>
     left_out: ids,
     service: "google",
   });
+const rename = (service: string, account: string, to: string) =>
+  renameAccountLive.handler({ account, service, to });
 
 /** Whose each name is, in every suite of the app. */
 const whose = Effect.map(accountsOf(), (all) =>
@@ -645,14 +647,6 @@ for (const [what, meanwhile] of [
     removeAccountLive.handler({ account: "main", service: "google" }),
   ],
   [
-    "renamed",
-    renameAccountLive.handler({
-      account: "main",
-      service: "google",
-      to: "work",
-    }),
-  ],
-  [
     "in need of a sign-in",
     findAccount("google", "main").pipe(
       Effect.flatMap((record) =>
@@ -791,6 +785,31 @@ for (const [what, first, second] of [
     );
   });
 }
+
+test("an account renamed before the last page is announced by its name when that one gives nothing", async () => {
+  const made = makeWorld();
+  await world(made)(
+    Effect.gen(function* renamedBetween() {
+      const signIns = yield* SignIns;
+      const [mail] = ALL;
+      assert.ok(mail !== undefined);
+      const started = yield* signIns.start(mail, "main", ["mail", "projects"]);
+      const { next } = yield* signIns.finish(provider.consent(started.url));
+      assert.ok(next !== undefined);
+      yield* rename("google", "main", "work");
+      const before = made.events.length;
+      yield* signIns.finish({ error: "access_denied", state: next.state });
+      assert.deepEqual(
+        made.events
+          .slice(before)
+          .map(({ account, message }) => [account, message]),
+        [["main", "google (work) is connected, without projects."]]
+      );
+      const { title, withheld } = yield* findAccount("google", "main");
+      assert.deepEqual([title, withheld], ["work", ["projects"]]);
+    })
+  );
+});
 
 test("a service the account can never use stays that in a sign-in that ends with another, and is not called withheld", async () => {
   await world()(
@@ -1009,10 +1028,12 @@ test("no account is renamed to what someone else is called in another suite of t
         to: "ada",
       });
       assert.deepEqual(yield* whose, [
-        "google ada u-ada",
         "google bob u-bob",
+        "google second u-ada",
         "google-cloud ada u-ada",
       ]);
+      const { title } = yield* findAccount("google", "second");
+      assert.equal(title, "ada");
     })
   );
 });
@@ -2618,18 +2639,37 @@ test("workers updated in turn may ask differently for a while, at the same addre
 
 const remove = (service: string, account: string) =>
   removeAccountLive.handler({ account, service });
-const rename = (service: string, account: string, to: string) =>
-  renameAccountLive.handler({ account, service, to });
 
 for (const [steps, happens, expected] of [
   [
-    "renamed away in the first suite",
+    "given with Rename in the first suite",
     Effect.gen(function* one() {
       yield* pressAs("u-ada", "main", ["projects"]);
       yield* rename("google", "main", "work");
-      yield* pressAs("u-bob", "main");
+      // There it is Ada's account that is meant, never a second one.
+      const refused = yield* pressAs("u-bob", "work").pipe(Effect.flip);
+      assert.ok(refused._tag === "SignInFailed");
+      assert.equal(refused.kind, "wrong_person");
     }),
-    ["google main-2 u-bob", "google work u-ada", "google-cloud main u-ada"],
+    ["google main u-ada", "google-cloud main u-ada"],
+  ],
+  [
+    "given with Rename in one suite, asked for in another",
+    Effect.gen(function* titled() {
+      yield* pressAs("u-ada", "main");
+      yield* rename("google", "main", "work");
+      provider.person = { email: "bob@example.com", id: "u-bob" };
+      yield* press({
+        account: "work",
+        service: "projects",
+        services: ["projects"],
+      });
+      const refused = yield* rename("google-cloud", "work-2", "work").pipe(
+        Effect.flip
+      );
+      assert.equal(refused._tag, "NameTaken");
+    }),
+    ["google main u-ada", "google-cloud work-2 u-bob"],
   ],
   [
     "removed from the first suite",

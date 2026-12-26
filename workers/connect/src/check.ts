@@ -10,7 +10,7 @@ import {
   createAccount,
   keyOf,
   membersOf,
-  keepingInputs,
+  keepingGiven,
   MISSES,
   withoutMisses,
   modifyAccount,
@@ -706,7 +706,7 @@ const attempt = Effect.fnUntraced(function* attempt(
     )
   );
   // The account as it is now: anything but what was found at the start is someone else's
-  // doing (a sign-in finished, a removal, a rename), and theirs stands.
+  // doing (a sign-in finished, a removal), and theirs stands.
   const current = yield* storedAccount(trial);
   const untouched =
     known === undefined
@@ -730,7 +730,7 @@ const attempt = Effect.fnUntraced(function* attempt(
           yield* modifyAccount(record, (stored) =>
             stored.status === "needs_sign_in" &&
             stored.account_id === known.account_id
-              ? Option.some(keepingInputs(record, stored))
+              ? Option.some(keepingGiven(record, stored))
               : Option.none()
           )
         );

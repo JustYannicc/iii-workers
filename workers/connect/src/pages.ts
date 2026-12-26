@@ -222,6 +222,7 @@ const nextCheck = ({ proof }: Account) =>
 
 export const connectedPage = (
   serviceName: string,
+  /** With a title only where a call may use it (asCalled): the page tells the person to say it. */
   account: Account,
   /** Services that were asked for but not granted. */
   withheld: readonly string[] = [],
@@ -229,12 +230,14 @@ export const connectedPage = (
   renews = true,
   /** Whether the account is a key linked here, which nothing renews. */
   isKey = false
-): PageResponse =>
-  page(
+): PageResponse => {
+  const called = escape(account.title ?? account.account);
+  return page(
     200,
     connectedTitle(serviceName, account, isKey),
-    `<h1>${escape(connectedTitle(serviceName, account, isKey))}</h1>${nextCheck(account)}<p>${isKey ? "Linked" : "Signed in"}${account.identity_unknown === true ? "" : ` as ${escape(account.identity.name)}`} and saved as <code>${escape(account.account)}</code>.${account.default ? ` It is the default ${escape(serviceName)} account.` : ` Say "${escape(account.account)}" when you mean this account.`}</p>${withheld.length === 0 ? "" : `<p class="note">${escape(withheld.join(" and "))} ${withheld.length === 1 ? "was" : "were"} not turned on: the access ${withheld.length === 1 ? "it needs" : "they need"} was not given. Turn ${withheld.length === 1 ? "it" : "them"} on from the Connections page in iii's console when you want.</p>`}<p class="muted">${renewal(isKey, renews)}${NEXT}</p>`
+    `<h1>${escape(connectedTitle(serviceName, account, isKey))}</h1>${nextCheck(account)}<p>${isKey ? "Linked" : "Signed in"}${account.identity_unknown === true ? "" : ` as ${escape(account.identity.name)}`} and saved as <code>${called}</code>.${account.default ? ` It is the default ${escape(serviceName)} account.` : ` Say "${called}" when you mean this account.`}</p>${withheld.length === 0 ? "" : `<p class="note">${escape(withheld.join(" and "))} ${withheld.length === 1 ? "was" : "were"} not turned on: the access ${withheld.length === 1 ? "it needs" : "they need"} was not given. Turn ${withheld.length === 1 ? "it" : "them"} on from the Connections page in iii's console when you want.</p>`}<p class="muted">${renewal(isKey, renews)}${NEXT}</p>`
   );
+};
 
 /**
  * Before a sign-in goes to an address a link named rather than this page's own form: where it

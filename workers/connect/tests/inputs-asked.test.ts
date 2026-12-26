@@ -3,14 +3,14 @@
 // and it goes once the person gives it or says not now.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
+import { Effect, Exit, Layer, Option, Schema } from "effect";
 import { call, implement, serve } from "iii-effect";
 import { stateSwap } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
 import {
   AccountRecord,
-  keepingInputs,
+  keepingGiven,
   publicAccount,
   services,
   storedAccount,
@@ -344,33 +344,6 @@ const rename = renameAccountLive.handler({
   to: "home",
 });
 
-test("a value given while the account is renamed is refused, not left under the old name", async () => {
-  const { made, run } = world();
-  const seen = await run(
-    Effect.gen(function* renamedMeanwhile() {
-      yield* give("password", "the-password-0123456789");
-      const fork = Effect.runForkWith(
-        yield* Effect.context<Effect.Services<ReturnType<typeof give>>>()
-      );
-      const given: Fiber.Fiber<unknown, unknown>[] = [];
-      made.afterWrite = (written) => {
-        if (written === inputSecret("tasks", "home", "password")) {
-          given.push(fork(give("certificate", "the-certificate-0123456789")));
-        }
-      };
-      yield* rename;
-      const [giving] = given;
-      assert.ok(giving, "it was given during the rename");
-      return yield* Fiber.await(giving);
-    })
-  );
-  assert.ok(Exit.isFailure(seen), "the page said it was kept");
-  assert.equal(
-    made.secrets.has(inputSecret("tasks", "main", "certificate")),
-    false
-  );
-});
-
 /** A request that carried the code, answered once `meanwhile` is done. */
 const codeSent = <A, E, R>(meanwhile: Effect.Effect<A, E, R>) =>
   Effect.gen(function* sent() {
@@ -389,17 +362,18 @@ const codeSent = <A, E, R>(meanwhile: Effect.Effect<A, E, R>) =>
     );
   });
 
-test("an input used once is forgotten under the account's new name when it was renamed meanwhile", async () => {
+test("an input used once is forgotten when the account was renamed meanwhile", async () => {
   const { made, run } = world();
   const seen = await run(
     Effect.gen(function* renamed() {
       yield* give("code", "the-first-code-01234");
       yield* codeSent(rename);
-      return yield* storedAccount({ account: "home", service: "tasks" });
+      return yield* record;
     })
   );
-  assert.deepEqual(Option.getOrThrow(seen).inputs, []);
-  assert.equal(made.secrets.has(inputSecret("tasks", "home", "code")), false);
+  assert.equal(seen.title, "home");
+  assert.deepEqual(seen.inputs, []);
+  assert.equal(made.secrets.has(inputSecret("tasks", "main", "code")), false);
 });
 
 test("a new value given while the one used once was on its way is kept", async () => {
@@ -501,16 +475,16 @@ const captured = <A, E, R>(meanwhile: Effect.Effect<A, E, R>) =>
     );
   });
 
-test("a secret an answer brings is kept under a renamed account's new name", async () => {
+test("a secret an answer brings is kept under the stored name of an account renamed meanwhile", async () => {
   const { made, run } = world();
   const body = await run(captured(rename));
   assert.deepEqual(body, { token: CERTIFICATE });
   assert.equal(
-    made.secrets.get(inputSecret("tasks", "home", "certificate")),
+    made.secrets.get(inputSecret("tasks", "main", "certificate")),
     "brought-0123456789"
   );
   assert.equal(
-    made.secrets.has(inputSecret("tasks", "main", "certificate")),
+    made.secrets.has(inputSecret("tasks", "home", "certificate")),
     false
   );
 });
@@ -701,7 +675,7 @@ test("an earlier connect reads an account that was asked and a service that says
     status: "connected",
   };
   const stored = Schema.encodeSync(AccountRecord)(
-    keepingInputs(base, {
+    keepingGiven(base, {
       inputs: ["tasks:password"],
       inputs_asked: [{ input: "tasks:certificate", path: "/api/body" }],
     })

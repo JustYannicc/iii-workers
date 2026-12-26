@@ -18,7 +18,12 @@ import { fakeConsole } from "iii-effect-ui/testing";
 import { stateGet, stateSet, stateSwap } from "iii-effect/state";
 import { test } from "vitest";
 
-import { accountsOf, chosenDefault, services } from "../src/accounts.ts";
+import {
+  accountsOf,
+  chosenDefault,
+  modifyAccount,
+  services,
+} from "../src/accounts.ts";
 import { accountAttemptLive } from "../src/attempts.ts";
 import {
   functionsList,
@@ -32,6 +37,7 @@ import { checksFinished, webSignInFn } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import {
   checkAccountsLive,
+  getAccountLive,
   listAccountsLive,
   removeAccountLive,
   renameAccountLive,
@@ -2336,6 +2342,53 @@ test("a website account is renamed in what is shown alone, back again too, and t
     ["main", undefined, "Network"],
     ["work", undefined, "work"],
   ]);
+});
+
+test("a website account's title from before connect noted whose each was leads no call, and its next one does", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* before() {
+      yield* services.set(network.id, network);
+      yield* keep("main");
+      // As the connect from before wrote it: the title, and no note.
+      yield* modifyAccount({ account: "main", service: network.id }, (stored) =>
+        Option.some({ ...stored, title: "work" })
+      );
+      const read = (account: string) =>
+        getAccountLive.handler({ account, service: network.id });
+      const refused = yield* Effect.flip(read("work"));
+      assert.equal(refused._tag, "AccountNotFound");
+      assert.deepEqual("available" in refused ? refused.available : undefined, [
+        "main",
+      ]);
+      assert.equal((yield* read("main")).display_name, "work");
+      yield* renameTo("main", "job");
+      assert.equal((yield* read("job")).account, "main");
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a keeper reaches a website account by its stored name alone, so no session is kept under a title", async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* byTitle() {
+      yield* services.set(network.id, network);
+      yield* keep("main");
+      yield* renameTo("main", "work");
+      const refused = yield* Effect.flip(sessionOf("work"));
+      assert.equal(refused._tag, "AccountNotFound");
+      yield* sessionOf("main");
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(
+    [...world.secrets.keys()].filter((name) => name.startsWith("connect.web.")),
+    ["connect.web.network.main"]
+  );
 });
 
 const FIRST = "2026-01-01T00:00:00Z";

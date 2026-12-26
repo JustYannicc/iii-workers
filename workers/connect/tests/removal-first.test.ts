@@ -178,7 +178,7 @@ test("while it goes on every list says so, and the account is neither removed tw
       return { conversations: 0 };
     })
   );
-  assert.deepEqual(seen, [[true], "ServiceUnavailable", "NotRenamed"]);
+  assert.deepEqual(seen, [[true], "ServiceUnavailable", "ServiceUnavailable"]);
   assert.ok(removed._tag === "Success");
   assert.deepEqual(left, []);
 });

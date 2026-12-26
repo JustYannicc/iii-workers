@@ -11,6 +11,7 @@ import {
   done,
   needsAttention,
   renameInput,
+  renameWords,
 } from "../ui/src/look.ts";
 import { accountsFrom } from "../ui/src/one-flow/from-rows.ts";
 import { serviceRows } from "../ui/src/service-list.ts";
@@ -164,6 +165,21 @@ test("Rename sends the account id even when the displayed name is different", ()
   const input = renameInput(suite, only(suite), "New");
   assert.equal(input.who, "Displayed");
   assert.equal(input.account, "internal");
+});
+
+test("Rename says what keeps working: everything the first time, and never what was set to the title it replaces", () => {
+  const first = only(exaSuite(exaAccount("main")));
+  assert.equal(
+    renameWords(exaSuite(), first),
+    "Only the name shown here changes. Everything set to use this account keeps working, under its fixed name main."
+  );
+  const titled = only(exaSuite(exaAccount("main", { title: "work" })));
+  assert.equal(
+    renameWords(exaSuite(), titled),
+    "Anything set to its fixed name main keeps working. Anything set to the name work has to change."
+  );
+  // Nothing could be set to a website account's title.
+  assert.match(renameWords({ takes: "web" }, titled), /^Only the name shown/u);
 });
 
 test("key identities from current and older pastes never show the member, provisional name or key id", () => {

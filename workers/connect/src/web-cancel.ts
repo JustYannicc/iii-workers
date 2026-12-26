@@ -20,7 +20,7 @@ import { webCancelFn } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { announceRemoved } from "./functions.ts";
 import { forgetInputs } from "./inputs.ts";
-import { moveTold } from "./notices.ts";
+import { forgetTold } from "./notices.ts";
 import { endedByPerson, noteCancel, wasEnded } from "./web-cancelling.ts";
 import { servedByKeeper } from "./web-keepers.ts";
 import { changingAccount } from "./web-links.ts";
@@ -56,10 +56,10 @@ const endWithAccount = (
     // A save that had begun may have made the session's empty place already.
     yield* deleteLeftSessions(sites, account);
     yield* forgetInputs(record);
-    yield* moveTold(suite, account);
+    yield* forgetTold(suite, account);
     // web-sessions ends the wait and closes its tab.
     yield* forgetAtWebSessions(sites, account);
-    yield* announceRemoved(suiteName(service), suite, account);
+    yield* announceRemoved(suiteName(service), suite, record);
     return true;
   });
 

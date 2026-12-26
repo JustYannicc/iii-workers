@@ -331,12 +331,6 @@ export interface CredentialsShape {
     account: string,
     accountId?: string
   ) => Effect.Effect<void, ServiceUnavailable>;
-  /** Move a sign-in to another account name, as it is, without asking the service. */
-  readonly move: (
-    service: string,
-    from: string,
-    to: string
-  ) => Effect.Effect<void, ServiceUnavailable>;
 }
 
 export class Credentials extends Context.Service<
@@ -1773,58 +1767,6 @@ const credentialsOnly: Layer.Layer<
         }).pipe(
           Effect.mapError(unavailable(service)),
           Semaphore.withPermits(lockOf(name), 1)
-        );
-      },
-      move: (service, from, to) => {
-        const [old, name] = [tokenName(service, from), tokenName(service, to)];
-        return Effect.gen(function* move() {
-          const stored = yield* store.read(old);
-          const grant =
-            unsaved.get(old) ??
-            remembered.get(old) ??
-            stored.pipe(
-              Option.flatMap((value) => decodeGrant(Redacted.value(value))),
-              Option.getOrUndefined
-            );
-          // A sign-in of the account is still finishing: its grant is not the account's yet, and
-          // goes back to it alone (keep-renewal.ts), never along to another name.
-          if (grant?.pending === true) {
-            return yield* serviceUnavailable(
-              service,
-              say("credentials.sign-in-finishing")
-            );
-          }
-          if (grant !== undefined) {
-            // Written under the new name before the old one goes: never in neither place.
-            const value = Redacted.make(encodeGrant(grant));
-            const written = yield* store.write(
-              name,
-              value,
-              yield* store.read(name)
-            );
-            if (!written) {
-              return yield* serviceUnavailable(
-                service,
-                say("credentials.not-saved-renamed")
-              );
-            }
-            remembered.set(name, grant);
-            lastStored.set(name, value);
-          }
-          yield* store.remove(old);
-          cooling.delete(old);
-          remembered.delete(old);
-          lastStored.delete(old);
-          return unsaved.delete(old);
-        }).pipe(
-          Effect.catchTag("TokenStoreFailed", (failure) =>
-            Effect.fail(unavailable(service)(failure))
-          ),
-          Effect.asVoid,
-          // Always in the same order, so two renames between the same names cannot wait on
-          // each other.
-          Semaphore.withPermits(lockOf(old < name ? old : name), 1),
-          Semaphore.withPermits(lockOf(old < name ? name : old), 1)
         );
       },
       device: (service, account) => {

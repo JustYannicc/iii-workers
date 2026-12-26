@@ -108,6 +108,8 @@ interface World {
   readonly deleted: string[];
   /** Connect's id of each account by its name now; the default account is `work`. */
   readonly ids: Map<string, string>;
+  /** Accounts by the name Connections shows, with the stored one connect answers. */
+  readonly titles: Map<string, string>;
 }
 
 const WORK_ID = "0d7a1f3e-5b2c-4e8a-9f61-3c4b2a1d0e9f";
@@ -134,6 +136,7 @@ const world = (extra: Partial<World> = {}): World => ({
   owned: new Map(),
   readyAfter: 1,
   stored: new Set(),
+  titles: new Map(),
   ...extra,
 });
 
@@ -159,11 +162,12 @@ const worker = (
       return meanwhile;
     });
   const standIns = serve(
-    implement(getAccount, ({ account, service }) => {
+    implement(getAccount, ({ account: named = "work", service }) => {
+      const account = state.titles.get(named) ?? named;
       const found = {
-        account: account ?? "work",
+        account,
         connected_at: "2026-01-01T00:00:00.000Z",
-        default: account === undefined,
+        default: account === "work",
         identity: { id: "1", name: "someone@example.com" },
         labels: [],
         scopes: [],
@@ -172,7 +176,7 @@ const worker = (
         sign_in_url: `http://127.0.0.1:3111/connect/start?service=${service}`,
         status: "connected" as const,
       };
-      const id = state.ids.get(account ?? "work");
+      const id = state.ids.get(account);
       // A connect from before ids answers none.
       return Effect.as(
         at("connect"),
@@ -1265,6 +1269,23 @@ test("a sync whose audible worker does not answer records the book failed with w
   const [book] = result.success.books;
   assert.equal(book?.status, "failed");
   assert.equal(book?.reason, "the audible worker did not answer");
+});
+
+test("a new book is copied when the setting names its account by the name Connections shows, and not for another's", async () => {
+  const titles = new Map([
+    ["mine", "work"],
+    ["hers", "home"],
+  ]);
+  const started = async (account: string) => {
+    const result = await worker(world({ titles }), { account })(
+      call(onNewBook, purchase("B000000041", "owned"), delivered)
+    );
+    assert.ok(result._tag === "Success");
+    return result.success.started;
+  };
+  assert.equal(await started("mine"), true);
+  assert.equal(await started("work"), true);
+  assert.equal(await started("hers"), false);
 });
 
 test("a direct call of on-new-book, or one for another observer, copies nothing", async () => {

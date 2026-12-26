@@ -348,7 +348,8 @@ test("connect's own page alone is told which item an account came from, until it
   const { agent, list, ...told } = exit.value;
   assert.deepEqual(told, {
     page: [["notes", "ada-example-com", "Notes API key"]],
-    renamed: [["notes", "me", "Notes API key"]],
+    // By the stored name, which a rename leaves.
+    renamed: [["notes", "ada-example-com", "Notes API key"]],
     replaced: [],
   });
   assert.equal(list.accounts.length, 1);

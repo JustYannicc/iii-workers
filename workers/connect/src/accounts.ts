@@ -11,9 +11,11 @@ import {
   Result,
   Schema,
   SchemaGetter,
+  Semaphore,
   Struct,
 } from "effect";
 import type { Types } from "effect";
+import { sayOnChange } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import {
@@ -45,8 +47,9 @@ import {
 } from "./contracts.ts";
 import type { AccountEvent } from "./contracts.ts";
 import { credentialOf } from "./credential-parts.ts";
-import { displayName, isNamed } from "./display-name.ts";
+import { displayName, titleOf } from "./display-name.ts";
 import { accountEnds } from "./ends.ts";
+import { signInFailed } from "./failures.ts";
 import { checkSoon } from "./first-checks.ts";
 import { freeName, isOwnLabel } from "./own-label.ts";
 import { rereadPages } from "./pages-reread.ts";
@@ -68,6 +71,7 @@ import {
   fromSaying,
   knowService,
   knowServices,
+  say,
   sayingOf,
 } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -160,8 +164,8 @@ const RecordFields = {
   inputs_asked: Schema.optionalKey(
     Schema.Array(Schema.Struct({ input: Schema.String, path: Schema.String }))
   ),
-  // Set once the person chose the account's name; a record from before, or one under the name
-  // connect gave it, has none.
+  // Set once the person chose the account's stored name; a record from before, or one under the
+  // name connect gave it, has none.
   named: Schema.optionalKey(Schema.Literal(true)),
   client_id: Schema.optionalKey(Schema.String),
   // The operator's client it signed in with, by connect's ref (oauth-clients.ts): renewed with that
@@ -189,8 +193,8 @@ const RecordFields = {
   sites: Schema.optionalKey(Schema.Array(Schema.String)),
   // Records written before suites: one service, one origin.
   origin: Schema.optionalKey(Schema.String),
-  // For a web account: the name the person gave it. Its session is kept under `account`, so that
-  // stays and only what is shown changes.
+  // The name the person gave it with Rename. Its sign-in, its inputs, the copies other workers read
+  // and a website's session are kept under `account`, so that stays and only what is shown changes.
   title: Schema.optionalKey(Schema.String),
   // For a web account: when web-sessions last checked it, by its own clock, so an older state of
   // web-sessions' never overwrites a newer one.
@@ -379,17 +383,28 @@ export const AccountRecord = StoredRecord.pipe(
 export type AccountRecord = typeof AccountRecord.Type;
 
 /**
- * Whether a record's name is the person's, for a record written now: a name once chosen stays
- * chosen through every sign-in again, and a new account's is chosen when whoever started it gave
- * the name, rather than connect (main, or a label taken from the identity).
+ * What a record written now says of the person's names for it: a name once chosen stays chosen
+ * through every sign-in again, as does the title Rename gave it, and a new account's is chosen when
+ * whoever started it gave the name, rather than connect (main, or a label taken from the identity).
  */
 export const namedBy = (
-  existing: Pick<AccountRecord, "named"> | undefined,
+  existing: Pick<AccountRecord, "named" | "title"> | undefined,
   given: boolean
-): Pick<AccountRecord, "named"> =>
-  existing?.named === true || (existing === undefined && given)
-    ? { named: true }
-    : {};
+): Pick<AccountRecord, "named" | "title"> => {
+  const names: Types.Mutable<Pick<AccountRecord, "named" | "title">> = {};
+  if (existing?.named === true || (existing === undefined && given)) {
+    names.named = true;
+  }
+  if (existing?.title !== undefined) {
+    names.title = existing.title;
+  }
+  return names;
+};
+
+/** What an account is called in a sentence for its person: the name they gave it, else its own. */
+export const calledOf = (
+  record: Pick<AccountRecord, "account" | "title">
+): string => record.title ?? record.account;
 
 /** The page's mark for a record written now: only when what made it began on connect's page. */
 export const pageMarkOf = (
@@ -486,6 +501,35 @@ const defaults = collection(
 
 export const keyOf = (service: string, account: string) =>
   `${service}:${account}`;
+
+/**
+ * The account each title of a suite was first given to, by its id, kept after the account is renamed
+ * or removed. A call a person has yet to approve waits as long as they take, and names its account:
+ * a title therefore leads calls only to the account that had it first, never to another given it
+ * since. `stored` marks the stored name of an account that was removed, which no title leads by, and
+ * which a new account may be stored under as before.
+ */
+const firstGiven = collection(
+  "connect.names",
+  Schema.Struct({
+    account_id: Schema.String,
+    name: Schema.String,
+    service: ServiceId,
+    stored: Schema.optionalKey(Schema.Literal(true)),
+  })
+);
+
+// One connect keeps the accounts: a title is given and a new account is stored one at a time, so
+// neither takes a name the other is taking.
+const naming = new Map<string, Semaphore.Semaphore>();
+export const whileNaming =
+  (service: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.suspend(() => {
+      const lock = naming.get(service) ?? Semaphore.makeUnsafe(1);
+      naming.set(service, lock);
+      return lock.withPermit(effect);
+    });
 
 export const now = Clock.currentTimeMillis.pipe(
   Effect.map((millis) => new Date(millis).toISOString())
@@ -930,22 +974,24 @@ export const accountsOfApp = Effect.fnUntraced(function* accountsOfApp(
   );
 });
 
-/** The other person a name belongs to in any suite of the app, if it does. */
+/** Whether a name is another person's in any suite of the app: what their account is stored under or shown by. */
 export const someoneElses = Effect.fnUntraced(function* someoneElses(
   suite: string,
   person: string,
   name: string
 ) {
   return (yield* accountsOfApp(suite)).some(
-    ({ account, identity }) => account === name && identity.id !== person
+    ({ account, identity, title }) =>
+      (account === name || title === name) && identity.id !== person
   );
 });
 
 /**
  * What a person's account is called in a suite: what it is called there already, else the name asked
  * for. In the suites of one app a name is one person's: whoever names an account in Google and then
- * in Google Cloud means the same one. So a name that is someone else's in any of them becomes a free
- * one, or the one the person goes by in another of them.
+ * in Google Cloud means the same one. So a name that is someone else's in any of them, or that a new
+ * account of the suite cannot have, becomes a free one, or the one the person goes by in another of
+ * them.
  */
 export const nameFor = Effect.fnUntraced(function* nameFor(
   suite: string,
@@ -958,11 +1004,12 @@ export const nameFor = Effect.fnUntraced(function* nameFor(
   if (here !== undefined) {
     return here.account;
   }
-  const others = new Set(
-    all.flatMap(({ account, identity }) =>
-      identity.id === person ? [] : [account]
-    )
-  );
+  const others = new Set(yield* namesTaken(suite));
+  for (const { account, identity, title } of all) {
+    if (identity.id !== person) {
+      others.add(account).add(title ?? account);
+    }
+  }
   if (!others.has(name)) {
     return name;
   }
@@ -1062,12 +1109,237 @@ export const defaultOf = Effect.fnUntraced(function* defaultOf(
   return fallback.pipe(Option.map((record) => record.account));
 });
 
-/** The name a new sign-in gets when none is given: the default account's, or main. */
+/** The suite and the name a key was made of (keyOf); no suite's id holds a colon. */
+const parts = (key: string) => {
+  const at = key.indexOf(":");
+  return [key.slice(0, at), key.slice(at + 1)] as const;
+};
+
+/** Says once that whose a name was first cannot be read, which keeps new accounts off it. */
+const sayNote = (service: string, name: string, readable: boolean) =>
+  sayOnChange(
+    `Storing a new ${service} account as ${name}`,
+    readable
+      ? undefined
+      : "whose that name was first is unreadable, so none is; one nobody named gets the next free name"
+  );
+
+/**
+ * Whether what is stored under a name is no account that reads, which no new one can replace and
+ * which connect says once. A read that failed says nothing of it.
+ */
+const isDamaged = Effect.fnUntraced(function* isDamaged(
+  service: string,
+  name: string
+) {
+  const held = yield* accounts.read(keyOf(service, name));
+  if (held._tag === "unreadable" && !held.damaged) {
+    return false;
+  }
+  const damaged = held._tag === "unreadable";
+  yield* sayOnChange(
+    `Reading the ${service} account ${name}`,
+    damaged
+      ? "what is stored of it does not read, so it is in no list and no call finds it; a new account gets another name"
+      : undefined
+  );
+  return damaged;
+});
+
+/**
+ * The names a new account cannot have, by suite: every stored name, and every title now and before.
+ * Read off the keys, so one whose record or note does not read is among them.
+ */
+export const takenNames = Effect.gen(function* takenNames() {
+  const [stored, noted] = yield* Effect.all([accounts.keys, firstGiven.keys], {
+    concurrency: "unbounded",
+  });
+  // After their keys, so a note written meanwhile is not taken for one that does not read.
+  const [records, notes] = yield* Effect.all([accounts.list, firstGiven.list], {
+    concurrency: "unbounded",
+  });
+  const byKey = new Map(
+    notes.map((first) => [keyOf(first.service, first.name), first])
+  );
+  const taken = new Map<string, string[]>();
+  const take = (service: string, name: string) => {
+    taken.set(service, [...(taken.get(service) ?? []), name]);
+  };
+  const readable = new Set(
+    records.map(({ account, service }) => keyOf(service, account))
+  );
+  for (const key of stored) {
+    take(...parts(key));
+    if (!readable.has(key)) {
+      yield* isDamaged(...parts(key));
+    }
+  }
+  for (const { service, title } of records) {
+    if (title !== undefined) {
+      take(service, title);
+    }
+  }
+  for (const key of noted) {
+    const first = byKey.get(key);
+    if (first === undefined) {
+      yield* sayNote(...parts(key), false);
+    }
+    if (first?.stored !== true) {
+      take(...parts(key));
+    }
+  }
+  return taken;
+});
+
+/** The names of one suite a new account cannot have. */
+export const namesTaken = (service: string) =>
+  takenNames.pipe(Effect.map((taken) => taken.get(service) ?? []));
+
+/** What an account nobody named is stored under: main, whether it is there or not, else the next free name. */
+const ownName = Effect.fnUntraced(function* ownName(service: string) {
+  const main = yield* accounts.get(keyOf(service, "main"));
+  return Option.isSome(main) ? "main" : freeName(yield* namesTaken(service));
+});
+
+/**
+ * The stored name an operator's declaration or a delivery means: the one it gives, as it is, else
+ * the default account's, or the one an account nobody named gets. What it hands over never follows
+ * a title.
+ */
+export const followedAccount = Effect.fnUntraced(function* followedAccount(
+  service: string,
+  account: string | undefined
+) {
+  return (
+    account ??
+    Option.getOrUndefined(yield* defaultOf(service)) ??
+    (yield* ownName(service))
+  );
+});
+
+/**
+ * Notes that a title is this account's, unless it was another's first. One kept from an account
+ * stored under that name, removed since, is a title's from now on: a call may name it while it is
+ * shown, so no new account may be stored under it either.
+ */
+export const giveTitle = (
+  record: { readonly account_id: string; readonly service: string },
+  title: string
+) =>
+  firstGiven
+    .create(keyOf(record.service, title), {
+      account_id: record.account_id,
+      name: title,
+      service: record.service,
+    })
+    .pipe(
+      Effect.flatMap((created) =>
+        created
+          ? Effect.void
+          : firstGiven
+              .modify(keyOf(record.service, title), (first) =>
+                first.stored === true
+                  ? Option.some(Struct.omit(first, ["stored"]))
+                  : Option.none()
+              )
+              .pipe(Effect.asVoid)
+      )
+    );
+
+/**
+ * Notes that a title an account lets go of leads to nobody, unless whose it was first is noted: with
+ * that note lost, or never written, nothing says it was this account's.
+ */
+export const leaveTitle = (service: string, title: string) =>
+  giveTitle({ account_id: "", service }, title);
+
+/**
+ * Whether an account's title leads calls to it: only while the note of whose it was first names
+ * this account. With no note, or one that does not read, the title may have been someone else's in
+ * a call still waiting, so it leads nowhere and connect says so once. A website account's title
+ * from before the notes has none either: no call was ever led by one, so nothing is lost by it, and
+ * the next name it is given has its note.
+ */
+const titleLeads = Effect.fnUntraced(function* titleLeads(
+  record: AccountRecord,
+  title: string
+) {
+  const { account, service } = record;
+  const first = yield* firstGiven.read(keyOf(service, title));
+  if (first._tag === "present") {
+    return first.value.account_id === record.account_id;
+  }
+  yield* sayOnChange(
+    `Calling the ${service} account ${account} by its title`,
+    `whose that name was first is ${first._tag === "absent" ? "not noted" : "unreadable"}; calls use ${account}, or a new name given with Rename`
+  );
+  return false;
+});
+
+/**
+ * The account a name given in a call leads to: the one stored under it, else the one account of the
+ * suite whose title it is.
+ */
+export const namedAccount = Effect.fnUntraced(function* namedAccount(
+  service: string,
+  name: string
+) {
+  const stored = yield* accounts.get(keyOf(service, name));
+  if (Option.isSome(stored)) {
+    return Option.some(yield* readied(stored.value));
+  }
+  const titled = (yield* accountsOf(service)).filter(
+    ({ title }) => title === name
+  );
+  const [only] = titled;
+  if (only === undefined || titled.length !== 1) {
+    return Option.none<AccountRecord>();
+  }
+  const record = yield* readied(only);
+  return (yield* titleLeads(record, name))
+    ? Option.some(record)
+    : Option.none<AccountRecord>();
+});
+
+/**
+ * Whether no new account may be stored under a name: another shows it as its title, or was the
+ * first to, so a call that names it could mean either.
+ */
+export const isTitle = Effect.fnUntraced(function* isTitle(
+  service: string,
+  name: string
+) {
+  const [records, first] = yield* Effect.all(
+    [accountsOf(service), firstGiven.read(keyOf(service, name))],
+    { concurrency: "unbounded" }
+  );
+  yield* sayNote(service, name, first._tag !== "unreadable");
+  return (
+    records.some(({ title }) => title === name) ||
+    first._tag === "unreadable" ||
+    (first._tag === "present" && first.value.stored !== true)
+  );
+});
+
+/**
+ * The stored name of the account a sign-in, a link or an import means: the account the name given
+ * leads to, a new one of that name, or, with none given, the default account's or a first one. A name
+ * that is or was another account's title is refused, so no second account is made beside it.
+ */
 export const accountFor = Effect.fnUntraced(function* accountFor(
   service: string,
   account: string | undefined
 ) {
-  return account ?? Option.getOrElse(yield* defaultOf(service), () => "main");
+  if (account === undefined) {
+    return yield* followedAccount(service, undefined);
+  }
+  const found = yield* namedAccount(service, account);
+  if (Option.isSome(found)) {
+    return found.value.account;
+  }
+  return (yield* isTitle(service, account))
+    ? yield* signInFailed("not_set_up", say("accounts.name-given"))
+    : account;
 });
 
 export const setDefault = (service: string, account: string) =>
@@ -1080,22 +1352,73 @@ export const missingAccount = Effect.fnUntraced(function* missingAccount(
   via: string,
   available: readonly string[]
 ) {
+  const firstName =
+    account === undefined && available.length === 0
+      ? yield* ownName(service)
+      : undefined;
+  // Where a sign-in under the name could keep nothing, the link says none.
+  const isUsable =
+    account !== undefined &&
+    !(yield* isTitle(service, account)) &&
+    !(yield* isDamaged(service, account));
   return yield* new AccountNotFound({
     ...(account === undefined ? {} : { account }),
     available,
     service,
-    // With nothing connected yet, one click connects the first account as main.
+    // With nothing connected yet, one click connects the first account, as main. A name no new
+    // account can have is left out, and the page picks a free one.
     sign_in_url: signInUrl(
       yield* publicUrl,
       via,
-      account ?? (available.length === 0 ? "main" : undefined)
+      isUsable ? account : firstName
     ),
   });
 });
 
 /**
- * The account of a suite a call means: the one it names, else the suite's default. `via` is the
- * service the call was for, which the sign-in link in a failure turns on.
+ * One name per account for a call to use: the title its person knows it by where that leads to it,
+ * else the stored one. A website's worker asks web-sessions, which knows only the stored name.
+ */
+export const callNames = Effect.fnUntraced(function* callNames(
+  service: string,
+  records: readonly AccountRecord[]
+) {
+  const web = (yield* membersOf(service)).some(
+    ({ auth }) => auth.type === "web_session"
+  );
+  const names: string[] = [];
+  for (const record of records) {
+    const { account, title } = record;
+    const leads =
+      !web && title !== undefined && (yield* titleLeads(record, title));
+    names.push(leads ? title : account);
+  }
+  return names;
+});
+
+/**
+ * The account stored under exactly this name, for a caller that holds a stored name (a delivery, a
+ * keeper, a record read before): never one the name leads to as a title.
+ */
+export const accountAt = Effect.fnUntraced(function* accountAt(
+  service: string,
+  account: string,
+  via: string = service
+) {
+  const found = yield* accounts.get(keyOf(service, account));
+  return Option.isSome(found)
+    ? yield* readied(found.value)
+    : yield* missingAccount(
+        service,
+        account,
+        via,
+        yield* callNames(service, yield* accountsOf(service))
+      );
+});
+
+/**
+ * The account of a suite a call means: the one its name leads to (namedAccount), else the suite's
+ * default. `via` is the service the call was for, which the sign-in link in a failure turns on.
  */
 export const findAccount = Effect.fnUntraced(function* findAccount(
   service: string,
@@ -1106,7 +1429,9 @@ export const findAccount = Effect.fnUntraced(function* findAccount(
   const wanted =
     account ?? Option.getOrUndefined(yield* chosenDefault(service));
   if (wanted !== undefined) {
-    const found = yield* accounts.get(keyOf(service, wanted));
+    const found = yield* account === undefined
+      ? accounts.get(keyOf(service, wanted))
+      : namedAccount(service, wanted);
     if (Option.isSome(found)) {
       return yield* readied(found.value);
     }
@@ -1119,7 +1444,7 @@ export const findAccount = Effect.fnUntraced(function* findAccount(
     service,
     account,
     via,
-    records.map((record) => record.account)
+    yield* callNames(service, records)
   );
 });
 
@@ -1382,24 +1707,35 @@ export const withNewAccountId = (
   account_id: record.account_id ?? randomUUID(),
 });
 
-/** Store a new account only if none is stored under its name yet: whether it was stored. */
+/**
+ * Store a new account only if none is stored under its name yet and the name is no other account's
+ * title: whether it was stored.
+ */
 export const createAccount = (
   record: AccountRecord & { readonly account_id: string }
-) => accounts.create(keyOf(record.service, record.account), record);
+) =>
+  isTitle(record.service, record.account).pipe(
+    Effect.flatMap((held) =>
+      held
+        ? Effect.succeed(false)
+        : accounts.create(keyOf(record.service, record.account), record)
+    ),
+    whileNaming(record.service)
+  );
 
-const INPUT_FIELDS = ["inputs", "inputs_asked"] as const;
+const GIVEN_FIELDS = ["inputs", "inputs_asked", "title"] as const;
 
 /**
  * A record made anew for an account already there (signed in again for more services, its key
- * replaced, its sign-in recovered), with the inputs the account has as it is stored now: none of
- * these says anything of them, their secrets stay, and one may have been given meanwhile.
+ * replaced, its sign-in recovered), with the inputs and the title the account has as it is stored
+ * now: none of these says anything of them, and one may have been given meanwhile.
  */
-export const keepingInputs = (
+export const keepingGiven = (
   record: AccountRecord,
-  stored: Pick<AccountRecord, "inputs" | "inputs_asked">
+  stored: Pick<AccountRecord, (typeof GIVEN_FIELDS)[number]>
 ): AccountRecord => ({
-  ...Struct.omit(record, INPUT_FIELDS),
-  ...Struct.pick(stored, INPUT_FIELDS),
+  ...Struct.omit(record, GIVEN_FIELDS),
+  ...Struct.pick(stored, GIVEN_FIELDS),
 });
 
 /**
@@ -1420,7 +1756,7 @@ export const saveSignIn = Effect.fnUntraced(function* saveSignIn(
     keyOf(record.service, record.account),
     (stored) =>
       sameAccount(stored, checked)
-        ? Option.some(withAccountId(keepingInputs(record, stored), stored))
+        ? Option.some(withAccountId(keepingGiven(record, stored), stored))
         : Option.none()
   );
   return Option.isSome(written);
@@ -1646,10 +1982,6 @@ export const updateAccount = (
   change: (current: AccountRecord) => AccountRecord
 ) => changeAccount(record, change).pipe(Effect.asVoid);
 
-/** Drop a record that was only being tried out. */
-export const forgetAccount = (record: AccountRecord) =>
-  accounts.remove(keyOf(record.service, record.account));
-
 /** A suite's accounts, the one connected first at the front. */
 const oldestFirst = (service: string) =>
   accountsOf(service).pipe(
@@ -1693,7 +2025,18 @@ export const deleteAccount = Effect.fnUntraced(function* deleteAccount(
   record: AccountRecord,
   promoteOldest?: boolean
 ) {
-  yield* accounts.remove(keyOf(record.service, record.account));
+  const key = keyOf(record.service, record.account);
+  // First, so another account called this from now on is not the one an older call named.
+  yield* firstGiven.create(key, {
+    account_id: record.account_id ?? "",
+    name: record.account,
+    service: record.service,
+    stored: true,
+  });
+  if (record.title !== undefined) {
+    yield* leaveTitle(record.service, record.title);
+  }
+  yield* accounts.remove(key);
   const [oldest] =
     promoteOldest === true ? yield* oldestFirst(record.service) : [];
   // Only while it is still the default: another the person chose meanwhile stays.
@@ -1931,7 +2274,7 @@ const isVendorNumbered = (
 export const shownIdentity = (
   record: Pick<
     AccountRecord,
-    "account" | "identity" | "identity_hashed" | "named"
+    "account" | "identity" | "identity_hashed" | "named" | "title"
   >,
   amazonDevice: boolean
 ) => {
@@ -2262,7 +2605,7 @@ const shown = (
     display_name: displayName(record, peers, suite, placeholder),
     identity: shownIdentity(record, isVendorNumbered(record, registered)),
     labels: record.labels ?? [],
-    named: isNamed(record),
+    named: titleOf(record) !== undefined,
     services: turnedOn,
     // The link signs the account in again for what it has on.
     ...renewalFor(base, record, registered),
@@ -2291,6 +2634,15 @@ export const publicAccount = Effect.fnUntraced(function* publicAccount(
     all,
     yield* Clock.currentTimeMillis
   );
+});
+
+/** An account as connect's own page names it: with its title only where a call may use it. */
+export const asCalled = Effect.fnUntraced(function* asCalled(row: Account) {
+  const stored = yield* storedAccount(row);
+  const [name] = yield* callNames(row.service, Option.toArray(stored));
+  return name === undefined || name === row.account
+    ? Struct.omit(row, ["title"])
+    : { ...row, title: name };
 });
 
 /** Every account, of one service or of all, as anyone may see them. */
@@ -2365,7 +2717,7 @@ export const needsSignIn = Effect.fnUntraced(function* needsSignIn(
   yield* (yield* Announce).send({
     account: record.account,
     at,
-    message: `${serviceName} (${record.account}) needs you to sign in again. ${reason.text}`,
+    message: `${serviceName} (${calledOf(marked.value.after)}) needs you to sign in again. ${reason.text}`,
     reason: reason.text,
     service: record.service,
     sign_in_url: url,
@@ -2419,7 +2771,7 @@ export const announceConnected = Effect.fnUntraced(function* announceConnected(
   yield* (yield* Announce).send({
     account: record.account,
     at,
-    message: `${name} (${record.account}) is connected${detail}.`,
+    message: `${name} (${calledOf(record)}) is connected${detail}.`,
     service: record.service,
     sign_in_url: yield* linkOf(record),
     status: "connected",

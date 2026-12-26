@@ -121,9 +121,8 @@ test("one service keeps a hundred accounts independent across rename, reconnect 
       yield* setDefaultAccountLive.handler(selected);
       yield* readAs(73);
       yield* renameAccountLive.handler({ ...selected, to: "office" });
-      expected.delete(selected.account);
-      expected.set("office", 73);
       yield* readAs(73);
+      yield* readAs(73, "office");
       const replacement = yield* signIn("office", 73, true);
       yield* readAs(73);
       assert.equal(
@@ -135,18 +134,18 @@ test("one service keeps a hundred accounts independent across rename, reconnect 
         service,
       });
       assert.equal(renewed.account_id, before.account_id);
-      yield* checkRows(expected, "office");
+      yield* checkRows(expected, selected.account);
       // A round number in the fixture is not a maximum.
       yield* signIn("extra", 101);
       expected.set("extra", 101);
-      yield* checkRows(expected, "office");
+      yield* checkRows(expected, selected.account);
       yield* removeAccountLive.handler({ account: "desk-50", service });
       expected.delete("desk-50");
       const removed = yield* getAccountLive
         .handler({ account: "desk-50", service })
         .pipe(Effect.flip);
       assert.equal(removed._tag, "AccountNotFound");
-      yield* checkRows(expected, "office");
+      yield* checkRows(expected, selected.account);
       yield* readAs(73);
       for (const [account, index] of expected) {
         yield* readAs(index, account);

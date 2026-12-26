@@ -481,13 +481,12 @@ const expected = (row: Row) => {
       ? !(OFF_PAGE.has(row.change) && happened)
       : MARKS.has(row.change) && !pastedOverOther;
   // The person's allow is kept on that one copy: handed over at a start whose file keeps it, lost
-  // with a copy an entry removed takes back, and never the copy of an account renamed since.
+  // with a copy an entry removed takes back, and kept through a rename.
   // Nor once the account's credential came from anywhere but the page: an allow covers the
   // credential the person allowed.
   const allowed =
     row.begun === "allowed" &&
     row.history !== "re-added" &&
-    row.change !== "rename" &&
     !(OFF_PAGE.has(row.change) && happened);
   return { main: mark || allowed, mark, sibling: mark };
 };
@@ -721,7 +720,6 @@ for (const row of rows) {
       )
     );
     // connect starts again with the entry keeping its copies, and checks.
-    const named = row.change === "rename" ? "home" : account;
     const checked = await opened.run(
       Effect.gen(function* finalCheck() {
         yield* registerDeclared;
@@ -729,20 +727,20 @@ for (const row of rows) {
         yield* syncDeclared();
         // The off-page sign-in begun before the file was read finishes now, after the hand-over.
         if (inFlight.url !== undefined) {
-          const before = yield* credentialOf(made, keys, named);
+          const before = yield* credentialOf(made, keys, account);
           yield* Effect.exit(
             (yield* SignIns).finish(provider.consent(inFlight.url))
           );
-          noteOffPage(before, yield* credentialOf(made, keys, named));
+          noteOffPage(before, yield* credentialOf(made, keys, account));
           yield* syncDeclared();
         }
         const record = Option.getOrUndefined(
           yield* storedAccount({
-            account: named,
+            account,
             service: keys ? "notes" : "slack",
           })
         );
-        const credential = yield* credentialOf(made, keys, named);
+        const credential = yield* credentialOf(made, keys, account);
         const holding = (service: string) =>
           credential !== undefined &&
           copiesNow.some(

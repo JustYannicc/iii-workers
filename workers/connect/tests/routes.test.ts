@@ -1053,6 +1053,23 @@ const tokenFor = (worker: string | undefined, asked = "chat") => {
   return worker === undefined ? asking : asking.pipe(asCaller(worker));
 };
 
+test("a provider that names a service connect knows never answers with another service's token", async () => {
+  const { close, run } = open(makeWorld(ALLOWED));
+  const exit = await run(
+    Effect.gen(function* otherService() {
+      yield* connect(provider, "main", chat);
+      yield* allow();
+      yield* services.set("mail", { ...provider.service, id: "mail" });
+      assert.equal(yield* tokenFor("slack", "mail::main"), null);
+      // Its own word for what it asks, which connect knows as no service, still finds the one.
+      assert.ok((yield* tokenFor("slack", "email::main")) !== null);
+      assert.ok((yield* tokenFor("slack", "chat::main")) !== null);
+    }).pipe(Effect.provide(settingsEntries({})))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
 test("auth::get_token hands an account's token only to the worker a person allowed it to, while allowed", async () => {
   const world = makeWorld(ALLOWED);
   const { close, run } = open(world);

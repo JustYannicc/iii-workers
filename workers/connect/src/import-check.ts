@@ -2,7 +2,7 @@
 // renewing the token or sending anything to the service, and without changing anything: not even
 // binding an OAuth app where it is first used, as a real import does. The export is read to know
 // it is there; its value goes nowhere, and nothing returned or logged holds one.
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { accountFor, accountsOf, findSuite, signedInAt } from "./accounts.ts";
@@ -34,10 +34,7 @@ export const checkImportLive = implement(checkImport, (input) =>
       input.service,
       canConnect
     );
-    const account = yield* accountFor(suite, input.account);
-    log.set({ connect: { account, dry_run: true, service: given.id } });
-    const plan = {
-      account,
+    const about = {
       replaces: false,
       rotating: isOAuth(given) && given.auth.rotating_refresh_tokens === true,
       service: suite,
@@ -45,11 +42,24 @@ export const checkImportLive = implement(checkImport, (input) =>
     const waiting = notYet(given);
     if (waiting !== undefined) {
       return {
-        ...plan,
+        ...about,
+        account: input.account ?? "main",
         checks: [failed("service", waiting.text)],
         ready: false,
       };
     }
+    const named = yield* accountFor(suite, input.account).pipe(Effect.result);
+    if (Result.isFailure(named)) {
+      return {
+        ...about,
+        account: input.account ?? "main",
+        checks: [failed("account", named.failure.reason)],
+        ready: false,
+      };
+    }
+    const account = named.success;
+    log.set({ connect: { account, dry_run: true, service: given.id } });
+    const plan = { ...about, account };
     if (!isOAuth(given)) {
       return {
         ...plan,

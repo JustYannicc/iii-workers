@@ -4,16 +4,21 @@ import { Effect, Option, Result, Schema } from "effect";
 import { call, EvlogLogger, implement, raise } from "iii-effect";
 
 import {
+  asCalled,
+  accountFor,
   accountsOf,
+  calledOf,
   confirmationOf,
   membersOf,
   movedAmong,
   renewalWidens,
   namedIn,
+  namesTaken,
   onOf,
   publicAccount,
   publicUrl,
   signInUrl,
+  storedAccount,
   suiteName,
   suiteOf,
   takesOf,
@@ -137,7 +142,7 @@ const startWebAccount = Effect.fnUntraced(function* startWebAccount(
       return pages.failedPage(400, reason.text);
     }
     return existing?.status === "connected"
-      ? pages.againPage(base, suiteName(service), account, query)
+      ? pages.againPage(base, suiteName(service), calledOf(existing), query)
       : pages.connectWebPage(base, suiteName(service), account, query);
   }
   // Only a keeper is asked, and only connect's own words are shown on this page.
@@ -240,8 +245,10 @@ const keyPage = Effect.fnUntraced(function* keyPage(
     }
   }
   if (account !== undefined && query.again === "1") {
+    const record = yield* storedAccount({ account, service: suiteOf(service) });
+    const called = Option.isSome(record) ? calledOf(record.value) : account;
     return pages.donePage(
-      `Sign in again to ${account} at ${suiteName(service)}`,
+      `Sign in again to ${called} at ${suiteName(service)}`,
       "Find this account on the Connections page and choose Sign in again in its menu. If that is off, check the message beside the account."
     );
   }
@@ -259,12 +266,50 @@ const withName = Effect.fnUntraced(function* withName(
   query: Readonly<Record<string, string>>
 ) {
   const taken =
-    query.account === undefined
-      ? (yield* accountsOf(suiteOf(service))).map((record) => record.account)
-      : [];
+    query.account === undefined ? yield* namesTaken(suiteOf(service)) : [];
   const named: Readonly<Record<string, string>> & { readonly account: string } =
     { ...query, account: query.account ?? freeName(taken) };
   return named;
+});
+
+/**
+ * What a start asks with the account its name leads to, so every page after this one carries the
+ * stored name, whatever title moves meanwhile. A name no label can be is left for beforeSignIn.
+ */
+const withStoredName = Effect.fnUntraced(function* withStoredName(
+  service: Service,
+  query: Readonly<Record<string, string>>
+) {
+  const name =
+    query.account === undefined ? undefined : pages.tidyName(query.account);
+  return name === undefined || !isLabel(name)
+    ? query
+    : { ...query, account: yield* accountFor(suiteOf(service), name) };
+});
+
+/** What a start asks, with its account named, or the page that ends it before any sign-in. */
+const askedOf = Effect.fnUntraced(function* askedOf(
+  service: Service,
+  form: Readonly<Record<string, string>>
+) {
+  const known = yield* withStoredName(service, form).pipe(Effect.result);
+  if (Result.isFailure(known)) {
+    const pending = yield* (yield* Attempts).claim(
+      form.track,
+      service.id,
+      form.account ?? "",
+      false
+    );
+    if (pending !== undefined) {
+      yield* pending.failed(fromSaid(known.failure));
+    }
+    return { page: pages.failedPage(400, known.failure.reason) };
+  }
+  const page = yield* beforeSignIn(service, known.success);
+  // A link without a name goes on under a free one; the forms after this carry it.
+  return page === undefined
+    ? { query: yield* withName(service, known.success) }
+    : { page };
 });
 
 /**
@@ -630,12 +675,11 @@ const startPageShown = (
     if (service.auth.type === "mcp") {
       return yield* mcpStart(base, service, service.auth, fromThisPage, form);
     }
-    const guidance = yield* beforeSignIn(service, form);
-    if (guidance !== undefined) {
-      return guidance;
+    const asked = yield* askedOf(service, form);
+    if ("page" in asked) {
+      return asked.page;
     }
-    // A link without a name goes on under a free one; the forms after this carry it.
-    const query = yield* withName(service, form);
+    const { query } = asked;
     const account = pages.tidyName(query.account);
     log.set({ connect: { account, service: service.id } });
     // A link that signs an account in again renews only what it has on, whatever kind of sign-in
@@ -863,6 +907,7 @@ const savedPage = Effect.fnUntraced(function* savedPage({
     )
   );
   return yield* publicAccount(record).pipe(
+    Effect.flatMap(asCalled),
     Effect.map((account) =>
       pages.connectedPage(
         suiteName(service),
@@ -1066,6 +1111,7 @@ export const linkPageLive = implement(linkPage, (request) =>
       },
       { named: namedIn(query, account) }
     ).pipe(
+      Effect.flatMap(asCalled),
       Effect.map((linked) =>
         pages.connectedPage(suiteName(service), linked, [], true, true)
       ),

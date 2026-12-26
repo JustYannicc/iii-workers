@@ -7,8 +7,6 @@ export const functionsPhrases = {
   "functions.being-removed": "It is being removed already.",
   "functions.nothing-on":
     "One of {{suite}}'s services stays on. To stop them all, remove the account.",
-  "functions.inputs-not-moved":
-    "{{suite}}'s inputs could not be moved to the new name; it keeps the old one",
   "functions.mcp":
     "{{service}} is an MCP server: call its tools through mcp-client",
   "functions.web":

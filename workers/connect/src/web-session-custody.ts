@@ -15,7 +15,8 @@ import { call, callerName, EvlogLogger, implement } from "iii-effect";
 import {
   createAccount,
   withNewAccountId,
-  findAccount,
+  accountAt,
+  isTitle,
   membersOf,
   namedBy,
   modifyAccount,
@@ -25,7 +26,6 @@ import {
   storedAccount,
   suiteOf,
   takeAccountIf,
-  accountsOf,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { webForget } from "./callees.ts";
@@ -103,10 +103,7 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
         why: say("web-session-custody.unreadable"),
       };
     }
-    const titled = (yield* accountsOf(suite)).some(
-      ({ title }) => title === account
-    );
-    if (titled) {
+    if (yield* isTitle(suite, account)) {
       // The person calls another account that: approvals would name the wrong one.
       return {
         created: false,
@@ -218,7 +215,7 @@ export const webClaimLive = implement(
         return {};
       }
       // Cleanup may have won the swap. Never open a tab for a missing row.
-      const kept = yield* findAccount(suite, account, first.id);
+      const kept = yield* accountAt(suite, account, first.id);
       if (kept.web_start !== undefined && kept.web_start !== opening) {
         return yield* serviceUnavailable(
           site,
@@ -233,7 +230,7 @@ export const webSessionLive = implement(webSession, ({ account, site }) =>
   Effect.gen(function* webSessionHandler() {
     const { first, suite, webKeepers } = yield* forKeeper(site);
     // Only for an account connect keeps (AccountNotFound otherwise).
-    const kept = findAccount(suite, account, first.id);
+    const kept = accountAt(suite, account, first.id);
     yield* kept;
     const name = webSessionName(site, account);
     const readers = readersFor(webKeepers);

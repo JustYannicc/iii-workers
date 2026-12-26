@@ -19,7 +19,13 @@
 import { Effect, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { findAccount, findService } from "./accounts.ts";
+import {
+  accountAt,
+  calledOf,
+  findService,
+  namedAccount,
+  suiteOf,
+} from "./accounts.ts";
 import { allowedLogin, loginUntrusted } from "./allowed-person.ts";
 import { deliverAllowPage, deliverPage } from "./contracts.ts";
 import { askOnAllow, confirmOnAllow } from "./declared-allows.ts";
@@ -75,6 +81,14 @@ export const deliverPageLive = implement(
         return off.value;
       }
       const found = yield* findService(query.service ?? "").pipe(Effect.option);
+      // By its stored name from here on, which is what is allowed.
+      const named =
+        Option.isNone(found) || query.account === undefined
+          ? Option.none()
+          : yield* namedAccount(suiteOf(found.value), query.account);
+      const account = Option.isSome(named)
+        ? named.value.account
+        : query.account;
       // A declared copy kept only on the person's allow is asked here, for one account.
       if (
         Option.isSome(found) &&
@@ -84,11 +98,11 @@ export const deliverPageLive = implement(
           return notYours();
         }
         log.set({ connect: { deliver: "on_allow", service: found.value.id } });
-        return yield* askOnAllow(base, found.value, query.account, login.value);
+        return yield* askOnAllow(base, found.value, account, login.value);
       }
       const proposal = Option.isNone(found)
         ? Option.none()
-        : yield* proposalOf(found.value, query.account);
+        : yield* proposalOf(found.value, account);
       // Nothing is offered that the Allow would refuse: the same test as its confirm.
       const declared = Option.isNone(found)
         ? Option.none()
@@ -113,10 +127,10 @@ export const deliverPageLive = implement(
       if (Option.isSome(checked.why)) {
         return pages.failedPage(400, checked.why.value);
       }
-      const account = yield* findAccount(target.suite, target.account).pipe(
+      const record = yield* accountAt(target.suite, target.account).pipe(
         Effect.option
       );
-      if (Option.isNone(account)) {
+      if (Option.isNone(record)) {
         return pages.failedPage(400, `Connect ${target.suiteName} first.`);
       }
       const token = yield* offer(
@@ -126,12 +140,12 @@ export const deliverPageLive = implement(
         login.value
       );
       return pages.deliverPage(base, {
-        account: target.account,
+        account: calledOf(record.value),
         bindings: checked.bindings,
-        identity: account.value.identity.name,
+        identity: record.value.identity.name,
         name: target.suiteName,
         offer: token,
-        scopes: account.value.scopes,
+        scopes: record.value.scopes,
         secret: target.secret,
         worker: target.worker,
       });

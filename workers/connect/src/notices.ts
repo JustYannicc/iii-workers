@@ -620,19 +620,15 @@ export const tellPerson = Effect.fnUntraced(
 );
 
 /**
- * An account is gone or has another name: what its person was told goes, or goes with it. It never
- * fails what it is part of: a note left behind only means one message too few or too many.
+ * An account is gone: what its person was told of it goes too. It never fails what it is part of: a
+ * note left behind only means one message too few or too many. A rename changes nothing here, since
+ * notes are kept by the stored name.
  */
-export const moveTold = Effect.fnUntraced(
-  function* moveTold(service: string, account: string, to?: string) {
+export const forgetTold = Effect.fnUntraced(
+  function* forgetTold(service: string, account: string) {
     const key = keyOf(service, account);
     const note = yield* told.get(key);
     if (Option.isNone(note)) {
-      return;
-    }
-    if (to !== undefined) {
-      yield* told.set(keyOf(service, to), note.value);
-      yield* told.remove(key);
       return;
     }
     const standing = overNow(note.value, NOTHING);
@@ -641,6 +637,6 @@ export const moveTold = Effect.fnUntraced(
     yield* takeBack(standing);
   },
   Effect.catchCause((cause) =>
-    Effect.logWarning("what its person was told of it was not moved", cause)
+    Effect.logWarning("what its person was told of it was not forgotten", cause)
   )
 );

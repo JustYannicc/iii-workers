@@ -6,6 +6,7 @@ import { test } from "vitest";
 import { sample } from "../ui/fixtures/sample.ts";
 import { dayOf } from "../ui/src/declared.ts";
 import { done, needsAttention } from "../ui/src/look.ts";
+import { whyNotRename } from "../ui/src/manage.ts";
 import { statusFrom } from "../ui/src/one-flow/account-status.ts";
 import { withEnd } from "../ui/src/one-flow/ends.ts";
 import { menuOf, opened } from "../ui/src/one-flow/flow.ts";
@@ -321,6 +322,43 @@ const clientOf = (ref: string, accounts: readonly string[]): OAuthApp => ({
   ref,
   secretSet: true,
   usable: true,
+});
+
+test("of several accounts, a row says the name approvals use wherever it shows another", () => {
+  const google = suite("google");
+  const row = accountOf("google");
+  const first = { ...row, account: "main", title: "private" };
+  const second = { ...row, account: "main-2", title: "office" };
+  const own = { ...row, account: "work", named: true };
+  const said = (accounts: readonly AccountRow[]) =>
+    accountsFrom({ ...google, accounts }).map(({ about = [], name }) => [
+      name,
+      about.find((line) => line.startsWith("Approvals")),
+    ]);
+  assert.deepEqual(said([first, second, own]), [
+    ["private", "Approvals may call it main."],
+    ["office", "Approvals may call it main-2."],
+    ["work", undefined],
+  ]);
+  // One alone is the one an approval means.
+  assert.deepEqual(said([first]), [["private", undefined]]);
+});
+
+test("an account's own fixed name takes the name it was given off again, main too", () => {
+  const google = suite("google");
+  const row = accountOf("google");
+  const first = { ...row, account: "main", title: "private" };
+  const second = { ...row, account: "main-2", title: "office" };
+  const both = { ...google, accounts: [first, second] };
+  assert.equal(whyNotRename(both, first, "main"), null);
+  assert.equal(whyNotRename(both, second, "main-2"), null);
+  assert.match(whyNotRename(both, first, "main-2") ?? "", /Pick a name/u);
+  assert.match(whyNotRename(both, first, "main-3") ?? "", /Pick a name/u);
+  const { title: _title, ...bare } = first;
+  assert.match(
+    whyNotRename({ ...google, accounts: [bare] }, bare, "main") ?? "",
+    /has that name already/u
+  );
 });
 
 test("an account keeps its app when two are listed under its name, until the person picks one", () => {

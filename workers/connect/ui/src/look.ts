@@ -102,6 +102,18 @@ export const removalWords = (suite: SuiteRow): string => {
   return `This deletes the account and its saved sign-in here. ${suite.name} may still list the app as allowed. You can remove it there.`;
 };
 
+/**
+ * What a rename leaves working. Calls can use the title an account has, which stops with the next
+ * one; a website's worker knows only the stored name, so nothing is set to its title.
+ */
+export const renameWords = (
+  { takes }: Pick<SuiteRow, "takes">,
+  { account, title }: Pick<AccountRow, "account" | "title">
+): string =>
+  title === undefined || takes === "web"
+    ? `Only the name shown here changes. Everything set to use this account keeps working, under its fixed name ${account}.`
+    : `Anything set to its fixed name ${account} keeps working. Anything set to the name ${title} has to change.`;
+
 /** An account not known to work whose sign-in is open: that, before any check of what it had. */
 export const waits = (row: AccountRow) =>
   row.openSignIn !== undefined && (row.needsPerson || !proven(row));
