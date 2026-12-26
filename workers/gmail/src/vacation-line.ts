@@ -2,6 +2,13 @@
 // stays of the one set now included, and first of all when more people would get it.
 import { nothingOf } from "./asks.ts";
 import { given, listing, textSaid, timeSaid, yesNo } from "./setting-lines.ts";
+import {
+  ledToByHtml,
+  ledToByText,
+  linksSaid,
+  partsSaid,
+  TOO_LONG,
+} from "./setting-links.ts";
 import { nextVacation, openOf } from "./setting-now.ts";
 import type { VacationChange } from "./setting-now.ts";
 import type { Vacation } from "./setting-shapes.ts";
@@ -115,12 +122,20 @@ const moreSaid = (now: Now, next: Reply, isAmple: boolean) => {
 
 export const vacationLine = (input: Change): Line => {
   const next = nextVacation(input, input.now);
+  const html = next.responseBodyHtml ?? "";
+  const parts = partsSaid(html);
+  // Beside an HTML nobody gets the text.
+  const links =
+    html === ""
+      ? ledToByText(next.responseBodyPlainText ?? "")
+      : ledToByHtml(html);
   return {
     account: input.account,
     refused: refusedFor(input, next),
+    ...(links.length > 0 && { tooLong: TOO_LONG }),
     says: ({ isAmple, most, tight }) => {
       const isOn = next.enableAutoReply === true;
-      const isBesideHtml = (next.responseBodyHtml ?? "") !== "";
+      const isBesideHtml = html !== "";
       const unused = isAmple ? "text (NOT used beside HTML)" : "UNUSED text";
       const what = listing(
         // Whom it reaches first, in the same words whatever room there is.
@@ -139,6 +154,8 @@ export const vacationLine = (input: Change): Line => {
               most
             ),
         textSaid("HTML", next.responseBodyHtml, most),
+        parts,
+        linksSaid(links, { isAmple, tight }),
         isOn &&
           (isAmple
             ? "a signature, if one is set, below it"
