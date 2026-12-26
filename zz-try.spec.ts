@@ -113,7 +113,14 @@ test('snooze, groups and notices with the real workers', async ({ browser, stack
   const sounds = (p: Page) => p.evaluate(() => (window as unknown as { __sounds: number }).__sounds)
   /** A click that touches nothing: this device is in use now. */
   const use = async (p: Page) => { await p.mouse.move(700, 300); await p.mouse.click(700, 300); await p.waitForTimeout(700) }
-  const more = async (p: Page, name: keyof typeof TITLES) => { await row(p, name).hover(); await p.getByRole('button', { name: `more actions for ${TITLES[name]}` }).click(); await p.waitForTimeout(400) }
+  // The list may move a row away from under the mouse: then go after it.
+  const more = async (p: Page, name: keyof typeof TITLES) => {
+    await expect(async () => {
+      await row(p, name).hover({ timeout: 2_000 })
+      await p.getByRole('button', { name: `more actions for ${TITLES[name]}` }).click({ timeout: 1_500 })
+    }).toPass({ timeout: 15_000 })
+    await p.waitForTimeout(400)
+  }
   const shot = (p: Page, name: string) => p.screenshot({ path: `${PICS}/${name}.png` })
 
   const failed: string[] = []
