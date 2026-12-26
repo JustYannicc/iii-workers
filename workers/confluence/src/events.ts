@@ -13,7 +13,6 @@ import { constUndefined } from "effect/Function";
 import { EvlogLogger } from "iii-effect";
 import { changes, PollFailed, refusedPoll } from "iii-effect-adapters/changes";
 import type { Poll, RestartReason } from "iii-effect-adapters/changes";
-import type { FunctionSpec } from "iii-effect/contract";
 import { forgetsRemoved, ownerOf } from "removed-accounts";
 
 import { changedSince, PAUSE, Place } from "./changed-content.ts";
@@ -386,35 +385,33 @@ const watched = settings.get.pipe(
   )
 );
 
-/** An event of its own look: only the list somebody observes is asked for. */
-const eventsOf = <C extends Shared>(
-  event: FunctionSpec<C, C, never>,
-  content: Content,
-  eventOf: (shared: Shared, id: string) => C
-) =>
-  changes({
-    attempts: settings.get.pipe(
-      Effect.map(({ event_attempts }) => event_attempts)
-    ),
-    dueLimit: settings.get.pipe(Effect.map(({ due_limit }) => due_limit)),
-    event,
-    every: settings.get.pipe(
-      Effect.map(({ poll_seconds }) => `${poll_seconds} seconds` as const)
-    ),
-    keys: watched,
-    poll: pollContent(content, eventOf),
-    raisesPerLook: Effect.succeed(MOST_SENT),
-  });
+/** The options of changes() the settings give, the same for both events. */
+const asSet = {
+  attempts: settings.get.pipe(
+    Effect.map(({ event_attempts }) => event_attempts)
+  ),
+  dueLimit: settings.get.pipe(Effect.map(({ due_limit }) => due_limit)),
+  every: settings.get.pipe(
+    Effect.map(({ poll_seconds }) => `${poll_seconds} seconds` as const)
+  ),
+  keys: watched,
+  raisesPerLook: Effect.succeed(MOST_SENT),
+};
 
-export const pageEvents = eventsOf(pageChanged, "page", (shared, page_id) => ({
-  ...shared,
-  page_id,
-}));
-export const blogPostEvents = eventsOf(
-  blogPostChanged,
-  "blogpost",
-  (shared, blogpost_id) => ({ ...shared, blogpost_id })
-);
+// An event of its own look each: only the list somebody observes is asked for.
+export const pageEvents = changes({
+  ...asSet,
+  event: pageChanged,
+  poll: pollContent("page", (shared, page_id) => ({ ...shared, page_id })),
+});
+export const blogPostEvents = changes({
+  ...asSet,
+  event: blogPostChanged,
+  poll: pollContent("blogpost", (shared, blogpost_id) => ({
+    ...shared,
+    blogpost_id,
+  })),
+});
 
 /** What is kept about an account goes when the person removes it on Connections. */
 const forgetting = forgetsRemoved({

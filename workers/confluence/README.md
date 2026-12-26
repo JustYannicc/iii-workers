@@ -472,7 +472,7 @@ An input is checked before anything is sent: against Atlassian's documented para
 
 ## Permissions
 
-`iii-permissions.yaml` denies the worker's own `on-config-change` hook to agents first, then the 16 functions no agent is ever offered (marked `administers`), which agent-guard's default list denies too. After them come the two events with their polls, and `confluence::on-account-removed`, which deletes what is kept about a removed account. Then it lists what runs: the 9 functions that touch only the person's own, and every read, 213 of them generated. Everything else asks the person or always refuses. `scripts/permissions.ts` writes the file and `scripts/deny.ts` this worker's part of agent-guard's list (`pnpm --filter confluence permissions`, `pnpm --filter confluence deny`); a test fails when either disagrees with the code.
+`iii-permissions.yaml` denies the worker's own `on-config-change` hook to agents first, then the 16 functions no agent is ever offered (marked `administers`), which agent-guard's default list denies too. After them come the two events' polls, and `confluence::on-account-removed`, which deletes what is kept about a removed account. Then it lists what runs: the 9 functions that touch only the person's own, and every read, 213 of them generated. Everything else asks the person or always refuses. `scripts/permissions.ts` writes the file and `scripts/deny.ts` this worker's part of agent-guard's list (`pnpm --filter confluence permissions`, `pnpm --filter confluence deny`); a test fails when either disagrees with the code.
 
 ## Needs from Connect
 
