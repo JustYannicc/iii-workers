@@ -52,7 +52,7 @@ Change `include_podcasts` in the console or with `configuration::set` on `defaul
 
 Each item carries the account, title and a direct Nebula link. Its id comes from the link’s path. `watching::subscriptions::list` reads the same creators as channels and shows. A changed page gives `unexpected`. Only Nebula’s explicit empty message counts as an empty list.
 
-When web-sessions withholds a long slug, the remaining card has no verifiable item link. The worker skips those cards before paging and preserves the order of the others. If every loaded link is withheld, list discovery still works and the item read returns `unavailable`. Subscriptions apply the same rule across channels and enabled podcasts together. Open the Library in Nebula to see omitted cards.
+web-sessions withholds a long slug with a digit in it unless it is made of whole words and short numbers: `the-layover-we-played-tag-across-the-1990s` is withheld, for its `1990s`. The remaining card has no verifiable item link. The worker skips those cards before paging and preserves the order of the others. If every loaded link is withheld, list discovery still works and the item read returns `unavailable`. Subscriptions apply the same rule across channels and enabled podcasts together. Open the Library in Nebula to see omitted cards.
 
 ## Known gaps
 

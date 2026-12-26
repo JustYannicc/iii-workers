@@ -71,7 +71,8 @@ test("list discovery checks the default account and reports read-only sections",
 
 const list = "watch-later";
 
-const slug = "jetlag-ep-8-the-layover-we-played-tag-across-europe";
+// Long, and with a part that is neither a word nor a number, so web-sessions withholds it.
+const slug = "the-layover-we-played-tag-across-the-1990s";
 const one = card(`/videos/${slug}`, "The Layover");
 const two = card(`/videos/${slug}-2`, "The Layover");
 
@@ -108,6 +109,22 @@ test("only direct links count towards pages, even as same-title cards move or di
   );
   const lists = await h.run(call(watchingLists, {}));
   assert.ok(lists._tag === "Success");
+});
+
+test("a long title of words and short numbers keeps its link", async ({
+  onTestFinished,
+}) => {
+  const id = "videos/jetlag-ep-8-the-layover-we-played-tag-across-europe";
+  const h = await start({
+    [watchLater.path]: page("Watch Later", card(`/${id}`, "The Layover")),
+  });
+  onTestFinished(h.close);
+  const result = await h.run(call(watchingListItems, { list }));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(
+    result.success.entries.map(({ item }) => [item.id, item.url]),
+    [[id, `${home}/${id}`]]
+  );
 });
 
 test("a Library with only withheld links still offers its lists and never looks empty", async ({
