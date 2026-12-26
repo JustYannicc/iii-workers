@@ -328,6 +328,7 @@ test("a train of one, and only that, may pass on the matrix when its all-green c
 });
 
 const CiJob = Schema.Struct({
+  env: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
   if: Schema.optional(Schema.String),
   needs: Schema.optional(
     Schema.Union([Schema.String, Schema.Array(Schema.String)])
@@ -335,8 +336,14 @@ const CiJob = Schema.Struct({
   steps: Schema.optional(
     Schema.Array(
       Schema.Struct({
+        "continue-on-error": Schema.optional(Schema.Json),
+        id: Schema.optional(Schema.String),
         if: Schema.optional(Schema.String),
         name: Schema.optional(Schema.String),
+        run: Schema.optional(Schema.String),
+        uses: Schema.optional(Schema.String),
+        with: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
+        "working-directory": Schema.optional(Schema.String),
       })
     )
   ),
@@ -391,12 +398,85 @@ test("a release rehearsal that was skipped is told apart from one that passed", 
   assert.equal(rehearsalSkipped(prefixJobs(1), 1), false);
 });
 
-test("ci.yml runs the lint configuration gate even when its pin gate fails", () => {
-  const step = ciJobs()[BY_HAND_CHECK]?.steps?.find(
-    (each) =>
-      each.name === "Check lint configuration that needs an independent read"
+/** `inner` as a workflow's expression. */
+const expression = (inner: string) => `\${{ ${inner} }}`;
+
+test("ci.yml's by-hand job installs and runs the base branch's copy alone, on the change's commits", () => {
+  const byHand = ciJobs()[BY_HAND_CHECK];
+  const steps = byHand?.steps ?? [];
+  assert.deepEqual(byHand?.env, {
+    BASE: expression("github.base_ref || inputs.since || 'main'"),
+  });
+  const using = (action: string) =>
+    steps.flatMap((step) =>
+      step.uses?.startsWith(`${action}@`) === true ? [step.with] : []
+    );
+  assert.deepEqual(using("actions/checkout"), [
+    {
+      "fetch-depth": 0,
+      path: "change",
+      "persist-credentials": false,
+      ref: expression("inputs.ref"),
+    },
+    {
+      path: "base",
+      "persist-credentials": false,
+      ref: expression("steps.start.outputs.commit"),
+    },
+  ]);
+  assert.deepEqual(using("pnpm/action-setup"), [
+    { package_json_file: "base/package.json" },
+  ]);
+  assert.deepEqual(using("actions/setup-node"), [
+    {
+      "node-version-file": "base/.node-version",
+      "package-manager-cache": false,
+    },
+  ]);
+  // The base folder is checked out at the start step's commit, or not at all: that step has the id its
+  // output is read by, nothing goes on after a failure but the four checks, and none hides one.
+  assert.deepEqual(
+    steps.flatMap((step) =>
+      step.id === undefined ? [] : [[step.id, step.name]]
+    ),
+    [["start", "Find the commit the change starts from"]]
   );
-  assert.equal(step?.if, "always()");
+  assert.ok(steps.every((step) => step["continue-on-error"] === undefined));
+  assert.equal(steps.filter((step) => step.if !== undefined).length, 4);
+  // Every command there is, and the folder it runs in: the start, the install, then both checks in both modes.
+  const publicCheck =
+    'node ../base/scripts/check-public.ts --since "refs/remotes/origin/$BASE"';
+  const lintCheck =
+    'node scripts/lint-counts.ts --since "refs/remotes/origin/$BASE"';
+  assert.deepEqual(
+    steps.flatMap((step) =>
+      step.run === undefined ? [] : [[step["working-directory"], step.run]]
+    ),
+    [
+      [
+        "change",
+        `echo "commit=$(git merge-base HEAD "refs/remotes/origin/$BASE")" | grep -E '^commit=[0-9a-f]{40}$' >> "$GITHUB_OUTPUT"`,
+      ],
+      [
+        "base",
+        "pnpm install --frozen-lockfile --ignore-scripts --reporter=default",
+      ],
+      ["change", `${publicCheck} --by-hand`],
+      ["change", publicCheck],
+      ["base", `${lintCheck} --by-hand --checkout ../change`],
+      ["base", `${lintCheck} --checkout ../change`],
+    ]
+  );
+});
+
+test("ci.yml's by-hand job runs each of its checks whatever the ones before it found", () => {
+  const checks = (ciJobs()[BY_HAND_CHECK]?.steps ?? []).filter(
+    (step) => step.run?.startsWith("node ") === true
+  );
+  assert.equal(checks.length, 4);
+  for (const check of checks) {
+    assert.equal(check.if, "always()", check.name);
+  }
 });
 
 test("land.yml names each prefix so its all-green reads `prefix-<n> / all-green`", () => {

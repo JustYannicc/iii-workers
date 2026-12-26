@@ -144,32 +144,69 @@ jobs:
       # diagnostics fail, and so does a TypeScript diagnostic only one of the two reports.
       - run: pnpm typecheck
 
-  # These findings need an independent read, so regular checks leave them to this job. The lander
-  # requires it to pass for every prefix before merging.
+  # What needs an independent read, so the regular checks leave it to this job, and the lander
+  # requires it to pass for every prefix before merging. The two checks judge the change as they are
+  # at the base branch's commit it starts from: `change` holds the commits, `base` the scripts, their
+  # dependencies and the versions of Node and pnpm. Nothing in `change` is installed or run:
+  # check-public.ts reads git's objects of the folder it runs in (and a .public-deny there, which only
+  # adds rules), lint-counts.ts those of --checkout, and that one loads the change's oxlint.config.ts
+  # only when its text is the merge base's but for lowered allow counts (any other text is a finding).
+  # Each check runs in its ordinary mode too, so a change to the checks themselves is held to the ones
+  # on the base branch.
   by-hand:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      BASE: ${{ github.base_ref || inputs.since || 'main' }}
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+          # The commit the lander proves; empty, so the event's own commit, everywhere else.
           ref: ${{ inputs.ref }}
+          # Whole history and every branch, so the merge base with the base branch is here.
           fetch-depth: 0
+          path: change
+      # The commit the change is held against, not where the base branch is by now: the scripts that
+      # judge it are of the same commit as the config and the counts they compare it with. A job
+      # without it stops here, and every check below fails.
+      - name: Find the commit the change starts from
+        id: start
+        working-directory: change
+        run: echo "commit=$(git merge-base HEAD "refs/remotes/origin/$BASE")" | grep -E '^commit=[0-9a-f]{40}$' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          ref: ${{ steps.start.outputs.commit }}
+          path: base
       - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: base/package.json
+      # No cache and no install scripts, as in the lander's own jobs: other jobs run the change's
+      # code, and nothing they leave behind reaches this one.
       - uses: actions/setup-node@v5
         with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile --reporter=default
+          node-version-file: base/.node-version
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile --ignore-scripts --reporter=default
+        working-directory: base
+      # Each check reports, whatever the ones before it found.
       - name: Check pins that need an independent read
-        env:
-          BASE: ${{ github.base_ref || inputs.since || 'main' }}
-        run: pnpm check:public --since "origin/$BASE" --by-hand
+        if: always()
+        working-directory: change
+        run: node ../base/scripts/check-public.ts --since "refs/remotes/origin/$BASE" --by-hand
+      - name: Check the change's files with the base branch's check:public
+        if: always()
+        working-directory: change
+        run: node ../base/scripts/check-public.ts --since "refs/remotes/origin/$BASE"
       - name: Check lint configuration that needs an independent read
         if: always()
-        env:
-          BASE: ${{ github.base_ref || inputs.since || 'main' }}
-        run: pnpm lint:counts --since "origin/$BASE" --by-hand
+        working-directory: base
+        run: node scripts/lint-counts.ts --since "refs/remotes/origin/$BASE" --by-hand --checkout ../change
+      - name: Check the change's lint counts with the base branch's lint:counts
+        if: always()
+        working-directory: base
+        run: node scripts/lint-counts.ts --since "refs/remotes/origin/$BASE" --checkout ../change
 
   # The tests of the selected packages, side by side in shards, and the tests of scripts/ always.
   test:
