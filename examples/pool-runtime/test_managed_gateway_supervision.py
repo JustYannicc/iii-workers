@@ -175,6 +175,57 @@ class Supervision(unittest.TestCase):
         self.assertEqual(self.events.count("rm"), 1)
         self.assertEqual(self.history[-1]["firstAlarm"], "gateway_killed")
 
+    def test_a_core_stop_keeps_a_serving_gateway_until_its_withdrawal(self):
+        self.front.decisions = SimpleNamespace(withdrawn=None, failed=False, expired=lambda: False,
+                                               permitted=lambda: True)
+        self.front.start()
+        self.assertTrue(self.serving.wait(3))
+        probes = self.events.count("exec")
+        # A drain may take longer than any limit for lost readiness.
+        with patch("managed.gateway_front.LOSS_SECONDS", 0.05), patch("managed.gateway_front.PROBE_SECONDS", 0.05):
+            self.front.stopping.set()
+            self.front.wake.set()
+            self.front.worker.join(0.6)
+        self.assertTrue(self.front.worker.is_alive())
+        self.assertNotIn("kill", self.events)
+        self.assertFalse(self.history[-1]["available"])
+        self.assertLessEqual(self.events.count("exec") - probes, 3)
+        last = self.history[-1]["history"][-1]
+        self.assertEqual((last["phase"], last["reason"]), ("withdrawing", None))
+        # A fault now is no reason to cut the answers it still carries.
+        self.ops.fault.set()
+        self.front.wake.set()
+        self.front.worker.join(0.3)
+        self.assertNotIn("kill", self.events)
+        self.front.decisions.withdrawn = time.monotonic()
+        self.front.withdraw()
+        self.front.join()
+        self.assertEqual(self.events.count("kill"), 1)
+        self.assertEqual(self.history[-1]["history"][-1]["phase"], "retired")
+        self.assertIsNone(self.history[-1]["firstAlarm"])
+
+    def test_a_core_stop_before_service_ends_gateway_at_once(self):
+        running, reply = Event(), Event()
+
+        def delayed(verb, *args, **kwargs):
+            result = self.docker(verb, *args, **kwargs)
+            if verb == "start":
+                running.set()
+                self.assertTrue(reply.wait(4))
+            return result
+
+        self.ops.docker = delayed
+        self.front.decisions = SimpleNamespace(withdrawn=None, failed=False, expired=lambda: False,
+                                               permitted=lambda: True)
+        self.front.start()
+        self.assertTrue(running.wait(2))
+        self.front.stopping.set()
+        self.front.wake.set()
+        reply.set()
+        self.front.worker.join(3)
+        self.assertFalse(self.front.worker.is_alive())
+        self.assertEqual(self.events.count("kill"), 1)
+
     def test_lost_gateway_closes_once_and_preserves_the_alarm(self):
         self.front.start()
         self.assertTrue(self.serving.wait(3))

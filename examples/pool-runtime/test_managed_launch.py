@@ -1,6 +1,8 @@
 """Exercise the supervisor with a synthetic driver and the real stop clock."""
 from contextlib import redirect_stderr
 from io import StringIO
+import os
+from pathlib import Path
 import subprocess
 import sys
 import time
@@ -223,3 +225,42 @@ else:
             task.wait_for("unavailable", lambda: False, seconds=0)
         driver.stopping.deadline = time.monotonic() - 1
         self.assertFalse(task.shutdown(96))
+
+    def notice(self, stdout, *script):
+        program = "from managed import launch; launch.stopping_notice(90_000)\n" + "\n".join(script)
+        return subprocess.Popen([sys.executable, "-B", "-c", program], stdout=stdout, stderr=subprocess.PIPE,
+                                cwd=Path(__file__).parent)
+
+    def test_the_stop_notice_names_the_cut_and_a_closed_terminal_does_not_fail_the_stop(self):
+        wait = "import threading; [t.join() for t in threading.enumerate() if t.name == 'stop-notice']"
+        with self.notice(subprocess.PIPE, wait) as child:
+            output, errors = child.communicate(timeout=20)
+        self.assertEqual((child.returncode, errors), (0, b""))
+        self.assertIn(b"up to 85 seconds", output)
+        with self.notice(subprocess.DEVNULL, "import sys; sys.stdout = None", "launch.stopping_notice(1)",
+                         wait) as child:
+            self.assertEqual(child.communicate(timeout=20)[1], b"")
+        read, write = os.pipe()
+        os.close(read)
+        with self.notice(write, wait) as child:
+            os.close(write)
+            self.assertEqual(child.communicate(timeout=20)[1], b"")
+        self.assertEqual(child.returncode, 0)
+
+    def test_a_stuck_terminal_does_not_hold_the_stop(self):
+        read, write = os.pipe()
+        try:
+            os.set_blocking(write, False)
+            with self.assertRaises(BlockingIOError):
+                while True:
+                    os.write(write, b"x" * 4096)
+            os.set_blocking(write, True)
+            with self.notice(write) as child:
+                try:
+                    self.assertEqual(child.communicate(timeout=20)[1], b"")
+                finally:
+                    child.kill()
+            self.assertEqual(child.returncode, 0)
+        finally:
+            os.close(read)
+            os.close(write)
