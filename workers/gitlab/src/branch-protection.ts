@@ -14,12 +14,15 @@ import {
   NotWhatWasApproved,
   Project,
   protectBranch,
+  protectBranchAny,
   unprotectBranch,
   viewRules,
 } from "./contracts.ts";
 import type { Allowed, BranchRule, OwnRule } from "./contracts.ts";
 import { heldTo } from "./held.ts";
-import { orUnknown } from "./own.ts";
+import { noneRunsOn } from "./no-pipeline.ts";
+import { inOwn, orUnknown } from "./own.ts";
+import type { Condition } from "./own.ts";
 import { below, change, everyPage, get, projectAt } from "./requests.ts";
 import { note, service } from "./service.ts";
 
@@ -307,9 +310,9 @@ const became = (answer: typeof Rule.Type, asked: Asked, before?: Asked) => {
   };
 };
 
-export const protectBranchLive = implement(protectBranch, (call) =>
+/** Protects it, once no rule of that name is there and the others are the ones that were read. */
+const protecting = (call: typeof protectBranch.input.Type) =>
   Effect.gen(function* protect() {
-    yield* requirePersonApproval(protectBranch);
     const { account, allow_force_push, merge, name, project, push } = call;
     yield* note({ merge, project, push });
     const own = yield* isAsRead(call);
@@ -327,6 +330,62 @@ export const protectBranchLive = implement(protectBranch, (call) =>
     }).pipe(service.as(Rule));
     const { isDone, ...outcome } = became(answer, call);
     return { protected: isDone, ...outcome };
+  });
+
+/**
+ * No other rule matches any of the same branches. Alone a rule only closes: without one every Developer
+ * pushes, force pushes and deletes. Beside another it can open what that keeps closed.
+ */
+const noneBeside =
+  (name: string): Condition =>
+  ({ account, id }) =>
+    get(account, rulesAt(id), Schema.Array(Rule), { per_page: LISTED }).pipe(
+      orUnknown,
+      Effect.map((rules) =>
+        rules !== undefined &&
+        rules.length < LISTED &&
+        !rules.some(
+          (one) =>
+            (one.name !== name || one.inherited === true) &&
+            overlaps(one.name, name)
+        )
+          ? undefined
+          : "another rule may match some of the same branches, and the most permissive one counts"
+      )
+    );
+
+/**
+ * The project has a commit. With the first one GitLab protects the default branch by the settings of who
+ * the project belongs to, but not where it has a rule already, which can then leave it more open.
+ */
+const hasCommits: Condition = ({ place }) =>
+  Effect.succeed(
+    place.empty_repo === false
+      ? undefined
+      : "this project may be empty, and GitLab protects its default branch by itself with the first commit, but not beside another rule"
+  );
+/** No pull mirror, which may bring along only the branches that are protected. */
+const noMirror: Condition = ({ place }) =>
+  Effect.succeed(
+    place.mirror === true
+      ? "this project is a pull mirror, which may bring this branch along once it is protected"
+      : undefined
+  );
+
+export const protectBranchLive = implement(protectBranch, (input) =>
+  inOwn(
+    protectBranchAny,
+    input,
+    noneBeside(input.name),
+    hasCommits,
+    noMirror,
+    noneRunsOn((branch) => covers(input.name, branch))
+  ).pipe(Effect.flatMap(protecting))
+);
+export const protectBranchAnyLive = implement(protectBranchAny, (input) =>
+  Effect.gen(function* any() {
+    yield* requirePersonApproval(protectBranchAny);
+    return yield* protecting(input);
   })
 );
 

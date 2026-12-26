@@ -103,3 +103,4 @@ rules:
   - gitlab::issue::comment
   - gitlab::repo::commit
   - gitlab::branch::create
+  - gitlab::branch::protect

@@ -136,10 +136,11 @@ export {
   type BranchRule,
   changeRule,
   describeChangeRule,
-  describeProtectBranch,
+  describeProtectBranchAny,
   describeUnprotectBranch,
   type OwnRule,
   protectBranch,
+  protectBranchAny,
   unprotectBranch,
   viewRules,
 } from "./contracts/branch-rules.ts";

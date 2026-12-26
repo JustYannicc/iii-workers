@@ -10,9 +10,9 @@ import { loosened, looser, stillForced } from "../src/branch-rules.ts";
 import {
   changeRule,
   describeChangeRule,
-  describeProtectBranch,
+  describeProtectBranchAny,
   describeUnprotectBranch,
-  protectBranch,
+  protectBranchAny,
   unprotectBranch,
 } from "../src/contracts.ts";
 import type { Allowed, BranchRule } from "../src/contracts.ts";
@@ -71,7 +71,7 @@ const unprotecting = (name: string, others: Others) => (project: string) =>
   );
 const protecting = (name: string, others: Others) => (project: string) =>
   about(name, others, project).flatMap((one) =>
-    RIGHTS.map((rights) => describeProtectBranch.line({ ...one, ...rights }))
+    RIGHTS.map((rights) => describeProtectBranchAny.line({ ...one, ...rights }))
   );
 const changing = (name: string, others: Others) => (project: string) =>
   about(name, others, project).flatMap((one) =>
@@ -158,7 +158,7 @@ test("a line of any length says all that the other rules make of a new one", () 
     for (const rights of RIGHTS) {
       const made = rule("main", rights);
       for (const project of [SHORT, LONG]) {
-        const line = describeProtectBranch.line({
+        const line = describeProtectBranchAny.line({
           ...rights,
           account: "work-gitlab-main",
           covers_default: true,
@@ -189,7 +189,7 @@ test("a line of any length says all that the other rules make of a new one", () 
   assert.ok(refused.length <= 10, `${refused.length}`);
 });
 test("a short line names each other rule once", () => {
-  const line = describeProtectBranch.line({
+  const line = describeProtectBranchAny.line({
     account: "work",
     allow_force_push: false,
     covers_default: true,
@@ -248,9 +248,10 @@ const SHUT = {
 } as const;
 const CARDS = [
   [
-    protectBranch.id,
-    (name: string) => describeProtectBranch.line({ ...on, ...OPEN, name }),
-    (name: string) => Schema.is(protectBranch.input)({ ...on, ...OPEN, name }),
+    protectBranchAny.id,
+    (name: string) => describeProtectBranchAny.line({ ...on, ...OPEN, name }),
+    (name: string) =>
+      Schema.is(protectBranchAny.input)({ ...on, ...OPEN, name }),
   ],
   [
     changeRule.id,

@@ -168,9 +168,9 @@ export const describeChangeRuleLive = implementDescription(
   contracts.describeChangeRule,
   contracts.describeChangeRule.line
 );
-export const describeProtectBranchLive = implementDescription(
-  contracts.describeProtectBranch,
-  contracts.describeProtectBranch.line
+export const describeProtectBranchAnyLive = implementDescription(
+  contracts.describeProtectBranchAny,
+  contracts.describeProtectBranchAny.line
 );
 export const describeUnprotectBranchLive = implementDescription(
   contracts.describeUnprotectBranch,

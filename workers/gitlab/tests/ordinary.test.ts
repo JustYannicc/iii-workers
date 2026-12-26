@@ -92,7 +92,7 @@ const LINES = {
       project,
     }),
   "protect branches": async (as: As) =>
-    await lineOf(contracts.describeProtectBranch, {
+    await lineOf(contracts.describeProtectBranchAny, {
       ...as,
       allow_force_push: false,
       covers_default: false,

@@ -19,10 +19,10 @@ import {
 import {
   changeRule,
   describeChangeRule,
-  describeProtectBranch,
+  describeProtectBranchAny,
   describeUnprotectBranch,
   NotWhatWasApproved,
-  protectBranch,
+  protectBranchAny,
   unprotectBranch,
   viewRules,
 } from "../src/contracts.ts";
@@ -30,9 +30,24 @@ import type { Allowed, BranchRule } from "../src/contracts.ts";
 import { HIDDEN, role, ruleOf, withRules } from "./branch-rules-world.ts";
 import { lineOf } from "./change.ts";
 import { fromSession, gate, gitlab, ok, SESSION } from "./fixtures.ts";
+import {
+  asksInstead,
+  endless,
+  files,
+  mine,
+  NAMED,
+  P as OWN,
+  protectBranch as protectOwn,
+  refusal,
+  runs,
+  says,
+  topOf,
+} from "./own-world.ts";
+import type { Answers } from "./own-world.ts";
 
 const P = "/api/v4/projects/team%2Fengine";
 const project = "team/engine";
+const RULES = `${OWN}/protected_branches`;
 
 const MATCHES: readonly (readonly [
   string,
@@ -345,12 +360,15 @@ test("a hundred rules are more than GitLab lists, so nothing is said or done", a
   const result = await viewed("main", ...rules);
   assert.ok(result._tag === "Failure");
   assert.ok(Predicate.isTagged(result.failure, "NotOffered"));
-  assert.equal(await refusedFor(protectBranch, PROTECT, rules), "NotOffered");
+  assert.equal(
+    await refusedFor(protectBranchAny, PROTECT, rules),
+    "NotOffered"
+  );
 });
 
 test("a pattern is protected with both roles sent, nobody too", async () => {
   const { answer, writes } = await done(
-    protectBranch,
+    protectBranchAny,
     PROTECT,
     [],
     ok(ruleOf("release/*", 0, 30))
@@ -574,7 +592,7 @@ test("nothing changes when the default branch is another than was read", async (
 });
 test("a branch with a rule of its own is not protected again", async () => {
   assert.equal(
-    await refusedFor(protectBranch, PROTECT, [ruleOf("release/*", 0, 0)]),
+    await refusedFor(protectBranchAny, PROTECT, [ruleOf("release/*", 0, 0)]),
     "branch rule: other_state"
   );
 });
@@ -592,7 +610,7 @@ test("other rules hold in whatever order they came", async () => {
 });
 
 test("a new rule says which one it loosens, and which still allows more", async () => {
-  const loosens = await lineOf(describeProtectBranch, {
+  const loosens = await lineOf(describeProtectBranchAny, {
     ...PROTECT,
     covers_default: true,
     name: "m*",
@@ -603,18 +621,18 @@ test("a new rule says which one it loosens, and which still allows more", async 
     /LOOSENS what the group's "main" protects|The group's "main": LOOSENED/u
   );
   assert.match(loosens, /the default branch/u);
-  const still = await lineOf(describeProtectBranch, {
+  const still = await lineOf(describeProtectBranchAny, {
     ...PROTECT,
     other_rules: [rule("*", "developers", "developers")],
   });
   assert.match(still, /"\*".* still allows more/u);
   assert.doesNotMatch(still, /LOOSENS/u);
-  const alone = await lineOf(describeProtectBranch, PROTECT);
+  const alone = await lineOf(describeProtectBranchAny, PROTECT);
   assert.doesNotMatch(alone, /LOOSENS|still allows/u);
 });
 test("a rule without force pushes says which one keeps them on", async () => {
   const forced = rule("*", "nobody", "nobody", { allow_force_push: true });
-  const made = await lineOf(describeProtectBranch, {
+  const made = await lineOf(describeProtectBranchAny, {
     ...PROTECT,
     other_rules: [forced],
     push: "maintainers",
@@ -633,7 +651,7 @@ test("a rule without force pushes says which one keeps them on", async () => {
     changed,
     /"\*".*(?:force pushes stay allowed|still allows force pushes)/u
   );
-  const nobody = await lineOf(describeProtectBranch, {
+  const nobody = await lineOf(describeProtectBranchAny, {
     ...PROTECT,
     other_rules: [forced],
   });
@@ -757,7 +775,7 @@ test("unprotecting says what is open then, or what still protects it", async () 
   assert.doesNotMatch(still, /delete/u);
 });
 test("a line names three rules and counts the others", async () => {
-  const line = await lineOf(describeProtectBranch, {
+  const line = await lineOf(describeProtectBranchAny, {
     ...PROTECT,
     name: "*",
     other_rules: ["a", "b", "c", "d", "e"].map((name) =>
@@ -768,4 +786,121 @@ test("a line names three rules and counts the others", async () => {
     line,
     /LOOSENS what "a", "b", "c" and 2 more|"a", "b", "c" and 2 more: LOOSENED/u
   );
+});
+
+const BESIDE: readonly (readonly [string, Answers])[] = [
+  ["a wider rule", { [RULES]: ok([ruleOf("*", 0, 0)]) }],
+  ["a narrower one", { [RULES]: ok([ruleOf("release/1.0", 40, 40)]) }],
+  ["one that only meets it", { [RULES]: ok([ruleOf("*/1.0", 0, 0)]) }],
+  [
+    "a group's of another name",
+    { [RULES]: ok([ruleOf("rel*", 0, 0, { inherited: true })]) },
+  ],
+  [
+    "a group's of the same name",
+    { [RULES]: ok([ruleOf("release/*", 0, 0, { inherited: true })]) },
+  ],
+  ["rules withheld", { [RULES]: refusal(403) }],
+  ["rules GitLab says otherwise", { [RULES]: ok([{ name: "x" }]) }],
+  [
+    "as many rules as GitLab lists",
+    {
+      [RULES]: ok(
+        Array.from({ length: 100 }, (_, at) => ruleOf(`b${at}`, 0, 0))
+      ),
+    },
+  ],
+];
+for (const [what, answers] of BESIDE) {
+  test(`with ${what} a branch is not protected without asking`, async () => {
+    await asksInstead(protectOwn, answers);
+  });
+}
+test("beside a rule for other branches one is protected without asking", async () => {
+  await runs(protectOwn, { [RULES]: ok([ruleOf("main", 0, 40)]) });
+});
+
+const BRANCHES = `${OWN}/repository/branches`;
+const CI = files("README.md", ".gitlab-ci.yml");
+const project42 = (
+  fields: Readonly<Record<string, boolean | string | null | undefined>>
+) => ({
+  [NAMED]: says({ ...mine, ...fields }),
+});
+const MAY_RUN: readonly (readonly [string, Answers])[] = [
+  [
+    "a configuration on a branch it matches",
+    { [topOf("refs/heads/release/1.0")]: CI },
+  ],
+  ["one on the default branch", { [topOf("refs/heads/main")]: CI }],
+  [
+    "one the project keeps elsewhere",
+    project42({ ci_config_path: "ci/a.yml" }),
+  ],
+  ["Auto DevOps", project42({ auto_devops_enabled: true })],
+  ["a pipeline that ran before", { [`${OWN}/pipelines`]: ok([{ id: 900 }]) }],
+  ["pipelines withheld", { [`${OWN}/pipelines`]: refusal(403) }],
+  ["branches withheld", { [BRANCHES]: refusal(403) }],
+  [
+    "more branches than GitLab lists",
+    { [BRANCHES]: endless({ name: "main" }) },
+  ],
+  [
+    "more branches it matches than are looked at",
+    {
+      [BRANCHES]: ok(
+        Array.from({ length: 21 }, (_, at) => ({ name: `release/${at}` }))
+      ),
+    },
+  ],
+  ["no default branch", project42({ default_branch: null })],
+  ["no commit yet", project42({ empty_repo: true })],
+  ["nothing said of a commit", project42({ empty_repo: undefined })],
+  ["a pull mirror", project42({ mirror: true })],
+];
+test.each(MAY_RUN)(
+  "with %s a branch is not protected without asking",
+  async (_, answers) => {
+    await asksInstead(protectOwn, answers);
+  }
+);
+test.each(["nightly", "*"])(
+  "beside a schedule, a protected variable and an earlier pipeline %s is not protected without asking",
+  async (name) => {
+    const beside = {
+      [BRANCHES]: ok([{ name: "main" }, { name: "nightly" }]),
+      [`${OWN}/pipeline_schedules`]: ok([
+        { active: true, id: 3, ref: "refs/heads/nightly" },
+      ]),
+      [`${OWN}/variables`]: ok([{ key: "TOKEN", protected: true }]),
+    };
+    const which = { covers_default: name === "*", name };
+    const ran = await protectOwn.run(
+      { ...beside, [`${OWN}/pipelines`]: ok([{ id: 900 }]) },
+      which
+    );
+    assert.deepEqual(ran.writes, []);
+    assert.equal(ran.refused?.status, 403);
+    assert.match(ran.refused?.reason ?? "", /a pipeline may run/u);
+  }
+);
+test("with CI/CD off no pipeline is trusted with more, whatever is there", async () => {
+  await runs(protectOwn, {
+    ...project42({
+      auto_devops_enabled: true,
+      builds_access_level: "disabled",
+    }),
+    [BRANCHES]: refusal(403),
+    [topOf("refs/heads/main")]: CI,
+    [`${OWN}/pipelines`]: ok([{ id: 900 }]),
+  });
+});
+test("twenty branches it matches are all looked at", async () => {
+  const twenty = Array.from({ length: 20 }, (_, at) => `release/${at}`);
+  const there = { [BRANCHES]: ok(twenty.map((name) => ({ name }))) };
+  await runs(protectOwn, there);
+  await asksInstead(protectOwn, {
+    ...there,
+    [topOf("refs/heads/release/19")]: CI,
+  });
 });

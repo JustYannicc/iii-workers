@@ -178,7 +178,7 @@ const CALLS = [
   ),
   logged(contracts.viewRules, { ...at, name: WORD }, {}),
   logged(
-    contracts.protectBranch,
+    contracts.protectBranchAny,
     {
       ...at,
       allow_force_push: false,
