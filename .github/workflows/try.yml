@@ -1,0 +1,47 @@
+name: Try forking in a running console
+on:
+  push:
+    branches: ["proof/n10-fork-try"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: 6ad445e67f5a3fded60c005699168db8176486f3 # the full hash, pushed to the fork
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  try:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - name: Get the commit and the look
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-fork-look.spec.ts > ade/web/e2e/zz-fork-look.spec.ts
+      - name: Get the engine
+        run: |
+          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh -s -- --rc
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; iii --version; echo "III_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+      - name: Build the stack
+        run: |
+          npm install -g pnpm@11.13.1
+          rustup show active-toolchain || rustup toolchain install
+          .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/bin queue iii-directory session-manager context-manager cron state database ade harness harness-integration
+          ls target/bin
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: bin, path: target/bin, retention-days: 2 }
+      - name: The browser, and the types of the tests
+        working-directory: ade/web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())" || pnpm exec playwright install --with-deps chromium
+          mv e2e/zz-fork-look.spec.ts /tmp/ && pnpm typecheck:e2e && mv /tmp/zz-fork-look.spec.ts e2e/
+      - name: Try
+        working-directory: ade/web
+        run: |
+          B=$GITHUB_WORKSPACE/target/bin
+          export HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_PICS=$GITHUB_WORKSPACE/pics
+          pnpm exec playwright test e2e/fork.spec.ts e2e/zz-fork-look.spec.ts e2e/side-chat.spec.ts e2e/side-chat-send-on-open.spec.ts --reporter=list --workers=2
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: pics, path: "pics/\ntarget/console-e2e/playwright-output/**/*.png", retention-days: 3, if-no-files-found: ignore }
