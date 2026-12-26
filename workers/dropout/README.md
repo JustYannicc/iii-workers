@@ -64,7 +64,7 @@ In `default-dropout` (`dropout` when started directly), `profiles` maps account 
 
 A series is named by the last part of its page's address. Dropout answers an unknown series or season with its Browse page: that fails with `not_found`, and nothing on Browse is returned. One of the pages this worker knows as something else, such as `browse`, is `not_found` too. Any other name is opened as a visitor, never as an account, so it can change nothing of a person's.
 
-`left_out` counts the cards whose link web-sessions withheld. It does so for a part of a link that has 32 characters or more and a digit, unless it reads like a title: words and short numbers joined by hyphens. It cannot tell the rest from a credential. Such a series is missing from the list and from search, but it can be read by name: the page confirms that its links are under the name the caller gave.
+`left_out` counts the cards whose link or title web-sessions withheld. In a link it does so for a part of a link that has 32 characters or more and a digit, unless it reads like a title: words and short numbers joined by hyphens. It cannot tell the rest from a credential. Such a series is missing from the list and from search, but it can be read by name: the page confirms that its links are under the name the caller gave.
 
 A page without its heading, its one grid, its footer, its one season menu or the cards asked for, a card without a link or a title, a link to more that leads anywhere but the next page, a season menu on another season, and a page of another series all fail with `unexpected`. So does a search page that shows neither results nor the word that there are none within ten seconds.
 

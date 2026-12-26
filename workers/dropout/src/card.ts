@@ -124,7 +124,7 @@ export const seasonItemOf = (
   // Every link here is under this series and goes through its season. Every card has a label, which
   // is empty for what is no episode: one that is missing or says anything else is not understood.
   if (
-    card.own === null ||
+    card.own !== card.href ||
     seasonIn(item.url) !== season ||
     (number === undefined && label !== "")
   ) {

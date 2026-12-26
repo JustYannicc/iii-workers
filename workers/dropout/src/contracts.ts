@@ -80,7 +80,7 @@ const cursor = optional(Schema.String, "next_cursor from the previous page.");
 
 const leftOut = optional(
   Schema.Int,
-  "How many more the pages read hold that are left out, because web-sessions withheld their link. Absent when none."
+  "How many more the pages read hold that are left out, because web-sessions withheld their link or title. Absent when none."
 );
 
 /** Said in every description below, so a caller reading only the function list knows. */
