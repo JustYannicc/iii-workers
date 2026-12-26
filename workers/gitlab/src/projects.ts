@@ -2,6 +2,7 @@
 // GitLab takes what its administrator set, which can be public.
 import { given, UnexpectedAnswer } from "connect/service";
 import { Effect, Schema } from "effect";
+import { isNotNullish } from "effect/Predicate";
 import { implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
@@ -249,7 +250,7 @@ const areSame = (one: readonly string[], other: readonly string[]) =>
 /** The most topics GitLab is asked about, one by one. */
 const ASKED = 20;
 /**
- * Those of the topics that are put on a project which GitLab would make, for everybody to read. One it does
+ * Those of the topics that are put on a project which GitLab would make, for anybody to read. One it does
  * not say anything about counts as new, and so do all when there are too many to ask.
  */
 const madeOf = (
@@ -277,7 +278,7 @@ const madeOf = (
         { concurrency: 3 }
       );
 };
-/** It makes no topic: what is on a GitLab once stays there, for everybody on it to read. */
+/** It makes no topic: what is on a GitLab once stays there, for anybody to read. */
 const makesNone =
   ({
     new_topics = [],
@@ -289,7 +290,7 @@ const makesNone =
       Effect.map((made) =>
         made.length + new_topics.length === 0
           ? undefined
-          : "it may make a topic this GitLab does not have yet, whose name everybody there can read for good"
+          : "it may make a topic this GitLab does not have yet, whose name anybody can read for good, signed in or not"
       )
     );
 
@@ -308,7 +309,11 @@ const editing = ({
     const before = yield* get(account, projectAt(project), Named);
     yield* heldTo("project", before.name === name_now);
     if (topics !== undefined) {
-      yield* heldTo("topic", areSame(before.topics ?? [], topics_now));
+      // Left out is not none: what falls out could not be said then.
+      yield* heldTo(
+        "topic",
+        isNotNullish(before.topics) && areSame(before.topics, topics_now)
+      );
       const made = yield* madeOf(account, topics, topics_now);
       yield* heldTo("topic", areSame(made, new_topics));
     }

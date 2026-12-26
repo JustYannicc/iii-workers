@@ -314,11 +314,9 @@ const topical = (
     topics_now: has,
     ...more,
   };
+  const own = says({ ...mine, topics: [...has] });
   const { run, sent } = gitlab(
-    answering(
-      { [P]: says({ ...mine, topics: [...has] }), [TOPICS]: known },
-      project
-    )
+    answering({ [NAMED]: own, [P]: own, [TOPICS]: known }, project)
   );
   return { input, run, sent };
 };
@@ -359,6 +357,23 @@ for (const [what, known] of NEW_ONES) {
     });
   }
 }
+test("topics GitLab leaves out are not none, and are not replaced", async () => {
+  const { run, sent } = gitlab(
+    answering({ [P]: says(mine), [TOPICS]: KNOWN }, project)
+  );
+  const result = await run(
+    call(editProjectOwn, {
+      name_now: "engine",
+      project: "ada/engine",
+      topics: ["go"],
+      topics_now: [],
+    })
+  );
+  assert.ok(result._tag === "Failure");
+  assert.ok(result.failure instanceof NotWhatWasApproved);
+  assert.equal(result.failure.what, "topic");
+  assert.ok(sent.every(isLook));
+});
 test("a project is not given topics in place of others than were read", async () => {
   const { input, run, sent } = topical(["go"], ["motors", "secret"], KNOWN, {
     topics_now: ["motors"],
@@ -380,7 +395,7 @@ test("a line names the topics that fall out, and those everybody will see", asyn
   assert.match(line, /topics now "Go", "takeover", without "payments"/u);
   assert.match(
     line,
-    /Makes (?:the )?topic "takeover".*on this GitLab (?:can )?see.*for good/u
+    /Makes (?:the )?topic "takeover".*anybody can read, signed in or not, for good/u
   );
   assert.doesNotMatch(line, /without "go"/iu);
 });

@@ -216,7 +216,7 @@ What else has to hold. Those marked * can start a pipeline, so they also run onl
 
 | Function | Runs in the person's own project |
 | --- | --- |
-| `gitlab::project::edit` | when it makes no topic this GitLab does not have yet: a topic's name is everybody's to read there, from a private project too, and only an administrator deletes one |
+| `gitlab::project::edit` | when it makes no topic this GitLab does not have yet: anybody can read a topic's name, signed in or not, from a private project too, and only an administrator deletes one |
 | `gitlab::project::archive` | when it has no website, no domain for one and no forks: those do not come back when the project does |
 | `gitlab::mr::comment` | when it names nobody |
 | `gitlab::issue::create` | when it names nobody and has a description that is not blank: without one GitLab puts in the project's default template, which may tell people and run commands |
@@ -296,7 +296,7 @@ GitLab is where a team works, so a change that may give anybody a notice, show t
 | `gitlab::pipeline::cancel`, `gitlab::job::cancel` | It can stop a deploy halfway, let the next stage start, or be the last thing a merge waited for |
 | `gitlab::branch::delete`, `gitlab::repo::commit-any`, `gitlab::branch::create-any` | A push can start a pipeline. The worker cannot tell when none starts: Auto DevOps and execution policies need no `.gitlab-ci.yml`, and a policy overrules `[skip ci]`. Deleting a branch also closes its merge requests |
 | `gitlab::branch::protect`, `gitlab::branch::change-protection`, `gitlab::branch::unprotect` | Somebody can push or merge who could not, or no longer, and which pipelines get the protected CI/CD variables changes |
-| `gitlab::project::create-in-group`, `gitlab::project::edit-any` | Everybody who can open the project sees it, and a new topic everybody on that GitLab |
+| `gitlab::project::create-in-group`, `gitlab::project::edit-any` | Everybody who can open the project sees it, and anybody a new topic |
 | `gitlab::project::archive-any`, `gitlab::project::unarchive` | Nobody can work in it any more, or everybody again, and its schedules start pipelines by themselves |
 | `gitlab::upload::create` | Others can open the file: in a public project anyone with its address, else everyone who sees the project, whatever issue it hangs on |
 | `gitlab::member::add`, `gitlab::member::update`, `gitlab::member::remove`, `gitlab::invitation::create`, `gitlab::invitation::delete`, `gitlab::access-request::approve`, `gitlab::access-request::deny` | Somebody sees or may do what they could not before, or no longer; a new member can take a seat somebody pays for |
@@ -383,7 +383,7 @@ At the very end a commit leaves out how its files begin, then its message, and s
 | `ENDS WEBSITE+DOMAINS+FORK MRS`, `TELLS THOSE IN THEM`, `MAYBE FORK LINKS FOR GOOD`, `STOPS SCHEDULES+MIRRORS` | What archiving ends. Schedules and pull mirrors go on once it is back, the rest does not |
 | `ALL CAN CHANGE IT`, `SCHEDULES+MIRRORS RUN`, `WEBSITE+DOMAINS STAY GONE` | What bringing a project back does |
 | `SAME ADDRESS` | A new name leaves the project's address as it is |
-| `MAKES TOPIC "x" FOR ALL OF THIS GITLAB TO SEE`, `FOR GOOD` | GitLab does not have that topic yet, or does not say. It makes it for everybody, and only an administrator deletes one |
+| `MAKES TOPIC "x" FOR ANYBODY TO READ`, `FOR GOOD` | GitLab does not have that topic yet, or does not say. Its name can be read without signing in too, and only an administrator deletes one |
 | `OLD ADDRESS OF team/engine ENDS FOR GOOD` | That project was moved from here, and GitLab leads the old address on until a new project takes it |
 | `STOPS ENVS` | The environments of its branch stop |
 | `CANCELS SET MERGE` | A merge set to wait no longer happens by itself |
@@ -434,10 +434,10 @@ A commit can hold more files than a line has room for. The person then reads how
 
 - **A new project is always private.** Left out, GitLab takes what its administrator set, which can be public. When GitLab makes it otherwise, or elsewhere, the call fails with `UnexpectedAnswer` and names it.
 - **`gitlab::project::create` is for the person's own namespace alone,** where nobody else sees it, so it runs without asking. It is empty: a first commit can start a pipeline. In a group it is `gitlab::project::create-in-group`, which asks and can begin with a README.
-- **A moved project's old address is left alone.** GitLab leads links, clones and pushes on from it until a new project takes that address, and then never again. So the address is looked at first: `gitlab::project::create` refuses with status 409 when a project is there or was moved from there, and names it. In a group `leads_to_now` says so, and the person reads that it ends. GitLab also answers that nothing is there for a project the account may not see: that one cannot be told.
+- **A moved project's old address is left alone.** GitLab leads links, clones and pushes on from it until a new project takes that address, and then never again. So the address is looked at first: `gitlab::project::create` refuses with status 409 when a project is there or was moved from there, and names it. In a group `leads_to_now` says so, and the person reads that it ends. GitLab also answers that nothing is there for a project the account may not see: that one cannot be told. Nor can a group that was moved away from the address, whose projects' old addresses a new project there ends too.
 - **Archiving can be undone, but not all of it.** GitLab takes the website away with its domains, and closes merge requests from and to forks. On a GitLab without the flag `keep_fork_relationship_on_archive` the link to forks ends for good. Pipeline schedules and pull mirrors stop, and go on by themselves once the project is back.
 - **Bringing one back always asks,** in the person's own project too: GitLab does not show an archived project's integrations, so whether it reaches anybody cannot be told, and its schedules start pipelines.
-- **`gitlab::project::edit` changes the name, the description and the topics.** `name_now` has to be what it is called now. New topics take the place of all it has, so `topics_now` goes with them, and the line says which fall out. `new_topics` names those this GitLab does not have yet or does not tell about: it makes them for everybody, whoever sees the project, and nobody but an administrator deletes one. The answer's `before` has all three as they were; keep it, since the old description is nowhere else. The address, who sees it, how it merges and its features are none of these: a person changes them in GitLab.
+- **`gitlab::project::edit` changes the name, the description and the topics.** `name_now` has to be what it is called now. New topics take the place of all it has, so `topics_now` goes with them, and the line says which fall out. `new_topics` names those this GitLab does not have yet or does not tell about: it makes them, anybody can read their names, whoever sees the project (signed in or not, unless an administrator of that GitLab turned that off), and nobody but an administrator deletes one. The answer's `before` has all three as they were; keep it, since the old description is nowhere else. The address, who sees it, how it merges and its features are none of these: a person changes them in GitLab.
 
 ### Protected branches
 
