@@ -241,7 +241,6 @@ export const CHANGES = [
   clientsChanged,
   linkKey,
   inputChanged,
-  removeInput,
 ] as const;
 
 // The list reads ask the engine which workers run and read state; none waits on anything outside
@@ -252,7 +251,8 @@ const READ: CallOptions = { timeout: READ_TIMEOUT };
 
 /**
  * What also changes the lists though the page does not read again on it: the functions that take a
- * pasted secret, which nobody may observe, and those that start a sign-in or ask how it stands,
+ * pasted secret or say whom an input is for, which nobody may observe (connect raises on-changed for
+ * what they did), and those that start a sign-in or ask how it stands,
  * since it can end once the page is closed. Lists read before one of them are not shown on the next
  * visit, so nothing the person did here comes back undone.
  */
@@ -261,6 +261,7 @@ const OUTDATES = [
   addClient,
   codeSignIn,
   linkNewKey,
+  removeInput,
   setInput,
   signIn,
   signInHereFn,
