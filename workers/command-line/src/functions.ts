@@ -10,6 +10,7 @@ import {
   read,
   run,
   RUNNABLE,
+  running,
   toolsInUse,
 } from "./contracts.ts";
 import { runTool } from "./running.ts";
@@ -94,7 +95,7 @@ export const readLive = implement(read, (input) =>
 );
 
 export const runLive = implement(run, (input) =>
-  Effect.gen(function* running() {
+  Effect.gen(function* changing() {
     yield* requirePersonApproval(run);
     return yield* runTool({ ...input, mayChange: true }).pipe(
       Effect.map(resultOf)
@@ -102,20 +103,4 @@ export const runLive = implement(run, (input) =>
   })
 );
 
-/** Whatever a line would not show: every blank but a plain space, and what has no shape at all. */
-const HIDDEN = /[\p{C}\p{Default_Ignorable_Code_Point}\u2800]|(?! )\p{Z}/gu;
-
-/** One argument as a person would type it, so that its ends and what is hidden in it show. */
-const shown = (argument: string) =>
-  /^[\w@%+=:,./-]+$/u.test(argument)
-    ? argument
-    : JSON.stringify(argument).replaceAll(
-        HIDDEN,
-        (hidden) => `\\u{${(hidden.codePointAt(0) ?? 0).toString(16)}}`
-      );
-
-export const describeRunLive = implementDescription(
-  describeRun,
-  ({ account, args, tool }: typeof run.input.Type) =>
-    `Run ${[tool, ...args].map(shown).join(" ")} as the ${TOOLS[tool].serviceName} account ${shown(account)}`
-);
+export const describeRunLive = implementDescription(describeRun, running.line);
