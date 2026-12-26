@@ -37,6 +37,8 @@ export interface AwsStandIn {
         readonly code?: string;
         /** The exception's name, where AWS says it in `__type` alone. */
         readonly type?: string;
+        /** Null in most of AWS's answers, or what is wrong with the organization's KMS key. */
+        readonly reason?: string | null;
         readonly status: number;
       }
     | undefined;
@@ -86,13 +88,14 @@ type JsonValue =
   | string
   | number
   | boolean
+  | null
   | readonly JsonValue[]
   | { readonly [name: string]: JsonValue };
 
 const json = (
   response: ServerResponse,
   status: number,
-  body: Readonly<Record<string, JsonValue>>
+  body: Readonly<Record<string, JsonValue | undefined>>
 ) => {
   response.writeHead(status, { "content-type": "application/json" });
   response.end(JSON.stringify(body));
@@ -264,13 +267,9 @@ export const startAwsStandIn = async (): Promise<AwsStandIn> => {
     const given = body.startsWith("{") ? readGiven(body) : {};
     const inPortal = PORTAL.exec(url.pathname)?.groups;
     if (stand.refusal?.at === url.pathname) {
-      const { code, status, type } = stand.refusal;
-      const named = code === undefined ? {} : { error: code };
-      json(
-        response,
-        status,
-        type === undefined ? named : { ...named, __type: type }
-      );
+      const { code, reason, status, type } = stand.refusal;
+      // What is left out here is left out of the answer.
+      json(response, status, { __type: type, error: code, reason });
     } else if (url.pathname === "/client/register") {
       json(response, 200, {
         clientId: "stand-in-client",
