@@ -121,10 +121,18 @@ export const changeFeaturesLive = implement(
         Object.fromEntries<boolean | string>(changes.flatMap(sentFor))
       );
       const level = changes.find((one) => isLevelLost(first.has, one));
+      // The first one went through, so a refusal of the second leaves what that has.
       const { has, isAnswered } =
         level === undefined || !first.isAnswered
           ? first
-          : yield* send({ [fieldOf(level.feature)]: level.to });
+          : yield* send({ [fieldOf(level.feature)]: level.to }).pipe(
+              Effect.catchTag("ServiceRefused", (refused) =>
+                // Sent on to elsewhere, nobody can tell whether it was made: the failure says so.
+                refused.status < 400
+                  ? Effect.fail(refused)
+                  : Effect.succeed(first)
+              )
+            );
       const levels = (of: typeof Levels.Type) =>
         changes.map(({ feature }) => ({
           access: levelOf(of, feature),
