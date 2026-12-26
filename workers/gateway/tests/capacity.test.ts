@@ -357,6 +357,7 @@ test("a reading an hour is kept for the days to come, and the runway forecasts f
   const changed = await stub.run(call(capacityRunway, { kind: "codex" }));
   assert.ok(changed._tag === "Success");
   assert.equal(changed.success.kinds[0]?.outlook, undefined);
+  assert.equal(changed.success.kinds[0]?.noOutlook, "account-changed");
   hour = 13.2;
   const anew = await stub.run(call(capacitySample, {}));
   assert.equal(anew._tag, "Success");
@@ -368,6 +369,7 @@ test("a reading an hour is kept for the days to come, and the runway forecasts f
   const late = await stub.run(call(capacityRunway, { kind: "codex" }));
   assert.ok(late._tag === "Success");
   assert.equal(late.success.kinds[0]?.outlook, undefined);
+  assert.equal(late.success.kinds[0]?.noOutlook, "not-read-lately");
 });
 
 test("days before that cannot be read or kept cost the forecast alone", async () => {

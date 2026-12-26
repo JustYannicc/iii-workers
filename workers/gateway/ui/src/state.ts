@@ -43,7 +43,7 @@ import { resetsList, resetUse } from "../../src/resets-contract.ts";
 import type { AccountResets } from "../../src/resets-contract.ts";
 import { accountsAway, balanceAway, noAnswer } from "./old-figures.ts";
 import { accountPages, addAccountPage } from "./pool/account-pages.ts";
-import type { Outlook } from "./pool/outlook-words.ts";
+import type { Outlooks } from "./pool/outlook-words.ts";
 import { resultOf } from "./pool/summary-data.ts";
 import type { Breakdown, Metric } from "./pool/summary-model.ts";
 import { defaultRange, rangeKey } from "./pool/summary-range.ts";
@@ -112,16 +112,12 @@ const runway = query(capacityRunway, {}, [capacitySample, ...listChanges], {
   keepOutdated: false,
   remember: false,
 });
-/** By lab, from this visit's last answer. */
-export const outlooks = Atom.make((get): ReadonlyMap<string, Outlook> => {
+/** By lab, from this visit's last answer, or why there is none; none at all without an answer. */
+export const outlooks = Atom.make((get): Outlooks | undefined => {
   const result = get(runway);
-  return new Map(
-    AsyncResult.isSuccess(result)
-      ? result.value.kinds.flatMap(({ kind, outlook }) =>
-          outlook === undefined ? [] : [[kind, outlook] as const]
-        )
-      : []
-  );
+  return AsyncResult.isSuccess(result)
+    ? new Map(result.value.kinds.map((each) => [each.kind, each]))
+    : undefined;
 });
 // Each read asks the vendors, so no timer makes one: only opening the page, "Read again" and what a
 // person changed here or in another tab. It is remembered although nobody may observe it: read for

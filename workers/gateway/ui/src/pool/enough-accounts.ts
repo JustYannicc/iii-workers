@@ -14,6 +14,7 @@ import { labVerdict } from "./enough-verdict.ts";
 import type { LabVerdict } from "./enough-verdict.ts";
 import { readerFormat } from "./moments.ts";
 import type { DisplayFormat } from "./moments.ts";
+import { aheadOf } from "./outlook-words.ts";
 import type { PoolUsageSummaryResult, PoolView, Result } from "./pool-types.ts";
 import { weeklyShortfall } from "./weekly-shortfall.ts";
 import type { WeeklyShortfall } from "./weekly-shortfall.ts";
@@ -98,7 +99,7 @@ export const enoughRows = function enoughRows(
           weekly,
         },
         capacity,
-        outlook: view.outlooks?.get(lab),
+        ahead: aheadOf(view.outlooks, lab),
         summary,
         now,
         failed,

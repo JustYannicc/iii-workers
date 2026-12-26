@@ -55,12 +55,12 @@ const readings = (
   history(days, (hours) => [
     account(usedAt(hours), resets === undefined ? {} : { resets }),
   ]);
-/** The outlook of an hourly gateway, asked `after` hours since the last reading. */
-const from = (
+/** What an hourly gateway says, asked `after` hours since the last reading. */
+const answer = (
   samples: readonly CapacitySample[],
   trail: readonly TrailPoint[],
   { after = 0, kind = "codex" }: { after?: number; kind?: string } = {}
-): Outlook | undefined =>
+) =>
   outlookOf({
     freshMs: 2 * HOUR,
     kind,
@@ -68,6 +68,8 @@ const from = (
     samples,
     trail,
   });
+const from = (...asked: Parameters<typeof answer>): Outlook | undefined =>
+  answer(...asked).outlook;
 const outlook = ({ samples, trail }: ReturnType<typeof history>) =>
   from(samples, trail);
 
@@ -103,7 +105,9 @@ test("nothing is said of more than three days ahead", () => {
 
 test("a pace counts once its readings span half its hours, and one alone is never sure", () => {
   const { samples, trail } = readings(7, (hours) => 90 + hours);
-  assert.equal(from(samples.slice(-1), []), undefined);
+  assert.deepEqual(answer(samples.slice(-1), []), {
+    noOutlook: "too-little-read",
+  });
   const alone = from(samples.slice(-4), []);
   assert.deepEqual(alone?.paces, [3]);
   assert.equal(alone.status, "may-run-out");
@@ -111,10 +115,11 @@ test("a pace counts once its readings span half its hours, and one alone is neve
 });
 
 test("nothing is said once nothing is left, or of a kind nobody has", () => {
-  assert.equal(outlook(readings(7, () => 100)), undefined);
+  const spent = readings(7, () => 100);
+  assert.deepEqual(answer(spent.samples, spent.trail), {});
   const { samples, trail } = readings(7, () => 50);
   assert.equal(from(samples, trail, { kind: "claude" }), undefined);
-  assert.equal(from([], trail), undefined);
+  assert.deepEqual(answer([], trail), { noOutlook: "too-little-read" });
 });
 
 test("a renewal gives back all that is used of the account by then", () => {
@@ -193,7 +198,9 @@ test("readings older than two intervals are nobody's now", () => {
   const said = from(samples, trail, { after: 1.9 });
   assert.equal(said?.status, "lasts");
   assert.equal(said.validUntil, at(2));
-  assert.equal(from(samples, trail, { after: 2.1 }), undefined);
+  assert.deepEqual(answer(samples, trail, { after: 2.1 }), {
+    noOutlook: "not-read-lately",
+  });
 });
 
 test("an account that is new brings no pace of the days before it", () => {
@@ -248,7 +255,7 @@ test("an idle hour and a half of a new gateway does not say that the accounts la
     accounts: [account(30)],
     at: NOW + ((index - 9) * HOUR) / 6,
   }));
-  assert.equal(from(samples, []), undefined);
+  assert.deepEqual(answer(samples, []), { noOutlook: "too-little-read" });
 });
 
 /** An account that runs out in ten hours, with another one beside it. */
@@ -265,7 +272,9 @@ test("accounts nobody has read do not make the others last", () => {
     account(100, { resets: 60 }),
     account(undefined, { index: "b" }),
   ]);
-  assert.equal(outlook(spent), undefined);
+  assert.deepEqual(answer(spent.samples, spent.trail), {
+    noOutlook: "accounts-unread",
+  });
 });
 
 // 40 left at half a point an hour: that is 80 hours, whichever of the two is read.
@@ -338,7 +347,7 @@ test("an account last read days ago at its limit is unknown, not used up", () =>
   assert.ok(quota !== undefined);
   assert.equal(quota.known[0]?.used, undefined);
   assert.equal(dryWithin(quota.runway, 6, NOW), undefined);
-  assert.equal(from(samples, trail), undefined);
+  assert.deepEqual(answer(samples, trail), { noOutlook: "accounts-unread" });
   // Beside one that was read it counts as whole, and is said to be unread.
   const beside = [-3, -2, -1, 0].map((hours) => ({
     accounts: [account(undefined), account(60 + 6 * hours, { index: "b" })],

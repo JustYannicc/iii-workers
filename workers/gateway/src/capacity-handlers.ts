@@ -19,6 +19,7 @@ import {
 } from "./capacity-contract.ts";
 import { tellDryAccounts } from "./capacity-notice.ts";
 import { outlookOf } from "./capacity-outlook.ts";
+import type { Ahead } from "./capacity-outlook.ts";
 import { lastQuotas, needsPerson, quotaOf } from "./capacity-quota.ts";
 import {
   keepSample,
@@ -90,27 +91,30 @@ export const capacityRunwayLive = implement(
       // What was worked out before an account changed is over until the accounts are read again.
       const isOver =
         changedAt !== undefined && readAt !== undefined && changedAt >= readAt;
-      const runways = kinds.map((each) => ({
-        ...runwayOf(samples, each, now, capacityPaceHours),
-        ...present({
-          outlook: isOver
-            ? undefined
-            : outlookOf({
-                freshMs: 2 * capacitySampleMinutes * MINUTE_MS,
-                kind: each,
-                now,
-                samples,
-                trail,
-              }),
-        }),
-      }));
+      const runways = kinds.map((each) => {
+        const ahead: Ahead = isOver
+          ? { noOutlook: "account-changed" }
+          : outlookOf({
+              freshMs: 2 * capacitySampleMinutes * MINUTE_MS,
+              kind: each,
+              now,
+              samples,
+              trail,
+            });
+        return {
+          ...runwayOf(samples, each, now, capacityPaceHours),
+          ...ahead,
+        };
+      });
       log.set({
         gateway: {
-          capacity: runways.map(({ dryAt, kind: of, outlook, status }) => ({
-            kind: of,
-            status,
-            ...present({ dryAt, outlook: outlook?.status }),
-          })),
+          capacity: runways.map(
+            ({ dryAt, kind: of, noOutlook, outlook, status }) => ({
+              kind: of,
+              status,
+              ...present({ dryAt, outlook: outlook?.status ?? noOutlook }),
+            })
+          ),
           instance: instance.name,
         },
       });

@@ -1,3 +1,4 @@
+import type { NoOutlook } from "./capacity-contract.ts";
 // Whether a kind of account runs out within three days, and between when and when. One pace is a
 // poor guess of the days to come: a burst or a quiet night bends it. So the longest limit is played
 // forward by three of them, and only where all agree is it said that the accounts run out. Pure.
@@ -17,6 +18,11 @@ const AHEAD_MS = 72 * HOUR_MS;
 const GAP_MS = 2.5 * HOUR_MS;
 const STEP_MS = 10 * MINUTE_MS;
 
+/** An outlook, or why there is none; neither where none is needed. */
+export interface Ahead {
+  readonly noOutlook?: typeof NoOutlook.Type;
+  readonly outlook?: Outlook;
+}
 export interface Outlook {
   readonly backAt?: string;
   readonly from?: string;
@@ -145,9 +151,9 @@ const dryAt = (
 };
 
 /**
- * The outlook of the longest limit. None while nobody is usable or read, while nothing is left, once
- * the last reading is older than `freshMs`, and while too little was read: to say that it lasts
- * takes two paces, as it does to say that it runs out.
+ * The outlook of the longest limit, or why there is none: once the last reading is older than
+ * `freshMs`, and while too little was read. To say that it lasts takes two paces, as it does to say
+ * that it runs out. Neither while nobody is usable or nothing is left, which needs no forecast.
  */
 export const outlookOf = ({
   freshMs,
@@ -161,21 +167,23 @@ export const outlookOf = ({
   readonly now: number;
   readonly samples: readonly CapacitySample[];
   readonly trail: readonly TrailPoint[];
-}): Outlook | undefined => {
+}): Ahead => {
   const first = samples.at(0);
   const latest = samples.at(-1);
-  if (
-    first === undefined ||
-    latest === undefined ||
-    now - latest.at > freshMs
-  ) {
-    return undefined;
+  if (first === undefined || latest === undefined) {
+    return { noOutlook: "too-little-read" };
+  }
+  if (now - latest.at > freshMs) {
+    return { noOutlook: "not-read-lately" };
   }
   // What the accounts have now is only ever what the last hours say; the trail is for the pace.
   const known = quotaRunway(samples, kind, "long", now, 1)?.known ?? [];
   const read = known.filter(({ used }) => used !== undefined);
-  if (read.length === 0 || known.every(({ used = 0 }) => used >= 100)) {
-    return undefined;
+  if (known.every(({ used = 0 }) => used >= 100)) {
+    return {};
+  }
+  if (read.length === 0) {
+    return { noOutlook: "accounts-unread" };
   }
   const points = [
     ...trail.filter(({ at }) => at < first.at),
@@ -205,22 +213,29 @@ export const outlookOf = ({
     }),
   };
   if (earliest === undefined || latestDry === undefined) {
+    if (paces.length < 2) {
+      return { noOutlook: "too-little-read" };
+    }
     // Lasting only because of accounts nobody has read is not known.
-    const isKnown =
-      paces.length > 1 && (unread === 0 || ends(read).length === 0);
-    return isKnown ? { ...said, status: "lasts" } : undefined;
+    return unread === 0 || ends(read).length === 0
+      ? { outlook: { ...said, status: "lasts" } }
+      : { noOutlook: "accounts-unread" };
   }
   if (dry.length < paces.length || paces.length < 2) {
-    return { ...said, from: iso(earliest), status: "may-run-out" };
+    return {
+      outlook: { ...said, from: iso(earliest), status: "may-run-out" },
+    };
   }
   const back = known
     .flatMap((account) => renewals(account, now, now + 2 * 168 * HOUR_MS))
     .filter((at) => at > latestDry);
   return {
-    ...said,
-    from: iso(earliest),
-    status: "runs-out",
-    to: iso(latestDry),
-    ...(back.length > 0 && { backAt: iso(Math.min(...back)) }),
+    outlook: {
+      ...said,
+      from: iso(earliest),
+      status: "runs-out",
+      to: iso(latestDry),
+      ...(back.length > 0 && { backAt: iso(Math.min(...back)) }),
+    },
   };
 };
