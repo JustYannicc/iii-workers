@@ -8,6 +8,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import { contactNames } from "./contact-names.ts";
 import {
@@ -99,10 +100,10 @@ export const Shown = {
     "The chat's title as chats::list shows it. Checked before anything is sent."
   ),
 };
-const shown = <F extends Schema.Struct.Fields>(fields: F) =>
-  Schema.Struct({ ...fields, ...Shown });
-const onNetwork = <F extends Schema.Struct.Fields>(fields: F) =>
-  Schema.Struct({ ...fields, from: From, network: Shown.network });
+const shown = <F extends op.WireFields>(fields: F) =>
+  takesOnly(Schema.Struct({ ...fields, ...Shown }));
+const onNetwork = <F extends op.WireFields>(fields: F) =>
+  takesOnly(Schema.Struct({ ...fields, from: From, network: Shown.network }));
 
 /**
  * What agents may read depends on who calls (agents.ts), but a call approval-gate runs after the
@@ -291,11 +292,13 @@ export const notesSend = defineFunction({
     "Tells the person something: sends a plain text to their own chat, the first chat named in MESSAGES_OWN_CHATS that holds nobody but the account when it is sent. It takes no chat and no recipient and reaches nobody else, so it needs no approval and a worker or a schedule may call it unattended; it keeps the pace of other sends. To write to anyone else, messages::send.",
   error: Schema.Union([OwnWriteFailure, NoOwnChat]),
   id: "messages::notes::send",
-  input: Schema.Struct({
-    text: Schema.String.check(Schema.isNonEmpty()).annotate({
-      description: "What to tell the person, as plain text.",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      text: Schema.String.check(Schema.isNonEmpty()).annotate({
+        description: "What to tell the person, as plain text.",
+      }),
+    })
+  ),
   onBehalf: "sends_to_person",
   output: op.SendOutput,
 });
@@ -463,7 +466,7 @@ export const attachmentsGet = defineFunction({
     "Puts a photo, voice note or file someone sent into iii's storage worker (MESSAGES_ATTACHMENTS_BUCKET in the hub's environment) and says where, with its etag, type, name and size. It stays there for the attachmentHours setting. Read the message it came in first: the hub tells by it whether agents may read its network.",
   error: Failure,
   id: "messages::attachments::get",
-  input: op.AttachmentInput,
+  input: takesOnly(op.AttachmentInput),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     ...Struct.omit(op.AttachmentOutput.fields, ["base64"]),

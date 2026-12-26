@@ -4,6 +4,7 @@
 // needs no change. Operations a network cannot do still answer, with `NotSupported`.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import * as hub from "./contracts.ts";
 import { BackendFailure, BackendWriteFailure, Chat, Message } from "./model.ts";
@@ -47,13 +48,13 @@ export const operationOf = (spec: { readonly id: string }) =>
   spec.id.slice(spec.id.indexOf("::") + 2);
 
 /** The native account checked by the hub. A chat write must still belong to it at dispatch. */
-const asSender = <Fields extends Schema.Struct.Fields>(
-  input: Schema.Struct<Fields>
-) =>
-  Schema.Struct({
-    ...input.fields,
-    account: op.ChatsStartInput.fields.account,
-  });
+const asSender = <Fields extends op.WireFields>(input: Schema.Struct<Fields>) =>
+  takesOnly(
+    Schema.Struct({
+      ...input.fields,
+      account: op.ChatsStartInput.fields.account,
+    })
+  );
 
 /** Every function a backend serves, under `messages-<backend>::`, internal: only the hub calls them. */
 export const backendContracts = (backend: string) => {
@@ -187,7 +188,7 @@ export const backendContracts = (backend: string) => {
     start: defineFunction({
       ...sends(hub.chatsStart),
       description: `Starts a chat through ${backend}.`,
-      input: op.ChatsStartInput,
+      input: takesOnly(op.ChatsStartInput),
       output: op.ChatsStartOutput,
     }),
     arrange: defineFunction({
@@ -206,7 +207,7 @@ export const backendContracts = (backend: string) => {
     block: defineFunction({
       ...sends(hub.peopleBlock),
       description: `Blocks or unblocks someone through ${backend}.`,
-      input: op.BlockInput,
+      input: takesOnly(op.BlockInput),
       output: op.Done,
     }),
     call: defineFunction({
@@ -218,7 +219,7 @@ export const backendContracts = (backend: string) => {
     create: defineFunction({
       ...sends(hub.chatsCreate),
       description: `Creates a group through ${backend}.`,
-      input: op.ChatsCreateInput,
+      input: takesOnly(op.ChatsCreateInput),
       output: op.ChatsCreateOutput,
     }),
     leave: defineFunction({
@@ -248,13 +249,13 @@ export const backendContracts = (backend: string) => {
     profile: defineFunction({
       ...sends(hub.profileUpdate),
       description: `Changes the owner's profile through ${backend}.`,
-      input: op.ProfileInput,
+      input: takesOnly(op.ProfileInput),
       output: op.Done,
     }),
     story: defineFunction({
       ...sends(hub.storiesPost),
       description: `Posts a story or status through ${backend}.`,
-      input: op.StoryInput,
+      input: takesOnly(op.StoryInput),
       output: op.Done,
     }),
     typing: defineFunction({

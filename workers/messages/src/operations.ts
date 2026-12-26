@@ -16,6 +16,17 @@ import {
   said,
 } from "./model.ts";
 
+/** The fields of an input: each is read and written as JSON, with no service needed. */
+export type WireFields = Readonly<
+  Record<
+    string,
+    Schema.Top & {
+      readonly DecodingServices: never;
+      readonly EncodingServices: never;
+    }
+  >
+>;
+
 const limit = (most: number, usual: number) =>
   optional(
     Schema.Int.check(Schema.isBetween({ maximum: most, minimum: 1 })).annotate({
