@@ -113,17 +113,17 @@ const textsOf = ({ custom_fields: fields = [] }: Set) =>
     return isList(value) ? value : [];
   });
 
-/** Whom or what an id stands for, or that it is taken away. */
+/** Whom or what an id stands for, as `said`, or that it is taken away. */
 const standsFor = (
   id: number | null | undefined,
-  name: string | undefined,
+  said: string,
   what: string,
   none: string
 ) => {
   if (id === undefined) {
     return;
   }
-  return id === null ? none : `${what} ${whole(name ?? "")} (${id})`;
+  return id === null ? none : `${what} ${said} (${id})`;
 };
 
 const setting = (input: Set, most: number) =>
@@ -133,11 +133,16 @@ const setting = (input: Set, most: number) =>
     input.type !== undefined && `type ${input.type}`,
     standsFor(
       input.assignee_id,
-      input.assignee_email,
+      personSaid(input.assignee_email ?? "", most),
       "assignee",
       "assigned to nobody"
     ),
-    standsFor(input.group_id, input.group_name, "group", "no group"),
+    standsFor(
+      input.group_id,
+      whole(input.group_name ?? ""),
+      "group",
+      "no group"
+    ),
     ...(input.custom_fields ?? []).map(
       ({ id, title, value, value_now: now = [] }) =>
         `${whole(title)} (${id}) ${now.length === 0 ? valueOf(value, most) : inPlaceOf(now, value === null || isList(value) ? value : undefined, valueOf(value, most))}`
