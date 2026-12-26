@@ -9,6 +9,7 @@ on:
     paths:
       - ".github/workflows/managed-acceptance.yml"
       - "workers/gateway/tests/acceptance/managed/*.ts"
+      - "workers/gateway/tests/acceptance/managed/steps.json"
       - "workers/gateway/tests/acceptance/managed/access/**"
       - "workers/gateway/tests/acceptance/privacy.ts"
       - "workers/pools/tests/linux-peer.ts"
@@ -40,7 +41,16 @@ on:
       - "examples/cliproxy/go.mod"
       - "scripts/engine*.ts"
       - "scripts/scratch-*.ts"
+      - "scripts/pack-worker.ts"
+      - "scripts/bundle.ts"
+      - "scripts/gateway-bundle.ts"
+      - "scripts/settings-asset.ts"
+      - "scripts/source-tree.ts"
+      - "packages/pools-cli/package.json"
       - "scripts/stock-workers.ts"
+      - "scripts/tarball.ts"
+      - "scripts/templates.ts"
+      - "scripts/worker-docs.ts"
       - "scripts/worker-shape.ts"
       - "scripts/iii-release.json"
       - ".node-version"
@@ -110,6 +120,8 @@ jobs:
                       phase = item.partition(":")[0]
                       if phase in {"setup", "drill", "shutdown or evidence", "cleanup", "survivors", "scan"}:
                           print(drill, "error during", phase)
+                  steps = json.loads(pathlib.Path("workers/gateway/tests/acceptance/managed/steps.json").read_text())
+                  if data.get("waitedFor") in steps: print(drill, "waited in vain for", data["waitedFor"])
                   raise AssertionError("harness errors")
               rows = data["assertions"]
               assert any(row["name"] == "no canary in logs, traces, tables or local output" for row in rows)

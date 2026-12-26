@@ -241,17 +241,6 @@ export const readiness = (candidate: Candidate): Readiness => {
     };
   }
   const checks = newestPerCheck(candidate.checks);
-  // A failed by-hand check on the head (a pin or lint-configuration change, or a cancelled run)
-  // bounces at once. A missing one (a head older than the job, or a run renamed or deleted) does
-  // not: the train's own run on the rebased tree has its `prefix-<n> / by-hand`, and no prefix
-  // lands without it complete and green (lander-decision.ts).
-  if (byHandState(candidate.checks) === "failed") {
-    return {
-      kind: "bounce",
-      reason:
-        "the by-hand check did not pass: send it for an independent read and merge it by hand",
-    };
-  }
   const failed = checks.filter(
     (check) => outcomeOf(check) === "failed" && !isByHandCheck(nameOf(check))
   );
@@ -261,10 +250,22 @@ export const readiness = (candidate: Candidate): Readiness => {
       reason: `checks that did not pass on its head: ${withNames(failed)}`,
     };
   }
+  const pending = checks.filter((check) => outcomeOf(check) === "pending");
+  // After those: by-hand fails too on what another check fails on, and that one says what is wrong, so
+  // it waits for them. By itself it is a pin, a lint configuration or a check that changed, or a
+  // cancelled run, and bounces. A missing one (a head older than the job, or a run renamed or deleted)
+  // does not: the train's own run on the rebased tree has its `prefix-<n> / by-hand`, and no prefix
+  // lands without it complete and green (lander-decision.ts).
+  if (byHandState(candidate.checks) === "failed" && pending.length === 0) {
+    return {
+      kind: "bounce",
+      reason:
+        "the by-hand check did not pass: send it for an independent read and merge it by hand",
+    };
+  }
   if (checks.length === 0) {
     return { kind: "wait", reason: "no check has reported on its head yet" };
   }
-  const pending = checks.filter((check) => outcomeOf(check) === "pending");
   return pending.length === 0
     ? { kind: "ready" }
     : {

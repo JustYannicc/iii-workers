@@ -259,6 +259,34 @@ test("a ready pull request has every newest check passed, merges into main and i
   assert.match(based.kind === "bounce" ? based.reason : "", /`release`/u);
 });
 
+test("a failed by-hand check gets its verdict once the others have ended", () => {
+  const answer = readiness(
+    candidate({
+      checks: [
+        { name: "static", status: "IN_PROGRESS" },
+        { ...passed("by-hand"), conclusion: "FAILURE" },
+      ],
+    })
+  );
+  assert.equal(answer.kind, "wait");
+});
+
+test("a check that failed beside the by-hand one is what the verdict names", () => {
+  const answer = readiness(
+    candidate({
+      checks: [
+        { ...passed("static"), conclusion: "FAILURE" },
+        { ...passed("by-hand"), conclusion: "FAILURE" },
+      ],
+    })
+  );
+  assert.equal(answer.kind, "bounce");
+  assert.match(
+    answer.kind === "bounce" ? answer.reason : "",
+    /^checks that did not pass on its head/u
+  );
+});
+
 test("a running check waits, a failed one gets a verdict, a failed by-hand check bounces, and a missing one is left to the train's own run", () => {
   const running: Check = { name: "static", status: "IN_PROGRESS" };
   const failed: Check = { ...passed("static"), conclusion: "FAILURE" };
