@@ -163,7 +163,12 @@ export const gmail = (
           Layer.provideMerge(quick(options))
         )
       ),
-      Layer.provide(Layer.succeed(Route, options.route ?? "api"))
+      // As shipped is what connect/tools ships, not what this file says.
+      Layer.provide(
+        options.route === undefined
+          ? Layer.empty
+          : Layer.succeed(Route, options.route)
+      )
     ),
     options.isDoorAll === true ? Layer.empty : connect,
     options.door ?? Layer.empty,

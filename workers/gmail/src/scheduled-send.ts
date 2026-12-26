@@ -4,7 +4,7 @@
 // at instead, since sending uses it up. Gone means that the mail went out; still there after a
 // while means that nobody can say, and the person is told so.
 import { RefusedBy } from "connect/tool-contract";
-import { asRun } from "connect/tools";
+import { asRun, Route } from "connect/tools";
 import { Context, Duration, Effect, Option, Schema } from "effect";
 import { asUnit } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
@@ -67,6 +67,7 @@ export const Outcome = Schema.Struct({
   failure: Schema.optionalKey(Schema.String),
   gmail_status: Schema.optionalKey(Schema.Int),
   may_have_gone_out: Schema.optionalKey(Schema.Boolean),
+  by_tools: Schema.optionalKey(Schema.Boolean),
   message_id: Schema.optionalKey(Schema.String),
   refused_by: Schema.optionalKey(RefusedBy),
   status: Schema.Literals(["sent", "gone", "changed", "failed"]),
@@ -119,10 +120,9 @@ const whatBecameOf = Effect.fnUntraced(function* whatBecameOf(
       stillOwned(owner, payload.account).pipe(
         Effect.andThen(
           stillThere({ account: payload.account, id: payload.draft_id }, () =>
-            draftNow(payload)
+            draftNow(payload).pipe(Effect.mapError(gone(payload.draft_id)))
           )
         ),
-        Effect.mapError(gone(payload.draft_id)),
         asRun,
         asUnit("gmail.scheduled.look", { scheduled_id: payload.id })
       )
@@ -150,7 +150,7 @@ export const mayBeOut = ({ may_have_gone_out, send_attempts = 0 }: Scheduled) =>
  * Sends the draft. Just before Gmail is asked, the row says that the mail may have gone out, and
  * after a plain refusal that it has not: so a run replayed after a crash knows.
  */
-export const sendNow = (
+const attempts = (
   payload: Payload
 ): Effect.Effect<Outcome, CallFailed, IIIWorker | ScheduleJournal> =>
   Effect.gen(function* send() {
@@ -256,3 +256,17 @@ export const sendNow = (
       yield* Effect.sleep(wait);
     }
   });
+
+/** The same, saying which way it failed: what the person can do about it is not the same. */
+export const sendNow = (payload: Payload) =>
+  attempts(payload).pipe(
+    Effect.flatMap((outcome) =>
+      Route.pipe(
+        Effect.map((route): Outcome =>
+          route === "tools" && outcome.status === "failed"
+            ? { ...outcome, by_tools: true }
+            : outcome
+        )
+      )
+    )
+  );

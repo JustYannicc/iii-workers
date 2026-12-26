@@ -73,7 +73,8 @@ export const lookFirst = (why: Failure): Failure => {
   const { code, may_have_run, redirected_to, retry_after, status } = why;
   return new ServiceRefused({
     ...given({ code, may_have_run, redirected_to, retry_after }),
-    reason,
+    // Its own words go on after the reason then, and bring the full stop.
+    reason: may_have_run === true ? reason.replace(/\.$/u, "") : reason,
     service: name,
     status,
   });
@@ -81,7 +82,8 @@ export const lookFirst = (why: Failure): Failure => {
 
 /**
  * Looks whether a draft is, right now, what was approved, and fails when it is not or nobody can
- * tell. Gmail's own is isStill; a way that may not ask the API brings one that does not.
+ * tell. Gmail's own is isStill; a way that may not ask the API brings one that does not, and says
+ * itself, as DraftNotFound, when the draft is gone.
  */
 export type Look<E, R> = (
   draft: DraftOf,
@@ -165,13 +167,13 @@ export const sendApproved = <
   Effect.gen(function* send() {
     const looking: Effect.Effect<
       void,
-      LE | Effect.Error<ReturnType<typeof isStill>>,
+      DraftNotFound | LE | Effect.Error<ReturnType<typeof isStill>>,
       LR | Effect.Services<ReturnType<typeof isStill>>
     > =
       look === undefined
-        ? isStill(account, id, approved)
+        ? isStill(account, id, approved).pipe(Effect.mapError(gone(id)))
         : look({ account, id }, approved);
-    yield* looking.pipe(Effect.mapError(gone(id)));
+    yield* looking;
     yield* justBefore;
     const answer = yield* way === undefined
       ? byGmail({ account, id })

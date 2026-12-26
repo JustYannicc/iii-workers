@@ -7,6 +7,7 @@ import { defineTools } from "connect/tools";
 import { Effect, Schema } from "effect";
 
 import type { Message } from "./contracts.ts";
+import { LeftOutReason } from "./message-contracts.ts";
 import { service, TOOL_MARKS } from "./service.ts";
 
 const tools = defineTools(service.service, TOOL_MARKS);
@@ -36,6 +37,18 @@ type ToolMessage = typeof ToolMessage.Type;
 
 const Threads = Schema.Struct({
   nextPageToken: Schema.optionalKey(Schema.String),
+  omittedContent: Schema.optionalKey(
+    Schema.Struct({
+      omittedReasonCounts: Schema.optionalKey(
+        Schema.Array(
+          Schema.Struct({
+            omittedCount: Schema.optionalKey(Schema.Int),
+            reason: Schema.optionalKey(Schema.String),
+          })
+        )
+      ),
+    })
+  ),
   threads: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
@@ -87,6 +100,11 @@ const summaryOf = (threadId: string, message: ToolMessage): Message => {
   };
 };
 
+const isReason = Schema.is(LeftOutReason);
+/** One Google adds later, or leaves out, is no kind anybody can say. */
+const reasonOf = (reason: string | undefined): LeftOutReason =>
+  isReason(reason) ? reason : "OMISSION_REASON_UNSPECIFIED";
+
 /** The most conversations one call answers. */
 const PAGE = 50;
 /** Google may answer an empty page with more behind it; each page counts as ten of the day's calls. */
@@ -95,6 +113,7 @@ const MOST_PAGES = 4;
 /**
  * The messages a search finds in one account, newest first. Google searches conversations and
  * answers up to five messages of each, so a message beside the one that matched can be among them.
+ * What it leaves out it says by kind and number alone, page by page, and so does this.
  */
 export const searchByTools = (
   account: string | undefined,
@@ -103,6 +122,7 @@ export const searchByTools = (
 ) =>
   Effect.gen(function* searchThreads() {
     const found: Message[] = [];
+    const leftOut = new Map<LeftOutReason, number>();
     let pageToken = "";
     for (let page = 0; page < MOST_PAGES; page += 1) {
       const asked = {
@@ -110,7 +130,11 @@ export const searchByTools = (
         query,
         view: "THREAD_VIEW_MINIMAL",
       };
-      const { nextPageToken = "", threads = [] } = yield* tools.callTool(
+      const {
+        nextPageToken = "",
+        omittedContent,
+        threads = [],
+      } = yield* tools.callTool(
         "search_threads",
         {
           account,
@@ -123,12 +147,23 @@ export const searchByTools = (
           messages.map((message) => summaryOf(id, message))
         )
       );
+      for (const each of omittedContent?.omittedReasonCounts ?? []) {
+        const reason = reasonOf(each.reason);
+        leftOut.set(
+          reason,
+          (leftOut.get(reason) ?? 0) + (each.omittedCount ?? 0)
+        );
+      }
       pageToken = nextPageToken;
       if (found.length >= limit || pageToken === "") {
         break;
       }
     }
-    return found
-      .toSorted((a, b) => b.received_at.localeCompare(a.received_at))
-      .slice(0, limit);
+    return {
+      left_out: Array.from(leftOut, ([reason, count]) => ({ count, reason })),
+      messages: found
+        .toSorted((a, b) => b.received_at.localeCompare(a.received_at))
+        .slice(0, limit),
+      more_pages: found.length < limit && pageToken !== "",
+    };
   });
