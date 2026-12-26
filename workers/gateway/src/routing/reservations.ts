@@ -11,6 +11,7 @@ import { digest } from "./store.ts";
 import type { State, Hold } from "./store.ts";
 import { refusal, RoutingError } from "./types.ts";
 import type { Outcome, Request, RouterOptions, Ticket } from "./types.ts";
+import { waitSeconds } from "./waiting.ts";
 
 export const snapshot = (state: State): Snapshot => {
   const streams = new Map<
@@ -59,30 +60,6 @@ export const snapshot = (state: State): Snapshot => {
     }
   }
   return { streams: [...streams.values()], charges };
-};
-
-const delay = (routes: readonly Route[], view: Snapshot, now: number) => {
-  const hints = routes.map((r) => {
-    const stream = view.streams.find(
-      (s) => s.provider === r.provider && s.account === r.account
-    );
-    if (stream && stream.retryAt > now) {
-      return stream.retryAt - now;
-    }
-    if (
-      !r.healthy ||
-      !r.connected ||
-      !r.windows.length ||
-      (stream && stream.count >= r.maxStreams)
-    ) {
-      return 1000;
-    }
-    return Math.min(
-      ...r.windows.map((w) => (w.resetAt === null ? 1000 : w.resetAt - now))
-    );
-  });
-  const seconds = Math.ceil(Math.min(...hints) / 1000);
-  return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : 1;
 };
 
 /** Bind the requested spelling and exact restriction to this hold. A newly
@@ -226,7 +203,19 @@ const selectionFailure = (
   ) {
     return unreadable();
   }
-  const seconds = delay(routes.length ? routes : excluded, view, now);
+  const { seconds, back } = waitSeconds(
+    routes.length ? routes : excluded,
+    view,
+    estimate,
+    now
+  );
+  if (attempt === 2 && back !== undefined) {
+    return new RoutingError({
+      reason: "capacity",
+      retryAfterSeconds: seconds,
+      backInSeconds: back,
+    });
+  }
   // An excluded account can supply a retry delay, never demand evidence.
   return attempt === 1 &&
     routes.length > 0 &&

@@ -48,6 +48,17 @@ For provider quota, the router uses the reported balance without subtracting the
 
 A new window's reading covers pre-reset settlements. An open turn still counts across reset. If it settles in the new window, it needs a later reading there. For local metered limits, polls never restore capacity. Each debit expires at the end of the period containing settlement or recovery.
 
+### How long a refused caller waits
+
+`retryAfterSeconds` names when the first account is usable again, in whole seconds and never below one. An account waits for the last of its limits that is used up:
+
+- A limit the provider reports as used up waits for its reset, which can be days away for a week.
+- A limit that only the pool's own bookings fill waits for the next reading. The proxy hands out one reading for 45 seconds, and the first request after that reads the provider again. While running answers alone fill an account, a caller can be told so more than once.
+- A limit without a reset time waits for the next reading too.
+- An account that rests after a refusal waits at least until its rest ends.
+
+Another Claude family's empty week does not count for an account that could still serve the model as a last resort. A full stream count or an account that can't serve for another reason gives one second. A metered account keeps the end of its first period as the hint. When two accounts refused one request, the caller gets the shorter wait, as far as the second one is known to come back.
+
 ### Replacing a router
 
 Holds written before dispatch checks lack the authorization binding. A replacement can recover their estimates and session pins but cannot use those tickets to send. Keep the pool key unchanged and advance the generation on replacement.

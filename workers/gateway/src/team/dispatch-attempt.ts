@@ -155,9 +155,10 @@ export const unsent: Result = {
 const upstreamFailure = async (response: Response): Promise<Result> => {
   await response.body?.cancel();
   if (response.status === 429) {
-    const retryAfterSeconds = retryDelay(
-      response.headers.get("retry-after"),
-      Date.now()
+    // Zero, or a date that has passed, still means: not right now.
+    const retryAfterSeconds = Math.max(
+      1,
+      retryDelay(response.headers.get("retry-after"), Date.now())
     );
     return {
       status: "throttled",
@@ -184,7 +185,7 @@ const quotaRefusal = (response: Response): Result | undefined => {
   }
   const retryAfterSeconds = Math.min(
     60,
-    retryDelay(response.headers.get("retry-after"), Date.now())
+    Math.max(1, retryDelay(response.headers.get("retry-after"), Date.now()))
   );
   return {
     status: "denied",

@@ -132,7 +132,7 @@ const proveDispatch = Effect.gen(function* exercise() {
         if (requests.length === 1 || throttle) {
           return new Response(null, {
             status: 429,
-            headers: { "retry-after": "120" },
+            headers: { "retry-after": throttle ? "300" : "120" },
           });
         }
         return Response.json({
@@ -298,11 +298,12 @@ const proveDispatch = Effect.gen(function* exercise() {
   assert.equal(yield* outbox.flush, 0);
   restored = true;
   throttle = true;
-  assert.deepEqual(yield* submit, {
-    status: 429,
-    code: "capacity",
-    retryAfterSeconds: 120,
-  });
+  // The account that rested first is back before the one that refused now.
+  const both = yield* submit;
+  assert.equal(both?.status, 429);
+  assert.equal(both.code, "capacity");
+  const { retryAfterSeconds: wait = 0 } = both;
+  assert.ok(wait > 60 && wait <= 120, `${wait}`);
   assert.equal(requests.length, 3);
   assert.equal((yield* submit)?.status, 429);
   assert.equal(requests.length, 3);

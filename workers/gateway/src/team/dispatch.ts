@@ -168,6 +168,21 @@ const keepRefusal = (first: Attempted, second: Attempted): Attempted => {
     : second;
 };
 
+// The proxy's own refusal of a used-up account arrives as unavailable.
+const waitOf = (refused: Refusal | undefined) =>
+  refused?.code === "capacity" || refused?.code === "unavailable"
+    ? refused.retryAfterSeconds
+    : undefined;
+
+// Two accounts are out. The caller waits for the one that is back first.
+const sooner = (
+  refused: Refusal | undefined,
+  back = Number.POSITIVE_INFINITY
+) =>
+  refused?.code === "capacity" && (refused.retryAfterSeconds ?? 0) > back
+    ? { ...refused, retryAfterSeconds: back }
+    : refused;
+
 const dispatch = (
   services: Services,
   principal: Principal,
@@ -414,7 +429,7 @@ const dispatch = (
           return retried.failure.reason === "capacity" ||
             retried.failure.inventory ||
             outweighs(first, refused)
-            ? result.failure
+            ? sooner(result.failure, retried.failure.backInSeconds)
             : refused;
         }
         ticket = retried.success;
@@ -442,7 +457,7 @@ const dispatch = (
           ? routingFailure(unavailable())
           : (throttle ?? result.failure);
       }
-      return result.failure;
+      return sooner(result.failure, waitOf(throttle));
     })
   ).pipe(
     Effect.match({ onFailure: routingFailure, onSuccess: (value) => value })

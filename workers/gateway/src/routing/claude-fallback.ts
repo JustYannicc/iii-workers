@@ -15,21 +15,48 @@ const suffix = (bucket: string) => bucket.slice(bucket.lastIndexOf("-") + 1);
 
 type Limits = Pick<Selection, "now" | "maxAgeMs" | "snapshot" | "estimate">;
 
+/** The limits that must still have something left for a last resort. None if
+ * another family's empty week is not the only zero. */
+const positiveWindows = (route: Route, now: number) => {
+  let scope: string | undefined;
+  return slug.test(route.account)
+    ? positiveClaudeWindows(route, now, (w) => {
+        const prefix = w.bucket.slice(0, w.bucket.lastIndexOf("-"));
+        scope ??= prefix;
+        return scope === prefix && slug.test(prefix)
+          ? suffix(w.bucket)
+          : undefined;
+      })
+    : undefined;
+};
+
+/** The limits that keep the account from serving this model, last resort
+ * included: another family's empty week is none, also while an own one is
+ * empty too. */
+export const bindingWindows = (route: Route, now: number) => {
+  const served = positiveWindows(
+    {
+      ...route,
+      windows: route.windows.map((w) =>
+        w.remaining === 0 && claudeWindowApplies(route.model, suffix(w.bucket))
+          ? { ...w, remaining: 1 }
+          : w
+      ),
+    },
+    now
+  );
+  return served
+    ? route.windows.filter((w) => served.some((s) => s.bucket === w.bucket))
+    : route.windows;
+};
+
 // Only a provider zero can unlock this path. Check the complete reading,
 // including every limit that will be omitted from the reservation.
 export const fallbackRoute = (
   route: Route,
   input: Limits
 ): Route | undefined => {
-  if (!slug.test(route.account)) {
-    return;
-  }
-  let scope: string | undefined;
-  const positive = positiveClaudeWindows(route, input.now, (w) => {
-    const prefix = w.bucket.slice(0, w.bucket.lastIndexOf("-"));
-    scope ??= prefix;
-    return scope === prefix && slug.test(prefix) ? suffix(w.bucket) : undefined;
-  });
+  const positive = positiveWindows(route, input.now);
   if (
     !positive ||
     !select({
