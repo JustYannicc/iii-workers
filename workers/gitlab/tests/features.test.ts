@@ -310,7 +310,7 @@ test("several at once say each in few words", () => {
   );
   assert.match(
     said,
-    /issues: all signed in \(was members\), wiki: all signed in \(was nobody\), merge requests: all signed in \(was members\)/u
+    /issues: all signed in \(was members\), wiki: all signed in \(was nobody\), merge requests: all signed in \(was Reporters\+\)/u
   );
   assert.match(said, /People outside the project can then read/u);
 });
@@ -495,6 +495,10 @@ const SAID = {
   "nobody signed in,an account,Guest,Planner,Reporter":
     /^anybody(?:, signed in or not)?$/u,
 };
+/** Where the line says whom a part lets in, in full and in few words. */
+const FULLY = /: [^:]+ for (?<after>.+?),? instead of (?<before>[^.]+)\. /u;
+const IN_FEW_WORDS =
+  /\): [^:]+: (?<after>[^(]+) \((?:was|WAS) (?<before>[^)]+)\)\. /u;
 const isSet = (key: string): key is keyof typeof SAID => key in SAID;
 test("every change says whom each part lets in, before and after", () => {
   let said = 0;
@@ -522,10 +526,8 @@ test("every change says whom each part lets in, before and after", () => {
               assert.match(card, /changes nothing for anybody/u);
             } else {
               said += 1;
-              const found =
-                /: [^:]+ for (?<after>.+?),? instead of (?<before>[^.]+)\. /u.exec(
-                  card
-                )?.groups;
+              const found = (FULLY.exec(card) ?? IN_FEW_WORDS.exec(card))
+                ?.groups;
               for (const [level, words] of [
                 [to, found?.after],
                 [now, found?.before],
