@@ -8,6 +8,7 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { NeedsPersonApproval } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import { AskFailure, asking, refused } from "./asking.ts";
 import { NeedsAnotherRoute } from "./reach.ts";
@@ -166,10 +167,12 @@ export const keepContactPointSecrets = defineFunction({
     "grafana::contact-points::secrets::keep",
     "Keeps a contact point's secrets in iii's secret store and returns a secret:// name for each, so another worker can use them."
   ),
-  input: Schema.Struct({
-    account,
-    uid: Id.annotate({ description: "The contact point's uid." }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      uid: Id.annotate({ description: "The contact point's uid." }),
+    })
+  ),
   output: Schema.Struct({
     secrets: Schema.Record(Schema.String, Schema.String).annotate({
       description: "Each secret setting's secret:// name.",
