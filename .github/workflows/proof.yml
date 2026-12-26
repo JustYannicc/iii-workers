@@ -5,22 +5,23 @@ on:
 permissions:
   contents: read
 # L11 the providers, L12 the clients on top. What changed since run 51956765906; the rest is green there.
+# iii's main (L0) is merged in at L5: what it changed beside this stack is run again.
 # A stack of commits, each on top of the one before; L0 is main. L13 goes on L9.
 env:
-  L0: 853b8350d842bf8a126a52f2640b1584e6daa84c
+  L0: 2b0b1f5fe25af64ffecdeccc836584fbd863b206
   L1: 4dd701ffc39159398957d296f17b17bdb2341c1e
   L2: 7d047d4f702434f05c17a4c1f2b5b87886b13bc5
   L3: 6f9618638ced17a7b19d6dfc68938e0fa043592e
   L4: 23b4c2e2487218df3c88d2b7cdb522618f09d928
-  L5: 2c5d2bf43041782b37726447b6cc554b2e59bf90
-  L6: 5254d2a5765e5b5bc9fa7bb90ce6e82f302f6bbc
-  L7: 34ff8640f8cccec7e548090cbd7d45d9bfdec0bd
-  L8: c0d101a33e5da1fbc7f7a68a9d65b0326de9b65a
-  L9: 7458cdbc43e01e43dc55e56f4fe6d6a67b356860
-  L10: fdc494c88c895e0fb6175a6be92ba452cc2f1d16
-  L11: 55f285558ec5d6f7582ae5f415a96ee4f3aa1940
-  L12: bafca2fe5b458c0dd157ee7ebd0466cd00e3aa28
-  L13: 5d1a8783d154f82d5fef78c072e5c289901ea51c
+  L5: 6827d6104518a930dbec402ed2cf6851b87eda72
+  L6: f790d77ceb7fcad9f0a7f6a3c5a61da86d26776c
+  L7: 0822863b30c86e9895c1e8da5e8ca5ba83b5193d
+  L8: 18807d6603650855296ba2fa157315e196f7d860
+  L9: 8f3e7e7f68a538d23f3fd61d8ac8b924727614e6
+  L10: 357aac6bb5ac6ae93ec9d1b63ca3ddfa1aa290d0
+  L11: 378ac96fcee9f758029c84f657ed2a975e120f38
+  L12: 24d62a06d994aa0e274d35032ea6fe7afb5d342a
+  L13: 91eae5b4978b642c40daaae624a310e327b6394e
 
 jobs:
   test:
@@ -35,6 +36,8 @@ jobs:
           - { name: providers, layers: "11", kind: crates, crates: "provider-kimi provider-xai provider-deepseek provider-opencode-go provider-openrouter provider-gemini", pages: "llm-router provider-kimi provider-xai provider-deepseek provider-opencode-go provider-openrouter provider-gemini", engine: true }
           - { name: clients, layers: "12", kind: clients, pages: "harness ade ide telegram-bot eval" }
           - { name: harness, layers: "12 13", kind: harness, pages: harness, engine: true }
+          - { name: harness-5, layers: "5", kind: harness, pages: harness, engine: true }
+          - { name: merged, layers: "11", kind: merged, crates: "provider-claude-code provider-openai provider-openai-codex acp-client", pages: "llm-router provider-claude-code provider-openai provider-openai-codex acp-client", engine: true }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -90,7 +93,7 @@ jobs:
             echo "::group::$what"
             if "$@" 2>&1 | tee "$out"; then ended=ok; else ended=FAILED; failed=1; fi
             # A test that skips itself proves nothing. The harness has some for other machines.
-            if [[ "$KIND" =~ ^(router|crates|contracts)$ ]] && grep -E "^(skipping|skipped): " "$out"; then ended="FAILED, skipped itself"; failed=1; fi
+            if [[ "$KIND" =~ ^(router|crates|contracts|merged)$ ]] && grep -E "^(skipping|skipped): " "$out"; then ended="FAILED, skipped itself"; failed=1; fi
             echo "::endgroup::"
             echo "RESULT $what: $ended; $(grep -E '^test result|Tests  |[0-9]+ passed' "$out" | grep -oE '[0-9]+ passed' | awk '{s+=$1} END {print s+0}') tests passed"
           }
@@ -169,6 +172,12 @@ jobs:
             for pages in ide/ui eval/ui ade/ui; do
               step "$pages build" pnpm --dir "$pages" build
               step "$pages tests" pnpm --dir "$pages" test
+            done
+          }
+          merged() {
+            for name in $CRATES; do
+              lint "$name"
+              step "$name tests" crate "$name" cargo test --locked --all-features --no-fail-fast -- --show-output --test-threads=1
             done
           }
           linted() { for name in $CRATES; do lint "$name"; done; }
