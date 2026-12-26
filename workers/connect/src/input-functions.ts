@@ -172,12 +172,20 @@ export const removeInputLive = implement(removeInput, (input) =>
     const { declared, record, service } = yield* resolveInput(input);
     const given = givenKey(service.id, input.input);
     const isForOne = declared?.for_whom === true;
+    const tellGone = tellInput(record, service.id, input.input, "not_given");
+    const deleted = (isAhead: boolean) =>
+      deleteKept({ input: given, isForOne: isAhead, record }).pipe(
+        Effect.mapError(unavailable(service))
+      );
     if (input.asked_only !== true) {
-      // One given before the service said that it is for one person goes too.
-      for (const each of isForOne ? [true, false] : [false]) {
-        yield* deleteKept({ input: given, isForOne: each, record }).pipe(
-          Effect.mapError(unavailable(service))
+      yield* deleted(isForOne);
+      if (isForOne) {
+        // It is gone: the account says so, whatever becomes of one given before the service said
+        // that it is for one person.
+        yield* updateAccount(record, (current) =>
+          withoutAhead(current, [given])
         );
+        yield* deleted(false).pipe(Effect.tapError(() => tellGone));
       }
     }
     yield* updateAccount(record, (current) => {
@@ -192,7 +200,7 @@ export const removeInputLive = implement(removeInput, (input) =>
           : withoutAhead(asked, [given]);
       return input.asked_only === true ? left : withoutGiven(left, given);
     });
-    yield* tellInput(record, service.id, input.input, "not_given");
+    yield* tellGone;
     return {
       account: record.account,
       input: input.input,

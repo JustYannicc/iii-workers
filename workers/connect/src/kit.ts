@@ -34,16 +34,21 @@ import {
 import type { ExactAccount, Service, Withheld } from "./contracts.ts";
 import { codeIn, refusalBody } from "./error-code.ts";
 import type { Refusal } from "./error-code.ts";
-import { serviceRefused, unavailable, unexpectedAnswer } from "./failures.ts";
+import {
+  inputNotGiven,
+  serviceRefused,
+  unavailable,
+  unexpectedAnswer,
+} from "./failures.ts";
 import { GOOGLE_APIS_PAGE, googleApiOf } from "./google-apis.ts";
 import { REDIRECTS } from "./http-redirects.ts";
+import { isNotGivenFor } from "./inputs-ahead.ts";
 import { fromSaying, say, sayingOf, statusMeant as meantBy } from "./said.ts";
 import type { Said } from "./said.ts";
 import { asksSecret, PAYLOADS_ON } from "./secret-answers.ts";
 import { wordsOf } from "./service-choice.ts";
 import { serviceContract } from "./service-contract.ts";
 
-export { InputRefused } from "./contracts.ts";
 export type { Service } from "./contracts.ts";
 export { inputFor } from "./inputs-ahead.ts";
 
@@ -419,8 +424,12 @@ export const defineService = (service: Service) => {
         // Only the worker that registered the service sends for it, or one whoever runs the engine
         // lists beside it (CONNECT_SENDERS): any other is a fault in it.
         NotOwner: Effect.die,
-        // A path connect refuses, or the service not being registered, is a fault in the worker.
-        RequestRefused: Effect.die,
+        // An input for one person whose hour is over is no fault: whoever calls asks for it again.
+        // Any other request connect refuses, or the service not being registered, is one in the worker.
+        RequestRefused: (refused) =>
+          isNotGivenFor(refused.said)
+            ? Effect.fail(inputNotGiven(fromSaying(refused.said)))
+            : Effect.die(refused),
         UnknownService: Effect.die,
       })
     );
@@ -495,7 +504,7 @@ export const defineService = (service: Service) => {
   });
 
   // One request through connect; a non-2xx answer is `ServiceRefused`.
-  const exchange = Effect.fn(`${service.id}.send`)(function* exchange(
+  const exchanged = Effect.fn(`${service.id}.send`)(function* exchange(
     input: AccountCall | ReadingPost,
     answer: "json" | "base64"
   ) {
@@ -506,6 +515,13 @@ export const defineService = (service: Service) => {
     yield* stopped(input, response);
     return yield* accepted(response, answer);
   });
+
+  // Only a request that carries an input for one person can lack one: elsewhere it is a fault.
+  const exchange = (
+    input: AccountCall | ReadingPost,
+    answer: "json" | "base64"
+  ) =>
+    exchanged(input, answer).pipe(Effect.catchTag("InputNotGiven", Effect.die));
 
   /**
    * Send a request for a path the caller chose, and return the answer's body with the headers connect
@@ -525,7 +541,12 @@ export const defineService = (service: Service) => {
   ) {
     let asked = input;
     for (let sent = 0; ; sent += 1) {
-      const response = yield* asNamed(asked, asked.account, "json", "away");
+      const response = yield* asNamed(
+        asked,
+        asked.account,
+        "json",
+        "away"
+      ).pipe(Effect.catchTag("InputNotGiven", Effect.die));
       const redirect = "redirect" in response ? response.redirect : undefined;
       if (redirect === undefined) {
         return yield* unavailable(service.id, say("kit.redirect-unknown"));
@@ -561,6 +582,15 @@ export const defineService = (service: Service) => {
   /** Send a request as an account and return the answer's body. A non-2xx answer is `ServiceRefused`. */
   const send = (input: AccountCall | ReadingPost) =>
     exchange(input, "json").pipe(Effect.map((response) => response.body));
+
+  /**
+   * `send` for a request that carries an input given for one person (`inputFor`). While it is not
+   * given for them, never or no longer, nothing is sent and it fails with `InputNotGiven`
+   * (`connect/contracts`), which the function names among its failures: its caller has it asked for,
+   * and calls again.
+   */
+  const sendGiven = (input: AccountCall) =>
+    exchanged(input, "json").pipe(Effect.map((response) => response.body));
 
   /**
    * Send a request and return the answer's body with the headers connect passes back: `link` for
@@ -695,8 +725,8 @@ export const defineService = (service: Service) => {
      * it, and for whom when it is for one person; the request then names them with `inputFor`. It
      * answers at once: `asked`, `given` when it is there already, or `taken` while it is for somebody
      * else. For a function that does nothing but ask: one that needs an approval does not call it
-     * before the person approved. An id or name connect does not take is an `InputRefused` that says
-     * why, which the function names among its failures.
+     * before the person approved. An id or name connect does not take is an `InputRefused`
+     * (`connect/contracts`) that says why, which the function names among its failures.
      */
     askInput: (input: Omit<typeof askInput.input.Type, "service">) =>
       call(askInput, { ...input, service: service.id }).pipe(
@@ -716,6 +746,7 @@ export const defineService = (service: Service) => {
       ),
     download,
     send,
+    sendGiven,
     sendHeld,
     sendHeldWithHeaders: exchangeHeld,
     sendWithHeaders,

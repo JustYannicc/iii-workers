@@ -321,6 +321,10 @@ export interface Filled<R> {
 const refuse = (service: Service, reason: Said) =>
   requestRefused(say("inputs.refused", { reason, service: nameOf(service) }));
 
+/** What a request is refused with whose input for one person is not given for them (isNotGivenFor). */
+export const notGivenFor = (service: Service) =>
+  refuse(service, say("inputs.not-given-for"));
+
 /**
  * What the store holds of an input: `sent` as it is kept, and `text`, the value a request may carry,
  * which there is only while the secret is connect's alone and for this very person. Fails when the
@@ -385,7 +389,7 @@ const valueOf = Effect.fnUntraced(function* valueOf(
     // Never asked for here: the request has the id alone, and the person needs a name.
     const ahead = aheadOf(record, key, yield* now);
     if (ahead?.given !== true) {
-      return yield* refuse(service, say("inputs.not-given-for"));
+      return yield* notGivenFor(service);
     }
     if (ahead.for?.id !== whom) {
       return yield* refuse(service, say("inputs.given-for-another"));
@@ -403,7 +407,7 @@ const valueOf = Effect.fnUntraced(function* valueOf(
     )
   );
   if (whom !== undefined && text === undefined) {
-    return yield* refuse(service, say("inputs.not-given-for"));
+    return yield* notGivenFor(service);
   }
   if (!sole) {
     return missing(say("inputs.no-longer-alone"));

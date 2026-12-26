@@ -154,6 +154,11 @@ export interface World {
   readonly refuseReaders: Set<string>;
   /** Names the token store refuses to delete, as a store failing on one would. */
   readonly refuseRemoves: Set<string>;
+  /**
+   * connect has no manager token to show the store, which then refuses to delete a name nothing is
+   * stored under, as iii's secrets worker does.
+   */
+  noManagerToken: boolean;
   /** How many values the token store has taken, connect's own key aside. */
   writes: number;
   /** How many times the token store has been read. */
@@ -191,6 +196,7 @@ type StoreWorld = Pick<
   | "beforeWrite"
   | "refuseReaders"
   | "refuseRemoves"
+  | "noManagerToken"
   | "loseNextAnswer"
   | "failNextWrite"
   | "readersOf"
@@ -350,7 +356,8 @@ const makeLayer = (
     remove: (name) =>
       Effect.gen(function* remove() {
         yield* world.whileRemoving?.(name) ?? Effect.void;
-        if (world.storeDown || world.refuseRemoves.has(name)) {
+        const isRefused = world.noManagerToken && !secrets.has(name);
+        if (world.storeDown || world.refuseRemoves.has(name) || isRefused) {
           return yield* new TokenStoreFailed({
             operation: "delete a sign-in",
             reason: "down",
@@ -565,6 +572,7 @@ export const makeWorld = (
     beforeWrite: undefined,
     refuseReaders: new Set<string>(),
     refuseRemoves: new Set<string>(),
+    noManagerToken: false,
     failNextWrite: false,
     loseNextAnswer: false,
     reads: 0,

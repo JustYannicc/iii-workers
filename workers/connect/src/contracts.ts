@@ -3073,6 +3073,8 @@ export const listAccounts = defineFunction({
   description:
     "Lists accounts, including sign-ins a worker manages through its own steps. A call names one by its account, which always works, or by its title, except for an account signed in on a website, one its worker signs in, or a title that was another account's before. Worker-driven rows omit identity because a login can be a private phone number. Set needs_person to true to see only accounts waiting for someone to sign in again.",
   id: "connect::accounts::list",
+  // An observer would see what connect's own page is told: whom an input is for, by name.
+  observable: false,
   input: Schema.Struct({
     delivery: Schema.optionalKey(
       Schema.Boolean.annotate({
@@ -3414,6 +3416,20 @@ export class InputRefused extends Schema.TaggedError<InputRefused>()(
   }
 }
 
+/**
+ * A request that carries an input given for one person, while it is not given for this one: never, or
+ * its hour is over, or another request took it. The worker's kit answers it (`sendGiven`), and a
+ * function names it among its failures, since its caller can do something about it: ask first.
+ */
+export class InputNotGiven extends Schema.TaggedError<InputNotGiven>()(
+  "InputNotGiven",
+  { reason: SaidReason, said: Schema.optionalKey(SaidSpec) }
+) {
+  override get message() {
+    return `Nothing was sent: ${this.reason}`;
+  }
+}
+
 export const setInput = defineFunction({
   description:
     "Keeps one of a service's declared inputs for an account, given by the person on the Connections page: a text as they typed it, or a file's bytes, base64. Connect keeps it in the secret store with itself as the only reader. Replaces the one kept before; it takes effect at the next request.",
@@ -3501,6 +3517,8 @@ export const askInput = defineFunction({
     ServiceUnavailable,
   ]),
   id: "connect::inputs::ask",
+  // Whom it is for is for the person alone to read.
+  observable: false,
   input: Schema.Struct({
     ...AccountRef.fields,
     for: Schema.optionalKey(ForWhom),

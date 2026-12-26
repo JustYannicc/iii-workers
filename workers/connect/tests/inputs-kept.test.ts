@@ -14,6 +14,7 @@ import { removeInputLive } from "../src/input-functions.ts";
 import { aheadSecret, inputSecret } from "../src/input-names.ts";
 import { dropPast, lookThroughInputs, resumeAhead } from "../src/input-over.ts";
 import { inputFor } from "../src/inputs-ahead.ts";
+import { noteKept } from "../src/inputs-kept.ts";
 import { withInput } from "../src/inputs.ts";
 import {
   ADA,
@@ -383,6 +384,71 @@ test("an ask waits while the person deletes what was given, and is not told that
   assert.equal(at.made.secrets.has(KEPT), false);
 });
 
+test("Delete works without the store's manager token, also where nothing was given before", async () => {
+  const at = world();
+  await at.run(
+    Effect.gen(function* tokenless() {
+      yield* given;
+      at.made.noManagerToken = true;
+      yield* removeInputLive.handler({ ...main, input: "password" });
+      assert.equal((yield* record).inputs_ahead, undefined);
+    })
+  );
+  assert.equal(at.made.secrets.has(KEPT), false);
+  assert.equal(noted(at), 0);
+});
+
+test("a store that cannot say what it holds is asked to delete all the same", async () => {
+  const at = world();
+  await at.run(
+    Effect.gen(function* unsaid() {
+      yield* given;
+      at.made.readsDown = true;
+      yield* removeInputLive.handler({ ...main, input: "password" });
+    })
+  );
+  assert.equal(at.made.secrets.has(KEPT), false);
+});
+
+test("a note whose secret was never written goes at the next look, without the token too", async () => {
+  const at = world();
+  await at.run(
+    Effect.gen(function* unwritten() {
+      at.made.noManagerToken = true;
+      yield* noteKept({
+        input: "tasks:password",
+        isForOne: true,
+        record: yield* record,
+      });
+      assert.equal(noted(at), 1);
+      yield* nextLook;
+    }).pipe(onItsOwnClock)
+  );
+  assert.equal(noted(at), 0);
+});
+
+test("an account of another service that does not read holds up no clean-up", async () => {
+  const at = world();
+  await at.run(
+    Effect.gen(function* elsewhere() {
+      yield* given;
+      at.state(stateSet.id, {
+        key: keyOf("notes", "main"),
+        scope: "connect.accounts",
+        value: { ...UNREAD, service: "notes" },
+      });
+      yield* anHourLater(at.made);
+      at.made.refuseRemoves.add(KEPT);
+      yield* dropPast(yield* record);
+      assert.equal(noted(at), 1);
+      at.made.refuseRemoves.clear();
+      yield* nextLook;
+    }).pipe(onItsOwnClock)
+  );
+  assert.equal(at.made.secrets.has(KEPT), false);
+  assert.equal(noted(at), 0);
+});
+
 /** `password` as it was given before its service said that it is for one person. */
 const OLD = inputSecret("tasks", "main", "password");
 const givenBefore = (at: World) =>
@@ -396,8 +462,36 @@ const givenBefore = (at: World) =>
 const ENDS = {
   ask: ask(BO),
   delete: removeInputLive.handler({ ...main, input: "password" }),
+  look: lookThroughInputs,
   remove: removeAccountLive.handler(main),
 };
+
+test("once its value is deleted the account does not go on saying that it is given", async () => {
+  const at = world();
+  const seen = await at.run(
+    Effect.gen(function* halfway() {
+      yield* given;
+      // Both at once, as a connect stopped in between leaves them.
+      at.made.secrets.set(OLD, "from before");
+      at.made.changeAccount("tasks", "main", (stored) => ({
+        ...stored,
+        inputs: ["tasks:password"],
+      }));
+      at.made.refuseRemoves.add(OLD);
+      assert.equal((yield* record).inputs_ahead?.[0]?.given, true);
+      const exit = yield* Effect.exit(
+        removeInputLive.handler({ ...main, input: "password" })
+      );
+      return { exit, row: yield* record, told: at.told.at(-1) };
+    })
+  );
+  // The person hears that not all of it went, and the older one is still theirs to delete.
+  assert.match(saidNo(seen.exit), /ServiceUnavailable/u);
+  assert.equal(at.made.secrets.has(KEPT), false);
+  assert.equal(seen.row.inputs_ahead, undefined);
+  assert.deepEqual(seen.row.inputs, ["tasks:password"]);
+  assert.equal(seen.told, "not_given");
+});
 
 test.each(Object.entries(ENDS))(
   "an input that became one for one person leaves nothing of what was given before: %s",
