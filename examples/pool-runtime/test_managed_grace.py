@@ -37,6 +37,7 @@ class ServingDriver(Driver):
         self.wall = None
 
     bounded = docker_task.DockerTask.bounded
+    unanswered = docker_task.DockerTask.unanswered
     generation = docker_task.DockerTask.generation
     suspend_admission = docker_task.DockerTask.suspend_admission
     close_admission = docker_task.DockerTask.close_admission
@@ -228,7 +229,7 @@ class ServingGrace(unittest.TestCase):
     def test_permanent_loss_and_malformed_answers_end_the_grace_at_once(self):
         for change in [
             {"live": False}, {"still_live": False}, {"generation": 75, "still_live": False},
-            {"registered": False}, {"generation": 3}, {"generation": 1},
+            {"registered": False}, {"generation": 3},
             {"generation": b"8"}, {"generation": b"+7"}, {"generation": b"07"},
             {"generation": b"7 private"}, {"generation": b"9007199254740992"},
             {"pools": {"protocol": 1, "ready": False, "reason": "stopped"}},
@@ -393,8 +394,9 @@ class ServingGrace(unittest.TestCase):
     def test_a_failed_name_lookup_for_the_database_wins_over_the_wait(self):
         for lead in (0, 30):
             with self.subTest(lead=lead):
-                driver, errors = self.exercise([AWAY] * lead + [{**AWAY, **NAME_NOT_FOUND}], 1)
-                self.assertEqual(driver.now, 2 + lead * 5)
+                driver, errors = self.exercise([AWAY] * lead + [{**AWAY, **NAME_NOT_FOUND}] * 40, 1)
+                self.assertIn("readiness grace expired", errors)
+                self.assertLessEqual(driver.now, 2 + lead * 5 + 20 + 5)
                 self.assertIsNone(driver.serving_failure)
                 self.assertEqual(driver.trace.count("ready"), 1)
 

@@ -45,6 +45,18 @@ class GenerationUnavailable(Exception):
         self.database_unavailable = database_unavailable
 
 
+class NoAnswer(subprocess.SubprocessError):
+    """A serving check whose command failed. It says nothing about the pool."""
+
+    def __init__(self, error, stage, service=None):
+        super().__init__()
+        self.stage, self.service = stage, service
+        if isinstance(error, subprocess.CalledProcessError):
+            self.reason = f"exit {error.returncode}"
+        else:
+            self.reason = "not started" if isinstance(error, OSError) else "no JSON"
+
+
 class SocketCleanupError(RuntimeError):
     def __init__(self, cause):
         self.cause = cause
@@ -292,6 +304,14 @@ class DockerTask:
             raise ValueError
         return ident
 
+    def unanswered(self, error, stage, service=None):
+        """While serving, a command that failed or took too long is no finding. Otherwise the caller decides."""
+        if self.probe_deadline is None:
+            return
+        if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)):
+            raise error
+        raise NoAnswer(error, stage, service) from None
+
     def live(self):
         if not self.started:
             return True
@@ -301,7 +321,8 @@ class DockerTask:
         try:
             rows = self.docker("inspect", "--format", "{{.State.Status}} {{.RestartCount}}",
                                *self.started.values()).splitlines()
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, subprocess.SubprocessError) as error:
+            self.unanswered(error, "inspect")
             self.fail("service_state_unverified")
             raise
         if len(rows) != len(names):
@@ -335,12 +356,13 @@ class DockerTask:
             result = self.read(function, *args)
             if isinstance(result, dict):
                 return result
-        except subprocess.TimeoutExpired:
-            if self.probe_deadline is not None:
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            # A plain ValueError is JSON that breaks our rules, so it is an answer.
+            if type(error) is not ValueError:
+                role = function.partition("::")[0]
+                self.unanswered(error, "serving", role if role in SERVICES else "engine")
+            if isinstance(error, OSError):
                 raise
-
-        except (ValueError, subprocess.SubprocessError):
-            pass
         self.fail("service_state_unverified", "engine")
         return {}
 
@@ -377,7 +399,7 @@ class DockerTask:
     def gateway_registration(self):
         try:
             return console_port.gateway_rows(self.read)
-        except (subprocess.SubprocessError, ValueError, KeyError):
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError):
             # A failed reading says nothing about Gateway, and its supervisor makes its own.
             return None
 
@@ -525,6 +547,10 @@ class DockerTask:
                       file=sys.stderr, flush=True)
             if error.returncode in (74, 75, 76):
                 raise GenerationUnavailable(error.returncode != 74) from None
+            self.unanswered(error, "database")
+            raise
+        except OSError as error:
+            self.unanswered(error, "database")
             raise
         if not re.fullmatch(rb"[1-9][0-9]{0,15}", raw) or int(raw) > 2**53 - 1:
             raise ValueError

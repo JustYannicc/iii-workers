@@ -187,6 +187,37 @@ class OutsideReader(unittest.TestCase):
         self.pass_time(1200)
         self.expect()
 
+    def test_a_command_that_failed_is_not_the_first_fault(self):
+        for cause, service in (("readiness_grace_expired", None), ("service_exited", "engine")):
+            with self.subTest(cause=cause):
+                self.start()
+                self.ready()
+                self.observer.record("failure", "command_failed", "serving", "pools")
+                self.end(clean=False, failure=(cause, "serving", service))
+                self.pass_time(60)
+                self.expect("blocked", service=service)
+                host_control.acknowledge(PROJECT)
+                self.pass_time(60)
+
+    def test_a_check_that_fails_every_minute_raises_no_alarm_and_hides_none(self):
+        def stumble(minutes):
+            for _ in range(minutes):
+                self.observer.record("failure", "command_failed", "serving", "engine")
+                self.ready()
+                self.pass_time(60)
+
+        self.start()
+        self.ready()
+        stumble(120)
+        self.expect()
+        self.services = {"watch": {"healthy": False}}
+        stumble(3)
+        self.expect("unhealthy")
+        self.services = {}
+        stumble(4)
+        self.expect("cleared")
+        self.end(clean=True)
+
     def test_dead_service_is_one_message_and_one_when_the_next_run_serves(self):
         self.start()
         self.ready()

@@ -4,7 +4,7 @@ import sys
 import time
 
 from managed import host_schema
-from managed.docker_task import GenerationLost, GenerationUnavailable
+from managed.docker_task import GenerationLost, GenerationUnavailable, NoAnswer
 
 SERVING_GRACE = 20
 WAITING_SECONDS = 5
@@ -40,6 +40,10 @@ class Serving:
         self.waiting = None
         self.cause = None, 0
         self.starting = self.only_pools = False
+        # What failed to answer since the pool last served: (stage, service).
+        self.unanswered = set()
+        # This look could not verify the containers or the generation, or could not even start a command.
+        self.unverified = False
 
     def pause(self):
         if not self.paused:
@@ -51,10 +55,41 @@ class Serving:
             if self.decisions:
                 self.decisions.pause()
 
-    def status(self, role):
+    def ask(self, check, *args):
+        """Return whether the check was answered, and its answer."""
         try:
-            value = self.driver.status(role)
+            return True, check(*args)
+        except NoAnswer as error:
+            self.missed(error)
         except (TimeoutError, subprocess.TimeoutExpired):
+            pass
+        return False, None
+
+    def missed(self, error):
+        """Close admission. The terminal hears of every failure, the short host history of the first of each kind."""
+        if error.stage != "serving" or error.reason == "not started":
+            self.unverified = True
+        # Ctrl+C at the terminal reaches a running command too.
+        if self.stopping.is_set():
+            return
+        self.pause()
+        asked = error.stage, error.service
+        if asked not in self.unanswered:
+            self.unanswered.add(asked)
+            self.record("failure", "command_failed", *asked)
+        print(f"A serving check got no answer: {error.service or error.stage}, {error.reason}. Admission is closed.",
+              file=sys.stderr, flush=True)
+
+    def live(self):
+        answered, live = self.ask(self.driver.live)
+        if not answered:
+            self.unverified = True
+        require(live or not answered, "a managed service exited", "service_state_unverified")
+        return answered
+
+    def status(self, role):
+        answered, value = self.ask(self.driver.status, role)
+        if not answered:
             return False
         if role == "ledger":
             require(value in ({"state": "ready"}, {"state": "unavailable"}), "invalid Ledger status")
@@ -76,10 +111,11 @@ class Serving:
     def observe(self):
         self.starting = False
         self.only_pools = False
-        require(self.driver.live(), "a managed service exited", "service_state_unverified")
-        try:
-            registered = self.driver.serving_registered()
-        except (TimeoutError, subprocess.TimeoutExpired):
+        self.unverified = False
+        if not self.live():
+            return False, False
+        answered, registered = self.ask(self.driver.serving_registered)
+        if not answered:
             return False, False
         require(registered, "lost worker registration", "registration_missing")
         healthy = others = True
@@ -91,12 +127,12 @@ class Serving:
         # Only a positive connection failure on this final check can identify
         # database unavailability. No evidence carries across attempts.
         try:
-            generation = self.driver.generation()
+            answered, generation = self.ask(self.driver.generation)
         except GenerationLost:
             raise Failed("lost the task generation", "generation_changed") from None
         except GenerationUnavailable as error:
             return False, error.database_unavailable
-        except (TimeoutError, subprocess.TimeoutExpired):
+        if not answered:
             return False, False
         require(type(generation) is int and generation == self.token, "lost the task generation", "generation_changed")
         self.only_pools = others
@@ -118,8 +154,11 @@ class Serving:
         print("Waiting for something outside the pool:", away + ". Admission stays closed.", file=sys.stderr, flush=True)
 
     def resumed(self):
-        if self.waiting:
+        if self.unanswered:
+            print("Every serving check answers again.", file=sys.stderr, flush=True)
+        if self.waiting or self.unanswered:
             self.waiting = None
+            self.unanswered.clear()
             self.record("stage", "task_ready", "serving", generation=self.token)
 
     def record(self, *event, **details):
@@ -151,7 +190,8 @@ class Serving:
                 # answered the health probes. Recheck before readmission
                 # or attributing an outage to the database.
                 if ((healthy and self.paused) or unavailable) and time.monotonic() < deadline:
-                    require(self.driver.live(), "a managed service exited", "service_state_unverified")
+                    if not self.live():
+                        healthy = unavailable = False
                     if self.stopping.is_set():
                         return
                 away = None if healthy or unavailable else self.outside()

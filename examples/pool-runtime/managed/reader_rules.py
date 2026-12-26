@@ -81,8 +81,13 @@ class View:
 
 def ready_at(snapshot):
     """When this launch became ready, or None while the supervisor does anything else."""
-    stages = [row for row in snapshot["history"] if row["state"] == "stage"]
-    return stages[-1]["at"] if stages and stages[-1]["cause"] == "task_ready" else None
+    ready = None
+    for row in reversed([row for row in snapshot["history"] if row["state"] == "stage"]):
+        if row["cause"] != "task_ready":
+            break
+        # A pause of seconds ends with another such row. Watch and the writer kept reporting through it.
+        ready = row["at"]
+    return ready
 
 
 def host(control, snapshot, now):
@@ -96,7 +101,9 @@ def host(control, snapshot, now):
     if state == "blocked":
         history = snapshot["history"] if snapshot else []
         decisions = [row["state"] for row in history if row["state"].startswith("restart_")]
+        # A command that failed names whom it asked, not who is at fault.
         service = next((row["service"] for row in history if row["state"] == "failure" and row["service"]
+                        and row["cause"] != "command_failed"
                         and row["launchOrdinal"] == control["launchOrdinal"]), None)
         return View(**known, service=service,
                     down="exhausted" if decisions[-1:] == ["restart_exhausted"] else "blocked")
