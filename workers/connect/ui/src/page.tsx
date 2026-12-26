@@ -777,16 +777,8 @@ export const AccountsPage = ({
       remove: (suite, row) => {
         remove({ account: row.account, suite, who: accountTitle(row).title });
       },
-      cancelSignIn: (suite, row) => {
-        const { openSignIn } = row;
-        if (openSignIn?.id !== undefined) {
-          endSignIn({
-            account: row.account,
-            service: openSignIn.service,
-            open: openSignIn.id,
-            suite,
-          });
-        }
+      cancelSignIn: (suite, row, wait) => {
+        endSignIn({ row, suite, wait });
       },
       deleteInput: async (suite, row, input) =>
         await deleteOne({

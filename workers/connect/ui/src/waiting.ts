@@ -30,9 +30,13 @@ export interface Waiting {
   readonly account?: string;
   /**
    * For a web account signing in in iii's Browser panel: the service Continue is pressed for
-   * (connect::accounts::web-continue), with the account.
+   * (connect::accounts::web-continue), with the account, and the sign-in Cancel ends. A connect from
+   * before says that only in its list.
    */
-  readonly inBrowser?: { readonly service: string };
+  readonly inBrowser?: {
+    readonly open?: string;
+    readonly service: string;
+  };
   /** For an MCP server's account, whose sign-in mcp-client runs: the service has no suite's row. */
   readonly mcp?: McpWait;
   /** The site is being asked whether this sign-in worked: its result is on its way. */
@@ -130,11 +134,17 @@ export const inBrowserWaiting = (
   suite: string,
   account: string,
   service: string,
-  attempt: string
+  attempt: string,
+  open?: string
 ): readonly Waiting[] =>
   waiting.map((each) =>
     each.suite === suite
-      ? { ...each, account, attempt, inBrowser: { service } }
+      ? {
+          ...each,
+          account,
+          attempt,
+          inBrowser: open === undefined ? { service } : { open, service },
+        }
       : each
   );
 
@@ -189,6 +199,8 @@ export type WaitAction =
       readonly suite: string;
       readonly account: string;
       readonly service: string;
+      /** connect's id of the open sign-in. */
+      readonly open?: string | undefined;
     }
   | {
       readonly type: "code";
@@ -277,7 +289,8 @@ export const waits = (state: WaitState, action: WaitAction): WaitState => {
           action.suite,
           action.account,
           action.service,
-          action.attempt
+          action.attempt,
+          action.open
         ),
       };
     }

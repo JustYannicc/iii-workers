@@ -200,6 +200,8 @@ test("a web sign-in keeps the account waiting and answers the Browser app's tab,
     attempt: exit.value.started.attempt,
     account: "work",
     expires_at: "2026-12-18T10:10:00Z",
+    // This web-sessions names none: the start's own id stands for it.
+    sign_in: exit.value.started.attempt,
     state: "signing_in",
     tab: "tab-1",
   });

@@ -235,11 +235,16 @@ const signsInAgain = (keeper: Keeper, hasSession = true) =>
     }
     yield* read;
     const before = yield* row;
-    const { attempt } = yield* webSignInLive.handler({ ...at, again: true });
+    const { attempt, sign_in: named } = yield* webSignInLive.handler({
+      ...at,
+      again: true,
+    });
     yield* read;
     const signIn = keeper.active;
     assert.ok(signIn !== null);
     assert.equal(yield* openId, signIn);
+    // The page can end it before it has read the list.
+    assert.equal(named, signIn);
     return { attempt, before, signIn };
   });
 

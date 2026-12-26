@@ -156,6 +156,7 @@ import type {
 } from "./sign-in-tab.ts";
 import { signInServiceOf, signInsOf, webServiceOf } from "./suites.ts";
 import type {
+  AccountRow,
   Action,
   AppInput,
   Mutable,
@@ -705,6 +706,9 @@ const askingFor =
     return answer;
   };
 
+/** The starts the person cancelled before connect said which sign-in they opened. */
+const cancelledStarts = new WeakSet<Waiting>();
+
 /**
  * Suites whose last sign-in in iii's browser was refused or ran out: the row then offers the same
  * sign-in in a new tab instead, beside the reason in `problems`. Cleared by the suite's next click.
@@ -776,7 +780,16 @@ const signInInPanel = (
     const ask = askingFor(registry, engine, entry);
     const api: WebSignIns = {
       signIn: async (given) =>
-        await ask(call(webSignInFn, given, { timeout: SIGN_IN_TIMEOUT })),
+        await ask(
+          call(webSignInFn, given, { timeout: SIGN_IN_TIMEOUT }).pipe(
+            Effect.tap(({ account, sign_in: open }) =>
+              open !== undefined && cancelledStarts.has(entry)
+                ? endOpen(suite, { account, open, service: input.service })
+                : Effect.void
+            ),
+            Effect.provideService(AtomRegistry, registry)
+          )
+        ),
     };
     yield* Effect.tryPromise({
       // connect's refusal comes in words already (inWords); anything else is the generic one.
@@ -787,7 +800,7 @@ const signInInPanel = (
         onFailure: (message) => {
           notStarted(registry, entry, message);
         },
-        onSuccess: ({ account, state, attempt }) => {
+        onSuccess: ({ account, attempt, sign_in: open, state }) => {
           const said =
             state === "connected"
               ? `Check the connection status for ${suite.name}.`
@@ -799,6 +812,7 @@ const signInInPanel = (
               : {
                   account,
                   attempt,
+                  open,
                   service: input.service,
                   suite: suite.id,
                   type: "in-browser",
@@ -3074,15 +3088,6 @@ export const removeHere = consoleRuntime.fn<AccountAt>()(
   { concurrent: true }
 );
 
-/** A web account's open sign-in, as the row showed it when its person pressed Cancel. */
-export interface CancelAt {
-  readonly suite: SuiteRow;
-  readonly account: string;
-  readonly service: string;
-  /** connect's id of the open sign-in. */
-  readonly open: string;
-}
-
 /** The open sign-ins this page is ending now, by connect's id: each is asked for once. */
 export const endingSignIns = Atom.make<readonly string[]>([]).pipe(
   Atom.keepAlive
@@ -3104,34 +3109,77 @@ const whileEnding = <A, E, R>(open: string, ending: Effect.Effect<A, E, R>) =>
     );
   });
 
+/** One open website sign-in: its account, connect's id of it, and the service it is for. */
+interface OpenAt {
+  readonly account: string;
+  readonly open: string;
+  readonly service: string;
+}
+
+/** Has connect end it, which leaves an account that was there before as it was. */
+const endOpen = (suite: SuiteRow, { account, open, service }: OpenAt) =>
+  whileEnding(
+    open,
+    forSuiteSaying(
+      suite,
+      call(
+        webCancelFn,
+        { account, service, sign_in: open },
+        { timeout: REMOVE_TIMEOUT }
+      ).pipe(
+        Effect.tap(({ cancelled }) =>
+          cancelled ? forgetAsked(suite, account) : Effect.void
+        )
+      ),
+      ({ cancelled }) =>
+        cancelled
+          ? `The ${suite.name} sign-in is cancelled.`
+          : `Nothing was cancelled. The ${suite.name} row shows how its account is now.`
+    )
+  );
+
+/** What the row showed when its person pressed Cancel on a website sign-in. */
+export interface CancelAt {
+  readonly suite: SuiteRow;
+  /** Its account, once the lists have it. */
+  readonly row: AccountRow | undefined;
+  /** This page's own wait for it. The lists may still name the sign-in before it. */
+  readonly wait: Waiting | undefined;
+}
+
+/** Which open sign-in that is; none when connect does not say. */
+const openAt = ({ row, wait }: Omit<CancelAt, "suite">): OpenAt | undefined => {
+  const { account, inBrowser } = wait ?? {};
+  if (account !== undefined && inBrowser?.open !== undefined) {
+    return { account, open: inBrowser.open, service: inBrowser.service };
+  }
+  const { id: open, service } = row?.openSignIn ?? {};
+  return row === undefined || open === undefined || service === undefined
+    ? undefined
+    : { account: row.account, open, service };
+};
+
 /**
  * Cancel on an open website sign-in (connect::accounts::web-cancel): an account that was there before
  * stays as it was. It may have finished as the person pressed: connect then changes nothing, and the
- * lists read again show the account as it is.
+ * lists read again show the account as it is. Pressed while its tab is still opening, it is ended
+ * as soon as connect says which one it is.
  */
 export const cancelSignIn = consoleRuntime.fn<CancelAt>()(
-  ({ account, open, service, suite }) =>
-    whileEnding(
-      open,
-      thenRead(
-        forSuiteSaying(
-          suite,
-          call(
-            webCancelFn,
-            { account, service, sign_in: open },
-            { timeout: REMOVE_TIMEOUT }
-          ).pipe(
-            Effect.tap(({ cancelled }) =>
-              cancelled ? forgetAsked(suite, account) : Effect.void
-            )
-          ),
-          ({ cancelled }) =>
-            cancelled
-              ? `The ${suite.name} sign-in is cancelled.`
-              : `Nothing was cancelled. The ${suite.name} row shows how its account is now.`
-        )
-      )
-    ),
+  ({ row, suite, wait }) =>
+    Effect.gen(function* cancelling() {
+      if (
+        wait !== undefined &&
+        (yield* AtomRegistry).get(opening).includes(wait)
+      ) {
+        cancelledStarts.add(wait);
+        return;
+      }
+      const at = openAt({ row, wait });
+      if (at !== undefined) {
+        yield* thenRead(endOpen(suite, at));
+      }
+    }),
   { concurrent: true }
 );
 

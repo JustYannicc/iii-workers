@@ -71,6 +71,8 @@ export const siteOf = (service: Service) =>
 /** What web-sessions started, without its words: the state, and the tab to finish in. */
 export interface WebStarted {
   readonly attempt: string;
+  /** The open sign-in, as the account keeps it. */
+  readonly sign_in?: string;
   readonly state: "connected" | "signing_in";
   readonly tab?: string;
   readonly expires_at?: string;
@@ -89,6 +91,25 @@ const openOf = (
     open.until = until;
   }
   return open;
+};
+
+/** What the page is told of it: the sign-in by the id the account keeps, which Cancel ends. */
+const answerOf = (
+  started: typeof webSignIn.output.Type,
+  attempt: string
+): Omit<WebStarted, "attempt"> => {
+  const { expires_at: expiresAt, state, tab } = started;
+  const answer: Types.Mutable<Omit<WebStarted, "attempt">> = { state };
+  if (state === "signing_in") {
+    answer.sign_in = openOf(started, attempt).id;
+  }
+  if (tab !== undefined) {
+    answer.tab = tab;
+  }
+  if (expiresAt !== undefined) {
+    answer.expires_at = expiresAt;
+  }
+  return answer;
 };
 
 // Another tab can finish while this one opens. Only this tab's result
@@ -238,7 +259,7 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
           : say("web-sign-in.no-tab")
       );
     }
-    const { expires_at: expiresAt, state, tab } = started.value;
+    const { expires_at: expiresAt, state } = started.value;
     yield* waitForWebsite(kept, opening, started.value, attempt);
     const log = yield* EvlogLogger;
     log.set({ connect: { web: { state } } });
@@ -252,14 +273,11 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
     if (state === "connected") {
       yield* progress.done(account);
     }
-    const answer: Types.Mutable<WebStarted> = { attempt: progress.id, state };
-    if (tab !== undefined) {
-      answer.tab = tab;
-    }
-    if (expiresAt !== undefined) {
-      answer.expires_at = expiresAt;
-    }
-    return { account, ...answer };
+    return {
+      account,
+      attempt: progress.id,
+      ...answerOf(started.value, attempt),
+    };
   },
   Effect.scoped,
   changingLinks

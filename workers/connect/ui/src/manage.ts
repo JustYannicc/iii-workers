@@ -3,6 +3,7 @@
 import { isOwnLabel } from "../../src/own-label.ts";
 import { accountTitle } from "./look.ts";
 import type { AccountRow, InputRow, SuiteRow } from "./suites.ts";
+import type { Waiting } from "./waiting.ts";
 
 /** Each takes the account's row: connect's name for it is sent, its identity named. */
 export interface Manage {
@@ -15,7 +16,13 @@ export interface Manage {
   ) => void;
   readonly remove: (suite: SuiteRow, row: AccountRow) => void;
   /** Ends an open website sign-in, and the account with it only where that sign-in made it. */
-  readonly cancelSignIn: (suite: SuiteRow, row: AccountRow) => void;
+  readonly cancelSignIn: (
+    suite: SuiteRow,
+    /** Its account, once the lists have it. */
+    row: AccountRow | undefined,
+    /** This page's own wait for it. */
+    wait: Waiting | undefined
+  ) => void;
   /** Deletes one saved input; settles once connect has answered, with why when it stayed. */
   readonly deleteInput: (
     suite: SuiteRow,
