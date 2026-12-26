@@ -1,0 +1,255 @@
+// A read's answer comes from the GitLab that was asked: no function takes one from another address, but for
+// the same thing of a project that was renamed, by its number. Only a file is fetched where GitLab keeps it.
+import assert from "node:assert/strict";
+
+import type { Sent } from "connect/testing";
+import type { Schema } from "effect";
+import { call } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
+import { describe, test } from "vitest";
+
+import * as contracts from "../src/contracts.ts";
+import { byNumber } from "../src/redirects.ts";
+import { changes } from "./changes.ts";
+import { gitlab, job, mergeRequest, ok, project } from "./fixtures.ts";
+import { all, commitFiles, isLook, isRefused, sentOn } from "./own-world.ts";
+
+const OTHER = "https://other.example.com/api/v4/user";
+/** Another project's list here: what GitLab never makes of a look by number. */
+const ANOTHER = "/api/v4/projects/43/hooks";
+
+/** What tells one look of a call from the others: a branch, a folder or a page has the same path. */
+const lookOf = ({ body, path, query }: Sent) =>
+  JSON.stringify([path, query, body]);
+
+/** Lists of the project's only an unasked function looks at, so each says that nothing was done. */
+const UNASKED =
+  /\/(?:members\/all|invitations|integrations|hooks|remote_mirrors|deploy_keys|deploy_tokens|cluster_agents|tree|graphql)$/u;
+/** Which version was approved is only said beside: the approval does not wait for it. */
+const isBeside = ({ path }: Sent) => path.endsWith("/12/versions");
+
+describe.each(all)("$id", (one) => {
+  test("follows none of its looks, and names the one that asks", async () => {
+    const looks: Sent[] = [];
+    const { refused } = await one.run({}, {}, "none", (sent): undefined => {
+      if (isLook(sent)) {
+        assert.equal(sent.redirects, "none", sent.path);
+        looks.push(sent);
+      }
+    });
+    assert.equal(refused, null);
+    assert.ok(looks.length > 7);
+    await Promise.all(
+      [OTHER, ANOTHER].flatMap((to) =>
+        looks.map(async (look) => {
+          const at = lookOf(look);
+          const {
+            failed,
+            refused: why,
+            writes,
+          } = await one.run({}, {}, "none", (sent) =>
+            isLook(sent) && lookOf(sent) === at ? sentOn(to) : undefined
+          );
+          assert.deepEqual(
+            [failed, writes.length > 0],
+            [!isBeside(look), isBeside(look)],
+            at
+          );
+          if (UNASKED.test(look.path)) {
+            assert.equal(why?.status, 403, at);
+            assert.ok(why.reason.includes(`use ${one.id}-any with the same`));
+          }
+        })
+      )
+    );
+  });
+
+  test("runs in a project of the person's own that was renamed, by its number", async () => {
+    const { refused, writes } = await one.run({}, {}, "none", (sent) =>
+      sent.path === "/api/v4/projects/ada%2Fengine"
+        ? sentOn("https://gitlab.example.com/api/v4/projects/42", 301)
+        : undefined
+    );
+    assert.deepEqual([refused, writes], [null, [one.write]]);
+  });
+
+  test("says so of the first ones, with the other host", async () => {
+    for (const path of ["/api/v4/projects/ada%2Fengine", "/api/v4/user"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other says which one it was.
+      const { refused } = await one.run({}, {}, "none", (sent) =>
+        sent.path === path ? sentOn(OTHER) : undefined
+      );
+      assert.equal(refused?.status, 403);
+      assert.equal(refused.redirected_to, "other.example.com");
+      assert.match(refused.reason, /sent a look at this on.*nothing was done/u);
+      assert.ok(refused.reason.includes(`use ${one.id}-any with the same`));
+    }
+  });
+});
+
+test("nor does a commit that makes a file follow its look for folders", async () => {
+  const actions = [{ action: "create", content: "x", file_path: "src/new.ts" }];
+  const ran = await commitFiles.run({}, { actions });
+  assert.equal(ran.refused, null);
+  for (const to of [OTHER, ANOTHER]) {
+    const looks: Sent[] = [];
+    // oxlint-disable-next-line no-await-in-loop -- one after the other says which one it was.
+    const { refused, writes } = await commitFiles.run(
+      {},
+      { actions },
+      "none",
+      (sent) => {
+        const isIts = sent.path === "/api/graphql";
+        looks.push(...(isIts ? [sent] : []));
+        return isIts ? sentOn(to) : undefined;
+      }
+    );
+    assert.deepEqual(
+      looks.map(({ redirects }) => redirects),
+      ["none"]
+    );
+    assert.deepEqual([refused?.status, writes], [403, []]);
+  }
+});
+
+/**
+ * Reads the person's yes does not wait for: which project the look for folders is in, and which
+ * environments are up, where the call says that nobody knows.
+ */
+const BESIDE = new Map([
+  ["gitlab::mr::merge-any", "GET /api/v4/projects/team%2Fengine/environments?"],
+  ["gitlab::repo::commit-any", "GET /api/v4/projects/team%2Fengine"],
+]);
+for (const [index, one] of changes.entries()) {
+  // It reads and writes by a way of its own: redirects.test.ts.
+  if (one.id !== contracts.api.id) {
+    test(`${index + 1}. ${one.id} changes nothing when what it reads first is sent on`, async () => {
+      const went = await one.sentOn(OTHER);
+      const beside = BESIDE.get(one.id) ?? "none";
+      assert.deepEqual(
+        went.filter((look) => !look.startsWith(beside)),
+        []
+      );
+    });
+  }
+}
+
+const OLD = "/api/v4/projects/old%2Fname";
+/** GitLab after `old/name` was renamed: what is asked of it goes on to its number, as it was asked. */
+const renamed = (body: Schema.Json) =>
+  gitlab(({ path, query }) =>
+    path.startsWith(OLD)
+      ? sentOn(
+          `${path.replace(OLD, "/api/v4/projects/42")}?${new URLSearchParams(query).toString()}`,
+          301
+        )
+      : ok(body)
+  );
+const reading = <I, O, E>(
+  contract: FunctionSpec<I, O, E>,
+  input: I,
+  body: Schema.Json
+) => ({
+  body,
+  id: contract.id,
+  readFrom: async ({ run }: ReturnType<typeof gitlab>) => {
+    const result = await run(call(contract, input));
+    return result._tag === "Success" ? undefined : result.failure;
+  },
+});
+const old = { project: "old/name" };
+
+describe.each([
+  reading(contracts.viewRepo, old, project),
+  reading(contracts.listMrs, { ...old, search: "a b", state: "opened" }, [
+    mergeRequest,
+  ]),
+  reading(contracts.viewJob, { ...old, job_id: 5001 }, job),
+  reading(contracts.jobLog, { ...old, job_id: 5001 }, "one\ntwo"),
+  reading(contracts.listBranches, { ...old, search: "x" }, []),
+])("$id", ({ body, readFrom }) => {
+  test("goes on to where a renamed project is, as it was asked", async () => {
+    const worker = renamed(body);
+    assert.equal(await readFrom(worker), undefined);
+    const [first, second] = worker.sent;
+    assert.ok(first !== undefined && second !== undefined);
+    assert.equal(second.path, first.path.replace(OLD, "/api/v4/projects/42"));
+    assert.deepEqual(
+      [second.query ?? {}, second.accept, second.account],
+      [first.query ?? {}, first.accept, "work"]
+    );
+  });
+
+  test("hands on nothing from elsewhere, and names the other host", async () => {
+    for (const to of [OTHER, ANOTHER]) {
+      const worker = gitlab(sentOn(to));
+      // oxlint-disable-next-line no-await-in-loop -- one after the other says which one it was.
+      const refused = await readFrom(worker);
+      assert.ok(isRefused(refused));
+      assert.equal(refused.status, 302);
+      assert.equal(
+        refused.redirected_to,
+        to === OTHER ? "other.example.com" : undefined
+      );
+      assert.equal(worker.sent.length, 1);
+    }
+  });
+});
+
+test("only the same address by a number is where a project has gone", () => {
+  const asked = {
+    params: { iid: 12, project: "old/name" },
+    path: "/api/v4/projects/{project}/merge_requests/{iid}",
+    query: { page: 2, state: "opened", without: undefined },
+  };
+  const there = "/api/v4/projects/42/merge_requests/12";
+  const query = { page: "2", state: "opened" };
+  assert.deepEqual(byNumber(asked)({ path: there, query }), {
+    params: { iid: "12", project: "42" },
+    path: asked.path,
+  });
+  for (const path of [
+    "/api/v4/projects/42/merge_requests/13",
+    "/api/v4/projects/42/merge_requests",
+    "/api/v4/projects/42x/merge_requests/12",
+    "/api/v4/projects/new%2Fname/merge_requests/12",
+    "/api/v4/groups/42/merge_requests/12",
+    "/api/v4/user",
+  ]) {
+    assert.equal(byNumber(asked)({ path, query }), undefined, path);
+  }
+  // Without `state` it would be another list.
+  for (const other of [
+    { page: "2" },
+    { ...query, more: "x" },
+    { page: "2", state: "closed" },
+  ]) {
+    assert.equal(byNumber(asked)({ path: there, query: other }), undefined);
+  }
+  // What went by its number, or is of a group, leads nowhere else.
+  const byIts = { ...asked, params: { iid: 12, project: "42" } };
+  assert.equal(byNumber(byIts)({ path: there, query }), undefined);
+  const ofGroup = {
+    params: { group: "a/b" },
+    path: "/api/v4/groups/{group}/projects",
+  };
+  assert.equal(
+    byNumber(ofGroup)({ path: "/api/v4/projects/42/projects", query: {} }),
+    undefined
+  );
+});
+
+test("a file is fetched from where GitLab keeps it", async () => {
+  const { run, sent } = gitlab({
+    body: Buffer.from("x").toString("base64"),
+    status: 200,
+  });
+  await run(
+    call(contracts.jobArtifact, { job_id: 5001, path: "a", project: "a/b" })
+  );
+  await run(call(contracts.downloadRepo, { project: "a/b" }));
+  assert.deepEqual(
+    sent.map(({ redirects }) => redirects),
+    [undefined, undefined]
+  );
+});

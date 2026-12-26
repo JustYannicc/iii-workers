@@ -51,6 +51,12 @@ export const there = {
   source_project_id: 42,
 };
 export const refusal = (status: number): Answer => ({ body: {}, status });
+/** GitLab sends the request on to there. */
+export const sentOn = (location: string, status = 302): Answer => ({
+  body: null,
+  headers: { location },
+  status,
+});
 export const somebody = { id: 8, name: "Grace", username: "grace" };
 
 export type Answers = Readonly<Record<string, Answer>>;
@@ -202,7 +208,13 @@ export interface Ran {
   /** The accounts its requests were sent as, each once. */
   readonly as: readonly (string | undefined)[];
   /** The refusal, or null when it ran. */
-  readonly refused: { readonly reason: string; readonly status: number } | null;
+  readonly refused: {
+    readonly reason: string;
+    readonly redirected_to?: string;
+    readonly status: number;
+  } | null;
+  /** Whether it failed, also as it does when something is otherwise than the call says. */
+  readonly failed: boolean;
   readonly writes: readonly string[];
 }
 export interface Open {
@@ -211,7 +223,9 @@ export interface Open {
   readonly run: (
     answers?: Answers,
     other?: Fields,
-    refuses?: string
+    refuses?: string,
+    /** In place of GitLab's own answer; undefined for that one. */
+    instead?: (sent: Sent) => Answer | undefined
   ) => Promise<Ran>;
   /** Whether a call with these as they are fails, and how many requests it sent. */
   readonly wrong: (
@@ -223,10 +237,13 @@ export interface Open {
 export const isRefused = Schema.is(
   Schema.Struct({
     _tag: Schema.Literal("ServiceRefused"),
+    redirected_to: Schema.optionalKey(Schema.String),
     reason: Schema.String,
     status: Schema.Int,
   })
 );
+
+const itsOwn = (): Answer | undefined => undefined;
 
 /** One open function, what it is called with, the write it sends and what GitLab answers it. */
 export const open = <I extends object, O, E>(
@@ -236,14 +253,20 @@ export const open = <I extends object, O, E>(
   answer: Schema.Json
 ): Open => ({
   id: contract.id,
-  run: async (answers = {}, other = {}, refuses = "none") => {
-    const worker = gitlab(answering(answers, answer, refuses));
+  run: async (answers = {}, other = {}, refuses = "none", instead = itsOwn) => {
+    const itself = answering(answers, answer, refuses);
+    const worker = gitlab((sent) => instead(sent) ?? itself(sent));
     const result = await worker.run(call(contract, { ...input, ...other }));
     if (result._tag === "Failure") {
-      assert.ok(isRefused(result.failure), JSON.stringify(result.failure));
+      assert.ok(
+        isRefused(result.failure) ||
+          result.failure instanceof contracts.NotWhatWasApproved,
+        JSON.stringify(result.failure)
+      );
     }
     return {
       as: [...new Set(worker.sent.map(({ account }) => account))],
+      failed: result._tag === "Failure",
       sent: worker.sent.length,
       refused:
         result._tag === "Failure" && isRefused(result.failure)

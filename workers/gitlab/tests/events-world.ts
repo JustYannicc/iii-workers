@@ -94,6 +94,9 @@ export const eventsWorld = (options: WorldOptions = {}) => {
         return {
           account,
           labels: [],
+          // As connect says it of each read: none here leads to another address within GitLab.
+          redirect: null,
+          redirect_host: null,
           ...(options.instead?.(input) ??
             at?.gitlab.answer(at.user, input.path, input.query) ?? {
               body: null,

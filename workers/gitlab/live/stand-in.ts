@@ -123,6 +123,9 @@ const functions = Layer.unwrap(
               content_type: "application/json",
               headers: answer?.headers ?? {},
               labels: [],
+              // As connect says it of each read: none here is a redirect.
+              redirect: null,
+              redirect_host: null,
               status: answer?.status ?? 404,
             };
           })

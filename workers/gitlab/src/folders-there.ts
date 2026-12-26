@@ -97,6 +97,8 @@ const pageOf = (
         },
       },
       method: "POST",
+      reads: true,
+      redirects: "none",
       ...fixedAt("/api/graphql"),
     })
     .pipe(

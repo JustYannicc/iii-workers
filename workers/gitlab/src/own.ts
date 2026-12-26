@@ -310,12 +310,38 @@ export const mergesNothing =
     mrThere(own, iid).pipe(Effect.map((mr) => noneMerges([mr])));
 
 /** Nothing was done, and why; `instead` is the function that asks first. */
-const refuse = (instead: { readonly id: string }, why: string) =>
+const refuse = (
+  instead: { readonly id: string },
+  why: string,
+  redirected_to?: string
+) =>
   new ServiceRefused({
+    ...(redirected_to !== undefined && { redirected_to }),
     reason: `${why}, and nothing was done: use ${instead.id} with the same input, which needs the person's approval`,
     service: "GitLab",
     status: 403,
   });
+
+/**
+ * A look that was sent on to somewhere else says nothing of this project: `instead` is the one to ask, and
+ * the failure names the other host as connect does.
+ */
+const notSentOn =
+  (instead: { readonly id: string }) =>
+  <A, E, R>(looks: Effect.Effect<A, E | ServiceRefused, R>) =>
+    looks.pipe(
+      Effect.mapError((failure) =>
+        failure instanceof ServiceRefused &&
+        failure.status >= 300 &&
+        failure.status < 400
+          ? refuse(
+              instead,
+              "GitLab sent a look at this on to another address, which was not followed",
+              failure.redirected_to
+            )
+          : failure
+      )
+    );
 
 /** How many looks go to GitLab side by side. */
 export const AT_ONCE = 6;
@@ -382,4 +408,4 @@ export const inOwn = <
       }
     }
     return { ...input, account, project: own.id };
-  });
+  }).pipe(notSentOn(instead));
