@@ -46,7 +46,7 @@ const FACTS = {
     /developers?/iu,
     /push.*force push/iu,
     /\ball\b.*delete/iu,
-    /delete all but the default/iu,
+    /delete all but (?:the )?default/iu,
   ],
   SPREADS: [/approval rules/iu, /every branch|spread/iu],
   BY_LINK: [
