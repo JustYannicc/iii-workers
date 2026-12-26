@@ -9,8 +9,10 @@ import {
   goneWorkers,
   grownSince,
   listedIn,
+  mayJoin,
   removedExits,
   sendsOrSpendsCount,
+  staleAccepted,
 } from "./on-behalf-ratchet.ts";
 import type { Exit, Mark } from "./on-behalf-ratchet.ts";
 
@@ -48,17 +50,25 @@ test("the baseline may shrink and a backlog entry may move to sendsOrSpends, not
     sendsOrSpends: { shop: { "shop::send": "sends" } },
   };
   assert.deepEqual(
-    grownSince(base, {
-      backlog: { shop: ["shop::a"] },
-      sendsOrSpends: { shop: { "shop::b": "pays", "shop::send": "sends" } },
-    }),
+    grownSince(
+      base,
+      {
+        backlog: { shop: ["shop::a"] },
+        sendsOrSpends: { shop: { "shop::b": "pays", "shop::send": "sends" } },
+      },
+      []
+    ),
     []
   );
   assert.deepEqual(
-    grownSince(base, {
-      backlog: { shop: ["shop::a", "shop::b", "shop::new"] },
-      sendsOrSpends: { other: { "other::pay": "pays" }, shop: {} },
-    }),
+    grownSince(
+      base,
+      {
+        backlog: { shop: ["shop::a", "shop::b", "shop::new"] },
+        sendsOrSpends: { other: { "other::pay": "pays" }, shop: {} },
+      },
+      []
+    ),
     [
       "other::pay was added to scripts/on-behalf/other.json (sendsOrSpends). Fix: mark it in its contract (onBehalf) instead; the list only shrinks",
       "shop::new was added to scripts/on-behalf/shop.json (backlog). Fix: mark it in its contract (onBehalf) instead; the list only shrinks",
@@ -66,12 +76,68 @@ test("the baseline may shrink and a backlog entry may move to sendsOrSpends, not
   );
   // A send moved back into the backlog hides it: that is growth too.
   assert.match(
-    grownSince(base, {
-      backlog: { shop: ["shop::a", "shop::b", "shop::send"] },
-      sendsOrSpends: {},
-    })[0] ?? "",
+    grownSince(
+      base,
+      {
+        backlog: { shop: ["shop::a", "shop::b", "shop::send"] },
+        sendsOrSpends: {},
+      },
+      []
+    )[0] ?? "",
     /shop::send was added .*\(backlog\), out of sendsOrSpends/u
   );
+});
+
+const door = { id: "shop::pass-on", why: "only its caller knows" };
+
+test("only an id accepted before the change, and still, may join sendsOrSpends", () => {
+  assert.deepEqual(mayJoin([door], [door]), ["shop::pass-on"]);
+  // Accepted by the change itself, or no more.
+  assert.deepEqual(mayJoin([], [door]), []);
+  assert.deepEqual(mayJoin([door], []), []);
+});
+
+test("an accepted id lets in itself under sendsOrSpends, and nothing else", () => {
+  const before = { backlog: { shop: ["shop::a"] }, sendsOrSpends: {} };
+  const grown = (sendsOrSpends: Record<string, string>, backlog: string[]) =>
+    grownSince(
+      before,
+      { backlog: { shop: backlog }, sendsOrSpends: { shop: sendsOrSpends } },
+      ["shop::pass-on"]
+    );
+  assert.deepEqual(grown({ "shop::pass-on": "anything" }, ["shop::a"]), []);
+  // Its neighbours, whose ids begin or end as it does, stay out.
+  for (const id of ["shop::pass-on::all", "shop::pass", "shop::sends"]) {
+    assert.deepEqual(grown({ [id]: "sends", "shop::pass-on": "any" }, []), [
+      `${id} was added to scripts/on-behalf/shop.json (sendsOrSpends). Fix: mark it in its contract (onBehalf) instead; the list only shrinks`,
+    ]);
+  }
+  // The backlog never grows, not even by an accepted id.
+  assert.match(
+    grown({}, ["shop::a", "shop::pass-on"])[0] ?? "",
+    /shop::pass-on was added .*\(backlog\)/u
+  );
+});
+
+test("an accepted id that left the list, or is there without being on it, loses its line", () => {
+  const listed = {
+    backlog: {},
+    sendsOrSpends: { shop: { "shop::pass-on": "any" } },
+  };
+  const nothing = { backlog: {}, sendsOrSpends: {} };
+  const there = new Map([["shop::pass-on", {}]]);
+  const stale = [
+    "scripts/on-behalf-accepted.json accepts shop::pass-on, which scripts/on-behalf/shop.json does not list under sendsOrSpends. Fix: remove its line from scripts/on-behalf-accepted.json",
+  ];
+  // On the list, on its way there, or waiting for its function.
+  assert.deepEqual(staleAccepted([door], listed, listed, there), []);
+  assert.deepEqual(staleAccepted([door], nothing, listed, there), []);
+  assert.deepEqual(staleAccepted([door], nothing, nothing, new Map()), []);
+  // Deleted, marked in the change, and marked from the start.
+  assert.deepEqual(staleAccepted([door], listed, nothing, new Map()), stale);
+  assert.deepEqual(staleAccepted([door], listed, nothing, there), stale);
+  assert.deepEqual(staleAccepted([door], nothing, nothing, there), stale);
+  assert.deepEqual(staleAccepted([], listed, nothing, there), []);
 });
 
 const marked = (

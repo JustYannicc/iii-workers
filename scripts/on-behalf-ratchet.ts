@@ -3,7 +3,8 @@
 // reach another person or spend money under `sendsOrSpends`, each with why, the rest under
 // `backlog`. A write leaves by saying it sends, spends or acts (its contract's `onBehalf`), or by a
 // line in that file's `exits` saying where it went and why; any other exit fails. The exits only
-// grow, so they are what a reviewer reads. Pure, so the rules are tested without a repository;
+// grow, so they are what a reviewer reads. One thing may join `sendsOrSpends`: an id that
+// scripts/on-behalf-accepted.json named before the change that lists it. Pure, so the rules are tested without a repository;
 // on-behalf-files.ts reads the files and git.
 import type { OnBehalf } from "../packages/iii-effect/src/contract.ts";
 import { SAYS_IT_ACTS } from "./on-behalf.ts";
@@ -85,15 +86,62 @@ export const goneWorkers = (
         ]
   );
 
+/** The ids that may join `sendsOrSpends`, each with why its contract cannot say whom it acts for. */
+export const ACCEPTED_FILE = "scripts/on-behalf-accepted.json";
+
+/** One line of `ACCEPTED_FILE`: one function by its whole id. */
+export interface Accepted {
+  readonly id: string;
+  readonly why: string;
+}
+
+/** Whether `baseline` lists `id` under `sendsOrSpends`. */
+const sendsIn = (baseline: Baseline, id: string) =>
+  baseline.sendsOrSpends[workerOf(id)]?.[id] !== undefined;
+
+/**
+ * The ids a change may add to `sendsOrSpends`: those accepted before it and still. A line the
+ * change itself adds does not count, so no change accepts its own write.
+ */
+export const mayJoin = (
+  base: readonly Accepted[],
+  head: readonly Accepted[]
+): string[] =>
+  base.flatMap(({ id }) => (head.some((line) => line.id === id) ? [id] : []));
+
+/**
+ * Accepted ids that have no use any more: one that left `sendsOrSpends`, or whose function is there
+ * without being listed (marked, say). Its line goes in the same change, so it cannot let the id
+ * back in later. One whose function is not there yet is waiting, and passes.
+ */
+export const staleAccepted = (
+  accepted: readonly Accepted[],
+  base: Baseline,
+  head: Baseline,
+  marks: ReadonlyMap<string, unknown>
+): string[] =>
+  accepted.flatMap(({ id }) =>
+    !sendsIn(head, id) && (sendsIn(base, id) || marks.has(id))
+      ? [
+          `${ACCEPTED_FILE} accepts ${id}, which ${fileOf(id)} does not list under sendsOrSpends. Fix: remove its line from ${ACCEPTED_FILE}`,
+        ]
+      : []
+  );
+
 /**
  * What a change added to the baseline since `base`: a write listed under `sendsOrSpends` that was
- * listed nowhere, or one under `backlog` that was not there before (a send moved back into the
- * backlog included). Moving a backlog entry to `sendsOrSpends` is not growth.
+ * listed nowhere and is not one of `joining` (`mayJoin`), or one under `backlog` that was not there
+ * before (a send moved back into the backlog included). Moving a backlog entry to `sendsOrSpends`
+ * is not growth.
  */
-export const grownSince = (base: Baseline, head: Baseline): string[] => [
+export const grownSince = (
+  base: Baseline,
+  head: Baseline,
+  joining: readonly string[]
+): string[] => [
   ...Object.entries(head.sendsOrSpends).flatMap(([worker, why]) =>
     Object.keys(why).flatMap((id) =>
-      listedIn(base, worker).includes(id)
+      listedIn(base, worker).includes(id) || joining.includes(id)
         ? []
         : [
             `${id} was added to ${fileOf(id)} (sendsOrSpends). Fix: mark it in its contract (onBehalf) instead; the list only shrinks`,
