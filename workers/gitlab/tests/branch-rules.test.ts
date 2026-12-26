@@ -598,7 +598,10 @@ test("a new rule says which one it loosens, and which still allows more", async 
     name: "m*",
     other_rules: [{ ...MAIN, of_group: true }],
   });
-  assert.match(loosens, /LOOSENS what the group's "main" protects/u);
+  assert.match(
+    loosens,
+    /LOOSENS what the group's "main" protects|The group's "main": LOOSENED/u
+  );
   assert.match(loosens, /the default branch/u);
   const still = await lineOf(describeProtectBranch, {
     ...PROTECT,
@@ -720,7 +723,7 @@ test("a changed rule says which other one it loosens", async () => {
     name: "m*",
     other_rules: [MAIN],
   });
-  assert.match(line, /LOOSENS (?:what )?"main"/u);
+  assert.match(line, /LOOSENS what "main"|"main": LOOSENED/u);
 });
 test("a change that changes nothing is refused", async () => {
   assert.match(
@@ -761,5 +764,8 @@ test("a line names three rules and counts the others", async () => {
       rule(name, "nobody", "nobody")
     ),
   });
-  assert.match(line, /LOOSENS (?:what )?"a", "b", "c" and 2 more/u);
+  assert.match(
+    line,
+    /LOOSENS what "a", "b", "c" and 2 more|"a", "b", "c" and 2 more: LOOSENED/u
+  );
 });

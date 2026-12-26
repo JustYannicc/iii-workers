@@ -176,7 +176,8 @@ const ofWhich = (say: Say, { covers_default, name, project }: Which) => {
   if (!covers_default) {
     return branches;
   }
-  return `${branches}, ${isPattern(name) ? "with the" : "its"} default branch`;
+  const full = `, ${isPattern(name) ? "with the" : "its"} default branch`;
+  return `${branches}${say({ brief: " (default)", full, small: " (default branch)" })}`;
 };
 /** That a pattern holds for what is made later too, which protecting it is for. */
 const laterToo = (say: Say, name: string) =>
@@ -195,33 +196,77 @@ const rulesSaid = (rules: readonly BranchRule[]) => {
   const more = rules.length - names.length;
   return `${names.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
 };
-/** What the other rules make of one: which it opens further, and which open it further. */
+/** What each of the other rules and this one make of each other, in the order a line says it. */
+const between = (
+  rule: BranchRule,
+  others: readonly BranchRule[],
+  was?: BranchRule
+) => [
+  {
+    brief: "LOOSENED",
+    full: (names: string) =>
+      `This LOOSENS what ${names} protects: the most permissive rule counts`,
+    rules: loosened(rule, others, was),
+    spare: "LOOSENED by this",
+  },
+  {
+    brief: "ALLOWS MORE",
+    full: (names: string) =>
+      `Where ${names} matches too, that still allows more`,
+    rules: looser(rule, others),
+    spare: "still allows more",
+  },
+  {
+    brief: "KEEPS FORCE PUSH ON",
+    full: (names: string) =>
+      `Where ${names} matches too, force pushes stay allowed`,
+    rules: stillForced(rule, others),
+    spare: "still allows force pushes",
+  },
+];
+/**
+ * What the other rules make of one: which it opens further, and which open it further. A short line names
+ * each of them once, with all that is to say of it.
+ */
 const amongOthers = (
   rule: BranchRule,
   others: readonly BranchRule[],
   was?: BranchRule
-): readonly (Phrase | false)[] => {
-  const opened = loosened(rule, others, was);
-  const opening = looser(rule, others);
-  const forcing = stillForced(rule, others);
-  return [
-    opened.length > 0 && {
-      brief: `LOOSENS ${rulesSaid(opened)}`,
-      full: `This LOOSENS what ${rulesSaid(opened)} protects: the most permissive rule counts`,
-      spare: `This LOOSENS what ${rulesSaid(opened)} protects`,
-    },
-    opening.length > 0 && {
-      brief: `${rulesSaid(opening)} ALLOWS MORE`,
-      full: `Where ${rulesSaid(opening)} matches too, that still allows more`,
-      spare: `${rulesSaid(opening)} still allows more`,
-    },
-    forcing.length > 0 && {
-      brief: `${rulesSaid(forcing)} KEEPS FORCE PUSH ON`,
-      full: `Where ${rulesSaid(forcing)} matches too, force pushes stay allowed`,
-      spare: `${rulesSaid(forcing)} still allows force pushes`,
-    },
-  ];
+): Phrase | false => {
+  const facts = between(rule, others, was).filter(
+    ({ rules }) => rules.length > 0
+  );
+  if (facts.length === 0) {
+    return false;
+  }
+  const alike = (how: "brief" | "spare", and: string) => {
+    const by = new Map<string, BranchRule[]>();
+    for (const one of others) {
+      const said = facts
+        .filter(({ rules }) => rules.includes(one))
+        .map((fact) => fact[how])
+        .join(and);
+      if (said !== "") {
+        by.set(said, [...(by.get(said) ?? []), one]);
+      }
+    }
+    return [...by].map(([said, rules]) =>
+      `${rulesSaid(rules)}: ${said}`.replace(/^t/u, "T")
+    );
+  };
+  return {
+    brief: alike("brief", "+").join(", "),
+    full: facts.map(({ full, rules }) => full(rulesSaid(rules))).join(". "),
+    spare: alike("spare", ", ").join(". "),
+  };
 };
+/** For a line without room: what fills it is there already, so the caller can say nothing shorter. */
+const inGitLab = ({
+  other_rules,
+}: {
+  readonly other_rules: readonly BranchRule[];
+}) =>
+  `the project's path and ${other_rules.length > 0 ? "its other rules" : "the branch's name"} leave no room: a person does it in GitLab, under Settings, Repository, Branch rules`;
 const asRule = (name: string, given: Rights): BranchRule => ({
   allow_force_push: given.allow_force_push,
   lets_in_others: false,
@@ -246,15 +291,25 @@ export const { contract: protectBranch, describe: describeProtectBranch } =
     line: ({ account: as, other_rules, ...call }) =>
       fitted(
         (_, say) =>
-          `Protect ${ofWhich(say, call)}${laterToo(say, call.name)}. Push: ${say(PEOPLE[call.push])}. Merge: ${mergeSaid(say, call)}${ending(say, call.allow_force_push ? FORCE : NO_FORCE, ...amongOthers(asRule(call.name, call), other_rules), GETS_VARIABLES)}`,
+          `Protect ${ofWhich(say, call)}${laterToo(say, call.name)}. Push: ${say(PEOPLE[call.push])}. Merge: ${mergeSaid(say, call)}${ending(say, call.allow_force_push ? FORCE : NO_FORCE, amongOthers(asRule(call.name, call), other_rules), GETS_VARIABLES)}`,
         as
       ),
     output: Schema.Struct({ protected: Schema.Boolean, ...outcome }),
+    shorter: inGitLab,
   });
 
-/** Something as it becomes, with what it was where that is another. */
-const instead = (to: string, was: string) =>
-  to === was ? `${to}, as before` : `${to} instead of ${was}`;
+/**
+ * Something as it becomes, with what it was where that is another. A short line leaves out that the rest is
+ * as before: where it says no `was`, nothing changes.
+ */
+const instead = (say: Say, to: string, was: string) =>
+  to === was
+    ? `${to}${say({ brief: "", full: ", as before", spare: "" })}`
+    : say({
+        brief: `${to} (WAS ${was})`,
+        full: `${to} instead of ${was}`,
+        spare: `${to} (was ${was})`,
+      });
 
 export const { contract: changeRule, describe: describeChangeRule } = asking({
   description:
@@ -270,7 +325,7 @@ export const { contract: changeRule, describe: describeChangeRule } = asking({
     };
     return fitted(
       (_, say) =>
-        `Change the protection of ${ofWhich(say, call)}. Push: ${instead(say(PEOPLE[call.push]), say(PEOPLE[was.push]))}. Merge: ${instead(mergeSaid(say, call), mergeSaid(say, was))}. Force push: ${instead(call.allow_force_push ? "yes" : "no", was.allow_force_push ? "yes" : "no")}${ending(say, ...amongOthers(asRule(call.name, call), other_rules, asRule(call.name, was)))}`,
+        `Change the protection of ${ofWhich(say, call)}. Push: ${instead(say, say(PEOPLE[call.push]), say(PEOPLE[was.push]))}. Merge: ${instead(say, mergeSaid(say, call), mergeSaid(say, was))}. Force push: ${instead(say, call.allow_force_push ? "yes" : "no", was.allow_force_push ? "yes" : "no")}${ending(say, amongOthers(asRule(call.name, call), other_rules, asRule(call.name, was)))}`,
       as
     );
   },
@@ -279,6 +334,7 @@ export const { contract: changeRule, describe: describeChangeRule } = asking({
     changed: Schema.Boolean,
     ...outcome,
   }),
+  shorter: inGitLab,
   wrong: (call) =>
     call.push === call.push_now &&
     call.merge === call.merge_now &&
@@ -299,7 +355,7 @@ const left = (
     return [
       covers_default ? opened : OPENS,
       others.length > 0 && {
-        brief: `NOT WHERE ${rulesSaid(others)} MATCHES`,
+        brief: `RULE ${rulesSaid(others)} STAYS`,
         full: `Not where ${rulesSaid(others)} matches, which still protects those`,
         small: `Rule ${rulesSaid(others)} stays`,
         spare: `Not where ${rulesSaid(others)} matches`,
@@ -352,8 +408,26 @@ export const { contract: unprotectBranch, describe: describeUnprotectBranch } =
           merge: call.merge_now,
           push: call.push_now,
         };
-        const until = `push ${say(PEOPLE[was.push])}, merge ${mergeSaid(say, was)}${was.allow_force_push ? ", force push" : ""}`;
-        return `Unprotect ${ofWhich(say, isSaidLater ? { ...call, covers_default: false } : call)}. Until now: ${until}${ending(say, ...left(call, other_rules, say))}`;
+        const push = say(PEOPLE[was.push]);
+        const merge = mergeSaid(say, was);
+        const both = `push ${push}, merge ${merge}`;
+        // One word for both roles where they are the same.
+        const roles =
+          push === merge
+            ? say({
+                brief: `push+merge ${push}`,
+                full: both,
+                spare: both,
+                small: `push+merge ${push}`,
+              })
+            : both;
+        const until = say({
+          brief: "WAS ",
+          full: "Until now: ",
+          small: "Was: ",
+        });
+        return `Unprotect ${ofWhich(say, isSaidLater ? { ...call, covers_default: false } : call)}. ${until}${roles}${was.allow_force_push ? ", force push" : ""}${ending(say, ...left(call, other_rules, say))}`;
       }, as),
     output: Schema.Struct({ before: OwnRule, unprotected: Schema.Boolean }),
+    shorter: inGitLab,
   });

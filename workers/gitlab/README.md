@@ -310,14 +310,15 @@ At the very end a commit leaves out how its files begin, then its message, and s
 | `STILL READ IT`, `PUBLIC`, `MAY STILL READ IT`, `INTERNAL` | They read what everybody, or everybody signed in to that GitLab, can |
 | `ENDS INVITATIONS THEY SENT+ON-CALL+ESCALATIONS` | What goes with somebody removed: invitations they sent that nobody took, and on paid plans their on-call shifts and the escalation rules that call them |
 | `FORCE PUSH TOO`, `NO FORCE PUSH` | Whether who may push to a protected branch may also force push, which can drop others' commits |
-| `LOOSENS "main"` | The new rule allows more on the branches of that rule than was allowed there: the most permissive counts |
-| `"m*" ALLOWS MORE` | That rule matches some of the branches too, and allows more |
-| `DEVELOPERS+ PUSH`, `DELETE`, `DEVELOPERS+ PUSH+FORCE PUSH ALL`, `DELETE ALL BUT THE DEFAULT` | Nothing protects the branch any more: every Developer and up can push, force push and delete it. The default branch nobody can delete |
-| `"*" KEEPS FORCE PUSH ON` | That rule matches some of the branches too, and who may push there may still force push |
-| `NOT WHERE "main" MATCHES` | Other rules match some of the branches, and still protect those |
+| `"main": LOOSENED` | The new rule allows more on the branches of that rule than was allowed there: the most permissive counts |
+| `"m*": ALLOWS MORE` | That rule matches some of the branches too, and allows more |
+| `DEVELOPERS+ PUSH`, `DELETE`, `DEVELOPERS+ PUSH+FORCE PUSH ALL`, `DELETE ALL BUT DEFAULT` | Nothing protects the branch any more: every Developer and up can push, force push and delete it. The default branch nobody can delete |
+| `"*": KEEPS FORCE PUSH ON` | That rule matches some of the branches too, and who may push there may still force push |
+| `RULE "main" STAYS` | Other rules match some of the branches, and still protect those |
+| `WAS …` | What the branch's rule says until now. In a change it stands only behind what becomes something else |
 | `STILL PROTECTED` | Other rules match all of it, and allow what the line then says |
 | `CI GETS PROTECTED VARIABLES`, `CI LOSES PROTECTED VARIABLES` | Pipelines of a protected branch get the CI/CD variables that are only for those |
-| `ANY APPROVAL RULES SPREAD`, `ANY APPROVAL RULES END OR SPREAD` | An approval rule or status check that named only this branch counts for every branch once its protection is gone; one for all protected branches no longer counts for it |
+| `ANY APPROVAL RULES SPREAD`, `ANY APPROVAL RULES END/SPREAD` | An approval rule or status check that named only this branch counts for every branch once its protection is gone; one for all protected branches no longer counts for it |
 | `STOPS ENVS` | The environments of its branch stop |
 | `CANCELS SET MERGE` | A merge set to wait no longer happens by itself |
 | `UNDOES SET MERGE+APPROVALS` | The same, and approvals go where the project takes them back after a change |
@@ -380,6 +381,7 @@ iii call gitlab::branch::rules account=work project=team/engine name=main
 - **Only a simple rule is changed or taken off** (`is_plain`): one role for pushing, one for merging. `gitlab::branch::protect` brings back those two and force push. What else hangs on a rule goes with it for good: that approval rules and status checks name it, and its own squash and approval settings, none of which GitLab shows here. One that names people, groups or keys, asks code owners, or says who may take it off refuses with `NotOffered`; a person does it under Settings, Repository, Branch rules. So does a group's rule, which holds for every project in it.
 - **Unprotected,** a branch no other rule matches can be pushed to, force pushed and deleted by every Developer and up; the default branch nobody can delete. Where another rule matches some of a pattern's branches, the line says that those stay protected. An approval rule or a status check that named only this branch counts for every branch from then on.
 - **A project with 100 rules or more is refused,** since GitLab lists 100 and leaves the others out.
+- **Too long for the line** can be a change in a project with a long path, mostly taking the protection off `*` where other branches have rules of their own: the project's path and its other rules leave no room then. A person does it in GitLab, under Settings, Repository, Branch rules.
 
 ### Who is in a project
 
