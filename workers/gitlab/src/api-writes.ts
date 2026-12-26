@@ -2,7 +2,7 @@
 // the person approving it reads. Pure.
 import * as Predicate from "effect/Predicate";
 
-import { ELSEWHERE, TABLE } from "./api-table.ts";
+import { addressSaid, ELSEWHERE, TABLE } from "./api-table.ts";
 import type { Effects, Entry, Kind } from "./api-table.ts";
 import { isFields } from "./json.ts";
 import type { Json } from "./json.ts";
@@ -226,8 +226,11 @@ const saysOf = (
   entry.says.replaceAll(FILL, (_, isNow: string | undefined, name: string) => {
     if (isNow !== undefined) {
       const called = now?.[name] ?? "";
-      const long = entry.named.some((one) => one.thing === name && one.long);
-      return long ? quoted(called, most) : whole(called);
+      const one = entry.named.find(({ thing }) => thing === name);
+      if (one?.isAddress === true) {
+        return addressSaid(called, most);
+      }
+      return one?.long === true ? quoted(called, most) : whole(called);
     }
     if (name === "place") {
       return params.project ?? `group ${params.group ?? ""}`;

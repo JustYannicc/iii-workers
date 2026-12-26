@@ -10,6 +10,8 @@ import {
   deletePeople,
   deletePerson,
   describeDeletePeople,
+  describeDeletePerson,
+  describeMergePeople,
   NotWhatWasApproved,
 } from "../src/contracts.ts";
 import {
@@ -418,4 +420,42 @@ test("a field it does not take is refused by its place, and the person reads so"
   assert.equal(failure?._tag, "CallFailed");
   assert.match(failure.message, /takes no field contacts\[0\]\.email/u);
   assert.deepEqual(sent, []);
+});
+
+test("the mail address a contact is known by is said with what is odd about it, a company as it is", async () => {
+  const ODD = "bo@ex\u0430mple.com";
+  const known = { known_by: ODD };
+  const [several = "", company = ""] = await linesOf(describeDeletePeople, [
+    {
+      contacts: [
+        { known_by: ODD, name: "Bo", resource_name: "people/c1" },
+        { known_by: ODD, name: null, resource_name: "people/c2" },
+      ],
+    },
+    {
+      contacts: [
+        { known_by: "M\u00FCller", name: null, resource_name: "people/c1" },
+      ],
+    },
+  ]);
+  assert.match(
+    several,
+    /"Bo" \("bo@ex\u0430mple\.com" \(CYRILLIC \u0430\)\), WITHOUT A NAME, "bo@ex\u0430mple\.com" \(CYRILLIC \u0430\)/u
+  );
+  assert.match(company, /WITHOUT A NAME, "M\u00FCller"\./u);
+  const merged = await lineOf(describeMergePeople, {
+    names: [known, known],
+    resource_names: ["people/c1", "people/c2"],
+  });
+  assert.match(
+    merged,
+    /^Merge into .*WITHOUT A NAME, "bo@ex\u0430mple\.com" \(CYRILLIC \u0430\) \(people\/c1\).*DELETE WITHOUT A NAME, "bo@ex\u0430mple\.com" \(CYRILLIC \u0430\) \(people\/c2\)/u
+  );
+  assert.match(
+    await lineOf(describeDeletePerson, {
+      name: known,
+      resource_name: "people/c1",
+    }),
+    /WITHOUT A NAME, "bo@ex\u0430mple\.com" \(CYRILLIC \u0430\) \(people\/c1\)/u
+  );
 });

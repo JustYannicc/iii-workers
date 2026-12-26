@@ -4,7 +4,7 @@ import { ELSEWHERE, plain, TABLE } from "./api-table.ts";
 import type { Entry, Fields, Kind } from "./api-table.ts";
 import { itemsIn, replacing } from "./lists.ts";
 import { HOLDS_MARK, holdsMark, leftOut, MARK } from "./secret-names.ts";
-import { fieldName, fitted, isShown, listing, whole } from "./words.ts";
+import { fieldName, fittedOrBrief, listing, whole } from "./words.ts";
 
 export interface ApiWrite {
   readonly account?: string | undefined;
@@ -209,12 +209,18 @@ export const writeLine = (call: ApiWrite) => {
   /** A field as the person reads it, with what goes for it. */
   const told = (field: string, kind: Kind, most: number, isBrief: boolean) => {
     const value = fields[field] ?? null;
+    const { item } = kind;
     const list = entry.named.find(({ replacedBy }) => replacedBy === field);
     const loses = entry.loses?.[field];
     const shown =
       list === undefined
         ? kind.shown(value, most)
-        : replacing(call.now?.[list.thing] ?? "", value, isBrief);
+        : replacing(
+            call.now?.[list.thing] ?? "",
+            value,
+            isBrief,
+            item === undefined ? undefined : (each) => item(each, most)
+          );
     return `${field.replaceAll("_", " ")} ${shown}${loses === undefined ? "" : `, ${loses}`}`;
   };
   const says = (isBrief: boolean) => (most: number) => {
@@ -232,6 +238,5 @@ export const writeLine = (call: ApiWrite) => {
     const effect = isBrief ? (entry.brief ?? entry.effect) : entry.effect;
     return `Grafana: ${does}${given === "" ? "" : `: ${given}`}. ${effect}`;
   };
-  const full = fitted(says(false), call.account);
-  return isShown(full) ? full : fitted(says(true), call.account);
+  return fittedOrBrief([says(false), says(true)], call.account);
 };

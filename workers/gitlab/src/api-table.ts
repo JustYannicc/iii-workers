@@ -9,12 +9,12 @@
 // webhooks and integrations hear of a change is true of all of them. Data, and pure.
 import { Schema } from "effect";
 import * as Predicate from "effect/Predicate";
-import { addressed, addressedInFew, addressedOnce } from "person-approval/line";
+import { address as addressPiece, atLength } from "person-approval/line";
 
 import type { Json } from "./json.ts";
 import { isNamedProject, isPlainBranch, plainBranch } from "./paths.ts";
 import { FOLLOWS, MAY_RUN, MAY_START, MERGES, SECRETS } from "./said.ts";
-import { LEAST, SHORT, quoted, whole } from "./words.ts";
+import { quoted, whole } from "./words.ts";
 import type { Phrase } from "./words.ts";
 
 /** What a field holds: whether a value is one, and how the person reads it. */
@@ -62,11 +62,9 @@ const fullRef: Kind = {
 };
 
 const WEB = new Set(["http:", "https:"]);
-/** In what words an address stands where the texts of a line are at their shortest. */
-const SHORT_OF_ROOM = new Map([
-  [SHORT, addressedOnce],
-  [LEAST, addressedInFew],
-]);
+/** An address as a line says it. */
+export const addressSaid = (words: string, most: number) =>
+  atLength(addressPiece(words), most);
 /** A web address, never cut, with no login in it. */
 const address: Kind = {
   is: (value) => {
@@ -78,7 +76,7 @@ const address: Kind = {
       url.password === ""
     );
   },
-  shown: (value, most) => (SHORT_OF_ROOM.get(most) ?? addressed)(asText(value)),
+  shown: (value, most) => addressSaid(asText(value), most),
   takes: "a web address without a login in it",
 };
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
@@ -147,6 +145,8 @@ export interface Named {
    * inside another.
    */
   readonly by: readonly string[];
+  /** Whether it is a web address, which the line says with what is odd about it. */
+  readonly isAddress?: true;
   /** Whether the name is a free text, which the line may cut where that shows. */
   readonly long: boolean;
   /** Whether the write makes GitLab read it, as publishing a draft does. */
@@ -383,7 +383,17 @@ const boards = [
     theBoard
   ),
 ];
-const theBadge = called("badge", "/badges/{badge_id}", "link_url");
+const theBadge = {
+  named: [
+    {
+      by: ["link_url"],
+      isAddress: true,
+      long: false,
+      path: "/badges/{badge_id}",
+      thing: "badge",
+    },
+  ],
+} as const;
 const badges = [
   entry("POST", "project_badges/", "/badges", "Add a badge to {place}", BADGE, {
     fields: badge,

@@ -1,6 +1,7 @@
 // The lines a person approves.
 import { Predicate } from "effect";
 import {
+  address as addressPiece,
   approvalLine,
   count as counted,
   elseTotals,
@@ -14,20 +15,23 @@ import type { ElseTotals } from "person-approval/line";
 
 import type { Called, KnownAs } from "./called.ts";
 import { whole } from "./words.ts";
-import type { Line } from "./words.ts";
+import type { Line, SayAddress } from "./words.ts";
 
 interface Whose {
   readonly account?: string | undefined;
 }
 
+/** Whether what a contact is known by is its mail address: it may be a phone number or a company too. */
+const isMail = (known: string) => /^\S+@\S+$/u.test(known);
+
 /** What a contact is called, whole; one without a name by what else tells who it is. */
-const called = (name: Called) => {
+const called = (name: Called, address: SayAddress) => {
   if (name === null) {
     return "WITHOUT NAME, EMAIL, PHONE OR COMPANY";
   }
   return Predicate.isString(name)
     ? whole(name)
-    : `WITHOUT A NAME, ${whole(name.known_by)}`;
+    : `WITHOUT A NAME, ${isMail(name.known_by) ? address(name.known_by) : whole(name.known_by)}`;
 };
 
 /** The line of a call the contract refuses, whatever else it says. */
@@ -60,8 +64,8 @@ export const replacePhotoLine = (
   // Google Contacts can "undo all the changes you made to your contacts during the past 30 days, all
   // at once", and does not say whether a photo comes back with them:
   // https://support.google.com/contacts/answer/7280886
-  says: ({ isAmple }) =>
-    `Replace the photo of the contact ${called(input.name)} (${input.resource_name}) with ${imageSaid(input.photo)}. Nothing here brings the OLD PHOTO back${isAmple ? ". Google Contacts may, for 30 days, by undoing ALL changes to contacts since" : ""}`,
+  says: ({ address, isAmple }) =>
+    `Replace the photo of the contact ${called(input.name, address)} (${input.resource_name}) with ${imageSaid(input.photo)}. Nothing here brings the OLD PHOTO back${isAmple ? ". Google Contacts may, for 30 days, by undoing ALL changes to contacts since" : ""}`,
 });
 
 // Delegates edit and delete contacts, manage the Other contacts, and find "personal information from
@@ -105,8 +109,8 @@ export const unfit = ({
     : undefined;
 };
 
-const allOf = ({ names, resource_names: ids }: Several) =>
-  ids.map((id, at) => `${called(names[at] ?? null)} (${id})`);
+const allOf = ({ names, resource_names: ids }: Several, address: SayAddress) =>
+  ids.map((id, at) => `${called(names[at] ?? null, address)} (${id})`);
 
 // "If you deleted a contact in the last 30 days, you can move it out of your Trash"
 // (https://support.google.com/contacts/answer/7280886); of one deleted through the API Google does
@@ -123,8 +127,8 @@ export const deletePersonLine = (
   input: Whose & { readonly name: Called; readonly resource_name: string }
 ): Line => ({
   account: input.account,
-  says: ({ isAmple }) =>
-    `Delete the contact ${called(input.name)} (${input.resource_name}). ${binSaid(1, isAmple)}`,
+  says: ({ address, isAmple }) =>
+    `Delete the contact ${called(input.name, address)} (${input.resource_name}). ${binSaid(1, isAmple)}`,
 });
 
 interface Contact extends KnownAs {
@@ -151,14 +155,15 @@ export const unfitMany = ({ contacts }: Many) => {
     : "it names a contact twice";
 };
 
+const known = (by: string) => (isMail(by) ? addressPiece(by) : exact(by));
 /** One of several by its name and what else tells who it is, or its id where nothing does. */
 const knownAs = ({ known_by, name, resource_name }: Contact) => {
   if (name !== null) {
-    return line`${exact(name)} (${exact(known_by ?? resource_name)})`;
+    return line`${exact(name)} (${known(known_by ?? resource_name)})`;
   }
   return known_by === null
     ? line`WITHOUT NAME, EMAIL, PHONE OR COMPANY (${exact(resource_name)})`
-    : line`WITHOUT A NAME, ${exact(known_by)}`;
+    : line`WITHOUT A NAME, ${known(known_by)}`;
 };
 
 export const deletePeopleLine = ({ account, contacts }: Many): ElseTotals => {
@@ -204,15 +209,17 @@ export const mergeLine = (input: Several): Line => {
   if (why !== undefined) {
     return refusedLine(input, why);
   }
-  const [kept = "", ...gone] = allOf(input);
-  const theirs = gone.length === 1 ? "its" : "their";
+  const gone = input.resource_names.length - 1;
+  const theirs = gone === 1 ? "its" : "their";
   return {
     account: input.account,
-    people: gone,
-    says: ({ isAmple, people }) =>
-      isAmple
-        ? `Merge into the contact ${kept} and DELETE ${people}. LOST: ${theirs} photo and "File as", and ${theirs} name, birthday and gender where the first has one. ${binSaid(gone.length, isAmple)}`
-        : `Merge into ${kept}, DELETE ${people}. LOST: ${theirs} photo, "File as"; name, birthday, gender if the first has one. ${binSaid(gone.length, isAmple)}`,
+    people: (address) => allOf(input, address).slice(1),
+    says: ({ address, isAmple, people }) => {
+      const [kept = ""] = allOf(input, address);
+      return isAmple
+        ? `Merge into the contact ${kept} and DELETE ${people}. LOST: ${theirs} photo and "File as", and ${theirs} name, birthday and gender where the first has one. ${binSaid(gone, isAmple)}`
+        : `Merge into ${kept}, DELETE ${people}. LOST: ${theirs} photo, "File as"; name, birthday, gender if the first has one. ${binSaid(gone, isAmple)}`;
+    },
   };
 };
 
@@ -223,8 +230,8 @@ export const deletePhotoLine = (
   }
 ): Line => ({
   account: input.account,
-  says: ({ isAmple }) =>
-    `Delete the photo of the contact ${called(input.name)} (${input.resource_name}). Nothing here brings it back${isAmple ? ". Google Contacts may, for 30 days, by undoing ALL changes to contacts since" : ""}`,
+  says: ({ address, isAmple }) =>
+    `Delete the photo of the contact ${called(input.name, address)} (${input.resource_name}). Nothing here brings it back${isAmple ? ". Google Contacts may, for 30 days, by undoing ALL changes to contacts since" : ""}`,
 });
 
 interface Label extends Whose {
@@ -290,7 +297,7 @@ export const emptyTrashLine = (
   input: Whose & { readonly resource_names?: readonly string[] }
 ): Line => ({
   account: input.account,
-  ...(input.resource_names !== undefined && { people: input.resource_names }),
+  people: () => input.resource_names ?? [],
   says: ({ people }) =>
     input.resource_names === undefined
       ? "Delete ALL contacts in the bin FOR GOOD"
@@ -311,7 +318,7 @@ export const deleteOthersLine = (
   input: Whose & { readonly resource_names: readonly string[] }
 ): Line => ({
   account: input.account,
-  people: input.resource_names,
+  people: () => input.resource_names,
   says: ({ people }) =>
     `Delete ${idsSaid(input.resource_names, "other contact")}, NOT to the bin: ${people}. Only undoing ALL changes to contacts since brings them back, for 30 days`,
 });

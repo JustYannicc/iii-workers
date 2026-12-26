@@ -47,6 +47,65 @@ const lineWith = (
     ""
   );
 };
+/** Fields that say where a link leads, by the function that sets it. */
+const LINKS = [
+  ["api::create-or-update-remote-issue-link", { object: { title: "Plan" } }],
+  ["api::update-remote-issue-link", { object: { title: "Plan" } }],
+  ["api::create-related-work", {}],
+  ["api::update-related-work", {}],
+  ["api::create-project", {}],
+  ["api::update-project", {}],
+] as const;
+const [project] = examples["api::create-project"];
+/** An example of each: the first where there are several, and one of its own where none has a link. */
+const exampleOf = (key: (typeof LINKS)[number][0]): Given => {
+  if (key === "api::create-project") {
+    return project?.call ?? {};
+  }
+  return key === "api::update-project"
+    ? { names: { project: "Website" }, projectIdOrKey: "WEB" }
+    : examples[key].call;
+};
+
+test.each(LINKS)("%s says what is odd about its link", (key, body) => {
+  const url = "https://ex\u0430mple.com/h";
+  const call = exampleOf(key);
+  const now = call.body;
+  const line = functions.lineOf(
+    `jira::${key}`,
+    joined(call, {
+      body: joined(
+        isGiven(now) ? now : {},
+        "object" in body ? { object: { ...body.object, url } } : { url }
+      ),
+    })
+  );
+  assert.match(
+    line ?? "",
+    /"https:\/\/ex\u0430mple\.com\/h" \(CYRILLIC \u0430\)/u
+  );
+});
+
+test.each(["api::refresh-webhooks", "api::delete-webhook-by-id"] as const)(
+  "%s says what is odd about where a webhook sends, and which events",
+  (key) => {
+    const { call } = examples[key];
+    const to = (url: string) =>
+      functions.lineOf(
+        `jira::${key}`,
+        joined(call, { names: { webhooks: [`${url} (comment_created)`] } })
+      ) ?? "";
+    assert.match(
+      to("https://example.com/h"),
+      / to "https:\/\/example\.com\/h": "comment_created" \(id /u
+    );
+    assert.match(
+      to("https://ex\u0430mple.com/h"),
+      / to "https:\/\/ex\u0430mple\.com\/h" \(CYRILLIC \u0430\): "comment_created" \(id /u
+    );
+  }
+);
+
 const webhookTo = (url: string) =>
   lineWith("api::register-dynamic-webhooks", { body: { url } });
 /** Whether a webhook to that host may be asked for, by how long its path is. */
@@ -79,4 +138,24 @@ test("a letter such as \u00FC refuses no webhook a plain one would not", () => {
   const plain = askedTo("example.com");
   assert.deepEqual(askedTo("ex\u00E4mple.com"), plain);
   assert.equal(plain.includes(false), true);
+});
+
+test("a letter such as \u00FC refuses no web link a plain one would not, also beside a title that gets longer when it is cut", () => {
+  const key = "api::create-or-update-remote-issue-link";
+  const { call } = examples[key];
+  const asked = (host: string) =>
+    Array.from({ length: 160 }, (_, length) => {
+      const url = `https://${host}/${"h".repeat(length)}`;
+      const object = { summary: "word word", title: "word word", url };
+      const line = functions.lineOf(
+        `jira::${key}`,
+        joined(call, { body: { object } })
+      );
+      return line?.includes("refused") === false;
+    });
+  const plain = asked("example.com");
+  assert.equal(plain.includes(false) && plain.includes(true), true);
+  assert.deepEqual(asked("ex\u00E4mple.com"), plain);
+  // check-public: allow-next-line example.com with an umlaut, nobody's host
+  assert.deepEqual(asked("xn--exmple-cua.com"), plain);
 });

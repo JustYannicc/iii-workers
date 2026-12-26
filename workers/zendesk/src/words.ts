@@ -2,6 +2,8 @@
 // long text is shortened here, where it can be seen, and never pushes out what the call does. People,
 // groups, files, tags, addresses and accounts are never shortened: two may differ only in what would
 // be left out. A line that does not fit then refuses the call (asking.ts).
+import { address, atLength, firstShown } from "person-approval/line";
+
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 /** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
@@ -53,6 +55,10 @@ const LEAST = 8;
 /** How long each text of a line may be, the longest that fits first. */
 const LENGTHS = [60, 45, 36, 30, 24, 20, 16, 12, LEAST] as const;
 
+/** An address the person judges by, whole, with what is odd about it in words behind it. */
+export const addressSaid = (words: string, most: number) =>
+  atLength(address(words), most);
+
 /** Whether the gate shows all of a line. */
 export const isShown = (line: string) => line.length <= SHOWN;
 
@@ -63,12 +69,13 @@ export const isShown = (line: string) => line.length <= SHOWN;
 export const fitted = (
   says: (most: number) => string,
   account: string | undefined
-) => {
-  const lines = LENGTHS.map(
-    (most) => `${says(most)}. As ${asAccount(account)}`
-  );
-  return lines.find(isShown) ?? lines.at(-1) ?? "";
-};
+) =>
+  firstShown([
+    {
+      lengths: LENGTHS,
+      says: (most) => `${says(most)}. As ${asAccount(account)}`,
+    },
+  ]);
 
 /**
  * `fitted`, and in brief where the person would not be shown all of it: what follows from a call is
@@ -77,10 +84,13 @@ export const fitted = (
 export const fittedOrBrief = (
   says: (most: number, isBrief: boolean) => string,
   account: string | undefined
-) => {
-  const full = fitted((most) => says(most, false), account);
-  return isShown(full) ? full : fitted((most) => says(most, true), account);
-};
+) =>
+  firstShown(
+    [false, true].map((isBrief) => ({
+      lengths: LENGTHS,
+      says: (most) => `${says(most, isBrief)}. As ${asAccount(account)}`,
+    }))
+  );
 
 /** What a call changes, only what was given: `rename it to "Home", close it`. */
 export const listing = (...parts: readonly (string | false | undefined)[]) =>

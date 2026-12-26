@@ -1,5 +1,5 @@
 // The lines about ChromeOS and mobile devices, printers and print servers.
-import { whole } from "../words.ts";
+import { addressSaid, whole } from "../words.ts";
 import { either, ending, exact, lineOf, named, said, text } from "./said.ts";
 
 interface ChromeOsNow {
@@ -177,7 +177,7 @@ const printingSaid = (given: Printing, most: number) =>
   said(
     {
       displayName: whole,
-      uri: (uri: string) => `at ${whole(uri)}`,
+      uri: (uri: string, room) => `at ${addressSaid(uri, room)}`,
       makeAndModel: exact("model"),
       useDriverlessConfig: either("without a driver", "with a driver"),
       org_unit: exact("for the org unit"),

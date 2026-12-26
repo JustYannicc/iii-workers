@@ -3,6 +3,8 @@
 // projects, addresses and accounts are never shortened: two may differ only in what would be left out.
 // A branch the call's id settles is, last (`Room`). A line that does not fit then refuses the call
 // (contracts/asking.ts).
+import { firstShown } from "person-approval/line";
+
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 /**
@@ -121,12 +123,10 @@ export const isTight = ({ names }: Room) => Number.isFinite(names);
 const SHOWN = 256;
 
 /** The shortest a text that is said at all gets. */
-export const LEAST = 8;
-/** The next one. */
-export const SHORT = 12;
+const LEAST = 8;
 
 /** How long each text of a line may be, the longest that fits first. */
-const LENGTHS = [60, 45, 36, 30, 24, 20, 16, SHORT, LEAST] as const;
+const LENGTHS = [60, 45, 36, 30, 24, 20, 16, 12, LEAST] as const;
 /** The shortest a text gets before the line's own words do. */
 const ENOUGH = 20;
 
@@ -155,16 +155,21 @@ export const fitted = (
   const line = (say: Say, most: number, room: Room) =>
     `${says(most, say, room)}. As ${asAccount(account, say)}`;
   const enough = LENGTHS.filter((most) => most >= ENOUGH);
-  const lines = [
-    ...enough.map((most) => line(FULL, most, WHOLE)),
-    ...enough.map((most) => line(SPARE, most, WHOLE)),
-    ...enough.map((most) => line(SMALL, most, WHOLE)),
-    ...LENGTHS.map((most) => line(BRIEF, most, WHOLE)),
-    ...[true, false].flatMap((texts) =>
-      NAMES.map((names) => line(BRIEF, LEAST, { names, texts }))
-    ),
-  ];
-  return lines.find(isShown) ?? lines.at(-1) ?? "";
+  const words = (say: Say, lengths: readonly number[]) => ({
+    lengths,
+    says: (most: number) => line(say, most, WHOLE),
+  });
+  return firstShown([
+    words(FULL, enough),
+    words(SPARE, enough),
+    words(SMALL, enough),
+    words(BRIEF, LENGTHS),
+    ...[true, false].map((texts) => ({
+      lengths: [LEAST],
+      says: (most: number) =>
+        NAMES.map((names) => line(BRIEF, most, { names, texts })),
+    })),
+  ]);
 };
 
 /** What a call changes, only what was given: `rename it to "Home", close it`. */

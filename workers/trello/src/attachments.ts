@@ -22,7 +22,7 @@ import { cardOf } from "./lines.ts";
 import { note, service } from "./service.ts";
 import { SEERS, seenBy } from "./visibility.ts";
 import { boardOfCard, isAloneOn } from "./who.ts";
-import { fitted, quoted } from "./words.ts";
+import { linkSaid, fitted, quoted } from "./words.ts";
 
 export const listAttachmentsLive = implement(
   listAttachments,
@@ -139,7 +139,7 @@ export const describeCreateAttachmentLive = implementDescription(
   ({ account, name, url, ...card }: typeof createAttachment.input.Type) =>
     fitted(
       (most) =>
-        `Attach the link ${quoted(url, most)}${name === undefined ? "" : `, called ${quoted(name, most)},`} to ${cardOf(card, most)}: ${SEERS[seenBy(card)]} can then see it`,
+        `Attach the link ${linkSaid(url, most)}${name === undefined ? "" : `, called ${quoted(name, most)},`} to ${cardOf(card, most)}: ${SEERS[seenBy(card)]} can then see it`,
       account,
       card.card_id
     )

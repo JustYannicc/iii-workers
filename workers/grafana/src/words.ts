@@ -3,6 +3,7 @@
 // dashboards, data sources, labels, addresses and accounts are never shortened: two may differ only
 // in what would be left out. A line that does not fit then refuses the call (asking.ts).
 import type { Schema } from "effect";
+import { address, atLength, firstShown } from "person-approval/line";
 
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 
@@ -135,8 +136,25 @@ const LEAST = 8;
 /** How long each text of a line may be, the longest that fits first. */
 const LENGTHS = [60, 45, 36, 30, 24, 20, 16, 12, LEAST] as const;
 
+/** An address the person judges by, whole, with what is odd about it in words behind it. */
+export const addressSaid = (words: string, most: number) =>
+  atLength(address(words), most);
+
 /** Whether the gate shows all of a line. */
 export const isShown = (line: string) => line.length <= SHOWN;
+
+/** The same in several wordings, the fullest first. */
+export const fittedOrBrief = (
+  wordings: readonly ((most: number) => string)[],
+  account: string | undefined,
+  lengths: readonly number[] = LENGTHS
+) =>
+  firstShown(
+    wordings.map((says) => ({
+      lengths,
+      says: (most) => `${says(most)}. As ${asAccount(account)}`,
+    }))
+  );
 
 /**
  * The line a person approves: what the call does, then whose account it is. The longest texts that
@@ -146,12 +164,7 @@ export const fitted = (
   says: (most: number) => string,
   account: string | undefined,
   lengths: readonly number[] = LENGTHS
-) => {
-  const lines = lengths.map(
-    (most) => `${says(most)}. As ${asAccount(account)}`
-  );
-  return lines.find(isShown) ?? lines.at(-1) ?? "";
-};
+) => fittedOrBrief([says], account, lengths);
 
 /** What a call changes, only what was given: `rename it to "Home", close it`. */
 export const listing = (...parts: readonly (string | false | undefined)[]) =>

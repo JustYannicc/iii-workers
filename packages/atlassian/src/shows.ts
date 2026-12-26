@@ -5,7 +5,7 @@ import type { Schema } from "effect";
 
 import type { LineOf } from "./marks.ts";
 import { shownText } from "./shown-adf.ts";
-import { cut, whole, wholeList } from "./words.ts";
+import { addressSaid, cut, whole, wholeList } from "./words.ts";
 
 export type Show = (
   value: Schema.Json,
@@ -50,6 +50,19 @@ export const exact =
     }
     const text = textOf(value);
     return text === undefined ? undefined : `${label} ${whole(text)}`;
+  };
+
+/** A mail or web address: never cut, with what is odd about it in words behind it. */
+export const address =
+  (label: string): Show =>
+  (value, { most }) => {
+    if (value === null) {
+      return `${label} ${NOTHING}`;
+    }
+    const text = textOf(value);
+    return text === undefined
+      ? undefined
+      : `${label} ${addressSaid(text, most)}`;
   };
 
 /** Several names, each whole. */

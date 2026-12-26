@@ -9,7 +9,7 @@ import { Option, Schema } from "effect";
 import * as Predicate from "effect/Predicate";
 
 import { listShown } from "./lists.ts";
-import { quoted, whole } from "./words.ts";
+import { addressSaid, quoted, whole } from "./words.ts";
 
 type Json = typeof Schema.Json.Type;
 /** The fields of a write, by name. */
@@ -18,6 +18,8 @@ export type Fields = Readonly<Record<string, Json>>;
 /** What a field holds: whether a value is one, and how the person reads it. */
 export interface Kind {
   readonly is: (value: Json) => boolean;
+  /** How one item of its list reads, where that is not as any other list has it. */
+  readonly item?: (item: Json, most: number) => string;
   readonly shown: (value: Json, most: number) => string;
   readonly takes: string;
 }
@@ -58,7 +60,7 @@ const count: Kind = {
 const isNames = Schema.is(Schema.Array(Schema.NonEmptyString));
 const names: Kind = {
   is: isNames,
-  shown: listShown,
+  shown: (list) => listShown(list),
   takes: "a list of texts",
 };
 const isAddresses = Schema.is(
@@ -66,9 +68,12 @@ const isAddresses = Schema.is(
     Schema.String.check(Schema.isPattern(/^[^\s@;,]+@[^\s@;,]+$/u))
   ).check(Schema.isMinLength(1))
 );
+const mailAddress = (item: Json, most: number) =>
+  addressSaid(plain(item), most);
 const addresses: Kind = {
   is: isAddresses,
-  shown: listShown,
+  item: mailAddress,
+  shown: (list, most) => listShown(list, (item) => mailAddress(item, most)),
   takes: "a list of email addresses",
 };
 /** The last moment a date can hold, in epoch milliseconds. */
@@ -88,7 +93,7 @@ const intervals: Kind = {
       Schema.isMinLength(1)
     )
   ),
-  shown: listShown,
+  shown: (list) => listShown(list),
   takes: "a list of time intervals as Grafana writes them",
 };
 

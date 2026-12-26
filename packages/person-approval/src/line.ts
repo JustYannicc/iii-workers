@@ -8,6 +8,7 @@ export {
   addressedOnce,
   addressList,
   bareAddress,
+  cutAddress,
   isOddAddress,
 } from "./line-address.ts";
 export { asked, askedWithTotals, REFUSED, takesOnly } from "./line-asked.ts";
@@ -17,6 +18,7 @@ export { asAddresses, elseTotals, named, oddCount } from "./line-totals.ts";
 export type { ElseTotals, Part, Totals } from "./line-totals.ts";
 export {
   approvalLine,
+  atLength,
   bare,
   count,
   cut,
@@ -24,6 +26,7 @@ export {
   cutSized,
   exact,
   exactList,
+  firstShown,
   inRoom,
   joined,
   line,
@@ -36,4 +39,4 @@ export {
   shortestOf,
   shown,
 } from "./line-words.ts";
-export type { ActsFor, Said } from "./line-words.ts";
+export type { ActsFor, Said, Try } from "./line-words.ts";

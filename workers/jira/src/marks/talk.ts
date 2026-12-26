@@ -1,6 +1,7 @@
 // What is said and done on an issue: comments, files, logged time, watchers, votes and links.
 // Everyone who sees the issue sees it, and most of it is mailed.
 import {
+  address,
   exact,
   quoted,
   richText,
@@ -130,7 +131,7 @@ const link = {
   "body.globalId": exact("known as"),
   "body.object.summary": words("about"),
   "body.object.title": words("titled"),
-  "body.object.url": exact("to"),
+  "body.object.url": address("to"),
   "body.relationship": exact("which"),
 } satisfies Readonly<Record<string, Show>>;
 const LINK = ["application", "globalId", "object", "relationship"];

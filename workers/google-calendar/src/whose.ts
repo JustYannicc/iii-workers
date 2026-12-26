@@ -28,8 +28,11 @@ const TELLING = 8;
  * nobody can tell from a person's. The account's own, when the call names no calendar, comes alone.
  */
 export const calendarCalled = (name: string, id: string = PRIMARY) => {
-  if (id === PRIMARY || id === name) {
+  if (id === PRIMARY) {
     return exact(name);
+  }
+  if (id === name) {
+    return address(id);
   }
   if (!isMade(id)) {
     return line`${exact(name)} of ${address(id)}`;
