@@ -2,7 +2,7 @@
 saved for one command, used by it once, and found nowhere else."""
 import base64, json, os, pathlib, re, subprocess, sys, time, uuid
 
-ROOT = pathlib.Path(sys.argv[1]).resolve()  # home, data and logs of this run
+ROOTS = [pathlib.Path(p).resolve() for p in sys.argv[1:]]  # data and logs of this run, and its home
 VALUE = f"made-up {uuid.uuid4().hex}/+=\"q\" end"
 bad = 0
 
@@ -24,7 +24,7 @@ def call(fn, data):
 
 
 def save(command, args, var="TOKEN", value=VALUE, **field):
-    token = next(ROOT.rglob("manager.token")).read_text().strip()
+    token = next(p for root in ROOTS for p in root.rglob("manager.token")).read_text().strip()
     request = uuid.uuid4().hex
     purpose = {"command": command, "args": args, "cwd": "/tmp", "var": var}
     answer = call("secrets::once::set", {"request_id": request, "reader": "ide", "manager_token": token,
@@ -86,7 +86,7 @@ check("forgotten is forgotten", call("secrets::once::status", {"request_id": req
 
 time.sleep(14)
 needles = [VALUE.encode(), json.dumps(VALUE)[1:-1].encode(), re.sub(rb"=+$", b"", base64.b64encode(VALUE.encode()))[:-2], VALUE.encode().hex().encode()]
-hits = [str(p.relative_to(ROOT)) for p in ROOT.rglob("*") if p.is_file() and not p.is_symlink() and any(n in p.read_bytes() for n in needles)]
+hits = [str(p) for root in ROOTS for p in root.rglob("*") if p.is_file() and not p.is_symlink() and any(n in p.read_bytes() for n in needles)]
 check("the value is in no file: data, traces, logs at the finest level", not hits, hits)
 spans = json.dumps(call("engine::traces::spans", {"limit": 500}))
 check("nor in the traces' answer", "made-up " not in spans or VALUE not in spans)
