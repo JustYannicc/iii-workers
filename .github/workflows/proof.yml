@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: a1e13a89a331886e852346f0ba5ce3cc957255b6
+      COMMIT: 4be3d5940bf718e14a96a83d4953397ee25f8f3e
       FOLDER: session-manager
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
@@ -60,7 +60,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a1e13a89a331886e852346f0ba5ce3cc957255b6 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4be3d5940bf718e14a96a83d4953397ee25f8f3e && git checkout -q FETCH_HEAD
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: "51811849644", github-token: "${{ github.token }}", path: got }
       - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
@@ -87,4 +87,15 @@ jobs:
           pnpm exec playwright test e2e/running-answer.spec.ts --repeat-each=3 --reporter=list --workers=1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
-        with: { name: "pics-a1e13a89a331886e852346f0ba5ce3cc957255b6", path: "pics/\ntarget/console-e2e/**/logs/", retention-days: 3, if-no-files-found: ignore }
+        with: { name: "pics-4be3d5940bf718e14a96a83d4953397ee25f8f3e", path: "pics/\ntarget/console-e2e/**/logs/", retention-days: 3, if-no-files-found: ignore }
+  pages:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/3", "2/3", "3/3"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4be3d5940bf718e14a96a83d4953397ee25f8f3e && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: cd ade/web && pnpm exec vitest run --shard=${{ matrix.part }}
