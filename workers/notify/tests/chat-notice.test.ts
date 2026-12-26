@@ -397,7 +397,10 @@ test("a refusal storage could not keep is still a refusal, and the next try ring
 });
 
 /** Another call's row that lands between a send's look and its claim. */
-const meanwhile = (revision: number, state: "accepted" | "withdrawn") => {
+const meanwhile = (
+  revision: number,
+  state: "accepted" | "unknown" | "withdrawn"
+) => {
   let isIn = false;
   const atSwap: AtSwap = (store) => {
     if (!isIn) {
@@ -455,6 +458,79 @@ test("an older notice that came between is taken off too", async () => {
     })
   );
   assert.deepEqual(asked.slice(1), [{ withdraw: "abcdefghijkl" }]);
+});
+
+test("one that came between is taken off by a take-back, and by what Inbox told of", async () => {
+  const over = device();
+  await world(
+    {},
+    meanwhile(1, "accepted")
+  )(
+    Effect.gen(function* run() {
+      assert.equal(yield* takeBack(off, over.send), "sent");
+    })
+  );
+  assert.deepEqual(over.asked, [{ withdraw: "abcdefghijkl" }]);
+  const told = device();
+  const between = meanwhile(1, "accepted");
+  let isInboxDone = false;
+  await world(
+    {},
+    {
+      atSwap: (store) => {
+        if (isInboxDone) {
+          between.atSwap(store);
+        }
+      },
+    }
+  )(
+    Effect.gen(function* run() {
+      yield* inboxTold(askedId, "accepted");
+      isInboxDone = true;
+      assert.equal(
+        yield* ring({ ...needs(question), revision: 2 }, told.send),
+        "sent"
+      );
+    })
+  );
+  assert.deepEqual(told.asked, [{ withdraw: "abcdefghijkl" }]);
+});
+
+test("the older notice goes with the next try when the mark could not be kept", async () => {
+  const { asked, send } = device();
+  let isDurable = true;
+  await world(
+    {},
+    { isDurable: () => isDurable }
+  )(
+    Effect.gen(function* run() {
+      yield* ring({ ...done, kind: "needs-you" }, send);
+      yield* inboxTold(askedId, "accepted");
+      const next = { ...needs(question), revision: 2 };
+      isDurable = false;
+      assert.equal(yield* ring(next, send), "refused");
+      isDurable = true;
+      assert.equal(yield* ring(next, send), "sent");
+    })
+  );
+  assert.deepEqual(asked.slice(1), [{ withdraw: "000000000001" }]);
+});
+
+test("a claim of another call is not put back, since that one may have rung", async () => {
+  const { asked, send } = device();
+  let isDurable = false;
+  await world(
+    {},
+    { ...meanwhile(1, "unknown"), isDurable: () => isDurable }
+  )(
+    Effect.gen(function* run() {
+      yield* TestClock.adjust("1 second");
+      assert.equal(yield* ring(done, send), "refused");
+      isDurable = true;
+      assert.equal(yield* ring(done, send), "unknown");
+    })
+  );
+  assert.equal(asked.length, 0);
 });
 
 test("an older one that comes late stays silent after Inbox told of the newer", async () => {
