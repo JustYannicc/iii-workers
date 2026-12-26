@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         run:
-          - cargo fmt --check && (cd ../state && cargo build --locked) && cargo test --locked --all-features --no-fail-fast -- --nocapture
+          - cargo fmt --check && (cd ../state && cargo build --locked) && cargo test --locked --all-features --no-fail-fast && III_E2E_REQUIRE=1 cargo test --locked --test e2e_saved -- --nocapture
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -19,7 +19,6 @@ jobs:
       COMMIT: d940a65f35c53e97a45df455e99a3eb2a2dffbae # the full hash, pushed to the fork
       FOLDER: cron # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
-      III_E2E_REQUIRE: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
