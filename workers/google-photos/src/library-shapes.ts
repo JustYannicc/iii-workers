@@ -51,7 +51,9 @@ const Text = Schema.optionalKey(Schema.String);
 export const GoogleAlbum = Schema.Struct({
   coverPhotoBaseUrl: Text,
   coverPhotoMediaItemId: Text,
-  id: Schema.String,
+  // As the contracts have it: one that is no id fails as an answer that cannot be read, which says of a
+  // new album that it may be there.
+  id: AlbumId,
   isWriteable: Schema.optionalKey(Schema.Boolean),
   mediaItemsCount: Text,
   productUrl: Text,

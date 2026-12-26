@@ -292,6 +292,18 @@ test("what each refusal from Google means for a read and for a change", async ()
   ]);
 });
 
+test("an album made under an id that is none may be there, and the failure says so", async () => {
+  const { run, sent } = withConnect(
+    functions,
+    ok({ id: "?? odd", title: "Trip" })
+  );
+  const result = await run(call(libraryCreateAlbum, { title: "Trip" }));
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "OutcomeUnknown", String(result.failure));
+  assert.match(result.failure.message, /look before sending it again/u);
+  assert.equal(sent.length, 1);
+});
+
 test("Drive saying it could not search every drive reaches the caller", async () => {
   driveIncomplete = true;
   const { run } = withConnect(functions, ok({}));
