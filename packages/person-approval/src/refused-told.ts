@@ -1,9 +1,12 @@
 // For a worker's tests, through `person-approval/testing`: whether its describe function says of exactly
-// those calls that they are refused whatever the person says which its function refuses. It is tried on calls
-// a test gives and on what is made of them: a field missing, one too many, and texts no line has room for.
+// those calls that they are refused whatever the person says which its function refuses, and whether the line
+// the person reads says the same. It is tried on calls a test gives and on what is made of them, at every
+// depth: a field missing, one too many, and texts no line has room for.
 import { Option, Schema } from "effect";
+import { defineFunction } from "iii-effect/contract";
 import type { AnySpec } from "iii-effect/contract";
 
+import type { AnyCall } from "./line-made.ts";
 import { refusalSaid } from "./refused-said.ts";
 
 type Json = typeof Schema.Json.Type;
@@ -19,87 +22,128 @@ const isArguments = Schema.is(
 const STRANGER = "a_stranger";
 const withField = (call: typeof Fields.Type, name: string, value: Json) =>
   Object.fromEntries([...Object.entries(call), [name, value]]);
-const withStranger = (value: Json): Json =>
-  isObject(value) ? withField(value, STRANGER, "q") : value;
 /** Longer than any line: in words, in one word, or as an address where the text is one. */
 const longFor = (text: string): readonly string[] =>
   text.includes("@")
     ? [`${"w".repeat(400)}@example.com`]
     : ["word ".repeat(80), "w".repeat(400)];
-/** The same with one of its texts too long, each in turn: an id beside it still has to be one. */
-const withLongTexts = (value: Json): readonly Json[] => {
+
+/** What is made of a call: one thing in it otherwise at a time, so that an id beside it still is one. */
+const madeOf = (value: Json): readonly Json[] => {
   if (isText(value)) {
     return longFor(value);
   }
   if (isList(value)) {
     return value.flatMap((each, at) =>
-      withLongTexts(each).map((long) => value.with(at, long))
+      madeOf(each).map((made) => value.with(at, made))
     );
   }
   return isObject(value)
-    ? Object.entries(value).flatMap(([name, each]) =>
-        withLongTexts(each).map((long) => withField(value, name, long))
-      )
+    ? [
+        withField(value, STRANGER, "q"),
+        ...Object.entries(value).flatMap(([name, each]) => [
+          Object.fromEntries(
+            Object.entries(value).filter(([other]) => other !== name)
+          ),
+          ...madeOf(each).map((made) => withField(value, name, made)),
+        ]),
+      ]
     : [];
 };
 
-/** A call as it is, and what is made of it, one thing at a time. */
-const madeOf = (call: Json): readonly Json[] =>
-  isObject(call)
-    ? [
-        call,
-        withStranger(call),
-        {},
-        ...withLongTexts(call),
-        ...Object.entries(call).flatMap(([name, value]) => [
-          Object.fromEntries(
-            Object.entries(call).filter(([other]) => other !== name)
-          ),
-          withField(call, name, withStranger(value)),
-        ]),
-      ]
-    : [call];
+/** How a line says that the call is refused, in capitals or not. */
+const SAYS_REFUSED = /\bwill be refused\b/iu;
+/** The line beside a describe contract, where the worker keeps it there. */
+const hasLine = Schema.is(
+  Schema.Struct({
+    line: Schema.declare(
+      (given): given is (call: AnyCall) => string => typeof given === "function"
+    ),
+  })
+);
 
 export interface Told {
   /** Calls the function takes, as they are sent. */
   readonly calls: readonly unknown[];
   readonly contract: Pick<AnySpec, "id" | "input">;
   readonly describe: Pick<AnySpec, "id" | "input">;
+  /** What the person reads of each of these calls, as sent; the `line` beside the describe contract unless given. */
+  readonly lines?: (
+    calls: readonly Json[]
+  ) => Promise<readonly string[]> | readonly string[];
 }
 
 /**
  * What is wrong: a call that is said to be refused while the function takes it, since nobody would ever be
- * asked about it, or one it refuses that nothing is said of. Also when no call was taken, or none refused:
- * then nothing was tried. A call the describe function cannot read is left out, since it says nothing.
+ * asked about it, one it refuses that nothing is said of, or one whose line tells the person otherwise. Also
+ * when no call was taken, or none refused: then nothing was tried. A call the describe function cannot read
+ * is left out, since it says nothing.
  */
-export const toldOtherwise = ({
+export const toldOtherwise = async ({
   calls,
   contract,
   describe,
-}: Told): readonly string[] => {
+  lines,
+}: Told): Promise<readonly string[]> => {
   const take = Schema.decodeUnknownOption(contract.input);
   const read = Schema.decodeUnknownOption(describe.input);
-  const seen = new Set<boolean>();
-  const problems = calls
-    .flatMap((given) => madeOf(Schema.decodeUnknownSync(Schema.Json)(given)))
+  const tried = calls
+    .map((given) => Schema.decodeUnknownSync(Schema.Json)(given))
+    .flatMap((given) => [given, {}, ...madeOf(given)])
     .flatMap((given) => {
       const known = Option.getOrUndefined(read({ arguments: given }));
-      if (!isArguments(known)) {
-        return [];
-      }
-      const why = refusalSaid(describe, known.arguments);
-      const isTaken = Option.isSome(take(given));
-      seen.add(isTaken);
-      return isTaken === (why === undefined)
-        ? []
-        : [
-            `${contract.id} ${isTaken ? `takes a call that is said to be refused (${why})` : "refuses a call that nothing is said of"}: ${JSON.stringify(given)}`,
-          ];
+      return isArguments(known)
+        ? [
+            {
+              call: known.arguments,
+              given,
+              isTaken: Option.isSome(take(given)),
+              why: refusalSaid(describe, known.arguments),
+            },
+          ]
+        : [];
     });
-  return seen.size === 2
+  const said =
+    lines === undefined && hasLine(describe)
+      ? tried.map(({ call }) => describe.line(call))
+      : await lines?.(tried.map(({ given }) => given));
+  const problems = tried.flatMap(({ given, isTaken, why }, at) => {
+    const line = said?.[at];
+    const isRead = line === undefined ? !isTaken : SAYS_REFUSED.test(line);
+    return [
+      ...(isTaken && why !== undefined
+        ? [`takes a call that is said to be refused (${why})`]
+        : []),
+      ...(!isTaken && why === undefined
+        ? ["refuses a call that nothing is said of"]
+        : []),
+      ...(isTaken && isRead
+        ? [`takes a call the person reads is refused (${line})`]
+        : []),
+      ...(!isTaken && !isRead
+        ? [`refuses a call the person reads as any other (${line})`]
+        : []),
+    ].map((problem) => `${contract.id} ${problem}: ${JSON.stringify(given)}`);
+  });
+  const isEach = (isTaken: boolean) =>
+    tried.some((one) => one.isTaken === isTaken);
+  return isEach(true) && isEach(false)
     ? problems
     : [
         ...problems,
-        `${contract.id}: ${seen.has(true) ? "no call was refused" : "no call was taken"}, so nothing was tried`,
+        `${contract.id}: ${isEach(true) ? "no call was refused" : "no call was taken"}, so nothing was tried`,
       ];
 };
+
+/** The describe function as the gate calls it: with any call, and what it answers of it. */
+export const asTheGateAsks = (describe: { readonly id: string }) =>
+  defineFunction({
+    description: "The same function, for a caller without its contract.",
+    id: describe.id,
+    input: Schema.Struct({ arguments: Schema.Json }),
+    output: Schema.Struct({
+      refused: Schema.optionalKey(Schema.String),
+      summary: Schema.String,
+    }),
+    readOnly: true,
+  });

@@ -8,6 +8,7 @@ import { Effect, Layer, Schema } from "effect";
 import { call } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 import type { FunctionSpec } from "iii-effect/contract";
+import { asTheGateAsks } from "person-approval/testing";
 
 import {
   FROM_HARNESS,
@@ -142,6 +143,19 @@ export const linesOf = async <I>(
   const { run } = worker(() => ({}));
   const result = await run(
     Effect.all(inputs.map((input) => call(describe, { arguments: input })))
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  return result.success.map(({ summary }) => summary);
+};
+
+/** The same of calls as the gate sends them, whatever they hold. */
+export const linesAsAsked = async (
+  describe: { readonly id: string },
+  calls: readonly (typeof Schema.Json.Type)[]
+) => {
+  const asked = asTheGateAsks(describe);
+  const result = await worker(() => ({})).run(
+    Effect.all(calls.map((each) => call(asked, { arguments: each })))
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
   return result.success.map(({ summary }) => summary);

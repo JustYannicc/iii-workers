@@ -64,9 +64,9 @@ test("a misspelt name inside a matcher of a silence is refused by that name", as
   assert.equal(sent.length, 0);
 });
 
-test("a call is said to be refused whatever the person says exactly when its function refuses it", () => {
-  assert.deepEqual(
-    changes.flatMap((one) => one.toldOtherwise()),
-    []
+test("a call is said to be refused whatever the person says exactly when its function refuses it", async () => {
+  const problems = await Promise.all(
+    changes.map(async (one) => await one.toldOtherwise())
   );
+  assert.deepEqual(problems.flat(), []);
 });

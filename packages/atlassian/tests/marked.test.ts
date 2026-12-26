@@ -946,6 +946,8 @@ test("a field that is not taken refuses the call by its name, rather than runnin
       '"body.permissionScheme" is not taken here: it changes who may do what',
     ],
     [{ body, names, dryRun: true }, '"dryRun" is not taken here'],
+    // A name that could be somebody's words is not repeated.
+    [{ body, names, "Ada said": "q" }, '"\u2026" is not taken here'],
     [
       { body, names: { ...names, lead: "Ada" } },
       '"names.lead" is not taken here',

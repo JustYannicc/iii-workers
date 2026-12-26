@@ -70,9 +70,9 @@ test("every function that asks is in the table", () => {
   assert.equal(asking.length, 47);
 });
 
-test("a call is said to be refused whatever the person says exactly when its function refuses it", () => {
-  assert.deepEqual(
-    changes.flatMap((one) => one.toldOtherwise()),
-    []
+test("a call is said to be refused whatever the person says exactly when its function refuses it", async () => {
+  const problems = await Promise.all(
+    changes.map(async (one) => await one.toldOtherwise())
   );
+  assert.deepEqual(problems.flat(), []);
 });

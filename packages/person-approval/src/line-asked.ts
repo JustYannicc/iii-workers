@@ -27,8 +27,8 @@ const jsonSent = Schema.decodeUnknownSync(Schema.Json);
 /** A name a field could have, or a place in a list. */
 const NAME = /^(?:[A-Za-z_]\w{0,39}|\[\d+\])$/u;
 
-/** The same for a failure, which is kept in traces: any other name could be a person's words. */
-const withoutWords = (path: Path) =>
+/** A path for a failure, which is kept in traces: any name that is none a field has could be a person's words. */
+export const withoutWords = (path: Path) =>
   written(path.map((name) => (NAME.test(name) ? name : "…")));
 
 /** Most fields a failure names. */

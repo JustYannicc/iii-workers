@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 import type { Given } from "atlassian";
 import { unshownFields } from "atlassian/testing";
+import { Schema } from "effect";
 import { toldOtherwise } from "person-approval/testing";
 import { test } from "vitest";
 
@@ -33,7 +34,14 @@ test("every field a function written by hand takes shows in the line too", () =>
   );
 });
 
-test("a call is said to be refused whatever the person says exactly when its function refuses it", () => {
+/**
+ * Functions whose line is not held to a field nobody takes inside another one yet. The list only shrinks: one
+ * that is held comes off.
+ */
+const NOT_HELD_WITHIN = ["jira-service-management::attachments::add"];
+const asGiven = Schema.decodeUnknownSync(Schema.JsonObject);
+
+test("a call is said to be refused whatever the person says exactly when its function refuses it", async () => {
   const generated = functions.contracts.flatMap((contract) => {
     const [key, found] =
       Object.entries(examples).find(([name]) =>
@@ -49,6 +57,10 @@ test("a call is said to be refused whatever the person says exactly when its fun
             calls: [found ?? []].flat().map(({ call }) => call),
             contract,
             describe,
+            lines: (calls: readonly Schema.Json[]) =>
+              calls.map(
+                (given) => functions.lineOf(contract.id, asGiven(given)) ?? ""
+              ),
           },
         ];
   });
@@ -58,7 +70,23 @@ test("a call is said to be refused whatever the person says exactly when its fun
       .flatMap(([, found]) => [found].flat().map(({ call }) => call)),
     contract: asked.contract,
     describe: asked.line,
+    lines: (calls: readonly Schema.Json[]) =>
+      calls.map((given) => asked.shown(asGiven(given))),
   }));
   assert.equal(generated.length, Object.keys(examples).length);
-  assert.deepEqual([...generated, ...written].flatMap(toldOtherwise), []);
+  const problems = await Promise.all(
+    [...generated, ...written].map(async (one) => ({
+      id: one.contract.id,
+      problems: await toldOtherwise(one),
+    }))
+  );
+  const wrong = problems.filter((one) => one.problems.length > 0);
+  assert.deepEqual(wrong.map(({ id }) => id).toSorted(), NOT_HELD_WITHIN);
+  assert.ok(
+    wrong
+      .flatMap((one) => one.problems)
+      .every((problem) =>
+        problem.includes("takes a call the person reads is refused")
+      )
+  );
 });

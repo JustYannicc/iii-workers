@@ -9,12 +9,12 @@ import { toldOtherwise } from "person-approval/testing";
 import { test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
-import { linesOf } from "./approvals.ts";
+import { linesAsAsked, linesOf } from "./approvals.ts";
 
 interface Case {
   readonly id: string;
   /** Where what is said of a call is not what its function does with it. */
-  readonly toldOtherwise: () => readonly string[];
+  readonly toldOtherwise: () => Promise<readonly string[]>;
   /** Names of the input's fields that no sample gives. */
   readonly missing: () => readonly string[];
   /** The line of the call as it is, and of each sample, by what the sample gives. */
@@ -70,7 +70,13 @@ const fields = <I, O, E>(
   const all = Object.values<readonly Partial<I>[]>(samples).flat();
   return {
     id: contract.id,
-    toldOtherwise: () => toldOtherwise({ calls: [plain], contract, describe }),
+    toldOtherwise: async () =>
+      await toldOtherwise({
+        calls: [plain],
+        contract,
+        describe,
+        lines: async (calls) => await linesAsAsked(describe, calls),
+      }),
     lines: async (crowded) => {
       const start = crowded ? { ...plain, ...crowd } : plain;
       const [first = "", ...rest] = await linesOf(describe, [
@@ -307,7 +313,7 @@ for (const { id, lines, missing } of cases) {
   });
 }
 
-test("a call is said to be refused whatever the person says exactly when its function refuses it", () => {
+test("a call is said to be refused whatever the person says exactly when its function refuses it", async () => {
   // What always refuses says so of every call, whatever its input takes.
   const refusing = new Set(
     Object.values(contracts).flatMap((one) =>
@@ -320,8 +326,12 @@ test("a call is said to be refused whatever the person says exactly when its fun
   );
   const held = cases.filter(({ id }) => !refusing.has(id));
   assert.equal(held.length, 6);
+  const problems = await Promise.all(
+    held.map(async (one) => await one.toldOtherwise())
+  );
+  // A field it does not take is refused by the function itself, after its input: engine-field.test.ts.
   assert.deepEqual(
-    held.flatMap((one) => one.toldOtherwise()),
+    problems.flat().filter((problem) => !problem.includes('"a_stranger"')),
     []
   );
 });

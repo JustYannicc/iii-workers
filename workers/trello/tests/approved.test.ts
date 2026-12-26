@@ -56,7 +56,7 @@ const HELD_TO_LINE = [
   "trello::comments::update",
 ];
 
-test("a call is said to be refused whatever the person says exactly when its function refuses it", () => {
+test("a call is said to be refused whatever the person says exactly when its function refuses it", async () => {
   const held = changes.filter(({ id }) => HELD_TO_LINE.includes(id));
   assert.deepEqual(
     [...new Set(held.map(({ id }) => id))].toSorted(),
@@ -64,18 +64,17 @@ test("a call is said to be refused whatever the person says exactly when its fun
   );
   // A comment is refused for whom it mentions, never for its length.
   const text = Array.from({ length: 30 }, (_, at) => `@person${at}`).join(" ");
-  assert.deepEqual(
-    held.flatMap((one) =>
-      one.toldOtherwise(one.id.includes("::comments::") ? { text } : {})
-    ),
-    []
+  const problems = await Promise.all(
+    held.map(
+      async (one) =>
+        await one.toldOtherwise(one.id.includes("::comments::") ? { text } : {})
+    )
   );
+  assert.deepEqual(problems.flat(), []);
   // Of any other nothing is said: the describe function reads only what the function takes.
-  for (const one of changes) {
-    if (!held.includes(one)) {
-      assert.deepEqual(one.toldOtherwise(), [
-        `${one.id}: no call was refused, so nothing was tried`,
-      ]);
-    }
-  }
+  const others = changes.filter((one) => !held.includes(one));
+  assert.deepEqual(
+    await Promise.all(others.map(async (one) => await one.toldOtherwise())),
+    others.map(({ id }) => [`${id}: no call was refused, so nothing was tried`])
+  );
 });

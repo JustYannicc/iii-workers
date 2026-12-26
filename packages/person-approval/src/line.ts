@@ -12,7 +12,7 @@ export {
   isOddAddress,
 } from "./line-address.ts";
 export { takesOnly } from "#takes-only";
-export { asked, askedWithTotals, REFUSED } from "./line-asked.ts";
+export { asked, askedWithTotals, REFUSED, withoutWords } from "./line-asked.ts";
 export type { LineOf } from "./line-asked.ts";
 export { linksFollow, startOfName, startOfText } from "./line-cut.ts";
 export type { Whole } from "./line-cut.ts";
