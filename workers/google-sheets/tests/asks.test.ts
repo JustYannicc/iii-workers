@@ -68,7 +68,7 @@ const cases = [
       range: "Costs!B2",
       rows: [[FETCH, "Total", null]],
     },
-    line: `Type into "Costs!B2" of the Google Sheet "Budget", over what is there: the formula ${JSON.stringify(FETCH)}, which may send cells out; "Total". As default account`,
+    line: `Type into "Costs!B2" of the Google Sheet "Budget", over what is there: the formula ${JSON.stringify(FETCH)}, which may send cells out (cells are put into its address); "Total". As default account`,
     samples: {
       ...budget,
       major_dimension: [{ major_dimension: "COLUMNS" }],
@@ -78,6 +78,7 @@ const cases = [
         { rows: [[FETCH, "Sum"]] },
         { rows: [[FETCH, FETCH, "Total"]] },
         { rows: [["=AI(A1)", "Total"]] },
+        { rows: [[FETCH, '=HYPERLINK("https://example.com")', "Total"]] },
         { rows: [[FETCH, "a", "b", "c", "d"]] },
       ],
     },
@@ -371,11 +372,11 @@ test("many cells beside a formula are counted, and one runs only once the call w
     { ...few, rows: [[FETCH, "a", "b", "c", "d", "e"]] },
     { ...few, rows: [[FETCH, ...cells]] },
   ]);
-  const typed = `Type into "Costs!B2" of the Google Sheet "Budget", over what is there: the formula ${JSON.stringify(FETCH)}, which may send cells out`;
+  const typed = `Type into "Costs!B2" of the Google Sheet "Budget", over what is there: the formula ${JSON.stringify(FETCH)}, which may send cells out (cells are put into its address)`;
   const short = typed.replace("of the Google Sheet", "in Sheet");
   assert.deepEqual(lines, [
     `${typed}; "a", "b", "c", "d", "e". As default account`,
-    `40 other cells. ${short}. More: open the whole call. Some of it: other cells "Cost 0", "Cost 1", "Cost 10". As default account`,
+    `40 other cells. ${short}. More: open the whole call. As default account`,
   ]);
   // An ordinary title and an ordinary formula leave room beside many cells.
   const [titled = ""] = await linesOf(contracts.describeAnyFormula, [

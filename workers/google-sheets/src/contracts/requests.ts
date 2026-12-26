@@ -127,8 +127,14 @@ const FORMULAS: ReadonlySet<string> = new Set([
   "InterpolationPoint.value",
   "PivotValue.formula",
 ]);
-/** The field Google reads as if typed into a cell: a rule's value. */
-const TYPED: ReadonlySet<string> = new Set(["ConditionValue.userEnteredValue"]);
+/**
+ * The fields Google reads as if typed into a cell: a rule's value. Google does not say how it reads the
+ * name of a table's column, which stands in a cell, so it counts as one.
+ */
+const TYPED: ReadonlySet<string> = new Set([
+  "ConditionValue.userEnteredValue",
+  "TableColumnProperties.columnName",
+]);
 
 /**
  * A field named in a mask is emptied when the request gives no value for it, so one that is not taken

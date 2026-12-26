@@ -7,6 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./formulas": "./src/formulas.ts",
+    "./formula-addresses": "./src/formula-addresses.ts",
+    "./links": "./src/links.ts",
     "./asking": "./src/asking.ts",
     "./mentions": "./src/mentions.ts",
     "./fields": "./src/fields.ts",

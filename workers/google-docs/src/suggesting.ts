@@ -3,15 +3,14 @@
 import { Option, Schema } from "effect";
 import { askingWithTotals } from "google-suite/asking";
 import { resets } from "google-suite/fields";
+import { linkSaid } from "google-suite/links";
 import { between } from "google-suite/words";
 import {
-  address,
   approvalLine,
   count,
   cut,
   elseTotals,
   exact,
-  isOddAddress,
   joined,
   line,
   named,
@@ -123,31 +122,9 @@ const withoutAddresses = (asked: Schema.Json): Schema.Json => {
     : asked;
 };
 
-/** Only signs of a keyboard, and no @. */
-const PLAIN = /^[!-?A-~]*$/u;
-/** A place in the document, a telephone number and such, with no web address behind it: no host to judge. */
-const NO_HOST =
-  /^(?:#|(?!https?:|ftp:|wss?:|mailto:)[a-z][a-z\d+-]*:(?!.*\/\/))/iu;
-
-/** Where a link leads, whole, with what is odd about it. */
-const leading = (link: string) => {
-  if (PLAIN.test(link) && NO_HOST.test(link)) {
-    return exact(link);
-  }
-  // Behind its ? a mail link has the subject and such, which is no part of the address.
-  const [mail = link] = /^mailto:[^?]*/iu.exec(link) ?? [];
-  const rest = link.slice(mail.length);
-  if (rest === "") {
-    return address(link);
-  }
-  return isOddAddress(mail)
-    ? line`${address(mail)} with ${exact(rest)}`
-    : exact(link);
-};
-
 /** Two may differ only at their ends, so each is said whole, those of edits not shown too. */
 const leadingTo = (requests: readonly Schema.Json[]) => {
-  const addresses = [...new Set(addressesIn(requests))].map(leading);
+  const addresses = [...new Set(addressesIn(requests))].map(linkSaid);
   return addresses.length === 0
     ? nothing
     : line`. With the address${addresses.length === 1 ? nothing : line`es`} ${joined(addresses)}`;
