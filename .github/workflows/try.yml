@@ -10,11 +10,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The console that asks what changed, and the one that reads the list again: both on a session manager that can tell.
+        # The clean-up of side chats that lists only its own: on the page that stays, and with the console that asks what changed.
         include:
-          - commit: e6c40d93285b7329ce9cc9ff3918a1318a519edb
+          - commit: d359555457eb2e53c6edfa7a7b7b7689e7cd7f27
             stack: "51811849644"
-          - commit: c6be0e8c1656670631f972c1e6652a1a366a677c
+          - commit: 57914144381ca812f845d05dbd042f874ab45faa
             stack: "51811849644"
     runs-on: ubuntu-24.04
     timeout-minutes: 40

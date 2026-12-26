@@ -10,7 +10,7 @@ const PICS = process.env.TRY_PICS as string
 // The console in a real browser, in front of a real engine, session manager and harness. The browser's
 // connection runs through this test, which counts what arrives and can cut it.
 // The stack stops itself a minute after it is ready, so each group of steps gets a stack of its own.
-for (const only of ['12', '3', '6', '7']) test(`a running answer, and coming back after a break, ${only}`, async ({ page, stack: given }) => {
+for (const only of ['3']) test(`a running answer, and coming back after a break, ${only}`, async ({ page, stack: given }) => {
   mkdirSync(PICS, { recursive: true })
   const say = (...words: unknown[]) => console.log('TRY', ...words.map((w) => (typeof w === 'string' ? w : JSON.stringify(w))))
   // The browser reaches the console through this line only. It counts what arrives, and a break is a
@@ -145,7 +145,8 @@ for (const only of ['12', '3', '6', '7']) test(`a running answer, and coming bac
   })
 
   await step('3 A break in which nothing changed: what it costs', async () => {
-    await page.waitForTimeout(2_000)
+    await page.waitForTimeout(3_000)
+    say('  answers about chats while it opened:', chatAnswers())
     await leave()
     answers.clear()
     back()
