@@ -267,9 +267,9 @@ test("a cursor this worker did not give, or one for another since, is refused, n
   assert.equal(sent.length, 2);
 });
 
-/** Twitch with two followed channels, the second of them gone or answered unreadably. */
+/** Twitch with two followed channels, the second of them answered with `answer`. */
 const secondChannel =
-  (unreadable: boolean) =>
+  (answer: ReturnType<typeof ok>) =>
   (request: { path: string; query?: Readonly<Record<string, string>> }) => {
     if (request.path === "/helix/channels/followed") {
       return ok({ data: [alpha, beta] });
@@ -278,31 +278,47 @@ const secondChannel =
       return ok({ data: [] });
     }
     if (request.query?.user_id === "22") {
-      return unreadable ? ok({ data: "not a list" }) : refused(404, "gone");
+      return answer;
     }
     return ok({
       data: [video("a1", alpha, "2026-12-03T10:00:00Z", { type: "upload" })],
     });
   };
 
-test("a channel Twitch refuses is left out; one it answers unreadably fails the walk, which the caller sees", async () => {
-  const since = "2026-12-01T00:00:00Z";
-  const { run: gone } = twitch(secondChannel(false));
-  const left = await gone(call(watching.releases, { since }));
-  assert.ok(left._tag === "Success");
-  assert.deepEqual(
-    left.success.items.map(({ id }) => id),
-    ["a1"]
-  );
-  // The answer says one channel was left out.
-  assert.equal(left.success.skipped, 1);
-  const { run: odd } = twitch(secondChannel(true));
-  const failed = await odd(call(watching.releases, { since }));
-  assert.ok(
-    failed._tag === "Failure" && failed.failure instanceof ServiceFailed
-  );
-  assert.equal(failed.failure.code, "unexpected");
-});
+const SINCE = "2026-12-01T00:00:00Z";
+
+test.each([403, 404])(
+  "a channel Twitch answers with %i is left out, and counted",
+  async (status) => {
+    const { run } = twitch(secondChannel(refused(status, "gone")));
+    const left = await run(call(watching.releases, { since: SINCE }));
+    assert.ok(left._tag === "Success");
+    assert.deepEqual(
+      left.success.items.map(({ id }) => id),
+      ["a1"]
+    );
+    // The answer says one channel was left out.
+    assert.equal(left.success.skipped, 1);
+  }
+);
+
+test.each([
+  ["another refusal", refused(400, "no"), "refused"],
+  ["a redirect", refused(302, ""), "refused"],
+  ["a limit", refused(429, "Too Many Requests"), "unavailable"],
+  ["an outage", refused(503, "down"), "unavailable"],
+  ["an answer that cannot be read", ok({ data: "not a list" }), "unexpected"],
+])(
+  "%s about one channel fails the walk, which the caller sees",
+  async (_what, answer, code) => {
+    const { run } = twitch(secondChannel(answer));
+    const failed = await run(call(watching.releases, { since: SINCE }));
+    assert.ok(
+      failed._tag === "Failure" && failed.failure instanceof ServiceFailed
+    );
+    assert.equal(failed.failure.code, code);
+  }
+);
 
 test("connect's failures reach the layer as ServiceFailed, with the link a person opens", async () => {
   const signIn = new SignInRequired({
