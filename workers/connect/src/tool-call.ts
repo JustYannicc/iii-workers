@@ -246,7 +246,8 @@ export const callToolLive = implement(callTool, (input) =>
     const answered = yield* findAccount(
       suiteOf(service),
       input.account,
-      service.id
+      service.id,
+      service
     ).pipe(
       Effect.flatMap((record) =>
         callAs(
