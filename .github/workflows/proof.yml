@@ -1,7 +1,7 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/n37-servers-1"]
+    branches: ["proof/n37-servers-main"]
 permissions:
   contents: read
 jobs:
