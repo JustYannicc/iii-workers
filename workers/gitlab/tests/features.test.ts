@@ -16,6 +16,7 @@ import { fromSession, gate, gitlab, project, SESSION } from "./fixtures.ts";
 import { says } from "./own-world.ts";
 
 type Input = Omit<typeof changeFeatures.input.Type, "project">;
+type Level = Input["changes"][number]["to"];
 type Has = Readonly<Record<string, boolean | string | null | undefined>>;
 const HAS = {
   builds_access_level: "enabled",
@@ -364,48 +365,119 @@ test("packages are turned off by both of their switches", async () => {
   assert.equal(one.result.success.changed, false);
   assert.match(one.result.success.why_not ?? "", /has package_registry other/u);
 });
-const HALF: readonly (readonly [string, Has, "disabled" | "enabled"])[] = [
+const isPackages = Schema.is(
+  Schema.Struct({
+    package_registry_access_level: Schema.String,
+    packages_enabled: Schema.optionalKey(Schema.Boolean),
+  })
+);
+/** What GitLab makes of a change of packages: app/models/project.rb, `set_package_registry_access_level`. */
+const packagesAfter = (
+  had: { readonly level: string; readonly on: boolean },
+  { level = had.level, on = had.on }: { level?: string; on?: boolean },
+  visibility: Input["visibility_now"]
+) => {
+  const own = { internal: "enabled", private: "private", public: "public" };
+  // The switch sets the level only where the level does not change with it.
+  const isByItself = on !== had.on && level === had.level;
+  const set = on ? own[visibility] : "disabled";
+  return { level: isByItself ? set : level, on };
+};
+const ON_OFF: readonly (readonly [
+  string,
+  { readonly level: string; readonly on: boolean },
+  Input["visibility_now"],
+  now: Level,
+  to: Level,
+  sent: number,
+])[] = [
   [
-    "the switch off beside a level that is on",
-    { package_registry_access_level: "enabled", packages_enabled: false },
+    "both on",
+    { level: "enabled", on: true },
+    "public",
+    "enabled",
     "disabled",
+    1,
   ],
   [
-    "the switch on beside a level that is off",
-    { package_registry_access_level: "disabled", packages_enabled: true },
+    "both off",
+    { level: "disabled", on: false },
+    "internal",
+    "disabled",
     "enabled",
+    1,
+  ],
+  [
+    "the level on, the switch off",
+    { level: "enabled", on: false },
+    "public",
+    "disabled",
+    "enabled",
+    2,
+  ],
+  [
+    "the level at anybody, the switch off",
+    { level: "public", on: false },
+    "private",
+    "disabled",
+    "public",
+    2,
+  ],
+  [
+    "the level off, the switch on",
+    { level: "disabled", on: true },
+    "public",
+    "enabled",
+    "disabled",
+    1,
   ],
 ];
-test.each(HALF)(
-  "packages with %s can still be set right",
-  async (_, has, now) => {
-    const { result, writes } = await change(
-      {
-        changes: [
+test.each(ON_OFF)(
+  "packages with %s end as asked, by GitLab's own handling of both",
+  async (_, start, visibility, now, to, count) => {
+    const input = {
+      changes: [{ feature: "package_registry", now, to }],
+      project: "team/engine",
+      visibility_now: visibility,
+    } as const;
+    gate.clear();
+    gate.allow(changeFeatures, input, SESSION);
+    let has = start;
+    const { run, sent } = gitlab(({ body, method }) => {
+      if (method !== "GET" && isPackages(body)) {
+        has = packagesAfter(
+          has,
           {
-            feature: "package_registry",
-            now,
-            to: now === "enabled" ? "disabled" : "enabled",
+            level: body.package_registry_access_level,
+            on: body.packages_enabled ?? has.on,
           },
-        ],
-        visibility_now: "public",
-      },
-      {
-        answer: says({
-          ...project,
-          ...HAS,
-          package_registry_access_level:
-            now === "enabled" ? "disabled" : "enabled",
-          packages_enabled: now === "disabled",
-        }),
-        has: { ...HAS, ...has },
+          visibility
+        );
       }
-    );
+      return says({
+        ...project,
+        package_registry_access_level: has.level,
+        packages_enabled: has.on,
+        visibility,
+      });
+    });
+    const result = await run(call(changeFeatures, input, fromSession));
     assert.ok(result._tag === "Success", JSON.stringify(result));
     assert.equal(result.success.changed, true);
-    assert.equal(writes.length, 1);
+    assert.deepEqual(has, { level: to, on: to !== "disabled" });
+    assert.equal(sent.filter(({ method }) => method !== "GET").length, count);
   }
 );
+test("packages that are off though their level is on are turned on by way of off", () => {
+  assert.match(
+    line("public", {
+      feature: "package_registry",
+      now: "enabled",
+      to: "public",
+    }),
+    /turn them off first \(disabled\), then on/u
+  );
+});
 
 /** Each part, and whom it lets in when it is open to whoever can open the project. */
 const PARTS = [
@@ -445,26 +517,50 @@ const REPORTERS: ReadonlySet<Part> = new Set([
   "container_registry",
   "environments",
   "merge_requests",
-  "package_registry",
 ]);
+/** Whom packages let in, written down by hand from project_policy.rb: their level is held against no role. */
+const PACKAGES_LET_IN = {
+  internal: {
+    disabled: [],
+    enabled: ["an account", "Guest", "Planner", "Reporter"],
+    private: ["an account", "Guest", "Planner", "Reporter"],
+    public: EVERYBODY,
+  },
+  private: {
+    disabled: [],
+    enabled: ["Reporter"],
+    private: ["Reporter"],
+    public: EVERYBODY,
+  },
+  public: {
+    disabled: [],
+    enabled: EVERYBODY,
+    private: EVERYBODY,
+    public: EVERYBODY,
+  },
+} as const satisfies Record<
+  Input["visibility_now"],
+  Record<Level, readonly Somebody[]>
+>;
 /**
  * Whether GitLab lets somebody in to a part, worked out for each person by themselves: from
  * config/authz/roles, project_feature.rb and project_policy.rb.
  */
 const letsIn = (
   part: Part,
-  level: string,
+  level: Level,
   visibility: Input["visibility_now"],
   who: Somebody
 ): boolean => {
+  if (part === "package_registry") {
+    const people: readonly Somebody[] = PACKAGES_LET_IN[visibility][level];
+    return people.includes(who);
+  }
   if (level === "disabled") {
     return false;
   }
   const isMember = !["nobody signed in", "an account"].includes(who);
   if (level === "public") {
-    return true;
-  }
-  if (part === "package_registry" && visibility === "public") {
     return true;
   }
   if (level === "private" || (visibility === "private" && isMember)) {
@@ -511,7 +607,7 @@ test("every change says whom each part lets in, before and after", () => {
           : (["disabled", "private", "enabled"] as const);
       for (const now of levels) {
         for (const to of levels) {
-          const people = (level: string) =>
+          const people = (level: Level) =>
             EVERYBODY.filter((who) =>
               letsIn(part, level, visibility, who)
             ).join(",");
@@ -542,7 +638,7 @@ test("every change says whom each part lets in, before and after", () => {
       }
     }
   }
-  assert.deepEqual([said, same], [282, 54]);
+  assert.deepEqual([said, same], [280, 56]);
 });
 
 test("a level GitLab takes for no website is refused with the one to give", () => {
