@@ -119,12 +119,12 @@ test("a field a function does not take is refused by name, not dropped", async (
     [
       createImage,
       { page_id: "p", share: true, url: "https://example.com/a.png" },
-      /it takes no field share, only /u,
+      /it takes no field share/u,
     ],
     [
       styleText,
       { object_id: "p", style: { bold: true, notify: true } },
-      /it takes no field notify, only /u,
+      /it takes no field style\.notify/u,
     ],
   ] as const) {
     // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone

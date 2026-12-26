@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 
 import { withConnect } from "connect/testing";
+import { untyped } from "google-suite/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -12,6 +13,7 @@ import {
   batchGetValuesByDataFilter,
   batchUpdateValuesByDataFilter,
   getSpreadsheetByDataFilter,
+  searchDeveloperMetadata,
 } from "../src/contracts.ts";
 import { functions, ID } from "./harness.ts";
 
@@ -229,4 +231,33 @@ test("a spreadsheet read by filter asks for formatted values only, and caps them
       truncated: true,
     },
   ]);
+});
+
+test("a filter with a field it does not have, or with two kinds in one, is refused by its name", async () => {
+  const filters = [
+    [{ a1_range: "A1", grid_range: { sheet_id: 7 } }, "grid_range"],
+    [{ a1_range: "A1", sheet_id: 7 }, "sheet_id"],
+    [{ grid_range: { sheet: 1, sheet_id: 7 } }, "grid_range.sheet"],
+  ] as const;
+  for (const contract of [
+    batchGetValuesByDataFilter,
+    getSpreadsheetByDataFilter,
+    searchDeveloperMetadata,
+  ]) {
+    for (const [filter, field] of filters) {
+      const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
+      // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
+      const result = await run(
+        call(untyped(contract), { data_filters: [filter], spreadsheet_id: ID })
+      );
+      assert.ok(result._tag === "Failure", contract.id);
+      assert.ok(
+        String(result.failure).includes(
+          `it takes no field data_filters[0].${field}`
+        ),
+        String(result.failure)
+      );
+      assert.equal(sent.length, 0);
+    }
+  }
 });

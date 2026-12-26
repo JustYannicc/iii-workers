@@ -4,8 +4,18 @@
 import { Schema } from "effect";
 import { reads } from "google-suite";
 import { change, refused } from "google-suite/asking";
-import { fitted, quoted, whole } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
+import {
+  address,
+  addressList,
+  approvalLine,
+  cut,
+  exact,
+  line,
+  nothing,
+  own,
+  moment,
+} from "person-approval/line";
 
 import { Moment } from "./asks.ts";
 import { account, Email, FileId, NextPage, PageInput } from "./common.ts";
@@ -25,10 +35,9 @@ export const { contract: requestAccess, describe: describeRequestAccess } =
       }
     ),
     line: (input) =>
-      fitted(
-        (most) =>
-          `Ask the owner of the Drive file with the id ${whole(input.file_id)} to let this account ${input.role === undefined ? "open it" : `be its ${input.role}`}${input.message === undefined ? "" : `, saying ${quoted(input.message, most)}`}`,
-        input.account
+      approvalLine(
+        line`Ask the owner of the Drive file with the id ${exact(input.file_id)} to let this account ${input.role === undefined ? line`open it` : line`be its ${own(input.role)}`}${input.message === undefined ? nothing : line`, saying ${cut(input.message)}`}`,
+        { account: input.account }
       ),
     onBehalf: "sends",
     refuses:
@@ -55,10 +64,9 @@ export const { contract: blockUser, describe: describeBlockUser } = refused({
     }
   ),
   line: (input) =>
-    fitted(
-      (_, address) =>
-        `Block ${address(input.email)} in Google Drive: they and this account no longer share files`,
-      input.account
+    approvalLine(
+      line`Block ${address(input.email)} in Google Drive: they and this account no longer share files`,
+      { account: input.account }
     ),
   onBehalf: "sends",
   refuses: "Google's API has no blocking.",
@@ -95,10 +103,9 @@ export const { contract: reportFile, describe: describeReportFile } = refused({
     }
   ),
   line: (input) =>
-    fitted(
-      (most) =>
-        `Report the Drive file with the id ${whole(input.id)} to Google as ${input.reason}${input.details === undefined ? "" : `, saying ${quoted(input.details, most)}`}`,
-      input.account
+    approvalLine(
+      line`Report the Drive file with the id ${exact(input.id)} to Google as ${own(input.reason)}${input.details === undefined ? nothing : line`, saying ${cut(input.details)}`}`,
+      { account: input.account }
     ),
   onBehalf: "sends",
   refuses: "Google's API has no report.",
@@ -212,10 +219,9 @@ export const {
     }
   ),
   line: (input) =>
-    fitted(
-      (most, address) =>
-        `Ask ${input.signers.map(address).join(", ")} to sign the Drive file with the id ${whole(input.file_id)}${input.due_at === undefined ? "" : ` by ${input.due_at}`}${input.message === undefined ? "" : `, saying ${quoted(input.message, most)}`}`,
-      input.account
+    approvalLine(
+      line`Ask ${addressList(input.signers)} to sign the Drive file with the id ${exact(input.file_id)}${input.due_at === undefined ? nothing : line` by ${moment(input.due_at)}`}${input.message === undefined ? nothing : line`, saying ${cut(input.message)}`}`,
+      { account: input.account }
     ),
   onBehalf: "sends",
   refuses: "Google's API has no eSignature.",
@@ -240,10 +246,9 @@ export const { contract: installApp, describe: describeInstallApp } = refused({
     }
   ),
   line: (input) =>
-    fitted(
-      () =>
-        `Connect the Marketplace app with the id ${whole(input.id)} to Google Drive: its maker may then reach the files`,
-      input.account
+    approvalLine(
+      line`Connect the Marketplace app with the id ${exact(input.id)} to Google Drive: its maker may then reach the files`,
+      { account: input.account }
     ),
   onBehalf: "sends",
   refuses: "Google's API lists connected apps but cannot connect one.",

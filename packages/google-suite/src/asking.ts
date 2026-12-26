@@ -1,7 +1,7 @@
 // The contracts of what the Google workers change: `change` for what runs, `asking` for what reaches
 // others and waits for the person's approval, `refused` for what cannot act yet. Each refuses a field
-// it does not take, by name: a struct alone drops it, and the call would then do something else than
-// its caller, and the person approving it, were told.
+// it does not take, and one that asks also a call whose line cannot show the person all of it
+// (`person-approval/line`).
 import { Effect, Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import type { FunctionSpec, WireSchema } from "iii-effect/contract";
@@ -10,9 +10,10 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { asked, askedWithTotals, takesOnly } from "person-approval/line";
+import type { ElseTotals, LineOf, Said } from "person-approval/line";
 
 import { writes } from "./marks.ts";
-import { fieldName, isShown } from "./words.ts";
 
 /** A call the person approved names something Google has otherwise now. Nothing was changed. */
 export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()(
@@ -32,43 +33,11 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
 export const heldTo = (what: string, holds: boolean) =>
   holds ? Effect.void : Effect.fail(new NotWhatWasApproved({ what }));
 
-const Rest = Schema.Record(Schema.String, Schema.Unknown);
-type Given = typeof Rest.Type;
-type Fields = Readonly<Record<string, Schema.Codec<unknown, unknown>>>;
-/** A struct as an input: its fields are read to name one it does not take. */
-export type Fielded<I> = Schema.Codec<I, unknown> & { readonly fields: Fields };
-
-/** What the engine itself puts beside what a caller sent. */
-const ENGINES = "_caller_worker_id";
-
-const otherField = (fields: Fields, given: Given): string | undefined => {
-  const other = Object.keys(given).find(
-    (name) => !Object.hasOwn(fields, name) && name !== ENGINES
-  );
-  return other === undefined
-    ? undefined
-    : `it takes no field ${fieldName(other)}, only ${Object.keys(fields).join(", ")}`;
-};
-
-/** The same fields, keeping any others beside them. */
-const open = (fields: Fields) =>
-  Schema.StructWithRest(Schema.Struct(fields), [Rest]);
-
-/** An input, or a part of one, that refuses a field it does not take, by its name. */
-export const closed = <I>(input: Fielded<I>) =>
-  open(input.fields)
-    .check(
-      Schema.makeFilter(
-        (given: Given) => otherField(input.fields, given) ?? true
-      )
-    )
-    .pipe(Schema.decodeTo(input));
-
 interface Spec<I, O, E> {
   readonly description: string;
   readonly error: WireSchema<E>;
   readonly id: string;
-  readonly input: Fielded<I>;
+  readonly input: Schema.Codec<I, unknown>;
   readonly output: WireSchema<O>;
 }
 
@@ -94,84 +63,107 @@ export const change = <I extends object, O, E>(
   defineFunction<I, O, E>({
     ...writes,
     ...spec,
-    input: closed(spec.input),
+    input: takesOnly(spec.input),
     onBehalf: "nobody_else",
   });
 
-/** The function that writes the line approval-gate shows beside a held call. */
-const describing = <I, O, E>(
-  contract: FunctionSpec<I, O, E>,
-  line: (input: I) => string
-) => Object.assign(describeContract(contract), { line });
-
-const TOO_LONG =
-  "the person could not read all of what and whom it names in the 256 characters they are shown";
-
-type Asks<I, O, E> = Spec<I, O, E> & {
-  /** What to do instead of a call whose line does not fit, for the message that refuses it. */
-  readonly instead?: (input: I) => string | undefined;
+interface Lined<I extends object, W extends string, T extends string> {
+  readonly id: string;
+  readonly input: Schema.Codec<I, unknown>;
   /** What the person approving it reads. */
-  readonly line: (input: I) => string;
-};
+  readonly line: LineOf<I>;
+  /** What to do about a call whose line has no room, in the worker's own words. */
+  readonly tooMuch?: Parameters<typeof asked<I, W, T>>[3];
+  /** What no approval helps, in the worker's own words, for the message that refuses it. */
+  readonly wrong?: Parameters<typeof asked<I, W, T>>[2];
+}
 
-/**
- * A function that reaches others and asks first, and the one that writes its line for the person. A
- * line longer than they are shown refuses the call whatever they say, and says so.
- */
-export const asking = <I extends Given, O, E>({
-  instead,
+/** The parts of a contract from the input that `asked` or `askedWithTotals` made with its line. */
+const partsOf = <I extends object>(
+  id: string,
+  { described, input, line }: ReturnType<typeof asked<I>>
+) => ({
+  describing: <O, E>(contract: FunctionSpec<I, O, E>) =>
+    Object.assign(describeContract({ ...contract, input: described }), {
+      line,
+    }),
+  parts: { ...writes, approvalDescribe: describeId({ id }), id, input },
+});
+
+/** What a contract has of its line, and the contract of the one that writes it for the person. */
+export const lined = <
+  I extends object,
+  const W extends string = never,
+  const T extends string = never,
+>({
+  id,
+  input,
   line,
-  ...spec
-}: Asks<I, O, E>) => {
-  const whyNot = (input: I) => {
-    if (isShown(line(input))) {
-      return;
-    }
-    const other = instead?.(input);
-    return other === undefined ? TOO_LONG : `${TOO_LONG}: ${other}`;
-  };
+  tooMuch,
+  wrong,
+}: Lined<I, W, T>) => partsOf(id, asked<I, W, T>(input, line, wrong, tooMuch));
+
+type Asks<I extends object, O, E, W extends string, T extends string> = Lined<
+  I,
+  W,
+  T
+> &
+  Spec<I, O, E>;
+
+const asksWith = <I extends object, O, E>(
+  spec: Pick<Spec<I, O, E>, "description" | "error" | "output">,
+  { describing, parts }: ReturnType<typeof partsOf<I>>
+) => {
   const contract = defineFunction<
     I,
     O,
     E | NeedsPersonApproval | NotWhatWasApproved
   >({
-    ...writes,
-    ...spec,
-    approvalDescribe: describeId(spec),
+    ...parts,
+    output: spec.output,
     description: `${spec.description} It runs only after the person approves exactly this call.`,
     error: Schema.Union([spec.error, NeedsPersonApproval, NotWhatWasApproved]),
-    input: closed(spec.input).pipe(
-      Schema.check(Schema.makeFilter((input: I) => whyNot(input) ?? true))
-    ),
     onBehalf: "sends",
   });
-  // It takes every call, one that will be refused too: the person may be asked about it.
-  const asGiven = open(spec.input.fields).pipe(
-    Schema.refine(Schema.is(Schema.toType(spec.input)))
-  );
-  return {
-    contract,
-    describe: describing({ ...contract, input: asGiven }, (input) => {
-      const why = otherField(spec.input.fields, input) ?? whyNot(input);
-      return why === undefined ? line(input) : `This will be refused: ${why}`;
-    }),
-  };
+  return { contract, describe: describing(contract) };
 };
+
+/** A function that reaches others and asks first, and the one that writes its line for the person. */
+export const asking = <
+  I extends object,
+  O,
+  E,
+  const W extends string = never,
+  const T extends string = never,
+>(
+  spec: Asks<I, O, E, W, T>
+) => asksWith(spec, lined<I, W, T>(spec));
+
+/**
+ * The same for one whose calls can name more than the line has room for. Its line answers with
+ * `elseTotals`, and every call of it runs only once the person was shown the whole call.
+ */
+export const askingWithTotals = <I extends object, O, E>(
+  spec: Spec<I, O, E> & { readonly line: (input: I) => ElseTotals | Said }
+) => asksWith(spec, partsOf(spec.id, askedWithTotals(spec.input, spec.line)));
 
 /** A function that cannot act yet, with the mark of what it would be and why it refuses. */
 export const refused = <I extends object, O, E>({
-  line,
+  onBehalf,
+  refuses,
   ...spec
-}: Asks<I, O, E> & {
+}: Asks<I, O, E, never, never> & {
   readonly onBehalf: "administers" | "sends";
   readonly refuses: string;
 }) => {
+  const { describing, parts } = lined(spec);
   const contract = defineFunction<I, O, E | NeedsPersonApproval>({
-    ...writes,
-    ...spec,
-    approvalDescribe: describeId(spec),
+    ...parts,
+    description: spec.description,
+    output: spec.output,
     error: Schema.Union([spec.error, NeedsPersonApproval]),
-    input: closed(spec.input),
+    onBehalf,
+    refuses,
   });
-  return { contract, describe: describing(contract, line) };
+  return { contract, describe: describing(contract) };
 };

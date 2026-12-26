@@ -3,57 +3,21 @@
 // until the line says it.
 import assert from "node:assert/strict";
 
-import { Schema } from "effect";
+import { refusedWhenLong } from "google-suite/testing";
 import type { FunctionSpec } from "iii-effect/contract";
+import { unshownFields } from "person-approval/testing";
 import { test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
-import { linesOf } from "./approvals.ts";
+import { lineOf } from "./approvals.ts";
 
 interface Case {
   readonly id: string;
-  /** Names of the input's fields that no sample gives. */
-  readonly missing: () => readonly string[];
-  /** The line of the call as it is, and of each sample, by what the sample gives. */
-  readonly lines: (crowded: boolean) => Promise<{
-    readonly plain: string;
-    readonly samples: readonly (readonly [string, string])[];
-  }>;
+  readonly problems: () => Promise<readonly string[]>;
 }
 
-type Json = typeof Schema.Json.Type;
-const isList = Schema.is(Schema.Array(Schema.Json));
-const isObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
-const jsonOf = Schema.decodeUnknownSync(Schema.Json);
-
-/** Every property a JSON schema names, at any depth. */
-const propertiesOf = (schema: Json): readonly string[] => {
-  if (isList(schema)) {
-    return schema.flatMap(propertiesOf);
-  }
-  if (!isObject(schema)) {
-    return [];
-  }
-  return Object.entries(schema).flatMap(([key, value]) => [
-    ...(key === "properties" && isObject(value) ? Object.keys(value) : []),
-    ...propertiesOf(value),
-  ]);
-};
-
-const keysOf = (value: Json): readonly string[] => {
-  if (isList(value)) {
-    return value.flatMap(keysOf);
-  }
-  return isObject(value)
-    ? Object.entries(value).flatMap(([key, each]) => [key, ...keysOf(each)])
-    : [];
-};
-
-/**
- * Samples for every field of a contract: each a change of `plain` whose line has to differ from
- * `plain`'s and from every other sample's. `crowd` makes the line a long one.
- */
-const fields = <I, O, E>(
+/** A change of `plain` for every field of a contract: each has a line of its own, beside long texts too. */
+const fields = <I extends object, O, E>(
   contract: FunctionSpec<I, O, E>,
   describe: FunctionSpec<
     { readonly arguments: I },
@@ -62,35 +26,34 @@ const fields = <I, O, E>(
   >,
   plain: I,
   crowd: Partial<I>,
-  samples: { readonly [K in keyof I]-?: readonly Partial<I>[] }
-): Case => {
-  const all = Object.values<readonly Partial<I>[]>(samples).flat();
-  return {
-    id: contract.id,
-    lines: async (crowded) => {
-      const start = crowded ? { ...plain, ...crowd } : plain;
-      const [first = "", ...rest] = await linesOf(describe, [
-        start,
-        ...all.map((sample) => ({ ...start, ...sample })),
-      ]);
-      return {
-        plain: first,
-        samples: all.map(
-          (sample, at) => [JSON.stringify(sample), rest[at] ?? ""] as const
-        ),
-      };
-    },
-    missing: () => {
-      const given = new Set([...Object.keys(samples), ...keysOf(jsonOf(all))]);
-      const { definitions, schema } = Schema.toJsonSchemaDocument(
-        contract.input
-      );
-      return propertiesOf(jsonOf([schema, definitions])).filter(
-        (name) => !given.has(name)
-      );
-    },
-  };
-};
+  samples: { readonly [K in keyof I]-?: readonly Partial<I>[] },
+  held: Readonly<Record<string, string>> = {}
+): Case => ({
+  id: contract.id,
+  problems: async () => {
+    const ids: Readonly<Record<string, string>> = Object.fromEntries(
+      Object.entries<readonly Partial<I>[]>(samples).flatMap(
+        ([name, changes]) =>
+          changes.length === 0 ? [[name, "held against Google"]] : []
+      )
+    );
+    const changes = Object.values<readonly Partial<I>[]>(samples).flat();
+    const problems = await unshownFields({
+      contract,
+      crowd,
+      held: { ...ids, ...held },
+      lineOf: async (input) => await lineOf(describe, input),
+      plain,
+      samples: changes,
+    });
+    return [
+      ...problems,
+      ...refusedWhenLong(contract, plain, crowd, changes).map(
+        (change) => `refused beside long texts: ${JSON.stringify(change)}`
+      ),
+    ];
+  },
+});
 
 const account = [{ account: "work" }];
 const onMeeting = {
@@ -131,6 +94,19 @@ const settings = [
   { reaction_restriction: "HOSTS_ONLY" },
   { reaction_restriction: "NO_RESTRICTION" },
 ] as const;
+/** Of two values the call says one and the meeting has the other, so neither changes alone. */
+const ONE_OR_THE_OTHER = Object.fromEntries(
+  settings.flatMap((setting) =>
+    Object.keys(setting).flatMap((name) =>
+      name === "access_type"
+        ? []
+        : ["config", "config_now"].map((of) => [
+            `${of}.${name}`,
+            "the call says one of two, the meeting has the other",
+          ])
+    )
+  )
+);
 const RESET = {
   chat_restriction: "HOSTS_ONLY",
   default_join_as_viewer: "ON",
@@ -162,6 +138,11 @@ const cases: readonly Case[] = [
             : [{ config }]
         ),
         { config: { moderation: "OFF" } },
+        ...(
+          ["auto_recording", "auto_smart_notes", "auto_transcription"] as const
+        ).map((name) => ({
+          config: { access_type: "TRUSTED" as const, [name]: "ON" },
+        })),
       ],
     }
   ),
@@ -176,16 +157,15 @@ const cases: readonly Case[] = [
     {},
     {
       ...onMeeting,
-      config: settings.map((config) => ({ config, config_now: config })),
+      config: settings.flatMap((config) =>
+        settings.flatMap((config_now) =>
+          config !== config_now &&
+          Object.keys(config)[0] === Object.keys(config_now)[0]
+            ? [{ config, config_now }]
+            : []
+        )
+      ),
       config_now: [
-        {
-          config: { access_type: "OPEN" },
-          config_now: { access_type: "RESTRICTED" },
-        },
-        {
-          config: { access_type: "OPEN" },
-          config_now: { access_type: "TRUSTED" },
-        },
         // Turning host controls on brings back each of the limits, said or not.
         {
           config: { moderation: "ON" },
@@ -208,7 +188,8 @@ const cases: readonly Case[] = [
           },
         },
       ],
-    }
+    },
+    ONE_OR_THE_OTHER
   ),
   fields(
     contracts.endConference,
@@ -243,8 +224,9 @@ const cases: readonly Case[] = [
       email_now: [{ email_now: "cy@example.com" }],
       // A member is known by their address.
       member_id: [],
-      role: [{ role: "ROLE_UNSPECIFIED", role_now: "COHOST" }],
-      role_now: [{ role_now: "COHOST" }],
+      // It changes from role_now, which is the other one.
+      role: [],
+      role_now: [{ role: "ROLE_UNSPECIFIED", role_now: "COHOST" }],
     }
   ),
   fields(
@@ -275,6 +257,10 @@ const cases: readonly Case[] = [
           ],
         },
       ],
+    },
+    {
+      "members[].member_id": "a member is known by their address",
+      "members[].role": "it changes from role_now",
     }
   ),
   fields(
@@ -305,7 +291,7 @@ const cases: readonly Case[] = [
     contracts.admitParticipant,
     contracts.describeAdmitParticipant,
     { conference_id: "c1" },
-    { names: Array.from({ length: 20 }, (_, at) => `Guest number ${at}`) },
+    { names: Array.from({ length: 8 }, (_, at) => `Guest number ${at}`) },
     {
       account,
       conference_id: call,
@@ -399,24 +385,8 @@ test("every function that asks the person is gone through here", () => {
   );
 });
 
-for (const [at, { id: ofId, lines, missing }] of cases.entries()) {
-  const id = `${ofId} (${at + 1})`;
-  test(`${id}: every field it takes changes the line`, async () => {
-    assert.deepEqual(missing(), []);
-    const { plain, samples } = await lines(false);
-    const seen = new Map([[plain, "the plain call"]]);
-    for (const [sample, line] of samples) {
-      assert.doesNotMatch(line, /refused/iu, sample);
-      assert.equal(seen.get(line), undefined, `${sample} is not in: ${line}`);
-      seen.set(line, sample);
-    }
-  });
-
-  test(`${id}: beside a long text every field is still there, or the call is refused`, async () => {
-    const { plain, samples } = await lines(true);
-    for (const [sample, line] of samples) {
-      assert.ok(line.length <= 256, line);
-      assert.notEqual(line, plain, sample);
-    }
+for (const [at, { id, problems }] of cases.entries()) {
+  test(`${id} (${at + 1}): every field is in its line`, async () => {
+    assert.deepEqual(await problems(), []);
   });
 }

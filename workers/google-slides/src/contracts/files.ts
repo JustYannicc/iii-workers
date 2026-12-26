@@ -5,8 +5,16 @@ import { blankedOnly } from "connect/service-contract";
 import { Schema } from "effect";
 import { reads } from "google-suite";
 import { change, refused, IN_TRASH } from "google-suite/asking";
-import { fitted, quoted, whole } from "google-suite/words";
+import { withWhom } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
+import {
+  approvalLine,
+  cut,
+  exact,
+  line,
+  nothing,
+  own,
+} from "person-approval/line";
 
 import {
   account,
@@ -107,10 +115,9 @@ export const {
     })
   ),
   line: (input) =>
-    fitted(
-      (most) =>
-        `Share the Google Slides with the id ${whole(input.presentation_id)} with ${whole(input.email ?? input.domain ?? "anyone with the link")} (${input.type}) as ${input.role}${input.notify === false ? ", without an email" : ""}${input.message === undefined ? "" : `, saying ${quoted(input.message, most)}`}`,
-      input.account
+    approvalLine(
+      line`Share the Google Slides with the id ${exact(input.presentation_id)} with ${withWhom(input)} (${own(input.type)}) as ${own(input.role)}${input.notify === false ? line`, without an email` : nothing}${input.message === undefined ? nothing : line`, saying ${cut(input.message)}`}`,
+      { account: input.account }
     ),
   onBehalf: "sends",
   output: Schema.Struct({ permission_id: Schema.String }),

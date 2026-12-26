@@ -2,7 +2,7 @@
 // Google's answer this worker reads, and shaped into the function's output.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { requirePersonApproval } from "person-approval";
+import { requirePersonApproval, implementDescription } from "person-approval";
 
 import { changed, formOf, formPath, readForm } from "./api.ts";
 import { heldTo } from "./asks.ts";
@@ -19,12 +19,9 @@ import {
 } from "./contracts.ts";
 import type { MayAnswer } from "./contracts.ts";
 import { mayAnswer } from "./drive.ts";
-import { publishLine } from "./form-lines.ts";
 import { SetPublishSettingsAnswer } from "./google.ts";
 import { changeAsRead, changeDraft, draftNow, formAsRead } from "./on-form.ts";
-import { changeLine } from "./request-lines.ts";
 import { service } from "./service.ts";
-import { describing, takesAll } from "./takes.ts";
 
 export const getFormLive = implement(getForm, ({ account, id }) =>
   Effect.gen(function* getFormHandler() {
@@ -49,7 +46,6 @@ const answered = (
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/batchUpdate
 export const batchUpdateLive = implement(batchUpdate, (input) =>
   Effect.gen(function* batchUpdateHandler() {
-    yield* takesAll(batchUpdate, input);
     const form = yield* draftNow(input);
     const done = yield* changeDraft(input, form, input.requests, {
       includeForm: input.include_form,
@@ -66,15 +62,14 @@ export const batchUpdateLive = implement(batchUpdate, (input) =>
 export const batchUpdateAnyLive = implement(batchUpdateAny, (input) =>
   Effect.gen(function* batchUpdateAnyHandler() {
     yield* requirePersonApproval(batchUpdateAny);
-    yield* takesAll(batchUpdateAny, input);
     const form = yield* formAsRead(input);
     return answered(input.id, yield* changeAsRead(input, form, input));
   })
 );
 
-export const describeBatchUpdateAnyLive = describing(
+export const describeBatchUpdateAnyLive = implementDescription(
   describeBatchUpdateAny,
-  changeLine
+  describeBatchUpdateAny.line
 );
 
 /** The publish settings Google answers a change with. */
@@ -127,7 +122,6 @@ const isSame = (one: MayAnswer, other: MayAnswer) => {
 export const setPublishSettingsLive = implement(setPublishSettings, (input) =>
   Effect.gen(function* setPublishSettingsHandler() {
     yield* requirePersonApproval(setPublishSettings);
-    yield* takesAll(setPublishSettings, input);
     const { account, accepting_responses, id, published } = input;
     // Google wants both, and refuses accepting answers while unpublished.
     const accepting = published && (accepting_responses ?? true);
@@ -142,7 +136,10 @@ export const setPublishSettingsLive = implement(setPublishSettings, (input) =>
   })
 );
 
-export const describePublishLive = describing(describePublish, publishLine);
+export const describePublishLive = implementDescription(
+  describePublish,
+  describePublish.line
+);
 
 // The form editor's "Get pre-filled link": the responder link with usp=pp_url and one
 // entry.<n>=<value> per value, where <n> is the question id read as a hexadecimal number. Google

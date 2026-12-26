@@ -5,9 +5,9 @@
 import { blankedOnly } from "connect/service-contract";
 import { Schema } from "effect";
 import { reads } from "google-suite";
-import { change, closed, refused } from "google-suite/asking";
-import { fitted, quoted, whole } from "google-suite/words";
+import { change, refused } from "google-suite/asking";
 import { defineFunction } from "iii-effect/contract";
+import { approvalLine, cut, exact, line } from "person-approval/line";
 
 import { account, Failure, Range, sheet_id, spreadsheet_id } from "./shared.ts";
 
@@ -58,10 +58,9 @@ export const { contract: restoreVersion, describe: describeRestoreVersion } =
     }),
     output: Done,
     line: (input) =>
-      fitted(
-        () =>
-          `Put the version ${whole(input.version_id)} of the Google Sheet with the id ${whole(input.spreadsheet_id)} back, for everyone who can open it: the edit history of its cells is lost`,
-        input.account
+      approvalLine(
+        line`Put the version ${exact(input.version_id)} of the Google Sheet with the id ${exact(input.spreadsheet_id)} back, for everyone who can open it: the edit history of its cells is lost`,
+        { account: input.account }
       ),
     onBehalf: "sends",
     refuses:
@@ -129,7 +128,7 @@ export const createNamedFunction = change({
   id: "google-sheets::named-functions::create",
   input: Schema.Struct({
     account,
-    function: closed(NamedFunction),
+    function: NamedFunction,
     spreadsheet_id,
   }),
   output: Done,
@@ -143,9 +142,9 @@ export const insertImage = change({
   id: "google-sheets::images::insert",
   input: Schema.Struct({
     account,
-    anchor: closed(Anchor),
+    anchor: Anchor,
     image_url: Schema.String,
-    size: Schema.optionalKey(closed(Size)),
+    size: Schema.optionalKey(Size),
     spreadsheet_id,
   }),
   output: Done,
@@ -158,11 +157,11 @@ export const insertDrawing = change({
   id: "google-sheets::drawings::insert",
   input: Schema.Struct({
     account,
-    anchor: closed(Anchor),
+    anchor: Anchor,
     drawing: Schema.String.annotate({
       description: "What to draw: shapes, lines and text, in words.",
     }),
-    size: Schema.optionalKey(closed(Size)),
+    size: Schema.optionalKey(Size),
     spreadsheet_id,
   }),
   output: Done,
@@ -192,10 +191,9 @@ export const { contract: linkForm, describe: describeLinkForm } = refused({
   }),
   output: Schema.Struct({ form_id: Schema.String, sheet_id: Schema.Int }),
   line: (input) =>
-    fitted(
-      () =>
-        `${input.form_id === undefined ? "Make a Google Form" : `Link the Google Form with the id ${whole(input.form_id)}`} whose answers land in the Google Sheet with the id ${whole(input.spreadsheet_id)}`,
-      input.account
+    approvalLine(
+      line`${input.form_id === undefined ? line`Make a Google Form` : line`Link the Google Form with the id ${exact(input.form_id)}`} whose answers land in the Google Sheet with the id ${exact(input.spreadsheet_id)}`,
+      { account: input.account }
     ),
   onBehalf: "sends",
   refuses:
@@ -247,10 +245,9 @@ export const { contract: askGemini, describe: describeAskGemini } = refused({
   input: Schema.Struct({ account, prompt: Schema.String, spreadsheet_id }),
   output: Schema.Struct({ answer: Schema.String }),
   line: (input) =>
-    fitted(
-      (most) =>
-        `Ask Gemini in the Google Sheet with the id ${whole(input.spreadsheet_id)}, which may change it: ${quoted(input.prompt, most)}`,
-      input.account
+    approvalLine(
+      line`Ask Gemini in the Google Sheet with the id ${exact(input.spreadsheet_id)}, which may change it: ${cut(input.prompt)}`,
+      { account: input.account }
     ),
   onBehalf: "sends",
   refuses:
@@ -314,10 +311,9 @@ export const {
   input: Schema.Struct({ account, published: Schema.Boolean, spreadsheet_id }),
   output: Schema.Struct({ url: Schema.NullOr(Schema.String) }),
   line: (input) =>
-    fitted(
-      () =>
-        `${input.published ? "PUBLISH to the web, for anyone," : "Stop publishing"} the Google Sheet with the id ${whole(input.spreadsheet_id)}`,
-      input.account
+    approvalLine(
+      line`${input.published ? line`PUBLISH to the web, for anyone,` : line`Stop publishing`} the Google Sheet with the id ${exact(input.spreadsheet_id)}`,
+      { account: input.account }
     ),
   onBehalf: "sends",
   refuses:
@@ -357,10 +353,9 @@ export const { contract: installAddOn, describe: describeInstallAddOn } =
     input: Schema.Struct({ account, add_on: Schema.String, spreadsheet_id }),
     output: Done,
     line: (input) =>
-      fitted(
-        () =>
-          `Install the add-on ${whole(input.add_on)} in the Google Sheet with the id ${whole(input.spreadsheet_id)}: its maker may then reach what is in it`,
-        input.account
+      approvalLine(
+        line`Install the add-on ${exact(input.add_on)} in the Google Sheet with the id ${exact(input.spreadsheet_id)}: its maker may then reach what is in it`,
+        { account: input.account }
       ),
     onBehalf: "sends",
     refuses:

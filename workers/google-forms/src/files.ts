@@ -23,9 +23,7 @@ import {
   trashForm,
 } from "./contracts.ts";
 import { drive, theForm } from "./drive.ts";
-import { trashLine } from "./form-lines.ts";
 import { publish } from "./forms.ts";
-import { describing, takesAll } from "./takes.ts";
 
 const editLink = (id: string) =>
   `https://docs.google.com/forms/d/${encodeURIComponent(id)}/edit`;
@@ -55,7 +53,6 @@ const isClosed = (account: string, id: string) =>
 
 export const copyFormLive = implement(copyForm, (input) =>
   Effect.gen(function* copy() {
-    yield* takesAll(copyForm, input);
     const { file } = yield* theForm(input);
     const original = yield* readForm(file.account, file.id);
     yield* leftTo(
@@ -98,7 +95,6 @@ const moveToBin = (
 
 export const trashFormLive = implement(trashForm, (input) =>
   Effect.gen(function* trash() {
-    yield* takesAll(trashForm, input);
     const { details, file } = yield* theForm(input);
     yield* leftTo(ASKING.trash, "not_own", !details.owned_by_me);
     const published = yield* publishedNow(file.account, file.id);
@@ -116,7 +112,6 @@ export const trashFormLive = implement(trashForm, (input) =>
 export const trashAnyLive = implement(trashAny, (input) =>
   Effect.gen(function* trash() {
     yield* requirePersonApproval(trashAny);
-    yield* takesAll(trashAny, input);
     const { details, file } = yield* theForm(input);
     yield* heldTo("other_name", details.name === input.name_now);
     const published = yield* publishedNow(file.account, file.id);
@@ -127,7 +122,6 @@ export const trashAnyLive = implement(trashAny, (input) =>
 
 export const renameFormLive = implement(renameForm, (input) =>
   Effect.gen(function* rename() {
-    yield* takesAll(renameForm, input);
     const { details, file } = yield* theForm(input);
     const form = yield* readForm(file.account, file.id);
     yield* leftTo(
@@ -175,5 +169,5 @@ export const fileHandlers = [
   renameFormLive,
   shareFormLive,
   describeShareFormLive,
-  describing(describeTrashAny, trashLine),
+  implementDescription(describeTrashAny, describeTrashAny.line),
 ] as const;

@@ -3,9 +3,9 @@ import { Schema } from "effect";
 import { reads } from "google-suite";
 import { asking } from "google-suite/asking";
 import { allNamed, naming } from "google-suite/mentions";
-import { fitted, quoted } from "google-suite/words";
-import type { SayAddress } from "google-suite/words";
+import { knownBy } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
+import { approvalLine, cut, line, nothing, own } from "person-approval/line";
 
 import { fileOf, onFile, start, Who, who } from "./asks.ts";
 import {
@@ -93,7 +93,7 @@ export const getComment = defineFunction({
 const Words = Schema.NonEmptyString.check(allNamed);
 
 /** Google mails each person as they set it for the file's comments. */
-const TOLD = "People in the file may get an email";
+const TOLD = line`People in the file may get an email`;
 
 export const { contract: createComment, describe: describeCreateComment } =
   asking({
@@ -112,10 +112,9 @@ export const { contract: createComment, describe: describeCreateComment } =
       ),
     }),
     line: (input) =>
-      fitted(
-        (most, address) =>
-          `Comment ${quoted(input.content, most)}${naming(input.content, address)} on ${input.quoted === undefined ? "" : `${quoted(input.quoted, most)} in `}${fileOf(input)}. ${TOLD}`,
-        input.account
+      approvalLine(
+        line`Comment ${cut(input.content)}${naming(input.content)} on ${input.quoted === undefined ? nothing : line`${cut(input.quoted)} in `}${fileOf(input)}. ${TOLD}`,
+        { account: input.account }
       ),
     output: Comment,
   });
@@ -134,10 +133,9 @@ export const { contract: updateComment, describe: describeUpdateComment } =
       id: Id,
     }),
     line: (input) =>
-      fitted(
-        (most, address) =>
-          `Change the account's own comment ${quoted(input.content_now, most)} on ${fileOf(input)} to say ${quoted(input.content, most)}${naming(input.content, address)}. ${TOLD}`,
-        input.account
+      approvalLine(
+        line`Change the account's own comment ${cut(input.content_now)} on ${fileOf(input)} to say ${cut(input.content)}${naming(input.content)}. ${TOLD}`,
+        { account: input.account }
       ),
     output: Comment,
   });
@@ -158,10 +156,11 @@ export const { contract: deleteComment, describe: describeDeleteComment } =
       }),
     }),
     line: (input) =>
-      fitted(
-        (most) =>
-          `Delete for good, for everyone, the account's own comment ${quoted(input.content_now, most)}${input.replies_now === 0 ? "" : ` and the ${input.replies_now === 1 ? "reply" : `${input.replies_now} replies`} to it, other people's too,`} on ${fileOf(input)}`,
-        input.account
+      knownBy(input.content_now, (text) =>
+        approvalLine(
+          line`Delete for good, for everyone, the account's own comment ${text}${input.replies_now === 0 ? nothing : line` and the ${input.replies_now === 1 ? line`reply` : line`${input.replies_now} replies`} to it, other people's too,`} on ${fileOf(input)}`,
+          { account: input.account }
+        )
       ),
     output: Deleted,
   });
@@ -204,12 +203,11 @@ const toComment = {
   comment_id: Id,
   comment_text: start("The comment's own words"),
 };
-const comment = (
-  input: { readonly comment_by: string | null; readonly comment_text: string },
-  most: number,
-  address: SayAddress
-) =>
-  `the comment by ${who(input.comment_by, address)}, ${quoted(input.comment_text, most)},`;
+const comment = (input: {
+  readonly comment_by: string | null;
+  readonly comment_text: string;
+}) =>
+  line`the comment by ${who(input.comment_by)}, ${cut(input.comment_text)},`;
 
 export const { contract: createReply, describe: describeCreateReply } = asking({
   description:
@@ -227,15 +225,20 @@ export const { contract: createReply, describe: describeCreateReply } = asking({
         : undefined
     )
   ),
-  line: (input) =>
-    fitted((most, address) => {
-      const file = fileOf(input);
-      const on = `${comment(input, most, address)} on ${file}`;
-      if (input.content === undefined) {
-        return `${input.action === "reopen" ? "Reopen" : "Resolve"} ${on}. ${TOLD}`;
-      }
-      return `Reply ${quoted(input.content, most)}${naming(input.content, address)} to ${input.action === undefined ? "" : `and ${input.action} `}${on}. ${TOLD}`;
-    }, input.account),
+  line: (input) => {
+    const file = fileOf(input);
+    const on = line`${comment(input)} on ${file}`;
+    if (input.content === undefined) {
+      return approvalLine(
+        line`${input.action === "reopen" ? line`Reopen` : line`Resolve`} ${on}. ${TOLD}`,
+        { account: input.account }
+      );
+    }
+    return approvalLine(
+      line`Reply ${cut(input.content)}${naming(input.content)} to ${input.action === undefined ? nothing : line`and ${own(input.action)} `}${on}. ${TOLD}`,
+      { account: input.account }
+    );
+  },
   output: Reply,
 });
 
@@ -251,10 +254,9 @@ export const { contract: updateReply, describe: describeUpdateReply } = asking({
     id: Id,
   }),
   line: (input) =>
-    fitted(
-      (most, address) =>
-        `Change the account's own reply ${quoted(input.content_now, most)} on ${fileOf(input)} to say ${quoted(input.content, most)}${naming(input.content, address)}. ${TOLD}`,
-      input.account
+    approvalLine(
+      line`Change the account's own reply ${cut(input.content_now)} on ${fileOf(input)} to say ${cut(input.content)}${naming(input.content)}. ${TOLD}`,
+      { account: input.account }
     ),
   output: Reply,
 });
@@ -270,10 +272,11 @@ export const { contract: deleteReply, describe: describeDeleteReply } = asking({
     id: Id,
   }),
   line: (input) =>
-    fitted(
-      (most) =>
-        `Delete for good, for everyone, the account's own reply ${quoted(input.content_now, most)} on ${fileOf(input)}`,
-      input.account
+    knownBy(input.content_now, (text) =>
+      approvalLine(
+        line`Delete for good, for everyone, the account's own reply ${text} on ${fileOf(input)}`,
+        { account: input.account }
+      )
     ),
   output: Deleted,
 });

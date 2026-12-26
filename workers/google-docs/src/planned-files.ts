@@ -3,7 +3,15 @@
 // emailing it (the gmail worker's drafts) and running its bound Apps Script. Each function has the
 // input and output it will keep and fails with NotOffered until it calls the worker that will.
 import { Schema } from "effect";
-import { fitted, quoted, whole } from "google-suite/words";
+import {
+  addressList,
+  approvalLine,
+  cut,
+  exact,
+  line,
+  nothing,
+  own,
+} from "person-approval/line";
 
 import { account, documentId, documentTitle } from "./fields.ts";
 import { asksLater, Done, readsLater } from "./planned.ts";
@@ -39,10 +47,9 @@ export const { contract: emailDocument, describe: describeEmailDocument } =
       to: Schema.Array(email).check(Schema.isMinLength(1)),
     }),
     line: (input) =>
-      fitted(
-        (most) =>
-          `Email the Google Doc ${whole(input.document_title)} to ${input.to.map(whole).join(", ")} ${input.attach_as === undefined ? "as a link" : `as a ${input.attach_as} file`}${input.subject === undefined ? "" : `, subject ${quoted(input.subject, most)}`}${input.message === undefined ? "" : `, saying ${quoted(input.message, most)}`}`,
-        input.account
+      approvalLine(
+        line`Email the Google Doc ${exact(input.document_title)} to ${addressList(input.to)} ${input.attach_as === undefined ? line`as a link` : line`as a ${own(input.attach_as)} file`}${input.subject === undefined ? nothing : line`, subject ${cut(input.subject)}`}${input.message === undefined ? nothing : line`, saying ${cut(input.message)}`}`,
+        { account: input.account }
       ),
     onBehalf: "sends",
     output: Done,
@@ -79,10 +86,9 @@ export const { contract: runExtension, describe: describeRunExtension } =
       script_id: Schema.String,
     }),
     line: (input) =>
-      fitted(
-        (most) =>
-          `Run ${quoted(input.function, most)} of the Apps Script ${whole(input.script_id)} on the Google Doc ${whole(input.document_title)}${input.parameters === undefined ? "" : ` with ${quoted(JSON.stringify(input.parameters), most)}`}: it can do anything the script may do as this account`,
-        input.account
+      approvalLine(
+        line`Run ${cut(input.function)} of the Apps Script ${exact(input.script_id)} on the Google Doc ${exact(input.document_title)}${input.parameters === undefined ? nothing : line` with ${cut(JSON.stringify(input.parameters))}`}: it can do anything the script may do as this account`,
+        { account: input.account }
       ),
     onBehalf: "administers",
     output: Schema.Struct({ result: Schema.Unknown }),

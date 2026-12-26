@@ -382,6 +382,14 @@ test("a field the line leaves out is named, and so is one that no call shows alo
   });
   assert.equal(both.length, 1);
   assert.match(both[0] ?? "", /differ in loudly alone/u);
+  // One that is undefined leaves its field out, as the call itself would.
+  const quiet = await unshownFields({
+    ...check,
+    held: left,
+    plain: { ...plain, loudly: true },
+    samples: [...samples, { loudly: undefined, text: "hey" }],
+  });
+  assert.deepEqual(quiet, []);
   const [typo] = await unshownFields({
     ...check,
     held: { ...left, louder: "typo" },

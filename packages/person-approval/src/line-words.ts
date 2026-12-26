@@ -427,15 +427,26 @@ export const approvalLine = (what: Said, actsFor?: ActsFor): Said => {
   );
 };
 
+/** The steps in which an address takes less room, the fullest first. */
+const ADDRESS_STEPS = ["all", "once", "few"] as const;
+type AddressStep = (typeof ADDRESS_STEPS)[number];
+const stepOf = (addresses: AddressStep = "all") =>
+  ADDRESS_STEPS.indexOf(addresses);
+
 /**
  * A line in the most room there is, or undefined when it does not fit. With `more`, the words that tell
  * the person of the whole call, every name in it stands whole, and what may go can go: the line then
- * ends with them. Without, nothing goes.
+ * ends with them. Without, nothing goes. `furthest` is the last step an address may go to for room.
  */
-export const fitting = (says: Said, more?: string): string | undefined => {
+export const fitting = (
+  says: Said,
+  more?: string,
+  furthest: AddressStep = "few"
+): string | undefined => {
   const all = more !== undefined;
-  for (const room of STEPS.flat()) {
-    if (room.gone > 0 && !all) {
+  const rooms: readonly Omit<Room, "id">[] = STEPS.flat();
+  for (const room of rooms) {
+    if ((room.gone > 0 && !all) || stepOf(room.addresses) > stepOf(furthest)) {
       continue;
     }
     for (const id of [true, false]) {
@@ -511,5 +522,15 @@ export const firstShown = (tries: readonly Try[]): string => {
   return last;
 };
 
-/** What the person reads of a line, or undefined when it cannot show them all of it. */
-export const shown = (says: Said): string | undefined => fitting(says);
+/**
+ * What the person reads of a line, or undefined when it cannot show them all of it.
+ *
+ * With `addresses`, only when it can without an address taking less room than that: `"all"` with all
+ * that `address` says, `"once"` without a host in both forms, `"few"`, as without it, without the small
+ * note too. A worker that has several wordings asks for each with `"all"`, then for each with `"once"`:
+ * a note is then never left out where a shorter wording has room for it.
+ */
+export const shown = (
+  says: Said,
+  { addresses }: { readonly addresses?: AddressStep } = {}
+): string | undefined => fitting(says, undefined, addresses);

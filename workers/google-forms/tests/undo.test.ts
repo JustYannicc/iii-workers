@@ -549,7 +549,7 @@ test("a question becomes another once the person read what it may lose", async (
   } as const;
   assert.equal(
     await lineOf(describeBatchUpdateAny, { ...input, account: "work" }),
-    'Change the Google Form "Capitals" (…quiz) (not published): change no. 1 "Capital?" FROM multiple choice TO short answer: LOSES choice leads; now a short text (may lose its grading and answer rule; given answers may not fit). As account "work"'
+    'Change the Google Form "Capitals" ("…quiz") (not published): change no. 1 "Capital?" FROM multiple choice TO short answer: LOSES choice leads; now a short text (may lose its grading and answer rule; given answers may not fit). As account "work"'
   );
   const { failure, success } = await allowed(batchUpdateAny, input);
   assert.equal(failure, undefined);
@@ -716,7 +716,7 @@ test("a short answer becomes checkboxes in one line, with ordinary choices", asy
   });
   assert.equal(
     line,
-    'Change the Google Form "Guest feedback" (…guests) (PUBLISHED): change no. 1 "How was your stay wit…" (36) FROM short answer TO checkboxes: any of "Good" / "Fair" / "Bad" (may lose its grading and answer rule; given answers may not fit). As account "work"'
+    'Change the Google Form "Guest feedback" ("…guests") (PUBLISHED): change no. 1 "How was your stay wit…" FROM short answer TO checkboxes: any of "Good" / "Fair" / "Bad" (may lose its grading and answer rule; given answers may not fit). As account "work"'
   );
 });
 

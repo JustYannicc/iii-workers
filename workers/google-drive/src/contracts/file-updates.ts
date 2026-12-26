@@ -1,17 +1,19 @@
 // Changing a file but not its content: what runs, and what asks since others are concerned.
 import { Schema } from "effect";
-import { asking, change, closed } from "google-suite/asking";
-import { fitted, quoted, whole } from "google-suite/words";
-import type { SayAddress } from "google-suite/words";
-
+import { asking, change } from "google-suite/asking";
+import { between, clearest } from "google-suite/words";
 import {
-  clearestOf,
-  FileName,
-  fileOf,
-  isFolder,
-  NamedFolder,
-  onFile,
-} from "./asks.ts";
+  address,
+  approvalLine,
+  exact,
+  line,
+  nothing,
+  cut,
+  shown,
+} from "person-approval/line";
+import type { Said } from "person-approval/line";
+
+import { FileName, fileOf, isFolder, NamedFolder, onFile } from "./asks.ts";
 import { account, Email, Failure, FileId, Id } from "./common.ts";
 import { FileDetails } from "./files.ts";
 
@@ -130,44 +132,44 @@ interface Moved {
 }
 
 const CLEAREST = {
-  all: "with everything in it",
-  into: "People with the new folder get it, others may lose it",
-  out: "The old drive's rules end: whoever it was shared with may get it back. People with the new folder get it, others may lose it",
-  owns: "whose ORGANISATION OWNS IT then",
-  within: "in shared drive",
-  yours: "YOU OWN IT then",
+  all: line`with everything in it`,
+  into: line`People with the new folder get it, others may lose it`,
+  out: line`The old drive's rules end: whoever it was shared with may get it back. People with the new folder get it, others may lose it`,
+  owns: line`whose ORGANISATION OWNS IT then`,
+  within: line`in shared drive`,
+  yours: line`YOU OWN IT then`,
 };
 /** Ways to say a move, the clearest first: the next one when the names leave no room for it. */
 const MOVE_WORDS = [
   CLEAREST,
-  { ...CLEAREST, within: "in" },
+  { ...CLEAREST, within: line`in` },
   {
-    all: "and all in it",
-    into: "The new folder's people get it, others may lose it",
-    out: "Old rules end: the new folder's people and who had it may get it, others lose it",
-    owns: "which OWNS IT",
-    within: "in",
-    yours: "YOU OWN IT",
+    all: line`and all in it`,
+    into: line`The new folder's people get it, others may lose it`,
+    out: line`Old rules end: the new folder's people and who had it may get it, others lose it`,
+    owns: line`which OWNS IT`,
+    within: line`in`,
+    yours: line`YOU OWN IT`,
   },
 ];
 /** Within My Drive or one shared drive, whoever has the file itself keeps it. */
-const STAYS = "People with the new folder get it, with the old one may lose it";
+const STAYS = line`People with the new folder get it, with the old one may lose it`;
 
 /** Whose the file is once it is moved, where that changes, and who has it then. */
-const thenOf = (move: Moved, words: typeof CLEAREST, address: SayAddress) => {
+const thenOf = (move: Moved, words: typeof CLEAREST) => {
   const { from_drive, owner_now, to_drive } = move;
   if (to_drive === undefined) {
     return from_drive === undefined
-      ? `. ${STAYS}`
-      : `: ${words.yours}. ${words.out}`;
+      ? line`. ${STAYS}`
+      : line`: ${words.yours}. ${words.out}`;
   }
   const drive =
     to_drive === null
-      ? "in a shared drive whose name this account can't see"
-      : `${words.within} ${whole(to_drive)}`;
+      ? line`in a shared drive whose name this account can't see`
+      : line`${words.within} ${exact(to_drive)}`;
   const from =
-    owner_now === undefined ? "" : `, no longer ${address(owner_now)}`;
-  return ` ${drive}, ${words.owns}${from}. ${from_drive === undefined ? words.into : words.out}`;
+    owner_now === undefined ? nothing : line`, no longer ${address(owner_now)}`;
+  return line` ${drive}, ${words.owns}${from}. ${from_drive === undefined ? words.into : words.out}`;
 };
 
 /**
@@ -179,28 +181,30 @@ const thenOf = (move: Moved, words: typeof CLEAREST, address: SayAddress) => {
  */
 const moveLine = (move: Moved, to: string) => {
   const { from_drive, from_folder, owner_now, to_drive } = move;
-  return clearestOf(MOVE_WORDS, (words, address) => {
-    const all = isFolder(move.mime_type) ? ` ${words.all}` : "";
+  const lines = MOVE_WORDS.map((words) => {
+    const all = isFolder(move.mime_type) ? line` ${words.all}` : nothing;
     const theirs =
       owner_now === undefined || to_drive !== undefined
-        ? ""
-        : `, owned by ${address(owner_now)},`;
+        ? nothing
+        : line`, owned by ${address(owner_now)},`;
     const drive =
-      from_drive === undefined ? "" : ` ${words.within} ${whole(from_drive)}`;
-    const from = `${whole(from_folder ?? "a folder Drive does not show")}${drive}`;
-    return fitted(
-      () =>
-        `Move ${fileOf(move)}${all}${theirs} from ${from} to ${whole(to)}${thenOf(move, words, address)}`,
-      move.account
+      from_drive === undefined
+        ? nothing
+        : line` ${words.within} ${exact(from_drive)}`;
+    const from = line`${exact(from_folder ?? "a folder Drive does not show")}${drive}`;
+    return approvalLine(
+      line`Move ${fileOf(move)}${all}${theirs} from ${from} to ${exact(to)}${thenOf(move, words)}`,
+      { account: move.account }
     );
   });
+  return clearest(lines);
 };
 
 const flagged = (
   flag: boolean | undefined,
-  on: string,
-  off: string
-): readonly string[] => {
+  on: Said,
+  off: Said
+): readonly Said[] => {
   if (flag === undefined) {
     return [];
   }
@@ -231,7 +235,7 @@ export const { contract: updateAnyFile, describe: describeUpdateAnyFile } =
         })
       ),
       to_folder: Schema.optionalKey(
-        closed(NamedFolder).annotate({
+        NamedFolder.annotate({
           description: "The folder to move it to.",
         })
       ),
@@ -298,40 +302,46 @@ export const { contract: updateAnyFile, describe: describeUpdateAnyFile } =
           : "give to_folder, trashed, locked, editors_can_share or viewers_can_copy";
       })
     ),
-    instead: ({ to_folder }) =>
-      to_folder === undefined ? undefined : "do this move in Google Drive",
+    wrong: (input) =>
+      input.to_folder === undefined ||
+      shown(moveLine(input, input.to_folder.name)) !== undefined
+        ? undefined
+        : "its names are too long to show you whole: do this move in Google Drive",
     line: (input) => {
       if (input.to_folder !== undefined) {
         return moveLine(input, input.to_folder.name);
       }
-      const bins = `put it in the bin${isFolder(input.mime_type) ? " with everything in it that this account or its shared drive owns" : ""}, gone for good after 30 days for everyone who has it`;
-      return fitted((most) => {
-        const does = [
-          ...flagged(
-            input.locked,
-            `lock it against everyone's edits and comments until it is unlocked${input.lock_reason === undefined ? "" : `, saying ${quoted(input.lock_reason, most)}`}`,
-            "unlock it for edits, which may take back approvals given"
-          ),
-          ...flagged(
-            input.editors_can_share,
-            "let its editors share it",
-            "stop its editors sharing it"
-          ),
-          ...flagged(
-            input.viewers_can_copy,
-            "let everyone who has it download, print and copy it",
-            "stop its commenters and viewers downloading, printing and copying it"
-          ),
-          ...flagged(
-            input.trashed,
-            input.restorable === true
-              ? `${bins}; this account can take it out until then`
-              : `${bins}; this account can NOT take it out`,
-            ""
-          ),
-        ];
-        return `For ${fileOf(input)}: ${does.join("; ")}`;
-      }, input.account);
+      const bins = line`put it in the bin${isFolder(input.mime_type) ? line` with everything in it that this account or its shared drive owns` : nothing}, gone for good after 30 days for everyone who has it`;
+      const does = [
+        ...flagged(
+          input.locked,
+          line`lock it against everyone's edits and comments until it is unlocked${input.lock_reason === undefined ? nothing : line`, saying ${cut(input.lock_reason)}`}`,
+          line`unlock it for edits, which may take back approvals given`
+        ),
+        ...flagged(
+          input.editors_can_share,
+          line`let its editors share it`,
+          line`stop its editors sharing it`
+        ),
+        ...flagged(
+          input.viewers_can_copy,
+          line`let everyone who has it download, print and copy it`,
+          line`stop its commenters and viewers downloading, printing and copying it`
+        ),
+        ...flagged(
+          input.trashed,
+          input.restorable === true
+            ? line`${bins}; this account can take it out until then`
+            : line`${bins}; this account can NOT take it out`,
+          nothing
+        ),
+      ];
+      return approvalLine(
+        line`For ${fileOf(input)}: ${between(does, line`; `)}`,
+        {
+          account: input.account,
+        }
+      );
     },
     output: Changed,
   });

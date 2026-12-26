@@ -699,3 +699,27 @@ test("unmarkedAddresses takes a bare host by its field, and says when a call is 
     /^rooms::share: a call with another letter in domain is refused\./u
   );
 });
+
+const filled = (length: number) =>
+  line`${exact("x".repeat(length))} ${address("bo@ex\u00E4mple.com")}`;
+
+test("a line can be asked for only with all that is said of its addresses", () => {
+  for (const addresses of ["all", "once", "few", undefined] as const) {
+    assert.match(
+      shown(filled(220), addresses && { addresses }) ?? "",
+      / \(with \u00E4\)$/u
+    );
+  }
+  const crowded = filled(230);
+  assert.equal(shown(crowded, { addresses: "all" }), undefined);
+  assert.equal(shown(crowded, { addresses: "once" }), undefined);
+  assert.match(shown(crowded, { addresses: "few" }) ?? "", /mple\.com"$/u);
+  assert.equal(shown(crowded), shown(crowded, { addresses: "few" }));
+  // check-public: allow-next-line example.com with an umlaut, nobody's address
+  const inBoth = line`${exact("x".repeat(205))} ${address("bo@xn--exmple-cua.com")}`;
+  assert.equal(shown(inBoth, { addresses: "all" }), undefined);
+  assert.match(
+    shown(inBoth, { addresses: "once" }) ?? "",
+    / "bo@ex\u00E4mple\.com" \(with \u00E4\)$/u
+  );
+});

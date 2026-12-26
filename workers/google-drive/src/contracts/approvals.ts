@@ -1,10 +1,19 @@
 // Approvals: asking named people to approve a file, and their answers.
 import { Schema } from "effect";
 import { reads } from "google-suite";
-import { asking, closed } from "google-suite/asking";
-import { fitted, quoted } from "google-suite/words";
-import type { SayAddress } from "google-suite/words";
+import { asking } from "google-suite/asking";
 import { defineFunction } from "iii-effect/contract";
+import {
+  address,
+  addressList,
+  approvalLine,
+  cut,
+  joined,
+  line,
+  nothing,
+  moment,
+} from "person-approval/line";
+import type { Said } from "person-approval/line";
 
 import { fileOf, Moment, onFile, Who, who } from "./asks.ts";
 import {
@@ -70,14 +79,12 @@ export const getApproval = defineFunction({
   output: Approval,
 });
 
-const saying = (message: string | undefined, most: number) =>
-  message === undefined ? "" : `, saying ${quoted(message, most)}`;
-const people = (emails: readonly string[], address: SayAddress) =>
-  emails.map(address).join(", ");
+const saying = (message: string | undefined) =>
+  message === undefined ? nothing : line`, saying ${cut(message)}`;
 
 /** Every step of an approval is emailed, to whoever has the file: a reviewer without it hears nothing.
  * https://developers.google.com/workspace/drive/api/guides/approvals */
-const TOLD = "Who asked and every reviewer who can open it get an email";
+const TOLD = line`Who asked and every reviewer who can open it get an email`;
 
 export const { contract: startApproval, describe: describeStartApproval } =
   asking({
@@ -96,11 +103,13 @@ export const { contract: startApproval, describe: describeStartApproval } =
       }),
       reviewers: Schema.Array(Email).check(Schema.isMinLength(1)),
     }),
-    line: (input) =>
-      fitted((most, address) => {
-        const rules = `, ${input.lock_file ? "locked (editors can unlock)" : "not locked meanwhile"}, ${input.on_change === "keep" ? "edits keep approvals" : "edits undo approvals, the last yes locks it"}`;
-        return `Ask ${people(input.reviewers, address)} to approve ${fileOf(input)}${input.due_at === undefined ? "" : ` by ${input.due_at}`}${rules}${saying(input.message, most)}. They get an email if they can open it`;
-      }, input.account),
+    line: (input) => {
+      const rules = line`, ${input.lock_file ? line`locked (editors can unlock)` : line`not locked meanwhile`}, ${input.on_change === "keep" ? line`edits keep approvals` : line`edits undo approvals, the last yes locks it`}`;
+      return approvalLine(
+        line`Ask ${addressList(input.reviewers)} to approve ${fileOf(input)}${input.due_at === undefined ? nothing : line` by ${moment(input.due_at)}`}${rules}${saying(input.message)}. They get an email if they can open it`,
+        { account: input.account }
+      );
+    },
     output: Approval,
   });
 
@@ -109,8 +118,8 @@ const onApproval = { ...onFile, id: Id, started_by: Who };
 const answer = (
   verb: "approve" | "decline" | "cancel",
   does: string,
-  says: string,
-  then: string
+  says: Said,
+  then: Said
 ) =>
   asking({
     description: does,
@@ -118,10 +127,9 @@ const answer = (
     id: `google-drive::approvals::${verb}`,
     input: Schema.Struct({ ...onApproval, message: Message }),
     line: (input) =>
-      fitted(
-        (most, address) =>
-          `${says} ${who(input.started_by, address)} for ${fileOf(input)}${saying(input.message, most)}. ${then}${TOLD}`,
-        input.account
+      approvalLine(
+        line`${says} ${who(input.started_by)} for ${fileOf(input)}${saying(input.message)}. ${then}${TOLD}`,
+        { account: input.account }
       ),
     output: Approval,
   });
@@ -130,22 +138,22 @@ export const { contract: approveApproval, describe: describeApproveApproval } =
   answer(
     "approve",
     "Approves an approval on a file, as one of its reviewers. The last one to approve locks the file, unless it was started otherwise.",
-    "Approve what was asked by",
-    "The last yes may lock the file. "
+    line`Approve what was asked by`,
+    line`The last yes may lock the file. `
   );
 export const { contract: declineApproval, describe: describeDeclineApproval } =
   answer(
     "decline",
     "Declines an approval on a file, as one of its reviewers, which ends it.",
-    "Decline what was asked by",
-    "That ends it. "
+    line`Decline what was asked by`,
+    line`That ends it. `
   );
 export const { contract: cancelApproval, describe: describeCancelApproval } =
   answer(
     "cancel",
     "Cancels an approval on a file, as the person who started it or an editor of the file.",
-    "Cancel the approval asked by",
-    ""
+    line`Cancel the approval asked by`,
+    nothing
   );
 
 export const { contract: commentApproval, describe: describeCommentApproval } =
@@ -156,10 +164,9 @@ export const { contract: commentApproval, describe: describeCommentApproval } =
     id: "google-drive::approvals::comment",
     input: Schema.Struct({ ...onApproval, message: Schema.NonEmptyString }),
     line: (input) =>
-      fitted(
-        (most, address) =>
-          `Comment ${quoted(input.message, most)} on the approval asked by ${who(input.started_by, address)} for ${fileOf(input)}. ${TOLD}`,
-        input.account
+      approvalLine(
+        line`Comment ${cut(input.message)} on the approval asked by ${who(input.started_by)} for ${fileOf(input)}. ${TOLD}`,
+        { account: input.account }
       ),
     output: Approval,
   });
@@ -177,7 +184,7 @@ export const {
     add: Schema.optionalKey(Schema.Array(Email)),
     message: Message,
     replace: Schema.optionalKey(
-      Schema.Array(closed(Schema.Struct({ from: Email, to: Email })))
+      Schema.Array(Schema.Struct({ from: Email, to: Email }))
     ),
   }).check(
     Schema.makeFilter(
@@ -186,16 +193,23 @@ export const {
         "give add or replace"
     )
   ),
-  line: (input) =>
-    fitted((most, address) => {
-      const { add = [], replace = [] } = input;
-      const does = [
-        ...(add.length === 0 ? [] : [`ask ${people(add, address)} too`]),
-        ...replace.map(
-          ({ from, to }) => `ask ${address(to)} instead of ${address(from)}`
-        ),
-      ].join(", ");
-      return `In the approval asked by ${who(input.started_by, address)} for ${fileOf(input)}: ${does}${saying(input.message, most)}. ${TOLD}`;
-    }, input.account),
+  line: (input) => {
+    const { add = [], replace = [] } = input;
+    // Shorter than elsewhere: the addresses of reviewers need the room.
+    const asker =
+      input.started_by === null
+        ? line`an unnamed person`
+        : who(input.started_by);
+    const does = joined([
+      ...(add.length === 0 ? [] : [line`ask ${addressList(add)} too`]),
+      ...replace.map(
+        ({ from, to }) => line`ask ${address(to)} instead of ${address(from)}`
+      ),
+    ]);
+    return approvalLine(
+      line`In the approval asked by ${asker} for ${fileOf(input)}: ${does}${saying(input.message)}. ${TOLD}`,
+      { account: input.account }
+    );
+  },
   output: Approval,
 });

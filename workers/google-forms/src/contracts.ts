@@ -6,7 +6,6 @@ export {
   AsksFirst,
   CannotChange,
   CopyMayBePublished,
-  FieldNotTaken,
   NotCreated,
   NotWhatWasApproved,
 } from "./asks.ts";

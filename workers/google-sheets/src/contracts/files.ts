@@ -6,9 +6,18 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { Base64 } from "google-drive/contracts";
 import { reads } from "google-suite";
-import { change, closed, refused, IN_TRASH } from "google-suite/asking";
-import { fitted, quoted, whole } from "google-suite/words";
+import { change, refused, IN_TRASH } from "google-suite/asking";
 import { defineFunction } from "iii-effect/contract";
+import {
+  addressList,
+  address,
+  approvalLine,
+  cut,
+  exact,
+  line,
+  nothing,
+  own,
+} from "person-approval/line";
 
 import { Done, NotOffered, refusing } from "./routes.ts";
 import { account, Failure, Range, sheet_id, spreadsheet_id } from "./shared.ts";
@@ -65,10 +74,9 @@ export const { contract: copySpreadsheet, describe: describeCopySpreadsheet } =
       url: Schema.String,
     }),
     line: (input) =>
-      fitted(
-        () =>
-          `Copy the Google Sheet with the id ${whole(input.spreadsheet_id)}, with the form it collects answers from, if any${input.title === undefined ? "" : `, as ${whole(input.title)}`}${input.folder_id === undefined ? "" : `, into the folder with the id ${whole(input.folder_id)}`}`,
-        input.account
+      approvalLine(
+        line`Copy the Google Sheet with the id ${exact(input.spreadsheet_id)}, with the form it collects answers from, if any${input.title === undefined ? nothing : line`, as ${exact(input.title)}`}${input.folder_id === undefined ? nothing : line`, into the folder with the id ${exact(input.folder_id)}`}`,
+        { account: input.account }
       ),
     onBehalf: "sends",
     refuses:
@@ -130,19 +138,21 @@ export const {
     )
   ),
   output: Schema.Struct({ permission_id: Schema.NullOr(Schema.String) }),
-  line: (input) =>
-    fitted((most) => {
-      const { with: to } = input;
-      const whom =
-        to.anyone_with_link === true
-          ? "ANYONE who has the link"
-          : whole(to.person ?? to.group ?? to.domain ?? "nobody named");
-      const said =
-        input.message === undefined
-          ? ""
-          : `, saying ${quoted(input.message, most)}`;
-      return `Make ${whom} ${input.role === "none" ? "lose access to" : `${input.role} of`} the Google Sheet with the id ${whole(input.spreadsheet_id)}${input.expires_at === undefined ? "" : ` until ${whole(input.expires_at)}`}${input.allow_discovery === true ? ", found by search" : ""}${input.notify === false ? ", without an email" : ""}${said}`;
-    }, input.account),
+  line: (input) => {
+    const { with: to } = input;
+    // Exactly one is given.
+    const named = to.person ?? to.group ?? to.domain;
+    const whom =
+      named === undefined ? line`ANYONE who has the link` : address(named);
+    const said =
+      input.message === undefined
+        ? nothing
+        : line`, saying ${cut(input.message)}`;
+    return approvalLine(
+      line`Make ${whom} ${input.role === "none" ? line`lose access to` : line`${own(input.role)} of`} the Google Sheet with the id ${exact(input.spreadsheet_id)}${input.expires_at === undefined ? nothing : line` until ${exact(input.expires_at)}`}${input.allow_discovery === true ? line`, found by search` : nothing}${input.notify === false ? line`, without an email` : nothing}${said}`,
+      { account: input.account }
+    );
+  },
   onBehalf: "sends",
   refuses:
     "Drive's API does this, at www.googleapis.com with Drive's scopes, which google-sheets does not hold.",
@@ -200,20 +210,18 @@ export const importSpreadsheet = change({
     }),
     folder_id: Schema.optionalKey(folder_id),
     into: Schema.optionalKey(
-      closed(
-        Schema.Struct({
-          cell: Schema.optionalKey(Cell),
-          mode: Schema.Literals([
-            "new-tab",
-            "replace-spreadsheet",
-            "replace-tab",
-            "append-to-tab",
-            "at-cell",
-          ]),
-          sheet_id: Schema.optionalKey(sheet_id),
-          spreadsheet_id,
-        })
-      ).annotate({
+      Schema.Struct({
+        cell: Schema.optionalKey(Cell),
+        mode: Schema.Literals([
+          "new-tab",
+          "replace-spreadsheet",
+          "replace-tab",
+          "append-to-tab",
+          "at-cell",
+        ]),
+        sheet_id: Schema.optionalKey(sheet_id),
+        spreadsheet_id,
+      }).annotate({
         description:
           "An existing spreadsheet to import into; left out, a new spreadsheet is made. replace-tab and append-to-tab need sheet_id, at-cell needs cell.",
       })
@@ -267,10 +275,9 @@ export const {
   ),
   output: Done,
   line: (input) =>
-    fitted(
-      (most) =>
-        `Email the Google Sheet with the id ${whole(input.spreadsheet_id)}${input.sheet_id === undefined ? "" : `, tab ${input.sheet_id},`} (${input.format ?? input.mode}) to ${input.to?.map(whole).join(", ") ?? "everyone it is shared with"}: ${quoted(input.subject, most)}${input.message === undefined ? "" : `, ${quoted(input.message, most)}`}`,
-      input.account
+    approvalLine(
+      line`Email the Google Sheet with the id ${exact(input.spreadsheet_id)}${input.sheet_id === undefined ? nothing : line`, tab ${input.sheet_id},`} (${own(input.format ?? input.mode)}) to ${input.to === undefined ? line`everyone it is shared with` : addressList(input.to)}: ${cut(input.subject)}${input.message === undefined ? nothing : line`, ${cut(input.message)}`}`,
+      { account: input.account }
     ),
   onBehalf: "sends",
   refuses:
@@ -370,23 +377,23 @@ const CommentAction = Schema.Struct({
 });
 const a = (id: string, reply?: string) =>
   reply === undefined
-    ? `the comment ${whole(id)}`
-    : `the reply ${whole(reply)} to the comment ${whole(id)}`;
+    ? line`the comment ${exact(id)}`
+    : line`the reply ${exact(reply)} to the comment ${exact(id)}`;
 /** What a call does to a comment; exactly one of them is given. */
-const commenting = (action: typeof CommentAction.Type, most: number) => {
+const commenting = (action: typeof CommentAction.Type) => {
   const { delete: gone, edit, new: made, reopen, reply, resolve } = action;
   const does = [
-    gone && `Delete for good ${a(gone.comment_id, gone.reply_id)}`,
+    gone && line`Delete for good ${a(gone.comment_id, gone.reply_id)}`,
     edit &&
-      `Change ${a(edit.comment_id, edit.reply_id)} to say ${quoted(edit.text, most)}`,
+      line`Change ${a(edit.comment_id, edit.reply_id)} to say ${cut(edit.text)}`,
     made &&
-      `Comment ${quoted(made.text, most)} on ${made.cell === undefined ? "the whole file" : `the cell ${whole(made.cell)}`}`,
-    reopen && `Reopen ${a(reopen.comment_id)}`,
-    reply && `Reply ${quoted(reply.text, most)} to ${a(reply.comment_id)}`,
+      line`Comment ${cut(made.text)} on ${made.cell === undefined ? line`the whole file` : line`the cell ${exact(made.cell)}`}`,
+    reopen && line`Reopen ${a(reopen.comment_id)}`,
+    reply && line`Reply ${cut(reply.text)} to ${a(reply.comment_id)}`,
     resolve &&
-      `Resolve ${a(resolve.comment_id)}${resolve.text === undefined ? "" : ` with ${quoted(resolve.text, most)}`}`,
+      line`Resolve ${a(resolve.comment_id)}${resolve.text === undefined ? nothing : line` with ${cut(resolve.text)}`}`,
   ];
-  return does.find((each) => each !== undefined) ?? "";
+  return does.find((each) => each !== undefined) ?? nothing;
 };
 
 export const { contract: addComment, describe: describeAddComment } = refused({
@@ -404,10 +411,9 @@ export const { contract: addComment, describe: describeAddComment } = refused({
   }),
   output: Schema.Struct({ id: Schema.NullOr(Schema.String) }),
   line: (input) =>
-    fitted(
-      (most) =>
-        `${commenting(input.action, most)} in the Google Sheet with the id ${whole(input.spreadsheet_id)}`,
-      input.account
+    approvalLine(
+      line`${commenting(input.action)} in the Google Sheet with the id ${exact(input.spreadsheet_id)}`,
+      { account: input.account }
     ),
   onBehalf: "sends",
   refuses:

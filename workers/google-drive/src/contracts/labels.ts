@@ -2,11 +2,22 @@
 // API, which this worker does not reach yet.
 import { Schema } from "effect";
 import { reads } from "google-suite";
-import { asking, closed } from "google-suite/asking";
-import { fitted, whole } from "google-suite/words";
+import { asking } from "google-suite/asking";
+import { between, clearest } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
+import {
+  addressList,
+  address,
+  approvalLine,
+  exact,
+  exactList,
+  joined,
+  line,
+  nothing,
+} from "person-approval/line";
+import type { Said } from "person-approval/line";
 
-import { clearest, fileOf, onFile } from "./asks.ts";
+import { fileOf, onFile } from "./asks.ts";
 import { account, Failure, FileId, NextPage, PageInput } from "./common.ts";
 
 /** A label on a file: its fields, each with its values as text. */
@@ -78,7 +89,7 @@ const LabelField = Schema.Struct({
 /** What goes is read of the file as it is, so nothing is changed twice in one call. */
 const once = (ids: readonly string[]) => new Set(ids).size === ids.length;
 const LabelChange = Schema.Struct({
-  fields: Schema.optionalKey(Schema.Array(closed(LabelField))),
+  fields: Schema.optionalKey(Schema.Array(LabelField)),
   goes: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
     description:
       "With remove, and only with it: every value the label's fields say now, as google-drive::labels::list gives them; [] when they say nothing. The person reads it when approving, and nothing changes when it is otherwise.",
@@ -109,46 +120,56 @@ const LabelChange = Schema.Struct({
 /** Ways to say it, the clearest first: the next one when ids and values leave no room for it. */
 const WORDS = [
   {
-    by: ", by the ids Google gives",
-    off: "take off the label ",
-    on: "put on the label ",
-    rules: "The organisation's rules for labels may act on that",
+    by: line`, by the ids Google gives`,
+    off: line`take off the label `,
+    on: line`put on the label `,
+    rules: line`The organisation's rules for labels may act on that`,
   },
   {
-    by: "",
-    off: "take off label ",
-    on: "label ",
-    rules: "Rules for labels may act on it",
+    by: nothing,
+    off: line`take off label `,
+    on: line`label `,
+    rules: line`Rules for labels may act on it`,
   },
 ] as const;
 type Words = (typeof WORDS)[number];
 
-/** Values, each whole: one of them may be a person. */
-const listed = (what: string, values: readonly string[] | undefined) =>
-  values === undefined ? [] : [`${what}${values.map(whole).join(", ")}`];
+/** Values of a kind that is no person, each whole. */
+const listed = (what: Said, values: readonly string[] | undefined) =>
+  values === undefined ? [] : [line`${what}${exactList(values)}`];
+/** What goes, whole. Google gives no kind with it: a person is one by their address. */
+const going = (values: readonly string[]) =>
+  joined(
+    values.map((value) =>
+      /^[^@\s]+@[^@\s]+$/u.test(value) ? address(value) : exact(value)
+    )
+  );
 
 const fieldChange = (field: typeof LabelField.Type) => {
   const values = [
-    ...listed("the text ", field.texts),
-    ...listed("the number ", field.integers),
-    ...listed("the day ", field.dates),
-    ...listed("the choice ", field.selections),
-    ...listed("the person ", field.users),
+    ...listed(line`the text `, field.texts),
+    ...listed(line`the number `, field.integers),
+    ...listed(line`the day `, field.dates),
+    ...listed(line`the choice `, field.selections),
+    ...(field.users === undefined
+      ? []
+      : [line`the person ${addressList(field.users)}`]),
   ];
-  const kept = field.unset === true ? "emptied" : "as it is";
+  const kept = field.unset === true ? line`emptied` : line`as it is`;
   const setting =
-    values.length === 0 ? kept : `becomes ${values.join(" and ")}`;
-  return [
-    `field ${whole(field.field_id)} ${setting}`,
-    ...(field.goes.length === 0 ? [] : listed("NO LONGER ", field.goes)),
-  ].join(", ");
+    values.length === 0 ? kept : line`becomes ${between(values, line` and `)}`;
+  return joined([
+    line`field ${exact(field.field_id)} ${setting}`,
+    ...(field.goes.length === 0 ? [] : [line`NO LONGER ${going(field.goes)}`]),
+  ]);
 };
 const labelChange = (one: typeof LabelChange.Type, words: Words) => {
-  const id = whole(one.label_id);
+  const id = exact(one.label_id);
   if (one.goes !== undefined) {
-    return `${words.off}${id}, ${one.goes.length === 0 ? "which says nothing" : listed("and with it ", one.goes).join("")}`;
+    return line`${words.off}${id}, ${one.goes.length === 0 ? line`which says nothing` : line`and with it ${going(one.goes)}`}`;
   }
-  return `${words.on}${id}${one.fields === undefined ? "" : `, ${one.fields.map(fieldChange).join(", ")}`}`;
+  const { fields = [] } = one;
+  return line`${words.on}${id}${fields.length === 0 ? nothing : line`, ${joined(fields.map(fieldChange))}`}`;
 };
 
 export const { contract: modifyLabels, describe: describeModifyLabels } =
@@ -159,7 +180,7 @@ export const { contract: modifyLabels, describe: describeModifyLabels } =
     id: "google-drive::labels::modify",
     input: Schema.Struct({
       ...onFile,
-      changes: Schema.Array(closed(LabelChange)).check(
+      changes: Schema.Array(LabelChange).check(
         Schema.isMinLength(1),
         Schema.makeFilter(
           (changes) =>
@@ -167,21 +188,21 @@ export const { contract: modifyLabels, describe: describeModifyLabels } =
         )
       ),
     }),
-    // Whoever stays in a field has to be given again, so a field of several people may not fit at all.
-    instead: ({ changes }) =>
-      changes.length > 1 || (changes[0]?.fields?.length ?? 0) > 1
-        ? "change one label, and one field of it, in a call"
-        : "the person changes this one in Google Drive",
     line: (input) =>
       clearest(
         WORDS.map((words) =>
-          fitted(
-            () =>
-              `On ${fileOf(input)}${words.by}: ${input.changes.map((one) => labelChange(one, words)).join("; ")}. ${words.rules}`,
-            input.account
+          approvalLine(
+            line`On ${fileOf(input)}${words.by}: ${between(
+              input.changes.map((one) => labelChange(one, words)),
+              line`; `
+            )}. ${words.rules}`,
+            { account: input.account }
           )
         )
       ),
+    // Whoever stays in a field has to be given again, so a field of several people may not fit at all.
+    tooMuch:
+      "change one label, and one field of it, in a call, or let them change it in Google Drive",
     output: Schema.Struct({
       before: Schema.Array(Label).annotate({
         description:

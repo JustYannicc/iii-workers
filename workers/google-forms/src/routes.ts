@@ -4,7 +4,7 @@
 // in its line everything it is given, as the functions that ask today do.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { refusing } from "person-approval";
+import { refusing, implementDescription } from "person-approval";
 
 import {
   createFileUpload,
@@ -28,8 +28,6 @@ import {
   setValidation,
   shortLink,
 } from "./contracts.ts";
-import { plannedLine } from "./form-lines.ts";
-import { describing } from "./takes.ts";
 
 /** Why a function refuses, by its id. */
 const planned = ({ id }: { readonly id: string }) =>
@@ -88,33 +86,15 @@ export const routesLive = [
 
 /** What the person reads of each, and that nothing would come of a yes. */
 export const plannedLines = [
-  describing(
-    describeCreateFileUpload,
-    plannedLine("Add a question that takes files to a form")
-  ),
-  describing(
-    describeSetValidation,
-    plannedLine("Set the rule an answer must meet")
-  ),
-  describing(
-    describeSetTheme,
-    plannedLine("Set a form's colours, fonts and header image")
-  ),
-  describing(
+  implementDescription(describeCreateFileUpload, describeCreateFileUpload.line),
+  implementDescription(describeSetValidation, describeSetValidation.line),
+  implementDescription(describeSetTheme, describeSetTheme.line),
+  implementDescription(
     describeSetResponseOptions,
-    plannedLine("Set how people answer a form and what they see after")
+    describeSetResponseOptions.line
   ),
-  describing(
-    describeSetClosedMessage,
-    plannedLine("Set what people read on a closed form")
-  ),
-  describing(
-    describeDeleteResponses,
-    plannedLine("Delete answers to a form for good")
-  ),
-  describing(
-    describeLinkSheet,
-    plannedLine("Choose the Google Sheet a form's answers go to")
-  ),
-  describing(describeSendForm, plannedLine("Email a form to people")),
+  implementDescription(describeSetClosedMessage, describeSetClosedMessage.line),
+  implementDescription(describeDeleteResponses, describeDeleteResponses.line),
+  implementDescription(describeLinkSheet, describeLinkSheet.line),
+  implementDescription(describeSendForm, describeSendForm.line),
 ] as const;

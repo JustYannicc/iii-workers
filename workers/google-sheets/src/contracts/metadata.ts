@@ -5,6 +5,7 @@
 import { Schema } from "effect";
 import { reads } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
   account,
@@ -53,6 +54,8 @@ export const searchDeveloperMetadata = defineFunction({
     "Finds the developer metadata of a spreadsheet that any of the data filters matches: by key, value or id, or by where it is attached (a range finds metadata on the rows, columns and tabs it overlaps).",
   error: Failure,
   id: "google-sheets::developer-metadata::search",
-  input: Schema.Struct({ account, data_filters: DataFilters, spreadsheet_id }),
+  input: takesOnly(
+    Schema.Struct({ account, data_filters: DataFilters, spreadsheet_id })
+  ),
   output: Schema.Struct({ metadata: Schema.Array(DeveloperMetadata) }),
 });

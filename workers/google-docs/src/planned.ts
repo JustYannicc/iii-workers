@@ -7,9 +7,9 @@
 import { Schema } from "effect";
 import { reads } from "google-suite";
 import { change, refused } from "google-suite/asking";
-import type { Fielded } from "google-suite/asking";
 import { defineFunction } from "iii-effect/contract";
 import type { WireSchema } from "iii-effect/contract";
+import type { LineOf } from "person-approval/line";
 
 import { Failure, NotOffered } from "./fields.ts";
 
@@ -28,7 +28,7 @@ const gaps = new Map<string, Gap>();
 
 interface Planned<I, O> extends Gap {
   readonly id: string;
-  readonly input: Fielded<I>;
+  readonly input: Schema.Codec<I, unknown>;
   readonly output: WireSchema<O>;
 }
 
@@ -55,7 +55,7 @@ export const runsLater = <I extends object, O>(spec: Planned<I, O>) =>
 /** One that would reach others, or that no single approval bounds, once its route is built. */
 export const asksLater = <I extends object, O>(
   spec: Planned<I, O> & {
-    readonly line: (input: I) => string;
+    readonly line: LineOf<I>;
     readonly onBehalf: "administers" | "sends";
   }
 ) =>
