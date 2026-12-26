@@ -603,6 +603,22 @@ const HELD: readonly Held[] = [
     }
   ),
   held(
+    contracts.changeFeatures,
+    contracts.describeChangeFeatures,
+    {
+      ...at,
+      changes: [{ feature: "wiki", now: "disabled", to: "enabled" }],
+      visibility_now: "public",
+    },
+    {
+      ...to,
+      changes: [
+        { changes: [{ feature: "wiki", now: "disabled", to: "private" }] },
+      ],
+      visibility_now: [{ visibility_now: "internal" }],
+    }
+  ),
+  held(
     contracts.changeMerging,
     contracts.describeChangeMerging,
     { ...at, remove_source_branch_after_merge: true },

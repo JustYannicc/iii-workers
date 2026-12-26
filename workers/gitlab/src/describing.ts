@@ -188,6 +188,10 @@ export const describeChangeAddressLive = implementDescription(
   contracts.describeChangeAddress,
   contracts.describeChangeAddress.line
 );
+export const describeChangeFeaturesLive = implementDescription(
+  contracts.describeChangeFeatures,
+  contracts.describeChangeFeatures.line
+);
 export const describeChangeMergingLive = implementDescription(
   contracts.describeChangeMerging,
   contracts.describeChangeMerging.line

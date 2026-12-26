@@ -87,6 +87,16 @@ const LINES = {
       squash_option: "default_on",
       squash_option_now: "default_off",
     }),
+  "open and close parts of a project": async (as: As) =>
+    await lineOf(contracts.describeChangeFeatures, {
+      ...as,
+      changes: [
+        { feature: "issues", now: "enabled", to: "private" },
+        { feature: "wiki", now: "enabled", to: "disabled" },
+      ],
+      project,
+      visibility_now: "public",
+    }),
   "delete a project": async (as: As) =>
     await lineOf(contracts.describeDeleteProject, {
       ...as,

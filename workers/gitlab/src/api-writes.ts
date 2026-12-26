@@ -134,7 +134,7 @@ const wrongPath = (call: ApiWrite) => {
     return `name the ${kind.slice(0, -1)} in the path by its full path with each / as %2F, such as team%2Fengine, never by its number: the person approving reads it`;
   }
   if (kind === "projects" && method === "PUT" && segments.length === 2) {
-    return "use gitlab::project::edit for its name, description and topics, gitlab::project::change-address for its address, gitlab::project::change-merging for how it merges; the rest of a project's settings a person changes in GitLab";
+    return "use gitlab::project::edit for its name, description and topics, gitlab::project::change-address for its address, gitlab::project::change-merging for how it merges, gitlab::project::change-features for who can use what in it; the rest of a project's settings a person changes in GitLab";
   }
   if (kind === "projects" && method === "DELETE" && segments.length === 2) {
     return "use gitlab::project::delete, which does this and can be undone for some days";

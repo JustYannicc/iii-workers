@@ -106,6 +106,7 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `gitlab::project::delete`, `gitlab::project::restore` | Mark one for deletion; bring it back while GitLab keeps it ([below](#deleting-a-project)). Both ask |
 | `gitlab::project::change-address` | Change the last part of its address ([below](#a-new-address)). Asks |
 | `gitlab::project::change-merging` | Change how it merges ([below](#how-a-project-merges)). Asks |
+| `gitlab::project::change-features` | Change who can use its issues, code, wiki, CI/CD, website and other parts ([below](#who-can-use-what-in-a-project)). Asks |
 | `gitlab::project::archive`, `gitlab::project::edit` | Put one away; change its name, description or topics ([below](#a-project-itself)). [Runs in the person's own](#what-runs-in-the-persons-own-projects) |
 | `gitlab::branch::rules` | What protects a branch or a pattern: the project's own rule, and every other that matches some of the same branches |
 | `gitlab::branch::protect` | Say who may push to a branch and merge into it ([below](#protected-branches)). [Runs in the person's own](#what-runs-in-the-persons-own-projects) |
@@ -305,6 +306,7 @@ GitLab is where a team works, so a change that may give anybody a notice, show t
 | `gitlab::project::archive-any`, `gitlab::project::unarchive` | Nobody can work in it any more, or everybody again, and its schedules start pipelines by themselves |
 | `gitlab::project::change-address` | What others have that goes by its path breaks at once |
 | `gitlab::project::change-merging` | It holds for everybody who merges there, and what a merge needs is a guard somebody set |
+| `gitlab::project::change-features` | Others see what they could not before, or lose it, and CI/CD turned on starts pipelines |
 | `gitlab::project::delete`, `gitlab::project::restore` | Everybody loses it, or can work in it again, and its schedules start pipelines by themselves |
 | `gitlab::upload::create` | Others can open the file: in a public project anyone with its address, else everyone who sees the project, whatever issue it hangs on |
 | `gitlab::member::add`, `gitlab::member::update`, `gitlab::member::remove`, `gitlab::invitation::create`, `gitlab::invitation::delete`, `gitlab::access-request::approve`, `gitlab::access-request::deny` | Somebody sees or may do what they could not before, or no longer; a new member can take a seat somebody pays for |
@@ -403,6 +405,10 @@ At the very end a commit leaves out how its files begin, then its message, and s
 | `NO PIPELINE, NO MERGE` | With a passed pipeline needed, nothing can be merged where none runs |
 | `MRS BEHIND NEED A REBASE` | With this method a merge request behind its target has to be rebased before it merges, by hand, with `gitlab::mr::rebase`, or by GitLab as it merges where the project lets it |
 | `FOR ALL IN IT` | A project's settings hold for everybody who works in it |
+| `OUTSIDERS READ WHAT IS THERE ALREADY` | A part of the project opens to people who are not its members, with all that is in it |
+| `MRS+CI+PACKAGES GO WITH THE CODE` | With the code turned off nobody can use merge requests, CI/CD and packages either |
+| `NO PIPELINES`, `SCHEDULES NEITHER`, `PUSHES+SCHEDULES START PIPELINES` | What CI/CD turned off stops, and turned on again starts |
+| `WEBSITE STAYS OPEN IF THIS GITLAB HAS NO ACCESS CONTROL` | A website is kept to some only where an administrator has turned access control for websites on |
 | `SAME ADDRESS` | A new name leaves the project's address as it is |
 | `MAKES TOPIC "x" FOR ANYBODY TO READ`, `FOR GOOD` | GitLab does not have that topic yet, or does not say. Its name can be read without signing in too, and only an administrator deletes one |
 | `OLD ADDRESS OF team/engine ENDS FOR GOOD`, `CLOUD LOGINS FROM HERE FAIL OR COUNT AS ITS` | That project was moved from here, and GitLab leads the old address on until a new project takes it |
@@ -458,7 +464,7 @@ A commit can hold more files than a line has room for. The person then reads how
 - **A moved project's old address is left alone.** GitLab leads links, clones and pushes on from it until a new project takes that address, and then never again. So the address is looked at first: `gitlab::project::create` refuses with status 409 when a project is there or was moved from there, and names it. In a group `leads_to_now` says so, and the person reads that it ends. GitLab also answers that nothing is there for a project the account may not see: that one cannot be told. Nor can a group that was moved away from the address, whose projects' old addresses a new project there ends too.
 - **Archiving can be undone, but not all of it.** GitLab takes the website away with its domains, and closes merge requests from and to forks. On a GitLab without the flag `keep_fork_relationship_on_archive` the link to forks ends for good. Pipeline schedules and pull mirrors stop, and go on by themselves once the project is back.
 - **Bringing one back always asks,** in the person's own project too: GitLab does not show an archived project's integrations, so whether it reaches anybody cannot be told, and its schedules start pipelines.
-- **`gitlab::project::edit` changes the name, the description and the topics.** `name_now` has to be what it is called now. New topics take the place of all it has, so `topics_now` goes with them, and the line says which fall out. `new_topics` names those this GitLab does not have yet or does not tell about: it makes them, anybody can read their names, whoever sees the project (signed in or not, unless an administrator of that GitLab turned that off), and nobody but an administrator deletes one. The answer's `before` has all three as they were; keep it, since the old description is nowhere else. Its address is changed [by itself](#a-new-address). How it merges is [another](#how-a-project-merges). Who sees it and its features are none of these: a person changes them in GitLab.
+- **`gitlab::project::edit` changes the name, the description and the topics.** `name_now` has to be what it is called now. New topics take the place of all it has, so `topics_now` goes with them, and the line says which fall out. `new_topics` names those this GitLab does not have yet or does not tell about: it makes them, anybody can read their names, whoever sees the project (signed in or not, unless an administrator of that GitLab turned that off), and nobody but an administrator deletes one. The answer's `before` has all three as they were; keep it, since the old description is nowhere else. Its address is changed [by itself](#a-new-address). How it merges is [another](#how-a-project-merges). Who can use what in it is [a third](#who-can-use-what-in-a-project). Who can open it is none of these: a person changes that in GitLab.
 
 ### A new address
 
@@ -489,6 +495,22 @@ iii call gitlab::project::change-merging account=work project=team/engine merge_
 - **A group's rule stays in force.** GitLab takes and answers the project's own value here, and what a group above asks for comes on top when merging. So `changed` can be true and nothing merge without a pipeline.
 - **It is done when `changed` is true.** Otherwise `why_not` names what is not as asked. `before` has what it was. When GitLab does not say that it finished, the project is looked at again: `settings` is what it has, and `look_at` says so.
 - The rest of a project's merge settings (approvals, merged results, merge trains, the default text of a merge request) a person changes in GitLab.
+
+### Who can use what in a project
+
+`gitlab::project::change-features` turns parts of a project on or off, or opens them to more or fewer people. It always asks.
+
+```sh
+iii call gitlab::project::change-features --json '{"account":"work","project":"team/engine","visibility_now":"public","changes":[{"feature":"wiki","now":"private","to":"enabled"}]}'
+```
+
+- **A level means whom it lets in:** `disabled` nobody, `private` the project's members, `enabled` whoever can open the project, and `public` anybody at all, for the website (`pages`) and packages alone. So a call gives `visibility_now`, who can open the project, and the line says people, not levels: `wiki for anybody, signed in or not, instead of members only`.
+- **Opened to others, a part shows what is in it already,** from before too. Packages of a public project anybody can read as long as they are on.
+- **Turned off, a part keeps what is in it,** and has it again when it is turned on. To-dos on issues and merge requests go for those who can no longer see them.
+- **With the code go merge requests, CI/CD and packages.** Merge requests and CI/CD cannot be open to more people than the code: change those in the same call.
+- **CI/CD turned on again** starts pipelines with the next push and by its schedules.
+- **A website is kept to some** only where an administrator has turned access control for websites on. GitLab does not tell, so the line says it.
+- **`changed`, `before` and `look_at`** are as for [merging](#how-a-project-merges). Who can open the project as a whole is none of these: a person changes it in GitLab.
 
 ### Deleting a project
 
