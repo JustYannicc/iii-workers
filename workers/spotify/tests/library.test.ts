@@ -179,7 +179,7 @@ const MESSAGE = {
 } as const;
 
 /** What Spotify answers to closing it; an answer that is lost may have closed it all the same. */
-const CLOSING = { lost: 503, refused: 403, taken: 200 } as const;
+const CLOSING = { lost: 503, moved: 302, refused: 403, taken: 200 } as const;
 
 /**
  * Spotify saying each in turn of a new playlist: in its answer to making it, then each time it is
@@ -187,7 +187,7 @@ const CLOSING = { lost: 503, refused: 403, taken: 200 } as const;
  */
 const spotifySaying = (
   answers: readonly (Says | "lost")[],
-  closing: "taken" | "refused" | "lost" = "taken"
+  closing: keyof typeof CLOSING = "taken"
 ) => {
   let asked = 0;
   return withConnect(functions, ({ method }) => {
@@ -248,6 +248,9 @@ for (const [answers, closing, access] of [
   // The answer to closing it is lost, so only another look says what it is.
   [["private", "public", "public"], "lost", "public"],
   [["private", "public", "lost"], "lost", "unknown"],
+  // A redirect does not say whether it was closed either.
+  [["private", "public", "public"], "moved", "public"],
+  [["private", "public", "lost"], "moved", "unknown"],
 ] as const) {
   test(`a new playlist Spotify calls ${answers.join(", then ")}, closing it ${closing}, is said to exist and be ${access}`, async () => {
     const { run, sent } = spotifySaying(answers, closing);

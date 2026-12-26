@@ -181,9 +181,11 @@ const keptPrivate = Effect.fnUntraced(function* keptPrivate(
     Effect.as(false),
     Effect.catch((error) => {
       log.set({ spotify: { closing: error._tag } });
-      // From 500 on Spotify may have done it all the same.
+      // Only a 4xx says that it was not done: after a redirect or from 500 on, nobody can tell.
       return Effect.succeed(
-        error._tag === "ServiceRefused" && error.status < 500
+        error._tag === "ServiceRefused" &&
+          error.status >= 400 &&
+          error.status < 500
       );
     })
   );
