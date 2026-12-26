@@ -5,7 +5,7 @@ import type { Schema } from "effect";
 
 import type { LineOf } from "./marks.ts";
 import { shownText } from "./shown-adf.ts";
-import { addressSaid, cut, whole, wholeList } from "./words.ts";
+import { addressSaid, cut, whole } from "./words.ts";
 
 export type Show = (
   value: Schema.Json,
@@ -65,15 +65,23 @@ export const address =
       : `${label} ${addressSaid(text, most)}`;
   };
 
-/** Several names, each whole. */
-export const exactList =
-  (label: string): Show =>
-  (value) => {
+/** Several texts, each as `said` has it. */
+const listOf =
+  (label: string, said: (text: string, most: number) => string): Show =>
+  (value, { most }) => {
     const each: readonly Schema.Json[] = Array.isArray(value) ? value : [value];
     const known = each.flatMap((item) => textOf(item) ?? []);
-    const list = known.length === 0 ? NOTHING : wholeList(known);
-    return known.length === each.length ? `${label} ${list}` : undefined;
+    const list = known.map((text) => said(text, most)).join(", ");
+    return known.length === each.length
+      ? `${label} ${list || NOTHING}`
+      : undefined;
   };
+
+/** Several names, each whole. */
+export const exactList = (label: string) => listOf(label, whole);
+
+/** Several mail or web addresses, each as `address` has it. */
+export const addressList = (label: string) => listOf(label, addressSaid);
 
 /** One of two things said in words. */
 export const either =

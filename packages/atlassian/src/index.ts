@@ -41,6 +41,7 @@ export { shownText } from "./shown-adf.ts";
 export type { Name, Names } from "./names.ts";
 export {
   address,
+  addressList,
   calledAs,
   either,
   exact,

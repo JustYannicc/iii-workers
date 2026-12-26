@@ -1,7 +1,14 @@
 // How Operations' own shapes read in a line: whom an alarm reaches, for which alerts, after how
 // long. Whoever is left out of a line would be woken, or not, without anybody
 // having agreed, so a shape with anything unknown in it refuses the call.
-import { quoted, shownId, textAt, valueAt, whole } from "atlassian";
+import {
+  addressSaid,
+  quoted,
+  shownId,
+  textAt,
+  valueAt,
+  whole,
+} from "atlassian";
 import type { Given, LineOf, Show } from "atlassian";
 import { Predicate } from "effect";
 import type { Schema } from "effect";
@@ -334,20 +341,27 @@ export const startingOver: Show = (value) => {
   ].join(", ");
 };
 
+/** Where somebody is told: a mail address with what is odd about it, or a number. */
+export const whereTold = (to: string, most: number) =>
+  to.includes("@") ? addressSaid(to, most) : whole(to);
+
 /** By what and where somebody is told: `by sms at "+1 555 …"`. */
-export const reachedAt = (value: Value) => {
+export const reachedAt = (
+  value: Value,
+  { most }: Pick<LineOf<string>, "most">
+) => {
   const method = textAt(value, "method");
   const to = textAt(value, "to");
   return isRecord(value) &&
     hasOnly(value, ["method", "to"]) &&
     method !== undefined &&
     to !== undefined
-    ? `by ${plainOr(method)} at ${whole(to)}`
+    ? `by ${plainOr(method)} at ${whereTold(to, most)}`
     : undefined;
 };
 
 /** The steps of somebody's own rule: how, where, after how long. */
-export const ownSteps: Show = (value) =>
+export const ownSteps: Show = (value, call) =>
   after(
     "telling ",
     eachOf(value, (step) => {
@@ -358,7 +372,7 @@ export const ownSteps: Show = (value) =>
         return;
       }
       const { contact, enabled, sendAfter } = step;
-      const how = reachedAt(contact);
+      const how = reachedAt(contact, call);
       const wait = sendAfter === undefined ? "" : minutes(sendAfter);
       if (
         how === undefined ||

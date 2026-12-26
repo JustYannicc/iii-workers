@@ -94,7 +94,8 @@ export const transitionRequestMark: DeskAsks = {
 export const createCustomerMark: DeskAsks = {
   asks: asks({
     said: ["display_name", "email"],
-    says: ({ text }) => newCustomer(text("email"), text("display_name")),
+    says: ({ most, text }) =>
+      newCustomer(text("email"), text("display_name"), most),
   }),
   mark: "sends",
   why: NEW_CUSTOMER_WHY,
