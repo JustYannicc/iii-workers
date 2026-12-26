@@ -38,6 +38,8 @@ test("restoring a backup is refused by ask and call, with the function to use in
   for (const result of results) {
     assert.ok(result._tag === "Failure" && result.failure._tag === "Refused");
     assert.match(result.failure.reason, /home::backups::restore/u);
+    // An agent cannot call that function, so the reason itself says where a person does it.
+    assert.match(result.failure.reason, /Settings → System → Backups/u);
   }
   assert.deepEqual(fake.acted, []);
   assert.deepEqual(fake.reached, []);
@@ -71,13 +73,18 @@ const app = { app: "a0d7b954_tailscale" };
 
 const outcomes: readonly (readonly [
   string,
-  Readonly<Record<string, string | number | readonly string[]>>,
+  Readonly<Record<string, boolean | number | string>>,
   RegExp,
 ])[] = [
   ["hassio.host_shutdown", {}, /powers off until someone turns it on by hand/u],
   ["hassio.host_reboot", {}, /someone has to go to it/u],
   ["homeassistant.stop", {}, /until someone starts it by hand/u],
   ["homeassistant.restart", {}, /Until it is back: no automations/u],
+  [
+    "homeassistant.restart",
+    { safe_mode: true },
+    /custom integrations stay off/u,
+  ],
   ["hassio.addon_stop", addon, /iii is locked out/u],
   ["hassio.app_stop", app, /iii is locked out/u],
   ["hassio.addon_restart", addon, /stops until it is back/u],
@@ -85,7 +92,10 @@ const outcomes: readonly (readonly [
   ["hassio.addon_stdin", { ...addon, input: "up" }, /may run it/u],
   ["hassio.app_stdin", { ...app, input: "up" }, /may run it/u],
   ["update.install", {}, /may be no way back/u],
-  ["recorder.purge", { keep_days: 7 }, /deleted for good/u],
+  ["cloud.remote_disconnect", {}, /iii is locked out/u],
+  ["recorder.disable", {}, /missing from the history/u],
+  ["recorder.purge", { keep_days: 7 }, /older than keep_days is deleted/u],
+  ["recorder.purge", { keep_days: 0 }, /all of it at 0/u],
   ["recorder.purge_entities", { keep_days: 0 }, /deleted for good/u],
 ];
 
@@ -112,4 +122,23 @@ test("the question for an action on the machine says what comes of it, and fits 
     assert.ok(shownInFull(words), `${words.length}: ${words}`);
   }
   assert.deepEqual(fake.acted, []);
+});
+
+test("updating Home Assistant itself, with a backup and a version, fits the card", async () => {
+  const { live } = fakeBackend(BACKEND);
+  const { run } = withHome(live);
+  const entity = `${BACKEND}:update.home_assistant_core_update`;
+  const asked = await run(
+    call(askAction, {
+      action: "update.install",
+      data: { backup: true, version: "2026.12.4" },
+      target: { entities: [entity] },
+    })
+  );
+  assert.ok(asked._tag === "Success");
+  const { words } = asked.success;
+  assert.match(words, /may be no way back/u);
+  assert.ok(words.includes(entity), words);
+  assert.match(words, /backup true, version "2026\.12\.4"/u);
+  assert.ok(shownInFull(words), `${words.length}: ${words}`);
 });
