@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { Schema } from "effect";
 
-import { readBlobs, treeEntries } from "./git-objects.ts";
+import { readBlobs, SYMLINK, treeEntries } from "./git-objects.ts";
 import type { Entry } from "./git-objects.ts";
 
 export const MANIFEST = "package.json";
@@ -18,19 +18,35 @@ export class UnreadError extends Error {
 export interface Tree {
   readonly root: string;
   readonly files: ReadonlyMap<string, Entry>;
+  /** Every link and every path in a node_modules folder: what each is, with its name for reports. */
+  readonly leading: ReadonlyMap<string, string>;
   /** The texts read so far, by blob. */
   readonly texts: Map<string, string>;
 }
 
-export const treeAt = (root: string, commit: string): Tree => ({
-  files: new Map(
-    treeEntries(root, commit).flatMap((entry) =>
-      entry.exact ? [[entry.name, entry] as const] : []
-    )
-  ),
-  root,
-  texts: new Map(),
-});
+const leads = ({ mode, name }: Entry): boolean =>
+  mode === SYMLINK || name.split("/").includes("node_modules");
+
+export const treeAt = (root: string, commit: string): Tree => {
+  const entries = treeEntries(root, commit);
+  return {
+    files: new Map(
+      entries.flatMap((entry) =>
+        entry.exact ? [[entry.name, entry] as const] : []
+      )
+    ),
+    leading: new Map(
+      entries
+        .filter(leads)
+        .map(({ mode, name, oid, path: bytes }) => [
+          `${mode} ${oid} ${bytes.toString("hex")}`,
+          name,
+        ])
+    ),
+    root,
+    texts: new Map(),
+  };
+};
 
 /** What `tree` has at `file`, to compare with another's. */
 export const stateOf = ({ files }: Tree, file: string): string => {
