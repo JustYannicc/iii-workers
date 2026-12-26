@@ -11,7 +11,7 @@ jobs:
       matrix:
         run:
           - cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
-          - (cd ../state && cargo build --locked) && cargo test --locked --all-features --no-fail-fast
+          - (cd ../state && cargo build --locked) && cargo test --locked --all-features --no-fail-fast && III_E2E_REQUIRE=1 cargo test --locked --test e2e_saved -- --nocapture
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -19,7 +19,6 @@ jobs:
       COMMIT: 21ffd88c1a072a23ef7144792bde2915c4d0ce98
       FOLDER: cron
       SKIP_UI_BUILD: "1"
-      III_E2E_REQUIRE: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
