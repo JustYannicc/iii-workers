@@ -21,7 +21,11 @@ import {
   journalExclusions,
   requireReadCommitted,
 } from "../proxy/account-audit.ts";
-import { proxyClient, refusalHeader } from "../proxy/client.ts";
+import {
+  isBlockedBeforeSend,
+  proxyClient,
+  refusalHeader,
+} from "../proxy/client.ts";
 import { refreshCommits } from "../proxy/refresh-recovery.ts";
 import { usageCheck } from "../proxy/usage-shape.ts";
 import { serveVault } from "../proxy/vault.ts";
@@ -182,8 +186,17 @@ const countedDispatch =
     changes: ChangeCount,
     readings: ChangeCount
   ): typeof client.dispatch =>
-  async (...args) => {
-    const response = await client.dispatch(...args);
+  async (ticket, path, body, signal, ...rest) => {
+    let response: Response;
+    try {
+      response = await client.dispatch(ticket, path, body, signal, ...rest);
+    } catch (error) {
+      // The proxy may be gone. A caller who left says nothing about it.
+      if (signal?.aborted !== true && !isBlockedBeforeSend(error)) {
+        changes.add();
+      }
+      throw error;
+    }
     if (response.status === 429 || response.headers.has(refusalHeader)) {
       readings.add();
     } else if (response.status === 503) {

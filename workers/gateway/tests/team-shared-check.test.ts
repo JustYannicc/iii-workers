@@ -37,6 +37,8 @@ interface Sidecar {
         readonly headers?: Readonly<Record<string, string>>;
       }
     | undefined;
+  /** Told of a provider call that gets no answer. */
+  silent?: ((call: ServerResponse) => void) | undefined;
 }
 
 const sidecar = (config: TeamConfig) =>
@@ -95,6 +97,10 @@ const sidecar = (config: TeamConfig) =>
     };
     const server = createServer((req, res) => {
       req.resume();
+      if (state.silent && req.url === "/v1/responses") {
+        state.silent(res);
+        return;
+      }
       void reply(req.url, res);
     });
     yield* Effect.addFinalizer(() =>
@@ -121,9 +127,10 @@ const poolWith = (extra: Partial<TeamConfig> = {}) =>
     yield* Effect.addFinalizer(() => Effect.sync(door.close));
     const port = yield* Effect.promise(async () => await listen(door.server));
     const key = accessKey();
-    const ask = Effect.promise(async () => {
+    const send = async (signal?: AbortSignal) => {
       const response = await fetch(`http://127.0.0.1:${port}/v1/responses`, {
         method: "POST",
+        ...(signal && { signal }),
         headers: {
           authorization: `Bearer ${key}`,
           "content-type": "application/json",
@@ -132,12 +139,22 @@ const poolWith = (extra: Partial<TeamConfig> = {}) =>
       });
       await response.arrayBuffer();
       return response.status;
-    });
+    };
+    const ask = Effect.promise(async () => await send());
     // Starts a new half second: the kept answers are too old from here on.
     yield* running.elapsed.adjust(500);
     assert.equal(yield* ask, 200);
     assert.equal(proxy.seen.provider, 1);
-    return { ...proxy, ...running, running, config, vault, revocation, ask };
+    return {
+      ...proxy,
+      ...running,
+      running,
+      config,
+      vault,
+      revocation,
+      ask,
+      send,
+    };
   });
 const pool = poolWith();
 
@@ -359,6 +376,49 @@ test("a refusal nobody can explain drops both kept answers", async () => {
         [seen.checks, seen.inventories],
         [checks + 1, inventories + 1]
       );
+    })
+  );
+});
+
+test("a proxy that breaks off drops both kept answers", async () => {
+  await prove(
+    Effect.gen(function* broken() {
+      const { seen, state, ask } = yield* pool;
+      const { checks, inventories } = seen;
+      state.silent = (call) => {
+        call.destroy();
+      };
+      assert.equal(yield* ask, 502);
+      state.silent = undefined;
+      assert.equal(yield* ask, 200);
+      assert.deepEqual(
+        [seen.checks, seen.inventories],
+        [checks + 1, inventories + 1]
+      );
+    })
+  );
+});
+
+test("a caller who leaves keeps the answers for everybody else", async () => {
+  await prove(
+    Effect.gen(function* leaves() {
+      const { seen, state, ask, send } = yield* pool;
+      const { checks, inventories } = seen;
+      const caller = new AbortController();
+      const ended = Promise.withResolvers<undefined>();
+      state.silent = (call) => {
+        call.once("close", () => {
+          ended.resolve(undefined);
+        });
+        caller.abort();
+      };
+      yield* Effect.promise(async () => {
+        await assert.rejects(send(caller.signal), { name: "AbortError" });
+        await ended.promise;
+      });
+      state.silent = undefined;
+      assert.equal(yield* ask, 200);
+      assert.deepEqual([seen.checks, seen.inventories], [checks, inventories]);
     })
   );
 });
