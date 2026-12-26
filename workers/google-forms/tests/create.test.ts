@@ -403,7 +403,7 @@ test("a title Google refuses is Google's refusal, once the form is empty and in 
   assert.equal(moves.at(-1), `bin ${firstId}`);
 });
 
-test("a form or a copy whose answer never comes may be there, and is told of", async () => {
+test("a form or a copy whose answer never comes, or is a redirect, may be there, and is told of", async () => {
   const lost = await making([OWNER], undefined, {
     answer: (sent) => {
       const answer = google(sent);
@@ -415,14 +415,22 @@ test("a form or a copy whose answer never comes may be there, and is told of", a
   assert.ok(lost.failure instanceof NotCreated, lost.failure?.message);
   assert.deepEqual(lost.failure.forms, []);
 
+  const redirected = await making([OWNER], undefined, {
+    answer: (sent) => {
+      const answer = google(sent);
+      return sent.path === "/v1/forms" ? { body: "", status: 303 } : answer;
+    },
+  });
+  assert.equal(redirected.titles[redirected.firstId], UNTITLED);
+
   const copied = await making([EVERYONE], [OWNER], { losesCopy: true });
   assert.equal(copied.titles[copied.copyId], UNTITLED);
   assert.ok(copied.failure instanceof NotCreated, copied.failure?.message);
   assert.deepEqual(copied.failure.forms, [
     { id: copied.firstId, in_bin: true, title: "never_in" },
   ]);
-  for (const { failure, wentTo } of [lost, copied]) {
-    assert.ok(failure instanceof NotCreated);
+  for (const { failure, wentTo } of [lost, redirected, copied]) {
+    assert.ok(failure instanceof NotCreated, failure?.message);
     assert.equal(failure.reason, "stopped");
     assert.equal(failure.maybe_another, true);
     assert.match(failure.message, /There may be one more, an empty/u);

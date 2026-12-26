@@ -45,17 +45,21 @@ class Stopped extends Data.TaggedError("Stopped")<{
 
 /**
  * Whether a request ended without an answer that settles it. One that makes a file may have made it
- * all the same, with nobody told its id. ServiceUnavailable is among them: connect says it of an
+ * all the same, with nobody told its id: after a redirect or from 500 on nobody can tell, and only a
+ * 4xx says that it was not. ServiceUnavailable is among them: connect says it of an
  * answer that did not come in time too.
  */
-const isUnsettled = (error: {
+const isUnsettled = ({
+  _tag,
+  status = 0,
+}: {
   readonly _tag: string;
   readonly status?: number;
 }) =>
-  error._tag === "ServiceUnavailable" ||
-  error._tag === "UnexpectedAnswer" ||
-  error._tag === "AnswerTooLarge" ||
-  (error._tag === "ServiceRefused" && (error.status ?? 0) >= 500);
+  _tag === "ServiceUnavailable" ||
+  _tag === "UnexpectedAnswer" ||
+  _tag === "AnswerTooLarge" ||
+  (_tag === "ServiceRefused" && (status < 400 || status >= 500));
 
 /** A look that got no answer, as its own reason; any other failure, such as a sign-in, as it is. */
 const orStopped =
