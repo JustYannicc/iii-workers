@@ -429,9 +429,12 @@ At the very end a commit leaves out how its files begin, then its message, and s
 | `MRS BEHIND NEED A REBASE` | With this method a merge request behind its target has to be rebased before it merges, by hand, with `gitlab::mr::rebase`, or by GitLab as it merges where the project lets it |
 | `FOR ALL IN IT` | A project's settings hold for everybody who works in it |
 | `OUTSIDERS READ WHAT IS THERE ALREADY` | A part of the project opens to people who are not its members, with all that is in it |
-| `MRS+CI+PACKAGES GO WITH THE CODE` | With the code turned off nobody can use merge requests, CI/CD and packages either |
+| `MRS+CI GO WITH THE CODE`, `PACKAGES+IMAGES STAY` | With the code turned off nobody can use merge requests and CI/CD either. Packages and container images have settings of their own, and stay |
+| `JOB LOGS+ARTIFACTS FROM BEFORE TOO` | CI/CD opened to people outside the project shows them what every job printed until now |
+| `OLD PIPELINES CAN BE LOOKED UP` | With CI/CD off GitLab still shows a pipeline by its number to whoever can open the project |
+| `Reporters+`, `Planners+` | The project's members from that role on |
 | `NO PIPELINES`, `SCHEDULES NEITHER`, `PUSHES+SCHEDULES START PIPELINES` | What CI/CD turned off stops, and turned on again starts |
-| `WEBSITE STAYS OPEN IF THIS GITLAB HAS NO ACCESS CONTROL` | A website is kept to some only where an administrator has turned access control for websites on |
+| `WEBSITE OPEN TO ALL IF THIS GITLAB HAS NO ACCESS CONTROL` | A website is kept to some only where an administrator has turned access control for websites on |
 | `SAME ADDRESS` | A new name leaves the project's address as it is |
 | `MAKES TOPIC "x" FOR ANYBODY TO READ`, `FOR GOOD` | GitLab does not have that topic yet, or does not say. Its name can be read without signing in too, and only an administrator deletes one |
 | `OLD ADDRESS OF team/engine ENDS FOR GOOD`, `CLOUD LOGINS FROM HERE FAIL OR COUNT AS ITS` | That project was moved from here, and GitLab leads the old address on until a new project takes it |
@@ -528,11 +531,15 @@ iii call gitlab::project::change-features --json '{"account":"work","project":"t
 ```
 
 - **A level means whom it lets in:** `disabled` nobody, `private` the project's members, `enabled` whoever can open the project, and `public` anybody at all, for the website (`pages`) and packages alone. So a call gives `visibility_now`, who can open the project, and the line says people, not levels: `wiki for anybody, signed in or not, instead of members only`.
-- **Opened to others, a part shows what is in it already,** from before too. Packages of a public project anybody can read as long as they are on.
-- **Turned off, a part keeps what is in it,** and has it again when it is turned on. To-dos on issues and merge requests go for those who can no longer see them.
-- **With the code go merge requests, CI/CD and packages.** Merge requests and CI/CD cannot be open to more people than the code: change those in the same call.
-- **CI/CD turned on again** starts pipelines with the next push and by its schedules.
-- **A website is kept to some** only where an administrator has turned access control for websites on. GitLab does not tell, so the line says it.
+- **Some parts are for fewer.** At `private`, merge requests, container images, environments and packages are for members from Reporter on. Feature flags, infrastructure, monitoring and security never let in anybody from outside, at any level. Forking needs an account. In a private project `enabled` lets Planners read merge requests, and `private` does not.
+- **A change that lets in the same people as before is refused,** and so is a level GitLab does not take for a website: `enabled` in a private project, `public` in a public one.
+- **Opened to others, a part shows what is in it already,** from before too: with CI/CD the logs and artifacts of every job. What opens stands first in the line. Packages of a public project anybody can read as long as they are on.
+- **Turned off, a part keeps what is in it,** and has it again when it is turned on. Two things do not come back: to-dos on issues and merge requests of those who can no longer see them, and, where the code or merge requests were open to all who can open the project, that open merge requests from forks allow commits from members.
+- **With the code go merge requests, CI/CD, forking, feature flags and environments.** Packages and container images do not: turn those off by themselves.
+- **Merge requests and CI/CD cannot be open to more people than the code.** Change them in the same call. Where one call has no room, close merge requests and CI/CD first and the code after, and open the code first.
+- **CI/CD turned off** starts no pipeline, but an old one can still be looked up by its number, by whoever can open the project. Turned on again it starts pipelines with the next push and by its schedules.
+- **Packages have two switches in GitLab,** a level and an older one, and which counts depends on its version. Both are set, and `changed` is true only when both are as asked.
+- **A website is kept to some** only where an administrator has turned access control for websites on. GitLab does not tell, so the line says it. A group or an administrator can also keep one closed that is set to open.
 - **`changed`, `before` and `look_at`** are as for [merging](#how-a-project-merges). Who can open the project as a whole is none of these: a person changes it in GitLab.
 
 ### Deleting a project

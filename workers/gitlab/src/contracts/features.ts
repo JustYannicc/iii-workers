@@ -9,8 +9,10 @@ import {
   CI_OFF,
   CI_ON,
   GO_WITH_CODE,
+  JOB_LOGS,
   OUTSIDERS_READ,
-  SITE_MAY_STAY,
+  PIPELINES_SHOW,
+  SITE_MAY_BE_OPEN,
 } from "../phrases.ts";
 import { ending, GITLAB, MAY_RUN } from "../said.ts";
 import { fitted } from "../words.ts";
@@ -74,17 +76,24 @@ const Change = Schema.Struct({
   }),
   now: Access.annotate({
     description:
-      "What it is now, as gitlab::api::get of the project answers it in <feature>_access_level.",
+      "What it is now, as gitlab::api::get of the project answers it in <feature>_access_level. package_registry is disabled too when packages_enabled is false, and enabled when that is true and the level says disabled.",
   }),
   to: Access.annotate({
     description:
-      "disabled: nobody, off. private: members only. enabled: whoever can open the project. public: anybody, also where the project is not open to them; only for pages and package_registry.",
+      "disabled: nobody, off. private: members only, and for merge_requests, container_registry, environments and package_registry those from Reporter on. enabled: whoever can open the project; feature_flags, infrastructure, monitor and security_and_compliance stay with the members, and forking needs an account. public: anybody, also where the project is not open to them; only for pages and package_registry. A website is private, not enabled, in a private project, and enabled, not public, in a public one.",
   }),
 });
 type Change = typeof Change.Type;
 
 /** How many people each lets in, the fewest first. */
-const RANK = { anybody: 3, members: 1, nobody: 0, signed_in: 2 } as const;
+const RANK = {
+  anybody: 5,
+  members: 3,
+  nobody: 0,
+  planners: 2,
+  reporters: 1,
+  signed_in: 4,
+} as const;
 type Who = keyof typeof RANK;
 const WHO: Readonly<Record<Who, Phrase>> = {
   anybody: {
@@ -94,49 +103,97 @@ const WHO: Readonly<Record<Who, Phrase>> = {
   },
   members: { brief: "members", full: "members only", small: "members" },
   nobody: { brief: "nobody", full: "nobody" },
+  planners: {
+    brief: "Planners+",
+    full: "members from Planner on",
+    small: "Planners+",
+  },
+  reporters: {
+    brief: "Reporters+",
+    full: "members from Reporter on",
+    small: "Reporters+",
+  },
   signed_in: {
     brief: "all signed in",
     full: "everybody signed in",
     small: "all signed in",
   },
 };
-const OF_ENABLED: Readonly<Record<Visibility, Who>> = {
-  internal: "signed_in",
-  private: "members",
-  public: "anybody",
+/** Parts no role outside the project has a right to: config/authz/roles/public_*.yml. */
+const INSIDE: ReadonlySet<Feature> = new Set([
+  "feature_flags",
+  "infrastructure",
+  "monitor",
+  "security_and_compliance",
+]);
+/** Parts that `private` keeps to Reporters and up: `PRIVATE_FEATURES_MIN_ACCESS_LEVEL`, project_feature.rb. */
+const FROM_REPORTER: ReadonlySet<Feature> = new Set([
+  "container_registry",
+  "environments",
+  "merge_requests",
+  "package_registry",
+]);
+/** Whom `enabled` lets in: whoever can open the project, as far as the part is for them. */
+const ofEnabled = (feature: Feature, visibility: Visibility): Who => {
+  if (visibility === "private") {
+    // By their role: a Planner reads merge requests, and none of the others.
+    if (feature === "merge_requests") {
+      return "planners";
+    }
+    return FROM_REPORTER.has(feature) ? "reporters" : "members";
+  }
+  if (INSIDE.has(feature)) {
+    return "members";
+  }
+  // A fork is made in somebody's own namespace, so it needs an account.
+  return visibility === "internal" || feature === "forking"
+    ? "signed_in"
+    : "anybody";
 };
 /**
  * Who gets in to a part at a level, in a project of this visibility. Packages of a public project anybody
  * can read as long as they are on: app/models/project_feature.rb, `public_packages?`.
  */
-const whoOf = (
+export const whoOf = (
   feature: Feature,
   access: Access,
   visibility: Visibility
 ): Who => {
+  if (access === "disabled") {
+    return "nobody";
+  }
   if (
-    feature === "package_registry" &&
-    visibility === "public" &&
-    access !== "disabled"
+    access === "public" ||
+    (feature === "package_registry" && visibility === "public")
   ) {
     return "anybody";
   }
   if (access === "enabled") {
-    return OF_ENABLED[visibility];
+    return ofEnabled(feature, visibility);
   }
-  return (
-    { disabled: "nobody", private: "members", public: "anybody" } as const
-  )[access];
+  return FROM_REPORTER.has(feature) ? "reporters" : "members";
 };
 const ALSO_PUBLIC: ReadonlySet<Feature> = new Set([
   "package_registry",
   "pages",
 ]);
+/** The level of a website GitLab does not take, and the one that means the same there. */
+const NO_SITE: Readonly<
+  Record<Visibility, readonly [not: Access, but: Access] | undefined>
+> = {
+  internal: undefined,
+  private: ["enabled", "private"],
+  public: ["public", "enabled"],
+};
 
 /** What is wrong with one change, or undefined for none. */
 const wrongOf = ({ feature, now, to }: Change, visibility: Visibility) => {
   if (!ALSO_PUBLIC.has(feature) && (to === "public" || now === "public")) {
     return `${feature} cannot be public, only pages and package_registry can: enabled is whoever can open the project`;
+  }
+  const site = feature === "pages" ? NO_SITE[visibility] : undefined;
+  if (site?.[0] === to) {
+    return `GitLab takes no website at ${to} in a ${visibility} project: give ${site[1]}, which lets in the same people`;
   }
   return whoOf(feature, to, visibility) === whoOf(feature, now, visibility)
     ? `${feature} from ${now} to ${to} changes nothing for anybody while the project is ${visibility}: leave it out`
@@ -146,7 +203,7 @@ const wrongOf = ({ feature, now, to }: Change, visibility: Visibility) => {
 export const { contract: changeFeatures, describe: describeChangeFeatures } =
   asking({
     description:
-      "Changes who can use parts of a project: issues, code, wiki, CI/CD, its website, packages and so on, or turns them off. What is in a part that is turned off or closed is kept, and is there again when it is opened. Merge requests and CI/CD cannot be open to more people than the code: change those in the same call. It is done only when the answer's changed is true.",
+      "Changes who can use parts of a project: issues, code, wiki, CI/CD, its website, packages and so on, or turns them off. What is in a part that is turned off or closed is kept, and is there again when it is opened. Merge requests and CI/CD cannot be open to more people than the code: change those in the same call, or where one has no room, to close them before the code, and to open them after it. It is done only when the answer's changed is true.",
     error: AskFailure,
     id: "gitlab::project::change-features",
     input: Schema.Struct({
@@ -161,11 +218,14 @@ export const { contract: changeFeatures, describe: describeChangeFeatures } =
       }),
     }),
     line: ({ account: as, changes, project, visibility_now }) => {
-      const each = changes.map(({ feature, now, to }) => ({
-        becomes: whoOf(feature, to, visibility_now),
-        feature,
-        was: whoOf(feature, now, visibility_now),
-      }));
+      // What opens stands first, whatever order the call has: it is what cannot be called back.
+      const each = changes
+        .map(({ feature, now, to }) => {
+          const becomes = whoOf(feature, to, visibility_now);
+          const was = whoOf(feature, now, visibility_now);
+          return { becomes, feature, opens: RANK[becomes] > RANK[was], was };
+        })
+        .toSorted((one, other) => Number(other.opens) - Number(one.opens));
       const has = (holds: (one: (typeof each)[number]) => boolean) =>
         each.some(holds);
       const said = (say: Say) =>
@@ -185,6 +245,11 @@ export const { contract: changeFeatures, describe: describeChangeFeatures } =
         ({ becomes, feature }) =>
           feature === "repository" && becomes === "nobody"
       );
+      const isCiOff = has(
+        ({ becomes, feature }) => feature === "builds" && becomes === "nobody"
+      );
+      const opensOutside = ({ becomes, opens }: (typeof each)[number]) =>
+        opens && RANK[becomes] > RANK.members;
       const isCiOn = has(
         ({ feature, was }) => feature === "builds" && was === "nobody"
       );
@@ -192,25 +257,19 @@ export const { contract: changeFeatures, describe: describeChangeFeatures } =
         (_, say) =>
           `Change who can use what in ${say(GITLAB)}${project} (${visibility_now}): ${said(say)}${ending(
             say,
-            has(
-              ({ becomes, feature, was }) =>
-                feature !== "forking" &&
-                RANK[becomes] > RANK.members &&
-                RANK[becomes] > RANK[was]
-            ) && OUTSIDERS_READ,
+            has((one) => one.feature !== "forking" && opensOutside(one)) &&
+              OUTSIDERS_READ,
+            has((one) => one.feature === "builds" && opensOutside(one)) &&
+              JOB_LOGS,
             has(
               ({ becomes, feature }) =>
                 feature === "pages" &&
                 becomes !== "nobody" &&
                 becomes !== "anybody"
-            ) && SITE_MAY_STAY,
+            ) && SITE_MAY_BE_OPEN,
             isCodeOff && GO_WITH_CODE,
-            (isCodeOff ||
-              has(
-                ({ becomes, feature }) =>
-                  feature === "builds" && becomes === "nobody"
-              )) &&
-              CI_OFF,
+            (isCodeOff || isCiOff) && CI_OFF,
+            isCiOff && !isCodeOff && PIPELINES_SHOW,
             isCiOn && CI_ON,
             isCiOn && MAY_RUN
           )}`,
@@ -236,7 +295,8 @@ export const { contract: changeFeatures, describe: describeChangeFeatures } =
         "What is otherwise, in words, when something is."
       ),
     }),
-    shorter: () => "change fewer of them at once",
+    shorter: () =>
+      "change fewer of them at once. To close, merge requests and CI/CD first and the code after; to open, the code first",
     wrong: ({ changes, visibility_now }) => {
       const names = changes.map(({ feature }) => feature);
       return new Set(names).size < names.length

@@ -226,7 +226,7 @@ const BRINGS = [
     "repository",
     "enabled",
     "disabled",
-    /Merge requests, CI\/CD and packages .*No pipeline/u,
+    /Merge requests and CI\/CD are off with the code, packages and container images are not\. No pipeline/u,
   ],
   [
     "CI/CD turned off",
@@ -250,7 +250,7 @@ const BRINGS = [
     "pages",
     "enabled",
     "private",
-    /no access control/u,
+    /open to anybody if this GitLab has no access control/u,
   ],
 ] as const;
 test.each(BRINGS)(
@@ -324,4 +324,258 @@ test("packages of a public project are anybody's while they are on", () => {
     line("public", { ...packages, to: "disabled" }),
     /packages for nobody instead of anybody/u
   );
+});
+
+const off = {
+  changes: [{ feature: "package_registry", now: "enabled", to: "disabled" }],
+  visibility_now: "public",
+} satisfies Input;
+const PACKAGES = {
+  ...HAS,
+  package_registry_access_level: "enabled",
+  packages_enabled: true,
+};
+test("packages are turned off by both of their switches", async () => {
+  const both = await change(off, {
+    answer: says({
+      ...project,
+      ...PACKAGES,
+      package_registry_access_level: "disabled",
+      packages_enabled: false,
+    }),
+    has: PACKAGES,
+  });
+  assert.ok(both.result._tag === "Success", JSON.stringify(both.result));
+  assert.equal(both.result.success.changed, true);
+  assert.deepEqual(both.writes[0]?.body, {
+    package_registry_access_level: "disabled",
+    packages_enabled: false,
+  });
+  // One of them alone may leave them open, or closed, by GitLab's version.
+  const one = await change(off, {
+    answer: says({
+      ...project,
+      ...PACKAGES,
+      package_registry_access_level: "disabled",
+    }),
+    has: PACKAGES,
+  });
+  assert.ok(one.result._tag === "Success");
+  assert.equal(one.result.success.changed, false);
+  assert.match(one.result.success.why_not ?? "", /has package_registry other/u);
+});
+const HALF: readonly (readonly [string, Has, "disabled" | "enabled"])[] = [
+  [
+    "the switch off beside a level that is on",
+    { package_registry_access_level: "enabled", packages_enabled: false },
+    "disabled",
+  ],
+  [
+    "the switch on beside a level that is off",
+    { package_registry_access_level: "disabled", packages_enabled: true },
+    "enabled",
+  ],
+];
+test.each(HALF)(
+  "packages with %s can still be set right",
+  async (_, has, now) => {
+    const { result, writes } = await change(
+      {
+        changes: [
+          {
+            feature: "package_registry",
+            now,
+            to: now === "enabled" ? "disabled" : "enabled",
+          },
+        ],
+        visibility_now: "public",
+      },
+      {
+        answer: says({
+          ...project,
+          ...HAS,
+          package_registry_access_level:
+            now === "enabled" ? "disabled" : "enabled",
+          packages_enabled: now === "disabled",
+        }),
+        has: { ...HAS, ...has },
+      }
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.equal(result.success.changed, true);
+    assert.equal(writes.length, 1);
+  }
+);
+
+/** Each part, and whom it lets in when it is open to whoever can open the project. */
+const PARTS = [
+  ["analytics", "all"],
+  ["builds", "all"],
+  ["container_registry", "all"],
+  ["environments", "all"],
+  ["feature_flags", "inside"],
+  ["forking", "account"],
+  ["infrastructure", "inside"],
+  ["issues", "all"],
+  ["merge_requests", "all"],
+  ["monitor", "inside"],
+  ["package_registry", "all"],
+  ["pages", "all"],
+  ["releases", "all"],
+  ["repository", "all"],
+  ["security_and_compliance", "inside"],
+  ["snippets", "all"],
+  ["wiki", "all"],
+] as const;
+type Part = (typeof PARTS)[number][0];
+/** Parts no role outside the project has a right to, and the one that needs an account. */
+const INSIDE = new Set<Part>(
+  PARTS.flatMap(([part, who]) => (who === "inside" ? [part] : []))
+);
+/** Everybody there is, from GitLab's own roles: nobody signed in, an account, and members by role. */
+const EVERYBODY = [
+  "nobody signed in",
+  "an account",
+  "Guest",
+  "Planner",
+  "Reporter",
+] as const;
+type Somebody = (typeof EVERYBODY)[number];
+const REPORTERS: ReadonlySet<Part> = new Set([
+  "container_registry",
+  "environments",
+  "merge_requests",
+  "package_registry",
+]);
+/**
+ * Whether GitLab lets somebody in to a part, worked out for each person by themselves: from
+ * config/authz/roles, project_feature.rb and project_policy.rb.
+ */
+const letsIn = (
+  part: Part,
+  level: string,
+  visibility: Input["visibility_now"],
+  who: Somebody
+): boolean => {
+  if (level === "disabled") {
+    return false;
+  }
+  const isMember = !["nobody signed in", "an account"].includes(who);
+  if (level === "public") {
+    return true;
+  }
+  if (part === "package_registry" && visibility === "public") {
+    return true;
+  }
+  if (level === "private" || (visibility === "private" && isMember)) {
+    if (part === "merge_requests" && level === "enabled") {
+      return who === "Planner" || who === "Reporter";
+    }
+    return REPORTERS.has(part) ? who === "Reporter" : isMember;
+  }
+  if (visibility === "private") {
+    return false;
+  }
+  if (INSIDE.has(part)) {
+    return isMember;
+  }
+  return (
+    isMember ||
+    who === "an account" ||
+    (visibility === "public" && part !== "forking")
+  );
+};
+/** How the line says each set of people, in full and in few words. */
+const SAID = {
+  "": /^nobody$/u,
+  Reporter: /^(?:members from Reporter on|Reporters\+)$/u,
+  "Planner,Reporter": /^(?:members from Planner on|Planners\+)$/u,
+  "Guest,Planner,Reporter": /^members(?: only)?$/u,
+  "an account,Guest,Planner,Reporter": /^(?:everybody|all) signed in$/u,
+  "nobody signed in,an account,Guest,Planner,Reporter":
+    /^anybody(?:, signed in or not)?$/u,
+};
+const isSet = (key: string): key is keyof typeof SAID => key in SAID;
+test("every change says whom each part lets in, before and after", () => {
+  let said = 0;
+  let same = 0;
+  for (const visibility of ["private", "internal", "public"] as const) {
+    for (const [part] of PARTS) {
+      const levels =
+        part === "pages" || part === "package_registry"
+          ? (["disabled", "private", "enabled", "public"] as const)
+          : (["disabled", "private", "enabled"] as const);
+      for (const now of levels) {
+        for (const to of levels) {
+          const people = (level: string) =>
+            EVERYBODY.filter((who) =>
+              letsIn(part, level, visibility, who)
+            ).join(",");
+          const isNoSite =
+            part === "pages" &&
+            ((visibility === "private" && to === "enabled") ||
+              (visibility === "public" && to === "public"));
+          if (now !== to && !isNoSite) {
+            const card = line(visibility, { feature: part, now, to });
+            if (people(now) === people(to)) {
+              same += 1;
+              assert.match(card, /changes nothing for anybody/u);
+            } else {
+              said += 1;
+              const found =
+                /: [^:]+ for (?<after>.+?),? instead of (?<before>[^.]+)\. /u.exec(
+                  card
+                )?.groups;
+              for (const [level, words] of [
+                [to, found?.after],
+                [now, found?.before],
+              ] as const) {
+                const key = people(level);
+                assert.ok(isSet(key), key);
+                assert.match(words ?? card, SAID[key], card);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  assert.deepEqual([said, same], [282, 54]);
+});
+
+test("a level GitLab takes for no website is refused with the one to give", () => {
+  assert.match(
+    line("private", { feature: "pages", now: "disabled", to: "enabled" }),
+    /^This will be refused: .*give private/u
+  );
+  assert.match(
+    line("public", { feature: "pages", now: "private", to: "public" }),
+    /^This will be refused: .*give enabled/u
+  );
+});
+test("what opens stands first, wherever the call has it", () => {
+  const card = line(
+    "public",
+    { feature: "issues", now: "enabled", to: "private" },
+    { feature: "snippets", now: "enabled", to: "disabled" },
+    { feature: "wiki", now: "private", to: "enabled" }
+  );
+  assert.ok(card.indexOf("wiki") < card.indexOf("issues"), card);
+  assert.ok(card.indexOf("issues") < card.indexOf("snippets"), card);
+});
+test("CI/CD opened to outsiders shows what jobs printed", () => {
+  assert.match(
+    line("public", { feature: "builds", now: "private", to: "enabled" }),
+    /job logs and artifacts from before too/iu
+  );
+  assert.doesNotMatch(
+    line("private", { feature: "builds", now: "disabled", to: "enabled" }),
+    /job logs/iu
+  );
+});
+test("CI/CD turned off leaves old pipelines to be looked up, but not without the code", () => {
+  const ci = { feature: "builds", now: "enabled", to: "disabled" } as const;
+  const code = { ...ci, feature: "repository" } as const;
+  assert.match(line("private", ci), /can still be looked up/u);
+  assert.doesNotMatch(line("private", code, ci), /looked up/iu);
 });

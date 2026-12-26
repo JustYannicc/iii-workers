@@ -23,14 +23,44 @@ const Levels = Schema.StructWithRest(
   [Schema.Record(Schema.String, Schema.Unknown)]
 );
 const fieldOf = (feature: Feature) => `${feature}_access_level`;
-/** What GitLab has a part at; it leaves out those it does not know. */
+const PACKAGES = "package_registry";
+/**
+ * What GitLab has a part at; it leaves out those it does not know. Packages have an older switch beside
+ * their level. Up to 19.4 that one alone counts, and from 19.5 on both have to be on, so off is what the
+ * switch says, and a level of `disabled` beside a switch that is on may still let people in.
+ */
 const levelOf = (project: typeof Levels.Type, feature: Feature) => {
   const level = project[fieldOf(feature)];
-  return Predicate.isString(level) ? level : "not said";
+  if (!Predicate.isString(level)) {
+    return "not said";
+  }
+  if (feature === PACKAGES && project.packages_enabled === false) {
+    return "disabled";
+  }
+  return feature === PACKAGES &&
+    project.packages_enabled === true &&
+    level === "disabled"
+    ? "enabled"
+    : level;
 };
+type Change = (typeof changeFeatures.input.Type)["changes"][number];
+/** Whether GitLab has a part as the call wants it, packages by both their level and their switch. */
+const isAsAsked = (project: typeof Levels.Type, { feature, to }: Change) =>
+  project[fieldOf(feature)] === to &&
+  (feature !== PACKAGES || project.packages_enabled === (to !== "disabled"));
+/** What a change sends: GitLab keeps the level it is given beside the switch. */
+const sentFor = ({
+  feature,
+  to,
+}: Change): readonly (readonly [string, boolean | string])[] => [
+  [fieldOf(feature), to],
+  ...(feature === PACKAGES
+    ? [["packages_enabled", to !== "disabled"] as const]
+    : []),
+];
 
 const NOT_CHANGED =
-  "GitLab did not change them. Merge requests and CI/CD cannot be open to more people than the code: give those in the same call. A website open to anybody can be forbidden by a group above the project or by an administrator.";
+  "GitLab did not change them. Merge requests and CI/CD cannot be open to more people than the code: give those in the same call, or to close them before the code, and to open them after it. A website open to anybody can be forbidden by a group above the project or by an administrator.";
 /** What GitLab answers a change with that it does not make. */
 const INVALID = new Set([400, 422]);
 
@@ -46,7 +76,7 @@ export const changeFeaturesLive = implement(
       // By its name from here on: the default account can be another one a moment later.
       const { account } = yield* service.find(input.account);
       const had = yield* get(account, projectAt(project), Levels);
-      if (changes.every(({ feature, to }) => levelOf(had, feature) === to)) {
+      if (changes.every((one) => isAsAsked(had, one))) {
         return yield* nothingDone(
           `${had.path_with_namespace} has all of that already, and nothing was sent now.`
         );
@@ -68,9 +98,7 @@ export const changeFeaturesLive = implement(
           "PUT",
           at,
           Levels,
-          Object.fromEntries(
-            changes.map(({ feature, to }) => [fieldOf(feature), to])
-          )
+          Object.fromEntries<boolean | string>(changes.flatMap(sentFor))
         ).pipe(
           Effect.catchTag("ServiceRefused", (refused) =>
             Effect.fail(
@@ -88,8 +116,8 @@ export const changeFeaturesLive = implement(
           access: levelOf(of, feature),
           feature,
         }));
-      const other = changes.flatMap(({ feature, to }) =>
-        levelOf(has, feature) === to ? [] : [feature]
+      const other = changes.flatMap((one) =>
+        isAsAsked(has, one) ? [] : [one.feature]
       );
       return {
         before: levels(had),

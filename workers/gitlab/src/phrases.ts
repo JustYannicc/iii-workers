@@ -463,10 +463,13 @@ export const OUTSIDERS_READ: Phrase = {
   brief: "OUTSIDERS READ WHAT IS THERE ALREADY",
   full: "People outside the project can then read what is there already too",
 };
-/** https://docs.gitlab.com/user/project/settings/#feature-dependencies */
+/**
+ * What goes with the code: app/policies/project_policy.rb, `repository_disabled`. Packages have a setting of
+ * their own there, and so have container images.
+ */
 export const GO_WITH_CODE: Phrase = {
-  brief: "MRS+CI+PACKAGES GO WITH THE CODE",
-  full: "Merge requests, CI/CD and packages are off with the code",
+  brief: "MRS+CI GO WITH THE CODE, PACKAGES+IMAGES STAY",
+  full: "Merge requests and CI/CD are off with the code, packages and container images are not",
 };
 export const CI_OFF: Phrase = {
   brief: "NO PIPELINES, SCHEDULES NEITHER",
@@ -481,11 +484,23 @@ export const CI_ON: Phrase = {
  * A website is kept to some only where an administrator has turned access control on, which GitLab does not
  * tell: https://docs.gitlab.com/user/project/pages/pages_access_control/
  */
-export const SITE_MAY_STAY: Phrase = {
-  brief: "WEBSITE STAYS OPEN IF THIS GITLAB HAS NO ACCESS CONTROL",
-  full: "The website stays open to anybody if this GitLab has no access control for websites",
+export const SITE_MAY_BE_OPEN: Phrase = {
+  brief: "WEBSITE OPEN TO ALL IF THIS GITLAB HAS NO ACCESS CONTROL",
+  full: "The website is open to anybody if this GitLab has no access control for websites",
   spare:
-    "It stays open to anybody if this GitLab has no access control for websites",
+    "It is open to anybody if this GitLab has no access control for websites",
+};
+/** What opening CI/CD shows besides: a job's log has whatever it printed. */
+export const JOB_LOGS: Phrase = {
+  brief: "JOB LOGS+ARTIFACTS FROM BEFORE TOO",
+  full: "That is job logs and artifacts from before too, with whatever a job printed",
+  spare: "Job logs and artifacts from before too",
+};
+/** With CI/CD off GitLab still shows a pipeline by its number, for CI systems outside it. */
+export const PIPELINES_SHOW: Phrase = {
+  brief: "OLD PIPELINES CAN BE LOOKED UP",
+  full: "Old pipelines can still be looked up one by one, by whoever can open the project",
+  spare: "Old pipelines can still be looked up one by one",
 };
 /** A new name leaves the address. */
 export const SAME_ADDRESS: Phrase = {
