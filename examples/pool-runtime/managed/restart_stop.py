@@ -148,7 +148,11 @@ class ShutdownProof:
             if cutoff is None or veto() or time.monotonic() >= cutoff:
                 return False
             self.driver.probe_deadline = cutoff
-            healthy, _ = serving.observe()
+            try:
+                healthy, _ = serving.observe()
+            finally:
+                # Nothing later in this look can repair what it failed to verify.
+                self.unverified = self.unverified or serving.unverified
             if not healthy or veto() or not self.driver.live():
                 return False
             current = self.driver.writer_evidence.observed_deadline(self.driver.started["pools"])

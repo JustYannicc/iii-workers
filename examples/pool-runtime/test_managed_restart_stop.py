@@ -1,8 +1,13 @@
 """Require positive proof of death of the original writer and all its peers."""
+from contextlib import redirect_stderr
+from io import StringIO
+import subprocess
 import unittest
 from unittest.mock import Mock, patch
 
 from managed import restart_stop
+from managed.docker_task import GenerationLost, NoAnswer
+from managed.serving import Failed, Serving
 from managed.supervision import Terminal
 
 
@@ -224,7 +229,7 @@ class Deadline(unittest.TestCase):
     def retry(self, inspection, *, ready=True, probe_seconds=0):
         self.driver.serving_failure = None
         proof = restart_stop.ShutdownProof(self.driver, self, 7)
-        serving = Mock(paused=True)
+        serving = Mock(paused=True, unverified=False)
         def recheck():
             self.assertTrue(serving.paused)
             self.assertEqual(self.driver.probe_deadline, 105)
@@ -255,6 +260,48 @@ class Deadline(unittest.TestCase):
         self.assertFalse(resumed)
         serving.observe.assert_called_once()
         self.driver.admission.assert_not_called()
+
+    def test_a_recheck_that_verified_too_little_vetoes_a_replacement(self):
+        slow = subprocess.TimeoutExpired("private", 5)
+        error, missing = subprocess.CalledProcessError(1, "private"), OSError("private")
+        good = {"live": True, "serving_registered": True, "generation": 7}
+        for check, failure, unverified in (
+            ("live", NoAnswer(error, "inspect"), True), ("live", slow, True),
+            ("generation", NoAnswer(error, "database"), True), ("generation", slow, False),
+            ("serving_registered", NoAnswer(missing, "serving", "engine"), True),
+            ("serving_registered", NoAnswer(error, "serving", "engine"), False), ("serving_registered", slow, False),
+            ("status", NoAnswer(missing, "serving", "pools"), True), ("status", NoAnswer(error, "serving", "pools"), False),
+        ):
+            with self.subTest(check=check, failure=failure):
+                self.setUp()
+                self.is_set = lambda: False
+                self.driver.serving_failure = None
+                self.driver.status.side_effect = {"pools": {"protocol": 1, "ready": True}, "ledger": {"state": "ready"},
+                                                  "access": {"ready": True}}.get
+                for name, answer in good.items():
+                    getattr(self.driver, name).side_effect = [answer]
+                getattr(self.driver, check).side_effect = failure
+                proof = restart_stop.ShutdownProof(self.driver, self, 7)
+                with patch.object(restart_stop.time, "monotonic", side_effect=lambda: self.wall / 1000), \
+                        patch.object(restart_stop.signals, "task_stop_requested", create=True, return_value=False), \
+                        patch.object(restart_stop, "inspect", side_effect=self.renew), redirect_stderr(StringIO()):
+                    self.assertFalse(proof.retry_readiness(Serving(self.driver, self, 7), 96))
+                self.driver.admission.assert_not_called()
+                self.assertEqual(proof.unverified, unverified)
+
+    def test_a_finding_later_in_the_recheck_keeps_the_veto(self):
+        self.is_set = lambda: False
+        self.driver.serving_failure = None
+        self.driver.live.return_value = self.driver.serving_registered.return_value = True
+        self.driver.status.side_effect = NoAnswer(OSError("private"), "serving", "pools")
+        self.driver.generation.side_effect = GenerationLost
+        proof = restart_stop.ShutdownProof(self.driver, self, 7)
+        with patch.object(restart_stop.time, "monotonic", side_effect=lambda: self.wall / 1000), \
+                patch.object(restart_stop.signals, "task_stop_requested", create=True, return_value=False), \
+                patch.object(restart_stop, "inspect", side_effect=self.renew), redirect_stderr(StringIO()), \
+                self.assertRaises(Failed):
+            proof.retry_readiness(Serving(self.driver, self, 7), 96)
+        self.assertTrue(proof.unverified)
 
     def test_renewal_cannot_extend_the_recheck_past_the_original_bound(self):
         resumed, serving, _ = self.retry(self.renew, probe_seconds=5)

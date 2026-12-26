@@ -296,6 +296,7 @@ def main():
              "test_managed_restart.py", "test_managed_restart_files.py",
              "test_managed_restart_loop.py", "test_managed_restart_stop.py", "test_managed_membership.py",
              "test_managed_terminal.py", "test_managed_supervision.py", "test_managed_launch.py", "test_managed_grace.py",
+             "test_managed_failed_look.py",
              "test_managed_entry.py", "test_managed_task.py", "test_managed_apps.py", "test_managed_engine.py",
              "test_managed_commands.py", "test_managed_front.py", "test_managed_release.py", "test_managed_host_control.py",
              "test_managed_first_start.py",
