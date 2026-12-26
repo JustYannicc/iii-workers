@@ -3,7 +3,7 @@
 // own harness has to run its conversation, and that has to hold this very call, unanswered. What the
 // step then says or asks is worked out from the run again, never read from the call.
 import { Effect, Option, Schema } from "effect";
-import { call } from "iii-effect";
+import { call, EvlogLogger } from "iii-effect";
 
 import { getSession } from "./harness.ts";
 import type { Message } from "./message.ts";
@@ -14,6 +14,7 @@ import { callersChat } from "./session.ts";
 import { Store } from "./store.ts";
 import type { Run } from "./store.ts";
 import { readRun } from "./transcript.ts";
+import { triedAgain } from "./tried.ts";
 
 /** What session-manager calls the harness that is iii's own. */
 const OWN_HARNESS = "iii";
@@ -52,12 +53,18 @@ export const stepUnderWay = (named: string) =>
     if (Option.isNone(run) || (yield* wasStopped(run.value))) {
       return Option.none<UnderWay>();
     }
+    (yield* EvlogLogger).set({
+      automation: { id: key.automation, run: key.id },
+    });
     const [session, messages] = yield* Effect.all(
       [
         call(getSession, { session_id: chat }, { timeout: "20 seconds" }),
         messagesOf(chat),
       ],
       { concurrency: "unbounded" }
+    ).pipe(
+      // Only read, so every failure may be tried again: the run would end over a short outage.
+      triedAgain(() => true)
     );
     // One that does not say which harness runs it is refused too.
     if (session?.meta.harness !== OWN_HARNESS) {

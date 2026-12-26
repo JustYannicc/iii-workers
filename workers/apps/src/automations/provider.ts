@@ -100,7 +100,15 @@ export const frameOf = (
 
 const stepOf = (run: Run, chat: string) =>
   Effect.gen(function* nextStep() {
-    const { question, results } = readRun(yield* messagesOf(chat));
+    const { isCalling, question, results } = readRun(yield* messagesOf(chat));
+    if (isCalling) {
+      // The harness asks for the next step once a call has its answer: no answer yet ends nothing.
+      return {
+        again: true,
+        kind: "error",
+        text: "The step before is not over yet.",
+      } satisfies Said;
+    }
     if (question === "waiting") {
       return {
         kind: "end",
