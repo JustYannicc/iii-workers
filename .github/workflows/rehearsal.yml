@@ -1,0 +1,126 @@
+name: Try an account's whole life in an installed pool
+on:
+  push:
+    branches: ["proof/release-pass-life-10"]
+permissions:
+  contents: read
+env:
+  EARLIER_SHA: "29807229e98c4128904421495d6ab0c6f8fc4aa7"
+  LATER_SHA: "54fcdc7c47d4c62f3aa90735594e444c8d6e7cdd"
+  # True on a release where a clear refusal or a lost route costs no account.
+  LIFE_FIXED: "true"
+  # True on a release that also tells people about a lost account while the same writer runs.
+  LIFE_TOLD: "true"
+jobs:
+  life:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        drill:
+          - renew
+          - renew-before
+    env:
+      DRILL: ${{ matrix.drill == 'renew-before' && 'renew' || matrix.drill }}
+      # The same test on the commit right before requests shared their checks (#1686), to compare.
+      LATER_SHA: ${{ matrix.drill == 'renew-before' && '72bc0f17343c595087fa90cc05650175d2c9b892' || '54fcdc7c47d4c62f3aa90735594e444c8d6e7cdd' }}
+      PG_BIN: /usr/lib/postgresql/18/bin
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Separate the fixtures and check out the exact candidate
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          git merge-base --is-ancestor "$LATER_SHA" HEAD
+          if [ "${{ matrix.drill }}" != renew-before ]; then test "$(git rev-parse HEAD^)" = "$LATER_SHA"; fi
+          git diff --quiet --exit-code HEAD^ HEAD -- . ':!.github/workflows/rehearsal.yml' ':!.github/rehearsal/'
+          cp -R .github/rehearsal "$RUNNER_TEMP/fixtures"
+          echo "FIXTURES=$RUNNER_TEMP/fixtures" >> "$GITHUB_ENV"
+          git switch --detach "$LATER_SHA"
+          test "$(git rev-parse HEAD)" = "$LATER_SHA"
+          changes=$(git status --porcelain)
+          test -z "$changes"
+          for pin in "$EARLIER_SHA"; do
+            test "$pin" != "$LATER_SHA"
+            git merge-base --is-ancestor "$pin" "$LATER_SHA"
+            git diff --exit-code "$pin" "$LATER_SHA" -- .node-version scripts/iii-release.json examples/pool-runtime/worker-compose.lock
+          done
+          echo "Predecessor $EARLIER_SHA candidate $LATER_SHA"
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: examples/cliproxy/go.mod
+          cache: false
+      - name: Install locked dependencies and PostgreSQL 18
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile --reporter=append-only
+          if [ "$DRILL" = plans ]; then
+            { timeout 300 pnpm exec playwright install chromium-headless-shell &&
+              timeout 60 node -e "require('playwright').chromium.launch().then((b) => b.close())"; } ||
+              timeout 600 pnpm exec playwright install --with-deps chromium-headless-shell
+          fi
+          sudo -n /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          echo 'create_main_cluster = false' | sudo -n tee -a /etc/postgresql-common/createcluster.conf
+          sudo -n apt-get install -y --no-install-recommends postgresql-18 acl lsof tini socat strace
+          if [ "$DRILL" = renew-wrong ] || [ "$DRILL" = sign-in ]; then
+            sudo -n apt-get install -y --no-install-recommends dbus-daemon gnome-keyring python3-gi
+          fi
+      - name: Build the members' command and install it into an empty home
+        if: matrix.drill == 'renew-wrong' || matrix.drill == 'sign-in'
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/client-package" home="$RUNNER_TEMP/member"
+          mkdir "$out"
+          mkdir -m 700 "$home"
+          node --version
+          (cd packages/pools-cli && pnpm pack --pack-destination "$out" && pnpm verify:pack "$out/justyannicc-pools-0.1.0.tgz")
+          (cd "$out" && sha256sum justyannicc-pools-0.1.0.tgz && tar -tvzf justyannicc-pools-0.1.0.tgz)
+          cp "$out/justyannicc-pools-0.1.0.tgz" "$home/"
+          runtime=$(dirname "$(readlink -f "$(command -v node)")")
+          tools=$(dirname "$(command -v pnpm)")
+          global="$home/.local/share/pnpm"
+          path="$global/bin:$global:$runtime:$tools:/usr/bin:/bin"
+          mkdir -p "$global/bin"
+          cd "$home"
+          env -i HOME="$home" PNPM_HOME="$global" PATH="$path" pnpm add --global ./justyannicc-pools-0.1.0.tgz
+          found=$(env -i PATH="$path" sh -c 'command -v pools')
+          script=$(find "$global" -path '*@justyannicc/pools/dist/pools.js' -print -quit)
+          test -n "$script"
+          case "$found" in "$home"/*) ;; *) exit 1 ;; esac
+          jq -n --arg home "$home" --arg path "$path" --arg user "$(id -un)" --arg script "$(readlink -f "$script")" \
+            '{home: $home, path: $path, user: $user, script: $script}' > "$RUNNER_TEMP/member.json"
+          cd "$GITHUB_WORKSPACE"
+          changes=$(git status --porcelain)
+          test -z "$changes"
+      - name: Install, exercise and clean up the packaged release
+        run: |
+          set -euo pipefail
+          driver=examples/pool-runtime/managed/tests/build
+          python3 -IBS "$FIXTURES/life_prepare.py" "$DRILL"
+          if [ -f "$RUNNER_TEMP/member.json" ]; then cp "$RUNNER_TEMP/member.json" "$driver/"; fi
+          python3 -IBSu "$driver/check.py" "--build-$DRILL" "$EARLIER_SHA" "$LATER_SHA"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: "!cancelled() && matrix.drill == 'plans'"
+        with:
+          name: pictures-${{ matrix.drill }}
+          path: /tmp/console-pictures
+          if-no-files-found: ignore
+      - name: Verify cleanup and the original source tree
+        if: always()
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$LATER_SHA"
+          git diff --exit-code --quiet "$LATER_SHA"
+          if pgrep -x postgres >/dev/null; then exit 1; fi
+          containers=$(docker ps -aq)
+          test -z "$containers"
