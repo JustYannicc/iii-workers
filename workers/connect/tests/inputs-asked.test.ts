@@ -18,11 +18,7 @@ import {
 import { recover } from "../src/check.ts";
 import { inputChanged, request } from "../src/contracts.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
-import {
-  removeAccountLive,
-  renameAccountLive,
-  requestLive,
-} from "../src/functions.ts";
+import { renameAccountLive, requestLive } from "../src/functions.ts";
 import { removeInputLive, setInputLive } from "../src/input-functions.ts";
 import { afterAnswer, fillInputs, inputSecret } from "../src/inputs.ts";
 import { listServicesLive } from "../src/services.ts";
@@ -344,115 +340,6 @@ const rename = renameAccountLive.handler({
   to: "home",
 });
 
-/** A request that carried the code, answered once `meanwhile` is done. */
-const codeSent = <A, E, R>(meanwhile: Effect.Effect<A, E, R>) =>
-  Effect.gen(function* sent() {
-    const before = yield* record;
-    const filled = yield* fillInputs(tasks, before, {
-      body: { code: { $input: "code" } },
-      path: "/api/body",
-    });
-    yield* meanwhile;
-    yield* afterAnswer(
-      tasks,
-      before,
-      "/api/body",
-      { body: {}, status: 200 },
-      filled.once
-    );
-  });
-
-test("an input used once is forgotten when the account was renamed meanwhile", async () => {
-  const { made, run } = world();
-  const seen = await run(
-    Effect.gen(function* renamed() {
-      yield* give("code", "the-first-code-01234");
-      yield* codeSent(rename);
-      return yield* record;
-    })
-  );
-  assert.equal(seen.title, "home");
-  assert.deepEqual(seen.inputs, []);
-  assert.equal(made.secrets.has(inputSecret("tasks", "main", "code")), false);
-});
-
-test("a new value given while the one used once was on its way is kept", async () => {
-  const { made, run } = world();
-  const seen = await run(
-    Effect.gen(function* givenAgain() {
-      yield* give("code", "the-first-code-01234");
-      yield* codeSent(give("code", "the-second-code-0123"));
-      return yield* record;
-    })
-  );
-  assert.deepEqual(seen.inputs, ["tasks:code"]);
-  assert.equal(
-    made.secrets.get(inputSecret("tasks", "main", "code")),
-    "the-second-code-0123"
-  );
-});
-
-test("an account removed and connected again under its name meanwhile keeps the value it was given", async () => {
-  const { made, run } = world();
-  const seen = await run(
-    Effect.gen(function* connectedAgain() {
-      yield* give("code", "the-first-code-01234");
-      const before = yield* record;
-      yield* codeSent(
-        Effect.gen(function* again() {
-          yield* removeAccountLive.handler({
-            account: "main",
-            service: "tasks",
-          });
-          yield* connect(provider, "main", tasks);
-          // The same value on purpose: only the account's id says it is not the one sent.
-          yield* give("code", "the-first-code-01234");
-        })
-      );
-      return { after: yield* record, before };
-    })
-  );
-  // Another account, told apart by its id alone: the name and the person are the same.
-  assert.notEqual(seen.after.account_id, seen.before.account_id);
-  assert.deepEqual(seen.after.identity, seen.before.identity);
-  assert.deepEqual(seen.after.inputs, ["tasks:code"]);
-  assert.equal(
-    made.secrets.get(inputSecret("tasks", "main", "code")),
-    "the-first-code-01234"
-  );
-});
-
-test("an input used once is deleted though the store cannot read it back", async () => {
-  const { made, run } = world();
-  const name = inputSecret("tasks", "main", "code");
-  const seen = await run(
-    Effect.gen(function* unreadable() {
-      yield* give("code", "the-first-code-01234");
-      yield* codeSent(Effect.sync(() => made.refuseReads.add(name)));
-      return yield* record;
-    })
-  );
-  assert.deepEqual(seen.inputs, []);
-  assert.equal(made.secrets.has(name), false);
-});
-
-test("an input used once that cannot be deleted comes off the account, and connect says so", async () => {
-  const { logged, made, run } = world();
-  const name = inputSecret("tasks", "main", "code");
-  const seen = await run(
-    Effect.gen(function* undeletable() {
-      yield* give("code", "the-first-code-01234");
-      yield* codeSent(Effect.sync(() => made.refuseRemoves.add(name)));
-      return yield* record;
-    })
-  );
-  assert.deepEqual(seen.inputs, []);
-  const said = logged.filter((line) => line.includes("could not be deleted"));
-  assert.equal(said.length, 1);
-  assert.match(said[0] ?? "", /tasks, main, code/u);
-  assert.doesNotMatch(said[0] ?? "", /the-first-code/u);
-});
-
 /** An answer that brings a secret the certificate is kept as, once `meanwhile` is done. */
 const captured = <A, E, R>(meanwhile: Effect.Effect<A, E, R>) =>
   Effect.gen(function* brought() {
@@ -470,8 +357,7 @@ const captured = <A, E, R>(meanwhile: Effect.Effect<A, E, R>) =>
       },
       before,
       "/api/mint",
-      { body: { token: "brought-0123456789" }, status: 200 },
-      []
+      { body: { token: "brought-0123456789" }, status: 200 }
     );
   });
 

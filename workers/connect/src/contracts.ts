@@ -597,7 +597,7 @@ export const ServiceInput = Schema.Struct({
   once: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        "Deleted after the first request that carried it was answered with success, such as a new user's password.",
+        "Forgotten after the request that carried it, whatever the answer, such as a new user's password.",
     })
   ),
   fills: Schema.Array(
