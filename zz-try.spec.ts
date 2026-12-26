@@ -192,8 +192,9 @@ test('snooze, groups and notices with the real workers', async ({ browser, stack
     say('ring', got)
     expect(got.one.join()).toContain('A chat needs you')
     expect(got.one.join()).not.toContain(TITLES.tax)
-    expect(got.two).toEqual([])
-    expect(got.sounds).toEqual([1, 0])
+    // Without a phone, what needs the person is on every console, and one of them makes the sound: both were in use within the last minute.
+    expect(got.two.join()).toContain('A chat needs you')
+    expect(got.sounds[0] + got.sounds[1]).toBe(1)
     await settle(entry)
     await until('the toast goes', async () => (await toasts(one)).length === 0)
     return got
@@ -316,7 +317,7 @@ test('snooze, groups and notices with the real workers', async ({ browser, stack
     const id = /"((?:[\w-]+-)?harness-chat)"/.exec(entries)?.[1] ?? 'harness-chat'
     const value = ((await refused('configuration::get', { id })) as { answered?: { value?: Record<string, unknown> } }).answered?.value ?? {}
     say('entry', id, value, await refused('configuration::set', { id, value: { ...value, notices: { phone_function: 'try-phone::notice', phone: 'off' } } }))
-    await until('the harness sees the phone', async () => ((await call<{ settings?: { notices?: { phone_available?: boolean } } }>('harness::chat-settings::get', {})).settings?.notices?.phone_available), 40_000)
+    await until('the harness sees the phone', async () => ((await call<{ notices?: { phone_available?: boolean } }>('harness::chat-settings::get', {})).notices?.phone_available), 40_000)
     await one.goto(`${stack.consoleUrl}/#/configuration`)
     await one.reload()
     await expect(one.getByRole('combobox', { name: 'Phone' })).toBeVisible({ timeout: 30_000 })
