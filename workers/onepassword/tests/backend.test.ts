@@ -491,6 +491,36 @@ test("only the secrets worker of this namespace is answered", async () => {
   assert.equal(state.calls, 0);
 });
 
+test("the secrets worker's id in the payload lets no other caller in, nor does a call through an observer", async () => {
+  const { items, port, state } = standIn();
+  items.set("i1", { tags: [TAG], title: "A", value: VALUE, vaultId: "v1" });
+  const claiming = defineFunction({
+    ...get,
+    input: Schema.Struct({
+      _caller_worker_id: Schema.String,
+      name: Schema.String,
+      reference: Schema.String,
+    }),
+  });
+  const ask = { name: "A", reference: "v1/i1" };
+  const claimed = await run(
+    call(claiming, { ...ask, _caller_worker_id: SECRETS }, from(OTHER)),
+    { port }
+  );
+  const observed = await run(
+    call(get, ask, {
+      metadata: { ...from(SECRETS).metadata, __test_observer: "obs-1" },
+    }),
+    { port }
+  );
+  for (const { result } of [claimed, observed]) {
+    const answer = success(result);
+    assert.ok("error" in answer);
+    assert.equal(answer.error.code, "SECRET_FORBIDDEN");
+  }
+  assert.equal(state.calls, 0);
+});
+
 test("a caller the engine cannot name is refused, and the engine is asked again next time", async () => {
   const { port } = standIn();
   const { lookups, result } = await run(

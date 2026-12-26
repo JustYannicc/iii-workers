@@ -10,6 +10,7 @@ import type { Recognition } from "../src/caller-directory.ts";
 import {
   appCaller,
   appOnlyGuard,
+  callerConnection,
   callerIs,
   callerName,
   knownCaller,
@@ -171,6 +172,21 @@ const check = (worker: string, recognised?: Recognition) =>
       Effect.provideService(EvlogLogger, createLogger())
     )
   );
+
+const connectionOf = (invocation: Invocation | undefined) =>
+  Effect.runSync(
+    callerConnection.pipe(Effect.provideService(CurrentInvocation, invocation))
+  );
+
+test("the connection a handler decides by is the invocation's, and nobody's through an observer", () => {
+  const called = { ...calledBy("shop"), connection: "c-1" };
+  assert.equal(connectionOf(called), "c-1");
+  assert.equal(connectionOf({ ...called, observer: "obs-1" }), undefined);
+  assert.equal(connectionOf({ ...called, connection: "" }), undefined);
+  const payload = { _caller_worker_id: "c-1" };
+  assert.equal(connectionOf({ ...calledBy("shop"), payload }), undefined);
+  assert.equal(connectionOf(undefined), undefined);
+});
 
 test("callers says nothing more on a private function", () => {
   const base = {

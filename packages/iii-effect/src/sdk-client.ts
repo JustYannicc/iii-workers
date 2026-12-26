@@ -119,6 +119,7 @@ const invocationOf = (
             invocation: caller.invocation_id,
             worker: caller.worker_name,
           },
+    connection: caller?.worker_id,
     functionId: current.function_id,
     invocationId: current.invocation_id,
     metadata: metadata ?? undefined,

@@ -87,11 +87,11 @@ test("only the connection that holds the name in this worker's namespace is that
   const answers = await run(
     over,
     Effect.forEach(
-      [SECRETS.id, OTHER.id, FAR.id, "conn-gone", "", " ", undefined],
+      [SECRETS.id, OTHER.id, FAR.id, "conn-gone", undefined],
       isSecrets
     )
   );
-  assert.deepEqual(answers, [true, false, false, false, false, false, false]);
+  assert.deepEqual(answers, [true, false, false, false, false]);
   // Only ever about the accepted worker, once more before each refusal, and never for a call
   // without an id.
   assert.equal(over.asked.length, 7);

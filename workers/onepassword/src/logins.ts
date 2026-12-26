@@ -2,7 +2,7 @@
 // looking at, and the parts of the one they picked. The wide event gets counts and codes, never a
 // site, a title, a username or a value.
 import { Clock, Effect } from "effect";
-import { EvlogLogger, implement } from "iii-effect";
+import { callerConnection, EvlogLogger, implement } from "iii-effect";
 
 import { PersonsLogins } from "./access.ts";
 import { vaultNamed } from "./backend.ts";
@@ -33,10 +33,7 @@ const said = (message: string, ownToken: boolean) => {
 /** One call: admit only the browser worker, on a page a login may go to, and answer refusals. */
 const answer = <A, R>(
   op: "find" | "release",
-  input: {
-    readonly _caller_worker_id?: string | undefined;
-    readonly origin: string;
-  },
+  origin: string,
   body: (page: URL, vaultId: string) => Effect.Effect<A, Refused, R>
 ) =>
   Effect.gen(function* providerCall() {
@@ -44,16 +41,17 @@ const answer = <A, R>(
     log.set({ logins: { op } });
     const { ownToken, store } = yield* PersonsLogins;
     return yield* Effect.gen(function* admitted() {
+      const connection = yield* callerConnection;
       const callers = yield* Callers;
       const isBrowser = yield* callers
-        .isWorker(BROWSER_WORKER, input._caller_worker_id)
+        .isWorker(BROWSER_WORKER, connection)
         .pipe(
           Effect.mapError(() => new Refused({ problem: "caller_unknown" }))
         );
       if (!isBrowser) {
         return yield* new Refused({ problem: "logins_forbidden" });
       }
-      const page = pageAt(input.origin);
+      const page = pageAt(origin);
       if (page === undefined) {
         return yield* new Refused({ problem: "page_not_safe" });
       }
@@ -87,7 +85,7 @@ const opened = (vaultId: string, id: string, page: URL) =>
   });
 
 export const findLoginsLive = implement(findLogins, (input) =>
-  answer("find", input, (page, vaultId) =>
+  answer("find", input.origin, (page, vaultId) =>
     Effect.gen(function* find() {
       const { store } = yield* PersonsLogins;
       const listed = yield* store
@@ -118,7 +116,7 @@ export const findLoginsLive = implement(findLogins, (input) =>
 );
 
 export const releaseLoginLive = implement(releaseLogin, (input) =>
-  answer("release", input, (page, vaultId) =>
+  answer("release", input.origin, (page, vaultId) =>
     Effect.gen(function* release() {
       const login = yield* opened(vaultId, input.id, page);
       const now = yield* Clock.currentTimeMillis;

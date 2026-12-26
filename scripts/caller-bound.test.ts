@@ -19,7 +19,7 @@ import {
 const file = (text: string, path = "src/functions.ts") => ({ path, text });
 
 const EFFECT =
-  'import { call, callerIs, callerName, CurrentInvocation, implement, knownCaller } from "iii-effect";\nimport { keep, other } from "./contracts.ts";\n';
+  'import { call, callerConnection, callerIs, callerName, CurrentInvocation, implement, knownCaller } from "iii-effect";\nimport { keep, other } from "./contracts.ts";\n';
 
 /** A handler of `keep` whose generator holds `body`, with `around` at the file's top level. */
 const handler = (body: string, around = "") =>
@@ -67,6 +67,9 @@ test("every form of reading the caller is found, in the handler or in what it na
   );
   assert.deepEqual(reads(handler("const who = yield* callerName;")), [
     "callerName",
+  ]);
+  assert.deepEqual(reads(handler("const id = yield* callerConnection;")), [
+    "callerConnection",
   ]);
   assert.deepEqual(reads(handler("const who = yield* knownCaller;")), [
     "knownCaller",

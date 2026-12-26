@@ -19,7 +19,7 @@ import type {
   Request,
 } from "./service.ts";
 import { memoryState } from "./state.ts";
-import { asDelivered } from "./test-caller-field.ts";
+import { asDelivered, connectionFor } from "./test-caller-field.ts";
 import { noTraceHeadersOut } from "./trace-headers.ts";
 
 /**
@@ -176,11 +176,12 @@ const inMemory = (options: TestLayerOptions) =>
                 invocation: options.caller.invocation,
                 worker: options.caller.worker,
               };
-        const delivered = asDelivered(request, {
+        const sender = {
           activation: observerOf(request.metadata) !== undefined,
           from: caller?.functionId,
           worker: caller === undefined ? options.caller?.worker : name,
-        });
+        };
+        const delivered = asDelivered(request, sender);
         const incoming: IncomingCall = {
           invocation: {
             caller:
@@ -191,6 +192,7 @@ const inMemory = (options: TestLayerOptions) =>
                     invocation: caller.invocationId,
                     worker: name,
                   },
+            connection: connectionFor(request, sender),
             functionId: request.functionId,
             invocationId: `test-${invocations}`,
             metadata: request.metadata,
@@ -279,8 +281,8 @@ const inMemory = (options: TestLayerOptions) =>
  * call) and `call` them, with no engine. Observers are accepted and never fire. Requests out carry
  * no trace headers, as on `layer()`. A payload that is an object arrives with `_caller_worker_id` in
  * it, as it does on an engine: a made-up connection id, one per caller, or the one a call's metadata
- * names as `__test_connection`. An activation (`__test_observer`) and a call of a worker's own
- * function from inside it have none.
+ * names as `__test_connection`. `callerConnection` answers the same one. An activation
+ * (`__test_observer`) and a call of a worker's own function from inside it have none.
  */
 export const testLayer = (
   options: TestLayerOptions = {}
