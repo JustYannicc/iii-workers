@@ -4,8 +4,8 @@
 // channel (per kind when only some are wanted); the cursor goes on with the next of them. It is the
 // costly read here, so a walk is kept in state per account for release_cache_seconds: the pages of
 // one releases call and the next call soon after it read the same walk instead of asking Twitch
-// again. A walk with Twitch's limit, an outage or an answer it cannot read in it fails and is not
-// kept.
+// again. A walk in which Twitch neither gives a channel's videos nor says that the channel is gone or
+// hidden fails and is not kept.
 import { Clock, Effect, Option, Schema } from "effect";
 import { call, sayingChanges } from "iii-effect";
 import { Owner } from "iii-effect-adapters/owner";
@@ -43,6 +43,14 @@ export const countsFrom = (video: Video, from: number, keptMs: number) =>
   cameOut(video) +
     (video.type === "archive" ? RECORDING_MS + keptMs : LISTED_LATE_MS) >=
   from;
+
+/** Whether Twitch says that a channel is not there (404), or not to be shown (403). */
+const isGoneOrHidden = (failure: {
+  readonly _tag: string;
+  readonly status?: number;
+}) =>
+  failure._tag === "ServiceRefused" &&
+  (failure.status === 403 || failure.status === 404);
 
 /** What one walk read, kept in state for release_cache_seconds. */
 export const Walk = Schema.Struct({
@@ -152,17 +160,11 @@ const read = (who: Who, page: string | null, from: number, under: string) =>
           type,
         }).pipe(
           Effect.map(({ videos }) => videos),
-          // A channel Twitch refuses (gone, hidden) shows nobody its videos: it is left out and
-          // counted. Its limit, an outage, or an answer this worker cannot read fails the whole
-          // walk instead, which the caller sees: asking since its last call, it would otherwise
-          // lose that channel's videos for good, where failing lets it ask again.
-          Effect.catchIf(
-            (failure) =>
-              failure._tag === "ServiceRefused" &&
-              failure.status !== 429 &&
-              failure.status < 500,
-            () => Effect.succeed(undefined)
-          )
+          // A channel that is gone or hidden shows nobody its videos: it is left out and counted.
+          // Any other failure (a limit, an outage, another refusal, an answer this worker cannot
+          // read) fails the whole walk instead, which the caller sees: asking since its last call,
+          // it would otherwise lose that channel's videos for good, where failing lets it ask again.
+          Effect.catchIf(isGoneOrHidden, () => Effect.succeed(undefined))
         ),
       { concurrency: concurrent_requests }
     );
