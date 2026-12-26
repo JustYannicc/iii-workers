@@ -289,7 +289,7 @@ Start the worker before registering the stand-in: the worker registers its own d
 
 The reads may be called by agents without approval: the typed ones, `grafana::api::get`, `grafana::dashboards::render` and the planned reads. `grafana::datasources::query` is one of them, though it is a POST, because it sends only `expr`.
 
-Everything else is seen or felt by others: an alarm nobody hears, a note on shared graphs, data changed by a query. So the worker holds each to the person's approval of exactly that call (`person-approval`) and refuses with `NeedsPersonApproval` otherwise. The person reads one line, for example:
+Everything else is seen or felt by others: an alarm nobody hears, a note on shared graphs, data changed by a query. So the worker holds each to the person's approval of exactly that call (`person-approval`) and refuses with `NeedsPersonApproval` otherwise. A write refuses a call with a field it does not take, names the field and changes nothing. The person reads one line, for example:
 
 > Silence every alert whose "alertname" is "High latency" in Grafana for 90 minutes: NOBODY is told of them. Comment "Deploying", signed as set in iii. As account "ops"
 
