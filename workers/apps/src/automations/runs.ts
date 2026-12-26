@@ -305,10 +305,11 @@ const tryAgain = (
       return;
     }
     const store = yield* Store;
-    // The turn is over, so a call it left without an answer gets none any more, and a retry would not
-    // say so: told to go on, the run takes that call for lost.
-    const { isCalling } = readRun(yield* messagesOf(chatOf(run)));
+    // Counted before anything that may fail: a record nobody can read ends the run too, in the end.
     if (yield* store.keepRetried(run, { at: now, times: times + 1 })) {
+      // The turn is over, so a call it left without an answer gets none any more, and a retry would
+      // not say so: told to go on, the run takes that call for lost.
+      const { isCalling } = readRun(yield* messagesOf(chatOf(run)));
       yield* isCalling
         ? goOn(run, turn_id ?? "")
         : call(harnessRetry, { session_id: chatOf(run) });
