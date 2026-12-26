@@ -57,15 +57,16 @@ export const createProject = defineFunction({
 
 /** What a new project ends at the address of one that was moved: GitLab led it on, and never does again. */
 const endsAddress = (project: string): Phrase => ({
-  brief: `OLD ADDRESS OF ${project} ENDS FOR GOOD`,
-  full: `This is the old address of ${project}: links, clones and pushes to it stop for good`,
-  spare: `Links and pushes to this old address of ${project} stop for good`,
+  brief: `OLD ADDRESS OF ${project} ENDS FOR GOOD, CLOUD LOGINS FROM HERE FAIL OR COUNT AS ITS`,
+  full: `This is the old address of ${project}: links, clones and pushes to it stop for good, and cloud logins of jobs here fail, or count as that project's`,
+  small: `Old links to ${project} end for good, cloud logins from here fail or count as its`,
+  spare: `Links and pushes to this old address of ${project} stop for good. Cloud logins of jobs here fail, or count as that one's`,
 });
 
 export const { contract: createInGroup, describe: describeCreateInGroup } =
   asking({
     description:
-      "Makes a private project in a group. Everybody in the group, in those above it and in groups invited to them can open it, each in their role there. Where the account cannot see the project that is at the address or was moved from it, that is not noticed.",
+      "Makes a private project in a group. Everybody in the group, in those above it and in groups invited to them can open it, each in their role there. Where the account cannot see the project that is at the address or was moved from it, that is not noticed. Where another project had the address before, a deleted one too, GitLab 19.1 and later give jobs here no ID token by the path; an older one lets them pass for that project.",
     error: AskFailure,
     id: "gitlab::project::create-in-group",
     input: Schema.Struct({
@@ -101,6 +102,10 @@ export const { contract: createInGroup, describe: describeCreateInGroup } =
         as
       ),
     output: Project,
+    shorter: ({ description }) =>
+      description === undefined
+        ? "the group's path leaves no room: a person makes it in GitLab"
+        : "make it without the description, and add that with gitlab::project::edit",
   });
 
 export const {

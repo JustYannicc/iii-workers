@@ -402,6 +402,14 @@ export const BREAKS_BY_PATH: Phrase = {
   spare:
     "Breaks others' CI includes and images at once, maybe links to its website and its jobs' cloud logins",
 };
+/** The same beside an address another project had, whose cloud logins are said on their own. */
+export const BREAKS_LINKS: Phrase = {
+  brief: "BREAKS OTHERS' CI+IMAGES, MAYBE WEBSITE LINKS",
+  full: "At once it breaks CI files that others include from it, images they pull from it, and maybe links to its website",
+  small: "Now breaks others' CI and images, maybe website links",
+  spare:
+    "Breaks others' CI includes and images at once, maybe links to its website",
+};
 /** What the old address still does. */
 export const LED_ON: Phrase = {
   brief: "OLD LINKS+CLONES WORK TILL IT IS TAKEN",

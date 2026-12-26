@@ -189,7 +189,10 @@ test("in a group the old address of a moved project is taken only when the perso
     ...inGroup,
     leads_to_now: "team/moved",
   });
-  assert.match(line, /old address of team\/moved.*stop for good/u);
+  assert.match(
+    line,
+    /(?:old address of|old links to) team\/moved.*for good.*cloud logins/iu
+  );
 });
 test("a project in a group goes where the group is, private", async () => {
   const { result, sent } = await makeInGroup(TEAM);

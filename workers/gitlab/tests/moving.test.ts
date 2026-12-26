@@ -27,9 +27,19 @@ interface World {
   readonly here?: Answer;
   /** What is at the new one. */
   readonly there?: Answer;
+  /** What GitLab says of a group at the new address. */
+  readonly group?: Answer;
+  /** What it says of the project by its number, once the change was sent. */
+  readonly later?: Answer;
 }
 const move = async (
-  { answer = at(NEW), here = at(OLD), there = NOTHING }: World = {},
+  {
+    answer = at(NEW),
+    group = NOTHING,
+    here = at(OLD),
+    later = NOTHING,
+    there = NOTHING,
+  }: World = {},
   more: { readonly leads_to_now?: string } = {}
 ) => {
   const input = { path: "engine-2027", project: OLD, ...more };
@@ -38,6 +48,12 @@ const move = async (
   const { run, sent } = gitlab(({ method, path }) => {
     if (method !== "GET") {
       return answer;
+    }
+    if (path.includes("/namespaces/")) {
+      return group;
+    }
+    if (path === "/api/v4/projects/42") {
+      return later;
     }
     return path.endsWith("engine-2027") ? there : here;
   });
@@ -57,6 +73,7 @@ test("only the path changes, by the project's number, and the old address is han
   assert.deepEqual(sent.map(wentTo), [
     "GET /api/v4/projects/team%2Fengine",
     "GET /api/v4/projects/team%2Fengine-2027",
+    "GET /api/v4/namespaces/team%2Fengine-2027",
     "PUT /api/v4/projects/42",
   ]);
   assert.deepEqual(writes[0]?.body, { path: "engine-2027" });
@@ -92,9 +109,53 @@ test.each(["team/engine-2027", "Team/Engine-2027"])(
     assert.deepEqual(writes, []);
   }
 );
+test("the address of a group is not taken", async () => {
+  const { result, writes } = await move({
+    group: ok({ full_path: "Team/Engine-2027", kind: "group" }),
+  });
+  assert.ok(result._tag === "Failure");
+  assert.equal(refusedWith(result.failure)?.status, 409);
+  assert.match(JSON.stringify(result.failure), /is a group/u);
+  assert.deepEqual(writes, []);
+});
+test("asked for once more, a project that has the address already is said to", async () => {
+  const { result, writes } = await move({ here: at(NEW) });
+  assert.ok(result._tag === "Failure");
+  assert.equal(refusedWith(result.failure)?.status, 409);
+  assert.match(JSON.stringify(result.failure), /at team.engine-2027 already/u);
+  assert.deepEqual(writes, []);
+});
+const NO_ANSWER: readonly (readonly [string, Answer])[] = [
+  ["fails", { body: {}, status: 500 }],
+  ["is away", { body: {}, status: 503 }],
+  ["answers something else", ok({ moved: true })],
+];
+test.each(NO_ANSWER)(
+  "when GitLab %s after the change was sent, the project is looked at",
+  async (_, answer) => {
+    const made = await move({ answer, later: at(NEW) });
+    assert.ok(made.result._tag === "Success", JSON.stringify(made.result));
+    assert.equal(made.result.success.path_with_namespace, NEW);
+    assert.match(made.result.success.look_at ?? "", /container images/u);
+    assert.equal(made.writes.length, 1);
+    const not = await move({ answer, later: at(OLD) });
+    assert.ok(not.result._tag === "Failure");
+    assert.match(
+      JSON.stringify(not.result.failure),
+      /shows the project at team.engine,/u
+    );
+    const unknown = await move({ answer });
+    assert.ok(unknown.result._tag === "Failure");
+    assert.match(
+      JSON.stringify(unknown.result.failure),
+      /may have been changed.*project 42/u
+    );
+  }
+);
 const IN_THE_WAY: readonly (readonly [string, World])[] = [
   ["the project moved away meanwhile", { here: at("team/motor") }],
   ["GitLab withholds the new address", { there: { body: {}, status: 403 } }],
+  ["GitLab fails on a group there", { group: { body: {}, status: 500 } }],
   ["GitLab fails on the new address", { there: { body: {}, status: 500 } }],
 ];
 test.each(IN_THE_WAY)("nothing changes when %s", async (_, world) => {
@@ -112,7 +173,8 @@ test.each([400, 422])(
     assert.ok(result._tag === "Failure");
     assert.equal(refusedWith(result.failure)?.status, status);
     const said = JSON.stringify(result.failure);
-    assert.match(said, /container images/u);
+    assert.match(said, /Most likely something this account cannot see has it/u);
+    assert.doesNotMatch(said, /delete/u);
     assert.doesNotMatch(said, /words of the service/u);
   }
 );
@@ -140,6 +202,7 @@ test("the line says both addresses, what breaks, and what a new one ends", () =>
   assert.match(line, /team\/engine to (?:team|…)\/engine-2027/u);
   assert.match(line, /others' CI/iu);
   assert.match(line, /old links to team\/motor.*for good/iu);
+  assert.match(line, /cloud logins .*here stop,? or count as/iu);
   assert.match(line, /owners.*maintainers/iu);
 });
 const LONG = "company-platform/infrastructure/engine-large";
