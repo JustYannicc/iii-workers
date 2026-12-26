@@ -50,24 +50,6 @@ const NoteOf = ({ suite }: { readonly suite: SuiteRow }) => {
   );
 };
 
-/** A way without the accounts that are being removed: an open sign-in of theirs offers nothing. */
-const withoutThose = (at: Entrance, going: readonly string[]): Entrance =>
-  going.length === 0
-    ? at
-    : {
-        ...at,
-        suite: {
-          ...at.suite,
-          accounts: at.suite.accounts.filter(
-            ({ account }) => !going.includes(account)
-          ),
-        },
-        wait:
-          at.wait?.account !== undefined && going.includes(at.wait.account)
-            ? undefined
-            : at.wait,
-      };
-
 export const AccountsRow = ({
   about,
   entrances,
@@ -178,10 +160,8 @@ export const AccountsRow = ({
       {entrances.map((at) => (
         <Fragment key={at.suite.id}>
           <OpenBeside
-            {...withoutThose(
-              inDialog === at.suite.id ? { ...at, wait: undefined } : at,
-              removingIn(at.suite, marked)
-            )}
+            {...(inDialog === at.suite.id ? { ...at, wait: undefined } : at)}
+            going={removingIn(at.suite, marked)}
             manage={manage}
             onCancel={(row) => {
               onCancel(at, row);

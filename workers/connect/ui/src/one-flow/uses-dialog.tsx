@@ -7,11 +7,12 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { namesIn } from "../choices.ts";
-import { nameOnRow } from "../look.ts";
+import { calledIn } from "../look.ts";
 import type { Manage } from "../manage.ts";
 import { endsWhenOff, nothingElse } from "../removal.ts";
 import { askedLast } from "../state.ts";
 import type { AccountRow, Mutable, SuiteRow } from "../suites.ts";
+import { AccountName } from "./covered.tsx";
 import { MENU_WORDS } from "./flow.ts";
 import { GoesTooLine } from "./goes-too.tsx";
 import { ReviewLines, useReview } from "./review.tsx";
@@ -117,7 +118,7 @@ export const UsesDialog = ({
   }
   return (
     <Dialog
-      description={nameOnRow(row)}
+      description={<AccountName called={calledIn(suite, row)} />}
       footer={
         <>
           {(adds || kept !== undefined) && (

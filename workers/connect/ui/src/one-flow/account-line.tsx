@@ -22,8 +22,10 @@ import type { ReactNode } from "react";
 import { useRowPress } from "../row-presses.tsx";
 import { CheckNow } from "./check-now.tsx";
 import type { Check } from "./check-now.tsx";
+import { AccountDetails, Covered } from "./covered.tsx";
 import { MENU_WORDS, menuOf } from "./flow.ts";
 import type { MenuEntry } from "./flow.ts";
+import { PageButton } from "./page-button.tsx";
 import type { Account, Service } from "./service.ts";
 import { FIX_WORDS, STATE_WORDS, workedWords } from "./status.ts";
 import type { Fix, State } from "./status.ts";
@@ -72,7 +74,7 @@ const linesOf = (all: readonly (string | undefined)[]): readonly string[] => [
 
 /** What is known of an account, one sentence a line, with Check now after what a check showed. */
 const AccountLines = ({
-  account: { about = NO_LINES, ends, left, off, status },
+  account: { about = NO_LINES, called, ends, left, off, status },
   checkNow,
   now,
 }: {
@@ -87,15 +89,20 @@ const AccountLines = ({
   const last = checked.pop();
   const drawn = (line: string) => (
     <span className={LINE} key={line}>
-      {line}
+      <Covered called={called} text={line} />
     </span>
   );
   return (
     <>
+      {called !== undefined && (
+        <span className={`${LINE} flex flex-col items-start gap-0.5`}>
+          <AccountDetails called={called} />
+        </span>
+      )}
       {[...known, ...checked].map(drawn)}
       {(last !== undefined || checkNow !== null) && (
         <span className={`${LINE} flex flex-wrap items-center gap-x-2`}>
-          {last}
+          {last !== undefined && <Covered called={called} text={last} />}
           {checkNow}
         </span>
       )}
@@ -106,11 +113,13 @@ const AccountLines = ({
 
 /** The one thing to press where an account does not work as it should. */
 const FixButton = ({
+  account,
   called,
   fix,
   off,
   onFix,
 }: {
+  readonly account: Account;
   readonly called: string;
   readonly fix: Fix;
   readonly off: boolean;
@@ -118,22 +127,16 @@ const FixButton = ({
 }) =>
   // Switching something on at the provider's page waits for no list of this page.
   "url" in fix && !(off && fix.does === "allow") ? (
-    <Button
-      nativeButton={false}
-      render={
-        <a
-          aria-label={`${FIX_WORDS[fix.does]}: ${called}`}
-          href={fix.url}
-          onClick={onFix}
-          rel="noopener noreferrer"
-          target="_blank"
-        >
-          {FIX_WORDS[fix.does]}
-        </a>
-      }
+    <PageButton
+      called={account.called}
+      label={`${FIX_WORDS[fix.does]}: ${called}`}
+      onOpen={onFix}
       size="sm"
+      url={fix.url}
       variant="outline"
-    />
+    >
+      {FIX_WORDS[fix.does]}
+    </PageButton>
   ) : (
     <Button
       aria-label={`${FIX_WORDS[fix.does]}: ${called}`}
@@ -227,7 +230,7 @@ const LineMenu = ({
 
 /** What there is to press where it does not work: a check says on its own button that it goes on. */
 const LineFix = ({
-  account: { cannot, status },
+  account,
   actsOn,
   called,
   check,
@@ -242,6 +245,7 @@ const LineFix = ({
   readonly locked: boolean;
   readonly onFix: () => void;
 }) => {
+  const { cannot, status } = account;
   const { fix } = status;
   if (fix?.does === "check" && check !== undefined) {
     return (
@@ -250,6 +254,7 @@ const LineFix = ({
   }
   return fix !== undefined && (actsOn || "url" in fix) ? (
     <FixButton
+      account={account}
       called={called}
       fix={fix}
       off={

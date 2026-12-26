@@ -1,6 +1,7 @@
 // The one way an account is connected, as a state machine: which step the dialog is on, and which
 // step what just happened leads to. It is pure, so every service goes through the same test. A step
 // with nothing to ask is skipped.
+import type { Called } from "../called.ts";
 import type { Mutable } from "../suites.ts";
 import { AUTOMATIC, ITS_OWN, signsInWithApp } from "./service.ts";
 import type { App, Code, Service } from "./service.ts";
@@ -20,6 +21,8 @@ export type Step =
       readonly at: "done";
       /** None where nothing has shown that it works: it is saved, not connected. */
       readonly account?: string;
+      /** Its details to draw covered, where it has any. */
+      readonly called?: Called;
       /** For one that is only saved: what is known of it, in one sentence. */
       readonly said?: string;
       /** For one that cannot be used yet: the page where the person changes that. */
@@ -45,6 +48,7 @@ export type Happened =
   | {
       readonly type: "connected";
       readonly account: string;
+      readonly called?: Called;
       readonly off?: string | undefined;
     }
   | { readonly type: "edit-app"; readonly app: string }
@@ -52,6 +56,7 @@ export type Happened =
   | { readonly type: "left-out"; readonly ids: readonly string[] }
   | {
       readonly type: "kept";
+      readonly called?: Called;
       readonly page?: PageFix | undefined;
       readonly said?: string | undefined;
     }
@@ -169,6 +174,39 @@ export interface Start {
   readonly site?: string | undefined;
 }
 
+const keptStep = ({
+  called,
+  page,
+  said,
+}: Extract<Happened, { type: "kept" }>): Step => {
+  const step: Mutable<Extract<Step, { at: "done" }>> = { at: "done" };
+  if (called !== undefined) {
+    step.called = called;
+  }
+  if (said !== undefined) {
+    step.said = said;
+  }
+  if (page !== undefined) {
+    step.page = page;
+  }
+  return step;
+};
+
+const connectedStep = ({
+  account,
+  called,
+  off,
+}: Extract<Happened, { type: "connected" }>): Step => {
+  const step: Mutable<Extract<Step, { at: "done" }>> = { account, at: "done" };
+  if (called !== undefined) {
+    step.called = called;
+  }
+  if (off !== undefined) {
+    step.off = off;
+  }
+  return step;
+};
+
 /** The dialog as it opens, for a new account or for one that signs in again. */
 export const opened = (
   service: Service,
@@ -242,25 +280,10 @@ export const nextFlow = (flow: Flow, happened: Happened): Flow => {
       return { ...flow, step: { at: "checking" } };
     }
     case "kept": {
-      const { page, said } = happened;
-      const step: Mutable<Extract<Step, { at: "done" }>> = { at: "done" };
-      if (said !== undefined) {
-        step.said = said;
-      }
-      if (page !== undefined) {
-        step.page = page;
-      }
-      return { ...flow, step };
+      return { ...flow, step: keptStep(happened) };
     }
     case "connected": {
-      const { account, off } = happened;
-      return {
-        ...flow,
-        step:
-          off === undefined
-            ? { account, at: "done" }
-            : { account, at: "done", off },
-      };
+      return { ...flow, step: connectedStep(happened) };
     }
     // A form keeps what was typed and says what was wrong with it.
     case "refused": {

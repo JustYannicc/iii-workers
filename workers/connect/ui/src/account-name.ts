@@ -1,4 +1,4 @@
-import type { Account } from "./suites.ts";
+import type { Account, ServiceEntry } from "./suites.ts";
 
 // A provisional name from a paste, an opaque key identity, a hash or a record id.
 const MACHINE =
@@ -96,4 +96,25 @@ export const accountNames = (
       name: count === undefined ? "Account" : `Account ${count}`,
     },
   };
+};
+
+/**
+ * Who the accounts of the app are that a website belongs to. Connect names a website's account like
+ * the app's (src/web-links.ts), so its name can be made from an email it doesn't have itself.
+ */
+export const appNamesOf = (
+  members: readonly ServiceEntry[],
+  services: readonly ServiceEntry[],
+  accounts: readonly Account[]
+): { readonly appNames?: readonly string[] } => {
+  const apps = new Set(
+    members.map(({ connecting }) => connecting?.part_of ?? "")
+  );
+  const suites = new Set(
+    services.flatMap(({ id, suite }) => (apps.has(id) ? [suite] : []))
+  );
+  const appNames = accounts.flatMap(({ identity, service }) =>
+    suites.has(service) ? [identity.name] : []
+  );
+  return appNames.length === 0 ? {} : { appNames };
 };

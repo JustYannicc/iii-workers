@@ -6,6 +6,7 @@ import { useAtomRefresh, useAtomSet } from "iii-effect-ui/react";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
+import { openly } from "../called.ts";
 import { GENERIC, SaidHere } from "../failure-words.ts";
 import { openInTab } from "../mcp-accounts.ts";
 import type { ManualAccount, McpServiceShown } from "../mcp-accounts.ts";
@@ -229,10 +230,10 @@ export const ManualFlow = ({
       </FlowRow>
       {menu !== undefined && (
         <AccountMenu
+          called={openly(server)}
           entry={menu}
           limits={noLimits(server)}
           logo={logo}
-          name={server}
           onClose={closeMenu}
           onRename={() => "Its name is changed in its settings."}
           removal={{
@@ -241,12 +242,13 @@ export const ManualFlow = ({
                 await manage({ action: "sign_out", revision });
               });
             },
-            says: `This signs ${server} out, and ends a sign-in that is still open. It stays set up on this console's MCP page.`,
+            says: () =>
+              `This signs ${server} out, and ends a sign-in that is still open. It stays set up on this console's MCP page.`,
           }}
           uses={
             <AccountUses
+              called={openly(server)}
               logo={logo}
-              name={server}
               onClose={closeMenu}
               service={service}
             />

@@ -16,7 +16,7 @@ import {
 import type { Tab } from "../ui/src/look.ts";
 import { accountsFrom } from "../ui/src/one-flow/from-rows.ts";
 import { suitesOf } from "../ui/src/suites.ts";
-import type { SuiteRow } from "../ui/src/suites.ts";
+import type { AccountRow, SuiteRow } from "../ui/src/suites.ts";
 
 const suites = suitesOf(sample.services, sample.accounts, sample.clients);
 const suite = (id: string): SuiteRow => {
@@ -92,15 +92,14 @@ test("an account is titled by the name the person gave it, who it is under it; u
   });
 });
 
+const said = (row: AccountRow) =>
+  accountAt({ ...suite("notes"), accounts: [row], name: "Exa" }, row);
+
 test("what is said of an account uses its current title even when the identity is an old name", () => {
-  const exa = { ...suite("notes"), name: "Exa" };
   const row = { ...googleAccount("work"), named: true, who: "new-12345678" };
-  assert.equal(accountAt(exa, row), "work at Exa");
-  assert.equal(accountAt(exa, { ...row, account: "office" }), "office at Exa");
-  assert.equal(
-    accountAt(exa, { ...row, named: false, who: "Ada" }),
-    "Ada at Exa"
-  );
+  assert.equal(said(row), "work at Exa");
+  assert.equal(said({ ...row, account: "office" }), "office at Exa");
+  assert.equal(said({ ...row, named: false, who: "Ada" }), "Ada at Exa");
 });
 
 test("Remove distinguishes keys, websites and sign-ins that may have granted access", () => {

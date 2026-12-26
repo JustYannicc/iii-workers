@@ -202,15 +202,15 @@ test("the dialog names the account whose key it changes, and the key goes to tha
   assert.match(lineOf(container, "work").textContent, /Connected/u);
 });
 
-test("an account nobody named is renamed from an empty field, with who it is as the hint", async () => {
+test("an account nobody named is renamed from an empty field, with what it goes by as the hint", async () => {
   const { container } = await page(
     service("search", "Search", "key"),
     [accountOf("search", "ada@example.com", { account: "main", named: false })],
     () => accountOf("search", "ada@example.com")
   );
-  await choose(container, "ada@example.com", "Rename");
+  await choose(container, "Account", "Rename");
   const [name] = fields();
-  assert.deepEqual([name?.value, name?.placeholder], ["", "ada@example.com"]);
+  assert.deepEqual([name?.value, name?.placeholder], ["", "Account"]);
   assert.match(
     dialog().textContent,
     /keeps working, under its fixed name main\./u

@@ -13,7 +13,15 @@ import { openSignIn } from "./sign-in-tab.ts";
 import type { Opener } from "./sign-in-tab.ts";
 import type { Action, ProviderReview } from "./suites.ts";
 
-export type ConfirmProvider = ReturnType<typeof useConfirm>["confirm"];
+/**
+ * Asks the person, as confirmPrivate does: `words` is told whether the console is on a stream or a
+ * shared screen, and gives the question's text for it.
+ */
+export type ConfirmProvider = (
+  words: (
+    live: boolean
+  ) => Parameters<ReturnType<typeof useConfirm>["confirm"]>[0]
+) => Promise<boolean>;
 
 const providerAddress = (
   link: typeof signIn.output.Type,
@@ -69,8 +77,11 @@ export interface ProviderCheck {
   pending?: RedirectConfirmation;
   readonly confirm: ConfirmProvider;
   readonly suite: string;
-  /** The account signed in again, as its row shows it; none for a new one. */
-  readonly who?: string | undefined;
+  /**
+   * How the question names the account signed in again, on a stream or a shared screen (`live`)
+   * without its details; none for a new one.
+   */
+  readonly who?: ((live: boolean) => string) | undefined;
   readonly ask: (
     input: typeof signInTab.input.Type
   ) => Promise<typeof signInTab.output.Type>;
@@ -107,12 +118,12 @@ export const reviewProvider = async (
       ({ name, from, to }) => `${name} moved from ${from} to ${to}.`
     );
     const services = review.services.join(", ");
-    return await confirm({
+    return await confirm((live) => ({
       title: `Sign in at ${review.address}?`,
       description: [
         who === undefined
           ? `Connect ${services} using ${review.client}.`
-          : `Connect ${services} as ${who} using ${review.client}.`,
+          : `Connect ${services} as ${who(live)} using ${review.client}.`,
         ...changes,
         check
           ? `Confirm that client ${review.registration?.id} allows this exact redirect URI for sign-in now: ${review.callback}`
@@ -121,7 +132,7 @@ export const reviewProvider = async (
         .filter(Boolean)
         .join(" "),
       confirmLabel: check ? "This URI is allowed" : "Continue",
-    });
+    }));
   };
   const check = registration !== undefined && !remembered(registration);
   const reviewChanges =

@@ -1,8 +1,8 @@
-// Match only names the person sees. Keep the whole row, including every way to sign in.
+// Match only names the person sees, an email or a phone number under its cover among them. Keep the whole row, including every way to sign in.
 import { mcpTitles } from "../../src/mcp-titles.ts";
-import { accountTitle } from "./look.ts";
+import { accountTitle, calledIn } from "./look.ts";
 import type { ServiceRow } from "./service-list.ts";
-import { stepAccountTitle } from "./steps.ts";
+import { stepAccountTitle, stepCalled } from "./steps.ts";
 import type { SuiteRow } from "./suites.ts";
 
 const normalized = (text: string) => text.trim().normalize().toLowerCase();
@@ -15,6 +15,7 @@ const suiteMatches = (suite: SuiteRow, matches: (text?: string) => boolean) =>
     return (
       matches(title) ||
       matches(who) ||
+      matches(calledIn(suite, account).tag) ||
       account.labels.some(matches) ||
       account.tools?.some(({ name }) => matches(name)) === true
     );
@@ -44,7 +45,11 @@ export const searchServices = (
           matches(step.name) ||
           step.accounts.some((account) => {
             const { title, who } = stepAccountTitle(account, step.name);
-            return matches(title) || matches(who);
+            return (
+              matches(title) ||
+              matches(who) ||
+              matches(stepCalled(step, account).tag)
+            );
           })
       ) ||
       row.mcp.some(

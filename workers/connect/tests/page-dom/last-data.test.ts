@@ -1680,7 +1680,7 @@ test("nothing of the lists is written to the browser's storage", async () => {
   await until(() => {
     isRead(back);
   });
-  assert.match(back.text(), new RegExp(EMAIL, "u"));
+  assert.match(back.text(), /songs/u);
   assert.deepEqual([localStorage.length, sessionStorage.length], [0, 0]);
 });
 

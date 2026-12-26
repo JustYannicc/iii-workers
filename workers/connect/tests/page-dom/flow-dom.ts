@@ -40,6 +40,24 @@ export const dialog = () => {
   return found;
 };
 
+/**
+ * One of an account's buttons, by what it does: one without a name of its own says its service as
+ * well, since other services have an account called the same.
+ */
+export const findOwn = (within: ParentNode, does: string, account: string) =>
+  [...within.querySelectorAll("button")].find((each) => {
+    const name = nameOf(each);
+    return (
+      name === `${does} ${account}` || name.startsWith(`${does} ${account} at `)
+    );
+  });
+
+const ownButton = (within: ParentNode, does: string, account: string) => {
+  const found = findOwn(within, does, account);
+  assert.ok(found, `there is a button ${does} ${account}`);
+  return found;
+};
+
 export const pressIn = async (within: ParentNode, name: string) => {
   await click(buttonIn(within, name));
 };
@@ -50,7 +68,7 @@ export const fix = async (
   account: string,
   does: string
 ) => {
-  await pressIn(lineOf(container, account), `${does}: ${account}`);
+  await click(ownButton(lineOf(container, account), `${does}:`, account));
 };
 
 /** Presses the dialog's own button, such as Sign in: off, it sends nothing. */
@@ -93,7 +111,7 @@ export const accountsIn = (container: ParentNode) =>
 /** An account's menu, opened if it is not: its entries, and which of them are off. */
 export const menuOf = async (container: ParentNode, account: string) => {
   if (document.querySelector('[role="menu"]') === null) {
-    await pressIn(lineOf(container, account), `More for ${account}`);
+    await click(ownButton(lineOf(container, account), "More for", account));
   }
   return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(
     (item) => ({

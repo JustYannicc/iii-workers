@@ -7,6 +7,7 @@ import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { AccountDialog } from "./account-dialog.tsx";
 import type { Flow } from "./flow.ts";
 import { ServiceRow } from "./service-row.tsx";
+import { calledOf } from "./service.ts";
 import type { App, Service } from "./service.ts";
 import { WaitingStep } from "./waiting-step.tsx";
 
@@ -67,18 +68,21 @@ export const FlowRow = ({
   readonly flow: Flow | undefined;
   /** The account that signs in again; none for a new one. */
   readonly own: string | undefined;
-}) => (
-  <>
-    <ServiceRow {...row}>{children}</ServiceRow>
-    {flow !== undefined && (
-      <AccountDialog
-        {...dialog}
-        account={row.accounts.find(({ id }) => id === own)?.name}
-        apps={apps}
-        flow={flow}
-        logo={row.logo}
-        service={row.service}
-      />
-    )}
-  </>
-);
+}) => {
+  const again = row.accounts.find(({ id }) => id === own);
+  return (
+    <>
+      <ServiceRow {...row}>{children}</ServiceRow>
+      {flow !== undefined && (
+        <AccountDialog
+          {...dialog}
+          account={again && calledOf(again)}
+          apps={apps}
+          flow={flow}
+          logo={row.logo}
+          service={row.service}
+        />
+      )}
+    </>
+  );
+};

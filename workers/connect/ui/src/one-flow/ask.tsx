@@ -24,6 +24,30 @@ import { UsesList } from "./uses-list.tsx";
 import { isTicked } from "./uses.ts";
 import { Rights } from "./waiting-step.tsx";
 
+/**
+ * A choice among known values goes by each one's place in the list: a value can be a name made from
+ * an email, and whatever a field or its list holds is written into the page.
+ */
+const placesOf = ({ options = [] }: Asked) =>
+  options.map(({ label }, index) => ({ label, value: String(index) }));
+
+const placeOf = ({ options = [] }: Asked, value: string): string => {
+  const index = options.findIndex((option) => option.value === value);
+  return index === -1 ? "" : String(index);
+};
+
+/** Empty for one that left the list since. */
+const valueAt = ({ options = [] }: Asked, place: string): string =>
+  place === "" ? "" : (options[Number(place)]?.value ?? "");
+
+/** What the form holds for it, as connect takes it. */
+const givenFor = (form: FormData, asked: Asked): string => {
+  const text = typed(form, asked.name);
+  return asked.options !== undefined && asked.only === true
+    ? valueAt(asked, text)
+    : text;
+};
+
 const AskedField = ({
   asked,
   before,
@@ -39,7 +63,8 @@ const AskedField = ({
   const first = before ?? asked.default;
   const [value, setValue] = useState(first ?? "");
   const required = asked.optional !== true;
-  const picked = <input name={asked.name} type="hidden" value={value} />;
+  const places = placesOf(asked);
+  const place = placeOf(asked, value);
   return (
     <Field>
       <FieldLabel htmlFor={id}>{asked.label}</FieldLabel>
@@ -61,11 +86,13 @@ const AskedField = ({
           <ChoiceSelect
             id={id}
             label={asked.label}
-            onChange={setValue}
-            options={asked.options}
-            value={value}
+            onChange={(next) => {
+              setValue(valueAt(asked, next));
+            }}
+            options={places}
+            value={place}
           />
-          {picked}
+          <input name={asked.name} type="hidden" value={place} />
         </>
       )}
       {asked.options !== undefined && asked.only !== true && (
@@ -78,7 +105,7 @@ const AskedField = ({
             required={required}
             value={value}
           />
-          {picked}
+          <input name={asked.name} type="hidden" value={value} />
         </>
       )}
       <GetIt from={asked.from} words="Where to find it" />
@@ -235,6 +262,7 @@ export const Ask = ({
   blocked,
   flow,
   formId,
+  isMeant,
   onConnect,
   onHappen,
   service,
@@ -248,6 +276,8 @@ export const Ask = ({
   readonly blocked: boolean;
   readonly flow: Flow;
   readonly formId: string;
+  /** Whether the press that sends the form was meant for what stands beside it now. */
+  readonly isMeant?: (() => boolean) | undefined;
   readonly onConnect: (given: Given) => void;
   readonly onHappen: (happened: Happened) => void;
   readonly service: Service;
@@ -269,7 +299,7 @@ export const Ask = ({
       id={formId}
       onSubmit={(event) => {
         event.preventDefault();
-        if (blocked) {
+        if (blocked || isMeant?.() === false) {
           return;
         }
         const form = new FormData(event.currentTarget);
@@ -282,13 +312,19 @@ export const Ask = ({
           setProblem(whyNothing(service.uses));
           return;
         }
+        const unpicked = asks.find(
+          (each) => each.only === true && givenFor(form, each) === ""
+        );
+        if (unpicked !== undefined) {
+          // Picked, and gone from the list since: connect would take another in its place.
+          setProblem(`Pick one under ${unpicked.label}.`);
+          return;
+        }
         const given: Mutable<Given> = {
           asked: Object.fromEntries(
-            asks.map(({ name }) => [
-              name,
-              name === site?.name
-                ? (flow.site ?? "").trim()
-                : typed(form, name),
+            asks.map((each) => [
+              each.name,
+              each === site ? (flow.site ?? "").trim() : givenFor(form, each),
             ])
           ),
           leftOut: flow.leftOut,

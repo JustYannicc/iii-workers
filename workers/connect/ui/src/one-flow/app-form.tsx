@@ -9,6 +9,7 @@ import { useId, useState } from "react";
 
 import type { Mutable } from "../suites.ts";
 import { whyNotAppName } from "./app-name.ts";
+import { Covered } from "./covered.tsx";
 import { CLEARED, SecretInput, useSecret } from "./secret-input.tsx";
 import type { App, AppGiven, From, Service } from "./service.ts";
 import { SiteField, whyNotSiteOf } from "./site-field.tsx";
@@ -48,7 +49,7 @@ export const GetIt = ({
 export const Said = ({ said }: { readonly said: string | undefined }) =>
   said === undefined ? null : (
     <p className="text-destructive text-pretty" role="alert">
-      {said}
+      <Covered text={said} />
     </p>
   );
 

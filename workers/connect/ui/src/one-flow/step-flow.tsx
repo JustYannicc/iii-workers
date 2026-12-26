@@ -6,6 +6,7 @@ import { useAtomSet, useAtomValue } from "iii-effect-ui/react";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
+import { openly } from "../called.ts";
 import { useIsOld } from "../outdated.tsx";
 import { BROWSER_PAGE } from "../sign-in-tab.ts";
 import type { Panels } from "../sign-in-tab.ts";
@@ -38,6 +39,7 @@ import type { Problems } from "./from-steps.ts";
 import { AccountMenu, noLimits } from "./menu-dialog.tsx";
 import type { AccountMenuEntry } from "./menu-dialog.tsx";
 import { OwnStep } from "./own-step.tsx";
+import { calledOf } from "./service.ts";
 
 /** What was said of a row's accounts, by account, from what is kept by `service/account`. */
 const ofRow = (problems: Problems, service: string): Problems =>
@@ -200,8 +202,8 @@ export const StepFlow = ({
     />
   );
   const picked = row.accounts.find(({ account }) => account === menu?.account);
-  const pickedName =
-    accounts.find((each) => each.id === menu?.account)?.name ?? name;
+  const shown = accounts.find((each) => each.id === menu?.account);
+  const called = shown === undefined ? openly(name) : calledOf(shown);
   const closeMenu = () => {
     setMenu(undefined);
   };
@@ -268,10 +270,10 @@ export const StepFlow = ({
       </FlowRow>
       {menu !== undefined && picked !== undefined && (
         <AccountMenu
+          called={called}
           entry={menu.entry}
           limits={noLimits(name)}
           logo={logo}
-          name={pickedName}
           onClose={closeMenu}
           onRename={(typed) => {
             const title = tidyTitle(typed);
@@ -285,12 +287,12 @@ export const StepFlow = ({
             onRemove: () => {
               forget({ account: menu.account, service: id });
             },
-            says: removalSays(name, row.removing, pickedName),
+            says: (who) => removalSays(name, row.removing, who),
           }}
           uses={
             <AccountUses
+              called={called}
               logo={logo}
-              name={pickedName}
               onClose={closeMenu}
               service={service}
             />

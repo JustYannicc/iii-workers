@@ -25,7 +25,8 @@ const start = async (first = review, suite = "google") => {
   const provider: ProviderCheck = {
     suite,
     ask: () => assert.fail("The first sign-in already has its review"),
-    confirm: async ({ confirmLabel }) => {
+    confirm: async (words) => {
+      const { confirmLabel } = words(false);
       assert.equal(confirmLabel, "This URI is allowed");
       asked = true;
       return await Promise.resolve(true);

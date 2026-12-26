@@ -225,6 +225,21 @@ test("two accounts never read the same, nor a service twice in one name", () => 
   );
 });
 
+test("a stored name made from an email isn't said, whatever the others are called", () => {
+  const made = {
+    account: "ada-example-com",
+    made: true,
+    needsPerson: true,
+  } as const;
+  const who = (title: string) =>
+    endsLines(
+      [account({ ...made, title }), account({ account: "work", title })],
+      now
+    ).map((line) => line.who);
+  assert.deepEqual(who("Spotify"), ["Spotify"]);
+  assert.deepEqual(who("Ada"), ["Spotify (Ada)"]);
+});
+
 test("an end that is over, or is no date, is not said", () => {
   for (const at of ["2027-03-01T00:00:00.000Z", "2027-99-99"]) {
     assert.deepEqual(said([account({ ends: { ...ends, at } })]), []);

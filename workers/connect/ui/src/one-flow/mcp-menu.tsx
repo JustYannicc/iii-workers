@@ -2,14 +2,17 @@
 import { useAtomSet } from "iii-effect-ui/react";
 import type { ReactNode } from "react";
 
+import { aloud } from "../called.ts";
 import { whyNotMcpTitle } from "../mcp-accounts.ts";
 import type { McpServiceShown } from "../mcp-accounts.ts";
+import { renamedTo } from "../personal.ts";
 import { announce, removeMcpAccount, renameMcpAccount } from "../state.ts";
 import { tidyTitle } from "../steps.ts";
 import { AccountUses } from "./account-uses.tsx";
 import type { Calls } from "./mcp-sign-in.ts";
 import { AccountMenu, noLimits } from "./menu-dialog.tsx";
 import type { AccountMenuEntry } from "./menu-dialog.tsx";
+import { calledOf } from "./service.ts";
 import type { Account, Service } from "./service.ts";
 
 export const McpMenu = ({
@@ -37,15 +40,15 @@ export const McpMenu = ({
   if (picked === undefined || row === undefined) {
     return null;
   }
-  const { name } = picked;
+  const called = calledOf(picked);
   const { agents = "unknown", label } = row;
   const account = { label, service: service.id };
   return (
     <AccountMenu
+      called={called}
       entry={entry}
       limits={noLimits(service.name)}
       logo={logo}
-      name={name}
       onClose={onClose}
       onRename={(typed) => {
         const title = tidyTitle(typed);
@@ -58,7 +61,7 @@ export const McpMenu = ({
         if (why === null) {
           void calls.run(async () => {
             await rename({ ...account, title });
-            say(`The account is now called ${title}.`);
+            say(renamedTo("The account", title));
           });
         }
         return why;
@@ -67,17 +70,18 @@ export const McpMenu = ({
         onRemove: () => {
           void calls.run(async () => {
             await remove(account);
-            say(`Removed ${name}.`);
+            say(`Removed ${aloud(called, `the ${service.name} account`)}.`);
           });
         },
-        says: `This signs the account out and removes it here. ${service.name} may still list the app as allowed. You can remove it there.`,
+        says: () =>
+          `This signs the account out and removes it here. ${service.name} may still list the app as allowed. You can remove it there.`,
       }}
       uses={
         <AccountUses
           // A list read without mcp-client says nothing of now, whatever its row still holds.
           agents={shown.row?.mcp_client === "cant_check" ? "unknown" : agents}
+          called={called}
           logo={logo}
-          name={name}
           onClose={onClose}
           service={service}
         />

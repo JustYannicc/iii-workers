@@ -150,8 +150,9 @@ export const inBrowserWaiting = (
 
 /**
  * What an event ends, and the sentence to announce for each wait it ends. The sentence names the
- * account by `who`, as its row shows it (an email, a login), or only the suite when the page does
- * not know who it is yet; never connect's name for the account, and nothing the event says in words.
+ * account by `who`, what stands readable for it on its row (a login, Account 2), or only the suite when
+ * the page does not know it yet or it is the suite's only one and its name is covered; never an email, connect's name for the
+ * account, or anything the event says in words.
  */
 export const settle = (
   waiting: readonly Waiting[],

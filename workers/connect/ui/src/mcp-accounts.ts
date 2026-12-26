@@ -12,6 +12,8 @@ import { labelFits, labelOf } from "../../src/mcp-names.ts";
 import { mcpTitles, whyNotTitle } from "../../src/mcp-titles.ts";
 import { freeName, isOwnLabel } from "../../src/own-label.ts";
 import { signInAddress } from "../../src/sign-in-address.ts";
+import { aloud, calledAmong, labelNumber, openly } from "./called.ts";
+import type { Called } from "./called.ts";
 import { attemptWords, SaidHere } from "./failure-words.ts";
 import type { Tab } from "./look.ts";
 import type { Opener } from "./sign-in-tab.ts";
@@ -72,6 +74,31 @@ export const titleOf = (
     name
   );
 };
+
+/**
+ * What an account goes by on its row. Only a name the person typed can be an email or a phone
+ * number: connect knows none of an MCP server's.
+ */
+export const mcpCalled = (
+  name: string,
+  accounts: readonly Pick<McpAccountRow, "label" | "title">[],
+  label: string
+): Called =>
+  calledAmong(
+    accounts
+      .toSorted((a, b) => labelNumber(a.label) - labelNumber(b.label))
+      .map((each) => ({
+        id: each.label,
+        name: titleOf(name, accounts, each.label),
+      }))
+  ).get(label) ?? openly(titleOf(name, accounts, label));
+
+/** An account as the page's messages name it. */
+export const mcpAloud = (
+  name: string,
+  accounts: readonly Pick<McpAccountRow, "label" | "title">[],
+  label: string
+): string => aloud(mcpCalled(name, accounts, label), name);
 
 /** Whether a title is the page's own for an account nobody named, which holds the service's name. */
 const ownTitle = (name: string, title: string) =>

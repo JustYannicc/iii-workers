@@ -1,3 +1,4 @@
+import type { Called } from "./called.ts";
 // Every account on the page as the list at its top takes it (ends-words.ts), whichever way it signs
 // in, each with the row it came from, so that a press there does what that row does. Plain data: it
 // reads nothing, and names no service.
@@ -5,13 +6,13 @@ import { namesIn } from "./choices.ts";
 import { cantCheck } from "./declared.ts";
 import { endsLines } from "./ends-words.ts";
 import type { EndsAccount, Wants } from "./ends-words.ts";
-import { accountTitle, secretPlace } from "./look.ts";
+import { accountTitle, calledIn, secretPlace } from "./look.ts";
 import {
   actsOn,
   chosenTitle,
   finishedSignIn,
+  mcpCalled,
   needsSignIn,
-  titleOf,
 } from "./mcp-accounts.ts";
 import type { McpAccountRow, McpRow, McpServiceShown } from "./mcp-accounts.ts";
 import { statusFrom } from "./one-flow/account-status.ts";
@@ -19,7 +20,7 @@ import { FIX_WORDS } from "./one-flow/status.ts";
 import { removingIn } from "./removing.ts";
 import type { Removing } from "./removing.ts";
 import type { ServiceRow } from "./service-list.ts";
-import { accountCalled, IDLE, inProgress } from "./steps.ts";
+import { IDLE, inProgress, stepCalled } from "./steps.ts";
 import type { Phase, StepAccountRow, StepRow } from "./steps.ts";
 import type { Account, AccountRow, Mutable, SuiteRow } from "./suites.ts";
 import type { Waiting } from "./waiting.ts";
@@ -116,6 +117,17 @@ const opensForm = (suite: SuiteRow, row: AccountRow): boolean =>
   secretPlace(suite, row)?.at === "app" &&
   statusFrom(suite, row).fix?.does !== "app";
 
+/** What the list calls an account: its name where that can be read, else what stands for it. */
+const titled = (
+  called: Called,
+  name = called.tag
+): Pick<EndsAccount, "covered" | "made" | "title"> => {
+  const made = called.made === undefined ? {} : { made: true as const };
+  return called.hidden === true
+    ? { ...made, covered: called, title: called.tag }
+    : { ...made, title: name };
+};
+
 const ofSuite = (
   suite: SuiteRow,
   accounts: readonly Account[],
@@ -151,7 +163,7 @@ const ofSuite = (
         waits.some((wait) => wait.account === row.account),
       // Nothing is asked of the person for an account they are removing.
       leaving: going.includes(row.account),
-      title: accountTitle(row).title,
+      ...titled(calledIn(suite, row), accountTitle(row).title),
       wants: wantsOf(suite, row),
     },
     suite,
@@ -176,7 +188,7 @@ const ofStep = (step: StepRow, phase: Phase): readonly ListedEnd[] =>
         inProgress(phase) &&
         "account" in phase &&
         phase.account === account.account,
-      title: accountCalled(account, step.name),
+      ...titled(stepCalled(step, account)),
     },
     step,
   }));
@@ -205,7 +217,7 @@ const ofMcp = (
       serviceName: service.name,
       signingIn:
         wait?.server === account.server && !finishedSignIn(wait, account),
-      title: titleOf(service.name, row.accounts, account.label),
+      ...titled(mcpCalled(service.name, row.accounts, account.label)),
     },
   }));
 };

@@ -1,13 +1,14 @@
 // An MCP server's accounts as the data the one flow draws: those connect adds, and those set up on
 // the console's own MCP page, which connect only signs in and out. The rules go by what a row says,
 // never by which server it is.
+import { withCalled } from "../called.ts";
 import { NOT_FINISHED } from "../failure-words.ts";
 import {
   CANT_CHECK,
   connectable,
   freeLabel,
+  mcpCalled,
   refuses,
-  titleOf,
   waitingFor,
 } from "../mcp-accounts.ts";
 import type {
@@ -225,13 +226,18 @@ export const mcpAccountsFrom = (
   };
   const rows = shown.row?.accounts ?? [];
   return rows.map((row) => {
+    const called = mcpCalled(shown.name, rows, row.label);
     const account: Mutable<Account> = {
       id: row.server,
-      name: titleOf(shown.name, rows, row.label),
+      name: called.tag,
+      ...withCalled(called),
       cannot: cannotFor(shown, row, busy),
       whyNot: whyNotFor(shown, row, busy),
       status: statusNow(row),
     };
+    if (called.hidden === true) {
+      account.nameless = true;
+    }
     if (checksOf(row)) {
       account.checks = true;
     }

@@ -24,7 +24,7 @@ const service: Service = {
   redirect: REDIRECT,
 };
 const app: App = {
-  accounts: ["Ada"],
+  accounts: [{ details: [], id: "ada", tag: "Ada" }],
   clientId: "work-client",
   inUse: true,
   name: "Work",

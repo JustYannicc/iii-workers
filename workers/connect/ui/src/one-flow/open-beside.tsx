@@ -190,6 +190,7 @@ const Strip = ({
 
 export const OpenBeside = ({
   children,
+  going,
   manage,
   onCancel,
   onContinue,
@@ -197,22 +198,31 @@ export const OpenBeside = ({
   opening,
   page,
   suite,
-  wait,
+  wait: shown,
 }: Pick<Entrance, "onContinue" | "opening" | "page" | "suite"> & {
   /** Beside the page's own wait. */
   readonly children?: ReactNode;
+  /**
+   * The accounts that are being removed: an open sign-in of theirs offers nothing. The others keep
+   * the numbers they have beside them.
+   */
+  readonly going: readonly string[];
   readonly manage: Manage;
   readonly onCancel: (row: AccountRow | undefined) => void;
   readonly onStart: Start;
   /** The page's wait, unless a dialog shows it. */
   readonly wait: Waiting | undefined;
 }) => {
+  const isGoing = (account: string | undefined) =>
+    account !== undefined && going.includes(account);
+  const wait = isGoing(shown?.account) ? undefined : shown;
   const waited =
     wait === undefined
       ? undefined
       : suite.accounts.find(({ account }) => account === wait.account);
   const others = suite.accounts.filter(
-    (row) => row !== waited && row.openSignIn !== undefined
+    (row) =>
+      row !== waited && row.openSignIn !== undefined && !isGoing(row.account)
   );
   const shared = { manage, onStart, opening, page, suite };
   return (

@@ -6,6 +6,8 @@
 
 import type { stepsList, StepShown } from "../../src/contracts.ts";
 import { readable } from "./account-name.ts";
+import { calledAmong, labelNumber, openly } from "./called.ts";
+import type { Called } from "./called.ts";
 
 type ListedStep = (typeof stepsList.output.Type)["services"][number];
 
@@ -207,9 +209,9 @@ export const accountCalled = (
 ): string => account.title ?? accountWho(account, network);
 
 /**
- * How an account is titled on its row, as a suite's accounts are (look.ts's accountTitle): the name
- * the person gave it, with who it is under it; until it has one, who it is, or the network's
- * account when it has no name to show. Its badge says its state.
+ * An account's name as its list has it, like a suite's (look.ts's accountTitle): the one the person
+ * gave it, with who it is; until it has one, who it is, or the network's account when it has no name
+ * to show. It may be a phone number: the page shows what stepCalled says.
  */
 export interface StepAccountTitle {
   readonly title: string;
@@ -231,6 +233,17 @@ export const stepAccountTitle = (
     ? { title }
     : { title, who: identity };
 };
+
+/** What an account goes by on its row. */
+export const stepCalled = (row: StepRow, account: StepAccountRow): Called =>
+  calledAmong(
+    row.accounts
+      .toSorted((a, b) => labelNumber(a.account) - labelNumber(b.account))
+      .map((each) => {
+        const { title, who } = stepAccountTitle(each, row.name);
+        return { id: each.account, name: title, who };
+      })
+  ).get(account.account) ?? openly("Account");
 
 /** The most a name Rename gives may hold, as connect takes it. */
 export const MOST_TITLE_LENGTH = 64;

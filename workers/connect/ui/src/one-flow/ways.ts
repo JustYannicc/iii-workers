@@ -2,7 +2,7 @@
 // app or a key beside a website. Each keeps its own accounts at connect; here they are one list,
 // and a new account starts with the choice between them.
 import { saysOldWorks } from "../failure-words.ts";
-import { noteOf } from "../look.ts";
+import { calledIn, noteOf } from "../look.ts";
 import type { Mutable, SuiteRow } from "../suites.ts";
 import type { Waiting } from "../waiting.ts";
 import { MENU } from "./flow.ts";
@@ -44,13 +44,44 @@ const noNewAccount = (
     : "Every account of the app has its website already.";
 };
 
+/**
+ * A website's choice of the app's account it belongs to, each by what it goes by on the app's row:
+ * connect names one after its email, and an option has no room for a cover.
+ */
+const withAppAccounts = (
+  service: Service,
+  app: SuiteRow | undefined
+): Service => {
+  const shownAs = (account: string): string =>
+    app?.accounts.some((row) => row.account === account) === true
+      ? calledIn(app, { account }).tag
+      : "An account that isn't listed yet";
+  return service.asks === undefined
+    ? service
+    : {
+        ...service,
+        asks: service.asks.map((asked) =>
+          asked.name === "app_account" && asked.options !== undefined
+            ? {
+                ...asked,
+                options: asked.options.map((option) => ({
+                  ...option,
+                  label: shownAs(option.value),
+                })),
+              }
+            : asked
+        ),
+      };
+};
+
 /** What the dialog needs for a new account through this way. */
 export const forNew = (
   suite: SuiteRow,
   suites: readonly SuiteRow[],
   wait: Waiting | undefined
 ): Service => {
-  const service = serviceFrom(suite);
+  const [app] = suites;
+  const service = withAppAccounts(serviceFrom(suite), app);
   const said = service.blocked ?? noNewAccount(suite, wait);
   const offered =
     service.cannotStart === undefined && said !== undefined
@@ -90,6 +121,7 @@ const statusNow = (
 /** An account while it is removed: who it is, and nothing to press. */
 const asRemoving = ({
   about,
+  called,
   id,
   isDefault,
   name,
@@ -103,6 +135,9 @@ const asRemoving = ({
   };
   if (about !== undefined) {
     shown.about = about;
+  }
+  if (called !== undefined) {
+    shown.called = called;
   }
   if (isDefault !== undefined) {
     shown.isDefault = isDefault;

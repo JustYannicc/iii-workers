@@ -39,6 +39,8 @@ const ROW: StepRow = {
 };
 const PHONE = "+41 79 000 00 01";
 const OTHER = "+41 79 000 00 02";
+/** What the only account goes by while its number is covered. */
+const ACCOUNT = "Account";
 const main: StepAccountRow = {
   account: "main",
   name: PHONE,
@@ -89,11 +91,12 @@ test("another account is a new one, naming none", async () => {
   assert.deepEqual(page.asked(), [step({})]);
 });
 
-test("a named account is titled by its name with who it is under it; Rename sends the name the person typed", async () => {
+test("a named account is titled by its name with who it is covered under it; Rename sends the name the person typed", async () => {
   const page = await drawStep(
     withAccounts({ ...main, account: "work", title: "work" })
   );
   assert.deepEqual(accountsIn(page.container), ["work"]);
+  await pressIn(lineOf(page.container, "work"), "Show phone number of work");
   assert.match(
     lineOf(page.container, "work").textContent,
     /\+41 79 000 00 01/u
@@ -111,11 +114,11 @@ test("a named account is titled by its name with who it is under it; Rename send
   ]);
 });
 
-test("an account not yet named is titled by who it is, never by connect's name for it", async () => {
+test("an account not yet named never goes by connect's name for it", async () => {
   const page = await drawStep(
     withAccounts({ ...main, account: "account-2", name: OTHER })
   );
-  assert.deepEqual(accountsIn(page.container), [OTHER]);
+  assert.deepEqual(accountsIn(page.container), [ACCOUNT]);
   assert.equal(page.text().includes("account-2"), false);
 });
 
@@ -319,14 +322,16 @@ test("the dialog moves on by itself, and ends on the account the list then has",
   page.listNext(withAccounts(main));
   await page.add();
   await vi.waitFor(() => {
-    assert.match(dialog().textContent, /Connected.*\+41 79 000 00 01/u);
+    assert.match(dialog().textContent, /Connected.*Account/u);
   });
+  await pressIn(dialog(), "Show phone number of Account");
+  assert.match(dialog().textContent, /\+41 79 000 00 01/u);
   await page.pressDialog("Done");
   assert.equal(dialogIsOpen(), false);
   assert.equal(page.asked().length, 1);
 });
 
-test("accounts by who they are: connected, or needing sign-in with the reason, each with the same menu", async () => {
+test("accounts by number, theirs covered: connected, or needing sign-in with the reason, each with the same menu", async () => {
   const page = await drawStep(
     withAccounts(main, {
       account: "account-2",
@@ -336,14 +341,14 @@ test("accounts by who they are: connected, or needing sign-in with the reason, e
       status: "needs_sign_in",
     })
   );
-  assert.match(lineOf(page.container, PHONE).textContent, /Connected/u);
+  assert.match(lineOf(page.container, "Account 1").textContent, /Connected/u);
   assert.match(
-    lineOf(page.container, OTHER).textContent,
+    lineOf(page.container, "Account 2").textContent,
     /Needs sign-in.*Chat signed this account out\. Sign in again\./u
   );
   assert.equal(page.text().includes("account-2"), false);
   assert.doesNotMatch(page.text(), INTERNAL);
-  const entries = await menuOf(page.container, PHONE);
+  const entries = await menuOf(page.container, "Account 1");
   assert.deepEqual(
     entries.map(({ name, off }) => [name, off]),
     [
@@ -359,12 +364,9 @@ test("accounts by who they are: connected, or needing sign-in with the reason, e
     entries[1]?.why,
     "It is signed in. To sign in as someone else, remove it first."
   );
-  assert.equal(page.fixOf(PHONE, "Sign in again") === undefined, true);
-  await page.fix(OTHER, "Sign in again");
-  assert.match(
-    dialog().textContent,
-    new RegExp(`^${OTHER.replace("+", "\\+")}`, "u")
-  );
+  assert.equal(page.fixOf("Account 1", "Sign in again") === undefined, true);
+  await page.fix("Account 2", "Sign in again");
+  assert.match(dialog().textContent, /^Account 2/u);
   assert.deepEqual(page.asked(), [step({ account: "account-2" })]);
 });
 
@@ -379,11 +381,11 @@ for (const key of ["steps.report.unavailable", "steps.report.held"]) {
         status: "needs_sign_in",
       })
     );
-    const line = lineOf(page.container, PHONE).textContent;
+    const line = lineOf(page.container, ACCOUNT).textContent;
     assert.match(line, /Error/u);
     assert.doesNotMatch(line, /Needs sign-in/u);
     assert.equal(line.split(reason).length, 2);
-    await page.fix(PHONE, "Check now");
+    await page.fix(ACCOUNT, "Check now");
     assert.deepEqual(page.asked(), [
       ["connect::steps::check", { account: "main", service: ROW.id }],
     ]);
@@ -402,7 +404,7 @@ test("one its worker could not reach stays connected; one its service holds back
     })
   );
   assert.match(
-    lineOf(away.container, PHONE).textContent,
+    lineOf(away.container, ACCOUNT).textContent,
     /Connected.*Couldn't check just now\. Last checked 5 minutes ago\./u
   );
   const held = withAccounts({
@@ -413,10 +415,10 @@ test("one its worker could not reach stays connected; one its service holds back
   });
   const page = await drawStep(held);
   assert.match(
-    lineOf(page.container, PHONE).textContent,
+    lineOf(page.container, ACCOUNT).textContent,
     /Error.*holding this account back.*Check now$/u
   );
-  assert.equal(page.fixOf(PHONE, "Sign in again") === undefined, true);
+  assert.equal(page.fixOf(ACCOUNT, "Sign in again") === undefined, true);
   assert.deepEqual(stepsUnder([held], "attention"), [held]);
   assert.deepEqual(stepsUnder([held], "connected"), []);
 });
@@ -443,15 +445,15 @@ const LEFTOVER = /You can remove the old entry under Linked devices/u;
 
 test("one its network is about to unlink is signed in again at once, straight to the new code; stopping it changes nothing", async () => {
   const page = await drawStep(ending, { steps: [NEW_CODE] });
-  const says = () => lineOf(page.container, PHONE).textContent;
+  const says = () => lineOf(page.container, ACCOUNT).textContent;
   assert.match(
     says(),
     /Connected.*Open Chat on your phone before .*, or it unlinks this server\./u
   );
-  const entries = await menuOf(page.container, PHONE);
+  const entries = await menuOf(page.container, ACCOUNT);
   const again = entries.find(({ name }) => name === "Sign in again");
   assert.deepEqual([again?.off, again?.why], [false, undefined]);
-  await page.fix(PHONE, "Sign in again");
+  await page.fix(ACCOUNT, "Sign in again");
   assert.deepEqual(page.asked(), [step({ account: "main" })]);
   await vi.waitFor(() => {
     assert.match(dialog().textContent, /[Ss]can/u);
@@ -468,12 +470,12 @@ test("once it is linked again its row says that the old entry can go, until the 
     steps: [{ account: "main", done: { name: PHONE } }],
   });
   page.listNext(withAccounts(main));
-  await page.fix(PHONE, "Sign in again");
+  await page.fix(ACCOUNT, "Sign in again");
   await vi.waitFor(() => {
     buttonIn(dialog(), "Done");
   });
   await page.pressDialog("Done");
-  assert.match(lineOf(page.container, PHONE).textContent, LEFTOVER);
+  assert.match(lineOf(page.container, ACCOUNT).textContent, LEFTOVER);
 });
 
 test("while a service's worker does not run, the menu says why nobody can sign in", async () => {
@@ -481,7 +483,7 @@ test("while a service's worker does not run, the menu says why nobody can sign i
     ...withAccounts({ ...main, status: "needs_sign_in" }),
     reach: "not_running",
   });
-  const entries = await menuOf(page.container, PHONE);
+  const entries = await menuOf(page.container, ACCOUNT);
   const again = entries.find(({ name }) => name === "Sign in again");
   assert.deepEqual(
     [again?.off, again?.why],
@@ -499,10 +501,10 @@ test("Check now on one its service holds back says when no answer came", async (
     }),
     { checks: () => ({ checked: false }) }
   );
-  await page.fix(PHONE, "Check now");
+  await page.fix(ACCOUNT, "Check now");
   await vi.waitFor(() => {
     assert.match(
-      lineOf(page.container, PHONE).textContent,
+      lineOf(page.container, ACCOUNT).textContent,
       /Error.*Couldn't check just now.*holding this account back/u
     );
   });
@@ -524,8 +526,8 @@ test.each([
       key === undefined ? reasoned : { ...reasoned, reason_key: key }
     )
   );
-  assert.match(lineOf(page.container, PHONE).textContent, /Needs sign-in/u);
-  assert.equal(page.fixOf(PHONE, "Sign in again")?.disabled, false);
+  assert.match(lineOf(page.container, ACCOUNT).textContent, /Needs sign-in/u);
+  assert.equal(page.fixOf(ACCOUNT, "Sign in again")?.disabled, false);
 });
 
 /** The line of a connected account whose worker last reported so many minutes ago, if ever. */
@@ -535,7 +537,7 @@ const reported = async (minutes?: number) => {
       ? main
       : { ...main, checked_at: new Date(NOW - minutes * 60_000).toISOString() };
   const page = await drawStep(withAccounts(account));
-  return lineOf(page.container, PHONE).textContent;
+  return lineOf(page.container, ACCOUNT).textContent;
 };
 
 test.each([
@@ -559,16 +561,16 @@ test("a removal its worker did not answer keeps the account and says why, with T
   const page = await drawStep(withAccounts(main), {
     forgets: { removed: false, why },
   });
-  await page.choose(PHONE, "Remove");
+  await page.choose(ACCOUNT, "Remove");
   await page.pressDialog("Remove");
   await vi.waitFor(() => {
     assert.match(
-      lineOf(page.container, PHONE).textContent,
+      lineOf(page.container, ACCOUNT).textContent,
       /Error.*may still be signed in on this machine/u
     );
   });
   // The person agreed already: it is asked once more, the same way.
-  await page.fix(PHONE, "Try again");
+  await page.fix(ACCOUNT, "Try again");
   assert.deepEqual(page.asked(), [forget("main"), forget("main")]);
 });
 
@@ -581,7 +583,7 @@ test("another page has it: Start here instead takes it over, for the account ask
       ],
     }
   );
-  await page.fix(PHONE, "Sign in again");
+  await page.fix(ACCOUNT, "Sign in again");
   assert.match(
     dialog().textContent,
     /Chat is being signed in on another page\./u
@@ -642,15 +644,15 @@ test.each([
   "a connected account whose worker's reach is %s is never called connected, nor gone",
   async (reach, says) => {
     const page = await drawStep({ ...withAccounts(main), reach });
-    const line = lineOf(page.container, PHONE).textContent;
+    const line = lineOf(page.container, ACCOUNT).textContent;
     assert.match(line, says);
     assert.match(line, /Error/u);
     assert.doesNotMatch(page.text(), /Connected|Needs sign-in/u);
     assert.doesNotMatch(page.text(), INTERNAL);
-    assert.equal(await isOff(page.container, PHONE, "Sign in again"), true);
+    assert.equal(await isOff(page.container, ACCOUNT, "Sign in again"), true);
     // Naming it reaches nothing but the page, so it is offered while its worker is away.
-    assert.equal(await isOff(page.container, PHONE, "Rename"), false);
-    assert.equal(await isOff(page.container, PHONE, "Remove"), false);
+    assert.equal(await isOff(page.container, ACCOUNT, "Rename"), false);
+    assert.equal(await isOff(page.container, ACCOUNT, "Remove"), false);
   }
 );
 
@@ -687,8 +689,8 @@ test("a row its worker says cannot start says why before anything is pressed", a
     unavailable: why,
   });
   assert.equal(kept.text().includes(why), true);
-  assert.equal(kept.fixOf(PHONE, "Sign in again")?.disabled, true);
-  assert.equal(await isOff(kept.container, PHONE, "Sign in again"), true);
+  assert.equal(kept.fixOf(ACCOUNT, "Sign in again")?.disabled, true);
+  assert.equal(await isOff(kept.container, ACCOUNT, "Sign in again"), true);
 });
 
 test("each account's own name tells its controls apart", async () => {
@@ -711,10 +713,9 @@ test("WhatsApp takes another account only when its registration permits several"
   assert.equal(many.adds(), true);
   for (const { name, title } of severalNumbers.accounts) {
     assert.ok(title !== undefined);
-    assert.equal(
-      lineOf(many.container, title).textContent.includes(name),
-      true
-    );
+    const line = lineOf(many.container, title);
+    assert.equal(line.textContent.includes(name), false);
+    buttonIn(line, `Show phone number of ${title}`);
   }
 });
 
@@ -737,9 +738,9 @@ const checkedAt = (minutes: number) =>
 test("Check now asks the account's worker, and no answer is said until there is a newer check", async () => {
   let checked = false;
   const page = await drawStep(checkedAt(5), { checks: () => ({ checked }) });
-  const says = () => lineOf(page.container, PHONE).textContent;
+  const says = () => lineOf(page.container, ACCOUNT).textContent;
   assert.match(says(), /Connected.*Checked 5 minutes ago/u);
-  await page.fix(PHONE, "Check now");
+  await page.fix(ACCOUNT, "Check now");
   await vi.waitFor(() => {
     assert.match(
       says(),
@@ -751,7 +752,7 @@ test("Check now asks the account's worker, and no answer is said until there is 
   ]);
   checked = true;
   page.listNext(checkedAt(0));
-  await page.fix(PHONE, "Check now");
+  await page.fix(ACCOUNT, "Check now");
   await vi.waitFor(() => {
     assert.match(says(), /Connected.*Checked just now/u);
   });

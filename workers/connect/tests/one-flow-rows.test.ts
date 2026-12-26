@@ -90,7 +90,10 @@ test("an app names its accounts as their rows do, and an outdated one is not off
   const withApp = { ...google, clients: [client] };
   const [shown] = accountsFrom(withApp);
   const [app] = appsFrom(withApp);
-  assert.deepEqual(app?.accounts, [shown?.name]);
+  assert.deepEqual(
+    app?.accounts.map(({ tag }) => tag),
+    [shown?.name]
+  );
   assert.equal(shown?.app, "one");
   assert.equal(app?.outdated, true);
 });

@@ -80,7 +80,7 @@ describe("connecting an account", () => {
   test("where each account needs its own app, a new one takes a free app or adds one", () => {
     const own = serviceOf("oauth", { appPerAccount: true });
     const taken = app("one", {
-      accounts: ["First workspace"],
+      accounts: [{ details: [], id: "first", tag: "First workspace" }],
       inUse: true,
       isDefault: true,
     });

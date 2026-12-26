@@ -2,6 +2,8 @@
 // parts that draw it asks which service it is, only what it is given; tests/one-flow.test.ts fails
 // when a service's name is written in the page's code.
 
+import { openly } from "../called.ts";
+import type { Called } from "../called.ts";
 import type { MenuEntry } from "./flow.ts";
 import type { Status } from "./status.ts";
 
@@ -138,8 +140,8 @@ export interface App {
   readonly noSecret?: true;
   /** An account signs in through it: it cannot be removed, nor become another app. */
   readonly inUse?: true;
-  /** The names of the accounts that sign in through it. */
-  readonly accounts: readonly string[];
+  /** What the accounts that sign in through it go by, each with connect's name for it. */
+  readonly accounts: readonly (Called & { readonly id: string })[];
   readonly isDefault?: true;
   /** It was made for an address the service no longer signs in at: no sign-in goes through it. */
   readonly outdated?: true;
@@ -147,8 +149,13 @@ export interface App {
 
 export interface Account {
   readonly id: string;
-  /** What the service calls it, unless the person renamed it. */
+  /**
+   * What stands readable for it: what the service calls it, unless the person renamed it; never an
+   * email or a phone number.
+   */
   readonly name: string;
+  /** Where it has an email, a phone number or a name made of one: these are drawn covered. */
+  readonly called?: Called;
   /** Nobody named it: its buttons say the service too, since other rows have one called the same. */
   readonly nameless?: true;
   readonly status: Status;
@@ -176,6 +183,9 @@ export interface Account {
   /** Why an entry that is off is off, in one short sentence under it. */
   readonly whyNot?: Readonly<Partial<Record<MenuEntry, string>>>;
 }
+
+export const calledOf = ({ called, name }: Account): Called =>
+  called ?? openly(name);
 
 /** What the person gave before a sign-in starts. */
 export interface Given {

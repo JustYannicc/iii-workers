@@ -11,14 +11,7 @@ import type { StepShown } from "../../src/contracts.ts";
 import { StepFlow } from "../../ui/src/one-flow/step-flow.tsx";
 import { useStepRows } from "../../ui/src/step-rows.ts";
 import type { StepRow } from "../../ui/src/steps.ts";
-import {
-  buttonIn,
-  choose,
-  dialog,
-  findButton,
-  fix,
-  pressIn,
-} from "./flow-dom.ts";
+import { buttonIn, choose, dialog, findOwn, fix, pressIn } from "./flow-dom.ts";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -125,7 +118,7 @@ export const drawStep = async (
     container,
     /** An account's one button, if it has one. */
     fixOf: (account: string, does: string) =>
-      findButton(container, `${does}: ${account}`),
+      findOwn(container, `${does}:`, account),
     fix: async (account: string, does: string) => {
       await fix(container, account, does);
     },

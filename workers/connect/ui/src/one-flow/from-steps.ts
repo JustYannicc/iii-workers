@@ -1,7 +1,14 @@
 // A service whose own worker signs its accounts in, as the data the one flow draws, and where its
 // sign-in stands. The rules go by what the row and the step say, never by which service it is.
+import { withCalled } from "../called.ts";
 import { reportIsOld } from "../look.ts";
-import { isHeld, runs, signInOf, stepAccountTitle } from "../steps.ts";
+import {
+  isHeld,
+  runs,
+  signInOf,
+  stepAccountTitle,
+  stepCalled,
+} from "../steps.ts";
 import type { Phase, StepAccountRow, StepRow } from "../steps.ts";
 import type { Mutable } from "../suites.ts";
 import { withEnd } from "./ends.ts";
@@ -142,10 +149,11 @@ export const stepAccountsFrom = (
 ): readonly Account[] => {
   const { busy = false, kept = NONE, linkedAgain, renaming = NONE } = beside;
   return row.accounts.map((each) => {
-    const { title, who } = stepAccountTitle(each, row.name);
+    const { who = "" } = stepAccountTitle(each, row.name);
+    const called = stepCalled(row, each);
     const status = statusOf(row, each, kept[each.account], beside);
     const about = [
-      who,
+      who === "" || called.details.includes(who) ? undefined : who,
       status.state === "needs_sign_in" ? each.reason : undefined,
       renaming[each.account],
       each.account === linkedAgain &&
@@ -159,9 +167,13 @@ export const stepAccountsFrom = (
       about,
       cannot: why === undefined ? [] : ["again"],
       id: each.account,
-      name: title,
+      name: called.tag,
       status,
+      ...withCalled(called),
     };
+    if (called.hidden === true) {
+      account.nameless = true;
+    }
     if (why !== undefined) {
       account.whyNot = { again: why };
     }

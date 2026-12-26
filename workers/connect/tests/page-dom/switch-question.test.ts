@@ -87,7 +87,7 @@ const page = async (listed: ServiceEntry) => {
     }
   });
   const drawn = await mountConnections(client);
-  await click(drawn.button("More for work@example.com"));
+  await click(drawn.button("More for Account 2 at Tasks"));
   await click(
     [...document.querySelectorAll('[role="menuitem"]')].find(
       (item) => item.textContent === "Make default"

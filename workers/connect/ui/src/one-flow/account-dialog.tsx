@@ -1,14 +1,18 @@
 // The one dialog an account is connected in, for every service and for its first account as for its
 // tenth. What it asks follows from the service's kind and from what its description says.
 import { Dialog } from "console-blocks/dialog";
+import { usePrivateQuestion } from "iii-effect-ui/react";
 import { CircleCheckIcon } from "lucide-react";
 import { useId, useState } from "react";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 
+import { inQuestion } from "../called.ts";
+import type { Called } from "../called.ts";
 import { useHoldsRow } from "../holds-row.tsx";
 import type { Opener } from "../sign-in-tab.ts";
 import { AppForm, Said } from "./app-form.tsx";
 import { Ask } from "./ask.tsx";
+import { AccountDetails, Covered } from "./covered.tsx";
 import { Footer } from "./dialog-footer.tsx";
 import type { Retry } from "./dialog-footer.tsx";
 import { appNow, isOwnApp } from "./flow.ts";
@@ -33,8 +37,13 @@ const Done = ({
         className="size-4 shrink-0 text-emerald-700 dark:text-emerald-400"
       />
       {step.account ?? `iii keeps it for ${service.name}.`}
+      {step.called !== undefined && <AccountDetails called={step.called} />}
     </p>
-    {step.said !== undefined && <p className="text-pretty">{step.said}</p>}
+    {step.said !== undefined && (
+      <p className="text-pretty">
+        <Covered called={step.called} text={step.said} />
+      </p>
+    )}
     {step.off !== undefined && (
       <p className="text-muted-foreground text-pretty">{step.off}</p>
     )}
@@ -136,6 +145,27 @@ const whyAnApp = (service: Service, isFirst: boolean): string | undefined => {
     : undefined;
 };
 
+/**
+ * How the dialog names the account that signs in again: readable in its title, with its details
+ * covered below. Before a key kept here is replaced it asks, so its title says them openly.
+ */
+const useNamed = (
+  account: Called | undefined,
+  { at }: Step,
+  replaces: boolean
+) => {
+  const { live, wasRead } = usePrivateQuestion();
+  if (account === undefined || (at !== "ask" && at !== "waiting")) {
+    return {};
+  }
+  if (replaces && at === "ask") {
+    return { isMeant: wasRead, title: inQuestion(account, live) };
+  }
+  return account.details.length === 0
+    ? { title: account.tag }
+    : { details: <AccountDetails called={account} />, title: account.tag };
+};
+
 export const AccountDialog = ({
   about,
   account,
@@ -163,7 +193,7 @@ export const AccountDialog = ({
   /** Beside what is asked, or beside the sign-in that waits. */
   readonly about?: ReactNode;
   /** The account that signs in again; none for a new one. */
-  readonly account?: string | undefined;
+  readonly account?: Called | undefined;
   readonly apps: readonly App[];
   /** Which try it is, so that another one waits anew. */
   readonly attempt?: string | undefined;
@@ -207,15 +237,16 @@ export const AccountDialog = ({
   const none =
     apps.every(({ outdated }) => outdated === true) &&
     service.automatic !== true;
+  const named = useNamed(account, step, replaces);
+  const whyApp =
+    step.at === "app" && editing === undefined
+      ? whyAnApp(service, none)
+      : undefined;
   // Before anything of one way in was given; its first app's form is where some of them start.
   const chooses = step.at === "ask" || (step.at === "app" && none);
   return (
     <Dialog
-      description={
-        step.at === "app" && editing === undefined
-          ? whyAnApp(service, none)
-          : undefined
-      }
+      description={named.details ?? whyApp}
       footer={
         <Footer
           asksApp={
@@ -239,7 +270,7 @@ export const AccountDialog = ({
       logo={logo}
       onClose={onClose}
       open
-      title={titleOf(step, service, account, editing)}
+      title={titleOf(step, service, named.title, editing)}
     >
       {chooses && <WayChoice onChange={onWay} service={service} />}
       {step.at === "ask" && (
@@ -251,6 +282,7 @@ export const AccountDialog = ({
           flow={flow}
           formId={formId}
           key={service.id}
+          isMeant={named.isMeant}
           onConnect={onConnect}
           onHappen={onHappen}
           service={service}
