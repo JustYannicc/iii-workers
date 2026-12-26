@@ -4,7 +4,7 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-# Only what was red in run 51835173852; the rest is green there.
+# Only what was red in run 51956765906, and a renamed test; the rest is green there.
 # A stack of commits, each on top of the one before; L0 is main. L13 goes on L9.
 env:
   L0: 853b8350d842bf8a126a52f2640b1584e6daa84c
@@ -19,7 +19,7 @@ env:
   L9: 316186ca6163d368f83036e261bd43f758f75dd2
   L10: cd77e125502c1bca4e46fcf1f2ef26388c95470f
   L11: e21d825f1d32bf46787680b176de910ba1e2ba64
-  L12: a2d00c657b64ad7f965601e3557ea26ff5f565f1
+  L12: fdf5ba33c2897ce44759bc2b9e545044252095f8
   L13: 42467db5bafa652e2c24a2cefb28a8aa911152cb
 
 jobs:
@@ -30,11 +30,7 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: format-claude-code, layers: "6 7 10 12", kind: linted, crates: provider-claude-code, pages: "llm-router provider-claude-code" }
-          - { name: llm-router, layers: "3 5 12", kind: router, pages: llm-router, engine: true }
-          - { name: kimi, layers: "12", kind: crates, crates: provider-kimi, pages: "llm-router provider-kimi", engine: true }
-          - { name: harness-new-chats, layers: "13", kind: harness, pages: harness, engine: true }
-          - { name: eval, layers: "11", kind: evals, pages: "harness eval" }
+          - { name: kimi, layers: "12", kind: crates, crates: "provider-kimi provider-xai", pages: "llm-router provider-kimi provider-xai", engine: true }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
