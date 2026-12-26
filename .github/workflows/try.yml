@@ -39,4 +39,4 @@ jobs:
           pnpm exec playwright test e2e/zz-first-send.spec.ts --reporter=line --workers=1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
-        with: { name: pics, path: "pics/\nade/web/test-results/", retention-days: 3, if-no-files-found: ignore }
+        with: { name: pics, path: "pics/\ntarget/console-e2e/playwright-output/**/*.png\ntarget/console-e2e/playwright-output/**/error-context.md", retention-days: 3, if-no-files-found: ignore }
