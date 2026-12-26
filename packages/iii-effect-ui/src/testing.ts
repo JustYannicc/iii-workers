@@ -7,9 +7,21 @@ import type { ExtensionIii, ObserveSource } from "@iii-dev/console-ui";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { ENVELOPE_KEY, FORMAT } from "iii-effect/client";
 
-import { consoleClient } from "./page.ts";
+import { consoleClient, unobservable } from "./page.ts";
 
 export const BROWSER = "console-test";
+
+/** Fails the test: thrown where the page names the function, so the stack shows the line. */
+const refuseUnobservable = (id: string): never => {
+  throw new Error(
+    `${id} says observable: false, so iii refuses a page that observes it: name it in outdatedBy, and observe an event that says what it changed`
+  );
+};
+// Whichever a test imports first, this module or the page's state.
+for (const id of unobservable.ids) {
+  refuseUnobservable(id);
+}
+unobservable.found = refuseUnobservable;
 
 /**
  * A typed failure as a worker sends it: the envelope iii-effect puts in the rejected call's

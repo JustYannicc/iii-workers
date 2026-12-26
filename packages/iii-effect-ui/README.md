@@ -95,7 +95,7 @@ A page shows what changes elsewhere without a reload, and what it asks of the en
 
 A page with a pace of its own says `{ paced: false }` in the options: each change is read at once, and only a read that failed after a reconnect is made again. The gateway's page does, which clears a figure the moment it may be old and reads every minute by itself.
 
-Refreshing the atom (`useAtomRefresh`, `registry.refresh`) reads at once, whatever the pace. A function that takes a secret says `observable: false`, and the engine refuses its observers: raise an event for what it changed, and name that in `refreshOn`.
+Refreshing the atom (`useAtomRefresh`, `registry.refresh`) reads at once, whatever the pace. A function that takes a secret says `observable: false`, and the engine refuses its observers: raise an event for what it changed, and name that in `refreshOn`. A page that names the contract of such a function among what it observes fails its own tests there, as soon as they import `iii-effect-ui/testing`; one that runs all the same says so once in the browser's log and observes the rest. Name it in `outdatedBy` instead when its call changes the answer. Only a contract says so: a function named by its id alone isn't checked.
 
 ## The last data at once
 
