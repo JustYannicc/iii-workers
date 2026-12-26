@@ -1,6 +1,7 @@
 import * as Cause from "effect/Cause";
 // Calls and observers as Effects, typed by the callee's contract.
 import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -20,7 +21,12 @@ import type {
   ObserverFilter,
   ObserveSource,
 } from "./service.ts";
-import { callFailure, decodeOutput, encodeInput } from "./wire-call.ts";
+import {
+  callFailure,
+  decodeOutput,
+  encodeInput,
+  isWordOf,
+} from "./wire-call.ts";
 
 export interface CallOptions {
   /** How long to wait for the result; the engine's default when absent. */
@@ -183,6 +189,25 @@ const failureOf =
   };
 
 /**
+ * Whether a call is made again when the function called did not start, since the engine did not say
+ * who called it. `serve` says so around the handler of a function that acts in a person's name
+ * (`onBehalf`): it may have used up the person's approval by then, for something not done yet.
+ * Each try has the call's whole timeout. Elsewhere the caller decides, and a call holds nothing of
+ * its input meanwhile.
+ */
+export const CallsAgain = Context.Reference<boolean>("iii-effect/CallsAgain", {
+  defaultValue: () => false,
+});
+const AGAIN_AT_MOST = 2;
+
+/**
+ * Whether `failure` is function `id`'s own word that it did not start (`caller_unanswered`). One
+ * it passes on from a call of its own says nothing of what it did before.
+ */
+const neverStarted = (failure: CallFailed, id: string): boolean =>
+  failure.code === "caller_unanswered" && isWordOf(failure, id);
+
+/**
  * Call a function by its contract: input encoded, result decoded, its typed failures kept. While
  * the answer is outstanding nothing of the call holds the input or the payload it sent (a client
  * may hold a call while its connection is down, and a payload can carry a secret); only the
@@ -204,7 +229,20 @@ const callInternal = <I, O, E>(
   const effect = needsDeadline
     ? Effect.suspend(() => callWith({ value: undefined }))
     : callWith(undefined);
-  return effect.pipe(Effect.withSpan(`call ${spec.id}`));
+  // Not Effect.retry: pages load this file, and its schedules are heavy.
+  const upTo = (more: number): typeof effect =>
+    more === 0
+      ? effect
+      : effect.pipe(
+          Effect.catchIf(
+            (failure): failure is CallFailed =>
+              failure instanceof CallFailed && neverStarted(failure, spec.id),
+            () => upTo(more - 1)
+          )
+        );
+  return CallsAgain.use((again) => (again ? upTo(AGAIN_AT_MOST) : effect)).pipe(
+    Effect.withSpan(`call ${spec.id}`)
+  );
 };
 
 export const call = <I, O, E>(
@@ -265,16 +303,27 @@ export const raise = <I, O, E>(
 ): Effect.Effect<O, E | CallFailed, IIIWorker> =>
   call(event, input, { ...options, dispatch: "remote" });
 
-const NEVER_LANDED = new Set(["function_not_found", "FORBIDDEN"]);
+const NEVER_LANDED = new Set([
+  "caller_unanswered",
+  "function_not_found",
+  "FORBIDDEN",
+]);
 
 /**
- * Whether a failed `raise` never reached anyone: the engine refused it (`function_not_found`,
- * `FORBIDDEN`), so the event is still due. Any other failure may have landed (`TIMEOUT`, an
+ * Whether a failed `raise` or `call` of `of` never reached its handler: the engine refused it
+ * (`function_not_found`, `FORBIDDEN`), or did not say who called one that asks
+ * (`caller_unanswered`), so nothing was done and it is still due. A failure `of` passes on from a call of its own proves
+ * nothing, whatever its code: `of` may have acted before. Any other failure may have landed (`TIMEOUT`, an
  * interruption, a lost answer; a raise made while the worker had no connection is held by the
  * SDK and fails as `TIMEOUT`, which does not say whether it was sent).
  */
-export const neverLanded = (failure: { readonly _tag: string }): boolean =>
-  failure instanceof CallFailed && NEVER_LANDED.has(failure.code);
+export const neverLanded = (
+  failure: { readonly _tag: string },
+  of: FunctionRef
+): boolean =>
+  failure instanceof CallFailed &&
+  NEVER_LANDED.has(failure.code) &&
+  isWordOf(failure, functionId(of));
 
 /**
  * Run `target` on every call of `source` for as long as the scope lives. Succeeds once the

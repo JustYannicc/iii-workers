@@ -6,9 +6,10 @@
 // only while the page shows exactly those facts right before the step that acts. Nothing here sees
 // the session, a cookie or a card.
 import { Effect, Schema } from "effect";
-import { EvlogLogger, implement } from "iii-effect";
+import { EvlogLogger, implement, neverLanded } from "iii-effect";
 import { quotes, refusing } from "person-approval";
 import type { ApprovalSpec, PersonApproved } from "person-approval";
+import { run, SiteUnavailable } from "web-sessions/contracts";
 import type { MaybeDone, Step } from "web-sessions/site";
 
 import {
@@ -275,10 +276,19 @@ const act = (
     });
     const after = yield* actOn({ account, intent, steps }).pipe(
       Effect.flatMap(({ results }) => pageSays(results)),
-      // Sent, and no answer: it may have happened. Never "unavailable", which says it did not.
-      Effect.catchTag("CallFailed", ({ message }) =>
+      // Sent, and no answer: it may have happened. "Unavailable" says it did not, so only a call
+      // that web-sessions surely never ran is that.
+      Effect.catchTag("CallFailed", (failed) =>
         Effect.fail(
-          new OutcomeUnknown({ action: plan.action, reason: message })
+          neverLanded(failed, run)
+            ? new SiteUnavailable({
+                reason: `nothing was done: ${failed.message}`,
+                site: luma.site.id,
+              })
+            : new OutcomeUnknown({
+                action: plan.action,
+                reason: failed.message,
+              })
         )
       ),
       Effect.catchTag("MaybeDone", (failure) =>

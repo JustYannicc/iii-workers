@@ -1,7 +1,7 @@
 // Both kinds of request go through web-sessions. Only a member call uses the
 // account's session. The public timetable is read as a visitor.
 import { Effect, Layer } from "effect";
-import { call } from "iii-effect";
+import { call, neverLanded } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { json, listAccounts } from "web-sessions/contracts";
 import type {
@@ -63,15 +63,17 @@ const answered = (
     Effect.map((answer) => ({ body: answer.body, status: answer.status })),
     Effect.catchTags({
       // No answer in time: a change may still have been sent, since web-sessions waits for the
-      // account's turn before it sends.
+      // account's turn before it sends. A call it surely never ran sent nothing.
       CallFailed: (failed) =>
         Effect.fail(
-          new AsvzUnavailable({
-            reason:
-              method === "GET"
-                ? `web-sessions did not answer: ${failed.message}`
-                : `web-sessions did not answer (${failed.message}); the change may have happened, so check before trying again`,
-          })
+          method !== "GET" && neverLanded(failed, json)
+            ? refused(shown, `nothing was sent: ${failed.message}`)
+            : new AsvzUnavailable({
+                reason:
+                  method === "GET"
+                    ? `web-sessions did not answer: ${failed.message}`
+                    : `web-sessions did not answer (${failed.message}); the change may have happened, so check before trying again`,
+              })
         ),
       // A committing step that acted and then lost its answer: the write may have happened.
       MaybeDone: (maybe) =>

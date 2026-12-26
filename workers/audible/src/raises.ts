@@ -6,6 +6,7 @@
 import { Effect } from "effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
 import { EvlogLogger, neverLanded } from "iii-effect";
+import type { AnySpec } from "iii-effect/contract";
 
 export type Counted = "arrived" | "purchases" | "sales";
 
@@ -13,6 +14,8 @@ export type Counted = "arrived" | "purchases" | "sales";
 export interface Raising {
   readonly key: string;
   readonly counts: Counted;
+  /** The function it raises. */
+  readonly event: AnySpec;
   readonly send: Effect.Effect<void, CallFailed, IIIWorker>;
 }
 
@@ -40,7 +43,7 @@ export const raiseEach = (
       raised: { arrived: 0, purchases: 0, sales: 0 },
     };
     const notRaised: Record<string, string> = {};
-    for (const { counts, key, send } of raisings) {
+    for (const { counts, event, key, send } of raisings) {
       const tries = before[key] ?? 0;
       if (tries >= attempts) {
         // The bound was lowered below what it already had: given up without another try.
@@ -56,7 +59,7 @@ export const raiseEach = (
         continue;
       }
       notRaised[key] = failed.code;
-      const now = neverLanded(failed) ? tries : tries + 1;
+      const now = neverLanded(failed, event) ? tries : tries + 1;
       if (now >= attempts) {
         outcome.gaveUp.push(key);
       } else {

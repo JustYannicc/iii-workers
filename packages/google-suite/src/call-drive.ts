@@ -22,6 +22,13 @@ const meaning = (code: string, readOnly: boolean) => {
       service: "google-drive",
     });
   }
+  if (code === "caller_unanswered") {
+    return new ServiceUnavailable({
+      reason:
+        "the engine did not say who called the google-drive worker, and nothing was done; try again",
+      service: "google-drive",
+    });
+  }
   if (code === "invalid_input") {
     return new ServiceRefused({
       reason:

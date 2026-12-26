@@ -1,7 +1,7 @@
 // `iii-effect/client`: calling and observing functions by their contracts, and the IIIWorker they
 // run on, with nothing that needs Node. A page provides its own IIIWorker (iii-effect-ui does, over
 // iii's console) and calls its worker's functions exactly as another worker does.
-export { call, observe, reconnects } from "./call.ts";
+export { call, neverLanded, observe, reconnects } from "./call.ts";
 export type { CallOptions } from "./call.ts";
 export { IIIWorker } from "./service.ts";
 export type {

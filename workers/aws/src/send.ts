@@ -137,6 +137,7 @@ const NOT_SENT = new Set([
   "invalid_input",
   "function_not_found",
   "FORBIDDEN",
+  "caller_unanswered",
   "denied",
   "held",
   "rules_unavailable",

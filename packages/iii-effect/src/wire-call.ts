@@ -95,6 +95,7 @@ const cleanRedacted = <E>(
 const redactedBuiltInCodes = new Map<string, string>([
   ["Denied", "denied"],
   ["FailureDetailUnavailable", "FailureDetailUnavailable"],
+  ["CallerUnanswered", "caller_unanswered"],
   ["Held", "held"],
   ["Interrupted", "interrupted"],
   ["InvalidInput", "invalid_input"],
@@ -197,7 +198,7 @@ const redactedCallFailure = <E, R>(
   });
   const redacted = cleanRedacted(spec, raw, body.complete === true).pipe(
     Effect.map((maybeFailure) =>
-      Option.isSome(maybeFailure) ? maybeFailure.value : fallback
+      Option.isSome(maybeFailure) ? typedOf(maybeFailure.value) : fallback
     )
   );
   const reference = Option.getOrUndefined(
@@ -250,7 +251,7 @@ const redactedCallFailure = <E, R>(
                       );
                       return encodedJson !== undefined &&
                         tagOfJson(encodedJson) === tag
-                        ? Effect.fail(fullFailure)
+                        ? Effect.fail(typedOf(fullFailure))
                         : Effect.fail(redactedFailure);
                     },
                   })
@@ -262,6 +263,26 @@ const redactedCallFailure = <E, R>(
     )
   );
 };
+
+// The `CallFailed`s a function gave as its own typed failure: it passed on what a call of its own
+// came to, so their code says nothing of the function itself, even where they name it (one that is
+// reached again further in).
+const passedOn = new WeakSet<CallFailed>();
+const typedOf = <E>(failure: E): E => {
+  if (failure instanceof CallFailed) {
+    passedOn.add(failure);
+  }
+  return failure;
+};
+
+/**
+ * Whether `failure` is word of function `id` itself, or of the engine about calling it: not one
+ * that `id`, or a function before it, passed on.
+ */
+export const isWordOf = (failure: CallFailed, id: string): boolean =>
+  failure.functionId === id &&
+  failure.origin === undefined &&
+  !passedOn.has(failure);
 
 /**
  * The failure a call surfaces. A message that is not an envelope is iii's own failure, kept as it
@@ -341,7 +362,7 @@ export const callFailure = <E, R = never>(
   return Schema.decodeUnknownEffect(spec.json.error)(raw).pipe(
     Effect.matchEffect({
       onFailure: (issue) => undecodable(issue.message),
-      onSuccess: (typed) => Effect.fail(typed),
+      onSuccess: (typed) => Effect.fail(typedOf(typed)),
     })
   );
 };

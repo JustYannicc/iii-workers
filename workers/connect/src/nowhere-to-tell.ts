@@ -48,10 +48,7 @@ export const NotTold = Schema.Union([
 ]);
 
 /** The two calls a message goes through before anything is sent. */
-const DOORS: ReadonlySet<string> = new Set([
-  "messages::notes::send",
-  "notify::send",
-]);
+const DOORS = ["messages::notes::send", "notify::send"] as const;
 
 /**
  * Whether the same notice may go again at once: it surely reached nobody, or notify knows by its id
@@ -60,7 +57,7 @@ const DOORS: ReadonlySet<string> = new Set([
  */
 export const mayGoAgain = (failure: typeof NotTold.Type): boolean =>
   failure instanceof CallFailed
-    ? DOORS.has(failure.functionId) && neverLanded(failure)
+    ? DOORS.some((door) => neverLanded(failure, door))
     : !Schema.is(Schema.Union([WithNotify, Unsure]))(failure);
 
 export const isUnsure = Schema.is(Unsure);

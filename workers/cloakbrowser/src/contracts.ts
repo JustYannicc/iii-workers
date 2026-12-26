@@ -2,8 +2,9 @@
 // Chromium when its `chromium_provider` names this worker, and a status.
 //
 // `launch` is the browser's provider contract, as it calls `<worker>::browser::launch`: a failure is
-// a reply, `{ error: { code, message } }`, never a thrown error, and the browser passes on only the
-// codes not_configured, unsupported_platform, unavailable and refused. The reply carries the
+// a reply, `{ error: { code, message } }`, and the browser passes on only the codes not_configured,
+// unsupported_platform, unavailable and refused. Only while the engine does not say who calls is it a
+// failed call (`caller_unanswered`); the browser launches its own Chromium then too. The reply carries the
 // licence key twice (the download's header and the launch's environment), so it answers the
 // browser worker alone and nobody may observe it.
 import { Schema } from "effect";
