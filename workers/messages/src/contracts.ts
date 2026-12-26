@@ -24,6 +24,7 @@ import {
   NotSupported,
   NotWhatWasShown,
   optional,
+  OutcomeUnknown,
   Person,
   Refused,
   said,
@@ -39,6 +40,7 @@ export {
   NotRaised,
   NotSupported,
   NotWhatWasShown,
+  OutcomeUnknown,
   Refused,
   TooFast,
 } from "./model.ts";
@@ -56,11 +58,17 @@ export const Failure = Schema.Union([
   CallFailed,
 ]);
 
+/** What a write only the person sees can fail with: it may also have happened unconfirmed. */
+export const OwnWriteFailure = Schema.Union([Failure, OutcomeUnknown]);
+
 /**
- * What a write others can see can fail with: anything a hub function can, and the person's
- * approval of exactly that call missing.
+ * What a write others can see can fail with: anything a write can, and the person's approval of
+ * exactly that call missing.
  */
-export const WriteFailure = Schema.Union([Failure, NeedsPersonApproval]);
+export const WriteFailure = Schema.Union([
+  OwnWriteFailure,
+  NeedsPersonApproval,
+]);
 
 /**
  * Which of the person's accounts a write is sent from, as the approval names it: the account's own
@@ -281,7 +289,7 @@ export const notesSend = defineFunction({
   ...write,
   description:
     "Tells the person something: sends a plain text to their own chat, the first chat named in MESSAGES_OWN_CHATS that holds nobody but the account when it is sent. It takes no chat and no recipient and reaches nobody else, so it needs no approval and a worker or a schedule may call it unattended; it keeps the pace of other sends. To write to anyone else, messages::send.",
-  error: Schema.Union([Failure, NoOwnChat]),
+  error: Schema.Union([OwnWriteFailure, NoOwnChat]),
   id: "messages::notes::send",
   input: Schema.Struct({
     text: Schema.String.check(Schema.isNonEmpty()).annotate({
@@ -344,7 +352,7 @@ export const chatsArrange = defineFunction({
   ...ownWrite,
   description:
     "Archives or unarchives, mutes, pins or marks a chat low priority: only the person sees it, so it needs no approval.",
-  error: Failure,
+  error: OwnWriteFailure,
   id: "messages::chats::arrange",
   input: shown(op.ChatsArrangeInput.fields),
   output: op.Done,
@@ -361,7 +369,7 @@ export const markRead = defineFunction({
 export const markUnread = defineFunction({
   ...ownWrite,
   description: "Marks a chat unread, for the person to come back to.",
-  error: Failure,
+  error: OwnWriteFailure,
   id: "messages::chats::mark-unread",
   input: shown(op.ChatInput.fields),
   output: op.Done,

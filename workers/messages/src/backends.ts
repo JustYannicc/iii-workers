@@ -7,7 +7,12 @@ import type { FunctionSpec, IIIWorker } from "iii-effect";
 
 import { backendContracts, backendWorker } from "./backend.ts";
 import type { BackendContracts } from "./backend.ts";
-import { BACKEND_NAME, BackendUnavailable, NoSuchBackend } from "./model.ts";
+import {
+  BACKEND_NAME,
+  BackendUnavailable,
+  NoSuchBackend,
+  OutcomeUnknown,
+} from "./model.ts";
 import { settings } from "./settings.ts";
 
 export const listFunctions = defineFunction({
@@ -37,11 +42,45 @@ export const running: Effect.Effect<readonly string[], CallFailed, IIIWorker> =
     )
   );
 
+/** The backend is not running; which ones are, as far as the engine says. */
+const notRunning = (backend: string) =>
+  running.pipe(
+    // Swallowed on purpose: the list only names the running backends in a NoSuchBackend that fails
+    // the call anyway.
+    Effect.catch(() => Effect.succeed<readonly string[]>([])),
+    Effect.flatMap((names) =>
+      Effect.fail(new NoSuchBackend({ backend, running: names }))
+    )
+  );
+
 /**
  * Calls one backend's function. A backend that is not running is `NoSuchBackend`, naming those
- * that are; one that does not answer in time is `BackendUnavailable`. What the backend says
- * itself passes on as it is.
+ * that are. What the backend says itself passes on as it is.
  */
+const reach = <I, O, E>(
+  backend: string,
+  pick: (contracts: BackendContracts) => FunctionSpec<I, O, E>,
+  input: NoInfer<I>,
+  seconds: number
+) =>
+  Effect.gen(function* reaching() {
+    return yield* call(pick(backendContracts(backend)), input, {
+      timeout: `${seconds} seconds`,
+    }).pipe(
+      Effect.catch(
+        (
+          error: E | CallFailed
+        ): Effect.Effect<never, E | CallFailed | NoSuchBackend, IIIWorker> =>
+          error instanceof CallFailed && error.code === "function_not_found"
+            ? notRunning(backend)
+            : Effect.fail(error)
+      )
+    );
+  });
+
+const noAnswerIn = (seconds: number) => `no answer in ${seconds} seconds`;
+
+/** Asks a backend to read. One that does not answer in time is `BackendUnavailable`. */
 export const ask = <I, O, E>(
   backend: string,
   pick: (contracts: BackendContracts) => FunctionSpec<I, O, E>,
@@ -49,44 +88,50 @@ export const ask = <I, O, E>(
 ) =>
   Effect.gen(function* asking() {
     const { backendSeconds } = yield* settings.get;
-    const settle = (
-      failed: CallFailed
-    ): Effect.Effect<
-      never,
-      CallFailed | NoSuchBackend | BackendUnavailable,
-      IIIWorker
-    > => {
-      if (failed.code === "function_not_found") {
-        return running.pipe(
-          // Swallowed on purpose: the list only names the running backends in a NoSuchBackend
-          // that fails the call anyway.
-          Effect.catch(() => Effect.succeed<readonly string[]>([])),
-          Effect.flatMap((names) =>
-            Effect.fail(new NoSuchBackend({ backend, running: names }))
-          )
-        );
-      }
-      if (failed.code === "TIMEOUT") {
-        return Effect.fail(
-          new BackendUnavailable({
-            backend,
-            reason: `no answer in ${backendSeconds} seconds`,
-          })
-        );
-      }
-      return Effect.fail(failed);
-    };
-    return yield* call(pick(backendContracts(backend)), input, {
-      timeout: `${backendSeconds} seconds`,
-    }).pipe(
-      Effect.catch(
-        (
-          error: E | CallFailed
-        ): Effect.Effect<
-          never,
-          E | CallFailed | NoSuchBackend | BackendUnavailable,
-          IIIWorker
-        > => (error instanceof CallFailed ? settle(error) : Effect.fail(error))
+    return yield* reach(backend, pick, input, backendSeconds).pipe(
+      Effect.mapError((error) =>
+        error instanceof CallFailed && error.code === "TIMEOUT"
+          ? new BackendUnavailable({
+              backend,
+              reason: noAnswerIn(backendSeconds),
+            })
+          : error
+      )
+    );
+  });
+
+/** The codes of a call that ended before the backend's handler ran. */
+const NEVER_RAN = new Set([
+  "FORBIDDEN",
+  "denied",
+  "held",
+  "invalid_input",
+  "rules_unavailable",
+]);
+
+/**
+ * Asks a backend to write. When no answer came that can be read (none in time, a crash, one that
+ * does not fit the contract), the backend may have acted: that is `OutcomeUnknown`, since a write
+ * said to have failed is made again, and the message goes out twice.
+ */
+export const askToWrite = <I, O, E>(
+  backend: string,
+  pick: (contracts: BackendContracts) => FunctionSpec<I, O, E>,
+  input: NoInfer<I>
+) =>
+  Effect.gen(function* asking() {
+    const { backendSeconds } = yield* settings.get;
+    return yield* reach(backend, pick, input, backendSeconds).pipe(
+      Effect.mapError((error) =>
+        error instanceof CallFailed && !NEVER_RAN.has(error.code)
+          ? new OutcomeUnknown({
+              backend,
+              reason:
+                error.code === "TIMEOUT"
+                  ? noAnswerIn(backendSeconds)
+                  : `its answer was lost (${error.code})`,
+            })
+          : error
       )
     );
   });

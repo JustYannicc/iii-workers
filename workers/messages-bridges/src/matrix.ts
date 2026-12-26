@@ -4,9 +4,9 @@
 import { randomUUID } from "node:crypto";
 
 import { Effect, Schema } from "effect";
-import { Refused } from "messages/backend";
+import { OutcomeUnknown, Refused } from "messages/backend";
 
-import { askJson, BACKEND, bytes, part } from "./http.ts";
+import { actJson, askJson, BACKEND, bytes, part } from "./http.ts";
 import type { Request } from "./http.ts";
 import { homeserver } from "./machine.ts";
 import type { Profile } from "./rooms-noted.ts";
@@ -101,6 +101,9 @@ const Uploaded = Schema.Struct({ content_uri: Schema.String });
 /** The event types a chat's history and the look read: messages and stickers, and reactions. */
 export const MESSAGE_TYPES = ["m.room.message", "m.sticker"] as const;
 
+const UNREADABLE =
+  "the homeserver answered in a shape this version does not know";
+
 /** Decodes an answer; one this version does not know is `Refused`. */
 const decoded =
   <A, I>(schema: Schema.Codec<A, I>) =>
@@ -110,8 +113,7 @@ const decoded =
         () =>
           new Refused({
             backend: BACKEND,
-            reason:
-              "the homeserver answered in a shape this version does not know",
+            reason: UNREADABLE,
           })
       )
     );
@@ -120,6 +122,22 @@ const ask = <A, I>(request: Request, schema: Schema.Codec<A, I>) =>
   homeserver.pipe(
     Effect.flatMap((where) => askJson(where, request)),
     Effect.flatMap(decoded(schema))
+  );
+
+/**
+ * Asks for something the bridge passes on to the network. The homeserver took it when it answers
+ * at all, so an answer this version does not know leaves it `OutcomeUnknown`, not refused.
+ */
+const act = <A, I>(request: Request, schema: Schema.Codec<A, I>) =>
+  homeserver.pipe(
+    Effect.flatMap((where) => actJson(where, request)),
+    Effect.flatMap((body) =>
+      Schema.decodeUnknownEffect(schema)(body).pipe(
+        Effect.mapError(
+          () => new OutcomeUnknown({ backend: BACKEND, reason: UNREADABLE })
+        )
+      )
+    )
   );
 
 const room = (id: string) => `/_matrix/client/v3/rooms/${part(id)}`;
@@ -262,7 +280,7 @@ export const sendEvent = (
   type: string,
   content: { readonly [key: string]: Schema.Json }
 ) =>
-  ask(
+  act(
     {
       json: content,
       method: "PUT",
@@ -306,7 +324,7 @@ export const acceptInvitation = (
 
 /** Redacts an event: for a message, unsending it for everyone. */
 export const redact = (roomId: string, eventId: string) =>
-  ask(
+  act(
     {
       json: {},
       method: "PUT",
@@ -318,7 +336,7 @@ export const redact = (roomId: string, eventId: string) =>
 
 /** Marks a room read up to an event, which the bridge passes on as a read receipt. */
 export const readUpTo = (roomId: string, eventId: string) =>
-  ask(
+  act(
     {
       json: { "m.fully_read": eventId, "m.read": eventId },
       method: "POST",

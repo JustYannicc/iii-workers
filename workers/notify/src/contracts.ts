@@ -1,7 +1,7 @@
 // One personal destination. A device notice has its own ID independent of its link.
 import { Schema } from "effect";
 import { CallFailed, defineFunction } from "iii-effect/contract";
-import { Failure as MessagesFailure } from "messages/contracts";
+import { OwnWriteFailure as MessagesFailure } from "messages/contracts";
 
 import { deliveryFailure } from "./delivery-failure.ts";
 

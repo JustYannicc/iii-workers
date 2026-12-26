@@ -6,7 +6,7 @@ import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
 import * as hub from "./contracts.ts";
-import { BackendFailure, Chat, Message } from "./model.ts";
+import { BackendFailure, BackendWriteFailure, Chat, Message } from "./model.ts";
 import * as op from "./operations.ts";
 
 export { displayName, titleOf } from "./display.ts";
@@ -19,6 +19,7 @@ export {
   BackendFailure,
   BackendName,
   BackendUnavailable,
+  BackendWriteFailure,
   BadId,
   Chat,
   Direction,
@@ -30,6 +31,7 @@ export {
   NotRaised,
   notSupported,
   NotSupported,
+  OutcomeUnknown,
   PageCursors,
   Person,
   Reaction,
@@ -71,7 +73,7 @@ export const backendContracts = (backend: string) => {
   } as const;
   const writes = {
     callerBound: true as const,
-    error: BackendFailure,
+    error: BackendWriteFailure,
     guard: { facts: () => ({ effect: "write" as const }) },
     internal: true,
   };

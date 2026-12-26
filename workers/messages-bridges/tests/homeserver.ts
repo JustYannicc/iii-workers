@@ -245,6 +245,25 @@ interface Refusing {
   with?: Refusal;
 }
 
+/** How the stand-in answers a request it did all the same: a status and a text, or not at all. */
+export type OddAnswer =
+  | "lost"
+  | { readonly status: number; readonly text: string };
+
+const answerOddly = (response: ServerResponse, answer: OddAnswer) => {
+  if (answer === "lost") {
+    response.destroy();
+    return;
+  }
+  response.writeHead(answer.status, { "content-type": "application/json" });
+  response.end(answer.text);
+};
+
+/** The stand-in's odd-answer switch: requests whose path matches are done, then answered oddly. */
+interface Odd {
+  with?: { readonly answer: OddAnswer; readonly path: RegExp };
+}
+
 interface Outage {
   now: boolean;
   since?: string | undefined;
@@ -739,8 +758,12 @@ export const homeserver = (
 
   /** While `now` is true, the homeserver answers every request 503, as one that is down. */
   const down: Outage = { now: false };
+  const isDown = (query: Asked["query"]) =>
+    down.now || (down.since !== undefined && query.since === down.since);
   /** When set, every request is refused with this status and body (a server's own words). */
   const refusing: Refusing = {};
+  /** While set, what matches is done and its answer comes in another shape, or never. */
+  const odd: Odd = {};
 
   const handle = (
     request: IncomingMessage,
@@ -764,7 +787,7 @@ export const homeserver = (
       response.destroy();
       return;
     }
-    if (down.now || (down.since !== undefined && query.since === down.since)) {
+    if (isDown(query)) {
       send(response, 503, { errcode: "M_UNKNOWN", error: "Not now" });
       return;
     }
@@ -778,6 +801,11 @@ export const homeserver = (
         errcode: "M_UNKNOWN_TOKEN",
         error: "Unknown access token",
       });
+      return;
+    }
+    if (odd.with?.path.test(url.pathname) === true) {
+      answerTo(request.method, { body, query, raw, type }, url.pathname);
+      answerOddly(response, odd.with.answer);
       return;
     }
     const refusedJoin = [...refusedJoins].find(
@@ -869,6 +897,7 @@ export const homeserver = (
     joins,
     longPoll,
     media,
+    odd,
     portal,
     recorded,
     refusedJoins,

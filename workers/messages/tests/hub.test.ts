@@ -39,8 +39,10 @@ import {
   list,
   search,
   send,
+  BackendUnavailable,
   BadId,
   NoSuchBackend,
+  OutcomeUnknown,
   NotRaised,
   NotSupported,
   NeedsPersonApproval,
@@ -1185,6 +1187,94 @@ test("a send to the person's own chat still needs the approval of exactly that c
   const approved = await run(call(send, note, fromSession), asHarness);
   assert.ok(approved.result._tag === "Success", JSON.stringify(approved));
   assert.equal(reached("::send"), 1);
+});
+
+const noteToSelf = {
+  chat: "alpha:self",
+  from: `${ME} (alpha:acc)`,
+  network: "whatsapp",
+  recipients: ALONE,
+  text: "a private message",
+  to: "notes",
+};
+
+for (const code of [
+  "TIMEOUT",
+  "invocation_failed",
+  "invocation_stopped",
+  "undecodable_failure",
+]) {
+  test(`a send whose answer is lost (${code}) may have gone out: it is never said to have failed`, async () => {
+    gate.clear();
+    gate.allow(send, noteToSelf, "s_1");
+    const { events, result } = await run(
+      call(send, noteToSelf, { metadata: { __harness_session: "s_1" } }),
+      { caller: "harness", engineFails: { "messages-alpha::send": code } }
+    );
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof OutcomeUnknown,
+      JSON.stringify(result)
+    );
+    assert.equal(result.failure.backend, "alpha");
+    assert.match(
+      result.failure.reason,
+      code === "TIMEOUT" ? /^no answer in 5 seconds$/u : new RegExp(code, "u")
+    );
+    assert.ok(!JSON.stringify(events).includes("a private message"));
+    // The approval was for one try: the same call again is not the person's allow.
+    const again = await run(
+      call(send, noteToSelf, { metadata: { __harness_session: "s_1" } }),
+      { caller: "harness" }
+    );
+    assert.ok(
+      again.result._tag === "Failure" &&
+        again.result.failure instanceof NeedsPersonApproval
+    );
+  });
+}
+
+for (const code of [
+  "denied",
+  "FORBIDDEN",
+  "held",
+  "invalid_input",
+  "rules_unavailable",
+]) {
+  test(`a send the engine stopped before the backend ran (${code}) keeps its code`, async () => {
+    gate.clear();
+    gate.allow(send, noteToSelf, "s_1");
+    const { result } = await run(
+      call(send, noteToSelf, { metadata: { __harness_session: "s_1" } }),
+      { caller: "harness", engineFails: { "messages-alpha::send": code } }
+    );
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof CallFailed,
+      JSON.stringify(result)
+    );
+    assert.equal(result.failure.code, code);
+  });
+}
+
+test("a note to the person whose answer is lost may have gone out; a read whose answer is late is unavailable", async () => {
+  gate.clear();
+  const told = await run(tellThePerson({ text: "the parcel came" }), {
+    ...fromNotify,
+    engineFails: { "messages-alpha::send": "TIMEOUT" },
+  });
+  assert.ok(
+    told.result._tag === "Failure" &&
+      told.result.failure instanceof OutcomeUnknown,
+    JSON.stringify(told.result)
+  );
+  const read = await run(call(chatsGet, { chat: "alpha:self" }), {
+    engineFails: { "messages-alpha::chats::get": "TIMEOUT" },
+    everyNetwork: true,
+  });
+  assert.ok(
+    read.result._tag === "Failure" &&
+      read.result.failure instanceof BackendUnavailable,
+    JSON.stringify(read.result)
+  );
 });
 
 test("a call the rules hold for a person is refused, and nothing is sent", async () => {
