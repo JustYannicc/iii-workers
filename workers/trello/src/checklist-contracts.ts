@@ -4,7 +4,11 @@
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
-import { describeContract, describeId } from "person-approval/contract";
+import {
+  describeContract,
+  describeId,
+  refusedBy,
+} from "person-approval/contract";
 
 import {
   ChangeFailure,
@@ -174,8 +178,8 @@ export const deleteCheckItem = defineFunction({
 
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
 export const describeDeleteChecklist = describeContract(deleteChecklist);
-export const describeUpdateCheckItemTelling = describeContract({
-  ...updateCheckItemTelling,
-  input: TellingInput,
-});
+export const describeUpdateCheckItemTelling = describeContract(
+  { ...updateCheckItemTelling, input: TellingInput },
+  refusedBy(updateCheckItemTelling)
+);
 export const describeDeleteCheckItem = describeContract(deleteCheckItem);

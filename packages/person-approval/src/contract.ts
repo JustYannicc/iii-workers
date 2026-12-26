@@ -1,7 +1,9 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // What a contract needs from person-approval, and nothing that needs Node: a worker's
 // `src/contracts.ts` imports from here (`person-approval/contract`).
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as SchemaIssue from "effect/SchemaIssue";
 import { defineFunction } from "iii-effect/contract";
 import type { FunctionSpec } from "iii-effect/contract";
 
@@ -65,6 +67,24 @@ export { QuoteReason, QuoteRefused } from "./quote-contract.ts";
 /** The id of the function that describes a call of `spec` for the person deciding it. */
 export const describeId = (spec: { readonly id: string }) =>
   `${spec.id}::describe`;
+
+const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1();
+/**
+ * What the input of a function says of a call it refuses, for the `whyNot` of its describe contract where
+ * that takes more than the function does: `describeContract({ ...send, input: SendInput }, refusedBy(send))`.
+ * So what is said of a call is what its function answers. In the words of the input's own checks.
+ */
+export const refusedBy = <I>(contract: {
+  readonly input: FunctionSpec<I, unknown, unknown>["input"];
+}) => {
+  const taken = Schema.decodeUnknownResult(Schema.toType(contract.input));
+  return (input: I) => {
+    const read = taken(input);
+    return Result.isFailure(read)
+      ? issuesOf(read.failure.issue).issues[0]?.message
+      : undefined;
+  };
+};
 
 /**
  * The contract of the function approval-gate calls to describe a held call of `spec` in one

@@ -3,6 +3,7 @@
 import { Effect, Option, Schema, Struct } from "effect";
 import { CurrentInvocation, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
+import { refusalSaid } from "person-approval";
 import type { describeContract } from "person-approval/contract";
 
 import { FieldNotTaken } from "./asks.ts";
@@ -72,7 +73,7 @@ const argumentsOf = Schema.decodeUnknownOption(
 );
 
 /** Serves the line a person approving a call reads, or that the call will be refused. */
-export const describing = <I>(
+export const describing = <I extends object>(
   contract: ReturnType<typeof describeContract<I, unknown, unknown>>,
   line: (input: I) => Line
 ) =>
@@ -84,7 +85,13 @@ export const describing = <I>(
         (held) => held.arguments
       );
       const fields = droppedFrom(sent, jsonOf(input));
+      // For a gate to tell the agent: `takesAll` refuses the first, the contract's input the second.
+      const refused =
+        fields.length === 0
+          ? refusalSaid(contract, input)
+          : `it does not take ${fields.slice(0, 3).join(", ")}`;
       return {
+        ...(refused !== undefined && { refused }),
         summary:
           fields.length === 0
             ? lineFor(line(input))

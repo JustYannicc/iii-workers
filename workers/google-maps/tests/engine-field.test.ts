@@ -68,8 +68,8 @@ test("a call is taken with the engine's field at its top, and refused for any ot
   ]);
 });
 
-const lineOf = async (fields: typeof Call.Type) => {
-  const { summary } = await Effect.runPromise(
+const answerTo = async (fields: typeof Call.Type) =>
+  await Effect.runPromise(
     call(
       defineFunction({
         description: describeTried.description,
@@ -81,8 +81,18 @@ const lineOf = async (fields: typeof Call.Type) => {
       { arguments: { ...ENGINES, id: "a", ...fields } }
     ).pipe(Effect.provide(engine))
   );
+
+const lineOf = async (fields: typeof Call.Type) => {
+  const { summary } = await answerTo(fields);
   return summary;
 };
+
+test("of a call with a field it does not take is said beside the line that it is refused, as it is", async () => {
+  const taken = await answerTo({});
+  assert.equal("refused" in taken, false);
+  const { refused } = await answerTo({ _note: "kept", colour: "red" });
+  assert.equal(refused, "it does not take a field of another name, colour");
+});
 
 test("the line of a held call says the same of its arguments", async () => {
   assert.match(await lineOf({}), /^Try a/u);

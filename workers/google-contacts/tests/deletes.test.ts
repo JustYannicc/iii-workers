@@ -421,3 +421,14 @@ test("what Google's API does not offer refuses without asking anybody", async ()
     assert.deepEqual(sent, []);
   }
 });
+
+test("of what cannot act yet the describe function says that every call is refused, and why", async () => {
+  const { result } = await runs(
+    describeUndoChanges,
+    { arguments: { to: "2026-12-01T09:00:00Z" } },
+    () => ({})
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.refused, undoChanges.refuses);
+  assert.match(result.success.refused ?? "", /\w/u);
+});
