@@ -190,7 +190,11 @@ import { stockConnectionsLayer } from "./stock-connections.ts";
 import { engineTokenStore, TokenStore } from "./token-store.ts";
 import { callToolLive } from "./tool-call.ts";
 import { toolCountsLive } from "./tool-counts.ts";
-import { findVaultKeysLive, useVaultKeyLive } from "./vault-keys.ts";
+import {
+  copyVaultKeyForLive,
+  findVaultKeysLive,
+  useVaultKeyLive,
+} from "./vault-keys.ts";
 import { webCancelLive } from "./web-cancel.ts";
 import {
   startWebSessions,
@@ -304,6 +308,7 @@ const functions = serve(
   linkNewKeyLive,
   findVaultKeysLive,
   useVaultKeyLive,
+  copyVaultKeyForLive,
   mcpClientsListLive,
   mcpClientsShownLive,
   mcpClientsRevokeLive,

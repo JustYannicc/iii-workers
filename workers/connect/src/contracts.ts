@@ -3850,9 +3850,9 @@ export const linkNewKey = defineFunction({
 });
 
 /**
- * `connect::vault-keys::*`: a key the person already keeps in their password vault, found and
- * connected by its name. Neither answers a value, and the second sends it only to a service the
- * item itself names.
+ * `connect::vault-keys::*`: a key the person already keeps in their password vault, found by its
+ * name, and connected or copied for another worker. None answers a value, `use` sends it only to a
+ * service the item itself names, and a copy is readable by one worker of a list of connect's own.
  */
 export const findVaultKeys = defineFunction({
   callerBound: {
@@ -3942,6 +3942,64 @@ export const useVaultKey = defineFunction({
       description: "The new account's name, for the service's own functions.",
     }),
     service: ServiceId,
+  }),
+});
+
+/** Items of the vault whose copies would have one name. */
+export class VaultKeysAlike extends Schema.TaggedError<VaultKeysAlike>()(
+  "VaultKeysAlike",
+  {
+    items: Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        websites: Schema.Array(Schema.String).annotate({
+          description: "The hosts of its websites, never a whole address.",
+        }),
+      })
+    ),
+  }
+) {
+  override get message() {
+    return `${this.items.length} keys in the vault would give this copy its name. The person has to rename one of them in the vault: capitals, and a space instead of a dash, make no difference.`;
+  }
+}
+
+/**
+ * The workers a key of the vault may be copied for. Connect says who they are, never a worker of
+ * itself: one of them reads the key.
+ */
+export const COPIED_FOR = ["github"] as const;
+
+export const copyVaultKeyFor = defineFunction({
+  callerBound: {
+    no: "The copy is made the same whoever asks, and only the worker it is for can read it.",
+  },
+  description:
+    "Copies a key the person keeps in their password vault, named as connect::vault-keys::find answers it, into a secret that one other worker alone can read, for a function of that worker that takes a key by reference. Answers the reference, never the key. The copy is gone once that worker used it, or after a day. It connects no service: that is connect::vault-keys::use.",
+  error: Schema.Union([SignInFailed, VaultKeysAlike]),
+  id: "connect::vault-keys::copy-for",
+  input: Schema.Struct({
+    name: Schema.String.check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(1000)
+    ).annotate({
+      description: "The item's name, exactly as find answered it.",
+    }),
+    worker: Schema.Literals(COPIED_FOR).annotate({
+      description: "The worker the copy is for.",
+    }),
+  }),
+  observable: false,
+  // One worker can read the copy: what a function does with it is that function's to ask about.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    until: Schema.String.annotate({
+      description: "When an unused copy is deleted, as an ISO 8601 instant.",
+    }),
+    value_from: Schema.String.annotate({
+      description:
+        "The copy, secret://NAME: what that worker's function takes for the value.",
+    }),
   }),
 });
 

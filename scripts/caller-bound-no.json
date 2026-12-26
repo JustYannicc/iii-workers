@@ -36,6 +36,11 @@
   },
   {
     "worker": "connect",
+    "id": "connect::vault-keys::copy-for",
+    "why": "The copy is made the same whoever asks, and only the worker it is for can read it."
+  },
+  {
+    "worker": "connect",
     "id": "connect::vault-keys::find",
     "why": "A service only its own worker reads is left out of the answer for everyone else; the names and all other services are the same whoever asks."
   },

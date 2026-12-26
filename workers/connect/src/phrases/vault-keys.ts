@@ -1,4 +1,5 @@
-// What vault-keys.ts says, by phrase id. No phrase names an item: only the service it was asked for.
+// What vault-keys.ts and vault-copies.ts say, by phrase id. No phrase names an item: only the
+// service it was asked for.
 import type { Phrases } from "../said-spec.ts";
 
 export const vaultKeysPhrases = {
@@ -30,4 +31,10 @@ export const vaultKeysPhrases = {
     "It is not clear which one part of this server {{service}} belongs to, so its key is only taken from the person. They paste it on the Connections page.",
   "vault-keys.on-the-page":
     "{{service}} is set up by whoever runs this server, so its key is only taken from the person. They paste it on the Connections page.",
+  "vault-keys.copy-title":
+    "This item's name cannot name a copy: that takes letters without accents, digits, spaces, dots, dashes and underscores, about a hundred of them at most. The person renames the item in the vault.",
+  "vault-keys.copy-taken":
+    "A secret of the name this copy would get is there already, and connect did not make it, so it is left as it is. The person renames the item in the vault, or deletes that secret.",
+  "vault-keys.copy-too-big":
+    "What the item with this name holds is more than 48 KB, which is more than a copy takes.",
 } as const satisfies Phrases<"vault-keys">;

@@ -1,6 +1,8 @@
 // Connect's own services with memory in place of the engine: the token store, the records and
 // the announcements. Nothing of connect itself is replaced. The service is in provider.ts.
 
+import { createHash } from "node:crypto";
+
 import {
   Context,
   Effect,
@@ -69,6 +71,7 @@ import { stepSignInsLayer } from "../src/steps-sign-ins.ts";
 import { stockConnectionsLayer } from "../src/stock-connections.ts";
 import { TokenStoreFailed } from "../src/token-store-failed.ts";
 import { tokenStoreLayer } from "../src/token-store.ts";
+import type { StoredMark } from "../src/token-store.ts";
 import { tailscaleConfigurationLayer } from "../src/web-sign-in.ts";
 import type { Provider } from "./provider.ts";
 
@@ -152,6 +155,8 @@ export interface World {
   afterWrite: ((name: string) => void) | undefined;
   /** Runs as a write arrives, before the store looks at the name: what someone else wrote first. */
   beforeWrite: ((name: string) => void) | undefined;
+  /** Names connect left to one other worker, which alone may read them since. */
+  readonly handedOver: Map<string, string>;
   /** Names whose readers the token store refuses to set, as a store failing on one would. */
   readonly refuseReaders: Set<string>;
   /** Names the token store refuses to delete, as a store failing on one would. */
@@ -196,6 +201,7 @@ type StoreWorld = Pick<
   | "afterRemove"
   | "afterWrite"
   | "beforeWrite"
+  | "handedOver"
   | "refuseReaders"
   | "refuseRemoves"
   | "noManagerToken"
@@ -355,6 +361,42 @@ const makeLayer = (
         readersOf.set(name, readers);
         return Effect.succeed(true);
       }),
+    handOver: (name, reader) =>
+      Effect.suspend(() => {
+        if (world.storeDown || world.refuseReaders.has(name)) {
+          return Effect.fail(
+            new TokenStoreFailed({
+              operation: "set who may read a secret",
+              reason: "down",
+            })
+          );
+        }
+        if (!secrets.has(name)) {
+          return Effect.succeed(false);
+        }
+        world.handedOver.set(name, reader);
+        world.forbidden.add(name);
+        readersOf.set(name, [reader]);
+        return Effect.succeed(true);
+      }),
+    // A fingerprint that names nothing of the value, and changes with it.
+    markOf: (name) =>
+      Effect.suspend(() => {
+        const value = secrets.get(name);
+        return world.readsDown
+          ? cannotSay
+          : Effect.succeed(
+              value === undefined
+                ? Option.none<StoredMark>()
+                : Option.some({
+                    created_at: "2026-12-26T12:00:00.000Z",
+                    fingerprint: createHash("sha256")
+                      .update(value)
+                      .digest("hex")
+                      .slice(0, 16),
+                  })
+            );
+      }),
     remove: (name) =>
       Effect.gen(function* remove() {
         yield* world.whileRemoving?.(name) ?? Effect.void;
@@ -367,6 +409,9 @@ const makeLayer = (
         }
         secrets.delete(name);
         readersOf.delete(name);
+        if (world.handedOver.delete(name)) {
+          world.forbidden.delete(name);
+        }
         world.afterRemove?.(name);
       }),
     write: (name, value, expected, readers = []) =>
@@ -577,6 +622,7 @@ export const makeWorld = (
     afterRemove: undefined,
     afterWrite: undefined,
     beforeWrite: undefined,
+    handedOver: new Map<string, string>(),
     refuseReaders: new Set<string>(),
     refuseRemoves: new Set<string>(),
     noManagerToken: false,

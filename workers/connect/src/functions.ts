@@ -1,7 +1,13 @@
 // The functions other workers and agents call. Each puts what it learns on its wide event: the
 // service, the account by its name, the outcome. Never a token.
 import { Effect, Option, Struct } from "effect";
-import { appCaller, callerIs, EvlogLogger, implement } from "iii-effect";
+import {
+  appCaller,
+  callerIs,
+  EvlogLogger,
+  implement,
+  saidOnce,
+} from "iii-effect";
 
 import {
   accountAt,
@@ -119,6 +125,7 @@ import { findForStart } from "./start-service.ts";
 import { accountForRead, accountsIncludingSteps } from "./steps-accounts.ts";
 import { stepServices } from "./steps-records.ts";
 import { WORKER } from "./token-store.ts";
+import { sweepVaultCopies } from "./vault-copies.ts";
 import { keptSignIns } from "./web-kept.ts";
 import { appAccounts, changingAccount, requireUnlinked } from "./web-links.ts";
 import { openSignIns } from "./web-open.ts";
@@ -348,6 +355,8 @@ export const checkAccountsLive = implement(checkAccounts, (input) =>
     yield* deliverAll();
     // The copies whoever runs the engine declared: kept current, or taken back.
     yield* syncDeclared();
+    // Copies of vault keys nobody used, on their own: what stops them stops nothing else here.
+    yield* sweepVaultCopies.pipe(saidOnce("Deleting copies of vault keys"));
     yield* syncWebSessions;
     // An open page reads its rows, and what stops a sign-in, again after every round, whatever it
     // found. It is told by a call of its own: the schedule gives a round up after 30 seconds, and

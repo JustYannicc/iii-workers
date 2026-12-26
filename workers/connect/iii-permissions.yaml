@@ -115,10 +115,11 @@ rules:
   - "!connect::accounts::check-all"
   # A person's secrets a service's requests carry: given and forgotten on the Accounts page only.
   - "!connect::inputs::*"
-  # A key of the person's own vault, by its name: neither answers a value, and one goes only to a
-  # service its item names.
+  # A key of the person's own vault, by its name: none answers a value. One goes only to a service
+  # its item names, a copy only to a worker of connect's own list, which alone can read it.
   - connect::vault-keys::find
   - connect::vault-keys::use
+  - connect::vault-keys::copy-for
   - connect::services::list
   - connect::accounts::list
   - connect::accounts::check
