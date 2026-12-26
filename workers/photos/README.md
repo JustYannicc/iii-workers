@@ -126,6 +126,8 @@ An observer that fails does not undo the add.
 
 ## The backend contract
 
+A backend's write refuses a call with a field it does not take, by the field's name. So install photos and the libraries behind it together: an older library refuses a call with a field only a newer photos knows, and says which.
+
 A library is a worker that serves nine functions under `<worker>::photos::`, built with `backend("<worker>")` from `photos/backend` and implemented over its service, the way a `judge-<x>` worker serves `judge-<x>::evaluate`. The `photos::` part under a library worker's name is kept for this contract alone, so its own functions never collide with it. The layer calls `<worker>::photos::<verb>` for the library its settings route a call to; nothing registers with the layer, and a library that is not running is `LibraryUnavailable` until it is. Each function is marked `internal`, so the engine's default listings show callers `photos::*`; `internal` only hides them, so a backend's own permissions decide who else may call them.
 
 **Version.** The contract is `photos-backend/2`. A backend answers `<worker>::photos::version` with `{"contract": "photos-backend", "version": 2}`; the layer asks before it calls a backend (in a quarter of `callSeconds`, at most 2 seconds; a backend that speaks its version is not asked again for a minute, one that does not is asked on every call) and calls only one that speaks its own version. One that speaks another, or serves no version, is `ContractMismatch` and never called. An addition a backend may ignore (a new optional field, a new function) keeps the version; anything else raises it.

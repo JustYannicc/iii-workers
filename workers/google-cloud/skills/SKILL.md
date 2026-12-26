@@ -24,6 +24,7 @@ Cloud calls use one Google account in Connect. Supply `account` to choose it or 
 - For Google MCP servers, enable the product API and hand off `roles/mcp.toolUser` and resource permissions to an administrator through the IAM link.
 - Use only the exact `available` redirect URIs in `callbacks.connect` and `callbacks.mcp_client`. When `connect_sign_in` appears, sign-ins still use the previous address. Wait for the switch and verify reachability before sign-in. For `no_public_callback` or `unknown`, show the reason and recheck with the named worker. Never guess a callback.
 - Use a separate Web application in the same project for mcp-client across all accounts and Google MCP servers. A shared Web application can instead register both URIs. The operator stores the secret directly and gives mcp-client a reference. Never ask for a secret in chat.
+- A write refuses a call with a field it does not take ("it takes no field …") and does nothing: correct the name and call again.
 
 ## Functions
 

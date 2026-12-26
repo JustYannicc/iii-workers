@@ -22,6 +22,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import { service } from "./service.ts";
 
@@ -264,6 +265,13 @@ const contractOf = (refusal: Refusal) => ({
   output: Schema.Struct({}),
 });
 
+/** The same for a write, which takes no other field. */
+const writeOf = (refusal: Refusal) => ({
+  ...writes,
+  ...contractOf(refusal),
+  input: takesOnly(Schema.Struct({ account })),
+});
+
 /** A read the app has and this worker does not: it changes nothing, so agents may call it. */
 const refusingRead = (refusal: Refusal & { readonly effect: "read" }) =>
   defineFunction({
@@ -276,8 +284,7 @@ const refusingRead = (refusal: Refusal & { readonly effect: "read" }) =>
 /** A write to the person's own record that refuses: declared as the write it would be, and why not. */
 const refusingWrite = (refusal: Refusal & { readonly effect: "write" }) =>
   defineFunction({
-    ...writes,
-    ...contractOf(refusal),
+    ...writeOf(refusal),
     description: describe(refusal),
     error: NotOffered,
     onBehalf: "nobody_else",
@@ -287,8 +294,7 @@ const refusingWrite = (refusal: Refusal & { readonly effect: "write" }) =>
 /** A send in the person's name that only refuses (person-approval's `refusing`). */
 const refusingSend = (refusal: Refusal & { readonly effect: "send" }) =>
   defineFunction({
-    ...writes,
-    ...contractOf(refusal),
+    ...writeOf(refusal),
     approvalDescribe: describeId(refusal),
     description: `${describe(refusal)} It would send in the person's name, so it is marked as a send.`,
     error: Schema.Union([NotOffered, NeedsPersonApproval]),
@@ -299,8 +305,7 @@ const refusingSend = (refusal: Refusal & { readonly effect: "send" }) =>
 /** A deletion for good that only refuses (person-approval's `refusing`). */
 const refusingDeletion = (refusal: Refusal & { readonly effect: "deletion" }) =>
   defineFunction({
-    ...writes,
-    ...contractOf(refusal),
+    ...writeOf(refusal),
     approvalDescribe: describeId(refusal),
     description: `${describe(refusal)} It would delete for good, so it is marked to ask the person.`,
     error: Schema.Union([NotOffered, NeedsPersonApproval]),

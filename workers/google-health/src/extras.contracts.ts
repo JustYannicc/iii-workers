@@ -8,6 +8,7 @@ import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { Instant, LocalDate } from "health/contracts";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import { Failure, RouteTooLarge } from "./failures.ts";
 import { DataPoint, Next } from "./points.contracts.ts";
@@ -86,19 +87,21 @@ export const exerciseRoute = defineFunction({
     "A workout's route as Google's TCX export, the GPS track point by point, put into iii's storage worker: the answer says where (bucket and key, read with storage::getObject or a link from storage::presignUrl) and how many trackpoints it holds, never the positions. It writes a new object into the bucket the worker's environment names (GOOGLE_HEALTH_ROUTE_BUCKET, google-health unless set) at a random key; it stays there until someone deletes it, and whoever can read the bucket can read it. A route over 10 MiB fails with RouteTooLarge and nothing is kept. Needs google-health-location turned on for the account. Unverified against Google's live service: that the export answers JSON holding the document in tcxData, as the discovery document describes it.",
   error: Schema.Union([Failure, RouteTooLarge]),
   id: "google-health::exercises::route",
-  input: Schema.Struct({
-    account: location.account,
-    id: PointId.annotate({
-      description:
-        "The workout's id, as google-health::data-points::list gives it for exercise.",
-    }),
-    partial: Schema.optionalKey(
-      Schema.Boolean.annotate({
+  input: takesOnly(
+    Schema.Struct({
+      account: location.account,
+      id: PointId.annotate({
         description:
-          "Keep the points that have no GPS position too; false unless given, and then they are left out.",
-      })
-    ),
-  }),
+          "The workout's id, as google-health::data-points::list gives it for exercise.",
+      }),
+      partial: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description:
+            "Keep the points that have no GPS position too; false unless given, and then they are left out.",
+        })
+      ),
+    })
+  ),
   output: Schema.Struct({
     bucket: Schema.String.annotate({
       description: "The storage worker's bucket the route is in.",

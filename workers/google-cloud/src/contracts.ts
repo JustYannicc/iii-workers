@@ -2,6 +2,7 @@ import { serviceContract } from "connect/service-contract";
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import { PageSize } from "./settings.ts";
 
@@ -120,13 +121,15 @@ export const createProject = defineFunction({
   description:
     "Starts creating a project with a globally unique, permanent ID, naming no organization or folder. Google may still place it under the organization of the account's domain: the finished operation's response says its parent. Returns the operation to poll. To create one inside a chosen organization or folder, use the Google Cloud console.",
   error: Failure,
-  input: Schema.Struct({
-    account,
-    project_id: ProjectId,
-    display_name: Schema.optionalKey(
-      Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9'" !-]{4,30}$/u))
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      project_id: ProjectId,
+      display_name: Schema.optionalKey(
+        Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9'" !-]{4,30}$/u))
+      ),
+    })
+  ),
   output: Operation,
 });
 
@@ -183,15 +186,17 @@ export const enableServices = defineFunction({
   description:
     "Starts enabling one to twenty Google APIs on a project. Returns the operation to poll.",
   error: Failure,
-  input: Schema.Struct({
-    account,
-    project_id: ProjectRef,
-    services: Schema.Array(ServiceName)
-      .check(Schema.isMinLength(1), Schema.isMaxLength(20), Schema.isUnique())
-      .annotate({
-        description: "Distinct service names such as drive.googleapis.com.",
-      }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      project_id: ProjectRef,
+      services: Schema.Array(ServiceName)
+        .check(Schema.isMinLength(1), Schema.isMaxLength(20), Schema.isUnique())
+        .annotate({
+          description: "Distinct service names such as drive.googleapis.com.",
+        }),
+    })
+  ),
   output: Operation,
 });
 

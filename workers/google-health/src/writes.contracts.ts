@@ -9,6 +9,7 @@ import { writes } from "google-suite";
 import { NotOffered } from "health/backend";
 import { Instant } from "health/contracts";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import { service } from "./service.ts";
 
@@ -54,18 +55,20 @@ export const logMeasurement = defineFunction({
   ),
   error: NotOffered,
   id: "google-health::measurements::log",
-  input: Schema.Struct({
-    account,
-    at: At,
-    notes: optional(Notes, "A note, kept with a weigh-in only."),
-    type: Schema.Literals(["weight", "body-fat", "height"]).annotate({
-      description: "What was measured.",
-    }),
-    value: Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
-      description:
-        "Kilograms for weight (at most 1000), percent for body-fat (at most 100), metres for height (at most 3).",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      at: At,
+      notes: optional(Notes, "A note, kept with a weigh-in only."),
+      type: Schema.Literals(["weight", "body-fat", "height"]).annotate({
+        description: "What was measured.",
+      }),
+      value: Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
+        description:
+          "Kilograms for weight (at most 1000), percent for body-fat (at most 100), metres for height (at most 3).",
+      }),
+    })
+  ),
   onBehalf: "nobody_else",
   refuses: LOG_REASON,
   output: NoAnswer,
@@ -81,33 +84,35 @@ export const logExercise = defineFunction({
   ),
   error: NotOffered,
   id: "google-health::exercises::log",
-  input: Schema.Struct({
-    account,
-    activity: Schema.String.check(
-      Schema.isPattern(/^[A-Z][A-Z0-9_]{1,59}$/u)
-    ).annotate({
-      description:
-        "Google's exercise type: RUNNING, WALKING, BIKING, SWIMMING, STRENGTH_TRAINING, YOGA, HIKING, HIIT, OTHER, and the others in the API's ExerciseType list. Google refuses one it does not know.",
-    }),
-    active_seconds: optional(
-      Whole,
-      "Time moving, without pauses; the whole span unless given."
-    ),
-    distance_metres: optional(Whole, "Distance covered, metres."),
-    end: At,
-    energy_kcal: optional(Whole, "Energy burned, kilocalories."),
-    heart_rate_average: optional(Whole, "Average heart rate, bpm."),
-    name: optional(
-      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
-      "Its name, kept only for activity OTHER; Google names every other type itself."
-    ),
-    notes: optional(Notes, "A note."),
-    start: At,
-    steps: optional(
-      Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-      "Steps taken."
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      activity: Schema.String.check(
+        Schema.isPattern(/^[A-Z][A-Z0-9_]{1,59}$/u)
+      ).annotate({
+        description:
+          "Google's exercise type: RUNNING, WALKING, BIKING, SWIMMING, STRENGTH_TRAINING, YOGA, HIKING, HIIT, OTHER, and the others in the API's ExerciseType list. Google refuses one it does not know.",
+      }),
+      active_seconds: optional(
+        Whole,
+        "Time moving, without pauses; the whole span unless given."
+      ),
+      distance_metres: optional(Whole, "Distance covered, metres."),
+      end: At,
+      energy_kcal: optional(Whole, "Energy burned, kilocalories."),
+      heart_rate_average: optional(Whole, "Average heart rate, bpm."),
+      name: optional(
+        Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+        "Its name, kept only for activity OTHER; Google names every other type itself."
+      ),
+      notes: optional(Notes, "A note."),
+      start: At,
+      steps: optional(
+        Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+        "Steps taken."
+      ),
+    })
+  ),
   onBehalf: "nobody_else",
   refuses: LOG_REASON,
   output: NoAnswer,
@@ -127,15 +132,17 @@ export const logSleep = defineFunction({
   ),
   error: NotOffered,
   id: "google-health::sleep::log",
-  input: Schema.Struct({
-    account,
-    end: At,
-    stages: optional(
-      Schema.Array(SleepStageIn).check(Schema.isMaxLength(500)),
-      "The night as spans of awake, light, deep and rem, in order and not overlapping; asleep alone when the stages are not known. Left out, the whole night is asleep."
-    ),
-    start: At,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      end: At,
+      stages: optional(
+        Schema.Array(SleepStageIn).check(Schema.isMaxLength(500)),
+        "The night as spans of awake, light, deep and rem, in order and not overlapping; asleep alone when the stages are not known. Left out, the whole night is asleep."
+      ),
+      start: At,
+    })
+  ),
   onBehalf: "nobody_else",
   refuses: LOG_REASON,
   output: NoAnswer,
