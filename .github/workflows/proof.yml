@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: c575864bae1142398325be415842fe437fc48f8f
+      COMMIT: afe642fc43def4a29029300b26d6bf18c3e8a746
       FOLDER: voice
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
