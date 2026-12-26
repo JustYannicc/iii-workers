@@ -10,12 +10,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Steps 1 and 2 on a session manager that has them, and main as it is.
+        # The console that asks what changed, and the one that reads the list again: both on a session manager that can tell.
         include:
-          - commit: c620d1540f09f9d282b03c4a4a3ea22928e375e2
+          - commit: 3a483f2eabbf1ca7984a188a796fa04146dfd7c2
             stack: "51811849644"
-          - commit: 5054c34891b2a96e8a134643de76df3b890b3836
-            stack: "51724960513"
+          - commit: c6be0e8c1656670631f972c1e6652a1a366a677c
+            stack: "51811849644"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:

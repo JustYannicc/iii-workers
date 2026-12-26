@@ -10,7 +10,7 @@ const PICS = process.env.TRY_PICS as string
 // The console in a real browser, in front of a real engine, session manager and harness. The browser's
 // connection runs through this test, which counts what arrives and can cut it.
 // The stack stops itself a minute after it is ready, so each group of steps gets a stack of its own.
-for (const only of ['123', '4', '5', '6', '7']) test(`a running answer, and coming back after a break, ${only}`, async ({ page, stack: given }) => {
+for (const only of ['12', '3', '6', '7']) test(`a running answer, and coming back after a break, ${only}`, async ({ page, stack: given }) => {
   mkdirSync(PICS, { recursive: true })
   const say = (...words: unknown[]) => console.log('TRY', ...words.map((w) => (typeof w === 'string' ? w : JSON.stringify(w))))
   // The browser reaches the console through this line only. It counts what arrives, and a break is a
@@ -73,6 +73,16 @@ for (const only of ['123', '4', '5', '6', '7']) test(`a running answer, and comi
     }
     await page.screenshot({ path: `${PICS}/${name.slice(0, 1)}.png` }).catch(() => undefined)
   }
+  // What the page is sent as answers, by the function it asked: exact, unlike the line's count.
+  const answers = new Map<string, { times: number; bytes: number }>()
+  page.on('websocket', (socket) => socket.on('framereceived', ({ payload }) => {
+    const frame = String(payload)
+    if (!frame.includes('"invocationresult"')) return
+    const id = (JSON.parse(frame) as { type?: string; function_id?: string }).function_id ?? '?'
+    const was = answers.get(id) ?? { times: 0, bytes: 0 }
+    answers.set(id, { times: was.times + 1, bytes: was.bytes + Buffer.byteLength(frame) })
+  }))
+  const chatAnswers = () => [...answers].filter(([id]) => id.startsWith('session::')).map(([id, a]) => `${id} ${a.times}x ${a.bytes}`)
   const isNew = await call('session::changes', {}).then(() => true, () => false)
   say('this session manager knows session::changes:', isNew)
 
@@ -97,7 +107,7 @@ for (const only of ['123', '4', '5', '6', '7']) test(`a running answer, and comi
   }, id)
   const project = async (name: string, color: string) => (await call('harness::projects::create', { name, color, folders: [mkdtempSync('/tmp/garden-')] })).project.id as string
 
-  await Promise.all(Array.from({ length: 12 }, (_, i) => chat(`Garden plan ${i + 1}`)))
+  await Promise.all(Array.from({ length: 150 }, (_, i) => chat(`Garden plan ${i + 1}`)))
   const moved = await chat('Tomatoes')
   const renamed = await chat('Beans')
   const gone = await chat('Weeds')
@@ -137,10 +147,18 @@ for (const only of ['123', '4', '5', '6', '7']) test(`a running answer, and comi
   await step('3 A break in which nothing changed: what it costs', async () => {
     await page.waitForTimeout(2_000)
     await leave()
+    answers.clear()
     back()
     say(' ', await settle())
     await page.waitForTimeout(3_000)
-    say('  bytes of chats until a few seconds after it:', chats(), most())
+    say('  answers about chats after it:', chatAnswers())
+    answers.clear()
+    await leave()
+    await call('session::set-meta', { session_id: renamed, title: 'Renamed meanwhile' }).catch(() => call('session::patch-meta', { session_id: renamed, title: 'Renamed meanwhile' }))
+    back()
+    say(' ', await settle())
+    await page.waitForTimeout(3_000)
+    say('  and after one in which one chat changed:', chatAnswers())
     await top()
     await expect(row(renamed)).toContainText('Renamed meanwhile')
   })
