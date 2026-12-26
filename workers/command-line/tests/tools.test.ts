@@ -8,12 +8,14 @@ import {
   SignInRequired,
 } from "connect/service-contract";
 import { call } from "iii-effect";
+import { unshownFields } from "person-approval/testing";
 import { beforeEach, test, vi } from "vitest";
 
 import {
   AccountNotFound,
   describeRun,
   read,
+  run,
   ToolNotRun,
 } from "../src/contracts.ts";
 import { gate, world } from "./harness.ts";
@@ -193,21 +195,84 @@ test("a run that takes too long, a machine without the image and a wrong command
   );
 });
 
-test("the person approving a command reads all of it, hidden characters too", async () => {
-  const { run: go } = world();
-  const line = await go(
-    call(describeRun, {
-      arguments: {
-        account: "work",
-        args: ["mr", "merge", "12", "--message", "a b\u202Ec\u0085d\u3164e"],
-        tool: "glab",
-      },
-    })
+const lineOf = async (input: typeof run.input.Type) => {
+  const line = await world().run(call(describeRun, { arguments: input }));
+  assert.ok(line._tag === "Success", JSON.stringify(line));
+  return line.success.summary;
+};
+
+test("the person approving a command reads the account, then all of it, hidden characters too", async () => {
+  assert.equal(
+    await lineOf({
+      account: "work",
+      args: ["mr", "merge", "12", "--message", "a b\u202Ec\u0085d\u3164e"],
+      tool: "glab",
+    }),
+    String.raw`As GitLab account "work", run this command, which can make several changes: glab mr merge 12 --message "a b\u202ec\u0085d\u3164e"`
   );
-  assert.ok(line._tag === "Success");
+});
+
+test("every argument, the tool and the account change the line, and none is left out of a long one", async () => {
+  assert.deepEqual(
+    await unshownFields({
+      contract: run,
+      crowd: { args: ["mr", "create", "--description", "word ".repeat(200)] },
+      held: {},
+      lineOf,
+      plain: { account: "work", args: ["mr", "merge", "12"], tool: "glab" },
+      samples: [
+        { account: "home" },
+        { args: ["mr", "merge", "13"] },
+        { args: ["mr", "merge", "12", ""] },
+        { args: ["mr", "merge 12"] },
+        { tool: "vercel" },
+      ],
+    }),
+    []
+  );
+});
+
+test("a long command is cut where it is long, with its length, and is never refused for it", async () => {
+  const description = "Say what changed. ".repeat(60);
+  const line = await lineOf({
+    account: "work",
+    args: ["mr", "create", "--title", "Fix it", "--description", description],
+    tool: "glab",
+  });
+  assert.ok(line.length <= 256, line);
   assert.match(
-    JSON.stringify(line.success),
-    /Run glab mr merge 12 --message .*a b.*u\{202e\}c.*u\{85\}d.*u\{3164\}e.* as the GitLab account work/u
+    line,
+    /^As GitLab account "work", run this command, which can make several changes \(open the whole call to read all of it\): glab mr create --title "Fix it" --description "Say what .*…" \(1,080 characters\)$/u
+  );
+  // Each of several options stands in it, with the start of the long ones.
+  assert.match(
+    await lineOf({
+      account: "work",
+      args: [
+        "issue",
+        "create",
+        "--title",
+        "a b ".repeat(60),
+        "--description",
+        "c d ".repeat(900),
+        "--assignee",
+        "ada",
+        "--label",
+        "bug",
+      ],
+      tool: "glab",
+    }),
+    /glab issue create --title "[^"]+…" \(240\) --description "[^"]+…" \(3,600\) --assignee ada --label bug$/u
+  );
+  const many = await lineOf({
+    account: "work",
+    args: ["api", ...Array.from({ length: 40 }, (_, at) => `--field=k${at}=v`)],
+    tool: "glab",
+  });
+  assert.ok(many.length <= 256, many);
+  assert.match(
+    many,
+    /glab 41 arguments, "api --field=k0=v --field=k1=v .*…" \(\d+(?: characters)?\)$/u
   );
 });
 

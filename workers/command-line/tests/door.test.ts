@@ -10,7 +10,7 @@ import {
 import { wentTo } from "connect/testing";
 import { Schema } from "effect";
 import { call } from "iii-effect";
-import { beforeEach, test } from "vitest";
+import { afterEach, beforeEach, test } from "vitest";
 
 import {
   NeedsPersonApproval,
@@ -20,8 +20,14 @@ import {
 } from "../src/contracts.ts";
 import { gate, world } from "./harness.ts";
 
+// A command takes only a gate's signed word that the person was shown the whole call.
+let letGo = () => {};
 beforeEach(() => {
   gate.clear();
+  letGo = gate.holdKey();
+});
+afterEach(() => {
+  letGo();
 });
 
 const command = (...args: readonly string[]) =>
@@ -114,7 +120,15 @@ test("a change goes out only once the person approved exactly that command", asy
   assert.ok(other._tag === "Failure");
   assert.deepEqual(sent, []);
 
-  gate.allow(run, asked, "s_1");
+  // A yes where only a part of the call is shown is none, for a short command too.
+  const inPart = await go(call(run, asked, fromSession));
+  assert.ok(
+    inPart._tag === "Failure" &&
+      inPart.failure instanceof NeedsPersonApproval &&
+      inPart.failure.reason === "not_shown_in_full"
+  );
+  assert.deepEqual(sent, []);
+  gate.allowShownWhole(run, asked, "s_1");
   const allowed = await go(call(run, asked, fromSession));
   assert.ok(allowed._tag === "Success");
   assert.deepEqual(sent.map(wentTo), ["POST /api/v4/projects/1/labels"]);
@@ -134,7 +148,7 @@ test("a change whose answer never came is told as one that may have been made", 
     fails: () => new ServiceUnavailable({ reason: "away", service: "gitlab" }),
   });
   const asked = changing("POST", "/api/v4/projects/1/star");
-  gate.allow(run, asked, "s_1");
+  gate.allowShownWhole(run, asked, "s_1");
   const change = await go(call(run, asked, fromSession));
   assert.ok(change._tag === "Failure");
   assert.ok(change.failure instanceof ToolNotRun);
@@ -168,7 +182,7 @@ test.each([
     });
     const both = ["POST /api/v4/projects/1/star", "GET /api/v4/user"];
     const asked = changing(too === "large" ? "each" : "together", ...both);
-    gate.allow(run, asked, "s_1");
+    gate.allowShownWhole(run, asked, "s_1");
     const result = await go(call(run, asked, fromSession));
     assert.ok(result._tag === "Failure");
     assert.ok(result.failure instanceof ToolNotRun);
@@ -178,7 +192,7 @@ test.each([
 test("a command that asks for more at once than the worker holds is ended", async () => {
   const { run: go, sent } = world({ fails: () => "never" });
   const asked = changing("large", "6");
-  gate.allow(run, asked, "s_1");
+  gate.allowShownWhole(run, asked, "s_1");
   const result = await go(call(run, asked, fromSession));
   assert.ok(result._tag === "Failure");
   assert.ok(result.failure instanceof ToolNotRun);
@@ -208,7 +222,7 @@ test("a change still on its way when the tool ends is told as one that may have 
     },
   });
   const asked = changing("leave");
-  gate.allow(run, asked, "s_1");
+  gate.allowShownWhole(run, asked, "s_1");
   const result = await go(call(run, asked, fromSession));
   assert.ok(result._tag === "Failure");
   assert.ok(result.failure instanceof ToolNotRun);
@@ -222,7 +236,7 @@ test("a person cannot be stood in for, in the body either", async () => {
     "/api/v4/projects/1/labels",
     '{"sudo":"root"}'
   );
-  gate.allow(run, asked, "s_1");
+  gate.allowShownWhole(run, asked, "s_1");
   const result = await go(call(run, asked, fromSession));
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success.stopped, [
@@ -290,7 +304,7 @@ test.each([
           : { body: "", redirect: to, status },
     });
     const asked = changing("POST", "/api/v4/projects/1/star");
-    gate.allow(run, asked, "s_1");
+    gate.allowShownWhole(run, asked, "s_1");
     const result = await go(call(run, asked, fromSession));
     assert.ok(result._tag === "Success");
     assert.notEqual(result.success.exit_code, 0);
@@ -311,7 +325,7 @@ test.each([301, 302, 303])(
     );
     // The stand-in tool follows a redirect, as some vendors' tools do for a change.
     const asked = changing("POST", "/api/v4/projects/1/star");
-    gate.allow(run, asked, "s_1");
+    gate.allowShownWhole(run, asked, "s_1");
     const result = await go(call(run, asked, fromSession));
     assert.ok(result._tag === "Success");
     assert.notEqual(result.success.exit_code, 0);

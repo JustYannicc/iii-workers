@@ -14,6 +14,21 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import {
+  askedWithTotals,
+  bare,
+  count,
+  cutSized,
+  exact,
+  joined,
+  line,
+  nothing,
+  own,
+  plainId,
+  shorter,
+  shown,
+} from "person-approval/line";
+import type { Said } from "person-approval/line";
 
 export {
   AccountNotFound,
@@ -30,6 +45,14 @@ export const ToolName = Schema.Literals(RUNNABLE).annotate({
     "The tool: glab (GitLab), npm (the npm registry), pscale (PlanetScale) or vercel (Vercel).",
 });
 export type ToolName = typeof ToolName.Type;
+
+/** Whose tool each is, as a person knows the service. */
+export const SERVICE_NAMES = {
+  glab: "GitLab",
+  npm: "npm",
+  pscale: "PlanetScale",
+  vercel: "Vercel",
+} as const satisfies Record<ToolName, string>;
 
 /** The machine is not set up to run tools, or a run could not start or end. */
 export class ToolNotRun extends Schema.TaggedError<ToolNotRun>()("ToolNotRun", {
@@ -165,22 +188,91 @@ export const read = defineFunction({
   readOnly: true,
 });
 
+/** One argument as a person would type it: in quotes unless it can be read as one word only. */
+const typed = (argument: string) =>
+  /^[\w-]+$/u.test(argument) ? plainId(argument) : bare(argument);
+
+const CHARACTERS = shorter(own(" characters"), nothing);
+
+/** Up to this length an argument stands whole, also where others are cut: a command, an option, an id. */
+const SHORT = 40;
+const typedOrCut = (argument: string) =>
+  argument.length <= SHORT ? typed(argument) : cutSized(argument, CHARACTERS);
+
+/** The arguments as one text, for a command of so many that not even each one's start has room. */
+const asText = (args: readonly string[]) =>
+  cutSized(
+    args
+      .map((argument) =>
+        /^[\w./:@=-]+$/u.test(argument) ? argument : JSON.stringify(argument)
+      )
+      .join(" "),
+    CHARACTERS
+  );
+
+const commandLine = (
+  { account, tool }: { readonly account: string; readonly tool: ToolName },
+  args: Said,
+  more: Said = nothing
+) =>
+  line`As ${own(SERVICE_NAMES[tool])} account ${exact(account)}, ${shorter(own("run this command, which can make several changes"), own("run this, which can make several changes"))}${more}: ${own(tool)} ${args}`;
+
+const MORE = shorter(
+  own(" (open the whole call to read all of it)"),
+  own(" (MORE: open the whole call)")
+);
+
+/**
+ * The input of a command that may change something, and the line the person reads: whose account and
+ * which tool first, then the command to its end, so nothing in it can pass for the line's own words. It
+ * stands whole where it has room. Else its long arguments are cut, each with its length, or, where there
+ * are too many of them, the command as one text. Since a line can so leave something out, a command runs
+ * only when the person was shown the whole call, one that fits too (`askedWithTotals`).
+ */
+export const running = askedWithTotals(
+  // Named, so that the person approves the account too, whatever becomes the default meanwhile.
+  Schema.Struct({ ...Command.fields, account: AccountName }),
+  (input) => {
+    const { args } = input;
+    const whole = commandLine(input, joined(args.map(typed), own(" ")));
+    if (shown(whole) !== undefined) {
+      return whole;
+    }
+    const eachCut = commandLine(
+      input,
+      joined(args.map(typedOrCut), own(" ")),
+      MORE
+    );
+    return shown(eachCut) === undefined
+      ? commandLine(
+          input,
+          line`${count(args.length, "argument")}, ${asText(args)}`,
+          MORE
+        )
+      : eachCut;
+  },
+  undefined,
+  "the account's name is too long for one line: use the name it has on Connections"
+);
+
 const RUN = "command-line::run";
 
 export const run = defineFunction({
   approvalDescribe: describeId({ id: RUN }),
   description:
-    "Runs one command of a command-line tool that may change something, as a connected account. It acts in the person's name, so it runs only after the person approves exactly this command.",
+    "Runs one command of a command-line tool that may change something, as a connected account. It acts in the person's name, so it runs only after the person approves exactly this command. Every command, a short one too, needs somebody who was shown the whole call; otherwise it fails with NeedsPersonApproval, not_shown_in_full.",
   error: Schema.Union([...Failure.members, NeedsPersonApproval]),
   id: RUN,
-  // Named, so that the person approves the account too, whatever becomes the default meanwhile.
-  input: Schema.Struct({ ...Command.fields, account: AccountName }),
+  input: running.input,
   onBehalf: "sends",
   output: Result,
 });
 
 /** What the person approving a command reads. It changes nothing. */
-export const describeRun = describeContract(run);
+export const describeRun = describeContract({
+  ...run,
+  input: running.described,
+});
 
 export const checkTools = defineFunction({
   description:

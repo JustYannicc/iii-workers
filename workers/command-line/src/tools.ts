@@ -1,5 +1,6 @@
 // Each tool as this worker runs it: whose account it uses, how it is pointed at the way out inside
 // its container, and the read that shows it works. What it may ask for is in open.ts.
+import { SERVICE_NAMES } from "./contracts.ts";
 import type { ToolName } from "./contracts.ts";
 
 /** Where a tool finds its service: container/inside.ts puts the host and port it listens at here. */
@@ -112,7 +113,7 @@ export const TOOLS: Readonly<Record<ToolName, Tool>> = {
         : { params: file, parts, template: "file" };
     },
     service: "gitlab",
-    serviceName: "GitLab",
+    serviceName: SERVICE_NAMES.glab,
   },
   npm: {
     before: [],
@@ -155,7 +156,7 @@ export const TOOLS: Readonly<Record<ToolName, Tool>> = {
           };
     },
     service: "npm",
-    serviceName: "npm",
+    serviceName: SERVICE_NAMES.npm,
   },
   pscale: {
     before: [],
@@ -173,7 +174,7 @@ export const TOOLS: Readonly<Record<ToolName, Tool>> = {
         : { params: { raw }, parts: partsOf(raw), template: "planetscale" };
     },
     service: "planetscale",
-    serviceName: "PlanetScale",
+    serviceName: SERVICE_NAMES.pscale,
   },
   vercel: {
     before: ["--global-config", "/work/.vercel-global"],
@@ -192,6 +193,6 @@ export const TOOLS: Readonly<Record<ToolName, Tool>> = {
           };
     },
     service: "vercel",
-    serviceName: "Vercel",
+    serviceName: SERVICE_NAMES.vercel,
   },
 };
