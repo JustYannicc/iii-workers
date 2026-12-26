@@ -19,6 +19,7 @@ import {
   resume,
   unfollow,
 } from "./contracts.ts";
+import { dropCopiesOf } from "./copy-store.ts";
 import { NotThatFeed, PrivateAddress } from "./errors.ts";
 import * as store from "./feed-store.ts";
 import { alikesOf, knownMarks } from "./marks.ts";
@@ -190,7 +191,7 @@ export const removeLive = implement(remove, ({ id, title }) =>
     }
     // The address first: a feed left without one says so, a secret left without a feed says nothing.
     yield* secret === null ? Effect.void : dropAddress(secret);
-    yield* together(store.deleteFeed(id));
+    yield* together(Effect.andThen(dropCopiesOf(id), store.deleteFeed(id)));
     // Once more: a read or a move under way may have kept one before the feed was gone. Later ones
     // look for the feed themselves.
     yield* dropAddress(ownName(id)).pipe(

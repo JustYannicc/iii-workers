@@ -1,6 +1,6 @@
 # podcasts
 
-Follows podcast feeds, public and private, and keeps their episodes in the engine. It reads each feed again on a schedule, reports every new episode as an event, and sits behind [`watching`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching) as one of its services, so shows and videos are asked for in one place. It plays nothing itself: it is what a player, an automation or an agent builds on.
+Follows podcast feeds, public and private, and keeps their episodes in the engine. It reads each feed again on a schedule, reports every new episode as an event, and sits behind [`watching`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching) as one of its services, so shows and videos are asked for in one place. It plays nothing itself, though it can put an episode into iii's storage for one: it is what a player, an automation or an agent builds on.
 
 iii ships no feed reader, so this worker reads the feeds itself: RSS, Atom and JSON Feed, with the Podcasting 2.0 and Apple tags for chapters, transcripts, video editions, seasons and moves, through [feedsmith](https://github.com/macieklamberski/feedsmith).
 
@@ -16,7 +16,7 @@ tar -xzf "$bundle" -C "$dir/podcasts"
 pnpm engine --with cron --with database --with secrets --with web --with "$dir/podcasts"
 ```
 
-It needs iii's `cron`, `database` with a SQLite connection (the one named `primary` when there are several), `state`, `secrets` for private feeds, and `web` for the search.
+It needs iii's `cron`, `database` with a SQLite connection (the one named `primary` when there are several), `state`, `secrets` for private feeds, `web` for the search, and `storage` with a bucket for copies of episodes.
 
 ## Quickstart
 
@@ -39,8 +39,11 @@ Entry `default-podcasts` in the default Compose namespace (`podcasts` when start
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `refresh_minutes` | `60` | How often each followed feed is read again |
-| `timeout_seconds` | `20` | How long a host may take to send its feed |
+| `timeout_seconds` | `20` | How long a host may take to send its feed, or stop for while it sends a recording |
 | `largest_feed_megabytes` | `30` | A larger feed is not read; of any feed, the newest 10,000 episodes are kept beside those begun or heard |
+| `bucket`, `prefix` | `media`, `podcasts/` | Where copies of episodes go, each under a name of its own; the bucket must exist |
+| `largest_recording_megabytes` | `1000` | A larger episode is not copied |
+| `keep_copies_days` | `14` | How long a copy stays after it was last asked for |
 | `new_within_days` | `14` | An episode that appears now but came out longer ago is kept, not reported |
 | `poll_seconds` | `30` | How soon a new episode is reported once its feed was read |
 | `event_attempts` | `5` | Tries at reporting an episode before it is passed over |
@@ -59,14 +62,30 @@ Entry `default-podcasts` in the default Compose namespace (`podcasts` when start
 | `podcasts::feeds::unfollow`, `podcasts::feeds::resume` | Stops reading a feed, and takes it up again | `NoSuchFeed`, `StoreUnavailable` |
 | `podcasts::episodes::list`, `podcasts::episodes::get` | Episodes newest first, by feed, time or words; one with its recording, chapters and transcripts | `NoSuchEpisode`, `StoreUnavailable` |
 | `podcasts::episodes::item` | One episode as the item `watching::later::save` and `watching::history::record` take | `NoSuchEpisode`, `StoreUnavailable` |
+| `podcasts::episodes::copy` | Puts an episode's recording into iii's storage, a private one's too, see [Playing an episode](#playing-an-episode) | `CopyFailed`, `FeedRefused`, `NoSuchEpisode`, `StoreUnavailable` |
 | `podcasts::feeds::add`, `podcasts::feeds::move`, `podcasts::feeds::open`, `podcasts::feeds::import` | The console page's own: a typed address, a feed's new address, a private feed that is free after all, another app's exported list (OPML) | `FeedRefused`, `AlreadyFollowed`, `NoSuchFeed`, `PrivateAddress`, `StoreUnavailable` |
-| `podcasts::feeds::remove` | The console page's own too: deletes a feed, its episodes and positions, and the address kept for it, when the title given is the feed's | `FeedRefused`, `NoSuchFeed`, `NotThatFeed`, `StoreUnavailable` |
+| `podcasts::feeds::remove` | The console page's own too: deletes a feed, its episodes and positions, the address kept for it, and within minutes its episodes' copies, when the title given is the feed's | `FeedRefused`, `NoSuchFeed`, `NotThatFeed`, `StoreUnavailable` |
 
-`FeedRefused` carries a `reason` and the feed's host, never its address.
+`FeedRefused` and `CopyFailed` carry a `reason` and the host, never an address.
 
 ### One episode
 
 For one episode of a show nobody wants to follow, `podcasts::feeds::follow` takes `once: true`: the feed is read now and kept as an unfollowed one is, with its episodes. It is not read again by itself, reports nothing and is no subscription. `podcasts::episodes::item` then gives the episode as an item, and `watching::later::save` keeps it for later. Asked again, the feed is read again; without `once` it is followed from then on, and what came out before is not reported as new.
+
+### Playing an episode
+
+`podcasts::episodes::get` has a public episode's address. A private one's is the listener's key, so it is played from a copy:
+
+```sh
+iii call podcasts::episodes::copy id=<episode id>
+# { "status": "working", "bytes": 31457280 }   later, the same call:
+# { "status": "done", "file": { "bucket": "media", "key": "podcasts/<episode id>/<copy>.mp3" }, "content_type": "audio/mpeg", "bytes": …, "sha256": "…", "expires_at": "…" }
+iii call storage::presignUrl bucket=media key=<file.key> method=GET expires_in_seconds=3600
+```
+
+The link plays in any player, answers `Range`, so one can seek, and ends by itself. The copy goes too, `keep_copies_days` after it was last asked for. When the feed puts another recording in the episode's place, the next call copies that one. Its `sha256` names these very bytes: a host may put other adverts into the next download, so a position or a clip is right for this copy.
+
+For a private episode the feed is read again, since its rows hold no address, and the episode found in it; one the feed no longer lists cannot be copied (`not_listed`). The host counts a copy as a download by that listener, so ask for what is about to be played, not for a whole archive. The recording passes through a file on the worker's host that only its user may read, two at a time. A copy under way runs on when the call that began it has answered, and one that failed meanwhile is told to the next call. A restart cuts a copy off; the next call starts it again.
 
 ### Behind the watching layer
 
@@ -95,7 +114,7 @@ A paid show gives each listener an address of their own, and whoever has it hear
 - A feed's user name and password go to the feed's own host, never to one it redirects to.
 - A private feed's `ETag` is not kept, since it could hold the key; such a feed is asked for with `Last-Modified` alone.
 
-What this does not cover: any worker on the engine can add itself to a secret's consumers ([the secrets adapter](https://github.com/JustYannicc/iii-workers/blob/main/packages/iii-effect-adapters/README.md#secrets) says more), and the recording of a private episode cannot be fetched through this worker yet.
+What this does not cover: any worker on the engine can add itself to a secret's consumers ([the secrets adapter](https://github.com/JustYannicc/iii-workers/blob/main/packages/iii-effect-adapters/README.md#secrets) says more), and whoever may read the bucket hears the copies in it. A recording can hold the listener's name or number inside the file, which this worker does not look for.
 
 ## Reaching the hosts
 
@@ -115,8 +134,8 @@ The worker asks podcast hosts itself, not through `web::fetch`: a call's payload
 
 ## Permissions
 
-Agents may search, follow, read and unfollow. Nothing they can call deletes anything: `podcasts::feeds::remove` is for good, so only the person's button on the page reaches it. The page's five functions, the events and their poll are denied.
+Agents may search, follow, read and unfollow. A copy of an episode (`podcasts::episodes::copy`) waits for the person's yes where the gate asks about what no rule allows; a player calls it directly. Nothing they can call deletes anything: `podcasts::feeds::remove` is for good, so only the person's button on the page reaches it. The page's five functions, the events and their poll are denied.
 
 ## Observability
 
-Each invocation is one wide event with the feed's or episode's id and counts: new, changed, gone, skipped, moved. The job that reads the feeds whose turn it is, once a minute, names each that failed and why. Payloads stay out of the engine's traces.
+Each invocation is one wide event with the feed's or episode's id and counts: new, changed, gone, skipped, moved. The job that reads the feeds whose turn it is, once a minute, names each that failed and why; the one that deletes copies says how many it could not. A copy has an event of its own (`podcasts::episodes::copy#copy`), with why it failed. Payloads stay out of the engine's traces.

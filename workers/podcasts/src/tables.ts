@@ -1,5 +1,6 @@
-// The two tables in the engine's database (iii's `database` worker), through Effect's SqlClient,
-// and how they are read and written: feed-store.ts has the feeds, episode-store.ts their episodes.
+// The tables in the engine's database (iii's `database` worker), through Effect's SqlClient,
+// and how they are read and written: feed-store.ts has the feeds, episode-store.ts
+// their episodes, copy-store.ts the copies of episodes.
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
 
@@ -65,6 +66,24 @@ export const migrate = Effect.gen(function* migratePodcasts() {
     finished INTEGER NOT NULL DEFAULT 0,
     progress_ms INTEGER
   )`;
+  // Files of episodes in iii's storage, each under a key of its own. A line is written before its
+  // file, so that one cut off on the way is known and deleted too. expires_ms: when it goes, 0 once
+  // it is to go whatever is asked. tried_ms: when deleting it last failed. made_of: what the episode
+  // was then (copy-store.ts), since a feed can put another recording in its place.
+  yield* sql`CREATE TABLE IF NOT EXISTS podcasts_copies (
+    object_key TEXT PRIMARY KEY,
+    bucket TEXT NOT NULL,
+    episode_id TEXT NOT NULL,
+    feed_id TEXT NOT NULL,
+    made_of TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    bytes INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    stored INTEGER NOT NULL,
+    expires_ms INTEGER NOT NULL,
+    tried_ms INTEGER NOT NULL DEFAULT 0
+  )`;
+  yield* sql`CREATE INDEX IF NOT EXISTS podcasts_copies_episode ON podcasts_copies (episode_id)`;
   yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS podcasts_episodes_guid ON podcasts_episodes (feed_id, guid)`;
   yield* sql`CREATE INDEX IF NOT EXISTS podcasts_episodes_feed ON podcasts_episodes (feed_id, sort_ms, seq)`;
   yield* sql`CREATE INDEX IF NOT EXISTS podcasts_episodes_sort ON podcasts_episodes (sort_ms, seq)`;
