@@ -10,6 +10,8 @@ type Session = { session_id: string }
 for (const kind of ['classic', 'rich']) {
   test(`a new chat's first message over a reload, in the ${kind} composer`, async ({ page, stack }) => {
     mkdirSync(PICS, { recursive: true })
+    page.on('pageerror', (error) => console.log('TRY PAGE ERROR', String(error.stack ?? error).slice(0, 900)))
+    page.on('console', (message) => message.type() === 'error' && console.log('TRY CONSOLE', message.text().slice(0, 400)))
     const picture = (name: string) => page.screenshot({ path: `${PICS}/${kind}-${name}.png` })
     const say = (...words: unknown[]) => console.log('TRY', kind, ...words.map((w) => (typeof w === 'string' ? w : JSON.stringify(w))))
 
