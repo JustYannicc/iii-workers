@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { registerWorker } from 'iii-browser-sdk'
+import { startReady } from './zz-start'
 import { expect, test } from './harness-stack'
 
 test.use({ scenario: 'console-streamed-text', viewport: { width: 1280, height: 860 }, actionTimeout: 30_000 })
@@ -22,6 +23,8 @@ for (const kind of ['classic', 'rich']) {
     router.registerFunction('router::provider::list', async () => ({
       providers: [{ id: model.provider, available: true, configured: true, credential_env_var: null, default_model: model.id }],
     }))
+    // The console hides a provider without a function of its own (iii-directory has one, so the engine's list isn't empty).
+    router.registerFunction(`provider::${model.provider}::refresh_models`, async () => ({}))
 
     // The page's calls of `hold` never leave it, or never get an answer.
     let hold: { id: string; answer: boolean } | null = null
@@ -86,19 +89,7 @@ for (const kind of ['classic', 'rich']) {
     await page.reload()
     await expect(composer).toBeVisible()
     await page.waitForTimeout(3_000)
-    // Without a model nothing can be sent: stop here, not after ten minutes of steps.
-    const models = JSON.stringify(await stack.invoke('harness::harnesses::models', { harness: 'iii' }).catch((error: unknown) => ({ error: String((error as { message?: string }).message ?? JSON.stringify(error)) })))
-    say('models', models.slice(0, 600))
-    for (const wait of [0, 2_000]) {
-      await page.waitForTimeout(wait)
-      try {
-        await expect(page.getByText('No models')).toHaveCount(0, { timeout: 20_000 })
-        expect(models).toContain(model.id)
-      } catch (error) {
-        await picture('0-no-model').catch(() => undefined)
-        throw new Error(`a new chat has no model: ${String((error as Error).message).slice(0, 300)}`)
-      }
-    }
+    await startReady(page, stack, say, () => picture('0-no-model'))
 
     // 1. A reload while the file uploads.
     hold = { id: 'session::put-attachment', answer: false }
