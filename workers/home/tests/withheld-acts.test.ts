@@ -226,7 +226,12 @@ const vacuumAction = async (
   const flat = flatOf();
   flat.nobodyHome = nobodyHome;
   const { fake, live } = fakeBackend("fake", flat);
-  const { run } = withHome(live, settingsOf(withheld));
+  const { run } = withHome(live, {
+    settings: {
+      ...settingsOf(withheld).settings,
+      sensitive: { withoutAsking: ["vacuum"] },
+    },
+  });
   const result = await run(
     call(callAction, {
       action,
@@ -245,7 +250,7 @@ test("starting a vacuum gives the same refusal at home and away by default", asy
   const { failure } = away.result;
   assert.ok(failure._tag === "Sensitive");
   assert.deepEqual(failure.matched, ["vacuum.start"]);
-  assert.equal(failure.use, "home::actions::call-sensitive");
+  assert.equal(failure.use, "home::actions::ask");
   assert.equal(JSON.stringify(failure), JSON.stringify(home.result.failure));
 });
 
@@ -266,7 +271,7 @@ test("with nothing withheld, starting a vacuum asks only when nobody is home", a
   );
 });
 
-test("docking a vacuum stays everyday with people withheld", async () => {
+test("docking an exempt vacuum stays everyday with people withheld", async () => {
   const { acted, result } = await vacuumAction("vacuum.return_to_base", true);
   assert.equal(result._tag, "Success");
   assert.deepEqual(

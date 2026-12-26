@@ -1,4 +1,4 @@
-// What the judge decides on the default settings, call by call: each row names a call and whether
+// What the judge decides for exceptions, call by call: each row names a call and whether
 // it runs without a person. A default that widens, or a data rule that lets more through, fails a
 // row here.
 import assert from "node:assert/strict";
@@ -186,7 +186,7 @@ const PROBES: readonly Probe[] = [
     }
   ),
   probe(
-    "a heat pump is a heater, not a sump pump",
+    "an exempt heat pump is a heater, not a sump pump",
     "climate.set_temperature",
     ["fake:climate.heatpump"],
     "everyday",
@@ -477,9 +477,11 @@ const PROBES: readonly Probe[] = [
   ),
 ];
 
-test("the judge on its defaults: every probe gets the verdict its row says", async () => {
+test("the everyday rules still apply when every named target is an exception", async () => {
   const { fake, live } = fakeBackend("fake");
-  const { run } = withHome(live);
+  const { run } = withHome(live, {
+    settings: { sensitive: { withoutAsking: PROBES.flatMap(({ on }) => on) } },
+  });
   const verdicts = await Promise.all(
     PROBES.map(async ({ action, data, on }) => {
       const input =
@@ -508,7 +510,9 @@ test("the judge on its defaults: every probe gets the verdict its row says", asy
 
 test("an announcement through home::media::play needs a person too", async () => {
   const { fake, live } = fakeBackend("fake");
-  const { run } = withHome(live);
+  const { run } = withHome(live, {
+    settings: { sensitive: { withoutAsking: ["media_player"] } },
+  });
   const result = await run(
     call(play, {
       announce: true,
@@ -566,6 +570,7 @@ test("with every switch and remote trusted, a name or a relay still needs a pers
   const { run } = withHome(live, {
     settings: {
       sensitive: {
+        withoutAsking: ["switch", "remote"],
         trusted: ["fake:switch.*", "fake:remote.*"],
       },
     },
@@ -592,7 +597,9 @@ test("with every switch and remote trusted, a name or a relay still needs a pers
 test("a switch trusted by its area runs; one in another area does not", async () => {
   const { live } = fakeBackend("fake");
   const { run } = withHome(live, {
-    settings: { sensitive: { trusted: ["fake:office"] } },
+    settings: {
+      sensitive: { withoutAsking: ["switch"], trusted: ["fake:office"] },
+    },
   });
   const inOffice = await run(
     call(callAction, {

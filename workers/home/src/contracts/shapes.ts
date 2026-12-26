@@ -30,6 +30,13 @@ export const HomeId = Schema.String.check(
     "An id as `<backend>:<the backend's own id>`, such as home-assistant:light.ceiling.",
 });
 
+// One string field in the settings editor, whether it names a kind or a single entity.
+export const KindOrEntity = Schema.String.check(
+  Schema.isPattern(
+    new RegExp(`^(?:[a-z0-9_]+|[a-z][a-z0-9-]*:[a-z0-9_]+\\.${PLAIN})$`, "u")
+  )
+);
+
 /** An id as one backend writes it, passed back as it is. */
 export const LocalId = Schema.String.check(
   Schema.isPattern(new RegExp(`^${PLAIN}$`, "u"))

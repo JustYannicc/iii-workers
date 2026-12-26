@@ -3,6 +3,7 @@
 import { Effect, Schema } from "effect";
 import { defineSettings } from "iii-effect";
 
+import { KindOrEntity } from "./contracts/shapes.ts";
 import { EVERYDAY, Everyday } from "./everyday.ts";
 
 const withDefault = <S extends Schema.Top>(schema: S, value: S["Encoded"]) =>
@@ -24,22 +25,30 @@ const temperatures = (title: string) =>
   }).annotate({
     title,
     description:
-      "Choose the range that can be set without asking when all other checks pass.",
+      "Choose the range for devices you allow to change without asking.",
   });
 
 export const Sensitive = Schema.Struct({
+  withoutAsking: withDefault(
+    Schema.Array(KindOrEntity).annotate({
+      title: "These may change without asking",
+      description:
+        "List full entity IDs such as home-assistant:light.hall or whole kinds such as light, or leave empty to ask before every change.",
+    }),
+    []
+  ),
   everyday: withDefault(
     Schema.Array(Everyday).annotate({
       title: "Everyday actions",
       description:
-        "Let these actions run without asking when their inputs are allowed and no other approval rule applies.",
+        "Choose which actions may run on your exceptions when all other approval checks pass.",
     }),
     EVERYDAY
   ),
   trusted: withDefault(
     Patterns(
       "Trusted devices and automations",
-      "List the entities you trust to run without asking, using * for any text or an area ID for switches and remotes, subject to built-in restrictions."
+      "Choose which exceptions may run scripts or control switches and remotes, using * for any text or an area ID for switches and remotes."
     ),
     []
   ),
@@ -66,7 +75,7 @@ export const Sensitive = Schema.Struct({
   entities: withDefault(
     Patterns(
       "Always ask for these entities",
-      "Require approval for every action on a matching entity except heating and hot water, which can still change without asking, using * for any text."
+      "Require approval even for exceptions when the entity ID or name matches, using * for any text."
     ),
     []
   ),
@@ -77,7 +86,7 @@ export const Sensitive = Schema.Struct({
     }).annotate({
       title: "Temperature ranges",
       description:
-        "Ask for approval if the device reports no temperature unit or the requested temperature falls outside the range after conversion.",
+        "Ask even for exceptions when the temperature unit is unknown or the requested temperature falls outside the range after conversion.",
     }),
     { heating: { max: 30, min: 5 }, hotWater: { max: 60, min: 40 } }
   ),

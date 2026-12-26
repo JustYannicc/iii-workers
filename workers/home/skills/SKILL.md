@@ -8,18 +8,18 @@ description: >-
 
 This worker is the home as functions, whatever runs it: one or more backends (such as `home-assistant`) sit behind it. Every id is `<backend>:<the backend's own id>`: areas (`home-assistant:kitchen`), devices, and entities (`home-assistant:light.ceiling`), each with one state, a `kind` (light, lock, sensor, …) and its attributes. Areas group devices; an entity's area is its own, else its device's. Lists come a page at a time (`next_cursor`) and name each backend that could not answer under `problems`.
 
-Acting is one function, `home::actions::call`, that runs an everyday action (lights, switches, heating, covers, media, vacuums) on entities, devices or areas. The other acting functions are shortcuts for common jobs. Anything else, and anything that could do harm (locks, the oven, a garage door, starting a vacuum while nobody is home or `person` is withheld, a script or automation the person did not mark trusted), is refused with `Sensitive`; it runs only through `home::actions::call-sensitive`, which waits for a person's yes.
+Read without asking. Before changing anything at home, get one approval for the whole action, including a scene or several targets. Setting volume before playback or fan speed before vacuuming takes two actions and can require two approvals. Only the exceptions the person chose in **These may change without asking** can run directly, and all other checks still apply. Never change the exceptions to complete a request.
 
 ## When to Use
 
 - A person asks what is on, open, warm or running: `home::states::list` with `area`, `kind` or `query`; one entity with `home::states::get`.
 - A person names a room or a device you do not have the id of: `home::areas::list` or `home::devices::list` with `query`, then filter states by `area` or `device`.
-- A person wants something switched, set or started: `home::actions::list` with `kind` for the action and its `data`, then `home::actions::call`. Target an area to act on the whole room.
-- An everyday action is everyday only with the data its setting names: a key it does not take, a value out of range, a template, an entity id the target does not name, speech, an announcement or an address to play makes it `Sensitive`.
-- `home::actions::call` fails with `Sensitive`: call `home::actions::ask` with the same input, show the person its `words`, and call `home::actions::call-sensitive` with the `quote` and those `words` unchanged; it runs only once the person allows that call in approval-gate. `NeedsPersonApproval` means no person allowed exactly that call (or the allow was used); `QuoteRefused` means the quote is used, expired or the words changed: ask again.
+- To change something, find the action and its data with `home::actions::list`. Use one target list for all devices receiving the same change. If the action is sensitive, go straight to `home::actions::ask`. Otherwise try `home::actions::call`.
+- If a shortcut returns `Sensitive`, use the corresponding action with `home::actions::ask`, such as `scene.turn_on` for a scene. For a temperature change, show the quoted old and new setpoints, including any unknown value or unit. If the temperature question is too long, ask for fewer devices at a time.
+- When approval is needed, call `home::actions::ask` with the action input, show the person its `words`, and call `home::actions::call-sensitive` with the `quote` and those `words` unchanged; it runs only once the person allows that call in approval-gate. `NeedsPersonApproval` means no person allowed exactly that call (or the allow was used); `QuoteRefused` means the quote is used, expired or the words changed: ask again.
 - A person asks when something happened or how a value moved: `home::history` with the entities and a window.
 - Music or a spoken clip on a speaker: `home::media::players` for where, `home::media::search` for what, `home::media::play` (`announce: true` for a clip over the music); pause, volume and grouping with `home::media::control`.
-- A file in the person's own storage (a briefing) on speakers, by a schedule or by you: `home::media::play-from-storage` with `bucket`, `key` and `players`, never an address. On `denied` or `NotAllowed`, ask the person to check the players and buckets in `plays-from-own-storage`. On `rules_unavailable`, wait for the rules to return. If a group reaches another player, check the grouping with the person before retrying. Backends can miss members and groups can change. An announcement still needs a person by default.
+- A file in the person's own storage (a briefing) on speakers, by a schedule or by you: `home::media::play-from-storage` with `bucket`, `key` and `players`, never an address. This shortcut requires player exceptions as well as the storage rule. On `denied` or `NotAllowed`, ask the person to check the players and buckets in `plays-from-own-storage`. On `rules_unavailable`, wait for the rules to return. If a group reaches another player, check the grouping with the person before retrying. Backends can miss members and groups can change. An announcement still needs a person by default.
 - The vacuum: `home::vacuums::list` (its areas, map), `home::vacuums::clean` with `areas` for rooms, `home::vacuums::command` to dock. Its map is a picture from `home::image`; call `home::image::link` with the returned key to open it.
 - A person asks to see a camera picture: call `home::image`, then `home::image::link` with its key. The link opens one picture for `pictures.minutes` minutes; anyone holding it can open it until then.
 - A washer, dryer or oven: `home::appliances::list` gives programme, phase, minutes left and when it ends.
@@ -30,7 +30,7 @@ Acting is one function, `home::actions::call`, that runs an everyday action (lig
 
 - It reads and acts; it does not add devices, pair radios or change the backend's configuration. Do that in the backend itself.
 - A state right after an action is what the backend knew when the action returned; a device may report later. Observe `home::on-change` for what follows.
-- A call is judged by everything it reaches, a group's or a scene's members included. Scripts and automations do whatever their author wrote, so they run without asking only when the person listed them as trusted.
+- Home checks every entity reached, including group and scene members. Scripts and automations also need explicit trust. An always-ask rule overrides any exception.
 - By default `withheld` hides `person` and `device_tracker` entities. Naming one returns `NotFound`. Do not retry or infer presence from an approval request. With `person` withheld, actions on `sensitive.away` always need approval.
 - Never pass a lock's or an alarm's code: `home::actions::ask` refuses any call carrying one (`Refused`). The backend keeps the default code; ask without it.
 - Media URIs depend on what drives the player: Music Assistant takes names and its own URIs, Sonos takes `spotify:` URIs and http(s) addresses.
@@ -44,7 +44,7 @@ Acting is one function, `home::actions::call`, that runs an everyday action (lig
 - `home::states::list` — current states, filtered by area, device, kind, entities or words
 - `home::states::get` — one entity's state and attributes
 - `home::actions::list` — the actions on offer, their data fields, and which are sensitive
-- `home::actions::call` — run an everyday action on entities, devices or areas; refuses the rest with `Sensitive`
+- `home::actions::call` — request a read or an exempt action on entities, devices or areas, returning `Sensitive` when approval is needed
 - `home::actions::ask` — quote an action that needs a person, in words; runs nothing
 - `home::actions::call-sensitive` — run a quoted action, once a person allowed exactly it
 - `home::history` — how entities' states changed over a window
@@ -57,7 +57,7 @@ Acting is one function, `home::actions::call`, that runs an everyday action (lig
 - `home::automations::enable` — turn an automation on or off
 - `home::media::players` — every media player, what it plays, volume and group
 - `home::media::play` — play a name, URI or address on players, or announce a clip
-- `home::media::play-from-storage` — play a stored file (bucket and key) on players the rule `plays-from-own-storage` lists
+- `home::media::play-from-storage` — play a stored file on exempt players covered by `plays-from-own-storage`
 - `home::media::control` — play, pause, skip, volume, seek, shuffle, repeat, group
 - `home::media::search` — find music or media the players can play
 - `home::media::browse` — browse a player's library a level at a time

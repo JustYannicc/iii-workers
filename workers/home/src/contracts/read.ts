@@ -150,7 +150,7 @@ export const ActionInfo = Schema.Struct({
   }),
   sensitive: Schema.Boolean.annotate({
     description:
-      "Whether it always needs a person, whatever it targets: not an everyday action, or listed as sensitive.",
+      "True when the action itself requires approval. Even when false, the targets and data can still require approval.",
   }),
 });
 export type ActionInfo = typeof ActionInfo.Type;

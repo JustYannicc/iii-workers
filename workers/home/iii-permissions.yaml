@@ -1,10 +1,8 @@
 # Agent permissions for the home worker. First match wins.
 #
-# Reading the home, and everyday actions (lights, heating, music, a vacuum while someone is
-# home), are allowed: the agent can do in the home what a person can from a wall switch.
-# home::actions::call and the other acting functions refuse, by themselves, every call the
-# sensitive setting does not let through (anything but everyday actions, locks, the oven, a
-# vacuum while nobody is home, untrusted scripts and automations) with Sensitive.
+# Reading the home needs no approval. Changes require approval unless every
+# reached entity is exempt and all other rules pass. On Sensitive, ask for
+# a quote with home::actions::ask and submit it to home::actions::call-sensitive.
 #
 # home::actions::call-sensitive is not listed, so the gate holds it for a person; keep it in
 # approval-gate's always_ask. It is the one way to unlock a door, start the oven or send a

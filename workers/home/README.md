@@ -22,6 +22,8 @@ It needs one or more backend workers (a worker serving the provider contract bel
 
 ## Quickstart
 
+Home asks before changing anything by default. Reading states, listing devices, looking at a picture, and checking a forecast or calendar need no exception. Refreshing an entity does not count as a change, but the other checks on its action and target still apply. A change needs one approval for the whole action, even if the target is a scene, several devices or a room. Use the [two approval steps](#when-a-person-allows-it) when a call returns `Sensitive`. Setting the volume before playback or the fan speed before vacuuming takes two actions. Each needs its own approval unless exempt.
+
 ```sh
 iii call home::backends::list
 # { "contract": 2, "backends": [ { "backend": "home-assistant", "connected": true, "usable": true, "entities": 129, … } ] }
@@ -30,10 +32,10 @@ iii call home::states::list --json '{"area":"home-assistant:kitchen"}'
 # { "states": [ { "entity": "home-assistant:light.ceiling", "kind": "light", "state": "off", … } ], "next_cursor": null, "problems": [] }
 
 iii call home::actions::call --json '{"action":"light.turn_on","target":{"areas":["home-assistant:kitchen"]},"data":{"brightness_pct":40}}'
-# { "changed": [ { "entity": "home-assistant:light.ceiling", "state": "on", … } ], "response": null }
+# Sensitive by default. Request a quote for the whole room with home::actions::ask.
 
 iii call home::actions::call --json '{"action":"lock.unlock","target":{"entities":["home-assistant:lock.front_door"]}}'
-# fails: Sensitive — call home::actions::call-sensitive, which waits for a person
+# Sensitive even with a lock exception. Request a quote with home::actions::ask.
 ```
 
 The vocabulary is Home Assistant's, which most home software already speaks: kinds (`light`, `cover`, `media_player`), actions as `kind.verb` (`light.turn_on`), and attribute names (`brightness`, `media_title`, `fan_speed_list`). A backend that is not Home Assistant maps to it.
@@ -48,13 +50,14 @@ Any worker may call `configuration::set`, so the settings that say what needs a 
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `sensitive.everyday` | see [the defaults](#what-needs-a-person-by-default) | The actions that run without asking, each with the data keys it may carry and what each may hold (a range, a set of values, plain text, a colour, a setpoint, a library item or station, the target's own players). **Every other action, key or value needs a person**, a script or an automation in `sensitive.trusted` aside: a message to a person, speech, an address to play, an integration's own commands, the backend's host and add-ons, helpers, and anything a backend adds later |
+| `sensitive.everyday` | see [the defaults](#what-needs-a-person-by-default) | The actions eligible for exceptions, each with the data keys it may carry and what each may hold (a range, a set of values, plain text, a colour, a setpoint, a library item or station, the target's own players). **Every other action, key or value needs a person**, a script or an automation in `sensitive.trusted` aside: a message to a person, speech, an address to play, an integration's own commands, the backend's host and add-ons, helpers, and anything a backend adds later |
 | `sensitive.trusted` | none | What the person trusts an agent with, by entity id or area id: scripts, automations, template entities and scenes a backend cannot see into, and switches and remotes, none of which run without a person otherwise. A trusted entity whose name, device or wiring the rules below match still needs a person |
 | `sensitive.actions` | none beyond the floor | Actions sensitive even when `everyday` names them, added to [the floor](#what-needs-a-person-by-default) |
-| `sensitive.entities` | none beyond the floor | Entities any action on which is sensitive, matched against the entity id and the name of its device, case and accents aside, added to the floor. Heaters and hot-water tanks (`climate`, `water_heater`) are not matched here: they follow `everyday` and `setpoint`, and an action on them listed in `sensitive.actions`, such as `climate.set_temperature`, always needs a person |
-| `sensitive.setpoint` | heating 5–30, hot water 40–60 | The setpoints that run without asking, in °C. Each is read in the unit the backend reports for its entity (°C or °F) and converted; an entity with no unit, or a setpoint outside, needs a person |
+| `sensitive.entities` | none beyond the floor | **Always ask for these entities** overrides exceptions for all kinds, including heating and hot water. Match the entity ID, friendly name or device name, ignoring case and accents |
+| `sensitive.withoutAsking` | `[]` | **These may change without asking** accepts an exact full entity ID such as `home-assistant:light.desk` or a whole kind such as `light` across all backends. No wildcards. All other checks still apply |
+| `sensitive.setpoint` | heating 5–30, hot water 40–60 | Even for exceptions, ask if the requested setpoint falls outside this range in °C after conversion from the device unit, or if the unit is unknown |
 | `sensitive.deviceClasses` | none beyond the floor (garage, gate and door covers, water and gas valves, door sensors) | Kinds of entity, as `kind.device_class`, any action on which is sensitive, whatever their name, added to the floor |
-| `sensitive.away` | starting a vacuum or a mower | Actions that need approval when nobody is home, when the backend cannot tell, or always while `person` is withheld. `*` stands for any text. Docking a vacuum stays everyday |
+| `sensitive.away` | starting a vacuum or a mower | Actions that need approval when nobody is home, when the backend cannot tell, or always while `person` is withheld. `*` stands for any text. Docking an exempt vacuum can run while away |
 | `attributeChanges` | light, climate, cover, fan, media player, vacuum, water heater, humidifier | Kinds whose attribute-only changes `home::on-change` raises |
 | `ignore` | the sun, updates, signal-strength and last-seen sensors | Entities `home::on-change` never raises |
 | `appliances.*` | common keys for time left, end, programme, phase and status | How `home::appliances::list` reads an appliance's sensors |
@@ -68,7 +71,12 @@ Any worker may call `configuration::set`, so the settings that say what needs a 
 ```json
 {
   "id": "home",
-  "value": { "sensitive": { "trusted": ["script.movie_night"] } }
+  "value": {
+    "sensitive": {
+      "withoutAsking": ["light", "home-assistant:climate.hall"],
+      "entities": ["light.porch"]
+    }
+  }
 }
 ```
 
@@ -79,6 +87,8 @@ By default home answers nothing about a `person` or a `device_tracker`, to any c
 It is other people's whereabouts too, and "nobody is home" is the one fact whose leak lets someone plan a break-in. When `person` is withheld, actions on `sensitive.away` that would otherwise ask only while nobody is home always ask, so the answer cannot reveal whether anyone is home. Alarm, lock and door states stay readable. The setting lists kinds, matched against the part of an entity id before its dot, case aside; `withheld: []` hands everything out again, and `["person", "device_tracker", "zone"]` withholds more.
 
 ### What needs a person
+
+The example above allows ordinary lighting changes except on the porch. The built-in name patterns for pumps and boilers do not apply to heaters and hot-water tanks. Your own always-ask patterns still apply. The hall thermostat can change within its limits. If any entity in a request lacks an exception or matches an always-ask rule, the entire change needs approval. An old list of trusted scripts, switches or remotes grants no exception by itself. The same check applies to scenes, automations, media and vacuum shortcuts.
 
 A call is judged by everything it reaches, as its backend reports it:
 
@@ -97,7 +107,7 @@ The layer does not take a backend's word alone where that would let a call throu
 - an entity the call names that its backend does not report back cannot be judged, so the call needs a person;
 - an id is plain parts (letters, digits, `_`, joined by single `.` or `-`), checked before any backend is asked.
 
-An action's `data` is judged too, on every path (`home::actions::call`, `ask` and every shortcut), and it fails closed: an everyday action is everyday only for the data keys its entry in `sensitive.everyday` names and the values each allows. Any other key, any value outside, a template (`{{`, `{%`, `{#`) anywhere, or an entity id anywhere that the target does not name (in any case, padded, or in a list) needs a person, so a field a backend adds later opens nothing. Speaking (`tts.speak`), announcing, and playing an address or synthesised speech are not everyday: a player plays a library item or a station without a person, nothing else.
+An action's `data` is judged too, on every path (`home::actions::call`, `ask` and every shortcut), and it fails closed: an everyday action is everyday only for the data keys its entry in `sensitive.everyday` names and the values each allows. Any other key, any value outside, a template (`{{`, `{%`, `{#`) anywhere, or an entity id anywhere that the target does not name (in any case, padded, or in a list) needs a person, so a field a backend adds later opens nothing. Speaking (`tts.speak`), announcing, and playing an address or synthesised speech are not everyday: an exempt player can play a library item or a station without asking.
 
 Anything sensitive fails with `Sensitive`, naming what matched. Every acting function also tells the rules guard that it writes.
 
@@ -107,7 +117,8 @@ Each of these is a setting, written here from the settings themselves:
 
 <!-- defaults: written by node scripts/defaults.ts -->
 
-- **Everyday unless another rule requires approval** (`sensitive.everyday`), each with the only data it may carry; anything else needs a person:
+- **These may change without asking** (`sensitive.withoutAsking`): none.
+- **Everyday actions** (`sensitive.everyday`) and the data they accept. Changes still require an exception for every entity and must pass all other checks.
   - `light.turn_on`: brightness (0–255), brightness_pct (0–100), brightness_step (-255–255), brightness_step_pct (-100–100), color_temp_kelvin (1000–12000), effect (text), flash (short | long), hs_color (up to 4 numbers 0–360), rgb_color (up to 4 numbers 0–360), transition (0–300), xy_color (up to 4 numbers 0–360)
   - `light.toggle`: brightness (0–255), brightness_pct (0–100), brightness_step (-255–255), brightness_step_pct (-100–100), color_temp_kelvin (1000–12000), effect (text), flash (short | long), hs_color (up to 4 numbers 0–360), rgb_color (up to 4 numbers 0–360), transition (0–300), xy_color (up to 4 numbers 0–360)
   - `light.turn_off`: flash (short | long), transition (0–300)
@@ -133,7 +144,7 @@ Each of these is a setting, written here from the settings themselves:
   - `cover.stop_cover_tilt`, no data
   - `cover.set_cover_tilt_position`: tilt_position (0–100)
   - `climate.turn_on`, no data
-  - `climate.set_temperature`: target_temp_high (a heating setpoint), target_temp_low (a heating setpoint), temperature (a heating setpoint)
+  - `climate.set_temperature`: target_temp_high (a heating setpoint on an exempt device), target_temp_low (a heating setpoint on an exempt device), temperature (a heating setpoint on an exempt device)
   - `climate.set_hvac_mode`: hvac_mode (heat | heat_cool | auto)
   - `climate.set_preset_mode`: preset_mode (text)
   - `climate.set_fan_mode`: fan_mode (text)
@@ -144,7 +155,7 @@ Each of these is a setting, written here from the settings themselves:
   - `humidifier.set_humidity`: humidity (30–60)
   - `humidifier.set_mode`: mode (text)
   - `water_heater.turn_on`, no data
-  - `water_heater.set_temperature`: temperature (a hot-water setpoint)
+  - `water_heater.set_temperature`: temperature (a hot-water setpoint on an exempt device)
   - `water_heater.set_operation_mode`: operation_mode (eco | electric | gas | heat_pump | high_demand | performance)
   - `media_player.turn_on`, no data
   - `media_player.turn_off`, no data
@@ -188,16 +199,22 @@ Each of these is a setting, written here from the settings themselves:
 - **Entities any action on which needs a person** (the floor, plus `sensitive.entities`), by entity id, friendly name or device name, case and accents aside: `*oven*`, `*steamer*`, `*steam_oven*`, `*_hob`, `*_hob_*`, `*.hob`, `*.hob_*`, `*cooktop*`, `*stove*`, `*garage_door*`, `switch.*garage*`, `switch.*gate*`, `button.*garage*`, `button.*gate*`, `remote.*garage*`, `remote.*gate*`, `cover.*garage*`, `cover.*gate*`, `switch.*valve*`, `switch.*shutoff*`, `switch.*siren*`, `switch.*alarm*`, `*freezer*`, `*fridge*`, `*boiler*`, `*gefrier*`, `*tiefkühl*`, `*kühl*`, `*kuehl*`, `*refrigerator*`, `*pump*`, `*aquarium*`, `*router*`, `*server*`, `*garagentor*`, `script.*garage*`, `script.*gate*`, `script.*unlock*`, `automation.*garage*`, `automation.*gate*`, `automation.*unlock*`.
 - **Device classes** (the floor, plus `sensitive.deviceClasses`): `cover.garage`, `cover.gate`, `cover.door`, `valve.water`, `valve.gas`, `binary_sensor.door`, `binary_sensor.garage_door`.
 - **When nobody is home or people are withheld** (`sensitive.away`): `vacuum.start`, `vacuum.start_pause`, `vacuum.clean_*`, `vacuum.send_command`, `lawn_mower.start_mowing`.
-- **Setpoints** (`sensitive.setpoint`, °C, read in each entity's unit): heating 5–30, hot water 40–60.
+- **Setpoint limits for exceptions** (`sensitive.setpoint`, °C, read in each entity's unit): heating 5–30, hot water 40–60.
 - **Trusted scripts and automations** (`sensitive.trusted`): none.
 
 <!-- /defaults -->
 
-Switches, remotes and covers are judged by kind, never by name alone. A switch or a remote can be anything (a gate's relay, a space heater, a freezer, a water main), so none runs without a person unless `sensitive.trusted` names it or its area; a cover opens without one only when its device class says it is a blind, a shade, a curtain, an awning or a shutter (a motorised window is not a covering), and closing one takes the same condition, since a gate or a garage door can close on a person or a car; stopping any cover stays everyday. A trusted switch named or wired like a gate, a garage or a door (a door or garage-door sensor on its device) still needs a person, and so does a light or a fan in front of a relay: one with a switch on its device ("Switch as X") unless trusted, and one whose device is named for a garage or a gate always. An entity its backend reports as another kind than its id says (a lock reported as a light) needs a person. Stopping a script needs trust, as starting one does: it can stop a safety sequence half way. A scene that sets a heater or a hot-water tank needs a person, and a scene that sets a heater or a hot-water tank needs one, since it can set them off. A mower always needs a person.
+Switches, remotes and covers are judged by kind, never by name alone. A switch or a remote can be anything (a gate's relay, a space heater, a freezer, a water main), so none runs without a person unless `sensitive.trusted` names it or its area; a cover opens without one only when its device class says it is a blind, a shade, a curtain, an awning or a shutter (a motorised window is not a covering), and closing one takes the same condition, since a gate or a garage door can close on a person or a car; stopping an exempt cover stays everyday. A trusted switch named or wired like a gate, a garage or a door (a door or garage-door sensor on its device) still needs a person, and so does a light or a fan in front of a relay: one with a switch on its device ("Switch as X") unless trusted, and one whose device is named for a garage or a gate always. An entity its backend reports as another kind than its id says (a lock reported as a light) needs a person. Stopping a script needs trust, as starting one does: it can stop a safety sequence half way. A scene that sets a heater or hot-water tank always needs approval because it can switch them off. A mower always needs a person.
 
 **What it cannot see.** The rules judge what a call reaches, not what reacts to it. A helper a person trusted (`input_boolean`, `input_select`, `timer`, `counter`) or an everyday light that an automation listens to can open something when it changes, and a plain switch wired to a garage door's motor, with nothing in its name, device or device class to say so, looks like any switch. No backend reports triggers, so nothing here can catch either. Name such a helper or switch in `sensitive.entities`, or keep the automation from listening to something an agent may change.
 
 ### When a person allows it
+
+For a temperature change, the question includes each visible device, its previous setpoint at quote time and the requested one, in its own unit. For a room with a withheld kind, Home shows only the requested target and data. For a single temperature in the same unit on several devices, Home can show the shared ID prefix and new temperature once. Ranges and requests that also change a mode use the full description. If a temperature question exceeds 256 characters, ask for fewer targets. Heating ranges show both requested limits. Home says when a value or unit is unknown. It never substitutes the measured room temperature for a missing setpoint.
+
+Restoring a backup (`hassio.restore_full`, `hassio.restore_partial`) is refused as an action, whoever asks; the refusal says where a person does it. For the other actions that reach the machine or what it keeps, the question first says what comes of a yes: shutting down or rebooting the host, stopping or restarting Home Assistant, stopping, restarting or writing to an add-on, installing an update, cutting Home Assistant's own link from outside, and deleting recorded history or no longer recording it (`src/machine-actions.ts`).
+
+For other actions, questions longer than 256 characters require a gate that can confirm the person saw the whole request and a worker configured to verify its signed receipt. Otherwise ask for fewer targets.
 
 What needs a person runs in two steps:
 
@@ -214,7 +231,7 @@ A schedule, worker or agent can call `home::media::play-from-storage` with a sto
 
 The guard can refuse before the handler runs, including when the rules are unavailable. The handler returns `NotAllowed` if it sees no verdict or a continue from any other source, including a schedule's default or `runWhenRulesAway`. Both refusals point to the rule's settings.
 
-Both lists start empty. Add the rule to the existing `rules` configuration, preserving the other settings. Choose a bucket that supports signed GET links and make sure the players can reach the storage endpoint.
+Each player must also be an exception in Home’s `sensitive.withoutAsking` setting. Both lists in the storage rule start empty. Add the rule to the existing `rules` configuration, preserving the other settings. Choose a bucket that supports signed GET links and make sure the players can reach the storage endpoint.
 
 ```json
 {
@@ -331,14 +348,14 @@ Every cell names a function. Those in the last two columns refuse with `NotPossi
 | What a person does at home | Through an API (function) | Needs another route | Not possible |
 | --- | --- | --- | --- |
 | See rooms, devices, sensors | `home::areas::list`, `home::devices::list`, `home::devices::get`, `home::states::list`, `home::states::get` |  |  |
-| Switch, dim and set lights, heating, blinds, fans | `home::actions::call` |  |  |
+| Switch, dim and set lights, heating, blinds, fans | `home::actions::ask`, then `home::actions::call-sensitive` once approved, or `home::actions::call` for exceptions |  |  |
 | Unlock a door, start an oven, open a garage, send a message | `home::actions::ask`, then `home::actions::call-sensitive` once a person allows it |  |  |
 | See when something happened | `home::history` |  |  |
 | Start something when the washer finishes | `home::on-change` |  |  |
 | See an appliance's programme and time left | `home::appliances::list` |  | `home::appliances::start`: a programme the appliance was not armed for remotely |
 | Run, switch on or off scenes, automations, scripts | `home::scenes::list`, `home::scenes::activate`, `home::automations::list`, `home::automations::run`, `home::automations::enable` | `home::automations::edit`: create or edit them in the backend's own interface or MCP server |  |
 | What plays where; play, pause, volume, group | `home::media::players`, `home::media::play`, `home::media::control` |  |  |
-| Play a stored file (a briefing) on named players by itself, on a schedule or for an agent | `home::media::play-from-storage`, where the person listed the players and the bucket in the rule `plays-from-own-storage` |  |  |
+| Play a stored file (a briefing) on named players by itself, on a schedule or for an agent | `home::media::play-from-storage`, on exempt players, where the person listed the players and the bucket in the rule `plays-from-own-storage` |  |  |
 | Find music to play | `home::media::search`, `home::media::browse` |  |  |
 | Announce a clip over the music | `home::media::play` with `announce` (the backend accepted it) | `home::media::confirm`: confirmed playback needs a worker on the home network that hears the speaker |  |
 | Start, send home and map a vacuum, and its own room or zone commands | `home::vacuums::list`, `home::vacuums::clean`, `home::vacuums::command`, `home::image`, `home::image::link`; a robot's own commands through `home::actions::ask` and `home::actions::call-sensitive` |  |  |
@@ -366,7 +383,7 @@ A floor plan or a 3D model owns its geometry and takes everything live from here
 
 ## Permissions
 
-`iii-permissions.yaml` lets agents read the home and run everyday actions without asking, because every acting function refuses on its own what the `sensitive` setting does not let through. `home::actions::call-sensitive` is left out, so the gate holds it, and so are the writes that only refuse. Backends' `<backend>::home::*` functions and `home::changes::report` are denied to agents: only the layer and backends call them.
+`iii-permissions.yaml` lets agents read the home and request changes, because every acting function refuses on its own what the `sensitive` setting does not let through. `home::actions::call-sensitive` is left out, so the gate holds it, and so are the writes that only refuse. Backends' `<backend>::home::*` functions and `home::changes::report` are denied to agents: only the layer and backends call them.
 
 **Reads are open to agents; who is home is not among them.** `home::states::list`, `home::states::get` and `home::history` answer every entity but those of the kinds `withheld` names, `person.*` and `device_tracker.*` by default ([who is home](#who-is-home-is-not-handed-out)). Emptying `withheld` lets an agent read who is home, where a tracked phone is, and when each came and went; leave this worker out of an agent's reach before doing that where it is too much.
 

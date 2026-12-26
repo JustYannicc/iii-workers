@@ -76,7 +76,9 @@ test("automations and scripts list with whether they are on", async () => {
 
 test("players say what plays where; play goes to the player's backend", async () => {
   const { fake, live } = fakeBackend("fake");
-  const { run } = withHome(live);
+  const { run } = withHome(live, {
+    settings: { sensitive: { withoutAsking: ["media_player"] } },
+  });
   const list = await run(call(players, {}));
   assert.ok(list._tag === "Success");
   assert.deepEqual(
@@ -300,7 +302,9 @@ test("a report from no worker at all is refused: a backend is who calls", async 
 
 test("a group joins in the backend's own ids, and only on one backend", async () => {
   const { fake, live } = fakeBackend("fake");
-  const { run } = withHome(live);
+  const { run } = withHome(live, {
+    settings: { sensitive: { withoutAsking: ["media_player"] } },
+  });
   const joined = await run(
     call(control, {
       command: "join",
