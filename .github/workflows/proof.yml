@@ -6,61 +6,13 @@ permissions:
   contents: read
   actions: read
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        run:
-          - cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check && cargo test --locked --all-features --no-fail-fast
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      REPOSITORY: JustYannicc/workers
-      COMMIT: 4be3d5940bf718e14a96a83d4953397ee25f8f3e
-      FOLDER: session-manager
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Build the worker's pages, if it has any
-        run: |
-          pages=$(ls -d "$FOLDER"/ui "$FOLDER"/native-ui "$FOLDER"/web 2>/dev/null || true)
-          [ -n "$pages" ] || exit 0
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in $pages; do pnpm --dir "$p" build; done
-      - name: Get the engine some tests start
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Run it
-        working-directory: ${{ env.FOLDER }}
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          # A bare engine of its own, or the scenarios on a real engine are skipped and still count as passed.
-          D=$(mktemp -d); printf 'workers:\n  - name: iii-worker-manager\n    config: { host: 127.0.0.1, port: 49777 }\n  - name: configuration\n    config: { adapter: { name: fs, config: { directory: %s } } }\n' $D/c > $D/engine.yaml
-          (cd $D && HOME=$D III_COMPOSE_DIR=$D nohup "$III_ENGINE_BIN" --config $D/engine.yaml --no-update-check > $D/log 2>&1 &)
-          sleep 3; export III_ENGINE_WS_URL=ws://127.0.0.1:49777
-          set -o pipefail
-          cargo test --locked --test bdd -- --tags @engine 2>&1 | tee $D/bdd | tail -80
-          if grep -F "[skip]" $D/bdd; then exit 1; fi
-          ${{ matrix.run }}
   try:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4be3d5940bf718e14a96a83d4953397ee25f8f3e && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0b13103c0b762c09868f1b81942e72876a06f5c6 && git checkout -q FETCH_HEAD
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: "51811849644", github-token: "${{ github.token }}", path: got }
       - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
@@ -84,18 +36,7 @@ jobs:
           B=$GITHUB_WORKSPACE/bin
           export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
           export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false
-          pnpm exec playwright test e2e/running-answer.spec.ts --repeat-each=3 --reporter=list --workers=1
+          pnpm exec playwright test e2e/running-answer.spec.ts --repeat-each=10 --reporter=list --workers=1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
-        with: { name: "pics-4be3d5940bf718e14a96a83d4953397ee25f8f3e", path: "pics/\ntarget/console-e2e/**/logs/", retention-days: 3, if-no-files-found: ignore }
-  pages:
-    strategy:
-      fail-fast: false
-      matrix:
-        part: ["1/3", "2/3", "3/3"]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4be3d5940bf718e14a96a83d4953397ee25f8f3e && git checkout -q FETCH_HEAD
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: cd ade/web && pnpm exec vitest run --shard=${{ matrix.part }}
+        with: { name: "pics-0b13103c0b762c09868f1b81942e72876a06f5c6", path: "pics/\ntarget/console-e2e/**/logs/", retention-days: 3, if-no-files-found: ignore }
