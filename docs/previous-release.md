@@ -13,11 +13,12 @@ An operator who upgrades a pool and finds a fault goes back to the release befor
 
 ## What the test does
 
-It unpacks the previous release's source beside this one and lets both work on one in-memory PostgreSQL, set up by the previous release with the real logins. One release writes, the other takes over, and the first takes over again. Both directions run. Whenever this release takes over it first starts every part on the data that is there, as an upgrade does.
+It unpacks the previous release's source beside this one and lets both work on one in-memory PostgreSQL, set up by the previous release with the real logins. One release writes, the other takes over, and the first takes over again. Both directions run, except for the ways to stop a renewal that only a release waiting for its secret store has. Whenever this release takes over it first starts every part on the data that is there, as an upgrade does.
 
 | Stored by | Checked after the takeover |
 | --- | --- |
 | Gateway: credential journal, route state, grants | Held, limited and signed-out accounts stay out, the others serve and renew, a paid key keeps its bill |
+| Gateway: a renewal cut off between its two writes | The account serves if the new sign-in was stored and nobody signed it out, and otherwise stays out until it is signed out and in again |
 | Gateway outbox and Ledger | Every request is counted once, and a sealed quarter gives the same figures and prices |
 | Tool counts | A closed week is delivered once |
 | Access | Withdrawn keys stay withdrawn, enrollment history stays verified |
@@ -63,7 +64,7 @@ Nothing stored may have changed at all. The test calls both releases by the same
 **Who:** whoever names the release commit. **When:** once that release is installed on the first pool that people use, and before the next change to stored data lands. **How:** a pull request of its own that
 
 1. sets `commit` to the installed release,
-2. empties `readNotWritten` and `schemaChanges`, which the new previous release knows all of, and `moved` in `release.ts`,
+2. empties `readNotWritten` and `schemaChanges`, which the new previous release knows all of, and `moved` in `release.ts`. Once that release waits for its secret store too, `waitsForStore` and the stop with `waits: false` in `renewals.ts` go as well,
 3. removes readers of formats only older releases wrote. This is the one moment to drop them, because nobody can go back that far any more.
 
 From then on the writers that waited for their readers may land.

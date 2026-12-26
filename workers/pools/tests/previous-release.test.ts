@@ -8,6 +8,7 @@ import { documents, readAlike } from "./previous-release/documents.ts";
 import { emptiedAcross } from "./previous-release/emptied.ts";
 import { everyColumnRead } from "./previous-release/pool.ts";
 import { current, previous } from "./previous-release/release.ts";
+import { renewalAcross, stopsOf } from "./previous-release/renewals.ts";
 import { sameSchema } from "./previous-release/schema.ts";
 import {
   figuresAcross,
@@ -22,6 +23,10 @@ describe.each([
 ] as const)("%s", (_, writes, reads) => {
   test("held and signed-out accounts stay out, and the rest renew", async () => {
     await accountsAcross(writes, reads);
+  });
+
+  test.each(stopsOf(writes))("a renewal that stopped $at", async (stop) => {
+    await renewalAcross(stop, writes, reads);
   });
 
   test("every request is counted once", async () => {
