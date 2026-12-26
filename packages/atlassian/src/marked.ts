@@ -49,6 +49,7 @@ import { dotSegment } from "./request.ts";
 import { leftOut, refusedLine, withBefore } from "./said-in-contracts.ts";
 import { schemasOf } from "./schemas.ts";
 import type { WithSchemas } from "./schemas.ts";
+import { begunSaid } from "./tasks.ts";
 import type { TaskFailed } from "./tasks.ts";
 
 /** What was there, and the call to send in place of the one given, when it is another. */
@@ -197,10 +198,15 @@ export const markedFunctions = <
   const functionOf = (table: OperationTable, found: WithSchemas) => {
     const { input, operation, output } = found;
     const id = idOf(table, operation);
-    const about = describedBy(table, operation);
     const failure = failingAs(options.failure, table, operation);
     const plain = { error: failure, id, input, output };
     const mark = marks[markKey(table, operation)];
+    // One that always refuses begins nothing.
+    const begins =
+      mark !== undefined && "refuses" in mark
+        ? ""
+        : begunSaid(table, operation);
+    const about = `${describedBy(table, operation)}${begins}`;
     built.set(id, { mark, operation, table });
     if (mark === undefined) {
       const contract: Contract = defineFunction({

@@ -75,8 +75,10 @@ export const siteOf = Effect.fn("jira.siteOf")(function* siteOf(
     /** A write Atlassian may only begin: its redirect says as which task, and is not followed. */
     begin: (request: Omit<ServiceCall, "account">) => {
       const { body, method, params, path, query } = onSite(request, chosen.id);
-      return begins(chosen.url, (held) =>
-        service.sendHeld({ account, body, method, params, path, query }, held)
+      return begins(
+        { root: ROOT.replace("{cloudId}", chosen.id), site: chosen.url },
+        (held) =>
+          service.sendHeld({ account, body, method, params, path, query }, held)
       );
     },
     root: ROOT,
