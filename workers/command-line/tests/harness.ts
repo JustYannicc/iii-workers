@@ -55,11 +55,14 @@ export interface World {
   readonly accounts?: Readonly<Record<string, readonly string[]>>;
   /** What the service answers, as text; its JSON is bytes to the worker. */
   readonly answer?: (sent: Sent) => {
+    /** Whether connect says that it changed something in it. */
+    readonly blanked?: true;
     readonly body: string;
     readonly headers?: Record<string, string>;
     /** Where it redirects to within the service; "older" is a connect that does not say. */
     readonly redirect?: string;
     readonly status?: number;
+    readonly type?: string;
   };
   readonly caller?: string;
   /** What connect fails a request with, if it does; "never" does not answer. */
@@ -127,13 +130,21 @@ export const world = ({
       if (failure !== undefined) {
         return Effect.fail(failure);
       }
-      const { body, headers = {}, redirect = null, status = 200 } = answer(one);
+      const {
+        blanked,
+        body,
+        headers = {},
+        redirect = null,
+        status = 200,
+        type = "application/json",
+      } = answer(one);
       const answered: Answered = {
         account: input.account ?? "work",
         body: Buffer.from(body).toString("base64"),
-        content_type: "application/json",
+        content_type: type,
         headers,
         status,
+        ...(blanked && { blanked }),
       };
       return Effect.succeed<Answered>(
         redirect === "older" ? answered : { ...answered, redirect }

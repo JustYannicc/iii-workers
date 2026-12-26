@@ -11,6 +11,9 @@ const PLACEHOLDER = "placeholderNotASignIn";
 
 /** Where at a service a tool's requests go: all that connect records of an address. */
 export const TEMPLATES = {
+  // A file, which GitLab may keep at another host. Connect hands it on as it is when it is asked for
+  // by this very template, the one gitlab's description names; by any other it is read as an answer.
+  file: "/api/v4/projects/{project}/repository/files/{path}/raw",
   gitlab: "/api/v4/{+raw}",
   npm: "/-/{+raw}",
   package: "/{name}",
@@ -41,6 +44,21 @@ export const decoded = (part: string) => {
 };
 
 const partsOf = (path: string) => path.split("/").map(decoded);
+
+/** GitLab's `projects/<project>/repository/files/<path>/raw`, its parts decoded. */
+const fileOf = (parts: readonly string[]) => {
+  const [projects, project = "", repository, files, path = "", raw, ...rest] =
+    parts;
+  return projects === "projects" &&
+    repository === "repository" &&
+    files === "files" &&
+    raw === "raw" &&
+    rest.length === 0 &&
+    project !== "" &&
+    path !== ""
+    ? { path, project }
+    : undefined;
+};
 
 export interface Tool {
   /** Arguments before the caller's. */
@@ -80,11 +98,18 @@ export const TOOLS: Readonly<Record<ToolName, Tool>> = {
     files: {},
     at: (pathname) => {
       const raw = after("/api/v4/", pathname);
+      const parts = partsOf(raw ?? "");
       // A number with a path behind an encoded slash is nobody's project: read on, it is an address.
-      return raw === undefined ||
-        /^(?:projects|groups)\/\d+\//u.test(partsOf(raw).slice(0, 2).join("/"))
-        ? undefined
-        : { params: { raw }, parts: partsOf(raw), template: "gitlab" };
+      if (
+        raw === undefined ||
+        /^(?:projects|groups)\/\d+\//u.test(parts.slice(0, 2).join("/"))
+      ) {
+        return;
+      }
+      const file = fileOf(parts);
+      return file === undefined
+        ? { params: { raw }, parts, template: "gitlab" }
+        : { params: file, parts, template: "file" };
     },
     service: "gitlab",
     serviceName: "GitLab",

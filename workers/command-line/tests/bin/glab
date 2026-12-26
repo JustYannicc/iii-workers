@@ -5,7 +5,45 @@ const [command, ...rest] = process.argv.slice(2);
 if (command === "env") {
   console.log(JSON.stringify(process.env));
 } else if (command === "hang") {
-  setInterval(() => null, 1000);
+  // Says which process it is and stays. Should whatever started it be gone, it ends by itself.
+  const startedBy = process.ppid;
+  setInterval(() => {
+    if (process.ppid !== startedBy) {
+      process.exit();
+    }
+  }, 10_000);
+  await fetch(
+    `http://${process.env.GITLAB_HOST}/api/v4/projects/${process.pid}`
+  ).catch(() => null);
+} else if (command === "stubborn") {
+  // Asks for a change for as long as it is told no.
+  const star = `http://${process.env.GITLAB_HOST}/api/v4/projects/1/star`;
+  let response = await fetch(star, { method: "POST" });
+  while (response.status === 403) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other is the point.
+    response = await fetch(star, { method: "POST" });
+  }
+} else if (command === "leave") {
+  // Asks for a change and ends without its answer, once a read says that it arrived.
+  const base = `http://${process.env.GITLAB_HOST}/api/v4`;
+  fetch(`${base}/projects/1/star`, { method: "POST" }).catch(() => null);
+  let arrived = "0";
+  while (arrived === "0") {
+    // oxlint-disable-next-line no-await-in-loop -- asked again until it is so.
+    arrived = await (await fetch(`${base}/user`)).text();
+  }
+  process.exit();
+} else if (command === "large") {
+  // As many changes of 7 MB at once as asked for.
+  const body = "x".repeat(7 * 1024 * 1024);
+  await Promise.all(
+    Array.from({ length: Number(rest[0]) }, async () => {
+      await fetch(`http://${process.env.GITLAB_HOST}/api/v4/projects/1/star`, {
+        body,
+        method: "POST",
+      });
+    })
+  );
 } else if (command === "each" || command === "together") {
   // Several requests, `POST /path` each: one after the other, or all at once.
   const ask = async (one) => {

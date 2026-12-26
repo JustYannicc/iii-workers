@@ -71,8 +71,17 @@ export const listToolsLive = implement(listTools, () =>
   })
 );
 
-const resultOf = ({ account, code, cut, stderr, stdout, stopped }: Ran) => ({
+const resultOf = ({
   account,
+  altered,
+  code,
+  cut,
+  stderr,
+  stdout,
+  stopped,
+}: Ran) => ({
+  account,
+  altered,
   cut,
   exit_code: code,
   stderr,

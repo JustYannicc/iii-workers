@@ -22,6 +22,7 @@ Each command starts fresh, without files, without a network of its own and witho
 - `command-line::read` stops a request that would change something and lists it in `stopped` as `would_change`. Ask for the same command with `command-line::run`; it needs `account` (a name from `command-line::tools::list`), and the person approves exactly that command.
 - `not_open` in `stopped` means tools may not reach that address: it may hold a key, cost money or run something, or nobody opened it yet. Do not look for another way to it; try the function of the service's own worker.
 - `redirected` in `stopped` means a change was sent and may have been made: read what is there before asking for it again. `led_away` means a change was not made, often because the project has a new name, or that a read led to another host, which iii does not go to.
+- `altered: true` on a result means iii blanked something in an answer: it reads `[withheld]` there, which you never write back as the value. `altered` in `stopped` means a file or a text was held back, since iii could not hand it on just as it was; a change with it was made, so do not repeat it.
 - Commands that need a folder (deploy, publish, build) have none here.
 - `ToolNotRun` with `not_offered`: choose another command. With `not_set_up` or `not_listed`: whoever runs the machine has to finish the setup. With `too_long` or `broke_off` after a `run`, read what is there before trying again: some changes may have been made.
 - For `AccountNotFound` or `SignInRequired`, give the person its `sign_in_url`. Never ask for a token.

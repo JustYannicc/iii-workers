@@ -11,8 +11,8 @@ import type { IIIWorker } from "iii-effect";
 import { ToolNotRun } from "./contracts.ts";
 import type { read, ToolName } from "./contracts.ts";
 import type { Ask, Reply } from "./frames.ts";
-import { maskedBody } from "./masking.ts";
-import { isFile, isOpen } from "./open.ts";
+import { holdsBlank, isNote, maskedBody } from "./masking.ts";
+import { isOpen } from "./open.ts";
 import { TEMPLATES, TOOLS } from "./tools.ts";
 
 export type Stopped = (typeof read.output.Type)["stopped"][number]["why"];
@@ -32,6 +32,8 @@ export type Broken =
   | ToolNotRun;
 
 const WHY: Readonly<Record<Stopped, string>> = {
+  altered:
+    "The service answered, but iii could not hand on this file or text just as it came. If this was a change, it was made.",
   led_away:
     "This was not carried out: the service asked for it at another address, and iii does not send it there.",
   not_open:
@@ -139,6 +141,8 @@ const endsHere = (
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 export interface Passed {
+  /** Whether something in the answer was blanked. */
+  readonly altered?: boolean;
   readonly reply: Reply;
   readonly stopped?: Stopped;
 }
@@ -196,7 +200,7 @@ export const passOn = (
     params: at.params,
     path: TEMPLATES[at.template],
     query,
-    redirects: isFile(run.tool, METHODS[method], at.parts) ? "away" : "none",
+    redirects: at.template === "file" ? "away" : "none",
     service: tool.service,
   };
   if (ask.accept !== "") {
@@ -208,7 +212,7 @@ export const passOn = (
   }
   return call(request, asked).pipe(
     Effect.flatMap((answer): Effect.Effect<Passed, ServiceUnavailable> => {
-      const { body, content_type: type, redirect, status } = answer;
+      const { blanked, body, content_type: type, redirect, status } = answer;
       if (redirect === undefined) {
         // Connect did not say where the answer is from, so it may be from an address not on the list.
         return Effect.fail(
@@ -223,6 +227,16 @@ export const passOn = (
       if (why !== undefined) {
         return Effect.succeed(refusal(why));
       }
+      const sent = Predicate.isString(body) ? body : "";
+      // Connect writes most JSON anew, and a blank in it shows. In a file or a text nothing says that
+      // it was changed, and a note may stand in place of all of it. An error's text is neither.
+      if (
+        blanked === true &&
+        status < 300 &&
+        (at.template === "file" || !/json/iu.test(type ?? "") || isNote(sent))
+      ) {
+        return Effect.succeed(refusal("altered"));
+      }
       const { location: _elsewhere, ...headers } = answer.headers ?? {};
       const given: Mutable<Reply["headers"]> = headers;
       if (type !== undefined && type !== null) {
@@ -232,9 +246,11 @@ export const passOn = (
       if (redirect !== null) {
         given.location = redirect;
       }
+      const shown = shownOf(sent);
       return Effect.succeed({
+        altered: (blanked === true || shown !== sent) && holdsBlank(shown),
         reply: {
-          body: Predicate.isString(body) ? shownOf(body) : "",
+          body: shown,
           headers: given,
           status,
         },

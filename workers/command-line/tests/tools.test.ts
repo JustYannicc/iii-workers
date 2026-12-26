@@ -2,9 +2,13 @@
 // the container is the real one; connect, the service and the gate stand in.
 import assert from "node:assert/strict";
 
-import { AnswerTooLarge, SignInRequired } from "connect/service-contract";
+import {
+  AnswerTooLarge,
+  ServiceUnavailable,
+  SignInRequired,
+} from "connect/service-contract";
 import { call } from "iii-effect";
-import { beforeEach, test } from "vitest";
+import { beforeEach, test, vi } from "vitest";
 
 import {
   AccountNotFound,
@@ -31,6 +35,7 @@ test("fields named like a credential are blanked in what a tool prints", async (
   assert.ok(result._tag === "Success");
   assert.doesNotMatch(result.success.stdout, /r-1|s-1|k-[123]/u);
   assert.match(result.success.stdout, /p-1.*kept/u);
+  assert.equal(result.success.altered, true);
 });
 
 test("an answer without a credential is passed on byte for byte", async () => {
@@ -39,6 +44,72 @@ test("an answer without a credential is passed on byte for byte", async () => {
   const result = await go(call(read, command("GET", "/api/v4/projects/1")));
   assert.ok(result._tag === "Success");
   assert.equal(result.success.stdout.trim(), body);
+  assert.equal(result.success.altered, false);
+});
+
+test("a credential is blanked where its field comes twice, the last one empty", async () => {
+  const { run: go } = world({
+    answer: () => ({ body: '{"token":"t-1","token":null}' }),
+  });
+  const result = await go(call(read, command("GET", "/api/v4/projects/1")));
+  assert.ok(result._tag === "Success");
+  assert.doesNotMatch(result.success.stdout, /t-1/u);
+});
+
+test("JSON that connect only wrote anew is no altered one", async () => {
+  const { run: go } = world({
+    answer: () => ({ blanked: true, body: '{"token":null,"name":"kept"}' }),
+  });
+  const result = await go(call(read, command("GET", "/api/v4/projects/1")));
+  assert.ok(result._tag === "Success");
+  assert.match(result.success.stdout, /kept/u);
+  assert.equal(result.success.altered, false);
+});
+
+test("a line separator in what goes to the tool or comes back ends no line", async () => {
+  const body = '{"name":"a\u2028b\u2029c"}';
+  const { run: go } = world({ answer: () => ({ body }) });
+  const printed = await go(
+    call(read, command("api", "user", "x\u2028y\u2029z"))
+  );
+  assert.ok(printed._tag === "Success");
+  assert.equal(printed.success.stdout.trim(), body);
+});
+
+test("JSON that connect changed is passed on, and the result says so", async () => {
+  const { run: go } = world({
+    answer: () => ({ blanked: true, body: '{"value":"[withheld]"}' }),
+  });
+  const result = await go(call(read, command("GET", "/api/v4/projects/1")));
+  assert.ok(result._tag === "Success");
+  assert.match(result.success.stdout, /withheld/u);
+  assert.equal(result.success.altered, true);
+  assert.deepEqual(result.success.stopped, []);
+});
+
+test.each([
+  ["a log", "/api/v4/projects/1/jobs/2/trace", "text/plain", "changed"],
+  [
+    "a file, JSON too",
+    "/api/v4/projects/1/repository/files/a%2Ejson/raw",
+    "application/json",
+    '{"changed":true}',
+  ],
+  [
+    "JSON it could not read",
+    "/api/v4/projects/1",
+    "application/json",
+    '{"bytes":12,"note":"an answer that could not be read"}',
+  ],
+])("%s that connect changed is held back", async (_case, path, type, body) => {
+  const { run: go } = world({
+    answer: () => ({ blanked: true, body, type }),
+  });
+  const result = await go(call(read, command("GET", path)));
+  assert.ok(result._tag === "Success");
+  assert.doesNotMatch(result.success.stdout, /changed|"note"/u);
+  assert.notEqual(result.success.exit_code, 0);
+  assert.deepEqual(result.success.stopped, [{ method: "GET", why: "altered" }]);
 });
 
 test("an answer too large to pass on is told apart from a request that was not sent", async () => {
@@ -81,6 +152,30 @@ const reasonOf = async (
   assert.ok(result.failure instanceof ToolNotRun);
   return result.failure.reason;
 };
+
+/** Whether a process is still there. */
+const runs = (pid: number) => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
+
+test("a tool ends with its run", async () => {
+  // The tool says which process it is, and the run ends at its question.
+  const { run: go, sent } = world({
+    fails: () => new ServiceUnavailable({ reason: "away", service: "gitlab" }),
+  });
+  const result = await go(call(read, command("hang")));
+  assert.ok(result._tag === "Failure");
+  const pid = Number(sent[0]?.path.split("/").at(-1));
+  assert.ok(pid > 1);
+  // The system may take a moment to clear an ended process away.
+  await vi.waitFor(() => {
+    assert.equal(runs(pid), false);
+  });
+});
 
 test("a run that takes too long, a machine without the image and a wrong command say so", async () => {
   assert.equal(await reasonOf({ seconds: 1 }, command("hang")), "too_long");
