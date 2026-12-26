@@ -31,7 +31,7 @@ dd{margin:.125rem 0 0;white-space:break-spaces;overflow-wrap:anywhere}
 .note p:last-child{margin:0}
 form{display:grid;grid-template-columns:1fr 1fr;gap:.75rem;margin-top:2rem}
 button{min-height:3.25rem;font-family:inherit;font-size:1.0625rem;font-weight:600;line-height:1;color:var(--ink);background:transparent;border:2px solid var(--deny);border-radius:.375rem;cursor:pointer}
-button[value=allow],button[value=always],button[name=step]{border-color:var(--allow)}
+button[value=allow],button[value=always],button[value=add],button[name=step]{border-color:var(--allow)}
 button:disabled{opacity:.5}
 button[value=always]{grid-column:1/-1;font-size:1rem}
 form p{grid-column:1/-1;margin:1rem 0 0}
@@ -40,6 +40,7 @@ button:only-of-type{grid-column:1/-1}
 a,button:focus-visible{color:var(--ink)}
 :focus-visible{outline:3px solid var(--muted);outline-offset:2px}
 li{margin:0 0 .75rem}ul{padding-left:1.25rem}
+.code{font-size:2rem;font-weight:600;letter-spacing:.05em;font-variant-numeric:tabular-nums}
 .text{list-style:none;counter-reset:line;margin:0;padding:0}
 .text li{counter-increment:line;margin:0;padding-left:3.25rem;position:relative;min-height:1.5em;border-top:1px solid var(--line)}
 .text li::before{content:counter(line);position:absolute;left:0;width:2.5rem;text-align:right;color:var(--muted);font-size:.875rem}

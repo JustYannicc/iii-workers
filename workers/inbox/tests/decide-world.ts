@@ -20,6 +20,7 @@ import { Effect, Exit, Layer, Schema, Scope } from "effect";
 import { withLogger } from "evlog/effect";
 import { CallFailed, implement, serve, testLayer } from "iii-effect";
 import type { EvlogLogger, IIIWorker } from "iii-effect";
+import { notify } from "notify/contracts";
 import { argumentsDigest, canonicalJson } from "person-approval/canonical";
 
 import { listAlways, sessionTitle } from "../src/decide/always.ts";
@@ -131,6 +132,8 @@ interface GateState {
   says?: string;
   readonly released: string[];
   readonly told: string[];
+  /** What the person was sent. */
+  readonly notices: (typeof notify.input.Type)[];
 }
 
 /** In its list the gate says nothing of what a call from outside holds. */
@@ -160,6 +163,7 @@ export const decideWorld = async (
   const gate: GateState = {
     always: [],
     calls: [first],
+    notices: [],
     released: [],
     silent: new Set(),
     told: [],
@@ -192,6 +196,12 @@ export const decideWorld = async (
     );
   };
   const standin = serve(
+    implement(notify, (notice) =>
+      Effect.sync(() => {
+        gate.notices.push(notice);
+        return { chat: "own", message: "1" };
+      })
+    ),
     implement(listPending, ({ cursor }) =>
       Effect.sync(() => {
         const from = Number(cursor ?? 0);

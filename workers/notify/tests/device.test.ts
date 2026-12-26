@@ -226,6 +226,24 @@ test("two notices can share an approval link but a replay uses the same receipt"
   }
 });
 
+test("only Inbox tells of a second device that can decide, in its own words", () => {
+  const added = {
+    ...message,
+    body: "If this wasn't you, remove it on the computer that manages this installation.",
+    title: "A second device can decide in Inbox",
+  };
+  assert.equal(prepare("inbox", added, origin)?.priority, 4);
+  assert.equal(
+    prepare("inbox", { ...added, body: "Nothing to do." }, origin),
+    undefined
+  );
+  assert.equal(
+    prepare("apps", added, origin)?.title,
+    `Automation: ${added.title}`
+  );
+  assert.equal(prepare("luma", added, origin), undefined);
+});
+
 test("refusals retry until expiry, stale alerts disappear and tombstones survive", async () => {
   const plain = {
     ...message,

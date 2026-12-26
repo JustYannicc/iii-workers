@@ -43,9 +43,11 @@ for (const form of document.forms) {
       add("proof", JSON.stringify(made.toJSON()));
       add(button.name, button.value);
       form.submit();
-    } catch {
+    } catch (error) {
       button.disabled = false;
-      say("Not confirmed, so nothing was sent. Tap again to try once more.");
+      say(error?.name === "InvalidStateError"
+        ? "This device can already use a passkey that decides here, so it needs no other. Open Inbox's page and sign in."
+        : "Not confirmed, so nothing was sent. Tap again to try once more.");
     }
   });
 }

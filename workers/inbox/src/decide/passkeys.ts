@@ -4,6 +4,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -21,25 +22,55 @@ const TOKEN_BYTES = 32;
 /** How long a link to make a passkey works. */
 export const INVITED_MS = 10 * 60_000;
 
-const PasskeySchema = Schema.fromJsonString(
-  Schema.Struct({
-    added: Schema.Int,
-    /** The credential's id as the browser says it, base64url. */
-    id: Schema.String,
-    /** The public half in COSE, base64url. */
-    publicKey: Schema.String,
-    /** Whether the device may copy the key to others of the same account. */
-    synced: Schema.Boolean,
-  })
-);
+/** What a device can be, as its browser says. Only to tell two apart: nothing is decided by it. */
+const KINDS = ["Android", "iPhone", "iPad", "Mac", "Windows", "Linux"] as const;
+export type Kind = (typeof KINDS)[number];
+
+export const PasskeyFields = Schema.Struct({
+  added: Schema.Int,
+  /** The credential's id as the browser says it, base64url. */
+  id: Schema.String,
+  /** One of `KINDS`, or a word of a later version: a label keeps nobody out. */
+  kind: Schema.optionalKey(Schema.String),
+  /** The public half in COSE, base64url. */
+  publicKey: Schema.String,
+  /** Whether the device may copy the key to others of the same account. */
+  synced: Schema.Boolean,
+});
+const PasskeySchema = Schema.fromJsonString(PasskeyFields);
 export type Passkey = typeof PasskeySchema.Type;
 
 const InviteSchema = Schema.fromJsonString(
-  Schema.Struct({ hash: Schema.String, until: Schema.Int })
+  Schema.Struct({
+    /** Made while a device decided already, so it lets another one ask and never decide by itself. */
+    beside: Schema.optionalKey(Schema.Boolean),
+    hash: Schema.String,
+    until: Schema.Int,
+  })
 );
 const CounterSchema = Schema.fromJsonString(
   Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 );
+
+/** What a passkey's device is, in words; undefined when it is not known. */
+export const deviceOf = ({
+  kind: said,
+}: Pick<Passkey, "kind">): string | undefined => {
+  const kind = KINDS.find((each) => each === said);
+  if (kind === undefined) {
+    return;
+  }
+  if (kind === "Windows" || kind === "Linux") {
+    return `a ${kind} computer`;
+  }
+  return kind === "Android"
+    ? "an Android device"
+    : `${kind === "Mac" ? "a" : "an"} ${kind}`;
+};
+
+/** The first that the browser names. An Android one names Linux too. */
+export const kindOf = (userAgent: string | undefined): Kind | undefined =>
+  KINDS.find((kind) => userAgent?.includes(kind) === true);
 
 const hashOf = (value: string) => createHash("sha256").update(value).digest();
 
@@ -103,16 +134,36 @@ export const saveCounter = (folder: string, name: string, counter: number) => {
   replace(counterFile(folder, name), String(counter));
 };
 
-/** Adds one passkey. Its file is written once and never changed. */
+/** Puts the whole file there at once, and only where there is none. */
+const place = (file: string, content: string) => {
+  const written = `${file}.${randomBytes(4).toString("hex")}`;
+  try {
+    writeFileSync(written, content, {
+      flag: "wx",
+      flush: true,
+      mode: OWNER_ONLY.file,
+    });
+    linkSync(written, file);
+  } finally {
+    rmSync(written, { force: true });
+  }
+};
+
+/**
+ * Adds one passkey. Its file is written once and never changed. Half of one would keep everybody out,
+ * the other device too.
+ */
 export const keep = (folder: string, passkey: Passkey, counter: number) => {
   mkdirSync(keysIn(folder), { mode: OWNER_ONLY.folder, recursive: true });
   const name = nameOf(passkey.id);
-  saveCounter(folder, name, counter);
-  writeFileSync(
-    keyFile(folder, name),
-    Schema.encodeSync(PasskeySchema)(passkey),
-    { flag: "wx", mode: OWNER_ONLY.file }
-  );
+  place(keyFile(folder, name), Schema.encodeSync(PasskeySchema)(passkey));
+  try {
+    saveCounter(folder, name, counter);
+  } catch (error) {
+    // Whoever adds it hears that it failed, so it must not count.
+    rmSync(keyFile(folder, name), { force: true });
+    throw error;
+  }
 };
 
 /** Takes a passkey away, and every session it opened. False when there is none of that name. */
@@ -132,6 +183,7 @@ export const invite = (folder: string, now: number) => {
   replace(
     inviteFile(folder),
     Schema.encodeSync(InviteSchema)({
+      beside: namesIn(folder).length > 0,
       hash: hashOf(token).toString("hex"),
       until: now + INVITED_MS,
     })
@@ -143,7 +195,7 @@ export const isInvited = (folder: string, token: string, now: number) => {
   if (!existsSync(inviteFile(folder))) {
     return false;
   }
-  const { hash, until } = Schema.decodeUnknownSync(InviteSchema)(
+  const { beside, hash, until } = Schema.decodeUnknownSync(InviteSchema)(
     readFileSync(inviteFile(folder), "utf-8")
   );
   const wanted = Buffer.from(hash, "hex");
@@ -153,8 +205,15 @@ export const isInvited = (folder: string, token: string, now: number) => {
     timingSafeEqual(wanted, given) &&
     now < until &&
     // One written for longer than a link lasts is not one of ours.
-    until <= now + INVITED_MS
+    until <= now + INVITED_MS &&
+    // The device that would have to say yes is gone.
+    !(beside === true && namesIn(folder).length === 0)
   );
+};
+
+/** No link works any more. */
+export const endInvite = (folder: string) => {
+  rmSync(inviteFile(folder), { force: true });
 };
 
 /** Uses the link up. Only the first of several gets true. */

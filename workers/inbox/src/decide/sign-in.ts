@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { Clock, Effect, Option, Semaphore } from "effect";
 import { EvlogLogger } from "iii-effect";
 
+import { waitsPage } from "./device-page.ts";
 import type { Page } from "./document.ts";
 import { Once } from "./once.ts";
 import { Passes } from "./passes.ts";
@@ -14,12 +15,20 @@ import {
   NotProven,
   provenBy,
 } from "./passkey-check.ts";
-import { isInvited, keep, passkeysIn, spendInvite } from "./passkeys.ts";
+import {
+  isInvited,
+  keep,
+  kindOf,
+  passkeysIn,
+  spendInvite,
+} from "./passkeys.ts";
+import type { Kind } from "./passkeys.ts";
 import { DECIDE_PATH } from "./place.ts";
 import type { Place } from "./place.ts";
 import type { Sessions } from "./sessions.ts";
 import * as pages from "./sign-in-page.ts";
 import { Tries } from "./tries.ts";
+import { letWait, MOST_DEVICES, waitingIn } from "./waiting-device.ts";
 
 const CHALLENGE_BYTES = 32;
 const newChallenge = () => randomBytes(CHALLENGE_BYTES).toString("base64url");
@@ -95,19 +104,30 @@ export class SignIn {
   }
 
   /**
-   * The two steps from a link to a passkey: the token is shown valid, then used up. One passkey at a
-   * time: whoever gets hold of a link can't add a device beside the person's own.
+   * The two steps from a link to a passkey: the token is shown valid, then used up. The first device
+   * can decide at once. A second one waits for its yes: whoever gets hold of a link can't add a device
+   * beside the person's own.
    */
-  register(form: URLSearchParams) {
-    return passkeysIn(this.place.folder).length > 0
-      ? Effect.succeed(pages.taken)
-      : this.limited(
-          (now) =>
-            form.get("step") === "make"
-              ? this.finish(form, now)
-              : this.start(form.get("link") ?? "", now),
-          form.get("step") === "make" ? pages.notMade : pages.linkOver
-        );
+  register(form: URLSearchParams, userAgent?: string) {
+    const isMaking = form.get("step") === "make";
+    return this.limited(
+      (now) =>
+        isMaking
+          ? this.finish(form, now, kindOf(userAgent))
+          : this.start(form.get("link") ?? "", now),
+      isMaking ? pages.notMade : pages.linkOver
+    );
+  }
+
+  /** Why no other device can ask now; undefined when one can. */
+  private noRoomAt(now: number) {
+    const { folder } = this.place;
+    if (passkeysIn(folder).length >= MOST_DEVICES) {
+      return pages.full;
+    }
+    return waitingIn(folder, now) === undefined
+      ? undefined
+      : pages.anotherWaits;
   }
 
   /** Runs one try, unless too many failed just now. A failed one stays counted and is answered `refused`. */
@@ -139,27 +159,45 @@ export class SignIn {
     if (!isInvited(place.folder, link, now)) {
       return Effect.fail(new NotProven());
     }
+    // Said only to whoever has a link that works.
+    const noRoom = this.noRoomAt(now);
+    if (noRoom !== undefined) {
+      return Effect.succeed(noRoom);
+    }
     const challenge = newChallenge();
     const token = making.issue({ challenge, link }, now);
     return askToMake(place, challenge).pipe(
-      Effect.map((create) => pages.makePage({ create }, token))
+      Effect.map((create) =>
+        pages.makePage({ create }, token, passkeysIn(place.folder).length > 0)
+      )
     );
   }
 
-  private finish(form: URLSearchParams, now: number) {
+  private finish(form: URLSearchParams, now: number, kind: Kind | undefined) {
     const { making, place } = this;
     const started = making.take(form.get("token") ?? "", now);
     return started === undefined
       ? Effect.fail(new NotProven())
       : madeWith(place, started.challenge, form.get("proof") ?? "", now).pipe(
-          Effect.map(({ counter, passkey }) => {
+          Effect.map(({ counter, passkey: made }) => {
+            const passkey = { ...made, ...(kind !== undefined && { kind }) };
             // Nothing from here on gives way to another device, so only one can be first. The link is used
             // up last: a device that failed can open it again.
-            if (passkeysIn(place.folder).length > 0) {
-              return pages.taken;
+            const noRoom = this.noRoomAt(now);
+            if (noRoom !== undefined) {
+              return noRoom;
+            }
+            const kept = passkeysIn(place.folder);
+            // A device chooses its key's id. One that takes another's is none a person made.
+            if (kept.some(({ id }) => id === passkey.id)) {
+              return pages.notMade;
             }
             if (!spendInvite(place.folder, started.link, now)) {
               return pages.linkOver;
+            }
+            if (kept.length > 0) {
+              letWait(place.folder, { counter, passkey }, now);
+              return waitsPage({ passkey });
             }
             keep(place.folder, passkey, counter);
             return pages.madePage(passkey.synced);

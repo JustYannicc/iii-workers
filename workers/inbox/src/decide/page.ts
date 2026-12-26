@@ -269,6 +269,8 @@ export const listPage = (
   more: {
     /** How many the gate lists that this page can't read. */
     readonly unreadable: number;
+    /** What to say of the devices that decide, as `deviceSection` writes it. */
+    readonly devices: string;
     /** What a restart ended, as `lostSection` writes it. */
     readonly lost: string;
   }
@@ -278,7 +280,7 @@ export const listPage = (
     return page(
       503,
       "Can't read what is waiting",
-      `${paragraph("Try again in a moment.")}${running}`
+      `${paragraph("Try again in a moment.")}${running}${more.devices}`
     );
   }
   const waiting = held.filter((each) => each.approved !== true);
@@ -299,7 +301,7 @@ export const listPage = (
     unreadable === 0
       ? ""
       : `<div class="note">${paragraph(`${unreadable === 1 ? "The approval gate lists one call" : `The approval gate lists ${unreadable} calls`} that this page can't read. ${unreadable === 1 ? EITHER : "Each may wait for you, or may already have been allowed."} ${ELSEWHERE}`)}</div>`;
-  const rest = `${hidden}${lost}${started}${unknown}${running}`;
+  const rest = `${hidden}${lost}${started}${unknown}${running}${more.devices}`;
   if (waiting.length > 0) {
     return page(200, "Waiting for you", `${links(waiting)}${rest}`);
   }

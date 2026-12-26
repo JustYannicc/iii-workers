@@ -150,6 +150,7 @@ export const noticeFor = (caller: string, input: Input): Notice => {
 };
 
 const reminder = "Reminder: approval requested";
+const secondDevice = "A second device can decide in Inbox";
 /** A title as it reads: its letters and digits, whatever stands between or around them. */
 const asRead = (title: string) =>
   title
@@ -162,6 +163,7 @@ const reserved = new Set(
     approval,
     deviceApproval,
     reminder,
+    secondDevice,
     "Approval requested",
     "Your Inbox needs you",
   ].map(asRead)
@@ -173,6 +175,13 @@ const plainNotice = (title: string, message: string): Payload | undefined => {
       "This is a repeat. Open Inbox in the console to review what is waiting."
   ) {
     return { title, message, priority: 5 };
+  }
+  if (
+    title === secondDevice &&
+    message ===
+      "If this wasn't you, remove it on the computer that manages this installation."
+  ) {
+    return { title, message, priority: 4 };
   }
   if (message !== "Open Inbox in the console to review what is waiting.") {
     return;
